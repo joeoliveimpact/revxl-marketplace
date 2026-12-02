@@ -440,9 +440,10 @@ export const register: Register = on => {
         : [Text({ color: band.tone, children: [band.gauge] }), Text({ children: [` ${band.text} · ${usageWords(band.usage)}`] })]
       if (band.warn) parts.push(Text({ color: band.tone, children: [band.warn] }))
       parts.push(Button({ key: 'sc-open', label: 'Open SocialCrawl', hotkey: 'd', onPress: () => void openPane($) }))
-      // Layout A: our one row, no plugin name; every band beneath ours below it.
+      // Layout A: our one row, no plugin name. Engines with AbovePromptList ask each plugin for its own row
+      // (e.plugin set) and stack them; an older engine chains one band, so there we keep the bands beneath ours.
       const row = Box({ key: 'sc-band', flexDirection: 'row', ...(desk ? { gap: 1, alignItems: 'center' as const } : {}), children: parts })
-      return Box({ flexDirection: 'column', children: [row, below] })
+      return typeof (e as { plugin?: unknown }).plugin === 'string' ? row : Box({ flexDirection: 'column', children: [row, below] })
     } catch { return below }
   })
 

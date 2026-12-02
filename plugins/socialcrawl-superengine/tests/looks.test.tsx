@@ -242,10 +242,10 @@ function world(on: any, o: W = {}) {
 // ---- A1/A2: the band. Desktop: one Svg dial, warning Text when one applies, and the Open Button.
 // Terminal: the text row, no Svg. The band beneath survives every time.
 const BANDS: { name: string; files: Record<string, string>; warn: string | null; alt: string; fill: string | null; text: string }[] = [
-  { name: 'normal', files: { [SF]: state(120), [CALLS]: line({ committed: 120 }) }, warn: null, alt: '380 of 500 credits left this session; Usage: none read yet', fill: '#FF5A3C', text: '380 cr left of 500' },
-  { name: 'near the limit', files: { [SF]: state(460), [CALLS]: line({ committed: 460 }) }, warn: ' · ⚠ 40 cr left', alt: '40 of 500 credits left this session; Usage: none read yet', fill: '#F5B14C', text: '40 cr left of 500' },
+  { name: 'normal', files: { [SF]: state(120), [CALLS]: line({ committed: 120 }) }, warn: null, alt: '380 of 500 credits left this session; Usage: none read yet', fill: 'var(--acc, #FF5A3C)', text: '380 cr left of 500' },
+  { name: 'near the limit', files: { [SF]: state(460), [CALLS]: line({ committed: 460 }) }, warn: ' · ⚠ 40 cr left', alt: '40 of 500 credits left this session; Usage: none read yet', fill: 'var(--warn, #F5B14C)', text: '40 cr left of 500' },
   { name: 'refused', files: { [SF]: state(460), [CALLS]: line({ committed: 460 }) + line({ decision: 'deny', kind: 'over-limit', committed: 460 }) },
-    warn: ' · ⚠ last call refused: over the limit', alt: '40 of 500 credits left this session; Usage: none read yet', fill: '#FF5A3C', text: '40 cr left of 500' },
+    warn: ' · ⚠ last call refused: over the limit', alt: '40 of 500 credits left this session; Usage: none read yet', fill: 'var(--acc, #FF5A3C)', text: '40 cr left of 500' },
   { name: 'no limit', files: { [SF]: state(5), [CALLS]: line({ committed: 5, limit: null }) }, warn: null, alt: '5 credits counted this session, automatic cap; Usage: none read yet', fill: null, text: '5 cr counted this session · automatic cap' },
   { name: 'state file only', files: { [SF]: state(0) }, warn: null, alt: '0 credits counted this session, automatic cap; Usage: none read yet', fill: null, text: '0 cr counted this session · automatic cap' },
 ]
@@ -271,6 +271,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
         const src: string = kids[0].props.source
         expect(src.split('<circle').length - 1).toBe(c.fill ? 2 : 1)
         if (c.fill) expect(src).toContain(`stroke="${c.fill}"`)
+        expect(src).toMatch(/<style>svg\{[^}]*--ink:#F3F2EF[^}]*\}@media \(prefers-color-scheme: light\)\{svg\{[^}]*--ink:#1A1917/)
       } else {
         expect(JSON.stringify(t).includes('"Svg"')).toBe(surface === 'desktop')
         expect(kids[0].type).toBe('Text')

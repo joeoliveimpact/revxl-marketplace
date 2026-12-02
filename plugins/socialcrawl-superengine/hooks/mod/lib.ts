@@ -1111,10 +1111,18 @@ export function refusalOf(kind: unknown): string {
 export const balanceState = (fail: string | null): string => fail === null ? 'not checked yet' : fail === 'no-key' ? 'no usable SocialCrawl key found' : 'last check failed'
 
 // ---- The Lantern look (M2). Svg draws on desktop; register.tsx draws the same facts as Text elsewhere.
-// Hex lives only here; every value in markup is numeric or passes esc().
+// Hex lives only in the palettes below; markup colors are var(--name, dark fallback), other values numeric or esc()'d.
 
-const L = { card: '#111113', card2: '#17171A', line: '#26262B', faint: '#34343A', ink: '#F3F2EF', muted: '#8C8C93', acc: '#FF5A3C', acc2: '#FF8A70',
-  good: '#62D69A', warn: '#F5B14C', lamp: '#45211C', font: "Geist, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif" }
+// Two palettes, one per app mode. The markup names CSS variables; each drawing's <style> sets them, dark by
+// default and light under prefers-color-scheme: light. Each var() falls back to the dark value if the style is dropped.
+const DARK = { card: '#111113', card2: '#17171A', line: '#26262B', faint: '#34343A', ink: '#F3F2EF', muted: '#8C8C93', acc: '#FF5A3C', acc2: '#FF8A70',
+  good: '#62D69A', warn: '#F5B14C', lamp: '#45211C' }
+const LIGHT: typeof DARK = { card: '#FFFFFF', card2: '#F6F4F0', line: '#E2DED7', faint: '#DCD7CF', ink: '#1A1917', muted: '#66635E', acc: '#E5472C', acc2: '#B83A22',
+  good: '#1B7A48', warn: '#B3700F', lamp: '#FFE3D9' }
+const vars = (p: typeof DARK) => Object.entries(p).map(([k, v]) => `--${k}:${v}`).join(';')
+const MODES = `<style>svg{${vars(DARK)}}@media (prefers-color-scheme: light){svg{${vars(LIGHT)}}}</style>`
+const L = { ...Object.fromEntries((Object.keys(DARK) as (keyof typeof DARK)[]).map(k => [k, `var(--${k}, ${DARK[k]})`])) as Record<keyof typeof DARK, string>,
+  font: "Geist, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif" }
 
 function short(n: number): string {
   if (n < 1000) return String(n)
@@ -1125,7 +1133,7 @@ export type Drawing = { source: string; alt: string }
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;').replace(/"/g, '&quot;')
 
 const svg = (w: number, h: number, body: string, defs = '') =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${defs ? `<defs>${defs}</defs>` : ''}${body}</svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${MODES}${defs ?`<defs>${defs}</defs>` : ''}${body}</svg>`
 const text = (x: number, y: number, size: number, fill: string, s: string, more = '') =>
   `<text x="${x}" y="${y}" font-family="${L.font}" font-size="${size}" fill="${fill}" ${more}>${s}</text>`
 const eyebrowAt = (x: number, y: number, s: string, more = '') => text(x, y, 9, L.muted, esc(s), `letter-spacing="1.8" ${more}`)

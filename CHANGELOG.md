@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.103] ... 2026-12-02
+
+### Changed
+- **socialcrawl-superengine v0.4.3** ... on Claude Code Desktop in light mode, the SocialCrawl band's dial and
+the pane's cards, headings, chips and endpoint rows now switch to light colors; dark mode and the terminal look
+the same as before. The band above the prompt now sits correctly beside other plugins' bands on current Claude
+Code, and keeps working on older versions.
+
 ## [0.1.102] ... 2026-11-20
 
 ### Fixed

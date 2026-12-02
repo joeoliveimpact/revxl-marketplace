@@ -1,5 +1,10 @@
 # Changelog — socialcrawl-superengine
 
+## 0.4.3 - 2026-12-02
+
+- **Light mode.** On Claude Code Desktop, the SocialCrawl band's dial and the pane's cards, headings, chips and endpoint rows now switch to light colors when the app is in light mode. Dark mode looks the same as before. The terminal is unchanged.
+- **The band works with the latest Claude Code.** The SocialCrawl band above the prompt now sits correctly beside other plugins' bands on current Claude Code, and keeps working on older versions.
+
 ## 0.4.2 - 2026-11-12
 
 Every hand-written credit price in the skills and references now matches the price list (costs.json): about 180 quotes that were lower than the real maximum are corrected, and a new check stops a too-low price from shipping again.
