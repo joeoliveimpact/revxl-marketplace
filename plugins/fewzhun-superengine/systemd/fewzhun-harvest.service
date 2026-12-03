@@ -1,0 +1,39 @@
+# Installed by bin/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@, @NODE@ and @CLAUDE_HOME@ (the claude.run_as home).
+[Unit]
+Description=fewzhun nightly harvest: draft notes into staging for approval
+After=network-online.target
+Wants=network-online.target
+OnFailure=fewzhun-alert@harvest.service
+
+[Service]
+Type=oneshot
+# Root reads the sources; the model runs as claude.run_as (claude_guard.py drops to it for that one call).
+User=root
+Environment=FEWZHUN_CONFIG=@CONF@
+# No Node preload (a --require in NODE_OPTIONS runs code inside fewzhun before any check).
+Environment=NODE_OPTIONS=
+Environment=NODE_PATH=
+# The harvest runs the core gates and the optional Jev shadow through bin/fewzhun.mjs with this node.
+Environment=FEWZHUN_NODE=@NODE@
+WorkingDirectory=@ROOT@
+ExecStart=/usr/bin/python3 -E -s @CODE_ROOT@/app/py/harvest.py run
+# Up to 1 h waiting for the guard + claude.max_run_minutes of model time.
+TimeoutStartSec=2h
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=2G
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+ProtectSystem=strict
+# A sqlite source in WAL mode, or a notify command that writes files, needs its directory added here with
+# a drop-in (systemctl edit fewzhun-harvest). See config/CONFIG.md. approvals/: with signed approvals the
+# night's drafts go to the signer as cards (fewzhun approvals send), which keeps its open requests there.
+ReadWritePaths=@ROOT@/staging -@ROOT@/approved @ROOT@/status @ROOT@/approvals @CLAUDE_HOME@
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes

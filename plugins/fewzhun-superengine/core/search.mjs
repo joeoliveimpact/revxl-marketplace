@@ -1,0 +1,217 @@
+// search.mjs: the one search pipeline for the CLI and the server, ported from the desktop plugin's
+// search.mjs and the server's brain-server.mjs:
+//   engine hits -> per-spoke show rule -> recency rerank -> reader allow-list -> cited lines.
+// Every hit is re-read from the vault and re-checked here, so a stale index never shows a note
+// that has since become hidden. AGENTS.md / README.md are never notes; curated spokes never return
+// a draft, a superseded note or a note with no status. Spokes merge by reciprocal rank (k=60),
+// never by raw score. Several queries (a question and its rephrasings) go to the engine together,
+// which merges them by reciprocal rank too. Relevance floor: a hit whose meaning score (the engine's
+// semantic cosine) is below cfg.search.floor is dropped, so an unrelated question finds nothing; a hit
+// with no meaning score (keyword or title only) is kept. A rule version the owner retired (a Reject of
+// its text in force, listed by the rules run in <work>/status/retired.json) is not in force, so a curated
+// spoke hides it like a draft. tags (canonical term ids): only notes whose frontmatter tags hold every
+// one of them. With config search.walk on (off by default, not measured), a walk over the spoke's graph
+// (core/walk.mjs) fills the last two places: search keeps 1 to limit-2, the walk's best two follow,
+// re-checked like any hit; no graph leaves the answer exactly as it was. Node 20+, standard library only.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { inFolders, isPrivatePath, isVisible, normalize, notANote, noteDate, parseNote, recency, stripPrivate } from './notes.mjs';
+import { engineSearch, workDir } from './engine.mjs';
+import { TERM_ID_RX } from './terms.mjs';
+import { graphFile, readGraph, walk } from './walk.mjs';
+
+export const MAX_LIMIT = 20;
+export const MAX_QUERY = 500;
+export const MAX_QUERIES = 5;
+// Calibrated 12.01.26 on the pinned engine's local model (references/shared-format.md "Search floor").
+export const DEFAULT_FLOOR = 0.82;
+const MAX_WINDOW = 4096;
+const RRF_K = 60;
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // code-unit order: the same on every OS and locale
+const tagsOf = (fm) => (Array.isArray(fm.tags) ? fm.tags : String(fm.tags ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean);
+// Written by the rules run (core/rules.mjs): { v, retired: [{ id, sha }] }.
+export const retiredFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'status', 'retired.json');
+function readRetired(cfg, env) {
+  try { return new Set(JSON.parse(fs.readFileSync(retiredFile(cfg, { env }), 'utf8')).retired.map((r) => `${r.id}\0${r.sha}`)); } catch { return new Set(); }
+}
+
+// ---------- tokens and cited lines (desktop util.mjs / search.mjs) ----------
+const STOP = new Set(('a an and are as at be but by for from has have how i if in into is it its of on or our so that the their them then there these they this to was we were what when where which who why will with you your do does did not no can could should would about after before than too very just also more most any all each').split(' '));
+export function tokens(s) {
+  return String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 1 && !STOP.has(t) && !/^\d+$/.test(t));
+}
+
+// The lines that hold the most query words (at most 6, about 1000 characters, never a cut line),
+// in file order, with their line numbers in the file. No line matches: the first line of the body.
+export function citeLines(text, queryTokens, { maxLines = 6, charCap = 1000 } = {}) {
+  const { body, bodyLine } = parseNote(text);
+  const q = new Set(queryTokens);
+  const lines = body.split(/\r?\n/).map((s, i) => ({ line: bodyLine + i, text: s.trim() })).filter((l) => l.text);
+  let picked = lines.map((l) => ({ ...l, hits: new Set(tokens(l.text).filter((x) => q.has(x))).size }))
+    .filter((l) => l.hits > 0).sort((a, b) => b.hits - a.hits || a.line - b.line).slice(0, maxLines);
+  if (!picked.length) picked = lines.slice(0, 1);
+  picked.sort((a, b) => a.line - b.line);
+  const out = []; let used = 0;
+  for (const l of picked) {
+    if (used + l.text.length > charCap) continue;
+    out.push({ line: l.line, text: l.text }); used += l.text.length + 1;
+  }
+  return out;
+}
+
+// ---------- who may see what ----------
+// A reader sees the spokes its readers entry lists plus the spokes that name it in their own
+// `readers`. No reader: every spoke in a local workspace; refused on a server.
+export function allowedSpokes(cfg, reader) {
+  const all = Object.keys(cfg.spokes || {});
+  if (reader == null || reader === '') {
+    if (cfg.mode === 'server') throw new Error('a reader is required on a server');
+    return all;
+  }
+  const r = cfg.readers && Object.hasOwn(cfg.readers, reader) ? cfg.readers[reader] : null;
+  return all.filter((s) => (r?.spokes || []).includes(s) || (cfg.spokes[s].readers || []).includes(reader));
+}
+
+// A vault-relative path that may name a note of this spoke, else null.
+function safeRel(rel) {
+  const r = String(rel ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
+  if (!r || r.includes('\0') || r.startsWith('/') || /^[A-Za-z]:/.test(r) || !/\.md$/i.test(r) || notANote(r)) return null;
+  return r.split('/').some((s) => s === '..' || s === '' || s.startsWith('.')) ? null : r;
+}
+
+// ---------- the pipeline ----------
+// engine(spoke, query, { limit, mode }) -> hits [{ path, score, ... }] (or a promise of them).
+// Default: the pinned engine's CLI over the spoke's mirror. The server passes its long-lived workers.
+export function createSearch(cfg, { engine, today, env } = {}) {
+  const ask = engine || ((spoke, q, o) => engineSearch(cfg, spoke, q, { ...o, env }));
+  const day = () => today || new Date().toISOString().slice(0, 10);
+  const floor = cfg.search?.floor === undefined ? DEFAULT_FLOOR : cfg.search.floor; // null = no floor
+  const below = (h) => floor !== null && typeof h.scores?.semantic === 'number' && h.scores.semantic < floor;
+  let retired = new Set(); // read again at each search and read
+
+  // The note behind rel, if it is in this spoke, inside the vault (symlinks resolved) and shown.
+  function load(rel, spoke) {
+    const sp = cfg.spokes[spoke];
+    const r = safeRel(rel);
+    if (!r || !inFolders(r, sp.folders) || isPrivatePath(r)) return null;
+    let real; let root;
+    try { real = fs.realpathSync(path.join(cfg.vault, r)); root = fs.realpathSync(cfg.vault); } catch { return null; }
+    if (!real.startsWith(root + path.sep)) return null;
+    let raw;
+    try { if (!fs.statSync(real).isFile()) return null; raw = fs.readFileSync(real, 'utf8'); } catch { return null; }
+    const text = stripPrivate(raw);
+    const note = parseNote(text);
+    if (!isVisible(note.fm, sp.policy)) return null;
+    const fm = note.fm;
+    const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    if (sp.policy === 'curated' && retired.size && retired.has(`${str(fm.id)}\0${crypto.createHash('sha256').update(normalize(raw)).digest('hex')}`)) return null;
+    return { rel: r, text, fm, id: str(fm.id) || path.posix.basename(r).replace(/\.md$/i, ''), title: str(fm.title), type: str(fm.type), status: str(fm.status) };
+  }
+
+  // One spoke: engine hits -> shown notes -> faded score -> best first (ties: path order).
+  // Filters can eat the engine's window, so a short answer from a full window asks again 4x wider.
+  async function searchSpoke(spoke, q, limit, mode, qt, tags = []) {
+    let want = Math.max(limit * 4, 24);
+    for (;;) {
+      const raw = await ask(spoke, q, { limit: want, mode });
+      if (!Array.isArray(raw)) throw new Error('engine returned something that is not a hit list');
+      const seen = new Set(); const out = [];
+      for (const h of raw) {
+        if (!h || typeof h.path !== 'string' || below(h)) continue;
+        const n = load(h.path, spoke);
+        if (!n || seen.has(n.rel) || (tags.length && !tags.every((t) => tagsOf(n.fm).includes(t)))) continue;
+        seen.add(n.rel);
+        const score = typeof h.score === 'number' && Number.isFinite(h.score) ? h.score : 0;
+        out.push(hitOf(spoke, n, score, h.title, qt));
+      }
+      if (out.length >= limit || (raw.engineCount ?? raw.length) < want || want >= MAX_WINDOW) {
+        return out.sort((a, b) => b.final_score - a.final_score || cmp(a.path, b.path)).slice(0, limit);
+      }
+      want = Math.min(want * 4, MAX_WINDOW);
+    }
+  }
+
+  // A shown note as a hit (faded score, cited lines).
+  function hitOf(spoke, n, score, engineTitle, qt) {
+    const sp = cfg.spokes[spoke];
+    const rc = recency(n.fm, { spokeDecay: sp.decay, spokePolicy: sp.policy, today: day() });
+    return { spoke, id: n.id, path: n.rel, title: n.title || (typeof engineTitle === 'string' && engineTitle) || n.id, type: n.type, status: n.status,
+      date: noteDate(n.fm), score, weight: rc.weight, final_score: score * rc.weight, stale: rc.stale, lines: citeLines(n.text, qt) };
+  }
+
+  // The walk's notes for these hits, best first, each re-checked through load() (and the tags):
+  // { found: [hit], why: { spoke: reason } }; a spoke with no graph adds nothing.
+  function walked(hits, want, qt, tags) {
+    const found = []; const why = {};
+    for (const spoke of want) {
+      const w = walk(readGraph(graphFile(cfg, spoke)), hits.filter((h) => h.spoke === spoke).map((h) => h.path));
+      if (w.reason === 'no_graph') continue;
+      why[spoke] = w.reason;
+      for (const p of w.paths) {
+        const n = load(p.path, spoke);
+        if (n && !(tags.length && !tags.every((t) => tagsOf(n.fm).includes(t)))) found.push({ ...hitOf(spoke, n, 0, null, qt), walk: { score: p.score, depth: p.depth } });
+      }
+    }
+    found.sort((a, b) => b.walk.score - a.walk.score || a.walk.depth - b.walk.depth || cmp(a.path, b.path));
+    return { found, why };
+  }
+
+  // query: one string, or a list of up to MAX_QUERIES (the question and its rephrasings). tags: term ids.
+  // -> { ok, hits, spokes, failed?, walk?, text } or { ok: false, code: 'bad_query'|'not_allowed', error, allowed }.
+  async function search(query, { spokes, reader, limit = 6, mode = 'hybrid', tags = [] } = {}) {
+    const qs = [...new Set((Array.isArray(query) ? query : [query]).map((x) => String(x ?? '').trim()))];
+    const bad = qs.length > MAX_QUERIES ? `at most ${MAX_QUERIES} queries at once` : qs.map((q) => (!q ? 'a query is required' : q.length > MAX_QUERY ? `the query is longer than ${MAX_QUERY} characters`
+      : q.startsWith('-') ? 'a query may not start with "-"' : null)).find(Boolean);
+    if (bad) return { ok: false, code: 'bad_query', error: bad };
+    const badTag = (Array.isArray(tags) ? tags : [tags]).find((t) => !TERM_ID_RX.test(String(t)));
+    if (badTag !== undefined) return { ok: false, code: 'bad_query', error: `not a term id: '${badTag}' (tags are canonical term ids: lowercase letters, digits, - and _)` };
+    tags = (Array.isArray(tags) ? tags : [tags]).map(String);
+    const q = qs.length > 1 ? qs : qs[0];
+    let allowed;
+    try { allowed = allowedSpokes(cfg, reader); } catch (e) { return { ok: false, code: 'not_allowed', error: e.message, allowed: [] }; }
+    const want = Array.isArray(spokes) && spokes.length ? spokes.map(String) : allowed;
+    const denied = want.find((s) => !allowed.includes(s));
+    if (denied || !want.length) return { ok: false, code: 'not_allowed', error: `spoke not allowed: ${denied || '(none allowed)'}`, allowed };
+    const n = Math.min(Math.max(1, Math.floor(Number(limit)) || 6), MAX_LIMIT);
+    retired = readRetired(cfg, env);
+    const qt = [...new Set(qs.flatMap(tokens))];
+    const settled = await Promise.allSettled(want.map((s) => searchSpoke(s, q, n, mode, qt, tags)));
+    const failed = {};
+    settled.forEach((r, i) => { if (r.status === 'rejected') failed[want[i]] = r.reason?.message || String(r.reason); });
+    // Reciprocal rank fusion; ties go to request order, then path. A note two spokes share shows once.
+    const all = [];
+    settled.forEach((r, si) => (r.status === 'fulfilled' ? r.value : []).forEach((h, i) => all.push({ h, rrf: 1 / (RRF_K + i + 1), si })));
+    all.sort((a, b) => b.rrf - a.rrf || a.si - b.si || cmp(a.h.path, b.h.path));
+    const seen = new Set(); let hits = [];
+    for (const { h } of all) { if (hits.length < n && !seen.has(h.path)) { seen.add(h.path); hits.push(h); } }
+    let walkWhy = null;
+    if (cfg.search?.walk === true && n > 2 && hits.length) {
+      const w = walked(hits, want.filter((s) => !failed[s]), qt, tags);
+      if (Object.keys(w.why).length) walkWhy = w.why;
+      const extra = w.found.filter((h) => !seen.has(h.path)).slice(0, 2);
+      if (extra.length) hits = [...hits.slice(0, n - 2), ...extra, ...hits.slice(n - 2)].slice(0, n);
+    }
+    const res = { ok: Object.keys(failed).length < want.length, hits, spokes: want, ...(walkWhy ? { walk: walkWhy } : {}), text: render(hits) };
+    return Object.keys(failed).length ? { ...res, failed } : res;
+  }
+
+  // One note by its vault-relative path, if a spoke this reader may see shows it. Missing and not
+  // allowed get the same answer, so a hidden note's existence never leaks.
+  function read(rel, { reader, spoke } = {}) {
+    let allowed = [];
+    try { allowed = allowedSpokes(cfg, reader); } catch { /* no reader on a server: nothing */ }
+    retired = readRetired(cfg, env);
+    for (const s of spoke ? allowed.filter((x) => x === spoke) : allowed) {
+      const n = load(rel, s);
+      if (n) return { ok: true, spoke: s, id: n.id, path: n.rel, title: n.title || n.id, type: n.type, status: n.status, date: noteDate(n.fm), text: n.text };
+    }
+    return { ok: false, error: 'no such note' };
+  }
+
+  return { search, read };
+}
+
+export const render = (hits) => (hits.length
+  ? hits.map((h) => [`[${h.id}] ${h.title} (${h.spoke}: ${h.path})`, ...h.lines.map((l) => `  L${l.line} ${l.text}`)].join('\n')).join('\n\n')
+  : 'Nothing in the brain matches that.');

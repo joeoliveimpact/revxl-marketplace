@@ -1,0 +1,367 @@
+// importer.mjs: adopt an existing brain folder (and rule registries) into a spoke. DRY RUN unless
+// apply: true. Each path is a folder inside the spoke (notes are adopted where they are) or a JSON
+// rule registry: an object keyed by rule id ({ "R1": {...} }) or an array of objects with an id field.
+// Per note, the report says: new id or kept id, type guess, the status it gets, dedup hits by id, scan
+// hits and what the note check would block at promote; cloud-only, private and generated notes are
+// skipped and named. Apply:
+//   - every adopted note gets an explicit status and a valid id (existing valid ids are kept; an
+//     invalid one moves to aliases); a missing title comes from the first heading or the file name;
+//   - foreign fields are mapped: `topic` -> tags when it names a term of the vocabulary (else it is
+//     listed as a tag candidate); `enforce: false` -> status draft, so it needs an approval;
+//   - curated spoke: status draft (the approval queue) unless the id is in the vouched list, then
+//     status active, with the vouching person's name (vouchedBy, required). The vouched notes go on
+//     ONE vouch item (approvals openOwnerItem, kind vouch: every id and version) that a person approves
+//     once: through the signer (signed approvals), or in the chat's question box (a local workspace,
+//     where the answer records each note as approved by import:vouched); until then they are not in
+//     force (result .vouch). A note already approved at its current version stays.
+// On a server the notes are adopted in the agent's own clone (harvest.promote.repo, or opts.repo): the
+// tree promote reads, never the read-only copy in <root>/vault.
+//     Log spoke: status active (draft, conflict and superseded notes keep theirs). Queued notes get the
+//     fields the note check needs at promote, where missing (aliases, sot_policy, applies_to, sources
+//     import:<id>@<date>, source_date, last_verified, confidence);
+//   - dedup by id: a second note with an id already used elsewhere is skipped, not changed;
+//   - a registry becomes type: rule notes (one per entry) with every entry field kept in frontmatter
+//     and the registry key in `key` (default rule_id), so the rules generator rebuilds the registry
+//     (the report suggests that output). Notes marked as generated are skipped in favour of a registry
+//     in the same run. An entry already imported (a note in the spoke with that key) is skipped;
+//   - an undo snapshot is written before any file changes (undoImport puts back the exact bytes);
+//   - Jev, in shadow: draftType per adopted note whose type is only the default guess (a type from the
+//     note's field, its folder, a registry or the content mapping is fixed and sends nothing), logged
+//     next to the importer's own answer. draftSpoke is never asked: the spoke is the --spoke flag.
+//   - tags: canonical term ids only; a tag that is not a term moves to tag_candidates (kept, never dropped);
+//   - a CONTENT spoke (profile content; v1 content notes) maps: id = the `topic` slug (the old id joins
+//     aliases); sources youtube:<video id>@<source_date> (from video_url or a yt-<id> id); last_verified =
+//     captured_at; type distill (a note with distill_ratio) or source, never summary; wiki_articles ->
+//     related. Every other v1 field is kept as written;
+//   - build: true (the CLI's default): the queued notes of a curated spoke go on ONE build approval (the
+//     plan and a sample are shown; every id and version is bound by the item's manifest): through the
+//     signer (signed approvals) or the chat's question box (local). Asked one by one instead: rules,
+//     notes that replace or conflict with another, and notes with a scan or Jev flag or a note check
+//     problem (draft.mjs buildSplit). A note changed after the approval is not covered.
+// Fields whose values parseNote cannot give back exactly (top-level numbers, nulls) are listed as lossy.
+// Node 20+, standard library only.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { POLICIES, inFolders, isPrivatePath, listNotes, noteDate, parseDate, parseNote, removeField, renderFrontmatter, setField, writeFileAtomic } from './notes.mjs';
+import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, folderFor, refRx, typesOf } from './schema.mjs';
+import { threats } from './scan.mjs';
+import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
+import { canonicalTags } from './terms.mjs';
+import { decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, ownerItems } from './approvals.mjs';
+import { ARCHIVE_DIR, todayIn, undoPromote } from './promote.mjs';
+import { APPLIES_TO, buildSplit, openBuild } from './draft.mjs';
+import { decide, logNormal } from './decide.mjs';
+import { workDir } from './engine.mjs';
+
+const OWN = ['id', 'type', 'status', 'tags', 'aliases', 'supersedes', 'superseded_by'];
+const STRICT = ['rule', 'decision', 'person', 'fact', 'process'];
+const KEY_RX = /^[A-Za-z0-9_-]+$/;
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const low = (v) => String(v ?? '').trim().toLowerCase();
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const asList = (v) => (Array.isArray(v) ? v.map(String) : v == null || v === '' ? [] : String(v).split(',').map((x) => x.trim()).filter(Boolean));
+const flagged = (fm) => [fm.pii, fm.private, fm.sensitive].some((v) => v === true || v === 'true');
+const relOf = (vault, abs) => path.relative(vault, abs).split(path.sep).join('/');
+
+// The vouched list: a JSON array of ids, or one id per line (# starts a comment).
+export function readVouched(file) {
+  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  let ids;
+  try { const j = JSON.parse(text); ids = Array.isArray(j) ? j.map(String) : null; } catch { ids = null; }
+  if (!ids) ids = text.split(/\r?\n/).map((l) => l.replace(/#.*/, '').trim()).filter(Boolean);
+  return { ids: new Set(ids), sha: sha256(text) };
+}
+
+// A registry file -> [{ key, fields }] or throws.
+export function readRegistry(file) {
+  let j;
+  try { j = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { throw new Error(`${file}: not valid JSON (${e.message})`); }
+  if (Array.isArray(j) && j.length && j.every((e) => isObj(e) && (typeof e.id === 'string' || typeof e.id === 'number'))) {
+    return j.map(({ id, ...fields }) => ({ key: String(id), fields }));
+  }
+  if (isObj(j) && Object.keys(j).length && Object.values(j).every(isObj)) return Object.entries(j).map(([key, fields]) => ({ key, fields }));
+  throw new Error(`${file}: not a rule registry (an object of rule id -> fields, or a list of objects with an id field)`);
+}
+
+function typeGuess(fm, rel, types) {
+  if (types.includes(low(fm.type))) return { type: low(fm.type), from: 'field' };
+  const segs = rel.split('/').slice(0, -1).map((s) => low(s).replace(/^[\d\s._-]+/, ''));
+  for (const t of types) {
+    const names = [t, `${t}s`, low(DEFAULT_FOLDERS[t] || '').replace(/^[\d\s._-]+/, '')].filter(Boolean);
+    if (segs.some((s) => names.includes(s))) return { type: t, from: 'folder' };
+  }
+  return { type: types.includes('note') ? 'note' : types[0], from: 'default' };
+}
+const titleOf = (fm, body, rel) => String(fm.title ?? '').trim() || (/^#\s+(.+)$/m.exec(body)?.[1] || '').trim() || path.posix.basename(rel).replace(/\.md$/i, '');
+const generatedMark = (fm, text) => ['generated', 'generated_by', 'generated_from'].some((k) => fm[k] !== undefined && fm[k] !== false && fm[k] !== 'false')
+  || /GENERATED/.test(text.slice(0, 600));
+const lossyOf = (fields) => Object.entries(fields).filter(([, v]) => typeof v === 'number' || v === null).map(([k, v]) => `${k} (${v === null ? 'null is dropped' : 'a number comes back as text'})`);
+
+// opts: { paths: [folder | registry.json, ...], spoke, policy, vouched (file), vouchedBy, apply, key
+// (default rule_id), terms (approved vocabulary), today, jev, env, home, platform, cloudOnly, build }.
+// -> { ok, mode, report: [...], registries: [...], counts, snapshot?, suggested_outputs, vouch?, build? } or { ok: false, refused }.
+export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vouchedBy, apply = false, key = 'rule_id', terms = [], today, jev = {}, repo, build = false, ...opts } = {}) {
+  const refused = (why) => ({ ok: false, refused: why });
+  const sp = cfg.spokes?.[spoke];
+  if (!sp) return refused(`no spoke called "${spoke}": create it first (fewzhun spoke create ${spoke || '<name>'} --folders <folder> --policy ${policy || 'curated'})`);
+  if (!POLICIES.includes(policy)) return refused('--policy must be curated or log (it confirms how the notes will be treated)');
+  if (sp.policy !== policy) return refused(`spoke ${spoke} is a ${sp.policy} spoke, not ${policy}; change it with spoke set, or pass --policy ${sp.policy}`);
+  if (!KEY_RX.test(key)) return refused(`key "${key}" is not a frontmatter field name`);
+  if (!paths.length) return refused('name the folder to adopt (and any rule registry .json)');
+  let vouch = { ids: new Set(), sha: null };
+  if (vouched) {
+    if (!(typeof vouchedBy === 'string' && vouchedBy.trim())) return refused('--vouched needs --vouched-by <the name of the person who vouched for these notes>');
+    try { vouch = readVouched(vouched); } catch (e) { return refused(`the vouched list cannot be read (${e.code || e.message})`); }
+  }
+  const vault = path.resolve(repo || notesRoot(cfg));
+  if (cfg.mode === 'server' && vault === path.resolve(cfg.vault)) return refused(`${vault} is the server's read-only copy of the vault; import into the agent's own clone (harvest.promote.repo, or --repo)`);
+  const folders = []; const registries = [];
+  for (const p of paths) {
+    const abs = path.resolve(cfg.workspace || process.cwd(), p);
+    const st = fs.statSync(abs, { throwIfNoEntry: false });
+    if (st?.isFile() && /\.json$/i.test(abs)) {
+      try { registries.push({ file: abs, entries: readRegistry(abs) }); } catch (e) { return refused(e.message); }
+      continue;
+    }
+    if (!st?.isDirectory()) return refused(`${p} is not a folder or a .json rule registry`);
+    const rel = relOf(vault, abs);
+    if (rel.startsWith('..') || path.isAbsolute(rel)) return refused(`${p} is outside the vault (${vault}); notes are adopted where they are`);
+    const whole = sp.folders.some((f) => !String(f).replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, ''));
+    if (rel === '' ? !whole : !inFolders(rel, sp.folders)) return refused(`${p} is not inside spoke ${spoke}'s folders (${sp.folders.join(', ')}); add it with spoke set ${spoke} --folders ...`);
+    folders.push(rel);
+  }
+  const day = today || todayIn(cfg);
+  const types = typesOf(cfg);
+  const schema = { types, applies_to: cfg.harvest?.schema?.applies_to || APPLIES_TO };
+  const gates = { knownHosts: cfg.harvest?.known_hosts || ['github.com'], secretPatterns: cfg.harvest?.secret_patterns || [] };
+  // Every id in use, with where: the dedup map.
+  const where = new Map();
+  const allFolders = [...new Set([...Object.values(cfg.spokes).flatMap((s) => s.folders), ARCHIVE_DIR])];
+  const known = new Map(); // rel -> text, for every note under a spoke folder
+  for (const rel of listNotes(vault, allFolders, opts)) {
+    let text;
+    try { text = fs.readFileSync(path.join(vault, rel), 'utf8'); } catch { continue; }
+    known.set(rel, text);
+    const id = String(parseNote(text).fm.id ?? '').trim();
+    if (id) where.set(id, [...(where.get(id) || []), rel]);
+  }
+  const taken = new Set(where.keys());
+  const report = []; const changes = []; const vouchedRows = []; const shadowWork = []; const queued = [];
+  const sotFor = (t) => cfg.harvest?.schema?.sot_policy?.[t] || (STRICT.includes(t) ? 'strict' : 'blended');
+  // The status a note gets, and why. fm = its frontmatter now; ids = the ids it may be vouched under.
+  const statusFor = (fm, text, id, ids) => {
+    const st = low(fm.status);
+    if (st === 'superseded' || st === 'conflict' || !['', 'null', '~'].includes(low(fm.superseded_by))) return { status: st === 'conflict' ? 'conflict' : 'superseded', approval: 'not shown' };
+    if (fm.enforce === false || low(fm.enforce) === 'false') return { status: 'draft', approval: 'queue (enforce: false)' };
+    if (policy === 'log') return st === 'draft' ? { status: 'draft', approval: 'queue' } : { status: 'active', approval: 'not needed (log spoke)' };
+    if (st === 'active' && latestDecision(id, noteSha(text), cfg, opts)?.decision === 'approve') return { status: 'active', approval: 'already approved' };
+    if (ids.some((x) => vouch.ids.has(x))) return { status: 'active', approval: 'vouched' };
+    return { status: 'draft', approval: 'queue' };
+  };
+  // Adds the fields the note check needs at promote, where missing (queued notes only).
+  const fillForPromote = (text, fm, id, type) => {
+    const defaults = { aliases: [], sot_policy: sotFor(type), applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: noteDate(fm) || day, last_verified: day, confidence: 'medium', tags: [] };
+    for (const [k, v] of Object.entries(defaults)) if (!(k in fm)) text = setField(text, k, v);
+    return text;
+  };
+  const topicTags = (fm, text) => {
+    const topics = asList(fm.topic);
+    if (!topics.length) return { text, candidates: [] };
+    const { tags, unknown } = canonicalTags(topics, terms);
+    const have = asList(fm.tags);
+    const add = tags.filter((t) => !have.includes(t));
+    return { text: add.length ? setField(text, 'tags', [...have, ...add]) : text, candidates: unknown };
+  };
+
+  // A content spoke's v1 notes: the topic slug as id, a youtube source ref, captured_at as last_verified,
+  // distill or source as type, wiki_articles as related.
+  const content = sp.profile === 'content';
+  const topicId = (fm) => (content && String(fm.topic ?? '').trim() ? slug(String(fm.topic)) : null);
+  const fromTopic = (id, base) => id === base || (/-\d+$/.test(id) && base.startsWith(id.replace(/-\d+$/, '')));
+  const contentFields = (text, fm, id, mapped) => {
+    let out = text;
+    const video = /[?&]v=([A-Za-z0-9_-]{6,})/.exec(String(fm.video_url ?? ''))?.[1] || /^yt-([A-Za-z0-9_-]{6,})$/.exec(String(fm.id ?? '').trim())?.[1];
+    const date = parseDate(fm.source_date) ? String(fm.source_date).slice(0, 10) : parseDate(fm.captured_at) ? String(fm.captured_at).slice(0, 10) : day;
+    if (!('sources' in fm) && video) { out = setField(out, 'sources', [`youtube:${video}@${date}`]); mapped.sources = `youtube:${video}@${date}`; }
+    if (!('last_verified' in fm) && parseDate(fm.captured_at)) { out = setField(out, 'last_verified', String(fm.captured_at).slice(0, 10)); mapped.last_verified = 'captured_at'; }
+    const wiki = asList(fm.wiki_articles);
+    if (wiki.length) {
+      const have = asList(fm.related);
+      out = removeField(setField(out, 'related', [...have, ...wiki.filter((w) => !have.includes(w))]), 'wiki_articles');
+      mapped.wiki_articles = 'related';
+    }
+    return out;
+  };
+
+  // ---------- folders ----------
+  const regKeys = new Set();
+  for (const [rel, text] of known) { const v = parseNote(text).fm[key]; if (v !== undefined && v !== '' && inFolders(rel, sp.folders)) regKeys.add(String(v)); }
+  const listed = new Set(); const skipped = { cloud_only: [], private: [] };
+  for (const f of folders) {
+    const rels = listNotes(vault, [f], opts);
+    skipped.cloud_only.push(...rels.cloudOnly);
+    for (const rel of rels) {
+      if (listed.has(rel)) continue;
+      listed.add(rel);
+      const text = known.get(rel) ?? (() => { try { return fs.readFileSync(path.join(vault, rel), 'utf8'); } catch { return null; } })();
+      if (text === null) { report.push({ path: rel, action: 'skip', reason: 'cannot be read' }); continue; }
+      const note = parseNote(text);
+      const fm = note.fm;
+      if (isPrivatePath(rel) || flagged(fm)) { skipped.private.push(rel); report.push({ path: rel, action: 'skip', reason: 'private (left as it is, never read further)' }); continue; }
+      if (/^\s*(<!--\s*)?GENERATED by Fewzhun/.test(note.body)) { report.push({ path: rel, action: 'skip', reason: 'a file Fewzhun generated' }); continue; }
+      if (registries.length && generatedMark(fm, text)) { report.push({ path: rel, action: 'skip', reason: 'marked as generated from a registry; the registry in this run is imported instead' }); continue; }
+      let id = String(fm.id ?? '').trim();
+      const base = topicId(fm);
+      const kept = isValidId(id) && (!base || fromTopic(id, base));
+      if (kept && (where.get(id) || []).length > 1 && where.get(id)[0] !== rel) {
+        report.push({ path: rel, action: 'skip', id, reason: `dedup: id ${id} is already used by ${where.get(id).filter((r) => r !== rel).join(', ')}`, dedup: where.get(id).filter((r) => r !== rel) });
+        continue;
+      }
+      let out = text;
+      const mapped = {};
+      if (!kept) {
+        id = base ? uniqueId(base, taken) : idFromTitle(titleOf(fm, note.body, rel), taken);
+        taken.add(id);
+        out = setField(out, 'id', id);
+        if (String(fm.id ?? '').trim()) { out = setField(out, 'aliases', [...asList(fm.aliases), String(fm.id).trim()]); mapped.id = `${fm.id} -> aliases`; }
+      }
+      const { type, from } = content ? (CONTENT_TYPES.includes(low(fm.type)) ? { type: low(fm.type), from: 'field' } : { type: fm.distill_ratio !== undefined ? 'distill' : 'source', from: 'content' })
+        : typeGuess(fm, rel, types);
+      if (low(fm.type) !== type) {
+        out = setField(out, 'type', type);
+        if (String(fm.type ?? '').trim()) { out = setField(out, 'original_type', String(fm.type).trim()); mapped.type = `${fm.type} -> ${type} (kept as original_type)`; }
+      }
+      if (!String(fm.title ?? '').trim()) out = setField(out, 'title', titleOf(fm, note.body, rel));
+      const tt = content ? { text: out, candidates: [] } : topicTags(fm, out);
+      out = tt.text;
+      if (fm.topic !== undefined) mapped.topic = content ? 'id' : tt.candidates.length ? `tag candidates: ${tt.candidates.join(', ')}` : 'tags';
+      // tags = term ids only: the rest of what the note had moves to tag_candidates.
+      const tagged = canonicalTags(asList(parseNote(out).fm.tags), terms);
+      if (tagged.unknown.length) {
+        const cands = [...new Set([...asList(fm.tag_candidates), ...tagged.unknown, ...tt.candidates])];
+        out = setField(setField(out, 'tags', tagged.tags), 'tag_candidates', cands);
+        mapped.tags = `${tagged.unknown.length} not a term -> tag_candidates`;
+      }
+      if (content) out = contentFields(out, fm, id, mapped);
+      const s = statusFor(fm, text, id, [id, String(fm.id ?? '').trim()].filter(Boolean));
+      if (fm.enforce !== undefined) mapped.enforce = `status ${s.status}`;
+      if (low(fm.status) !== s.status || typeof fm.status !== 'string') out = setField(out, 'status', s.status);
+      if (s.status === 'draft') out = fillForPromote(out, parseNote(out).fm, id, type);
+      const blocks = s.status === 'draft' ? checkNote(out, id, { refs: refRx(null), status: 'draft', schema }) : [];
+      const entry = { path: rel, action: out === text ? 'unchanged' : 'adopt', id, id_kept: kept, type, type_from: from, status_before: fm.status ?? null, status: s.status,
+        approval: s.approval, mapped, tag_candidates: tt.candidates, scan: threats(out, gates), would_block_at_promote: blocks };
+      report.push(entry);
+      if (out !== text) changes.push({ rel, before: Buffer.from(text, 'utf8'), after: out });
+      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(out), spoke });
+      if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(out), spoke, path: rel, text: out, entry });
+      // Jev sees the note only when its type is a guess (no field, folder or content mapping fixed it).
+      if (out !== text && from === 'default') shadowWork.push({ id, title: titleOf(parseNote(out).fm, note.body, rel), body: note.body, type });
+    }
+  }
+
+  // ---------- registries ----------
+  const suggested = [];
+  for (const reg of registries) {
+    const names = new Set();
+    for (const { key: k, fields } of reg.entries) {
+      const label = `${path.basename(reg.file)}#${k}`;
+      const bad = Object.keys(fields).filter((f) => OWN.includes(f) || !KEY_RX.test(f));
+      if (bad.length) { report.push({ path: label, action: 'skip', reason: `field(s) ${bad.join(', ')} collide with Fewzhun's own fields or are not frontmatter names; rename them in the registry first` }); continue; }
+      if (fields[key] !== undefined && String(fields[key]) !== k) { report.push({ path: label, action: 'skip', reason: `its ${key} (${fields[key]}) differs from its registry key (${k})` }); continue; }
+      if (regKeys.has(k)) { report.push({ path: label, action: 'skip', reason: `already imported: a note in spoke ${spoke} has ${key}: ${k}` }); continue; }
+      regKeys.add(k);
+      Object.keys(fields).forEach((f) => names.add(f));
+      const title = String(fields.title ?? '').trim() || k;
+      const base = slug(`${k}`);
+      const id = idFromTitle(isValidId(base) ? base : title, taken);
+      taken.add(id);
+      const keep = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null));
+      const s = statusFor({}, '', id, [id, k]);
+      const fmFields = { id, type: 'rule', title, status: s.status, [key]: k, ...keep };
+      if (s.status === 'draft') Object.assign(fmFields, { aliases: [], sot_policy: 'strict', applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: day, last_verified: day, confidence: 'medium', tags: [], ...keep });
+      const bodyText = ['text', 'rule', 'description', 'statement', 'summary', 'verbatim_quote'].map((f) => fields[f]).find((v) => typeof v === 'string' && v.trim()) || title;
+      const text = `${renderFrontmatter(fmFields)}${bodyText.trim()}\n`;
+      const byType = [folderFor('rule', cfg), `${id}.md`].filter(Boolean).join('/');
+      const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');
+      const rel = inFolders(byType, sp.folders) ? byType : [first, `${id}.md`].filter(Boolean).join('/');
+      if (fs.existsSync(path.join(vault, rel))) { report.push({ path: label, action: 'skip', id, reason: `${rel} already exists; never overwritten` }); continue; }
+      const blocks = s.status === 'draft' ? checkNote(text, id, { refs: refRx(null), status: 'draft', schema }) : [];
+      report.push({ path: label, action: 'create', file: rel, id, id_kept: false, type: 'rule', type_from: 'registry', status_before: null, status: s.status, approval: s.approval,
+        mapped: { [key]: k }, tag_candidates: [], lossy: lossyOf(fields), scan: threats(text, gates), would_block_at_promote: blocks });
+      changes.push({ rel, before: null, after: text });
+      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(text), spoke });
+      if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(text), spoke, path: rel, text, entry: report[report.length - 1] });
+    }
+    const inWs = relOf(cfg.workspace || vault, reg.file);
+    suggested.push({ kind: 'json', path: cfg.mode === 'local' && !inWs.startsWith('..') ? inWs : reg.file, key, fields: [...names].filter((f) => f !== key), header: 'none' });
+  }
+  for (const rel of skipped.cloud_only) report.push({ path: rel, action: 'skip', reason: 'cloud-only: not on this computer, never opened; make it available offline and run again' });
+  const count = (fn) => report.filter(fn).length;
+  const counts = { adopt: count((r) => r.action === 'adopt'), create: count((r) => r.action === 'create'), unchanged: count((r) => r.action === 'unchanged'), skipped: count((r) => r.action === 'skip'),
+    queued: count((r) => r.status === 'draft' && r.action !== 'skip'), vouched: vouchedRows.length, scan_hits: count((r) => r.scan?.length), would_block: count((r) => r.would_block_at_promote?.length), build: 0 };
+  // The one build approval (dry run: what it would hold). Jev flags come from the shadow run (apply only).
+  // A version already decided, or already on an open build, is not put on another.
+  if (build) {
+    const decisions = decisionIndex(cfg, opts);
+    const onBuild = new Set(ownerItems(cfg, opts).filter((it) => it.kind === 'build').flatMap((it) => it.notes.map((n) => `${n.id} ${n.sha}`)));
+    queued.splice(0, queued.length, ...queued.filter((q) => !latestDecision(q.id, q.sha, cfg, { ...opts, decisions }) && !onBuild.has(`${q.id} ${q.sha}`)));
+  }
+  const split = build ? buildSplit(cfg, queued.map(({ entry, ...q }) => q)) : null;
+  if (split) { counts.build = split.build.length; for (const a of split.asked) { const e = queued.find((q) => q.id === a.id)?.entry; if (e) e.asked = a.why; } }
+  if (!apply) return { ok: true, mode: 'dry run', report, counts, suggested_outputs: suggested };
+
+  // ---------- apply: snapshot first, then the files ----------
+  const snapshot = path.join(workDir(cfg, opts), 'import-undo', `${new Date().toISOString().replace(/[:.]/g, '-')}-${sha256(changes.map((c) => c.rel).join('\0')).slice(0, 8)}`);
+  if (changes.length) {
+    const manifest = { v: 1, repo: vault, kind: 'import', spoke, files: [] };
+    for (const c of changes) {
+      if (c.before) writeFileAtomic(path.join(snapshot, 'objects', sha256(c.before)), c.before);
+      manifest.files.push({ path: c.rel, before: c.before ? sha256(c.before) : null, after: sha256(Buffer.from(c.after, 'utf8')) });
+    }
+    writeFileAtomic(path.join(snapshot, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    const done = [];
+    try {
+      for (const c of changes) {
+        const abs = path.join(vault, c.rel);
+        if (c.before) {
+          const cur = fs.readFileSync(abs);
+          if (!cur.equals(c.before)) throw new Error(`${c.rel} changed while import ran`);
+          writeFileAtomic(abs, c.after);
+        } else {
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, c.after, { flag: 'wx' });
+        }
+        done.push(c);
+      }
+    } catch (e) {
+      for (const c of done.reverse()) { const abs = path.join(vault, c.rel); if (c.before) writeFileAtomic(abs, c.before); else fs.rmSync(abs, { force: true }); }
+      return { ok: false, mode: 'applied', report, counts, refused: `${e.message}; every file is back as it was` };
+    }
+  }
+  // The vouched notes count only once a person approves the one list: at the signer (signed), or in the
+  // chat's question box (a local workspace; the hook records the rows then). Nobody types it.
+  let vouchItem = null;
+  if (vouchedRows.length) vouchItem = openOwnerItem(cfg, { kind: 'vouch', by: vouchedBy.trim(), list_sha: vouch.sha, notes: vouchedRows }, opts);
+  const jevFlags = new Map(); // a Jev answer that may act (decide: acted) and differs from the importer's
+  // Only draftType, only on a guessed type: the spoke is the --spoke flag, so draftSpoke is never asked here.
+  for (const w of shadowWork) {
+    const r = await decide('draftType', { title: w.title, body: w.body }, { cfg, jev: { ...opts, ...jev } });
+    if (r.id) logNormal(r.id, w.type, { cfg, jev: { ...opts, ...jev } });
+    if (r.acted && r.jev?.answer !== w.type) jevFlags.set(w.id, `Jev reads it as type ${r.jev.answer}, not ${w.type}`);
+  }
+  let buildItem = null;
+  if (build) {
+    const s2 = buildSplit(cfg, queued.map(({ entry, ...q }) => q), jevFlags);
+    counts.build = s2.build.length;
+    for (const a of s2.asked) { const e = queued.find((q) => q.id === a.id)?.entry; if (e) e.asked = a.why; }
+    const plan = `import of ${folders.length + registries.length} path(s) into spoke ${spoke} (curated): ${s2.build.length} note(s) on this one approval; ${s2.asked.length} asked one by one (rules, conflicts, scan or Jev flags, note check problems)`;
+    if (s2.build.length) buildItem = openBuild(cfg, { spoke, plan, notes: s2.build }, opts);
+  }
+  return { ok: true, mode: 'applied', report, counts, snapshot: changes.length ? snapshot : null, suggested_outputs: suggested, vouch: vouchItem, build: buildItem };
+}
+
+// Puts back the exact bytes an import changed (new notes are removed). A file changed again since is
+// refused unless force: true. The vouched rows stay in the approvals log (it is append-only); they bind
+// to versions that no longer exist after an undo.
+export const undoImport = (snapshotDir, { force = false, roots } = {}) => undoPromote(snapshotDir, { force, roots });
