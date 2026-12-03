@@ -9,7 +9,7 @@ import path from 'node:path';
 import { PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { workDir } from '../../core/engine.mjs';
-import { READ_ONLY_TOOLS, expandHome, guardCheck } from '../../hooks/guard.mjs';
+import { READ_ONLY_TOOLS, expandHome, guardCheck, protectedSet } from '../../hooks/guard.mjs';
 
 // A local install: <tmp>/shop/.claude/revxl/fewzhun.json, data in <tmp>/data, home <tmp>/home (never the
 // real home: no ~/Library, no ~/.claude); extra = more config.
@@ -114,6 +114,11 @@ test('guard: protects the bridge taps and sent files, the plugin code, the rules
       ['Write', { file_path: 'n.json', content: '{}' }, { cwd: path.join(s.wd, 'approvals', 'pending') }],
       ['Edit', { file_path: '../state/verify.json', old_string: 'failed', new_string: 'verified' }, { cwd: path.join(s.wd, 'approvals', 'pending') }],
     ]) assert.ok(s.g(tool, input, o), `${tool} ${JSON.stringify(input)}`);
+    // A drive-less path (/srv/bot/...) is protected on the call's drive, the one its own paths resolve on, even
+    // when this process runs on another drive (CI: the checkout on D:, the temp folders on C:).
+    const at = process.platform === 'win32' ? `${/^q/i.test(process.cwd()) ? 'R' : 'Q'}:\\w` : '/w';
+    assert.ok(protectedSet([{ approvals: { telegram: { sent_file: '/srv/bot/fz-sent.jsonl' } } }], { env: s.env, cwd: at }).real.files
+      .includes(fwd(path.resolve(at, '/srv/bot/fz-sent.jsonl')).toLowerCase()), 'sent_file on the call\'s drive');
     for (const t of READ_ONLY_TOOLS) assert.equal(s.g(t, { file_path: path.join(s.wd, 'approvals', 'approvals.jsonl'), path: s.wd }), null, t);
     assert.equal(s.g('Write', { file_path: path.join(s.ws, '70-Tips', 'brake.md'), content: 'Check the wear indicator first.' }), null);
     assert.equal(s.g('PowerShell', { command: 'Get-ChildItem notes' }), null);

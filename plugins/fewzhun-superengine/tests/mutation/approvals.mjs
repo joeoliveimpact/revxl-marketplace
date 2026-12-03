@@ -224,7 +224,7 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', 'if (s) return reason(`it reads a Fewzhun token file', 'if (false) return reason(`it reads a Fewzhun token file']],
     expect: [T.corpusDeny] },
   { name: 'guard: token files not protected at all (cat, grep -r, a glob, handed to the CLI)',
-    edits: [['hooks/guard.mjs', 'for (const f of [a.signing?.token_file, a.github?.token_file, a.telegram?.token_file]) if (f) secret(path.resolve(c.workspace || \'/\', f));', 'void 0;']],
+    edits: [['hooks/guard.mjs', 'for (const f of [a.signing?.token_file, a.github?.token_file, a.telegram?.token_file]) if (f) secret(path.resolve(cwd, c.workspace || \'/\', f));', 'void 0;']],
     expect: [T.corpusDeny, T.home] },
   { name: 'guard: generated rule files not protected',
     edits: [['hooks/guard.mjs', '    for (const f of out.files) outFile(f);\n', ''],

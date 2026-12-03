@@ -237,9 +237,9 @@ export function findInstalls({ cwd = process.cwd(), env = process.env, serverFil
 }
 
 // What a config's rule outputs write: { files, prefixes: [folder of fewzhun-*.md files] }.
-function outputsOf(c) {
+function outputsOf(c, cwd) {
   const files = []; const prefixes = [];
-  const at = (p) => path.resolve(c.workspace || c.vault || c.root || '/', p);
+  const at = (p) => path.resolve(cwd, c.workspace || c.vault || c.root || '/', p);
   for (const sp of Object.values(isObj(c.spokes) ? c.spokes : {})) {
     for (const o of Array.isArray(sp?.outputs) ? sp.outputs : []) {
       if (o?.kind === 'claude-rules' && typeof o.dir === 'string' && o.dir) prefixes.push(at(o.dir));
@@ -250,16 +250,17 @@ function outputsOf(c) {
 }
 
 // -> the protected set: { dirs, files, prefixes, secrets, cfgFiles (write-protected), and the text
-// needles for each }. extra = more folders to protect whole (this user's local <data>/workspaces).
-export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extra = [], strict = false, brokenFiles = [] } = {}) {
+// needles for each }. extra = more folders to protect whole (this user's local <data>/workspaces). cwd = the
+// call's folder: a drive-less path (/srv/bot/x) resolves on its drive, as the call's own paths do.
+export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extra = [], strict = false, brokenFiles = [], cwd = process.cwd() } = {}) {
   const s = { dirs: [], files: [], outFiles: [], prefixes: [], secrets: [], cfgFiles: [], needles: new Set(), absNeedles: new Set(), outNeedles: new Set(), prefixNeedles: new Set(), secretNeedles: new Set(),
     cfgNeedles: new Set([LOCAL_REL]), names: new Set(), weak: new Set(WEAK), roots: [plugin] };
-  const needle = (set, p, n) => { for (const f of forms(path.resolve(p))) { set.add(f); if (set !== s.secretNeedles) s.absNeedles.add(f); } if (n) set.add(tail(p, n)); };
-  const dir = (p, n = 2) => { if (!p) return; s.dirs.push(path.resolve(p)); needle(s.needles, p, n); };
-  const file = (p, n = 2) => { if (!p) return; s.files.push(path.resolve(p)); needle(s.needles, p, n); };
+  const needle = (set, p, n) => { for (const f of forms(path.resolve(cwd, p))) { set.add(f); if (set !== s.secretNeedles) s.absNeedles.add(f); } if (n) set.add(tail(p, n)); };
+  const dir = (p, n = 2) => { if (!p) return; s.dirs.push(path.resolve(cwd, p)); needle(s.needles, p, n); };
+  const file = (p, n = 2) => { if (!p) return; s.files.push(path.resolve(cwd, p)); needle(s.needles, p, n); };
   // A generated rule file: agents read it, so it may be read; only writes are refused.
-  const outFile = (p) => { if (!p) return; s.outFiles.push(path.resolve(p)); needle(s.outNeedles, p, 2); };
-  const secret = (p) => { if (!p) return; s.secrets.push(path.resolve(p)); needle(s.secretNeedles, p, 2); };
+  const outFile = (p) => { if (!p) return; s.outFiles.push(path.resolve(cwd, p)); needle(s.outNeedles, p, 2); };
+  const secret = (p) => { if (!p) return; s.secrets.push(path.resolve(cwd, p)); needle(s.secretNeedles, p, 2); };
   for (const d of extra) dir(d);
   for (const c of configs) {
     let w = null;
@@ -269,8 +270,8 @@ export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extr
     if (c.mode === 'local') { try { dir(path.join(dataDir({ env }), 'workspaces')); } catch { /* synced */ } if (w) s.weak.add(lower(path.basename(w))); }
     const a = isObj(c.approvals) ? c.approvals : {};
     for (const f of [a.telegram?.taps_file, a.telegram?.sent_file, c.harvest?.taps_file]) if (f) { file(f); s.names.add(base(f)); }
-    for (const f of [a.signing?.token_file, a.github?.token_file, a.telegram?.token_file]) if (f) secret(path.resolve(c.workspace || '/', f));
-    const out = outputsOf(c);
+    for (const f of [a.signing?.token_file, a.github?.token_file, a.telegram?.token_file]) if (f) secret(path.resolve(cwd, c.workspace || '/', f));
+    const out = outputsOf(c, cwd);
     for (const f of out.files) outFile(f);
     for (const p of out.prefixes) { s.prefixes.push(path.resolve(p)); for (const f of forms(path.join(p, 'fewzhun-'))) s.prefixNeedles.add(f); s.prefixNeedles.add(`${tail(p, 2)}/fewzhun-`); }
     try { for (const f of Object.keys(JSON.parse(fs.readFileSync(path.join(w, 'rules', 'manifest.json'), 'utf8')).files || {})) outFile(f); } catch { /* no manifest yet */ }
@@ -331,7 +332,7 @@ export function segments(cmd) {
   return out;
 }
 
-const samePath = (a, b, cwd) => forms(path.resolve(cwd, a)).includes(npath(path.resolve(b))) || forms(b).includes(npath(a));
+const samePath = (a, b, cwd) => forms(path.resolve(cwd, a)).includes(npath(path.resolve(cwd, b))) || forms(b).includes(npath(a));
 // Node: bare, a system install, an nvm install in a home folder, the Windows installer's, this Node, or
 // the pinned Node a server's installer put in <code_root>/node (nodes holds those code roots' paths too).
 const NODE_RX = /^(?:\/usr\/(?:local\/)?bin|\/opt\/homebrew\/bin|(?:\/root|\/home\/[^/]+|\/users\/[^/]+|[a-z]:\/users\/[^/]+)\/\.nvm\/versions\/node\/v[\d.]+\/bin|(?:[a-z]:|\/[a-z]|\/mnt\/[a-z])\/program files\/nodejs)\/node(?:\.exe)?$/;
@@ -883,7 +884,7 @@ export function guardCheck(input, opts = {}) {
     const configs = [...found.configs, ...found.broken.filter((b) => !npath(b.file).endsWith(`/${LOCAL_REL}`)).map((b) => ({ ...SERVER_DEFAULT, file: b.file }))];
     const strict = found.configs.some(unsigned);
     const plugin = opts.plugin || PLUGIN;
-    ps = protectedSet(configs, { env, plugin, extra: [...(local ? [local] : []), lookups], strict, brokenFiles: found.broken.map((b) => b.file) });
+    ps = protectedSet(configs, { env, plugin, extra: [...(local ? [local] : []), lookups], strict, brokenFiles: found.broken.map((b) => b.file), cwd });
     const nodes = [...(opts.nodes || [...NODES, process.execPath]), ...configs.filter((c) => c.mode === 'server' && c.code_root).map((c) => `${npath(c.code_root)}/node/`)];
     const ctx = { ...ps, strict, cwd, plugin, platform, short: opts.short || shortPath, nodes, home };
     const brokenWhy = (f) => { const b = found.broken.find((x) => npath(realish(path.resolve(x.file))) === npath(f)); return b ? `the Fewzhun config ${b.file} does not load (${b.error}); the owner fixes that file in their own editor (Claude may not change it)` : null; };
