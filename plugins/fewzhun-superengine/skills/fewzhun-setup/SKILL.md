@@ -34,7 +34,7 @@ description: >
 
 - **Nobody types a command.** Claude runs everything in the Bash tool. An owner-only setting is proposed and the owner approves it like a note. When the owner must do something by hand, give a click path.
 - Plain English first, then the term once: "spoke (one group of notes, like your repair tips)", "approval channel (where you say yes to a note)".
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs"`, run from the workspace folder. Add `--json` when you need to read a field. Exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup.
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"`, run from the workspace folder. Add `--json` when you need to read a field. Exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup.
 
 ## 1. Local or server?
 

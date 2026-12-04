@@ -2,6 +2,22 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.2.1 - 2026-12-04
+
+### Fixed
+- **The command-line scripts moved from `bin/` to `cli/`.** Claude Code puts an enabled plugin's `bin/` folder on
+  PATH, so `install.sh`, `done-test.sh`, `tokens.mjs`, `fewzhun.mjs` and `fewzhun-box.mjs` were on PATH in every
+  session. The skills now run `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"`, a server installs with
+  `sh cli/install.sh`, and the installer's `/usr/local/bin` wrappers and the systemd units point at
+  `<code_root>/app/cli/`; run the installer again on a server to move them. The guard protects `cli/` as it
+  protected `bin/`, allows the CLI only at its new path, and still treats a `bin/fewzhun` path as Fewzhun's CLI.
+- **No file named `claude` ships.** The graph job's guarded stand-in for `claude` is now `py/shim/claude-shim`;
+  the server installer installs it as `<code_root>/app/py/shim/claude` (root-owned, `0755`), the name graphify
+  calls. The graph job still never writes one.
+- **The engine's pinned `package.json` and `package-lock.json` moved to `engine/`.** `fewzhun engine` and the
+  server installer read them there. The pinned versions (obsidian-hybrid-search 0.12.7, better-sqlite3 12.11.1)
+  are the same.
+
 ## 0.2.0 - 2026-12-03
 
 Renamed from `fewzhun-box-superengine` (0.1.0 was never merged). One Fewzhun engine now runs in a

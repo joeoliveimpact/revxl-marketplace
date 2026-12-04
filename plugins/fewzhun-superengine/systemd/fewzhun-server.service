@@ -1,4 +1,4 @@
-# Installed by bin/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@, @NODE@, @LOG_DIR@ and @MEMORY_MAX@ (brain.json).
+# Installed by cli/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@, @NODE@, @LOG_DIR@ and @MEMORY_MAX@ (brain.json).
 [Unit]
 Description=fewzhun brain search service (obsidian-hybrid-search over @ROOT@/spokes)
 After=network-online.target docker.service

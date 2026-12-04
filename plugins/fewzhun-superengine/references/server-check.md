@@ -20,7 +20,7 @@ Also: `systemctl is-active fewzhun-server; systemctl list-timers 'fewzhun-*' --n
 
 Run with `run_in_background` if it is slow (it sends real searches), then read every line:
 
-`sudo -n env FBX_NODE=<node> sh <code_root>/app/bin/done-test.sh`
+`sudo -n env FBX_NODE=<node> sh <code_root>/app/cli/done-test.sh`
 
 Each line is PASS, FAIL or SKIP; the last line counts failures.
 

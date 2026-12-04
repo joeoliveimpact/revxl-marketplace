@@ -13,7 +13,7 @@ import { checkConfig, resolveBind } from '../../lib/config.mjs';
 test('tokens: add stores sha256 only, keeps on re-run, list shows the last 4, revoke removes', () => {
   const box = makeBox();
   try {
-    const run = (...a) => execFileSync(process.execPath, [path.join(PLUGIN, 'bin', 'tokens.mjs'), ...a], { env: box.env, encoding: 'utf8' });
+    const run = (...a) => execFileSync(process.execPath, [path.join(PLUGIN, 'cli', 'tokens.mjs'), ...a], { env: box.env, encoding: 'utf8' });
     const out1 = run('add', 'bot');
     const tok = fs.readFileSync(path.join(box.etc, 'tokens', 'bot'), 'utf8').trim();
     assert.match(tok, /^[0-9a-f]{64}$/);
@@ -40,7 +40,7 @@ test('tokens: the raw token goes in tokens_dir from brain.json, not next to it; 
   try {
     const own = path.join(box.tmp, 'secret-tokens');
     fs.writeFileSync(box.file, JSON.stringify({ ...box.cfg, tokens_dir: own }));
-    const run = (env, ...a) => execFileSync(process.execPath, [path.join(PLUGIN, 'bin', 'tokens.mjs'), ...a], { env, encoding: 'utf8' });
+    const run = (env, ...a) => execFileSync(process.execPath, [path.join(PLUGIN, 'cli', 'tokens.mjs'), ...a], { env, encoding: 'utf8' });
     assert.match(run(box.env, 'add', 'bot'), /created/);
     assert.ok(fs.existsSync(path.join(own, 'bot')) && !fs.existsSync(path.join(box.etc, 'tokens', 'bot')));
     const { tokens_dir, ...noDir } = box.cfg;

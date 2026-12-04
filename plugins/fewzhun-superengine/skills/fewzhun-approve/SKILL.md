@@ -36,7 +36,7 @@ description: >
 
 - **Nobody types a command.** Claude runs everything in the Bash tool; the person only answers cards.
 - Plain English first, then the term once: "approve (say yes to this exact version)", "promote (move approved notes in so they count)".
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (the approvals log and staged drafts are root-only). Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup.
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (the approvals log and staged drafts are root-only). Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup.
 - How decisions are kept, the channel shapes and the hook: `${CLAUDE_PLUGIN_ROOT}/references/approvals.md`.
 
 ## 1. What waits

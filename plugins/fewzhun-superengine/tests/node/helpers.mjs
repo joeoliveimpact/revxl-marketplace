@@ -44,7 +44,7 @@ export function makeBox(extra = {}) {
 }
 
 export function addToken(box, name) {
-  return execFileSync(process.execPath, [path.join(PLUGIN, 'bin', 'tokens.mjs'), 'add', name], { env: box.env, encoding: 'utf8' });
+  return execFileSync(process.execPath, [path.join(PLUGIN, 'cli', 'tokens.mjs'), 'add', name], { env: box.env, encoding: 'utf8' });
 }
 export const tokenOf = (box, name) => fs.readFileSync(path.join(box.etc, 'tokens', name), 'utf8').trim();
 

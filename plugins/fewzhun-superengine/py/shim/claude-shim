@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -EsB
-"""Installed root-owned; graph jobs never generate executable files."""
+"""Installed root-owned as py/shim/claude (the name graphify calls) by cli/install.sh; graph jobs never generate executable files."""
 import os, sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

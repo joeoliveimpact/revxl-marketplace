@@ -34,7 +34,7 @@ description: >
 
 - **Nobody types a command.** Claude runs everything in the Bash tool; the person only answers.
 - Plain English first, then the term once: "spoke (one group of notes)", "draft (a note waiting for a yes)".
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (the installed command). Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup.
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (the installed command). Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup.
 - No config yet (`<fz> spoke list` exits 3): run the fewzhun-setup skill first; it creates the first spoke and the approval channel.
 
 ## 1. Ask (one question at a time; skip what the request already says)

@@ -532,7 +532,7 @@ async function cmdImport({ pos, flags }) {
   const c = r.counts;
   lines.push(`${r.mode}: ${c.adopt} adopted, ${c.create} created from registries, ${c.unchanged} unchanged, ${c.skipped} skipped; ${c.queued} queued for approval, ${c.vouched} vouched; ${c.scan_hits} with scan hits, ${c.would_block} would be blocked at promote${flags['one-by-one'] ? '' : `; ${c.build} on one build approval`}`);
   for (const o of r.suggested_outputs || []) lines.push(`to rebuild the registry from the notes, add to spoke ${flags.spoke}'s outputs: ${JSON.stringify(o)}`);
-  if (r.snapshot) lines.push(`undo: node "${path.join(PLUGIN, 'bin', 'fewzhun.mjs')}" import --undo "${r.snapshot}"`);
+  if (r.snapshot) lines.push(`undo: node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs')}" import --undo "${r.snapshot}"`);
   if (r.mode === 'dry run') lines.push('Nothing was changed. Run again with --apply.');
   if (r.refused) lines.push(`failed: ${r.refused}`);
   let code = r.ok ? EXIT.ok : EXIT.blocked;
@@ -643,7 +643,7 @@ async function cmdJev({ pos, flags }) {
 function cmdEngine({ pos, flags }) {
   const cfg = cfgOrSetup();
   if (pos[0] === 'install') {
-    try { const r = installEngine(cfg, { lockDir: PLUGIN, ...opts }); return { code: EXIT.ok, data: r, text: `${r.reused ? 'already installed' : 'installed'}: obsidian-hybrid-search ${r.version} in ${r.dir}` }; } catch (e) { throw setup(e.message); }
+    try { const r = installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), ...opts }); return { code: EXIT.ok, data: r, text: `${r.reused ? 'already installed' : 'installed'}: obsidian-hybrid-search ${r.version} in ${r.dir}` }; } catch (e) { throw setup(e.message); }
   }
   if (pos[0] === 'reindex') {
     const spokes = flags.spoke ? [flags.spoke] : Object.keys(cfg.spokes);

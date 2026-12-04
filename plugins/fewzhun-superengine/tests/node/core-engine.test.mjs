@@ -135,7 +135,7 @@ test('installEngine: runs npm ci only when called, from the pinned lockfile, nev
     };
     // a synced data folder: refused before npm could run
     const synced = { ...dataEnv(path.join(data, 'OneDrive - Example', 'AppData')), OPENAI_API_KEY: 'sk-x' };
-    assert.throws(() => installEngine(cfg, { lockDir: PLUGIN, npmCli, runner, env: synced, home: path.join(data, 'OneDrive - Example') }), /synced folder/);
+    assert.throws(() => installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), npmCli, runner, env: synced, home: path.join(data, 'OneDrive - Example') }), /synced folder/);
     // a lockfile folder that does not pin the engine and the override: refused
     const bad = path.join(data, 'bad');
     fs.mkdirSync(bad);
@@ -145,7 +145,7 @@ test('installEngine: runs npm ci only when called, from the pinned lockfile, nev
     assert.throws(() => installEngine(cfg, { lockDir: bad, npmCli, runner, env, home: data }), /must pin obsidian-hybrid-search 0\.12\.7 with the better-sqlite3 12\.11\.1 override/);
     assert.throws(() => installEngine(cfg, { npmCli, runner, env, home: data }), /needs lockDir/);
     assert.equal(calls.length, 0, 'npm never ran');
-    const r = installEngine(cfg, { lockDir: PLUGIN, npmCli, runner, env, home: data });
+    const r = installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), npmCli, runner, env, home: data });
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].args, [npmCli, 'ci', '--omit=dev', '--no-audit', '--no-fund']);
     assert.equal(calls[0].cwd, engineDir(cfg, { env, home: data }));
@@ -155,7 +155,7 @@ test('installEngine: runs npm ci only when called, from the pinned lockfile, nev
     assert.ok(fs.existsSync(path.join(calls[0].cwd, 'package-lock.json')));
     assert.equal(JSON.parse(fs.readFileSync(path.join(calls[0].cwd, POINTER), 'utf8')).node, process.execPath);
     assert.equal(r.reused, false);
-    assert.equal(installEngine(cfg, { lockDir: PLUGIN, npmCli, runner, env, home: data }).reused, true);
+    assert.equal(installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), npmCli, runner, env, home: data }).reused, true);
     assert.equal(calls.length, 1, 'already installed: npm does not run again');
   } finally { fs.rmSync(data, { recursive: true, force: true }); fs.rmSync(ws, { recursive: true, force: true }); }
 });

@@ -31,7 +31,7 @@ description: >
 ## Ground rules
 
 - **Nobody types a command.** Claude runs each command in the Bash tool.
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs"` from the workspace folder. On a server: `fewzhun` (the installed command), which reads this user's reader token from `~/.config/revxl/fewzhun/token` and the address from `~/.config/revxl/fewzhun/url`; missing ones are the fewzhun-setup skill's job. Exit codes: 0 ok, 1 blocked (the `Brain: skipped` line says why), 2 input refused, 3 needs setup.
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. On a server: `fewzhun` (the installed command), which reads this user's reader token from `~/.config/revxl/fewzhun/token` and the address from `~/.config/revxl/fewzhun/url`; missing ones are the fewzhun-setup skill's job. Exit codes: 0 ok, 1 blocked (the `Brain: skipped` line says why), 2 input refused, 3 needs setup.
 - A bot calling over the web follows `${CLAUDE_PLUGIN_ROOT}/references/agent-wiring.md` instead.
 
 ## 1. Search (hybrid, on this machine, no tokens)

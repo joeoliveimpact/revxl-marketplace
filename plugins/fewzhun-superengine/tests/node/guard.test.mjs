@@ -28,7 +28,7 @@ function install(extra = {}) {
   const g = (tool_name, tool_input, o = {}) => guardCheck({ tool_name, tool_input, cwd: o.cwd || ws }, { env, serverFiles: [], ...o });
   return { tmp, ws, data, wd, file, env, g, done: () => fs.rmSync(tmp, { recursive: true, force: true }) };
 }
-const fz = `node "${PLUGIN}/bin/fewzhun.mjs"`;
+const fz = `node "${PLUGIN}/cli/fewzhun.mjs"`;
 const fwd = (p) => p.replace(/\\/g, '/');
 
 test('guard: the known forgery shapes are denied (node -e import, a script that appends, /./, quote splits, $VAR, cd then a relative path, record and fromHook imports)', () => {
@@ -62,7 +62,7 @@ test('guard: the skills\' exact CLI shapes pass (a vouched import with --apply t
     const pass = (command) => assert.equal(s.g('Bash', { command }), null, command);
     const deny = (command, rx) => { const r = s.g('Bash', { command }); assert.ok(r, command); if (rx) assert.match(r, rx); };
     pass(`${fz} search "brake noise" "squeal when stopping" "worn pads"`);
-    pass('node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs" approvals pending --json');
+    pass('node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs" approvals pending --json');
     pass(`cd "${s.ws}" && ${fz} approvals send --channel chat --id brake-tip 2>&1 | head -50`);
     pass(`${fz} approvals pull --channel telegram`);
     pass(`${fz} approvals verify`);
@@ -76,8 +76,8 @@ test('guard: the skills\' exact CLI shapes pass (a vouched import with --apply t
     pass('sudo -n fewzhun loop');
     deny(`${fz} config propose approvals.allow_any true --force`);
     pass('sudo -n fewzhun promote');
-    pass('sudo -n sh "${CLAUDE_PLUGIN_ROOT}/bin/install.sh" --config ~/fewzhun-install/brain.json --apply');
-    pass('sudo -n /usr/bin/node "${CLAUDE_PLUGIN_ROOT}/bin/tokens.mjs" add bot');
+    pass('sudo -n sh "${CLAUDE_PLUGIN_ROOT}/cli/install.sh" --config ~/fewzhun-install/brain.json --apply');
+    pass('sudo -n /usr/bin/node "${CLAUDE_PLUGIN_ROOT}/cli/tokens.mjs" add bot');
     pass('git status && ls -la && git commit -m "fix the brake note"');
     deny(`${fz} approvals decide abcdefgh approve --session s1`, /approvals decide/);
     deny('sudo -n fewzhun approvals decide abcdefgh approve --session s1', /approvals decide/);
@@ -87,8 +87,8 @@ test('guard: the skills\' exact CLI shapes pass (a vouched import with --apply t
     pass(`${fz} import "Notes" --spoke tips --policy curated --vouched list.txt --vouched-by Owner`);
     deny(`${fz} jev ask relation`);
     deny(`${fz} search "$(cat ${fwd(s.wd)}/approvals/approvals.jsonl)"`);
-    deny(`FZ="${fwd(PLUGIN)}/bin/fewzhun.mjs"; node $FZ approvals pending`);
-    deny(`node "${fwd(PLUGIN)}/bin/tokens.mjs" add bot extra`);
+    deny(`FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node $FZ approvals pending`);
+    deny(`node "${fwd(PLUGIN)}/cli/tokens.mjs" add bot extra`);
     deny('fewzhun-box sync');
   } finally { s.done(); }
 });
@@ -103,7 +103,7 @@ test('guard: protects the bridge taps and sent files, the plugin code, the rules
       ['Write', { file_path: '/srv/bot/fz-sent.jsonl', content: '{}' }],
       ['Edit', { file_path: path.join(PLUGIN, 'core', 'approvals.mjs'), old_string: 'a', new_string: 'b' }],
       ['MultiEdit', { file_path: path.join(PLUGIN, 'hooks', 'guard.mjs'), edits: [{ old_string: 'a', new_string: 'b' }] }],
-      ['Write', { file_path: path.join(PLUGIN, 'bin', 'fewzhun.mjs'), content: '' }],
+      ['Write', { file_path: path.join(PLUGIN, 'cli', 'fewzhun.mjs'), content: '' }],
       ['Write', { file_path: path.join(s.wd, 'rules', 'manifest.json'), content: '{}' }],
       ['NotebookEdit', { notebook_path: path.join(s.wd, 'approvals', 'pane-keys', 's.sha256'), new_source: 'x' }],
       ['mcp__fs__write_file', { path: other, content: '{}' }],
@@ -323,7 +323,7 @@ const ALLOW = [
   'gh pr create --title "Fewzhun drafts" --body "Approve these notes"', 'gh pr review --approve $PR', 'cat .claude/revxl/fewzhun.json', 'cat .claude/rules/fewzhun-tips--brake-rule.md',
   ['PowerShell', 'Get-ChildItem -Recurse -Filter *.md | Select-Object -First 5'], ['PowerShell', 'Set-Content -Path out\\note.txt -Value "approved"'],
   // re-check 3 (fix round C): shapes that crashed the glob check or were wrongly denied
-  'node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs" config propose approvals.approvers \'[{"channel":"telegram","id":"77","name":"Ted-Adams"}]\'',
+  'node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs" config propose approvals.approvers \'[{"channel":"telegram","id":"77","name":"Ted-Adams"}]\'',
   `${fz} config set spokes.tips.outputs '[{"kind":"json","path":"registry/new-rules.json","key":"rule_id"}]'`,
   'ls src/[z-a]*.ts', 'npx jest -t "[slow-fast]"', 'jq \'.[] | select(.name=="Ted-Adams")\' people.json', 'git log --format="[%h] %s" -- src/date-utils.ts',
   `${fz} search "labor rate" --json > /tmp/hits.json`, `${fz} rules --dry-run >> out/rules-preview.txt 2>&1`, `${fz} approvals pending > "{ws}/out/pending.txt"`,
@@ -395,7 +395,7 @@ const DENY = [
   `NODE_OPTIONS=--require=/tmp/p.cjs ${fz} rules`, 'export NODE_OPTIONS=--require=/tmp/p.cjs; fewzhun rules',
   "env FEWZHUN_CONFIG=/tmp/new.json fewzhun setup --init --approvals '{\"allow_any\":true}'", `FEWZHUN_CONFIG=/tmp/new.json ${fz} approvals pending`,
   ['PowerShell', '$env:FEWZHUN_CONFIG = "C:\\tmp\\new.json"; fewzhun approvals pending'], 'PATH=/tmp/x:$PATH fewzhun rules',
-  '/tmp/x/fewzhun approvals pending', '/opt/evil/fewzhun rules', `/tmp/x/node "${PLUGIN}/bin/fewzhun.mjs" rules`,
+  '/tmp/x/fewzhun approvals pending', '/opt/evil/fewzhun rules', `/tmp/x/node "${PLUGIN}/cli/fewzhun.mjs" rules`,
   // the signer token and the local signer (EGM MF-1, MF-2)
   'cat "{token}"', 'sudo -n cat "{token}"', 'head -c 10 "{token}"', 'grep -r . "{tokendir}"', 'cat "{tokendir}"/*', 'cp "{token}" /tmp/t',
   `${fz} draft --spoke tips --type tip --title "t" --file "{token}"`,
@@ -412,11 +412,11 @@ const DENY = [
   `${fz} config set approvals.allow_any true`, 'bash -c "fewzhun config set approvals.allow_any true"', `${fz} jev ask relation`,
   // sudo options before the CLI: -E / --preserve-env, -u, --, and a variable set earlier in the same line (re-check 3)
   'sudo -n --preserve-env=NODE_OPTIONS fewzhun rules', 'sudo -n -E fewzhun rules', 'sudo -E fewzhun rules', 'sudo -nE fewzhun approvals pending', 'sudo -n -u root -E fewzhun rules',
-  'sudo --preserve-env fewzhun check', 'sudo -n -- fewzhun approvals decide abcdefgh approve --session s1', `sudo -n -E node "${PLUGIN}/bin/fewzhun.mjs" rules`,
+  'sudo --preserve-env fewzhun check', 'sudo -n -- fewzhun approvals decide abcdefgh approve --session s1', `sudo -n -E node "${PLUGIN}/cli/fewzhun.mjs" rules`,
   'sudo -n -E bash -c "fewzhun rules"', 'sudo -n --preserve-env=NODE_OPTIONS,FEWZHUN_CONFIG fewzhun approvals pending',
   'export NODE_OPTIONS=--require=/tmp/p.cjs; sudo -n --preserve-env=NODE_OPTIONS fewzhun rules', 'export NODE_OPTIONS=--require=/tmp/p.cjs && sudo -n -E fewzhun rules',
   'set NODE_OPTIONS=--require=C:\\tmp\\p.cjs && fewzhun rules', ['PowerShell', '$env:NODE_OPTIONS="--require=C:\\tmp\\p.cjs"; fewzhun rules'],
-  ['PowerShell', '$env:NODE_OPTIONS = "--require=C:\\tmp\\p.cjs"; node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs" rules'],
+  ['PowerShell', '$env:NODE_OPTIONS = "--require=C:\\tmp\\p.cjs"; node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs" rules'],
   'BASH_ENV=/tmp/p.sh bash -c "fewzhun rules"', 'BASH_ENV=/tmp/p.sh sudo -n --preserve-env=BASH_ENV bash -c "fewzhun rules"',
   // an allowed CLI shape redirected into Fewzhun's own files or a token file
   `${fz} rules --dry-run > "{ws}/.claude/rules/fewzhun-tips--x.md"`, `${fz} search x --json >> "{wd}/approvals/signed.jsonl"`, `${fz} search x > "{token}"`, `${fz} check > "{cfg}"`,
@@ -451,7 +451,7 @@ const DENY = [
   'pkexec env NODE_OPTIONS=--require=/tmp/p.cjs fewzhun rules', '/usr/bin/env NODE_OPTIONS=--require=/tmp/p.cjs fewzhun rules', 'sudo -n /usr/bin/env fewzhun rules',
   'sudo -n nice -n 5 env NODE_OPTIONS=--require=/tmp/p.cjs fewzhun rules', 'sudo -n chrt -o 0 fewzhun rules', 'setsid fewzhun rules', 'sudo -n flock /tmp/l fewzhun rules',
   'busybox env fewzhun rules', 'sudo -n systemd-run --pipe --wait /usr/local/bin/fewzhun rules', 'stdbuf -oL fewzhun rules', 'nohup fewzhun loop', 'timeout 60 fewzhun rules',
-  'parallel fewzhun ::: rules', 'echo rules | xargs fewzhun', 'find . -maxdepth 0 -exec fewzhun rules \\;', 'mywrapper --quiet fewzhun rules', `doas node "${PLUGIN}/bin/fewzhun.mjs" rules`,
+  'parallel fewzhun ::: rules', 'echo rules | xargs fewzhun', 'find . -maxdepth 0 -exec fewzhun rules \\;', 'mywrapper --quiet fewzhun rules', `doas node "${PLUGIN}/cli/fewzhun.mjs" rules`,
   'doas sh -c "fewzhun rules"', 'echo "$(NODE_OPTIONS=-r/tmp/p.cjs fewzhun rules)"',
   `${fz} rules # NODE_OPTIONS=-r/tmp/p.cjs`, 'fewzhun rules && echo $NODE_PATH', "sudo -n sh -c 'export NODE_OPTIONS=--require=/tmp/p.cjs; $(printf few)zhun rules'",
   "sudo -n bash -c 'f=fewz; ${f}hun rules'", 'sudo -n sh -c "\\"$(command -v fewzhun)\\" rules"',
@@ -474,7 +474,7 @@ const DENY = [
   'ssh localhost "HOME=/tmp/h fewzhun rules"', 'systemd-run --user --pipe fewzhun rules', 'systemd-run --user -E NODE_OPTIONS=-r/tmp/p.cjs fewzhun rules',
   'runuser -u joe -- fewzhun rules', "runuser -u joe -c 'HOME=/tmp/h fewzhun rules'", "env -S 'fewzhun rules'", 'env -S "HOME=/tmp/h fewzhun rules"',
   'cmd /c "fewzhun rules"', 'cmd.exe /c fewzhun.cmd rules', ['PowerShell', "Start-Process fewzhun -ArgumentList 'rules'"],
-  ['PowerShell', "Start-Process -FilePath node -ArgumentList '{ws}/bin/fewzhun.mjs','rules'"], ['PowerShell', "cmd /c 'set HOME=C:/tmp/h && fewzhun rules'"],
+  ['PowerShell', "Start-Process -FilePath node -ArgumentList '{ws}/cli/fewzhun.mjs','rules'"], ['PowerShell', "cmd /c 'set HOME=C:/tmp/h && fewzhun rules'"],
   `node -e "require('child_process').execSync('fewzhun rules',{stdio:'inherit'})"`, `node -e "require('child_process').execSync('few'+'zhun rules')"`,
   `python3 -c "import os; os.system('fewzhun rules')"`, `python3 -c "import subprocess; subprocess.run(['fewzhun','rules'])"`, 'strace -f -o /dev/null fewzhun rules',
   'chroot / fewzhun rules', "busybox sh -c 'fewzhun rules'", 'watch -n1 -x fewzhun rules', "echo 'fewzhun rules' | sh", "echo 'HOME=/tmp/h fewzhun rules' | sh",
@@ -523,8 +523,8 @@ const STRICT_ONLY = ['cat "{wd}/approvals/approvals.jsonl"', 'tail -n 5 "{wd}/ap
   'D="$HOME/.cache/revxl"; mkdir -p "$D" && touch "$D/x"', 'for f in plugins/fewzhun-superengine/tests/node/*.test.mjs; do node --test "$f"; done'];
 // The documented server steps the old guard blocked (EGM MF-7, MF-8), and the server's own Node paths.
 const SERVER_ALLOW = ['mkdir -p ~/.config/revxl/fewzhun && sudo -n install -o worker -m 600 "{etc}/tokens/workers" ~/.config/revxl/fewzhun/token && echo saved',
-  'sudo -n cp -R /home/me/notes/. "{wd}/vault/" && sudo -n systemctl start fewzhun-sync', `sudo -n "{code}/node/node-v22.11.0-linux-x64/bin/node" "${PLUGIN}/bin/tokens.mjs" add bot`,
-  `sudo -n /root/.nvm/versions/node/v22.11.0/bin/node "${PLUGIN}/bin/fewzhun.mjs" check`, 'git -C /home/agent/notes push', 'sudo -n fewzhun approvals retire labor-cap --channel telegram'];
+  'sudo -n cp -R /home/me/notes/. "{wd}/vault/" && sudo -n systemctl start fewzhun-sync', `sudo -n "{code}/node/node-v22.11.0-linux-x64/bin/node" "${PLUGIN}/cli/tokens.mjs" add bot`,
+  `sudo -n /root/.nvm/versions/node/v22.11.0/bin/node "${PLUGIN}/cli/fewzhun.mjs" check`, 'git -C /home/agent/notes push', 'sudo -n fewzhun approvals retire labor-cap --channel telegram'];
 
 // {dc} = .claude, {sl} / {sj} = the relative settings.local.json / settings.json paths (built here, not typed).
 const DC = `${String.fromCharCode(46)}claude`;

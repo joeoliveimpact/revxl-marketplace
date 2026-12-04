@@ -3,7 +3,7 @@
 One schema serves both modes (`core/config.mjs` checks it: a wrong value in the keys it checks stops with the key named; `label.*`, `approvals.telegram` and the harvest sources are checked by the code that uses them, when it runs). The file must be plain JSON: no comments.
 
 - **Local workspace:** `<workspace>/.claude/revxl/fewzhun.json`. `fewzhun setup --init --approvals '<json>'` (or `fewzhun spoke create <name> --folders <folder> --init`) creates it; the fewzhun-setup skill fills in the rest through `fewzhun config set` (see "Who may change what"). Only the settings under "Both modes" apply.
-- **Server:** `/etc/fewzhun/brain.json` (owner root, group fbx, mode 0640). A server installed by 0.1.0 keeps `/etc/fewzhun-box/brain.json`, which is still read when the new file does not exist. Start from `brain.example.json`, replace every `<...>` placeholder, then run `sh bin/install.sh` (a dry run) and `sh bin/install.sh --apply`.
+- **Server:** `/etc/fewzhun/brain.json` (owner root, group fbx, mode 0640). A server installed by 0.1.0 keeps `/etc/fewzhun-box/brain.json`, which is still read when the new file does not exist. Start from `brain.example.json`, replace every `<...>` placeholder, then run `sh cli/install.sh` (a dry run) and `sh cli/install.sh --apply`.
 
 Found in this order: env `FEWZHUN_CONFIG` (the 0.1.0 `FEWZHUN_BOX_CONFIG` still works), `.claude/revxl/fewzhun.json` walking up from the current folder, `/etc/fewzhun/brain.json`, `/etc/fewzhun-box/brain.json`. The shapes the files and logs use are in `references/shared-format.md`.
 
@@ -64,10 +64,10 @@ Files made by the installer:
 | `timeout_ms` | `20000` | How long one spoke's search may take before that spoke reports failed. |
 
 Permissions set by the installer:
-- `<code_root>` is `root:root` mode `0755`; code files are readable and executables runnable by every user, with no write access for other users. `/usr/local/bin/fewzhun` is a root-owned `0755` wrapper that execs Node on `<code_root>/app/bin/fewzhun.mjs`; `/usr/local/bin/fewzhun-box` (the 0.1.0 name) forwards to the same CLI.
+- `<code_root>` is `root:root` mode `0755`; code files are readable and executables runnable by every user, with no write access for other users. `/usr/local/bin/fewzhun` is a root-owned `0755` wrapper that execs Node on `<code_root>/app/cli/fewzhun.mjs`; `/usr/local/bin/fewzhun-box` (the 0.1.0 name) forwards to the same CLI.
 - `<root>` is `root:fbx` mode `0750`. `spokes/`, each spoke and `vault/` are `fbx:fbx` mode `2770`; sync uses umask `007`, so copied notes are `0660`.
 - `graphs/`, its spoke directories and `status/` are `root:fbx` mode `0750`; published graphs, root-job JSON status and the default promoted ledger are `root:fbx` mode `0640`. The `fbx` server only reads these directories. Atomic writes refuse symlink targets and create exclusive, no-follow temporary files.
-- Graph work and cache directories are `/var/lib/fewzhun-box-graph/<spoke>`, `root:root` mode `0700`. The static `app/py/shim/claude` is installed `root:root` mode `0755`; the job never writes a shim.
+- Graph work and cache directories are `/var/lib/fewzhun-box-graph/<spoke>`, `root:root` mode `0700`. The plugin ships the shim as `py/shim/claude-shim` (no file named `claude`); the installer installs it as `app/py/shim/claude`, the name graphify calls, `root:root` mode `0755`; the job never writes a shim.
 - `/var/lib/fewzhun-box` is `root:fbx` mode `0750`; its `status/` and model cache are writable by `fbx`. Sync runs as `fbx` and writes `/var/lib/fewzhun-box/status/sync.json`, separate from root-job status. The CLI reads both locations; authenticated `/me` returns only job `ok` and timestamp summaries. `FEWZHUN_BOX_STATE_DIR` overrides `/var/lib/fewzhun-box` for isolated tests.
 
 Unrelated local users cannot read the install root. Readers use their Bearer token through the server. `/read` accepts files resolving inside the requested spoke only, including when a symlink points into `vault/`.
@@ -105,7 +105,7 @@ Which notes show up (sync copies only these, and the server checks again), by th
 
 ## Readers (who may read what)
 
-`readers` maps a reader name to its access. Each reader gets its own token (`node bin/tokens.mjs add <name>`; the installer does this for every reader listed).
+`readers` maps a reader name to its access. Each reader gets its own token (`node cli/tokens.mjs add <name>`; the installer does this for every reader listed).
 
 | Key | What it does |
 |-----|--------------|
@@ -114,7 +114,7 @@ Which notes show up (sync copies only these, and the server checks again), by th
 
 CLI `graph query|path|explain` also requires `view: true`. It fetches `/graph/<spoke>/graph.json` with the reader's Bearer token, runs graphify from `<code_root>/venv/bin/graphify` against a `0600` file in the system temporary directory, then deletes that file. It never reads `graphs/` directly. A worker outside `fbx` uses its own token and URL files; the CLI locates `code_root` from its installed app path when brain.json is unreadable.
 
-Changing a reader's spokes takes effect after `systemctl restart fewzhun-server` (the installer does it). Revoking a token (`node bin/tokens.mjs revoke <name>`) takes effect at once.
+Changing a reader's spokes takes effect after `systemctl restart fewzhun-server` (the installer does it). Revoking a token (`node cli/tokens.mjs revoke <name>`) takes effect at once.
 
 ## Load and memory
 
@@ -199,7 +199,7 @@ The harvest service runs with a read-only file system except its own folders. A 
 
 1. Collect, with no model: items on or after `cutoff`, newer than what the last night took from that source, and never fed before. Secrets, keys, emails, phone numbers, card and ID numbers, street addresses and long numbers are masked. One masked file goes to the model: `<root>/staging/YYYY-MM-DD/input.md`.
 2. The login guard, then one model run with no tools (see `claude`).
-3. Code sets `status: draft`, `confidence: 0.7` and the dates. Each draft must pass, in order: the threat scan (hidden characters, injection phrases, commands, requests to send or paste secrets, links to hosts not in `known_hosts`) and the secret-path gate (`.env` files, `.credentials.json`, ssh private keys, key files, `/etc/...key...`, `token/` and `tokens/` files, secret folders, plus `secret_patterns`). A hit **blocks** the draft: it is kept in `blocked/` with the line numbers, never staged, never redacted. Then the note check (fields, one `applies_to` from the schema, dates, `id` equals the file name, no masked text, no copied questions) and the source rules (every claim cites a source from tonight's input). A failure **drops** the draft. The scan, the gate and the note check are the core's, the same every Fewzhun write runs (`bin/fewzhun.mjs draft --check`, with the node the unit names in `FEWZHUN_NODE`).
+3. Code sets `status: draft`, `confidence: 0.7` and the dates. Each draft must pass, in order: the threat scan (hidden characters, injection phrases, commands, requests to send or paste secrets, links to hosts not in `known_hosts`) and the secret-path gate (`.env` files, `.credentials.json`, ssh private keys, key files, `/etc/...key...`, `token/` and `tokens/` files, secret folders, plus `secret_patterns`). A hit **blocks** the draft: it is kept in `blocked/` with the line numbers, never staged, never redacted. Then the note check (fields, one `applies_to` from the schema, dates, `id` equals the file name, no masked text, no copied questions) and the source rules (every claim cites a source from tonight's input). A failure **drops** the draft. The scan, the gate and the note check are the core's, the same every Fewzhun write runs (`cli/fewzhun.mjs draft --check`, with the node the unit names in `FEWZHUN_NODE`).
 4. Staging: `<root>/staging/YYYY-MM-DD/` (mode 0700) holds `NN-<id>.md` drafts, `blocked/`, `index.json` (every draft with its sha256), `card.md` and `reply.md`.
 5. The ledger (`<root>/staging/ledger.json`) records every item fed and what came of it. Any item in it is never fed again. A failed night writes nothing to the ledger and removes what it made (drafts `fewzhun draft` staged that night, numbered from 51, stay), so the next run picks everything up again. When Jev is set up, each fed item also gets one shadow `harvestWorth` judgment, logged next to whether it became a draft; it changes nothing.
 6. If `notify` is set, it gets the card (below). With signed approvals, every draft then goes to the signer as its own card (`fewzhun approvals send --channel telegram`; an open card is never sent twice). `<root>/status/harvest.json` records the night (`cards`: sent, skipped, problems).
@@ -261,7 +261,7 @@ What every model run looks like: `claude -p --model <model> --tools "" --strict-
 
 ## done_test: what the install check proves
 
-`bin/done-test.sh` (the installer runs it last) checks the real service with these. Paths are `<spoke>/<path in the spoke>`. A check whose setting is missing counts as a failure, except `container`.
+`cli/done-test.sh` (the installer runs it last) checks the real service with these. Paths are `<spoke>/<path in the spoke>`. A check whose setting is missing counts as a failure, except `container`.
 
 | Key | What it does |
 |-----|--------------|

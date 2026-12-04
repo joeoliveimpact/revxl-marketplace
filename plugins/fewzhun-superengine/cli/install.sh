@@ -1,8 +1,8 @@
 #!/bin/sh
 # install.sh: install or update the fewzhun server extras on this Linux server. Run as root; nobody needs to be at the screen.
-#   sh bin/install.sh                  dry run: print what --apply would do, change nothing
-#   sh bin/install.sh --apply          install or update (safe to re-run), then run the done-test
-#   sh bin/install.sh --config FILE    use FILE as /etc/fewzhun/brain.json when no config exists yet
+#   sh cli/install.sh                  dry run: print what --apply would do, change nothing
+#   sh cli/install.sh --apply          install or update (safe to re-run), then run the done-test
+#   sh cli/install.sh --config FILE    use FILE as /etc/fewzhun/brain.json when no config exists yet
 # Steps only the owner can do are printed as PAUSE POINTS at the end; this script never does them.
 set -eu
 APPLY=0
@@ -40,7 +40,7 @@ put() {
 }
 
 [ "$APPLY" = 0 ] && say "DRY RUN: nothing is changed. Run with --apply to install."
-[ "$APPLY" = 0 ] || [ "$(id -u)" = 0 ] || die "run as root (sudo sh bin/install.sh --apply)"
+[ "$APPLY" = 0 ] || [ "$(id -u)" = 0 ] || die "run as root (sudo sh cli/install.sh --apply)"
 [ "$(uname -s)" = Linux ] || die "the fewzhun server extras install on Linux servers only (a local workspace needs no install.sh)"
 
 # ---- 0. never take over another brain service ----
@@ -143,18 +143,20 @@ act "install -d -o fbx -g fbx -m 0700 $LIB/.ssh"
 act "chown root:fbx $CONF 2>/dev/null; chmod 0640 $CONF 2>/dev/null; true"
 
 # ---- 6. the plugin itself -> <code_root>/app (root-owned, read-only to the services) ----
-if [ -d "$CODE_ROOT/app" ] && diff -rq "$HERE" "$CODE_ROOT/app" >/dev/null 2>&1; then say "same: $CODE_ROOT/app"
+if [ -d "$CODE_ROOT/app" ] && diff -rq -x claude "$HERE" "$CODE_ROOT/app" >/dev/null 2>&1; then say "same: $CODE_ROOT/app"
 else
   act "rm -rf '$CODE_ROOT/app.new' && cp -R '$HERE' '$CODE_ROOT/app.new' && chown -R root:root '$CODE_ROOT/app.new' && chmod -R go-w '$CODE_ROOT/app.new' && rm -rf '$CODE_ROOT/app' && mv '$CODE_ROOT/app.new' '$CODE_ROOT/app'"
   CHANGED=1
 fi
-act "chown root:root '$CODE_ROOT/app/py/shim/claude' && chmod 0755 '$CODE_ROOT/app/py/shim/claude'"
+# graphify calls `claude` from PATH; the graph job puts app/py/shim first. The plugin ships no file named
+# claude: the shim is py/shim/claude-shim, installed here under that name (root-owned; the job never writes one).
+act "install -o root -g root -m 0755 '$CODE_ROOT/app/py/shim/claude-shim' '$CODE_ROOT/app/py/shim/claude'"
 
 # ---- 7. the search engine, pinned (obsidian-hybrid-search 0.12.7) from the shipped lockfile ----
-if cmp -s "$HERE/package-lock.json" "$CODE_ROOT/package-lock.json" && [ -f "$CODE_ROOT/node_modules/obsidian-hybrid-search/package.json" ]; then
+if cmp -s "$HERE/engine/package-lock.json" "$CODE_ROOT/package-lock.json" && [ -f "$CODE_ROOT/node_modules/obsidian-hybrid-search/package.json" ]; then
   say "same: engine in $CODE_ROOT/node_modules"
 else
-  act "cp '$HERE/package.json' '$HERE/package-lock.json' '$CODE_ROOT/' && cd '$CODE_ROOT' && PATH='$(dirname "$NODE")':/usr/bin:/bin '$NPM' ci --omit=dev --no-audit --no-fund"
+  act "cp '$HERE/engine/package.json' '$HERE/engine/package-lock.json' '$CODE_ROOT/' && cd '$CODE_ROOT' && PATH='$(dirname "$NODE")':/usr/bin:/bin '$NPM' ci --omit=dev --no-audit --no-fund"
   CHANGED=1
 fi
 if [ "$APPLY" = 1 ]; then
@@ -204,9 +206,9 @@ TMPD=$(mktemp -d)
 trap 'rm -rf "$TMPD"' EXIT
 # Public CLI wrappers: workers need only their own token and URL, never membership in fbx.
 # fewzhun-box is the 0.1.0 name, kept for agents that still call it (it forwards to fewzhun).
-printf '%s\n' '#!/bin/sh' "exec \"$NODE\" \"$CODE_ROOT/app/bin/fewzhun.mjs\" \"\$@\"" > "$TMPD/fewzhun"
+printf '%s\n' '#!/bin/sh' "exec \"$NODE\" \"$CODE_ROOT/app/cli/fewzhun.mjs\" \"\$@\"" > "$TMPD/fewzhun"
 put "$TMPD/fewzhun" /usr/local/bin/fewzhun 0755
-printf '%s\n' '#!/bin/sh' "exec \"$NODE\" \"$CODE_ROOT/app/bin/fewzhun-box.mjs\" \"\$@\"" > "$TMPD/fewzhun-box"
+printf '%s\n' '#!/bin/sh' "exec \"$NODE\" \"$CODE_ROOT/app/cli/fewzhun-box.mjs\" \"\$@\"" > "$TMPD/fewzhun-box"
 put "$TMPD/fewzhun-box" /usr/local/bin/fewzhun-box 0755
 # Sync git config (rewritten on every install).
 if [ "$APPLY" = 1 ]; then
@@ -243,8 +245,8 @@ c=$CHANGED; put "$TMPD/logrotate" /etc/logrotate.d/fewzhun 0644; CHANGED=$c
 
 # ---- 12. reader tokens (raw files root-only; tokens.json holds sha256 only) ----
 for r in $READERS; do
-  if [ "$APPLY" = 1 ]; then FEWZHUN_CONFIG=$CONF "$NODE" "$HERE/bin/tokens.mjs" add "$r"
-  else say "would: node bin/tokens.mjs add $r  (creates $TOKENS_DIR/$r if missing, never prints it)"; fi
+  if [ "$APPLY" = 1 ]; then FEWZHUN_CONFIG=$CONF "$NODE" "$HERE/cli/tokens.mjs" add "$r"
+  else say "would: node cli/tokens.mjs add $r  (creates $TOKENS_DIR/$r if missing, never prints it)"; fi
 done
 act "chown root:fbx '$TOKENS_FILE' && chmod 0640 '$TOKENS_FILE' && chown -R root:root '$TOKENS_DIR' && chmod 0700 '$TOKENS_DIR' && find '$TOKENS_DIR' -type f -exec chmod 0600 {} +"
 
@@ -310,7 +312,7 @@ if [ -n "$PAUSES" ]; then echo "$PAUSES"; echo; fi
 # ---- 16. done-test ----
 if [ "$APPLY" = 1 ]; then
   say "running the done-test..."
-  FBX_NODE=$NODE FEWZHUN_CONFIG=$CONF sh "$CODE_ROOT/app/bin/done-test.sh"
+  FBX_NODE=$NODE FEWZHUN_CONFIG=$CONF sh "$CODE_ROOT/app/cli/done-test.sh"
 else
-  say "would: run sh $CODE_ROOT/app/bin/done-test.sh"
+  say "would: run sh $CODE_ROOT/app/cli/done-test.sh"
 fi

@@ -270,7 +270,7 @@ test('real engine: install, mirror outside the workspace, reindex, hybrid search
       w.put('70-Tips/brake-squeal.md', { id: 'brake-squeal', title: 'Brake squeal', status: 'active' }, 'When the brake pads squeal on stopping, check the wear indicator first.');
       w.put('70-Tips/tire-pressure.md', { id: 'tire-pressure', title: 'Tire pressure', status: 'active' }, 'Set tire pressure cold, from the door sticker.');
       w.put('70-Tips/draft.md', { id: 'draft', title: 'Brake squeal draft', status: 'draft' }, 'Brake pads squeal: unchecked draft.');
-      installEngine(w.cfg, { lockDir: PLUGIN, env });
+      installEngine(w.cfg, { lockDir: path.join(PLUGIN, 'engine'), env });
       engineReindex(w.cfg, 'tips', { env });
       const mirror = mirrorDir(w.cfg, 'tips', { env });
       assert.ok(fs.existsSync(path.join(mirror, DB_FILE)), 'the index sits in the mirror');

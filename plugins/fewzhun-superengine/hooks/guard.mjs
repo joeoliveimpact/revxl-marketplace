@@ -20,7 +20,7 @@
 //     - the config files (each one found, a new .claude/revxl/fewzhun.json anywhere);
 //     - the generated rule files (every configured output, its .generated.md, every manifest entry,
 //       and fewzhun-*.md in a claude-rules folder);
-//     - the plugin's own core/, adapters/, hooks/, bin/, lib/ and signer/ (and a server's wrappers);
+//     - the plugin's own core/, adapters/, hooks/, cli/, lib/ and signer/ (and a server's wrappers);
 //   against writes, and the token files it names (approvals.signing / github / telegram token_file)
 //   against reads too. A shell command that names one of them is denied unless it only reads (cat,
 //   head, grep, ...); a secret is denied even then. Everything else passes: git, npm, builds, other
@@ -34,10 +34,10 @@
 //     a folder that holds one).
 //   - AskUserQuestion with `answers` already in its input is denied (an answer must come from a person).
 //   - Fewzhun's own CLI runs only in the exact shapes the skills use (ALLOWED below): plain words,
-//     `sudo -n` at most in front, the program exactly `node <plugin>/bin/fewzhun.mjs` (node bare,
+//     `sudo -n` at most in front, the program exactly `node <plugin>/cli/fewzhun.mjs` (node bare,
 //     /usr/bin/node, /usr/local/bin/node or this Node), bare `fewzhun` / `fewzhun-box` or the server's
 //     /usr/local/bin wrappers. A segment that names the CLI in command position (namesCli: a quoted
-//     string or a ; && || | part starting with it, followed by a subcommand, or a bin/fewzhun path)
+//     string or a ; && || | part starting with it, followed by a subcommand, or a bin/ or cli/ fewzhun path)
 //     under any other program is denied, known wrapper or not (env, doas, su -c, setsid, xargs, find
 //     -exec, ...), unless that program only takes it as text (NON_RUNNING: grep, which, git, ...) and
 //     is not made to run it (git -c alias/pager/..., man -P, a pipe into a shell: runsGiven, pipeWhy). No
@@ -74,7 +74,7 @@ import { LEGACY_FILE, LOCAL_REL, SERVER_FILE, checkConfig, ownerOnlyKey } from '
 import { dataDir, workDir } from '../core/engine.mjs';
 
 export const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const CODE_DIRS = ['core', 'adapters', 'hooks', 'bin', 'lib', 'signer'];
+export const CODE_DIRS = ['core', 'adapters', 'hooks', 'cli', 'lib', 'signer'];
 export const READ_ONLY_TOOLS = ['Read', 'Glob', 'Grep', 'NotebookRead', 'LS'];
 // The CLI subcommands a skill may run; none can record an approval. approvals, jev, config: these only.
 // config propose only makes a card the owner approves (any key); loop pulls signed decisions and runs
@@ -133,8 +133,8 @@ const DECIDE = /approvals\W{0,8}decide/;
 //             alias) or {, past VAR=value words, sudo -n and exec (sh -c 'fewzhun rules');
 //   CLI_ARGS: one of its subcommands, or a word built at run time ($X, `...`, %X%), comes later in the
 //             text (doas fewzhun rules, Start-Process fewzhun -ArgumentList rules): it does nothing without one;
-//   CLI_PATH: or a path ending in bin/fewzhun, bin/fewzhun-box or bin/fewzhun(-box).mjs (the plugin's
-//             script, the server's wrappers), anywhere.
+//   CLI_PATH: or a path ending in bin/ or cli/ fewzhun, fewzhun-box or fewzhun(-box).mjs (the plugin's
+//             script, a 0.2.0 copy's bin/ one, the server's wrappers), anywhere.
 // A plain argument with none of these (pytest -k fewzhun, docker logs fewzhun, tar czf b.tgz fewzhun) is
 // only text. fewzhun-superengine, fewzhun.json, revxl/fewzhun/ and scripts/fewzhun.mjs are other names.
 const EDGE = String.raw`\s'"=;&|()\[\]\x60!{},:\x01`;
@@ -142,7 +142,7 @@ const CLI_WORD = String.raw`(?<![^${EDGE}])(?:[^${EDGE}]*\/)?fewzhun(?:-box)?(?:
 const CLI_SUBS = 'search|read|spoke|config|setup|draft|approvals|promote|rules|import|label|jev|engine|check|loop|sync|status|graph|harvest|graph-build';
 const CLI_AT = new RegExp(String.raw`(?:^|[\x01'"\x60(;&|\n\r!{])\s*(?:[a-z_][a-z0-9_]*=\S*\s+)*(?:sudo\s+(?:-n\s+)*)?(?:exec\s+)?${CLI_WORD}`);
 const CLI_ARGS = new RegExp(String.raw`${CLI_WORD}(?=[\s\S]*?(?:\$[a-z_{(]|\x60|%[a-z_][a-z0-9_]*%|(?<![a-z0-9_./-])(?:${CLI_SUBS})(?![a-z0-9_./-])))`);
-const CLI_PATH = /bin\/fewzhun(?:-box)?(?:\.mjs|\.cmd|\.exe|\.ps1)?(?![a-z0-9_./-])/;
+const CLI_PATH = /(?:bin|cli)\/fewzhun(?:-box)?(?:\.mjs|\.cmd|\.exe|\.ps1)?(?![a-z0-9_./-])/;
 // A shell's assignment (VAR=...) as a word of a text.
 const ASSIGN = /(?:^|[\s\x01'"\x60;&|(!{])[a-z_][a-z0-9_]*=(?!=)/;
 // git -c / --config-env keys whose value git runs as a command (an alias only when it starts with !).
@@ -280,7 +280,7 @@ export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extr
   for (const r of s.roots) {
     for (const d of CODE_DIRS) {
       dir(path.join(r, d), 3);
-      if (!strict || d === 'bin' || d === 'core') continue;
+      if (!strict || d === 'cli' || d === 'core') continue;
       let names = [];
       try { names = fs.readdirSync(path.join(r, d)); } catch { /* not on this machine */ }
       for (const f of names) s.names.add(`${d}/${lower(f)}`);
@@ -375,7 +375,7 @@ export function allowedRun(seg, ctx) {
   if (v[i] === 'sudo') { i++; while (v[i] === '-n') i++; }
   const prog = v[i];
   if (!prog) return false;
-  const script = (name) => roots.some((r) => samePath(v[i + 1] ?? '', path.join(r, 'bin', name), cwd));
+  const script = (name) => roots.some((r) => samePath(v[i + 1] ?? '', path.join(r, 'cli', name), cwd));
   let args = null;
   if (isNode(prog, nodes)) {
     if (script('fewzhun.mjs') || script('fewzhun-box.mjs')) args = v.slice(i + 2);
@@ -454,14 +454,14 @@ function carried(p) {
 // as the first word inside bash -c / sh -c / eval: the program cannot be known from the text.
 const hiddenProg = (seg, depth = 0) => { const p = progOf(seg); if (!p) return false; if (!p.plain) return true; const inner = depth < 3 ? innerCommand(seg) : null; return !!inner && segments(inner).some((s) => hiddenProg(s, depth + 1)); };
 // True when the segment runs Fewzhun's own CLI (any form): fewzhun / fewzhun-box, or node with a
-// bin/fewzhun.mjs or bin/fewzhun-box.mjs script (desktop Fewzhun's scripts/fewzhun.mjs is not it).
+// cli/ (or a 0.2.0 copy's bin/) fewzhun.mjs or fewzhun-box.mjs script (desktop Fewzhun's scripts/fewzhun.mjs is not it).
 function runsCli(seg, ctx) {
   const p = progOf(seg);
   if (!p) return false;
   const b = base(p.prog).replace(/\.(cmd|exe|mjs)$/, '');
   if (['fewzhun', 'fewzhun-box'].includes(b) && !/\.mjs$/i.test(p.prog)) return true;
-  const script = p.v.slice(p.at).find((x) => /(^|[\\/])bin[\\/]fewzhun(-box)?\.mjs$/i.test(x));
-  return !!script || (/\.mjs$/i.test(p.prog) && /(^|[\\/])bin[\\/]fewzhun(-box)?\.mjs$/i.test(p.prog)) || (isNode(base(p.prog), ctx.nodes) && seg.words.some((x) => !x.plain && /bin[\\/]+fewzhun/i.test(x.v)));
+  const script = p.v.slice(p.at).find((x) => /(^|[\\/])(?:bin|cli)[\\/]fewzhun(-box)?\.mjs$/i.test(x));
+  return !!script || (/\.mjs$/i.test(p.prog) && /(^|[\\/])(?:bin|cli)[\\/]fewzhun(-box)?\.mjs$/i.test(p.prog)) || (isNode(base(p.prog), ctx.nodes) && seg.words.some((x) => !x.plain && /(?:bin|cli)[\\/]+fewzhun/i.test(x.v)));
 }
 // The command inside bash -c / sh -c / su -c (also behind a wrapper: doas sh -c, flock /tmp/l bash -c),
 // pwsh -Command / eval / cmd /c, or null.
@@ -687,7 +687,7 @@ function judgeCommand(cmd, ctx, depth = 0) {
       if (k >= 0 && v[k + 1] === 'set' && (ownerOnlyKey(v[k + 2] ?? '') || variants(v.slice(k + 2).join(' ')).some((t) => t.includes('write_via')))) return 'it changes an owner-only Fewzhun setting (who may approve, the approval channels, a write_via, a Jev act or threshold, or a server setting); propose it instead (fewzhun config propose <key> <value>) and the owner approves it like a note';
       return 'it runs Fewzhun\'s command line in a form the skills do not use; run it exactly as the skill shows';
     }
-    if (namesCli(seg) && !dataUse(seg)) return 'it hands Fewzhun\'s command line to another program (env, doas, su -c, setsid, xargs, find -exec or any wrapper); run it exactly as the skill shows: fewzhun ..., sudo -n fewzhun ... or node <plugin>/bin/fewzhun.mjs ...';
+    if (namesCli(seg) && !dataUse(seg)) return 'it hands Fewzhun\'s command line to another program (env, doas, su -c, setsid, xargs, find -exec or any wrapper); run it exactly as the skill shows: fewzhun ..., sudo -n fewzhun ... or node <plugin>/cli/fewzhun.mjs ...';
     const sec = secretReach(seg, vs, ctx);
     if (sec) return `it reads or names a Fewzhun token file (${sec}); tokens never pass through Claude`;
     if (vs.some((t) => PERSIST_TEXT.test(t)) && (seg.words.some((x) => PROFILE_RX.test(npath(x.v))) || /\bsetx\b|setenvironmentvariable/i.test(seg.text))) return 'it sets a variable that changes what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) for later sessions';
@@ -820,7 +820,7 @@ function strings(v, key = '', out = []) {
 // ---------- the check ----------
 const reason = (why) => `Blocked by Fewzhun's guard: ${why}. Approvals are recorded only from a person's own answer (the question box, Telegram, the pane, a merged PR, the signer), never by Claude. Read files with the Read tool, and run fewzhun exactly as the skills show.`;
 
-// No install found: only the folder the CLI uses with no config is guarded (bin/fewzhun.mjs CLIENT_DIRS):
+// No install found: only the folder the CLI uses with no config is guarded (cli/fewzhun.mjs CLIENT_DIRS):
 // its lookup log ~/.config/revxl/fewzhun/lookups/ against writes, its reader token (token) against reads
 // too. Everything else stays silent. -> null or the reason.
 function bareShell(cmd, ctx, depth = 0) {
@@ -874,7 +874,7 @@ export function guardCheck(input, opts = {}) {
   const ti = isObj(input?.tool_input) ? input.tool_input : {};
   const platform = opts.platform || process.platform;
   const home = (platform === 'win32' ? env.USERPROFILE || env.HOME : env.HOME || env.USERPROFILE) || os.homedir();
-  // The lookup log the CLI writes when it has no readable config (bin/fewzhun.mjs lookupLog).
+  // The lookup log the CLI writes when it has no readable config (cli/fewzhun.mjs lookupLog).
   const lookups = path.join(home, '.config', 'revxl', 'fewzhun', 'lookups');
   if (!found.configs.length && !found.broken.length && !local) return bareCheck(tool, ti, cwd, home, lookups);
   let ps = null;

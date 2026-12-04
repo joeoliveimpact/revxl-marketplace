@@ -1,4 +1,4 @@
-// bin/fewzhun.mjs as the server's HTTP client (the 0.1.0 fewzhun-box commands): evidence line on every
+// cli/fewzhun.mjs as the server's HTTP client (the 0.1.0 fewzhun-box commands): evidence line on every
 // answer, plain-English errors, the token never printed; and the fewzhun-box alias.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ import { spawnSync, execFile } from 'node:child_process';
 import { makeBox, addToken, tokenOf, note, startServer, cleanup, PLUGIN } from './helpers.mjs';
 
 let box; let srv; let TOKEN; let TFILE;
-const CLI = path.join(PLUGIN, 'bin', 'fewzhun.mjs');
+const CLI = path.join(PLUGIN, 'cli', 'fewzhun.mjs');
 function cli(args, env = {}) {
   const r = spawnSync(process.execPath, [CLI, ...args], {
     encoding: 'utf8', timeout: 30000,
@@ -147,12 +147,12 @@ if (args.includes('fail')) process.exit(1);
 test('installed CLI uses its public graphify and own token without reading private config', { skip: process.platform === 'win32' }, () => {
   const code = path.join(box.tmp, 'public-code');
   const app = path.join(code, 'app');
-  for (const dir of ['bin', 'lib', 'core', 'adapters']) fs.cpSync(path.join(PLUGIN, dir), path.join(app, dir), { recursive: true });
+  for (const dir of ['cli', 'lib', 'core', 'adapters']) fs.cpSync(path.join(PLUGIN, dir), path.join(app, dir), { recursive: true });
   const graphify = path.join(code, 'venv', 'bin', 'graphify');
   fs.mkdirSync(path.dirname(graphify), { recursive: true });
   fs.writeFileSync(graphify, `#!/bin/sh\nexec "${process.execPath}" -e 'const fs = require("node:fs"); const f = process.argv.at(-1); console.log("public graphify: " + fs.readFileSync(f, "utf8").trim());' -- "$@"\n`, { mode: 0o755 });
   const wrapper = path.join(box.tmp, 'fewzhun');
-  fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${app}/bin/fewzhun.mjs" "$@"\n`, { mode: 0o755 });
+  fs.writeFileSync(wrapper, `#!/bin/sh\nexec "${process.execPath}" "${app}/cli/fewzhun.mjs" "$@"\n`, { mode: 0o755 });
   addToken(box, 'bot');
   const token = path.join(box.tmp, 'graph-reader-token');
   fs.writeFileSync(token, tokenOf(box, 'bot'), { mode: 0o600 });
@@ -211,10 +211,10 @@ test('harvest and graph-build run python3 <app>/py/<module>.py with args as an a
 });
 
 test('the fewzhun-box name still works: it forwards to fewzhun.mjs and says the name changed', () => {
-  const r = spawnSync(process.execPath, [path.join(PLUGIN, 'bin', 'fewzhun-box.mjs'), 'search', 'refund'], {
+  const r = spawnSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun-box.mjs'), 'search', 'refund'], {
     encoding: 'utf8', timeout: 30000, env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, HOME: box.tmp, USERPROFILE: box.tmp, FEWZHUN_BOX_URL: srv.base, FEWZHUN_BOX_TOKEN_FILE: TFILE, FEWZHUN_BOX_CONFIG: path.join(box.tmp, 'none.json') },
   });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trimEnd().split('\n').pop(), 'Brain: 1 notes from guidance');
-  assert.equal(r.stderr, 'fewzhun-box is now fewzhun (bin/fewzhun.mjs); this old name still works for now.\n');
+  assert.equal(r.stderr, 'fewzhun-box is now fewzhun (cli/fewzhun.mjs); this old name still works for now.\n');
 });

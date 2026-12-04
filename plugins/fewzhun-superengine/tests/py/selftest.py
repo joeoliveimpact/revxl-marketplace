@@ -5,10 +5,10 @@ Covers: login guard (near expiry, busy, idle_cmd, tool_use, tools/model in init,
 graph job (publish, cache rerun = no model calls, failure keeps the old graph, empty graph refused),
 harvest (sources, scrub, cap, threat scan, secret-path gate, unknown host, ledger, no approval path of its
 own: the 0.1.0 decide/post/drain commands are gone; failures change nothing, the Jev shadow call per fed item).
-The gates are the core's: draft.gate runs `node bin/fewzhun.mjs draft --check` (node must be on PATH).
-Promote is core too (bin/fewzhun.mjs promote): tests/node/core-promote.test.mjs covers staged drafts.
+The gates are the core's: draft.gate runs `node cli/fewzhun.mjs draft --check` (node must be on PATH).
+Promote is core too (cli/fewzhun.mjs promote): tests/node/core-promote.test.mjs covers staged drafts.
 """
-import contextlib, datetime as dt, hashlib, io, json, os, sqlite3, subprocess, sys, tempfile, time
+import contextlib, datetime as dt, hashlib, io, json, os, shutil, sqlite3, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -238,10 +238,16 @@ ok(rc == 1 and "tool call" in json.loads(out)["result"], "shim: a tool_use from 
 
 # ---------- 2. graph job ----------
 graph_job.WORK_ROOT = os.path.join(T, "graph-work")
+# The plugin ships the shim as claude-shim (no file named claude); cli/install.sh installs it as py/shim/claude
+# in its app copy. Do the same in a copy of py/, so graphify finds `claude` first on PATH.
+shipped = os.path.join(PY, "shim", "claude-shim")
+graph_job.SHIM_DIR = os.path.join(shutil.copytree(PY, os.path.join(T, "app-py"), ignore=shutil.ignore_patterns("__pycache__")), "shim")
 shim_file = os.path.join(graph_job.SHIM_DIR, "claude")
+shutil.copy2(shipped, shim_file)
 shim_before = Path(shim_file).read_bytes()
 shim_mtime = os.stat(shim_file).st_mtime_ns
-ok(os.path.isfile(shim_file) and b"claude_guard.shim" in shim_before, "graph: static shim file ships with the plugin")
+ok(os.path.isfile(shipped) and not os.path.exists(os.path.join(PY, "shim", "claude")) and b"claude_guard.shim" in shim_before,
+   "graph: the static shim ships with the plugin as claude-shim, never as a file named claude")
 w(os.path.join(ROOT, "spokes", "alpha", "one.md"), "# One\nNOTE-TITLE: one\n")
 w(os.path.join(ROOT, "spokes", "alpha", "two.md"), "# Two\nNOTE-TITLE: two\n")
 for name in (".obsidian-hybrid-search.db", ".obsidian-hybrid-search.db-wal", ".obsidian-hybrid-search.db-shm", "attachment.pdf", "nested/other.json"):

@@ -1,4 +1,4 @@
-# Installed by bin/install.sh (only when sync.enabled), which replaces @SYNC_INTERVAL@ (sync.interval_min).
+# Installed by cli/install.sh (only when sync.enabled), which replaces @SYNC_INTERVAL@ (sync.interval_min).
 [Unit]
 Description=fewzhun sync every @SYNC_INTERVAL@ minutes
 

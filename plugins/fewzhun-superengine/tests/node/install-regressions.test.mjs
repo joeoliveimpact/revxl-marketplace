@@ -8,7 +8,7 @@ import { checkConfig, loadConfig, prepareInstallConfig, resolveBind } from '../.
 import { gitPull } from '../../lib/sync.mjs';
 import { makeBox, cleanup, PLUGIN } from './helpers.mjs';
 
-// Tests that run bin/install.sh blocks in bash: install.sh is for Linux servers (macOS bash may be 3.2).
+// Tests that run cli/install.sh blocks in bash: install.sh is for Linux servers (macOS bash may be 3.2).
 const NOT_MAC = process.platform === 'darwin' ? 'install.sh is Linux-server only' : false;
 
 test('raw token directory is independent of the source config location, including installer output', () => {
@@ -44,7 +44,7 @@ test('engine uses public code_root and code cannot overlap private data or raw t
 });
 
 test('installer wrappers (fewzhun, and the 0.1.0 name fewzhun-box) use public app and Node, preserve arguments and install as 0755', { skip: NOT_MAC }, () => {
-  const script = fs.readFileSync(path.join(PLUGIN, 'bin/install.sh'), 'utf8');
+  const script = fs.readFileSync(path.join(PLUGIN, 'cli/install.sh'), 'utf8');
   const block = script.split('# Public CLI wrappers:')[1]?.split('# Sync git config')[0].split('\n').slice(1).join('\n');
   assert.ok(block);
   const b = makeBox();
@@ -54,8 +54,8 @@ test('installer wrappers (fewzhun, and the 0.1.0 name fewzhun-box) use public ap
       + 'put() { case "$2" in /usr/local/bin/fewzhun|/usr/local/bin/fewzhun-box) [ "$3" = 0755 ] ;; *) false ;; esac; };\n' + block;
     const r = spawnSync('bash', ['-c', shell], { encoding: 'utf8' });
     assert.equal(r.status, 0, r.stderr || String(r.error));
-    assert.equal(fs.readFileSync(path.join(b.tmp, 'fewzhun'), 'utf8'), '#!/bin/sh\nexec "/public code/node" "/public code/app/bin/fewzhun.mjs" "$@"\n');
-    assert.equal(fs.readFileSync(path.join(b.tmp, 'fewzhun-box'), 'utf8'), '#!/bin/sh\nexec "/public code/node" "/public code/app/bin/fewzhun-box.mjs" "$@"\n', 'the 0.1.0 name still installed');
+    assert.equal(fs.readFileSync(path.join(b.tmp, 'fewzhun'), 'utf8'), '#!/bin/sh\nexec "/public code/node" "/public code/app/cli/fewzhun.mjs" "$@"\n');
+    assert.equal(fs.readFileSync(path.join(b.tmp, 'fewzhun-box'), 'utf8'), '#!/bin/sh\nexec "/public code/node" "/public code/app/cli/fewzhun-box.mjs" "$@"\n', 'the 0.1.0 name still installed');
   } finally { cleanup(b); }
 });
 
@@ -137,7 +137,7 @@ test('all sync clone and pull git calls trust clone and decoded file source path
 });
 
 test('installer rewrites a root-owned 0644 sync gitconfig with clone and file source paths', { skip: NOT_MAC }, () => {
-  const script = fs.readFileSync(path.join(PLUGIN, 'bin/install.sh'), 'utf8');
+  const script = fs.readFileSync(path.join(PLUGIN, 'cli/install.sh'), 'utf8');
   const block = script.split('# Sync git config (rewritten on every install).')[1]?.split('# End sync git config.')[0];
   assert.ok(block, 'installer has a sync gitconfig block');
   const b = makeBox();
@@ -163,7 +163,7 @@ test('installer rewrites a root-owned 0644 sync gitconfig with clone and file so
 });
 
 test('deploy-key pause is emitted only for SSH repos, never file or HTTPS', { skip: NOT_MAC }, () => {
-  const script = fs.readFileSync(path.join(PLUGIN, 'bin/install.sh'), 'utf8');
+  const script = fs.readFileSync(path.join(PLUGIN, 'cli/install.sh'), 'utf8');
   const block = script.split('# ---- 13.')[1].split('# ---- 14.')[0].split('\n').slice(1).join('\n');
   for (const repo of ['file:///notes.git', 'https://example.invalid/notes.git', 'git@example.invalid:notes.git', 'ssh://example.invalid/notes.git']) {
     const b = makeBox({ sync: { enabled: true, repo } });
@@ -178,7 +178,7 @@ test('deploy-key pause is emitted only for SSH repos, never file or HTTPS', { sk
 });
 
 test('systemd leaves the root-owned private state directory to the installer', () => {
-  const script = fs.readFileSync(path.join(PLUGIN, 'bin/install.sh'), 'utf8');
+  const script = fs.readFileSync(path.join(PLUGIN, 'cli/install.sh'), 'utf8');
   assert.ok(script.includes('install -d -o root -g fbx -m 0750 $LIB'));
   assert.doesNotMatch(fs.readFileSync(path.join(PLUGIN, 'systemd/fewzhun-server.service'), 'utf8'), /^StateDirectory=/m);
 });
