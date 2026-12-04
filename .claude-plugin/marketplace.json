@@ -7,7 +7,7 @@
     "email": "joe@engineforimpact.com"
   },
   "metadata": {
-    "version": "0.1.103"
+    "version": "0.1.104"
   },
   "plugins": [
     {
@@ -536,6 +536,36 @@
         "tax-dispute",
         "premortem",
         "revxl"
+      ]
+    },
+    {
+      "name": "fewzhun-superengine",
+      "description": "v0.2.0 · A notes brain for a business and its AI agents, on your own computer or your own server. Ask Claude to build a group of notes on any topic from what you give it (chat, files, links, transcripts), approve each note in the tools you already use (right in the chat, in Telegram, or by merging a GitHub pull request), and the approved notes become what your agents search and the rule files they follow. Search runs on your machine, by meaning and by keyword together, offline, with no API key and no token cost. An old note is replaced only when a new one names it, and it is kept in an archive. An existing notes folder or rule list can be folded in, with a dry run first and an undo. Nothing is pushed to git for you.",
+      "source": "./plugins/fewzhun-superengine",
+      "category": "productivity",
+      "version": "0.2.0",
+      "author": {
+        "name": "Joe Olive",
+        "email": "joe@engineforimpact.com"
+      },
+      "homepage": "https://github.com/joeoliveimpact/revxl-marketplace/tree/main/plugins/fewzhun-superengine",
+      "license": "MIT",
+      "keywords": [
+        "brain",
+        "notes",
+        "second-brain",
+        "knowledge-base",
+        "search",
+        "semantic-search",
+        "hybrid-search",
+        "approvals",
+        "rules",
+        "agents",
+        "telegram",
+        "github",
+        "local",
+        "server",
+        "superengine"
       ]
     }
   ]

@@ -4,6 +4,16 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.104] ... 2026-12-03
+
+### Added
+- **fewzhun-superengine v0.2.0** ... new plugin: a notes brain for a business and its AI agents. It replaces the
+unreleased fewzhun-box-superengine 0.1.0 with one engine that runs the same way on a computer or a server, and
+builds spokes (groups of notes on one topic) only when asked. Each note is approved in the chat, in Telegram or by
+merging a GitHub pull request, by named approvers. Search runs on the machine, by meaning and keyword together, with
+no token cost. Notes carry ids and tags. The rules generator writes the rule files agents follow and never overwrites
+a hand-kept file. Jev is optional and runs in shadow mode only. Catalog bumped to 0.1.104.
+
 ## [0.1.103] ... 2026-12-02
 
 ### Changed

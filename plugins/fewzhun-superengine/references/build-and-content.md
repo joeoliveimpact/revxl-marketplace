@@ -1,0 +1,17 @@
+# Build approval and content spokes
+
+Part of the shared format (`references/shared-format.md`): the one approval for an initial build or an import (`core/draft.mjs` `buildSplit`, `openBuild`) and the content spoke profile (`core/schema.mjs`, `core/importer.mjs`).
+
+## Build approval
+
+One approval covers an initial build (`fewzhun draft --build --spoke <s>`) or an import (the default; `--one-by-one` turns it off). The owner item `{ kind: "build", id: "build-<12 hex>", install, spoke, plan, notes: [{ id, sha, spoke }], sample: [{ id, text }], created }`; its text is the plan, the note count, `manifest sha256` = sha256 of one `<id> <sha>\n` line per note, the id list and a sample of 3 notes (private parts removed). Signed: one signer card, `kind: "build"`; the statement stands for every `{ id, sha }` on the item while the stored item still renders to the signed text. Local: one question box; Approve appends one row per note (`channel: "chat"`, the answer's `nonce`, `receipt.build` = the item id). The notes stay `status: draft` until promote. Asked one by one instead: `type: rule` in a curated spoke, a note with `supersedes` or a conflict, and a note with a scan hit, a note check problem or a Jev answer that may act and differs (`core/draft.mjs` `buildSplit`). A note changed after the approval is a new version: not covered.
+
+## Content spoke
+
+Spoke setting `profile: "content"`: notes that distill outside sources (a video, podcast, post or article). Its types are `distill` (condensed into the sections) and `source` (a raw capture); both are curated, never `summary`. An install with a content spoke has both types.
+
+- Sections, in order: `## Hook`, `## Subject`, `## Claims`, `## Tactics / Steps`, `## Numbers & benchmarks`, `## Examples`, `## Relations`. A draft that lacks one gets advice, never a block. Length is advice only; drafting from material reports every number of the material that no draft keeps.
+- Inline labels: `[id]` stacks at the start of Claims, Numbers & benchmarks and Tactics / Steps lines.
+- Note check: a question in `## Hook` or on a quoted line (a quote block, a line that opens with a quote mark, a quote left open to the end) passes; elsewhere it blocks. A 6+ digit run passes in `## Numbers & benchmarks`; elsewhere only with separators (`1,250,000`).
+- `## Relations`: ONE line shape, `- <from-id> -> <to-id> : <verb>` (term ids; verb one of `teaches`, `builds_on`, `uses`, `recommends`, `demonstrates`, `claims_result`, `contrasts_with`, `part_of`, `related_to`). The only other line allowed is the optional first line `hook "<hook text>" applies_to subject "<subject text>"`. Relations lines are never labelled.
+- v1 import (`fewzhun import` into a content spoke): `id` = the slug of `topic` (the old id joins `aliases`); `sources: [youtube:<video id>@<source_date>]` (from `video_url` or a `yt-<id>` id); `last_verified` = `captured_at`; `type` = `distill` when `distill_ratio` is set, else `source`; `wiki_articles` -> `related`; `applies_to` default; tags that are not terms -> `tag_candidates`. Every other v1 field is kept as written: `topic`, `captured_at`, `author`, `platform`, `content_type`, `video_url`, `performance`, `duration_sec`, `source_count`, `author_authority`, `insight_type`, `vet_substance`, `vet_reason`, `source_file`, `distill_ratio`, `consistency_score`, `superseded_by` (`null` is unset). The note check's scan flags an unknown host: a content spoke whose notes carry `video_url` needs that host in `harvest.known_hosts`.

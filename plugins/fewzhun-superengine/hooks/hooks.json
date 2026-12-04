@@ -1,0 +1,40 @@
+{
+  "description": "Fewzhun approvals: records a person's Approve / Reject answer to a Fewzhun question in the chat question box (read from the answer, never from what Claude sent), and a guard that refuses only tool calls touching Fewzhun's own state, settings, code, generated rule files or tokens, its command line outside the skills' exact shapes, and a question sent with its answers filled in; ordinary work and reads pass. On a signed local install, session start rewrites the generated rule files to the rules in force.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-rules.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/approvals-guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/approval-answer.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

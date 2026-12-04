@@ -1,0 +1,520 @@
+// approvals.mjs: the one approvals log. Append-only JSONL under a file lock; one row per decision:
+//   { v, id, sha, spoke, decision, channel, approver_id, approver_name, at, receipt }
+// sha = sha256 of the note text with line endings LF and no BOM. An approval binds to the note id AND
+// that sha: a note changed after it was approved needs a new approval. Only rows with an approver id
+// count (latestDecision); rows without one, such as a 0.1.0 harvest tap saved as `by: telegram`, are
+// read and reported by legacyUnnamed, never skipped silently and never counted.
+// Who may approve is per install: approvals.approvers [{ channel, id, name }]; allow_any (default
+// false) lets anyone the channel reaches approve, still recorded by id. Anyone else is refused.
+// Requests: a card sent through a channel opens a request file named by a one-time nonce; a decision
+// carrying that nonce must match the request's note and channel, and closes it. The row keeps the nonce.
+// A row counts only while it still passes, at read time: its approver is on the list now, a channel
+// that sends cards (telegram, chat, pane) carries its card's nonce, and a Telegram row matches a card
+// this install sent (state/telegram-sent.jsonl). Chat is local only.
+// SIGNED MODE (approvals.signing.required): the box can verify an approval but never make one. Only
+// statements signed off the box (core/signed.mjs; cached in signed.jsonl by `approvals pull`) count,
+// GitHub merges included (the signer reads the merge from GitHub against its own approver list and
+// signs it: one trust root). Every log row is listed as not in force. The cache is verified again on
+// every read; of two decisions on one version the later one (epoch, then seq) wins.
+// OWNER ITEMS (approvals/owner/<id>.json): an owner setting change (kind config_change), a vouched
+// import list (kind vouch) or a build (kind build: ONE approval for an initial build or an import, the
+// plan and a sample shown, every note id and version bound by the manifest sha in its text). Each has
+// one canonical text (ownerItemText) whose sha a person approves; the box re-renders the text from the
+// stored item, so an edited item no longer matches. A build's notes stay drafts until promote; a note
+// changed after the approval is a new version, not covered, and waits on its own.
+// verifyApprovals re-checks each decision against a source off this box where one exists and keeps
+// the result in state/verify.json; unverifiedApprovals reads it back for the rules generator's warnings.
+// Node 20+, standard library only.
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { CHANNELS } from './config.mjs';
+import { workDir } from './engine.mjs';
+import { isValidId } from './ids.mjs';
+import { inFolders, listNotes, normalize, parseNote, writeFileAtomic } from './notes.mjs';
+import { folderFor } from './schema.mjs';
+import { MAX_QUERY } from './search.mjs';
+import { decide, logNormal } from './decide.mjs';
+import { verifyStatement } from './signed.mjs';
+
+export const DECISIONS = ['approve', 'reject'];
+export const UNNAMED = 'unnamed, needs a named re-approval';
+export const NONCE_RX = /^[A-Za-z0-9_-]{8,64}$/;
+const SHA_RX = /^[0-9a-f]{64}$/;
+const NONCE_REQUIRED = ['chat']; // the question-box answer is the only proof a person chose
+const NONCE_CHANNELS = ['telegram', 'chat', 'pane']; // channels that send a card; a counted row carries its nonce
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
+
+export const noteSha = (text) => sha256(normalize(String(text)));
+export const newNonce = () => crypto.randomBytes(12).toString('base64url');
+export const signingRequired = (cfg) => cfg.approvals?.signing?.required === true;
+
+// Everything the guard hook protects lives under dir.
+export function approvalPaths(cfg, opts = {}) {
+  const dir = path.join(workDir(cfg, opts), 'approvals');
+  const state = path.join(dir, 'state');
+  return { dir, log: path.join(dir, 'approvals.jsonl'), requests: path.join(dir, 'pending'), paneKeys: path.join(dir, 'pane-keys'), state,
+    sent: path.join(state, 'telegram-sent.jsonl'), verify: path.join(state, 'verify.json'), signed: path.join(dir, 'signed.jsonl'), signer: path.join(state, 'signer.json'),
+    owner: path.join(dir, 'owner'), closed: path.join(dir, 'owner', 'closed.jsonl') };
+}
+// Where a server's drafts and imports live: the agent's own clone (harvest.promote.repo) when set, the
+// same tree promote reads; else the vault.
+export const notesRoot = (cfg) => (cfg.mode === 'server' && cfg.harvest?.promote?.repo ? path.resolve(cfg.harvest.promote.repo) : cfg.vault);
+
+// ---------- lock + append ----------
+// ponytail: one lock file per log, stale after 30 s (a crashed writer); no fairness between waiters.
+export function withLock(file, fn, { waitMs = 5000, staleMs = 30000 } = {}) {
+  const lock = `${file}.lock`;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const end = Date.now() + waitMs;
+  for (;;) {
+    try { fs.closeSync(fs.openSync(lock, 'wx')); break; } catch (e) {
+      if (e.code !== 'EEXIST' && e.code !== 'EPERM') throw e;
+      try { if (Date.now() - fs.statSync(lock).mtimeMs > staleMs) { fs.rmSync(lock, { force: true }); continue; } } catch { continue; }
+      if (Date.now() > end) throw new Error(`the approvals log is busy (${lock} is held); try again`);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+  try { return fn(); } finally { fs.rmSync(lock, { force: true }); }
+}
+
+// One whole line per write; a torn last line from a crash gets its newline first.
+function appendRow(file, row) {
+  let torn = false;
+  try { const st = fs.statSync(file); if (st.size) { const b = Buffer.alloc(1); const fd = fs.openSync(file, 'r'); try { fs.readSync(fd, b, 0, 1, st.size - 1); } finally { fs.closeSync(fd); } torn = b[0] !== 0x0a; } } catch { /* new file */ }
+  const buf = Buffer.from(`${torn ? '\n' : ''}${JSON.stringify(row)}\n`);
+  const fd = fs.openSync(file, 'a');
+  try {
+    for (let off = 0; off < buf.length;) off += fs.writeSync(fd, buf, off);
+    fs.fsyncSync(fd);
+  } finally { fs.closeSync(fd); }
+}
+
+// JSONL rows with their line numbers; .bad counts lines that are not JSON objects.
+export function readRows(file) {
+  let text = '';
+  try { text = fs.readFileSync(file, 'utf8'); } catch { /* none yet */ }
+  const rows = []; let bad = 0;
+  text.split('\n').forEach((l, i) => {
+    if (!l.trim()) return;
+    try { const r = JSON.parse(l); if (r && typeof r === 'object' && !Array.isArray(r)) rows.push({ ...r, _line: i + 1 }); else bad++; } catch { bad++; }
+  });
+  rows.bad = bad;
+  return rows;
+}
+export const readLog = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).log);
+
+// ---------- who may approve ----------
+const named = (v) => (typeof v === 'string' && v.trim() !== '') || (typeof v === 'number' && Number.isFinite(v));
+const refuse = (reason) => ({ ok: false, reason });
+
+export function checkApprover(cfg, channel, id, name) {
+  if (!CHANNELS.includes(channel)) return refuse(`"${channel}" is not an approval channel (${CHANNELS.join(', ')})`);
+  const on = cfg.approvals?.channels || [];
+  if (on.length && !on.includes(channel)) return refuse(`the ${channel} channel is not in approvals.channels for this install`);
+  if (!named(id)) return refuse(`this ${channel} decision has no approver id, so it is ${UNNAMED}`);
+  const who = String(id).trim();
+  const same = (a) => (channel === 'github' ? a.toLowerCase() === who.toLowerCase() : a === who); // GitHub logins ignore case
+  const listed = (cfg.approvals?.approvers || []).find((a) => a.channel === channel && same(String(a.id).trim()));
+  if (listed) return { ok: true, approver: { channel, id: who, name: listed.name } };
+  if (cfg.approvals?.allow_any === true) return { ok: true, approver: { channel, id: who, name: named(name) ? String(name) : who } };
+  return refuse(`${channel} user ${who}${named(name) ? ` (${name})` : ''} is not an approver for this install: add { "channel": "${channel}", "id": "${who}", "name": "..." } to approvals.approvers, or set approvals.allow_any to true`);
+}
+
+// ---------- requests (one per card sent) ----------
+const requestFile = (p, nonce) => path.join(p.requests, `${nonce}.json`);
+export function openRequest(cfg, card, channel, { nonce = newNonce(), extra = {} } = {}, opts = {}) {
+  if (!NONCE_RX.test(nonce)) throw new Error('bad nonce');
+  if (!isValidId(card.id) || !SHA_RX.test(String(card.sha))) throw new Error('a request needs the note id and its sha');
+  const req = { nonce, channel, id: card.id, sha: card.sha, spoke: card.spoke, title: card.title ?? card.id, created: new Date().toISOString(), shadow: card.shadow || [], ...extra };
+  writeFileAtomic(requestFile(approvalPaths(cfg, opts), nonce), `${JSON.stringify(req)}\n`);
+  return req;
+}
+export function readRequest(cfg, nonce, opts = {}) {
+  if (!NONCE_RX.test(String(nonce ?? ''))) return null;
+  try { return JSON.parse(fs.readFileSync(requestFile(approvalPaths(cfg, opts), nonce), 'utf8')); } catch { return null; }
+}
+export const closeRequest = (cfg, nonce, opts = {}) => { if (NONCE_RX.test(String(nonce ?? ''))) fs.rmSync(requestFile(approvalPaths(cfg, opts), nonce), { force: true }); };
+// Every open request: [{ nonce, channel, id, sha, created, ... }].
+export function openRequests(cfg, opts = {}) {
+  const dir = approvalPaths(cfg, opts).requests;
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return []; }
+  return names.map((f) => readRequest(cfg, f.slice(0, -5), opts)).filter(Boolean);
+}
+
+// ---------- record ----------
+// d = { id, sha, spoke, decision, channel, approver_id, approver_name?, receipt, nonce? }
+// -> { ok: true, row, duplicate? } or { ok: false, reason }. The same decision with the same receipt
+// is recorded once (a channel re-read is harmless). opts = { env, platform, home } (where the log lives).
+export function record(cfg, d = {}, opts = {}) {
+  if (!DECISIONS.includes(d.decision)) return refuse('decision must be approve or reject');
+  if (!isValidId(d.id)) return refuse(`"${d.id}" is not a note id`);
+  if (!SHA_RX.test(String(d.sha))) return refuse('the note version (sha256) is missing, so the decision cannot be bound to what was read');
+  if (!cfg.spokes || !Object.hasOwn(cfg.spokes, String(d.spoke))) return refuse(`no spoke called "${d.spoke}"`);
+  const receipt = d.receipt;
+  if (!(named(receipt) || (receipt && typeof receipt === 'object' && Object.keys(receipt).length))) return refuse(`the ${d.channel} decision has no receipt (message id, PR number, key fingerprint or nonce)`);
+  if (NONCE_REQUIRED.includes(d.channel) && d.nonce == null) return refuse(`a ${d.channel} decision needs the nonce of the question that was asked`);
+  if (d.channel === 'chat' && (cfg.mode === 'server' || signingRequired(cfg))) return refuse('chat approval is local only, and off when signed approvals are required');
+  if (signingRequired(cfg)) return refuse(`signed approvals are required here: a ${d.channel} decision counts only as a statement signed off this box (fewzhun approvals pull)`);
+  const who = checkApprover(cfg, d.channel, d.approver_id, d.approver_name);
+  if (!who.ok) return who;
+  const p = approvalPaths(cfg, opts);
+  return withLock(p.log, () => {
+    const dup = readRows(p.log).find((r) => r.channel === d.channel && r.id === d.id && r.sha === d.sha && r.decision === d.decision && JSON.stringify(r.receipt) === JSON.stringify(receipt) && String(r.nonce ?? '') === String(d.nonce ?? ''));
+    if (dup) return { ok: true, duplicate: true, row: dup };
+    let req = null;
+    if (d.nonce != null) {
+      req = readRequest(cfg, d.nonce, opts);
+      if (!req) return refuse('no open request for that nonce: it was already decided, or never sent');
+      if (req.channel !== d.channel || req.id !== d.id || req.sha !== d.sha || req.spoke !== d.spoke) return refuse('the answer does not match the note version that request was sent for');
+    }
+    const row = { v: 1, id: d.id, sha: d.sha, spoke: d.spoke, decision: d.decision, channel: d.channel,
+      approver_id: who.approver.id, approver_name: who.approver.name, at: new Date().toISOString(), receipt, ...(d.nonce != null ? { nonce: String(d.nonce) } : {}),
+      ...(d.verified_at ? { verified_at: String(d.verified_at) } : {}) };
+    appendRow(p.log, row);
+    if (req) {
+      fs.rmSync(requestFile(p, d.nonce), { force: true });
+      for (const s of req.shadow || []) logNormal(s, d.decision, { cfg, jev: opts }); // the person's decision next to Jev's shadow answer
+    }
+    return { ok: true, row };
+  });
+}
+
+export const rowKey = (r) => `${r.id}\u0000${r.sha}\u0000${r.at}\u0000${r.channel}`;
+const sameMsg = (a, b) => a != null && b != null && String(a) === String(b);
+
+// The cards this install sent through Telegram (state/telegram-sent.jsonl): nonce -> { nonce, message_id, chat_id }.
+export function sentCards(cfg, opts = {}) {
+  const m = new Map();
+  for (const r of readRows(approvalPaths(cfg, opts).sent)) if (NONCE_RX.test(String(r.nonce ?? '')) && !m.has(r.nonce)) m.set(r.nonce, r);
+  return m;
+}
+
+// Why a named decision row does not count now, or null when it does. ctx = { sent: sentCards() }.
+export function rowProblem(cfg, r, ctx = {}) {
+  if (signingRequired(cfg)) return `signed approvals are required: an unsigned ${r.channel} decision is not in force${r.channel === 'github' ? ' (a merge counts once the signer has read and signed it: fewzhun approvals pull --pr <n>)' : ''}`;
+  if (r.channel === VOUCHED) return named(r.approver_name) ? null : 'a vouched import with nobody named';
+  const who = checkApprover(cfg, r.channel, r.approver_id);
+  if (!who.ok) return who.reason;
+  if (r.channel === 'chat' && cfg.mode === 'server') return 'chat approval is local only';
+  if (NONCE_CHANNELS.includes(r.channel) && !NONCE_RX.test(String(r.nonce ?? ''))) return 'recorded without the nonce of the card it answers';
+  if (r.channel === 'telegram') {
+    const c = (ctx.sent || new Map()).get(String(r.nonce));
+    if (!c || !sameMsg(c.message_id, r.receipt?.message_id)) return 'no card with that nonce and message id was sent by this install';
+  }
+  return null;
+}
+
+// ---------- signed statements (signed mode) ----------
+// The cached statements that verify NOW, with a listed key, for this install: [{ stmt, sig, key_id }];
+// .refused = [{ line, id, reason }] for the rest. The cache is untrusted; this is the check.
+export function signedStatements(cfg, opts = {}) {
+  const out = []; out.refused = [];
+  for (const r of readRows(approvalPaths(cfg, opts).signed)) {
+    const why = statementRefusal(cfg, r);
+    if (typeof why === 'string') out.refused.push({ line: r._line, id: r.stmt?.note_id ?? null, reason: why }); else out.push({ stmt: r.stmt, sig: r.sig, key_id: why.key_id });
+  }
+  return out;
+}
+// A reason (string) the statement is refused, or { key_id } when a listed key signed it for this install.
+function statementRefusal(cfg, it) {
+  const sg = cfg.approvals?.signing || {};
+  const v = verifyStatement(it?.stmt, it?.sig, sg.public_keys);
+  if (!v.ok) return v.reason;
+  return it.stmt.install === sg.install ? v : `issued for install ${it.stmt.install}, not ${sg.install}`;
+}
+// A verified statement as a decision row (sig: its signature, which a rules manifest records). The spoke
+// is not signed, so it is null: promote takes it from where the draft sits.
+export const fromStatement = ({ stmt, key_id, sig }) => ({ id: stmt.note_id, sha: stmt.note_sha, spoke: null, decision: stmt.decision, channel: stmt.channel,
+  approver_id: stmt.approver_id, approver_name: stmt.approver_name, at: stmt.issued_at, nonce: stmt.nonce, receipt: { card_id: stmt.card_id, key_id }, signed: true,
+  kind: stmt.kind, epoch: stmt.epoch, seq: stmt.seq, sig });
+// Verified statements in decision order: epochs by their first issued_at, then seq within an epoch (a
+// later decision on the same version wins even if the signer's clock moved back).
+export function inOrder(items) {
+  const start = new Map();
+  for (const { stmt } of items) { const t = Date.parse(stmt.issued_at) || 0; if (!start.has(stmt.epoch) || t < start.get(stmt.epoch)) start.set(stmt.epoch, t); }
+  return [...items].sort((a, b) => start.get(a.stmt.epoch) - start.get(b.stmt.epoch) || String(a.stmt.epoch).localeCompare(String(b.stmt.epoch)) || a.stmt.seq - b.stmt.seq);
+}
+
+// Adds pulled statements to the cache: each must verify (listed key, this install) first; one already
+// cached (same signature) is skipped. items = [{ stmt, sig }] -> { added: [stmt], refused: [{ id, reason }], duplicate }.
+export function cacheSigned(cfg, items, opts = {}) {
+  const p = approvalPaths(cfg, opts);
+  const res = { added: [], refused: [], duplicate: 0 };
+  return withLock(p.signed, () => {
+    const have = new Set(readRows(p.signed).map((r) => String(r.sig)));
+    for (const it of items) {
+      const why = statementRefusal(cfg, it);
+      if (typeof why === 'string') { res.refused.push({ id: it?.stmt?.note_id ?? null, reason: why }); continue; }
+      if (have.has(String(it.sig))) { res.duplicate++; continue; }
+      appendRow(p.signed, { stmt: it.stmt, sig: it.sig });
+      have.add(String(it.sig)); res.added.push(it.stmt);
+    }
+    return res;
+  });
+}
+
+// id\0sha -> the latest decision that counts now. Unsigned: log order, each row re-checked (rowProblem).
+// Signed: only verified statements, in order (inOrder); a vouch statement stands for each note on its
+// list when the stored list still renders to the signed text.
+export function decisionIndex(cfg, opts = {}) {
+  let all;
+  if (signingRequired(cfg)) {
+    all = [];
+    for (const s of inOrder(signedStatements(cfg, opts))) {
+      if (s.stmt.kind === 'note') all.push(fromStatement(s));
+      else if (s.stmt.kind === 'vouch' || s.stmt.kind === 'build') {
+        const item = readOwnerItem(cfg, s.stmt.note_id, opts);
+        if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha) for (const n of item.notes) all.push({ ...fromStatement(s), id: n.id, sha: n.sha, [s.stmt.kind === 'vouch' ? 'vouched' : 'build']: s.stmt.note_id });
+      }
+    }
+  } else {
+    const ctx = { sent: sentCards(cfg, opts) };
+    all = readLog(cfg, opts).filter((r) => named(r.approver_id) && DECISIONS.includes(r.decision) && !rowProblem(cfg, r, ctx));
+  }
+  const m = new Map();
+  for (const r of all) m.set(`${r.id}\u0000${r.sha}`, r);
+  return m;
+}
+
+// The last decision that counts on exactly this note version, or null. opts.decisions: a decisionIndex
+// already built (callers checking many notes).
+export function latestDecision(id, sha, cfg, opts = {}) {
+  return (opts.decisions || decisionIndex(cfg, opts)).get(`${id}\u0000${sha}`) ?? null;
+}
+
+// ---------- verify (receipts against a source off this box) ----------
+// checkers = { <channel>: (cfg, row) -> { ok: true } | { ok: false, reason } | { ok: null, reason } (could
+// not check now) }, from the adapters. Channels without one (chat, pane, import:vouched) are unverifiable.
+// -> { verified: [row], failed: [{ row, reason }], unverifiable: [{ row, reason }], notInForce: [{ row,
+// reason }] (rows that do not count now, and cached statements that do not verify), signed: [row]
+// (signed mode: the statements that verify) }. Saved.
+export async function verifyApprovals(cfg, checkers = {}, opts = {}) {
+  const p = approvalPaths(cfg, opts);
+  const out = { verified: [], failed: [], unverifiable: [], notInForce: [], signed: [] };
+  const saved = {};
+  const rows = readRows(p.log).filter((x) => named(x.approver_id) && DECISIONS.includes(x.decision));
+  for (const r of rows) {
+    const check = checkers[r.channel];
+    let v;
+    try { v = check ? await check(cfg, r) : { ok: null, reason: `the ${r.channel} channel has no record off this box to check` }; } catch (e) { v = { ok: null, reason: `could not check now (${e.message})` }; }
+    if (v.ok === true) out.verified.push(r); else if (v.ok === false) out.failed.push({ row: r, reason: v.reason }); else out.unverifiable.push({ row: r, reason: v.reason });
+    saved[rowKey(r)] = v.ok === true ? { status: 'verified' } : { status: v.ok === false ? 'failed' : 'unverifiable', reason: v.reason };
+  }
+  const ctx = { sent: sentCards(cfg, opts) };
+  for (const r of rows) { const why = rowProblem(cfg, r, ctx); if (why) out.notInForce.push({ row: r, reason: why }); }
+  if (signingRequired(cfg)) {
+    const s = signedStatements(cfg, opts);
+    out.signed = s.map(fromStatement);
+    for (const x of s.refused) out.notInForce.push({ row: { id: x.id, channel: 'signed', at: `signed.jsonl line ${x.line}` }, reason: x.reason });
+  }
+  writeFileAtomic(p.verify, `${JSON.stringify({ v: 1, at: new Date().toISOString(), rows: saved }, null, 2)}\n`);
+  return out;
+}
+
+// For each note id, its latest named approve row and what the last verify said about it.
+// -> { failed: [{ id, reason }], unverified: [ids not verified (never checked, or nothing to check)],
+//      none: [ids with no named approval in this log at all (made active outside promote)] }.
+export function unverifiedApprovals(cfg, ids, opts = {}) {
+  if (signingRequired(cfg)) return { failed: [], unverified: [], none: [] }; // only proven approvals count there
+  const p = approvalPaths(cfg, opts);
+  let rows = {};
+  try { rows = JSON.parse(fs.readFileSync(p.verify, 'utf8')).rows || {}; } catch { /* never verified */ }
+  const log = readRows(p.log).filter((r) => named(r.approver_id) && r.decision === 'approve');
+  const out = { failed: [], unverified: [], none: [] };
+  for (const id of ids) {
+    const r = log.filter((x) => x.id === id).pop();
+    if (!r) { out.none.push(id); continue; }
+    const v = rows[rowKey(r)];
+    if (v?.status === 'failed') out.failed.push({ id, reason: v.reason });
+    else if (v?.status !== 'verified') out.unverified.push(id);
+  }
+  return out;
+}
+
+// ---------- server staged drafts ----------
+// A server's nightly harvest stages drafts in <root>/staging/YYYY-MM-DD/NN-<id>.md (blocked/ is never
+// read). They are only read here and by promote, never changed. Local installs have none.
+export const stagingDir = (cfg) => (cfg.mode === 'server' && cfg.root ? path.join(cfg.root, 'staging') : null);
+export function stagedDrafts(staging) {
+  const out = [];
+  if (!staging) return out;
+  let days = [];
+  try { days = fs.readdirSync(staging, { withFileTypes: true }).filter((d) => d.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(d.name)).map((d) => d.name).sort(); } catch { return out; }
+  for (const day of days) {
+    let files = [];
+    try { files = fs.readdirSync(path.join(staging, day), { withFileTypes: true }).filter((f) => f.isFile() && /^\d{2,}-[a-z0-9-]+\.md$/.test(f.name)).map((f) => f.name).sort(); } catch { continue; }
+    for (const f of files) {
+      let buf;
+      try { buf = fs.readFileSync(path.join(staging, day, f)); } catch { continue; }
+      const text = buf.toString('utf8');
+      out.push({ rel: `staging/${day}/${f}`, buf, text, fm: parseNote(text).fm, archived: false, spokes: [], staged: true });
+    }
+  }
+  return out;
+}
+
+// A staged draft's spoke: the spoke whose folders hold <folder for its type>/<id>.md, or undefined.
+export function stagedSpoke(cfg, fm, id) {
+  const folder = folderFor(fm.type, cfg);
+  return folder == null ? undefined : Object.keys(cfg.spokes || {}).find((s) => inFolders([folder, `${id}.md`].filter(Boolean).join('/'), cfg.spokes[s].folders));
+}
+
+// Draft notes with no decision that counts on their current version: the vault's, then a server's staged
+// ones (opts.staging moves that folder; null = none). A staged draft's spoke is the spoke whose
+// folders hold <folder for its type>/<id>.md; one with no such spoke is listed in .noSpoke. A draft
+// without a valid id cannot be approved; those are listed in .noId. opts also reaches listNotes
+// (cloudOnly, env, platform).
+export function pending(cfg, opts = {}) {
+  const idx = opts.decisions || decisionIndex(cfg, opts);
+  // A draft on an open build item at that version waits on the build's one approval instead.
+  const onBuild = new Set(ownerItems(cfg, opts).filter((it) => it.kind === 'build').flatMap((it) => it.notes.map((n) => `${n.id}\u0000${n.sha}`)));
+  const decided = (id, sha) => idx.has(`${id}\u0000${sha}`) || onBuild.has(`${id}\u0000${sha}`);
+  const out = []; const seen = new Set(); out.noId = []; out.noSpoke = [];
+  const root = notesRoot(cfg);
+  for (const [spoke, sp] of Object.entries(cfg.spokes || {})) {
+    for (const rel of listNotes(root, sp.folders, opts)) {
+      if (seen.has(rel)) continue;
+      seen.add(rel);
+      let text;
+      try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch { continue; }
+      const { fm } = parseNote(text);
+      if (String(fm.status ?? '').trim().toLowerCase() !== 'draft') continue;
+      const id = String(fm.id ?? '').trim();
+      if (!isValidId(id)) { out.noId.push(rel); continue; }
+      const sha = noteSha(text);
+      if (!decided(id, sha)) out.push({ id, sha, spoke, path: rel, title: String(fm.title || id), text });
+    }
+  }
+  for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) {
+    if (String(n.fm.status ?? '').trim().toLowerCase() !== 'draft') continue;
+    const id = String(n.fm.id ?? '').trim();
+    if (!isValidId(id)) { out.noId.push(n.rel); continue; }
+    const spoke = stagedSpoke(cfg, n.fm, id);
+    if (!spoke) { out.noSpoke.push(n.rel); continue; }
+    const sha = noteSha(n.text);
+    if (!decided(id, sha)) out.push({ id, sha, spoke, path: n.rel, title: String(n.fm.title || id), text: n.text, staged: true });
+  }
+  return out;
+}
+
+// Notes adopted by `import` from a list a named person vouched for (already approved before Fewzhun):
+// one row each, channel import:vouched, the person named as the approver, the list file's sha256 as
+// the receipt. Never counted for a draft (the notes are written active); kept so who vouched is on record.
+export const VOUCHED = 'import:vouched';
+export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) {
+  if (!(typeof by === 'string' && by.trim())) throw new Error('a vouched import needs the name of the person who vouched (--vouched-by)');
+  const p = approvalPaths(cfg, opts);
+  const at = new Date().toISOString();
+  return withLock(p.log, () => {
+    for (const it of items) appendRow(p.log, { v: 1, id: it.id, sha: it.sha, spoke: it.spoke, decision: 'approve', channel: VOUCHED, approver_id: VOUCHED, approver_name: by.trim(), at, receipt: { list: listFile, sha256: listSha } });
+    return items.length;
+  });
+}
+
+// A build's local approval (the chat's question box): one approve row per note version on the item,
+// channel chat with the answered question's nonce, under the person who answered.
+export function recordBuild(cfg, item, approver, { nonce, receipt = {} } = {}, opts = {}) {
+  const p = approvalPaths(cfg, opts);
+  const at = new Date().toISOString();
+  return withLock(p.log, () => {
+    for (const n of item.notes) appendRow(p.log, { v: 1, id: n.id, sha: n.sha, spoke: n.spoke, decision: 'approve', channel: 'chat', approver_id: approver.id, approver_name: approver.name, at, receipt: { ...receipt, build: item.id, nonce }, nonce });
+    return item.notes.length;
+  });
+}
+
+// ---------- owner items: setting changes, vouched lists and builds, approved like a note ----------
+const OWNER_ID_RX = /^(cfg|vouch|build)-[0-9a-f]{12}$/;
+// The manifest sha a build binds: every note id and version on it, one "<id> <sha>" line each.
+export const buildManifestSha = (notes) => sha256(notes.map((n) => `${n.id} ${n.sha}\n`).join(''));
+const J = (v) => JSON.stringify(v === undefined ? null : v);
+// The one text a person reads and approves for an item; its noteSha is what gets signed.
+export function ownerItemText(it) {
+  if (it.kind === 'config_change') {
+    return [`Fewzhun owner setting change ${it.id}`, `install: ${it.install}`, `setting: ${it.key}`, `new value: ${J(it.value)}`, `old value: ${J(it.before)}`,
+      `config file before the change: sha256 ${it.base_sha}`, ''].join('\n');
+  }
+  if (it.kind === 'build') {
+    return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
+      `notes: ${it.notes.length}; manifest sha256: ${buildManifestSha(it.notes)}`,
+      'Approving makes exactly these note versions count as approved (a note changed later is not covered; rules, conflicts and flagged notes are asked one by one):',
+      it.notes.map((n) => n.id).join(', '), '', `Sample (${it.sample.length} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
+  }
+  return [`Fewzhun vouched import ${it.id}`, `install: ${it.install}`, `vouched for by: ${it.by}`, `list file sha256: ${it.list_sha}`,
+    'These notes were approved before Fewzhun. Approving makes exactly these versions count as approved:', ...it.notes.map((n) => `${n.id} ${n.sha}`), ''].join('\n');
+}
+export const installName = (cfg) => cfg.approvals?.signing?.install || (cfg.mode === 'local' ? path.basename(cfg.workspace) : 'server');
+// item = { kind: 'config_change', key, value, before, base_sha }, { kind: 'vouch', by, list_sha, notes:
+// [{ id, sha, spoke }] } or { kind: 'build', spoke, plan, notes: [{ id, sha, spoke }], sample: [{ id, text }] }
+// -> the stored item with id, install, created, text and sha.
+export function openOwnerItem(cfg, item, opts = {}) {
+  const it = { ...item, id: `${['vouch', 'build'].includes(item.kind) ? item.kind : 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
+  writeFileAtomic(path.join(approvalPaths(cfg, opts).owner, `${it.id}.json`), `${JSON.stringify(it)}\n`);
+  const text = ownerItemText(it);
+  return { ...it, text, sha: noteSha(text) };
+}
+export function readOwnerItem(cfg, id, opts = {}) {
+  if (!OWNER_ID_RX.test(String(id ?? ''))) return null;
+  try { const it = JSON.parse(fs.readFileSync(path.join(approvalPaths(cfg, opts).owner, `${id}.json`), 'utf8')); return it?.id === id ? it : null; } catch { return null; }
+}
+// Items not decided yet (no row in owner/closed.jsonl), each with its text and sha.
+export function ownerItems(cfg, opts = {}) {
+  const p = approvalPaths(cfg, opts);
+  const closed = new Set(readRows(p.closed).map((r) => r.id));
+  let names = [];
+  try { names = fs.readdirSync(p.owner).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
+  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
+}
+export const closeOwnerItem = (cfg, row, opts = {}) => withLock(approvalPaths(cfg, opts).closed, () => appendRow(approvalPaths(cfg, opts).closed, { ...row, at: new Date().toISOString() }));
+export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).closed);
+
+// Rows that decided something without naming who: this log's own, the 0.1.0 server harvest's
+// approvals and taps files, and a Telegram bridge's taps file. -> [{ source, line, id, decision, by, at, reason }].
+export function legacyUnnamed(cfg, opts = {}) {
+  const files = [approvalPaths(cfg, opts).log];
+  if (cfg.mode === 'server' && cfg.root) files.push(path.join(cfg.root, 'staging', 'approvals.jsonl'), cfg.harvest?.taps_file || path.join(cfg.root, 'staging', 'taps.jsonl'));
+  if (cfg.approvals?.telegram?.taps_file) files.push(cfg.approvals.telegram.taps_file);
+  const out = [];
+  for (const file of [...new Set(files.map((f) => path.resolve(f)))]) {
+    for (const r of readRows(file)) {
+      if (named(r.approver_id) || named(r.tapper_id) || !DECISIONS.includes(r.decision)) continue;
+      out.push({ source: file, line: r._line, id: r.id ?? null, decision: r.decision, by: r.by ?? null, at: r.at ?? r.ts ?? null, reason: UNNAMED });
+    }
+  }
+  return out;
+}
+
+// ---------- the card ----------
+// A draft { id, spoke, title, text, path? } -> the card every channel sends: the full note, its
+// version, the closest shown note in that spoke, and Jev's relation / contradicts answers as a
+// suggestion only (shadow: nothing acts on them, and a person confirms any supersedes).
+// searcher = createSearch(cfg, ...) ({ search, read }); without one the card has no suggestion.
+// The shadow row ids ride on the request, so the person's decision is logged next to them (in the
+// install's default shadow log; jev = decide's options, also where that log lives).
+export async function buildCard(cfg, draft, { searcher, jev = {} } = {}) {
+  const { fm, body } = parseNote(draft.text);
+  const title = String(draft.title || fm.title || draft.id);
+  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, title, text: draft.text, closest: null, suggestion: null, shadow: [] };
+  if (!searcher) return card;
+  const q = `${title} ${body}`.replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_QUERY);
+  let res = null;
+  try { res = q ? await searcher.search(q, { spokes: [draft.spoke], limit: 3 }) : null; } catch { res = null; }
+  const hit = res?.ok ? res.hits.find((h) => h.id !== draft.id && h.path !== draft.path) : null;
+  const near = hit ? searcher.read(hit.path, { spoke: draft.spoke }) : null;
+  if (!near?.ok) return card;
+  card.closest = { id: near.id, title: near.title, path: near.path };
+  const state = { draft: { title, body }, closest: { title: near.title, body: parseNote(near.text).body } };
+  const rel = await decide('relation', state, { cfg, jev });
+  const con = await decide('contradicts', state, { cfg, jev });
+  card.shadow = [rel.id, con.id].filter(Boolean);
+  const said = [];
+  if (rel.jev && !rel.jev.error) said.push(`${rel.jev.answer} of "${near.title}" (${rel.jev.confidence.toFixed(2)})`);
+  if (con.jev && !con.jev.error) said.push(`contradicts it: ${con.jev.answer ? 'yes' : 'no'} (${con.jev.confidence.toFixed(2)})`);
+  if (said.length) card.suggestion = `Suggestion only, nothing acts on it: Jev reads this as ${said.join('; ')}. A person confirms any supersedes.`;
+  return card;
+}
+
+// The card as plain text: what a person reads before deciding.
+export const cardText = (card) => [`${card.title}`, `spoke ${card.spoke} | id ${card.id} | version ${card.sha.slice(0, 12)}`, '', card.text.replace(/\s+$/, ''),
+  ...(card.closest ? ['', `Closest existing note: ${card.closest.title} (${card.closest.id})`] : []), ...(card.suggestion ? ['', card.suggestion] : [])].join('\n');

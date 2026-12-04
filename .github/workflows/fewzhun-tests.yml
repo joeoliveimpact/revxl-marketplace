@@ -1,0 +1,64 @@
+name: Fewzhun tests (Linux + Windows + Mac)
+
+# Runs fewzhun-superengine's offline suites: the Node tests, the Python selftest and guard
+# regressions, and the failure-report selftest. No secrets and no network beyond checkout and the
+# setup actions; the tests use fake engines, fake Telegram/GitHub/Jev transports and temp folders.
+# The mutation sets (tests/mutation/*.mjs) are not run here: they take hours; run them by hand.
+#
+# Runs only when Fewzhun or this workflow changes, or when started by hand from the Actions tab.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "plugins/fewzhun-superengine/**"
+      - ".github/workflows/fewzhun-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "plugins/fewzhun-superengine/**"
+      - ".github/workflows/fewzhun-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Fewzhun tests on ${{ matrix.os }}, Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        # The plugin says Node 20+: run it on Node 20 and 22.
+        node: [20, 22]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      # macOS's default temp folder (/var/folders/...) is a symlink to /private/var/...; a child
+      # process's cwd comes back as the real path. The runner's own temp folder is a real path.
+      - name: Temp folder on a real path (macOS)
+        if: runner.os == 'macOS'
+        run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # The shell expands the glob (Node 20's test runner does not take glob patterns).
+      - name: Node tests
+        run: node --test plugins/fewzhun-superengine/tests/node/*.test.mjs
+      - name: Python selftest
+        working-directory: plugins/fewzhun-superengine/tests/py
+        run: python -B selftest.py
+      - name: Python guard regressions
+        working-directory: plugins/fewzhun-superengine/tests/py
+        run: python -B test_guard.py
+      - name: Failure report selftest
+        working-directory: plugins/fewzhun-superengine
+        run: python -B scripts/report_to_joe.py --selftest

@@ -1,0 +1,807 @@
+#!/usr/bin/env node
+// fewzhun: one CLI for a local workspace and a server. The config is found the core way (core/config.mjs):
+// FEWZHUN_CONFIG, then <workspace>/.claude/revxl/fewzhun.json walking up from here, then
+// /etc/fewzhun/brain.json, then the 0.1.0 /etc/fewzhun-box/brain.json (read-only).
+// Exit codes: 0 ok; 1 something was blocked (a gate, a refusal by a person's rules, or a command that
+// would spend money and needs --yes); 2 the input was refused (bad arguments or input); 3 needs setup
+// (no config, no search engine, a broken vocabulary file). --json prints the result as JSON.
+// Nothing here spends model tokens except `label run` and `draft --material`, and both print the
+// estimate first and run only with --yes.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { findConfig, loadConfig, ownerView, ownerViewSha } from '../core/config.mjs';
+import { createSearch, render } from '../core/search.mjs';
+import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
+import { buildSplit, checkDraft, draftFromMaterial, materialEstimate, openBuild, writeDraft } from '../core/draft.mjs';
+import { buildCard, legacyUnnamed, openOwnerItem, ownerItems, pending, record, signingRequired, verifyApprovals } from '../core/approvals.mjs';
+import { promote } from '../core/promote.mjs';
+import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
+import { importBrain, undoImport } from '../core/importer.mjs';
+import { applyLabels, candidates, inventory, labelDir, proposeLabels, saveTerms, shadowLabels, stageCandidates, stageTerms, undoLabels } from '../core/label.mjs';
+import { jevStatus, recordDecline } from '../core/jev.mjs';
+import { decide, exportForTune, lintQuestions, logNormal, shadowFile } from '../core/decide.mjs';
+import { DB_FILE, engineReindex, enginePath, installEngine, mirrorDir, workDir } from '../core/engine.mjs';
+import { canonTerms, readTerms, termsPath, writeTerms } from '../core/terms.mjs';
+import { parseNote } from '../core/notes.mjs';
+import { keyFingerprint } from '../core/signed.mjs';
+import { slug } from '../core/ids.mjs';
+import { todayIn } from '../core/promote.mjs';
+import * as telegram from '../adapters/telegram.mjs';
+import * as pane from '../adapters/pane.mjs';
+import * as chat from '../adapters/chat.mjs';
+import * as github from '../adapters/github-pr.mjs';
+import { configFile, resolveBind } from '../lib/config.mjs';
+import { sync } from '../lib/sync.mjs';
+import { readJobs } from '../lib/status.mjs';
+import { applySignedChanges, runLoop } from '../lib/loop.mjs';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PLUGIN = path.resolve(HERE, '..');
+const EXIT = { ok: 0, blocked: 1, refused: 2, setup: 3 };
+const ADAPTERS = { telegram, pane, chat, github };
+const env = process.env;
+const opts = { env };
+const USAGE = `usage: fewzhun <command> [--json]
+  search "<question>" ["<rephrasing>"...] [--spokes a,b] [--reader r] [--limit n] [--tags a,b] [--brief] [--run <id>]   (0.1.0 form: search "<question>" spoke1,spoke2)
+         (--tags: term ids, all on the note; --brief: one line per hit; --run or FEWZHUN_RUN_ID: log the lookup)
+  read <spoke> <path> [--reader r]
+  spoke list | create <name> --folders a,b [--policy curated|log] [--readers r1,r2] [--description "..."] [--decay true|false|never] [--init]
+        | set <name> [the same settings]
+  config set <key> <value>     (the value as JSON, or plain text; null removes the key; safe keys only)
+  config propose <key> <value> (any key: a card the owner approves; signed installs through the signer, local ones in the chat)
+  setup --init --approvals '<json>'   (a local workspace's first config, once, before any config exists)
+  draft --spoke s --type t --title "..." [--file note.md | body on stdin] [--id id] [--source kind:id@date] [--tags a,b] [--supersedes <active id>] [--dry-run]
+  draft --material <file> --spoke s [--yes]        (calls a model: estimate first, runs only with --yes)
+  draft --check                                    (a JSON request on stdin; the gate alone, for the harvest)
+  draft --build --spoke s [--plan "..."]           (an initial build: every draft waiting in the spoke on ONE approval; rules and flagged notes are asked one by one)
+  approvals pending | send --channel chat|telegram|pane|github [--id a,b] | pull [--channel telegram|github] [--pr 12,13] | retire <rule id> --channel chat|telegram
+            | decide <nonce> approve|reject --session <id>  (pane; the pane key on stdin) | legacy | verify
+  promote [--apply] [--repo <clone>] [--staging <dir>]
+  rules [--dry-run]             (a generated file changed by hand is rewritten to the rules in force, keeping a backup)
+  loop                          (server timer: pull signed decisions, promote, rules, reindex; alerts on failure)
+  import <folder|registry.json>... --spoke <name> --policy curated|log [--vouched <file> --vouched-by <name>] [--key rule_id] [--repo <clone>] [--one-by-one] [--apply]
+  import --undo <snapshot> [--force]
+  label inventory --spoke s | run --spoke s [--yes] [--max-batches n] [--budget usd] | terms --spoke s [--apply] | candidates --spoke s | apply --spoke s | apply --batch <file> --apply | undo <snapshot> [--force]
+        | canon <canon.json> [--merges <file>] [--definitions <file>] [--apply]   (a v1 canon as term cards)
+  jev status | decline | export --question <q> --dir <d> | ask <question> [--normal <json>]   (state as JSON on stdin)
+  engine install | reindex [--spoke s]
+  check
+server: sync | status | graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | harvest <args...> | graph-build [args...]
+exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup`;
+
+class Exit extends Error { constructor(code, message, data) { super(message); this.code = code; this.data = data; } }
+const refuse = (m) => new Exit(EXIT.refused, m);
+const setup = (m) => new Exit(EXIT.setup, m);
+const BOOL = new Set(['json', 'yes', 'apply', 'dry-run', 'check', 'init', 'force', 'help', 'brief', 'build', 'one-by-one']);
+
+function parse(argv) {
+  const pos = []; const flags = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { pos.push(...argv.slice(i + 1)); break; }
+    if (!a.startsWith('--') || a === '--') { pos.push(a); continue; }
+    const eq = a.indexOf('=');
+    const k = eq > 0 ? a.slice(2, eq) : a.slice(2);
+    if (eq > 0) flags[k] = a.slice(eq + 1);
+    else if (BOOL.has(k)) flags[k] = true;
+    else if (i + 1 < argv.length) flags[k] = argv[++i];
+    else throw refuse(`--${k} needs a value`);
+  }
+  return { pos, flags };
+}
+const list = (v) => (v == null || v === true ? [] : String(v).split(',').map((x) => x.trim()).filter(Boolean));
+const readStdin = () => { try { return fs.readFileSync(0, 'utf8'); } catch { return ''; } };
+function cfgOrSetup() {
+  try {
+    const cfg = loadConfig({ env });
+    if (cfg.mode !== 'local' || cfg.install_id) return cfg;
+    // A local config from before install_id: give it one (its approvals move with it), then read it again.
+    try { if (migrateInstallId({ file: cfg.file, mode: 'local', workspace: cfg.workspace }, opts)) return loadConfig({ env }); } catch (e) {
+      process.stderr.write(`fewzhun: this workspace could not get its install id yet (${e.message}); its approvals stay keyed by the folder path for now\n`);
+    }
+    return cfg;
+  } catch (e) {
+    if (/no Fewzhun config found/.test(e.message)) throw setup(`${e.message}. Create the first spoke with: fewzhun spoke create <name> --folders <folder> --init`);
+    throw setup(`the config does not load: ${e.message}`);
+  }
+}
+function termsOf(cfg) {
+  try { return readTerms(termsPath(cfg)).terms; } catch (e) { throw setup(`the vocabulary file does not load (${e.message})`); }
+}
+
+// ---------- the 0.1.0 server client: HTTP with a reader token (never on a command line) ----------
+const CLIENT_DIRS = [path.join(os.homedir(), '.config', 'revxl', 'fewzhun'), path.join(os.homedir(), '.config', 'revxl', 'fewzhun-box')];
+const firstFile = (name) => { for (const d of CLIENT_DIRS) { try { const t = fs.readFileSync(path.join(d, name), 'utf8').trim(); if (t) return t; } catch { /* next */ } } return null; };
+const clientUrl = () => (env.FEWZHUN_URL || env.FEWZHUN_BOX_URL || firstFile('url') || '').trim().replace(/\/+$/, '') || null;
+const tokenFile = () => env.FEWZHUN_TOKEN_FILE || env.FEWZHUN_BOX_TOKEN_FILE || CLIENT_DIRS.map((d) => path.join(d, 'token')).find((f) => fs.existsSync(f)) || path.join(CLIENT_DIRS[0], 'token');
+const readToken = () => { try { return fs.readFileSync(tokenFile(), 'utf8').trim() || null; } catch { return null; } };
+const tryConfig = () => { try { return loadConfig({ env }); } catch { return null; } };
+class Skip extends Error {}
+const HTTP_MSG = {
+  400: 'the brain did not accept the request', 401: 'the token is missing or not recognised: check the reader token in the token file',
+  403: 'this token may not read that spoke', 404: 'no such note in that spoke, or the note is not active', 405: 'the brain only answers reads',
+  500: 'the brain service hit an internal error; the owner can check its log', 502: 'the search engine failed for every spoke; try again in a minute',
+};
+function serverUrl() {
+  const u = clientUrl();
+  if (u) return u;
+  const c = tryConfig();
+  const h = c && c.mode === 'server' && resolveBind(c.bind);
+  return h ? `http://${h.includes(':') ? `[${h}]` : h}:${c.port}` : null;
+}
+async function get(pathAndQuery, msgs = {}) {
+  const url = serverUrl();
+  if (!url) throw new Skip('no brain address: set FEWZHUN_URL or write it to ~/.config/revxl/fewzhun/url');
+  const token = readToken();
+  if (!token) throw new Skip('no token: set FEWZHUN_TOKEN_FILE or put the reader token in ~/.config/revxl/fewzhun/token');
+  let r;
+  try { r = await fetch(url + pathAndQuery, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(60000) }); } catch { throw new Skip(`the brain service is not answering at ${url}`); }
+  const text = await r.text();
+  let body = null;
+  try { body = JSON.parse(text); } catch { /* not JSON */ }
+  if (r.status !== 200) throw new Skip(`${msgs[r.status] || HTTP_MSG[r.status] || `the brain answered HTTP ${r.status}`}${r.status === 400 && typeof body?.error === 'string' ? `: ${body.error}` : ''}`);
+  if (!body) throw new Skip('the brain answered something that is not JSON');
+  return body;
+}
+// HTTP when a server address is set, or a server config is readable and no --reader is given.
+const useHttp = (flags) => { if (clientUrl()) return true; const c = tryConfig(); return !c ? false : c.mode === 'server' && !flags.reader; };
+async function viaHttp(fn) {
+  try { return await fn(); } catch (e) {
+    if (!(e instanceof Skip)) throw e;
+    return { code: EXIT.blocked, text: `fewzhun: ${e.message}\nBrain: skipped (${e.message})`, data: { ok: false, skipped: e.message } };
+  }
+}
+
+// ---------- search, read ----------
+// The 0.1.0 form `search "<q>" a,b`: a second word with no spaces that names spokes is the spoke list.
+function searchArgs({ pos, flags }) {
+  const known = tryConfig()?.spokes;
+  const isSpokes = (v) => /^[A-Za-z0-9_,-]+$/.test(v) && list(v).every((s) => (known ? Object.hasOwn(known, s) : true));
+  const legacy = pos.length === 2 && flags.spokes === undefined && isSpokes(pos[1]);
+  return { queries: legacy ? [pos[0]] : pos, spokes: list(flags.spokes ?? (legacy ? pos[1] : undefined)) };
+}
+// --brief: one line per hit: id | title | the first cited line.
+const briefLine = (h) => `${h.id} | ${h.title} | ${h.lines?.[0] ? `L${h.lines[0].line} ${h.lines[0].text}` : ''}`;
+// The lookup log, for a hook that checks an agent looked something up in this run: with --run <id> or
+// FEWZHUN_RUN_ID, each search appends { ts, run, tags, query, ids } to <work>/lookups/<id>.jsonl (no
+// readable config: ~/.config/revxl/fewzhun/lookups/). references/agent-wiring.md "Lookup log".
+const RUN_RX = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+function lookupLog(run, cfg, row) {
+  const dir = cfg ? path.join(workDir(cfg, opts), 'lookups') : path.join(CLIENT_DIRS[0], 'lookups');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, `${run}.jsonl`), `${JSON.stringify({ ts: new Date().toISOString(), run, ...row })}\n`);
+    return null;
+  } catch (e) { return `the lookup log could not be written (${path.join(dir, `${run}.jsonl`)}: ${e.code || e.message})`; }
+}
+async function cmdSearch({ pos, flags }) {
+  const { queries, spokes } = searchArgs({ pos, flags });
+  if (!queries.length || queries.some((x) => !String(x).trim())) throw refuse('search needs a question');
+  const q = queries.length > 1 ? queries : queries[0];
+  const tags = list(flags.tags);
+  const run = flags.run !== undefined ? String(flags.run) : (env.FEWZHUN_RUN_ID || '');
+  if (run && !RUN_RX.test(run)) throw refuse('--run (or FEWZHUN_RUN_ID) may use only letters, digits, ., - and _ (at most 80, starting with a letter or digit)');
+  // The lookup log line and the exit code it leaves: a log that could not be written blocks (exit 1).
+  const done = (res, cfg, ids) => {
+    const why = run && res.code !== EXIT.refused ? lookupLog(run, cfg, { tags, query: queries[0], ids }) : null;
+    return why ? { ...res, code: Math.max(res.code, EXIT.blocked), text: `${res.text}\n${why}` } : res;
+  };
+  if (useHttp(flags)) {
+    return viaHttp(async () => {
+      const qs = new URLSearchParams();
+      for (const x of queries) qs.append('q', x);
+      if (spokes.length) qs.set('spokes', spokes.join(','));
+      if (flags.limit) qs.set('limit', String(flags.limit));
+      if (tags.length) qs.set('tags', tags.join(','));
+      const r = await get(`/search?${qs}`);
+      const lines = flags.brief ? r.results.map(briefLine) : r.results.map((h) => `[${h.spoke}] ${h.path} | ${h.title} | ${h.date || 'undated'} | score ${Number(Number(h.score).toPrecision(3))}\n  ${h.snippet}`);
+      if (!r.results.length) lines.push(r.failed ? 'nothing found in the spokes that answered' : 'not in the brain');
+      if (r.failed) lines.push(`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`);
+      lines.push(`Brain: ${r.results.length} notes from ${r.spokes.join(', ')}`);
+      return done({ code: EXIT.ok, text: lines.join('\n'), data: r }, tryConfig(), r.results.map((h) => h.id));
+    });
+  }
+  const cfg = cfgOrSetup();
+  const r = await createSearch(cfg, { env }).search(q, { spokes, reader: flags.reader, limit: flags.limit ? Number(flags.limit) : 6, tags });
+  if (!r.ok && r.code) return { code: r.code === 'bad_query' ? EXIT.refused : EXIT.blocked, text: r.error, data: r };
+  const failed = Object.values(r.failed || {});
+  if (!r.ok && failed.length && failed.every((m) => /search engine not found/.test(m))) throw setup('the search engine is not installed here: run fewzhun engine install, then fewzhun engine reindex');
+  const text = [flags.brief ? (r.hits.map(briefLine).join('\n') || 'not in the brain') : render(r.hits), ...(r.failed ? [`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`] : []), `Brain: ${r.hits.length} notes from ${r.spokes.join(', ')}`].join('\n');
+  return done({ code: r.ok ? EXIT.ok : EXIT.blocked, text, data: r }, cfg, r.hits.map((h) => h.id));
+}
+async function cmdRead({ pos, flags }) {
+  const [spoke, rel] = pos;
+  if (!spoke || !rel) throw refuse('read needs <spoke> <path>');
+  if (useHttp(flags)) {
+    return viaHttp(async () => {
+      const r = await get(`/read?${new URLSearchParams({ spoke, path: rel })}`);
+      return { code: EXIT.ok, text: `${r.text.trimEnd()}\nBrain: 1 notes from ${spoke} (${rel})`, data: r };
+    });
+  }
+  const r = createSearch(cfgOrSetup(), { env }).read(rel, { reader: flags.reader, spoke });
+  return r.ok ? { code: EXIT.ok, text: `${r.text.trimEnd()}\nBrain: 1 notes from ${spoke} (${rel})`, data: r } : { code: EXIT.blocked, text: `no such note in ${spoke}, or it is not shown there`, data: r };
+}
+
+// ---------- spokes ----------
+function spokeFields(flags) {
+  const f = {};
+  if (flags.folders !== undefined) f.folders = list(flags.folders.length ? flags.folders : '.').map((x) => (x === '.' ? '' : x));
+  if (flags.policy !== undefined) f.policy = flags.policy;
+  if (flags.readers !== undefined) f.readers = list(flags.readers);
+  if (flags.description !== undefined) f.description = String(flags.description);
+  if (flags.decay !== undefined) f.decay = flags.decay === 'true' ? true : flags.decay === 'false' ? false : flags.decay;
+  return f;
+}
+function cmdSpoke({ pos, flags }) {
+  const [sub, name] = pos;
+  if (sub === 'list') {
+    const cfg = cfgOrSetup();
+    const rows = Object.entries(cfg.spokes).map(([s, v]) => ({ spoke: s, policy: v.policy, folders: v.folders, readers: v.readers, decay: v.decay ?? null, outputs: (v.outputs || []).length, description: v.description || '' }));
+    return { code: EXIT.ok, data: rows, text: rows.map((r) => `${r.spoke}: ${r.policy}, folders ${r.folders.map((x) => x || '(whole workspace)').join(', ')}${r.readers.length ? `, readers ${r.readers.join(', ')}` : ''}${r.outputs ? `, ${r.outputs} rule output(s)` : ''}${r.description ? ` (${r.description})` : ''}`).join('\n') || 'no spokes yet' };
+  }
+  if (!['create', 'set'].includes(sub) || !name) throw refuse('spoke list | create <name> --folders a,b | set <name> ...');
+  const found = findConfig({ env }) || (flags.init ? localConfigFor(process.cwd()) : null);
+  if (!found) throw setup('no Fewzhun config here: add --init to create .claude/revxl/fewzhun.json in this folder with this spoke');
+  if (sub === 'create' && !flags.folders) throw refuse('a new spoke needs --folders (use . for the whole workspace)');
+  try {
+    const r = setSpoke(found, name, spokeFields(flags), { create: sub === 'create' });
+    return { code: EXIT.ok, data: r, text: `spoke ${name} ${sub === 'create' ? 'created' : 'changed'} in ${r.file}: ${r.spoke.policy}, folders ${r.spoke.folders.map((x) => x || '(whole workspace)').join(', ')}` };
+  } catch (e) { throw refuse(e.message); }
+}
+
+// ---------- config set, setup --init ----------
+// A value: JSON when it parses (also with PowerShell's \" left in), else plain text.
+function jsonValue(v) {
+  for (const s of [String(v), String(v).replaceAll('\\"', '"')]) { try { return JSON.parse(s); } catch { /* next */ } }
+  return String(v);
+}
+// config set: safe keys only, in place. An owner-only change is refused and names config propose.
+// config propose: the change becomes an owner item (a card with its exact text). With signed approvals
+// it goes to the signer, and only a signed config_change statement applies it (approvals pull, loop);
+// a local install asks in the chat with the question box, and the hook applies the answer. Nobody types it.
+async function cmdConfig({ pos, flags }) {
+  const [sub, key, raw, ...more] = pos;
+  if (!['set', 'propose'].includes(sub) || !key || raw === undefined || more.length || Object.keys(flags).some((k) => k !== 'json')) throw refuse('config set|propose <key> <value> (one key; the value as JSON or plain text; null removes it)');
+  const found = findConfig({ env });
+  if (!found || !fs.existsSync(found.file)) throw setup('no Fewzhun config here yet: fewzhun setup --init, or fewzhun spoke create <name> --folders <folder> --init');
+  const value = jsonValue(raw);
+  if (sub === 'set') {
+    try {
+      const r = setConfig(found, key, value);
+      return { code: EXIT.ok, data: r, text: `${key} set in ${r.file}: ${JSON.stringify(r.value)} (was ${JSON.stringify(r.before)})` };
+    } catch (e) {
+      if (!(e instanceof OwnerOnly)) throw refuse(e.message);
+      return { code: EXIT.blocked, data: { ok: false, owner_only: true, key, value }, text: `${e.message}. Nothing was changed.` };
+    }
+  }
+  const cfg = cfgOrSetup();
+  let fields;
+  try { fields = proposeChange(found, key, value); } catch (e) { throw refuse(e.message); }
+  if (!signingRequired(cfg) && chat.offHere(cfg)) throw refuse('this server has no signer yet, so a setting change has no one to approve it; the installer\'s team sets approvals.signing in the install config (references/server-install.md)');
+  const item = openOwnerItem(cfg, fields, opts);
+  if (signingRequired(cfg)) {
+    const sent = await telegram.send([item], cfg, opts);
+    const bad = [...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
+    return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { change: item.id, sha: item.sha, sent, problems: sent.problems },
+      text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')} (fewzhun approvals send --channel telegram sends it later)` : `sent to the signer as change ${item.id}; it applies once the owner approves it there (fewzhun approvals pull, or the loop within 15 minutes)`}` };
+  }
+  const [a] = chat.send([item], cfg, opts);
+  return { code: EXIT.ok, data: { change: item.id, sha: item.sha, ...a },
+    text: `${a.show}\nAsk with the question box (AskUserQuestion), exactly this input; the answer applies it:\n${JSON.stringify(a.ask)}` };
+}
+function cmdSetup({ flags }) {
+  if (!flags.init || flags.approvals === undefined || flags.approvals === true) throw refuse("setup --init --approvals '<json>' (a local workspace's first config, from the person's own answers)");
+  const found = findConfig({ env });
+  if (found && fs.existsSync(found.file)) return { code: EXIT.blocked, data: { ok: false, file: found.file }, text: `a config already exists (${found.file}), so setup --init writes nothing. Owner-only settings change only once the owner approves them (fewzhun config propose).` };
+  const approvals = jsonValue(flags.approvals);
+  if (!approvals || typeof approvals !== 'object' || Array.isArray(approvals)) throw refuse('--approvals must be a JSON object: { "approvers": [...], "allow_any": false, "channels": [...] }');
+  try {
+    const r = initConfig(found || localConfigFor(process.cwd()), { approvals });
+    return { code: EXIT.ok, data: r, text: `created ${r.file} with the approval settings. Next: fewzhun spoke create <name> --folders <folder>` };
+  } catch (e) { throw refuse(e.message); }
+}
+
+// ---------- draft ----------
+async function cmdDraft({ flags }) {
+  if (flags.check) {
+    let req;
+    try { req = JSON.parse(readStdin()); } catch { throw refuse('draft --check reads a JSON request on stdin: { text, id, refs?, status?, schema?, known_hosts?, secret_patterns? }'); }
+    let r;
+    try { r = checkDraft(req); } catch (e) { throw refuse(e.message); }
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: JSON.stringify(r) };
+  }
+  const cfg = cfgOrSetup();
+  const terms = termsOf(cfg);
+  if (flags.build) {
+    // An initial build: the drafts waiting in the spoke go on ONE approval (plan + sample shown).
+    if (!cfg.spokes[flags.spoke]) throw refuse(`draft --build needs --spoke <one of ${Object.keys(cfg.spokes).join(', ')}>`);
+    const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === flags.spoke));
+    const lines = split.asked.map((a) => `asked one by one: ${a.id} (${a.why})`);
+    if (!split.build.length) return { code: EXIT.ok, data: { build: null, asked: split.asked }, text: [...lines, 'no drafts for a build approval'].join('\n') };
+    const plan = flags.plan || `initial build of spoke ${flags.spoke}: ${split.build.length} draft(s) on this one approval; ${split.asked.length} asked one by one`;
+    const item = openBuild(cfg, { spoke: flags.spoke, plan, notes: split.build }, opts);
+    const ask = await askOnce(cfg, item, `build: ${item.notes.length} draft(s)`);
+    return { code: ask.blocked ? EXIT.blocked : EXIT.ok, data: { build: item, asked: split.asked }, text: [...lines, ...ask.lines].join('\n') };
+  }
+  if (flags.material) {
+    let material;
+    try { material = fs.readFileSync(flags.material, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.material} (${e.code || e.message})`); }
+    if (!flags.spoke) throw refuse('draft --material needs --spoke');
+    const est = materialEstimate(cfg, material);
+    const estText = `Drafting from ${path.basename(flags.material)} (${est.chars} characters) with the ${est.model} model costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
+    if (!flags.yes) return { code: EXIT.ok, data: { ok: true, estimate_only: true, estimate: est }, text: `${estText} Estimate only, add --yes once the owner agrees; nothing was run.` };
+    const source = `material:${slug(path.basename(flags.material).replace(/\.[^.]+$/, ''), 40)}@${todayIn(cfg)}`;
+    const r = await draftFromMaterial(cfg, material, { spoke: flags.spoke, source, yes: true, terms, ...opts });
+    if (r.refused) return { code: EXIT.blocked, data: r, text: `${estText}\n${r.refused}` };
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [estText, ...r.results.map(draftLine), ...(r.advice || []).map((a) => `advice: ${a}`)].join('\n') };
+  }
+  const raw = flags.file ? (() => { try { return fs.readFileSync(flags.file, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.file} (${e.code || e.message})`); } })() : readStdin();
+  const { fm, body, hasFrontmatter } = parseNote(raw);
+  const d = { title: flags.title ?? fm.title, type: flags.type ?? fm.type, spoke: flags.spoke, id: flags.id ?? fm.id, source: flags.source ?? fm.sources, tags: flags.tags ?? fm.tags,
+    supersedes: flags.supersedes ?? fm.supersedes, aliases: fm.aliases, sot_policy: fm.sot_policy, applies_to: fm.applies_to, confidence: fm.confidence, body: hasFrontmatter ? body : raw };
+  const r = await writeDraft(cfg, d, { terms, apply: !flags['dry-run'], ...opts });
+  if (r.refused) throw refuse(r.refused);
+  return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [draftLine(r), ...(r.advice || []).map((a) => `advice: ${a}`)].join('\n') };
+}
+// One owner item (a build) to a person once: the signer (signed approvals), else the chat's question box.
+async function askOnce(cfg, item, what) {
+  if (signingRequired(cfg)) {
+    const sent = await telegram.send([item], cfg, opts);
+    return { blocked: sent.problems.length > 0, lines: [`${what} on one card (${item.id}); they count once the owner approves it at the signer${sent.problems.length ? `; not sent yet (${sent.problems.map((p) => p.reason).join('; ')}): fewzhun approvals send --channel telegram` : ''}`] };
+  }
+  if (!chat.offHere(cfg)) {
+    const [a] = chat.send([item], cfg, opts);
+    return { blocked: false, lines: [`${what} on one approval (${item.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, a.show, JSON.stringify(a.ask)] };
+  }
+  return { blocked: true, lines: [`${what} on one approval (${item.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`] };
+}
+const draftLine = (r) => (r.refused ? `refused: ${r.refused}` : r.ok
+  ? `${r.written ? 'draft written' : 'draft passes (not written: --dry-run)'}: ${r.id} -> ${r.path}. It is in the approval queue (fewzhun approvals pending).`
+  : `blocked: ${r.id}: ${[...r.threats, ...r.problems].join('; ')}`);
+
+// ---------- approvals ----------
+function channelOf(cfg, name) {
+  if (!ADAPTERS[name]) throw refuse(`--channel must be one of ${Object.keys(ADAPTERS).join(', ')}`);
+  const on = cfg.approvals?.channels || [];
+  if (on.length && !on.includes(name)) throw refuse(`the ${name} channel is not in approvals.channels for this install`);
+  if (name === 'chat' && chat.offHere(cfg)) throw refuse('chat approval is local only, and off when signed approvals are required (use Telegram through the signer, or a GitHub pull request)');
+  if (name === 'pane' && signingRequired(cfg)) throw refuse('the pane is off when signed approvals are required (use Telegram through the signer, or a GitHub pull request)');
+  return ADAPTERS[name];
+}
+// The owner-only part of the config file, as it is on disk, and its sha256: printed by verify and check
+// so the owner can see who may approve and what is trusted, and spot any change by its sha.
+function ownerLines(cfg) {
+  let raw = {};
+  try { raw = JSON.parse(fs.readFileSync(cfg.file, 'utf8').replace(/^\uFEFF/, '')); } catch { /* loadConfig already read it */ }
+  return [`owner settings sha256: ${ownerViewSha(raw)}`, `owner settings: ${ownerView(raw)}`];
+}
+const pullLines = (lines, got, changes) => {
+  const s = got.signed;
+  lines.push(...s.added.map((x) => `signed: ${x.decision} ${x.kind === 'note' ? '' : `${x.kind} `}${x.note_id} (version ${x.note_sha.slice(0, 12)}) by ${x.approver_name || x.approver_id}`),
+    ...got.problems.map((p) => `${p.what}: ${p.reason}`),
+    ...changes.map((c) => (c.ok ? `setting change ${c.id}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}` : `setting change ${c.id}: not applied: ${c.reason}`)));
+  if (s.duplicate) lines.push(`${s.duplicate} statement(s) already pulled`);
+  return lines;
+};
+async function cmdApprovals({ pos, flags }) {
+  const sub = pos[0];
+  const cfg = cfgOrSetup();
+  if (sub === 'pending') {
+    const p = pending(cfg, opts);
+    const items = ownerItems(cfg, opts);
+    const lines = p.map((d) => `${d.id} (${d.spoke}) ${d.title} | ${d.path} | version ${d.sha.slice(0, 12)}`);
+    lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
+    if (p.noId.length) lines.push(`without a valid id (cannot be approved until they have one): ${p.noId.join(', ')}`);
+    if (p.noSpoke.length) lines.push(`staged with no spoke for their type folder: ${p.noSpoke.join(', ')}`);
+    return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke }, text: lines.join('\n') || 'nothing waits for approval' };
+  }
+  if (sub === 'send') {
+    const ch = channelOf(cfg, flags.channel);
+    const ids = list(flags.id);
+    const drafts = pending(cfg, opts).filter((d) => !ids.length || ids.includes(d.id));
+    const signer = flags.channel === 'telegram' && signingRequired(cfg);
+    const items = (signer || flags.channel === 'chat') ? ownerItems(cfg, opts).filter((it) => !ids.length || ids.includes(it.id)) : [];
+    if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
+    const searcher = signer ? null : createSearch(cfg, { env });
+    const cards = [];
+    for (const d of drafts) cards.push(signer ? d : await buildCard(cfg, d, { searcher, jev: opts }));
+    const sent = await ch.send([...cards, ...items], cfg, { ...opts, force: ids.length > 0 });
+    if (flags.channel === 'chat') {
+      return { code: EXIT.ok, data: sent, text: sent.map((s) => `${s.show}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${JSON.stringify(s.ask)}`).join('\n\n---\n\n') };
+    }
+    if (signer) {
+      const lines = [`sent ${sent.length} card(s) to the signer (it posts them to Telegram with its own bot)`, ...sent.skipped.map((s) => `not sent: ${s.id}: ${s.reason}`), ...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
+      return { code: sent.problems.length ? EXIT.blocked : EXIT.ok, data: { sent: [...sent], skipped: sent.skipped, problems: sent.problems }, text: lines.join('\n') };
+    }
+    return { code: EXIT.ok, data: sent, text: flags.channel === 'github' ? `${sent.text}\n${sent.files.join('\n')}` : `sent ${cards.length} card(s) through ${flags.channel}` };
+  }
+  if (sub === 'pull') {
+    const name = flags.channel || (flags.pr ? 'github' : 'telegram');
+    const ch = channelOf(cfg, name);
+    if (signingRequired(cfg)) {
+      // One trust root: a merge counts only once the signer has read it from GitHub and signed it.
+      const lines = [];
+      if (name === 'github') {
+        const gh = await telegram.github(cfg, list(flags.pr), opts);
+        for (const g of gh) lines.push(`PR ${g.pr}: the signer signed ${g.signed.length ? g.signed.join(', ') : 'nothing'}${g.skipped.length ? `; skipped: ${g.skipped.map((x) => `${x.file ? `${x.file}: ` : ''}${x.reason}`).join('; ')}` : ''}`);
+        lines.push(...gh.problems.map((p) => `PR ${p.pr}: ${p.reason}`));
+      }
+      const got = await telegram.collect(cfg, opts);
+      const changes = applySignedChanges(cfg, opts);
+      pullLines(lines, got, changes);
+      const bad = got.problems.length || changes.some((c) => !c.ok);
+      return { code: bad ? EXIT.blocked : EXIT.ok, data: { signed: got.signed.added, refused: got.signed.refused, duplicate: got.signed.duplicate, problems: got.problems, changes }, text: lines.join('\n') || 'no new decisions' };
+    }
+    const got = name === 'github' ? await ch.collect(cfg, { prs: list(flags.pr) }) : await ch.collect(cfg, opts);
+    const res = got.map((d) => ({ id: d.id, ...record(cfg, d, opts) }));
+    const lines = res.map((r) => (r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}` : `refused: ${r.id}: ${r.reason}`));
+    for (const p of got.problems || []) lines.push(p.pr !== undefined ? `skipped PR ${p.pr}: ${p.reason}` : `${p.what}: ${p.reason}`);
+    const ok = res.every((r) => r.ok) && !(name === 'telegram' && (got.problems || []).length); // a refused tap is a block; an open PR is not
+    return { code: ok ? EXIT.ok : EXIT.blocked, data: { decisions: res, problems: got.problems || [] }, text: lines.join('\n') || 'no new decisions' };
+  }
+  if (sub === 'decide') {
+    const [, nonce, decision] = pos;
+    if (!nonce || !['approve', 'reject'].includes(decision) || !flags.session) throw refuse('approvals decide <nonce> approve|reject --session <id> (the pane key on stdin)');
+    const r = pane.approve(cfg, { session: flags.session, paneKey: readStdin().trim(), nonce, decision }, opts);
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}` : r.reason };
+  }
+  if (sub === 'retire') {
+    // A card for a rule already in force: the owner's Reject (signed at the signer, or in the chat)
+    // retires exactly that version; the next rules run (or the loop) takes it out of the rule files.
+    const id = pos[1];
+    if (!id || !['chat', 'telegram'].includes(flags.channel)) throw refuse('approvals retire <rule id> --channel chat|telegram');
+    const ch = channelOf(cfg, flags.channel);
+    const rule = activeRule(cfg, id);
+    if (!rule) throw refuse(`no active rule with id ${id} in a curated spoke with rule outputs`);
+    const card = { ...rule, retire: true, title: flags.channel === 'chat' ? rule.title : `RETIRE? ${rule.title} (Reject retires this rule; Approve keeps it)` };
+    if (flags.channel === 'chat') {
+      const [a] = ch.send([card], cfg, opts);
+      return { code: EXIT.ok, data: a, text: `${a.show}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${JSON.stringify(a.ask)}` };
+    }
+    const sent = await ch.send([card], cfg, { ...opts, force: true });
+    const bad = sent.problems || [];
+    return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { sent: [...sent], problems: bad },
+      text: bad.length ? `not sent: ${bad.map((p) => p.reason).join('; ')}` : `sent a retire card for ${id} (version ${rule.sha.slice(0, 12)}): Reject retires it, Approve keeps it; then fewzhun approvals pull and fewzhun rules (the loop does both on a server)` };
+  }
+  if (sub === 'legacy') {
+    const rows = legacyUnnamed(cfg, opts);
+    return { code: EXIT.ok, data: rows, text: rows.map((r) => `${r.source}:${r.line} ${r.decision} ${r.id ?? '?'} by ${r.by ?? '(nobody named)'}: ${r.reason}`).join('\n') || 'no unnamed decisions' };
+  }
+  if (sub === 'verify') {
+    const r = await verifyApprovals(cfg, { github: (c, row) => github.verify(c, row), telegram: (c, row) => telegram.verify(c, row, opts) }, opts);
+    const who = (x) => `${x.id} (${x.channel}, ${x.decision ? `${x.decision} by ${x.approver_name || x.approver_id}, ` : ''}${x.at})`;
+    const sg = cfg.approvals.signing;
+    const lines = [...(signingRequired(cfg) ? [`signed approvals required for install ${sg.install}; keys: ${sg.public_keys.map((k) => `${k.id} (${keyFingerprint(k.ed25519_public_key_b64)})`).join(', ')}`,
+      `signed statements that verify: ${r.signed.length}`] : []), ...ownerLines(cfg),
+    `verified against a record off this box: ${r.verified.length}`, ...r.failed.map((f) => `FAILED: ${who(f.row)}: ${f.reason}`),
+    ...r.unverifiable.map((u) => `unverifiable: ${who(u.row)}: ${u.reason}`), ...r.notInForce.map((n) => `not in force: ${who(n.row)}: ${n.reason}`)];
+    return { code: r.failed.length || r.notInForce.length ? EXIT.blocked : EXIT.ok, data: { verified: r.verified.length, signed: r.signed.length, failed: r.failed, unverifiable: r.unverifiable, not_in_force: r.notInForce }, text: lines.join('\n') };
+  }
+  throw refuse('approvals pending | send | pull | retire | decide | legacy | verify');
+}
+
+// ---------- promote, rules ----------
+async function cmdPromote({ flags }) {
+  if (flags.ids || flags.by) throw refuse('--ids/--by are gone: a draft is promoted only on a named approval of its exact version (fewzhun approvals send / pull)');
+  const cfg = cfgOrSetup();
+  const r = promote(cfg, { repo: flags.repo, apply: !!flags.apply, staging: flags.staging, terms: termsOf(cfg), ...opts });
+  if (r.refused) throw refuse(`refused: ${r.refused}`);
+  const lines = r.report.map((x) => `${x.kind}: ${x.id ?? '-'}${x.path ? ` -> ${x.path}` : ''}${x.why ? ` (${x.why})` : ''}`);
+  if (r.commit) lines.push(`commit ${r.commit} (not pushed)`);
+  if (r.snapshot) lines.push(`undo snapshot: ${r.snapshot}`);
+  return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
+}
+// With signed approvals, rules first pulls the signer's statements fresh (a dropped reject comes back);
+// when the signer cannot be reached nothing is written: the rule files stay as they were (stale).
+async function cmdRules({ flags }) {
+  const cfg = cfgOrSetup();
+  if (signingRequired(cfg)) {
+    let got;
+    try { got = await telegram.collect(cfg, opts); } catch (e) { got = { problems: [{ what: 'the signer', reason: e.message }] }; }
+    if (got.problems.length) {
+      const why = got.problems.map((p) => `${p.what}: ${p.reason}`).join('; ');
+      return { code: EXIT.blocked, data: { ok: false, stale: true, reason: why }, text: `stale: the fresh pull of signed decisions failed (${why}); the rule files were left as they were` };
+    }
+  }
+  const r = generateRules(cfg, { dryRun: !!flags['dry-run'], ...opts });
+  const v = r.dryRun ? 'would write' : 'written';
+  const lines = [...r.written.map((f) => `${v}: ${f}`), ...r.drift.map((b) => `drift: ${b.file} was changed by hand; ${r.dryRun ? 'it would be backed up to' : 'backed up to'} ${b.backup} and rewritten to the rules in force (generated files are never edited by hand: edit the notes)`),
+    ...r.removed.map((f) => `${r.dryRun ? 'would remove' : 'removed'}: ${f}`),
+    ...r.refused.map((x) => `refused: ${x.output}: ${x.reasons.join('; ')}`), ...r.failed.map((x) => `failed: ${x.file}: ${x.reason}`), ...r.warnings.map((w) => `warning: ${w}`),
+    ...r.notInForce.map((x) => `not in force: ${x.id} (${x.spoke}, ${x.rel}): ${x.reason}`), ...r.retired.map((x) => `retired: ${x.id} (${x.spoke}, ${x.rel}): ${x.reason}`),
+    ...r.stray.map((f) => `stray: ${f} (looks like a Fewzhun rule file but Fewzhun did not make it; agents read it as a rule)`), `${r.unchanged.length} file(s) unchanged`];
+  return { code: r.ok && !r.notInForce.length && !r.stray.length && !r.drift.length ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
+}
+
+// ---------- import ----------
+async function cmdImport({ pos, flags }) {
+  if (flags.undo) {
+    const c = cfgOrSetup();
+    try { const r = undoImport(flags.undo, { force: !!flags.force, roots: [c.vault, c.harvest?.promote?.repo].filter(Boolean) }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
+  }
+  const cfg = cfgOrSetup();
+  const r = await importBrain(cfg, { paths: pos, spoke: flags.spoke, policy: flags.policy, vouched: flags.vouched, vouchedBy: flags['vouched-by'], key: flags.key || 'rule_id', repo: flags.repo, apply: !!flags.apply, terms: termsOf(cfg), build: !flags['one-by-one'], ...opts });
+  if (r.refused && !r.report) throw refuse(r.refused);
+  const lines = r.report.map((x) => (x.action === 'skip' ? `skip: ${x.path}: ${x.reason}`
+    : `${x.action}: ${x.path}${x.file ? ` -> ${x.file}` : ''} | id ${x.id} (${x.id_kept ? 'kept' : 'new'}) | type ${x.type} (${x.type_from}) | status ${x.status_before ?? 'none'} -> ${x.status} (${x.approval})`
+      + `${Object.keys(x.mapped || {}).length ? ` | mapped ${Object.entries(x.mapped).map(([k, v]) => `${k}: ${v}`).join(', ')}` : ''}${x.tag_candidates?.length ? ` | tag candidates ${x.tag_candidates.join(', ')}` : ''}`
+      + `${x.lossy?.length ? ` | lossy: ${x.lossy.join(', ')}` : ''}${x.scan?.length ? ` | SCAN: ${x.scan.join('; ')}` : ''}${x.would_block_at_promote?.length ? ` | would block at promote: ${x.would_block_at_promote.join('; ')}` : ''}${x.asked ? ` | asked one by one: ${x.asked}` : ''}`));
+  const c = r.counts;
+  lines.push(`${r.mode}: ${c.adopt} adopted, ${c.create} created from registries, ${c.unchanged} unchanged, ${c.skipped} skipped; ${c.queued} queued for approval, ${c.vouched} vouched; ${c.scan_hits} with scan hits, ${c.would_block} would be blocked at promote${flags['one-by-one'] ? '' : `; ${c.build} on one build approval`}`);
+  for (const o of r.suggested_outputs || []) lines.push(`to rebuild the registry from the notes, add to spoke ${flags.spoke}'s outputs: ${JSON.stringify(o)}`);
+  if (r.snapshot) lines.push(`undo: node "${path.join(PLUGIN, 'bin', 'fewzhun.mjs')}" import --undo "${r.snapshot}"`);
+  if (r.mode === 'dry run') lines.push('Nothing was changed. Run again with --apply.');
+  if (r.refused) lines.push(`failed: ${r.refused}`);
+  let code = r.ok ? EXIT.ok : EXIT.blocked;
+  if (r.vouch && signingRequired(cfg)) {
+    // Signed install: the vouched notes count only once the owner approves this one list at the signer.
+    const sent = await telegram.send([r.vouch], cfg, opts);
+    lines.push(`vouched notes: ${r.vouch.notes.length} on one card (${r.vouch.id}); they count once the owner approves it at the signer${sent.problems.length ? `; not sent yet (${sent.problems.map((p) => p.reason).join('; ')}): fewzhun approvals send --channel telegram` : ''}`);
+    if (sent.problems.length) code = EXIT.blocked;
+  } else if (r.vouch && !chat.offHere(cfg)) {
+    // Local: the person approves the one list in the chat's question box; the hook records it.
+    const [a] = chat.send([r.vouch], cfg, opts);
+    lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, a.show, JSON.stringify(a.ask));
+  } else if (r.vouch) {
+    lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`);
+    code = EXIT.blocked;
+  }
+  if (r.build) {
+    // Joe's bulk build ruling: the queued notes go on ONE approval (plan + sample shown).
+    const ask = await askOnce(cfg, r.build, `build: ${r.build.notes.length} imported note(s)`);
+    lines.push(...ask.lines);
+    if (ask.blocked) code = EXIT.blocked;
+  }
+  return { code, data: r, text: lines.join('\n') };
+}
+
+// ---------- label ----------
+async function cmdLabel({ pos, flags }) {
+  const sub = pos[0];
+  if (sub === 'undo') {
+    if (!pos[1]) throw refuse('label undo <snapshot folder>');
+    try { const r = undoLabels(pos[1], { force: !!flags.force, root: cfgOrSetup().vault }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
+  }
+  if (sub === 'apply' && flags.batch) {
+    if (!flags.apply) throw refuse('label apply --batch <file> --apply (the owner\'s yes to the whole batch)');
+    let b;
+    try { b = JSON.parse(fs.readFileSync(flags.batch, 'utf8')); } catch (e) { throw refuse(`cannot read the batch ${flags.batch} (${e.code || e.message})`); }
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(String(b.id ?? 'batch'))) throw refuse('the batch id may use only letters, digits, - and _');
+    const snapshotDir = path.join(path.dirname(path.dirname(path.resolve(flags.batch))), 'snapshots', String(b.id || 'batch'));
+    try { const r = applyLabels(b, { snapshotDir, root: cfgOrSetup().vault }); return { code: EXIT.ok, data: r, text: `applied ${r.applied} file(s) (${r.already} already); undo: fewzhun label undo "${snapshotDir}"` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
+  }
+  if (sub === 'canon') {
+    // A v1 canon (a list of ids) as term cards; written to the vocabulary only with --apply (the owner's yes).
+    const c = cfgOrSetup();
+    termsOf(c); // a broken vocabulary file stops here (exit 3)
+    const json = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch (e) { throw refuse(`cannot read ${file} as JSON (${e.code || e.message})`); } };
+    if (!pos[1]) throw refuse('label canon <canon.json> [--merges <file>] [--definitions <file>] [--apply]');
+    const vocab = readTerms(termsPath(c));
+    const r = canonTerms(json(pos[1]), { merges: flags.merges ? json(flags.merges) : {}, definitions: flags.definitions ? json(flags.definitions) : {}, have: vocab.terms });
+    if (flags.apply && r.terms.length) writeTerms(termsPath(c), { ...vocab, terms: [...vocab.terms, ...r.terms] });
+    const lines = [...r.skipped.map((x) => `skipped: ${x.id} (${x.why})`), `${r.terms.length} term card(s), ${r.terms.reduce((a, x) => a + x.aliases.length, 0)} alias(es), ${r.terms.filter((x) => x.definition).length} with a definition${flags.apply ? ` added to ${termsPath(c)}` : '. Nothing was written: on the owner\'s yes, run it again with --apply'}`];
+    return { code: EXIT.ok, data: r, text: lines.join('\n') };
+  }
+  const cfg = cfgOrSetup();
+  const spoke = flags.spoke;
+  if (!cfg.spokes[spoke]) throw refuse(`label ${sub || ''} needs --spoke <one of ${Object.keys(cfg.spokes).join(', ')}>`);
+  if (sub === 'inventory') { const r = inventory(cfg, spoke, { terms: termsOf(cfg), ...opts }); return { code: EXIT.ok, data: r, text: r.text }; }
+  if (sub === 'run') {
+    const inv = inventory(cfg, spoke, { terms: termsOf(cfg), ...opts });
+    if (!flags.yes) return { code: EXIT.blocked, data: { ok: false, estimate_only: true, estimate: inv.estimate }, text: `${inv.text}\nNothing was run: add --yes once the owner agrees.` };
+    const r = await candidates(cfg, spoke, { yes: true, maxBatches: flags['max-batches'] ? Number(flags['max-batches']) : Infinity, budget: flags.budget ? Number(flags.budget) : undefined, ...opts });
+    const st = r.done ? stageTerms(cfg, spoke, { vocabulary: termsOf(cfg), ...opts }) : null;
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: { ...r, staged: st }, text: `${inv.text}\n${r.text}${st ? `\n${st.text}` : ''}` };
+  }
+  if (sub === 'terms') {
+    termsOf(cfg); // a broken vocabulary file stops here (exit 3)
+    const r = saveTerms(cfg, spoke, { vocabulary: readTerms(termsPath(cfg)), file: termsPath(cfg), apply: !!flags.apply, ...opts });
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [...r.added.map((t) => `${flags.apply ? 'added' : 'would add'}: ${t.id} "${t.term}"${t.aliases.length ? ` (also: ${t.aliases.join(', ')})` : ''}`), r.text].join('\n') };
+  }
+  if (sub === 'candidates') { const r = stageCandidates(cfg, spoke, { vocabulary: termsOf(cfg), ...opts }); return { code: EXIT.ok, data: r, text: r.text }; }
+  if (sub === 'apply') {
+    const terms = termsOf(cfg);
+    const b = proposeLabels(cfg, spoke, { terms, ...opts });
+    const sh = await shadowLabels(cfg, spoke, b, { terms, jev: opts, ...opts });
+    return { code: EXIT.ok, data: { batch: b.file, items: b.items.length, jev_calls: sh.calls }, text: `${b.items.length} note(s) would change (tags, tag candidates, [term-id] labels). Nothing was written. Review ${b.file}, then: fewzhun label apply --batch "${b.file}" --apply` };
+  }
+  throw refuse('label inventory | run | terms [--apply] | candidates | apply | canon | undo');
+}
+
+// ---------- jev ----------
+async function cmdJev({ pos, flags }) {
+  const sub = pos[0];
+  if (sub === 'status') {
+    const st = jevStatus(opts);
+    const c = tryConfig();
+    const lint = c ? lintQuestions(c) : [];
+    const offer = c?.jev?.offer === true; // config jev.offer: the setup skill may ask the client (off by default)
+    return { code: lint.length ? EXIT.blocked : EXIT.ok, data: { status: st, lint, offer }, text: `Jev: ${st}; setup ask ${offer ? 'on' : 'off'}${lint.length ? `\nlint (a stop): ${lint.join('; ')}` : ''}` };
+  }
+  if (sub === 'decline') { const f = recordDecline(); return { code: EXIT.ok, data: { file: f }, text: `recorded: Jev declined (${f}); the normal path runs` }; }
+  const cfg = cfgOrSetup();
+  if (sub === 'export') {
+    if (!flags.question || !flags.dir) throw refuse('jev export --question <name> --dir <folder>');
+    try { const r = exportForTune(shadowFile(cfg, opts), { question: flags.question, dir: flags.dir }); return { code: EXIT.ok, data: r, text: `${r.rows} answer(s), ${r.truth_rows} with the normal result, ${r.errors} failed: ${r.results} ${r.truth}` }; } catch (e) { throw refuse(e.message); }
+  }
+  if (sub === 'ask') {
+    const q = pos[1];
+    let state;
+    try { state = JSON.parse(readStdin()); } catch { throw refuse('jev ask reads the state as JSON on stdin'); }
+    let r;
+    try { r = await decide(q, state, { cfg, jev: opts }); } catch (e) { throw refuse(e.message); }
+    if (flags.normal !== undefined && r.id) { let n = flags.normal; try { n = JSON.parse(n); } catch { /* text */ } logNormal(r.id, n, { cfg, jev: opts }); }
+    return { code: EXIT.ok, data: r, text: JSON.stringify(r) };
+  }
+  throw refuse('jev status | decline | export | ask');
+}
+
+// ---------- engine, check ----------
+function cmdEngine({ pos, flags }) {
+  const cfg = cfgOrSetup();
+  if (pos[0] === 'install') {
+    try { const r = installEngine(cfg, { lockDir: PLUGIN, ...opts }); return { code: EXIT.ok, data: r, text: `${r.reused ? 'already installed' : 'installed'}: obsidian-hybrid-search ${r.version} in ${r.dir}` }; } catch (e) { throw setup(e.message); }
+  }
+  if (pos[0] === 'reindex') {
+    const spokes = flags.spoke ? [flags.spoke] : Object.keys(cfg.spokes);
+    const out = {};
+    for (const s of spokes) {
+      if (!cfg.spokes[s]) throw refuse(`no spoke called "${s}"`);
+      try { out[s] = engineReindex(cfg, s, opts); } catch (e) { if (e.code === 'ENGINE_MISSING') throw setup(`${e.message}: run fewzhun engine install`); out[s] = { error: e.message }; }
+    }
+    const bad = Object.values(out).some((x) => x.error);
+    return { code: bad ? EXIT.blocked : EXIT.ok, data: out, text: Object.entries(out).map(([s, x]) => (x.error ? `${s}: ${x.error}` : `${s}: ${x.files} note(s) shown, ${x.copied} copied, ${x.removed} removed, reindexed`)).join('\n') };
+  }
+  throw refuse('engine install | reindex [--spoke s]');
+}
+async function cmdCheck() {
+  const cfg = cfgOrSetup();
+  const lines = [`config: ${cfg.file} (${cfg.mode}${cfg.readOnly ? ', 0.1.0 file, read-only' : ''})`];
+  const sg = cfg.approvals.signing;
+  lines.push(signingRequired(cfg) ? `approvals: signed only (install ${sg.install}; ${sg.public_keys.length} public key(s): ${sg.public_keys.map((k) => keyFingerprint(k.ed25519_public_key_b64)).join(', ')})`
+    : `approvals: not signed${cfg.mode === 'server' ? ' (anything running as root on this box could forge one; see references/signed-approvals.md)' : ''}`);
+  lines.push(...ownerLines(cfg));
+  let code = EXIT.ok;
+  const worse = (c) => { code = Math.max(code, c); };
+  if (cfg.mode === 'server' && !signingRequired(cfg)) worse(EXIT.blocked); // a server without its signer is not finished
+  const engine = enginePath(cfg, opts);
+  if (fs.existsSync(engine)) lines.push(`search engine: ${engine}`); else { lines.push(`search engine: missing (${engine}); run fewzhun engine install`); worse(EXIT.setup); }
+  const unbuilt = Object.keys(cfg.spokes).filter((s) => !fs.existsSync(path.join(mirrorDir(cfg, s, opts), DB_FILE)));
+  lines.push(`index: ${unbuilt.length ? `not built yet for ${unbuilt.join(', ')} (fewzhun engine reindex)` : `built for every spoke (${Object.keys(cfg.spokes).length})`}`);
+  if (unbuilt.length) worse(EXIT.setup);
+  try { lines.push(`vocabulary: ${readTerms(termsPath(cfg)).terms.length} term(s) in ${termsPath(cfg)}`); } catch (e) { lines.push(`vocabulary: does not load (${e.message})`); worse(EXIT.setup); }
+  const p = pending(cfg, opts);
+  lines.push(`approvals: ${p.length} waiting${p.noId.length ? `, ${p.noId.length} draft(s) without a valid id` : ''}`);
+  const jobs = readJobs(workDir(cfg, opts));
+  if (jobs.loop) { lines.push(`loop: ${jobs.loop.ok ? 'ok' : 'FAILED'} at ${jobs.loop.ts}${jobs.loop.ok ? '' : ` (${String(jobs.loop.reason || '').slice(0, 300)})`}`); if (!jobs.loop.ok) worse(EXIT.blocked); }
+  const legacy = legacyUnnamed(cfg, opts);
+  if (legacy.length) { lines.push(`approvals: ${legacy.length} unnamed decision(s) that do not count (fewzhun approvals legacy); re-approve them by name`); worse(EXIT.blocked); }
+  const rules = generateRules(cfg, { dryRun: true, ...opts });
+  for (const r of rules.refused) { lines.push(`rules: refused ${r.output}: ${r.reasons.join('; ')}`); worse(EXIT.blocked); }
+  for (const r of rules.drift) { lines.push(`rules: ${r.file} was changed by hand (drift); fewzhun rules (or the loop) rewrites it to the rules in force, keeping a backup`); worse(EXIT.blocked); }
+  for (const w of rules.warnings) lines.push(`rules: warning: ${w}`);
+  for (const x of rules.notInForce) { lines.push(`rules: not in force: ${x.id} (${x.spoke}, ${x.rel}): ${x.reason}`); worse(EXIT.blocked); }
+  for (const x of rules.retired) lines.push(`rules: retired: ${x.id} (${x.spoke}, ${x.rel})`);
+  for (const f of rules.stray) { lines.push(`rules: stray: ${f} looks like a Fewzhun rule file but Fewzhun did not make it; agents read it as a rule`); worse(EXIT.blocked); }
+  if (rules.written.length || rules.removed.length) lines.push(`rules: ${rules.written.length + rules.removed.length} file(s) out of date (fewzhun rules)`);
+  for (const d of rulesDrift(cfg, opts)) { lines.push(`rules: ${d.file} does not match the approved notes it was built from (${d.reasons.join('; ')}); fewzhun rules rewrites it`); worse(EXIT.blocked); }
+  const lint = lintQuestions(cfg);
+  lines.push(`Jev: ${jevStatus(opts)}${lint.length ? `; lint: ${lint.join('; ')}` : ''}`);
+  if (lint.length) worse(EXIT.blocked);
+  let shadowBytes = 0;
+  try { shadowBytes = fs.statSync(shadowFile(cfg, opts)).size; } catch { /* no shadow log yet */ }
+  lines.push(`Jev shadow log: ${(shadowBytes / 1048576).toFixed(2)} MB (${shadowFile(cfg, opts)})`);
+  return { code, data: { ok: code === EXIT.ok, lines }, text: lines.join('\n') };
+}
+
+// ---------- loop (the server timer, every 15 minutes) ----------
+async function cmdLoop() {
+  const r = await runLoop(cfgOrSetup(), { env });
+  return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [...r.steps.map((s) => `${s.step}: ${s.ok ? 'ok' : 'FAILED'}${s.text ? ` (${s.text})` : ''}`), r.ok ? 'loop ok' : `loop FAILED: ${r.reason}`].join('\n') };
+}
+
+// ---------- server-only (0.1.0 commands, unchanged) ----------
+async function cmdGraph({ pos }) {
+  const [sub, ...rest] = pos;
+  const need = { query: 2, explain: 2, path: 3 }[sub];
+  if (!need || rest.length !== need) throw refuse('graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke>');
+  return viaHttp(async () => {
+    const spoke = rest[rest.length - 1];
+    const args = rest.slice(0, -1);
+    if (args.some((a) => !a.trim() || a.startsWith('-'))) throw new Skip('graph text may not be empty or start with "-"');
+    const graph = await get(`/graph/${encodeURIComponent(spoke)}/graph.json`, { 404: 'no graph yet for that spoke (the nightly graph job builds it)' });
+    const codeRoot = tryConfig()?.code_root || path.resolve(PLUGIN, '..');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-graph-'));
+    const gj = path.join(tmp, 'graph.json');
+    try {
+      fs.writeFileSync(gj, `${JSON.stringify(graph)}\n`, { mode: 0o600, flag: 'wx' });
+      let bin = env.FEWZHUN_GRAPHIFY || env.FEWZHUN_BOX_GRAPHIFY || path.join(codeRoot, 'venv', 'bin', 'graphify');
+      let argv = [sub, ...args, '--graph', gj];
+      if (/\.(mjs|js)$/i.test(bin)) { argv = [bin, ...argv]; bin = process.execPath; } // test seam
+      const r = spawnSync(bin, argv, { encoding: 'utf8', timeout: 120000, env: { PATH: env.PATH || '/usr/bin:/bin', HOME: os.homedir(), LANG: 'C.UTF-8', PYTHONIOENCODING: 'utf-8' }, windowsHide: true });
+      if (r.error || r.status !== 0) throw new Skip(`graphify ${sub} failed: ${r.error?.code || r.signal || `exit ${r.status}`} ${(r.stderr || '').trim().slice(-200)}`);
+      return { code: EXIT.ok, text: `${r.stdout.trimEnd()}\nBrain: graph of ${spoke} (graphify ${sub})`, data: { ok: true, out: r.stdout } };
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  });
+}
+function cmdSync() {
+  const res = sync(cfgOrSetup(), { log: (s) => process.stdout.write(`${s}\n`) });
+  if (!res.ok) return { code: EXIT.blocked, data: res, text: `sync failed: ${res.errors.join('; ')}` };
+  return { code: EXIT.ok, data: res, text: `sync ok${res.pending.length ? ` (still pending: ${res.pending.join(', ')})` : ''}` };
+}
+async function cmdStatus() {
+  const c = tryConfig();
+  const lines = [`config: ${configFile()} ${c ? '(readable)' : '(not readable by this user, or invalid)'}`];
+  const url = serverUrl();
+  lines.push(`address: ${url || 'unknown (set FEWZHUN_URL)'}`);
+  if (url) { try { const r = await fetch(`${url}/health`, { signal: AbortSignal.timeout(5000) }); lines.push(`service: ${r.status === 200 ? 'answering' : `HTTP ${r.status}`}`); } catch { lines.push('service: not answering'); } }
+  lines.push(`token file: ${tokenFile()} (${readToken() ? 'present' : 'missing'})`);
+  let meJobs = {};
+  if (url && readToken()) { try { const me = await get('/me'); meJobs = me.jobs || {}; lines.push(`reader: ${me.reader}; spokes: ${me.spokes.join(', ') || 'none'}; viewer graphs: ${me.view ? 'yes' : 'no'}`); } catch (e) { lines.push(`reader: ${e.message}`); } }
+  // A worker cannot read the server's status files; the service's /me reports the same jobs.
+  const local = readJobs(env.FEWZHUN_ROOT || env.FEWZHUN_BOX_ROOT || c?.root || '/opt/fewzhun-box');
+  const jobs = Object.keys(local).length ? local : meJobs;
+  for (const [job, s] of Object.entries(jobs)) lines.push(`job ${job}: ${s.ok ? 'ok' : 'FAILED'} at ${s.ts || s.finished || 'unknown time'}${s.ok ? '' : ` (${String(s.reason || 'no detail').slice(0, 200)})`}`);
+  if (!Object.keys(jobs).length) lines.push('jobs: no status files yet');
+  return { code: EXIT.ok, data: { lines }, text: lines.join('\n') };
+}
+// The Python jobs (harvest, the nightly graph): python3 <app>/py/<module>.py with the arguments as an
+// argv array, never through a shell; stdio shared so their output and exit code show.
+// FEWZHUN_PYTHON (FEWZHUN_BOX_PYTHON) overrides python3 (tests); a .mjs/.js value runs under this Node.
+function pyJob(module) {
+  return ({ raw }) => {
+    let bin = env.FEWZHUN_PYTHON || env.FEWZHUN_BOX_PYTHON || 'python3';
+    let argv = ['-E', '-s', path.join(PLUGIN, 'py', `${module}.py`), ...raw];
+    if (/\.(mjs|js)$/i.test(bin)) { argv = [bin, ...argv]; bin = process.execPath; }
+    const childEnv = { PATH: env.PATH || '/usr/bin:/bin', HOME: os.homedir(), LANG: 'C.UTF-8', PYTHONIOENCODING: 'utf-8', FEWZHUN_NODE: process.execPath };
+    for (const k of ['FEWZHUN_CONFIG', 'FEWZHUN_BOX_CONFIG', 'SYSTEMROOT', 'SystemRoot', 'USERPROFILE']) if (env[k]) childEnv[k] = env[k];
+    const r = spawnSync(bin, argv, { stdio: 'inherit', env: childEnv, windowsHide: true });
+    if (r.error?.code === 'ENOENT') return { code: 127, text: `fewzhun: python3 is not installed, and ${module} needs it. Install it (apt-get install -y python3) and run again.`, stderr: true };
+    if (r.error) return { code: EXIT.blocked, text: `fewzhun: could not start python3 for ${module}: ${r.error.code || r.error.message}`, stderr: true };
+    return { code: r.status ?? 1, text: null };
+  };
+}
+
+const COMMANDS = {
+  search: cmdSearch, read: cmdRead, spoke: cmdSpoke, config: cmdConfig, setup: cmdSetup, draft: cmdDraft, approvals: cmdApprovals, promote: cmdPromote, rules: cmdRules,
+  import: cmdImport, label: cmdLabel, jev: cmdJev, engine: cmdEngine, check: cmdCheck, loop: cmdLoop,
+  sync: cmdSync, status: cmdStatus, graph: cmdGraph, harvest: pyJob('harvest'), 'graph-build': pyJob('graph_job'),
+};
+
+// Code Node loads before this file (NODE_OPTIONS --require/--import/--loader/-r, the same flags on node's
+// own command line, or NODE_PATH) could make a forged approval verify inside this process; refuse to run
+// with any of it. NODE_EXTRA_CA_CERTS and other NODE_OPTIONS (memory limits) are fine.
+const PRELOAD = /(?:^|[\s"'])(?:--require|--import|--loader|--experimental-loader|-r)(?:[=\s"']|$)/;
+function preloadProblem() {
+  if (PRELOAD.test(String(env.NODE_OPTIONS || ''))) return 'NODE_OPTIONS asks Node to load other code first (--require, --import, --loader or -r)';
+  if (process.execArgv.some((a) => PRELOAD.test(a))) return 'node was started with a flag that loads other code first';
+  if (String(env.NODE_PATH || '').trim()) return 'NODE_PATH is set';
+  return null;
+}
+
+async function main() {
+  const pre = preloadProblem();
+  if (pre) { process.stderr.write(`fewzhun: refused to run: ${pre}. Run it without that (unset it in this shell, or start a new one).\n`); return EXIT.refused; }
+  const argv = process.argv.slice(2);
+  const [cmd, ...rest] = argv;
+  const run = COMMANDS[cmd];
+  if (!run || cmd === '--help') { process.stderr.write(`${USAGE}\n`); return cmd === '--help' ? EXIT.ok : EXIT.refused; }
+  let json = rest.includes('--json');
+  let res;
+  try {
+    const parsed = ['harvest', 'graph-build'].includes(cmd) ? { pos: [], flags: {} } : cmd === 'graph' ? { pos: rest, flags: {} } : parse(rest);
+    json = !!parsed.flags.json;
+    res = await run({ ...parsed, raw: rest });
+  } catch (e) {
+    if (!(e instanceof Exit)) throw e;
+    res = { code: e.code, text: `fewzhun ${cmd}: ${e.message}`, data: { ok: false, error: e.message, exit: e.code }, stderr: true };
+  }
+  if (json && res.data !== undefined) process.stdout.write(`${JSON.stringify(res.data, null, 2)}\n`);
+  else if (res.text) (res.stderr ? process.stderr : process.stdout).write(`${res.text}\n`);
+  return res.code;
+}
+
+process.exitCode = await main();

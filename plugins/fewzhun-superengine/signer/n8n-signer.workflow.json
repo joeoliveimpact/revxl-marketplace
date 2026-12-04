@@ -1,0 +1,735 @@
+{
+  "name": "Fewzhun signer",
+  "nodes": [
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Signer config: the ONLY place to fill in (signer/README.md, \"2a. n8n\"). One entry per install. Every\n// Fewzhun trigger runs through this node, so the other Code nodes need no n8n server setting.\n// ---- YOUR VALUES BELOW ----\nconst SIGNER = {\n  \"your-install-name\": {\n    \"token_sha256\": \"<sha256 of the request token, from keygen>\",\n    \"chat_id\": \"<Telegram chat id the cards go to>\",\n    \"approvers\": [{ \"id\": \"<Telegram user id>\", \"name\": \"<name>\" }],\n    \"public_key_b64\": \"<ed25519_public_key_b64 from keygen; the private key goes in once through the setup webhook>\",\n    \"card_days\": 7,\n    \"max_pending\": 100,\n    \"github\": null\n  }\n};\n// ---- END OF YOUR VALUES ----\n// Which trigger started this run; each Fewzhun Code node after this one acts only on its own route.\nconst TRIGGERS = {\"Card webhook\":\"card\",\"Approvals webhook\":\"approvals\",\"Telegram taps\":\"tap\",\"GitHub webhook\":\"github\",\"Alert webhook\":\"alert\",\"Setup webhook\":\"setup\"};\nconst it = $input.first().json;\nlet route = null;\nfor (const [name, r] of Object.entries(TRIGGERS)) { try { if ($(name).isExecuted) { route = r; break; } } catch (e) { /* not run */ } }\nif (!route) route = it.callback_query ? 'tap' : ((/\\/fewzhun\\/(card|approvals|github|alert|setup)$/.exec(String(it.webhookUrl || '')) || [])[1] || null);\n// The private key never leaves the setup trigger's own item: 'Store key' reads it there, and every node\n// after this one sees the request without it.\nconst input = it.body && it.body.private_key_pkcs8_b64 !== undefined ? { ...it, body: { ...it.body, private_key_pkcs8_b64: '[not passed on]' } } : it;\nreturn [{ json: { route, cfg: SIGNER, input } }];"
+      },
+      "id": "signer-config",
+      "name": "Signer config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        110,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fewzhun/card",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "card-webhook",
+      "name": "Card webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6f0c9c4e-3f43-4d0e-9d55-0a4e5b0f1c01"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fewzhun signer. Needs no n8n server setting: the values come from the 'Signer config' node (signer/README.md),\n// and signing uses WebCrypto (globalThis.crypto.subtle, Ed25519); require('crypto') only where subtle is missing.\nconst C = $input.first().json;\nif (C.route !== 'card') return []; // another trigger started this run\nconst wc = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto : require('crypto').webcrypto;\nconst conf = C.cfg || {};\nconst data = $getWorkflowStaticData('global');\ndata.cards = data.cards || {};\ndata.statements = data.statements || [];\nconst bytes = (u8) => Array.from(new Uint8Array(u8));\nconst hex = (u8) => bytes(u8).map((x) => x.toString(16).padStart(2, '0')).join('');\nconst b64 = (u8) => (typeof Buffer !== 'undefined' ? Buffer.from(new Uint8Array(u8)).toString('base64') : btoa(bytes(u8).map((x) => String.fromCharCode(x)).join('')));\nconst unb64 = (t) => (typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(String(t), 'base64')) : Uint8Array.from(atob(String(t)), (c) => c.charCodeAt(0)));\nconst sha256hex = async (t) => hex(await wc.subtle.digest('SHA-256', new TextEncoder().encode(t)));\n// epoch: this store's id. A new store (a re-imported workflow, a restored database) gets a new one, and\n// the box then reads every statement from the start again.\ndata.epoch = data.epoch || hex(wc.getRandomValues(new Uint8Array(8)));\nconst installOf = (name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(conf, name) ? conf[name] : null);\n// The request token is kept here only as its sha256 (token_sha256); the hashes are compared in full.\nconst tokenOk = async (inst, header) => {\n  const h = String(header || '');\n  const want = String((inst && inst.token_sha256) || '').toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(want) || !h.startsWith('Bearer ') || h.length < 15) return false;\n  const got = await sha256hex(h.slice(7));\n  let d = 0;\n  for (let i = 0; i < 64; i++) d |= got.charCodeAt(i) ^ want.charCodeAt(i);\n  return d === 0;\n};\nconst DAY = 86400000;\nconst expired = (c, inst) => Date.now() - Date.parse(c.created) > (Number(inst && inst.card_days) || 7) * DAY;\n// seq: 1, 2, 3 ... per install within this epoch; signed into every statement.\nconst nextSeq = (install) => data.statements.filter((s) => s.stmt.install === install && s.stmt.epoch === data.epoch).length + 1;\n// Exactly core/signed.mjs canonical(): the statement's keys sorted, JSON, UTF-8.\n// The private key sits only in this workflow's static data (keys[install]), put there once by the setup\n// webhook ('Store key'); it is never in the Signer config node or in any node's output.\nconst keyOf = (install) => (data.keys && Object.prototype.hasOwnProperty.call(data.keys, install) ? data.keys[install] : null);\nconst signStmt = async (stmt) => {\n  const canonical = JSON.stringify(Object.fromEntries(Object.keys(stmt).sort().map((k) => [k, stmt[k]])));\n  if (!keyOf(stmt.install)) throw new Error('the signer has no key for install ' + stmt.install + ' (signer/README.md, setup)');\n  const key = await wc.subtle.importKey('pkcs8', unb64(keyOf(stmt.install)), { name: 'Ed25519' }, false, ['sign']);\n  return b64(await wc.subtle.sign({ name: 'Ed25519' }, key, new TextEncoder().encode(canonical)));\n};\nconst normalizeText = (t) => (t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t).replace(/\\r\\n/g, '\\n');\nconst shaOf = (t) => sha256hex(normalizeText(t));\nconst noteIdOf = (t) => { const fm = /^---\\n([\\s\\S]*?)\\n---(\\n|$)/.exec(normalizeText(t)); const m = fm && /^id:[ \\t]*[\"']?([^\"'\\s]+)[\"']?[ \\t]*$/m.exec(fm[1]); return m ? m[1] : null; };\nconst req = (C.input || {});\nconst b = req.body || {};\nconst refuse = (status, error) => [{ json: { status, post: false, body: { error } } }];\nconst inst = installOf(b.install);\nif (!await tokenOk(inst, (req.headers || {}).authorization)) return refuse(401, 'unknown install or token');\nif (!keyOf(b.install)) return refuse(503, 'the signer has no key for this install yet (signer/README.md, setup)');\n// The card is made HERE from the full text the box sent (signer/sign.mjs bindCard): the version is the\n// sha this node computes, a note_sha from the box must equal it, and <private> parts show as a marker.\nconst KINDS = ['note', 'config_change', 'vouch', 'build'];\nconst kind = b.kind == null ? 'note' : b.kind;\nif (!KINDS.includes(kind) || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(String(b.note_id)) || !/^[A-Za-z0-9_-]{8,64}$/.test(String(b.nonce))\n  || typeof b.text !== 'string' || !b.text.trim() || b.text.length > 200000) return refuse(400, 'a card needs kind, note_id, nonce and the full text');\nconst sha = await shaOf(b.text);\nif (b.note_sha != null && b.note_sha !== sha) return refuse(400, 'note_sha does not match the text sent; nothing was shown');\nif (kind === 'note' && noteIdOf(b.text) !== b.note_id) return refuse(400, 'the text is not the note named by note_id (its frontmatter id differs)');\nfor (const [id, c] of Object.entries(data.cards)) if (expired(c, installOf(c.install))) delete data.cards[id];\n// An open card for the same kind, id and version is never posted twice.\nconst open = Object.entries(data.cards).find(([, c]) => c.install === b.install && (c.kind || 'note') === kind && c.note_id === b.note_id && c.note_sha === sha);\nif (open) return [{ json: { status: 200, post: false, body: { card_id: open[0], epoch: data.epoch, existing: true } } }];\n// ponytail: one cap on open cards per install, no per-minute rate.\nif (Object.values(data.cards).filter((c) => c.install === b.install).length >= (inst.max_pending || 100)) return refuse(429, 'too many cards already wait for a decision');\nconst card_id = hex(wc.getRandomValues(new Uint8Array(8)));\ndata.cards[card_id] = { install: b.install, kind, note_id: b.note_id, note_sha: sha, nonce: b.nonce, chat_id: String(inst.chat_id), created: new Date().toISOString() };\nconst LABEL = { note: 'Note', config_change: 'Owner setting change', vouch: 'Imported notes vouched for', build: 'Initial build or import (one approval)' };\n// A rule already in force (retire: true): \"Retire rule <id>?\"; Reject retires that version, Approve keeps it.\nconst retire = kind === 'note' && b.retire === true;\nconst head = retire ? 'Retire rule ' + b.note_id + '? Reject retires this rule; Approve keeps it.' : LABEL[kind] + ': ' + b.note_id;\nconst view = head + ' (version ' + sha.slice(0, 12) + ')\\n\\n'\n  + normalizeText(b.text).replace(/<private>[\\s\\S]*?(<\\/private>|$)/gi, '[private part hidden]').replace(/\\s+$/, '');\nconst parts = [];\nfor (let rest = view; rest.length; rest = rest.slice(3900)) parts.push(rest.slice(0, 3900));\nconst question = retire ? 'Retire rule ' + b.note_id + '? Reject retires it, Approve keeps it. Version ' + sha.slice(0, 12)\n  : 'Approve or reject the ' + LABEL[kind].toLowerCase() + ' above? ' + b.note_id + ', version ' + sha.slice(0, 12);\nreturn parts.map((text, i) => ({ json: { status: 200, post: true, card_id, chat_id: String(inst.chat_id), question, body: { card_id, epoch: data.epoch },\n  text: parts.length > 1 ? '(' + (i + 1) + '/' + parts.length + ')\\n' + text : text } }));\n"
+      },
+      "id": "store-card",
+      "name": "Store card",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "card-ok",
+              "leftValue": "={{ $json.post }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "card-ok",
+      "name": "Card ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "send-card-text",
+      "name": "Send card text",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Store card').first().json.chat_id }}",
+        "text": "={{ $('Store card').first().json.question }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "Approve",
+                    "additionalFields": {
+                      "callback_data": "=fz:{{ $('Store card').first().json.card_id }}:a"
+                    }
+                  },
+                  {
+                    "text": "Reject",
+                    "additionalFields": {
+                      "callback_data": "=fz:{{ $('Store card').first().json.card_id }}:r"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "send-buttons",
+      "name": "Send buttons",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        -100
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Store card').first().json.body) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "card-accepted",
+      "name": "Card accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "card-refused",
+      "name": "Card refused",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "fewzhun/approvals",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "approvals-webhook",
+      "name": "Approvals webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "webhookId": "6f0c9c4e-3f43-4d0e-9d55-0a4e5b0f1c02"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fewzhun signer. Needs no n8n server setting: the values come from the 'Signer config' node (signer/README.md),\n// and signing uses WebCrypto (globalThis.crypto.subtle, Ed25519); require('crypto') only where subtle is missing.\nconst C = $input.first().json;\nif (C.route !== 'approvals') return []; // another trigger started this run\nconst wc = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto : require('crypto').webcrypto;\nconst conf = C.cfg || {};\nconst data = $getWorkflowStaticData('global');\ndata.cards = data.cards || {};\ndata.statements = data.statements || [];\nconst bytes = (u8) => Array.from(new Uint8Array(u8));\nconst hex = (u8) => bytes(u8).map((x) => x.toString(16).padStart(2, '0')).join('');\nconst b64 = (u8) => (typeof Buffer !== 'undefined' ? Buffer.from(new Uint8Array(u8)).toString('base64') : btoa(bytes(u8).map((x) => String.fromCharCode(x)).join('')));\nconst unb64 = (t) => (typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(String(t), 'base64')) : Uint8Array.from(atob(String(t)), (c) => c.charCodeAt(0)));\nconst sha256hex = async (t) => hex(await wc.subtle.digest('SHA-256', new TextEncoder().encode(t)));\n// epoch: this store's id. A new store (a re-imported workflow, a restored database) gets a new one, and\n// the box then reads every statement from the start again.\ndata.epoch = data.epoch || hex(wc.getRandomValues(new Uint8Array(8)));\nconst installOf = (name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(conf, name) ? conf[name] : null);\n// The request token is kept here only as its sha256 (token_sha256); the hashes are compared in full.\nconst tokenOk = async (inst, header) => {\n  const h = String(header || '');\n  const want = String((inst && inst.token_sha256) || '').toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(want) || !h.startsWith('Bearer ') || h.length < 15) return false;\n  const got = await sha256hex(h.slice(7));\n  let d = 0;\n  for (let i = 0; i < 64; i++) d |= got.charCodeAt(i) ^ want.charCodeAt(i);\n  return d === 0;\n};\nconst DAY = 86400000;\nconst expired = (c, inst) => Date.now() - Date.parse(c.created) > (Number(inst && inst.card_days) || 7) * DAY;\n// seq: 1, 2, 3 ... per install within this epoch; signed into every statement.\nconst nextSeq = (install) => data.statements.filter((s) => s.stmt.install === install && s.stmt.epoch === data.epoch).length + 1;\n// Exactly core/signed.mjs canonical(): the statement's keys sorted, JSON, UTF-8.\n// The private key sits only in this workflow's static data (keys[install]), put there once by the setup\n// webhook ('Store key'); it is never in the Signer config node or in any node's output.\nconst keyOf = (install) => (data.keys && Object.prototype.hasOwnProperty.call(data.keys, install) ? data.keys[install] : null);\nconst signStmt = async (stmt) => {\n  const canonical = JSON.stringify(Object.fromEntries(Object.keys(stmt).sort().map((k) => [k, stmt[k]])));\n  if (!keyOf(stmt.install)) throw new Error('the signer has no key for install ' + stmt.install + ' (signer/README.md, setup)');\n  const key = await wc.subtle.importKey('pkcs8', unb64(keyOf(stmt.install)), { name: 'Ed25519' }, false, ['sign']);\n  return b64(await wc.subtle.sign({ name: 'Ed25519' }, key, new TextEncoder().encode(canonical)));\n};\nconst normalizeText = (t) => (t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t).replace(/\\r\\n/g, '\\n');\nconst shaOf = (t) => sha256hex(normalizeText(t));\nconst noteIdOf = (t) => { const fm = /^---\\n([\\s\\S]*?)\\n---(\\n|$)/.exec(normalizeText(t)); const m = fm && /^id:[ \\t]*[\"']?([^\"'\\s]+)[\"']?[ \\t]*$/m.exec(fm[1]); return m ? m[1] : null; };\nconst req = (C.input || {});\nconst q = req.query || {};\nconst inst = installOf(q.install);\nif (!await tokenOk(inst, (req.headers || {}).authorization)) return [{ json: { status: 401, body: { error: 'unknown install or token' } } }];\nconst since = Number.parseInt(String(q.since || '0'), 10);\nif (!Number.isInteger(since) || since < 0) return [{ json: { status: 400, body: { error: 'since must be 0 or more' } } }];\nconst all = data.statements.filter((s) => s.stmt.install === q.install && s.stmt.epoch === data.epoch);\nreturn [{ json: { status: 200, body: { statements: all.filter((s) => s.stmt.seq > since), next: all.length, epoch: data.epoch } } }];\n"
+      },
+      "id": "list-approvals",
+      "name": "List approvals",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "send-approvals",
+      "name": "Send approvals",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-taps",
+      "name": "Telegram taps",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        600
+      ],
+      "webhookId": "6f0c9c4e-3f43-4d0e-9d55-0a4e5b0f1c03"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fewzhun signer. Needs no n8n server setting: the values come from the 'Signer config' node (signer/README.md),\n// and signing uses WebCrypto (globalThis.crypto.subtle, Ed25519); require('crypto') only where subtle is missing.\nconst C = $input.first().json;\nif (C.route !== 'tap') return []; // another trigger started this run\nconst wc = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto : require('crypto').webcrypto;\nconst conf = C.cfg || {};\nconst data = $getWorkflowStaticData('global');\ndata.cards = data.cards || {};\ndata.statements = data.statements || [];\nconst bytes = (u8) => Array.from(new Uint8Array(u8));\nconst hex = (u8) => bytes(u8).map((x) => x.toString(16).padStart(2, '0')).join('');\nconst b64 = (u8) => (typeof Buffer !== 'undefined' ? Buffer.from(new Uint8Array(u8)).toString('base64') : btoa(bytes(u8).map((x) => String.fromCharCode(x)).join('')));\nconst unb64 = (t) => (typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(String(t), 'base64')) : Uint8Array.from(atob(String(t)), (c) => c.charCodeAt(0)));\nconst sha256hex = async (t) => hex(await wc.subtle.digest('SHA-256', new TextEncoder().encode(t)));\n// epoch: this store's id. A new store (a re-imported workflow, a restored database) gets a new one, and\n// the box then reads every statement from the start again.\ndata.epoch = data.epoch || hex(wc.getRandomValues(new Uint8Array(8)));\nconst installOf = (name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(conf, name) ? conf[name] : null);\n// The request token is kept here only as its sha256 (token_sha256); the hashes are compared in full.\nconst tokenOk = async (inst, header) => {\n  const h = String(header || '');\n  const want = String((inst && inst.token_sha256) || '').toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(want) || !h.startsWith('Bearer ') || h.length < 15) return false;\n  const got = await sha256hex(h.slice(7));\n  let d = 0;\n  for (let i = 0; i < 64; i++) d |= got.charCodeAt(i) ^ want.charCodeAt(i);\n  return d === 0;\n};\nconst DAY = 86400000;\nconst expired = (c, inst) => Date.now() - Date.parse(c.created) > (Number(inst && inst.card_days) || 7) * DAY;\n// seq: 1, 2, 3 ... per install within this epoch; signed into every statement.\nconst nextSeq = (install) => data.statements.filter((s) => s.stmt.install === install && s.stmt.epoch === data.epoch).length + 1;\n// Exactly core/signed.mjs canonical(): the statement's keys sorted, JSON, UTF-8.\n// The private key sits only in this workflow's static data (keys[install]), put there once by the setup\n// webhook ('Store key'); it is never in the Signer config node or in any node's output.\nconst keyOf = (install) => (data.keys && Object.prototype.hasOwnProperty.call(data.keys, install) ? data.keys[install] : null);\nconst signStmt = async (stmt) => {\n  const canonical = JSON.stringify(Object.fromEntries(Object.keys(stmt).sort().map((k) => [k, stmt[k]])));\n  if (!keyOf(stmt.install)) throw new Error('the signer has no key for install ' + stmt.install + ' (signer/README.md, setup)');\n  const key = await wc.subtle.importKey('pkcs8', unb64(keyOf(stmt.install)), { name: 'Ed25519' }, false, ['sign']);\n  return b64(await wc.subtle.sign({ name: 'Ed25519' }, key, new TextEncoder().encode(canonical)));\n};\nconst normalizeText = (t) => (t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t).replace(/\\r\\n/g, '\\n');\nconst shaOf = (t) => sha256hex(normalizeText(t));\nconst noteIdOf = (t) => { const fm = /^---\\n([\\s\\S]*?)\\n---(\\n|$)/.exec(normalizeText(t)); const m = fm && /^id:[ \\t]*[\"']?([^\"'\\s]+)[\"']?[ \\t]*$/m.exec(fm[1]); return m ? m[1] : null; };\nconst q = (C.input || {}).callback_query;\nif (!q || !q.id) return [];\nconst answer = (text) => [{ json: { query_id: q.id, answer: text } }];\nconst m = /^fz:([0-9a-f]{16}):([ar])$/.exec(String(q.data || ''));\nif (!m) return answer('Not a Fewzhun card.');\nconst card = data.cards[m[1]];\nif (!card) return answer('This card was already decided, has expired, or is unknown.');\nconst inst = installOf(card.install);\nif (!inst) return answer('This install is not set up in the signer.');\nif (expired(card, inst)) { delete data.cards[m[1]]; return answer('This card has expired. Nothing was recorded; the box offers it again once.'); }\nif (String(q.message && q.message.chat && q.message.chat.id) !== card.chat_id) return answer('This card belongs to another chat.');\nconst who = (inst.approvers || []).find((a) => String(a.id) === String(q.from && q.from.id));\nif (!who) return answer('You are not an approver for this install. Nothing was recorded.');\nif (!keyOf(card.install)) return answer('The signer has no key for this install yet. Nothing was recorded.');\nconst stmt = { v: 1, kind: card.kind || 'note', install: card.install, note_id: card.note_id, note_sha: card.note_sha, decision: m[2] === 'a' ? 'approve' : 'reject',\n  approver_id: String(q.from.id), approver_name: String(who.name || ''), channel: 'telegram', nonce: card.nonce, card_id: m[1], issued_at: new Date().toISOString(),\n  epoch: data.epoch, seq: nextSeq(card.install) };\ndata.statements.push({ stmt, sig: await signStmt(stmt) });\ndelete data.cards[m[1]];\nreturn answer((stmt.decision === 'approve' ? 'Approved' : 'Rejected') + ': ' + card.note_id + '. Signed and recorded.');\n"
+      },
+      "id": "sign-decision",
+      "name": "Sign decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "operation": "answerQuery",
+        "queryId": "={{ $json.query_id }}",
+        "additionalFields": {
+          "text": "={{ $json.answer }}"
+        }
+      },
+      "id": "answer-tap",
+      "name": "Answer tap",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        440,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fewzhun/github",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "github-webhook",
+      "name": "GitHub webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        900
+      ],
+      "webhookId": "6f0c9c4e-3f43-4d0e-9d55-0a4e5b0f1c04"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fewzhun signer. Needs no n8n server setting: the values come from the 'Signer config' node (signer/README.md),\n// and signing uses WebCrypto (globalThis.crypto.subtle, Ed25519); require('crypto') only where subtle is missing.\nconst C = $input.first().json;\nif (C.route !== 'github') return []; // another trigger started this run\nconst wc = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto : require('crypto').webcrypto;\nconst conf = C.cfg || {};\nconst data = $getWorkflowStaticData('global');\ndata.cards = data.cards || {};\ndata.statements = data.statements || [];\nconst bytes = (u8) => Array.from(new Uint8Array(u8));\nconst hex = (u8) => bytes(u8).map((x) => x.toString(16).padStart(2, '0')).join('');\nconst b64 = (u8) => (typeof Buffer !== 'undefined' ? Buffer.from(new Uint8Array(u8)).toString('base64') : btoa(bytes(u8).map((x) => String.fromCharCode(x)).join('')));\nconst unb64 = (t) => (typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(String(t), 'base64')) : Uint8Array.from(atob(String(t)), (c) => c.charCodeAt(0)));\nconst sha256hex = async (t) => hex(await wc.subtle.digest('SHA-256', new TextEncoder().encode(t)));\n// epoch: this store's id. A new store (a re-imported workflow, a restored database) gets a new one, and\n// the box then reads every statement from the start again.\ndata.epoch = data.epoch || hex(wc.getRandomValues(new Uint8Array(8)));\nconst installOf = (name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(conf, name) ? conf[name] : null);\n// The request token is kept here only as its sha256 (token_sha256); the hashes are compared in full.\nconst tokenOk = async (inst, header) => {\n  const h = String(header || '');\n  const want = String((inst && inst.token_sha256) || '').toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(want) || !h.startsWith('Bearer ') || h.length < 15) return false;\n  const got = await sha256hex(h.slice(7));\n  let d = 0;\n  for (let i = 0; i < 64; i++) d |= got.charCodeAt(i) ^ want.charCodeAt(i);\n  return d === 0;\n};\nconst DAY = 86400000;\nconst expired = (c, inst) => Date.now() - Date.parse(c.created) > (Number(inst && inst.card_days) || 7) * DAY;\n// seq: 1, 2, 3 ... per install within this epoch; signed into every statement.\nconst nextSeq = (install) => data.statements.filter((s) => s.stmt.install === install && s.stmt.epoch === data.epoch).length + 1;\n// Exactly core/signed.mjs canonical(): the statement's keys sorted, JSON, UTF-8.\n// The private key sits only in this workflow's static data (keys[install]), put there once by the setup\n// webhook ('Store key'); it is never in the Signer config node or in any node's output.\nconst keyOf = (install) => (data.keys && Object.prototype.hasOwnProperty.call(data.keys, install) ? data.keys[install] : null);\nconst signStmt = async (stmt) => {\n  const canonical = JSON.stringify(Object.fromEntries(Object.keys(stmt).sort().map((k) => [k, stmt[k]])));\n  if (!keyOf(stmt.install)) throw new Error('the signer has no key for install ' + stmt.install + ' (signer/README.md, setup)');\n  const key = await wc.subtle.importKey('pkcs8', unb64(keyOf(stmt.install)), { name: 'Ed25519' }, false, ['sign']);\n  return b64(await wc.subtle.sign({ name: 'Ed25519' }, key, new TextEncoder().encode(canonical)));\n};\nconst normalizeText = (t) => (t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t).replace(/\\r\\n/g, '\\n');\nconst shaOf = (t) => sha256hex(normalizeText(t));\nconst noteIdOf = (t) => { const fm = /^---\\n([\\s\\S]*?)\\n---(\\n|$)/.exec(normalizeText(t)); const m = fm && /^id:[ \\t]*[\"']?([^\"'\\s]+)[\"']?[ \\t]*$/m.exec(fm[1]); return m ? m[1] : null; };\nconst req = (C.input || {});\nconst b = req.body || {};\nconst refuse = (status, error) => [{ json: { status, body: { error } } }];\nconst inst = installOf(b.install);\nif (!await tokenOk(inst, (req.headers || {}).authorization)) return refuse(401, 'unknown install or token');\nif (!keyOf(b.install)) return refuse(503, 'the signer has no key for this install yet (signer/README.md, setup)');\nconst g = inst.github || {};\nif (!g.repo || !g.token) return refuse(404, 'GitHub is not set up in this signer');\nif (!/^\\d{1,9}$/.test(String(b.pr)) || !/^[A-Za-z0-9_-]{8,64}$/.test(String(b.nonce))) return refuse(400, 'needs pr and nonce');\n// One trust root: the merge is read from the GitHub API with THIS signer's token, and the merger must be\n// on THIS signer's GitHub approver list (inst.github.approvers); the box only counts the signatures.\nconst helpers = this && this.helpers;\nconst get = async (p, raw) => {\n  const url = 'https://api.github.com' + p;\n  const headers = { authorization: 'Bearer ' + g.token, accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'fewzhun-signer' };\n  let status; let text;\n  if (helpers && helpers.httpRequest) {\n    const r = await helpers.httpRequest({ method: 'GET', url, headers, json: false, returnFullResponse: true, ignoreHttpStatusErrors: true });\n    status = r.statusCode; text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body);\n  } else { const r = await fetch(url, { headers }); status = r.status; text = await r.text(); }\n  if (status === 404) return null;\n  if (status !== 200) throw new Error('GitHub answered HTTP ' + status + ' for ' + p.split('?')[0]);\n  return raw ? text : JSON.parse(text);\n};\nconst out = { signed: [], skipped: [] };\nconst pr = Number(b.pr);\nconst p = await get('/repos/' + g.repo + '/pulls/' + pr);\nif (!p) return [{ json: { status: 200, body: { ...out, skipped: [{ reason: 'no PR ' + pr + ' in ' + g.repo }] } } }];\nconst login = String((p.merged_by && p.merged_by.login) || ''); const oid = p.merge_commit_sha;\nif (p.merged !== true || !login || !oid) return [{ json: { status: 200, body: { ...out, skipped: [{ reason: 'not merged' }] } } }];\nconst who = (g.approvers || []).find((a) => String(a.login).toLowerCase() === login.toLowerCase());\nif (!who) return [{ json: { status: 200, body: { ...out, skipped: [{ reason: 'merged by ' + login + ', who is not a GitHub approver for this install in the signer' }] } } }];\nconst files = [];\nfor (let page = 1; page <= 30; page++) { const got = await get('/repos/' + g.repo + '/pulls/' + pr + '/files?per_page=100&page=' + page); if (!Array.isArray(got)) break; files.push(...got); if (got.length < 100) break; }\nconst card_id = 'pr-' + pr + '-' + String(oid).slice(0, 12);\nfor (const f of files) {\n  const name = String((f && f.filename) || '');\n  if (!/\\.md$/i.test(name) || f.status === 'removed') continue;\n  const text = await get('/repos/' + g.repo + '/contents/' + name.split('/').map(encodeURIComponent).join('/') + '?ref=' + encodeURIComponent(oid), true);\n  const id = text === null ? null : noteIdOf(text);\n  if (!id || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(id)) { out.skipped.push({ file: name, reason: text === null ? 'not at the merge commit' : 'the note has no valid id' }); continue; }\n  const sha = await shaOf(text);\n  if (data.statements.some((s) => s.stmt.install === b.install && s.stmt.note_id === id && s.stmt.note_sha === sha && s.stmt.card_id === card_id)) continue;\n  const stmt = { v: 1, kind: 'note', install: b.install, note_id: id, note_sha: sha, decision: 'approve', approver_id: login, approver_name: String(who.name || login),\n    channel: 'github', nonce: b.nonce, card_id, issued_at: new Date().toISOString(), epoch: data.epoch, seq: nextSeq(b.install) };\n  data.statements.push({ stmt, sig: await signStmt(stmt) });\n  out.signed.push(id);\n}\nreturn [{ json: { status: 200, body: out } }];\n"
+      },
+      "id": "sign-merge",
+      "name": "Sign merge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "send-merge",
+      "name": "Send merge result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        900
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fewzhun/alert",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "alert-webhook",
+      "name": "Alert webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1200
+      ],
+      "webhookId": "6f0c9c4e-3f43-4d0e-9d55-0a4e5b0f1c05"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fewzhun signer. Needs no n8n server setting: the values come from the 'Signer config' node (signer/README.md),\n// and signing uses WebCrypto (globalThis.crypto.subtle, Ed25519); require('crypto') only where subtle is missing.\nconst C = $input.first().json;\nif (C.route !== 'alert') return []; // another trigger started this run\nconst wc = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto : require('crypto').webcrypto;\nconst conf = C.cfg || {};\nconst data = $getWorkflowStaticData('global');\ndata.cards = data.cards || {};\ndata.statements = data.statements || [];\nconst bytes = (u8) => Array.from(new Uint8Array(u8));\nconst hex = (u8) => bytes(u8).map((x) => x.toString(16).padStart(2, '0')).join('');\nconst b64 = (u8) => (typeof Buffer !== 'undefined' ? Buffer.from(new Uint8Array(u8)).toString('base64') : btoa(bytes(u8).map((x) => String.fromCharCode(x)).join('')));\nconst unb64 = (t) => (typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(String(t), 'base64')) : Uint8Array.from(atob(String(t)), (c) => c.charCodeAt(0)));\nconst sha256hex = async (t) => hex(await wc.subtle.digest('SHA-256', new TextEncoder().encode(t)));\n// epoch: this store's id. A new store (a re-imported workflow, a restored database) gets a new one, and\n// the box then reads every statement from the start again.\ndata.epoch = data.epoch || hex(wc.getRandomValues(new Uint8Array(8)));\nconst installOf = (name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(conf, name) ? conf[name] : null);\n// The request token is kept here only as its sha256 (token_sha256); the hashes are compared in full.\nconst tokenOk = async (inst, header) => {\n  const h = String(header || '');\n  const want = String((inst && inst.token_sha256) || '').toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(want) || !h.startsWith('Bearer ') || h.length < 15) return false;\n  const got = await sha256hex(h.slice(7));\n  let d = 0;\n  for (let i = 0; i < 64; i++) d |= got.charCodeAt(i) ^ want.charCodeAt(i);\n  return d === 0;\n};\nconst DAY = 86400000;\nconst expired = (c, inst) => Date.now() - Date.parse(c.created) > (Number(inst && inst.card_days) || 7) * DAY;\n// seq: 1, 2, 3 ... per install within this epoch; signed into every statement.\nconst nextSeq = (install) => data.statements.filter((s) => s.stmt.install === install && s.stmt.epoch === data.epoch).length + 1;\n// Exactly core/signed.mjs canonical(): the statement's keys sorted, JSON, UTF-8.\n// The private key sits only in this workflow's static data (keys[install]), put there once by the setup\n// webhook ('Store key'); it is never in the Signer config node or in any node's output.\nconst keyOf = (install) => (data.keys && Object.prototype.hasOwnProperty.call(data.keys, install) ? data.keys[install] : null);\nconst signStmt = async (stmt) => {\n  const canonical = JSON.stringify(Object.fromEntries(Object.keys(stmt).sort().map((k) => [k, stmt[k]])));\n  if (!keyOf(stmt.install)) throw new Error('the signer has no key for install ' + stmt.install + ' (signer/README.md, setup)');\n  const key = await wc.subtle.importKey('pkcs8', unb64(keyOf(stmt.install)), { name: 'Ed25519' }, false, ['sign']);\n  return b64(await wc.subtle.sign({ name: 'Ed25519' }, key, new TextEncoder().encode(canonical)));\n};\nconst normalizeText = (t) => (t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t).replace(/\\r\\n/g, '\\n');\nconst shaOf = (t) => sha256hex(normalizeText(t));\nconst noteIdOf = (t) => { const fm = /^---\\n([\\s\\S]*?)\\n---(\\n|$)/.exec(normalizeText(t)); const m = fm && /^id:[ \\t]*[\"']?([^\"'\\s]+)[\"']?[ \\t]*$/m.exec(fm[1]); return m ? m[1] : null; };\nconst req = (C.input || {});\nconst b = req.body || {};\nconst inst = installOf(b.install);\nif (!await tokenOk(inst, (req.headers || {}).authorization)) return [{ json: { status: 401, post: false, body: { error: 'unknown install or token' } } }];\nif (typeof b.text !== 'string' || !b.text.trim()) return [{ json: { status: 400, post: false, body: { error: 'needs text' } } }];\nreturn [{ json: { status: 200, post: true, chat_id: String(inst.chat_id), text: 'Fewzhun alert (' + b.install + '): ' + b.text.slice(0, 2000), body: { ok: true } } }];\n"
+      },
+      "id": "check-alert",
+      "name": "Check alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "alert-ok",
+              "leftValue": "={{ $json.post }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "alert-ok",
+      "name": "Alert ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        1200
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "send-alert",
+      "name": "Send alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        1100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Check alert').first().json.body) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "alert-accepted",
+      "name": "Alert accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        1100
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "alert-refused",
+      "name": "Alert refused",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        1300
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fewzhun/setup",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "setup-webhook",
+      "name": "Setup webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1500
+      ],
+      "webhookId": "6f0c9c4e-3f43-4d0e-9d55-0a4e5b0f1c06"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Fewzhun signer. Needs no n8n server setting: the values come from the 'Signer config' node (signer/README.md),\n// and signing uses WebCrypto (globalThis.crypto.subtle, Ed25519); require('crypto') only where subtle is missing.\nconst C = $input.first().json;\nif (C.route !== 'setup') return []; // another trigger started this run\nconst wc = globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto : require('crypto').webcrypto;\nconst conf = C.cfg || {};\nconst data = $getWorkflowStaticData('global');\ndata.cards = data.cards || {};\ndata.statements = data.statements || [];\nconst bytes = (u8) => Array.from(new Uint8Array(u8));\nconst hex = (u8) => bytes(u8).map((x) => x.toString(16).padStart(2, '0')).join('');\nconst b64 = (u8) => (typeof Buffer !== 'undefined' ? Buffer.from(new Uint8Array(u8)).toString('base64') : btoa(bytes(u8).map((x) => String.fromCharCode(x)).join('')));\nconst unb64 = (t) => (typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(String(t), 'base64')) : Uint8Array.from(atob(String(t)), (c) => c.charCodeAt(0)));\nconst sha256hex = async (t) => hex(await wc.subtle.digest('SHA-256', new TextEncoder().encode(t)));\n// epoch: this store's id. A new store (a re-imported workflow, a restored database) gets a new one, and\n// the box then reads every statement from the start again.\ndata.epoch = data.epoch || hex(wc.getRandomValues(new Uint8Array(8)));\nconst installOf = (name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(conf, name) ? conf[name] : null);\n// The request token is kept here only as its sha256 (token_sha256); the hashes are compared in full.\nconst tokenOk = async (inst, header) => {\n  const h = String(header || '');\n  const want = String((inst && inst.token_sha256) || '').toLowerCase();\n  if (!/^[0-9a-f]{64}$/.test(want) || !h.startsWith('Bearer ') || h.length < 15) return false;\n  const got = await sha256hex(h.slice(7));\n  let d = 0;\n  for (let i = 0; i < 64; i++) d |= got.charCodeAt(i) ^ want.charCodeAt(i);\n  return d === 0;\n};\nconst DAY = 86400000;\nconst expired = (c, inst) => Date.now() - Date.parse(c.created) > (Number(inst && inst.card_days) || 7) * DAY;\n// seq: 1, 2, 3 ... per install within this epoch; signed into every statement.\nconst nextSeq = (install) => data.statements.filter((s) => s.stmt.install === install && s.stmt.epoch === data.epoch).length + 1;\n// Exactly core/signed.mjs canonical(): the statement's keys sorted, JSON, UTF-8.\n// The private key sits only in this workflow's static data (keys[install]), put there once by the setup\n// webhook ('Store key'); it is never in the Signer config node or in any node's output.\nconst keyOf = (install) => (data.keys && Object.prototype.hasOwnProperty.call(data.keys, install) ? data.keys[install] : null);\nconst signStmt = async (stmt) => {\n  const canonical = JSON.stringify(Object.fromEntries(Object.keys(stmt).sort().map((k) => [k, stmt[k]])));\n  if (!keyOf(stmt.install)) throw new Error('the signer has no key for install ' + stmt.install + ' (signer/README.md, setup)');\n  const key = await wc.subtle.importKey('pkcs8', unb64(keyOf(stmt.install)), { name: 'Ed25519' }, false, ['sign']);\n  return b64(await wc.subtle.sign({ name: 'Ed25519' }, key, new TextEncoder().encode(canonical)));\n};\nconst normalizeText = (t) => (t.charCodeAt(0) === 0xFEFF ? t.slice(1) : t).replace(/\\r\\n/g, '\\n');\nconst shaOf = (t) => sha256hex(normalizeText(t));\nconst noteIdOf = (t) => { const fm = /^---\\n([\\s\\S]*?)\\n---(\\n|$)/.exec(normalizeText(t)); const m = fm && /^id:[ \\t]*[\"']?([^\"'\\s]+)[\"']?[ \\t]*$/m.exec(fm[1]); return m ? m[1] : null; };\nconst req = (C.input || {});\nconst b = req.body || {};\nconst inst = installOf(b.install);\nif (!await tokenOk(inst, (req.headers || {}).authorization)) return [{ json: { status: 401, body: { error: 'unknown install or token' } } }];\n// Read from the trigger's own item (the Signer config node does not pass the key on). Stored only when\n// it is the private half of the install's public_key_b64, so the request token alone cannot swap the key.\nconst pk = String((($('Setup webhook').first().json || {}).body || {}).private_key_pkcs8_b64 || '');\nconst unb64url = (t) => unb64(String(t).replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (String(t).length % 4)) % 4));\nlet pub = null;\ntry { pub = b64(unb64url((await wc.subtle.exportKey('jwk', await wc.subtle.importKey('pkcs8', unb64(pk), { name: 'Ed25519' }, true, ['sign']))).x)); } catch (e) { pub = null; }\nif (!pub || pub !== String(inst.public_key_b64 || '')) return [{ json: { status: 400, body: { error: \"not the private key of this install's public_key_b64; nothing was stored\" } } }];\ndata.keys = data.keys || {};\ndata.keys[b.install] = pk;\nreturn [{ json: { status: 200, body: { ok: true, install: b.install, fingerprint: hex(await wc.subtle.digest('SHA-256', unb64(pub))).slice(0, 16) } } }];\n"
+      },
+      "id": "store-key",
+      "name": "Store key",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        1500
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "send-setup-result",
+      "name": "Send setup result",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        1500
+      ]
+    }
+  ],
+  "connections": {
+    "Card webhook": {
+      "main": [
+        [
+          {
+            "node": "Signer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store card": {
+      "main": [
+        [
+          {
+            "node": "Card ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Card ok?": {
+      "main": [
+        [
+          {
+            "node": "Send card text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Card refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send card text": {
+      "main": [
+        [
+          {
+            "node": "Send buttons",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send buttons": {
+      "main": [
+        [
+          {
+            "node": "Card accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approvals webhook": {
+      "main": [
+        [
+          {
+            "node": "Signer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List approvals": {
+      "main": [
+        [
+          {
+            "node": "Send approvals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram taps": {
+      "main": [
+        [
+          {
+            "node": "Signer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign decision": {
+      "main": [
+        [
+          {
+            "node": "Answer tap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GitHub webhook": {
+      "main": [
+        [
+          {
+            "node": "Signer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign merge": {
+      "main": [
+        [
+          {
+            "node": "Send merge result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert webhook": {
+      "main": [
+        [
+          {
+            "node": "Signer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check alert": {
+      "main": [
+        [
+          {
+            "node": "Alert ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert ok?": {
+      "main": [
+        [
+          {
+            "node": "Send alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert refused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send alert": {
+      "main": [
+        [
+          {
+            "node": "Alert accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signer config": {
+      "main": [
+        [
+          {
+            "node": "Store card",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "List approvals",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sign decision",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Sign merge",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Check alert",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Store key",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Setup webhook": {
+      "main": [
+        [
+          {
+            "node": "Signer config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store key": {
+      "main": [
+        [
+          {
+            "node": "Send setup result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "pinData": {},
+  "meta": {
+    "note": "Fewzhun signer template. No credentials and no n8n server settings needed: fill in the Signer config node, send the private key once to the setup webhook, and pick your Telegram bot credential (for example one named \"Telegram account\") on the four Telegram nodes and the Telegram trigger after import. See signer/README.md."
+  }
+}

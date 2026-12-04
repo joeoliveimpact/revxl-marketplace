@@ -1,0 +1,204 @@
+// engine.mjs: the one pinned search engine (obsidian-hybrid-search 0.12.7), run as a child process,
+// for a local workspace and a server alike. Ported from the desktop plugin's engine.mjs and the
+// server's lib/engine.mjs. Node 20+, standard library only; the engine itself is never imported.
+// - Local: installed per user in local app data, and every spoke is indexed from a MIRROR kept
+//   there too, so the index database never sits in the workspace or in a synced folder.
+// - Server: installed in code_root (as the 0.1.0 installer does); a spoke's copy is <root>/spokes/<spoke>.
+// - The engine never sees an OPENAI_* or embedding setting (one silently switches the embedding
+//   model and the next reindex wipes the index), so it always uses its local offline model.
+// - Never `status` (it phones the npm registry), `--force` or `--rerank` (the large extra model).
+// - Installing runs npm, and only when a caller asks (installEngine); nothing here installs on its own.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, syncedFolder } from './notes.mjs';
+import { slug } from './ids.mjs';
+
+export const ENGINE_PKG = 'obsidian-hybrid-search';
+export const ENGINE_VERSION = '0.12.7';
+export const SQLITE_PKG = 'better-sqlite3';
+export const SQLITE_VERSION = '12.11.1';
+export const DB_FILE = '.obsidian-hybrid-search.db';
+export const POINTER = 'fewzhun-engine.json';
+// Every setting 0.12.7 reads from the environment, except the two set below (dist/src/config.js).
+export const SCRUB_RX = /^(OPENAI_|OBSIDIAN_)|^(LOCAL_EMBEDDING_MODEL|RERANKER_MODEL)$/i;
+
+export function run(cmd, args, opts = {}) {
+  const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024, ...opts });
+  return {
+    code: r.status, stdout: r.stdout || '', stderr: r.stderr || '',
+    error: r.error ? (r.error.code || r.error.message) : null, signal: r.signal || null,
+  };
+}
+
+// ---------- where things live ----------
+const toPosix = (p) => String(p).replace(/\\/g, '/');
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+// Machine-local data, never roaming: %LOCALAPPDATA%, $XDG_DATA_HOME (macOS: when set, else
+// ~/Library/Application Support).
+export function localDataDir({ env = process.env, platform = process.platform, home = os.homedir() } = {}) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  if (platform === 'win32') return env.LOCALAPPDATA || p.join(home, 'AppData', 'Local');
+  if (platform === 'darwin') return env.XDG_DATA_HOME || p.join(home, 'Library', 'Application Support');
+  return env.XDG_DATA_HOME || p.join(home, '.local', 'share');
+}
+
+// syncedFolder lives in notes.mjs (listNotes needs it for the cloud-only check); re-exported here.
+export { syncedFolder };
+
+// Fewzhun's local data folder. Refused when it would sit in a synced folder.
+export function dataDir(opts = {}) {
+  const base = localDataDir(opts);
+  const dir = ((opts.platform || process.platform) === 'win32' ? path.win32 : path.posix).join(base, 'revxl', 'fewzhun-superengine');
+  const synced = syncedFolder(dir, opts.env || process.env);
+  if (synced) throw new Error(`Fewzhun's local data folder ${dir} is inside a synced folder (${synced}); the search index must stay on this computer. Point LOCALAPPDATA / XDG_DATA_HOME at a folder that does not sync.`);
+  return dir;
+}
+
+export function workspaceSlug(workspace) {
+  const abs = path.resolve(workspace);
+  return `${slug(path.basename(abs), 40)}-${sha256(toPosix(abs).toLowerCase()).slice(0, 8)}`;
+}
+
+// Per-install working folder: local = <data>/workspaces/<install_id> (the config's own id, so a moved
+// workspace keeps its approvals), or <workspace slug> for a config without one; server = root.
+export const workDir = (cfg, opts = {}) => (cfg.mode === 'local' ? path.join(dataDir(opts), 'workspaces', cfg.install_id ? `id-${cfg.install_id}` : workspaceSlug(cfg.workspace)) : cfg.root);
+// Where the engine is installed: local = <data>/engine (one per user); server = code_root.
+export const engineDir = (cfg, opts = {}) => (cfg.mode === 'local' ? path.join(dataDir(opts), 'engine') : cfg.code_root);
+// The engine's CLI. A server may name it (config `engine`); a local workspace never does, so a
+// workspace config can never point Fewzhun at a script of its choosing.
+export const enginePath = (cfg, opts = {}) => (cfg.mode !== 'local' && cfg.engine) || path.join(engineDir(cfg, opts), 'node_modules', ENGINE_PKG, 'dist', 'src', 'cli.js');
+
+export function mirrorDir(cfg, spoke, opts = {}) {
+  if (!cfg.spokes || !Object.hasOwn(cfg.spokes, spoke)) throw new Error(`no spoke called "${spoke}"`);
+  return cfg.mode === 'local' ? path.join(workDir(cfg, opts), 'mirror', spoke) : path.join(cfg.root, 'spokes', spoke);
+}
+
+// ---------- running it ----------
+const scrub = (base) => Object.fromEntries(Object.entries(base).filter(([k]) => !SCRUB_RX.test(k)));
+export function engineEnv(dir, base = process.env) {
+  const env = scrub(base);
+  env.OBSIDIAN_VAULT_PATH = dir;
+  env.OBSIDIAN_IGNORE_PATTERNS = '.obsidian/**'; // the mirror holds only notes; the default would drop templates/
+  return env;
+}
+
+export function checkArgs(args) {
+  if (args[0] === 'status' || args.some((a) => /^--(force|rerank)(=|$)/.test(String(a)))) throw new Error(`refused engine argument: ${args.join(' ')}`);
+}
+
+const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+
+export function engineRun(cfg, spoke, args, { timeoutMs = 600000, ...opts } = {}) {
+  checkArgs(args);
+  let cli;
+  try { cli = fs.realpathSync(enginePath(cfg, opts)); } catch {
+    const e = new Error(`search engine not found at ${enginePath(cfg, opts)} (run setup to install it)`);
+    e.code = 'ENGINE_MISSING';
+    throw e;
+  }
+  // The Node that installed it: better-sqlite3 is built for that Node's ABI.
+  const ptr = readJson(path.join(engineDir(cfg, opts), POINTER));
+  const node = ptr && ptr.node && fs.existsSync(ptr.node) ? ptr.node : process.execPath;
+  const dir = mirrorDir(cfg, spoke, opts);
+  fs.mkdirSync(dir, { recursive: true });
+  const r = run(node, [cli, ...args], { cwd: dir, env: engineEnv(dir, opts.env), timeout: timeoutMs });
+  if (r.error || r.code !== 0) {
+    const e = new Error(`engine ${args[0]} failed: ${r.error || r.signal || `exit ${r.code}`} ${r.stderr.trim().slice(-300)}`);
+    e.code = 'ENGINE_FAILED';
+    throw e;
+  }
+  return r;
+}
+
+// -> hits with posix paths; hits.engineCount = how many the engine returned (the window was full?).
+// query: one string, or several (the question and its rephrasings), which the engine merges by RRF.
+export function engineSearch(cfg, spoke, query, { mode = 'hybrid', limit = 24, timeoutMs = 20000, ...opts } = {}) {
+  const qs = (Array.isArray(query) ? query : [query]).map(String);
+  if (qs.some((q) => q.startsWith('-'))) throw new Error('a query may not start with "-"');
+  const r = engineRun(cfg, spoke, ['search', ...qs, '--mode', String(mode), '--json', '--limit', String(limit)], { timeoutMs, ...opts });
+  let hits;
+  try { hits = JSON.parse(r.stdout || '[]'); } catch { throw new Error('engine returned something that is not JSON'); }
+  if (!Array.isArray(hits)) throw new Error('engine returned something that is not a hit list');
+  const out = hits.filter((h) => h && typeof h.path === 'string').map((h) => ({ ...h, path: toPosix(h.path) }));
+  out.engineCount = hits.length;
+  return out;
+}
+
+// ---------- the mirror ----------
+// The spoke's notes that its show rule lets through, as LF text without a BOM (the server sync's
+// copies). Content compare, so no edit is missed; the engine's database files are never touched.
+// Never in the mirror: notes under a private/ folder, <private> text, and cloud-only files (never opened).
+export function syncMirror(cfg, spoke, opts = {}) {
+  const dir = mirrorDir(cfg, spoke, opts);
+  const sp = cfg.spokes[spoke];
+  const want = new Map();
+  const notes = listNotes(cfg.vault, sp.folders, opts);
+  let priv = 0;
+  for (const rel of notes) {
+    if (isPrivatePath(rel)) { priv++; continue; }
+    let text;
+    try { text = stripPrivate(normalize(fs.readFileSync(path.join(cfg.vault, rel), 'utf8'))); } catch { continue; } // vanished mid-sync
+    if (isVisible(parseNote(text).fm, sp.policy)) want.set(rel, text);
+  }
+  let copied = 0; let removed = 0;
+  for (const [rel, text] of want) {
+    const dst = path.join(dir, rel);
+    let old = null;
+    try { old = fs.readFileSync(dst, 'utf8'); } catch { /* new */ }
+    if (old === text) continue;
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.writeFileSync(`${dst}.fz-tmp`, text);
+    fs.renameSync(`${dst}.fz-tmp`, dst);
+    copied++;
+  }
+  for (const rel of listNotes(dir, [''], { cloudOnly: () => [] })) { // the mirror is local data, never cloud-only
+    if (want.has(rel)) continue;
+    fs.unlinkSync(path.join(dir, rel));
+    removed++;
+  }
+  return { dir, files: want.size, copied, removed, private: priv, cloud_only: notes.cloudOnly.length, ...(notes.cloudError ? { cloud_error: notes.cloudError } : {}) };
+}
+
+// Mirror first, then an incremental reindex (never --force).
+export function engineReindex(cfg, spoke, { timeoutMs = 600000, ...opts } = {}) {
+  const mirror = syncMirror(cfg, spoke, opts);
+  engineRun(cfg, spoke, ['reindex'], { timeoutMs, ...opts });
+  return mirror;
+}
+
+// ---------- install (only when a caller asks) ----------
+// lockDir holds the pinned package.json + package-lock.json (the plugin ships them). They are
+// checked for the one engine version and the better-sqlite3 override, copied in, and `npm ci` runs
+// with the npm that ships next to `node`. Already installed at this version: nothing runs.
+export function installEngine(cfg, { lockDir, node = process.execPath, npmCli, runner = run, timeoutMs = 900000, ...opts } = {}) {
+  const dir = engineDir(cfg, opts);
+  const cli = enginePath(cfg, opts);
+  const installed = () => (readJson(path.join(dir, 'node_modules', ENGINE_PKG, 'package.json')) || {}).version;
+  const ptr = readJson(path.join(dir, POINTER));
+  if (fs.existsSync(cli) && installed() === ENGINE_VERSION && ptr && ptr.node === node) return { dir, cli, node, version: ENGINE_VERSION, reused: true };
+  if (!lockDir) throw new Error('installEngine needs lockDir (the folder with the pinned package.json and package-lock.json)');
+  const pkg = readJson(path.join(lockDir, 'package.json'));
+  if (!pkg || pkg.dependencies?.[ENGINE_PKG] !== ENGINE_VERSION || pkg.overrides?.[SQLITE_PKG] !== SQLITE_VERSION) {
+    throw new Error(`${path.join(lockDir, 'package.json')} must pin ${ENGINE_PKG} ${ENGINE_VERSION} with the ${SQLITE_PKG} ${SQLITE_VERSION} override`);
+  }
+  if (!fs.existsSync(path.join(lockDir, 'package-lock.json'))) throw new Error(`no package-lock.json in ${lockDir}`);
+  const npm = npmCli || (process.platform === 'win32'
+    ? path.join(path.dirname(node), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    : path.join(path.dirname(path.dirname(node)), 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'));
+  if (!fs.existsSync(npm)) throw new Error(`npm was not found next to ${node} (looked for ${npm})`);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(lockDir, f), path.join(dir, f));
+  const env = { ...scrub(opts.env || process.env), npm_config_update_notifier: 'false', npm_config_fund: 'false' };
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH'; // Windows spells it Path
+  env[pathKey] = `${path.dirname(node)}${path.delimiter}${env[pathKey] || ''}`;
+  const r = runner(node, [npm, 'ci', '--omit=dev', '--no-audit', '--no-fund'], { cwd: dir, env, timeout: timeoutMs });
+  if (r.code !== 0 || !fs.existsSync(cli) || installed() !== ENGINE_VERSION) {
+    throw new Error(`engine install failed: ${String(r.stderr || r.error || `found version ${installed() || 'none'}`).trim().split('\n').slice(-3).join(' ')}`);
+  }
+  fs.writeFileSync(path.join(dir, POINTER), `${JSON.stringify({ node, version: ENGINE_VERSION, installed_at: new Date().toISOString() }, null, 2)}\n`);
+  return { dir, cli, node, version: ENGINE_VERSION, reused: false };
+}

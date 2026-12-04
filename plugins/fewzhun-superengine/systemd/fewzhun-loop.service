@@ -1,0 +1,25 @@
+# Installed by bin/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@ and @NODE@.
+[Unit]
+Description=fewzhun loop: pull signed decisions, promote, rules, reindex (alerts on failure)
+After=network-online.target
+Wants=network-online.target
+OnFailure=fewzhun-alert@loop.service
+
+[Service]
+Type=oneshot
+# Root: it applies approved owner setting changes to the config, writes the agent's rule files (their
+# paths are the config's outputs) and commits into the agent's clone as the clone's owner. It never
+# pushes: the agent pushes with the owner's yes. A failure writes @ROOT@/status/loop.json, a failure
+# report draft and one line to the signer (lib/loop.mjs); a crash goes to fewzhun-alert@loop.
+User=root
+Environment=FEWZHUN_CONFIG=@CONF@
+# No Node preload (a --require in NODE_OPTIONS runs code inside fewzhun before any check).
+Environment=NODE_OPTIONS=
+Environment=NODE_PATH=
+WorkingDirectory=@ROOT@
+ExecStart=@NODE@ @CODE_ROOT@/app/bin/fewzhun.mjs loop
+TimeoutStartSec=45min
+Nice=10
+UMask=0027
+PrivateTmp=yes
+NoNewPrivileges=yes
