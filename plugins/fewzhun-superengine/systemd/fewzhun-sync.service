@@ -1,4 +1,4 @@
-# Installed by bin/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@ and @NODE@.
+# Installed by cli/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@ and @NODE@.
 [Unit]
 Description=fewzhun sync: pull the notes repo, copy active notes into spokes, reindex changed spokes
 After=network-online.target
@@ -15,7 +15,7 @@ Environment=FEWZHUN_CONFIG=@CONF@
 # No Node preload (a --require in NODE_OPTIONS runs code inside fewzhun before any check).
 Environment=NODE_OPTIONS=
 Environment=NODE_PATH=
-ExecStart=@NODE@ @CODE_ROOT@/app/bin/fewzhun.mjs sync
+ExecStart=@NODE@ @CODE_ROOT@/app/cli/fewzhun.mjs sync
 TimeoutStartSec=30min
 Nice=10
 NoNewPrivileges=yes

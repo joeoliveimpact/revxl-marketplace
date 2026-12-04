@@ -1,4 +1,4 @@
-# Installed by bin/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@ and @NODE@.
+# Installed by cli/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@ and @NODE@.
 [Unit]
 Description=fewzhun loop: pull signed decisions, promote, rules, reindex (alerts on failure)
 After=network-online.target
@@ -17,7 +17,7 @@ Environment=FEWZHUN_CONFIG=@CONF@
 Environment=NODE_OPTIONS=
 Environment=NODE_PATH=
 WorkingDirectory=@ROOT@
-ExecStart=@NODE@ @CODE_ROOT@/app/bin/fewzhun.mjs loop
+ExecStart=@NODE@ @CODE_ROOT@/app/cli/fewzhun.mjs loop
 TimeoutStartSec=45min
 Nice=10
 UMask=0027

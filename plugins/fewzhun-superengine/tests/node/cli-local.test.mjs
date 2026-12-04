@@ -1,4 +1,4 @@
-// bin/fewzhun.mjs in a local workspace: a smoke run of every command with a fake engine, a fake
+// cli/fewzhun.mjs in a local workspace: a smoke run of every command with a fake engine, a fake
 // `claude` and a fake Jev endpoint (nothing touches the network or a real model). Checks the exit codes
 // (0 ok, 1 blocked, 2 input refused, 3 needs setup), --json, and that only `label run` and `draft
 // --material` call the model, and only with --yes after printing the estimate.
@@ -17,7 +17,7 @@ import { engineDir, POINTER, workDir } from '../../core/engine.mjs';
 import { readShadow, shadowFile } from '../../core/decide.mjs';
 import { parseNote } from '../../core/notes.mjs';
 
-const CLI = path.join(PLUGIN, 'bin', 'fewzhun.mjs');
+const CLI = path.join(PLUGIN, 'cli', 'fewzhun.mjs');
 const USER = os.userInfo().username;
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 let ws; let data; let home; let jevSrv; let jevBase; let env;
@@ -209,7 +209,7 @@ test('cli local: import (dry run, apply, undo), engine install (reused) + reinde
   r = await fz(['import', '10-Rules/old', '--spoke', 'rules', '--policy', 'curated', '--apply']);
   const undo = /^undo: node "(.+)" import --undo "([^"]+)"$/m.exec(r.out);
   assert.ok(undo, r.out);
-  assert.equal(path.resolve(undo[1]), path.join(PLUGIN, 'bin', 'fewzhun.mjs'), 'the undo line is the full node command');
+  assert.equal(path.resolve(undo[1]), path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'the undo line is the full node command');
   assert.equal((await fz(['import', '--undo', undo[2]])).code, 0);
   assert.equal(read('10-Rules/old/a.md'), '---\ntitle: Old rule\n---\nAlways log the mileage.\n');
   // the fake engine where a local install puts the real one, with its pointer: install reuses it, no npm

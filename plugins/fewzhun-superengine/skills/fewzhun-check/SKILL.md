@@ -30,7 +30,7 @@ description: >
 
 - **Nobody types a command.** Claude runs each command in the Bash tool.
 - Plain English first, then the term once: "index (the search engine's map of your notes)".
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (without admin rights, `fewzhun status` only, and say the full check needs an admin session).
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (without admin rights, `fewzhun status` only, and say the full check needs an admin session).
 
 ## 1. Run the check
 

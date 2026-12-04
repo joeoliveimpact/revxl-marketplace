@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.105] ... 2026-12-04
+
+### Fixed
+- **fewzhun-superengine v0.2.1** ... the command-line scripts moved from `bin/` to `cli/`, so turning the plugin on
+no longer puts them on PATH in every session. The plugin no longer ships a file named `claude` (the server installer
+names its graph shim at install time), and the search engine's pinned package files moved into `engine/`. The
+skills, the installer, the server units and the guard use the new paths. Catalog bumped to 0.1.105.
+
 ## [0.1.104] ... 2026-12-03
 
 ### Added

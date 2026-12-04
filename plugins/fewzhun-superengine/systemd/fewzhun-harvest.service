@@ -1,4 +1,4 @@
-# Installed by bin/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@, @NODE@ and @CLAUDE_HOME@ (the claude.run_as home).
+# Installed by cli/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@, @NODE@ and @CLAUDE_HOME@ (the claude.run_as home).
 [Unit]
 Description=fewzhun nightly harvest: draft notes into staging for approval
 After=network-online.target
@@ -13,7 +13,7 @@ Environment=FEWZHUN_CONFIG=@CONF@
 # No Node preload (a --require in NODE_OPTIONS runs code inside fewzhun before any check).
 Environment=NODE_OPTIONS=
 Environment=NODE_PATH=
-# The harvest runs the core gates and the optional Jev shadow through bin/fewzhun.mjs with this node.
+# The harvest runs the core gates and the optional Jev shadow through cli/fewzhun.mjs with this node.
 Environment=FEWZHUN_NODE=@NODE@
 WorkingDirectory=@ROOT@
 ExecStart=/usr/bin/python3 -E -s @CODE_ROOT@/app/py/harvest.py run

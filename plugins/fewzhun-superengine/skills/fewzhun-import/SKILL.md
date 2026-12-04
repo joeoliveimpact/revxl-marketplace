@@ -33,7 +33,7 @@ description: >
 
 - **Nobody types a command.** Claude runs everything in the Bash tool; the person only answers.
 - Plain English first, then the term once: "vouched (a named person says these were already approved)", "queued (waiting for a yes)".
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/bin/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun`. Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup. No config yet (exit 3): run the fewzhun-setup skill first.
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun`. Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup. No config yet (exit 3): run the fewzhun-setup skill first.
 
 ## 1. Ask (one at a time; skip what the request already says)
 
@@ -62,7 +62,7 @@ A line `to rebuild the registry from the notes, add to spoke ... outputs: {...}`
 
 ## 3. Apply, on the owner's yes
 
-The same command with `--apply`. It keeps an undo snapshot before changing any file and prints the full undo command (`undo: node ".../bin/fewzhun.mjs" import --undo "<snapshot>"`). Tell the owner the undo exists. With `--vouched`, ask the printed question now (step 2); on Approve the vouched notes count, logged with the voucher's name. The rest of a curated spoke goes on ONE build approval (`build: N imported note(s) on one approval`): show what it prints and ask with the question box, exactly the printed input (with signed approvals it is one signer card). On Approve, promote publishes them. Rules, notes that replace another and flagged notes (`asked one by one` in the report) wait for their own approval. On a server the notes are adopted in the agent's own clone (`harvest.promote.repo`, or `--repo <clone>`), never the box's read-only copy.
+The same command with `--apply`. It keeps an undo snapshot before changing any file and prints the full undo command (`undo: node ".../cli/fewzhun.mjs" import --undo "<snapshot>"`). Tell the owner the undo exists. With `--vouched`, ask the printed question now (step 2); on Approve the vouched notes count, logged with the voucher's name. The rest of a curated spoke goes on ONE build approval (`build: N imported note(s) on one approval`): show what it prints and ask with the question box, exactly the printed input (with signed approvals it is one signer card). On Approve, promote publishes them. Rules, notes that replace another and flagged notes (`asked one by one` in the report) wait for their own approval. On a server the notes are adopted in the agent's own clone (`harvest.promote.repo`, or `--repo <clone>`), never the box's read-only copy.
 
 Then:
 - Locally, make the active notes searchable: `<fz> engine reindex --spoke <name>`.

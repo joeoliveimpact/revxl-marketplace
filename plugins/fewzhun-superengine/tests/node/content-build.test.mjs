@@ -316,11 +316,11 @@ test('cli: draft --build puts the drafts waiting in a spoke on one approval and 
     s.put('70-Tips/a.md', draftNote('a-tip'));
     s.put('70-Tips/b.md', draftNote('b-tip'));
     s.put('10-Rules/r.md', draftNote('r-rule', { type: 'rule', body: 'Never quote over the posted rate.' }));
-    const out = execFileSync(process.execPath, [path.join(PLUGIN, 'bin', 'fewzhun.mjs'), 'draft', '--build', '--spoke', 'tips'], { cwd: s.ws, env: s.env, encoding: 'utf8' });
+    const out = execFileSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'draft', '--build', '--spoke', 'tips'], { cwd: s.ws, env: s.env, encoding: 'utf8' });
     assert.match(out, /^asked one by one: r-rule \(an agent rule\)$/m);
     assert.match(out, /^build: 2 draft\(s\) on one approval \(build-[0-9a-f]{12}\); they count once the owner approves it/m);
     assert.match(out, /"header":"Build"/);
-    const again = execFileSync(process.execPath, [path.join(PLUGIN, 'bin', 'fewzhun.mjs'), 'draft', '--build', '--spoke', 'tips'], { cwd: s.ws, env: s.env, encoding: 'utf8' });
+    const again = execFileSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'draft', '--build', '--spoke', 'tips'], { cwd: s.ws, env: s.env, encoding: 'utf8' });
     assert.match(again, /no drafts for a build approval/, 'drafts already on an open build are not put on a second one');
   } finally { s.done(); }
 });

@@ -555,7 +555,7 @@ test('cli check: a rule file whose content is not what its recorded notes make i
     const manFile = path.join(workDir(s.cfg, s.opts), 'rules', 'manifest.json');
     const m = JSON.parse(fs.readFileSync(manFile, 'utf8')); m.files[md].sha = crypto.createHash('sha256').update(t).digest('hex'); fs.writeFileSync(manFile, JSON.stringify(m));
     const env = { ...s.env }; delete env.CLAUDECODE; delete env.CLAUDE_CODE_ENTRYPOINT;
-    const check = () => spawnSync(process.execPath, [path.join(PLUGIN, 'bin', 'fewzhun.mjs'), 'check'], { cwd: s.ws, env, encoding: 'utf8', timeout: 60000 });
+    const check = () => spawnSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'check'], { cwd: s.ws, env, encoding: 'utf8', timeout: 60000 });
     const c = check();
     assert.ok(c.status >= 1, c.stdout + c.stderr);
     assert.ok(c.stdout.includes(`rules: ${md} does not match the approved notes it was built from (its content is not what those notes make); fewzhun rules rewrites it`), c.stdout);
@@ -570,7 +570,7 @@ test('cli: refuses to run with a Node preload (NODE_OPTIONS --require, --import 
     const pre = path.join(dir, 'p.cjs').split(path.sep).join('/'); // NODE_OPTIONS reads a backslash as an escape
     fs.writeFileSync(pre, '');
     const base = { ...process.env }; delete base.NODE_OPTIONS; delete base.NODE_PATH;
-    const cli = (env, flags = []) => spawnSync(process.execPath, [...flags, path.join(PLUGIN, 'bin', 'fewzhun.mjs'), '--help'], { cwd: dir, env: { ...base, ...env }, encoding: 'utf8', timeout: 20000 });
+    const cli = (env, flags = []) => spawnSync(process.execPath, [...flags, path.join(PLUGIN, 'cli', 'fewzhun.mjs'), '--help'], { cwd: dir, env: { ...base, ...env }, encoding: 'utf8', timeout: 20000 });
     for (const env of [{ NODE_OPTIONS: `--require=${pre}` }, { NODE_OPTIONS: `--require "${pre}"` }, { NODE_OPTIONS: `-r ${pre}` }, { NODE_OPTIONS: `--import=${pathToFileURL(pre).href}` }, { NODE_PATH: dir }]) {
       const r = cli(env);
       assert.equal(r.status, 2, `${JSON.stringify(env)}: ${r.stderr}`);
@@ -907,7 +907,7 @@ test('cli with signing required: chat and pane are refused, check and verify pri
     fs.writeFileSync(file, JSON.stringify({ install_id: s.cfg.install_id, spokes: { tips: { folders: ['70-Tips'] } }, approvals: { ...s.cfg.approvals, approvers: [TG] } }));
     const a = s.put('70-Tips/a.md', note('a-tip'));
     const env = { ...s.env }; delete env.CLAUDECODE; delete env.CLAUDE_CODE_ENTRYPOINT;
-    const cli = (...args) => spawnSync(process.execPath, [path.join(PLUGIN, 'bin', 'fewzhun.mjs'), ...args], { cwd: s.ws, env, encoding: 'utf8', timeout: 60000 });
+    const cli = (...args) => spawnSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), ...args], { cwd: s.ws, env, encoding: 'utf8', timeout: 60000 });
     for (const ch of ['chat', 'pane']) {
       const r = cli('approvals', 'send', '--channel', ch);
       assert.equal(r.status, 2, r.stderr);

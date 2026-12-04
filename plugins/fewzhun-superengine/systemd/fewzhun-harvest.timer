@@ -1,4 +1,4 @@
-# Installed by bin/install.sh, which replaces @HARVEST_TIME@ (harvest.time, HH:MM) and @TZ@ (timezone).
+# Installed by cli/install.sh, which replaces @HARVEST_TIME@ (harvest.time, HH:MM) and @TZ@ (timezone).
 [Unit]
 Description=fewzhun nightly harvest
 

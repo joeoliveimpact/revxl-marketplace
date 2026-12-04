@@ -255,12 +255,12 @@ test('graphs: only a reader with the spoke AND view; tickets are one-use and spo
 });
 
 test('revoking a token takes effect without a restart', async () => {
-  const box2tok = execFileSync(process.execPath, [path.join(PLUGIN, 'bin', 'tokens.mjs'), 'add', 'temp'], { env: box.env, encoding: 'utf8' });
+  const box2tok = execFileSync(process.execPath, [path.join(PLUGIN, 'cli', 'tokens.mjs'), 'add', 'temp'], { env: box.env, encoding: 'utf8' });
   assert.match(box2tok, /created/);
   const T = tokenOf(box, 'temp');
   assert.equal((await get(srv.base, '/me', T)).status, 200, 'not in readers: recognised, no spokes');
   assert.deepEqual((await get(srv.base, '/me', T)).json.spokes, []);
-  execFileSync(process.execPath, [path.join(PLUGIN, 'bin', 'tokens.mjs'), 'revoke', 'temp'], { env: box.env, encoding: 'utf8' });
+  execFileSync(process.execPath, [path.join(PLUGIN, 'cli', 'tokens.mjs'), 'revoke', 'temp'], { env: box.env, encoding: 'utf8' });
   assert.equal((await get(srv.base, '/me', T)).status, 401);
   srv.temp = T;
 });

@@ -1,4 +1,4 @@
-// Mutation check for the approval guards: copies core/, adapters/, hooks/, lib/, bin/, signer/ and tests/node/ to a
+// Mutation check for the approval guards: copies core/, adapters/, hooks/, lib/, cli/, signer/ and tests/node/ to a
 // scratch folder, reverts one guard at a time, runs the approval tests, and checks that the failed
 // set EQUALS the expected set (no more, no fewer). The unmutated copy must fail nothing.
 //   node plugins/fewzhun-superengine/tests/mutation/approvals.mjs
@@ -215,7 +215,7 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', 'for (const d of CODE_DIRS) {', 'for (const d of []) {']],
     expect: [T.forgery, T.protects, T.shapes, T.closed, T.corpusDeny] },
   { name: 'guard: lib/ and signer/ not protected (the local signer runs, its code can be rewritten)',
-    edits: [['hooks/guard.mjs', "export const CODE_DIRS = ['core', 'adapters', 'hooks', 'bin', 'lib', 'signer'];", "export const CODE_DIRS = ['core', 'adapters', 'hooks', 'bin'];"]],
+    edits: [['hooks/guard.mjs', "export const CODE_DIRS = ['core', 'adapters', 'hooks', 'cli', 'lib', 'signer'];", "export const CODE_DIRS = ['core', 'adapters', 'hooks', 'cli'];"]],
     expect: [T.corpusDeny] },
   { name: 'guard: read-only tools judged like writes (Read denied)',
     edits: [['hooks/guard.mjs', 'if (READ_ONLY_TOOLS.includes(tool)) {', 'if (false) {']],
@@ -416,7 +416,7 @@ const MUTATIONS = [
       ['core/signed.mjs', "'card_id', 'issued_at', 'epoch']) if (!str(stmt[k]))", "'card_id', 'issued_at']) if (!str(stmt[k]))"]],
     expect: [T.sigValid] },
   { name: 'cli: verify and check do not print the owner settings',
-    edits: [['bin/fewzhun.mjs', '  lines.push(...ownerLines(cfg));', '  void 0;'],['bin/fewzhun.mjs', '`signed statements that verify: ${r.signed.length}`] : []), ...ownerLines(cfg),', '`signed statements that verify: ${r.signed.length}`] : []),']],
+    edits: [['cli/fewzhun.mjs', '  lines.push(...ownerLines(cfg));', '  void 0;'],['cli/fewzhun.mjs', '`signed statements that verify: ${r.signed.length}`] : []), ...ownerLines(cfg),', '`signed statements that verify: ${r.signed.length}`] : []),']],
     expect: [T.cli] },
   { name: 'signed setting change applied without matching the signed text',
     edits: [['lib/loop.mjs', 'if (noteSha(ownerItemText(item)) !== stmt.note_sha) {', 'if (false) {']],
@@ -452,7 +452,7 @@ const MUTATIONS = [
     edits: [['core/rules.mjs', 'if (!reasons.length && readText(file) !== render(', 'if (false && readText(file) !== render(']],
     expect: [T.keepGood, T.checkCli, T.loopDrift] },
   { name: 'check: rulesDrift not run',
-    edits: [['bin/fewzhun.mjs', '  for (const d of rulesDrift(cfg, opts)) {', '  for (const d of []) {']],
+    edits: [['cli/fewzhun.mjs', '  for (const d of rulesDrift(cfg, opts)) {', '  for (const d of []) {']],
     expect: [T.checkCli] },
   { name: 'loop: promote and rules run after a failed pull',
     edits: [['lib/loop.mjs', 'new statement(s)`)) break run;', 'new statement(s)`));']],
@@ -483,13 +483,13 @@ const MUTATIONS = [
     expect: [T.retire] },
   // ---- fix round C (re-check 3) ----
   { name: 'cli: runs with a preload in NODE_OPTIONS, NODE_PATH or on node itself',
-    edits: [['bin/fewzhun.mjs', '  if (pre) { process.stderr.write(', '  if (false) { process.stderr.write(']],
+    edits: [['cli/fewzhun.mjs', '  if (pre) { process.stderr.write(', '  if (false) { process.stderr.write(']],
     expect: [T.preload] },
   { name: 'cli: a preload flag on node itself not checked',
-    edits: [['bin/fewzhun.mjs', 'if (process.execArgv.some((a) => PRELOAD.test(a))) return', 'if (false) return']],
+    edits: [['cli/fewzhun.mjs', 'if (process.execArgv.some((a) => PRELOAD.test(a))) return', 'if (false) return']],
     expect: [T.preload] },
   { name: 'cli: NODE_PATH not checked',
-    edits: [['bin/fewzhun.mjs', "if (String(env.NODE_PATH || '').trim()) return", 'if (false) return']],
+    edits: [['cli/fewzhun.mjs', "if (String(env.NODE_PATH || '').trim()) return", 'if (false) return']],
     expect: [T.preload] },
   { name: 'loop: a gone or edited owner item is not closed (it fails every run)',
     edits: [['lib/loop.mjs', 'const shut = (reason) => { closeOwnerItem(cfg, { ...row, applied: false, reason }, opts); out.push(', 'const shut = (reason) => { out.push(']],
@@ -533,7 +533,7 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', '    || cliTexts(seg.text).some((t) => new RegExp(', '    || false && cliTexts(seg.text).some((t) => new RegExp(']],
     expect: [T.corpusDeny] },
   { name: 'guard: the CLI name counts anywhere again (pytest -k fewzhun, docker logs fewzhun denied)',
-    edits: [['hooks/guard.mjs', "const namesCli = (seg) => namesCliText(seg.text) || carried(progOf(seg) || { prog: '', ws: [] }).some((c) => runsCli(c, { nodes: NODES }));", "const namesCli = (seg) => variants(seg.text).some((t) => /(?:^|[^a-z0-9_./-])fewzhun(?:-box)?(?![a-z0-9_./-])|bin\\/fewzhun/.test(t));"]],
+    edits: [['hooks/guard.mjs', "const namesCli = (seg) => namesCliText(seg.text) || carried(progOf(seg) || { prog: '', ws: [] }).some((c) => runsCli(c, { nodes: NODES }));", "const namesCli = (seg) => variants(seg.text).some((t) => /(?:^|[^a-z0-9_./-])fewzhun(?:-box)?(?![a-z0-9_./-])|(?:bin|cli)\\/fewzhun/.test(t));"]],
     expect: [T.corpusAllow] },
   { name: 'guard: ~ and $HOME forms are not written out',
     edits: [['hooks/guard.mjs', '  const text = expandHome(String(cmd)', '  const text = ((x) => x)(String(cmd)']],
@@ -597,7 +597,7 @@ const MUTATIONS = [
 
 function copyPlugin() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-mutation-'));
-  for (const d of ['core', 'adapters', 'hooks', 'lib', 'bin', 'signer', 'tests/node', '.claude-plugin']) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
+  for (const d of ['core', 'adapters', 'hooks', 'lib', 'cli', 'signer', 'tests/node', '.claude-plugin']) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
   return dir;
 }
 

@@ -52,7 +52,7 @@ Then write `<work>/brain.json` with the Write tool, starting from `${CLAUDE_PLUG
 
 ## 3. Dry run, then the owner's yes
 
-`sudo -n sh "${CLAUDE_PLUGIN_ROOT}/bin/install.sh" --config ~/fewzhun-install/brain.json`
+`sudo -n sh "${CLAUDE_PLUGIN_ROOT}/cli/install.sh" --config ~/fewzhun-install/brain.json`
 
 It changes nothing. `would:` lines are the plan; `STOP:` is a refusal (fix the named setting, run again). A stop because Node is missing is normal: the install adds Node first. Summarize the plan in 4 to 8 plain lines, ask "Install now?" and wait for a clear yes.
 
@@ -60,7 +60,7 @@ It changes nothing. `would:` lines are the plan; `STOP:` is a refusal (fix the n
 
 On the yes, run with `run_in_background` (the first install downloads the search engine and its model, often 5 to 15 minutes) and wait for it:
 
-`sudo -n sh "${CLAUDE_PLUGIN_ROOT}/bin/install.sh" --config ~/fewzhun-install/brain.json --apply`
+`sudo -n sh "${CLAUDE_PLUGIN_ROOT}/cli/install.sh" --config ~/fewzhun-install/brain.json --apply`
 
 `--config` is used only when no live brain.json exists yet. To change settings later, never copy or edit the live file (the guard denies it). Show the owner what changes, then on a yes: a safe key (spokes, readers, types, archive, search, terms_file, done_test, jev.offer, jev.label_cap, jev.type_criteria) with `sudo -n fewzhun config set <key> '<json>'`; an owner-only key (approvals, write_via, Jev act or threshold, label, every server setting such as sync, harvest, graph, claude, bind) with `sudo -n fewzhun config propose <key> '<json>'`: a card the owner approves at the signer, applied by the loop within 15 minutes (`${CLAUDE_PLUGIN_ROOT}/config/CONFIG.md`, "Who may change what"). Then the same `--apply` line.
 
@@ -94,7 +94,7 @@ The installer ends with the done-test (one PASS, FAIL or SKIP line per check). A
 
 ## 7. Readers later: add, change spokes, revoke, list
 
-- Add: on a yes, `sudo -n fewzhun config set readers.<reader> '{"spokes":["<spoke>"],"view":false}'`, then `sudo -n <node> "${CLAUDE_PLUGIN_ROOT}/bin/tokens.mjs" add <reader>` and `sudo -n systemctl restart fewzhun-server`. It prints where the token file is, never the token. Hand it over as in section 5.
-- Change spokes: show the exact change to `readers.<reader>.spokes`, get the owner's yes, `sudo -n fewzhun config set readers.<reader>.spokes '["<spoke>"]'`, then `sudo -n sh "${CLAUDE_PLUGIN_ROOT}/bin/install.sh" --apply` and `sudo -n systemctl restart fewzhun-server`.
-- Revoke (owner's yes first; anything using it stops at once): `sudo -n <node> "${CLAUDE_PLUGIN_ROOT}/bin/tokens.mjs" revoke <reader>`.
-- List: `sudo -n <node> "${CLAUDE_PLUGIN_ROOT}/bin/tokens.mjs" list` (only the last 4 characters).
+- Add: on a yes, `sudo -n fewzhun config set readers.<reader> '{"spokes":["<spoke>"],"view":false}'`, then `sudo -n <node> "${CLAUDE_PLUGIN_ROOT}/cli/tokens.mjs" add <reader>` and `sudo -n systemctl restart fewzhun-server`. It prints where the token file is, never the token. Hand it over as in section 5.
+- Change spokes: show the exact change to `readers.<reader>.spokes`, get the owner's yes, `sudo -n fewzhun config set readers.<reader>.spokes '["<spoke>"]'`, then `sudo -n sh "${CLAUDE_PLUGIN_ROOT}/cli/install.sh" --apply` and `sudo -n systemctl restart fewzhun-server`.
+- Revoke (owner's yes first; anything using it stops at once): `sudo -n <node> "${CLAUDE_PLUGIN_ROOT}/cli/tokens.mjs" revoke <reader>`.
+- List: `sudo -n <node> "${CLAUDE_PLUGIN_ROOT}/cli/tokens.mjs" list` (only the last 4 characters).

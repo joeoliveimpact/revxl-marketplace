@@ -3,7 +3,7 @@
 The model only answers. Code decides: it fixes the fields code knows (status, confidence, dates), then every
 draft must pass the threat scan and the secret-path gate (else blocked), and the note checker plus the
 source rules (else dropped). At most harvest.max_drafts are staged per night.
-The scan, the secret-path gate and the note check are the core's (Node, bin/fewzhun.mjs draft --check), the
+The scan, the secret-path gate and the note check are the core's (Node, cli/fewzhun.mjs draft --check), the
 same gates every Fewzhun write runs; this file adds only the harvest's own source rules.
 """
 import glob, hashlib, json, os, re, shutil, subprocess
@@ -11,7 +11,7 @@ import glob, hashlib, json, os, re, shutil, subprocess
 import boxlib
 import notecheck
 
-CLI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "fewzhun.mjs")
+CLI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "cli", "fewzhun.mjs")
 
 
 def node_bin():
@@ -20,7 +20,7 @@ def node_bin():
 
 
 def cli(args, stdin, cfg=None, timeout=60):
-    """Runs bin/fewzhun.mjs with an explicit env. -> (exit code, parsed JSON stdout or None)."""
+    """Runs cli/fewzhun.mjs with an explicit env. -> (exit code, parsed JSON stdout or None)."""
     env = boxlib.child_env()
     for k in ("JEV_API_BASE", "OPENROUTER_API_KEY"):     # the optional Jev layer's own settings, when set
         if os.environ.get(k):
@@ -42,7 +42,7 @@ def gate(nid, note, h, kinds=None, status="draft"):
            "known_hosts": h["known_hosts"], "secret_patterns": h["secret_patterns"]}
     rc, out = cli(["draft", "--check", "--json"], json.dumps(req))
     if rc not in (0, 1) or not isinstance(out, dict) or "threats" not in out:
-        raise RuntimeError(f"the core note check did not run (bin/fewzhun.mjs exit {rc})")
+        raise RuntimeError(f"the core note check did not run (cli/fewzhun.mjs exit {rc})")
     return out["threats"], out["problems"]
 
 NOTE_RX = re.compile(r"^=== NOTE (\S+)[ \t]*\n(.*?)^=== END[ \t]*$", re.M | re.S)
@@ -211,7 +211,7 @@ def stage(night, res):
 
 
 def jev_shadow(cfg, input_path, items):
-    """Jev, in shadow (core decide harvestWorth, bin/fewzhun.mjs jev ask): one call per fed item with its
+    """Jev, in shadow (core decide harvestWorth, cli/fewzhun.mjs jev ask): one call per fed item with its
     masked text, logged next to the normal result (True when the item ended up in a staged draft). Changes
     nothing. No Jev on this server, or any failure: nothing happens. -> calls made."""
     if not items:

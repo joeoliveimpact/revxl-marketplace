@@ -1,4 +1,4 @@
-# Installed by bin/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@ and @CLAUDE_HOME@ (the claude.run_as home).
+# Installed by cli/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@ and @CLAUDE_HOME@ (the claude.run_as home).
 [Unit]
 Description=fewzhun nightly graph: graphify per spoke under the login guard
 After=network-online.target
