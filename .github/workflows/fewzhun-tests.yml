@@ -1,8 +1,9 @@
 name: Fewzhun tests (Linux + Windows + Mac)
 
 # Runs fewzhun-superengine's offline suites: the Node tests, the Python selftest and guard
-# regressions, and the failure-report selftest. No secrets and no network beyond checkout and the
-# setup actions; the tests use fake engines, fake Telegram/GitHub/Jev transports and temp folders.
+# regressions, and the failure-report selftest. No secrets and no network beyond checkout, the
+# setup actions and tzdata from PyPI (Windows); the tests use fake engines, fake Telegram/GitHub/
+# Jev transports and temp folders.
 # The mutation sets (tests/mutation/*.mjs) are not run here: they take hours; run them by hand.
 #
 # Runs only when Fewzhun or this workflow changes, or when started by hand from the Actions tab.
@@ -50,6 +51,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # Windows has no IANA time zone database, so zoneinfo needs the tzdata package there (the
+      # selftest's box config uses America/New_York). Linux and macOS read the system's.
+      - name: Time zone data (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pip install --disable-pip-version-check tzdata==2026.2
       # The shell expands the glob (Node 20's test runner does not take glob patterns).
       - name: Node tests
         run: node --test plugins/fewzhun-superengine/tests/node/*.test.mjs
