@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.108] ... 2026-12-08
+
+### Fixed
+- **workspace-superengine v0.16.2** ... session-closeout no longer runs `git add -A` at its commit step. It
+commits only the files this session wrote, found by the new `scripts/session_files.py` from the session's
+transcript, and asks about any other changed files instead of committing another session's work under this
+session's message. Catalog bumped to 0.1.108.
+
 ## [0.1.107] ... 2026-12-07
 
 ### Fixed

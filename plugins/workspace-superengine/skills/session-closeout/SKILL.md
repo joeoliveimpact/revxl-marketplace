@@ -13,6 +13,8 @@ This file is long. After a context compaction the skill body is re-injected **tr
 
 **If the session has compacted since you invoked this skill, invoke it again before relying on any phase below.** A phase that appears to be missing is the symptom, not a phase that does not exist.
 
+**Commit rule (Phase 4.5):** closeout commits only the files this session wrote; never `git add -A`.
+
 ## Runtime environment
 
 This skill reads `.claude/workspace.yml#environment` on entry.
@@ -560,14 +562,29 @@ write from Phases 1–3 is already on disk by now, so one commit here captures t
 1. `git -C <workspace> status --short` — if clean, report "nothing to commit" and move on.
 2. Review the list before staging. Anything that is **not** session work — stray downloads, large
    caches, files a `.gitignore` should be catching — gets flagged to the user, not committed.
-3. `git add -A`, then commit with a message built from the Checkpoint.md entry just written:
+3. Stage only the files this session wrote. **Never `git add -A`:** in a shared workspace folder it
+   commits files other sessions or tools changed (another session's half-written file) under this
+   session's message.
+   - Run `python "${CLAUDE_PLUGIN_ROOT}/scripts/session_files.py" <session-id> --root <workspace> --json`
+     with this session's id, or the transcript path Phase 1 stamped on the `**Session log:**` line (how
+     to find it: `${CLAUDE_PLUGIN_ROOT}/references/session-log-stamping.md`). It splits the changed files
+     into `mine` (written by a Write, Edit, MultiEdit or NotebookEdit call in this session or its
+     subagents) and `others`.
+   - Stage only `mine`: `git -C <workspace> add -- <paths>`.
+   - List `others` to the user as "changed, not written by this session, left uncommitted", and ask
+     whether any of them are this session's work: files made by a script or a shell command do not show
+     up as Write or Edit. Add only the ones the user names.
+   - If the transcript cannot be resolved (the script exits 2; concurrent sessions, Cowork), show the
+     full changed list from step 1 and ask which to commit. Stage only those.
+
+   Then commit with a message built from the Checkpoint.md entry just written:
    subject = `Session MM.DD.YY: {short title}`, body = the entry's Completed bullets, condensed.
    Write the message to a file and use `git commit -F <file>` — heredocs die on apostrophes on
    Windows, and PowerShell here-string syntax (`@'…'@`) leaks a literal `@` when run under Bash.
 4. **Do not push.** A push is outward-facing and needs explicit approval. If the repo has a remote
    and unpushed commits, say so in the Phase 5 report and let the user decide.
 
-**Cowork environment:** advisory — report the `git add -A && git commit` command for the user to run.
+**Cowork environment:** advisory ... report a `git add -- <paths>` command naming only the files this session wrote, plus the `git commit` command, for the user to run. Never `git add -A`.
 
 ---
 

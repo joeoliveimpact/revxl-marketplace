@@ -2,6 +2,17 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.2 ... 2026-12-08
+
+### Fixed
+- session-closeout: the Phase 4.5 commit stages only the files this session wrote, instead of `git add -A`.
+In a shared workspace folder `git add -A` committed files other sessions or tools had changed, such as another
+session's half-written plan, under this session's message. New `scripts/session_files.py` reads this session's
+transcript and its subagent transcripts for Write, Edit, MultiEdit and NotebookEdit calls and splits
+`git status` into this session's files and the rest; the rest are listed to the user, who names any that are
+this session's work. When the transcript can't be found, closeout shows every changed file and asks. The rule
+also sits near the top of SKILL.md, so it survives context compaction. `--selftest` covers it.
+
 ## 0.16.1 ... 2026-12-07
 
 ### Fixed
