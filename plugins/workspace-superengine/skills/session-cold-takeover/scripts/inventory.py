@@ -1,11 +1,14 @@
 """Inventory open Claude Code Desktop sessions from the app's own session files. Reads nothing
 from any session's context and wakes nothing.
 
-Each session has a small file, %APPDATA%/Claude/claude-code-sessions/<acct>/<org>/local_<id>.json,
+Each session has a small file, <app data>/claude-code-sessions/<acct>/<org>/local_<id>.json,
 holding the exact transcript id (cliSessionId, plus priorCliSessionIds after a resume), the
 parent (spawnedFrom), scheduledTaskId, error, and the app's own one-line summary of the last
 turn (postTurnSummary). This script turns those into one row per session with its workspace,
 family, kind, age tier and transcript paths, so no title guessing is needed.
+
+<app data> is usually %APPDATA%/Claude, but some installs keep it in
+%LOCALAPPDATA%/Claude-Data/claude_<profile>/ (see find_data_dir).
 
 Usage:
   python inventory.py --self <this session's local_ id> -o inventory.json   # every workspace
@@ -18,7 +21,33 @@ from datetime import datetime, timezone
 
 APPDATA = os.environ.get('APPDATA') or (os.path.expanduser('~/Library/Application Support') if sys.platform == 'darwin'
                                         else os.path.expanduser('~/AppData/Roaming'))
-SESSIONS = os.path.join(APPDATA, 'Claude', 'claude-code-sessions')
+
+
+def find_data_dir(env=None, here=__file__):
+    """The Desktop app's data folder: the first that holds claude-code-sessions, in this order:
+    CLAUDE_DESKTOP_DATA, the folder above this plugin's own rpm folder (the app installs plugins
+    there, so this follows any layout), %LOCALAPPDATA%/Claude-Data/claude_*/ (newest store first),
+    then %APPDATA%/Claude. Only the default location was checked before 0.16.3, so installs using
+    the Claude-Data layout failed with 'No session store'. Falls back to %APPDATA%/Claude."""
+    env = os.environ if env is None else env
+    appdata = env.get('APPDATA') or APPDATA
+    cands = [env.get('CLAUDE_DESKTOP_DATA') or '']
+    parts = os.path.normpath(os.path.abspath(here)).split(os.sep)
+    if 'rpm' in parts:
+        cands.append(os.sep.join(parts[:len(parts) - 1 - parts[::-1].index('rpm')]))
+    local = env.get('LOCALAPPDATA') or ''
+    if local:
+        cands += sorted(glob.glob(os.path.join(local, 'Claude-Data', 'claude_*')), reverse=True,
+                        key=lambda d: os.path.getmtime(os.path.join(d, 'claude-code-sessions'))
+                        if os.path.isdir(os.path.join(d, 'claude-code-sessions')) else -1)
+    cands.append(os.path.join(appdata, 'Claude'))
+    for c in cands:
+        if c and os.path.isdir(os.path.join(c, 'claude-code-sessions')):
+            return c
+    return os.path.join(appdata, 'Claude')
+
+
+SESSIONS = os.path.join(find_data_dir(), 'claude-code-sessions')
 PROJECTS = os.path.normpath(os.path.expanduser('~/.claude/projects'))
 RECENT_DAYS = 30   # older than this gets a brief read: its work is usually superseded by newer sessions
 
@@ -206,8 +235,27 @@ def _selftest_notify():
         assert notify_targets(d) == {'local_n'}, notify_targets(d)   # real file shape
 
 
+def _selftest_data_dir():
+    with tempfile.TemporaryDirectory() as t:
+        roam = os.path.join(t, 'Roaming'); os.makedirs(os.path.join(roam, 'Claude'))  # exists, no store (Dennis's PC)
+        local = os.path.join(t, 'Local')
+        prof = os.path.join(local, 'Claude-Data', 'claude_p1')
+        os.makedirs(os.path.join(prof, 'claude-code-sessions'))
+        here = os.path.join(prof, 'rpm', 'a', 'b', 'skills', 'x', 'scripts', 'inventory.py')
+        env = {'APPDATA': roam, 'LOCALAPPDATA': local}
+        assert find_data_dir(env, here) == prof                                   # rpm parent
+        assert find_data_dir(env, os.path.join(t, 'elsewhere.py')) == prof        # Claude-Data glob
+        assert find_data_dir({'APPDATA': roam}, os.path.join(t, 'e.py')) == os.path.join(roam, 'Claude')  # fallback
+        other = os.path.join(t, 'O'); os.makedirs(os.path.join(other, 'claude-code-sessions'))
+        assert find_data_dir(dict(env, CLAUDE_DESKTOP_DATA=other), here) == other  # override wins
+        os.makedirs(os.path.join(roam, 'Claude', 'claude-code-sessions'))
+        rh = os.path.join(roam, 'Claude', 'rpm', 'a', 'scripts', 'inventory.py')
+        assert find_data_dir({'APPDATA': roam}, rh) == os.path.join(roam, 'Claude')  # default layout (Joe's PC)
+
+
 def selftest():
     _selftest_notify()
+    _selftest_data_dir()
     with tempfile.TemporaryDirectory() as t:
         s = os.path.join(t, 's', 'acct', 'org'); p = os.path.join(t, 'p', 'C--W'); w = os.path.join(t, 'W')
         for d in (s, p, os.path.join(w, '.claude', 'worktrees', 'x')):

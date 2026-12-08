@@ -2,6 +2,16 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.3 ... 2026-12-08
+
+### Fixed
+- session-cold-takeover: `inventory.py` looked for the session store only in `%APPDATA%\Claude\claude-code-sessions`.
+Some installs keep the app's data in `%LOCALAPPDATA%\Claude-Data\claude_<profile>\`, where the run stopped with
+"No session store" (ARREX-87). New `find_data_dir()` takes the first folder holding `claude-code-sessions`: the
+`CLAUDE_DESKTOP_DATA` env override, the folder above the plugin's own `rpm` folder, `%LOCALAPPDATA%\Claude-Data\claude_*`
+(newest first), then `%APPDATA%\Claude`. A selftest case covers each layout. The other scripts get their paths
+from `inventory.json`, so none hard-code the store.
+
 ## 0.16.2 ... 2026-12-08
 
 ### Fixed
