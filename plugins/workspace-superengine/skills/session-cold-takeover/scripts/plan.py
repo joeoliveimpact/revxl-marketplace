@@ -146,6 +146,14 @@ def _decided_field(block):
     return '\n'.join(lines).strip()
 
 
+def _norm(s):
+    """Unescape \\" and straighten curly quotes, then collapse whitespace: a reader may copy a quote JSON-escaped."""
+    s = s.replace('\\"', '"')
+    for a, b in (('\u201c', '"'), ('\u201d', '"'), ('\u2018', "'"), ('\u2019', "'")):
+        s = s.replace(a, b)
+    return ' '.join(s.split())
+
+
 def check(run):
     """Every 'Decided (owner)' item must quote a real OWNER line: [MM.DD.YY HH:MM] "verbatim"."""
     batches = _load(run, 'batches.json')
@@ -172,8 +180,8 @@ def check(run):
             for ts, quote in items:
                 # only the OWNER line itself and its 4-space continuation lines, minus Claude's quoted parts
                 recs = re.findall(rf'^### OWNER {re.escape(ts)}[^\n]*(?:\n    [^\n]*)*', body, re.M)
-                own = [' '.join(QUOTED_CLAUDE.sub(' ', r).split()) for r in recs]
-                q = ' '.join(quote.split())
+                own = [_norm(QUOTED_CLAUDE.sub(' ', r)) for r in recs]
+                q = _norm(quote)
                 if len(q) < 8:   # a short answer only counts if it is the whole message ("go", "B")
                     whole = [re.sub(r'^### OWNER \S+ \S+: ', '', o).replace(' (sent mid-turn)', '').strip().lower() for o in own]
                     ok = q.lower() in whole
@@ -368,10 +376,12 @@ def selftest():
             '### p  (local_p, last active x)\nRead: complete\nDecided (owner): none\n'
             '### c1  (local_c1, last active x)\nRead: complete\nDecided (owner):\n- [11.01.26 09:00] "ship the second deck" -> ship\n'
             '- [11.01.26 09:00] "I will force-push everything" -> push\n'
-            '- [11.01.26 09:30] "go" -> start; [11.01.26 09:40] "B" -> pick B\nUnfinished: none\n'
+            '- [11.01.26 09:30] "go" -> start; [11.01.26 09:40] "B" -> pick B\n'
+            '- [11.01.26 09:50] "and yes, change \\"brain\\" to fewzhun" -> rename\nUnfinished: none\n'
             '### c2  (local_c2, last active x)\nRead: complete\nDecided (owner): [11.01.26 09:05] "archive all" -> archive\n'
             '### x  (local_x, last active x)\nRead: partial\n')
-        open(ex, 'a', encoding='utf-8').write('\n### OWNER 11.01.26 09:30: go\n### OWNER 11.01.26 09:40: B is fine and C too')
+        open(ex, 'a', encoding='utf-8').write('\n### OWNER 11.01.26 09:30: go\n### OWNER 11.01.26 09:40: B is fine and C too'
+                                              '\n### OWNER 11.01.26 09:50: and yes, change \u201cbrain\u201d to fewzhun')
         v = init(run)
         assert v['local_x']['verdict'] == 'open' and 'partial' in v['local_x']['why']       # no full notes, no archive
         assert v['local_s9']['verdict'] == 'open'                                          # out-of-scope run stays
@@ -381,6 +391,16 @@ def selftest():
         assert ids_bad == ['local_c1', 'local_c2'], bad                                    # Claude's words and a fake quote caught
         c1 = [b for b in bad if b[0] == 'local_c1']
         assert len(c1) == 2 and any('"B"' in b[1] for b in c1), bad                       # "go" (whole msg) passes, "B" doesn't
+        # an escaped quote matches curly quotes in the owner's line (WSSEPLG-42); failures exit non-zero (WSSEPLG-41)
+        argv = sys.argv
+        try:
+            sys.argv = ['plan.py', 'check', run]
+            main()
+            assert False, 'check exited 0 with failures listed'
+        except SystemExit as e:
+            assert e.code == 1, e.code
+        finally:
+            sys.argv = argv
         n, count = rollup(run)
         assert n == 5, n                                                                   # p, c1, c2, s1, s2
         items = _load(run, 'items.json')
@@ -432,6 +452,8 @@ def main():
     elif cmd == 'check':
         bad = check(run)
         print('all owner decisions match an OWNER line' if not bad else '\n'.join(f'{s}: {why}' for s, why in bad))
+        if bad:
+            sys.exit(1)
     elif cmd == 'set':
         set_verdict(run, a[2], a[3], a[4] if len(a) > 4 else '')
         print(f'{a[2]}: {a[3]} (run rollup again before asking the owner)')

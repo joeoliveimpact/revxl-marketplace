@@ -23,7 +23,7 @@ Unanswered question: <a CLAUDE ASKED box with no answer after it; or "none">
 Linear: <issue keys named in OWNER or CLAUDE lines, or none>
 ```
 
-For a brief or triage extract, the same block in 2-4 lines is enough. `plan.py check` matches every timestamp + quote against the extract, so copy the quote exactly. "re: \"...\" -> ..." inside an OWNER line pairs a question Claude asked with the owner's answer; the quoted part is Claude's, the part after -> is the owner's.
+For a brief or triage extract, the same block in 2-4 lines is enough. `plan.py check` matches every timestamp + quote against the extract, so copy the quote exactly, as typed: never escape inner quotes (`"brain"`, not `\"brain\"`). "re: \"...\" -> ..." inside an OWNER line pairs a question Claude asked with the owner's answer; the quoted part is Claude's, the part after -> is the owner's.
 
 ## §2 Workspace report
 
