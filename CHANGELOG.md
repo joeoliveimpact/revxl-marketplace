@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.107] ... 2026-12-07
+
+### Fixed
+- **workspace-superengine v0.16.1** ... five fixes to `session-cold-takeover` found in its first run:
+the decision check now fails loudly and accepts quoted words, the successor top session is detached so it
+survives the takeover session's archive, the auto-mode archive resend is documented, and the guard test
+proves the summaries-only rule. Catalog bumped to 0.1.107.
+
 ## [0.1.106] ... 2026-12-07
 
 ### Added

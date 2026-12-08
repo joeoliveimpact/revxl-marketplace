@@ -2,6 +2,17 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.1 ... 2026-12-07
+
+### Fixed
+- session-cold-takeover: `plan.py check` exits 1 when any owner decision fails (it exited 0), and it
+matches owner quotes that the reader copied escaped or with curly quotes. Selftests cover both.
+- session-cold-takeover: the successor top session is detached after it starts, so archiving the takeover
+session later can't archive it too; Step 0 loads `detach_session`. The archive step says the first
+`archive_session` in auto mode comes back once for a resend, which is expected.
+- session-cold-takeover: the reader's write guard names the folder rule first, and the Step 0 guard test
+uses a path that doesn't exist, so it proves the summaries-only rule.
+
 ## 0.16.0 ... 2026-12-07
 
 ### Added

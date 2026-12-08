@@ -21,7 +21,7 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 
 ## The catalog
 
-23 plugins. Versions are current as of catalog `0.1.106`.
+23 plugins. Versions are current as of catalog `0.1.107`.
 
 ### 📣 Marketing & Content
 
@@ -54,7 +54,7 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 | Plugin | Version | What it does |
 |---|---|---|
 | [promptception](plugins/promptception/) | 0.3.3 | Prompts that write prompts: brain-dump in, expert prompt out. Orchestrator Mode (tiered subagent crew + premortem), builders for `/goal`, `/loop`, `/schedule`, plus `/plan-builder` for jobs too big for one prompt. 7 skills + 5 agents. |
-| [workspace-superengine](plugins/workspace-superengine/) | 0.16.0 | Workspace lifecycle: scaffold, session-start, session-closeout, checkpointing, cleanup. Plus `/update-everything`, the one command that updates every plugin, marketplace, and skill layer at once, and `revxl-vault-search`, the one way RevXL plugins reach the RevXL Vault, and `session-cold-takeover`, which carries the work of idle sessions forward from their transcripts on disk without waking them. Stops Claude from forgetting where you left off. 16 skills + 2 agents. |
+| [workspace-superengine](plugins/workspace-superengine/) | 0.16.1 | Workspace lifecycle: scaffold, session-start, session-closeout, checkpointing, cleanup. Plus `/update-everything`, the one command that updates every plugin, marketplace, and skill layer at once, and `revxl-vault-search`, the one way RevXL plugins reach the RevXL Vault, and `session-cold-takeover`, which carries the work of idle sessions forward from their transcripts on disk without waking them. Stops Claude from forgetting where you left off. 16 skills + 2 agents. |
 | [notebooklm-superengine](plugins/notebooklm-superengine/) | 0.5.0 | Drive NotebookLM from Claude: build notebooks, curate sources, ask, studio outputs. 8 skills. |
 | [course-crawler](plugins/course-crawler/) | 0.7.1 | Capture online course content into structured, searchable local knowledge. 5 skills. |
 | [duet-setup](plugins/duet-setup/) | 0.3.1 | Sets up Claude Duet from its main chat: a coordinator you name, channels that each do one kind of work with their own instructions and Rules, one routing map, a task tracker, and an optional link to Claude Code. 1 skill. |

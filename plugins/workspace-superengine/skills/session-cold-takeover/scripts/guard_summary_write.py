@@ -35,7 +35,8 @@ def decide(data):
         path = ti.get('file_path') or ti.get('notebook_path', '')
         if allowed(tool, path):
             return 0
-        why = 'it already exists (write your summary once, in one Write call)' if path and os.path.exists(path) else 'it is outside summaries/'
+        inside = bool(path) and bool(ALLOWED.search(os.path.normpath(path)))
+        why = 'it already exists (write your summary once, in one Write call)' if inside and os.path.exists(path) else 'it is outside summaries/'
         print(f'takeover-reader may only create a new <folder>/output/reports/cold-takeover-*/summaries/batch-*.md; blocked {path!r}: {why}.',
               file=sys.stderr)
     except Exception as e:  # noqa: BLE001 - any failure must block, never allow
@@ -44,13 +45,19 @@ def decide(data):
 
 
 def selftest():
-    import tempfile
+    import contextlib, io, tempfile
     with tempfile.TemporaryDirectory() as d:
         ok = os.path.join(d, 'output', 'reports', 'cold-takeover-11.30.26', 'summaries', 'batch-3.md')
         assert allowed('Write', ok)
         os.makedirs(os.path.dirname(ok))
         open(ok, 'w').close()
         assert not allowed('Write', ok)                                       # existing summary: never overwritten
+        out = os.path.join(d, 'handoff.md')
+        open(out, 'w').close()
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            assert decide({'agent_type': 'takeover-reader', 'tool_name': 'Write', 'tool_input': {'file_path': out}}) == 2
+        assert 'outside summaries/' in err.getvalue(), err.getvalue()     # folder rule, not 'already exists'
     assert not allowed('Write', 'C:/Workspaces/Some Workspace/handoff.md')
     assert not allowed('Edit', 'C:/x/output/reports/cold-takeover-1/summaries/../../handoff.md')
     assert not allowed('Write', 'C:/Users/j/.claude/rules/output/reports/cold-takeover-x/summaries/batch-1.md')

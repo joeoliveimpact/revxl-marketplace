@@ -27,7 +27,7 @@ Needs Claude Code Desktop (the scripts read its session store) and Python 3.8+ (
 - **Master mode:** only when `<this folder>/.claude/master/` exists. Sweeps every workspace. Start the new master as a top session, never as a side session of the old one.
 - **Top mode:** every other folder. Pass `--workspace "<this folder>"` to prepare; this session becomes the workspace's top session.
 - **Scripts:** `S="${CLAUDE_PLUGIN_ROOT}/skills/session-cold-takeover/scripts"`. Quote every path. Use `python` (`python3` where `python` is missing). Give `prepare_reads.py` a 10-minute timeout.
-- **Tools:** at Step 0, load the deferred `mcp__ccd_session_mgmt__*`, `mcp__ccd_session__start_session`, `mcp__ccd_sidebar__*` and `mcp__scheduled-tasks__*` tools with ToolSearch; stop if a session tool is missing. Linear tools are needed only if a workspace has Linear tracking on; without them, Linear proposals are queued (Step 7.3), never guessed.
+- **Tools:** at Step 0, load the deferred `mcp__ccd_session_mgmt__*` (including `detach_session`), `mcp__ccd_session__start_session`, `mcp__ccd_sidebar__*` and `mcp__scheduled-tasks__*` tools with ToolSearch; stop if a session tool is missing. Linear tools are needed only if a workspace has Linear tracking on; without them, Linear proposals are queued (Step 7.3), never guessed.
 
 ## Workflow
 
@@ -46,7 +46,7 @@ Cold takeover:
 **Step 0. Start.**
 - Resume any `<this folder>/output/reports/cold-takeover-*/ledger.md` that has no `closed` line. Otherwise create `cold-takeover-MM.DD.YY` (or `-2`) and its `ledger.md`.
 - Get this session's id with `get_session "self"`.
-- Test the reader's write guard: `python "$S/guard_summary_write.py" --selftest`, then with the Write tool put `{"agent_type":"workspace-superengine:takeover-reader","tool_name":"Write","tool_input":{"file_path":"<this folder>/handoff.md"}}` in `<run>/guard-test.json` and run `bash "${CLAUDE_PLUGIN_ROOT}/hooks/takeover-guard" < "<run>/guard-test.json"`: it must exit 2. At the first reader in Step 2, confirm the hook fires: nothing outside `summaries/` may appear.
+- Test the reader's write guard: `python "$S/guard_summary_write.py" --selftest`, then with the Write tool put `{"agent_type":"workspace-superengine:takeover-reader","tool_name":"Write","tool_input":{"file_path":"<this folder>/guard-probe-<random>.md"}}` (a path that does not exist) in `<run>/guard-test.json` and run `bash "${CLAUDE_PLUGIN_ROOT}/hooks/takeover-guard" < "<run>/guard-test.json"`: it must exit 2 and say `it is outside summaries/`. At the first reader in Step 2, confirm the hook fires: nothing outside `summaries/` may appear.
 - Master mode: the old master is `settings.json` `masterSessionId`, else the open session with the master's title that isn't this one. If it is busy, stop. If there is none (this session already is the master), drop the take-over items from Step 6.
 
 **Step 1. Inventory, prepare, scope.**
@@ -63,7 +63,7 @@ Ask the owner with `AskUserQuestion`, quoting those numbers: all workspaces, all
 - A batch with no summary file gets one retry. After that, its sessions stay open (`init` sees no notes for them).
 
 **Step 3. Check, claims, verdicts.**
-1. Run `python "$S/plan.py" check "<run>"`. Every listed failure is a decision with no real OWNER line. Correct the summary block, or drop that decision, and run check again. If a whole batch fails, return to Step 2 and retry that reader.
+1. Run `python "$S/plan.py" check "<run>"`. It exits 1 when anything fails. Every listed failure is a decision with no real OWNER line. Correct the summary block, or drop that decision, and run check again. If a whole batch fails, return to Step 2 and retry that reader.
 2. Run `python "$S/plan.py" init "<run>"`. It archives only sessions with a `Read: complete` or `summary only` block, plus in-scope app-summary-only scheduled runs. It keeps open anything busy, a busy session's children, this session's ancestors, notify targets and anything out of scope.
 3. Go workspace by workspace and check the claims that will drive a file, Linear or a verdict:
    - git state: `git --no-optional-locks -C "<cwd>" status --porcelain` and `git log -1`;
