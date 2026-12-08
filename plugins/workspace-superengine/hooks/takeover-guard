@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Write guard for the session-cold-takeover reader agent ... thin launcher.
+#
+# Plugin agents ignore a `hooks` frontmatter field, so this guard is plugin-wide
+# (PreToolUse on Write|Edit|MultiEdit|NotebookEdit) and must cost every other
+# write nothing: unless the hook input names the takeover-reader agent, it exits 0
+# at once without starting Python. For the reader it runs
+# skills/session-cold-takeover/scripts/guard_summary_write.py, which allows only a
+# new summaries/batch-*.md. No usable Python for the reader = block (exit 2).
+
+INPUT="$(cat)"
+case "$INPUT" in
+    *takeover-reader*) ;;
+    *) exit 0 ;;
+esac
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd)"
+GUARD="${SCRIPT_DIR}/../skills/session-cold-takeover/scripts/guard_summary_write.py"
+
+for PY in python3 python py; do
+    # the Windows Store stub answers `command -v` but cannot run code, so test it
+    if command -v "$PY" >/dev/null 2>&1 && "$PY" -c "import sys" >/dev/null 2>&1; then
+        printf '%s' "$INPUT" | "$PY" "$GUARD"
+        exit $?
+    fi
+done
+
+echo "takeover-reader write guard: no working Python found; blocking the write." >&2
+exit 2

@@ -4,6 +4,15 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.106] ... 2026-12-07
+
+### Added
+- **workspace-superengine v0.16.0** ... new skill `session-cold-takeover`: it reads idle Claude Code Desktop
+sessions' transcripts on disk instead of waking them, writes a report of what each workspace decided and left
+open, and after one approval round archives them and leaves one live top session per workspace. New
+`takeover-reader` agent and `takeover-guard` hook, which lets that agent write only its own new summary file.
+Catalog bumped to 0.1.106.
+
 ## [0.1.105] ... 2026-12-04
 
 ### Fixed

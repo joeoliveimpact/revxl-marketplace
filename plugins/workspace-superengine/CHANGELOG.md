@@ -2,6 +2,33 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.0 ... 2026-12-07
+
+### Added
+- session-cold-takeover: takes over from idle Claude Code Desktop sessions without waking them. Scripts read
+  the app's session store and each session's transcript from disk; a `takeover-reader` agent summarises them
+  in batches; every decision it records is checked against the owner's own typed words. One approval round
+  then archives the approved sessions, children first, and leaves one live top session per workspace: this
+  session in top mode, or a fresh one per workspace in master mode (only where `.claude/master/` exists).
+  Ported from the master workspace, where it ran four times on 12.07.26.
+- takeover-reader agent and `hooks/takeover-guard`: the reader may write only one new
+  `summaries/batch-<n>.md`. Plugin agents ignore a `hooks` frontmatter field, so the guard is a plugin
+  PreToolUse hook on Write, Edit, MultiEdit and NotebookEdit that acts only when the hook input names the
+  reader agent, and exits at once without starting Python for every other write. It is called with `bash`
+  directly, because `run-hook.cmd` returns 0 on Windows whatever the script exits with.
+- `scripts/report_to_joe.py`: the REVXL failure report, offered by session-cold-takeover.
+
+### Fixed (against the master copy, from the 12.07.26 runs)
+- A detached side session no longer holds its old parent open: the inventory reads `lineageDetached`
+  from the session store and treats such a session as its own top session.
+- A session with Remote Control on is marked in the approval list; an archive refused for a live
+  Remote Control client goes on an "Archive from the sidebar" list instead of failing silently.
+- Step 6 says a successor can be started in another folder only on a turn the owner's own message
+  started, so the approval answer carries "start it".
+- Text with Windows paths is written with the Write or Edit tool (or Python and `chr(92)`), never shell
+  `printf`. A shell command another plugin's hook blocks (Fewzhun's guard) is redone with Write or Edit.
+- Labels say OWNER and "Decided (owner)" instead of a fixed name, so reports read right in any workspace.
+
 ## 0.15.3 ... 2026-10-13
 
 ### Fixed
