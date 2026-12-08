@@ -23,6 +23,19 @@ APPDATA = os.environ.get('APPDATA') or (os.path.expanduser('~/Library/Applicatio
                                         else os.path.expanduser('~/AppData/Roaming'))
 
 
+def _store_age(data_dir):
+    """Newest session file in a data folder's store, -1 if none. A folder's own mtime moves only when
+    its direct children change, not when session files two levels down are written."""
+    root = glob.escape(os.path.join(data_dir, 'claude-code-sessions'))
+    best = -1
+    for f in glob.glob(os.path.join(root, '*', '*', 'local_*.json')):
+        try:
+            best = max(best, os.path.getmtime(f))
+        except OSError:
+            continue  # deleted mid-scan
+    return best
+
+
 def find_data_dir(env=None, here=__file__):
     """The Desktop app's data folder: the first that holds claude-code-sessions, in this order:
     CLAUDE_DESKTOP_DATA, the folder above this plugin's own rpm folder (the app installs plugins
@@ -37,9 +50,8 @@ def find_data_dir(env=None, here=__file__):
         cands.append(os.sep.join(parts[:len(parts) - 1 - parts[::-1].index('rpm')]))
     local = env.get('LOCALAPPDATA') or ''
     if local:
-        cands += sorted(glob.glob(os.path.join(local, 'Claude-Data', 'claude_*')), reverse=True,
-                        key=lambda d: os.path.getmtime(os.path.join(d, 'claude-code-sessions'))
-                        if os.path.isdir(os.path.join(d, 'claude-code-sessions')) else -1)
+        cands += sorted(glob.glob(os.path.join(glob.escape(os.path.join(local, 'Claude-Data')), 'claude_*')),
+                        key=_store_age, reverse=True)
     cands.append(os.path.join(appdata, 'Claude'))
     for c in cands:
         if c and os.path.isdir(os.path.join(c, 'claude-code-sessions')):
@@ -244,6 +256,13 @@ def _selftest_data_dir():
         here = os.path.join(prof, 'rpm', 'a', 'b', 'skills', 'x', 'scripts', 'inventory.py')
         env = {'APPDATA': roam, 'LOCALAPPDATA': local}
         assert find_data_dir(env, here) == prof                                   # rpm parent
+        assert find_data_dir({'APPDATA': roam}, here) == prof                     # rpm parent alone decides
+        old = os.path.join(local, 'Claude-Data', 'claude_p0', 'claude-code-sessions', 'a', 'o')
+        os.makedirs(old); open(os.path.join(old, 'local_x.json'), 'w').close()
+        os.utime(os.path.join(old, 'local_x.json'), (1, 1))
+        new = os.path.join(prof, 'claude-code-sessions', 'a', 'o'); os.makedirs(new)
+        open(os.path.join(new, 'local_y.json'), 'w').close()
+        assert find_data_dir(env, os.path.join(t, 'e2.py')) == prof               # newest session file wins
         assert find_data_dir(env, os.path.join(t, 'elsewhere.py')) == prof        # Claude-Data glob
         assert find_data_dir({'APPDATA': roam}, os.path.join(t, 'e.py')) == os.path.join(roam, 'Claude')  # fallback
         other = os.path.join(t, 'O'); os.makedirs(os.path.join(other, 'claude-code-sessions'))
