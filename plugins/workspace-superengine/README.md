@@ -53,6 +53,14 @@ The one way a RevXL plugin talks to the RevXL Vault (Joe's live content-strategy
 plugin can steer the search by ending its question with `angles: <a>; <b>; <c>`;
 those angles become the search variants instead of rewrites the skill invents.
 
+### `session-cold-takeover` (Claude Code Desktop)
+**Triggers:** "take over my old sessions", "archive my old sessions and carry the work forward", "cold takeover"
+
+Reads idle sessions' transcripts from disk instead of messaging them, so no old session reloads its context.
+Writes a report per workspace (what was done, what you decided, what is still open), then asks you once which
+sessions to archive. Archives children first, checks nothing was archived by accident, and leaves one live top
+session in each workspace. Nothing is archived or appended before your answer.
+
 ---
 
 ## Agents
@@ -67,6 +75,10 @@ Two modes:
 - **Full closeout** — agent walks all eight files and updates everything
 
 Built-in override-constraint compliance self-check before returning.
+
+### `takeover-reader` (Claude Code only)
+Used only by `session-cold-takeover`. Reads one batch of transcript extracts and writes one summary file. The
+`takeover-guard` hook blocks it from writing anywhere else.
 
 ---
 
@@ -130,6 +142,7 @@ Just talk to Claude naturally:
 | "what's the status?" | session-start reads handoff + briefs you |
 | "close out the session" | session-closeout writes checkpoint + handoff |
 | "checkpoint mid-session" | session-curator saves progress without ending |
+| "take over my old sessions" | session-cold-takeover reads idle sessions from disk, then archives on your yes |
 
 You don't need command names. The triggers match how people actually talk.
 
