@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.109] ... 2026-12-08
+
+### Fixed
+- **workspace-superengine v0.16.3** ... `session-cold-takeover` now finds the Desktop session store when the app
+keeps its data in `%LOCALAPPDATA%\Claude-Data\claude_<profile>\` instead of `%APPDATA%\Claude\`. Before, the
+inventory step stopped with "No session store" on those installs (ARREX-87). Catalog bumped to 0.1.109.
+
 ## [0.1.108] ... 2026-12-08
 
 ### Fixed
