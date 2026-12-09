@@ -19,6 +19,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../core/config.mjs';
 import { createSearch } from '../core/search.mjs';
+import { graphPage } from '../viewer/view.mjs';
 import { DB_FILE, engineEnv } from '../core/engine.mjs';
 import { resolveBind } from '../lib/config.mjs';
 import { readJobs } from '../lib/status.mjs';
@@ -43,9 +44,10 @@ const TICKET_MS = 60000;
 
 // The viewer runs only its own script file; notes are shown as text, never as page code.
 const VIEW_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
-// graphify's graph.html: inline scripts + vis-network from unpkg (pinned by graphify with SRI).
-// Sandboxed (opaque origin: it can never see the viewer's token), no network calls, framable by /view only.
-const GRAPH_CSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://unpkg.com/vis-network@9.1.6/standalone/umd/vis-network.min.js; "
+// The graph page (viewer/view.mjs, the page `graph view` writes): its inline scripts run only by their sha256,
+// never 'unsafe-inline', and nothing comes from a CDN. Sandboxed (opaque origin: it can never see the
+// viewer's token), no network calls, framable by /view only.
+const graphCsp = (hashes) => `sandbox allow-scripts; default-src 'none'; script-src ${hashes.map((h) => `'sha256-${h}'`).join(' ')}; `
   + "style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; "
   + "base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
@@ -248,12 +250,15 @@ async function handle(req, res) {
         log({ ip, who: who.name, ep: '/graph', spoke, file, status: 200 });
         return send(200, { url: `/graph/${spoke}/graph.html?t=${issueTicket(who.name, spoke)}`, expires_in: TICKET_MS / 1000 });
       }
-      const f = path.join(GRAPH_DIR, spoke, file);
+      const f = path.join(GRAPH_DIR, spoke, 'graph.json'); // graph.html is built from it
       let ok = false;
       try { ok = fs.lstatSync(f).isFile(); } catch { /* no graph yet */ }
       log({ ip, who: who.name, ep: '/graph', spoke, file, status: ok ? 200 : 404, ms: Date.now() - t0 });
       if (!ok) return send(404, { error: `no graph yet for ${spoke}` });
-      return file === 'graph.json' ? send(200, fs.readFileSync(f)) : send(200, fs.readFileSync(f), 'text/html', GRAPH_CSP);
+      if (file === 'graph.json') return send(200, fs.readFileSync(f));
+      // graph.html: the graph page of this spoke as this reader may read it (search's read(): the show rule).
+      const page = graphPage(CFG, [spoke], { read: (rel, s) => SEARCH.read(rel, { reader: who.name, spoke: s }) });
+      return send(200, page.html, 'text/html', graphCsp(page.hashes));
     }
 
     const a = auth(req);

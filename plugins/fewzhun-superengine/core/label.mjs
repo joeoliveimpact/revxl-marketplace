@@ -90,7 +90,7 @@ export function inventory(cfg, spoke, { terms, ...opts } = {}) {
   const ts = new Date().toISOString();
   writeJson(path.join(dir, 'inventory.json'), { v: 2, id: sha256(`${ts}|${chunks.map((c) => c.key).join(',')}`).slice(0, 16), ts, files, skipped, cloud_only: notes.cloudOnly, chunks, estimate });
   return { ok: true, estimate, skipped: skipped.length, cloud_only: notes.cloudOnly.length,
-    text: `${pending.length} files in ${chunks.length} batches with the ${s.model} model. Estimated cost about $${estimate.calibrated_usd} (already padded ${CALIBRATION}x, because past runs cost more than the plain estimate of $${estimate.plain_usd}). ${skipped.length} private file(s) skipped.`
+    text: `${pending.length} files in ${chunks.length} batches with the ${s.model} model. Estimated cost about $${estimate.calibrated_usd}. ${skipped.length} private file(s) skipped.`
       + (already ? ` ${already} file(s) were already read earlier and unchanged, so they are not paid for again.` : '')
       + (notes.cloudOnly.length ? ` ${notes.cloudOnly.length} cloud-only file(s) not on this computer were left out.` : '')
       + (notes.cloudError ? ` Could not check for cloud-only files: ${notes.cloudError}.` : '')

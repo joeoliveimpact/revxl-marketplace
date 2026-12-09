@@ -141,6 +141,19 @@ def _redact_fragments(text, values):
     return "".join(out) + text[i:]
 
 
+# The error line names no user: this user's home (however it is spelled) and any C:\Users\<name>, /home/<name>,
+# /Users/<name> or %USERPROFILE% become ~. Another user's name with a space keeps the part after the space.
+HOME_RX = re.compile(r"(?:\b[a-z]:|/mnt/[a-z]|/[a-z](?=/users/))?[\\/]+users[\\/]+[^\\/\s'\"`:;,)]+|/home/[^/\s'\"`:;,)]+|%userprofile%", re.I)
+
+
+def no_home(text):
+    for h in {str(Path.home()), os.environ.get("USERPROFILE") or "", os.environ.get("HOME") or ""}:
+        parts = re.split(r"[\\/]+", h.rstrip("\\/"))
+        if len([x for x in parts if x]) >= 2:
+            text = re.sub(r"[\\/]+".join(map(re.escape, parts)), "~", text, flags=re.I)
+    return HOME_RX.sub("~", text)
+
+
 def scrub(text, secrets=None):
     # patterns FIRST: replacing a live id first would break the "Key <id>:<secret>" shape and let the secret through
     for rx, rep in PATTERNS:
@@ -201,7 +214,7 @@ def _clean_once(raw, secrets):
         v = raw.get(f)
         if v is None or str(v) == "":
             continue
-        v = scrub(str(v), secrets)
+        v = scrub(no_home(str(v)) if f == "error_line" else str(v), secrets)
         if mx:
             v = cut16(v, mx)
         elif len(v.encode("utf-8")) > BODY_MAX:
@@ -823,6 +836,13 @@ def selftest():
     check("S  skill / step / client id carried, client id slugged",
           dj.get("skill") == "vault-note-builder" and dj.get("step") == "3 write note" and dj.get("client_id") == "acme-coaching")
     check("S  error line scrubbed and cut to 300", "vk_stdFieldLeak12345" not in dj["error_line"] and len(dj["error_line"]) == 300)
+    code, _, ph = draft("home paths", "x", "--error-line", "OSError: C:\\Users\\samq\\a.py /home/kimq/b /Users/leeq/c /c/Users/maxq/d "
+                        "%USERPROFILE%\\e " + str(Path.home() / "f.py"))
+    el = json.loads(ph.read_text(encoding="utf-8"))["error_line"] if ph else ""
+    check("S  home folders leave the error line as ~", code == 0 and el.count("~") == 6 and not any(
+        n in el for n in ("samq", "kimq", "leeq", "maxq", "USERPROFILE", Path.home().name)))
+    if ph:
+        run("skip", str(ph))
     check("S  preview shows the new fields", "Skill: vault-note-builder" in out and "Client id: acme-coaching" in out)
     code, out, md = send(p, "503")
     check("S  local .md carries the new fields", md and "**Step:** 3 write note" in md and "**Client id:** acme-coaching" in md)

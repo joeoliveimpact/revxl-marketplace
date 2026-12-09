@@ -5,25 +5,25 @@
 // Exit codes: 0 ok; 1 something was blocked (a gate, a refusal by a person's rules, or a command that
 // would spend money and needs --yes); 2 the input was refused (bad arguments or input); 3 needs setup
 // (no config, no search engine, a broken vocabulary file). --json prints the result as JSON.
-// Nothing here spends model tokens except `label run` and `draft --material`, and both print the
-// estimate first and run only with --yes.
+// Nothing here spends model tokens except `label run`, `draft --material` and `graph build`, and each
+// prints the estimate first and runs only with --yes.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findConfig, loadConfig, ownerView, ownerViewSha } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterial, materialEstimate, openBuild, writeDraft } from '../core/draft.mjs';
-import { buildCard, legacyUnnamed, openOwnerItem, ownerItems, pending, record, signingRequired, verifyApprovals } from '../core/approvals.mjs';
+import { buildCard, legacyUnnamed, openOwnerItem, ownerItems, pending, record, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
 import { applyLabels, candidates, inventory, labelDir, proposeLabels, saveTerms, shadowLabels, stageCandidates, stageTerms, undoLabels } from '../core/label.mjs';
-import { jevStatus, recordDecline } from '../core/jev.mjs';
+import { DECLINE_WARNING, jevStatus, recordDecline } from '../core/jev.mjs';
 import { decide, exportForTune, lintQuestions, logNormal, shadowFile } from '../core/decide.mjs';
-import { DB_FILE, engineReindex, enginePath, installEngine, mirrorDir, workDir } from '../core/engine.mjs';
+import { DB_FILE, dataDir, engineReindex, enginePath, installEngine, mirrorDir, workDir } from '../core/engine.mjs';
 import { canonTerms, readTerms, termsPath, writeTerms } from '../core/terms.mjs';
 import { parseNote } from '../core/notes.mjs';
 import { keyFingerprint } from '../core/signed.mjs';
@@ -37,6 +37,13 @@ import { configFile, resolveBind } from '../lib/config.mjs';
 import { sync } from '../lib/sync.mjs';
 import { readJobs } from '../lib/status.mjs';
 import { applySignedChanges, runLoop } from '../lib/loop.mjs';
+import { GRAPHIFY_VERSION } from '../core/config.mjs';
+import { syncMirror } from '../core/engine.mjs';
+import { CALIBRATION } from '../core/label.mjs';
+import { claudeEnv } from '../core/claude.mjs';
+import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEstimate, graphFile, graphifyHome, graphifyPaths, installGraphify, readGraph } from '../core/walk.mjs';
+import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
+import { graphPage } from '../viewer/view.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(HERE, '..');
@@ -57,7 +64,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   draft --material <file> --spoke s [--yes]        (calls a model: estimate first, runs only with --yes)
   draft --check                                    (a JSON request on stdin; the gate alone, for the harvest)
   draft --build --spoke s [--plan "..."]           (an initial build: every draft waiting in the spoke on ONE approval; rules and flagged notes are asked one by one)
-  approvals pending | send --channel chat|telegram|pane|github [--id a,b] | pull [--channel telegram|github] [--pr 12,13] | retire <rule id> --channel chat|telegram
+  approvals pending | send --channel chat|telegram|pane|github [--id a,b] [--take-out] [--details] | pull [--channel telegram|github] [--pr 12,13] | retire <rule id> --channel chat|telegram
             | decide <nonce> approve|reject --session <id>  (pane; the pane key on stdin) | legacy | verify
   promote [--apply] [--repo <clone>] [--staging <dir>]
   rules [--dry-run]             (a generated file changed by hand is rewritten to the rules in force, keeping a backup)
@@ -66,16 +73,20 @@ const USAGE = `usage: fewzhun <command> [--json]
   import --undo <snapshot> [--force]
   label inventory --spoke s | run --spoke s [--yes] [--max-batches n] [--budget usd] | terms --spoke s [--apply] | candidates --spoke s | apply --spoke s | apply --batch <file> --apply | undo <snapshot> [--force]
         | canon <canon.json> [--merges <file>] [--definitions <file>] [--apply]   (a v1 canon as term cards)
-  jev status | decline | export --question <q> --dir <d> | ask <question> [--normal <json>]   (state as JSON on stdin)
+  jev status | decline [--yes] | export --question <q> --dir <d> | ask <question> [--normal <json>]   (state as JSON on stdin)
   engine install | reindex [--spoke s]
-  check
+  graph install | build <spoke> [--yes]   (local: Fewzhun's own graphify; build calls a model: estimate first, runs only with --yes)
+  graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke>   (local: the graph build made; server: over HTTP)
+  graph update                   (a newer graphify from PyPI, tested on sample notes first: a few small model calls; local: weekly at session start; server: weekly timer)
+  graph view [spoke] [--out <file>] [--open]   (one offline page of the graph in <data>/viewer; --open opens it in the default browser)
+  check [--details]             (--details: the owner settings and their sha too)
 server: sync | status | graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | harvest <args...> | graph-build [args...]
 exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup`;
 
 class Exit extends Error { constructor(code, message, data) { super(message); this.code = code; this.data = data; } }
 const refuse = (m) => new Exit(EXIT.refused, m);
 const setup = (m) => new Exit(EXIT.setup, m);
-const BOOL = new Set(['json', 'yes', 'apply', 'dry-run', 'check', 'init', 'force', 'help', 'brief', 'build', 'one-by-one']);
+const BOOL = new Set(['json', 'yes', 'apply', 'dry-run', 'check', 'init', 'force', 'help', 'brief', 'build', 'one-by-one', 'take-out', 'details', 'open']);
 
 function parse(argv) {
   const pos = []; const flags = {};
@@ -401,6 +412,13 @@ async function cmdApprovals({ pos, flags }) {
   if (sub === 'send') {
     const ch = channelOf(cfg, flags.channel);
     const ids = list(flags.id);
+    // A note on an open build waits on the build's one approval: say so, or take it out (--take-out) to ask it alone.
+    const builds = ownerItems(cfg, opts).filter((it) => it.kind === 'build');
+    const inBuild = ids.flatMap((id) => builds.filter((it) => it.notes.some((n) => n.id === id)).map((it) => ({ id, build: it.id })));
+    if (flags['take-out']) { try { for (const x of inBuild) takeOutOfBuild(cfg, x.id, opts); } catch (e) { throw refuse(e.message); } }
+    else if (inBuild.length) {
+      return { code: EXIT.ok, data: { in_build: inBuild }, text: inBuild.map((x) => `${x.id}: This note is in ${x.build}. Approve or reject the build, or take this note out to decide it alone: fewzhun approvals send --channel ${flags.channel} --id ${x.id} --take-out`).join('\n') };
+    }
     const drafts = pending(cfg, opts).filter((d) => !ids.length || ids.includes(d.id));
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
     const items = (signer || flags.channel === 'chat') ? ownerItems(cfg, opts).filter((it) => !ids.length || ids.includes(it.id)) : [];
@@ -408,7 +426,7 @@ async function cmdApprovals({ pos, flags }) {
     const searcher = signer ? null : createSearch(cfg, { env });
     const cards = [];
     for (const d of drafts) cards.push(signer ? d : await buildCard(cfg, d, { searcher, jev: opts }));
-    const sent = await ch.send([...cards, ...items], cfg, { ...opts, force: ids.length > 0 });
+    const sent = await ch.send([...cards, ...items], cfg, { ...opts, force: ids.length > 0, details: !!flags.details });
     if (flags.channel === 'chat') {
       return { code: EXIT.ok, data: sent, text: sent.map((s) => `${s.show}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${JSON.stringify(s.ask)}`).join('\n\n---\n\n') };
     }
@@ -458,7 +476,7 @@ async function cmdApprovals({ pos, flags }) {
     if (!rule) throw refuse(`no active rule with id ${id} in a curated spoke with rule outputs`);
     const card = { ...rule, retire: true, title: flags.channel === 'chat' ? rule.title : `RETIRE? ${rule.title} (Reject retires this rule; Approve keeps it)` };
     if (flags.channel === 'chat') {
-      const [a] = ch.send([card], cfg, opts);
+      const [a] = ch.send([card], cfg, { ...opts, details: !!flags.details });
       return { code: EXIT.ok, data: a, text: `${a.show}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${JSON.stringify(a.ask)}` };
     }
     const sent = await ch.send([card], cfg, { ...opts, force: true });
@@ -621,7 +639,10 @@ async function cmdJev({ pos, flags }) {
     const offer = c?.jev?.offer === true; // config jev.offer: the setup skill may ask the client (off by default)
     return { code: lint.length ? EXIT.blocked : EXIT.ok, data: { status: st, lint, offer }, text: `Jev: ${st}; setup ask ${offer ? 'on' : 'off'}${lint.length ? `\nlint (a stop): ${lint.join('; ')}` : ''}` };
   }
-  if (sub === 'decline') { const f = recordDecline(); return { code: EXIT.ok, data: { file: f }, text: `recorded: Jev declined (${f}); the normal path runs` }; }
+  if (sub === 'decline') {
+    if (!flags.yes) return { code: EXIT.blocked, data: { ok: false, recorded: false, warning: DECLINE_WARNING }, text: `${DECLINE_WARNING} Nothing was recorded: say this to the owner, and on their yes run it again with --yes.` };
+    const f = recordDecline(); return { code: EXIT.ok, data: { file: f }, text: `recorded: Jev declined (${f}); the normal path runs` };
+  }
   const cfg = cfgOrSetup();
   if (sub === 'export') {
     if (!flags.question || !flags.dir) throw refuse('jev export --question <name> --dir <folder>');
@@ -657,12 +678,12 @@ function cmdEngine({ pos, flags }) {
   }
   throw refuse('engine install | reindex [--spoke s]');
 }
-async function cmdCheck() {
+async function cmdCheck({ flags }) {
   const cfg = cfgOrSetup();
   const lines = [`config: ${cfg.file} (${cfg.mode}${cfg.readOnly ? ', 0.1.0 file, read-only' : ''})`];
   const sg = cfg.approvals.signing;
   lines.push(signingRequired(cfg) ? `approvals: signed only (install ${sg.install}; ${sg.public_keys.length} public key(s): ${sg.public_keys.map((k) => keyFingerprint(k.ed25519_public_key_b64)).join(', ')})`
-    : `approvals: not signed${cfg.mode === 'server' ? ' (anything running as root on this box could forge one; see references/signed-approvals.md)' : ''}`);
+    : `approvals: not signed${cfg.mode === 'server' ? ' (anything running as root on this box could forge one; see references/signed-approvals.md)' : ' (normal for a local install)'}`);
   lines.push(...ownerLines(cfg));
   let code = EXIT.ok;
   const worse = (c) => { code = Math.max(code, c); };
@@ -674,7 +695,10 @@ async function cmdCheck() {
   if (unbuilt.length) worse(EXIT.setup);
   try { lines.push(`vocabulary: ${readTerms(termsPath(cfg)).terms.length} term(s) in ${termsPath(cfg)}`); } catch (e) { lines.push(`vocabulary: does not load (${e.message})`); worse(EXIT.setup); }
   const p = pending(cfg, opts);
-  lines.push(`approvals: ${p.length} waiting${p.noId.length ? `, ${p.noId.length} draft(s) without a valid id` : ''}`);
+  const builds = ownerItems(cfg, opts).filter((it) => it.kind === 'build'); // their notes wait on the build, not in pending
+  const onBuilds = builds.reduce((n, it) => n + it.notes.length, 0);
+  const waiting = p.length + onBuilds;
+  lines.push(`approvals: ${waiting} note${waiting === 1 ? '' : 's'} waiting${builds.length ? `, ${onBuilds} of them in ${builds.length} build${builds.length === 1 ? '' : 's'}` : ''}${p.noId.length ? `, ${p.noId.length} draft(s) without a valid id` : ''}`);
   const jobs = readJobs(workDir(cfg, opts));
   if (jobs.loop) { lines.push(`loop: ${jobs.loop.ok ? 'ok' : 'FAILED'} at ${jobs.loop.ts}${jobs.loop.ok ? '' : ` (${String(jobs.loop.reason || '').slice(0, 300)})`}`); if (!jobs.loop.ok) worse(EXIT.blocked); }
   const legacy = legacyUnnamed(cfg, opts);
@@ -688,13 +712,20 @@ async function cmdCheck() {
   for (const f of rules.stray) { lines.push(`rules: stray: ${f} looks like a Fewzhun rule file but Fewzhun did not make it; agents read it as a rule`); worse(EXIT.blocked); }
   if (rules.written.length || rules.removed.length) lines.push(`rules: ${rules.written.length + rules.removed.length} file(s) out of date (fewzhun rules)`);
   for (const d of rulesDrift(cfg, opts)) { lines.push(`rules: ${d.file} does not match the approved notes it was built from (${d.reasons.join('; ')}); fewzhun rules rewrites it`); worse(EXIT.blocked); }
+  // Failure reports saved here and not sent (scripts/report_to_joe.py SAVED LOCALLY: no reporting key on this
+  // install, or the relay was down): the skills' <workspace>/.fewzhun-superengine/reports and graph update's. Only
+  // report_to_joe.py's saved names ("2026-12-08 1200 - <plugin> - <summary>.md"), never the skills' report-body.md.
+  const reportDirs = [cfg.workspace && path.join(cfg.workspace, '.fewzhun-superengine', 'reports'), (() => { try { return path.join(cfg.mode === 'local' ? graphifyHome(opts) : path.join(cfg.code_root, 'graphify'), 'reports'); } catch { return null; } })()].filter(Boolean);
+  const unsent = reportDirs.map((d) => { try { return [d, fs.readdirSync(d).filter((f) => /^\d{4}-\d\d-\d\d \d{4} - .*\.md$/.test(f)).length]; } catch { return [d, 0]; } }).filter(([, n]) => n);
+  if (unsent.length) lines.push(`failure reports: ${unsent.reduce((a, [, n]) => a + n, 0)} saved on this computer and not sent (no reporting key on this install, or the relay was down): ${unsent.map(([d]) => d).join(', ')}`);
   const lint = lintQuestions(cfg);
   lines.push(`Jev: ${jevStatus(opts)}${lint.length ? `; lint: ${lint.join('; ')}` : ''}`);
   if (lint.length) worse(EXIT.blocked);
   let shadowBytes = 0;
   try { shadowBytes = fs.statSync(shadowFile(cfg, opts)).size; } catch { /* no shadow log yet */ }
   lines.push(`Jev shadow log: ${(shadowBytes / 1048576).toFixed(2)} MB (${shadowFile(cfg, opts)})`);
-  return { code, data: { ok: code === EXIT.ok, lines }, text: lines.join('\n') };
+  const shown = flags.details ? lines : lines.filter((l) => !l.startsWith('owner settings')); // the owner settings' sha and JSON only with --details
+  return { code, data: { ok: code === EXIT.ok, lines: shown }, text: shown.join('\n') };
 }
 
 // ---------- loop (the server timer, every 15 minutes) ----------
@@ -703,25 +734,181 @@ async function cmdLoop() {
   return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [...r.steps.map((s) => `${s.step}: ${s.ok ? 'ok' : 'FAILED'}${s.text ? ` (${s.text})` : ''}`), r.ok ? 'loop ok' : `loop FAILED: ${r.reason}`].join('\n') };
 }
 
-// ---------- server-only (0.1.0 commands, unchanged) ----------
+// ---------- graphs: a local install's own (graph install | build), and graph questions ----------
+// Local: Fewzhun's own pinned graphify (installed once, idempotently, into the per-user data folder) runs
+// the server's graph job (py/graph_job.py) over the spoke's shown notes (the search mirror), and every
+// model call goes through claude_guard.py's shim, first on graphify's PATH. The graph lands in the
+// workspace's data folder, <data>/graphs/<spoke>/graph.json (core/walk.mjs graphFile); the work folder
+// and graphify's cache stay in <data>/graph-work/<spoke>, so unchanged notes are not sent again.
+function graphLocal(sub, { pos, flags }) {
+  const cfg = cfgOrSetup();
+  if (cfg.mode !== 'local') throw refuse(`graph ${sub} is for a local install; on a server the nightly graph job builds the graphs (graph-build)`);
+  const version = cfg.graph?.graphify_version || GRAPHIFY_VERSION;
+  const install = () => { try { return installGraphify(version, opts); } catch (e) { throw setup(e.message); } };
+  if (sub === 'install') {
+    if (pos.length) throw refuse('graph install takes no arguments');
+    const r = install();
+    return { code: EXIT.ok, data: r, text: `${r.reused ? 'already installed' : 'installed'}: graphifyy ${r.version} in ${r.venv}` };
+  }
+  const spoke = pos[0];
+  if (pos.length !== 1 || !Object.hasOwn(cfg.spokes, spoke)) throw refuse(`graph build <spoke> [--yes], where spoke is one of: ${Object.keys(cfg.spokes).join(', ')}`);
+  // Before any estimate: with no claude command line the graph is neither offered nor priced.
+  const claude = env.FEWZHUN_CLAUDE || findClaude(env);
+  if (!claude) throw setup('the graph can\'t be made on this computer yet: it makes its model calls through Claude Code\'s command line (claude), and none was found (not on PATH, and this is not a Claude Code session with CLAUDE_CODE_EXECPATH). Everything else works; search does not need the graph');
+  let mirror;
+  try { mirror = syncMirror(cfg, spoke, opts); } catch (e) { throw setup(e.message); }
+  const est = graphEstimate(mirror.dir);
+  if (!est.notes) return { code: EXIT.ok, data: { ok: true, spoke, notes: 0 }, text: `${spoke} has no shown notes yet, so there is nothing to graph.` };
+  const usd = Math.max(0.01, Math.round(est.plain_usd * CALIBRATION * 100) / 100);
+  const first = fs.existsSync(graphifyPaths(graphifyHome(opts)).graphify) ? '' : ' First it installs graphify, once, in Fewzhun\'s folder on this computer.';
+  const time = est.minutes < 90 ? `${est.minutes} minutes` : `${(est.minutes / 60).toFixed(1)} hours`;
+  const big = est.calls > BIG_BUILD_CALLS ? ` This is a big build: it uses a meaningful share of the Claude plan's usage window and runs for hours in the background, so the owner may prefer to build it later or overnight.` : '';
+  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the haiku model on this computer's Claude login: about $${usd.toFixed(2)} (padded ${CALIBRATION}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
+  if (!flags.yes) return { code: EXIT.blocked, data: { ok: false, estimate_only: true, estimate: { ...est, usd } }, text: `${estText}\nNothing was run: add --yes once the owner agrees.` };
+  const fake = env.FEWZHUN_GRAPHIFY; // test seam: a stand-in graphify, so nothing is installed
+  const g = fake ? activeGraphify(version, opts) : install(); // a newer graphify that passed graph update's test, else the pin
+  const python = env.FEWZHUN_PYTHON || g.python;
+  // graphify runs `claude` from PATH (on Windows claude.cmd first): this shim runs the shipped
+  // py/shim/claude-shim (claude_guard.shim) with the venv's Python. ponytail: a % or " in either path
+  // breaks the Windows shim; such a path has not been seen in a per-user data folder.
+  const win = process.platform === 'win32';
+  const sq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+  const shimScript = path.join(PLUGIN, 'py', 'shim', 'claude-shim');
+  const shim = path.join(g.shim, win ? 'claude.cmd' : 'claude');
+  fs.mkdirSync(g.shim, { recursive: true });
+  fs.writeFileSync(shim, win ? `@chcp 65001>nul\r\n@"${python}" -E -s -B "${shimScript}" %*\r\n` : `#!/bin/sh\nexec ${sq(python)} -E -s -B ${sq(shimScript)} "$@"\n`);
+  if (!win) fs.chmodSync(shim, 0o755);
+  const graphify = !fake ? [g.graphify] : /\.(mjs|js)$/i.test(fake) ? [process.execPath, fake] : /\.py$/i.test(fake) ? [python, fake] : [fake];
+  const wd = workDir(cfg, opts);
+  const job = path.join(wd, 'graph-work', 'job.json');
+  // The person's profile and PATH for the model run (claude_guard.py takes only its own list of names; never the OAuth token).
+  const vars = Object.fromEntries(Object.entries(claudeEnv(env)).filter(([k]) => k.toUpperCase() !== 'CLAUDE_CODE_OAUTH_TOKEN'));
+  fs.mkdirSync(path.dirname(job), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(job, `${JSON.stringify({
+    root: wd, timezone: 'UTC', spokes: { [spoke]: {} },
+    graph: { enabled: true, backend: 'claude-cli', min_nodes: 1, graphify, spokes_dir: path.dirname(mirror.dir), work_root: path.dirname(job), shim_dir: g.shim,
+      stuck_minutes: cfg.graph?.stuck_minutes, stuck_retries: cfg.graph_stuck_retries }, // unset: the job's defaults (20, 2); 20 outlasts one model call's cap (claude.max_run_minutes, 15)
+    claude: { local: true, bin: claude, model: 'haiku', env: vars, retries: 1, retry_minutes: 0 },
+  }, null, 2)}\n`, { mode: 0o600 });
+  const statusFile = path.join(wd, 'status', 'graph.json');
+  fs.rmSync(statusFile, { force: true });
+  const childEnv = { PATH: env.PATH || '/usr/bin:/bin', HOME: os.homedir(), LANG: 'C.UTF-8', PYTHONIOENCODING: 'utf-8' };
+  for (const k of ['SYSTEMROOT', 'SystemRoot', 'USERPROFILE']) if (env[k]) childEnv[k] = env[k];
+  const r = spawnSync(python, ['-E', '-s', path.join(PLUGIN, 'py', 'graph_job.py'), '--config', job, '--spoke', spoke], { encoding: 'utf8', env: childEnv, windowsHide: true });
+  let s = null;
+  try { s = JSON.parse(fs.readFileSync(statusFile, 'utf8')); } catch { /* the job wrote no status */ }
+  const res = s?.spokes?.[spoke];
+  const file = graphFile(cfg, spoke, opts);
+  const said = (res?.messages || []).map((m) => `\n${m}`).join(''); // notes left out, stuck runs tried again
+  // Stuck (no new note read for graph.stuck_minutes, after graph_stuck_retries quiet tries): the person decides, never Claude.
+  if (res?.stuck) return { code: EXIT.blocked, data: { ok: false, stuck: true, spoke, reason: res.reason, notes_read: res.notes_read, model_calls: res.llm_calls }, text: `${estText}${said}\nThe graph of ${spoke} got ${res.reason}. Nothing it read is lost, and any graph it had before is kept.\nAsk the person with the question box, one plain question with three choices: "Building the graph has stopped making progress. Keep waiting, try again, or stop for now?" Keep waiting and Try again are the same: run this build again (graph build ${spoke} --yes); it goes on from where it stopped. Stop: leave it; the next build goes on from here.` };
+  if (r.status === 0 && res?.ok) return { code: EXIT.ok, data: { ok: true, spoke, nodes: res.nodes, model_calls: res.llm_calls, file, messages: res.messages }, text: `${estText}${said}\nThe graph of ${spoke} is built: ${res.nodes} nodes, ${res.llm_calls} model call(s). Saved to ${file}.` };
+  const why = res?.reason || s?.reason || String(r.error?.code || r.stderr || r.stdout || `exit ${r.status}`).trim().split('\n').pop();
+  // graphify ran and failed on a newer version graph update switched to: back to its fallback (a refusal
+  // before graphify ran, such as the login guard, is not graphify's fault and switches nothing). Only graphify's
+  // own failure (graphify_fault: it crashed or made a bad graph) rejects the version; a failed model call does not.
+  const back = g.active && res && !res.ok ? switchBack(graphifyHome(opts), g.version, { reject: !!res.graphify_fault }) : null;
+  const backText = !back ? '' : res.graphify_fault ? `\nThis build used the newer graphify ${g.version}, so Fewzhun switched back to graphify ${back} and will not use ${g.version} again. Run the build again.`
+    : `\nThis build used the newer graphify ${g.version} and failed, not through graphify itself (a model call failed or the run was stopped), so Fewzhun switched back to graphify ${back} for now; a later graph update may try ${g.version} again. Run the build again.`;
+  return { code: EXIT.blocked, data: { ok: false, spoke, reason: why, ...(back ? { switched_back: { from: g.version, to: back } } : {}) }, text: `${estText}${said}\nThe graph of ${spoke} was not built: ${why}. Any graph it had before is kept.${backText}` };
+}
+// A local install's graph of a spoke (parsed), for graph query|explain|path. Only a graph Fewzhun built
+// (<data>/graphs/<spoke>), as viewer/view.mjs: graphFile's 0.2.1 fallback, <workspace>/graphify-out, is graphify
+// run over the raw notes, so its labels can carry <private> text, drafts and other spokes.
+function localGraph(spoke) {
+  const cfg = cfgOrSetup();
+  if (!Object.hasOwn(cfg.spokes, spoke)) throw new Skip(`no spoke called "${spoke}"`);
+  const file = graphFile(cfg, spoke, opts);
+  const g = file === path.join(cfg.workspace, 'graphify-out', 'graph.json') ? null : readGraph(file);
+  if (!g) throw new Skip(`no graph yet for ${spoke} (graph build ${spoke} makes it)`);
+  return g;
+}
+// graph update: a newer graphifyy from PyPI, installed beside the working one and tested on the built-in sample
+// notes before it is used (core/graphify-update.mjs). Local: the per-user graphify, started by the SessionStart
+// hook at most weekly (hooks/graphify-update.mjs); server: <code_root>/graphify, from fewzhun-graphify-update.timer.
+// Test seam: FEWZHUN_PYPI_LATEST stands in for PyPI's answer.
+async function graphUpdate({ pos }) {
+  if (pos.length) throw refuse('graph update takes no arguments');
+  const cfg = cfgOrSetup();
+  const local = cfg.mode === 'local';
+  const vars = Object.fromEntries(Object.entries(claudeEnv(env)).filter(([k]) => k.toUpperCase() !== 'CLAUDE_CODE_OAUTH_TOKEN'));
+  let jobBase;
+  try { jobBase = local ? { timezone: 'UTC', claude: { local: true, bin: env.FEWZHUN_CLAUDE || findClaude(env) || 'claude', model: 'haiku', env: vars, retries: 1, retry_minutes: 0 } } : JSON.parse(fs.readFileSync(cfg.file, 'utf8')); } catch (e) { throw setup(`the server config does not read: ${e.message}`); }
+  let home;
+  try { home = local ? graphifyHome(opts) : path.join(cfg.code_root, 'graphify'); } catch (e) { throw setup(e.message); }
+  const r = await updateGraphify({
+    home, local, jobBase, env, pinVenv: local ? undefined : path.join(cfg.code_root, 'venv'), pin: cfg.graph?.graphify_version || GRAPHIFY_VERSION, jobPython: env.FEWZHUN_PYTHON || (local ? undefined : 'python3'),
+    ...(env.FEWZHUN_PYPI_LATEST ? { latest: async () => env.FEWZHUN_PYPI_LATEST } : {}),
+  });
+  return { code: r.result === 'error' ? EXIT.blocked : EXIT.ok, data: r, text: updateText(r) };
+}
+// Opens a file in the default browser, detached (Windows explorer.exe, macOS open, Linux xdg-open); any failure is
+// ignored (the path is printed anyway). Test seam: FEWZHUN_OPENER, a .mjs run with the file instead.
+function openFile(file) {
+  const [cmd, args] = env.FEWZHUN_OPENER ? [process.execPath, [env.FEWZHUN_OPENER, file]]
+    : [process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [file]];
+  try { const c = spawn(cmd, args, { detached: true, stdio: 'ignore' }); c.on('error', () => {}); c.unref(); } catch { /* not opened */ }
+}
+// graph view: one offline page of the graph (viewer/view.mjs) in <data>/viewer/<workspace's data folder name>/, or
+// --out. Every spoke without a spoke name. Not in <data>/workspaces (the guard protects it), so Claude can open the
+// page in the Browser pane; the page holds only shown notes with <private> parts removed. --open opens it itself,
+// so Claude never needs a shell command naming the path. Nothing is uploaded (pages run 3 to 33 MB).
+function graphView({ pos, flags }) {
+  const cfg = cfgOrSetup();
+  if (cfg.mode !== 'local') throw refuse('graph view is for a local install; on a server the brain viewer (/view) shows each spoke\'s graph page');
+  if (pos.length > 1 || (pos.length && !Object.hasOwn(cfg.spokes, pos[0]))) throw refuse(`graph view [spoke] [--out <file>] [--open], where spoke is one of: ${Object.keys(cfg.spokes).join(', ')}`);
+  if (flags.out === true || flags.out === '') throw refuse('--out needs a file name');
+  // --out: an .html file outside Fewzhun's own files (the config, the rule outputs, <data>/workspaces), which the
+  // guard protects from Claude and this command must not overwrite for it.
+  if (flags.out) {
+    const out = path.resolve(String(flags.out));
+    if (!/\.html$/i.test(out)) throw refuse('--out must be a file name ending in .html');
+    const inside = (d) => { const r = path.relative(path.resolve(d), out); return !r || (!r.startsWith('..') && !path.isAbsolute(r)); };
+    const at = cfg.workspace || cfg.vault || cfg.root || '/';
+    const rules = Object.values(cfg.spokes).flatMap((sp) => (Array.isArray(sp?.outputs) ? sp.outputs : [])).map((o) => (o?.kind === 'claude-rules' ? o.dir : o?.path)).filter((x) => typeof x === 'string' && x).map((x) => path.resolve(at, x));
+    let data = null;
+    try { data = path.join(dataDir(opts), 'workspaces'); } catch { /* no data folder */ }
+    const bad = [cfg.file, ...rules, data].filter(Boolean).find(inside);
+    if (bad) throw refuse(`--out may not be inside Fewzhun's own files (${bad}); choose another folder, or leave --out off`);
+  }
+  const spokes = pos.length ? pos : Object.keys(cfg.spokes);
+  const search = createSearch(cfg, { env });
+  const page = graphPage(cfg, spokes, { read: (rel, spoke) => search.read(rel, { spoke }), env });
+  if (!page.graphs) return { code: EXIT.blocked, data: { ok: false, missing: page.missing }, text: `No graph yet for ${page.missing.join(', ')}, so there is no page to show. graph build <spoke> makes one.` };
+  let file;
+  try {
+    file = flags.out ? path.resolve(String(flags.out)) : path.join(dataDir(opts), 'viewer', path.basename(workDir(cfg, opts)), `${pos[0] || 'all-spokes'}.html`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, page.html);
+  } catch (e) { throw setup(`the graph page could not be written: ${e.message}`); }
+  const lines = [`Graph page for ${spokes.join(', ')}: ${page.notes} notes, ${page.links} links.${page.missing.length ? ` No graph yet for ${page.missing.join(', ')} (graph build <spoke> makes one); their notes show without links.` : ''}`,
+    `Saved to ${file}`, `It works offline${flags.open ? ' and was opened in the default browser' : ''}; it can also be opened in the Browser pane.`];
+  if (flags.open) openFile(file);
+  return { code: EXIT.ok, data: { ok: true, file, opened: !!flags.open, notes: page.notes, links: page.links, missing: page.missing }, text: lines.join('\n') };
+}
 async function cmdGraph({ pos }) {
   const [sub, ...rest] = pos;
+  if (sub === 'install' || sub === 'build') return graphLocal(sub, parse(rest));
+  if (sub === 'update') return graphUpdate(parse(rest));
+  if (sub === 'view') return graphView(parse(rest));
   const need = { query: 2, explain: 2, path: 3 }[sub];
-  if (!need || rest.length !== need) throw refuse('graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke>');
+  if (!need || rest.length !== need) throw refuse('graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | graph install | graph build <spoke> [--yes] | graph update | graph view [spoke]');
+  // A local install answers from its own graph with its own graphify; a server (or a worker with a brain address) over HTTP.
+  const local = !useHttp({}) && tryConfig()?.mode === 'local';
   return viaHttp(async () => {
     const spoke = rest[rest.length - 1];
     const args = rest.slice(0, -1);
     if (args.some((a) => !a.trim() || a.startsWith('-'))) throw new Skip('graph text may not be empty or start with "-"');
-    const graph = await get(`/graph/${encodeURIComponent(spoke)}/graph.json`, { 404: 'no graph yet for that spoke (the nightly graph job builds it)' });
+    const graph = local ? localGraph(spoke) : await get(`/graph/${encodeURIComponent(spoke)}/graph.json`, { 404: 'no graph yet for that spoke (the nightly graph job builds it)' });
     const codeRoot = tryConfig()?.code_root || path.resolve(PLUGIN, '..');
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-graph-'));
     const gj = path.join(tmp, 'graph.json');
     try {
       fs.writeFileSync(gj, `${JSON.stringify(graph)}\n`, { mode: 0o600, flag: 'wx' });
-      let bin = env.FEWZHUN_GRAPHIFY || env.FEWZHUN_BOX_GRAPHIFY || path.join(codeRoot, 'venv', 'bin', 'graphify');
+      let bin = env.FEWZHUN_GRAPHIFY || env.FEWZHUN_BOX_GRAPHIFY || (local ? activeGraphify(tryConfig()?.graph?.graphify_version || GRAPHIFY_VERSION, opts).graphify : path.join(codeRoot, 'venv', 'bin', 'graphify'));
       let argv = [sub, ...args, '--graph', gj];
       if (/\.(mjs|js)$/i.test(bin)) { argv = [bin, ...argv]; bin = process.execPath; } // test seam
-      const r = spawnSync(bin, argv, { encoding: 'utf8', timeout: 120000, env: { PATH: env.PATH || '/usr/bin:/bin', HOME: os.homedir(), LANG: 'C.UTF-8', PYTHONIOENCODING: 'utf-8' }, windowsHide: true });
+      const r = spawnSync(bin, argv, { encoding: 'utf8', timeout: 120000, env: { PATH: env.PATH || '/usr/bin:/bin', HOME: os.homedir(), LANG: 'C.UTF-8', PYTHONIOENCODING: 'utf-8', ...(env.SystemRoot ? { SystemRoot: env.SystemRoot } : {}) }, windowsHide: true });
       if (r.error || r.status !== 0) throw new Skip(`graphify ${sub} failed: ${r.error?.code || r.signal || `exit ${r.status}`} ${(r.stderr || '').trim().slice(-200)}`);
       return { code: EXIT.ok, text: `${r.stdout.trimEnd()}\nBrain: graph of ${spoke} (graphify ${sub})`, data: { ok: true, out: r.stdout } };
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }

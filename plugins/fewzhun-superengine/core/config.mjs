@@ -55,9 +55,11 @@ const DEFAULTS = {
   root: '/opt/fewzhun-box', bind: 'auto-docker', docker_network: null, port: 8791, tailnet_bind: null, timezone: 'UTC',
   max_procs: 2, warm: 'all', memory_max: '3500M', log_dir: '/var/log/fewzhun-box', timeout_ms: 20000,
 };
+// The pinned graphifyy: the server's venv (cli/install.sh) and a local install's own venv (graph install).
+export const GRAPHIFY_VERSION = '0.9.112';
 const SECTION_DEFAULTS = {
   sync: { enabled: false, repo: null, deploy_key: '/etc/fewzhun-box/deploy_key', git_config: '/etc/fewzhun-box/sync.gitconfig', interval_min: 15 },
-  graph: { enabled: true, graphify_version: '0.9.112', backend: 'claude-cli', time: '03:30' },
+  graph: { enabled: true, graphify_version: GRAPHIFY_VERSION, backend: 'claude-cli', time: '03:30' },
   harvest: { enabled: false, time: '02:30' },
   done_test: {},
 };
@@ -150,6 +152,12 @@ function checkCommon(raw, c, mode, errs) {
   if (raw.search !== undefined && !(isObj(raw.search) && Object.keys(raw.search).every((k) => ['floor', 'walk'].includes(k)))) errs.push('search must be an object with only floor and walk');
   else if (raw.search?.walk !== undefined && typeof raw.search.walk !== 'boolean') errs.push('search.walk must be true or false');
   else if (raw.search?.floor !== undefined && raw.search.floor !== null && !(typeof raw.search.floor === 'number' && raw.search.floor >= 0 && raw.search.floor <= 1)) errs.push('search.floor must be a number from 0 to 1, or null for no floor');
+  // A local install's graphify pin (owner-only, like every graph setting); a server's is checked in checkServer.
+  if (mode === 'local' && raw.graph?.graphify_version !== undefined && !/^\d+\.\d+\.\d+$/.test(String(raw.graph.graphify_version))) errs.push('graph.graphify_version must be an exact version like 0.9.112');
+  // A local graph build is stopped after graph.stuck_minutes (owner-only) with no new note read, and tried again
+  // graph_stuck_retries times (a safe key: the setup skill asks) before the person is asked (py/graph_job.py).
+  if (mode === 'local' && raw.graph?.stuck_minutes !== undefined && !(typeof raw.graph.stuck_minutes === 'number' && raw.graph.stuck_minutes > 0)) errs.push('graph.stuck_minutes must be a number of minutes above 0');
+  if (raw.graph_stuck_retries !== undefined && !(Number.isInteger(raw.graph_stuck_retries) && raw.graph_stuck_retries >= 0 && raw.graph_stuck_retries <= 10)) errs.push('graph_stuck_retries must be a whole number from 0 to 10');
   checkJev(raw, c, errs);
 }
 
@@ -296,7 +304,7 @@ export function checkConfig(raw, { file = '<config>', mode = 'server', workspace
 // (or once, by `fewzhun setup --init`, before any config exists): approvals.* (who may approve, the
 // channels, the Telegram files), any rule output's write_via, jev.<question>.act / threshold, and every
 // server setting (root, code_root, sync, harvest, claude, ...).
-export const SAFE_KEYS = ['spokes', 'readers', 'types', 'archive', 'search', 'terms_file', 'done_test'];
+export const SAFE_KEYS = ['spokes', 'readers', 'types', 'archive', 'search', 'terms_file', 'done_test', 'graph_stuck_retries'];
 export const SAFE_JEV = ['offer', 'label_cap', 'type_criteria'];
 // A dotted key (spokes.tips.readers) Claude may not set. The value can still make a safe key owner-only
 // (an output with write_via): ownerView catches that.

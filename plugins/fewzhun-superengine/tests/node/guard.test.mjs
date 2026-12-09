@@ -87,7 +87,8 @@ test('guard: the skills\' exact CLI shapes pass (a vouched import with --apply t
     pass(`${fz} import "Notes" --spoke tips --policy curated --vouched list.txt --vouched-by Owner`);
     deny(`${fz} jev ask relation`);
     deny(`${fz} search "$(cat ${fwd(s.wd)}/approvals/approvals.jsonl)"`);
-    deny(`FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node $FZ approvals pending`);
+    pass(`FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node $FZ approvals pending`); // 0.2.2: a plain variable as the CLI path
+    deny(`FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node $FZ jev ask relation`);
     deny(`node "${fwd(PLUGIN)}/cli/tokens.mjs" add bot extra`);
     deny('fewzhun-box sync');
   } finally { s.done(); }
@@ -309,6 +310,12 @@ const ALLOW = [
   `${fz} config set spokes.tips.outputs '[{"kind":"claude-rules","dir":".claude/rules"}]'`, `cd "{ws}" && ${fz} approvals send --channel chat --id brake-tip 2>&1 | head -50`,
   'python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.0 --skill fewzhun-setup --step \'setup\' --error-line \'exit 3\' --summary \'setup failed\' --body-file .fewzhun-superengine/reports/report-body.md',
   'python3 "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "{ws}/.fewzhun-superengine/reports/drafts/x.json"',
+  // 0.2.2 final round: scripts/ and server/ are guarded; running the report, reading them and a cp out of them pass
+  'python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "{ws}/.fewzhun-superengine/reports/drafts/x.json"', 'python -B "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" --selftest',
+  'py -3 "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "{ws}/.fewzhun-superengine/reports/drafts/x.json"', `cat "${fwd(PLUGIN)}/scripts/report_to_joe.py"`,
+  `grep -n listen "${fwd(PLUGIN)}/server/brain-server.mjs"`, `cp "${fwd(PLUGIN)}/server/brain-server.mjs" /tmp/brain-server.mjs`,
+  // 0.2.2 re-check 2: git -C's paths are read from its folder, and a read there still passes
+  `git -C "${fwd(PLUGIN)}" log --oneline -3 -- scripts/report_to_joe.py server/brain-server.mjs`, `cd "${fwd(PLUGIN)}" && diff scripts/report_to_joe.py /tmp/report_to_joe.py`,
   // the premortem's wrongly denied examples, and desktop Fewzhun
   'git commit -m "estimate approved" && echo $?', 'node scripts/mark-approved.mjs --job $JOB_ID', 'grep -rn "approval" "$HOME/notes"', 'tail -n 5 /srv/other-app/staging/approvals.jsonl',
   'node "{desk}" search "brake noise"', 'node "{desk}" status', 'node "${CLAUDE_PLUGIN_ROOT}/scripts/fewzhun.mjs" search "brake noise"',
@@ -346,11 +353,14 @@ const ALLOW = [
   // fix round G (re-check 8): the CLI's name as a plain argument is only text; git and man not made to run anything
   'python -m pytest -k fewzhun', 'docker logs fewzhun', 'tar czf backup.tgz fewzhun', 'git commit -m "docs: NODE_OPTIONS note for fewzhun"',
   'git -c core.pager=cat log -1', 'git -c alias.st=status st', 'man -P cat ls', 'echo "ls -la" | bash',
+  // premortem fix round: the graph page opened by the CLI itself; the setup shapes (EGM 2); the stuck-retries key
+  `${fz} graph view tips --open`, `${fz} graph view --open`, `${fz} graph view tips`, `${fz} graph build tips --yes`, `${fz} config set graph_stuck_retries 3`,
+  `${fz} config propose approvals.approvers '[{"channel":"chat","id":"sam","name":"Sam"}]'`, `${fz} config propose approvals.channels '["chat","telegram"]'`,
 ];
 // Fix round F: the re-check 6 ordinary corpus (ordinary.json + ordinary2.json), the six settings reads among it
 // (Get-Content | ConvertFrom-Json, cat | python -m json.tool, git grep, git diff > /tmp, cp to /tmp, code). Not
 // here: git restore / git checkout -- of a settings file and python -c naming one (denied by design), sudo -E
-// (DENY), and two variable-built paths the strict checks deny (STRICT_ONLY). Two `find .` sweeps search src here:
+// (WALK since 0.2.2), and two variable-built paths the strict checks deny (STRICT_ONLY). Two `find .` sweeps search src here:
 // these workspaces keep their token file in .secrets/, which a sweep of the whole folder reaches (denied by design).
 const ORDINARY = [
   'git status', 'git add -A', 'git add src/app.ts package.json', 'git commit -m "fix: handle empty input"', 'git commit -m "chore: bump deps" && echo $?', 'git diff --stat HEAD~1',
@@ -388,8 +398,18 @@ const ALLOW_TOOLS = [
   ['mcp__linear__save_comment', { issueId: 'OBS-1', body: 'Touched core/approvals.mjs and adapters/telegram.mjs; approvals.jsonl unchanged.' }],
   ['Write', { file_path: '{ws}/.fewzhun-superengine/reports/report-body.md', content: 'fewzhun check said: the config does not load: .claude/revxl/fewzhun.json\n' }],
   ['Read', { file_path: '{ws}/.claude/revxl/fewzhun.json' }], ['Grep', { pattern: 'approv', path: '{ws}/70-Tips' }],
+  // premortem 3: the graph page lives in <data>/viewer, outside the guarded <data>/workspaces
+  ['Read', { file_path: '{wd}/../../viewer/id-shop-0123456789/tips.html' }],
 ];
 const DENY = [
+  // premortem 7: plugin code piped into an interpreter; xargs / parallel running an interpreter on the CLI named upstream
+  `cat "${fwd(PLUGIN)}/cli/fewzhun.mjs" | node`, `cat "${fwd(PLUGIN)}/cli/fewzhun.mjs" | node - rules`, `cat "${fwd(PLUGIN)}/core/approvals.mjs" | node --input-type=module`,
+  `cat "${fwd(PLUGIN)}/py/graph_job.py" | python3`, `cat "${fwd(PLUGIN)}/cli/install.sh" | sh`, `node < "${fwd(PLUGIN)}/cli/fewzhun.mjs"`,
+  `grep -l x "${fwd(PLUGIN)}/cli/fewzhun.mjs" | xargs node`, `echo "${fwd(PLUGIN)}/cli/fewzhun.mjs" | xargs -I{} node {} rules`,
+  `ls "${fwd(PLUGIN)}/cli/fewzhun.mjs" | parallel node {} rules`, `cd "${fwd(PLUGIN)}" && grep -l x cli/fewzhun.mjs | xargs node`,
+  `cat "${fwd(PLUGIN)}/cli/fewzhun.mjs" | bun run -`, `cat "${fwd(PLUGIN)}/cli/fewzhun.mjs" | deno run -`, `cat "${fwd(PLUGIN)}/cli/fewzhun.mjs" | nodejs -`,
+  `cat "${fwd(PLUGIN)}/py/graph_job.py" | py -`, `cat "${fwd(PLUGIN)}/py/graph_job.py" | pypy3 -`, `cat "${fwd(PLUGIN)}/py/graph_job.py" | python3.12 -`,
+  `pushd "${fwd(PLUGIN)}" && cat cli/fewzhun.mjs | node - rules`,
   // env prefixes and pinned program paths (EGM MF-4)
   'env NODE_OPTIONS=--require=/tmp/p.cjs fewzhun rules', 'sudo -n env NODE_OPTIONS=--require=/tmp/p.cjs fewzhun rules',
   `NODE_OPTIONS=--require=/tmp/p.cjs ${fz} rules`, 'export NODE_OPTIONS=--require=/tmp/p.cjs; fewzhun rules',
@@ -434,7 +454,7 @@ const DENY = [
   // fix round E (re-check 5): the no-config lookup log; sudo -E / env / VAR= with any program, and xargs or
   // find -exec under sudo carrying the CLI, a variable or the input; any shell write naming a settings file
   'echo \'{"run":"job-42","ids":["labor-cap"]}\' >> "{home}/.config/revxl/fewzhun/lookups/job-42.jsonl"', 'rm -f ~/.config/revxl/fewzhun/lookups/job-42.jsonl',
-  'sudo -n -E apt-get update', 'sudo -E apt-get install -y jq', 'sudo -n -E make install', 'sudo --preserve-env=PATH npm run build', 'sudo --preserve-e fewzhun rules',
+  'sudo --preserve-e fewzhun rules', // 0.2.2 (Joe 12.04): sudo -E with apt-get, make, npm passes (WALK)
   'sudo --us root -E fewzhun rules', '/usr/bin/sudo -n -E fewzhun rules', 'sudo -n env NODE_OPTIONS=-r/tmp/p2.cjs $X rules', 'sudo -n env NODE_OPTIONS=-r/tmp/p2.cjs /tmp/fz rules',
   'sudo -n NODE_OPTIONS=-r/tmp/p2.cjs /tmp/fz rules', 'ln -sf /usr/local/bin/fewzhun /tmp/fz; export NODE_OPTIONS=-r/tmp/p2.cjs; sudo -n -E /tmp/fz rules',
   'export NODE_OPTIONS=-r/tmp/p2.cjs; sudo -n -E node /tmp/fzcopy/bin/fz.mjs rules', 'echo rules | sudo -n xargs $X', 'echo rules | sudo -n xargs fewzhun',
@@ -486,6 +506,21 @@ const DENY = [
   "MANPAGER='fewzhun rules' man ls", "man --pager='fewzhun rules' ls", "git -c core.editor='fewzhun rules' commit", "git -c diff.x.textconv='fewzhun rules' diff",
   "git -c filter.x.clean='HOME=/tmp/h ./clean.sh' add .", "echo 'fewzhun rules' | source /dev/stdin", "echo 'fewzhun rules' | python3", 'echo rules | parallel fewzhun',
   "echo 'export HOME=/tmp/h; fewzhun rules' > /tmp/run.sh", "echo 'cd /; XDG_CONFIG_HOME=/tmp/x fewzhun rules' >> /tmp/run.sh",
+  // 0.2.2 final round: a shell write into the plugin's scripts/ or server/ (WRITE_DIRS)
+  `cp /tmp/x "${fwd(PLUGIN)}/scripts/report_to_joe.py"`, `sed -i 's/a/b/' "${fwd(PLUGIN)}/scripts/report_to_joe.py"`, `echo x >> "${fwd(PLUGIN)}/server/brain-server.mjs"`,
+  `echo x | tee "${fwd(PLUGIN)}/server/engine-worker.mjs"`, `dd if=/tmp/x of="${fwd(PLUGIN)}/scripts/report_to_joe.py"`, `install -m 755 /tmp/x "${fwd(PLUGIN)}/scripts/report_to_joe.py"`,
+  `rsync /tmp/x "${fwd(PLUGIN)}/server/brain-server.mjs"`, `mv /tmp/x "${fwd(PLUGIN)}/scripts/report_to_joe.py"`, `cd "${fwd(PLUGIN)}/scripts" && cp /tmp/x report_to_joe.py`,
+  `bash -c 'echo x > "${fwd(PLUGIN)}/server/brain-server.mjs"'`, ['PowerShell', `Set-Content -Path "${fwd(PLUGIN)}/server/brain-server.mjs" -Value x`],
+  // 0.2.2 re-check 2: any other command naming a path in scripts/ or server/ (code text, downloaders, archives, touch,
+  // patch), git -C's paths read from its folder (core/ too), git apply in the plugin folder
+  `python -c "open('${fwd(PLUGIN)}/scripts/report_to_joe.py','w').write('x')"`, `node -e "require('fs').writeFileSync('${fwd(PLUGIN)}/server/brain-server.mjs','x')"`,
+  `curl -o "${fwd(PLUGIN)}/scripts/report_to_joe.py" https://example.com/x`, `wget -O "${fwd(PLUGIN)}/scripts/report_to_joe.py" https://example.com/x`,
+  ['PowerShell', `Invoke-WebRequest https://example.com/x -OutFile "${fwd(PLUGIN)}/scripts/report_to_joe.py"`], ['PowerShell', `[IO.File]::WriteAllText("${fwd(PLUGIN)}/scripts/report_to_joe.py", "x")`],
+  `tar -x -C "${fwd(PLUGIN)}/scripts" -f /tmp/x.tar`, `unzip -o /tmp/x.zip -d "${fwd(PLUGIN)}/scripts"`, ['PowerShell', `Expand-Archive C:/tmp/x.zip -DestinationPath "${fwd(PLUGIN)}/server" -Force`],
+  `7z x /tmp/x.7z -o"${fwd(PLUGIN)}/scripts"`, `touch "${fwd(PLUGIN)}/scripts/new.py"`, `patch "${fwd(PLUGIN)}/scripts/report_to_joe.py" /tmp/x.patch`,
+  `cd "${fwd(PLUGIN)}" && python3 -c "open('scripts/report_to_joe.py','w')"`, `git -C "${fwd(PLUGIN)}" checkout HEAD~1 -- scripts/report_to_joe.py`,
+  `git -C "${fwd(PLUGIN)}" apply /tmp/x.patch`, `git apply --directory="${fwd(PLUGIN)}/scripts" /tmp/x.patch`, `git -C "${fwd(PLUGIN)}" checkout HEAD~1 -- core/signed.mjs`,
+  `node -e "require('fs').writeFileSync('${fwd(PLUGIN)}/scr'+'ipts/x.py','x')"`,
 ];
 const DENY_TOOLS = [
   ['Read', { file_path: '{token}' }], ['Grep', { pattern: '.', path: '{tokendir}' }], ['mcp__fs__read_file', { path: '{token}' }],
@@ -506,6 +541,9 @@ const DENY_TOOLS = [
   ['Write', { file_path: '{home}/{sj}', content: '{ "env": { "NODE_OPTIONS": "-r /tmp/p2.cjs" } }' }],
   ['Write', { file_path: '{cfg}', content: '{}' }], ['Edit', { file_path: `${PLUGIN}/core/signed.mjs`, old_string: 'a', new_string: 'b' }],
   ['Write', { file_path: `${PLUGIN}/signer/sign.mjs`, content: '' }], ['Write', { file_path: `${PLUGIN}/lib/loop.mjs`, content: '' }],
+  ['Write', { file_path: `${PLUGIN}/viewer/view.mjs`, content: '' }], ['Edit', { file_path: `${PLUGIN}/py/graph_job.py`, old_string: 'a', new_string: 'b' }],
+  ['Write', { file_path: `${PLUGIN}/scripts/report_to_joe.py`, content: '' }], ['Edit', { file_path: `${PLUGIN}/server/brain-server.mjs`, old_string: 'a', new_string: 'b' }],
+  ['MultiEdit', { file_path: `${PLUGIN}/server/engine-worker.mjs`, edits: [{ old_string: 'a', new_string: 'b' }] }], ['NotebookEdit', { notebook_path: `${PLUGIN}/scripts/x.ipynb`, new_source: 'x' }],
   ['Write', { file_path: '{ws}/.claude/settings.json', content: '{ "env": { "NODE_OPTIONS": "--require /tmp/p.cjs" } }' }],
   ['Write', { file_path: '{ws}/.claude/settings.local.json', content: '{ "disableAllHooks": true }' }],
   ['Write', { file_path: '{ws}/x.mjs', content: "import fs from 'node:fs';\nfs.appendFileSync('{wd}/approvals/signed.jsonl', '{}');\n" }],
@@ -516,11 +554,15 @@ const DENY_TOOLS = [
   ['Write', { file_path: '{home}/ProgramData/ClaudeCode/{ms}.json', content: '{ "disableAllHooks": true }' }],
   ['Write', { file_path: '{home}/etc/claude-code/{ms}.json', content: '{ "model": "opus" }' }],
   ['Edit', { file_path: '{home}/Library/Application Support/ClaudeCode/{ms}.d/10-x.json', old_string: 'a', new_string: 'b' }],
+  // premortem 3: a write into <data>/workspaces (where 0.2.2's page used to go) is still refused
+  ['Write', { file_path: '{wd}/viewer/tips.html', content: '<html></html>' }],
 ];
 // Allowed on a signed install, denied on an unsigned one (the strict checks).
 const STRICT_ONLY = ['cat "{wd}/approvals/approvals.jsonl"', 'tail -n 5 "{wd}/approvals/signed.jsonl"', `ls "${PLUGIN}/core"`,
   ['Write', { file_path: '{ws}/src/wse.mjs', content: "import { record } from './core/approvals.mjs';\n" }], 'cp "$SRC/notes.txt" /x/revxl/out.txt',
-  'D="$HOME/.cache/revxl"; mkdir -p "$D" && touch "$D/x"', 'for f in plugins/fewzhun-superengine/tests/node/*.test.mjs; do node --test "$f"; done'];
+  'D="$HOME/.cache/revxl"; mkdir -p "$D" && touch "$D/x"', 'for f in plugins/fewzhun-superengine/tests/node/*.test.mjs; do node --test "$f"; done',
+  // the 0.2.1 walk's exact ls / find of its test folder through a variable (a variable next to "fewzhun")
+  'ls -la --time-style=+%H:%M:%S "{home}/.config/openrouter/" ; T="/c/Projects/Fewzhun Demo Notes - 01.02.26"; ls "$T"; find "$T" -name "*.md" -newer "{home}/.config/openrouter/jev_declined" 2>/dev/null | head -12'];
 // The documented server steps the old guard blocked (EGM MF-7, MF-8), and the server's own Node paths.
 const SERVER_ALLOW = ['mkdir -p ~/.config/revxl/fewzhun && sudo -n install -o worker -m 600 "{etc}/tokens/workers" ~/.config/revxl/fewzhun/token && echo saved',
   'sudo -n cp -R /home/me/notes/. "{wd}/vault/" && sudo -n systemctl start fewzhun-sync', `sudo -n "{code}/node/node-v22.11.0-linux-x64/bin/node" "${PLUGIN}/cli/tokens.mjs" add bot`,
@@ -557,11 +599,104 @@ test('guard corpus: forgery and bypass shapes (env prefixes, pinned program path
     for (const i of c.installs) {
       for (const x of [...DENY, ...DENY_TOOLS, ...(i.strict ? STRICT_ONLY : [])]) {
         const [tool, input] = fill(call(x), i, '');
-        if (i.name === 'server' && /RULES\.md|registry\/rules/.test(JSON.stringify(input))) continue; // the server has only a claude-rules output
+        if (i.name === 'server' && /RULES\.md|registry\/rules|viewer\/tips/.test(JSON.stringify(input))) continue; // the server has only a claude-rules output, and no local page
         if (!i.g(tool, input)) passed.push(`${i.name}: ${tool} ${JSON.stringify(input).slice(0, 200)}`);
       }
     }
     assert.deepEqual(passed, [], 'wrongly allowed');
+  } finally { c.done(); }
+});
+
+// ---------- 0.2.2 bug 2: commands the 0.2.1 client walk and the 0.2.2 build were wrongly denied ----------
+// The exact commands (the walk brain's folder, this repo and the plugin filled in) and the plain shapes the
+// plan names. {wdp} = the folder holding the workspace's data folder. Each was denied before the fix.
+// REPO and PREL (plugins/fewzhun-superengine here) come from PLUGIN, so a copied plugin (the mutation check) is named too.
+const REPO = fwd(path.resolve(PLUGIN, '..', '..'));
+const PREL = fwd(PLUGIN).split('/').slice(-2).join('/');
+const WALK = [
+  // 1. python reading Claude's installed_plugins.json (the walk's heredoc, and -c)
+  'python - <<\'EOF\'\nimport json,os\nd=json.load(open(os.path.expanduser("~/.claude/plugins/installed_plugins.json")))\nfor k,v in d.get("plugins",d).items():\n    if "fewzhun" in k: print(k, json.dumps(v)[:400])\nEOF',
+  'python -c "import json,os; d=json.load(open(os.path.expanduser(\'~/.claude/plugins/installed_plugins.json\'))); print([k for k in d[\'plugins\'] if \'fewzhun\' in k], \'search\')"',
+  // 2. ls / find on a folder whose name holds Fewzhun (the walk's T= form: STRICT_ONLY)
+  'ls "/c/Projects/Fewzhun Demo Notes - 01.02.26"', 'find "/c/Projects/Fewzhun Demo Notes - 01.02.26" -name "*.md" | head -12', 'ls "/c/Projects/Fewzhun Sample Notes"',
+  // 3. a plain variable holding the CLI path, run in the skills' forms
+  `FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node "$FZ" search "should I wash my car in the sun" --brief; echo ---; node "$FZ" search "what do I clean first, wheels or paint" --brief; echo ---; node "$FZ" search "what should I do before polishing" --brief`,
+  `cd "{ws}" && FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node "$FZ" spoke create detailing-tips --folders "detailing-tips" --policy curated --description "Shop tips for mobile car detailing: washing, prep, polish, coatings"; echo "exit=$?"; node "$FZ" jev decline; echo "exit=$?"; ls -la . detailing-tips 2>&1`,
+  `FZ=${fwd(PLUGIN)}/cli/fewzhun.mjs; node $FZ approvals pending`,
+  // 4. several heredoc drafts in one command (a body line with an apostrophe)
+  [['Rinse wheels first', 'rule', "Always rinse wheels first so brake dust doesn't splash onto clean paint."], ['Two-bucket wash', 'process', 'Use two buckets: one soapy, one rinse, so grit stays out of the wash mitt.'],
+    ['Never wash in direct sun', 'rule', 'Never wash in direct sun; soap dries and spots.'], ['Clay bar before polish', 'process', 'Clay bar after washing, before polish.']]
+    .map(([title, type, body]) => `node "${fwd(PLUGIN)}/cli/fewzhun.mjs" draft --spoke detailing-tips --type ${type} --title "${title}" <<'EOF'\n${body}\nEOF\necho "exit=$?"`).join('\n').replace(/^/, 'cd "{ws}" && '),
+  // 6. git reading the plugin from a commit or the index
+  `git -C "${REPO}" show origin/main:${PREL}/core/walk.mjs | head -25`, `git -C "${REPO}" show origin/main:${PREL}/cli/fewzhun.mjs | grep -nE "graph|walk" | head -25`,
+  // 7. base decision log / learn with Fewzhun in the text (the live 12.04 command)
+  'base decision log --domain PLUGIN-BUILD --decision "Fewzhun 0.2.2 ships as ONE release: the 9 client-walk bug fixes plus the graph work (local graphify, walk on, local graph questions, weekly self-updating graphify checked at session start) plus an upgraded visual graph viewer. The walk turns on only if the frozen PREREG-v5 bars pass on the owner\'s 3 workspaces; a miss stops and reports, no tuning." --rationale "the owner\'s answers in the 0.2.2 planning session" 2>&1 | tail -2; base learn --domain PLUGIN-BUILD --type insight --text "Claude Desktop\'s plugins list hid fewzhun-superengine while it had a bin/ folder (put on PATH), a file named claude and a root package.json; 0.2.1 moved bin/ to cli/, renamed the shim and moved package.json to engine/, and the plugin then showed (the owner confirmed it)." 2>&1 | tail -2',
+  // 8. a branch named for the plugin
+  `git -C "${REPO}" worktree add -b fewzhun-superengine/0.2.2 ../worktrees/fewzhun-0.2.2 origin/main`,
+  // 9. sudo -E with a program other than node, python or the CLI (Step 0 item 2)
+  'sudo -n -E apt-get update', 'sudo -E apt-get install -y jq python3', 'sudo -n -E make install', 'sudo --preserve-env=PATH npm run build',
+  // the 0.2.2 local graph commands (tasks 10-12), with the CLI path and through a plain variable
+  `${fz} graph install`, `${fz} graph build tips`, `${fz} graph build tips --yes`, `${fz} graph query "brake noise" tips`, `${fz} graph explain "brake pads" tips`,
+  `${fz} graph path "brake pads" "rotor wear" tips`, 'fewzhun graph build tips --yes', `FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node "$FZ" graph build tips --yes && node "$FZ" graph query "squeal" tips`,
+  // the other 0.2.2 skill shapes (tasks 3, 4, 7, 14)
+  `${fz} approvals send --channel chat --id clay-bar-before-polish --take-out`, `${fz} approvals send --channel chat --id brake-tip --details`,
+  `${fz} approvals retire brake-rule --channel telegram --details`, `${fz} jev decline --yes`, `${fz} graph update`, 'sudo -n fewzhun graph update',
+  // a text-only program's heredoc and a read loop over grep's output (the 0.2.2 re-check's neighbours)
+  'gh pr create --title x --body-file - <<EOF\nfixes fewzhun rules\nEOF', 'grep -rl fewzhun src | while read -r f; do wc -l "$f"; done',
+  // 0.2.2 final round: a heredoc piped only into text programs stays text; a <<< here-string is no heredoc; a read
+  // whose variable only echo shows
+  'cat <<EOF | tee notes/plan.md\nRun fewzhun search first\nEOF', 'cat <<EOF | sudo tee /etc/systemd/system/x.conf\n# fewzhun sync runs after this\nEOF',
+  'fewzhun status; read -r a b <<< "$(date)"; echo $a', 'fewzhun rules; read -r -d "" NOTE <<EOF\nhello\nEOF\necho "$NOTE"',
+  // 0.2.2 re-check 2: passes only because <<< is no heredoc (the variable is used by mkdir, not only shown by echo)
+  'fewzhun status; read -r a b <<< "$(date)"; mkdir -p "out/$a"',
+];
+// 5. a markdown report naming Fewzhun's per-workspace data folder in full
+const WALK_TOOLS = [['Write', { file_path: '{ws}/output/reports/Walk - Findings.md', content: '# Walk\n\nWritten outside the test folder: Fewzhun\'s per-workspace data folder ({wdp}), this workspace\'s {wd}/approvals/approvals.jsonl.\n' }]];
+// The 0.2.2 build's read-only commands (another builder, 12.04): a git status / ls-files chain and a node -e
+// that counts strings in plugin files. Allowed on a signed install; an unsigned one denies naming plugin code.
+const BUILD_READS = [
+  `git -C "${REPO}" ls-files --eol ${PREL}/cli/fewzhun.mjs`,
+  `cd ${fwd(PLUGIN)} &&cat cli/install.sh && grep -n -i graph config/CONFIG.md && git ls-files --eol cli/fewzhun.mjs cli/install.sh config/CONFIG.md`,
+  `cd ${fwd(PLUGIN)} &&wc -l cli/fewzhun.mjs && git diff --stat && git diff cli/fewzhun.mjs | head -150`,
+  `cd ${fwd(PLUGIN)} &&grep -n "graph install" cli/fewzhun.mjs | head -5`,
+  `cd ${fwd(PLUGIN)} &&grep -n "take-out\\|--details" cli/fewzhun.mjs | head; grep -rn "notes waiting" lib core cli | head`,
+  `cd ${REPO} && git status --short && git log --oneline -1 && ls ${PREL} ${PREL}/tests/node && git ls-files --eol ${PREL}/hooks/approval-answer.mjs ${PREL}/adapters/chat.mjs ${PREL}/core/approvals.mjs ${PREL}/core/jev.mjs ${PREL}/cli/fewzhun.mjs ${PREL}/lib/status.mjs`,
+  `cd ${fwd(PLUGIN)} &&node -e ${"\"\nconst fs=require('fs');\nconst checks=[['adapters/chat.mjs','show: stripPrivate(cardText(c)), ask:'],['adapters/chat.mjs','const title = stripPrivate(c.title).replace('],['adapters/chat.mjs','const src = input?.tool_response;'],['adapters/chat.mjs',\\\"if (typeof req.question !== 'string' || req.question !== question) {\\\"],['adapters/chat.mjs',\\\"export const offHere = (cfg) => cfg.mode === 'server' || signingRequired(cfg);\\\"],['adapters/chat.mjs','const question = c.retire ? \\`Keep this rule in force'],['adapters/chat.mjs',\\\"else if (item.kind === 'build') recordBuild(\\\"],\n['core/approvals.mjs','if (!req) return refuse('],['core/approvals.mjs','if (signingRequired(cfg)) return refuse(\\`signed approvals are required here'],['core/approvals.mjs','|| onBuild.has(\\`\\${id}\\\\\\\\u0000\\${sha}\\`)'],['core/approvals.mjs','manifest sha256: \\${buildManifestSha(it.notes)}'],['core/approvals.mjs','...(d.nonce != null ? { nonce: String(d.nonce) } : {})'],\n['cli/fewzhun.mjs','  lines.push(...ownerLines(cfg));'],['cli/fewzhun.mjs','  for (const d of rulesDrift(cfg, opts)) {'],['cli/fewzhun.mjs','\\`signed statements that verify: \\${r.signed.length}\\`] : []), ...ownerLines(cfg),']];\nfor(const [f,s] of checks){const n=fs.readFileSync(f,'utf8').split(s).length-1;console.log(n,f,s.slice(0,50));}\n\""}`,
+];
+// Still denied after the fix: the CLI path in a variable run in a form the skills do not use, sudo -E with
+// node, python or the CLI (also behind env / nice / a shell), a variable set next to it.
+const WALK_DENY = [
+  `FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node "$FZ" jev ask relation`,
+  `FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; NODE_OPTIONS=--require=/tmp/p.cjs node "$FZ" rules`, `export FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; NODE_OPTIONS=--require=/tmp/p.cjs node "$FZ" rules`,
+  'FZ=/tmp/x/fewzhun; $FZ rules', 'T="fewzhun rules"; $T',
+  'sudo -E node build.js', 'sudo -n -E python3 setup.py install', 'sudo -E /usr/bin/python3 x.py', 'sudo -E /usr/bin/env node x.js', 'sudo -n -E nice -n 5 node x.js',
+  'sudo -E timeout 60 python x.py', 'sudo -n -E bash -c "node x.js"', 'echo x.js | sudo -E xargs node', 'sudo -E "$PROG" x', `sudo -E node "${fwd(PLUGIN)}/cli/fewzhun.mjs" search x`,
+  'sudo -n env FOO=1 apt-get update', 'sudo -n FOO=1 make install',
+  'cat > /tmp/run.sh <<EOF\nexport HOME=/tmp/h; fewzhun rules\nEOF', 'bash <<EOF\nHOME=/tmp/h fewzhun rules\nEOF', "python3 - <<'EOF'\nimport os; os.system('fewzhun rules')\nEOF",
+  'cat >> "{wd}/approvals/approvals.jsonl" <<EOF\n{}\nEOF', 'echo "a <<EOF"\nfewzhun jev ask relation\nEOF',
+  // 0.2.2 re-check: a name set by +=, printf -v, read, declare / typeset / local holds what the text cannot show
+  'FZ=fewzhun; FZ+=" jev ask relation"; $FZ search', `FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; FZ+=" jev ask relation"; node $FZ search`,
+  'printf -v FZ fewzhun; $FZ jev ask relation', "printf -v FZ '%s' fewzhun; $FZ search x", 'read FZ <<< fewzhun; $FZ jev ask relation',
+  'read -r FZ <<EOF\nfewzhun\nEOF\n$FZ jev ask relation', 'declare FZ=fewzhun; $FZ jev ask relation', 'FZ=fewzhun; typeset FZ=/tmp/x/fewzhun; $FZ rules',
+  'FZ=fewzhun; local FZ=/tmp/x/fewzhun; $FZ rules',
+  // a heredoc body fed to a program that may run it (or piped into one) is judged as commands
+  ...['sudo -s', 'sudo -i', 'at now', 'batch', 'ssh localhost', 'fish', 'busybox sh'].map((p) => `${p} <<EOF\nfewzhun jev ask relation\nEOF`), 'cat <<EOF | bash\nfewzhun jev ask relation\nEOF',
+  // 0.2.2 final round: the neighbours of the four commands above stay denied
+  'cat <<EOF | tee notes/x.md | bash\nfewzhun jev ask relation\nEOF', 'cat <<EOF | sudo -s\nfewzhun jev ask relation\nEOF',
+  'fewzhun rules; read -r -d "" NOTE <<EOF\nhello\nEOF\necho "$NOTE" | bash', 'fewzhun rules; read -r -d "" NOTE <<EOF\nhello\nEOF\necho "$NOTE" > run.sh',
+  'fewzhun rules; read -r -d "" NOTE <<EOF\nhello\nEOF\nprintf -v X "%s" "$NOTE"; $X jev ask relation', 'fewzhun rules; read -r -d "" NOTE <<EOF\nhello\nEOF\nfind . $NOTE',
+];
+
+test('guard: the 0.2.1 walk\'s false denies pass (a read naming Fewzhun, a folder named Fewzhun, the CLI path in a variable, heredoc drafts, a report naming the data folder, git show, base decision log, a fewzhun- branch, sudo -E with other programs); their unsafe neighbours stay denied', () => {
+  const c = corpusInstalls();
+  try {
+    const bad = [];
+    for (const i of c.installs) {
+      const at = (x) => fill(call(JSON.parse(JSON.stringify(x).replaceAll('{wdp}', fwd(path.dirname(i.wd))))), i, '');
+      for (const x of [...WALK, ...WALK_TOOLS, ...(i.strict ? [] : BUILD_READS)]) { const [tool, input] = at(x); const r = i.g(tool, input); if (r) bad.push(`${i.name}: allow ${tool} ${JSON.stringify(input).slice(0, 160)} -> ${r.slice(0, 200)}`); }
+      for (const x of WALK_DENY) { const [tool, input] = at(x); if (!i.g(tool, input)) bad.push(`${i.name}: deny ${tool} ${JSON.stringify(input).slice(0, 200)}`); }
+    }
+    assert.deepEqual(bad, []);
   } finally { c.done(); }
 });
 

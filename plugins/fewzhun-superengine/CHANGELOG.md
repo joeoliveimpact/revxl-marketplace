@@ -2,6 +2,113 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.2.2 - 2026-12-08
+
+### Added
+- **A graph on your own computer.** `fewzhun graph install` puts graphify (pinned 0.9.112) in its own folder inside
+  Fewzhun's data folder, and `fewzhun graph build <spoke>` shows the price first, then builds the spoke's graph from
+  its shown notes the same way a server does. The build-spoke and import skills offer the graph right after a build.
+  `graph query`, `graph path` and `graph explain` answer from that graph with no server.
+- **graphify keeps itself current, within what was tested.** Once a week at session start (a timer on a server),
+  Fewzhun looks for a newer graphify and tests it on 5 built-in sample notes. It switches only to a version on the
+  plugin's tested list (`config/graphify-versions.json`, 0.9.112 now) whose test passes, keeping the old one to fall
+  back to; a newer version not on the list is tried and reported, never used. graphify's dependencies install at the
+  tested versions (`config/graphify-constraints.txt`). A failed test or install, and every trial, sends a short report
+  on its own (the versions, the step and the error line, never a note), when this install has the reporting key. A
+  week with nothing newer costs nothing. With no claude command line here the check does not run. On a server its
+  unit may write only `<code_root>/graphify` and the claude login's home.
+- **The graph page (the Living galaxy).** `fewzhun graph view` makes one offline page of the brain: a 3D map with three
+  layouts (Deck, Rails and Dock), note names shown for all, on hover only or not at all, a glow on the pointed-at note, and
+  Space held down to pan (on a focused button, link, checkbox or summary, Space presses it as usual). Names near the
+  screen's edge, as on a phone, move back inside instead of being cut off. Search lights up the hits and the related
+  notes, each with its reason. Click a note to read
+  it, in full if you like, with its status and what it replaces, and follow its links. Home goes back to the whole map,
+  and Back and Forward step through the notes you read. Filters for spoke, type, status and tag, and the path between
+  two notes. Light or dark, a phone layout, and a flat 2D map where 3D can't draw, switched to by itself if the 3D map
+  fails after it starts. The page is saved in `<data>/viewer/` (outside the folder the guard protects, so Claude can
+  show it in the Browser pane), `graph view --open` opens it in the browser, and nothing uploads it. On a server, the
+  private web page shows the same map.
+- **Spokes on the graph page.** Show the whole hub, one spoke or any combination, with bridge lines between spokes
+  that share an idea.
+- **Other plugins can find Fewzhun (`cli.json`).** Every session start, set up or not, writes `cli.json` in Fewzhun's
+  data folder with this install's command-line path, its version and the time, so workspace-superengine finds Fewzhun
+  and knows which of its parts are there. It is written whole or not at all, says nothing and never blocks a session.
+- **Tests that lock workspace-superengine's commands:** search, `approvals pending --json`, `check --json`, a draft
+  whose text comes by a pipe or a heredoc with `--source wsse:<id>@<date>`, and `draft --build --plan`, with and
+  without signed approvals, and from a new plugin folder after an update.
+- **Setup answers to "set up the Fewzhun system" and "set up Fewzhun on my vault".**
+- **`check` lists failure reports saved on this computer and not sent** (no reporting key here, or the relay was down).
+
+### Fixed
+- **The nine problems a client walk-through found.**
+  - An approval answered in a session outside the brain folder now records in the brain that asked, and an answer
+    that records nothing always says why.
+  - The guard no longer blocks harmless commands that only mention Fewzhun: reading a file, listing a folder named
+    Fewzhun, the command-line path kept in a variable, several drafts in one heredoc, a report written to a file.
+  - Turning Jev off first says that it turns Jev off for every plugin on this computer, and records only on a yes.
+  - Sending one note that sits in a build says which build it is in, and offers to take it out to decide it alone.
+  - `check` counts the notes waiting inside builds ("5 notes waiting, 3 of them in 1 build").
+  - Search no longer matches a note that shares no word with the question.
+  - Approval cards show the title, spoke, note text and what it replaces; the note's header fields show only with
+    `--details`. `check` hides ids and raw data unless `--details`, and says "not signed" is normal on a computer.
+  - Prices in the skills are written in words, so a dollar sign before a number is no longer read as a skill
+    argument, and only the final price is shown. A repo check now flags one.
+  - The failure report carries this version, and a test fails if a skill's version flag and plugin.json differ.
+- **Search for a question about several things.** "moss watering, starter feeding, chain lube" found nothing: the
+  meaning score is one score for the whole question, so every note fell below the floor. A note that shares two of
+  the question's words is now kept below the floor; one shared word still needs the floor.
+- **`graph view --out` writes only an `.html` file outside Fewzhun's own files** (the config, a rule output,
+  `<data>/workspaces`); any other target is refused.
+- **`findstr` is a plain read for the guard,** like `grep`, `cat` and `Get-Content`: it may name the command-line file.
+  `findstr /s` over a folder holding a token file is still blocked.
+- **Long note paths on Windows.** A note whose copy would pass Windows' 260-character path limit no longer fails the
+  whole graph build: it is staged under a short name and keeps its real path in the graph. A note that still can't be
+  read is left out and named.
+- **No time limit on a graph build on your computer.** It runs as long as graphify keeps reading notes. If it reads
+  nothing new for 20 minutes (longer than the 15-minute cap on one model call) it is stopped and quietly run again from where it stopped, as many times as chosen at
+  setup (2 if skipped), then Claude asks whether to keep waiting, try again or stop. A server keeps its time limit.
+- **Plain business questions go through the brain.** The fewzhun-use skill now starts on any question about the
+  business ("what do we charge for a custom cake?"), before Claude opens a note file itself, so a draft in the
+  folders is never quoted as if it were approved.
+- **A session in a Fewzhun workspace knows it has a brain.** The skill alone did not make Claude search: "how much
+  is a dozen cupcakes?" got a general answer with no search. Session start now tells Claude, in a workspace with a
+  local Fewzhun install, to answer questions about the business through the fewzhun-use skill from approved notes,
+  citing them, and to say so when no approved note matches (spoke names and descriptions only, never note text).
+
+### Changed
+- **The guard.** Besides the false blocks fixed above, the viewer and Python code folders are now protected like the
+  rest of the plugin's code, and so are the plugin's `scripts/` and `server/` folders: a command that names a file in
+  them is blocked unless it only reads it, copies it out, or is the failure report the skills run. `git -C <folder>`
+  reads its paths from that folder, so `git -C <plugin> checkout ... -- core/...` is blocked too, and so is `git apply`
+  in the plugin's folder. `sudo -E` is blocked only when it runs node, Python or Fewzhun's command line, no longer for
+  every program.
+- **The related-notes walk was measured and stays off.** A fixed test on three workspaces found no gain: the walk found
+  no more answers than search alone. `search.walk` stays `false`.
+- **A graph on a computer with only Claude Desktop.** The build uses `claude` on PATH, else Claude Desktop's own
+  (`CLAUDE_CODE_EXECPATH`). With neither, the graph is neither offered nor priced, and the skills say plainly that the
+  graph can't be made on this computer yet; everything else works.
+- **The graph estimate gives the time** (about 2.5 minutes a model call) and, over 20 calls, warns that a big build uses
+  a meaningful share of the plan's usage window and runs for hours, offering to build it later or overnight.
+- **Python on Windows.** The graph's `claude.cmd` shim switches cmd.exe to UTF-8 first, so a path with non-English
+  letters works; the Microsoft Store's `python` is skipped, and Python 3.11 to 3.13 is preferred over 3.14.
+- **The guard** also blocks the plugin's own code piped into an interpreter (`cat <plugin>/cli/fewzhun.mjs | node`, and
+  `bun`, `deno`, `nodejs`, `py`, `pypy` or any `python3.x`) and xargs or parallel running one on it, on every install,
+  following a `cd`, `pushd` or `Set-Location` before the pipe.
+- **The skills' failure report** says how a report reaches Joe: through his report relay when this install has the
+  reporting key, otherwise kept at the printed path.
+
+### Known limits
+- **The guard's `echo` and `printf` allowance is a weaker layer.** Text bash expands while echoing (`${X@P}`, a `$(...)`
+  inside echo's words) is judged less strictly than a command. No working way past it to Fewzhun's command line was
+  found.
+- **`|&` pipes and `>(...)` process substitution** are not judged as running a program.
+- **A program built while the command runs** (`read a <<< "$(...)"; $a`) is not seen.
+- **`py` from inside the plugin's own folder is blocked:** there `py` reads as the plugin's `py/` code folder. `python`
+  works there, and `py` works from any other folder.
+- **graphify's tested versions on Python 3.11.** networkx 3.7 and numpy 2.5 need Python 3.12 or later, so a Python 3.11
+  (Debian 12's) installs networkx 3.6.1 and numpy 2.4.6, the newest that support it; the graph was tested on 3.13.
+  A Linux server with glibc older than 2.28 finds no ready-made numpy or RapidFuzz and builds them from source.
+
 ## 0.2.1 - 2026-12-04
 
 ### Fixed

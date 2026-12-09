@@ -922,9 +922,9 @@ test('cli with signing required: chat and pane are refused, check and verify pri
     assert.equal(v.status, 1, v.stdout + v.stderr);
     assert.match(v.stdout, /signed approvals required for install shop; keys: k1 \([0-9a-f]{16}\)/);
     assert.match(v.stdout, /not in force: a-tip \(telegram, approve by Owner, .*\): signed approvals are required/);
-    const c = cli('check');
+    const c = cli('check', '--details');
     assert.match(c.stdout, /approvals: signed only \(install shop; 1 public key\(s\): [0-9a-f]{16}\)/);
-    assert.match(c.stdout, /approvals: 1 waiting/);
+    assert.match(c.stdout, /approvals: 1 note waiting/);
     for (const out of [v.stdout, c.stdout]) {
       assert.ok(out.includes(`owner settings sha256: ${viewSha}\n`), 'the owner view sha');
       assert.ok(out.includes(`owner settings: ${view}\n`), 'the owner view: who may approve and what is trusted');

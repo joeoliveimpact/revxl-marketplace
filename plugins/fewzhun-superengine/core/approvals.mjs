@@ -29,7 +29,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { CHANNELS } from './config.mjs';
-import { workDir } from './engine.mjs';
+import { dataDir, workDir } from './engine.mjs';
 import { isValidId } from './ids.mjs';
 import { inFolders, listNotes, normalize, parseNote, writeFileAtomic } from './notes.mjs';
 import { folderFor } from './schema.mjs';
@@ -126,9 +126,25 @@ const requestFile = (p, nonce) => path.join(p.requests, `${nonce}.json`);
 export function openRequest(cfg, card, channel, { nonce = newNonce(), extra = {} } = {}, opts = {}) {
   if (!NONCE_RX.test(nonce)) throw new Error('bad nonce');
   if (!isValidId(card.id) || !SHA_RX.test(String(card.sha))) throw new Error('a request needs the note id and its sha');
-  const req = { nonce, channel, id: card.id, sha: card.sha, spoke: card.spoke, title: card.title ?? card.id, created: new Date().toISOString(), shadow: card.shadow || [], ...extra };
+  const req = { nonce, channel, id: card.id, sha: card.sha, spoke: card.spoke, title: card.title ?? card.id, created: new Date().toISOString(), shadow: card.shadow || [],
+    ...(cfg.mode === 'local' ? { workspace: cfg.workspace } : {}), ...extra };
   writeFileAtomic(requestFile(approvalPaths(cfg, opts), nonce), `${JSON.stringify(req)}\n`);
   return req;
+}
+// The local workspace whose open request has this nonce, looked for in every workspace folder under this
+// user's data folder (a local request names its workspace), so an answer given in a session outside the
+// brain folder still reaches the install that asked. -> { workspace, dir } or null.
+export function requestWorkspace(nonce, opts = {}) {
+  if (!NONCE_RX.test(String(nonce ?? ''))) return null;
+  let root; let dirs = [];
+  try { root = path.join(dataDir(opts), 'workspaces'); dirs = fs.readdirSync(root); } catch { return null; }
+  for (const d of dirs) {
+    try {
+      const req = JSON.parse(fs.readFileSync(path.join(root, d, 'approvals', 'pending', `${nonce}.json`), 'utf8'));
+      if (typeof req.workspace === 'string' && req.workspace) return { workspace: req.workspace, dir: path.join(root, d) };
+    } catch { /* not this workspace's */ }
+  }
+  return null;
 }
 export function readRequest(cfg, nonce, opts = {}) {
   if (!NONCE_RX.test(String(nonce ?? ''))) return null;
@@ -468,6 +484,20 @@ export function ownerItems(cfg, opts = {}) {
 }
 export const closeOwnerItem = (cfg, row, opts = {}) => withLock(approvalPaths(cfg, opts).closed, () => appendRow(approvalPaths(cfg, opts).closed, { ...row, at: new Date().toISOString() }));
 export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).closed);
+// Takes a note out of the open build it is on, so it can be decided alone: the build is stored again
+// without it (a new version, so an answer to the old build question records nothing; emptied, it is
+// closed) and the note waits to be asked one by one. Not on a signed install, where the signer decides a
+// build. -> the build's id, or null when the note is on no open build.
+export function takeOutOfBuild(cfg, id, opts = {}) {
+  if (signingRequired(cfg)) throw new Error('a build on a signed install is decided at the signer; a note cannot be taken out of it here');
+  const it = ownerItems(cfg, opts).find((x) => x.kind === 'build' && x.notes.some((n) => n.id === id));
+  if (!it) return null;
+  const { text, sha, ...stored } = it;
+  const notes = stored.notes.filter((n) => n.id !== id);
+  writeFileAtomic(path.join(approvalPaths(cfg, opts).owner, `${it.id}.json`), `${JSON.stringify({ ...stored, notes, sample: stored.sample.filter((s) => s.id !== id) })}\n`);
+  if (!notes.length) closeOwnerItem(cfg, { id: it.id, emptied: true }, opts);
+  return it.id;
+}
 
 // Rows that decided something without naming who: this log's own, the 0.1.0 server harvest's
 // approvals and taps files, and a Telegram bridge's taps file. -> [{ source, line, id, decision, by, at, reason }].
@@ -515,6 +545,12 @@ export async function buildCard(cfg, draft, { searcher, jev = {} } = {}) {
   return card;
 }
 
-// The card as plain text: what a person reads before deciding.
-export const cardText = (card) => [`${card.title}`, `spoke ${card.spoke} | id ${card.id} | version ${card.sha.slice(0, 12)}`, '', card.text.replace(/\s+$/, ''),
+// The card as plain text: what a person reads before deciding. card.plain (the chat's card unless
+// --details): the title, spoke, note text and what it replaces; else the whole note, frontmatter too.
+export const cardText = (card) => {
+  const { fm, body } = parseNote(card.text);
+  const sup = String(fm.supersedes ?? '').trim();
+  return [...(card.plain ? [`${card.title}`, `spoke ${card.spoke}`, '', body.trim(), '', `Replaces: ${/^(|null|~)$/i.test(sup) ? 'nothing, it is a new note' : sup}`]
+    : [`${card.title}`, `spoke ${card.spoke} | id ${card.id} | version ${card.sha.slice(0, 12)}`, '', card.text.replace(/\s+$/, '')]),
   ...(card.closest ? ['', `Closest existing note: ${card.closest.title} (${card.closest.id})`] : []), ...(card.suggestion ? ['', card.suggestion] : [])].join('\n');
+};

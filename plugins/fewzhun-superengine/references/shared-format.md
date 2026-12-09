@@ -2,7 +2,7 @@
 
 The shapes `core/` reads and writes: the format contract for anything that reads or writes Fewzhun's notes, approvals, rule files or logs. Fewzhun is its own plugin; workspace-superengine's skills call Fewzhun (its command line) when it is installed, and never carry a copy of `core/`.
 
-core sha256: `f15df4752f9dfa90fe6273042e481674e1764fe58a5a0a722f36fd8e4f90b48b`
+core sha256: `110e24ace04a354c808fdfbf36204944078a6213708be16b78a25c2c0ae99ee1`
 
 `node scripts/core-sha.mjs` computes it: every file under `core/`, sorted by its posix path, hashed as `path NUL content NUL`, with CRLF turned into LF first. `--write` puts the value above; `--check` (and a test) fails when `core/` changed and this line did not, so a change to the code behind these shapes always shows here.
 
@@ -33,7 +33,7 @@ Frontmatter, one `key: value` per line. A value that could be misread is JSON-qu
 
 ## Show rule, per spoke
 
-A spoke's `policy` is set in config. With none, a spoke whose folders are all daily or summary folders is `log`; any other is `curated`.
+A spoke's `policy` is set in config. With none, a spoke whose folders are all daily or summary folders is `log`; on a local install with no rule outputs, so is a spoke with a folder that is not a type folder; any other is `curated` (`core/config.mjs` `defaultPolicy`).
 
 | the note | curated shows it | log shows it |
 |---|---|---|
@@ -86,7 +86,7 @@ In `references/build-and-content.md`.
 
 ## Search floor
 
-A hit whose meaning score (the engine's semantic cosine, `scores.semantic`) is below config `search.floor` is dropped; a hit with no meaning score (keyword or title only) is kept. Default `0.82`, calibrated 2026-12-01 on the pinned engine's local model: 8 shop notes, 8 on-topic questions (right note's score 0.832 to 0.924) and 8 unrelated ones (best score 0.680 to 0.814), each also with two rephrasings searched together (on-topic 0.832 to 0.922, unrelated at most 0.802); 0.82 sits in the gap. Several queries in one search go to the engine together, which merges them by reciprocal rank.
+A hit with a meaning score (the engine's semantic cosine, `scores.semantic`) is kept only when it shares a word stem with the question or its rephrasings (in its title, body, tags or aliases; two words share a stem when they share their first 4 letters, a 3-letter word starts the other, a 2-letter word is equal) and either reaches config `search.floor` or shares two of the question's words; a hit with no meaning score (keyword or title only) is kept, and `null` turns both checks off. Default `0.82`, calibrated 2026-12-01 on the pinned engine's local model: 8 shop notes, 8 on-topic questions (right note's score 0.832 to 0.924) and 8 unrelated ones (best score 0.680 to 0.814), each also with two rephrasings searched together (on-topic 0.832 to 0.922, unrelated at most 0.802); 0.82 sits in the gap. The stem check was added 2026-12-04: the 0.2.1 client walk's "what should I do before polishing" scored 0.828 and 0.855 on two unrelated notes, above every floor that keeps real hits. The two-word rule was added 2026-12-08: the meaning score is one cosine for the whole question, so "moss watering, starter feeding, chain lube" scored every note below the floor, keyword matches included. Several queries in one search go to the engine together, which merges them by reciprocal rank.
 
 ## Search options, the lookup log, the graph walk
 
@@ -94,7 +94,7 @@ A hit whose meaning score (the engine's semantic cosine, `scores.semantic`) is b
 
 Lookup log (CLI `--run <id>` or env `FEWZHUN_RUN_ID`; id `^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`): one JSON line per search appended to `<work folder>/lookups/<id>.jsonl` (no readable config: `~/.config/revxl/fewzhun/lookups/<id>.jsonl`): `{ "ts": "<ISO time>", "run", "tags": [...], "query": "<the question>", "ids": ["<note id>", ...] }`.
 
-Graph walk (`core/walk.mjs`, config `search.walk`, default `false`, not measured): reads a graphify `graph.json` as plain JSON (`nodes` with `id`, `file_type`, `source_file`; `links` with `source`, `target`, `relation`; top-level `hyperedges` with `nodes`), locally `<workspace>/graphify-out/graph.json`, on a server `<root>/graphs/<spoke>/graph.json`. graphify itself is never run on a search. When it is on, a search keeps places 1 to limit-2, the walk's best two notes (each re-checked like any hit) come next, then the rest; a hit added by the walk carries `walk: { score, depth }` and the answer `walk: { <spoke>: "ok" | "isolated" | "saturated" }`. No graph adds nothing: the answer is byte for byte the same.
+Graph walk (`core/walk.mjs`, config `search.walk`, default `false`; measured 2026-12-07, it missed its bars and stays off): reads a graphify `graph.json` as plain JSON (`nodes` with `id`, `file_type`, `source_file`; `links` with `source`, `target`, `relation`; top-level `hyperedges` with `nodes`), locally `<work folder>/graphs/<spoke>/graph.json` (only search's walk falls back to the 0.2.1 place, `<workspace>/graphify-out/graph.json`), on a server `<root>/graphs/<spoke>/graph.json`. graphify itself is never run on a search. When it is on, a search keeps places 1 to limit-2, the walk's best two notes (each re-checked like any hit) come next, then the rest; a hit added by the walk carries `walk: { score, depth }` and the answer `walk: { <spoke>: "ok" | "isolated" | "saturated" }`. No graph adds nothing: the answer is byte for byte the same.
 
 ## Rule outputs
 
@@ -107,3 +107,44 @@ One schema (`core/config.mjs`), found in this order: `FEWZHUN_CONFIG` (then the 
 ## Desktop field map
 
 The desktop plugin's fields next to core's: `references/desktop-field-map.md`.
+
+## WSSE contract
+
+What workspace-superengine (WSSE) relies on, each with the first Fewzhun version that has it. WSSE hides a part whose item this install lacks.
+
+| Item | Linear | Minimum |
+|---|---|---|
+| A command that never runs the CLI may name its path | FEWZHUN-91 | 0.2.2 |
+| WSSE's CLI shapes, locked by tests | FEWZHUN-92 | 0.2.2 |
+| `cli.json` | FEWZHUN-95 | 0.2.2 |
+| Pane approvals listing and `approvals add-pane` (absorbs FEWZHUN-94) | FEWZHUN-93 | not yet (target 0.2.3) |
+
+- **Naming the CLI (91).** `git grep`, `grep`, `rg`, `ls`, `cat`, `type`, `Get-Content`, `Select-String` and `findstr` pass when they only name `cli/fewzhun.mjs` or a `revxl` folder, as long as they would pass without that name. Still denied: `python -c` and other inline code; on an install without signed approvals, a shell read naming the work folder or the plugin's code (use Read, Grep, Glob).
+- **Shapes (92),** always `node "<cli>"` with `cli` from `cli.json`: `search "<q>" [--spokes s] [--limit N] --brief|--json`; `approvals pending --json`; `check --json`; `draft --spoke s --type t --title "..." --source wsse:<id>@<date>` with the body on stdin (a pipe or a heredoc); `draft --build --spoke s --plan "..."`. `draft --check` is not a WSSE gate. Tests: `tests/node/wsse-contract.test.mjs`.
+- **`cli.json` (95):** `<data folder>/cli.json` (Windows `%LOCALAPPDATA%\revxl\fewzhun-superengine\`, else `$XDG_DATA_HOME` or the OS default), rewritten at every session start, set up or not, by `hooks/cli-pointer.mjs` (temporary file, then rename; silent; exit 0): `{"cli": "<absolute path to cli/fewzhun.mjs>", "version": "<plugin.json version>", "written_at": "<ISO UTC>"}`. One per user: after an update an older session's guard knows only its own root, so it denies the new path. It may be missing: a Fewzhun older than 0.2.2, no session started since the install, or a data folder inside a synced folder (the hook then writes nothing).
+- **Adding the pane as an approver (94, in 93).** Until `approvals add-pane` ships, Claude runs `fewzhun config propose approvals.approvers '<the whole current list plus {"channel":"pane","id":"<OS user name>","name":"<name>"}>'` and the owner approves the card (in the chat locally, through the signer on a signed install); when `approvals.channels` is non-empty and lacks `pane`, a second proposal adds it after the first is approved (a change proposed against an older config is refused).
+
+**`--json` fields WSSE reads** (`cli/fewzhun.mjs`; pretty-printed JSON on stdout). Any command stopped with an exit code prints `{ "ok": false, "error", "exit" }` instead (exit 3 = needs setup, for example no config or no search engine).
+
+`search ... --json` (local; through the brain server the answer is the server's `/search` body instead):
+
+| field | meaning |
+|---|---|
+| `ok` | `false` only when every spoke failed |
+| `hits` | best first; each `{ spoke, id, path, title, type, status, date, score, weight, final_score, stale, lines: [{ line, text }] }`, plus `walk: { score, depth }` on a hit the walk added |
+| `spokes` | the spokes searched |
+| `failed` | only when a spoke failed: `{ <spoke>: <message> }` |
+| `walk` | only when the walk ran: `{ <spoke>: "ok" \| "isolated" \| "saturated" }` |
+| `text` | the plain answer |
+| `code`, `error`, `allowed` | a refused search instead: `code` `bad_query` (exit 2) or `not_allowed` (exit 1) |
+
+`approvals pending --json`:
+
+| field | meaning |
+|---|---|
+| `pending` | drafts with no named decision on their current version: `{ id, sha, spoke, path, title }`, plus `staged: true` on a server's staged draft |
+| `owner` | open owner items: `{ id, kind, sha, ... }`; `kind` `config_change` (`key`, `value`, `before`, `base_sha`), `vouch` (`by`, `list_sha`, `notes`) or `build` (`spoke`, `plan`, `notes`, `sample`); `notes` = `[{ id, sha, spoke }]` |
+| `no_id` | draft paths without a valid id |
+| `no_spoke` | staged drafts whose type folder is in no spoke |
+
+`check --json`: `{ "ok": <true when the exit code is 0>, "lines": [<the check's lines, as in the text output>] }`; the owner settings lines only with `--details`.

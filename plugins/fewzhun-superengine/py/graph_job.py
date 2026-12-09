@@ -4,23 +4,35 @@
     python3 graph_job.py [--config PATH] [--spoke NAME]
 
 For each spoke in config.spokes (skip one with "graph": false):
-  1. Stage only Markdown from <root>/spokes/<spoke> (sync's active copies), preserving relative paths.
-     Empty spokes skip successfully and keep their old graph. Run graphify extract <staged notes>
-     --backend <graph.backend> --out /var/lib/fewzhun-box-graph/<spoke>
+  1. Stage only Markdown from <root>/spokes/<spoke> (sync's active copies), preserving relative paths;
+     a note whose staged path would pass MAX_STAGED characters (Windows' 260 limit) is staged under a short
+     name and graph.json gets its real path back before publishing, and one that still cannot be staged is
+     left out and named (never the whole build). Empty spokes skip successfully and keep their old graph.
+     Run graphify extract <staged notes> --backend <graph.backend> --out /var/lib/fewzhun-box-graph/<spoke>
      then graphify cluster-only <work> --no-label (extract writes graph.json only; cluster-only writes
      graph.html; --no-label = no second round of model calls).
      The work dir is persistent: graphify keeps its semantic cache and manifest in <work>/graphify-out/,
      so a rerun over unchanged notes makes no model calls (status records llm_calls per spoke).
   2. graphify's `claude` is claude_guard.py's shim (first on PATH): every model call passes the guard and
-     runs with no tools / no MCP / the configured model. The whole run is capped at claude.max_run_minutes
-     and its process group is killed on timeout.
+     runs with no tools / no MCP / the configured model. On a server the whole run is capped at
+     claude.max_run_minutes and its process group is killed on timeout. A local build (claude.local) has no
+     time cap: it is stopped (its whole process tree) only when graphify reads no new note for
+     graph.stuck_minutes, run again from graphify's cache up to graph.stuck_retries times, and then reported
+     as stuck (status `stuck: true`), so the person decides whether to run it again.
   3. The new graph.json must parse and hold >= graph.min_nodes nodes (never empty), and graph.html must
      exist. Only then are both copied to a temp dir beside <root>/graphs/<spoke>/ and moved in with
      os.replace (atomic per file). On any failure the published graph stays as it was and the work dir's
      graph/manifest are put back, so the next run starts from the last good graph (the cache is kept).
   4. <root>/status/graph.json records every spoke; any failed spoke exits non-zero (alert unit fires).
+graphify is <code_root>/venv/bin/graphify (the pin), or a newer one `fewzhun graph update` tested and recorded
+in <code_root>/graphify/graphify.json; a run where that one fails switches the record back to its fallback, and
+rejects that version only when graphify itself failed (status graphify_fault: it exited non-zero or made a bad
+graph, and no model call failed in the run; claude_guard's shim records each failed call in <work>/.calls.failed).
+A local install runs this same job (cli/fewzhun.mjs graph build) with a config it writes: root = the
+workspace's data folder, graph.spokes_dir = its mirror of the spoke's shown notes, graph.work_root and
+graph.shim_dir in the per-user data folder, and claude.local = true (claude_guard.py).
 """
-import argparse, json, os, re, shutil, sys, tempfile, time
+import argparse, hashlib, json, os, re, shutil, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import boxlib, claude_guard  # noqa: E402
@@ -31,6 +43,8 @@ SHIM_DIR = os.path.join(HERE, "shim")
 STATE_FILES = ("graph.json", "manifest.json", ".graphify_analysis.json", ".graphify_labels.json",
                ".graphify_labels.json.sig", "graph.html", "GRAPH_REPORT.md")
 PUBLISH = ("graph.json", "graph.html")
+# Windows' path limit is 260 characters (LongPathsEnabled is 0 on most PCs); kept under it with room to spare.
+MAX_STAGED = 240
 
 
 def error_line(output):
@@ -39,9 +53,21 @@ def error_line(output):
     return (errors or lines or ["no error output"])[-1]
 
 
+def _long(path):
+    r"""Windows: the \\?\ form of the path, which has no 260-character limit, so finding and reading a note
+    never depends on how deep it sits. Elsewhere the path unchanged."""
+    if os.name != "nt":
+        return path
+    path = os.path.abspath(path)
+    if path.startswith("\\\\?\\"):
+        return path
+    return "\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path
+
+
 def markdown_files(src):
     """Spokes contain sync's active notes plus engine files; only notes reach graphify."""
     notes = []
+    src = _long(src)
     for base, dirs, files in os.walk(src):
         dirs[:] = [d for d in dirs if not d.startswith(".") and not os.path.islink(os.path.join(base, d))]
         for name in files:
@@ -50,11 +76,66 @@ def markdown_files(src):
     return notes
 
 
+def _record_dir(cfg):
+    return os.path.join(cfg["code_root"], "graphify")
+
+
+def _record(cfg):
+    """<code_root>/graphify/graphify.json: which graphify runs (`fewzhun graph update` writes it; core/walk.mjs)."""
+    try:
+        with open(os.path.join(_record_dir(cfg), "graphify.json"), encoding="utf-8") as f:
+            rec = json.load(f)
+        return rec if isinstance(rec, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _newer(a, b):
+    try:
+        x, y = tuple(int(v) for v in str(a).split(".")), tuple(int(v) for v in str(b).split("."))
+    except ValueError:
+        return False
+    return len(x) == len(y) == 3 and x > y
+
+
+def active_graphify(cfg):
+    """(version, command) of a newer graphify that passed `fewzhun graph update`'s test and is still
+    installed, or None: then the pinned <code_root>/venv runs (never a downgrade to the pin)."""
+    a = _record(cfg).get("active") or {}
+    exe = os.path.join(str(a.get("venv") or ""), "bin", "graphify")
+    if a.get("venv") and _newer(a.get("version"), cfg["graph"]["graphify_version"]) and os.path.exists(exe):
+        return a["version"], exe
+    return None
+
+
+def switch_back(cfg, version, reject=True):
+    """A run failed on the active graphify `version`: back to its fallback, and its venv is deleted (only one
+    `graph update` made). reject (graphify's own failure): never that version again. Returns the version now in
+    use, or None when `version` was not the active one or the record could not be written."""
+    rec = _record(cfg)
+    act = rec.get("active") or {}
+    if act.get("version") != version:
+        return None
+    fb = rec.get("fallback")
+    rec.update(active=fb, fallback=None)
+    if reject:
+        rec["rejected"] = sorted(set(rec.get("rejected") or []) | {version})
+    try:
+        boxlib.write_atomic(os.path.join(_record_dir(cfg), "graphify.json"), json.dumps(rec, indent=2) + "\n", 0o644)
+    except OSError:
+        return None
+    venv = str(act.get("venv") or "")
+    if venv and os.path.dirname(os.path.abspath(venv)) == os.path.abspath(os.path.join(_record_dir(cfg), "venvs")):
+        shutil.rmtree(venv, ignore_errors=True)
+    return (fb or {}).get("version") or cfg["graph"]["graphify_version"]
+
+
 def graphify_cmd(cfg):
     g = cfg["graph"].get("graphify")
     if g:
         return list(g) if isinstance(g, list) else [g]
-    return [os.path.join(cfg["code_root"], "venv", "bin", "graphify")]
+    act = active_graphify(cfg)
+    return [act[1] if act else os.path.join(cfg["code_root"], "venv", "bin", "graphify")]
 
 
 def graphify_env(cfg, shim_dir, home, calls):
@@ -79,6 +160,28 @@ def _node_count(path):
         return None
 
 
+def _cached(out):
+    """How many results graphify has cached (one per note read): what a stopped run keeps."""
+    return sum(1 for _, _, names in os.walk(os.path.join(out, "cache")) for n in names
+               if re.fullmatch(r"[0-9a-f]{64}\.json", n))
+
+
+def real_paths(out, short):
+    """graph.json with each note staged under a short name put back to its real path (walk.mjs and the
+    viewer match nodes by it), whatever folder graphify wrote in front of it."""
+    with open(os.path.join(out, "graph.json"), encoding="utf-8") as f:
+        g = json.load(f)
+    for key in ("nodes", "links", "edges", "hyperedges"):
+        for item in g.get(key) or []:
+            s = item.get("source_file") if isinstance(item, dict) else None
+            if isinstance(s, str):
+                s = s.replace("\\", "/")
+                tail = "/".join(s.split("/")[-2:])
+                if tail in short:
+                    item["source_file"] = s[:len(s) - len(tail)] + short[tail]
+    return g
+
+
 def _snapshot(out, keep):
     shutil.rmtree(keep, ignore_errors=True)
     os.makedirs(keep)
@@ -96,8 +199,9 @@ def _restore(out, keep):
             os.remove(dst)
 
 
-def publish(cfg, spoke, out):
-    """Copy graph.json + graph.html beside the target, then os.replace each into graphs/<spoke>/."""
+def publish(cfg, spoke, out, graph=None):
+    """Copy graph.json (or write `graph`, the parsed one with real paths) + graph.html beside the target,
+    then os.replace each into graphs/<spoke>/."""
     graphs = boxlib.p(cfg, "graphs")
     dest = os.path.join(graphs, spoke)
     os.makedirs(dest, mode=0o750, exist_ok=True)
@@ -106,7 +210,11 @@ def publish(cfg, spoke, out):
     tmp = tempfile.mkdtemp(prefix=f".tmp-{spoke}-", dir=graphs)
     try:
         for name in PUBLISH:
-            shutil.copyfile(os.path.join(out, name), os.path.join(tmp, name))
+            if name == "graph.json" and graph is not None:
+                with open(os.path.join(tmp, name), "w", encoding="utf-8") as f:
+                    json.dump(graph, f, ensure_ascii=False)
+            else:
+                shutil.copyfile(os.path.join(out, name), os.path.join(tmp, name))
             os.chmod(os.path.join(tmp, name), 0o640)
             if os.name == "posix":
                 os.chown(os.path.join(tmp, name), -1, os.stat(graphs).st_gid)
@@ -116,9 +224,14 @@ def publish(cfg, spoke, out):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def spoke_dir(cfg, spoke):
+    return os.path.join(cfg["graph"].get("spokes_dir") or boxlib.p(cfg, "spokes"), spoke)
+
+
 def run_spoke(cfg, spoke, deadline):
-    src = boxlib.p(cfg, "spokes", spoke)
-    work = os.path.join(WORK_ROOT, spoke)
+    src = spoke_dir(cfg, spoke)
+    work_root = cfg["graph"].get("work_root") or WORK_ROOT
+    work = os.path.join(work_root, spoke)
     out = os.path.join(work, "graphify-out")
     keep = os.path.join(work, ".last-good")
     home = os.path.join(work, ".home")
@@ -130,27 +243,72 @@ def run_spoke(cfg, spoke, deadline):
         return {"ok": True, "skipped": True, "reason": "spoke has no notes yet; graph skipped", "llm_calls": 0}
     # A stable input path preserves graphify's per-file cache keys across runs.
     staged = os.path.join(work, "notes")
-    for d in (WORK_ROOT, work, out, home):
+    for d in (work_root, work, out, home):
         os.makedirs(d, mode=0o700, exist_ok=True)
     open(calls, "w").close()
+    open(calls + ".failed", "w").close()
     _snapshot(out, keep)
-    env = graphify_env(cfg, SHIM_DIR, home, calls)
+    env = graphify_env(cfg, cfg["graph"].get("shim_dir") or SHIM_DIR, home, calls)
     g = graphify_cmd(cfg)
     res = {"ok": False}
+    fault = False   # graphify's own failure: it exited non-zero (not stopped) or made a bad graph
+    said, short = [], {}   # plain lines for the person; short staged name -> the note's real path
+
+    def say(line):
+        said.append(line)
+        print(f"{spoke}: {line}", flush=True)
+
     try:
         shutil.rmtree(staged, ignore_errors=True)
         for rel in notes:
-            dst = os.path.join(staged, rel)
-            os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
-            shutil.copy2(os.path.join(src, rel), dst)
+            name = rel
+            if len(os.path.abspath(os.path.join(staged, rel))) > MAX_STAGED:
+                name = os.path.join(hashlib.sha256(rel.replace(os.sep, "/").encode("utf-8")).hexdigest()[:12],
+                                    os.path.basename(rel))
+            dst = os.path.join(staged, name)
+            try:
+                if len(os.path.abspath(dst)) > MAX_STAGED:
+                    raise OSError("its file name is too long for this computer's path limit")
+                os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+                shutil.copy2(_long(os.path.join(src, rel)), dst)
+            except OSError as e:
+                say(f"Left out of the graph: {rel.replace(os.sep, '/')} ({e.strerror or e}).")
+                continue
+            if name != rel:
+                short[name.replace(os.sep, "/")] = rel.replace(os.sep, "/")
+        if len(said) == len(notes):
+            raise OSError("no note could be copied into the graph work folder")
+        local, mins = cfg["claude"].get("local"), cfg["graph"]["stuck_minutes"]
+        retries = int(cfg["graph"]["stuck_retries"])
         for argv in (g + ["extract", staged, "--backend", cfg["graph"]["backend"], "--out", work],
                      g + ["cluster-only", work, "--no-label"]):
-            left = deadline - time.time()
-            if left <= 0:
-                res["reason"] = f"time cap of {cfg['claude']['max_run_minutes']} min reached"
-                break
-            rc, tail, timed_out = claude_guard.run_guarded(argv, env, work, left)
+            if local:
+                # No time cap: stopped only after graph.stuck_minutes with no new note read, then run again
+                # from graphify's cache (nothing read is sent again) up to graph.stuck_retries times.
+                for k in range(retries + 1):
+                    rc, tail, timed_out = claude_guard.run_guarded(argv, env, work, None, lambda: _cached(out),
+                                                                   float(mins) * 60)
+                    if not timed_out or k == retries:
+                        break
+                    say(f"graphify read no new note for {mins} minute(s) ({_cached(out)} read so far), so it was "
+                        f"stopped; trying again from where it stopped ({k + 1} of {retries}).")
+                if timed_out:
+                    last = next((x.strip() for x in reversed(tail.splitlines()) if x.strip()), "")
+                    res.update(stuck=True, notes_read=_cached(out), reason=(
+                        f"stuck: graphify read no new note for {mins} minute(s) while "
+                        + ("reading the notes" if argv[len(g)] == "extract" else "drawing the graph")
+                        + (f", {retries + 1} times in a row" if retries else "")
+                        + f"; the {_cached(out)} note(s) read so far are kept and the next build goes on from them"
+                        + (f" (graphify's last line: {last[:200]})" if last else "")))
+                    break
+            else:
+                left = deadline - time.time()
+                if left <= 0:
+                    res["reason"] = f"time cap of {cfg['claude']['max_run_minutes']} min reached"
+                    break
+                rc, tail, timed_out = claude_guard.run_guarded(argv, env, work, left)
             if timed_out or rc != 0:
+                fault = not timed_out
                 res["reason"] = (f"graphify {argv[len(g)]} " + ("killed at the time cap" if timed_out else f"exited {rc}")
                                  + f" (exit {rc}): " + error_line(tail))
                 break
@@ -165,16 +323,21 @@ def run_spoke(cfg, spoke, deadline):
             elif not (os.path.exists(html) and os.path.getsize(html)):
                 res["reason"] = "graph.html missing or empty after cluster-only"
             else:
-                publish(cfg, spoke, out)
+                publish(cfg, spoke, out, real_paths(out, short) if short else None)
                 res = {"ok": True, "nodes": n}
+            fault = not res["ok"]
     except Exception as e:
         res["reason"] = f"{type(e).__name__}: {e}"[:500]
     finally:
         shutil.rmtree(staged, ignore_errors=True)
     if not res["ok"]:
         _restore(out, keep)
+        if fault and not os.path.getsize(calls + ".failed"):
+            res["graphify_fault"] = True
     with open(calls, encoding="utf-8") as f:
         res["llm_calls"] = sum(1 for _ in f)
+    if said:
+        res["messages"] = said
     return res
 
 
@@ -197,13 +360,14 @@ def main(argv=None):
             sys.exit(f"unknown or graph-disabled spoke: {a.spoke}")
         spokes = [a.spoke]
     # Empty spokes need no model login and must still report a successful skip.
-    if any(not os.path.isdir(boxlib.p(cfg, "spokes", s)) or markdown_files(boxlib.p(cfg, "spokes", s)) for s in spokes):
+    if any(not os.path.isdir(spoke_dir(cfg, s)) or markdown_files(spoke_dir(cfg, s)) for s in spokes):
         try:
             claude_guard.wait_ready(cfg, "graph")          # writes status/graph.json itself on refusal
         except claude_guard.GuardRefused as e:
             print(f"{e} (exit {e.exit_code})", file=sys.stderr)
             return e.exit_code
     cap = float(cfg["claude"]["max_run_minutes"]) * 60
+    active = None if cfg["graph"].get("graphify") else active_graphify(cfg)
     results = {}
     for s in spokes:
         results[s] = run_spoke(cfg, s, time.time() + cap)
@@ -214,6 +378,17 @@ def main(argv=None):
               + f" (model calls: {results[s]['llm_calls']})")
     bad = [s for s, r in results.items() if not r["ok"]]
     reason = "; ".join(f"{s}: {results[s]['reason'][:200]}" for s in bad) or None
+    # graphify ran and failed on a newer version `graph update` switched to: the next run uses its fallback.
+    # Only graphify's own failure rejects that version; a failed model call or a stop switches back for now.
+    if active and any(not results[s]["reason"].startswith("spoke folder missing") for s in bad):
+        reject = any(results[s].get("graphify_fault") for s in bad)
+        back = switch_back(cfg, active[0], reject)
+        if back:
+            reason += (f"; graphify {active[0]} failed, so the next run uses graphify {back}" if reject else
+                       f"; the run on graphify {active[0]} failed, not graphify itself, so the next run uses graphify {back}"
+                       f" and a later graph update may try {active[0]} again")
+            print(f"graphify {active[0]} " + ("failed" if reject else "run failed (not graphify)")
+                  + f"; switched back to graphify {back}", file=sys.stderr)
     boxlib.write_status(cfg, "graph", not bad, reason=reason, spokes=results)
     return 1 if bad else 0
 

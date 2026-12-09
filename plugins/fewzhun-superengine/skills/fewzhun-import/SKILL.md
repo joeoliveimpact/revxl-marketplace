@@ -40,7 +40,7 @@ description: >
 1. **What to bring in.** A folder inside the workspace (notes stay where they are), and/or a JSON rule file: an object keyed by rule id (`{ "R1": {...} }`) or a list of objects with an id. Several paths are fine.
 2. **Which spoke.** `<fz> spoke list`. A new spoke: `<fz> spoke create <name> --folders "<the folder>" --policy <curated|log> --description "<what it holds>"`. The spoke's folders must hold the imported notes.
 3. **Curated or log**, in plain words: "Should only approved notes count (curated), or everything unless marked draft or replaced (log)?" It must match the spoke's own kind.
-4. **Already approved?** "Were some of these already approved by a person? If so, who vouches for them?" Only with a named person and a list of which notes. Write the ids, one per line, to `.fewzhun-superengine/import/vouched-<spoke>.txt` with the Write tool (the dry run in step 2 shows each note's id). Everything else in a curated spoke waits for approval.
+4. **Already approved?** "Were some of these already approved by a person? If so, who vouches for them?" Only with a named person and a list of which notes. Run the step 2 dry run without `--vouched` first: it shows each note's id. Then write the ids, one per line, to `.fewzhun-superengine/import/vouched-<spoke>.txt` with the Write tool and run the dry run again with it. Everything else in a curated spoke waits for approval.
 5. **Rule file key.** For a JSON rule file whose ids are not in a `rule_id` field, ask which field names the rule (`--key <field>`).
 
 ## 2. Dry run (changes nothing)
@@ -62,12 +62,13 @@ A line `to rebuild the registry from the notes, add to spoke ... outputs: {...}`
 
 ## 3. Apply, on the owner's yes
 
-The same command with `--apply`. It keeps an undo snapshot before changing any file and prints the full undo command (`undo: node ".../cli/fewzhun.mjs" import --undo "<snapshot>"`). Tell the owner the undo exists. With `--vouched`, ask the printed question now (step 2); on Approve the vouched notes count, logged with the voucher's name. The rest of a curated spoke goes on ONE build approval (`build: N imported note(s) on one approval`): show what it prints and ask with the question box, exactly the printed input (with signed approvals it is one signer card). On Approve, promote publishes them. Rules, notes that replace another and flagged notes (`asked one by one` in the report) wait for their own approval. On a server the notes are adopted in the agent's own clone (`harvest.promote.repo`, or `--repo <clone>`), never the box's read-only copy.
+The same command with `--apply`. It keeps an undo snapshot before changing any file and prints the full undo command (`undo: node ".../cli/fewzhun.mjs" import --undo "<snapshot>"`). Tell the owner the undo exists. With `--vouched`, ask the printed question now (step 2); on Approve the vouched notes count, logged with the voucher's name. The rest of a curated spoke goes on ONE build approval (`build: N imported note(s) on one approval`): show what it prints and ask with the question box, exactly the printed input (with signed approvals it is one signer card). On Approve, continue with the fewzhun-approve skill from its step 3 (promote); on Reject, the notes stay drafts. Rules, notes that replace another and flagged notes (`asked one by one` in the report) wait for their own approval. On a server the notes are adopted in the agent's own clone (`harvest.promote.repo`, or `--repo <clone>`), never the box's read-only copy.
 
 Then:
 - Locally, make the active notes searchable: `<fz> engine reindex --spoke <name>`.
 - Notes queued for approval: offer the fewzhun-approve skill.
 - Offer tagging (the label batch in the fewzhun-build-spoke skill, step 5).
+- Locally, offer the graph (the fewzhun-build-spoke skill, step 6): `<fz> graph build <name>` (no `--yes`) prints the price and time; ask "Want the graph for this spoke now? About <the price>, about <the time>." with the price in words (a big build: offer later or overnight); on a yes, the same with `--yes` in the background. If it says the graph can't be made on this computer yet, or it got stuck, do as that step says.
 
 ## 4. Undo
 
@@ -78,22 +79,20 @@ On the owner's request: `<fz> import --undo "<snapshot>"` puts every file back e
 Tell the client what went wrong in plain words, and whether anything was charged or changed. Then offer:
 "Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
 
-1. With the Write tool, put the details in `.fewzhun-superengine/reports/report-body.md`: what the client asked for, the step
-   that failed, the command shape, and the error output. Never a key, and never the client's own content
-   (their notes, contacts, messages, file text).
-2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
-   apostrophe from them, and use no script names:
+1. With the Write tool, put in `.fewzhun-superengine/reports/report-body.md` what the client asked for, the failed step,
+   the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
+2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.0 --skill fewzhun-import --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.2 --skill fewzhun-import --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
 
-`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it couldn't be sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
+`SENT`: Joe has it (sent through his report relay). `SAVED LOCALLY: <path>`: not sent (this install has no reporting key,
+or the relay was down); tell the client it is kept at that path. Skip instead:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
 
-No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in `.fewzhun-superengine/reports/report-body.md` in the workspace folder, to email to Joe.
+No `python`? Use `python3`, then `py`. If none runs, nothing was sent: tell the client the details are in `.fewzhun-superengine/reports/report-body.md` in the workspace folder.

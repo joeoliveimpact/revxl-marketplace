@@ -57,7 +57,8 @@ installer's team sets up the signer for each client before handing the brain ove
   call in Claude Code sessions with the plugin on. It blocks only what touches Fewzhun's own state,
   settings, code, generated rule files and tokens, never ordinary work. What approvals cannot stop on
   their own: a program running as the same user (or root) that rewrites files outside Claude's tools,
-  or a session without the plugin. So on a server, approvals are **signed off the box**: the signer (with its own bot,
+  or a session without the plugin. So on a server, approvals are **signed off the box** (the box: the
+  server the brain runs on): the signer (with its own bot,
   its own approver list and the signing key) signs each decision, and the box can only verify it. An
   agent running as root on the box cannot make a valid approval; it could turn signing off in the
   config, which `check` and `approvals verify` show (`references/signed-approvals.md`,
@@ -68,8 +69,17 @@ installer's team sets up the signer for each client before handing the brain ove
   notes, and a question can be searched together with its rephrasings. Fewzhun adds the per-spoke rule for which notes
   count, fading of older notes where you want it, per-reader spokes and cited lines. `--tags` keeps
   only notes tagged with given term ids, `--brief` prints one line per hit, and `--run` logs each
-  lookup so a hook can check that an agent looked something up. A related-notes walk over a spoke's
-  graphify graph is built in but off: it is not measured yet.
+  lookup so a hook can check that an agent looked something up. Search doesn't use the graph: a
+  related-notes walk over a spoke's graphify graph is built in but off (on 12.07.26 a fixed test on three workspaces
+  found no gain, so `search.walk` stays `false`).
+- **See the graph.** "Show me the brain's graph" makes one offline page (`graph view --open` opens it
+  in your browser; Claude can also show it in the Browser pane): the notes as a 3D map with three
+  layouts, note names for all, on hover or none, and the whole hub (every spoke together), one spoke
+  or any mix, with bridge lines between spokes that share an idea. Search it (on the page only,
+  linked notes light up next to the hits, each with its reason), filter, read, and trace a path
+  through, with motion you can turn off, light or dark, a phone layout, and a flat 2D map where 3D
+  can't draw (it switches by itself). It holds only the notes search shows and stays on your computer.
+  On a server the private web page shows the same map for each spoke.
 - **Ids and tags.** Every note gets a stable id that a rename keeps. Tags come from one word list per
   install, and an optional label batch (it shows its price first and never pays twice for a file)
   adds tags and `[term-id]` line labels. A note's `tags` hold word-list ids only; any other tag
@@ -137,12 +147,14 @@ computer, which needs Claude Code.
 - **Node.js 20 or newer** (local). A server install adds its own pinned Node when there is none.
 - **Local:** about 520 MB of disk for the search engine and its model, once. Nothing else to sign up for.
 - **Server:** Ubuntu 22.04 or newer, Claude Code signed in with admin rights (passwordless sudo) for
-  the install, about 400 MB of memory per spoke kept loaded, Python 3.11+ for the graph, Docker if
+  the install, about 400 MB of memory per spoke kept loaded, Python 3.11 to 3.13 for the graph, Docker if
   your bot runs in a container. Optional: a GitHub notes repo (sync), Tailscale (phone access).
 - **Server approvals:** a signer off the box: n8n (with your Telegram bot) or Node on your own
   computer. Pull request approvals need a read-only GitHub token for the notes repo.
-- **Optional:** a Telegram bot, a Jev key. Python 3 (`python` or `python3`) for the failure report;
-  without it, the report is shown in chat for you to email.
+- **Optional local graph:** Python 3.11 to 3.13 (Claude installs it for you if missing) and Claude
+  Code's command line (`claude`; the one inside Claude Desktop works too).
+- **Optional:** a Telegram bot, a Jev key. Python 3 (`python`, `python3` or `py`) for the failure report;
+  without it, nothing is sent and the details stay in the workspace's `.fewzhun-superengine/reports/`.
 
 ## Compatibility
 
@@ -171,7 +183,12 @@ bot's token in its container as a secret file.
 - A server listens only on its Docker host address (and optionally Tailscale), refuses a public or
   wildcard address in its settings, stores tokens only as fingerprints, and never logs a token.
 - Nothing about your notes is sent to Joe. A failure report, if you choose to send one, holds only
-  what failed and how, and you see it first.
+  what failed and how, and you see it first. One exception: the weekly graphify check (about 2 to 6
+  cents of your plan's usage, only in a week a newer graphify is out) tests it on built-in sample notes,
+  and if that test or its install fails, or the newer version is not one this plugin was tested with, a
+  short report (the versions, the failing step, the error line, your client id and the plugin version;
+  never a note) goes to Joe on its own. Reports are sent only when this install has the reporting key;
+  otherwise they are kept in the install's reports folder and `check` lists them.
 
 ## Works with workspace-superengine
 
@@ -183,10 +200,11 @@ shows. Until the pane ships, Desktop users approve in chat.
 
 ## Version
 
-0.2.0. See `CHANGELOG.md`.
+0.2.2. See `CHANGELOG.md`.
 
 ## License
 
-MIT. See `LICENSE`.
+MIT. See `LICENSE`. The graph page bundles three.js and 3d-force-graph (MIT); their licenses and
+those of what they bundle are in `viewer/vendor/`.
 
 Part of the [REVXL marketplace](https://github.com/joeoliveimpact/revxl-marketplace).

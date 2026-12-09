@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="en" data-layout="deck">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>{{TITLE}}</title>
+<style>
+/* Fewzhun graph page, direction A "Living galaxy" (the 12.04.26 mockup) with the 12.07.26 controls: ONE set of
+   controls in colored sections (Ask cyan, View violet, Spokes teal (a page of two spokes or more), Filter orange,
+   Path pink, Go green), placed by the
+   layout on <html data-layout>: deck (one bar across the top, shelves drop below it), rails (icon rails on both
+   edges, each section a drawer) or dock (pods bottom-center, menus pop up above). The graph fills the screen;
+   the reading panel folds away (html.pmin). System fonts only: the page fetches nothing. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f1,#0b0c12);--ink:light-dark(#141414,#eef0f6);--mute:light-dark(#5c5d64,#a0a5b8);--line:light-dark(#d9d9d3,#2a2e40);--surf:light-dark(rgba(255,255,255,.84),rgba(14,16,28,.74));--solid:light-dark(#ffffff,#1b1c21);--chip:light-dark(#ececE8,#20232f);--hit:#ffe600;--hitink:#141414;--ok:light-dark(#1c7c44,#62d293);--draft:light-dark(#77776f,#9f9f97);--rep:light-dark(#b3261e,#f27c74);--stage:#05060e;
+ --glass:light-dark(rgba(255,255,255,.86),rgba(11,13,26,.8));--glass2:light-dark(rgba(255,255,255,.94),rgba(9,11,22,.9));--onhue:light-dark(#ffffff,#061018);
+ --ask:light-dark(#0a7f9c,#3ee0ff);--view:light-dark(#6643d6,#a98bff);--filter:light-dark(#b85400,#ff9a3c);--path:light-dark(#c01c70,#ff4fa3);--nav:light-dark(#16804a,#46e08a);--spokes:light-dark(#0d8a73,#2be8c4);--read:light-dark(#3b4252,#dfe6ff);--key:light-dark(#5c6275,#a7aecb);--hue:var(--read)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+[data-sec=ask]{--hue:var(--ask)}[data-sec=view]{--hue:var(--view)}[data-sec=filter]{--hue:var(--filter)}[data-sec=path]{--hue:var(--path)}[data-sec=nav]{--hue:var(--nav)}[data-sec=spokes]{--hue:var(--spokes)}[data-sec=read]{--hue:var(--read)}[data-sec=key]{--hue:var(--key)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+#stage{position:fixed;inset:0;overflow:hidden;background:var(--stage)}
+#graph{position:absolute;inset:0;z-index:0}
+.space #graph,.space #graph *{cursor:grab!important}
+.space.grabbing #graph,.space.grabbing #graph *{cursor:grabbing!important}
+.ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.glass{background:var(--glass);border:1px solid color-mix(in srgb,var(--hue) 40%,transparent);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3)}
+/* controls: every one glows in its section's color when pointed at */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid color-mix(in srgb,var(--hue) 34%,transparent);background:color-mix(in srgb,var(--hue) 9%,var(--solid));border-radius:9px;padding:6px 11px;min-height:34px;font-size:14px;cursor:pointer;white-space:nowrap;transition:box-shadow .18s,border-color .18s,background .18s}
+.btn:hover,.chip:hover,.trig:hover,.seg3 button:hover,.tag:hover{border-color:var(--hue);box-shadow:0 0 0 1px color-mix(in srgb,var(--hue) 55%,transparent),0 0 20px -3px var(--hue)}
+.btn[aria-pressed=true]{background:color-mix(in srgb,var(--hue) 30%,var(--solid));border-color:var(--hue)}
+.btn.pri{background:var(--hue);color:var(--onhue);border-color:var(--hue);font-weight:650}
+.btn:disabled{opacity:.35;cursor:default;box-shadow:none}
+.btn.mini{min-height:26px;padding:2px 9px;font-size:12.5px}
+:focus-visible{outline:2px solid var(--hue);outline-offset:2px}
+.sl{font-size:10.5px;font-weight:750;letter-spacing:.15em;text-transform:uppercase;color:var(--hue);white-space:nowrap}
+.mini{font-size:12px;color:var(--mute);white-space:nowrap}
+.vr{width:1px;align-self:stretch;background:color-mix(in srgb,var(--hue) 30%,transparent);margin:2px}
+.seg3{display:inline-flex;padding:2px;border-radius:9px;border:1px solid color-mix(in srgb,var(--hue) 34%,transparent);background:var(--solid);flex:none}
+.seg3 button{border:1px solid transparent;background:none;padding:3px 9px;border-radius:7px;font-size:13px;cursor:pointer;transition:box-shadow .18s}
+.seg3 button[aria-pressed=true]{background:var(--hue);color:var(--onhue);font-weight:650}
+.qrow{display:flex;gap:7px;align-items:center}
+.qrow>.ic{color:var(--hue)}
+.qrow input{flex:1;font-size:15px;padding:7px 12px;border:1px solid color-mix(in srgb,var(--hue) 30%,transparent);border-radius:9px;background:var(--solid);outline:none;transition:box-shadow .18s}
+.qrow input:hover,.qrow input:focus{border-color:var(--hue);box-shadow:0 0 0 1px color-mix(in srgb,var(--hue) 50%,transparent),0 0 22px -4px var(--hue)}
+select{font-size:14px;padding:6px 8px;border-radius:8px;border:1px solid color-mix(in srgb,var(--hue) 34%,transparent);background:var(--solid);max-width:100%;cursor:pointer}
+select:hover{border-color:var(--hue);box-shadow:0 0 16px -4px var(--hue)}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{border:1px solid color-mix(in srgb,var(--hue) 30%,transparent);background:var(--solid);border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer;transition:box-shadow .18s}
+.chip[aria-pressed=true]{background:color-mix(in srgb,var(--hue) 30%,var(--solid));border-color:var(--hue)}
+.fcount:empty{display:none}
+.fcount{min-width:18px;height:18px;border-radius:9px;background:var(--filter);color:var(--onhue);font-size:11px;font-weight:750;display:inline-grid;place-items:center;padding:0 5px}
+#sN{background:var(--spokes)}
+.chip .cn{margin-left:6px;font-size:11.5px;opacity:.65;font-variant-numeric:tabular-nums}
+.spk{display:inline-flex;gap:3px;align-items:center}
+h4{margin:0 0 8px;font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--hue);font-weight:750}
+label{display:flex;gap:8px;align-items:center;font-size:13.5px;color:var(--mute)}
+.hint{font-size:12.5px;color:var(--mute);margin:10px 0 0}
+.prow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#pP label select{flex:1}
+.dh{margin:0 0 14px;font-size:16px;font-weight:650;display:flex;gap:10px;align-items:baseline}
+.logo{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:17px;background:conic-gradient(from 200deg,#3ee0ff,#a98bff,#ff4fa3,#ff9a3c,#46e08a,#3ee0ff);color:#05060e;flex:none}
+/* the sections (shared look; each layout below places them) */
+#chrome{position:absolute;inset:0;z-index:2;pointer-events:none;display:flex;gap:8px;padding:10px;align-items:flex-start}
+#chrome>*{pointer-events:auto}
+#rail,#logo{display:none}
+:root:not([data-layout=rails]) .ronly{display:none!important}
+.sec{display:flex;align-items:center;gap:7px;padding:8px 10px;min-height:52px;border-radius:13px;border:1px solid color-mix(in srgb,var(--hue) 32%,transparent);background:linear-gradient(var(--hue),var(--hue)) 14px 0/calc(100% - 28px) 2px no-repeat,color-mix(in srgb,var(--hue) 12%,var(--glass2));transition:box-shadow .2s,border-color .2s}
+.sec:hover,.sec:focus-within{border-color:color-mix(in srgb,var(--hue) 70%,transparent);box-shadow:0 10px 34px -12px var(--hue)}
+.trig{display:inline-flex;align-items:center;gap:8px;border:1px solid transparent;background:none;cursor:pointer;padding:6px 10px;border-radius:10px;min-height:34px;white-space:nowrap;transition:box-shadow .18s,background .18s}
+.trig .ic{color:var(--hue)}
+.trig[aria-expanded=true]{background:color-mix(in srgb,var(--hue) 26%,transparent);border-color:var(--hue);box-shadow:0 0 24px -6px var(--hue)}
+.trig .chev{width:14px;height:14px;transition:transform .2s}
+.trig[aria-expanded=true] .chev{transform:rotate(180deg)}
+.fly:not(.open){display:none!important}
+.pop,[data-layout=rails] :is(#vw,#kp){z-index:4;border-radius:14px;padding:14px 16px;overflow:auto;background:var(--glass);border:1px solid color-mix(in srgb,var(--hue) 45%,transparent);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 20px 44px -22px var(--hue)}
+#pF .col{display:grid;gap:8px;align-content:start}
+#sKey .brand{display:flex;gap:10px;align-items:center}
+#sKey h1{margin:0;font-size:14px;line-height:1.2;font-weight:650;overflow-wrap:anywhere}
+#sKey .lede{margin:2px 0 0;color:var(--mute);font-size:12.5px;line-height:1.35}
+#key{display:grid;gap:5px;font-size:12.5px;color:var(--mute)}
+#key .row{display:flex;flex-wrap:wrap;gap:3px 12px}
+#key .tip{color:var(--ink);opacity:.8}
+#key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+:root:not([data-layout=rails]) #sKey.min :is(.more,.lede){display:none}
+/* the reading panel, and the tab it folds into */
+#panel{position:absolute;z-index:3;width:390px;overflow:auto;padding:14px 16px;border-radius:16px;display:grid;gap:14px;align-content:start;transition:transform .38s cubic-bezier(.2,.8,.2,1),opacity .3s,visibility .3s}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.phead .btn{width:34px;padding:0}
+.pmin #panel{transform:translateX(calc(100% + 24px));opacity:0;visibility:hidden}
+#ptab{display:none;position:absolute;z-index:3;align-items:center;gap:9px;cursor:pointer;border-radius:12px;padding:8px 12px;font-size:13.5px;color:var(--ink);max-width:320px;overflow:hidden}
+#ptab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ptab:hover{box-shadow:0 0 22px -4px var(--hue);border-color:var(--hue)}
+.pmin #ptab{display:inline-flex}
+
+/* ===== Deck: one bar across the top; Filter and Path drop as full-width shelves; results drop under Ask ===== */
+[data-layout=deck] #sAsk{flex:1;min-width:260px;position:relative}
+[data-layout=deck] #qf{flex:1}
+[data-layout=deck] #qf>.ic{display:none}
+[data-layout=deck] #res{position:absolute;top:calc(100% + 10px);left:0;right:0;max-height:min(470px,62vh)}
+[data-layout=deck] :is(#sSpokes,#sFilter,#sPath){padding:0}
+[data-layout=deck] :is(#sSpokes,#sFilter,#sPath)>.sl{display:none}
+[data-layout=deck] :is(#sSpokes,#sFilter,#sPath) .trig{min-height:50px;padding:0 16px;border-radius:12px}
+[data-layout=deck] .trig .tl{font-size:12px;font-weight:750;letter-spacing:.15em;text-transform:uppercase;color:var(--hue)}
+[data-layout=deck] :is(#pS,#pF,#pP){position:absolute;top:80px;left:10px;right:10px;max-height:min(420px,60vh)}
+[data-layout=deck] #pF{display:flex;gap:30px}
+[data-layout=deck] #pF .col{flex:1}
+[data-layout=deck] #pF .col:last-child{flex:0 0 270px}
+[data-layout=deck] #pP select{max-width:300px}
+[data-layout=deck] #panel{top:80px;right:10px;bottom:56px}
+[data-layout=deck] #ptab{right:10px;top:50%;transform:translateY(-50%);writing-mode:vertical-rl;max-height:60%;padding:14px 8px}
+[data-layout=deck] #ptab .ic{transform:rotate(90deg)}
+[data-layout=deck] #sKey{position:absolute;left:10px;right:410px;bottom:10px;min-height:36px;padding:5px 8px 5px 14px;border-radius:11px;transition:right .38s}
+[data-layout=deck].pmin #sKey{right:60px}
+[data-layout=deck] #kp{display:flex!important;align-items:center;gap:6px 18px;flex:1;flex-wrap:wrap}
+[data-layout=deck] #kp .brand{order:3;margin-left:auto}
+[data-layout=deck] #kp .logo{display:none}
+[data-layout=deck] #key{flex:1}
+:root:not([data-layout=rails]) #vw{display:flex!important;align-items:center;gap:6px}
+:root:not([data-layout=rails]) #vw .bt{display:none}
+:root:not([data-layout=rails]) #vw :is(#bMotion,#bFit,#bTheme){width:34px;padding:0}
+
+/* ===== Rails: icon rails on both edges; each section slides out as its own drawer; the Ask bar re-centers ===== */
+[data-layout=rails]{--rl:88px;--rr:478px}
+[data-layout=rails].pmin{--rr:78px}
+[data-layout=rails]:has(:is(#res,#vw,#pS,#pF,#pP).open){--rl:418px}
+[data-layout=rails] #chrome{flex-direction:column;gap:9px;padding:20px 0 20px 18px}
+[data-layout=rails] #rail{display:block;position:absolute;z-index:-1;left:10px;top:10px;bottom:10px;width:68px;border-radius:18px;background:var(--glass2);border:1px solid var(--line)}
+[data-layout=rails] #logo{display:grid;margin:0 0 6px 6px}
+[data-layout=rails] .sec{padding:0;min-height:0;border:0;background:none;box-shadow:none;border-radius:0}
+[data-layout=rails] .sec>.sl{display:none}
+[data-layout=rails] .trig{position:relative;width:52px;height:56px;flex-direction:column;justify-content:center;gap:3px;padding:0;border-radius:14px;border-color:color-mix(in srgb,var(--hue) 30%,transparent);background:color-mix(in srgb,var(--hue) 10%,var(--glass2))}
+[data-layout=rails] .trig .ic{width:21px;height:21px}
+[data-layout=rails] .trig .tl{font-size:10.5px;font-weight:650}
+[data-layout=rails] .trig .chev{display:none}
+[data-layout=rails] .trig .fcount{position:absolute;top:-6px;right:-6px}
+[data-layout=rails] .trig[aria-expanded=true]{background:var(--hue);color:var(--onhue)}
+[data-layout=rails] .trig[aria-expanded=true] .ic{color:var(--onhue)}
+[data-layout=rails] #sKey{margin-top:auto}
+[data-layout=rails] :is(#res,#vw,#pS,#pF,#pP){position:absolute;left:88px;top:10px;bottom:10px;width:320px;border-left:3px solid var(--hue)}
+[data-layout=rails] #pF{display:grid;gap:16px;align-content:start}
+[data-layout=rails] #pP .prow{display:grid}
+[data-layout=rails] #vw{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-content:start}
+[data-layout=rails] #vw>:is(.dh,.mini,.seg3,.hint){grid-column:1/-1}
+[data-layout=rails] #vw .mini{margin-top:10px;font-size:11px;letter-spacing:.13em;text-transform:uppercase;color:var(--hue);font-weight:750}
+[data-layout=rails] #vw .seg3{justify-self:start}
+[data-layout=rails] #vw .vr{display:none}
+[data-layout=rails] #vw .btn{min-height:42px}
+[data-layout=rails] #kp{position:absolute;left:88px;bottom:10px;width:340px;display:grid;gap:12px;max-height:calc(100% - 20px)}
+[data-layout=rails] #bKey{display:none}
+[data-layout=rails] #qf{position:absolute;z-index:3;top:14px;left:calc((var(--rl) + 100% - var(--rr)) / 2);width:min(560px,calc(100% - var(--rl) - var(--rr) - 40px));transform:translateX(-50%);padding:6px 6px 6px 16px;border-radius:999px;background:var(--glass);border:1px solid color-mix(in srgb,var(--hue) 40%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 12px 40px -16px var(--hue);transition:left .38s,width .38s,box-shadow .2s}
+[data-layout=rails] #qf:hover,[data-layout=rails] #qf:focus-within{box-shadow:0 0 0 1px var(--hue),0 0 36px -6px var(--hue)}
+[data-layout=rails] #qf input{border:0;background:none;box-shadow:none;padding:4px}
+[data-layout=rails] #qf .btn{border-radius:999px}
+[data-layout=rails] #sGo{position:absolute;right:10px;top:10px;bottom:10px;width:58px;flex-direction:column;padding:12px 7px;gap:9px;border-radius:18px;border:1px solid var(--line);background:var(--glass2)}
+[data-layout=rails] #sGo>.sl{display:block}
+[data-layout=rails] #sGo .btn{width:42px;height:42px;border-radius:12px}
+[data-layout=rails] #bPanel{margin-top:auto}
+[data-layout=rails] #panel{right:78px;top:10px;bottom:10px;border-right:3px solid color-mix(in srgb,var(--nav) 70%,transparent)}
+[data-layout=rails] #ptab{display:none}
+
+/* ===== Dock: glowing pods bottom-center; menus pop up above; a small brand + key card top-left ===== */
+[data-layout=dock] #chrome{justify-content:center;align-items:flex-end;gap:10px;padding:0 10px 16px}
+[data-layout=dock] .sec{position:relative;padding:9px 10px;min-height:0;border-radius:18px;background:radial-gradient(120% 150% at 50% 130%,color-mix(in srgb,var(--hue) 26%,transparent),transparent 62%),var(--glass2);box-shadow:0 12px 30px -18px var(--hue)}
+[data-layout=dock] .sec>.sl{position:absolute;top:-19px;left:50%;transform:translateX(-50%)}
+[data-layout=dock] #sGo{order:1}[data-layout=dock] #sView{order:2}[data-layout=dock] #sAsk{order:3}[data-layout=dock] #sFilter{order:4}[data-layout=dock] #sPath{order:5}[data-layout=dock] #sSpokes{order:6}
+[data-layout=dock] #sAsk{width:clamp(320px,26vw,560px)}
+[data-layout=dock] #qf{flex:1}
+[data-layout=dock] #qf>.ic{margin-left:4px}
+[data-layout=dock] #vw .mini{display:none}
+[data-layout=dock] .trig .chev{display:none}
+[data-layout=dock] :is(#res,#pS,#pF,#pP){position:absolute;bottom:calc(100% + 30px);max-height:min(470px,calc(100vh - 160px))}
+[data-layout=dock] #res{left:0;right:0}
+[data-layout=dock] #pF{right:0;width:min(560px,calc(100vw - 40px));display:grid;gap:12px}
+[data-layout=dock] #pP{right:0;width:400px}
+[data-layout=dock] #pS{right:0;width:min(440px,calc(100vw - 40px))}
+[data-layout=dock] #pP .prow{display:grid}
+[data-layout=dock] #panel{top:14px;right:14px;bottom:108px;border-radius:20px;transform-origin:top right}
+[data-layout=dock].pmin #panel{transform:scale(.94) translateY(-10px)}
+[data-layout=dock] #ptab{top:14px;right:14px;border-radius:999px}
+[data-layout=dock] #sKey{position:absolute;top:14px;left:14px;width:320px;display:block;padding:11px 14px;border-radius:14px;max-height:calc(100% - 130px);overflow:auto;background:var(--glass2)}
+[data-layout=dock] #sKey>.sl{display:none}
+[data-layout=dock] #kp{display:grid!important;gap:10px}
+[data-layout=dock] #kp .logo{width:30px;height:30px;border-radius:9px;font-size:14px}
+[data-layout=dock] #kp .brand>div{flex:1}
+[data-layout=dock] #key .row{flex-direction:column;gap:4px}
+@media(max-width:1500px){[data-layout=deck] #vw .mini{display:none}}
+
+/* the reading panel's content */
+.blk h3{margin:0 0 8px;font-size:15px;font-weight:650}
+.mute{color:var(--mute)}
+.small{font-size:13px}
+.res{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.res button{width:100%;text-align:left;border:0;background:none;border-radius:8px;padding:6px;cursor:pointer;display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:2px 8px;align-items:start}
+.res button:hover,.conn button:hover{background:var(--chip);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hue) 50%,transparent),0 0 18px -6px var(--hue)}
+.rk{grid-row:span 2;width:24px;height:24px;border-radius:6px;background:var(--hit);color:var(--hitink);font-weight:700;font-size:13px;display:grid;place-items:center}
+.rk.wk{background:none;border:1.5px dashed var(--ink);color:var(--ink);font-size:11px}
+.res .t{font-weight:600;line-height:1.3}
+.res .sc{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.res .why{grid-column:2/4;font-size:13px;color:var(--mute);line-height:1.35}
+.rhead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.crumb{font-size:13px;color:var(--mute);display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.note h2{margin:6px 0 10px;font-size:22px;line-height:1.15;letter-spacing:-.015em;font-weight:650;overflow-wrap:anywhere}
+.badges{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.badge{font-size:13px;font-weight:600;padding:2px 9px;border-radius:999px;border:1.5px solid}
+.b-approved{color:var(--ok)}.b-draft{color:var(--draft);border-style:dashed}.b-replaced{color:var(--rep)}.b-other{color:var(--mute)}
+.tag{font-size:13px;color:var(--mute);border:1px solid var(--line);border-radius:6px;padding:1px 7px;background:none;cursor:pointer}
+.rep{margin:12px 0 0;padding:8px 10px;border-radius:8px;background:var(--chip);font-size:14px}
+.rep.by{background:color-mix(in srgb,var(--rep) 14%,transparent)}
+.body{margin:12px 0;font-size:16px;line-height:1.55;overflow-wrap:anywhere}
+.body.full{max-height:60vh;overflow:auto}
+.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}
+.md p,.md ul,.md ol,.md pre,.md blockquote,.md table{margin:0 0 10px}
+.md h1,.md h2,.md h3,.md h4,.md h5,.md h6{margin:14px 0 6px;font-size:16px;line-height:1.25;font-weight:650;letter-spacing:0;text-transform:none;color:inherit}
+.md h1{font-size:19px}.md h2{font-size:17.5px}
+.md ul,.md ol{padding-left:22px}
+.md code{font:13.5px/1.4 ui-monospace,Consolas,monospace;background:var(--chip);border-radius:4px;padding:1px 4px}
+.md pre{background:var(--chip);border-radius:8px;padding:8px 10px;overflow:auto}
+.md pre code{padding:0;background:none;white-space:pre}
+.md blockquote{margin-left:0;padding-left:10px;border-left:3px solid var(--line);color:var(--mute)}
+.md table{display:block;overflow-x:auto;border-collapse:collapse;font-size:14px}
+.md th,.md td{border:1px solid var(--line);padding:3px 7px;text-align:left;vertical-align:top;overflow-wrap:normal}
+.md hr{border:0;border-top:1px solid var(--line)}
+.md mark{background:color-mix(in srgb,var(--hit) 45%,transparent);color:inherit}
+.md a{color:inherit}
+.why1{font-size:14px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--hit) 28%,transparent);margin:0 0 12px}
+.lnk{border:0;background:none;padding:0;cursor:pointer;text-decoration:underline;text-underline-offset:2px;text-align:left;font-weight:600}
+.lnk:hover{text-shadow:0 0 12px var(--hue)}
+.conn{list-style:none;margin:0 0 12px;padding:0;display:grid;gap:2px}
+.conn button{width:100%;border:0;background:none;text-align:left;padding:5px 6px;border-radius:6px;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:8px;align-items:baseline;font-size:14px}
+.conn em{font-style:normal;font-size:12.5px;color:var(--mute);white-space:nowrap}
+.conn .c{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.mk{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none;background:var(--c);border:2px solid var(--c)}
+.mk.st-draft{background:none;border-style:dashed}
+.mk.st-replaced{background:none;border-color:var(--draft)}
+.path{list-style:none;margin:0 0 10px;padding:0}
+.path li{display:flex;gap:8px;align-items:center;padding:3px 0}
+.path li.rel{margin-left:4px;padding-left:8px;border-left:2px solid var(--ink);font-size:13px;color:var(--mute)}
+.path li.cur .lnk{background:var(--hit);color:var(--hitink);border-radius:4px;padding:0 4px}
+/* names on the graph: a pill; .pl a plain name (Labels: All); .hov the pointed-at node, glowing in its group color */
+.lbl{font:600 12.5px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding:3px 8px;border-radius:999px;white-space:nowrap;color:var(--ink);background:var(--surf);border:1px solid var(--line);pointer-events:none}
+.lbl.hit{background:var(--hit);color:var(--hitink);border-color:var(--hit)}
+.lbl.walk{border:1.5px dashed var(--ink)}
+.lbl.pl{background:none;border-color:transparent;font-weight:500;font-size:11.5px;padding:0 2px;opacity:.85;text-shadow:0 0 4px var(--bg),0 0 2px var(--bg)}
+.lbl.hov{border-color:var(--c);box-shadow:0 0 18px -2px var(--c);z-index:1}
+.clab{font:600 13px/1 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;white-space:nowrap;opacity:.85;pointer-events:none;text-shadow:0 0 6px var(--bg)}
+#svgmap{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;display:block}
+#svgmap line{vector-effect:non-scaling-stroke}
+#svgmap circle{vector-effect:non-scaling-stroke;cursor:pointer}
+#svgmap .flow{stroke-dasharray:6 5;animation:flow 1.1s linear infinite}
+@keyframes flow{to{stroke-dashoffset:-11}}
+#svgmap text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-weight:600;paint-order:stroke;stroke:var(--bg);stroke-linejoin:round;fill:var(--ink);pointer-events:none}
+#svgmap text.hit{stroke:var(--hit);fill:var(--hitink)}
+#svgmap text.clab2{font-weight:600;opacity:.85}
+#svgmap text.pl{font-weight:500;opacity:.85}
+#svgmap text.hov{stroke:none}
+#svgmap rect.pill{fill:var(--surf);stroke-width:1.5px;vector-effect:non-scaling-stroke;pointer-events:none}
+#fail{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--mute);z-index:5}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+ <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+ <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
+ <symbol id="i-funnel" viewBox="0 0 24 24"><path d="M3.5 5h17l-6.5 8v5.5l-4 2V13z"/></symbol>
+ <symbol id="i-route" viewBox="0 0 24 24"><circle cx="5.5" cy="18.5" r="2"/><circle cx="18.5" cy="5.5" r="2"/><path d="M7.5 18.5h6a3.5 3.5 0 000-7h-3a3.5 3.5 0 010-7h6"/></symbol>
+ <symbol id="i-orbit" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-25 12 12)"/><circle cx="12" cy="12" r="2.2"/></symbol>
+ <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+ <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+ <symbol id="i-key" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><path d="M15.5 15.5h5v5h-5z"/></symbol>
+ <symbol id="i-note" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+ <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+ <symbol id="i-hub" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="3.8" r="1.8"/><circle cx="4.9" cy="16.1" r="1.8"/><circle cx="19.1" cy="16.1" r="1.8"/><path d="M12 9.4V5.6M9.7 13.3l-3.2 1.9M14.3 13.3l3.2 1.9"/></symbol>
+</svg>
+<div id="stage">
+ <div id="graph" role="img" aria-label="Graph of the brain's notes"></div>
+ <div id="chrome">
+  <div id="rail" aria-hidden="true"></div>
+  <span id="logo" class="logo" title="{{TITLE}}" aria-hidden="true">F</span>
+  <section class="sec" id="sAsk" data-sec="ask" aria-label="Ask">
+   <span class="sl">Ask</span>
+   <button type="button" class="trig ronly" data-open="res" aria-controls="res" aria-expanded="false" title="Ask: the answers to your question"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><span class="tl">Ask</span></button>
+   <form class="qrow" id="qf" role="search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Ask the brain a question" aria-label="Search the graph" autocomplete="off" maxlength="500"><button class="btn pri">Search</button></form>
+   <div class="fly pop" id="res" aria-label="Search results"><h3 class="dh ronly"><span class="sl">Ask</span>Answers</h3><div id="resB" aria-live="polite"></div></div>
+  </section>
+  <section class="sec" id="sView" data-sec="view" aria-label="View">
+   <span class="sl">View</span>
+   <button type="button" class="trig ronly" data-open="vw" aria-controls="vw" aria-expanded="false" title="View: layout, names, 2D, motion, theme"><svg class="ic" aria-hidden="true"><use href="#i-eye"/></svg><span class="tl">View</span></button>
+   <div class="fly" id="vw">
+    <h3 class="dh ronly"><span class="sl">View</span>How the galaxy looks</h3>
+    <button type="button" class="btn" id="b2d" aria-pressed="false" title="Flatten to 2D">2D</button>
+    <button type="button" class="btn" id="bMotion" aria-pressed="true" aria-label="Motion" title="Turn the orbit and the moving particles on or off"><svg class="ic" aria-hidden="true"><use href="#i-orbit"/></svg><span class="bt">Motion</span></button>
+    <button type="button" class="btn" id="bFit" aria-label="Fit" title="Fit everything in view"><svg class="ic" aria-hidden="true"><use href="#i-fit"/></svg><span class="bt">Fit</span></button>
+    <button type="button" class="btn" id="bTheme" aria-label="Switch light or dark" title="Switch light or dark"><svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg><span class="bt">Dark</span></button>
+    <span class="vr"></span>
+    <span class="mini">Labels</span>
+    <div class="seg3" role="group" aria-label="Note names"><button type="button" data-labels="all" aria-pressed="false" title="All: every note's name">All</button><button type="button" data-labels="hover" aria-pressed="false" title="Hover: names hidden until you point at a dot; search hits, the open note and path notes keep theirs">Hover</button><button type="button" data-labels="none" aria-pressed="false" title="None: no names">None</button></div>
+    <span class="mini">Layout</span>
+    <div class="seg3" role="group" aria-label="Layout"><button type="button" data-lay="deck" aria-pressed="false" title="Command Deck: one bar across the top">Deck</button><button type="button" data-lay="rails" aria-pressed="false" title="Orbit Rails: icon rails on both edges">Rails</button><button type="button" data-lay="dock" aria-pressed="false" title="Mission Dock: pods at the bottom">Dock</button></div>
+    <p class="hint ronly">Hover: names stay hidden until you point at a dot; search hits, the open note and path notes keep theirs.</p>
+   </div>
+  </section>
+  <section class="sec" id="sSpokes" data-sec="spokes" aria-label="Spokes" hidden>
+   <span class="sl">Spokes</span>
+   <button type="button" class="trig" id="bS" data-open="pS" aria-controls="pS" aria-expanded="false" title="Spokes: which parts of the hub show"><svg class="ic" aria-hidden="true"><use href="#i-hub"/></svg><span class="tl">Spokes</span><span class="fcount" id="sN"></span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></button>
+   <div class="fly pop" id="pS" role="group" aria-label="Spokes">
+    <h3 class="dh ronly"><span class="sl">Spokes</span>Which spokes show</h3>
+    <h4>Show these spokes</h4>
+    <div class="chips" id="sChips"></div>
+    <p class="hint">Click a spoke to turn it on or off; "only" shows just that one. A teal line between two spokes is a bridge: the same idea in both.</p>
+   </div>
+  </section>
+  <section class="sec" id="sFilter" data-sec="filter" aria-label="Filter">
+   <span class="sl">Filter</span>
+   <button type="button" class="trig" id="bF" data-open="pF" aria-controls="pF" aria-expanded="false" title="Filter: note types, status, spoke, tag"><svg class="ic" aria-hidden="true"><use href="#i-funnel"/></svg><span class="tl">Filters</span><span class="fcount" id="fN"></span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></button>
+   <div class="fly pop" id="pF" role="group" aria-label="Filters">
+    <h3 class="dh ronly"><span class="sl">Filter</span>Show only…</h3>
+    <div class="col"><h4>Note types</h4><div class="chips" id="fTypes" aria-label="Note types"></div></div>
+    <div class="col"><h4>Status</h4><div class="chips" id="fStatus" aria-label="Status"></div></div>
+    <div class="col"><h4>Spoke &amp; tag</h4><label id="lSpoke">Spoke <select id="fSpoke"><option value="all">All spokes</option></select></label><label>Tag <select id="fTag"><option value="all">Any tag</option></select></label><button type="button" class="btn" id="bFClear" title="Clear every filter" hidden>Clear every filter</button></div>
+   </div>
+  </section>
+  <section class="sec" id="sPath" data-sec="path" aria-label="Path">
+   <span class="sl">Path</span>
+   <button type="button" class="trig" id="bP" data-open="pP" aria-controls="pP" aria-expanded="false" title="Path between two notes"><svg class="ic" aria-hidden="true"><use href="#i-route"/></svg><span class="tl">Path</span><svg class="ic chev" aria-hidden="true"><use href="#i-down"/></svg></button>
+   <div class="fly pop" id="pP" role="group" aria-label="Path between two notes">
+    <h4>Fly a path between two notes</h4>
+    <div class="prow"><label>From <select id="pFrom"></select></label><label>To <select id="pTo"></select></label><button type="button" class="btn pri" data-play>Fly the path</button><button type="button" class="btn" data-ex>Try an example</button><button type="button" class="btn" data-clear>Clear</button></div>
+    <p class="hint">The bright line is the path; the notes along it keep their names.</p>
+   </div>
+  </section>
+  <section class="sec" id="sGo" data-sec="nav" aria-label="Go">
+   <span class="sl">Go</span>
+   <button type="button" class="btn" id="bBack" aria-label="Back to the previous note" title="Back (Alt+Left)" disabled>←</button><button type="button" class="btn" id="bFwd" aria-label="Forward to the next note" title="Forward (Alt+Right)" disabled>→</button><button type="button" class="btn" id="bHome" aria-label="Home: the starting view" title="Home: no note open, no search, filters or path">⌂</button>
+   <button type="button" class="btn ronly" id="bPanel" data-panel data-sec="read" aria-label="Show or hide the reading panel" title="Show or hide the reading panel"><svg class="ic" aria-hidden="true"><use href="#i-note"/></svg></button>
+  </section>
+  <section class="sec min" id="sKey" data-sec="key" aria-label="Key">
+   <button type="button" class="trig ronly" data-open="kp" aria-controls="kp" aria-expanded="false" title="Key: what the colors and shapes mean"><svg class="ic" aria-hidden="true"><use href="#i-key"/></svg><span class="tl">Key</span></button>
+   <div class="fly" id="kp">
+    <div class="brand"><span class="logo" aria-hidden="true">F</span><div><h1>{{TITLE}}</h1><p class="lede">{{LEDE}}</p></div><button type="button" class="btn mini" id="bKey" aria-expanded="false" title="Show or hide the full key">Key</button></div>
+    <div id="key"></div>
+   </div>
+  </section>
+  <aside id="panel" class="glass" data-sec="read" aria-label="Note reader"><div class="phead"><span class="sl">Reading</span><button type="button" class="btn" data-panel aria-label="Hide the reading panel" title="Hide the reading panel: the galaxy goes full width">›</button></div><div id="pBody"></div></aside>
+  <button type="button" id="ptab" class="glass" data-sec="read" data-panel title="Show the reading panel"><svg class="ic" aria-hidden="true"><use href="#i-note"/></svg><span id="ptT">Reading</span></button>
+ </div>
+ <div id="fail" hidden></div>
+</div>
+<!--FZ-SCRIPTS-->
+</body>
+</html>

@@ -5,14 +5,17 @@
 // that has since become hidden. AGENTS.md / README.md are never notes; curated spokes never return
 // a draft, a superseded note or a note with no status. Spokes merge by reciprocal rank (k=60),
 // never by raw score. Several queries (a question and its rephrasings) go to the engine together,
-// which merges them by reciprocal rank too. Relevance floor: a hit whose meaning score (the engine's
-// semantic cosine) is below cfg.search.floor is dropped, so an unrelated question finds nothing; a hit
-// with no meaning score (keyword or title only) is kept. A rule version the owner retired (a Reject of
-// its text in force, listed by the rules run in <work>/status/retired.json) is not in force, so a curated
+// which merges them by reciprocal rank too. Relevance floor: a hit with a meaning score (the engine's
+// semantic cosine) is kept only when it shares a word stem with the question(s) and is at or above
+// cfg.search.floor or shares two of the question's words, so an unrelated question finds nothing
+// (the local model scores unrelated notes up to 0.855); a hit
+// with no meaning score (keyword or title only) is kept, and floor null turns both checks off. A rule
+// version the owner retired (a Reject of its text in force, listed by the rules run in
+// <work>/status/retired.json) is not in force, so a curated
 // spoke hides it like a draft. tags (canonical term ids): only notes whose frontmatter tags hold every
-// one of them. With config search.walk on (off by default, not measured), a walk over the spoke's graph
-// (core/walk.mjs) fills the last two places: search keeps 1 to limit-2, the walk's best two follow,
-// re-checked like any hit; no graph leaves the answer exactly as it was. Node 20+, standard library only.
+// one of them. With config search.walk on (off by default; measured 12.07.26, it missed its bars and stays
+// off), a walk over the spoke's graph (core/walk.mjs) fills the last two places: search keeps 1 to
+// limit-2, the walk's best two follow, re-checked like any hit; no graph leaves the answer exactly as it was. Node 20+, standard library only.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -29,7 +32,7 @@ export const DEFAULT_FLOOR = 0.82;
 const MAX_WINDOW = 4096;
 const RRF_K = 60;
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // code-unit order: the same on every OS and locale
-const tagsOf = (fm) => (Array.isArray(fm.tags) ? fm.tags : String(fm.tags ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean);
+export const tagsOf = (fm) => (Array.isArray(fm.tags) ? fm.tags : String(fm.tags ?? '').split(',')).map((x) => String(x).trim()).filter(Boolean);
 // Written by the rules run (core/rules.mjs): { v, retired: [{ id, sha }] }.
 export const retiredFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'status', 'retired.json');
 function readRetired(cfg, env) {
@@ -37,9 +40,21 @@ function readRetired(cfg, env) {
 }
 
 // ---------- tokens and cited lines (desktop util.mjs / search.mjs) ----------
-const STOP = new Set(('a an and are as at be but by for from has have how i if in into is it its of on or our so that the their them then there these they this to was we were what when where which who why will with you your do does did not no can could should would about after before than too very just also more most any all each').split(' '));
+export const STOP = new Set(('a an and are as at be but by for from has have how i if in into is it its of on or our so that the their them then there these they this to was we were what when where which who why will with you your do does did not no can could should would about after before than too very just also more most any all each').split(' '));
 export function tokens(s) {
   return String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 1 && !STOP.has(t) && !/^\d+$/.test(t));
+}
+// A query word and a note word share a stem when they share their first 4 letters (polish ~ polishing,
+// stop ~ stopping); a 3-letter word must start the other (car ~ cars), a 2-letter word must equal it.
+// ponytail: prefix match, not a stemmer; a note that answers only in synonyms ("noise" vs "squeal") is
+// dropped. Upgrade path: a real stemmer, or a second, higher meaning bar measured on labelled questions.
+export const sameStem = (a, b) => {
+  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
+  return s.length >= 4 ? l.startsWith(s.slice(0, 4)) : s.length === 3 ? l.startsWith(s) : s === l;
+};
+export function sharesStem(queryTokens, text) {
+  const nt = tokens(text);
+  return queryTokens.some((a) => nt.some((b) => sameStem(a, b)));
 }
 
 // The lines that hold the most query words (at most 6, about 1000 characters, never a cut line),
@@ -87,7 +102,17 @@ export function createSearch(cfg, { engine, today, env } = {}) {
   const ask = engine || ((spoke, q, o) => engineSearch(cfg, spoke, q, { ...o, env }));
   const day = () => today || new Date().toISOString().slice(0, 10);
   const floor = cfg.search?.floor === undefined ? DEFAULT_FLOOR : cfg.search.floor; // null = no floor
-  const below = (h) => floor !== null && typeof h.scores?.semantic === 'number' && h.scores.semantic < floor;
+  // A hit with a meaning score must share a word stem with the question(s) (bug 6) and either reach the
+  // floor or share two of the question's words: the meaning score is one cosine for the whole question,
+  // so a question about several things pulls every note below the floor, keyword matches included.
+  // ponytail: two words is a count, not a measure; one topic word of a many-topic question still needs
+  // the floor. Upgrade: a floor per rephrasing, once the engine keeps each query's own best cosine.
+  const relevant = (h, n, qt) => {
+    if (floor === null || typeof h.scores?.semantic !== 'number') return true;
+    const words = tokens([n.title, parseNote(n.text).body, ...tagsOf(n.fm), ...[].concat(n.fm.aliases ?? [])].join(' '));
+    const shared = qt.filter((a) => words.some((b) => sameStem(a, b))).length;
+    return shared > 0 && (h.scores.semantic >= floor || shared >= 2);
+  };
   let retired = new Set(); // read again at each search and read
 
   // The note behind rel, if it is in this spoke, inside the vault (symlinks resolved) and shown.
@@ -118,9 +143,10 @@ export function createSearch(cfg, { engine, today, env } = {}) {
       if (!Array.isArray(raw)) throw new Error('engine returned something that is not a hit list');
       const seen = new Set(); const out = [];
       for (const h of raw) {
-        if (!h || typeof h.path !== 'string' || below(h)) continue;
+        if (!h || typeof h.path !== 'string') continue;
         const n = load(h.path, spoke);
         if (!n || seen.has(n.rel) || (tags.length && !tags.every((t) => tagsOf(n.fm).includes(t)))) continue;
+        if (!relevant(h, n, qt)) continue;
         seen.add(n.rel);
         const score = typeof h.score === 'number' && Number.isFinite(h.score) ? h.score : 0;
         out.push(hitOf(spoke, n, score, h.title, qt));

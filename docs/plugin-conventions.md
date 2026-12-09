@@ -74,7 +74,7 @@ tools: ["Read", "Write", "Edit", "Bash"]  # optional, defaults to all
 ```json
 {
   "name": "plugin-name",
-  "description": "Marketplace-card description (different from plugin.json — this is the install pitch).",
+  "description": "vX.Y.Z · followed by the plugin.json description, byte for byte.",
   "source": "plugin-name",
   "category": "productivity|crm|development|...",
   "version": "0.1.0",
@@ -149,7 +149,7 @@ Bump version in BOTH:
 
 Otherwise auto-update on clients won't trigger.
 
-On every version bump, also update the `vX.Y.Z · ` prefix in the plugin's `marketplace.json` description to match its `version` field (the picker doesn't display the version field, so the semver is embedded in the description text — it lives in 2 places and must stay in sync).
+The plugin's `marketplace.json` description is `vX.Y.Z · ` (its `version`) followed by its `plugin.json` description, byte for byte. On every version bump, update the prefix; when the `plugin.json` description changes, copy it here too (the picker doesn't display the version field, so the semver is embedded in the description text — it lives in 2 places and must stay in sync). Entries written before this rule may still differ.
 
 ## Documentation requirements
 

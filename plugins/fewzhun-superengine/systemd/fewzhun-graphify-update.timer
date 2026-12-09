@@ -1,0 +1,12 @@
+# Installed by cli/install.sh (enabled with graph.enabled, like fewzhun-graph.timer).
+[Unit]
+Description=fewzhun graphify update (weekly)
+
+[Timer]
+OnCalendar=weekly
+RandomizedDelaySec=1h
+# A week missed while the server was off runs once at boot.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

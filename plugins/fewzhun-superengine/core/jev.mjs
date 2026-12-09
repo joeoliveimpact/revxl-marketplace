@@ -80,7 +80,9 @@ export function jevStatus({ env = process.env, home = os.homedir() } = {}) {
 }
 export const jevOn = (opts) => ['proxy', 'key'].includes(jevStatus(opts));
 
-// The owner said no: recorded next to the key, so every plugin that reads that folder honours it.
+// The owner said no: recorded next to the key, so every plugin that reads that folder honours it. Said
+// to the owner before it is recorded (fewzhun jev decline prints it and records only with --yes).
+export const DECLINE_WARNING = 'This turns Jev off for every plugin on this computer.';
 export function recordDecline({ home = os.homedir() } = {}) {
   const f = declineFiles(home)[0];
   fs.mkdirSync(path.dirname(f), { recursive: true });

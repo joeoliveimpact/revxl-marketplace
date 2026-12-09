@@ -1,20 +1,23 @@
 ---
 name: fewzhun-use
 description: >
-  Answers questions from the client's Fewzhun brain and cites the notes it used, for people and for
-  agents: search, read one note, ask the server's link graph, and wire agents so approved rules win.
-  Use for "search the brain", "what does the brain say about", "check our notes on", "is there a
-  note about", "read the note", "how does X connect to Y", "cite the note", "which rules are in
-  force", "wire my agent to the brain", "make my bot follow the approved rules", "add the precedence
-  line". For clients, their Claude workers and bots. NOT for setup (fewzhun-setup), new notes
-  (fewzhun-build-spoke), approvals (fewzhun-approve) or health checks (fewzhun-check).
+  Answers questions about the owner's own business from the Fewzhun brain set up in this workspace
+  and cites the approved notes it used. Use when anyone asks about the business: prices, procedures,
+  policies, customers, suppliers, "what do we charge for...", "how do we...", "what's our policy
+  on...". Use it first, before reading any note file directly: only approved notes count, and drafts
+  in the folders are not approved. Also use for "search the brain", "what does the brain say about",
+  "check our notes on", "is there a note about", "read the note", "cite the note", "how does X
+  connect to Y", "show me the brain's graph", "which rules are in force", "wire my agent to the
+  brain", "make my bot follow the approved rules", "add the precedence line". For clients, their
+  Claude workers and bots. NOT for setup (fewzhun-setup), new notes (fewzhun-build-spoke), approvals
+  (fewzhun-approve) or health checks (fewzhun-check).
 ---
 
 # fewzhun-use: answer from the brain, cite it, wire agents to it
 
 ## Output contract (every run, in this order)
 
-1. The answer in plain words, built only from what the brain returned, each point with its note (id or title) and line numbers.
+1. The answer in plain words, built only from what the brain returned, each point with its note (id or title) and line numbers. Answer business questions through search, never by opening note files: drafts are not approved.
 2. When nothing matched: "That isn't in the brain." and, if useful, what was searched. Never a guess.
 3. For agent wiring: the exact line or file change proposed, where it goes, and the owner's yes before it is written.
 4. **The last line of every answer is the evidence line**: the `Brain:` line the command printed, copied as is (for example `Brain: 3 notes from tips, rules`), or `Brain: skipped (<reason>)`.
@@ -67,19 +70,26 @@ For an agent (a Claude workspace, a server worker or a bot) to follow approved r
 1. **The generated rule files**, from the spoke's `outputs` in the config: `claude-rules` writes one `.claude/rules/fewzhun-<spoke>--<id>.md` per rule (Claude Code reads that folder by itself); `markdown` writes one rules file another agent reads; `json` rebuilds a rule list that code reads by key. Never edit these files: they say GENERATED at the top, and the next run rewrites them.
 2. **The precedence pointer**, one line pasted at the top of the agent's own instructions (its RULES.md, the header of its CLAUDE.md, or a bot's guard prompt). The text and where each kind of agent puts it: `${CLAUDE_PLUGIN_ROOT}/references/agent-wiring.md`, "Rules and precedence". Show the exact edit and its file, and write it only on the owner's yes.
 
-## 6. The link graph (servers with the nightly graph)
+## 6. The link graph (once a spoke has one)
 
-- `fewzhun graph query "<question>" <spoke>`, `fewzhun graph explain "<thing>" <spoke>`, `fewzhun graph path "<from>" "<to>" <spoke>`.
-- `no graph yet`, a 403 or a graphify failure: answer from search instead. The graph shows links, not full text: read a note before quoting it. Evidence line: `Brain: graph of <spoke> (graphify <cmd>)`.
+- `<fz> graph query "<question>" <spoke>`, `<fz> graph explain "<thing>" <spoke>`, `<fz> graph path "<from>" "<to>" <spoke>`.
+- `no graph yet`, a 403 or a graphify failure: answer from search instead (locally, also offer the graph build, fewzhun-build-spoke step 6). The graph shows links, not full text: read a note before quoting it. Evidence line: `Brain: graph of <spoke> (graphify <cmd>)`.
 
-## 7. What errors mean
+## 7. The graph page ("show me the brain's graph")
+
+- `<fz> graph view [spoke] --open` (every spoke without one) writes one offline page, prints `Saved to <file>` and opens it in the person's browser. Or leave out `--open` and open the printed file in the Browser pane. Never open it with a shell command of your own. It changes nothing and holds only the notes search shows.
+- In it: three layouts, note names for all, on hover or none, spoke toggles with bridge lines between spokes that share an idea, click a note to read it with its status and what it replaces, filters, a path between two notes, motion, light or dark, and a 2D map where 3D can't draw (it switches by itself). Search doesn't use the graph; on the graph page only, linked notes light up next to the hits, each with its reason.
+- `No graph yet`: offer the graph build (fewzhun-build-spoke step 6 states its price first). On a server the viewer (`/view`) shows the same page per spoke.
+- The page stays on this computer: nothing uploads it.
+
+## 8. What errors mean
 
 | The command says | Tell the person |
 |---|---|
 | exit 3, `no Fewzhun config found` or `search engine` missing | "The brain isn't set up here yet." Offer the fewzhun-setup skill. |
 | `no token` / `the token is missing or not recognised` | "This user has no working brain key." Offer the fewzhun-setup skill. |
 | `this token may not read that spoke` | "That part of the brain isn't open to this reader." Final. |
-| `no such note in that spoke, or the note is not active` | "That note isn't there, or it was replaced." Search again for the current one. |
+| `no such note in that spoke, or the note is not active` (locally: `no such note in <spoke>, or it is not shown there`) | "That note isn't there, or it was replaced." Search again for the current one. |
 | `the brain service is not answering` | "The brain isn't answering right now." Offer the fewzhun-check skill. |
 
 ## Failure report (offer after any failure you can't fix in two tries)
@@ -87,22 +97,20 @@ For an agent (a Claude workspace, a server worker or a bot) to follow approved r
 Tell the client what went wrong in plain words, and whether anything was charged or changed. Then offer:
 "Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
 
-1. With the Write tool, put the details in `.fewzhun-superengine/reports/report-body.md`: what the client asked for, the step
-   that failed, the command shape, and the error output. Never a key, and never the client's own content
-   (their notes, contacts, messages, file text).
-2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
-   apostrophe from them, and use no script names:
+1. With the Write tool, put in `.fewzhun-superengine/reports/report-body.md` what the client asked for, the failed step,
+   the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
+2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.0 --skill fewzhun-use --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.2 --skill fewzhun-use --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
 
-`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it couldn't be sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
+`SENT`: Joe has it (sent through his report relay). `SAVED LOCALLY: <path>`: not sent (this install has no reporting key,
+or the relay was down); tell the client it is kept at that path. Skip instead:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
 
-No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in `.fewzhun-superengine/reports/report-body.md` in the workspace folder, to email to Joe.
+No `python`? Use `python3`, then `py`. If none runs, nothing was sent: tell the client the details are in `.fewzhun-superengine/reports/report-body.md` in the workspace folder.

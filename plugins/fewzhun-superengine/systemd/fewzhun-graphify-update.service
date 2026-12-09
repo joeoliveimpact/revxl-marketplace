@@ -1,0 +1,41 @@
+# Installed by cli/install.sh, which replaces @CODE_ROOT@, @ROOT@, @CONF@, @NODE@ and @CLAUDE_HOME@ (the claude.run_as home).
+[Unit]
+Description=fewzhun graphify update: a newer graphify, tested on sample notes before the graph job uses it
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Root, like the graph job: it installs a newer graphifyy beside <code_root>/venv (in <code_root>/graphify/venvs),
+# tests it with the graph job itself on the plugin's built-in sample notes (every model call through the login
+# guard), and only then records it in <code_root>/graphify/graphify.json. A failure is reported by
+# scripts/report_to_joe.py (versions, step and error line only) and changes nothing (core/graphify-update.mjs).
+# It switches only to a version on the plugin's tested list (config/graphify-versions.json); a newer one is
+# tried and reported, never used. Root (the pin and the login guard are root's), but it may write only
+# <code_root>/graphify and the claude login's home: the app and the pinned venv are read-only to it.
+User=root
+Environment=FEWZHUN_CONFIG=@CONF@
+# No Node preload (a --require in NODE_OPTIONS runs code inside fewzhun before any check).
+Environment=NODE_OPTIONS=
+Environment=NODE_PATH=
+WorkingDirectory=@ROOT@
+ExecStart=@NODE@ @CODE_ROOT@/app/cli/fewzhun.mjs graph update
+# Up to 1 h waiting for the guard + the install and one small graph.
+TimeoutStartSec=3h
+Nice=10
+IOSchedulingClass=idle
+MemoryMax=2G
+# Code is public: the new venv is readable like <code_root>/venv.
+UMask=0022
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+ProtectSystem=strict
+ReadWritePaths=@CODE_ROOT@/graphify @CLAUDE_HOME@
+ReadOnlyPaths=-@CODE_ROOT@/app -@CODE_ROOT@/venv
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes

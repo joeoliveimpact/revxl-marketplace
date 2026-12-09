@@ -1,5 +1,5 @@
 {
-  "description": "Fewzhun approvals: records a person's Approve / Reject answer to a Fewzhun question in the chat question box (read from the answer, never from what Claude sent), and a guard that refuses only tool calls touching Fewzhun's own state, settings, code, generated rule files or tokens, its command line outside the skills' exact shapes, and a question sent with its answers filled in; ordinary work and reads pass. On a signed local install, session start rewrites the generated rule files to the rules in force.",
+  "description": "Fewzhun approvals: records a person's Approve / Reject answer to a Fewzhun question in the chat question box (read from the answer, never from what Claude sent), and a guard that refuses only tool calls touching Fewzhun's own state, settings, code, generated rule files or tokens, its command line outside the skills' exact shapes, and a question sent with its answers filled in; ordinary work and reads pass. On a signed local install, session start rewrites the generated rule files to the rules in force. On a local install with its own graphify, session start checks at most once a week, in the background, for a newer graphify and uses it only after it passes a test on sample notes. Every session start also writes cli.json in Fewzhun's data folder (this install's command-line path, version and the time), set up or not, so another plugin can find Fewzhun. In a workspace with a local Fewzhun install, session start also tells Claude to answer questions about the business through the fewzhun-use skill, from approved notes only.",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,21 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-rules.mjs\"",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/graphify-update.mjs\"",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/cli-pointer.mjs\"",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/brain-context.mjs\"",
+            "timeout": 5
           }
         ]
       }
