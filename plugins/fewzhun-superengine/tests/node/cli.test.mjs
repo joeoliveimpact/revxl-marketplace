@@ -147,7 +147,7 @@ if (args.includes('fail')) process.exit(1);
 test('installed CLI uses its public graphify and own token without reading private config', { skip: process.platform === 'win32' }, () => {
   const code = path.join(box.tmp, 'public-code');
   const app = path.join(code, 'app');
-  for (const dir of ['cli', 'lib', 'core', 'adapters']) fs.cpSync(path.join(PLUGIN, dir), path.join(app, dir), { recursive: true });
+  for (const dir of ['cli', 'lib', 'core', 'adapters', 'viewer']) fs.cpSync(path.join(PLUGIN, dir), path.join(app, dir), { recursive: true });
   const graphify = path.join(code, 'venv', 'bin', 'graphify');
   fs.mkdirSync(path.dirname(graphify), { recursive: true });
   fs.writeFileSync(graphify, `#!/bin/sh\nexec "${process.execPath}" -e 'const fs = require("node:fs"); const f = process.argv.at(-1); console.log("public graphify: " + fs.readFileSync(f, "utf8").trim());' -- "$@"\n`, { mode: 0o755 });
