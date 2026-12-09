@@ -193,6 +193,50 @@ def load(sessions_root=SESSIONS, projects_root=PROJECTS, include_archived=False,
     return rows
 
 
+BUSY_MIN = 15
+
+
+def _transcript_active_ms(path, now_ms, tail=262_144):
+    """When the transcript last had real activity: the timestamp of the newest user, assistant or
+    system record. The app appends untimestamped bookkeeping (cost-state, mode, api-request-route,
+    data-flow-records, tools-used) to idle transcripts, which moves the file's mtime, so mtime
+    alone flagged idle sessions busy. Whenever the tail is unclear, mtime decides (busy is the
+    safe side): an unreadable or half-written newest line, an odd timestamp, no deciding record in
+    the tail, or a turn still running (newest record is a user message or tool result the model
+    owes an answer to, or a tool call still out, e.g. a long Bash run or a subagent)."""
+    try:
+        mtime = os.path.getmtime(path) * 1000
+    except OSError:
+        return 0  # transcript gone: the session file alone decides
+    if (now_ms - mtime) / 60_000 >= BUSY_MIN:
+        return mtime  # mtime is an upper bound: an old file needs no read
+    try:
+        with open(path, 'rb') as f:
+            start = max(0, os.path.getsize(path) - tail)
+            f.seek(start)
+            lines = f.read().splitlines()[1 if start else 0:]  # the first line of a mid-file tail is cut
+    except OSError:
+        return mtime
+    for line in reversed(lines):
+        if not line.strip():
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            return mtime  # a record still being written
+        if not isinstance(d, dict) or d.get('type') not in ('user', 'assistant', 'system'):
+            continue  # bookkeeping and side records do not decide
+        content = (d.get('message') or {}).get('content') if isinstance(d.get('message'), dict) else None
+        if d['type'] == 'user' or (d['type'] == 'assistant' and isinstance(content, list)
+                                   and any(isinstance(c, dict) and c.get('type') == 'tool_use' for c in content)):
+            return mtime  # mid-turn: the model or a tool is still working
+        try:
+            return datetime.fromisoformat(d['timestamp'].replace('Z', '+00:00')).timestamp() * 1000
+        except (KeyError, ValueError, AttributeError, TypeError):
+            return mtime
+    return mtime
+
+
 def classify(rows, self_id='', now_ms=None, recent_days=RECENT_DAYS):
     now_ms = now_ms or time.time() * 1000
     out = []
@@ -217,8 +261,8 @@ def classify(rows, self_id='', now_ms=None, recent_days=RECENT_DAYS):
             r['tier'] = 'full'
         else:
             r['tier'] = 'brief'
-        newest = max((os.path.getmtime(p) for p in r['transcripts'] if os.path.exists(p)), default=0) * 1000
-        r['busy'] = (now_ms - max(r['_ms'], newest)) / 60_000 < 15  # active <15 min (session file or transcript)
+        newest = max((_transcript_active_ms(p, now_ms) for p in r['transcripts']), default=0)
+        r['busy'] = (now_ms - max(r['_ms'], newest)) / 60_000 < BUSY_MIN  # active <15 min (session file or transcript)
         out.append(r)
     out.sort(key=lambda r: (r['workspace'], r['family_title'], -r['_ms']))
     return out
@@ -303,6 +347,26 @@ def selftest():
         stale = os.path.join(t, 's', 'acct', 'oldorg'); os.makedirs(stale)
         json.dump(dict(sessionId='local_stale', cliSessionId='a1', cwd=w), open(os.path.join(stale, 'local_stale.json'), 'w'))
         os.utime(os.path.join(stale, 'local_stale.json'), (1, 1))  # older org: must be ignored
+        stamp = lambda ms: datetime.fromtimestamp(ms / 1000, timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.123Z')
+        # busy comes from the newest timestamped record, not mtime: b1 idle 2 days then app bookkeeping
+        # written just now (12.09.26 false busy); c1 a real turn 5 min ago. Both files touched "now".
+        open(os.path.join(p, 'b1.jsonl'), 'w').write(json.dumps({'type': 'assistant', 'timestamp': stamp(now - 2 * 86_400_000)})
+                                                    + '\n{"type":"cost-state"}\n{"type":"mode"}\n')
+        open(os.path.join(p, 'c1.jsonl'), 'w').write(json.dumps({'type': 'user', 'timestamp': stamp(now - 5 * 60_000)})
+                                                    + '\n{"type":"api-request-route"}\n')
+        for n in ('b1', 'c1'):
+            os.utime(os.path.join(p, n + '.jsonl'), (now / 1000, now / 1000))
+        old = json.dumps({'type': 'assistant', 'timestamp': stamp(now - 86_400_000)}) + '\n'
+        tool = json.dumps({'type': 'assistant', 'timestamp': stamp(now - 20 * 60_000),
+                           'message': {'content': [{'type': 'tool_use', 'id': 't'}]}}) + '\n'
+        for name, body, busy in (('half', old + '{"type":"assistant","timestam', True),     # newest line mid-write
+                                 ('tool', old + tool + '{"type":"cost-state"}\n', True),     # 20-min Bash still running
+                                 ('asked', old + json.dumps({'type': 'user', 'timestamp': stamp(now - 20 * 60_000)}), True),
+                                 ('odd', old + json.dumps({'type': 'system', 'timestamp': 'yesterday'}), True),
+                                 ('idle', old + '{"type":"mode"}\n', False)):
+            f = os.path.join(t, name + '.jsonl'); open(f, 'w').write(body); os.utime(f, (now / 1000, now / 1000))
+            assert ((now - _transcript_active_ms(f, now)) / 60_000 < BUSY_MIN) is busy, name
+        assert _transcript_active_ms(os.path.join(t, 'gone.jsonl'), now) == 0
         rows = classify(load(os.path.join(t, 's'), os.path.join(t, 'p')), self_id='local_me', now_ms=now)
         by = {r['id']: r for r in rows}
         assert set(by) == {'local_top', 'local_side', 'local_run', 'local_run2', 'local_det'}, by.keys()  # self, archived, bad, stale org dropped
@@ -316,6 +380,8 @@ def selftest():
         assert by['local_run']['tier'] == 'triage'
         assert by['local_top']['children'] == ['local_side'] and not by['local_top']['self_ancestor']
         assert by['local_top']['real_workspace'] and by['local_top']['notify_target'] is False
+        assert by['local_side']['busy'] is False, 'idle session flagged busy by bookkeeping mtime'
+        assert by['local_run']['busy'] is True and by['local_top']['busy'] is False
         assert 'TOTAL' in table(rows)
     print('selftest passed')
 

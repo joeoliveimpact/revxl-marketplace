@@ -54,6 +54,7 @@ def in_scope(r, workspaces, old, triage, skip=()):
 
 
 def prepare(rows, run_dir, workspaces=(), old='read', triage='read', batch_kb=BATCH_KB, max_kb=MAX_KB, skip=()):
+    run_dir = os.path.abspath(run_dir)  # batches.json paths must work from any folder (readers, plan.py)
     families = collections.OrderedDict()
     problems = []
     for r in rows:
@@ -168,6 +169,14 @@ def selftest():
         assert [s['id'] for b in only for s in b['sessions']] == ['local_4']
         none = prepare(rows, os.path.join(d, 'run3'), old='summary', triage='summary')
         assert 'local_4' not in [s['id'] for b in none for s in b['sessions']]
+        here = os.getcwd()
+        try:
+            os.chdir(d)                                                          # a run folder typed relative
+            rel = prepare(rows, 'run6')
+        finally:
+            os.chdir(here)
+        paths = [b['summary_file'] for b in rel] + [s['extract'] for b in rel for s in b['sessions'] if s['extract']]
+        assert paths and all(os.path.isabs(p) for p in paths), paths            # batches.json works from any folder
     print('selftest passed')
 
 

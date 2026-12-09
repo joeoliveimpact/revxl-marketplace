@@ -2,6 +2,21 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.4 ... 2026-12-09
+
+### Fixed
+- session-cold-takeover: `inventory.py` marked a session busy when its transcript file changed in the last 15
+minutes. The app appends untimestamped bookkeeping records (`cost-state`, `mode`, `api-request-route`,
+`data-flow-records`, `tools-used`) to idle sessions' transcripts, so a session idle since the day before showed
+as busy. The transcript side now uses the timestamp of the newest user, assistant or system record; the
+session-file side is unchanged. When the tail is unclear it still counts as busy: a half-written last line, an odd
+timestamp, or a turn still running (a tool call out, such as a long Bash run or a subagent, or a message the model
+has not answered yet). Selftest cases cover each.
+- session-cold-takeover: `prepare_reads.py` wrote `batches.json` paths relative to the folder it ran in, so
+`plan.py init` (and `check`) run with an absolute run path or from another folder found no notes and kept every
+session open as "notes missing". Prepare now stores absolute paths, and `plan.py` re-roots relative paths from
+older runs at the run folder. Selftests run prepare and init from different folders.
+
 ## 0.16.3 ... 2026-12-08
 
 ### Fixed

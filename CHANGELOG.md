@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.110] ... 2026-12-09
+
+### Fixed
+- **workspace-superengine v0.16.4** ... two `session-cold-takeover` fixes from the 12.09.26 run. An idle session
+no longer shows as busy because the app wrote bookkeeping lines into its transcript, and `plan.py` now finds the
+reader notes when it runs from a different folder than the prepare step. Before, every session came back
+"notes missing: not safe to archive". Catalog bumped to 0.1.110.
+
 ## [0.1.109] ... 2026-12-08
 
 ### Fixed
