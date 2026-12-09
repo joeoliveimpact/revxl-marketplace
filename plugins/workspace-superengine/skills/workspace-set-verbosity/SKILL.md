@@ -22,7 +22,7 @@ Triggers like:
 
 Use the Read tool on `.claude/workspace.yml`. Parse for the `verbosity:` line.
 
-If the file doesn't exist → "This workspace hasn't been scaffolded yet. Run `/super-setup` first."
+If the file doesn't exist → "This workspace hasn't been scaffolded yet. Run `/workspace-super-setup` first."
 
 If the field is missing from the file → treat as `standard` (the implicit default).
 

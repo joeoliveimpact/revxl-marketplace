@@ -82,7 +82,7 @@ Fires on:
 - "Stop explaining everything"
 - "Turn verbose off"
 
-### `/super-setup`
+### `/workspace-super-setup`
 
 Fires on:
 - "Set up this workspace"

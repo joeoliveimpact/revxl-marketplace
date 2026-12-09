@@ -11,17 +11,24 @@ stays open: archiving cascades) is re-applied after every change.
   python plan.py recheck <run> <inventory-now.json>  drop approved sessions that changed, got busy or gained children
   python plan.py order <run>                         approved ids, children before parents
   python plan.py after <run> <inventory-after.json>  cascade victims to unarchive, and approved ids still open
+  python plan.py summaries <run>                     write each approved session's sessions/<date>-<id8>.md
   python plan.py --selftest
 """
 import glob, json, os, re, sys, tempfile
+from datetime import datetime, timezone
 
 VERDICTS = ('archive', 'restart', 'open')
 REQUIRED = ('id', 'parent', 'children', 'self_ancestor', 'busy', 'tier', 'kind', 'notify_target', 'workspace')
 BLOCK_RE = re.compile(r'^### .*\((local_[\w-]+)[,)]', re.M)
 READ_RE = re.compile(r'Read:\s*(complete|partial|summary only)', re.I)
 DECIDED_RE = re.compile(r'\[(\d\d\.\d\d\.\d\d \d\d:\d\d)\]\s*"(.{1,90}?)"\s*(?:->|→)')
-FIELD_RE = re.compile(r'^\W*(Did|Decided \(owner\)|Unfinished|Claims|Owns live things\?|Unanswered question|Linear|Family|Read)\W*:', re.M)
+FIELD_RE = re.compile(r'^\W*(Did|Decided \(owner\)|Findings|Fixes|Troubleshooting|Unfinished|Claims|Owns live things\?|'
+                      r'Unanswered question|Linear|Family|Read)\W*:', re.M)
 QUOTED_CLAUDE = re.compile(r're: ".*?" ->|\(quoting Claude:.*?\)', re.S)
+PLUGIN_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', '.claude-plugin', 'plugin.json')
+# Credentials never reach a summary (session-summary-format.md, Redaction): known key shapes and "key = value" pairs.
+SECRET_RE = re.compile(r'\b(?:sk|pk|rk)-[\w-]{16,}|\bgh[pousr]_\w{20,}|\bxox[abprs]-[\w-]{10,}|\bAKIA[0-9A-Z]{16}\b|'
+                       r'\bBearer\s+[\w.~+/=-]{16,}|(\b(?i:api[_-]?key|token|secret|password|passwd)\s*[:=]\s*)\S+')
 
 
 def _path(run, name):
@@ -103,6 +110,18 @@ def summary_reads(run):
     return out
 
 
+def layout(ws, cache={}):
+    """The `layout:` number in <ws>/.claude/workspace.yml; 0 when there is none (an older-layout workspace)."""
+    if ws not in cache:
+        try:
+            text = open(os.path.join(ws, '.claude', 'workspace.yml'), encoding='utf-8-sig').read()
+        except OSError:
+            text = ''
+        m = re.search(r'^layout:\s*["\']?(\d+)', text, re.M)
+        cache[ws] = int(m.group(1)) if m else 0
+    return cache[ws]
+
+
 def init(run, force=False):
     if os.path.exists(_path(run, 'verdicts.json')) and not force:
         sys.exit('verdicts.json exists (it may hold set verdicts). Use --force to rebuild it.')
@@ -131,6 +150,9 @@ def init(run, force=False):
             verdict, why = 'open', "this session's ancestor: archiving would cascade onto this session"
         elif r['notify_target']:
             verdict, why = 'open', 'an enabled scheduled task notifies this session'
+        elif sid in read_ids and layout(r['workspace']) < 2:
+            # no summary can be written there, so archiving would lose the record
+            verdict, why = 'open', 'its workspace is on the older layout: run the workspace upgrade first'
         elif sid in read_ids:
             state = reads.get(sid)
             ok = state in ('complete', 'summary only')
@@ -369,6 +391,8 @@ def _selftest_cwd():
     """12.09.26: prepare ran in the workspace and stored 'output/run/...' paths; init was given the
     absolute run path from another folder and marked every session 'notes missing'."""
     with tempfile.TemporaryDirectory() as ws:
+        os.makedirs(os.path.join(ws, '.claude'))                                    # layout 2, or init leaves it open
+        open(os.path.join(ws, '.claude', 'workspace.yml'), 'w').write('layout: 2\n')
         run = os.path.join(ws, 'summaries', 'run')                                 # names that collide with the
         os.makedirs(os.path.join(run, 'summaries')); os.makedirs(os.path.join(run, 'extracts', 'extracts'))  # fixed parts
         open(os.path.join(run, 'extracts', 'extracts', 'local_a.txt'), 'w', encoding='utf-8').write(
@@ -393,24 +417,230 @@ def _selftest_cwd():
             os.chdir(here)
 
 
+def _blocks(run):
+    """id -> the reader's block text, for every batched session that has one."""
+    out, owners = {}, _batch_ids(run)
+    for f in glob.glob(_path(run, os.path.join('summaries', '*.md'))):
+        mine = owners.get(os.path.normcase(os.path.abspath(f)), {})     # _batch_ids keys are absolute (0.16.4)
+        text = open(f, encoding='utf-8').read()
+        heads = list(BLOCK_RE.finditer(text))
+        for i, m in enumerate(heads):
+            sid = _resolve(m.group(1), mine)
+            if sid in mine:
+                out[sid] = text[m.end(): heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+    return out
+
+
+def _fields(block):
+    """Block -> {label: text}, each label's line plus its continuation lines."""
+    out, cur = {}, None
+    for l in block.splitlines()[1:]:          # line 0 is the rest of the ### header
+        m = FIELD_RE.match(l)
+        if m:
+            cur = m.group(1)
+            out[cur] = l[m.end():]
+        elif cur:
+            out[cur] += '\n' + l
+    return out
+
+
+def _redact(t):
+    return SECRET_RE.sub(lambda m: (m.group(1) or '') + '[REDACTED]', t)
+
+
+def _items(text):
+    """A field's items: one per bullet or numbered line, plus inline text on the label's line. 'none' = no items."""
+    items = []
+    for l in (text or '').splitlines():
+        bullet = re.match(r'^\s*(?:[-*]|\d+[.)])\s+(?:\[[ xX]\]\s+)?', l)
+        t = l[bullet.end():].strip() if bullet else l.strip()
+        if not t or re.fullmatch(r'(none|no)\.?(\s*\(.*\))?', t, re.I):     # "none", "no", "none (0 owner messages)"
+            continue
+        if not bullet and l[:1].isspace() and items:
+            items[-1] += ' ' + t               # a wrapped line belongs to the item above
+        else:
+            items.append(t)
+    return [' '.join(_redact(i).split()) for i in items]
+
+
+def _tag_last(t):
+    """Move a [lasting] tag to the end, where build_handoff and Fewzhun look for it."""
+    return (re.sub(r'\s*\[lasting\]', '', t, flags=re.I).strip() + ' [lasting]') if re.search(r'\[lasting\]', t, re.I) else t
+
+
+def _start_date(transcript):
+    """The session's start date in UTC: the first timestamp in its log (as closeout reads it), else today."""
+    rx = re.compile(r'"timestamp"\s*:\s*"(\d{4}-\d{2}-\d{2})')
+    try:
+        with open(transcript, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                m = rx.search(line)
+                if m:
+                    return m.group(1)
+    except (OSError, TypeError):
+        pass
+    return datetime.now(timezone.utc).strftime('%Y-%m-%d')
+
+
+def _yaml(v):
+    """A title as a double-quoted YAML string (an inner " becomes '), so ': ' and ' #' survive any YAML reader."""
+    return '"' + ' '.join(str(v).split()).replace('"', "'").replace('\\', '/') + '"'   # \ starts a YAML escape
+
+
+def summary_text(r, block, top_cli, version, now, id8=None, first_n=1):
+    """(date, text): one session's summary in the docs/session-summary-format.md shape, written by takeover.
+    id8 and first_n let new items continue an existing file's numbering."""
+    sid = r['cli_ids'][-1]
+    id8 = id8 or sid[:8]
+    path = next((p for p in r.get('transcripts') or [] if os.path.basename(p)[:-6] == sid), None)
+    f = _fields(block)
+    decided = f.get('Decided (owner)', '')
+    starts = [m.start() for m in DECIDED_RE.finditer(decided)] + [len(decided)]
+    decisions = []
+    for a, z in zip(starts, starts[1:]):
+        m = DECIDED_RE.match(decided, a)
+        what = ' '.join(decided[m.end():z].split()).rstrip(';').strip()
+        decisions.append(_tag_last(_redact(f'{what} (owner, {m.group(1)}: "{m.group(2)}")')))
+    opens = _items(f.get('Unfinished'))
+    opens += [f'Answer the question this session left open: {q}' for q in _items(f.get('Unanswered question'))]
+    opens += [f'(P1) Check what this session left running: {q}' for q in _items(f.get('Owns live things?'))]
+    sections = {
+        'Decisions': decisions,
+        'Findings': [_tag_last(i) for i in _items(f.get('Findings'))],
+        'Fixes': _items(f.get('Fixes')),
+        'Troubleshooting': _items(f.get('Troubleshooting')),
+        'Changes': _items(f.get('Did')),
+        'Tools used': [f'Linear: {i}' for i in _items(f.get('Linear'))],
+        'Open items': [f'[ ] OI-{id8}-{n} {t}' for n, t in enumerate(opens, first_n)],
+    }
+    head = ['---', f'session_id: {sid}']
+    if top_cli:
+        head.append(f'top_session_id: {top_cli}')
+    head += [f"title: {_yaml(r.get('title') or 'Session ' + id8)}", 'status: closed', f'updated: {now}',
+             f"transcript: {path.replace(os.sep, '/') if path else 'none'}",
+             f'plugin_version: {version}', 'written_by: takeover', 'format: 1', '---', '']
+    body = [l for name, items in sections.items() for l in [f'## {name}'] + [f'- {i}' for i in items or ['none']]]
+    date = _start_date(path) if path else datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    return date, '\n'.join(head + body) + '\n'
+
+
+def _split(text):
+    """(frontmatter lines, {section: lines}, section order) of a summary."""
+    fm, body = [], text
+    if text.startswith('---\n'):
+        end = text.find('\n---', 3)
+        if end != -1:
+            fm, body = text[4:end].split('\n'), text[end + 4:]
+    secs, order, cur = {}, [], None
+    for l in body.split('\n'):
+        if l.startswith('## '):
+            cur = l[3:].strip()
+            order.append(cur)
+            secs.setdefault(cur, [])
+        elif cur and l.strip():
+            secs[cur].append(l)
+    return fm, secs, order
+
+
+def _close_in_progress(old, new):
+    """Close a session's in-progress summary: keep every line it has, add takeover's lines, take takeover's status,
+    time, log and version, keep its own session_id, top_session_id and title."""
+    ofm, osec, order = _split(old)
+    nfm, nsec, norder = _split(new)
+    key = lambda l: l.split(':', 1)[0].strip()
+    newv = {key(l): l for l in nfm}
+    take = {'status', 'updated', 'transcript', 'plugin_version', 'written_by', 'format'}
+    fm = [newv[key(l)] if key(l) in take and key(l) in newv else l for l in ofm]
+    have = {key(l) for l in ofm}
+    fm += [l for k, l in newv.items() if k not in have]
+    body = []
+    for name in order + [n for n in norder if n not in order]:
+        lines = list(dict.fromkeys(l for l in osec.get(name, []) + nsec.get(name, []) if l.strip() != '- none'))
+        body += ['## ' + name] + (lines or ['- none'])
+    return '\n'.join(['---'] + fm + ['---'] + body) + '\n'
+
+
+def summaries(run):
+    """Write each approved session's own summary into its workspace's sessions/ folder. A closed summary (under
+    any of its ids, in sessions/ or archive/) is never touched; an in-progress one (a checkpoint the session never
+    closed) is closed with the log's content added, keeping everything it already had."""
+    bad = check(run)
+    if bad:
+        sys.exit(f'plan.py check still lists {len(bad)} problem(s): fix them before any summary is written.')
+    ap = _load(run, 'approved.json')
+    by = {r['id']: r for r in _rows(run)}
+    blocks = _blocks(run)
+    with open(PLUGIN_JSON, encoding='utf-8') as fh:
+        version = json.load(fh)['version']
+    now = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    wrote, skipped = [], []
+    for sid in ap['ids']:
+        r = by.get(sid)
+        if not r or sid not in blocks:
+            continue                                   # scheduled runs and app-summary-only rows have no notes
+        if not r.get('cli_ids'):
+            skipped.append((sid, 'no session id in the app record, so its summary has no name'))
+            continue
+        if layout(r['workspace']) < 2:
+            skipped.append((sid, 'its workspace is on the older layout'))
+            continue
+        # a side session's family root, or none when its parent is gone (family is then itself); everything else is top
+        top = (by.get(r.get('family')) if r.get('family') != sid else None) if r.get('kind') == 'side' else r
+        top_cli = (top.get('cli_ids') or [None])[-1] if top else None
+        date, text = summary_text(r, blocks[sid], top_cli, version, now)
+        folder = os.path.join(r['workspace'], 'sessions')
+        id8 = r['cli_ids'][-1][:8]
+        found = next((m for c in reversed(r['cli_ids']) for d in (folder, os.path.join(folder, 'archive'))
+                      for m in sorted(glob.glob(os.path.join(glob.escape(d), f'*-{c[:8]}.md')))), None)
+        if found:                                      # newest id first, sessions/ before archive/
+            with open(found, encoding='utf-8-sig') as fh:   # a BOM would hide the frontmatter
+                old = fh.read().replace('\r\n', '\n')
+            if not re.search(r'^status:\s*"?in-progress\b', old, re.M):
+                skipped.append((sid, 'it already has its own summary'))
+                continue
+            f_id8 = os.path.basename(found)[11:-3]     # a checkpoint the session never closed: takeover closes it
+            ns = [int(n) for n in re.findall(r'OI-' + re.escape(f_id8) + r'-(\d+)', old)]
+            _, text = summary_text(r, blocks[sid], top_cli, version, now, f_id8, max(ns, default=0) + 1)
+            with open(found, 'w', encoding='utf-8', newline='\n') as fh:   # updated where it is, archive/ included
+                fh.write(_close_in_progress(old, text))
+            wrote.append((r['workspace'], found))
+            continue
+        os.makedirs(folder, exist_ok=True)
+        out = os.path.join(folder, f'{date}-{id8}.md')
+        with open(out, 'x', encoding='utf-8', newline='\n') as fh:
+            fh.write(text)
+        wrote.append((r['workspace'], out))
+    return wrote, skipped
+
+
 def selftest():
     _selftest_cwd()
     with tempfile.TemporaryDirectory() as run:
+        ws, old_ws = os.path.join(run, 'W'), os.path.join(run, 'Old')
+        os.makedirs(os.path.join(ws, '.claude'))
+        open(os.path.join(ws, '.claude', 'workspace.yml'), 'w').write('verbosity: beginner\nlayout: 2\n')
         def R(i, **k):
-            d = dict(id=i, title=i, kind='top', parent=None, children=[], tier='full', workspace='C:/W', family_title='f',
+            d = dict(id=i, title=i, kind='top', parent=None, children=[], tier='full', workspace=ws, family_title='f',
                      lastActivityAt='11.01.26 10:00', completedTurns=3, busy=False, self_ancestor=False,
-                     notify_target=False, scheduledTaskId=None)
+                     notify_target=False, scheduledTaskId=None, family=i, cli_ids=[(i[6:] + '0' * 8)[:8] + '-1111'])
             d.update(k)
             return d
-        rows = [R('local_p', children=['local_c1', 'local_c2']), R('local_c1', parent='local_p'), R('local_c2', parent='local_p'),
+        log = os.path.join(run, 'c1000000-1111.jsonl')
+        open(log, 'w').write('{"type":"x"}\n{"timestamp":"2026-10-31T23:50:00Z"}\n')
+        old_log = os.path.join(run, 'c0aaaaaa-0000.jsonl')                                 # c1 before a resume
+        open(old_log, 'w').write('{"timestamp":"2026-10-30T08:00:00Z"}\n')
+        rows = [R('local_p', children=['local_c1', 'local_c2']),
+                R('local_c1', parent='local_p', kind='side', family='local_p', transcripts=[old_log, log],
+                  cli_ids=['c0aaaaaa-0000', 'c1000000-1111'], title='T: Ship: the deck'),
+                R('local_c2', parent='local_p', kind='side', family='local_p', cli_ids=['c2000000-1111', 'c2bbbbbb-2222']),
                 R('local_s1', kind='scheduled', tier='summary-only', scheduledTaskId='daily'),
                 R('local_s2', kind='scheduled', tier='summary-only', scheduledTaskId='daily'),
                 R('local_s9', kind='scheduled', tier='summary-only', scheduledTaskId='other-ws'),
                 R('local_me', self_ancestor=True), R('local_b', busy=True, children=['local_bk']), R('local_bk', parent='local_b'),
-                R('local_n', notify_target=True), R('local_x'),
+                R('local_n', notify_target=True), R('local_x'), R('local_old', workspace=old_ws),
                 R('local_s3', kind='scheduled', tier='summary-only', scheduledTaskId='daily', other_account=True)]
         _save(run, 'inventory.json', rows)
-        _save(run, 'scope.json', {'in_scope_ids': ['local_p', 'local_c1', 'local_c2', 'local_x'],
+        _save(run, 'scope.json', {'in_scope_ids': ['local_p', 'local_c1', 'local_c2', 'local_x', 'local_old'],
                                   'summary_only_ids': ['local_s1', 'local_s2', 'local_s3']})
         os.makedirs(os.path.join(run, 'summaries'))
         os.makedirs(os.path.join(run, 'extracts', 'w'))
@@ -440,6 +670,7 @@ def selftest():
         except SystemExit:
             pass
         assert v['local_bk']['verdict'] == 'open' and v['local_n']['verdict'] == 'open' and v['local_me']['verdict'] == 'open'
+        assert v['local_old']['verdict'] == 'open' and 'older layout' in v['local_old']['why']  # no record possible there
         bad = check(run)
         ids_bad = sorted({b[0] for b in bad})
         assert ids_bad == ['local_c1', 'local_c2'], bad                                    # Claude's words and a fake quote caught
@@ -472,6 +703,67 @@ def selftest():
             assert False, 'approve overwrote approved.json'
         except SystemExit:
             pass
+        try:
+            summaries(run)
+            assert False, 'summaries ran while check still fails'
+        except SystemExit:
+            pass
+        open(sf, 'w', encoding='utf-8').write(
+            '### p  (local_p, last active x)\nRead: complete\nDecided (owner): none\nDid: none\n'
+            '### c1  (local_c1, last active x)\nFamily: f   Kind: side   Read: complete\nDid: built deck v2; pushed PR #4\n'
+            'Decided (owner):\n- [11.01.26 09:00] "ship the second deck" -> ship it [lasting]\n'
+            'Findings:\n- The API caps at 10 calls [lasting]\n- token: abc123 was pasted\nFixes: none\n'
+            'Unfinished:\n- (P0) Run the probe\n- Send the deck\n  to the client\nClaims: pushed\n'
+            'Owns live things?: worktree .claude/worktrees/x\nUnanswered question: none\nLinear: WSSEPLG-40\n'
+            '### c2  (local_c2, last active x)\nRead: complete\nDecided (owner): none\n'
+            '### x  (local_x, last active x)\nRead: partial\n')
+        os.makedirs(os.path.join(ws, 'sessions'))
+        open(os.path.join(ws, 'sessions', '2026-10-30-c2000000.md'), 'w').write('mine\n')
+        wrote, skipped = summaries(run)
+        names = sorted(os.path.basename(o) for _, o in wrote)
+        assert names[0] == '2026-10-31-c1000000.md' and len(names) == 2, names      # start date from the log, UTC
+        assert skipped == [('local_c2', 'it already has its own summary')], skipped     # never overwrites
+        c1 = open(os.path.join(ws, 'sessions', names[0]), encoding='utf-8').read()
+        heads = [l for l in c1.splitlines() if l.startswith('## ')]
+        assert heads == ['## Decisions', '## Findings', '## Fixes', '## Troubleshooting', '## Changes', '## Tools used',
+                         '## Open items'], heads
+        for want in ('session_id: c1000000-1111\n', 'top_session_id: p0000000-1111\n', 'title: "T: Ship: the deck"\n',
+                     'status: closed\n', 'written_by: takeover\n', 'transcript: ' + log.replace(os.sep, '/') + '\n',
+                     'format: 1\n',
+                     '- ship it (owner, 11.01.26 09:00: "ship the second deck") [lasting]\n',
+                     '- The API caps at 10 calls [lasting]\n', '- built deck v2; pushed PR #4\n',
+                     '- [ ] OI-c1000000-1 (P0) Run the probe\n', '- [ ] OI-c1000000-2 Send the deck to the client\n',
+                     '- [ ] OI-c1000000-3 (P1) Check what this session left running: worktree .claude/worktrees/x\n',
+                     '- token: [REDACTED] was pasted\n', '## Fixes\n- none\n', '- Linear: WSSEPLG-40\n'):
+            assert want in c1, (want, c1)
+        assert 'plugin_version: ' + json.load(open(PLUGIN_JSON))['version'] in c1 and 'abc123' not in c1
+        p_sum = open(os.path.join(ws, 'sessions', names[1]), encoding='utf-8').read()
+        assert 'top_session_id: p0000000-1111\n' in p_sum and '## Open items\n- none\n' in p_sum   # a top session; a stub
+        assert _redact('key sk-ant-api03-AAAAAAAAAAAAAAAAAAAA ok') == 'key [REDACTED] ok'
+        wrote2, skipped2 = summaries(run)
+        assert not wrote2 and len(skipped2) == 3                                          # a second run writes nothing
+        _save(run, 'inventory.json', [dict(r, family=r['id']) if r['id'] == 'local_c1' else r for r in rows])
+        os.remove(os.path.join(ws, 'sessions', names[0]))                                 # c1's parent is gone now
+        summaries(run)
+        assert 'top_session_id' not in open(os.path.join(ws, 'sessions', names[0]), encoding='utf-8').read()
+        _save(run, 'inventory.json', rows)
+        os.remove(os.path.join(ws, 'sessions', names[0]))
+        arch = os.path.join(ws, 'sessions', 'archive')
+        os.makedirs(arch)
+        cur = os.path.join(arch, '2026-10-29-c0aaaaaa.md')                 # c1's checkpoint under its earlier id
+        open(cur, 'w', encoding='utf-8').write(
+            '---\nsession_id: c0aaaaaa-0000\ntitle: "Early work"\nstatus: in-progress\nupdated: 2026-10-30T09:00:00Z\n'
+            '---\n## Decisions\n- keep v1 [lasting]\n## Findings\n- none\n## Fixes\n- none\n## Troubleshooting\n- none\n'
+            '## Changes\n- none\n## Tools used\n- none\n## Open items\n- [ ] OI-c0aaaaaa-1 Draft deck\n'
+            '- [ ] OI-c0aaaaaa-2 Ask legal\n')
+        summaries(run)
+        m = open(cur, encoding='utf-8').read()                                          # closed where it is
+        for want in ('session_id: c0aaaaaa-0000\n', 'title: "Early work"\n', 'status: closed\n', 'written_by: takeover\n',
+                     'format: 1\n', '- keep v1 [lasting]\n', '- ship it (owner', '- [ ] OI-c0aaaaaa-1 Draft deck\n',
+                     '- [ ] OI-c0aaaaaa-3 (P0) Run the probe\n', '## Fixes\n- none\n'):
+            assert want in m, (want, m)
+        assert 'in-progress' not in m and m.count('## Open items') == 1 and 'OI-c1000000' not in m, m
+        assert not glob.glob(os.path.join(ws, 'sessions', '*-c1000000.md'))            # no second file
         fresh = [dict(r) for r in rows]
         fresh[1]['completedTurns'] = 9                                                     # c1 changed during the wait
         _save(run, 'inventory-now.json', fresh)
@@ -535,6 +827,16 @@ def main():
     elif cmd == 'order':
         last = a[a.index('--last') + 1:a.index('--last') + 2] if '--last' in a else []
         print('\n'.join(order(run, set(last))))
+    elif cmd == 'summaries':
+        wrote, skipped = summaries(run)
+        for ws, out in wrote:
+            print(f'wrote {out}')
+        for sid, why in skipped:
+            print(f'skipped {sid}: {why}')
+        for ws in sorted({w for w, _ in wrote}):
+            print(f'next: build_handoff.py "{ws}" --require-layout')
+        if not wrote:
+            print('no summaries written')
     elif cmd == 'after':
         victims, other, still = after(run, a[2])
         print(f'unarchive (cascade victims of this run): {victims or "none"}\n'

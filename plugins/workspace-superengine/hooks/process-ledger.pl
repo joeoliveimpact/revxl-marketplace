@@ -1223,7 +1223,7 @@ sub cmd_list {
           . "there is no .claude/workspace.yml, .claude/rules/overrides.md, CLAUDE.md or .git "
           . "anywhere above the current directory",
             "I cannot tell you what this workspace left running");
-        print "Run this from the workspace root, or run /super-setup to scaffold it.\n";
+        print "Run this from the workspace root, or run /workspace-super-setup to scaffold it.\n";
         print "\nSTOPPABLE: 0\nCONSENT TOKEN: none\n";
         return 2;
     }

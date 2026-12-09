@@ -72,7 +72,7 @@ Update `HANDOFF.md` for the coach with:
 - Estimated time to generate (5-10 min)
 - What to do with the output (review, optionally re-record in their own voice, embed on sales page or send via DM)
 
-Update `tasks/STATUS.md` to mark the video export as complete.
+Update `tasks/STATUS.md` to mark the video export as complete (in a layout-2 workspace (`layout: 2` in `.claude/workspace.yml`), add it to this session's summary under Open items / Decisions instead).
 
 ## Operating rules
 

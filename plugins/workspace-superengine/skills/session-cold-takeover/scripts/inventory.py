@@ -180,7 +180,10 @@ def _load_org(org_dir, other, idx, include_archived, rows):
         if not isinstance(d, dict) or (d.get('isArchived') and not include_archived):
             continue
         sf = d.get('spawnedFrom') if isinstance(d.get('spawnedFrom'), dict) else {}
-        spawned_by = sf.get('sessionId') or d.get('displayParentSessionId') or d.get('dispatchParentId')
+        # side only when the app marks it (sideSession) or names a display or dispatch parent: a session started
+        # from a continue chip also carries spawnedFrom, but it is a top session
+        spawned_by = ((sf.get('sessionId') if sf.get('sideSession') else None)
+                      or d.get('displayParentSessionId') or d.get('dispatchParentId'))
         # A detached side session keeps its spawnedFrom link, but archiving its old parent no longer
         # cascades onto it: treat it as a top session so it never holds its old parent open.
         detached = bool(d.get('lineageDetached'))
@@ -209,6 +212,7 @@ def _load_org(org_dir, other, idx, include_archived, rows):
             'error': d.get('error') or d.get('errorCategory'),
             'summary': pts.get('status_detail') or '', 'status': pts.get('status_category') or '',
             'needs_action': pts.get('needs_action') or '',
+            'cli_ids': cli,  # transcript ids, oldest first; the last is the session id its summary is named by
             'transcripts': paths, 'missing_transcripts': [c for c in cli if c not in idx],
             'mb': round(sum(os.path.getsize(p) for p in paths) / 1_048_576, 2),
         }
@@ -368,13 +372,15 @@ def selftest():
             dict(sessionId='local_top', cliSessionId='a1', priorCliSessionIds=['a0'], cwd=w, title='T: Top',
                  lastActivityAt=now - 40 * 86_400_000),
             dict(sessionId='local_side', cliSessionId='b1', cwd=os.path.join(w, '.claude', 'worktrees', 'x'),
-                 spawnedFrom={'sessionId': 'local_top'}, lastActivityAt=now - 2 * 86_400_000),
+                 spawnedFrom={'sessionId': 'local_top', 'sideSession': True}, lastActivityAt=now - 2 * 86_400_000),
+            dict(sessionId='local_chip', cliSessionId='e1', cwd=w, spawnedFrom={'sessionId': 'local_top'},
+                 title='START LOCALLY -> next', lastActivityAt=now - 86_400_000),   # started from a continue chip
             dict(sessionId='local_run', cliSessionId='c1', cwd=w, scheduledTaskId='t1',
                  postTurnSummary={'needs_action': 'reconnect Gmail'}, lastActivityAt=now - 3 * 86_400_000),
             dict(sessionId='local_run2', cliSessionId='c1', cwd=w, scheduledTaskId='t1',
                  postTurnSummary={'status_detail': 'synced 3 calls'}, lastActivityAt=now - 3 * 86_400_000),
             dict(sessionId='local_me', cliSessionId='zz', cwd=w, lastActivityAt=now),
-            dict(sessionId='local_det', cliSessionId='d1', cwd=w, spawnedFrom={'sessionId': 'local_top'},
+            dict(sessionId='local_det', cliSessionId='d1', cwd=w, spawnedFrom={'sessionId': 'local_top', 'sideSession': True},
                  lineageDetached=True, remoteControlUserEnabled=True, lastActivityAt=now - 86_400_000),
             dict(sessionId='local_old', cliSessionId='nope', cwd=w, isArchived=True),
         ]
@@ -406,10 +412,10 @@ def selftest():
         assert _transcript_active_ms(os.path.join(t, 'gone.jsonl'), now) == 0
         rows = classify(load(os.path.join(t, 's'), os.path.join(t, 'p')), self_id='local_me', now_ms=now)
         by = {r['id']: r for r in rows}
-        assert set(by) == {'local_top', 'local_side', 'local_run', 'local_run2', 'local_det'}, by.keys()  # self, archived, bad, stale org dropped
+        assert set(by) == {'local_top', 'local_side', 'local_run', 'local_run2', 'local_det', 'local_chip'}, by.keys()  # self, archived, bad, stale org dropped
         other = os.path.join(t, 's', 'acct2', 'org2'); os.makedirs(other)  # a second account, used recently
         json.dump({'lastKnownAccountUuid': 'acct'}, open(os.path.join(t, 'config.json'), 'w'))  # acct stays current
-        json.dump(dict(sessionId='local_o', cliSessionId='b1', cwd=w, spawnedFrom={'sessionId': 'local_top'}),
+        json.dump(dict(sessionId='local_o', cliSessionId='b1', cwd=w, spawnedFrom={'sessionId': 'local_top', 'sideSession': True}),
                   open(os.path.join(other, 'local_o.json'), 'w'))
         both = {r['id']: r for r in classify(load(os.path.join(t, 's'), os.path.join(t, 'p'), all_accounts=True),
                                              self_id='local_me', now_ms=now)}
@@ -418,9 +424,11 @@ def selftest():
         assert both['local_o']['family'] == 'local_top'                 # families span accounts
         assert other_org_dirs(os.path.join(t, 's'), s) == [other]
         assert by['local_det']['kind'] == 'top' and by['local_det']['family'] == 'local_det'   # detached: its own top
+        assert by['local_chip']['kind'] == 'top' and by['local_chip']['family'] == 'local_chip'  # chip: a top session
         assert by['local_det']['detached_from'] == 'local_top' and by['local_det']['remote_control']
         assert by['local_run2']['tier'] == 'summary-only'
         assert [os.path.basename(x) for x in by['local_top']['transcripts']] == ['a0.jsonl', 'a1.jsonl']
+        assert by['local_top']['cli_ids'] == ['a0', 'a1']
         assert by['local_side']['family'] == 'local_top' and by['local_side']['kind'] == 'side'
         assert by['local_side']['workspace'] == os.path.normpath(w)                # worktree rolls up
         assert by['local_top']['tier'] == 'brief' and by['local_side']['tier'] == 'full'

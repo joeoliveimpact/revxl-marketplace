@@ -1,0 +1,23 @@
+{
+  "name": "wsse-summary-sort",
+  "description": "Sort one line from a session summary into the section of the session record it belongs in.",
+  "model": "typesafe/jev-1.14-20261014",
+  "state_fields": ["text", "session_title"],
+  "display_fields": ["text"],
+  "questions": {
+    "section": {
+      "type": "choice",
+      "instructions": "Read `text`, one line written about a work session titled `session_title`. Which section of the session record does `text` belong in?",
+      "criteria": {
+        "decision": "`text` states a choice someone made between options, or a rule set for the future (chose, agreed, ruled, will use). A choice that also changed a file is still a decision.",
+        "finding": "`text` states a fact that was learned or measured and was not known before (found, turns out, measured, exists). It makes no choice and repairs nothing.",
+        "fix": "`text` names a problem AND the command or setting that solved it, usually with how it was checked. A failed attempt that was later solved is a fix when `text` names the working solution.",
+        "troubleshooting": "`text` describes something that was tried and failed or led nowhere, with what happened, and names no working solution.",
+        "change": "`text` names a file, folder or setting that was created, edited, moved or deleted, and says nothing more than what changed.",
+        "open_item": "`text` names work still to do: a next step, an unfinished task, or something waiting on a person.",
+        "other": "`text` fits none of the labels above, or is too vague to place."
+      }
+    }
+  },
+  "thresholds": { "section": 0.7 }
+}

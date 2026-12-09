@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
 # SessionStart hook for workspace-superengine
-# Three jobs:
+# Four jobs:
 #   1. Scaffold existence check — warn when CLAUDE.md is missing, or when
 #      neither .claude/rules/overrides.md nor a legacy root RULES.md exists.
 #   2. Broadcast .claude/workspace.yml (verbosity + environment) as a
 #      system reminder.
-#   3. Update notice: name any installed plugin the marketplace clone on this
-#      machine has moved past. It reads that clone
+#   3. Session brief: up to 5 open items from handoff.md's generated block,
+#      "N more", a line when handoff.md is missing or out of date, the
+#      records-check line, or one old-layout line. The whole context is capped
+#      at 2,000 characters. Bash, grep and awk only; any error leaves the brief
+#      out and the hook still exits 0.
+#   4. Update notice (optional, skipped after about 2 s): name any installed
+#      plugin the marketplace clone on this machine has moved past. It reads that clone
 #      (~/.claude/plugins/marketplaces/revxl-marketplace), so a machine without
 #      it prints nothing, as does an unfamiliar layout or any version string
 #      that is not N.N.N. A false notice is worse than none. Cowork never loads
@@ -22,6 +27,9 @@
 # hooks never load, this hook never ran anyway, so nothing regressed there.
 
 set -euo pipefail
+# Never fail a session: any unexpected error exits 0 before anything is printed
+# (output is written once, at the end). run-hook.cmd hides exit codes anyway.
+trap 'exit 0' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -29,26 +37,47 @@ PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 # Workspace root: Claude Code sets CLAUDE_PROJECT_DIR; fall back to $PWD.
 WORKSPACE_ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
 
+# --- Foreign workspace: say nothing at all ---
+# Another plugin's workspace is off-limits (same markers as upgrade_layout.py detect):
+# Clawyer's firm.config.json, or two or more GoHighLevel coach files. A workspace.yml
+# that workspace-superengine set up wins over the GHL marks.
+ghl_marks=0
+for f in coach-profile.md pipelines.md follow-up.md client-roster.md attention-needed.md automation-inventory.md; do
+    if [ -f "${WORKSPACE_ROOT}/$f" ]; then ghl_marks=$((ghl_marks + 1)); fi
+done
+ours=0
+if [ -f "${WORKSPACE_ROOT}/.claude/workspace.yml" ] && grep -qE '^(set_up_by|scaffolded_by):[[:space:]]*workspace-superengine' "${WORKSPACE_ROOT}/.claude/workspace.yml"; then
+    ours=1
+fi
+if [ -f "${WORKSPACE_ROOT}/firm.config.json" ] || { [ "$ghl_marks" -ge 2 ] && [ "$ours" -eq 0 ]; }; then
+    exit 0
+fi
+
 # --- Job 1: scaffold existence check ---
 scaffold_warning=""
 if { [ ! -f "${WORKSPACE_ROOT}/.claude/rules/overrides.md" ] && [ ! -f "${WORKSPACE_ROOT}/RULES.md" ]; } || [ ! -f "${WORKSPACE_ROOT}/CLAUDE.md" ]; then
-    scaffold_warning="This workspace isn't scaffolded. Run /super-setup."
+    scaffold_warning="This workspace isn't scaffolded. Run /workspace-super-setup."
 fi
 
 # --- Job 2: broadcast workspace.yml ---
 workspace_yml="${WORKSPACE_ROOT}/.claude/workspace.yml"
 workspace_config=""
+layout_value=""
 if [ -f "$workspace_yml" ]; then
     # Pure-bash YAML field extraction — only supports flat key: value pairs.
     verbosity=""
     environment=""
     while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
         case "$line" in
             verbosity:*)
                 verbosity="${line#verbosity:}"
                 verbosity="${verbosity# }"
                 verbosity="${verbosity%%#*}"
                 verbosity="${verbosity%"${verbosity##*[![:space:]]}"}"
+                ;;
+            layout:*)
+                layout_value="${line#layout:}"
                 ;;
             environment:*)
                 environment="${line#environment:}"
@@ -63,93 +92,168 @@ if [ -f "$workspace_yml" ]; then
     workspace_config="Workspace verbosity: ${verbosity}. Environment: ${environment}. Plugin skills should adapt accordingly."
 fi
 
-# --- Job 3: update notice ---
+# --- Job 3: session brief (runs before the optional parts) ---
+# Prints tagged lines (STATE|, ITEM|, MORE|) for the composer below. Item order:
+# the "Do first" group, then the block's own order (the newest top session comes
+# next), the Stale group last; each id once. Item text has token-like strings
+# masked and control characters removed. Runs in a subshell with the strict flags
+# off: any failure prints nothing, so the brief is simply left out.
+session_brief() (
+    set +e
+    set +u
+    ws="$WORKSPACE_ROOT"
+    if ! [[ "$layout_value" =~ ^[[:space:]]*\"?([0-9]+) ]] || [ "${BASH_REMATCH[1]}" -lt 2 ]; then
+        # A workspace-superengine workspace below layout 2: one plain line.
+        if [ -f "${ws}/.claude/workspace.yml" ] || [ -f "${ws}/Checkpoint.md" ]; then
+            echo "OLD|This workspace uses the old layout; /workspace-super-setup can upgrade it (one approval, with undo)."
+        fi
+        return 0
+    fi
+    echo "L2|"
+    h="${ws}/handoff.md"
+    if [ ! -e "$h" ]; then
+        echo "STATE|handoff.md is missing; the next closeout builds it."
+        return 0
+    fi
+    [ -f "$h" ] && [ -r "$h" ] || return 0
+    # A NUL byte means a damaged or binary file: say nothing. read -d '' succeeds
+    # only when it finds one.
+    if IFS= read -r -d '' _ < "$h"; then return 0; fi
+    # Summary files by the contract's rule: <YYYY-MM-DD>-<id8>.md in sessions/ and
+    # sessions/archive/ (kickoff-*, *-imported-* and lasting.md never match).
+    have=0
+    for f in "${ws}"/sessions/*.md "${ws}"/sessions/archive/*.md; do
+        [[ "${f##*/}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9]{8}\.md$ ]] && have=$((have + 1))
+    done
+    awk -v have="$have" -v S='<!-- wsse:handoff:start -->' -v E='<!-- wsse:handoff:end -->' '
+        # Token-like runs become [REDACTED]: known key prefixes (12+ chars), and any
+        # run of 33+ letters, digits, +, / or = that holds both a letter and a digit.
+        function mask(t,    out, s) {
+            out = ""
+            while (match(t, /(sk-|gh[pousr]_|github_pat_|xox[abprs]-)[A-Za-z0-9_-]+|[A-Za-z0-9+\/=]+/)) {
+                s = substr(t, RSTART, RLENGTH)
+                if ((RLENGTH >= 12 && s ~ /^(sk-|gh[pousr]_|github_pat_|xox[abprs]-)/) ||
+                    (RLENGTH > 32 && s ~ /[0-9]/ && s ~ /[A-Za-z]/)) s = "[REDACTED]"
+                out = out substr(t, 1, RSTART - 1) s
+                t = substr(t, RSTART + RLENGTH)
+            }
+            return out t
+        }
+        { sub(/\r$/, ""); gsub(/[\001-\010\013\014\016-\037\177]/, ""); line[NR] = $0 }
+        index($0, S) { ns++; sl = NR }
+        index($0, E) { ne++; el = NR }
+        END {
+            if (ns == 0 && ne == 0) { print "STATE|handoff.md has no generated part yet; the next closeout builds it."; exit }
+            if (ns != 1 || ne != 1 || sl >= el) exit        # damaged markers: say nothing
+            g = 1; built = ""; hand = 0; total = 0
+            for (i = sl + 1; i < el; i++) {
+                t = line[i]
+                if (t ~ /^Generated by hand/) hand = 1
+                if (built == "" && match(t, /from [0-9]+ summaries/)) built = substr(t, RSTART + 5, RLENGTH - 15)
+                if (t ~ /^## /) { g = (t ~ /^## Do first/) ? 0 : ((t ~ /^## Stale/) ? 2 : 1); continue }
+                if (t ~ /^[-*] / && match(t, /OI-[A-Za-z0-9]+-[0-9]+/)) {
+                    id = substr(t, RSTART, RLENGTH)
+                    if (!(id in seen)) { seen[id] = 1; c[g]++; it[g, c[g]] = substr(mask(t), 1, 200); total++ }
+                }
+            }
+            if (hand) print "STATE|handoff.md was written by hand at the last closeout (no Python); the next closeout with Python rebuilds it."
+            else if (built != "" && built + 0 != have + 0)
+                print "STATE|handoff.md was built from " built " summaries; " have " exist now (one may still be in progress)."
+            shown = 0
+            for (g = 0; g <= 2; g++) for (k = 1; k <= c[g] && shown < 5; k++) { print "ITEM|" it[g, k]; shown++ }
+            if (total > shown) print "MORE|" (total - shown)
+        }' "$h"
+    return 0
+)
+
+# Invalid UTF-8 would break the JSON: iconv -c drops it; without iconv, keep ASCII.
+utf8_clean() {
+    if command -v iconv >/dev/null 2>&1; then iconv -c -f UTF-8 -t UTF-8 2>/dev/null; else tr -d '\200-\377'; fi
+}
+
+brief_l2=0
+brief_old=""
+brief_state=""
+brief_more=0
+brief_items=()
+while IFS= read -r bline; do
+    case "$bline" in
+        L2\|*) brief_l2=1 ;;
+        OLD\|*) brief_old="${bline#OLD|}" ;;
+        STATE\|*) brief_state="${bline#STATE|}" ;;
+        ITEM\|*) brief_items+=("${bline#ITEM|}") ;;
+        MORE\|*) brief_more="${bline#MORE|}" ;;
+    esac
+done <<< "$(session_brief 2>/dev/null | utf8_clean || true)"
+
+# --- Job 4: update notice (optional: skipped once the hook has run about 2 s) ---
 # Names any loaded plugin whose version the marketplace clone on this machine has
-# moved past, one line each. It runs inside a subshell with the strict flags off
-# and every path guarded, so it can add a line or add nothing, never fail the
-# hook. Read only: it opens plugin.json files and writes nothing.
+# moved past, one line each. Desktop keeps each installed plugin in a sibling
+# `plugin_<id>` folder (30 or more), so every manifest, installed and cloned, is
+# read by ONE grep -H and compared in ONE awk; a process per manifest took 7 s
+# there. The Code CLI cache can hold several versions of one plugin and does not
+# say which is loaded, so there only this plugin is compared. Anything else, a
+# missing clone, or a version that is not N.N.N: say nothing. Read only. Runs in a
+# subshell with the strict flags off, so it can add a line or nothing, never fail.
 check_plugin_updates() (
     set +e
     set +u
-
-    field() {
-        grep -o "\"$2\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$1" 2>/dev/null \
-            | head -n 1 | sed 's/.*:[[:space:]]*"//; s/"$//' | tr -d '\r'
-    }
-
     home="$USERPROFILE"
     [ -n "$home" ] || home="$HOME"
     [ -n "$home" ] || return 0
     home="${home//\\//}"
     home="${home%/}"
-
     clone="${home}/.claude/plugins/marketplaces/revxl-marketplace/plugins"
     [ -d "$clone" ] || return 0
 
-    # The harness sets CLAUDE_PLUGIN_ROOT to this plugin's root; where it is unset
-    # the script's own location says the same thing.
     root="$CLAUDE_PLUGIN_ROOT"
     [ -n "$root" ] || root="$PLUGIN_ROOT"
     [ -n "$root" ] || return 0
     root="${root//\\//}"
     root="${root%/}"
-
-    # Two known layouts, told apart by shape. Desktop keeps every installed plugin
-    # in a sibling `plugin_<id>` directory, so all of them can be compared. The
-    # Code CLI cache can hold several versions of one plugin and does not say which
-    # is loaded, so there only this plugin is compared. Anything else: say nothing.
     parent="${root%/*}"
     case "${root##*/}" in
-        plugin_*) manifests=("$root"/../plugin_*/.claude-plugin/plugin.json) ;;
+        plugin_*) installed=("$parent"/plugin_*/.claude-plugin/plugin.json) ;;
         *)
-            if [ "${parent##*/}" = "workspace-superengine" ]; then
-                manifests=("$root/.claude-plugin/plugin.json")
-            else
-                return 0
-            fi
+            [ "${parent##*/}" = "workspace-superengine" ] || return 0
+            installed=("$root/.claude-plugin/plugin.json")
             ;;
     esac
-
-    lines=""
-    for m in "${manifests[@]}"; do
-        [ -f "$m" ] || continue
-        name="$(field "$m" name)"
-        have="$(field "$m" version)"
-        [ -n "$name" ] || continue
-        [[ "$have" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-
-        want="$(field "${clone}/${name}/.claude-plugin/plugin.json" version)"
-        [[ "$want" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
-
-        IFS=. read -r h1 h2 h3 <<< "$have"
-        IFS=. read -r w1 w2 w3 <<< "$want"
-        h1=$((10#$h1)); h2=$((10#$h2)); h3=$((10#$h3))
-        w1=$((10#$w1)); w2=$((10#$w2)); w3=$((10#$w3))
-
-        newer=0
-        if [ "$w1" -gt "$h1" ]; then
-            newer=1
-        elif [ "$w1" -eq "$h1" ] && [ "$w2" -gt "$h2" ]; then
-            newer=1
-        elif [ "$w1" -eq "$h1" ] && [ "$w2" -eq "$h2" ] && [ "$w3" -gt "$h3" ]; then
-            newer=1
-        fi
-        [ "$newer" -eq 1 ] || continue
-
-        line="\`${name} ${want}\` is available; fully quit Desktop and run the update."
-        if [ -n "$lines" ]; then
-            lines="${lines}
-${line}"
-        else
-            lines="$line"
-        fi
-    done
-
-    [ -n "$lines" ] && printf '%s' "$lines"
+    grep -HE '"(name|version)"[[:space:]]*:' "${installed[@]}" "$clone"/*/.claude-plugin/plugin.json 2>/dev/null |
+        tr -d '\r' |
+        awk -v clone="$clone/" '
+            {
+                i = index($0, ".json:"); if (!i) next
+                p = substr($0, 1, i + 4); rest = substr($0, i + 6)
+                if (!match(rest, /"(name|version)"[[:space:]]*:[[:space:]]*"[^"]*"/)) next
+                kv = substr(rest, RSTART, RLENGTH)
+                k = (kv ~ /^"name"/) ? "name" : "version"
+                if (seen[p, k]++) next                           # the first one is the top-level field
+                v = kv; sub(/^"[a-z]+"[[:space:]]*:[[:space:]]*"/, "", v); sub(/"$/, "", v)
+                val[p, k] = v; paths[p] = 1
+            }
+            END {
+                for (p in paths) if (index(p, clone) == 1) {
+                    d = substr(p, length(clone) + 1); sub(/\/.*/, "", d); want[d] = val[p, "version"]
+                }
+                rx = "^[0-9]+[.][0-9]+[.][0-9]+$"
+                for (p in paths) {
+                    if (index(p, clone) == 1) continue
+                    n = val[p, "name"]; h = val[p, "version"]; w = want[n]
+                    if (n == "" || done[n]++ || h !~ rx || w !~ rx) continue
+                    split(h, a, "."); split(w, b, ".")
+                    if (b[1] + 0 > a[1] + 0 || (b[1] + 0 == a[1] + 0 && (b[2] + 0 > a[2] + 0 ||
+                        (b[2] + 0 == a[2] + 0 && b[3] + 0 > a[3] + 0))))
+                        print "`" n " " w "` is available; fully quit Desktop and run the update."
+                }
+            }'
     return 0
 )
 
-update_notice="$(check_plugin_updates 2>/dev/null || true)"
+update_notice=""
+if [ "$SECONDS" -lt 2 ]; then
+    update_notice="$(check_plugin_updates 2>/dev/null || true)"
+fi
 
 # --- Escape for JSON embedding (bash parameter substitution) ---
 escape_for_json() {
@@ -162,22 +266,56 @@ escape_for_json() {
     printf '%s' "$s"
 }
 
-# --- Compose session context ---
-session_context="<EXTREMELY_IMPORTANT>\nworkspace-superengine is active."
+# --- Compose session context (plain text, capped at 2,000 characters) ---
+# The rules block keeps its tag; the brief below it is plain text under a plain
+# header, written as facts.
+NL=$'\n'
+compose() { # sets plain
+    local c="<EXTREMELY_IMPORTANT>${NL}workspace-superengine is active."
+    if [ -n "$workspace_config" ]; then
+        c="${c}${NL}${NL}<workspace-config>${NL}${workspace_config}${NL}</workspace-config>"
+    fi
+    if [ -n "$scaffold_warning" ]; then
+        c="${c}${NL}${NL}<scaffold-status>${NL}${scaffold_warning}${NL}</scaffold-status>"
+    fi
+    if [ -n "$update_notice" ]; then
+        c="${c}${NL}${NL}<plugin-updates>${NL}${update_notice}${NL}</plugin-updates>"
+    fi
+    c="${c}${NL}</EXTREMELY_IMPORTANT>"
+    local n="${#brief_items[@]}"
+    if [ "$brief_l2" -eq 1 ] || [ -n "$brief_old" ]; then
+        c="${c}${NL}${NL}Session brief (workspace-superengine):"
+        [ -n "$brief_old" ] && c="${c}${NL}${brief_old}"
+        if [ "$brief_l2" -eq 1 ]; then
+            c="${c}${NL}Before saying what happened in an earlier session, start the records-check agent (Haiku); answer when it reports."
+        fi
+        if [ "$n" -gt 0 ]; then
+            c="${c}${NL}Top open items from handoff.md:"
+            local i
+            for ((i = 0; i < n; i++)); do c="${c}${NL}${brief_items[$i]}"; done
+            [ "$brief_more" -gt 0 ] && c="${c}${NL}${brief_more} more in handoff.md."
+        fi
+        [ -n "$brief_state" ] && c="${c}${NL}${brief_state}"
+    fi
+    plain="$c"
+}
 
-if [ -n "$workspace_config" ]; then
-    session_context="${session_context}\n\n<workspace-config>\n$(escape_for_json "$workspace_config")\n</workspace-config>"
+CAP=2000
+compose
+# Over the cap: drop items from the end (counted in "N more"), then the state line.
+while [ "${#plain}" -gt "$CAP" ] && [ "${#brief_items[@]}" -gt 0 ]; do
+    unset 'brief_items[${#brief_items[@]}-1]'
+    brief_more=$((brief_more + 1))
+    compose
+done
+if [ "${#plain}" -gt "$CAP" ]; then
+    brief_state=""
+    compose
 fi
-
-if [ -n "$scaffold_warning" ]; then
-    session_context="${session_context}\n\n<scaffold-status>\n$(escape_for_json "$scaffold_warning")\n</scaffold-status>"
+if [ "${#plain}" -gt "$CAP" ]; then
+    plain="${plain:0:$CAP}"
 fi
-
-if [ -n "$update_notice" ]; then
-    session_context="${session_context}\n\n<plugin-updates>\n$(escape_for_json "$update_notice")\n</plugin-updates>"
-fi
-
-session_context="${session_context}\n</EXTREMELY_IMPORTANT>"
+session_context="$(escape_for_json "$plain")"
 
 # --- Emit hook output in the format the current platform expects ---
 if [ -n "${CURSOR_PLUGIN_ROOT:-}" ]; then

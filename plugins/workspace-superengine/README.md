@@ -16,7 +16,7 @@ Built on top of the four `agent-optimizer` override constraints (Intent Clarific
 
 ## Skills
 
-### `super-setup`
+### `workspace-super-setup`
 **Triggers:** "set up my workspace", "scaffold this folder", "initialize a new project"
 
 Creates eight canonical scaffold files in any folder so Claude knows where things live:
@@ -25,8 +25,7 @@ Creates eight canonical scaffold files in any folder so Claude knows where thing
 - `ARCHITECTURE.md` — workspace map
 - `GOALS.md` — primary objectives
 - `PLANNING.md` — active initiatives
-- `MEMORY.md` — index pointing to durable memories
-- `Checkpoint.md` — accumulating session log
+- `sessions/` - one summary per session, written at closeout (it replaces the old `MEMORY.md` and `Checkpoint.md`)
 - `handoff.md` — next-session priorities
 
 Optionally chains into `anthropic-skills:setup-cowork` for plugin/connector setup.
@@ -34,12 +33,12 @@ Optionally chains into `anthropic-skills:setup-cowork` for plugin/connector setu
 ### `session-start`
 **Triggers:** "pick up where we left off", "what's the status?", "where are we?", session start
 
-Verifies the override constraints (migrating a legacy RULES.md into .claude/rules/overrides.md when found), then reads handoff.md → ARCHITECTURE.md → PLANNING.md → recent Checkpoint.md, runs any verifications flagged in handoff.md, and presents a status brief. Conditional infrastructure-health phase for workspaces with live services.
+Verifies the override constraints (migrating a legacy RULES.md into .claude/rules/overrides.md when found), then reads handoff.md, the newest session summaries, `sessions/lasting.md` and the task tracker, runs any verifications flagged in handoff.md, and presents a status brief. Conditional infrastructure-health phase for workspaces with live services.
 
 ### `session-closeout`
 **Triggers:** "let's wrap up", "closing out for the day", "session closeout", "save state", "I'm done for now"
 
-Appends a Checkpoint.md entry, rewrites handoff.md, walks every other root file with explicit UPDATE/NO-CHANGE — no silent skips. Includes a quick-mode for trivial sessions.
+Writes this session's own summary in `sessions/` (decisions, findings, fixes, changes, open items), then rebuilds handoff.md from every session's summary, so nothing open gets lost. A session with no changes still gets a short closed summary.
 
 ### `session-continue`
 **Triggers:** "close out and queue tomorrow", "wrap up and start the next session", "continue this tomorrow"
@@ -58,8 +57,10 @@ those angles become the search variants instead of rewrites the skill invents.
 
 Reads idle sessions' transcripts from disk instead of messaging them, so no old session reloads its context.
 Writes a report per workspace (what was done, what you decided, what is still open), then asks you once which
-sessions to archive. Archives children first, checks nothing was archived by accident, and leaves one live top
-session in each workspace. Nothing is archived or appended before your answer.
+sessions to archive. Before archiving, it saves each one's own summary in its workspace's `sessions/` folder and
+rebuilds handoff.md, so no idle session has to wake up just to close out. Archives children first, checks nothing
+was archived by accident, and leaves one live top session in each workspace. Nothing is archived or written into a
+workspace before your answer.
 
 ---
 
@@ -138,7 +139,7 @@ Just talk to Claude naturally:
 
 | Say this | What happens |
 |----------|--------------|
-| "set up my workspace" | super-setup scaffolds the 8 files |
+| "set up my workspace" | workspace-super-setup scaffolds the 8 files |
 | "what's the status?" | session-start reads handoff + briefs you |
 | "close out the session" | session-closeout writes checkpoint + handoff |
 | "checkpoint mid-session" | session-curator saves progress without ending |
@@ -151,7 +152,7 @@ You don't need command names. The triggers match how people actually talk.
 ## Design principles
 
 - **One source of truth per concern.** `.claude/rules/overrides.md` owns rules. ARCHITECTURE.md owns the map. handoff.md owns next-session priorities. No file blurs roles.
-- **Append-only logs, rewriteable briefs.** Checkpoint.md grows. handoff.md is replaced each session.
+- **One record per session, a generated brief.** Each session writes its own summary in `sessions/` and never edits another's. handoff.md is built from all of them.
 - **Never edit `.claude/rules/overrides.md`** unless explicitly asked. Constraints are deliberate, not curatorial.
 - **Verifiable scaffolding.** Either all eight files exist, or none — no partial state.
 
@@ -159,7 +160,7 @@ You don't need command names. The triggers match how people actually talk.
 
 ## Dependencies
 
-- **Recommended:** `agent-optimizer` skill (provides the canonical override-constraint content). If absent, super-setup writes an inline backup version.
+- **Recommended:** `agent-optimizer` skill (provides the canonical override-constraint content). If absent, workspace-super-setup writes an inline backup version.
 
 ---
 

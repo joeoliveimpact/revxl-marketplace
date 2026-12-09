@@ -19,11 +19,12 @@ is not mistaken for an unnoticed regression.
 under the 1,800 reference ceiling, every one cited exactly once:
 
 - `transcript-filtering.md` — the filter command and its degrade branches
-- `kickoff-prompt-template.md` — the literal output shape 2e assembles
-- `degraded-branches.md` — the seven-row table read only when something has gone wrong
 - `state-not-fact.md` — the measured incidents behind the never-transcribe-a-hash rule
-- `checkpoint-demotion.md` — the 30-day window, run every closeout
-- `session-log-stamping.md` — how to identify the transcript, needed at one moment
+
+Layout 2 moved the kickoff-prompt template and the degraded-branch table into
+`skills/session-continue/references/`, and deleted the Checkpoint demotion and
+session-log stamping files: Checkpoint is gone, and the transcript path now lives in
+each session summary's frontmatter.
 
 Plus `docs/kickoff-prompt-rationale.md` for settled questions that are never loaded at
 runtime, and two sections of `session-closeout` compressed to pointers at
