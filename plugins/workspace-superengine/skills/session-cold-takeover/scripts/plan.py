@@ -59,11 +59,24 @@ def _resolve(sid, known):
     return hits[0] if len(hits) == 1 else sid
 
 
+def _in_run(run, p, kind):
+    """A batches.json path, rebuilt inside this run folder by its fixed place: summaries/<file> or
+    extracts/<workspace>/<file>. Runs before 0.16.4 stored paths relative to the folder prepare ran
+    in, so plan.py run from anywhere else found no notes and kept every session open; rebuilding
+    by place also survives a moved run folder or another spelling of its path."""
+    if not p:
+        return p
+    parts = os.path.normpath(p).split(os.sep)
+    sub = ['summaries', parts[-1]] if kind == 'summary' else ['extracts', *parts[-2:]]
+    return os.path.normcase(os.path.abspath(os.path.join(run, *sub)))
+
+
 def _batch_ids(run):
     """summary file -> {id: extract} for the sessions that batch was given."""
     out = {}
     for b in _load(run, 'batches.json', []):
-        out[os.path.normcase(os.path.normpath(b.get('summary_file', '')))] = {e['id']: e.get('extract') for e in b['sessions']}
+        out[_in_run(run, b.get('summary_file', ''), 'summary')] = {e['id']: _in_run(run, e.get('extract'), 'extract')
+                                                                    for e in b['sessions']}
     return out
 
 
@@ -73,7 +86,7 @@ def summary_reads(run):
     out = {}
     owners = _batch_ids(run)
     for f in glob.glob(_path(run, os.path.join('summaries', '*.md'))):
-        mine = owners.get(os.path.normcase(os.path.normpath(f)), {})
+        mine = owners.get(os.path.normcase(os.path.abspath(f)), {})
         text = open(f, encoding='utf-8').read()
         heads = list(BLOCK_RE.finditer(text))
         for i, m in enumerate(heads):
@@ -157,7 +170,7 @@ def _norm(s):
 def check(run):
     """Every 'Decided (owner)' item must quote a real OWNER line: [MM.DD.YY HH:MM] "verbatim"."""
     batches = _load(run, 'batches.json')
-    extract = {e['id']: e.get('extract') for b in batches for e in b['sessions']}
+    extract = {e['id']: _in_run(run, e.get('extract'), 'extract') for b in batches for e in b['sessions']}
     bad, seen = [], set()
     expected_ids = {e['id'] for b in batches for e in b['sessions']}
     for f in glob.glob(_path(run, os.path.join('summaries', '*.md'))):
@@ -348,7 +361,36 @@ def after(run, after_path, now_path=None):
     return victims, other, sorted(approved & now)
 
 
+def _selftest_cwd():
+    """12.09.26: prepare ran in the workspace and stored 'output/run/...' paths; init was given the
+    absolute run path from another folder and marked every session 'notes missing'."""
+    with tempfile.TemporaryDirectory() as ws:
+        run = os.path.join(ws, 'summaries', 'run')                                 # names that collide with the
+        os.makedirs(os.path.join(run, 'summaries')); os.makedirs(os.path.join(run, 'extracts', 'extracts'))  # fixed parts
+        open(os.path.join(run, 'extracts', 'extracts', 'local_a.txt'), 'w', encoding='utf-8').write(
+            '### OWNER 12.08.26 20:00: ship the new deck today\n')
+        open(os.path.join(run, 'summaries', 'batch-1.md'), 'w', encoding='utf-8').write(
+            '### a  (local_a, last active x)\nRead: complete\n'
+            'Decided (owner): [12.08.26 20:00] "ship the new deck today" -> ship\n')
+        rel = os.path.join('summaries', 'run')                                      # relative, as prepare stored it
+        _save(run, 'batches.json', [{'summary_file': os.path.join(rel, 'summaries', 'batch-1.md'),
+                                     'sessions': [{'id': 'local_a', 'extract': os.path.join(rel, 'extracts', 'extracts', 'local_a.txt')}]}])
+        _save(run, 'inventory.json', [dict(id='local_a', title='a', kind='top', parent=None, children=[], tier='full',
+                                           workspace=ws, family_title='a', lastActivityAt='12.08.26 20:00', completedTurns=3,
+                                           busy=False, self_ancestor=False, notify_target=False, scheduledTaskId=None)])
+        _save(run, 'scope.json', {'in_scope_ids': ['local_a'], 'summary_only_ids': []})
+        here = os.getcwd()
+        try:
+            os.chdir(tempfile.gettempdir())                                        # any folder but the workspace
+            v = init(run)
+            assert v['local_a'] == {'verdict': 'archive', 'why': 'notes taken'}, v
+            assert check(run) == [], check(run)                                    # the extract is found too
+        finally:
+            os.chdir(here)
+
+
 def selftest():
+    _selftest_cwd()
     with tempfile.TemporaryDirectory() as run:
         def R(i, **k):
             d = dict(id=i, title=i, kind='top', parent=None, children=[], tier='full', workspace='C:/W', family_title='f',
@@ -366,7 +408,8 @@ def selftest():
         _save(run, 'scope.json', {'in_scope_ids': ['local_p', 'local_c1', 'local_c2', 'local_x'],
                                   'summary_only_ids': ['local_s1', 'local_s2']})
         os.makedirs(os.path.join(run, 'summaries'))
-        ex = os.path.join(run, 'c1.txt')
+        os.makedirs(os.path.join(run, 'extracts', 'w'))
+        ex = os.path.join(run, 'extracts', 'w', 'c1.txt')
         open(ex, 'w', encoding='utf-8').write('### OWNER 11.01.26 09:00: yes ship the\n    second deck now\n'
                                               '--- CLAUDE: I will force-push everything\n### OTHER x: no')
         sf = os.path.join(run, 'summaries', 'batch-1.md')
