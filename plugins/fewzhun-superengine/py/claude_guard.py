@@ -93,6 +93,8 @@ def preflight(cfg):
     if c.get("token_file") is not None:
         _token(cfg)
         exp = None
+    elif c.get("local"):
+        exp = None      # a local install: no login-expiry check, as for core/claude.mjs's local model runs
     else:
         try:
             with open(credentials_path(cfg), encoding="utf-8") as f:
@@ -169,12 +171,24 @@ def build_cmd(cfg, system_prompt):
         "--system-prompt", system_prompt]
 
 
+# A local install's graph build (cli/fewzhun.mjs) passes the person's own profile and PATH in claude.env;
+# only these names are taken (core/claude.mjs's list, without the OAuth token).
+LOCAL_ENV = {"PATH", "PATHEXT", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC",
+             "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL", "USER", "USERNAME", "LOGNAME", "XDG_CONFIG_HOME",
+             "CLAUDE_CONFIG_DIR", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS"}
+
+
 def claude_env(cfg):
     """Explicit env, never the caller's: no API key can reach the child, so it bills the subscription
     login whose expiry the guard checked. CLAUDE_CONFIG_DIR points at that login when it is not ~/.claude."""
     home = _home(cfg)
     user = cfg["claude"].get("run_as") or ""
     env = boxlib.child_env(HOME=home, USER=user, LOGNAME=user, DISABLE_AUTOUPDATER="1")
+    if cfg["claude"].get("local"):
+        for k, v in (cfg["claude"].get("env") or {}).items():
+            if isinstance(k, str) and k.upper() in LOCAL_ENV and isinstance(v, str):
+                env[k.upper()] = v
+        return env
     if cfg["claude"].get("token_file") is not None:
         env["CLAUDE_CODE_OAUTH_TOKEN"] = _token(cfg)
         return env
@@ -217,9 +231,13 @@ def _killer(p):
         try:
             if os.name == "posix":
                 os.killpg(p.pid, signal.SIGKILL)
-            else:
-                p.kill()
-        except (ProcessLookupError, PermissionError, OSError):
+            else:   # the whole tree: p.kill() alone leaves its children (graphify's claude calls) running
+                try:
+                    subprocess.run([os.path.join(os.environ.get("SYSTEMROOT") or "C:\\Windows", "System32", "taskkill.exe"),
+                                    "/T", "/F", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+                finally:
+                    p.kill()
+        except (ProcessLookupError, PermissionError, OSError, subprocess.SubprocessError):
             pass
     return kill
 
@@ -301,15 +319,30 @@ def run_claude(cfg, system_prompt, text):
     return result
 
 
-def run_guarded(argv, env, cwd, timeout_s):
-    """Runs a whole command (e.g. graphify extract) with a hard wall-clock cap; on timeout the process
-    group is killed. Returns (returncode, output_tail, timed_out)."""
+def run_guarded(argv, env, cwd, timeout_s, progress=None, stuck_s=None):
+    """Runs a whole command (e.g. graphify extract) with a hard wall-clock cap (timeout_s; None = none) and,
+    given progress (a function), stops it once progress() has not changed for stuck_s seconds. Either way its
+    whole process tree is killed. Returns (returncode, output_tail, killed)."""
     pr = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, encoding="utf-8", errors="replace", cwd=cwd, env=env, **_popen_kw())
     kill = _killer(pr)
-    fired = threading.Event()
-    timer = threading.Timer(timeout_s, lambda: (fired.set(), kill()))
-    timer.start()
+    fired, done = threading.Event(), threading.Event()
+    timer = threading.Timer(timeout_s, lambda: (fired.set(), kill())) if timeout_s is not None else None
+    if timer is not None:
+        timer.start()
+
+    def watch():
+        seen, last = progress(), time.monotonic()
+        while not done.wait(min(5.0, stuck_s / 5)):
+            now = progress()
+            if now != seen:
+                seen, last = now, time.monotonic()
+            elif time.monotonic() - last >= stuck_s:
+                fired.set()
+                kill()
+                return
+    if progress is not None:
+        threading.Thread(target=watch, daemon=True).start()
     tail = []
     last_error = None
     try:
@@ -318,7 +351,9 @@ def run_guarded(argv, env, cwd, timeout_s):
             if re.search(r"guard:|error|failed|refused|exception", line, re.I):
                 last_error = line.rstrip()
     finally:
-        timer.cancel()
+        if timer is not None:
+            timer.cancel()
+        done.set()
         pr.wait()
     if last_error and last_error not in tail:
         tail.append(last_error)
@@ -345,18 +380,24 @@ def shim(args):
         print("fewzhun shim: only -p runs are allowed", file=sys.stderr)
         return 2
     text = sys.stdin.read()
+    calls = os.environ.get("FEWZHUN_BOX_CALLS")
     try:
         cfg = boxlib.load_config()
         why = preflight(cfg)
         if why:
             raise GuardRefused("login guard: " + "; ".join(why), permanent=False)
-        calls = os.environ.get("FEWZHUN_BOX_CALLS")
         if calls:
             with open(calls, "a", encoding="utf-8") as f:
                 f.write(boxlib.stamp() + "\n")
         res = run_claude(cfg, SHIM_SYSTEM, text)
     except Exception as e:
         msg = f"fewzhun guard: {type(e).__name__}: {e}"
+        if calls:  # graph_job: a run with a failed model call is not graphify's own failure
+            try:
+                with open(calls + ".failed", "a", encoding="utf-8") as f:
+                    f.write(msg[:300].replace("\n", " ") + "\n")
+            except OSError:
+                pass
         print(json.dumps({"type": "result", "subtype": "error", "is_error": True, "result": msg}))
         print(msg, file=sys.stderr)
         return e.exit_code if isinstance(e, GuardRefused) else 2 if isinstance(e, (OSError, ValueError, KeyError, TypeError)) else 1

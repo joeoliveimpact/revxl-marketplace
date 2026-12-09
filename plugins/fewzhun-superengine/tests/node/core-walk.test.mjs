@@ -1,5 +1,5 @@
 // core/walk.mjs (PREREG-v5 section 5) and its merge into search (section 6), on hand-made graphify
-// graph.json files: no graphify run, no model. The walk is off by default and not measured.
+// graph.json files: no graphify run, no model. The walk is off by default (measured 12.07.26: it missed its bars and stays off).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

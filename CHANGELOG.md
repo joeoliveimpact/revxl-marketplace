@@ -4,6 +4,26 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.111] ... 2026-12-09
+
+### Added
+- **fewzhun-superengine v0.2.2** ... a brain on a computer can now build its own graph of how its notes connect
+(graphify, installed in its own folder, with the price shown first), keep graphify current with a weekly check, and
+show the graph in an offline page: a 3D map with three layouts that you can search, filter and read, with the path
+between two notes.
+- **fewzhun-superengine v0.2.2** ... the graph page shows the whole hub, one spoke or any combination, with bridge lines
+between spokes that share an idea. Every session start writes `cli.json` (the command-line path and version) so
+workspace-superengine can find Fewzhun; tests lock the commands workspace-superengine runs; setup answers to "set up the
+Fewzhun system" and "set up Fewzhun on my vault".
+
+### Fixed
+- **fewzhun-superengine v0.2.2** ... the nine problems a client walk-through found, among them an approval answered
+outside the brain folder that was lost, guard blocks on harmless commands, and search matching unrelated notes. A graph
+build on Windows no longer fails on long note paths, and a big first build on the owner's computer no longer stops at a
+time limit (a server keeps its limit). The related-notes walk was measured (a fixed test on three workspaces found no
+gain) and stays off. graphify's weekly update switches only to versions this release was tested with; the graph page
+opens from `graph view --open`; a computer with only Claude Desktop can build graphs. A question about several things at once no longer finds nothing, and the guard treats `findstr` as a plain read. Catalog bumped to 0.1.108.
+
 ## [0.1.110] ... 2026-12-09
 
 ### Fixed

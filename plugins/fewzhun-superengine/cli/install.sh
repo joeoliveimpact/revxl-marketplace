@@ -180,13 +180,23 @@ fi
 # ---- 9. graphify in its own venv (graph.enabled) ----
 if [ "$GRAPH_ENABLED" = 1 ]; then
   have=$("$CODE_ROOT/venv/bin/python" -m pip show graphifyy 2>/dev/null | awk '/^Version:/ {print $2}' || true)
-  if [ "$have" = "$GRAPHIFY_VERSION" ]; then say "same: graphifyy $have in $CODE_ROOT/venv"
+  # A newer graphifyy that passed `fewzhun graph update`'s test is in use: the pin (its fallback) is left as it is.
+  newer=$(python3 -c 'import json,os,sys
+try:
+    a = json.load(open(os.path.join(sys.argv[1], "graphify", "graphify.json"))).get("active") or {}
+    v = tuple(int(x) for x in str(a.get("version")).split(".")); p = tuple(int(x) for x in sys.argv[2].split("."))
+    if len(v) == 3 and v > p and os.path.exists(os.path.join(a["venv"], "bin", "graphify")): print(a["version"])
+except Exception: pass' "$CODE_ROOT" "$GRAPHIFY_VERSION" 2>/dev/null || true)
+  if [ -n "$newer" ]; then say "same: graphifyy $newer (newer than the pin $GRAPHIFY_VERSION; passed graph update's test) in $CODE_ROOT/graphify/venvs"
+  elif [ "$have" = "$GRAPHIFY_VERSION" ]; then say "same: graphifyy $have in $CODE_ROOT/venv"
   else
     python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' || die "graphify needs Python 3.11 or newer"
     act "[ -x '$CODE_ROOT/venv/bin/python' ] || python3 -m venv '$CODE_ROOT/venv' || { rm -rf '$CODE_ROOT/venv'; apt-get install -y python3-venv && python3 -m venv '$CODE_ROOT/venv'; }"
-    act "'$CODE_ROOT/venv/bin/python' -m pip install --quiet --disable-pip-version-check 'graphifyy==$GRAPHIFY_VERSION'"
+    act "'$CODE_ROOT/venv/bin/python' -m pip install --quiet --disable-pip-version-check -c '$CODE_ROOT/app/config/graphify-constraints.txt' 'graphifyy==$GRAPHIFY_VERSION'"
   fi
 fi
+# graph update's own folder (its record, side venvs and reports): the only place its unit may write in <code_root>.
+if [ "$GRAPH_ENABLED" = 1 ]; then act "install -d -o root -g root -m 0755 '$CODE_ROOT/graphify'"; fi
 # Code and runtimes are public and root-owned, even with a restrictive installer umask.
 act "chown -R root:root '$CODE_ROOT' && chmod -R u+rwX,go+rX,go-w '$CODE_ROOT'"
 
@@ -272,6 +282,8 @@ timer() { # timer NAME ENABLED
 }
 timer sync "$SYNC_ENABLED"
 timer graph "$GRAPH_ENABLED"
+# Weekly: a newer graphify, tested on sample notes before the graph job uses it (fewzhun graph update).
+timer graphify-update "$GRAPH_ENABLED"
 timer harvest "$HARVEST_ENABLED"
 # The loop (pull signed decisions, promote, rules, reindex) runs on every server, every 15 minutes.
 timer loop 1

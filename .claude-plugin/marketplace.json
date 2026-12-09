@@ -7,7 +7,7 @@
     "email": "joe@engineforimpact.com"
   },
   "metadata": {
-    "version": "0.1.110"
+    "version": "0.1.111"
   },
   "plugins": [
     {
@@ -540,10 +540,10 @@
     },
     {
       "name": "fewzhun-superengine",
-      "description": "v0.2.1 · A notes brain for a business and its AI agents, on your own computer or your own server. Ask Claude to build a group of notes on any topic from what you give it (chat, files, links, transcripts), approve each note in the tools you already use (right in the chat, in Telegram, or by merging a GitHub pull request), and the approved notes become what your agents search and the rule files they follow. Search runs on your machine, by meaning and by keyword together, offline, with no API key and no token cost. An old note is replaced only when a new one names it, and it is kept in an archive. An existing notes folder or rule list can be folded in, with a dry run first and an undo. Nothing is pushed to git for you.",
+      "description": "v0.2.2 · A notes brain for a business and its AI agents, on your own computer or your own server. Ask Claude to build a group of notes on any topic from what you give it (chat, files, links, transcripts), approve each note in the tools you already use (right in the chat, in Telegram, or by merging a GitHub pull request), and the approved notes become what your agents search and the rule files they follow. Search runs on your machine, by meaning and by keyword together, offline, with no API key and no token cost. If you want, Claude also maps how the notes connect (a graph, priced before it runs) and shows it as an offline page where you can search, filter, read each note and trace the path between two notes. An old note is replaced only when a new one names it, and it is kept in an archive. An existing notes folder or rule list can be folded in, with a dry run first and an undo. Nothing is pushed to git for you.",
       "source": "./plugins/fewzhun-superengine",
       "category": "productivity",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"

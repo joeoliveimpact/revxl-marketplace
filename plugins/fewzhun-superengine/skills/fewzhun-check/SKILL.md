@@ -29,7 +29,7 @@ description: >
 ## Ground rules
 
 - **Nobody types a command.** Claude runs each command in the Bash tool.
-- Plain English first, then the term once: "index (the search engine's map of your notes)".
+- Plain English first, then the term once: "index (what the search engine keeps on your notes to find them fast)".
 - `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (without admin rights, `fewzhun status` only, and say the full check needs an admin session).
 
 ## 1. Run the check
@@ -45,12 +45,13 @@ description: >
 | `the config does not load: ...` | The setup file has a mistake; the message names the setting. | Claude reads the file with the Read tool and names the bad line and its fix in plain words. Claude may not save it (the guard denies it): the owner opens it in their own editor (Windows: File Explorer, right-click the file, Open with, Notepad; Mac: Finder, right-click, Open With, TextEdit), makes that one change, saves, and says done. Then check again. |
 | `Blocked by Fewzhun's guard: ...` (a refused tool call) | Claude tried something only a person or Fewzhun itself may do; the reason names it. | Do it the skills' way; never work around the guard. |
 | `approvals: signed only (install ...; ... key(s): <fingerprint>)` | Approvals on this server are signed off the box. | none (the installer's team can compare the fingerprint) |
+| `approvals: not signed (normal for a local install)` | Approvals on this computer are answered in the chat, which is how a local install works. | none |
 | `approvals: not signed` on a server | The signer is not connected yet, so nothing on this server can be approved. | Tell the owner the installer's team still has to connect it; offer the failure report. |
 | `loop: FAILED ...` | The 15-minute job that applies approvals failed (the reason follows). | Explain the reason; a signer that can't be reached keeps the last good rule files. |
 | `search engine: missing` | Search isn't installed on this computer. | On a yes: `<fz> engine install` (about 520 MB on disk once, then offline). |
 | `index: not built yet for <spokes>` | Search has not read those spokes yet. Normal for a spoke with no notes. | On a yes: `<fz> engine reindex`. |
 | `vocabulary: does not load` | The word list used for tags is damaged. | Claude reads the message and shows the fix. |
-| `approvals: N waiting` | N drafts wait for a person's yes. | Offer the fewzhun-approve skill. |
+| `approvals: N notes waiting, M of them in K build(s)` | N notes wait for a person's yes; M of them sit on K build approval(s), one yes or no each. | Offer the fewzhun-approve skill. |
 | `... draft(s) without a valid id` | Some drafts can't be approved until they have an id. | Offer to fix their `id` line (lowercase letters, digits, hyphens). |
 | `approvals: N unnamed decision(s) that do not count` | Old yes/no answers with no name on them never count. | The fewzhun-approve skill sends those drafts again so a named person decides. |
 | `rules: N file(s) out of date` | The agents' rule files are behind the approved notes. | Offer `<fz> rules --dry-run`, then `<fz> rules` on a yes (the fewzhun-approve skill, step 4). |
@@ -59,6 +60,7 @@ description: >
 | `rules: <file> was changed by hand (drift)` | Someone (or something) edited a generated rule file. Generated files are never hand-edited. | Tell the owner. `<fz> rules` (on a server, the loop within 15 minutes) puts it back to the rules in force and keeps a copy of the changed file; if the change was meant, make it a note and send it for approval. |
 | `rules: stray: <file> ...` | A rule file named like Fewzhun's that Fewzhun did not make; agents still read it. | Ask the owner whose it is; remove it only on their yes. |
 | `rules: <file> does not match the approved notes it was built from (...)` | A rule file holds something the approved notes do not say (a note changed since, or a line that got in some other way). | Offer `<fz> rules`, which rewrites it from the rules in force; if it comes back, offer the failure report. |
+| `rules: warning: ...` | A rule note lacks a field its rule file needs (so it is left out of that file), or its approval failed its check or was never checked; the message says which. | Explain the named reason. A missing field: offer to add it to the note (it then needs a new yes). An approval check: the fewzhun-approve skill, step 4. |
 | `rules: retired: <id>` | The owner retired that rule; it is no longer in the rule files or in search. | none |
 | `Jev: none` | Jev (an optional helper model) is not set up. | Nothing to fix. |
 | `Jev: key` or `proxy` | Jev is set up and runs in shadow mode: it suggests, nothing acts on it. | none |
@@ -83,22 +85,20 @@ Follow the output contract. Example: "The brain works, with 2 things to fix. ✓
 Tell the client what went wrong in plain words, and whether anything was charged or changed. Then offer:
 "Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
 
-1. With the Write tool, put the details in `.fewzhun-superengine/reports/report-body.md`: what the client asked for, the step
-   that failed, the command shape, and the error output. Never a key, and never the client's own content
-   (their notes, contacts, messages, file text).
-2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
-   apostrophe from them, and use no script names:
+1. With the Write tool, put in `.fewzhun-superengine/reports/report-body.md` what the client asked for, the failed step,
+   the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
+2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.0 --skill fewzhun-check --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.2 --skill fewzhun-check --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
 
-`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it couldn't be sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
+`SENT`: Joe has it (sent through his report relay). `SAVED LOCALLY: <path>`: not sent (this install has no reporting key,
+or the relay was down); tell the client it is kept at that path. Skip instead:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
 
-No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in `.fewzhun-superengine/reports/report-body.md` in the workspace folder, to email to Joe.
+No `python`? Use `python3`, then `py`. If none runs, nothing was sent: tell the client the details are in `.fewzhun-superengine/reports/report-body.md` in the workspace folder.

@@ -301,7 +301,7 @@ test('cli local: jev status, ask (a shadow row with the normal result), export, 
   r = await fz(['jev', 'export', '--question', 'harvestWorth', '--dir', dir]);
   assert.equal(r.code, 0, r.out);
   assert.equal(fs.readFileSync(path.join(dir, 'harvest_worth.truth.jsonl'), 'utf8').trim().split('\n').length, 1);
-  r = await fz(['jev', 'decline'], { extra });
+  r = await fz(['jev', 'decline', '--yes'], { extra });
   assert.equal(r.code, 0);
   r = await fz(['jev', 'status', '--json'], { extra });
   assert.equal(r.json.status, 'declined');

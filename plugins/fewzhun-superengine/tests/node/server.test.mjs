@@ -238,20 +238,37 @@ test('graphs: only a reader with the spoke AND view; tickets are one-use and spo
   assert.equal((await get(srv.base, '/graph/log/graph.json', BOT)).status, 404, 'allowed, no graph yet');
   r = await get(srv.base, '/graph/guidance/graph.html', BOT);
   assert.equal(r.status, 200);
-  assert.match(r.headers.get('content-security-policy'), /^sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https:\/\/unpkg\.com\/vis-network@9\.1\.6\/standalone\/umd\/vis-network\.min\.js;/);
+  assert.match(r.headers.get('content-security-policy'), /^sandbox allow-scripts; default-src 'none'; script-src 'sha256-[^;]+;/);
   assert.match(r.headers.get('content-security-policy'), /connect-src 'none'/);
   const t = await get(srv.base, '/graph/guidance/ticket', BOT);
   assert.equal(t.status, 200);
   assert.match(t.json.url, /^\/graph\/guidance\/graph\.html\?t=[\w-]{20,}$/);
   r = await get(srv.base, t.json.url);
   assert.equal(r.status, 200, 'ticket opens the graph without a header');
-  assert.match(r.text, /var g=1/);
+  assert.match(r.text, /<script id="fz-app">/);
   assert.equal((await get(srv.base, t.json.url)).status, 401, 'a ticket works once');
   const t2 = await get(srv.base, '/graph/guidance/ticket', BOT);
   assert.equal((await get(srv.base, t2.json.url.replace('/guidance/', '/ops/'))).status, 401, 'a ticket opens only its own spoke');
   assert.equal((await get(srv.base, '/graph/guidance/ticket', WORKERS)).status, 403);
   assert.equal((await get(srv.base, '/graph/guidance/graph.html?t=forged')).status, 401);
   srv.ticket = t2.json.url.split('t=')[1];
+});
+
+test('graph page: graph.html is the graph page (viewer/view.mjs) of the notes this reader sees, under the sandbox CSP with each inline script allowed by its sha256 only', async () => {
+  const r = await get(srv.base, '/graph/guidance/graph.html', BOT);
+  assert.equal(r.status, 200);
+  const csp = r.headers.get('content-security-policy');
+  assert.match(csp, /^sandbox allow-scripts; default-src 'none'; script-src /);
+  assert.match(csp, /; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'$/);
+  const allowed = /script-src ([^;]+);/.exec(csp)[1].split(' ');
+  const scripts = [...r.text.matchAll(/<script(?![^>]*type="application\/json")[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  assert.equal(scripts.length, 3);
+  assert.deepEqual(allowed, scripts.map((s) => `'sha256-${crypto.createHash('sha256').update(s, 'utf8').digest('base64')}'`), 'exactly the page\'s scripts, nothing inline or remote');
+  assert.ok(!/<script\b[^>]*\bsrc=|<link\b/i.test(r.text), 'nothing loaded from elsewhere');
+  const data = JSON.parse(/<script id="fz-data" type="application\/json">([\s\S]*?)<\/script>/.exec(r.text)[1]);
+  const shown = data.notes.map((n) => n.path).sort();
+  assert.ok(shown.includes(`${F.guidance}/rule.md`) && shown.includes(`${F.guidance}/sub/keep.md`), JSON.stringify(shown));
+  assert.ok(!shown.some((p) => /current\.md|agents\.md|readme\.md/i.test(p)), 'the show rule holds');
 });
 
 test('revoking a token takes effect without a restart', async () => {

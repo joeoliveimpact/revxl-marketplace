@@ -28,8 +28,9 @@ NoNewPrivileges=yes
 RestrictSUIDSGID=yes
 ProtectSystem=strict
 # graphs/ (published graphs), root-only work/cache, status/, and the Claude login's home (the CLI writes its
-# own state there; the guard makes sure this run never refreshes the login).
-ReadWritePaths=@ROOT@/graphs /var/lib/fewzhun-box-graph @ROOT@/status @CLAUDE_HOME@
+# own state there; the guard makes sure this run never refreshes the login), and the graphify record, so a
+# run that fails on a newer graphify switches back to its fallback (absent until `graph update` makes it).
+ReadWritePaths=@ROOT@/graphs /var/lib/fewzhun-box-graph @ROOT@/status @CLAUDE_HOME@ -@CODE_ROOT@/graphify
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes

@@ -104,6 +104,12 @@ test('search.floor is a number from 0 to 1, or null for none; tokens_dir default
   assert.equal(checkConfig(noDir, { file: '/srv/fz/brain.json' }).tokensDir, '/etc/fewzhun/tokens');
 });
 
+test('graph_stuck_retries is a whole number from 0 to 10; anything else is refused', () => {
+  const local = (n) => checkConfig({ spokes: { tips: { folders: ['70-Tips'] } }, graph_stuck_retries: n }, { mode: 'local', workspace: '/w' });
+  for (const ok of [0, 2, 5, 10]) assert.equal(local(ok).graph_stuck_retries, ok);
+  for (const bad of [11, 1000000, -1, 2.5, '2']) assert.throws(() => local(bad), /graph_stuck_retries must be a whole number from 0 to 10/, String(bad));
+});
+
 test('server mode: the 0.1.0 refusals are all still there', () => {
   const bad = (over, rx) => assert.throws(() => checkConfig({ ...SERVER, ...over }), rx);
   bad({ bind: '0.0.0.0' }, /bind may not be a wildcard/);

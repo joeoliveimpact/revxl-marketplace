@@ -41,8 +41,9 @@ Checks (mirror the three former CI jobs exactly):
                 resolve, reference docs aren't orphaned, no bare sibling
                 slash-commands in prose, advertised commands exist, no
                 absolute machine paths, hooks wired to real scripts,
-                skills/references stay under their word ceilings, and no
-                SKILL.md exceeds the token ceiling
+                skills/references stay under their word ceilings, no
+                SKILL.md exceeds the token ceiling, and no SKILL.md holds
+                a `$` before a digit
 
 Only plugins listed in marketplace.json are validated (the catalog is the
 source of truth; WIP folders under plugins/ are skipped).
@@ -78,7 +79,15 @@ SEVERITY = {
     "hooks": "error",
     "word_ceiling": "warning",
     "token_ceiling": "error",
+    "dollar_digit": "warning",
 }
+
+# Claude Code reads $0, $1, ... in a skill as its arguments, so "$0.02" in a
+# SKILL.md reaches the model with the argument swapped in. Write "about 2
+# cents". A warning everywhere (pre-existing hits in other plugins); an error
+# for the plugins listed here.
+RX_DOLLAR_DIGIT = re.compile(r"\$[0-9]")
+DOLLAR_DIGIT_STRICT = {"fewzhun-superengine"}
 
 # Slash-commands a plugin may advertise without shipping commands/<name>.md:
 # Claude Code built-ins that plugin docs legitimately reference.
@@ -701,6 +710,18 @@ def check_plugin_integrity() -> list[str]:
                  f"the {SKILL_TOKEN_CEILING}-token ceiling ... it will be silently "
                  f"truncated when skill bodies are re-injected after compaction. "
                  f"Trim it, or record it in TOKEN_CEILING_WAIVERS with a reason.")
+
+        # 9. a `$` before a digit in a SKILL.md is read as an argument
+        for sk in sorted(d.glob("skills/*/SKILL.md")):
+            for i, ln in enumerate(_read(sk).splitlines(), 1):
+                if RX_DOLLAR_DIGIT.search(ln):
+                    rel = f"plugins/{name}/{sk.relative_to(d).as_posix()}"
+                    msg = (f"line {i}: `$` before a digit is read as a skill argument "
+                           f"($0, $1, ...); write the price in words (about 2 cents)")
+                    if name in DOLLAR_DIGIT_STRICT:
+                        errs.append(f"::error file={rel}::{msg}")
+                    else:
+                        emit("dollar_digit", rel, msg)
 
         if len(errs) == pre:
             print(f"OK {name}: integrity")

@@ -31,7 +31,7 @@ const OFF = 'chat approval is local only, and off when signed approvals are requ
 
 // -> per card: { id, nonce, show (the card text to put in chat first), ask (the AskUserQuestion input) }.
 // <private> text is removed from both, so it never reaches the model; the version (sha) stays the
-// whole note's.
+// whole note's. A note's card is plain unless opts.details (then the whole note, frontmatter too).
 export function send(cards, cfg, opts = {}) {
   if (offHere(cfg)) throw new Error(OFF);
   return cards.map((c) => {
@@ -54,6 +54,7 @@ export function send(cards, cfg, opts = {}) {
       return { id: c.id, nonce, show: stripPrivate(c.text), ask: { questions: [{ question, header: 'Build', multiSelect: false,
         options: [{ label: OPTIONS.approve, description: 'These versions count as approved; promote then publishes them' }, { label: OPTIONS.reject, description: 'Each note waits to be asked one by one' }] }] } };
     }
+    if (!opts.details) c = { ...c, plain: true }; // the plain card (title, spoke, note text, what it replaces) unless --details
     const title = stripPrivate(c.title).replace(/["\r\n]+/g, ' ').slice(0, 120);
     // A retire card (fewzhun approvals retire): the rule in force now; Reject takes it out of the rule files.
     const question = c.retire ? `Keep this rule in force, exactly as shown: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? Reject retires it. [fz:${nonce}]`

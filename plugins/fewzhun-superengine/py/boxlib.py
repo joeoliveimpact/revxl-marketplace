@@ -23,7 +23,7 @@ DEFAULTS = {
     "timezone": "UTC",
     "spokes": {},
     "graph": {"enabled": True, "graphify_version": "0.9.112", "backend": "claude-cli", "time": "03:30",
-              "graphify": None, "min_nodes": 1},
+              "graphify": None, "min_nodes": 1, "stuck_minutes": 20, "stuck_retries": 2},
     "harvest": {
         "enabled": False, "time": "02:30", "cutoff": None, "max_drafts": 12, "budget_chars": 60000,
         "item_chars": 6000, "sources": [], "notify": None, "approvers": [], "known_hosts": ["github.com"],
