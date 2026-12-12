@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.3] - 2026-12-12
+
+### Changed
+- Planning now starts by asking which apps they use most (email, calendar, task tracker, documents, team chat). The skill says which are already connected and, for each important one that isn't, offers to connect it now with a connect card or the click path from Claude's help docs (Customize, then Connectors), waits until it's done and checks again. Only then does it ask once, before reading anything, whether it may look through them to draft the work areas. The open question is the fallback only when they'd rather not connect anything or say no to looking. A tracker that isn't connected gets the same connect offer. From Joe's live test of 0.5.2. Test 10 covers it.
+
 ## [0.5.2] - 2026-12-12
 
 ### Changed
