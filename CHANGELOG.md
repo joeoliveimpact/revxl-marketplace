@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.114] ... 2026-12-11
+
+### Changed
+- **duet-setup v0.5.0** ... one kind of rule. Channel Rules saved in memory are gone: every lasting rule, account-wide
+or for one channel, is a Duet Rule card the person accepts, and it then shows in Settings, then Rules. Channel
+instructions are rewritten from Anthropic's prompting guides to instruct (job, context, how to do the work well, what
+good looks like) and never repeat a limit. The checker warns on a Hard rules list or capitals for emphasis.
+
 ## [0.1.113] ... 2026-12-11
 
 ### Changed
