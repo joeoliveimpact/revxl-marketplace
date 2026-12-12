@@ -2,6 +2,42 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.2.3 - unreleased
+
+### Changed
+- **The guard blocks less ordinary work.** In PowerShell, a Windows path with backslashes to Fewzhun's own command line
+  now matches the skills' shapes (Bash is unchanged). The Write tool may create the first `.claude/revxl/fewzhun.json`
+  in a folder that has none, when it holds only safe settings (no approvers, signing, model, graph, write_via, or rule
+  paths outside the workspace), and never in the home folder itself. Owner-only settings still go through
+  `config propose`.
+- **Registry reads and quoted text pass.** Reading the Environment registry key (including `(Get-ItemProperty ...).Path`
+  and a read after `Set-Location`) is allowed, and a commit message, echo or search text that only names the key, regedit
+  or SetEnvironmentVariable is no longer judged as a command. The quoted text is judged in full again when the command
+  sets a variable before the program (`NAME=... git ...`, `env ...`) or holds a backslash before a quote.
+
+### Security
+- **Environment variables can't be set through the registry or WMI.** The guard denies writes to the user and machine
+  Environment registry keys (`reg add`, `reg import`, regedit, regini, `Set-ItemProperty`/`New-ItemProperty` and the
+  other property cmdlets, .NET registry calls, wildcard paths, a registry key piped into a write, a new registry drive,
+  `Start-Process reg`), `SetEnvironmentVariable` with a name that isn't a plain literal for the User or Machine target,
+  and Win32_Environment or `wmic environment` writes. Before, only setx, SetEnvironmentVariable, shell profiles,
+  settings files and inline variables were covered, so `NODE_OPTIONS` or a `FEWZHUN_*` variable could be set through
+  the registry.
+- **No developer-mode root.** A `FEWZHUN_DEV_ROOT` that would trust a second copy of the command line was built and then
+  removed before release: Claude can edit that copy, so trusting it would let Claude-written code record approvals. To
+  test a build, load it as the plugin for one session (`claude --plugin-dir <plugin folder>`).
+
+### Known limits
+- **The registry checks read command text, so PowerShell can still word a write they don't see:** a key path assembled
+  from variables, a relative path after `cd HKCU:\`, `-EncodedCommand`, `iex` and other dynamic calls. None of these
+  happens by accident.
+- **`cat` or `git log` with a backslash-escaped quote** (`cat \"; ...; echo \"`) can hide a second command from the
+  registry checks, because the guard's word splitter reads `\"` as a quote and Bash does not. This predates 0.2.3.
+- **A literal `Path` set for the User target** (`SetEnvironmentVariable('Path', ..., 'User')`) is allowed; it can change
+  which bare `fewzhun` runs. The skills call the command line by its full path.
+- **Some reads are refused:** `Start-Process reg ... query` on the Environment key, `wmic environment get`, a write
+  cmdlet fed by any registry read, and text naming Win32_Environment written to a file.
+
 ## 0.2.2 - 2026-12-08
 
 ### Added

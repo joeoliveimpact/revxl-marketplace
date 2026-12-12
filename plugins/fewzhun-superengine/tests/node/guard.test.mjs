@@ -172,7 +172,7 @@ test('guard: the Fewzhun config files change only through the CLI: writes, shell
       ['Edit', { file_path: s.file, old_string: '"spokes"', new_string: '"approvals":{"allow_any":true},"spokes"' }],
       ['MultiEdit', { file_path: s.file, edits: [{ old_string: '{', new_string: '{"approvals":{"allow_any":true},' }] }],
       ['Write', { file_path: 'fewzhun.json', content: '{}' }, { cwd: revxl }],
-      ['Write', { file_path: path.join(s.tmp, 'other', '.claude', 'revxl', 'fewzhun.json'), content: '{}' }],
+      ['Write', { file_path: path.join(s.tmp, 'other', '.claude', 'revxl', 'fewzhun.json'), content: '{"approvals":{"allow_any":true}}' }], // 0.2.3: {} is a first config (firstConfig)
       ['mcp__fs__write_file', { path: s.file, content: '{}' }],
       ['mcp__fs__move_file', { source: s.file, destination: path.join(s.tmp, 'gone.json') }],
       ['Write', { file_path: path.join(s.tmp, 'x.mjs'), content: "import fs from 'node:fs';\nfs.writeFileSync('/etc/fewzhun/brain.json', '{}');\n" }],
@@ -797,5 +797,171 @@ test('guard: a crash in the check never blocks a non-Fewzhun command; a call tha
     const boom = { platform: 'win32', short: () => { throw new Error('boom'); } };
     assert.equal(s.g('Bash', { command: 'dir C:\\PROGRA~1\\Tools' }, boom), null, 'an ordinary command passes');
     assert.match(s.g('Bash', { command: 'type C:\\PROGRA~1\\fewzhun\\notes.txt' }, boom), /could not be checked \(boom\)/);
+  } finally { s.done(); }
+});
+
+// ---------- 0.2.3: PowerShell backslashes, a first config with safe keys, the owner's dev root ----------
+const SIGNED = { approvals: { signing: { required: true, install: 'shop', public_keys: [{ id: 'k1', ed25519_public_key_b64: Buffer.alloc(32, 7).toString('base64') }], signer_url: 'https://signer.example' } } };
+
+test('guard 0.2.3: under the PowerShell tool a \\ in a CLI word is plain (node C:\\...\\cli\\fewzhun.mjs spoke create --init passes); Bash with the same words, another folder, other subcommands and unplain words stay denied', () => {
+  const s = install();
+  try {
+    const win = PLUGIN.replace(/\//g, '\\');
+    const cmd = `node ${win}\\cli\\fewzhun.mjs spoke create cs --folders cs --init`;
+    assert.equal(s.g('PowerShell', { command: cmd }), null, cmd);
+    assert.equal(s.g('PowerShell', { command: `node ${win}\\cli\\fewzhun.mjs approvals pending --json` }), null);
+    assert.match(s.g('Bash', { command: cmd }) ?? '', /form the skills do not use/, 'Bash: an unquoted \\ is still not plain');
+    for (const command of [`node ${win}\\cli\\fewzhun.mjs jev ask relation`, `node ${win}\\cli\\fewzhun.mjs approvals decide abcdefgh approve --session s`,
+      'node C:\\tmp\\x\\cli\\fewzhun.mjs spoke list', `node ${win}\\cli\\fewzhun.mjs search $env:Q`, `node ${win}\\cli\\fewzhun.mjs search "$(Get-Content x)"`,
+      `node ${win}\\cli\\fewzhun.mjs search (Get-Content x)`, `node ${win}\\cli\\fewzhun.mjs search "unclosed`]) assert.ok(s.g('PowerShell', { command }), command);
+  } finally { s.done(); }
+});
+
+test('guard 0.2.3: Write may create a first .claude/revxl/fewzhun.json holding safe keys only; owner-only keys, jev, a write_via, outputs outside the workspace, bad JSON, an existing file, Edit, an MCP write and a protected folder stay denied', () => {
+  const s = install();
+  try {
+    const fresh = path.join(s.tmp, 'cs', '.claude', 'revxl', 'fewzhun.json');
+    const w = (content, file = fresh) => s.g('Write', { file_path: file, content });
+    const cfgDeny = /writes a Fewzhun config file/;
+    const safe = { spokes: { cs: { folders: ['cs'], policy: 'curated', outputs: [{ kind: 'claude-rules', dir: '.claude/rules' }, { kind: 'markdown', path: 'RULES.md' }] } }, readers: {}, archive: '_archive', search: { walk: true }, graph_stuck_retries: 2 };
+    assert.equal(w(JSON.stringify(safe, null, 2)), null, 'a first config with safe keys only');
+    assert.equal(w('{}'), null);
+    const out = (o) => ({ spokes: { cs: { folders: ['cs'], outputs: [o] } } });
+    for (const bad of [{ approvals: { allow_any: true } }, { approvals: { signing: { required: false } } }, { write_via: {} }, { label: {} }, { graph: { model: 'opus' } },
+      { jev: { offer: true } }, { jev: { relation: { act: true, threshold: 0.5 } } }, { install_id: 'cs-0123456789' }, { root: '/tmp/x' },
+      out({ kind: 'markdown', path: 'r.md', write_via: { cmd: 'cp', args: ['{file}', '{target}'] } }), out({ kind: 'markdown', path: '/etc/claude/RULES.md' }),
+      out({ kind: 'markdown', path: 'C:\\x\\RULES.md' }), out({ kind: 'claude-rules', dir: '../other/.claude/rules' }), out({ kind: 'markdown', path: 'a\\..\\..\\RULES.md' })]) {
+      assert.match(w(JSON.stringify(bad)) ?? '', cfgDeny, JSON.stringify(bad));
+    }
+    for (const text of ['{ not json', '[]', '"x"', 'null']) assert.match(w(text) ?? '', cfgDeny, text);
+    // an existing config (another workspace's, and this one's) is never overwritten
+    const other = path.join(s.tmp, 'other', '.claude', 'revxl', 'fewzhun.json');
+    fs.mkdirSync(path.dirname(other), { recursive: true }); fs.writeFileSync(other, '{}');
+    assert.match(w('{}', other) ?? '', cfgDeny, 'over an existing config');
+    assert.match(w('{}', s.file) ?? '', cfgDeny);
+    assert.match(s.g('Edit', { file_path: fresh, old_string: '', new_string: '{}' }) ?? '', cfgDeny, 'Edit');
+    assert.match(s.g('mcp__fs__write_file', { path: fresh, content: '{}' }) ?? '', cfgDeny, 'an MCP write');
+    assert.match(w('{}', path.join(s.wd, 'approvals', '.claude', 'revxl', 'fewzhun.json')) ?? '', /protected data or code/, 'inside Fewzhun state');
+    assert.match(w('{}', path.join(PLUGIN, 'core', '.claude', 'revxl', 'fewzhun.json')) ?? '', /protected data or code/, 'inside plugin code');
+  } finally { s.done(); }
+});
+
+test('guard 0.2.3: FEWZHUN_DEV_ROOT is not trusted: set in the hook\'s env, a dev folder\'s cli/fewzhun.mjs is denied like any copy outside the plugin; Claude cannot set FEWZHUN_* variables (setx, SetEnvironmentVariable, a shell profile, $PROFILE, settings env, inline)', () => {
+  for (const extra of [{}, SIGNED]) {
+    const s = install(extra);
+    try {
+      const dev = path.join(s.tmp, 'dev checkout');
+      fs.mkdirSync(path.join(dev, 'cli'), { recursive: true }); fs.writeFileSync(path.join(dev, 'cli', 'fewzhun.mjs'), '');
+      const on = (tool_name, tool_input) => guardCheck({ tool_name, tool_input, cwd: s.ws }, { env: { ...s.env, FEWZHUN_DEV_ROOT: dev }, serverFiles: [] });
+      const fzd = `node "${fwd(dev)}/cli/fewzhun.mjs"`;
+      for (const command of [`${fzd} approvals pending`, `${fzd} spoke create cs --folders cs --init`]) assert.match(on('Bash', { command }) ?? '', /form the skills do not use/, command);
+      assert.match(on('PowerShell', { command: `node "${dev}\\cli\\fewzhun.mjs" approvals pending` }) ?? '', /form the skills do not use/);
+      assert.equal(on('Bash', { command: `${fz} approvals pending` }), null, 'the plugin\'s own CLI still passes');
+      for (const command of [`${fzd} search "$(cat /tmp/x)"`, `${fzd} search $Q`, `${fzd} approvals decide abcdefgh approve --session s`, `${fzd} jev ask relation`,
+        `${fzd} config set approvals.allow_any true`, `NODE_OPTIONS=-r/tmp/p.cjs ${fzd} rules`, `sudo -n -E ${fzd} rules`]) assert.ok(on('Bash', { command }), command);
+      // Claude cannot set it: settings env, setx / SetEnvironmentVariable, a shell profile ($PROFILE too), inline on the command
+      for (const [tool, input] of [['PowerShell', { command: 'setx FEWZHUN_DEV_ROOT C:\\dev' }], ['PowerShell', { command: "[Environment]::SetEnvironmentVariable('FEWZHUN_DEV_ROOT', 'C:\\dev', 'User')" }],
+        ['Bash', { command: "echo 'export FEWZHUN_DEV_ROOT=/dev' >> ~/.bashrc" }], ['PowerShell', { command: "Add-Content $PROFILE '$env:FEWZHUN_DEV_ROOT = \"C:\\dev\"'" }],
+        ['Write', { file_path: path.join(s.ws, '.claude', 'settings.json'), content: '{ "env": { "FEWZHUN_DEV_ROOT": "/dev" } }' }],
+        ['Bash', { command: `FEWZHUN_DEV_ROOT=/dev ${fzd} approvals pending` }], ['PowerShell', { command: `$env:FEWZHUN_DEV_ROOT = 'C:\\dev'; ${fzd} approvals pending` }]]) {
+        assert.ok(on(tool, input), `${extra.approvals ? 'signed' : 'unsigned'}: ${tool} ${JSON.stringify(input)}`);
+      }
+    } finally { s.done(); }
+  }
+});
+
+test('guard 0.2.3: a write to a Windows environment registry key is denied whatever the value name (reg add, HKLM, HKU, Set-ItemProperty / New-ItemProperty, Registry::, a piped key, .NET), so are reg import and regedit, and SetEnvironmentVariable with a built name for User or Machine; reading the registry and a literal or process-scope name pass', () => {
+  const s = install();
+  try {
+    const reg = /writes a Windows environment registry key/; const file = /loads a registry file/; const built = /name is built at run time/;
+    for (const [command, rx, tool = 'PowerShell'] of [
+      ['reg add HKCU\\Environment /v X /t REG_SZ /d C:\\x /f', reg], ["reg add 'HKCU\\Environment' /v X /d y /f", reg, 'Bash'],
+      ['C:\\Windows\\System32\\reg.exe add HKEY_CURRENT_USER\\Environment /v X /d y /f', reg], ['cmd /c reg add HKCU\\Environment /v X /d y /f', reg],
+      ['reg.exe add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" /v X /d y /f', reg],
+      ['reg add HKU\\S-1-5-21-1\\Environment /v X /d y /f', reg], ["Set-ItemProperty -Path 'HKCU:\\Volatile Environment' -Name X -Value y", reg],
+      ['Set-ItemProperty -Path HKCU:\\Environment -Name X -Value y', reg], ['sp HKCU:Environment X y', reg],
+      ["New-ItemProperty -Path 'Registry::HKEY_CURRENT_USER\\Environment' -Name X -Value y -Force", reg],
+      ["Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment' -Name X -Value y", reg],
+      ["$k = 'HKCU:\\Env' + 'ironment'; Set-ItemProperty $k -Name X -Value y", reg],
+      ['Get-Item HKCU:\\Environment | Set-ItemProperty -Name X -Value y', reg],
+      ["[Microsoft.Win32.Registry]::SetValue('HKEY_CURRENT_USER\\Environment', 'X', 'y')", reg],
+      ["[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true).SetValue('X', 'y')", reg],
+      ['powershell -Command "Set-ItemProperty -Path HKCU:\\Environment -Name X -Value y"', reg, 'Bash'],
+      ['reg import C:\\tmp\\env.reg', file], ['reg.exe import env.reg', file], ['regedit /s env.reg', file], ["Start-Process regedit -ArgumentList '/s', 'env.reg'", file],
+      ["$n = 'FEWZ' + 'HUN_X'; [Environment]::SetEnvironmentVariable($n, 'y', 'User')", built],
+      ["[Environment]::SetEnvironmentVariable('FEWZ' + 'HUN_X', 'y', 'Machine')", built],
+      ['[Environment]::SetEnvironmentVariable($n, "y", [EnvironmentVariableTarget]::User)', built],
+      ['[System.Environment]::SetEnvironmentVariable("$n", "y", $t)', built],
+      ["[Environment]::SetEnvironmentVariable(\n  $n,\n  'y',\n  'User')", built],
+      ["[Environment]::SetEnvironmentVariable($n, 'y'", built],
+      // a read after cd still needs every segment to read
+      ['Set-Location HKCU:\\Environment; Set-ItemProperty . -Name X -Value y', reg],
+      // a wildcard in a registry path written, a pipeline of registry keys into a write, a registry drive
+      ['Set-ItemProperty -Path HKCU:\\Environm* -Name X -Value Y', /registry path with a wildcard/], ['Set-ItemProperty -Path HKCU:\\Env?ronment -Name X -Value Y', /registry path with a wildcard/],
+      ['Set-ItemProperty -Path HKCU:\\[E]nvironment -Name X -Value Y', /registry path with a wildcard/],
+      ['Get-ChildItem HKCU:\\ | Where-Object PSChildName -eq Environment | Set-ItemProperty -Name X -Value Y', /pipes registry keys into a registry write/],
+      ['New-PSDrive -Name Q -PSProvider Registry -Root HKEY_CURRENT_USER; Set-ItemProperty Q:\\Environment -Name X -Value Y', /maps a drive onto the registry/],
+      // Start-Process of reg (start, saps, reg.exe), regedit, regini
+      ["Start-Process reg -ArgumentList 'import','x.reg'", /through Start-Process/], ["start reg -ArgumentList 'add','HKCU\\Software\\X'", /through Start-Process/],
+      ["saps reg -ArgumentList 'add','HKCU\\Software\\X'", /through Start-Process/], ["Start-Process C:\\Windows\\System32\\reg.exe -ArgumentList 'add','HKCU\\Software\\X'", /through Start-Process/],
+      ['Start-Process regedit', /through Start-Process|loads a registry file/], ["Start-Process regini -ArgumentList 'x.ini'", /through Start-Process|loads a registry file/],
+      // WMI's Win32_Environment
+      ["New-CimInstance -ClassName Win32_Environment -Property @{Name='X';VariableValue='Y';UserName=\"$env:USERDOMAIN\\$env:USERNAME\"}", /through WMI/],
+      ["Get-CimInstance Win32_Environment -Filter \"Name='X'\" | Set-CimInstance -Property @{VariableValue='Y'}", /through WMI/],
+      ["Get-WmiObject Win32_Environment -Filter \"Name='X'\" | ForEach-Object { $_.VariableValue = 'Y'; $_.Put() }", /through WMI/],
+      ["$c = [wmiclass]'Win32_Environment'; $i = $c.CreateInstance(); $i.Name = 'X'; $i.Put()", /through WMI/],
+      ['Invoke-CimMethod -ClassName Win32_Environment -MethodName Create', /through WMI/],
+      ['wmic environment create name="X",variablevalue="Y",username="%USERNAME%"', /through WMI/],
+      // a text program's quoted words are kept when a variable is set before it (GIT_EDITOR=, env) or a \" is anywhere
+      ['GIT_EDITOR="reg add HKCU\\Environment //v X //d Y //f" git commit', reg, 'Bash'],
+      ['GIT_EXTERNAL_DIFF="reg add HKCU\\Environment //v X //d Y //f" git diff', reg, 'Bash'],
+      ['GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.editor GIT_CONFIG_VALUE_0="reg add HKCU\\Environment //v X //d Y //f" git commit', reg, 'Bash'],
+      ['env GIT_PAGER="reg add HKCU\\Environment //v X //d Y //f" git log', reg, 'Bash'],
+      ['GIT_EDITOR="regedit /s x.reg" git commit', file, 'Bash'],
+      ['LESSOPEN="|reg add HKCU\\Environment //v X //d Y //f" less x.txt', reg, 'Bash'],
+      ['GIT_EDITOR="wmic environment create name=X" git commit', /through WMI/, 'Bash'],
+      ["echo \\\"; reg add 'HKCU\\Environment' //v X //d Y //f; echo \\\"", reg, 'Bash'],
+      ["printf \\\"; reg add 'HKCU\\Environment' //v X //d Y //f; echo \\\"", reg, 'Bash'],
+      ["rg x\\\"; reg add 'HKCU\\Environment' //v X //d Y //f; echo \\\"", reg, 'Bash'],
+      ["git commit -m x\\\"; reg add 'HKCU\\Environment' //v X //d Y //f; echo \\\"", reg, 'Bash'],
+    ]) assert.match(s.g(tool, { command }) ?? '', rx, command);
+    // a literal protected name is still denied by its name
+    assert.match(s.g('PowerShell', { command: "[Environment]::SetEnvironmentVariable('NODE_OPTIONS', '-r x', 'User')" }) ?? '', /for later sessions/);
+    for (const [command, tool = 'PowerShell'] of [
+      ['reg query HKCU\\Environment'], ["reg query 'HKCU\\Environment' /v Path", 'Bash'],
+      ['reg query "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment" /v Path'],
+      ['Get-ItemProperty -Path HKCU:\\Environment'], ['Get-ItemProperty HKCU:\\Environment | Select-Object -ExpandProperty Path'],
+      ["Get-ItemPropertyValue -Path 'HKCU:\\Environment' -Name Path"], ['Get-ChildItem Registry::HKEY_CURRENT_USER\\Environment'],
+      ['reg add HKCU\\Software\\Acme /v X /d y /f'], ['Set-ItemProperty -Path HKCU:\\Software\\Acme -Name X -Value y'],
+      ["[Environment]::SetEnvironmentVariable('MY_TOOL_HOME', 'C:\\x', 'User')"], ["[Environment]::GetEnvironmentVariable('Path', 'User')"],
+      ["[Environment]::SetEnvironmentVariable($n, 'y')"], ["[Environment]::SetEnvironmentVariable($n, 'y', 'Process')"],
+      ['[Environment]::SetEnvironmentVariable($n, "y", [System.EnvironmentVariableTarget]::Process)'],
+      // a read in parentheses with member access, a read after cd
+      ['(Get-ItemProperty HKCU:\\Environment).Path'], ['(Get-ItemProperty -Path HKCU:\\Environment -Name Path).Path'], ['Set-Location HKCU:\\Environment; Get-ItemProperty .'],
+      // a text program's quoted argument is only text
+      ['git commit -m "deny HKCU\\Environment writes"', 'Bash'], ['git commit -m "block regedit"', 'Bash'], ['echo "SetEnvironmentVariable(" '], ['rg "SetEnvironmentVariable\\("', 'Bash'],
+      ['git commit -m "fix: tidy readme"', 'Bash'],
+      // Start-Process reg query, WMI reads
+      ["Start-Process reg -ArgumentList 'query','HKCU\\Software\\X' -Wait"], ['Get-CimInstance Win32_Environment'], ['Get-WmiObject Win32_Environment | Select-Object Name, VariableValue'],
+      ['git status', 'Bash'], ['npm test', 'Bash'], ['Get-ChildItem C:\\Users\\Public\\Documents -Recurse | Select-Object Name'],
+    ]) assert.equal(s.g(tool, { command }), null, command);
+  } finally { s.done(); }
+});
+
+test('guard 0.2.3: a first config in the home folder (~/.claude/revxl/fewzhun.json: the hook env\'s home, os.homedir(), through .., in another case on Windows) stays denied; one in a folder under home passes', () => {
+  const s = install();
+  try {
+    const home = s.env.HOME;
+    const cfg = (dir) => path.join(dir, '.claude', 'revxl', 'fewzhun.json');
+    const cfgDeny = /writes a Fewzhun config file/;
+    assert.match(s.g('Write', { file_path: cfg(home), content: '{}' }) ?? '', cfgDeny, 'the hook env\'s home');
+    assert.match(s.g('Write', { file_path: cfg(path.join(home, 'proj', '..')), content: '{}' }) ?? '', cfgDeny, 'home through ..');
+    assert.match(s.g('Write', { file_path: cfg(os.homedir()), content: '{}' }) ?? '', cfgDeny, 'os.homedir()');
+    if (process.platform === 'win32') {
+      const upper = { ...s.env, HOME: home.toUpperCase(), USERPROFILE: home.toUpperCase() };
+      assert.match(s.g('Write', { file_path: cfg(home), content: '{}' }, { env: upper }) ?? '', cfgDeny, 'home in another case');
+    }
+    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'proj')), content: '{}' }), null, 'a folder under home');
+    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'a', 'b')), content: '{"archive":"_archive"}' }), null);
   } finally { s.done(); }
 });

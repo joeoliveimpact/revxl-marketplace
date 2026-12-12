@@ -17,7 +17,8 @@
 //       (promoted log, loop status), promote-undo/, lookups/ (the search lookup log hooks read) and
 //       jev-shadow.jsonl; ~/.config/revxl/fewzhun/lookups/ (that log with no readable config); a local
 //       install's whole <data>/workspaces; the Telegram taps and sent files;
-//     - the config files (each one found, a new .claude/revxl/fewzhun.json anywhere);
+//     - the config files (each one found, a new .claude/revxl/fewzhun.json anywhere, except a first one the Write
+//       tool creates with safe keys only: firstConfig);
 //     - the generated rule files (every configured output, its .generated.md, every manifest entry,
 //       and fewzhun-*.md in a claude-rules folder);
 //     - the plugin's own core/, adapters/, hooks/, cli/, lib/, signer/, viewer/ and py/ (and a server's wrappers),
@@ -35,7 +36,8 @@
 //   - Read-only tools (Read, Glob, Grep, NotebookRead, LS) pass, except on a token file (or Grep over
 //     a folder that holds one).
 //   - AskUserQuestion with `answers` already in its input is denied (an answer must come from a person).
-//   - Fewzhun's own CLI runs only in the exact shapes the skills use (ALLOWED below): plain words,
+//   - Fewzhun's own CLI runs only in the exact shapes the skills use (ALLOWED below): plain words (a \ is plain
+//     under the PowerShell tool),
 //     `sudo -n` at most in front, the program exactly `node <plugin>/cli/fewzhun.mjs` (node bare,
 //     /usr/bin/node, /usr/local/bin/node or this Node, or a plain variable set to that path earlier in the
 //     command: inlineVars), bare `fewzhun` / `fewzhun-box` or the server's /usr/local/bin wrappers. A
@@ -75,7 +77,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { LEGACY_FILE, LOCAL_REL, SERVER_FILE, checkConfig, ownerOnlyKey } from '../core/config.mjs';
+import { LEGACY_FILE, LOCAL_REL, SAFE_KEYS, SERVER_FILE, checkConfig, ownerOnlyKey, ownerView } from '../core/config.mjs';
 import { dataDir, workDir } from '../core/engine.mjs';
 
 export const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -316,18 +318,19 @@ export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extr
 
 // ---------- shell commands ----------
 // Words of a command, split into segments at unquoted ; & && || | and line ends. A word is plain when
-// it holds no $, backtick, \ (outside quotes), ( ) < > (except an allowed redirect).
+// it holds no $, backtick, \ (outside quotes), ( ) < > (except an allowed redirect). psPlain: the same, \ allowed
+// (PowerShell has no backslash escapes: C:\x\cli\fewzhun.mjs; allowedRun reads it for the PowerShell tool only).
 export function segments(cmd) {
   const out = []; let seg = { text: '', words: [] }; let w = null; let q = null;
   const endWord = () => { if (w) seg.words.push(w); w = null; };
   const endSeg = () => { endWord(); if (seg.text.trim()) out.push(seg); seg = { text: '', words: [] }; };
-  const word = () => (w ??= { v: '', plain: true, raw: '' });
+  const word = () => (w ??= { v: '', plain: true, psPlain: true, raw: '' });
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
     if (q) {
       seg.text += c; word().raw += c;
       if (c === q) { q = null; continue; }
-      if (q === '"' && (c === '$' || c === '`')) w.plain = false;
+      if (q === '"' && (c === '$' || c === '`')) w.plain = w.psPlain = false;
       w.v += c; continue;
     }
     if (c === "'" || c === '"') { q = c; seg.text += c; word().raw += c; continue; }
@@ -336,9 +339,9 @@ export function segments(cmd) {
     seg.text += c;
     if (/\s/.test(c)) { endWord(); continue; }
     word().raw += c; w.v += c;
-    if ('$`\\()<>'.includes(c)) w.plain = false;
+    if ('$`()<>'.includes(c)) w.plain = w.psPlain = false; else if (c === '\\') w.plain = false;
   }
-  if (q && w) w.plain = false;
+  if (q && w) w.plain = w.psPlain = false;
   endSeg();
   for (const s of out) for (const x of s.words) if (!x.plain && REDIRECT.test(x.raw)) { x.plain = true; x.redirect = true; }
   // find's -exec / -execdir / -ok / -okdir end word is not a path (\; arrives as \: the ; ends the segment).
@@ -383,7 +386,7 @@ export function allowedRun(seg, ctx) {
   if (!all) return false;
   const words = all.filter((x) => !x.redirect);
   const firstRedirect = all.findIndex((x) => x.redirect);
-  if (!words.length || words.some((x) => !x.plain) || (firstRedirect >= 0 && all.slice(firstRedirect).some((x) => !x.redirect))) return false;
+  if (!words.length || words.some((x) => !(x.plain || (ctx.pwsh && x.psPlain))) || (firstRedirect >= 0 && all.slice(firstRedirect).some((x) => !x.redirect))) return false;
   const v = words.map((x) => x.v);
   let i = 0;
   if (v[i] === 'sudo') { i++; while (v[i] === '-n') i++; }
@@ -700,14 +703,29 @@ function setNames(seg) {
 const reachesSettings = (vs, cwd) => vs.some((t) => t.includes('.claude')) || (base(npath(cwd)) === '.claude' && vs.some((t) => SETTINGS_BARE.test(t)));
 // A word's path, resolved from the session folder (a redirect's target too).
 const wordPath = (x, cwd) => { if (x.term) return null; const v =String(x.v).replace(/^\d?>{1,2}&?|^</, '').replace(/^--?[\w-]+=/, ''); return v && !v.startsWith('-') ? realish(path.resolve(cwd, v)) : null; };
-// The protected thing a path is, or null: { what, secret?, cfg? }.
-function pathKind(abs, ctx) {
+// The protected thing a path is, or null: { what, secret?, cfg? }. cfgOk: a first config (firstConfig) is not a cfg.
+function pathKind(abs, ctx, cfgOk = false) {
   const a = npath(abs); const r = ctx.real;
   if (r.secrets.includes(a)) return { what: a, secret: true };
-  if (r.cfgFiles.includes(a) || a.endsWith(`/${LOCAL_REL}`)) return { what: a, cfg: true };
+  if (!cfgOk && (r.cfgFiles.includes(a) || a.endsWith(`/${LOCAL_REL}`))) return { what: a, cfg: true };
   const d = r.dirs.find((x) => a === x || a.startsWith(`${x}/`)) || r.files.find((x) => x === a);
   if (d) return { what: d };
   return r.outFiles.includes(a) || (r.prefixes.includes(npath(path.dirname(abs))) && /^fewzhun-.*\.md$/.test(base(abs))) ? { what: a, out: true } : null;
+}
+// 0.2.3: the Write tool may create a workspace's first config (a .claude/revxl/fewzhun.json not on disk) when its text is
+// a JSON object of SAFE_KEYS only, nothing owner-only (ownerView: a write_via) and no rule output path outside the
+// workspace (absolute, a drive, ..). Anything else, Edit or an existing file stays a config write. Never the home
+// folder's (~/.claude/revxl/fewzhun.json): home is the hook env's (ctx.home) or os.homedir(), compared resolved.
+function firstConfig(abs, ti, home) {
+  if (!npath(abs).endsWith(`/${LOCAL_REL}`) || typeof ti.content !== 'string') return false;
+  const ws = npath(path.dirname(path.dirname(path.dirname(abs))));
+  if ([home, os.homedir()].some((h) => h && ws === npath(realish(path.resolve(h))))) return false;
+  try { fs.lstatSync(abs); return false; } catch { /* not on disk: a first config */ }
+  let raw;
+  try { raw = JSON.parse(ti.content.replace(/^\uFEFF/, '')); } catch { return false; }
+  const inside = (p) => p === undefined || (typeof p === 'string' && !/^(?:[\\/]|[a-z]:)/i.test(p) && !p.split(/[\\/]/).includes('..'));
+  return isObj(raw) && Object.keys(raw).every((k) => SAFE_KEYS.includes(k)) && ownerView(raw) === ownerView({})
+    && Object.values(isObj(raw.spokes) ? raw.spokes : {}).every((sp) => (Array.isArray(sp?.outputs) ? sp.outputs : []).every((o) => inside(o?.path) && inside(o?.dir)));
 }
 // The plugin's scripts/ or server/ folder a path is in (WRITE_DIRS), or null.
 const writeDir = (abs, ctx) => { const a = npath(abs); return (ctx.real.writeDirs || []).find((x) => a === x || a.startsWith(`${x}/`)) || null; };
@@ -811,6 +829,81 @@ function feedsTokens(segs, ctx) {
   return null;
 }
 
+// 0.2.3: Windows builds each new process's variables from these registry keys (HKCU\Environment, HKU\<sid>\Environment,
+// HKLM\...\Session Manager\Environment, Volatile Environment), so a write there sets NODE_OPTIONS, FEWZHUN_* and the like
+// for later sessions whatever the value name. ENV_KEY: such a key written out (reg, -Path, Registry::, .NET SetValue)
+// or opened by .NET (Open/CreateSubKey). REG_FILE: a program that loads a registry file, whose keys the text never shows.
+const ENV_KEY = /\b(?:hkcu|hkey_current_user|hku|hkey_users|hklm|hkey_local_machine)\b(?::?\/|:)(?:[^\n/;|&]*\/)*(?:volatile )?environment(?![\w\]])|(?:open|create)subkey\(\s*(?:[^,)\n]*\/)?(?:volatile )?environment(?![\w\]])/;
+const REG_FILE = /\breg(?:\.exe)?\s+(?:import|restore|load)\b|\bregedit\b|\bregedt32\b|\bregini\b/;
+// A command naming an Environment key passes only when every segment reads: a registry getter, reg query / compare /
+// export, a text reader, or a pipeline formatter (Get-Item ... | Set-ItemProperty writes the key it is handed).
+const REG_GETS = [...READERS, 'get-itemproperty', 'gp', 'get-itempropertyvalue', 'gpv', 'get-item', 'gi', 'get-childitem', 'gci', 'dir',
+  'select-object', 'select', 'where-object', 'where', 'format-list', 'fl', 'format-table', 'ft', 'out-string', 'sort-object', 'set-location', 'sl', 'cd', 'chdir', 'pushd', 'push-location'];
+// A read wrapped in parentheses with member access ((Get-ItemProperty HKCU:\Environment).Path) reads too.
+const regRead = (seg) => readOnlyRun(seg, REG_GETS) || (readOnlyRun(seg, ['reg', 'reg.exe']) && ['query', 'compare', 'export'].includes(lower(progOf(seg).v[progOf(seg).at + 1] ?? '')))
+  || ((m) => !!m && segments(m[1]).every(regRead))(/^\s*\(([^()]*)\)(?:\.[a-z_][a-z0-9_]*)*\s*$/i.exec(seg.text));
+// [Environment]::SetEnvironmentVariable(name, value, target) whose name is not one quoted string ('FEWZ'+'HUN_X', $n):
+// true unless the target is this process (two arguments, Process or 0). An unclosed call counts.
+function setEnvBuilt(text) {
+  for (const m of text.matchAll(/setenvironmentvariable\s*\(/gi)) {
+    const args = ['']; let d = 0; let q = null; let i = m.index + m[0].length;
+    for (; i < text.length; i++) {
+      const c = text[i];
+      if (q) { if (c === q) q = null; } else if (c === "'" || c === '"') q = c;
+      else if ('([{'.includes(c)) d++;
+      else if (')]}'.includes(c)) { if (!d) break; d--; } else if (c === ',' && !d) { args.push(''); continue; }
+      args[args.length - 1] += c;
+    }
+    const [name, , target] = args.map((a) => a.trim());
+    const proc = args.length === 2 || (args.length === 3 && /^(?:(['"])process\1|\[(?:system\.)?environmentvariabletarget\]::process|0)$/i.test(target));
+    if (i >= text.length || (!/^'[^']*'$|^"[^"$`]*"$/.test(name) && !proc)) return true;
+  }
+  return false;
+}
+// A text program's quoted arguments (git commit -m "deny HKCU\Environment", rg "SetEnvironmentVariable\(") are only text:
+// the registry checks drop them, unless the segment has a $, (, backtick or redirect, its output is piped on, or git / rg
+// is given a command to run (git -c, rg --pre), or a variable is set before it (GIT_EDITOR="..." git commit, env X=...).
+const REG_TEXT = [...ECHOES, 'rg', 'egrep', 'fgrep'];
+function regText(seg, next) {
+  const p = progOf(seg);
+  const b = p ? lower(base(p.prog)).replace(/\.exe$/, '') : '';
+  const a = p ? p.v.slice(p.at + 1) : [];
+  const sub = a.find((x, k) => !x.startsWith('-') && !['-C', '--git-dir', '--work-tree'].includes(a[k - 1]));
+  const text = REG_TEXT.includes(b) ? !a.some((x) => /^--pre(?:=|$)/.test(x))
+    : b === 'git' && (gitReads(a) || (['commit', 'tag'].includes(sub) && !a.some((x) => /^(?:-c$|--config-env)/.test(x))));
+  return text && !next?.piped && !p.v.slice(0, p.at).some((x) => x === 'env' || /^[A-Za-z_][A-Za-z0-9_]*=/.test(x)) && seg.words.every((x) => x.psPlain || x.redirect) ? seg.words.filter((x) => !/['"]/.test(x.raw)).map((x) => x.raw).join(' ') : seg.text;
+}
+// Other ways to the same keys: a write cmdlet on a registry path with a wildcard (HKCU:\Environm*) or fed by a pipeline that
+// names a registry root, a new drive on the registry (New-PSDrive), Start-Process of reg / regedit / regini, and WMI's
+// Win32_Environment (wmic environment). -> the reason, or null.
+const REG_WRITES = ['set-itemproperty', 'sp', 'new-itemproperty', 'remove-itemproperty', 'rp', 'rename-itemproperty', 'rnp', 'copy-itemproperty', 'cpp',
+  'move-itemproperty', 'mp', 'clear-itemproperty', 'clp', 'set-item', 'si', 'new-item', 'ni'];
+const REG_ROOT = /\b(?:hkey_current_user|hkcu|hkey_users|hku|hkey_local_machine|hklm)\b/;
+const REG_WILD = new RegExp(`${REG_ROOT.source}(?::|/).*[*?[\\]]`);
+const WMI_ENV = /win32_environment|\bwmic(?:\.exe)?\b[^\n;|&]*\benvironment\b/;
+function regWhy(segs, texts, text) {
+  for (let i = 0; i < segs.length; i++) {
+    const p = progOf(segs[i]);
+    const b = p ? lower(base(p.prog)).replace(/\.exe$/, '') : '';
+    const a = p ? p.v.slice(p.at + 1) : [];
+    if (REG_WRITES.includes(b) && a.some((x) => REG_WILD.test(lower(x).replace(/\\/g, '/')))) return 'it writes a registry path with a wildcard, which can reach a Windows environment registry key (HKCU\\Environment); write the key out in full';
+    if (REG_WRITES.includes(b) && segs[i].piped) {
+      let j = i; while (j > 0 && segs[j].piped) j--;
+      if (segs.slice(j, i).some((s) => variants(s.text).some((t) => REG_ROOT.test(t)))) return 'it pipes registry keys into a registry write, which can reach a Windows environment registry key (HKCU\\Environment); write the key out in full';
+    }
+    if (['new-psdrive', 'ndr', 'mount'].includes(b) && variants(segs[i].text).some((t) => /\bregistry\b/.test(t) || REG_ROOT.test(t))) return 'it maps a drive onto the registry (New-PSDrive), which hides a write to a Windows environment registry key (HKCU\\Environment); use HKCU: or HKLM:';
+    if (['start-process', 'saps', 'start'].includes(b)) {
+      const w = a.flatMap((x) => lower(x).split(/[\s,()@]+/)).filter(Boolean);
+      const k = w.findIndex((x) => /^(?:reg|regedit|regedt32|regini)(?:\.exe)?$/.test(base(x)));
+      if (k >= 0 && !(/^reg(?:\.exe)?$/.test(base(w[k])) && /^(?:query|compare|export)$/.test(w.slice(k + 1).find((x) => !/^[-/]/.test(x)) ?? ''))) return 'it starts reg, regedit or regini through Start-Process, which can write a Windows environment registry key or load a registry file; only reg query / compare / export passes';
+    }
+  }
+  if (segs.some((s, i) => variants(texts[i]).some((t) => WMI_ENV.test(t)))
+    && (segs.some((s, i) => variants(texts[i]).some((t) => WMI_ENV.test(t)) && !['get-ciminstance', 'gcim', 'get-wmiobject', 'gwmi'].includes(lower(base(progOf(s)?.prog ?? ''))))
+      || variants(text).some((t) => /(?:^|[^a-z0-9_])(?:put|set|new|invoke|remove)(?![a-z0-9_])/.test(t)))) return 'it changes a Windows environment variable through WMI (Win32_Environment, wmic environment), which sets variables that change what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) for later sessions; only Get-CimInstance / Get-WmiObject reads pass';
+  return null;
+}
+
 // Why a command is denied, or null.
 function judgeCommand(cmd, ctx, depth = 0) {
   const text = expandHome(String(cmd).replace(/\$\{CLAUDE_PLUGIN_ROOT\}|\$CLAUDE_PLUGIN_ROOT\b|%CLAUDE_PLUGIN_ROOT%|\$env:CLAUDE_PLUGIN_ROOT\b/gi, ctx.plugin.replace(/\$/g, '$$$$')), ctx.home).replace(/>\|/g, '>');
@@ -826,6 +919,14 @@ function judgeCommand(cmd, ctx, depth = 0) {
   if (fed) return fed;
   const piped = pipeWhy(segs, ctx);
   if (piped) return piped;
+  // The registry checks read the command's own lines (a heredoc body as commands) with a text program's quoted words dropped;
+  // none are dropped when a \" or \' is anywhere, which Bash reads as a plain quote but segments() as an opening one.
+  const rsegs = segments(text); const esc = /\\['"]/.test(cmd); const rt = rsegs.map((s, k) => (esc ? s.text : regText(s, rsegs[k + 1])));
+  if (rt.some((x) => variants(x).some((t) => ENV_KEY.test(t))) && !segs.every(regRead)) return 'it writes a Windows environment registry key (HKCU\\Environment or HKLM\\...\\Session Manager\\Environment), which sets variables that change what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) for later sessions; reading it (reg query, Get-ItemProperty) is fine';
+  if (rsegs.some((s, k) => !readOnlyRun(s) && variants(rt[k]).some((t) => REG_FILE.test(t)))) return 'it loads a registry file (reg import / restore / load, regedit, regini), which can set variables that change what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) for later sessions';
+  if (setEnvBuilt(text) && rt.some((x) => /setenvironmentvariable/i.test(x))) return 'it sets a user or machine variable whose name is built at run time ([Environment]::SetEnvironmentVariable), which can change what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) for later sessions; write the name out as one quoted string';
+  const rw = regWhy(rsegs, rt, text);
+  if (rw) return rw;
   const rest = [];
   ctx = { ...ctx };
   for (const seg of segs) {
@@ -862,7 +963,8 @@ function judgeCommand(cmd, ctx, depth = 0) {
     if (namesCli(seg) && !dataUse(seg)) return 'it hands Fewzhun\'s command line to another program (env, doas, su -c, setsid, xargs, find -exec or any wrapper); run it exactly as the skill shows: fewzhun ..., sudo -n fewzhun ... or node <plugin>/cli/fewzhun.mjs ...';
     const sec = secretReach(seg, vs, here);
     if (sec) return `it reads or names a Fewzhun token file (${sec}); tokens never pass through Claude`;
-    if (vs.some((t) => PERSIST_TEXT.test(t)) && (seg.words.some((x) => PROFILE_RX.test(npath(x.v))) || /\bsetx\b|setenvironmentvariable/i.test(seg.text))) return 'it sets a variable that changes what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) for later sessions';
+    // $PROFILE: PowerShell's profile path (0.2.3: a FEWZHUN_* variable set there passed a signed install).
+    if (vs.some((t) => PERSIST_TEXT.test(t)) && (seg.words.some((x) => PROFILE_RX.test(npath(x.v))) || /\bsetx\b|setenvironmentvariable|\$profile\b/i.test(seg.text))) return 'it sets a variable that changes what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) for later sessions';
     const read = readOnlyRun(seg);
     const words = seg.words.map((x) => wordPath(x, here.cwd)).filter(Boolean).map((a) => pathKind(a, ctx)).filter(Boolean);
     const named = vs.map((t) => hasNeedle(t, ctx.needles)).find(Boolean) || shortHit(seg.text, ctx) || words.find((w) => !w.cfg && !w.out)?.what;
@@ -1071,7 +1173,7 @@ export function guardCheck(input, opts = {}) {
     const plugin = opts.plugin || PLUGIN;
     ps = protectedSet(configs, { env, plugin, extra: [...(local ? [local] : []), lookups], strict, brokenFiles: found.broken.map((b) => b.file), cwd });
     const nodes = [...(opts.nodes || [...NODES, process.execPath]), ...configs.filter((c) => c.mode === 'server' && c.code_root).map((c) => `${npath(c.code_root)}/node/`)];
-    const ctx = { ...ps, strict, cwd, plugin, platform, short: opts.short || shortPath, nodes, home };
+    const ctx = { ...ps, strict, cwd, plugin, platform, short: opts.short || shortPath, nodes, home, pwsh: tool === 'PowerShell' };
     const brokenWhy = (f) => { const b = found.broken.find((x) => npath(realish(path.resolve(x.file))) === npath(f)); return b ? `the Fewzhun config ${b.file} does not load (${b.error}); the owner fixes that file in their own editor (Claude may not change it)` : null; };
     if (READ_ONLY_TOOLS.includes(tool)) {
       for (const [k, v] of strings(ti)) {
@@ -1089,7 +1191,7 @@ export function guardCheck(input, opts = {}) {
     const doc = targets.length > 0 && targets.every((t) => /\.(?:md|markdown)$/.test(npath(t)));
     let settings = false; // a .claude/settings*.json target: its result is judged by the exact keys
     for (const abs of targets) {
-      const kind = pathKind(abs, ctx);
+      const kind = pathKind(abs, ctx, tool === 'Write' && firstConfig(abs, ti, ctx.home));
       if (kind?.secret) return reason(`it touches a Fewzhun token file (${kind.what}); tokens never pass through Claude`);
       if (kind?.cfg) return reason(brokenWhy(npath(abs)) || `it writes a Fewzhun config file (${abs}); settings change only through fewzhun config set (safe keys) or config propose (the owner approves)`);
       if (kind) return reason(`it writes inside Fewzhun's protected data or code (${kind.what})`);
