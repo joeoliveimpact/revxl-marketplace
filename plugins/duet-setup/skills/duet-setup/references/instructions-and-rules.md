@@ -63,7 +63,7 @@ Where other work goes: see the routing map, kept by <coordinator name>. If unsur
 
 ## Proposed Rule cards
 
-Draft each channel's limits as proposed Rule cards, one limit per card, in the person's words from planning question 2. Start each card with the channel's name, as in the filled example below; account-wide cards (step 9) name no channel. Mark each as "Proposed" until the person accepts it. How a card is accepted and what counts as a rule: "Rule cards" in [operating.md](operating.md).
+Draft each channel's limits as proposed Rule cards, one limit per card, in the person's words from planning question 4. Start each card with the channel's name, as in the filled example below; account-wide cards (step 9) name no channel. Mark each as "Proposed" until the person accepts it. How a card is accepted and what counts as a rule: "Rule cards" in [operating.md](operating.md).
 
 ## Running the checker
 

@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.119] ... 2026-12-12
+
+### Changed
+- **duet-setup v0.5.3** ... asks which apps they use most first, says which are connected and offers to connect the rest
+with the current click path, and only then asks to look through them (read only). The open question is the fallback when
+they'd rather not connect or say no to looking.
+
 ## [0.1.118] ... 2026-12-12
 
 ### Changed
