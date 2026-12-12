@@ -4,6 +4,15 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.112] ... 2026-12-11
+
+### Changed
+- **duet-setup v0.4.0** ... rebuilt on Duet's official docs and Joe's live checks. Duet now messages or starts a
+Claude Code session and reads its answer itself, so the Relay page, the bridge: reply route and the session-id check
+are gone, and the master session is optional. Adds the way into Duet (claude.ai/duet or the Duet app, shown as
+Everything), installing the plugin on the claude.ai side, turning on Duet's access to Claude Code, the Team Remote
+Control setting, account-wide Rule cards, and costs and plans. Linear tool names settled; no [UNCONFIRMED] marks left.
+
 ## [0.1.111] ... 2026-12-09
 
 ### Added
