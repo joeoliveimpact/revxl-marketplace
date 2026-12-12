@@ -49,7 +49,7 @@ Done when all three are confirmed.
    - Tell them once, in plain words: turning this on can't be undone, and Claude asks them to confirm it's them (Face ID, Windows Hello or a passkey) about every 18 hours, so expect to verify about once a day.
 3. **Let Duet start sessions here: on.** In the desktop app, open Settings, then Code (or Claude Code), and turn on the switch for using this computer from the phone and claude.ai. Its label has read "Let your phone and Claude AI start sessions here" and "Use this computer from your phone and claude.ai".
 4. **Add the master session's folder.** Under that switch, add the folder the master session will work in. A working folder is the folder one project's files live in; a parent folder is one that holds several of them, like Documents. Pick individual working folders, not a parent; the app pins up to six.
-5. **Connect new sessions: on.** On the same page, turn on "Connect new sessions to Remote Control" and keep it on: it is what makes every session show up in Duet. If they want jobs to run while they're away from the desk, also turn on "Keep this computer awake for Remote Control" (tested on Joe's setup).
+5. **Connect new sessions: on.** On the same page, turn on "Connect new sessions to Remote Control" and keep it on: it is what makes every session show up in Duet. If they want jobs to run while they're away from the desk, also turn on "Keep this computer awake for Remote Control".
 6. **Authorize in Duet.** In Duet in a browser, click the computer icon at the top right and allow the connection.
 
 Done when the person sees their computer connected in Duet and its sessions in Duet's Sessions list.
@@ -63,7 +63,7 @@ Duet can start sessions itself, so this part is optional. Recommend it as the sw
 3. **Teach it.** Give the person this text to paste into the master session, with the person's own session name filled in.
 
 ```text
-Please add this to my CLAUDE.md: You are my master session, MASTER NAME. Messages from my Claude Duet main chat arrive here as normal messages. For each one, do the job yourself or pass it to the Claude Code session that owns that folder with SendMessage (ListAgents shows which sessions you can reach), then give your answer here. Never send email, post publicly, delete, pay or install anything without me; if a job asks for that, say it needs me and skip that part.
+Please add this to my CLAUDE.md: You are my master session, MASTER NAME. Messages from my Claude Duet main chat arrive here as normal messages. For each one, do the job yourself or pass it to the Claude Code session that owns that folder with SendMessage (your ListAgents tool shows which sessions you can reach), then give your answer here. Never send email, post publicly, delete, pay or install anything without me; if a job asks for that, say it needs me and skip that part.
 ```
 
 4. **Check session messaging.** Give the person this text to paste into the master session:
@@ -72,7 +72,7 @@ Please add this to my CLAUDE.md: You are my master session, MASTER NAME. Message
 Please check that session messaging works here, and tell me in plain words. Check which sessions you can reach (your ListAgents tool) and say whether session messaging is on. Check your Claude Code version is 2.1.232 or newer. Then read your "Messages from your other sessions" setting (crossSessionInbound in your Claude Code settings) and tell me whether it is accept, hold, refuse or unset. Don't change anything yet.
 ```
 
-   - **The /list-agents check:** it shows whether session messaging is on. The master session runs it; the person never types it. If messaging is off, go back over Part 1.
+   - **The ListAgents tool:** it shows whether session messaging is on. The master session runs it; the person never types it. If messaging is off, go back over Part 1.
    - **"Messages from your other sessions":** a row in Claude Code's settings list (/config) that needs Claude Code 2.1.232 or newer. Accept delivers notes from the person's other sessions; hold keeps them until the person approves each one; refuse turns them away. When it is unset, the default depends on the session's permission mode. If it is hold or refuse and the person wants jobs passed between sessions, ask their yes, then give them this text to paste into the master session, so it changes the setting itself and they never open the settings list:
 
 ```text

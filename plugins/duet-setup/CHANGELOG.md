@@ -2,6 +2,26 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.1] - 2026-12-11
+
+From a skill-creator-plus audit of v0.4.0.
+
+Not in Duet's official docs, confirmed live on Joe's setup: create_project makes channels; message_project is limited to 10 messages an hour to the main chat; "Keep this computer awake for Remote Control" keeps bridge jobs running while away from the desk; Duet can run Python 3.13 on its own cloud computer.
+
+### Fixed
+- One term per concept: "Rules" now means only a channel's Rules block in its memory. Duet's account-wide ones are "Rule cards (Settings, then Rules)" in SKILL.md, operating.md and the glossary.
+- Nothing time-sensitive: operating.md no longer states the Team-plan date, regions or limit mechanics. Claude checks Settings, then Usage and the Help Center article "Get started with Claude Duet" instead. The cost traps stay.
+- The "(tested on Joe's setup)" notes are gone from the skill; the evidence lives above.
+- The checker runs on Duet's cloud computer. If the script can't be opened, Claude counts with Python's len(); if no code can run, that channel's install stops. "Shared project folder" is replaced with plain wording.
+- The failure report says to remove names, links and codes from the error line.
+
+### Changed
+- Rule 1 takes the version from SKILL.md's metadata, and the failure report reuses it, so there is one copy.
+- Rule-card guidance lives only in operating.md; SKILL.md step 9 points there.
+- Step 9 is done when a fresh thread, asked where two sample requests would go, answers in line with the routing map.
+- Tools named in full: the Linear connector's list_teams and save_project tools; create_project and message_project as Duet's tools; the ListAgents tool throughout code-bridge.md.
+- README: the demo placeholder is removed.
+
 ## [0.4.0] - 2026-12-11
 
 From Duet's official docs (out of research preview on 2026-12-10) and Joe's live checks on 2026-12-11.

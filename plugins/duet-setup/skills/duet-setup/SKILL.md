@@ -2,7 +2,7 @@
 name: duet-setup
 description: "Sets up a Claude Duet from its main chat: named channels, each with instructions and Rules, a routing map, task tracking and an optional Claude Code bridge. Use for set up my Duet, add or redo a channel, organize my channels, or connect Duet to Claude Code."
 metadata:
-  version: "0.4.0"
+  version: "0.4.1"
 ---
 
 # Setting up Duet
@@ -11,8 +11,8 @@ The person runs this alone, from their Duet main chat. The main chat becomes the
 
 ## Rules that always hold
 
-1. **Say the version first.** Start your first reply with "duet-setup v0.4.0", so a failure report or a screenshot shows which build ran.
-2. **Run from the main chat.** Check your tool list for the tool that creates channels (in Duet's main chat, a create_project tool that takes the channel template; tested on Joe's setup). Without it, create nothing and say where to go instead:
+1. **Say the version first.** Start your first reply with "duet-setup v" plus the version in this file's metadata, so a failure report or a screenshot shows which build ran.
+2. **Run from the main chat.** Check your tool list for create_project, Duet's main-chat tool that creates channels from the channel template. Without it, create nothing and say where to go instead:
    - **In a Duet channel or thread:** say in one line that setup runs from the main chat, ask the person to open it and say "set up my Duet", and offer to write up this channel's current job, instructions, Rules and running routines so the main chat can build on them.
    - **In Claude Code (you have files and a shell but no channel tool):** explain that setup runs from the Duet main chat, not from Claude Code. Duet uses the plugins and skills on their Claude account, so duet-setup must be installed on the claude.ai side: in the Claude app or at claude.ai, open Plugins, then Discover, and find the REVXL marketplace (if it looks old, Manage marketplaces, then Check for updates). Then give the way in: open claude.ai/duet in a browser, or the Claude Duet app on iPhone, Android or Mac. There is no Windows app, so on Windows use the browser. The main chat is the main thread in the Chat tab, shown in the sidebar as Everything. Ask them to say "set up my Duet" there. If they also want Claude Code linked, that starts from the main chat too, at the last step.
 3. **Plain words, one question at a time.** The person may not be technical. Open with two or three sentences on how it works (the main chat coordinates; each channel is its own chat with its own job) and the first question; show the checklist only from step 2 on. Explain each new term the first time in one sentence. Ask one thing per message, though apps and limits for one area can share a message. Look up what their connected tools can tell you before asking. The person never types a command: you run every check yourself, or give a click path.
@@ -47,7 +47,7 @@ Duet setup:
 5. **Draft instructions and Rules.** Use the templates and the checker run in [references/instructions-and-rules.md](references/instructions-and-rules.md), and put each channel's money, secrets and "needs your yes" limits from [references/operating.md](references/operating.md) into its hard rules or Rules. Done when every instructions block passes the checker. If one fails, fix it and return to the start of this step.
 6. **Review round.** Ask their yes to send the drafts. Send each channel its draft with the review note (for a brand-new channel, the short review note). Read each answer in that channel's timeline; if one hasn't answered, check again later or ask the person to open that channel. Fold in what fits, re-run the checker, and show each final draft with a one-line list of what changed and why. Done when they approve every channel. If they want a channel redone, return to step 5 for it.
 7. **Install.** One channel at a time. To paste the instructions, the person hovers over the channel's name, clicks the 3-dot menu, then Instructions, pastes the block and saves. On a phone: press and hold the channel's name in the sidebar, then tap Instructions. Then they send the Rules block in that channel with "Save these as your Rules in memory." Then send that channel the check note. Done when its answer matches its job, repeats its Rules correctly and quotes its last instructions line exactly. If not, find the missing part and repeat that part.
-8. **First day.** Send each new channel this (use exactly, filling in the <...> parts), then read its answer in its timeline. A channel can message you directly with its message_project tool, at most 10 messages an hour to the main chat (tested on Joe's setup). Done when every new channel has answered and the person has picked or skipped its first tasks.
+8. **First day.** Send each new channel this (use exactly, filling in the <...> parts), then read its answer in its timeline. A channel can message you directly with message_project, Duet's tool for messages between the main chat and channels, at most 10 messages an hour to the main chat. Done when every new channel has answered and the person has picked or skipped its first tasks.
 
 ```text
 Hi <channel name>, this is <coordinator name>. Your setup is in. Please run your first-day checklist and reply with a short summary:
@@ -62,7 +62,7 @@ Hi <channel name>, this is <coordinator name>. Your setup is in. Please run your
 Don't save any Rule or start any task until <person> says yes.
 ```
 
-9. **Set up the main chat.** The main chat has no instructions field to paste into. Ask the person what they want from it, then write its instructions with them and save them yourself. Ask how they want new work handled when a channel owns it (you pass it to the channel and bring back the answer, or you point them to the channel) and save that routing rule in their words. Save the routing map and its owner as [references/planning-channels.md](references/planning-channels.md) describes, plus what [references/operating.md](references/operating.md) says the main chat keeps in memory. For limits that hold in every chat (never pay, delete or send without a yes), offer Rule cards: state each as a lasting rule, the person accepts the card, and it then shows in Settings, then Rules. Done when a fresh session could route new work from memory alone.
+9. **Set up the main chat.** The main chat has no instructions field to paste into. Ask the person what they want from it, then write its instructions with them and save them yourself. Ask how they want new work handled when a channel owns it (you pass it to the channel and bring back the answer, or you point them to the channel) and save that routing rule in their words. Save the routing map and its owner as [references/planning-channels.md](references/planning-channels.md) describes, plus what [references/operating.md](references/operating.md) says the main chat keeps in memory. For limits that hold in every chat, offer Rule cards (Settings, then Rules) as operating.md describes. Done when a fresh thread, asked where two sample requests would go, answers in line with the routing map.
 10. **Offer the Claude Code bridge once.** If they use Claude Code and want it, follow [references/code-bridge.md](references/code-bridge.md). Then close with a two-line summary of what exists, how to add a channel later (see "Start with one channel" in planning-channels.md), and an offer to walk through [references/getting-started.md](references/getting-started.md) (the glossary, what's normal, how to correct Claude).
 
 ## Changing a setup that already exists
@@ -75,12 +75,12 @@ Retry once. If it still fails, tell the person in plain words what didn't work a
 
 ```text
 duet-setup failure report
-Version: duet-setup v0.4.0
+Version: <your version line from rule 1>
 Step: <checklist step number and name>
 Error: <the error line, word for word>
 ```
 
-Keep keys, passwords, links with codes in them, and the person's own content (names of their clients, messages, notes, channel text) out of it. Show it as plain text; don't send it anywhere yourself. Then carry on with the parts that don't depend on the failed step.
+Remove names, links and codes from the error line before showing it. Keep keys, passwords, links with codes in them, and the person's own content (names of their clients, messages, notes, channel text) out of it. Show it as plain text; don't send it anywhere yourself. Then carry on with the parts that don't depend on the failed step.
 
 ## Resources
 
@@ -88,6 +88,6 @@ Keep keys, passwords, links with codes in them, and the person's own content (na
 - [references/planning-channels.md](references/planning-channels.md): the questions to ask, how many channels to start with, names that survive voice-to-text, the routing map and a made-up example. Open in steps 1, 2 and 9.
 - [references/task-tracking.md](references/task-tracking.md): Linear layouts by plan, another tracker with or without a connector, and the no-tracker path. Open in step 3.
 - [references/instructions-and-rules.md](references/instructions-and-rules.md): the templates, running the checker, the review notes, the check note and a filled example. Open in steps 5 to 7.
-- [references/operating.md](references/operating.md): memory, routines and quiet hours, what needs the person's yes, secrets, connectors and cost traps. Open in steps 5 and 9.
+- [references/operating.md](references/operating.md): memory, routines and quiet hours, what needs the person's yes, Rule cards, secrets, connectors and cost traps. Open in steps 5 and 9.
 - [references/code-bridge.md](references/code-bridge.md): who Duet can reach, and the optional Claude Code bridge, step by step. Open in step 10.
 - `scripts/check_instructions.py`: run it on each instructions block, as instructions-and-rules.md says. Python 3.8 or newer, standard library only.

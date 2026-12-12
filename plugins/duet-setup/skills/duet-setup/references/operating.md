@@ -6,11 +6,11 @@ Steps 5 and 9 of the setup, and any time the person asks how things should run. 
 - Memory: what each chat keeps
 - Routines and quiet hours
 - What needs the person's yes
-- Account-wide Rules
+- Rule cards: limits for every chat
 - Secrets
 - Connector care
 - Cost traps
-- Costs and plans
+- Plans and limits
 
 ## Memory: what each chat keeps
 
@@ -47,11 +47,11 @@ Claude asks before each of these, every time, even when a note from the main cha
 
 The person can widen this for one channel ("you can log issues without asking"); save that in that channel's Rules in their words. A yes covers the one thing asked, not the next one like it.
 
-## Account-wide Rules
+## Rule cards: limits for every chat
 
-Duet also keeps Rules that every chat follows. When the person states a lasting rule like "always ask before X", Duet turns it into a card the person accepts, and it then shows in Settings, then Rules. They can also tell Duet, or open Settings, then Rules (or Rules and instructions).
+Duet also keeps Rule cards (Settings, then Rules), which every chat follows. These are not a channel's Rules. When the person states a lasting rule like "always ask before X", Duet turns it into a card the person accepts, and it then shows in Settings, then Rules. They can also tell Duet, or open Settings, then Rules (or Rules and instructions).
 - Put the limits that hold everywhere there, as Rule cards the person accepts: never pay, delete or send anything without a yes.
-- Rules for one channel's work stay in that channel's memory, sent by the person (SKILL.md rule 6).
+- Rules for one channel's work stay in that channel's memory, sent by the person (SKILL.md rule 6), not in Rule cards.
 
 ## Secrets
 
@@ -74,13 +74,8 @@ Duet also keeps Rules that every chat follows. When the person states a lasting 
 - **Long chats.** A very long chat costs more on each turn and gets summarised. Start a fresh session for a new piece of work; the tracker and memory carry the context.
 - **Duplicate work.** Two channels doing the same job double the cost. Fix it in the routing map, not by asking both to be careful.
 
-## Costs and plans
+## Plans and limits
 
-- Duet costs nothing extra. It shares the plan's limits with Claude and Claude Code.
-- Background work counts toward the weekly limit, not the five-hour one.
-- At the limit, the brief and check-ins pause. Routines keep running only if usage credits are on.
-- Settings, then Usage shows what used it.
+- Don't state plan, region or limit facts from memory, because they change. When the person asks, check Duet's current plan and usage pages (Settings, then Usage) and the Help Center article "Get started with Claude Duet".
 - Setup itself (the interview and connecting apps) is the heaviest part.
 - "Pause all scheduled tasks" stops everything Duet does on its own.
-- Team plans turn on Duet for the whole team on December 17, 2026, unless an Owner keeps it off.
-- Duet isn't available in the UK, Switzerland or the EEA.
