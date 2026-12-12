@@ -21,7 +21,7 @@ None. Everything ships as one skill.
 
 ## Install
 
-**Claude Duet (where setup runs):** Duet uses the plugins and skills on your Claude account, so install duet-setup on the claude.ai side. In the Claude app or at claude.ai, open **Plugins**, then **Discover**, find the REVXL marketplace and install **duet-setup**. If it looks old, open **Manage marketplaces**, then **Check for updates**. Then open Duet (claude.ai/duet in a browser, or the Claude Duet app on iPhone, Android or Mac; there is no Windows app), go to the main chat (Everything in the sidebar) and say "set up my Duet".
+**Claude Duet (where setup runs):** Duet uses the plugins and skills on your Claude account, so install duet-setup on the claude.ai side. In the Claude app or at claude.ai, open **Plugins**, then **Discover**, find **duet-setup** in your plugins and install it. If it is not there, add the marketplace you were given first (for example joeoliveimpact/duet-setup, or your coach's marketplace). If it looks old, open **Manage marketplaces**, then **Check for updates**. Then open Duet (claude.ai/duet in a browser, or the Claude Duet app on iPhone, Android or Mac; there is no Windows app), go to the main chat (Everything in the sidebar) and say "set up my Duet".
 
 **Claude desktop app (Code tab):** not needed for setup. If it is installed there, saying "set up my Duet" points you to your Duet main chat. The Claude Code link is set up from Duet, with a few clicks, plus two short texts you paste on the Code side if you add a master session.
 
@@ -56,4 +56,4 @@ MIT. See [LICENSE](LICENSE).
 
 ## Marketplace
 
-Part of [revxl-marketplace](https://github.com/joeoliveimpact/revxl-marketplace).
+Install it from the marketplace you were given, for example [joeoliveimpact/duet-setup](https://github.com/joeoliveimpact/duet-setup) or your coach's marketplace.
