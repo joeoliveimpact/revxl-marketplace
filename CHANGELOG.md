@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.116] ... 2026-12-12
+
+### Changed
+- **duet-setup v0.5.1** ... neutral install wording. SKILL.md and the plugin README now say to find duet-setup in
+your plugins, and to add the marketplace you were given first if it is not there (for example joeoliveimpact/duet-setup,
+or your coach's marketplace), instead of naming the REVXL marketplace.
+
 ## [0.1.115] ... 2026-12-11
 
 ### Added
