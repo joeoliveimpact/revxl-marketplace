@@ -37,6 +37,7 @@ Every player asks you before anything leaves the room.
 - **Thread:** a side conversation inside a chat, for one task.
 - **Instructions:** the short text a channel always reads first: who it is, its job, its hard rules.
 - **Rules:** the longer list of how a channel works, saved in its memory from your own words.
+- **Rule cards:** limits every chat follows, such as never pay without a yes. You accept each card, and they show in Settings, then Rules. They are separate from a channel's Rules.
 - **Memory:** a short set of notes each chat reads at the start of a session. What each chat keeps: operating.md.
 - **Routing map:** the one list of which channel owns which kind of work.
 - **Routine:** a job a channel runs on a schedule.

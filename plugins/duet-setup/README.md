@@ -2,10 +2,6 @@
 
 Set up your Claude Duet the way a coach runs theirs: one main chat that coordinates, and channels that each do one kind of work.
 
-## Demo
-
-_Demo placeholder. A walkthrough of a first setup lands here in a future release._
-
 ## What this plugin does
 
 You start it from your Duet main chat by saying "set up my Duet". The main chat becomes your coordinator, and you give it a name. Together you plan your channels (each one is a separate chat with its own job), starting with one and growing to three to six. You name each one, and Claude writes its instructions and Rules in your words, checks each instructions block fits the 2,000-character field, and lets each channel review its own draft before you lock it in. Then it sets up one routing map so every channel knows where other work goes, a home for each channel in your task tracker (Linear or another), and, if you want it, a link so Duet can hand jobs to Claude Code on your computer.

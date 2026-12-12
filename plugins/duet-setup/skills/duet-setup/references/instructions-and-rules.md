@@ -69,13 +69,13 @@ A sensible default; adapt freely. Each line is one rule in the person's words. M
 
 ## Running the checker
 
-Save each instructions block as a text file in the shared project folder (so a thread can read it too), then run:
+Run the checker on Duet's own cloud computer, which can run Python. Save each instructions block as a text file there, in a folder a thread can also open, then run:
 
 ```text
 python3 <this skill's folder>/scripts/check_instructions.py <file>
 ```
 
-Use `python` instead of `python3` on Windows. The checker prints the character count and fails over 2,000, on any unfilled `<...>` part, or on any em or en dash (add `--allow-dashes` only if the person wants dashes). It warns above 1,900 or when the Rules pointer is missing. If you cannot run Python, start a thread to run it; never estimate the count. Never show the person a draft that fails.
+Use `python` instead of `python3` on Windows. The checker prints the character count and fails over 2,000, on any unfilled `<...>` part, or on any em or en dash (add `--allow-dashes` only if the person wants dashes). It warns above 1,900 or when the Rules pointer is missing. If the script file can't be opened, get the exact character count by running Python's `len()` on the block, and check it for `<...>` parts and dashes yourself; never estimate the count. Only if no code can run at all, tell the person this step can't be checked here and stop that channel's install. Never show the person a draft that fails.
 
 ## Review note
 

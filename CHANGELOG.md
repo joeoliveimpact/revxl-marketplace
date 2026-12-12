@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.113] ... 2026-12-11
+
+### Changed
+- **duet-setup v0.4.1** ... audit fixes. Rule cards (Settings, then Rules) are named apart from a channel's Rules;
+plan, region and limit facts give way to a pointer to Duet's own Usage page and Help Center; the instructions checker
+runs on Duet's cloud computer with an exact len() fallback; tools are named in full; one version source; the README
+demo placeholder is gone.
+
 ## [0.1.112] ... 2026-12-11
 
 ### Changed
