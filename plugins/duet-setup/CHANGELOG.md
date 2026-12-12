@@ -2,6 +2,26 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-11
+
+Joe's decisions of 2026-12-11, and Duet's own confirmation that a lasting rule like "always ask before X" goes on a card the person accepts and then shows on the Rules page. The instruction writing follows Anthropic's prompting guides for current Claude models:
+- Prompting best practices: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices
+- Prompting Claude Fable 5: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5
+
+### Changed
+- One kind of rule. Every lasting rule is a Duet Rule card the person accepts, which then shows in Settings, then Rules. A card for one channel names it ("In Email: never send a message without my yes"); account-wide cards name none. A channel never makes a rule from a note; only the person's accepted card counts.
+- Setup steps 5 to 7: draft each channel's instructions and its proposed Rule cards, check and review them; the person accepts each card; then the instructions are installed. The review round is now part of step 5.
+- Instructions are for instructing. The template covers who the channel is, the outcome it owns, context about the business, where things live, how to do the work well and why, what good output looks like, handoffs and the tracker. It never repeats a limit. New guidance in instructions-and-rules.md: clear and direct, give the reason, context over commands, say what to do, general over step by step, short and calm with no capitals for emphasis, one example.
+- The filled Wholesale example folds its old Rules into the instructions and lists its two Rule cards.
+- check_instructions.py warns when the routing map pointer is missing (it used to warn about the Rules pointer) and when a block holds a "Hard rules" list or words like NEVER or MUST in capitals. Over the limit, it now says to cut and shorten first, then move reference facts to the channel's memory notes.
+- The check note asks a channel to list the Rule cards that apply to it; the first-day checklist asks it to check them.
+- operating.md, planning-channels.md, getting-started.md (band picture, glossary "Rule card", how to correct Claude), README and plugin description use Rule cards throughout. Step 9's account-wide limits are Rule cards accepted as in step 6.
+- Tests: Rules-in-memory checks replaced; new test 9 checks that limits arrive as Rule cards and never in the instructions.
+
+### Removed
+- Channel Rules saved in memory: SKILL rule 6, the Rules template and Rules block, the "Save these as your Rules in memory" paste, "repeat your Rules" in the check note, "Review your own Rules" in the first-day checklist, "Save this as a Rule", and the glossary entry "Rules".
+- The "Hard rules" list in the instructions template.
+
 ## [0.4.1] - 2026-12-11
 
 From a skill-creator-plus audit of v0.4.0.

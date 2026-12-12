@@ -4,7 +4,7 @@ Set up your Claude Duet the way a coach runs theirs: one main chat that coordina
 
 ## What this plugin does
 
-You start it from your Duet main chat by saying "set up my Duet". The main chat becomes your coordinator, and you give it a name. Together you plan your channels (each one is a separate chat with its own job), starting with one and growing to three to six. You name each one, and Claude writes its instructions and Rules in your words, checks each instructions block fits the 2,000-character field, and lets each channel review its own draft before you lock it in. Then it sets up one routing map so every channel knows where other work goes, a home for each channel in your task tracker (Linear or another), and, if you want it, a link so Duet can hand jobs to Claude Code on your computer.
+You start it from your Duet main chat by saying "set up my Duet". The main chat becomes your coordinator, and you give it a name. Together you plan your channels (each one is a separate chat with its own job), starting with one and growing to three to six. You name each one, and Claude writes its instructions in your words, turns your limits into Rule cards you accept, checks each instructions block fits the 2,000-character field, and lets each channel review its own draft before you lock it in. Then it sets up one routing map so every channel knows where other work goes, a home for each channel in your task tracker (Linear or another), and, if you want it, a link so Duet can hand jobs to Claude Code on your computer.
 
 It asks one question at a time, in plain words. Nothing is created, sent or paid for without your yes. You never type a command: Claude runs every check itself, or tells you exactly where to click.
 
@@ -13,7 +13,7 @@ It asks one question at a time, in plain words. Nothing is created, sent or paid
 ### duet-setup
 **Say:** "set up my Duet", "add a channel", "redo my research channel", "organize my channels", "connect Duet to Claude Code".
 
-Plans your channels with you, creates them, writes and checks each channel's instructions and Rules, runs a review round and a check after install, gives each new channel a first-day checklist, saves the routing map in your main chat, and offers the Claude Code link at the end. It also covers memory, routines and quiet hours, what needs your yes, keeping passwords out of chats, connector care, cost traps, a short glossary and how to correct Claude.
+Plans your channels with you, creates them, writes and checks each channel's instructions, drafts the Rule cards for your limits, runs a review round and a check after install, gives each new channel a first-day checklist, saves the routing map in your main chat, and offers the Claude Code link at the end. It also covers memory, routines and quiet hours, what needs your yes, keeping passwords out of chats, connector care, cost traps, a short glossary and how to correct Claude.
 
 ## Agents
 
@@ -44,7 +44,7 @@ No MCP servers to add. No keys to paste.
 
 ## Privacy and failure reports
 
-Your channels, instructions, Rules and tracker stay in your own accounts. This plugin does not ship the usual automatic failure report, because that report needs a key a client's Duet doesn't have. Instead, if a step fails, Claude shows a short plain-text report (the skill version, the step and the error line, with no keys and none of your content) that you copy and email to Joe at joe@engineforimpact.com yourself.
+Your channels, instructions, Rule cards and tracker stay in your own accounts. This plugin does not ship the usual automatic failure report, because that report needs a key a client's Duet doesn't have. Instead, if a step fails, Claude shows a short plain-text report (the skill version, the step and the error line, with no keys and none of your content) that you copy and email to Joe at joe@engineforimpact.com yourself.
 
 ## Changelog
 
