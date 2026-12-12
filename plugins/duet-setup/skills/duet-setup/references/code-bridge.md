@@ -17,7 +17,7 @@ Say this plainly before offering the bridge, so the person knows what it can and
 - **Chats on claude.ai:** no. Duet can't send to them or read them.
 - **Cowork on the computer:** no.
 - **Claude Code:** yes. Duet can start a Claude Code session, message sessions and read their answers. Duet's sidebar has a Sessions list that shows the computer's Remote Control sessions, so the person can open one from Duet too.
-- **Cloud projects in Claude Desktop:** they can receive notes from Duet, and the owner taps Allow each time, but they can't reply. To get an answer, the main chat reads that project's chat instead.
+- **Cloud projects in Claude Desktop:** they can receive messages from Duet, and the owner taps Allow each time, but they can't reply. To get an answer, the main chat reads that project's chat instead.
 
 ## How it works, in one paragraph
 
@@ -46,9 +46,9 @@ Done when all three are confirmed.
    - Pro, Max or Ultra: they turn it on themselves, in the desktop app under Settings, then Account (on claude.ai it is on the Account page too).
    - Team or Enterprise: only an Owner of their Claude organization can turn it on, under Organization settings, then Capabilities, then Remote sessions. The Owner must also turn on Remote Control for the organization, a Claude Code setting that is off by default. Tell them so and wait.
    - Then have them sign out of the desktop app and sign back in, because a computer joins the trusted list only during a fresh sign-in.
-   - Tell them once, in plain words: turning this on can't be undone, and Claude asks them to confirm it's them (Face ID, Windows Hello or a passkey) about every 18 hours, so expect to verify about once a day.
+   - Tell them once, in plain words: turning this on can't be undone, and Claude asks them to confirm it's them (Face ID, Windows Hello or a passkey) from time to time (about every 18 hours when last checked), so expect to re-verify about once a day.
 3. **Let Duet start sessions here: on.** In the desktop app, open Settings, then Code (or Claude Code), and turn on the switch for using this computer from the phone and claude.ai. Its label has read "Let your phone and Claude AI start sessions here" and "Use this computer from your phone and claude.ai".
-4. **Add the master session's folder.** Under that switch, add the folder the master session will work in. A working folder is the folder one project's files live in; a parent folder is one that holds several of them, like Documents. Pick individual working folders, not a parent; the app pins up to six.
+4. **Add the master session's folder.** Under that switch, add the folder the master session will work in. A working folder is the folder one project's files live in; a parent folder is one that holds several of them, like Documents. Pick individual working folders, not a parent; the app pins a small number of folders (six when last checked).
 5. **Connect new sessions: on.** On the same page, turn on "Connect new sessions to Remote Control" and keep it on: it is what makes every session show up in Duet. If they want jobs to run while they're away from the desk, also turn on "Keep this computer awake for Remote Control".
 6. **Authorize in Duet.** In Duet in a browser, click the computer icon at the top right and allow the connection.
 
@@ -63,7 +63,7 @@ Duet can start sessions itself, so this part is optional. Recommend it as the sw
 3. **Teach it.** Give the person this text to paste into the master session, with the person's own session name filled in.
 
 ```text
-Please add this to my CLAUDE.md: You are my master session, MASTER NAME. Messages from my Claude Duet main chat arrive here as normal messages. For each one, do the job yourself or pass it to the Claude Code session that owns that folder with SendMessage (your ListAgents tool shows which sessions you can reach), then give your answer here. Never send email, post publicly, delete, pay or install anything without me; if a job asks for that, say it needs me and skip that part.
+Please add this to my CLAUDE.md: You are my master session, <master session name>. Messages from my Claude Duet main chat arrive here as normal messages. For each one, do the job yourself or pass it to the Claude Code session that owns that folder with SendMessage (your ListAgents tool shows which sessions you can reach), then give your answer here. Never send email, post publicly, delete, pay or install anything without me; if a job asks for that, say it needs me and skip that part.
 ```
 
 4. **Check session messaging.** Give the person this text to paste into the master session:
@@ -73,7 +73,7 @@ Please check that session messaging works here, and tell me in plain words. Chec
 ```
 
    - **The ListAgents tool:** it shows whether session messaging is on. The master session runs it; the person never types it. If messaging is off, go back over Part 1.
-   - **"Messages from your other sessions":** a row in Claude Code's settings list (/config) that needs Claude Code 2.1.232 or newer. Accept delivers notes from the person's other sessions; hold keeps them until the person approves each one; refuse turns them away. When it is unset, the default depends on the session's permission mode. If it is hold or refuse and the person wants jobs passed between sessions, ask their yes, then give them this text to paste into the master session, so it changes the setting itself and they never open the settings list:
+   - **"Messages from your other sessions":** a row in Claude Code's settings list that needs Claude Code 2.1.232 or newer. Accept delivers messages from the person's other sessions; hold keeps them until the person approves each one; refuse turns them away. When it is unset, the default depends on the session's permission mode. If it is hold or refuse and the person wants jobs passed between sessions, ask their yes, then give them this text to paste into the master session, so it changes the setting itself and they never open the settings list:
 
 ```text
 Please set my "Messages from your other sessions" setting to accept: set crossSessionInbound to "accept" in my Claude Code user settings. Then read the setting back to me, and tell me if an organization or project setting overrides it.
@@ -90,6 +90,6 @@ Please set my "Messages from your other sessions" setting to accept: set crossSe
 - **Duet's message opens a new session instead:** the master session was started from a terminal. Start it again in the desktop app (Part 2, step 1).
 - **"this device is not enrolled" or "session expired for trusted-device check":** have them sign out of the desktop app and sign back in, or confirm with Face ID, Windows Hello or a passkey when asked.
 - **Remote Control says it's unavailable:** they're signed in with an API key or through a gateway; repeat "Before you start" step 2. On Team or Enterprise, also check an Owner turned on Remote Control for the organization.
-- **The master session never sees notes from the person's other sessions:** check "Messages from your other sessions" again (Part 2, step 4).
+- **The master session never sees messages from the person's other sessions:** check "Messages from your other sessions" again (Part 2, step 4).
 
 If a step still fails after one retry, say what failed in one line and stop that part; the rest of their setup works without the bridge. Offer the failure report from SKILL.md.

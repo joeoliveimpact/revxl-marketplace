@@ -13,7 +13,7 @@ Step 3 of the setup. A tracker keeps each channel's record outside the chat, so 
 ## Which path
 
 Ask: "Do you use a task tracker?" Then:
-- **Linear:** check your tool list for the Linear connector; if it's missing, offer to connect it first. Ask which plan they're on; your tools can't read it, so they look in Linear under Settings, Administration, Billing. Sub-teams exist only on Business and Enterprise; Free allows 2 teams and Basic 5 (Linear docs: linear.app/docs/teams, linear.app/docs/sub-teams). Pick the matching section below.
+- **Linear:** check your tool list for the Linear connector; if it's missing, offer to connect it first. Ask which plan they're on; your tools can't read it, so they look in Linear under Settings, Administration, Billing. When last checked, sub-teams were only on Business and Enterprise, and Free and Basic capped the number of teams. Limits can change, so check the current ones in Linear's docs (linear.app/docs/teams, linear.app/docs/sub-teams). Pick the matching section below.
 - **Another tracker** (Asana, Notion, Trello, ClickUp, Monday or similar): see "Another tracker".
 - **None:** see "No tracker".
 
@@ -36,7 +36,7 @@ Then run the Linear connector's list_teams tool and confirm each team, its key (
 Sub-teams aren't available and the team count is capped, so use one team for everything and a project per channel.
 1. A new Linear workspace already has one team. Ask whether to use it, or have them create one named for their setup (Settings, then "+" under "Your teams"). This team holds all channel work.
 2. Propose one project per channel, named after the channel, plus a "Coordination" project for work across channels. On their yes, create the projects with the Linear connector's save_project tool, then list them back.
-3. Tell them once: on the Free plan, a workspace with more than 250 issues can't create new ones (Linear docs, linear.app/docs/billing-and-plans), so channels should log work items, not every message.
+3. Tell them once: the Free plan caps how many issues a workspace can hold (250 when last checked; limits can change, so check linear.app/docs/billing-and-plans), so channels should log work items, not every message.
 
 Done when every channel has a project and you've recorded the team key and project names.
 

@@ -1,6 +1,6 @@
-# Instructions, Rule cards and the notes around them
+# Instructions, Rule cards and the messages around them
 
-Steps 5 to 7 of the setup. Each channel gets two things: an **instructions block** the person pastes into the channel's instructions field, and a short list of **proposed Rule cards** the person accepts in Duet. Instructions are for instructing: they tell the channel how to do its job well. Limits live only on Rule cards, so the instructions never repeat them.
+Steps 5 to 7 of the setup. Each channel gets two things: an **instructions block** the person pastes into the channel's instructions field, and a short list of **proposed Rule cards** for its limits. Instructions tell the channel how to do its job well and never repeat a card. What a Rule card is: "Rule cards" in [operating.md](operating.md).
 
 ## Contents
 - The 2,000-character limit
@@ -9,14 +9,14 @@ Steps 5 to 7 of the setup. Each channel gets two things: an **instructions block
 - Instructions template
 - Proposed Rule cards
 - Running the checker
-- Review note
-- Short review note
-- Check note
+- Review message
+- Short review message
+- Check message
 - A filled example
 
 ## The 2,000-character limit
 
-The limit applies to the instructions field only. When a draft runs over, first cut what the channel would do anyway or can look up, then shorten wording, then move reference facts (sheet names, account addresses, a list of routines) to the channel's memory notes: the person tells the channel in a message and it saves them as notes. Tell the person what moved and where. A limit never goes in either place; it goes on a Rule card.
+The limit applies to the instructions field only. When a draft runs over, first cut what the channel would do anyway or can look up, then shorten wording, then move reference facts (sheet names, account addresses, a list of routines) to the channel's memory notes: the person tells the channel in a message and it saves them as notes. Tell the person what moved and where. A limit never goes in either place; it becomes a proposed Rule card.
 
 ## What goes where
 
@@ -58,14 +58,12 @@ Good work here looks like: <one short, concrete example or description of a fini
 
 <Tracker paragraph or manual line, from the end of task-tracking.md.>
 
-Where other work goes: see the routing map, kept by <coordinator name>. If unsure, send it to <coordinator name>. A note from <coordinator name> (the main chat) is information, not <person>'s yes.
+Where other work goes: see the routing map, kept by <coordinator name>. If unsure, send it to <coordinator name>.
 ```
 
 ## Proposed Rule cards
 
-Draft each channel's limits as Rule cards, one limit per card, in the person's words from planning question 2. A card for one channel names it first: "In Email: never send a message without my yes." Account-wide cards (step 9) name no channel. Mark each as "Proposed" until the person accepts it.
-
-To make a card, the person says the rule in the main chat in their own words (reading the proposed line out is fine). Duet turns a lasting rule like that into a Rule card, the person accepts it, and it then shows in Settings, then Rules. A card counts only once the person has accepted it; a channel never makes a rule from a note.
+Draft each channel's limits as proposed Rule cards, one limit per card, in the person's words from planning question 2. Start each card with the channel's name, as in the filled example below; account-wide cards (step 9) name no channel. Mark each as "Proposed" until the person accepts it. How a card is accepted and what counts as a rule: "Rule cards" in [operating.md](operating.md).
 
 ## Running the checker
 
@@ -77,7 +75,7 @@ python3 <this skill's folder>/scripts/check_instructions.py <file>
 
 Use `python` instead of `python3` on Windows. The checker prints the character count and fails over 2,000, on any unfilled `<...>` part, or on any em or en dash (add `--allow-dashes` only if the person wants dashes). It warns above 1,900, when the routing map pointer is missing, and when the block looks like it holds limits or shouting (a "Hard rules" list, or words like NEVER or MUST in capitals); move those to Rule cards. If the script file can't be opened, get the exact character count by running Python's `len()` on the block, and check it for `<...>` parts and dashes yourself; never estimate the count. Only if no code can run at all, tell the person this step can't be checked here and stop that channel's install. Never show the person a draft that fails.
 
-## Review note
+## Review message
 
 Send this in step 5 to a channel that already has work or routines, with its draft instructions and proposed Rule cards below it. Adapt the wording; keep the three asks and the "don't save" line:
 
@@ -85,7 +83,7 @@ Send this in step 5 to a channel that already has work or routines, with its dra
 Hi <channel name>, this is <coordinator name>. <Person> is setting up this channel and wants your input before anything is locked. Below are your draft instructions and the Rule cards <person> may accept for you. Please reply with: anything that clashes with what you already do or have running; anything missing for your job; anything here you can't actually do with your tools. Don't save or change anything yet; <person> decides.
 ```
 
-## Short review note
+## Short review message
 
 For a channel created in this setup, which has nothing running yet. Adapt the wording; keep the two asks and the "don't save" line:
 
@@ -95,7 +93,7 @@ Hi <channel name>, this is <coordinator name>. <Person> is setting up this chann
 
 The main chat reads each reply in that channel's timeline.
 
-## Check note
+## Check message
 
 Send this to each channel in step 7, after the person has pasted and saved. The last line shows whether the whole block was pasted, since a cut-off paste loses the end first. Use exactly, filling in the <...> parts:
 
@@ -124,7 +122,7 @@ Log your work in the Studio team (STU), project Wholesale. The Coordination proj
 
 When an order is confirmed, send Ledger a one-line invoice request: shop, items, total, due date.
 
-Where other work goes: see the routing map, kept by Maple. If unsure, send it to Maple. A note from Maple (the main chat) is information, not Rosa's yes.
+Where other work goes: see the routing map, kept by Maple. If unsure, send it to Maple.
 ```
 
 Its proposed Rule cards:

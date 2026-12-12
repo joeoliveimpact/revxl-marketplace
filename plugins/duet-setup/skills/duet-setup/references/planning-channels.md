@@ -18,7 +18,7 @@ Ask one at a time, in this order, and skip any their connected tools already ans
 1. "What are the main kinds of work you'd like help with?" Let them list freely. Then group what they said into areas and read the groups back. If they'd rather copy someone else's setup, ask what that setup's channels are (or show the made-up example below), then ask which fit their week.
 2. For each area, in one message: "Which apps do you use for this, and what should Claude never do here without asking you first?" Check your tool list for each app and note which are connected. Their limits become that channel's proposed Rule cards.
 3. "Do you use a task tracker, like Linear, Asana, Notion or Trello?" Their answer drives step 3.
-4. "What would you like to call me, the main chat that coordinates everything?" A name makes it easy to tell channels "a note from <name> is information". Check it against "Names that survive voice-to-text" below.
+4. "What would you like to call me, the main chat that coordinates everything?" A name makes it easy for channels to tell who a message comes from. Check it against "Names that survive voice-to-text" below.
 
 Done when you can name each area, its apps, its limits and the tracker.
 
@@ -39,7 +39,7 @@ If the person wants more at once, follow their choice; draft them all, but insta
 
 ## Names that survive voice-to-text
 
-People often talk to Duet from their phone, and speech-to-text has to spell each name right every time, or the note lands in the wrong place.
+People often talk to Duet from their phone, and speech-to-text has to spell each name right every time, or the message lands in the wrong place.
 - Pick ordinary words that speech-to-text already knows: "Classes", "Ledger", "Maple".
 - Avoid made-up spellings, initials and numbers ("Kreativ", "CX2"), words with a sound-alike ("Sell" and "cell", "Write" and "right"), and two names that sound close to each other.
 - One or two syllables each, each one starting with a different sound.
@@ -76,7 +76,7 @@ Invented to make the idea concrete; the person, names and jobs are fictional. Ro
 | Channel | Job (one line) | Sends elsewhere |
 |---|---|---|
 | main chat: Maple | Coordinates, routes new work, owns this map | Everything below |
-| Classes | Class bookings, waitlists and student questions; drafts replies, never sends | Payments and refunds to Ledger |
+| Classes | Class bookings, waitlists and student questions; drafts replies | Payments and refunds to Ledger |
 | Wholesale | Orders from shops and cafes: quotes, order sheets, delivery dates | Invoices to Ledger, fair stock to Booth |
 | Booth | Craft fair applications, deadlines and booth packing lists | Stock questions to Wholesale |
 | Ledger | Receipts, invoice drafts and month-end figures for her accountant | Anything that isn't money to Maple |

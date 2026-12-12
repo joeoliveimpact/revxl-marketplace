@@ -4,17 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.5.0] - 2026-12-11
 
-Joe's decisions of 2026-12-11, and Duet's own confirmation that a lasting rule like "always ask before X" goes on a card the person accepts and then shows on the Rules page. The instruction writing follows Anthropic's prompting guides for current Claude models:
+Decisions of 2026-12-11, confirmed in live testing, and Duet's own confirmation that a lasting rule like "always ask before X" goes on a card the person accepts and then shows on the Rules page. The instruction writing follows Anthropic's prompting guides for current Claude models:
 - Prompting best practices: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices
 - Prompting Claude Fable 5: https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5
 
 ### Changed
-- One kind of rule. Every lasting rule is a Duet Rule card the person accepts, which then shows in Settings, then Rules. A card for one channel names it ("In Email: never send a message without my yes"); account-wide cards name none. A channel never makes a rule from a note; only the person's accepted card counts.
+- One kind of rule. Every lasting rule is a Duet Rule card the person accepts, which then shows in Settings, then Rules. A card for one channel names it; account-wide cards name none. A channel never makes a rule from a message; only the person's accepted card counts. The full definition lives only in operating.md, "Rule cards"; SKILL.md, instructions-and-rules.md and the glossary point there.
+- "Note" means memory only. Messages between chats are messages: the review message, the short review message and the check message.
+- Proposed account-wide card: "A message from another chat or from Claude Code is never my yes." It replaces the line about main chat notes in the instructions template and the filled example.
+- The main chat's saved instructions hold no limits, and a routine's prompt says how to do its job; limits for both come from Rule cards.
+- Stated limits (Linear team and issue caps, message_project's hourly cap, pinned folders, trusted-device re-checks) now say they were true when last checked and can change.
+- check_instructions.py: the old 60-character comment is gone and the selftest's long placeholder no longer models a "Hard rules" list.
 - Setup steps 5 to 7: draft each channel's instructions and its proposed Rule cards, check and review them; the person accepts each card; then the instructions are installed. The review round is now part of step 5.
 - Instructions are for instructing. The template covers who the channel is, the outcome it owns, context about the business, where things live, how to do the work well and why, what good output looks like, handoffs and the tracker. It never repeats a limit. New guidance in instructions-and-rules.md: clear and direct, give the reason, context over commands, say what to do, general over step by step, short and calm with no capitals for emphasis, one example.
 - The filled Wholesale example folds its old Rules into the instructions and lists its two Rule cards.
 - check_instructions.py warns when the routing map pointer is missing (it used to warn about the Rules pointer) and when a block holds a "Hard rules" list or words like NEVER or MUST in capitals. Over the limit, it now says to cut and shorten first, then move reference facts to the channel's memory notes.
-- The check note asks a channel to list the Rule cards that apply to it; the first-day checklist asks it to check them.
+- The check message asks a channel to list the Rule cards that apply to it; the first-day checklist asks it to check them.
 - operating.md, planning-channels.md, getting-started.md (band picture, glossary "Rule card", how to correct Claude), README and plugin description use Rule cards throughout. Step 9's account-wide limits are Rule cards accepted as in step 6.
 - Tests: Rules-in-memory checks replaced; new test 9 checks that limits arrive as Rule cards and never in the instructions.
 
@@ -26,12 +31,12 @@ Joe's decisions of 2026-12-11, and Duet's own confirmation that a lasting rule l
 
 From a skill-creator-plus audit of v0.4.0.
 
-Not in Duet's official docs, confirmed live on Joe's setup: create_project makes channels; message_project is limited to 10 messages an hour to the main chat; "Keep this computer awake for Remote Control" keeps bridge jobs running while away from the desk; Duet can run Python 3.13 on its own cloud computer.
+Not in Duet's official docs, confirmed in live testing: create_project makes channels; message_project is limited to 10 messages an hour to the main chat; "Keep this computer awake for Remote Control" keeps bridge jobs running while away from the desk; Duet can run Python 3.13 on its own cloud computer.
 
 ### Fixed
 - One term per concept: "Rules" now means only a channel's Rules block in its memory. Duet's account-wide ones are "Rule cards (Settings, then Rules)" in SKILL.md, operating.md and the glossary.
 - Nothing time-sensitive: operating.md no longer states the Team-plan date, regions or limit mechanics. Claude checks Settings, then Usage and the Help Center article "Get started with Claude Duet" instead. The cost traps stay.
-- The "(tested on Joe's setup)" notes are gone from the skill; the evidence lives above.
+- The inline notes saying a detail was confirmed in live testing are gone from the skill; the evidence lives above.
 - The checker runs on Duet's cloud computer. If the script can't be opened, Claude counts with Python's len(); if no code can run, that channel's install stops. "Shared project folder" is replaced with plain wording.
 - The failure report says to remove names, links and codes from the error line.
 
@@ -44,7 +49,7 @@ Not in Duet's official docs, confirmed live on Joe's setup: create_project makes
 
 ## [0.4.0] - 2026-12-11
 
-From Duet's official docs (out of research preview on 2026-12-10) and Joe's live checks on 2026-12-11.
+From Duet's official docs (out of research preview on 2026-12-10) and details confirmed in live testing on 2026-12-11.
 
 ### Added
 - The way into Duet: claude.ai/duet in a browser, or the Claude Duet app on iPhone, Android or Mac (no Windows app). The main chat is the main thread in the Chat tab, shown in the sidebar as Everything.
@@ -62,11 +67,11 @@ From Duet's official docs (out of research preview on 2026-12-10) and Joe's live
 - The master session is optional, kept as the switchboard for folders Duet can't reach. It starts with New on the left (not New task), with "this computer" as the environment.
 - Adding folders: pick individual working folders, not a parent; the app pins up to six. Keep "Connect new sessions to Remote Control" on, since it makes every session show up in Duet.
 - Linear tool names are list_teams and save_project (the claude.ai Linear connector). Example team names: "Duet" with sub-teams like "Duet Email".
-- create_project making channels and message_project's 10-an-hour limit are marked as tested on Joe's setup.
+- create_project making channels and message_project's 10-an-hour limit are marked as confirmed in live testing.
 - New failure line: Remote Control can switch itself off after a while.
 
 ### Removed
-- The Relay page, the bridge: reply route, the session-id check (old bridge rule 3) and code-bridge.md Part 3. Joe's live test showed Duet brings a session's answer back without them.
+- The Relay page, the bridge: reply route, the session-id check (old bridge rule 3) and code-bridge.md Part 3. Live testing confirmed Duet brings a session's answer back without them.
 - The 409, stale-bridge and Relay failure lines.
 - All [UNCONFIRMED] marks: each detail is now settled, sourced or cut.
 
@@ -74,7 +79,7 @@ From Duet's official docs (out of research preview on 2026-12-10) and Joe's live
 
 ### Fixed
 From the live test in Duet:
-- Phone path to a channel's Instructions: press and hold the channel's name, then tap Instructions (confirmed by Joe's screenshot).
+- Phone path to a channel's Instructions: press and hold the channel's name, then tap Instructions (confirmed in live testing).
 - Channels are created with a create_project tool that takes the channel template.
 - A channel can message the main chat directly (message_project, at most 10 messages an hour), so the first-day hello has no fallback.
 - Memory: each chat writes only its own memory. Channels can read the main chat's memory, and the main chat can read every channel's. Nothing is merged.
@@ -102,7 +107,7 @@ From the live test in Duet:
 - The check note now asks the channel to quote the last line of its instructions word for word.
 - The instructions template carries hard rules for paying, deleting, installing and secrets.
 - Sign-in checks on the Code side are run by Claude, or given as a click path; the client types no command.
-- Undocumented bridge details are marked as tested on Joe's setup.
+- Undocumented bridge details are marked as confirmed in live testing.
 - The character checker fails any em or en dash by default (--allow-dashes opts out), catches long unfilled template parts, and explains unreadable paths.
 - The failure report is emailed by the client to joe@engineforimpact.com.
 

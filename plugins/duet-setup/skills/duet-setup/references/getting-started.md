@@ -38,7 +38,7 @@ Every player asks you before anything leaves the room.
 - **Channel:** a separate chat with its own Claude, set up for one kind of work.
 - **Thread:** a side conversation inside a chat, for one task.
 - **Instructions:** the short text a channel always reads first: who it is, its job, and how to do it well.
-- **Rule card:** a lasting rule you accept in Duet, such as never pay without a yes. Once accepted it shows in Settings, then Rules. A card for one channel names it: "In Email: never send a message without my yes." It is the only kind of rule.
+- **Rule card:** a lasting rule you accept in Duet, such as never pay without a yes. Once accepted it shows in Settings, then Rules.
 - **Memory:** a short set of notes each chat reads at the start of a session. What each chat keeps: operating.md.
 - **Routing map:** the one list of which channel owns which kind of work.
 - **Routine:** a job a channel runs on a schedule.
@@ -58,7 +58,7 @@ Every player asks you before anything leaves the room.
 ## How to correct Claude
 
 - **Say it where it happened.** Tell that channel, in plain words, what was wrong and what you want instead.
-- **Make it stick.** If it should hold from now on, say it as a lasting rule ("always ask before X"). Duet shows it as a Rule card; accept it and it shows in Settings, then Rules. Only a card you accepted counts, so a note from the main chat won't change it.
+- **Make it stick.** If it should hold from now on, say it as a lasting rule ("always ask before X"). Duet shows it as a Rule card; accept it and it shows in Settings, then Rules. Only a card you accepted counts, so a message from the main chat won't change it.
 - **Wrong channel?** Tell the main chat, which updates the routing map.
 - **Same mistake twice?** Ask the main chat to look at that channel's instructions and Rule cards with you; the fix usually belongs in one of them.
 - **Something sent or changed that shouldn't have been?** Say stop, then ask what happened. Claude will say what it did and what can be undone.

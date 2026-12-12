@@ -18,8 +18,7 @@ from pathlib import Path
 LIMIT = 2000  # Duet's channel instructions field holds at most 2,000 characters
 HEADROOM = 1900  # warn above this, since the review round usually adds a line or two
 # Unfilled template parts like <person>. Up to 200 characters, because some
-# template parts are whole sentences (the tracker paragraph, the how-to paragraph)
-# and a 60-character cap let those through unfilled.
+# template parts are whole sentences (the tracker paragraph, the how-to paragraph).
 PLACEHOLDER = re.compile(r"<[^<>\n]{1,200}>")
 ROUTING_POINTER = re.compile(r"routing map", re.IGNORECASE)
 # Limits belong on Rule cards, not in the instructions, and capitals for
@@ -114,10 +113,9 @@ def selftest() -> int:
     _, problems, _ = assess("You are <channel name>.\n" + pointer)
     assert any("<channel name>" in p for p in problems), "short placeholder not caught"
 
-    long_part = '<Their own "never without asking" limits for this area, one line each, from planning question 2.>'
-    assert len(long_part) > 62, "test placeholder is too short to test the widened pattern"
-    _, problems, _ = assess("Hard rules:\n- " + long_part + "\n" + pointer)
-    assert any("never without asking" in p for p in problems), "long placeholder not caught"
+    long_part = "<One or two lines of context: the business, its customers, the tone, what the person cares about most here.>"
+    _, problems, _ = assess("You are Wholesale.\n" + long_part + "\n" + pointer)
+    assert any("what the person cares about" in p for p in problems), "long placeholder not caught"
 
     _, problems, warnings = assess("You are Ledger, Rosa's bookkeeping agent.")
     assert not problems, f"clean block failed: {problems}"
