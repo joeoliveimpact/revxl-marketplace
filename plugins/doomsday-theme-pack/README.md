@@ -1,5 +1,7 @@
 # Doomsday Theme Pack for Claude Desktop
 
+![Green Magic: Doom's green sorcery glows behind the chat, then lightning cracks in when Claude finishes a reply](assets/green-magic-hero.gif)
+
 **Turn Claude into the Doomsday war room.** Eighteen illustrated, animated themes from the Doomsday universe live behind your chat. Each one breathes while Claude works and cracks with lightning in its own colors when a reply lands. Pick one with a click.
 
 **Works in:** Claude Desktop's **Code** tab (Claude Code), in dark mode. The pack itself is free.
