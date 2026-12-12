@@ -4,6 +4,18 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.115] ... 2026-12-11
+
+### Added
+- **doomsday-theme-pack v0.1.0** ... new plugin: eighteen animated Claude Desktop themes from the
+Doomsday universe in one `/look` switcher, Doom on by default. Each scene breathes while Claude works
+and celebrates when a reply finishes; all are under Desktop's 119,000-character safe line and were
+checked live. Above the message box, the Avengers: Doomsday logo over green magic flames opens the Theme Gallery:
+preview cards under DOOM and HEROES, one-click switching, Surprise me, a switch to hide the band, and a
+countdown to the December 18 release that sits at zero for the opening week. `/look` switches by name and
+opens the gallery. Theme only: no file, network, environment or command access. One skill, `theme-picker`, gives the exact `/look`
+line for the theme the person wants and walks a theme that doesn't show.
+
 ## [0.1.114] ... 2026-12-11
 
 ### Changed
