@@ -24,18 +24,18 @@ The layout: one parent team for coordination across the whole setup, plus one su
 Linear's connector can't create teams, so the person makes them. Walk them through it, one team at a time:
 1. In Linear, open Settings.
 2. Under "Your teams", click "+" to create a team.
-3. Create the parent team first. Name it for their setup (for example "<coordinator name> system"). Its job: coordination between channels only, not channel work.
-4. Create a team for each channel, with the channel's name. In "Team hierarchy", pick the parent team.
+3. Create the parent team first. Name it for their setup (for example "Duet"). Its job: coordination between channels only, not channel work.
+4. Create a team for each channel, with the channel's name (for example "Duet Email"). In "Team hierarchy", pick the parent team.
 5. Create one more for the main chat itself, under the same parent.
 6. Tell you when each is done.
 
-Then run your Linear list-teams tool (Linear:list_teams [UNCONFIRMED]) and confirm each team, its key (the short code like ABC in ABC-12) and its parent. Done when every channel has a team and you've recorded the keys.
+Then run your Linear list-teams tool (list_teams) and confirm each team, its key (the short code like ABC in ABC-12) and its parent. Done when every channel has a team and you've recorded the keys.
 
 ## Linear on a Free or Basic plan
 
 Sub-teams aren't available and the team count is capped, so use one team for everything and a project per channel.
 1. A new Linear workspace already has one team. Ask whether to use it, or have them create one named for their setup (Settings, then "+" under "Your teams"). This team holds all channel work.
-2. Propose one project per channel, named after the channel, plus a "Coordination" project for work across channels. On their yes, create the projects with your Linear tool (Linear:save_project [UNCONFIRMED]), then list them back.
+2. Propose one project per channel, named after the channel, plus a "Coordination" project for work across channels. On their yes, create the projects with your Linear tool (save_project), then list them back.
 3. Tell them once: on the Free plan, a workspace with more than 250 issues can't create new ones (Linear docs, linear.app/docs/billing-and-plans), so channels should log work items, not every message.
 
 Done when every channel has a project and you've recorded the team key and project names.

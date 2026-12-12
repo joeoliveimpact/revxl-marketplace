@@ -2,6 +2,34 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-11
+
+From Duet's official docs (out of research preview on 2026-12-10) and Joe's live checks on 2026-12-11.
+
+### Added
+- The way into Duet: claude.ai/duet in a browser, or the Claude Duet app on iPhone, Android or Mac (no Windows app). The main chat is the main thread in the Chat tab, shown in the sidebar as Everything.
+- Install duet-setup on the claude.ai side (Plugins, then Discover), because Duet uses the plugins and skills on the Claude account. In SKILL.md rule 2 and the README.
+- Bridge Part 1 starts by turning on Duet's access to Claude Code and projects ("Change Claude's access"), which is off by default.
+- Team and Enterprise: an Owner also turns on Remote Control for the organization. Trusted devices can't be turned off again, and the person re-verifies about every 18 hours.
+- Account-wide Rules: lasting limits (never pay, delete or send without a yes) become Rule cards the person accepts, shown in Settings, then Rules. Mentioned in SKILL.md step 9.
+- Costs and plans: no extra cost, shared limits, weekly limit for background work, what pauses at the limit, Usage page, "Pause all scheduled tasks", Team plans turning on Duet on December 17, 2026, regions where Duet isn't available.
+- Tools only on the computer don't reach Duet; the Claude Code bridge covers them.
+- Glossary line on a Claude chat vs Duet vs Claude Code.
+- Test 8: the bridge round trip, with Duet reading the session's answer.
+
+### Changed
+- The bridge now works one way: Duet messages or starts a Claude Code session and reads its answer itself. Duet asks first unless the person chooses to always allow it, through a "request needs you" bar above the prompt box.
+- The master session is optional, kept as the switchboard for folders Duet can't reach. It starts with New on the left (not New task), with "this computer" as the environment.
+- Adding folders: pick individual working folders, not a parent; the app pins up to six. Keep "Connect new sessions to Remote Control" on, since it makes every session show up in Duet.
+- Linear tool names are list_teams and save_project (the claude.ai Linear connector). Example team names: "Duet" with sub-teams like "Duet Email".
+- create_project making channels and message_project's 10-an-hour limit are marked as tested on Joe's setup.
+- New failure line: Remote Control can switch itself off after a while.
+
+### Removed
+- The Relay page, the bridge: reply route, the session-id check (old bridge rule 3) and code-bridge.md Part 3. Joe's live test showed Duet brings a session's answer back without them.
+- The 409, stale-bridge and Relay failure lines.
+- All [UNCONFIRMED] marks: each detail is now settled, sourced or cut.
+
 ## [0.3.1] - 2026-11-11
 
 ### Fixed

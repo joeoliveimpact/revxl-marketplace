@@ -31,7 +31,8 @@ Every player asks you before anything leaves the room.
 
 ## Glossary
 
-- **Main chat (coordinator):** the Duet chat that routes work to the channels. You name it.
+- **Main chat (coordinator):** the Duet chat that routes work to the channels. You name it. Duet shows it in the sidebar as Everything (on a phone, the main thread in the Chat tab).
+- **Claude chat, Duet and Claude Code:** a Claude chat is a conversation you start; Duet is an always-on assistant that checks your apps and starts work; Claude Code is Claude working with files on your computer.
 - **Channel:** a separate chat with its own Claude, set up for one kind of work.
 - **Thread:** a side conversation inside a chat, for one task.
 - **Instructions:** the short text a channel always reads first: who it is, its job, its hard rules.
@@ -43,8 +44,7 @@ Every player asks you before anything leaves the room.
 - **Connector:** an app's sign-in that lets Claude reach it. Looking after them: operating.md.
 - **Proposed:** something Claude suggested that you haven't said yes to yet.
 - **Claude Code:** Claude working on your computer, in the Code part of the Claude desktop app.
-- **Master session:** the one Claude Code session that takes jobs from Duet.
-- **Relay page:** a private page that holds the main chat's current address, so Claude Code can reply.
+- **Master session:** an optional Claude Code session that takes jobs from Duet and passes them to your other folders.
 
 ## What's normal
 

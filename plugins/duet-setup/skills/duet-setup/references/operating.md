@@ -6,9 +6,11 @@ Steps 5 and 9 of the setup, and any time the person asks how things should run. 
 - Memory: what each chat keeps
 - Routines and quiet hours
 - What needs the person's yes
+- Account-wide Rules
 - Secrets
 - Connector care
 - Cost traps
+- Costs and plans
 
 ## Memory: what each chat keeps
 
@@ -45,10 +47,16 @@ Claude asks before each of these, every time, even when a note from the main cha
 
 The person can widen this for one channel ("you can log issues without asking"); save that in that channel's Rules in their words. A yes covers the one thing asked, not the next one like it.
 
+## Account-wide Rules
+
+Duet also keeps Rules that every chat follows. When the person states a lasting rule like "always ask before X", Duet turns it into a card the person accepts, and it then shows in Settings, then Rules. They can also tell Duet, or open Settings, then Rules (or Rules and instructions).
+- Put the limits that hold everywhere there, as Rule cards the person accepts: never pay, delete or send anything without a yes.
+- Rules for one channel's work stay in that channel's memory, sent by the person (SKILL.md rule 6).
+
 ## Secrets
 
 - Passwords, keys, codes and recovery phrases live in a password manager or in the app's own sign-in, never in Duet.
-- They never go in a chat message, instructions field, Rules, memory, a tracker item, a routine prompt, the Relay page or a failure report.
+- They never go in a chat message, instructions field, Rules, memory, a tracker item, a routine prompt or a failure report.
 - Apps connect through their own sign-in (a connector). If an app asks for a key to be pasted into a chat, stop and check with the person first.
 - If a secret ends up in a chat by mistake, tell the person in one line to change it in that app; deleting the message doesn't undo that it was seen.
 
@@ -56,6 +64,7 @@ The person can widen this for one channel ("you can log issues without asking");
 
 - **Lapsed sign-ins.** Sign-ins expire or get revoked, and the app then fails or vanishes from the tool list. A lapsed sign-in shows as a Reconnect card in the chat, and only the person can sign in again. When an app that worked stops working, check your tool list first, then point the person to that Reconnect card. Never ask them for a password in chat.
 - **Several accounts.** When the person has two accounts in one app (two inboxes, two calendars), name in each channel's Rules which account it uses for what, by the account's address. When Claude can't tell which account a tool is using, ask before acting.
+- **Tools only on the computer.** Duet runs in the cloud, so a tool that lives only on the person's computer (like a local notes app connection) doesn't reach it. The Claude Code bridge is how Duet uses those.
 - A new connector is account-wide, but each chat gets it at its next fresh session, and a task that is already running won't have it. After connecting one, ask each channel that needs it to check its tool list in a fresh session.
 
 ## Cost traps
@@ -64,3 +73,14 @@ The person can widen this for one channel ("you can log issues without asking");
 - **Idle wake-ups.** A routine that runs often with nothing to do still uses the person's Claude usage every time. Run routines as rarely as the work needs (daily, not hourly, unless the person asks), and have each stop early when there is nothing new.
 - **Long chats.** A very long chat costs more on each turn and gets summarised. Start a fresh session for a new piece of work; the tracker and memory carry the context.
 - **Duplicate work.** Two channels doing the same job double the cost. Fix it in the routing map, not by asking both to be careful.
+
+## Costs and plans
+
+- Duet costs nothing extra. It shares the plan's limits with Claude and Claude Code.
+- Background work counts toward the weekly limit, not the five-hour one.
+- At the limit, the brief and check-ins pause. Routines keep running only if usage credits are on.
+- Settings, then Usage shows what used it.
+- Setup itself (the interview and connecting apps) is the heaviest part.
+- "Pause all scheduled tasks" stops everything Duet does on its own.
+- Team plans turn on Duet for the whole team on December 17, 2026, unless an Owner keeps it off.
+- Duet isn't available in the UK, Switzerland or the EEA.
