@@ -1,5 +1,9 @@
 # Changelog — socialcrawl-superengine
 
+## 0.4.4 - 2026-12-12
+
+- **A slimmer band.** On Claude Code Desktop, the SocialCrawl band above the message box is now one thin row: a small ring for this session's spending, then credits left, the limit and Usage on one line. It is 26 pixels tall instead of a three-line card. Light and dark mode both work as before; the terminal is unchanged.
+
 ## 0.4.3 - 2026-12-02
 
 - **Light mode.** On Claude Code Desktop, the SocialCrawl band's dial and the pane's cards, headings, chips and endpoint rows now switch to light colors when the app is in light mode. Dark mode looks the same as before. The terminal is unchanged.
