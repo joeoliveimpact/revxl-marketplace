@@ -13,11 +13,12 @@ Steps 1, 2 and 9 of the setup. The goal is a channel map the person recognises a
 
 ## What to learn first
 
-Ask one at a time, in this order, and skip any their connected tools already answer:
+Start from what is connected, then ask one thing at a time, in this order:
 
-1. "What are the main kinds of work you'd like help with?" Let them list freely. Then group what they said into areas and read the groups back. If they'd rather copy someone else's setup, ask what that setup's channels are (or show the made-up example below), then ask which fit their week.
-2. For each area, in one message: "Which apps do you use for this, and what should Claude never do here without asking you first?" Check your tool list for each app and note which are connected. Their limits become that channel's proposed Rule cards.
-3. "Do you use a task tracker, like Linear, Asana, Notion or Trello?" Their answer drives step 3.
+0. Check your tool list and say in one line which of their apps are connected, for example "I can see Gmail, Google Calendar, Linear and Google Drive." Then ask once, before reading anything: "Want me to look through those to draft your work areas first? I'll only read; nothing is sent or changed." Reading their mail and files is personal, so this yes comes first. If nothing useful is connected, skip to the open question in 1.
+1. **On yes:** read a recent window, for example the last few weeks of sent mail, the calendar, the tracker's teams and projects, and recent docs. Group what you find into work areas, show them marked Proposed, and ask what to add, drop or split. Name each area by its kind of work; quote no message text and name no client unless an area can't be named without it. **On no:** ask "What are the main kinds of work you'd like help with?" Let them list freely, then group what they said into areas and read the groups back. Either way, if they'd rather copy someone else's setup, ask what that setup's channels are (or show the made-up example below), then ask which fit their week.
+2. For each area, in one message: which apps they use for it that you couldn't see (the connected ones are known from step 0), and "What should Claude never do here without asking you first?" Their limits become that channel's proposed Rule cards.
+3. If a tracker is connected, confirm it: "I can see Linear; is that where you track work?" If none is, ask "Do you use a task tracker, like Linear, Asana, Notion or Trello?" Their answer drives step 3.
 4. "What would you like to call me, the main chat that coordinates everything?" A name makes it easy for channels to tell who a message comes from. Check it against "Names that survive voice-to-text" below.
 
 Done when you can name each area, its apps, its limits and the tracker.

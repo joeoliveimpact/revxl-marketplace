@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.118] ... 2026-12-12
+
+### Changed
+- **duet-setup v0.5.2** ... looks at connected tools first. The first planning question names the apps it can see and
+asks once, before reading anything, whether it may look through them to draft the work areas (read only). On yes it
+proposes areas from what it finds; on no it asks the open question as before. It confirms a connected tracker instead of
+asking cold.
+
 ## [0.1.117] ... 2026-12-12
 
 ### Changed

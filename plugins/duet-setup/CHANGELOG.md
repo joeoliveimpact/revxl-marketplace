@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.2] - 2026-12-12
+
+### Changed
+- The first planning question no longer asks cold. The skill names the apps it can see connected and asks once, before reading anything, whether it may look through them to draft the work areas (read only; nothing is sent or changed). On yes it reads a recent window, shows the areas marked Proposed and asks what to add, drop or split; on no, or with nothing useful connected, it asks the open question as before. It then asks only about apps it couldn't see, and confirms a connected tracker instead of asking which one. From Joe's live test of 0.5.1 in Duet. Test 10 covers it.
+
 ## [0.5.1] - 2026-12-12
 
 ### Changed
