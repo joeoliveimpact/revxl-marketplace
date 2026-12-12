@@ -4,12 +4,19 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.116] ... 2026-12-12
+## [0.1.117] ... 2026-12-12
 
 ### Changed
 - **socialcrawl-superengine v0.4.4** ... a slimmer band. On Claude Code Desktop the SocialCrawl band above the message
 box is one thin row: a small ring for the session's spending, then credits left, the limit and Usage on one line, 26
 pixels tall instead of a three-line card. Light and dark mode both kept; the terminal is unchanged.
+
+## [0.1.116] ... 2026-12-12
+
+### Changed
+- **duet-setup v0.5.1** ... neutral install wording. SKILL.md and the plugin README now say to find duet-setup in
+your plugins, and to add the marketplace you were given first if it is not there (for example joeoliveimpact/duet-setup,
+or your coach's marketplace), instead of naming the REVXL marketplace.
 
 ## [0.1.115] ... 2026-12-11
 

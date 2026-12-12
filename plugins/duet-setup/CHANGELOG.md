@@ -2,6 +2,11 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.1] - 2026-12-12
+
+### Changed
+- Install wording is neutral, so it is right whichever marketplace the person installed from: SKILL.md (Claude Code branch) and the README now say to find duet-setup in their plugins, and to add the marketplace they were given first if it is not there (for example joeoliveimpact/duet-setup, or their coach's marketplace). The README no longer says it is part of one marketplace.
+
 ## [0.5.0] - 2026-12-11
 
 Decisions of 2026-12-11, confirmed in live testing, and Duet's own confirmation that a lasting rule like "always ask before X" goes on a card the person accepts and then shows on the Rules page. The instruction writing follows Anthropic's prompting guides for current Claude models:
