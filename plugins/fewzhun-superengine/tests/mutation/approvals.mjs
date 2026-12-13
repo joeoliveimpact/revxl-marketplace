@@ -248,7 +248,7 @@ const MUTATIONS = [
   { name: 'guard: no protected path is named anywhere (needles off in commands and writes)',
     edits: [['hooks/guard.mjs', 'const named = tv.map((t) => hasNeedle(t, ctx.needles)).find(Boolean) || shortHit(rtx, ctx) || words.find((w) => !w.cfg && !w.out)?.what;', 'const named = null;'],
       ['hooks/guard.mjs', '      const hit = vs.map((t) => hasNeedle(t, ctx.strict ? [...ctx.needles, ...ctx.outNeedles, ...ctx.names] : ctx.absNeedles) || hasPrefix(t, ctx.prefixNeedles)).find(Boolean);', '      const hit = null;']],
-    expect: [T.forgery, T.corpusDeny, T.crash, T.walk, T.std3, T.stdPairs, T.stdStrict] },
+    expect: [T.forgery, T.corpusDeny, T.crash, T.walk, T.std3, T.stdPairs, T.stdStrict, T.closed] },
   { name: 'guard: no normalising (/./, //, quotes kept as typed)',
     edits: [['hooks/guard.mjs', "const fold = (s) => { let t = s.replace(/[\"']/g, '');", "const fold = (s) => { return s; let t = s;"]],
     expect: [T.settingsCp, T.corpusDeny, T.envReg] }, // round G: 'few'+'zhun rules' is read with quotes dropped
@@ -341,7 +341,7 @@ const MUTATIONS = [
     expect: [T.corpusAllow, T.walk] },
   { name: 'guard: unsigned installs get only the narrow checks',
     edits: [['hooks/guard.mjs', 'const strict = !std && found.configs.some(unsigned);', 'const strict = false;']],
-    expect: [T.forgery, T.config, T.corpusDeny, T.stdStrict] },
+    expect: [T.forgery, T.config, T.corpusDeny, T.stdStrict, T.forgeEgm] },
   { name: 'guard: a question with answers already filled in passes',
     edits: [['hooks/guard.mjs', "return Object.hasOwn(ti, 'answers') ? reason(", 'return false ? reason(']],
     expect: [T.ask, T.corpusDeny, T.std1, T.onceSelf] },
@@ -844,7 +844,7 @@ const MUTATIONS = [
   // danger 1: recording an approval
   { name: 'std danger 1: of the state only approvals/ is protected (status/ promoted log and promote-undo/ not)',
     edits: [['hooks/guard.mjs', "const STD_STATE = ['approvals', 'status', 'promote-undo'];", "const STD_STATE = ['approvals'];"]],
-    expect: [T.std4, T.stdPairs] },
+    expect: [T.std4, T.stdPairs, T.closed] },
   { name: "std danger 1: other local workspaces' approvals are not protected",
     edits: [['hooks/guard.mjs', 'extra: std ? wsState :', 'extra: std ? [] :']],
     expect: [T.protects, T.firstCfg] }, // a config that does not load runs standard; its folders are protected as a workspace's
@@ -951,7 +951,7 @@ const MUTATIONS = [
   { name: 'round 2 (F1): the script file a program runs is not read',
     edits: [['hooks/guard.mjs', 'const st = p ? scriptText(p, here) : null;', 'const st = null;']], expect: [T.forgeProbes] },
   { name: 'round 2 (F1, M2): a script written with Write or Edit is not read as code',
-    edits: [['hooks/guard.mjs', 'if (runnable) { const why = codeTextWhy(v, ctx, true); if (why) return reason(why); }', '']], expect: [T.forgeProbes, T.walk] },
+    edits: [['hooks/guard.mjs', 'if (runnable) { const why = codeTextWhy(v, ctx, true); if (why) return reason(why); }', '']], expect: [T.forgeProbes, T.walk, T.forgeEgm] },
   { name: 'round 2 (F1): names joined from string parts are not seen',
     edits: [['hooks/guard.mjs', 'const vs = [...new Set([raw, joinParts(raw)]', 'const vs = [...new Set([raw]']], expect: [T.forgeEgm] },
   { name: 'round 2 (F2): the grant history (closed.jsonl) and the owner folders are not protected names',
