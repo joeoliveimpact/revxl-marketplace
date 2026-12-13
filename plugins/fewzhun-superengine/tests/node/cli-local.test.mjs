@@ -292,6 +292,31 @@ test('cli local: search --brief prints one line per hit; --tags keeps the notes 
   assert.ok(rows.every((x) => /^\d{4}-\d\d-\d\dT/.test(x.ts)));
 });
 
+test('cli local: the search never waits on the Jev shadow (premortem F11): a slow Jev is cut off and only answered rows get the normal result; a lookup log that fails is exit 1 even with no hits (EGM S-S3)', async () => {
+  const slow = http.createServer((req, res) => { req.resume(); setTimeout(() => { try { res.writeHead(200); res.end('{"answers":{}}'); } catch { /* closed */ } }, 9000); });
+  await new Promise((ok) => slow.listen(0, '127.0.0.1', ok));
+  try {
+    const shadowRows = () => readShadow(shadowFile(cfg(), opts())).filter((x) => ['searchNeeded', 'searchSpoke'].includes(x.question));
+    const before = shadowRows().length;
+    const t0 = Date.now();
+    let r = await fz(['search', 'wear indicator', '--brief'], { extra: { JEV_API_BASE: `http://127.0.0.1:${slow.address().port}` } });
+    const took = Date.now() - t0;
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.ok(took < 7500, `the search and the whole command end long before the slow Jev answers (${took} ms)`);
+    const late = shadowRows().slice(before);
+    assert.ok(late.length === 2 && late.every((x) => x.jev?.error && x.normal === null), 'cut off: logged as errors, never as answers, no normal result');
+    // a Jev that answers in time: both rows get the search's normal result
+    r = await fz(['search', 'wear indicator', '--brief'], { extra: { JEV_API_BASE: jevBase } });
+    assert.equal(r.code, 0);
+    const fast = shadowRows().slice(before + 2);
+    assert.deepEqual(fast.map((x) => [x.question, !x.jev?.error, x.normal?.hits]), [['searchNeeded', true, 1], ['searchSpoke', true, 1]].filter(() => true).sort((a, b) => (a[0] < b[0] ? -1 : 1)).sort((a, b) => fast.findIndex((x) => x.question === a[0]) - fast.findIndex((x) => x.question === b[0])));
+  } finally { await new Promise((ok) => slow.close(ok)); slow.closeAllConnections?.(); }
+  fs.mkdirSync(path.join(workDir(cfg(), opts()), 'lookups', 'jammed.jsonl'), { recursive: true });
+  const r = await fz(['search', 'no such words zzz', '--run', 'jammed']);
+  assert.equal(r.code, 1, 'nothing found AND the lookup log failed: blocked, not 4');
+  assert.match(r.out, /the lookup log could not be written/);
+});
+
 test('cli local: label inventory, run (estimate first; the model only with --yes), apply (a batch, then --apply), undo', async () => {
   fs.writeFileSync(path.join(ws, '.claude', 'revxl', 'fewzhun-terms.json'), JSON.stringify({ terms: [{ id: 'brakes', term: 'brake', aliases: ['brakes'] }] }));
   let r = await fz(['label', 'inventory', '--spoke', 'tips']);

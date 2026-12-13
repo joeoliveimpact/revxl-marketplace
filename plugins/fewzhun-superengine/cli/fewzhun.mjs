@@ -51,6 +51,8 @@ const PLUGIN = path.resolve(HERE, '..');
 // none: the search ran and nothing matched (FEWZHUN-102): not an error, but a caller can tell it from a hit.
 const EXIT = { ok: 0, blocked: 1, refused: 2, setup: 3, none: 4 };
 const ADAPTERS = { telegram, pane, chat, github };
+// The search's Jev shadow (cmdSearch): at most this long after the search answers, each call cut off at the cap.
+const SHADOW_GRACE_MS = 2000; const SHADOW_CAP_MS = 4000;
 const env = process.env;
 const opts = { env };
 const USAGE = `usage: fewzhun <command> [--json]
@@ -88,7 +90,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   harvest local [--ask-model]   (workspace-superengine's session summaries -> drafts on one approval; --ask-model: Haiku judges near-miss lessons)
   guard allow-once <sha>        (a call the guard blocked: asks the owner to allow it once, within 10 minutes)
 server: sync | status | graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | harvest <args...> | graph-build [args...]
-exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup`;
+exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup, 4 the search ran and found nothing`;
 
 class Exit extends Error { constructor(code, message, data) { super(message); this.code = code; this.data = data; } }
 const refuse = (m) => new Exit(EXIT.refused, m);
@@ -205,7 +207,7 @@ async function cmdSearch({ pos, flags }) {
   // The lookup log line and the exit code it leaves: a log that could not be written blocks (exit 1).
   const done = (res, cfg, ids) => {
     const why = run && res.code !== EXIT.refused ? lookupLog(run, cfg, { tags, query: queries[0], ids }) : null;
-    return why ? { ...res, code: Math.max(res.code, EXIT.blocked), text: `${res.text}\n${why}` } : res;
+    return why ? { ...res, code: EXIT.blocked, text: `${res.text}\n${why}` } : res; // never hidden behind exit 4 (EGM S-S3)
   };
   if (useHttp(flags)) {
     return viaHttp(async () => {
@@ -223,10 +225,21 @@ async function cmdSearch({ pos, flags }) {
     });
   }
   const cfg = cfgOrSetup();
-  // Q18: two Jev questions in shadow, asked beside the search (never instead of it; off without a key).
-  const shadow = Promise.all(['searchNeeded', 'searchSpoke'].map((name) => decide(name, { question: queries[0] }, { cfg, jev: opts }).catch(() => null)));
+  // Q18: two Jev questions in shadow, asked beside the search (never instead of it; off without a key). The
+  // search never waits on them (premortem F11): once it answers they get at most SHADOW_GRACE_MS more, and only
+  // the ones that answered by then get the normal result logged. Each call is cut off at SHADOW_CAP_MS, so a
+  // slow Jev never keeps the command running either (its row is then logged as an error, never an answer).
+  const answered = [];
+  const shadow = Promise.all(['searchNeeded', 'searchSpoke'].map((name) => decide(name, { question: queries[0] }, { cfg, jev: { ...opts, timeoutMs: SHADOW_CAP_MS } })
+    .then((d) => { if (d?.id) answered.push(d); }, () => null)));
   const r = await createSearch(cfg, { env }).search(q, { spokes, reader: flags.reader, limit: flags.limit ? Number(flags.limit) : 6, tags });
-  for (const d of await shadow) if (d?.id) logNormal(d.id, { ok: r.ok, spokes_with_hits: [...new Set((r.hits || []).map((h) => h.spoke))], hits: (r.hits || []).length }, { cfg, jev: opts });
+  let grace;
+  await Promise.race([shadow, new Promise((ok) => { grace = setTimeout(ok, SHADOW_GRACE_MS); })]);
+  clearTimeout(grace);
+  for (const d of answered.splice(0)) {
+    // a shadow log that cannot be written never fails a good search (EGM S-S2)
+    try { logNormal(d.id, { ok: r.ok, spokes_with_hits: [...new Set((r.hits || []).map((h) => h.spoke))], hits: (r.hits || []).length }, { cfg, jev: opts }); } catch { /* shadow only */ }
+  }
   if (!r.ok && r.code) return { code: r.code === 'bad_query' ? EXIT.refused : EXIT.blocked, text: r.error, data: r };
   const failed = Object.values(r.failed || {});
   if (!r.ok && failed.length && failed.every((m) => /search engine not found/.test(m))) throw setup('the search engine is not installed here: run fewzhun engine install, then fewzhun engine reindex');
