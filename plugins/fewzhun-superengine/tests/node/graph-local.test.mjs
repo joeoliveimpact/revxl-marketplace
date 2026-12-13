@@ -35,7 +35,8 @@ before(() => {
   // A real Python runs the graph job (as the venv's would); its full path, because the shim runs with graphify's PATH.
   PY = execFileSync(WIN ? 'python' : 'python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim();
   put(ws, '.claude/revxl/fewzhun.json', `${JSON.stringify({ install_id: 'graph-test-0001', spokes: { tips: { folders: ['70-Tips'], policy: 'curated' }, empty: { folders: ['80-Empty'], policy: 'curated' } } }, null, 2)}\n`);
-  put(ws, '70-Tips/a.md', note('active', 'rotor runout'));
+  // a.md carries the label step's output (tags, tag_candidates, [term-id] labels) and a related link (0.2.3 A2.a)
+  put(ws, '70-Tips/a.md', '---\ntitle: rotor runout\nstatus: active\ntags: [rotor, brakes]\ntag_candidates:\n  - runout\nrelated: ["[[b]]"]\n---\n[rotor][brakes] rotor runout\n- [rotor] check it\n');
   put(ws, '70-Tips/b.md', note('active', 'pad bedding'));
   put(ws, '70-Tips/c.md', note('draft', 'not shown yet'));
   // stand-in claude: the shim's real `claude` (a .cmd on Windows, as npm installs it); records its arguments
@@ -61,6 +62,7 @@ if a[0] == "cluster-only":
 src, out = a[1], os.path.join(a[a.index("--out") + 1], "graphify-out")
 files = sorted(os.path.relpath(os.path.join(b, n), src).replace(os.sep, "/") for b, d, ns in os.walk(src) for n in ns)
 json.dump(files, open(os.path.join(here, "staged.json"), "w"))
+json.dump({f: open(os.path.join(src, f), encoding="utf-8").read() for f in files}, open(os.path.join(here, "staged-text.json"), "w"))
 claude = shutil.which("claude.cmd") if os.name == "nt" else shutil.which("claude")
 p = subprocess.run([claude, "-p", "--output-format", "json", "--no-session-persistence"], input="NOTE", capture_output=True, text=True)
 res = json.loads(p.stdout.strip().splitlines()[-1])
@@ -158,6 +160,10 @@ test('graph build: the estimate (notes, model calls, price) and nothing run with
   const work = path.join(workDir(cfg(), { env }), 'graph-work', 'tips');
   assert.deepEqual(calls, [['extract', path.join(work, 'notes'), '--backend', 'claude-cli', '--out', work], ['cluster-only', work, '--no-label']]);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, 'staged.json'), 'utf8')), ['70-Tips/a.md', '70-Tips/b.md'], 'only the shown notes are staged');
+  // A2.a: graphify reads the note's own text: no tags or tag_candidates keys, no leading [term-id] labels; related stays.
+  const staged = JSON.parse(fs.readFileSync(path.join(home, 'staged-text.json'), 'utf8'))['70-Tips/a.md'].replace(/\r\n/g, '\n');
+  assert.equal(staged, '---\ntitle: rotor runout\nstatus: active\nrelated: ["[[b]]"]\n---\nrotor runout\n- check it\n');
+  assert.match(fs.readFileSync(path.join(ws, '70-Tips/a.md'), 'utf8'), /\[rotor\]\[brakes\] rotor runout/, 'the note itself is unchanged');
   assert.ok(!fs.existsSync(path.join(work, 'notes')) && fs.existsSync(path.join(work, 'graphify-out', 'graph.json')), 'staging removed; the work folder and its cache kept');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).nodes.length, 2);
   assert.ok(fs.existsSync(path.join(path.dirname(file), 'graph.html')));

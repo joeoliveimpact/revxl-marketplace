@@ -4,7 +4,8 @@
     python3 graph_job.py [--config PATH] [--spoke NAME]
 
 For each spoke in config.spokes (skip one with "graph": false):
-  1. Stage only Markdown from <root>/spokes/<spoke> (sync's active copies), preserving relative paths;
+  1. Stage only Markdown from <root>/spokes/<spoke> (sync's active copies), preserving relative paths, each as
+     its own text (graph_text: no tags / tag_candidates keys, no leading [term-id] labels);
      a note whose staged path would pass MAX_STAGED characters (Windows' 260 limit) is staged under a short
      name and graph.json gets its real path back before publishing, and one that still cannot be staged is
      left out and named (never the whole build). Empty spokes skip successfully and keep their old graph.
@@ -74,6 +75,42 @@ def markdown_files(src):
             if not name.startswith(".") and name.lower().endswith(".md") and not os.path.islink(os.path.join(base, name)):
                 notes.append(os.path.relpath(os.path.join(base, name), src))
     return notes
+
+
+# What graphify reads is the note's own text: the tags and tag_candidates frontmatter keys and the leading
+# [term-id] labels (core/terms.mjs LEAD_RX + LABELS_RX) come out, so the label step's vocabulary never becomes
+# graph nodes (0.2.3 A2.a: labelled graphs had more vague links). The rest of the frontmatter stays (related: links).
+_FM_DROP = re.compile(r"(?:tags|tag_candidates)\s*:")
+_LABELS = re.compile(r"^(\s*(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+|\d+[.)]\s+)?(?:\[[ xX]\]\s+)?)(?:\[[a-z0-9][a-z0-9_-]*\](?=\s|\[|$)\s*)+")
+
+
+def graph_text(text):
+    lines = text.splitlines(keepends=True)
+    out, i = [], 0
+    if lines and lines[0].rstrip("\r\n") == "---":
+        end = next((k for k in range(1, len(lines)) if lines[k].rstrip("\r\n") == "---"), None)
+        if end is not None:
+            out.append(lines[0])
+            k = 1
+            while k < end:
+                if _FM_DROP.match(lines[k]):
+                    k += 1
+                    while k < end and (lines[k][:1] in (" ", "\t") or lines[k].startswith("-")):
+                        k += 1      # the key's list on the lines below it
+                    continue
+                out.append(lines[k])
+                k += 1
+            i = end
+    fence = False
+    for line in lines[i:]:
+        if re.match(r"\s*(```|~~~)", line):
+            fence = not fence
+        elif not fence:
+            m = _LABELS.match(line)
+            if m and line[m.end():].strip():
+                line = m.group(1) + line[m.end():]
+        out.append(line)
+    return "".join(out)
 
 
 def _record_dir(cfg):
@@ -270,7 +307,10 @@ def run_spoke(cfg, spoke, deadline):
                 if len(os.path.abspath(dst)) > MAX_STAGED:
                     raise OSError("its file name is too long for this computer's path limit")
                 os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
-                shutil.copy2(_long(os.path.join(src, rel)), dst)
+                with open(_long(os.path.join(src, rel)), encoding="utf-8", errors="surrogateescape", newline="") as f:
+                    text = graph_text(f.read())
+                with open(dst, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+                    f.write(text)
             except OSError as e:
                 say(f"Left out of the graph: {rel.replace(os.sep, '/')} ({e.strerror or e}).")
                 continue
