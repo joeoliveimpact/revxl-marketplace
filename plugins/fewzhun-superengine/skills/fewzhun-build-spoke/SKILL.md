@@ -82,7 +82,7 @@ Tags tie notes to the install's word list (vocabulary), so search finds them by 
 
 1. `<fz> label inventory --spoke <name>`: free; it prints what it would read and the estimate. Tell the client the price.
 2. On a yes: `<fz> label run --spoke <name> --yes`. It never pays twice for a file it already read.
-3. New words: `<fz> label terms --spoke <name>` lists the words it found in three or more notes (`would add: ...`; the model is asked for at most 150 per spoke). Ask "Add these words to the word list?"; on a yes, the same with `--apply`. Tags come only from the word list. A `merge question:` line names two words that may mean one thing; nothing merges on the model's say-so. Ask the owner each one; only on their yes add `--merge "<the second word>"` (several: comma-separated) to the `--apply` run.
+3. New words: `<fz> label terms --spoke <name>` lists words found in three or more notes (`would add: ...`; at most 150 new per spoke). Ask "Add these words to the word list?" and each `merge question: "<word>" into "<other>"` before any `--apply`: once the words are in the list, the question is gone. On a yes, the same with `--apply`, plus `--merge "<word>"` per merge the owner approved (comma-separated). Nothing merges on the model's say-so, nor from a question without a `--merge` command. Tags come only from the word list.
 4. `<fz> label apply --spoke <name>`: writes a proposal, changes no note. Summarize it (how many notes get tags, at most 8 added per note, tags a person set kept; `[term-id]` labels at line starts, and `[[links]]`).
 5. On the owner's yes: `<fz> label apply --batch "<file it named>" --apply`. Tell the client the undo exists: `<fz> label undo "<snapshot>"` puts every file back.
 
