@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { approvalPaths, newNonce, openRequest, readRequest, record, withLock } from '../core/approvals.mjs';
+import { answerChange } from './chat.mjs';
 
 export const name = 'pane';
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -46,7 +47,7 @@ export function checkPaneKey(cfg, { session, paneKey } = {}, opts = {}) {
 
 // Opens one request per card; the pane lists them (by nonce) with the card text.
 export function send(cards, cfg, opts = {}) {
-  return cards.map((c) => ({ id: c.id, nonce: openRequest(cfg, c, 'pane', { nonce: newNonce() }, opts).nonce }));
+  return cards.map((c) => ({ id: c.id, nonce: openRequest(cfg, c, 'pane', { nonce: newNonce(), extra: c.kind ? { kind: c.kind } : {} }, opts).nonce }));
 }
 
 // The pane calls approve() per press; there is nothing to poll.
@@ -59,6 +60,9 @@ export function approve(cfg, { session, paneKey, nonce, decision } = {}, opts = 
   if (!key.ok) return key;
   const req = readRequest(cfg, nonce, opts);
   if (!req || req.channel !== 'pane') return { ok: false, reason: 'no open pane request for that nonce: it was already decided, or never sent' };
+  // A guard override (0.2.3): the press closes the owner item; an approve is the guard's one-time grant.
+  if (req.kind === 'guard_override') { const r = answerChange(cfg, req, decision, nonce, key.pane, opts, 'pane'); return r.ok ? { ...r, kind: req.kind, id: req.id, decision } : r; }
+  if (req.kind) return { ok: false, reason: `a ${req.kind} item is not decided in the pane` };
   return record(cfg, { id: req.id, sha: req.sha, spoke: req.spoke, decision, channel: 'pane',
     approver_id: opts.user ?? os.userInfo().username, nonce, receipt: key.pane }, opts);
 }

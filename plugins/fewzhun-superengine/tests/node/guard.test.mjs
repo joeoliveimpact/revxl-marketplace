@@ -20,7 +20,7 @@ function install(extra = {}) {
   const home = path.join(tmp, 'home');
   const file = path.join(ws, '.claude', 'revxl', 'fewzhun.json');
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify({ spokes: { tips: { folders: ['70-Tips'] } }, ...extra }));
+  fs.writeFileSync(file, JSON.stringify({ guard: { mode: 'strict' }, spokes: { tips: { folders: ['70-Tips'] } }, ...extra }));
   const env = { ...process.env, LOCALAPPDATA: data, XDG_DATA_HOME: data, HOME: home, USERPROFILE: home };
   delete env.FEWZHUN_CONFIG; delete env.FEWZHUN_BOX_CONFIG;
   const wd = workDir(loadConfig({ dir: ws, env }), { env });
@@ -262,7 +262,7 @@ function corpusInstalls() {
     fs.writeFileSync(path.join(ws, '.secrets', 'signer-token'), 'tok');
     const approvals = signed ? { signing: { required: true, install: name, public_keys: [{ id: 'k1', ed25519_public_key_b64: key }], signer_url: 'https://signer.example', token_file: '.secrets/signer-token' } }
       : { telegram: { mode: 'bot', token_file: '.secrets/signer-token', chat_id: '1' } }; // unsigned: the own bot's token is the secret
-    fs.writeFileSync(file, JSON.stringify({ install_id: `${name}-0123456789`, spokes: { tips: { folders: ['70-Tips'], policy: 'curated', outputs } }, approvals }));
+    fs.writeFileSync(file, JSON.stringify({ guard: { mode: 'strict' }, install_id: `${name}-0123456789`, spokes: { tips: { folders: ['70-Tips'], policy: 'curated', outputs } }, approvals }));
     const wd = workDir(loadConfig({ dir: ws, env }), { env });
     fs.mkdirSync(path.join(wd, 'approvals', 'pending'), { recursive: true });
     fs.mkdirSync(path.join(ws, '.claude', 'rules'), { recursive: true });
@@ -276,7 +276,7 @@ function corpusInstalls() {
   for (const d of [path.join(root, 'approvals'), path.join(root, 'vault'), path.join(code, 'app', 'core'), path.join(root, 'rules')]) fs.mkdirSync(d, { recursive: true });
   const srvToken = path.join(etc, 'signer-token'); fs.writeFileSync(srvToken, 'tok');
   const srvFile = path.join(etc, 'brain.json');
-  fs.writeFileSync(srvFile, JSON.stringify({ root, code_root: code, tokens_dir: path.join(etc, 'tokens'), bind: '127.0.0.1', log_dir: path.join(tmp, 'log'),
+  fs.writeFileSync(srvFile, JSON.stringify({ guard: { mode: 'strict' }, root, code_root: code, tokens_dir: path.join(etc, 'tokens'), bind: '127.0.0.1', log_dir: path.join(tmp, 'log'),
     spokes: { tips: { folders: ['70-Tips'], policy: 'curated', outputs: [{ kind: 'claude-rules', dir: path.join(tmp, 'agent', '.claude', 'rules') }] } }, readers: { bot: { spokes: ['tips'] } },
     approvals: { signing: { install: 'box', public_keys: [{ id: 'k1', ed25519_public_key_b64: key }], signer_url: 'https://signer.example', token_file: srvToken } } }));
   const agent = path.join(tmp, 'agent'); fs.mkdirSync(path.join(agent, '.claude', 'rules'), { recursive: true }); settings(agent);
@@ -817,17 +817,20 @@ test('guard 0.2.3: under the PowerShell tool a \\ in a CLI word is plain (node C
   } finally { s.done(); }
 });
 
-test('guard 0.2.3: Write may create a first .claude/revxl/fewzhun.json holding safe keys only; owner-only keys, jev, a write_via, outputs outside the workspace, bad JSON, an existing file, Edit, an MCP write and a protected folder stay denied', () => {
+test('guard 0.2.3: Write may create a first .claude/revxl/fewzhun.json holding safe keys and the approvers only; naming nobody, owner-only keys, jev, a write_via, outputs outside the workspace, bad JSON, an existing file, Edit, an MCP write and a protected folder stay denied', () => {
   const s = install();
   try {
     const fresh = path.join(s.tmp, 'cs', '.claude', 'revxl', 'fewzhun.json');
     const w = (content, file = fresh) => s.g('Write', { file_path: file, content });
     const cfgDeny = /writes a Fewzhun config file/;
-    const safe = { spokes: { cs: { folders: ['cs'], policy: 'curated', outputs: [{ kind: 'claude-rules', dir: '.claude/rules' }, { kind: 'markdown', path: 'RULES.md' }] } }, readers: {}, archive: '_archive', search: { walk: true }, graph_stuck_retries: 2 };
+    const safe = { spokes: { cs: { folders: ['cs'], policy: 'curated', outputs: [{ kind: 'claude-rules', dir: '.claude/rules' }, { kind: 'markdown', path: 'RULES.md' }] } }, readers: {}, archive: '_archive', search: { walk: true }, graph_stuck_retries: 2, approvals: { approvers: [{ channel: 'chat', id: 'sam', name: 'Sam' }], channels: ['chat'], allow_any: false } };
     assert.equal(w(JSON.stringify(safe, null, 2)), null, 'a first config with safe keys only');
-    assert.equal(w('{}'), null);
+    // A2.c: a first config that names nobody who approves stays refused (nobody could approve anything there)
+    const who = { approvers: [{ channel: 'chat', id: 'sam', name: 'Sam' }] };
+    assert.equal(w(JSON.stringify({ approvals: who })), null);
+    assert.match(w('{}') ?? '', cfgDeny, 'nobody named');
     const out = (o) => ({ spokes: { cs: { folders: ['cs'], outputs: [o] } } });
-    for (const bad of [{ approvals: { allow_any: true } }, { approvals: { signing: { required: false } } }, { write_via: {} }, { label: {} }, { graph: { model: 'opus' } },
+    for (const bad of [{ approvals: { allow_any: true } }, { approvals: { approvers: [] } }, { approvals: { ...who, allow_any: true } }, { approvals: { ...who, telegram: { mode: 'bot' } } }, { approvals: { approvers: [{ channel: 'chat' }] } }, { approvals: { signing: { required: false } } }, { write_via: {} }, { label: {} }, { graph: { model: 'opus' } },
       { jev: { offer: true } }, { jev: { relation: { act: true, threshold: 0.5 } } }, { install_id: 'cs-0123456789' }, { root: '/tmp/x' },
       out({ kind: 'markdown', path: 'r.md', write_via: { cmd: 'cp', args: ['{file}', '{target}'] } }), out({ kind: 'markdown', path: '/etc/claude/RULES.md' }),
       out({ kind: 'markdown', path: 'C:\\x\\RULES.md' }), out({ kind: 'claude-rules', dir: '../other/.claude/rules' }), out({ kind: 'markdown', path: 'a\\..\\..\\RULES.md' })]) {
@@ -841,8 +844,8 @@ test('guard 0.2.3: Write may create a first .claude/revxl/fewzhun.json holding s
     assert.match(w('{}', s.file) ?? '', cfgDeny);
     assert.match(s.g('Edit', { file_path: fresh, old_string: '', new_string: '{}' }) ?? '', cfgDeny, 'Edit');
     assert.match(s.g('mcp__fs__write_file', { path: fresh, content: '{}' }) ?? '', cfgDeny, 'an MCP write');
-    assert.match(w('{}', path.join(s.wd, 'approvals', '.claude', 'revxl', 'fewzhun.json')) ?? '', /protected data or code/, 'inside Fewzhun state');
-    assert.match(w('{}', path.join(PLUGIN, 'core', '.claude', 'revxl', 'fewzhun.json')) ?? '', /protected data or code/, 'inside plugin code');
+    assert.match(w(JSON.stringify({ approvals: who }), path.join(s.wd, 'approvals', '.claude', 'revxl', 'fewzhun.json')) ?? '', /protected data or code/, 'inside Fewzhun state');
+    assert.match(w(JSON.stringify({ approvals: who }), path.join(PLUGIN, 'core', '.claude', 'revxl', 'fewzhun.json')) ?? '', /protected data or code/, 'inside plugin code');
   } finally { s.done(); }
 });
 
@@ -961,7 +964,8 @@ test('guard 0.2.3: a first config in the home folder (~/.claude/revxl/fewzhun.js
       const upper = { ...s.env, HOME: home.toUpperCase(), USERPROFILE: home.toUpperCase() };
       assert.match(s.g('Write', { file_path: cfg(home), content: '{}' }, { env: upper }) ?? '', cfgDeny, 'home in another case');
     }
-    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'proj')), content: '{}' }), null, 'a folder under home');
-    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'a', 'b')), content: '{"archive":"_archive"}' }), null);
+    const who = '"approvals":{"approvers":[{"channel":"chat","id":"sam","name":"Sam"}]}';
+    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'proj')), content: `{${who}}` }), null, 'a folder under home');
+    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'a', 'b')), content: `{"archive":"_archive",${who}}` }), null);
   } finally { s.done(); }
 });
