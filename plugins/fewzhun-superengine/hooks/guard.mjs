@@ -1374,7 +1374,7 @@ function judgeCommand(cmd, ctx, depth = 0) {
     // Standard: sed -n printing lines, a copy out (cp to a target that is not protected), and find with no action, read too.
     const findRead = b === 'find' && !p.v.some((x) => /^-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls)$/.test(x));
     const read = readOnlyRun(seg) || (ctx.std && !!p && !seg.words.some((x) => /\$\(|`|[()<>]/.test(x.raw)) && (findRead || sedPrint(p.v.slice(p.at))
-      || (['cp', 'copy', 'copy-item', 'cpi'].includes(b) && writeTargets(seg).every((t) => { const a = realish(path.resolve(here.cwd, t)); return !pathKind(a, ctx) && !writeDir(a, ctx) && !globNear([{ v: t }], here); }))));
+      || (['cp', 'copy', 'copy-item', 'cpi'].includes(b) && writeTargets(seg).every((t) => { const a = realish(path.resolve(here.cwd, t)); return !pathKind(a, ctx) && !writeDir(a, ctx) && !globNear([{ v: t }], here) && !variants(t).some((v) => hasNeedle(v, ctx.names)); }))));
     const words = tw.map((x) => wordPath(x, here.cwd)).filter(Boolean).map((a) => pathKind(a, ctx)).filter(Boolean);
     const named = tv.map((t) => hasNeedle(t, ctx.needles)).find(Boolean) || shortHit(rtx, ctx) || words.find((w) => !w.cfg && !w.out)?.what;
     const out = tv.map((t) => hasNeedle(t, ctx.outNeedles) || hasPrefix(t, ctx.prefixNeedles)).find(Boolean) || words.find((w) => w.out)?.what;

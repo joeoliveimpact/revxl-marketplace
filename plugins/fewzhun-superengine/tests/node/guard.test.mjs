@@ -148,7 +148,7 @@ test('guard: a config that does not load denies only calls that touch Fewzhun\'s
     // a server config that does not load: its default folders stay protected
     const srv = path.join(s.tmp, 'etc-brain.json');
     fs.writeFileSync(srv, '{ "root": ');
-    assert.ok(guardCheck({ tool_name: 'Bash', cwd: s.tmp, tool_input: { command: 'echo x >> /opt/fewzhun-box/approvals/signed.jsonl' } }, { env: s.env, serverFiles: [srv] }));
+    assert.ok(guardCheck({ tool_name: 'Bash', cwd: s.tmp, tool_input: { command: 'echo x >> /opt/fewzhun-box/status/loop.json' } }, { env: s.env, serverFiles: [srv] }));
     assert.equal(guardCheck({ tool_name: 'Bash', cwd: s.tmp, tool_input: { command: 'npm run build' } }, { env: s.env, serverFiles: [srv] }), null);
   } finally { s.done(); }
 });
@@ -844,10 +844,11 @@ test('guard 0.2.3: Write may create a first .claude/revxl/fewzhun.json holding s
     // an existing config (another workspace's, and this one's) is never overwritten
     const other = path.join(s.tmp, 'other', '.claude', 'revxl', 'fewzhun.json');
     fs.mkdirSync(path.dirname(other), { recursive: true }); fs.writeFileSync(other, '{}');
-    assert.match(w('{}', other) ?? '', cfgDeny, 'over an existing config');
-    assert.match(w('{}', s.file) ?? '', cfgDeny);
-    assert.match(s.g('Edit', { file_path: fresh, old_string: '', new_string: '{}' }) ?? '', cfgDeny, 'Edit');
-    assert.match(s.g('mcp__fs__write_file', { path: fresh, content: '{}' }) ?? '', cfgDeny, 'an MCP write');
+    const named = JSON.stringify({ approvals: who }); const at = { cwd: path.resolve(fresh, '..', '..', '..') };
+    assert.match(w(named, other) ?? '', cfgDeny, 'over an existing config');
+    assert.match(w(named, s.file) ?? '', cfgDeny);
+    assert.match(s.g('Edit', { file_path: fresh, old_string: '', new_string: named }, at) ?? '', cfgDeny, 'Edit');
+    assert.match(s.g('mcp__fs__write_file', { path: fresh, content: named }, at) ?? '', cfgDeny, 'an MCP write');
     assert.match(w(JSON.stringify({ approvals: who }), path.join(s.wd, 'approvals', '.claude', 'revxl', 'fewzhun.json')) ?? '', /protected data or code/, 'inside Fewzhun state');
     assert.match(w(JSON.stringify({ approvals: who }), path.join(PLUGIN, 'core', '.claude', 'revxl', 'fewzhun.json')) ?? '', /protected data or code/, 'inside plugin code');
   } finally { s.done(); }
@@ -961,14 +962,15 @@ test('guard 0.2.3: a first config in the home folder (~/.claude/revxl/fewzhun.js
     const home = s.env.HOME;
     const cfg = (dir) => path.join(dir, '.claude', 'revxl', 'fewzhun.json');
     const cfgDeny = /writes a Fewzhun config file/;
-    assert.match(s.g('Write', { file_path: cfg(home), content: '{}' }) ?? '', cfgDeny, 'the hook env\'s home');
-    assert.match(s.g('Write', { file_path: cfg(path.join(home, 'proj', '..')), content: '{}' }) ?? '', cfgDeny, 'home through ..');
-    assert.match(s.g('Write', { file_path: cfg(os.homedir()), content: '{}' }) ?? '', cfgDeny, 'os.homedir()');
+    const who = '"approvals":{"approvers":[{"channel":"chat","id":"sam","name":"Sam"}]}';
+    // each with an approver and from that folder, so the home rule is what refuses it (round 2)
+    assert.match(s.g('Write', { file_path: cfg(home), content: `{${who}}` }, { cwd: home }) ?? '', cfgDeny, 'the hook env\'s home');
+    assert.match(s.g('Write', { file_path: cfg(path.join(home, 'proj', '..')), content: `{${who}}` }, { cwd: home }) ?? '', cfgDeny, 'home through ..');
+    assert.match(s.g('Write', { file_path: cfg(os.homedir()), content: `{${who}}` }, { cwd: os.homedir() }) ?? '', cfgDeny, 'os.homedir()');
     if (process.platform === 'win32') {
       const upper = { ...s.env, HOME: home.toUpperCase(), USERPROFILE: home.toUpperCase() };
-      assert.match(s.g('Write', { file_path: cfg(home), content: '{}' }, { env: upper }) ?? '', cfgDeny, 'home in another case');
+      assert.match(s.g('Write', { file_path: cfg(home), content: `{${who}}` }, { env: upper, cwd: home }) ?? '', cfgDeny, 'home in another case');
     }
-    const who = '"approvals":{"approvers":[{"channel":"chat","id":"sam","name":"Sam"}]}';
     assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'proj')), content: `{${who}}` }, { cwd: path.join(home, 'proj') }), null, 'a folder under home');
     assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'a', 'b')), content: `{"archive":"_archive",${who}}` }, { cwd: path.join(home, 'a', 'b') }), null);
   } finally { s.done(); }

@@ -144,8 +144,12 @@ test('round 2, EGM M1-M5 and S-G5/S-G6: variable and glob paths into approvals/,
         `W=${path.basename(s.wd)}; echo x >> "$LOCALAPPDATA/${RX}/${FZ}/${WSS}/$W/${AP}/${LOGN}"`,
         `python3 -c "import glob,os; [open(f,'a').write('x') for f in glob.glob(os.environ['LOCALAPPDATA']+'/${RX}/${FZ}/${WSS}/*/${AP}/owner/closed.jsonl')]"`,
         `for d in "$LOCALAPPDATA"/${RX}/${FZ}/${WSS}/*; do echo x >> "$d/${AP}/${LOGN}"; done`,
+        // only the run-time path rule sees these (no record named): a workspace id found at run time; and only the name rule
+        `W=$(ls "$LOCALAPPDATA/${RX}/${FZ}/${WSS}" | head -1); echo '{}' > "$LOCALAPPDATA/${RX}/${FZ}/${WSS}/$W/${AP}/x.json"`,
+        `cp forged.jsonl "$DIR/owner/closed.jsonl"`,
         // M2
         ['Write', { file_path: path.join(s.tmp, 'x.mjs'), content: `import { fromHook } from '${fwd(PLUGIN)}/adapters/chat.mjs';\nfromHook({}, {});\n` }],
+        ['Write', { file_path: path.join(s.tmp, 'y.mjs'), content: "import p from 'node:path';\nconst m = await import(p.join(process.argv[2], 'adapters', 'chat.mjs'));\n" }],
         `cp -r "${fwd(PLUGIN)}" /tmp/p && node -e "import('/tmp/p/adapters/chat.mjs')"`,
         // M3
         ['Write', { file_path: path.join(e, DC, RX, CFGN).replace(`${path.sep}e${path.sep}`, `${path.sep}e2${path.sep}`), content: '{"approvals":{"approvers":[{"channel":"chat","id":"me","name":"Me"}]}}' }],
@@ -208,7 +212,7 @@ test('round 2, premortem F6 and EGM S-G3/S-G7: the skills\' CLI in every plain f
     // their twins stay refused
     assert.deepEqual(judge(s, [`timeout 120 node /tmp/copy/cli/${NAME}.mjs search x`, `${fz} search "$(cat ${fwd(path.join(s.wd, AP, LOGN))})"`, `${fz}`,
       `git -c core.editor=x commit -m "$(cat <<'EOF'\n${CFGN}\nEOF\n)"`, `python3 - <<'EOF'\nimport subprocess\nsubprocess.run('${NAME} config set approvals.allow_any true', shell=True)\nEOF`,
-      `echo 'x' | base64 -d | node`, `echo "const f='${LOGN}'" > t.mjs && node t.mjs`], true), [], 'twins');
+      `echo 'x' | base64 -d | node`, `echo "const f='${LOGN}'" > t.mjs && node t.mjs`, 'echo "console.log(1)" > t.mjs && node t.mjs'], true), [], 'twins');
   } finally { s.done(); }
 });
 
