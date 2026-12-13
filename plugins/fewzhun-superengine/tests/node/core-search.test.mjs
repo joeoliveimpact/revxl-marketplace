@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkConfig } from '../../core/config.mjs';
-import { createSearch, allowedSpokes, citeLines, tokens, DEFAULT_FLOOR } from '../../core/search.mjs';
+import { createSearch, allowedSpokes, citeLines, tokens, DEFAULT_FLOOR, SPOKES_AT_ONCE, settleAll } from '../../core/search.mjs';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TODAY = '2026-12-01';
@@ -327,4 +327,26 @@ test('a word in no note finds nothing, keyword-only and fuzzy title hits include
     assert.deepEqual([r.ok, r.hits.length], [true, 0]);
     assert.equal((await createSearch(w.cfg, { engine, today: TODAY }).search('brake')).hits.length, 1, 'a keyword hit that shares a word stays');
   } finally { w.done(); }
+});
+
+test('a question of numbers only (an order number, a price) keeps a keyword hit holding that number as a whole word (EGM S-S5)', async () => {
+  const w = workspace({ tips: { folders: ['70-Tips'], policy: 'log' } });
+  try {
+    w.put('70-Tips/order.md', { id: 'order', title: 'Order 20431', status: 'active' }, 'Order 20431 shipped late.');
+    w.put('70-Tips/other.md', { id: 'other', title: 'Order 204310', status: 'active' }, 'A different order, 204310.');
+    const engine = () => [{ path: '70-Tips/order.md', score: 0.5, scores: { semantic: null } }, { path: '70-Tips/other.md', score: 0.4, scores: { semantic: null } }];
+    const r = await createSearch(w.cfg, { engine, today: TODAY }).search('20431');
+    assert.deepEqual(r.hits.map((h) => h.id), ['order'], 'the whole number only, never a longer one');
+    assert.equal((await createSearch(w.cfg, { engine, today: TODAY }).search('99999')).hits.length, 0, 'a number in no note finds nothing');
+    const sem = () => [{ path: '70-Tips/order.md', score: 0.5, scores: { semantic: 0.5 } }];
+    assert.equal((await createSearch(w.cfg, { engine: sem, today: TODAY }).search('20431')).hits.length, 0, 'a meaning-score hit still needs the floor rules');
+  } finally { w.done(); }
+});
+
+test('a local search asks at most SPOKES_AT_ONCE spokes at a time, results in order, a failure kept as rejected (premortem F12)', async () => {
+  assert.equal(SPOKES_AT_ONCE, 2);
+  let now = 0; let most = 0;
+  const r = await settleAll([1, 2, 3, 4, 5], async (x) => { now++; most = Math.max(most, now); await new Promise((ok) => setTimeout(ok, 20 - x * 3)); now--; if (x === 3) throw new Error('down'); return x * 10; }, SPOKES_AT_ONCE);
+  assert.equal(most, 2);
+  assert.deepEqual(r.map((x) => (x.status === 'fulfilled' ? x.value : x.reason.message)), [10, 20, 'down', 40, 50]);
 });
