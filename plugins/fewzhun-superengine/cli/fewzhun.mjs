@@ -12,10 +12,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findConfig, loadConfig, ownerView, ownerViewSha } from '../core/config.mjs';
+import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
-import { buildSplit, checkDraft, draftFromMaterial, materialEstimate, openBuild, writeDraft } from '../core/draft.mjs';
+import { buildSplit, checkDraft, draftFromMaterials, materialEstimate, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
 import { buildCard, legacyUnnamed, openOwnerItem, ownerItems, pending, record, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
@@ -40,7 +40,7 @@ import { applySignedChanges, runLoop } from '../lib/loop.mjs';
 import { GRAPHIFY_VERSION } from '../core/config.mjs';
 import { syncMirror } from '../core/engine.mjs';
 import { CALIBRATION } from '../core/label.mjs';
-import { claudeEnv } from '../core/claude.mjs';
+import { claudeEnv, priceOf } from '../core/claude.mjs';
 import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEstimate, graphFile, graphifyHome, graphifyPaths, installGraphify, readGraph } from '../core/walk.mjs';
 import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
 import { graphPage } from '../viewer/view.mjs';
@@ -57,13 +57,13 @@ const USAGE = `usage: fewzhun <command> [--json]
   search "<question>" ["<rephrasing>"...] [--spokes a,b] [--reader r] [--limit n] [--tags a,b] [--brief] [--run <id>]   (0.1.0 form: search "<question>" spoke1,spoke2)
          (--tags: term ids, all on the note; --brief: one line per hit; --run or FEWZHUN_RUN_ID: log the lookup)
   read <spoke> <path> [--reader r]
-  spoke list | create <name> --folders a,b [--policy curated|log] [--readers r1,r2] [--description "..."] [--decay true|false|never] [--init]
+  spoke list | create <name> --folders a,b [--policy curated|log] [--readers r1,r2] [--description "..."] [--decay true|false|never] [--init --approvals '<json>']
         | set <name> [the same settings]
   config set <key> <value>     (the value as JSON, or plain text; null removes the key; safe keys only)
   config propose <key> <value> (any key: a card the owner approves; signed installs through the signer, local ones in the chat)
   setup --init --approvals '<json>'   (a local workspace's first config, once, before any config exists)
   draft --spoke s --type t --title "..." [--file note.md | body on stdin] [--id id] [--source kind:id@date] [--tags a,b] [--supersedes <active id>] [--dry-run]
-  draft --material <file> --spoke s [--yes]        (calls a model: estimate first, runs only with --yes)
+  draft --material <file|folder> --spoke s [--yes] (calls a model, a folder's files several at once: estimate first, runs only with --yes)
   draft --check                                    (a JSON request on stdin; the gate alone, for the harvest)
   draft --build --spoke s [--plan "..."]           (an initial build: every draft waiting in the spoke on ONE approval; rules and flagged notes are asked one by one)
   approvals pending | send --channel chat|telegram|pane|github [--id a,b] [--take-out] [--details] | pull [--channel telegram|github] [--pr 12,13] | retire <rule id> --channel chat|telegram
@@ -75,7 +75,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   import <folder|registry.json>... --spoke <name> --policy curated|log [--vouched <file> --vouched-by <name>] [--key rule_id] [--repo <clone>] [--one-by-one] [--apply]
         [--in <file|out|needs>,...] [--out <file|in|needs>,...] [--yes]   (flip files or a whole group; --yes: the sorter reads the unclear files)
   import --undo <snapshot> [--force]
-  label inventory --spoke s | run --spoke s [--yes] [--max-batches n] [--budget usd] | terms --spoke s [--apply] | candidates --spoke s | apply --spoke s | apply --batch <file> --apply | undo <snapshot> [--force]
+  label inventory --spoke s | run --spoke s [--yes] [--max-batches n] [--budget usd] | terms --spoke s [--apply] [--merge "<term>,..."] | candidates --spoke s | apply --spoke s | apply --batch <file> --apply | undo <snapshot> [--force]
         | canon <canon.json> [--merges <file>] [--definitions <file>] [--apply]   (a v1 canon as term cards)
   jev status | decline [--yes] | export --question <q> --dir <d> | ask <question> [--normal <json>]   (state as JSON on stdin)
   engine install | reindex [--spoke s]
@@ -120,7 +120,7 @@ function cfgOrSetup() {
     }
     return cfg;
   } catch (e) {
-    if (/no Fewzhun config found/.test(e.message)) throw setup(`${e.message}. Create the first spoke with: fewzhun spoke create <name> --folders <folder> --init`);
+    if (/no Fewzhun config found/.test(e.message)) throw setup(`${e.message}. Start with: fewzhun setup --init --approvals '<json>' (who may approve, from the person's own answers), or fewzhun spoke create <name> --folders <folder> --init --approvals '<json>'`);
     throw setup(`the config does not load: ${e.message}`);
   }
 }
@@ -262,9 +262,25 @@ function cmdSpoke({ pos, flags }) {
     return { code: EXIT.ok, data: rows, text: rows.map((r) => `${r.spoke}: ${r.policy}, folders ${r.folders.map((x) => x || '(whole workspace)').join(', ')}${r.readers.length ? `, readers ${r.readers.join(', ')}` : ''}${r.outputs ? `, ${r.outputs} rule output(s)` : ''}${r.description ? ` (${r.description})` : ''}`).join('\n') || 'no spokes yet' };
   }
   if (!['create', 'set'].includes(sub) || !name) throw refuse('spoke list | create <name> --folders a,b | set <name> ...');
-  const found = findConfig({ env }) || (flags.init ? localConfigFor(process.cwd()) : null);
-  if (!found) throw setup('no Fewzhun config here: add --init to create .claude/revxl/fewzhun.json in this folder with this spoke');
+  const found = findConfig({ env });
+  const exists = !!found && fs.existsSync(found.file);
+  if (!exists && !flags.init) throw setup('no Fewzhun config here: add --init --approvals \'<json>\' to create .claude/revxl/fewzhun.json in this folder with this spoke');
   if (sub === 'create' && !flags.folders) throw refuse('a new spoke needs --folders (use . for the whole workspace)');
+  const hasApprovals = flags.approvals !== undefined && flags.approvals !== true;
+  if (exists && hasApprovals) return { code: EXIT.blocked, data: { ok: false, file: found.file }, text: `a config already exists (${found.file}), so --approvals writes nothing. Owner-only settings change only once the owner approves them (fewzhun config propose).` };
+  if (!exists) {
+    // A new install's first config names who may approve, the way setup --init writes it (0.2.3 A2.c): without
+    // an approver nobody could approve anything, and setup --init would then refuse because a config exists.
+    if (sub !== 'create') throw refuse(`no Fewzhun config here yet, so there is no spoke ${name} to change: spoke create ${name} --folders <folder> --init --approvals '<json>'`);
+    if (!hasApprovals) throw refuse(`a new install's first config needs who may approve, from the person's own answers: fewzhun setup --init --approvals '<json>' (the fewzhun-setup skill asks), then spoke create ${name} --folders <folder>; or add --approvals '<json>' here`);
+    const approvals = jsonValue(flags.approvals);
+    if (!approvals || typeof approvals !== 'object' || Array.isArray(approvals)) throw refuse('--approvals must be a JSON object: { "approvers": [...], "allow_any": false, "channels": [...] }');
+    try {
+      const r = initConfig(found || localConfigFor(process.cwd()), { approvals, spokes: { [name]: spokeFields(flags) } });
+      const sp = loadConfig({ env }).spokes[name];
+      return { code: EXIT.ok, data: { file: r.file, spoke: sp, created: true }, text: `spoke ${name} created in ${r.file} with the approval settings: ${sp.policy}, folders ${sp.folders.map((x) => x || '(whole workspace)').join(', ')}` };
+    } catch (e) { throw refuse(e.message); }
+  }
   try {
     const r = setSpoke(found, name, spokeFields(flags), { create: sub === 'create' });
     return { code: EXIT.ok, data: r, text: `spoke ${name} ${sub === 'create' ? 'created' : 'changed'} in ${r.file}: ${r.spoke.policy}, folders ${r.spoke.folders.map((x) => x || '(whole workspace)').join(', ')}` };
@@ -285,7 +301,7 @@ async function cmdConfig({ pos, flags }) {
   const [sub, key, raw, ...more] = pos;
   if (!['set', 'propose'].includes(sub) || !key || raw === undefined || more.length || Object.keys(flags).some((k) => k !== 'json')) throw refuse('config set|propose <key> <value> (one key; the value as JSON or plain text; null removes it)');
   const found = findConfig({ env });
-  if (!found || !fs.existsSync(found.file)) throw setup('no Fewzhun config here yet: fewzhun setup --init, or fewzhun spoke create <name> --folders <folder> --init');
+  if (!found || !fs.existsSync(found.file)) throw setup('no Fewzhun config here yet: fewzhun setup --init --approvals \'<json>\', or fewzhun spoke create <name> --folders <folder> --init --approvals \'<json>\'');
   const value = jsonValue(raw);
   if (sub === 'set') {
     try {
@@ -340,22 +356,35 @@ async function cmdDraft({ flags }) {
     const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === flags.spoke));
     const lines = split.asked.map((a) => `asked one by one: ${a.id} (${a.why})`);
     if (!split.build.length) return { code: EXIT.ok, data: { build: null, asked: split.asked }, text: [...lines, 'no drafts for a build approval'].join('\n') };
-    const plan = flags.plan || `initial build of spoke ${flags.spoke}: ${split.build.length} draft(s) on this one approval; ${split.asked.length} asked one by one`;
+    // Joe 12.09.26: no cap on notes per file, but the card warns above MAX_NOTES_PER_FILE from one file.
+    const plan = [flags.plan || `initial build of spoke ${flags.spoke}: ${split.build.length} draft(s) on this one approval; ${split.asked.length} asked one by one`, perFileWarning(split.build)].filter(Boolean).join(' ');
     const item = openBuild(cfg, { spoke: flags.spoke, plan, notes: split.build }, opts);
     const ask = await askOnce(cfg, item, `build: ${item.notes.length} draft(s)`);
     return { code: ask.blocked ? EXIT.blocked : EXIT.ok, data: { build: item, asked: split.asked }, text: [...lines, ...ask.lines].join('\n') };
   }
   if (flags.material) {
-    let material;
-    try { material = fs.readFileSync(flags.material, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.material} (${e.code || e.message})`); }
+    // A file, or a folder of them (its .md and .txt files, not its subfolders): one model call per file, up to
+    // draft.parallel (default 4) at once (0.2.3 A2.g). Estimate first; --yes to spend.
+    let files;
+    try {
+      files = fs.statSync(flags.material).isDirectory()
+        ? fs.readdirSync(flags.material, { withFileTypes: true }).filter((d) => d.isFile() && !d.name.startsWith('.') && /\.(md|txt)$/i.test(d.name)).map((d) => path.join(flags.material, d.name)).sort()
+        : [flags.material];
+    } catch (e) { throw refuse(`cannot read ${flags.material} (${e.code || e.message})`); }
+    if (!files.length) throw refuse(`${flags.material} holds no .md or .txt file`);
+    const items = files.map((f) => {
+      try { return { name: path.basename(f), text: fs.readFileSync(f, 'utf8'), source: `material:${slug(path.basename(f).replace(/\.[^.]+$/, ''), 40)}@${todayIn(cfg)}` }; } catch (e) { throw refuse(`cannot read ${f} (${e.code || e.message})`); }
+    });
     if (!flags.spoke) throw refuse('draft --material needs --spoke');
-    const est = materialEstimate(cfg, material);
-    const estText = `Drafting from ${path.basename(flags.material)} (${est.chars} characters) with the ${est.model} model costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
+    const est = materialEstimate(cfg, items.map((m) => m.text));
+    const at = Math.min(cfg.draft?.parallel ?? 4, items.length);
+    const what = items.length === 1 ? path.basename(files[0]) : `${items.length} files in ${path.basename(path.resolve(flags.material))} (one model call each, ${at} at a time)`;
+    const estText = `Drafting from ${what} (${est.chars} characters) with the ${est.model} model${est.effort ? ` at ${est.effort} effort` : ''} costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
     if (!flags.yes) return { code: EXIT.ok, data: { ok: true, estimate_only: true, estimate: est }, text: `${estText} Estimate only, add --yes once the owner agrees; nothing was run.` };
-    const source = `material:${slug(path.basename(flags.material).replace(/\.[^.]+$/, ''), 40)}@${todayIn(cfg)}`;
-    const r = await draftFromMaterial(cfg, material, { spoke: flags.spoke, source, yes: true, terms, ...opts });
-    if (r.refused) return { code: EXIT.blocked, data: r, text: `${estText}\n${r.refused}` };
-    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [estText, ...r.results.map(draftLine), ...(r.advice || []).map((a) => `advice: ${a}`)].join('\n') };
+    const r = await draftFromMaterials(cfg, items, { spoke: flags.spoke, yes: true, terms, ...opts });
+    const lines = [estText, ...r.failed.map((f) => `failed, nothing written from it: ${f.name}: ${f.error}`), ...r.results.map(draftLine),
+      ...(r.merged ? [`${r.merged} note(s) on a subject another note already had were merged into it`] : []), ...(r.advice || []).map((a) => `advice: ${a}`)];
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
   }
   const raw = flags.file ? (() => { try { return fs.readFileSync(flags.file, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.file} (${e.code || e.message})`); } })() : readStdin();
   const { fm, body, hasFrontmatter } = parseNote(raw);
@@ -638,8 +667,10 @@ async function cmdLabel({ pos, flags }) {
   }
   if (sub === 'terms') {
     termsOf(cfg); // a broken vocabulary file stops here (exit 3)
-    const r = saveTerms(cfg, spoke, { vocabulary: readTerms(termsPath(cfg)), file: termsPath(cfg), apply: !!flags.apply, ...opts });
-    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [...r.added.map((t) => `${flags.apply ? 'added' : 'would add'}: ${t.id} "${t.term}"${t.aliases.length ? ` (also: ${t.aliases.join(', ')})` : ''}`), r.text].join('\n') };
+    // A merge happens only where the owner named it (--merge "<second term>", comma-separated): never from the model's suggestion alone.
+    const r = saveTerms(cfg, spoke, { vocabulary: readTerms(termsPath(cfg)), file: termsPath(cfg), apply: !!flags.apply, merge: list(flags.merge), ...opts });
+    const asks = (r.questions || []).map((m) => `merge question: "${m.b}" into "${m.a}" (${m.relation.replace(/_/g, ' ')}; suggestion: ${m.recommended?.answer === 'merge' ? 'merge' : 'keep separate'}).${['same_as', 'alias_of', 'spelling'].includes(m.relation) ? ` Only on the owner's yes: label terms --spoke ${spoke} --merge "${m.b}"` : ''}`);
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [...r.added.map((t) => `${flags.apply ? 'added' : 'would add'}: ${t.id} "${t.term}"${t.aliases.length ? ` (also: ${t.aliases.join(', ')})` : ''}`), ...asks, r.text].join('\n') };
   }
   if (sub === 'candidates') { const r = stageCandidates(cfg, spoke, { vocabulary: termsOf(cfg), ...opts }); return { code: EXIT.ok, data: r, text: r.text }; }
   if (sub === 'apply') {
@@ -795,13 +826,14 @@ function graphLocal(sub, { pos, flags }) {
   if (!claude) throw setup('the graph can\'t be made on this computer yet: it makes its model calls through Claude Code\'s command line (claude), and none was found (not on PATH, and this is not a Claude Code session with CLAUDE_CODE_EXECPATH). Everything else works; search does not need the graph');
   let mirror;
   try { mirror = syncMirror(cfg, spoke, opts); } catch (e) { throw setup(e.message); }
-  const est = graphEstimate(mirror.dir);
+  const gm = stepModel(cfg, 'graph'); // graph.model / graph.effort, owner settings (default sonnet, high)
+  const est = graphEstimate(mirror.dir, priceOf(gm.model));
   if (!est.notes) return { code: EXIT.ok, data: { ok: true, spoke, notes: 0 }, text: `${spoke} has no shown notes yet, so there is nothing to graph.` };
   const usd = Math.max(0.01, Math.round(est.plain_usd * CALIBRATION * 100) / 100);
   const first = fs.existsSync(graphifyPaths(graphifyHome(opts)).graphify) ? '' : ' First it installs graphify, once, in Fewzhun\'s folder on this computer.';
   const time = est.minutes < 90 ? `${est.minutes} minutes` : `${(est.minutes / 60).toFixed(1)} hours`;
   const big = est.calls > BIG_BUILD_CALLS ? ` This is a big build: it uses a meaningful share of the Claude plan's usage window and runs for hours in the background, so the owner may prefer to build it later or overnight.` : '';
-  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the ${cfg.graph?.model || 'haiku'} model${cfg.graph?.effort ? ` at ${cfg.graph.effort} effort` : ''} on this computer's Claude login: about $${usd.toFixed(2)}${cfg.graph?.model && cfg.graph.model !== 'haiku' ? ' at Haiku prices (this model costs more)' : ''} (padded ${CALIBRATION}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
+  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the ${gm.model} model${gm.effort ? ` at ${gm.effort} effort` : ''} on this computer's Claude login: about $${usd.toFixed(2)} at ${gm.model}'s list price (padded ${CALIBRATION}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
   if (!flags.yes) return { code: EXIT.blocked, data: { ok: false, estimate_only: true, estimate: { ...est, usd } }, text: `${estText}\nNothing was run: add --yes once the owner agrees.` };
   const fake = env.FEWZHUN_GRAPHIFY; // test seam: a stand-in graphify, so nothing is installed
   const g = fake ? activeGraphify(version, opts) : install(); // a newer graphify that passed graph update's test, else the pin
@@ -826,7 +858,7 @@ function graphLocal(sub, { pos, flags }) {
     root: wd, timezone: 'UTC', spokes: { [spoke]: {} },
     graph: { enabled: true, backend: 'claude-cli', min_nodes: 1, graphify, spokes_dir: path.dirname(mirror.dir), work_root: path.dirname(job), shim_dir: g.shim,
       stuck_minutes: cfg.graph?.stuck_minutes, stuck_retries: cfg.graph_stuck_retries }, // unset: the job's defaults (20, 2); 20 outlasts one model call's cap (claude.max_run_minutes, 15)
-    claude: { local: true, bin: claude, model: cfg.graph?.model || 'haiku', ...(cfg.graph?.effort ? { effort: cfg.graph.effort } : {}), env: vars, retries: 1, retry_minutes: 0 },
+    claude: { local: true, bin: claude, model: gm.model, ...(gm.effort ? { effort: gm.effort } : {}), env: vars, retries: 1, retry_minutes: 0 },
   }, null, 2)}\n`, { mode: 0o600 });
   const statusFile = path.join(wd, 'status', 'graph.json');
   fs.rmSync(statusFile, { force: true });

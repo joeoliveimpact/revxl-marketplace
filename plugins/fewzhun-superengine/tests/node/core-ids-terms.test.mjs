@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { slug, uniqueId, idFromTitle, isValidId, renameNote, ID_MAX } from '../../core/ids.mjs';
-import { readTerms, writeTerms, termProblems, termsIn, canonicalTags, labelLine, tagsFor } from '../../core/terms.mjs';
+import { readTerms, writeTerms, termProblems, termsIn, canonicalTags, labelLine, tagsFor, MAX_TAGS } from '../../core/terms.mjs';
 import { parseNote } from '../../core/notes.mjs';
 
 test('slug: ASCII, lowercase, hyphens, at most 60, never empty', () => {
@@ -134,4 +134,16 @@ test('tagsFor: existing tags canonicalized + whole-token terms from title and bo
   // the title and body never run together into one token
   assert.deepEqual(tagsFor({ fm: { title: 'brake' }, body: 'tire' }, terms), ['brake', 'tire']);
   assert.deepEqual(tagsFor({ fm: { title: 'bra' }, body: 'ke' }, terms), []);
+});
+
+test('tagsFor cap (0.2.3 A2.b): a note matching 20 terms gets at most 8 tags, existing tags first, then the terms found most often', () => {
+  const terms = Array.from({ length: 20 }, (_, i) => ({ id: `t${i}`, term: `word${i}` }));
+  const body = terms.map((t) => t.term).join(' ') + ' word19 word19 word19 word18 word18 word17';
+  const tags = tagsFor({ fm: { title: '', tags: ['t3'] }, body }, terms);
+  assert.equal(MAX_TAGS, 8);
+  assert.deepEqual(tags, ['t3', 't19', 't18', 't17', 't0', 't1', 't2', 't4'], 'existing t3 first; t19 (4x), t18 (3x), t17 (2x); then vocabulary order');
+  // twin: under the cap nothing is cut; a person's own tags past the cap are kept, and none is added
+  assert.deepEqual(tagsFor({ fm: {}, body: 'word1 word2' }, terms), ['t1', 't2']);
+  const many = terms.slice(0, 10).map((t) => t.id);
+  assert.deepEqual(tagsFor({ fm: { tags: many }, body }, terms), many);
 });

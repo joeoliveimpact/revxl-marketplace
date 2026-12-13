@@ -373,6 +373,16 @@ SHIM_SYSTEM = ("You are a JSON extraction function. You have no tools. The user 
 SHIM_HELP = "Usage: claude [options] [prompt]\n  -p, --print   print response and exit\n"
 
 
+def for_graph(cfg):
+    """graph.model / graph.effort (owner settings), when set, replace claude.model / claude.effort for graphify's
+    calls; unset, the graph runs on claude's (a server's harvest model). A local build writes claude.model itself."""
+    g = cfg.get("graph") or {}
+    for k in ("model", "effort"):
+        if g.get(k):
+            cfg["claude"][k] = g[k]
+    return cfg
+
+
 def shim(args):
     """graphify's claude-cli backend runs `claude -p --output-format json ...` from PATH. graph_job puts this
     first on PATH. Its arguments are ignored (whitelist: our fixed no-tools command), the guard runs before
@@ -387,7 +397,7 @@ def shim(args):
     text = sys.stdin.read()
     calls = os.environ.get("FEWZHUN_BOX_CALLS")
     try:
-        cfg = boxlib.load_config()
+        cfg = for_graph(boxlib.load_config())
         why = preflight(cfg)
         if why:
             raise GuardRefused("login guard: " + "; ".join(why), permanent=False)

@@ -64,7 +64,7 @@ Match the route to the material:
   `<fz> draft --spoke <name> --type <type> --title "<title>" [--supersedes <id>]` with the body on stdin (a quoted heredoc). Types: `rule` (must / never), `tip` (optional advice), `fact`, `process` (steps), plus the install's others.
 - **Files, transcripts, long text, their own notes:** one material file per source. Long chat text: save it with the Write tool to `.fewzhun-superengine/material/<short-name>.txt` (a dot folder, never read as a note). Then the estimate, which runs nothing:
   `<fz> draft --material "<file>" --spoke <name>`
-  Read the price line to the client (it says `Estimate only`); on a yes, the same line with `--yes`. It asks a small model for notes and checks each one.
+  Read the price line to the client (it says `Estimate only`); on a yes, the same line with `--yes`. It asks a model for notes, one per subject, and checks each one.
 - **Links:** read the page with the web fetch tool when this session has one, save its text as a material file, then as above. Wanting more than the client's own material is research: offer the client's own research skills if this session lists any, and bring their findings back as material. This skill pays for no research.
 - `draft --material` fails because `claude` is not found: write the drafts yourself as in the first route.
 
@@ -82,7 +82,7 @@ Tags tie notes to the install's word list (vocabulary), so search finds them by 
 
 1. `<fz> label inventory --spoke <name>`: free; it prints what it would read and the estimate. Tell the client the price.
 2. On a yes: `<fz> label run --spoke <name> --yes`. It never pays twice for a file it already read.
-3. New words: `<fz> label terms --spoke <name>` lists the words it found in two or more notes (`would add: ...`). Ask "Add these words to the word list?"; on a yes, the same with `--apply`. Tags come only from the word list.
+3. New words: `<fz> label terms --spoke <name>` lists the words it found in three or more notes (`would add: ...`). Ask "Add these words to the word list?"; on a yes, the same with `--apply`. Tags come only from the word list.
 4. `<fz> label apply --spoke <name>`: writes a proposal, changes no note. Summarize it (how many notes get tags, `[term-id]` labels at line starts, and `[[links]]`).
 5. On the owner's yes: `<fz> label apply --batch "<file it named>" --apply`. Tell the client the undo exists: `<fz> label undo "<snapshot>"` puts every file back.
 

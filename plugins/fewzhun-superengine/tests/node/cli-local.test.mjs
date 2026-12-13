@@ -49,9 +49,12 @@ before(async () => {
 let input = ''; for await (const c of process.stdin) input += c;
 fs.appendFileSync(new URL('./calls.log', import.meta.url), (input.includes('=== MATERIAL ===') ? 'material' : 'label') + '\\n');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-out({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: 'claude-haiku-test', apiKeySource: 'none' });
+const asked = process.argv[process.argv.indexOf('--model') + 1];
+fs.appendFileSync(new URL('./models.log', import.meta.url), asked + '\\n');
+out({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: \`claude-\${asked}-test\`, apiKeySource: 'none' });
+const failing = input.includes('MAKE-IT-FAIL');
 const result = input.includes('=== MATERIAL ===') ? JSON.stringify({ notes: [{ title: 'Rotor runout', type: 'tip', body: 'Check rotor runout with a dial gauge before new pads.', tags: ['brakes'] }] }) : '{"terms":[]}';
-out({ type: 'result', is_error: false, result, total_cost_usd: 0.001, modelUsage: { 'claude-haiku-test': {} } });
+out({ type: 'result', is_error: failing, result: failing ? 'rate limited' : result, total_cost_usd: 0.001, modelUsage: { [\`claude-\${asked}-test\`]: {} } });
 `);
   // fake Jev endpoint (the JEV_API_BASE proxy route)
   jevSrv = http.createServer((req, res) => {
@@ -72,13 +75,22 @@ after(async () => {
   for (const d of [ws, data, home]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-test('cli local: needs setup (3) without a config; spoke create --init, set, list; refused input (2)', async () => {
+test('cli local: needs setup (3) without a config; spoke create --init needs --approvals (0.2.3 A2.c), set, list; refused input (2)', async () => {
   assert.equal((await fz(['check'])).code, 3);
   assert.equal((await fz(['search', 'zebra'])).code, 3);
   assert.equal((await fz(['nope'])).code, 2);
+  // without who may approve, a first config is refused and points to setup --init; nothing is written
   let r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--description', 'Practical repair tips.', '--init']);
+  assert.equal(r.code, 2);
+  assert.match(r.err + r.out, /needs who may approve.*setup --init --approvals/);
+  assert.ok(!fs.existsSync(path.join(ws, '.claude', 'revxl', 'fewzhun.json')), 'no config without an approver');
+  r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--description', 'Practical repair tips.', '--init', '--approvals', JSON.stringify({ approvers: [{ channel: 'chat', id: USER, name: 'Owner' }] })]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /spoke tips created in .*fewzhun\.json: curated, folders 70-Tips/);
+  assert.match(r.out, /spoke tips created in .*fewzhun\.json with the approval settings: curated, folders 70-Tips/);
+  assert.match(JSON.parse(read('.claude/revxl/fewzhun.json')).install_id, /^[0-9a-f]{16}$/, 'written through initConfig: an install_id');
+  r = await fz(['spoke', 'create', 'other', '--folders', 'x', '--init', '--approvals', '{"allow_any":true}']);
+  assert.equal(r.code, 1, 'a config exists: --approvals writes nothing');
+  assert.equal(JSON.parse(read('.claude/revxl/fewzhun.json')).approvals.allow_any, undefined);
   r = await fz(['spoke', 'create', 'rules', '--folders', '10-Rules']);
   assert.equal(r.code, 0, r.err);
   // approvers, the bridge channel and a rule output, written the way an owner would
@@ -124,8 +136,25 @@ test('cli local: draft (written, blocked, refused, dry run), draft --check, draf
   r = await fz(['draft', '--material', 'material/call.txt', '--spoke', 'tips', '--yes']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.deepEqual(claudeLog(), ['material']);
+  assert.deepEqual(fs.readFileSync(path.join(home, 'models.log'), 'utf8').split('\n').filter(Boolean), ['sonnet'], 'draft --material runs on draft.model, default sonnet (0.2.3 A2.f)');
   const runout = parseNote(read('70-Tips/rotor-runout.md')).fm;
   assert.deepEqual([runout.status, runout.sources[0].startsWith('material:call@')], ['draft', true]);
+  // A2.g: a folder: estimate first (one call per file), then the calls several at once; same-subject notes merge;
+  // a failed call is reported and nothing from it is written (exit 1)
+  put('material/batch/a.md', 'Shop note one.\n'); put('material/batch/b.txt', 'Shop note two.\n'); put('material/batch/c.md', 'MAKE-IT-FAIL\n'); put('material/batch/skip.pdf', 'x');
+  r = await fz(['draft', '--material', 'material/batch', '--spoke', 'tips']);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /^Drafting from 3 files in batch \(one model call each, 3 at a time\) \(\d+ characters\) with the sonnet model costs about \$[\d.]+ \(padded 2\.7x\)\. Estimate only/);
+  assert.deepEqual(claudeLog(), ['material'], 'no model call without --yes');
+  r = await fz(['draft', '--material', 'material/batch', '--spoke', 'tips', '--yes']);
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(claudeLog(), ['material', 'material', 'material', 'material']);
+  assert.match(r.out, /^failed, nothing written from it: c\.md: the model call failed \(model run failed \(exit 0\): rate limited\)$/m);
+  assert.match(r.out, /^draft written: rotor-runout-2 -> 70-Tips\/rotor-runout-2\.md/m);
+  assert.match(r.out, /^1 note\(s\) on a subject another note already had were merged into it$/m);
+  assert.deepEqual(parseNote(read('70-Tips/rotor-runout-2.md')).fm.sources.map((x) => x.split('@')[0]), ['material:a', 'material:b']);
+  assert.equal((await fz(['draft', '--material', 'material/nothing-here', '--spoke', 'tips'])).code, 2);
+  fs.rmSync(path.join(ws, '70-Tips', 'rotor-runout-2.md')); // the later tests count the drafts above
 });
 
 test('cli local: approvals pending, send (chat, pane, telegram bridge), decide (pane key on stdin), pull (bridge taps), legacy', async () => {
@@ -368,6 +397,30 @@ test('cli local: setup --init once (with an install_id); config set changes safe
     assert.equal(r.code, 1);
     assert.match(r.out, /^not in force: by-hand \(tips, 70-Tips\/by-hand\.md\): active but never approved - not in force$/m);
     assert.ok(!fs.readFileSync(path.join(dir, 'rules.md'), 'utf8').includes('Set active by hand'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
+
+test('cli local: a fresh spoke create --init --approvals install can approve an owner-only setting (0.2.3 A2.c)', async () => {
+  const dir = tmp('fz-cli-fresh-');
+  const run = (args) => new Promise((resolve) => {
+    const c = execFile(process.execPath, [CLI, ...args], { cwd: dir, env: { ...env, CLAUDECODE: '1' }, encoding: 'utf8', timeout: 60000, windowsHide: true }, (e, out, err) => {
+      let json = null;
+      try { json = JSON.parse(out); } catch { /* text */ }
+      resolve({ code: e ? (typeof e.code === 'number' ? e.code : 99) : 0, out, err, json });
+    });
+    c.stdin.end('');
+  });
+  const file = path.join(dir, '.claude', 'revxl', 'fewzhun.json');
+  try {
+    let r = await run(['spoke', 'create', 'tips', '--folders', '70-Tips', '--init', '--approvals', JSON.stringify({ approvers: [{ channel: 'chat', id: USER, name: 'Sam' }] })]);
+    assert.equal(r.code, 0, r.err);
+    r = await run(['config', 'propose', 'approvals.allow_any', 'false', '--json']);
+    assert.equal(r.code, 0, `${r.out}${r.err}`);
+    const q = r.json.ask.questions[0].question;
+    const out = execFileSync(process.execPath, [path.join(PLUGIN, 'hooks', 'approval-answer.mjs')], { cwd: dir, encoding: 'utf8', env: { ...env, CLAUDECODE: '1' },
+      input: JSON.stringify({ session_id: 's', cwd: dir, hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: r.json.ask, tool_response: { answers: { [q]: 'Approve' } } }) });
+    assert.match(out, /Fewzhun recorded: approve cfg-/, 'the named approver\'s answer counts');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).approvals.allow_any, false, 'the owner-only setting was applied');
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 

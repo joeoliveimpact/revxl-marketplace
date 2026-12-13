@@ -155,9 +155,10 @@ function probe(o, side) {
     }
     const job = path.join(tmp, 'job.json');
     const base = o.jobBase || {};
+    // model/effort null: the test runs on claude.model (priced as haiku), never a server's graph.model (claude_guard.py for_graph).
     fs.writeFileSync(job, `${JSON.stringify({
       ...base, root: path.join(tmp, 'root'), spokes: { [PROBE_SPOKE]: {} },
-      graph: { ...(base.graph || {}), enabled: true, backend: 'claude-cli', min_nodes: 1, graphify, spokes_dir: o.fixtures || FIXTURES, work_root: path.join(tmp, 'work'), shim_dir: shimDir },
+      graph: { ...(base.graph || {}), model: null, effort: null, enabled: true, backend: 'claude-cli', min_nodes: 1, graphify, spokes_dir: o.fixtures || FIXTURES, work_root: path.join(tmp, 'work'), shim_dir: shimDir },
     }, null, 2)}\n`, { mode: 0o600 });
     const env = o.env || process.env;
     const childEnv = { PATH: env.PATH || '/usr/bin:/bin', HOME: env.HOME || os.homedir(), LANG: 'C.UTF-8', PYTHONIOENCODING: 'utf-8' };
