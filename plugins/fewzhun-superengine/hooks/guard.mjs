@@ -253,7 +253,9 @@ export function expandHome(cmd, home) {
   return out;
 }
 // Normalised absolute path; x:/... also gets its Git Bash /x/... and WSL /mnt/x/... forms.
-const npath = (p) => lower(String(p).replace(/\\/g, '/')).replace(/\/+$/, '');
+// Repeated separators fold to one (a//b is a/b on every OS; Windows folds a\\b itself, Linux does not: CI 12.13.26),
+// keeping a leading // (a Windows network path).
+const npath = (p) => lower(String(p).replace(/\\/g, '/')).replace(/(?<!^)\/{2,}/g, '/').replace(/\/+$/, '');
 const forms = (p) => { const n = npath(p); const m = /^([a-z]):\/(.*)$/.exec(n); return m ? [n, `/${m[1]}/${m[2]}`, `/mnt/${m[1]}/${m[2]}`] : [n]; };
 const tail = (p, n) => npath(p).split('/').filter(Boolean).slice(-n).join('/');
 const base = (p) => lower(String(p).replace(/\\/g, '/').split('/').pop());
@@ -1153,7 +1155,10 @@ function gitRevertWhy(seg, ctx) {
   if (!['stash', 'clean', 'reset', 'checkout', 'restore', 'rm', 'mv'].includes(sub)) return null;
   // What git says of the config(s): '' tracked and clean, 'M' changed, '??' untracked, '!!' ignored; null: not a repo.
   const gd = gitCwd(seg, ctx.cwd) || ctx.cwd;
-  const r = spawnSync('git', ['-C', gd, 'status', '--porcelain', '--ignored', '--', ...near], { encoding: 'utf8', timeout: 3000, windowsHide: true });
+  // git gets the configs' real spelling: near is lowercased for matching, and on a case-sensitive disk a lowercased path
+  // names no file, so git would report nothing and a roll-back would pass (CI on Linux, 12.13.26).
+  const asked = (ctx.cfgFiles || []).map((f) => realish(f)).filter((f) => near.includes(npath(f)));
+  const r = spawnSync('git', ['-C', gd, 'status', '--porcelain', '--ignored', '--', ...(asked.length ? asked : near)], { encoding: 'utf8', timeout: 3000, windowsHide: true });
   if (r.status !== 0) return null;
   const st = r.stdout.split('\n').filter(Boolean).map((l) => l.slice(0, 2));
   const changed = st.some((x) => /[MADRC]/.test(x)); const untracked = st.includes('??'); const ignored = st.includes('!!');
@@ -1491,7 +1496,10 @@ function shortHit(text, ctx) {
   const t = variants(text)[0];
   for (const d of ctx.dirs) {
     const s = ctx.short(d);
-    if (s && (t.includes(npath(s)) || t.includes(tail(s, 2)))) return tail(s, 2);
+    // A drive with 8.3 names off gives the long path back: it has no short form to hide behind, and its tail would match
+    // the skills' own CLI path (Windows CI on D:, 12.13.26). The normal path checks cover it.
+    if (!s || !/~\d/.test(s)) continue;
+    if (t.includes(npath(s)) || t.includes(tail(s, 2))) return tail(s, 2);
   }
   return null;
 }

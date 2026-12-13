@@ -188,6 +188,15 @@ test('round 2, EGM M4: a local config that is there but cannot be loaded makes t
   } finally { s.done(); }
 });
 
+test('a drive with 8.3 short names off (Windows CI on D:) does not turn the skills\' own CLI into a protected-path hit', () => {
+  const s = install();
+  try {
+    const off = { platform: 'win32', short: (p) => p }; // no short form: the long path comes back
+    const cmd = `timeout 120 ${fz} draft --material "C:/Users/RUNNER~1/AppData/Local/Temp/notes" --spoke tips`;
+    assert.equal(guardCheck({ tool_name: 'Bash', tool_input: { command: cmd }, cwd: s.ws }, { env: s.env, serverFiles: [], ...off }), null);
+  } finally { s.done(); }
+});
+
 test('round 2, premortem F6 and EGM S-G3/S-G7: the skills\' CLI in every plain form, scripts that call the installed CLI, Claude Code\'s heredoc commit form and a Python heredoc editing a README pass in standard', () => {
   const s = install();
   try {

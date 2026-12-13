@@ -32,7 +32,7 @@ before(async () => {
   note(box.root, 'guidance', 'Guidance/refunds.md', { status: 'active', title: 'Refunds' }, 'refund within thirty days');
   note(box.root, 'log', 'Calls/x.md', { status: 'active' }, 'refund call');
   fs.mkdirSync(path.join(box.root, 'graphs', 'guidance'), { recursive: true });
-  fs.writeFileSync(path.join(box.root, 'graphs', 'guidance', 'graph.json'), '{}');
+  fs.writeFileSync(path.join(box.root, 'graphs', 'guidance', 'graph.json'), '{"nodes":[]}'); // 0.2.3: the server serves only a real graph (nodes)
   fs.writeFileSync(path.join(box.tmp, 'fake-graphify.mjs'), "console.log('graphify ' + JSON.stringify(process.argv.slice(2)));\n");
   srv = await startServer(box);
 });
@@ -167,7 +167,7 @@ test('installed CLI uses its public graphify and own token without reading priva
         FEWZHUN_BOX_URL: srv.base, FEWZHUN_BOX_TOKEN_FILE: token } });
     assert.equal(r.status, 0, r.stderr || String(r.error));
     assert.ok(!r.stdout.includes(tokenOf(box, 'bot')), 'token stays private');
-    if (args[0] === 'graph') assert.match(r.stdout, /public graphify: \{\}/);
+    if (args[0] === 'graph') assert.match(r.stdout, /public graphify: \{"directed":false,/);
     assert.match(r.stdout, /Brain: /);
   }
 });
