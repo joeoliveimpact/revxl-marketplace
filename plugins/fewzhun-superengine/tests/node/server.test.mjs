@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { makeBox, addToken, tokenOf, note, startServer, get, cleanup, day, PLUGIN } from './helpers.mjs';
 import { normalize } from '../../core/notes.mjs';
 import { pageCache, pageKey } from '../../server/page-cache.mjs';
+import { noteSha } from '../../core/approvals.mjs';
 
 let box; let srv; let BOT; let WORKERS; let ADMIN;
 const F = { log: 'Calls', guidance: 'Guidance', ops: 'Ops' }; // makeBox's spoke folders
@@ -96,6 +97,16 @@ test('several q= (a question and its rephrasings) are searched together; more th
   assert.ok(r.json.results.length > 0);
   assert.equal((await get(srv.base, `/search?${'q=a&'.repeat(6)}spokes=guidance`, BOT)).status, 400);
   assert.equal((await get(srv.base, '/search?q=zebra&q=-x', BOT)).status, 400);
+});
+
+test('0.2.3 F5: up to 5 q values are still accepted, but only the first 3 distinct ones are searched (core MAX_QUERIES)', async () => {
+  // crashme stops the fake engine's worker: searched, the spoke would fail (502); 4th and 5th, it never runs.
+  const r = await get(srv.base, '/search?q=zebra&q=zebra&q=crossing&q=notes&q=crashme&spokes=guidance', BOT);
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.failed, undefined, r.text);
+  assert.ok(r.json.results.length > 0);
+  const t = await get(srv.base, '/search?q=zebra&q=crossing&q=crashme&spokes=guidance', BOT);
+  assert.equal(t.status, 502, 'the should-fail twin: a third q is searched');
 });
 
 test('tags= keeps the notes holding every listed term id; a tag that is not a term id is refused (400)', async () => {
@@ -392,6 +403,37 @@ test('0.2.3 task 5: the graph page is cached: a repeat is a hit; a note edit, a 
     assert.equal((await page('admin')).cache, 'miss', 'another reader (another spoke list) never gets bot\'s page');
     assert.equal((await page('admin')).cache, 'hit');
     assert.equal((await page()).cache, 'hit', 'bot\'s own page is still cached');
+  } finally { await s.stop(); cleanup(b); }
+});
+
+test('0.2.3 M8: a note an import leaves out, and a vouched note that is then rejected, are never served from the cache', async () => {
+  const b = cacheBox();
+  note(b.root, 'guidance', 'Guidance/v.md', { id: 'v', title: 'Note v', status: 'active', vouched_by: 'Sam' }); // not in the graph: page only
+  const sha = noteSha(fs.readFileSync(path.join(b.root, 'vault', 'Guidance', 'v.md'), 'utf8'));
+  const row = (decision) => `${JSON.stringify({ v: 1, id: 'v', sha, spoke: 'guidance', decision, channel: 'import:vouched', approver_id: 'import:vouched', approver_name: 'Sam', at: new Date().toISOString() })}\n`;
+  const log = path.join(b.root, 'approvals', 'approvals.jsonl');
+  fs.mkdirSync(path.dirname(log), { recursive: true });
+  fs.writeFileSync(log, row('approve'));
+  const s = await startServer(b);
+  const ids = async (file) => {
+    const r = await get(s.base, `/graph/guidance/${file}`, tokenOf(b, 'bot'));
+    assert.equal(r.status, 200);
+    const list = file === 'graph.json' ? JSON.parse(r.text).nodes.map((n) => n.id)
+      : JSON.parse(/<script id="fz-data" type="application\/json">([\s\S]*?)<\/script>/.exec(r.text)[1]).notes.map((n) => n.id);
+    return { cache: r.headers.get('x-fewzhun-cache'), ids: list.sort() };
+  };
+  try {
+    for (const f of ['graph.html', 'graph.json']) {
+      assert.deepEqual((await ids(f)).ids, f === 'graph.json' ? ['a', 'b'] : ['a', 'b', 'v'], `${f}: the approved vouched note shows`);
+      assert.equal((await ids(f)).cache, 'hit');
+    }
+    fs.appendFileSync(log, row('reject'));
+    assert.deepEqual(await ids('graph.html'), { cache: 'miss', ids: ['a', 'b'] }, 'a reject on the vouched note');
+    assert.equal((await ids('graph.html')).cache, 'hit');
+    fs.mkdirSync(path.join(b.root, 'import-out'), { recursive: true });
+    fs.writeFileSync(path.join(b.root, 'import-out', 'guidance.json'), JSON.stringify({ out: { 'Guidance/b.md': 'left out by the import' } }));
+    assert.deepEqual(await ids('graph.html'), { cache: 'miss', ids: ['a'] }, 'a note the import left out');
+    assert.deepEqual(await ids('graph.json'), { cache: 'miss', ids: ['a'] }, 'graph.json too');
   } finally { await s.stop(); cleanup(b); }
 });
 

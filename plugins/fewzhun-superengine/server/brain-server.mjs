@@ -18,7 +18,7 @@ import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../core/config.mjs';
-import { createSearch } from '../core/search.mjs';
+import { MAX_QUERIES, createSearch } from '../core/search.mjs';
 import { VENDOR, graphPage, shownGraph } from '../viewer/view.mjs';
 import { pageCache, pageKey } from './page-cache.mjs';
 import { DB_FILE, engineEnv } from '../core/engine.mjs';
@@ -328,7 +328,10 @@ async function handle(req, res) {
       log({ ip, who: who.name, ep, q, spokes: want, status: 403 });
       return send(403, { error: `spoke not allowed for this token: ${denied || '(none allowed)'}`, spokes: allowed });
     }
-    const r = await SEARCH.search(qs.length > 1 ? qs : q, { spokes: use, reader: who.name, limit, tags });
+    // Up to 5 q values are still accepted (the 0.2.2 API), but only the first MAX_QUERIES distinct ones (3) are
+    // searched: each is its own engine call, and core search refuses more.
+    const asked = [...new Set(qs)].slice(0, MAX_QUERIES);
+    const r = await SEARCH.search(asked.length > 1 ? asked : q, { spokes: use, reader: who.name, limit, tags });
     if (!r.hits) {
       log({ ip, who: who.name, ep, q, spokes: want, status: r.code === 'bad_query' ? 400 : 403 });
       return r.code === 'bad_query' ? send(400, { error: r.error }) : send(403, { error: r.error, spokes: allowed });
