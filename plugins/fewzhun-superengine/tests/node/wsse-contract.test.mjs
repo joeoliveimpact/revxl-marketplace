@@ -12,7 +12,8 @@ import { FAKE_ENGINE, PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { engineDir, workDir } from '../../core/engine.mjs';
 import { ownerItems, pending } from '../../core/approvals.mjs';
-import { SAME_LESSON, fence, harvestLocal, statusFile } from '../../core/harvest.mjs';
+import { SAME_LESSON, fence, harvestLocal, itemKey, statusFile } from '../../core/harvest.mjs';
+import { writeDraft } from '../../core/draft.mjs';
 import { parseNote } from '../../core/notes.mjs';
 import { guardCheck } from '../../hooks/guard.mjs';
 import * as pane from '../../adapters/pane.mjs';
@@ -292,6 +293,20 @@ test('harvest: newest sessions first (Joe 12.13.26): the per-run cap takes the m
     assert.ok(r.ok && r.created === 1 && r.left > 0, JSON.stringify(r));
     assert.match(r.drafts[0], /newest/i, 'the one draft comes from the newest summary');
   } finally { w.done(); }
+  // A draft a crashed run already wrote (no ledger, no card) rejoins the run even outside the newest-first window.
+  const v = harvestWs();
+  try {
+    const cfg = { ...v.cfg(), harvest: { spoke: 'tips', max_items: 1 } };
+    const text = 'Keep the harvest local; run `fewzhun check` with $HOME set, a=b, REVXL.';
+    const key = itemKey({ id8: A.slice(0, 8), date: '2026-12-01' }, text);
+    const pre = await writeDraft(cfg, { title: 'Keep the harvest local', body: text, type: 'decision', spoke: 'tips', source: 'wsse:aaaaaaaa@2026-12-01', fields: { harvest_key: key } }, { env: v.env });
+    assert.ok(pre.ok && pre.written, JSON.stringify(pre));
+    v.put(`sessions/2026-12-05-${D.slice(0, 8)}.md`, summary(D, D, { Decisions: ['- The newest lesson of all. [lasting]'] }));
+    const r = await harvestLocal(cfg, { scorer: fakeScorer(), env: v.env });
+    assert.ok(r.ok && r.build, JSON.stringify(r));
+    assert.ok(ownerItems(cfg, { env: v.env }).find((x) => x.id === r.build).notes.some((n) => n.id === pre.id), 'the crashed run\'s draft is on the card');
+    assert.ok(!r.drafts.includes(pre.id), 'and it is not written again');
+  } finally { v.done(); }
 });
 
 test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s scorer (fake engine), reads the summaries itself; a second run sends nothing', () => {

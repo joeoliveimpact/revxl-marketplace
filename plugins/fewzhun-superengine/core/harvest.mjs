@@ -192,6 +192,9 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, opts)) {
       try { const fm = parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm; if (fm.harvest_key) written.set(String(fm.harvest_key), String(fm.id)); } catch { /* vanished */ }
     }
+    // Those drafts rejoin the run even when newer summaries pushed them out of the newest-first window (review 12.13.26).
+    for (const f of fresh.slice(cap)) if (written.has(f.key)) { batch.push(f); res.left--; }
+    batch.sort((a, b) => a.date.localeCompare(b.date));
     // The gate, for the items without a hand mark: every new lesson is indexed first, so two summaries in one run match too.
     const gated = batch.filter((it) => !it.rule && !it.lasting);
     const floor = SAME_LESSON;

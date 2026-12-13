@@ -227,6 +227,8 @@ ok(rc == 0 and "--json-schema" not in out, "shim: --help hides --json-schema (st
 mode("graph")
 rc, out = shim(["-p", "--output-format", "json"], "NOTE-TITLE: n1")
 ok(rc == 0 and json.loads(json.loads(out)["result"])["nodes"][0]["id"] == "n1", "shim: returns the result envelope")
+asked = json.load(open(os.path.join(T, "argv.json")))
+ok(asked[asked.index("--model") + 1] == "sonnet" and asked[asked.index("--effort") + 1] == "high", "shim: an unset graph.model asks for Sonnet at high effort")
 login(expires_in_s=900)
 rc, out = shim(["-p", "--output-format", "json"])
 ok(rc == 1 and json.loads(out)["is_error"] and "login guard" in json.loads(out)["result"],
