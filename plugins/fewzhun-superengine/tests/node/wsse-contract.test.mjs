@@ -12,7 +12,7 @@ import { FAKE_ENGINE, PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { engineDir, workDir } from '../../core/engine.mjs';
 import { ownerItems, pending } from '../../core/approvals.mjs';
-import { harvestLocal, statusFile } from '../../core/harvest.mjs';
+import { SAME_LESSON, fence, harvestLocal, statusFile } from '../../core/harvest.mjs';
 import { parseNote } from '../../core/notes.mjs';
 import { guardCheck } from '../../hooks/guard.mjs';
 import * as pane from '../../adapters/pane.mjs';
@@ -252,6 +252,36 @@ test('WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun
     const r2 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: yes, env: w.env });
     assert.equal(r2.created, 1, JSON.stringify(r2));
   } finally { w.done(); }
+});
+
+test('harvest: its own sameness threshold (premortem F9), a comment line never hides feed_fewzhun: false (EGM S-S6), a cutoff that is not YYYY-MM-DD stops the run (S-S7)', async () => {
+  assert.equal(SAME_LESSON, 0.82);
+  // the search floor is not the harvest's number: two lessons at 0.83 are the same even under a 0.9 search floor
+  const w = harvestWs();
+  try {
+    const c = { ...w.cfg(), search: { floor: 0.9 } };
+    const sc = (() => { const t = new Map(); return { add: (k, x) => t.set(k, x), reindex: () => {}, text: (k) => t.get(k), search: () => [...t.keys()].map((key) => ({ key, semantic: 0.83 })) }; })();
+    w.put(`sessions/2026-12-05-${D.slice(0, 8)}.md`, summary(D, D, { Fixes: ['- Something else entirely.'] }));
+    const r = await harvestLocal(c, { scorer: sc, env: w.env });
+    assert.ok(r.ok && r.created >= 2, JSON.stringify(r));
+  } finally { w.done(); }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-fence-'));
+  try {
+    fs.mkdirSync(path.join(dir, '.claude'));
+    for (const [yml, open] of [['layout: 2\nprivacy:\n# owners: keep this off\n  feed_fewzhun: false\n', false], ['layout: 2\nprivacy:\n  # a note\n  feed_fewzhun: true\n', true],
+      ['layout: 2\nprivacy:\n# note\nother: 1\n  feed_fewzhun: false\n', true]]) {
+      fs.writeFileSync(path.join(dir, '.claude', 'workspace.yml'), yml);
+      assert.equal(fence(dir) === null, open, yml);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  for (const [cutoff, ok] of [['12.01.26', false], [20261201, false], ['2026-12-01', true], [null, true]]) {
+    const v = harvestWs();
+    try {
+      const r = await harvestLocal({ ...v.cfg(), harvest: { spoke: 'tips', cutoff } }, { scorer: fakeScorer(), env: v.env });
+      assert.equal(r.ok, ok, `${cutoff}: ${r.reason}`);
+      if (!ok) assert.match(r.reason, /harvest\.cutoff must be a day written YYYY-MM-DD/);
+    } finally { v.done(); }
+  }
 });
 
 test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s scorer (fake engine), reads the summaries itself; a second run sends nothing', () => {

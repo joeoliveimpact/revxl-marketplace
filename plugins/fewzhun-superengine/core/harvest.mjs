@@ -3,7 +3,7 @@
 // contract") from disk itself, so no summary text ever rides in a command. Candidates: the Decisions,
 // Findings, Fixes and Troubleshooting bullets. The 2-session gate: a lesson is drafted only once it shows up
 // in 2 or more distinct top sessions, "the same lesson" being a meaning score (scores.semantic) at or above
-// the search floor against the lessons seen before (and, with askModel, a Haiku yes/no for a near miss); an
+// SAME_LESSON against the lessons seen before (and, with askModel, a Haiku yes/no for a near miss); an
 // item tagged [rule] or [lasting] skips the gate. One run's plain drafts go on ONE build owner item (rules
 // and flagged notes are asked one by one, core/draft.mjs buildSplit); nothing is decided here and nothing is
 // asked in a chat. A ledger in the work folder remembers every item it took, so a rerun creates nothing.
@@ -16,12 +16,16 @@ import { listNotes, normalize, parseNote, writeFileAtomic } from './notes.mjs';
 import { pending } from './approvals.mjs';
 import { buildSplit, openBuild, writeDraft } from './draft.mjs';
 import { claudeRun } from './claude.mjs';
-import { DEFAULT_FLOOR, MAX_QUERY } from './search.mjs';
+import { MAX_QUERY } from './search.mjs';
 
 export const CANDIDATES = ['Decisions', 'Findings', 'Fixes', 'Troubleshooting'];
 const TYPE = { Decisions: 'decision', Findings: 'lesson', Fixes: 'lesson', Troubleshooting: 'lesson' };
 export const MAX_ITEMS = 50;  // new items per run (harvest.max_items); the rest wait for the next run
-export const NEAR = 0.6;      // with askModel, a hit from here up to the floor is asked about
+// Two lessons are the same at this meaning score or above. Its own number, not the search floor (premortem F9: the
+// floor is set for a question against a note, with rephrasings; this compares one lesson with another). 0.82, the
+// floor it was built on, until it is measured on labelled lesson pairs.
+export const SAME_LESSON = 0.82;
+export const NEAR = 0.6;      // with askModel, a hit from here up to SAME_LESSON is asked about
 const FILE_RX = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]{8})\.md$/;
 const TAG_RX = /\[(lasting|rule)\]/gi;
 const LESSONS = '.lessons'; // the gate's own index: a mirror folder no spoke can be called (spoke names have no dot)
@@ -44,6 +48,7 @@ export function fence(workspace) {
     if (v === '') { // block style: the indented lines under it
       const at = lines.findIndex((x) => /^privacy\s*:/.test(x));
       for (const l of lines.slice(at + 1)) {
+        if (/^\s*#/.test(l)) continue; // a comment line never ends the block (EGM S-S6: it hid a feed_fewzhun: false below it)
         if (l.trim() && !/^\s/.test(l)) break;
         const m = /^\s+feed_fewzhun\s*:(.*)$/.exec(l);
         if (m) feed = bare(m[1]);
@@ -168,7 +173,10 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     const led = readLedger(cfg, opts);
     const summaries = readSummaries(cfg.workspace);
     res.skipped = summaries.skipped.length;
-    const cutoff = typeof cfg.harvest.cutoff === 'string' ? cfg.harvest.cutoff : '';
+    // harvest.cutoff is a day, YYYY-MM-DD, compared with the summaries' file dates; anything else stops the run
+    // with a reason (EGM S-S7: "12.01.26" compared as text skipped nothing).
+    const cutoff = cfg.harvest.cutoff == null ? '' : cfg.harvest.cutoff;
+    if (cutoff !== '' && !(typeof cutoff === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cutoff))) return finish({ ok: false, reason: `harvest.cutoff must be a day written YYYY-MM-DD (it is ${JSON.stringify(cutoff)}); nothing was harvested` });
     const cap = Number.isInteger(cfg.harvest.max_items) && cfg.harvest.max_items > 0 ? cfg.harvest.max_items : MAX_ITEMS;
     const fresh = [];
     for (const s of summaries) {
@@ -184,7 +192,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     }
     // The gate, for the items without a hand mark: every new lesson is indexed first, so two summaries in one run match too.
     const gated = batch.filter((it) => !it.rule && !it.lasting);
-    const floor = typeof cfg.search?.floor === 'number' ? cfg.search.floor : DEFAULT_FLOOR;
+    const floor = SAME_LESSON;
     const sc = gated.length ? scorer || engineScorer(cfg, opts) : null;
     if (sc) { for (const it of gated) sc.add(it.key, it.text); sc.reindex(); }
     const lessonOf = (key) => led.items[key]?.lesson;
