@@ -284,6 +284,16 @@ test('harvest: its own sameness threshold (premortem F9), a comment line never h
   }
 });
 
+test('harvest: newest sessions first (Joe 12.13.26): the per-run cap takes the most recent lesson, older ones wait', async () => {
+  const w = harvestWs();
+  try {
+    w.put(`sessions/2026-12-05-${D.slice(0, 8)}.md`, summary(D, D, { Decisions: ['- The newest lesson of all. [lasting]'] }));
+    const r = await harvestLocal({ ...w.cfg(), harvest: { spoke: 'tips', max_items: 1 } }, { scorer: fakeScorer(), env: w.env });
+    assert.ok(r.ok && r.created === 1 && r.left > 0, JSON.stringify(r));
+    assert.match(r.drafts[0], /newest/i, 'the one draft comes from the newest summary');
+  } finally { w.done(); }
+});
+
 test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s scorer (fake engine), reads the summaries itself; a second run sends nothing', () => {
   const w = harvestWs();
   try {

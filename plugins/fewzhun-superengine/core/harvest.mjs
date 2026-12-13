@@ -179,12 +179,14 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     if (cutoff !== '' && !(typeof cutoff === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cutoff))) return finish({ ok: false, reason: `harvest.cutoff must be a day written YYYY-MM-DD (it is ${JSON.stringify(cutoff)}); nothing was harvested` });
     const cap = Number.isInteger(cfg.harvest.max_items) && cfg.harvest.max_items > 0 ? cfg.harvest.max_items : MAX_ITEMS;
     const fresh = [];
-    for (const s of summaries) {
+    // Newest first (Joe 12.13.26): on a long history the per-run cap takes the most recent lessons; older ones come in on later runs.
+    for (const s of [...summaries].reverse()) {
       if (s.date < cutoff) continue;
-      for (const it of s.items) { const key = itemKey(s, it.text); if (!led.items[key] && !fresh.some((f) => f.key === key)) fresh.push({ ...it, key, top: s.top, source: s.source }); }
+      for (const it of s.items) { const key = itemKey(s, it.text); if (!led.items[key] && !fresh.some((f) => f.key === key)) fresh.push({ ...it, key, top: s.top, source: s.source, date: s.date }); }
     }
     res.left = Math.max(0, fresh.length - cap);
-    const batch = fresh.slice(0, cap);
+    // The gate then runs in date order, so a lesson's newest wording is the one drafted.
+    const batch = fresh.slice(0, cap).sort((a, b) => a.date.localeCompare(b.date));
     // A draft this harvest wrote before a crash (its harvest_key is in the vault): taken, not written again.
     const written = new Map();
     for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, opts)) {

@@ -42,9 +42,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     workspaces whose `privacy.feed_fewzhun` is absent or true; any other value fails closed.
   - A lesson is drafted only after it appears in 2 separate top sessions. Two items count as the same lesson when
     their meaning score on the harvest's own index is 0.82 or more (`SAME_LESSON`, the harvest's own threshold until
-    it is measured on labelled lesson pairs; not the search floor). With `--ask-model` (opt-in, pending Joe), Haiku
+    it is measured on labelled lesson pairs; not the search floor). With `--ask-model` (opt-in), Haiku
     answers yes or no on near misses, and a failed call never counts as a yes. `[rule]` and `[lasting]` items skip
-    the 2-session check (pending Joe).
+    the 2-session check.
   - A comment line under `privacy:` in workspace.yml no longer hides `feed_fewzhun: false`. `harvest.cutoff` must be
     a date written YYYY-MM-DD; anything else stops the run with a reason.
   - A ledger makes a rerun create nothing. Each run writes `status/harvest.json`, and `check --json` gains a
@@ -115,7 +115,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **The guard blocks only four dangers (standard mode, the new default).** It refuses recording an approval (the
   approvals folder, the promoted log in `status/`, `promote-undo/`, the Telegram taps and sent files, token files, the
   local signer, the pane's decide command in any form), changing owner-only settings other than through
-  `config propose`, disabling the guard (uninstalling or disabling the plugin, which stays blocked (pending Joe); the
+  `config propose`, disabling the guard (uninstalling or disabling the plugin, which stays blocked; the
   installed plugin's code, manifest and hook registration, Claude's settings, managed settings,
   `installed_plugins.json`, the marketplace's copy of the plugin, Claude Desktop's `Claude/rpm`, and Fewzhun's folders
   or config redirected by a variable, a profile, setx, the registry or WMI), and wiping the brain (deleting or moving
@@ -203,7 +203,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   only the pointed-at note, the search hits, walk and path notes and the open note, at every zoom. Labels All follows
   the zoom: zoomed out, each spoke's name at its centre; closer in, the 20 largest groups on screen fade in; closer
   still, the names of the notes on screen, spaced so they don't overlap. Groups are now placed on the map by spoke, so
-  each spoke is one region (3D: a band of the sphere; 2D: a wedge; pending Joe). Group names no longer appear on
+  each spoke is one region (3D: a band of the sphere; 2D: a wedge). Group names no longer appear on
   their own.
 
 ### Security
@@ -287,8 +287,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   expiry after 14 days, `loop` at the end of a run, `already_rule` matching, and the Haiku pick-one classifier. Every
   harvested item is drafted as a decision, lesson or rule by its section, with no other sorting.
 - **`approvals add-pane` is not built.** The pane approver is still added with `config propose approvals.approvers ...`.
-- **No backfill guard for the harvest by default** (pending Joe): the first run takes every closed summary, up to
-  `harvest.max_items` (default 50) per run. Set `harvest.cutoff` to start later.
+- **No backfill guard for the harvest by default**: the first run takes every closed summary, newest first, up to
+  `harvest.max_items` (default 50) per run, so a long history starts with its most recent lessons; older ones come in
+  on later runs. Set `harvest.cutoff` to start later. A scan first, and lessons linked to the summaries they came
+  from, are planned for 0.2.4.
 - **The schedule offer for the local harvest stays hidden** until a probe shows a Claude scheduled task runs the
   command line without a permission box.
 
