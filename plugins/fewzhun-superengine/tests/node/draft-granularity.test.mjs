@@ -61,6 +61,41 @@ test('the recorded 0.2.2 reply over the 3 bakery files: one note per subject, th
   } finally { s.done(); }
 });
 
+test('A2.g: a folder\'s model calls run several at once (draft.parallel, default 4); writes follow the materials\' order whatever call ends first; a failed call is reported, never written', async () => {
+  const s = approvalsInstall({}, { draft: { parallel: 3 } });
+  try {
+    let now = 0; let most = 0;
+    const claude = async (prompt) => {
+      now++; most = Math.max(most, now);
+      const k = Number(/item (\d+)/.exec(prompt)[1]);
+      await new Promise((r) => setTimeout(r, (7 - k) * 15)); // later items answer first
+      now--;
+      if (k === 2) throw new Error('rate limited');
+      return { text: JSON.stringify({ notes: [{ title: `Subject ${['one', 'two', 'three', 'four', 'five', 'six', 'seven'][k]}`, type: 'fact', body: `Item ${k} fact.` }] }), cost: 0.01 };
+    };
+    const items = Array.from({ length: 7 }, (_, k) => ({ name: `f${k}.md`, text: `item ${k}`, source: `material:f${k}@${TODAY}` }));
+    const r = await draftFromMaterials(s.cfg, items, { spoke: 'tips', yes: true, claude, today: TODAY, ...s.opts });
+    assert.equal(most, 3, 'the owner setting draft.parallel caps the calls in flight');
+    assert.deepEqual(r.failed, [{ name: 'f2.md', error: 'the model call failed (rate limited)' }]);
+    assert.deepEqual(r.results.filter((x) => x.written).map((x) => x.id), ['subject-one', 'subject-two', 'subject-four', 'subject-five', 'subject-six', 'subject-seven'], 'in the materials\' order, nothing from f2');
+    assert.equal(r.ok, false);
+    assert.equal(Math.round(r.cost * 100), 6);
+    // the default is 4 at once; parallel 1 runs them one by one
+    now = 0; most = 0;
+    const d = approvalsInstall();
+    try {
+      await draftFromMaterials(d.cfg, items.map((m) => ({ ...m, text: m.text.replace('item 2', 'item 3') })), { spoke: 'tips', yes: true, claude: async (p) => { now++; most = Math.max(most, now); await new Promise((r) => setTimeout(r, 20)); now--; return { text: '{"notes":[]}' }; }, ...d.opts });
+      assert.equal(most, 4);
+      now = 0; most = 0;
+      await draftFromMaterials(d.cfg, items, { spoke: 'tips', yes: true, parallel: 1, claude: async () => { now++; most = Math.max(most, now); await new Promise((r) => setTimeout(r, 5)); now--; return { text: '{"notes":[]}' }; }, ...d.opts });
+      assert.equal(most, 1);
+      // estimate first: without yes nothing is called, and the estimate counts one call per material
+      const est = await draftFromMaterials(d.cfg, items, { spoke: 'tips', claude: async () => { throw new Error('never'); }, ...d.opts });
+      assert.deepEqual([est.estimate_only, est.estimate.calls, est.estimate.model], [true, 7, 'sonnet']);
+    } finally { d.done(); }
+  } finally { s.done(); }
+});
+
 test('every fact checked against the source (advice), more than 12 notes from one file warns on the run and the build card, a failed call writes nothing', async () => {
   const s = approvalsInstall();
   try {

@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
-import { buildSplit, checkDraft, draftFromMaterial, materialEstimate, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
+import { buildSplit, checkDraft, draftFromMaterials, materialEstimate, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
 import { buildCard, legacyUnnamed, openOwnerItem, ownerItems, pending, record, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
@@ -61,7 +61,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   config propose <key> <value> (any key: a card the owner approves; signed installs through the signer, local ones in the chat)
   setup --init --approvals '<json>'   (a local workspace's first config, once, before any config exists)
   draft --spoke s --type t --title "..." [--file note.md | body on stdin] [--id id] [--source kind:id@date] [--tags a,b] [--supersedes <active id>] [--dry-run]
-  draft --material <file> --spoke s [--yes]        (calls a model: estimate first, runs only with --yes)
+  draft --material <file|folder> --spoke s [--yes] (calls a model, a folder's files several at once: estimate first, runs only with --yes)
   draft --check                                    (a JSON request on stdin; the gate alone, for the harvest)
   draft --build --spoke s [--plan "..."]           (an initial build: every draft waiting in the spoke on ONE approval; rules and flagged notes are asked one by one)
   approvals pending | send --channel chat|telegram|pane|github [--id a,b] [--take-out] [--details] | pull [--channel telegram|github] [--pr 12,13] | retire <rule id> --channel chat|telegram
@@ -355,16 +355,28 @@ async function cmdDraft({ flags }) {
     return { code: ask.blocked ? EXIT.blocked : EXIT.ok, data: { build: item, asked: split.asked }, text: [...lines, ...ask.lines].join('\n') };
   }
   if (flags.material) {
-    let material;
-    try { material = fs.readFileSync(flags.material, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.material} (${e.code || e.message})`); }
+    // A file, or a folder of them (its .md and .txt files, not its subfolders): one model call per file, up to
+    // draft.parallel (default 4) at once (0.2.3 A2.g). Estimate first; --yes to spend.
+    let files;
+    try {
+      files = fs.statSync(flags.material).isDirectory()
+        ? fs.readdirSync(flags.material, { withFileTypes: true }).filter((d) => d.isFile() && !d.name.startsWith('.') && /\.(md|txt)$/i.test(d.name)).map((d) => path.join(flags.material, d.name)).sort()
+        : [flags.material];
+    } catch (e) { throw refuse(`cannot read ${flags.material} (${e.code || e.message})`); }
+    if (!files.length) throw refuse(`${flags.material} holds no .md or .txt file`);
+    const items = files.map((f) => {
+      try { return { name: path.basename(f), text: fs.readFileSync(f, 'utf8'), source: `material:${slug(path.basename(f).replace(/\.[^.]+$/, ''), 40)}@${todayIn(cfg)}` }; } catch (e) { throw refuse(`cannot read ${f} (${e.code || e.message})`); }
+    });
     if (!flags.spoke) throw refuse('draft --material needs --spoke');
-    const est = materialEstimate(cfg, material);
-    const estText = `Drafting from ${path.basename(flags.material)} (${est.chars} characters) with the ${est.model} model${est.effort ? ` at ${est.effort} effort` : ''} costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
+    const est = materialEstimate(cfg, items.map((m) => m.text));
+    const at = Math.min(cfg.draft?.parallel ?? 4, items.length);
+    const what = items.length === 1 ? path.basename(files[0]) : `${items.length} files in ${path.basename(path.resolve(flags.material))} (one model call each, ${at} at a time)`;
+    const estText = `Drafting from ${what} (${est.chars} characters) with the ${est.model} model${est.effort ? ` at ${est.effort} effort` : ''} costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
     if (!flags.yes) return { code: EXIT.ok, data: { ok: true, estimate_only: true, estimate: est }, text: `${estText} Estimate only, add --yes once the owner agrees; nothing was run.` };
-    const source = `material:${slug(path.basename(flags.material).replace(/\.[^.]+$/, ''), 40)}@${todayIn(cfg)}`;
-    const r = await draftFromMaterial(cfg, material, { spoke: flags.spoke, source, yes: true, terms, ...opts });
-    if (r.refused) return { code: EXIT.blocked, data: r, text: `${estText}\n${r.refused}` };
-    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [estText, ...r.results.map(draftLine), ...(r.advice || []).map((a) => `advice: ${a}`)].join('\n') };
+    const r = await draftFromMaterials(cfg, items, { spoke: flags.spoke, yes: true, terms, ...opts });
+    const lines = [estText, ...r.failed.map((f) => `failed, nothing written from it: ${f.name}: ${f.error}`), ...r.results.map(draftLine),
+      ...(r.merged ? [`${r.merged} note(s) on a subject another note already had were merged into it`] : []), ...(r.advice || []).map((a) => `advice: ${a}`)];
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
   }
   const raw = flags.file ? (() => { try { return fs.readFileSync(flags.file, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.file} (${e.code || e.message})`); } })() : readStdin();
   const { fm, body, hasFrontmatter } = parseNote(raw);

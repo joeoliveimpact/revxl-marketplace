@@ -52,8 +52,9 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 const asked = process.argv[process.argv.indexOf('--model') + 1];
 fs.appendFileSync(new URL('./models.log', import.meta.url), asked + '\\n');
 out({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: \`claude-\${asked}-test\`, apiKeySource: 'none' });
+const failing = input.includes('MAKE-IT-FAIL');
 const result = input.includes('=== MATERIAL ===') ? JSON.stringify({ notes: [{ title: 'Rotor runout', type: 'tip', body: 'Check rotor runout with a dial gauge before new pads.', tags: ['brakes'] }] }) : '{"terms":[]}';
-out({ type: 'result', is_error: false, result, total_cost_usd: 0.001, modelUsage: { [\`claude-\${asked}-test\`]: {} } });
+out({ type: 'result', is_error: failing, result: failing ? 'rate limited' : result, total_cost_usd: 0.001, modelUsage: { [\`claude-\${asked}-test\`]: {} } });
 `);
   // fake Jev endpoint (the JEV_API_BASE proxy route)
   jevSrv = http.createServer((req, res) => {
@@ -138,6 +139,22 @@ test('cli local: draft (written, blocked, refused, dry run), draft --check, draf
   assert.deepEqual(fs.readFileSync(path.join(home, 'models.log'), 'utf8').split('\n').filter(Boolean), ['sonnet'], 'draft --material runs on draft.model, default sonnet (0.2.3 A2.f)');
   const runout = parseNote(read('70-Tips/rotor-runout.md')).fm;
   assert.deepEqual([runout.status, runout.sources[0].startsWith('material:call@')], ['draft', true]);
+  // A2.g: a folder: estimate first (one call per file), then the calls several at once; same-subject notes merge;
+  // a failed call is reported and nothing from it is written (exit 1)
+  put('material/batch/a.md', 'Shop note one.\n'); put('material/batch/b.txt', 'Shop note two.\n'); put('material/batch/c.md', 'MAKE-IT-FAIL\n'); put('material/batch/skip.pdf', 'x');
+  r = await fz(['draft', '--material', 'material/batch', '--spoke', 'tips']);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /^Drafting from 3 files in batch \(one model call each, 3 at a time\) \(\d+ characters\) with the sonnet model costs about \$[\d.]+ \(padded 2\.7x\)\. Estimate only/);
+  assert.deepEqual(claudeLog(), ['material'], 'no model call without --yes');
+  r = await fz(['draft', '--material', 'material/batch', '--spoke', 'tips', '--yes']);
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(claudeLog(), ['material', 'material', 'material', 'material']);
+  assert.match(r.out, /^failed, nothing written from it: c\.md: the model call failed \(model run failed \(exit 0\): rate limited\)$/m);
+  assert.match(r.out, /^draft written: rotor-runout-2 -> 70-Tips\/rotor-runout-2\.md/m);
+  assert.match(r.out, /^1 note\(s\) on a subject another note already had were merged into it$/m);
+  assert.deepEqual(parseNote(read('70-Tips/rotor-runout-2.md')).fm.sources.map((x) => x.split('@')[0]), ['material:a', 'material:b']);
+  assert.equal((await fz(['draft', '--material', 'material/nothing-here', '--spoke', 'tips'])).code, 2);
+  fs.rmSync(path.join(ws, '70-Tips', 'rotor-runout-2.md')); // the later tests count the drafts above
 });
 
 test('cli local: approvals pending, send (chat, pane, telegram bridge), decide (pane key on stdin), pull (bridge taps), legacy', async () => {
