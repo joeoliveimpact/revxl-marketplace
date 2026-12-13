@@ -476,7 +476,7 @@ async function cmdApprovals({ pos, flags }) {
     const [, nonce, decision] = pos;
     if (!nonce || !['approve', 'reject'].includes(decision) || !flags.session) throw refuse('approvals decide <nonce> approve|reject --session <id> (the pane key on stdin)');
     const r = pane.approve(cfg, { session: flags.session, paneKey: readStdin().trim(), nonce, decision }, opts);
-    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: r.ok ? `recorded: ${r.decision} ${r.kind} ${r.id} by ${r.row.approver_name}${r.notes !== undefined ? ` (${r.notes} note(s))` : ''}` : r.reason };
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: r.ok ? `recorded: ${r.decision} ${r.kind === 'note' ? '' : `${r.kind} `}${r.id} by ${r.row.approver_name}${r.notes !== undefined ? ` (${r.notes} note(s))` : ''}` : r.reason };
   }
   if (sub === 'retire') {
     // A card for a rule already in force: the owner's Reject (signed at the signer, or in the chat)
