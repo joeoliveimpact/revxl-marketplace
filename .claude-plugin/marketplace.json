@@ -7,7 +7,7 @@
     "email": "joe@engineforimpact.com"
   },
   "metadata": {
-    "version": "0.1.120"
+    "version": "0.1.121"
   },
   "plugins": [
     {
@@ -249,10 +249,10 @@
     },
     {
       "name": "socialcrawl-superengine",
-      "description": "v0.4.3 · Deep social research superengine on the SocialCrawl API: the full canon — 645 endpoints across 68 platform namespaces — with exact per-call credits, plus guided research plays — voice-of-customer mining, competitor ad-library recon, AI-visibility (GEO) audits, link-in-bio offer mapping, audience demographics, dev/tool radar — and priced big-gun one-shots (creator vetting, lead discovery, share-of-voice). Bring-your-own key; paid calls are priced up front and counted against a silent session limit, as the guard counts them: a few it can't price (batch jobs, batch scrapes, web monitors, cohorts) are counted at 0, and the limit does not stop them. Pairs with the RevXL format engines (they detect it and unlock deep plays) or runs standalone.",
+      "description": "v0.4.4 · Deep social research superengine on the SocialCrawl API: the full canon — 645 endpoints across 68 platform namespaces — with exact per-call credits, plus guided research plays — voice-of-customer mining, competitor ad-library recon, AI-visibility (GEO) audits, link-in-bio offer mapping, audience demographics, dev/tool radar — and priced big-gun one-shots (creator vetting, lead discovery, share-of-voice). Bring-your-own key; paid calls are priced up front and counted against a silent session limit, as the guard counts them: a few it can't price (batch jobs, batch scrapes, web monitors, cohorts) are counted at 0, and the limit does not stop them. Pairs with the RevXL format engines (they detect it and unlock deep plays) or runs standalone.",
       "source": "./plugins/socialcrawl-superengine",
       "category": "marketing",
-      "version": "0.4.3",
+      "version": "0.4.4",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"
@@ -491,10 +491,10 @@
     },
     {
       "name": "duet-setup",
-      "description": "v0.3.1 · Sets up Claude Duet from its main chat: a coordinator you name, channels that each do one kind of work with their own instructions and Rules, one routing map, a task tracker, and an optional link to Claude Code. Plain words, one question at a time, and nothing to type: Claude runs every check itself or gives a click path.",
+      "description": "v0.5.3 · Sets up Claude Duet from its main chat: a coordinator you name, channels that each do one kind of work with their own instructions and Rule cards, one routing map, a task tracker, and an optional link to Claude Code. Plain words, one question at a time, and nothing to type: Claude runs every check itself or gives a click path.",
       "source": "./plugins/duet-setup",
       "category": "productivity",
-      "version": "0.3.1",
+      "version": "0.5.3",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"
@@ -566,6 +566,27 @@
         "local",
         "server",
         "superengine"
+      ]
+    },
+    {
+      "name": "doomsday-theme-pack",
+      "description": "v0.1.1 \u00b7 Eighteen animated Claude Desktop themes from the Doomsday universe: six Doom themes, Captain America, Thor, Black Panther, Loki, Thunderbolts, Fantastic Four, Mutants, Scarlet Witch, Spider-Man, Wolverine + Deadpool, Hulk and an Everyone battle scene. Each one breathes while Claude works and celebrates when it finishes. Click the Avengers: Doomsday logo above the message box to open the Theme Gallery: preview cards, one-click switching, Surprise me, and a live countdown to the December 18 release. Theme only: it changes how Claude looks, and never reads your files or goes online.",
+      "source": "./plugins/doomsday-theme-pack",
+      "category": "productivity",
+      "version": "0.1.1",
+      "author": {
+        "name": "Joe Olive",
+        "email": "joe@engineforimpact.com"
+      },
+      "homepage": "https://github.com/joeoliveimpact/revxl-marketplace/tree/main/plugins/doomsday-theme-pack",
+      "license": "MIT",
+      "keywords": [
+        "theme",
+        "claude-desktop",
+        "look",
+        "doomsday",
+        "animated",
+        "backdrop"
       ]
     }
   ]

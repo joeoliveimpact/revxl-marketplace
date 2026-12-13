@@ -4,7 +4,7 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.120] ... 2026-12-12
+## [0.1.121] ... 2026-12-13
 
 ### Added
 - **fewzhun-superengine v0.2.3** ... on a local install without signed approvals, the owner can let one blocked
@@ -28,6 +28,78 @@ zoom.
 config always names who approves; `graph view --json` works; Claude Desktop's own `claude` is used for drafting and
 labels; private, scan-flagged, left-out and not-yet-approved vouched notes stay out of search and the rule files; and
 a server's `graph.json` no longer shows a reader the titles of notes it hides.
+## [0.1.120] ... 2026-12-13
+
+### Fixed
+- **doomsday-theme-pack v0.1.1** ... the Theme Gallery countdown no longer freezes. Desktop paused the clock's
+self-running animation while the window was hidden, so it sat still and then ran hours behind. The clock is now a still
+picture the plugin redraws every second from its own timer while the gallery is open.
+
+## [0.1.119] ... 2026-12-12
+
+### Changed
+- **duet-setup v0.5.3** ... asks which apps they use most first, says which are connected and offers to connect the rest
+with the current click path, and only then asks to look through them (read only). The open question is the fallback when
+they'd rather not connect or say no to looking.
+
+## [0.1.118] ... 2026-12-12
+
+### Changed
+- **duet-setup v0.5.2** ... looks at connected tools first. The first planning question names the apps it can see and
+asks once, before reading anything, whether it may look through them to draft the work areas (read only). On yes it
+proposes areas from what it finds; on no it asks the open question as before. It confirms a connected tracker instead of
+asking cold.
+
+## [0.1.117] ... 2026-12-12
+
+### Changed
+- **socialcrawl-superengine v0.4.4** ... a slimmer band. On Claude Code Desktop the SocialCrawl band above the message
+box is one thin row: a small ring for the session's spending, then credits left, the limit and Usage on one line, 26
+pixels tall instead of a three-line card. Light and dark mode both kept; the terminal is unchanged.
+
+## [0.1.116] ... 2026-12-12
+
+### Changed
+- **duet-setup v0.5.1** ... neutral install wording. SKILL.md and the plugin README now say to find duet-setup in
+your plugins, and to add the marketplace you were given first if it is not there (for example joeoliveimpact/duet-setup,
+or your coach's marketplace), instead of naming the REVXL marketplace.
+
+## [0.1.115] ... 2026-12-11
+
+### Added
+- **doomsday-theme-pack v0.1.0** ... new plugin: eighteen animated Claude Desktop themes from the
+Doomsday universe in one `/look` switcher, Doom on by default. Each scene breathes while Claude works
+and celebrates when a reply finishes; all are under Desktop's 119,000-character safe line and were
+checked live. Above the message box, the Avengers: Doomsday logo over green magic flames opens the Theme Gallery:
+preview cards under DOOM and HEROES, one-click switching, Surprise me, a switch to hide the band, and a
+countdown to the December 18 release that sits at zero for the opening week. `/look` switches by name and
+opens the gallery. Theme only: no file, network, environment or command access. One skill, `theme-picker`, gives the exact `/look`
+line for the theme the person wants and walks a theme that doesn't show.
+
+## [0.1.114] ... 2026-12-11
+
+### Changed
+- **duet-setup v0.5.0** ... one kind of rule. Channel Rules saved in memory are gone: every lasting rule, account-wide
+or for one channel, is a Duet Rule card the person accepts, and it then shows in Settings, then Rules. Channel
+instructions are rewritten from Anthropic's prompting guides to instruct (job, context, how to do the work well, what
+good looks like) and never repeat a limit. The checker warns on a Hard rules list or capitals for emphasis.
+
+## [0.1.113] ... 2026-12-11
+
+### Changed
+- **duet-setup v0.4.1** ... audit fixes. Rule cards (Settings, then Rules) are named apart from a channel's Rules;
+plan, region and limit facts give way to a pointer to Duet's own Usage page and Help Center; the instructions checker
+runs on Duet's cloud computer with an exact len() fallback; tools are named in full; one version source; the README
+demo placeholder is gone.
+
+## [0.1.112] ... 2026-12-11
+
+### Changed
+- **duet-setup v0.4.0** ... rebuilt on Duet's official docs and Joe's live checks. Duet now messages or starts a
+Claude Code session and reads its answer itself, so the Relay page, the bridge: reply route and the session-id check
+are gone, and the master session is optional. Adds the way into Duet (claude.ai/duet or the Duet app, shown as
+Everything), installing the plugin on the claude.ai side, turning on Duet's access to Claude Code, the Team Remote
+Control setting, account-wide Rule cards, and costs and plans. Linear tool names settled; no [UNCONFIRMED] marks left.
 
 ## [0.1.111] ... 2026-12-09
 
