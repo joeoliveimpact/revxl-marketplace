@@ -8,6 +8,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { makeBox, addToken, tokenOf, note, startServer, get, cleanup, day, PLUGIN } from './helpers.mjs';
+import { normalize } from '../../core/notes.mjs';
+import { pageCache, pageKey } from '../../server/page-cache.mjs';
 
 let box; let srv; let BOT; let WORKERS; let ADMIN;
 const F = { log: 'Calls', guidance: 'Guidance', ops: 'Ops' }; // makeBox's spoke folders
@@ -229,7 +231,7 @@ test('viewer: strict CSP, JS in its own file, no inline script', async () => {
 test('graphs: only a reader with the spoke AND view; tickets are one-use and spoke-bound', async () => {
   let r = await get(srv.base, '/graph/guidance/graph.json', BOT);
   assert.equal(r.status, 200);
-  assert.equal(r.text, '{"nodes":[],"links":[]}');
+  assert.deepEqual(JSON.parse(r.text), { directed: false, multigraph: false, graph: { hyperedges: [] }, nodes: [], links: [], hyperedges: [] });
   const other = await get(srv.base, '/graph/ops/graph.json', BOT);
   const missing = await get(srv.base, '/graph/nope/graph.json', BOT);
   assert.equal(other.status, 403);
@@ -320,4 +322,95 @@ test('a reader named in a spoke\'s own readers may read that spoke (the union wi
     assert.equal((await get(s.base, '/search?q=zebra&spokes=ops', tokenOf(b, 'workers'))).status, 200);
     assert.equal((await get(s.base, '/search?q=zebra&spokes=ops', tokenOf(b, 'admin'))).status, 403, 'a reader the spoke does not name stays out');
   } finally { await s.stop(); cleanup(b); }
+});
+
+// 0.2.3 task 5: the graph page cache, and graph.json through the same read() filter as the page (Q2).
+function cacheBox() {
+  const b = makeBox({ readers: { bot: { spokes: ['guidance'], view: true }, admin: { spokes: ['guidance', 'ops'], view: true } } });
+  for (const n of ['bot', 'admin']) addToken(b, n);
+  for (const x of ['a', 'b']) note(b.root, 'guidance', `Guidance/${x}.md`, { id: x, title: `Note ${x}`, status: 'active' });
+  note(b.root, 'guidance', 'Guidance/hidden.md', { id: 'hidden', title: 'Hidden draft', status: 'draft' });
+  const doc = (x) => ({ id: x, label: x === 'hidden' ? 'SECRET-DRAFT-LABEL' : `Note ${x}`, file_type: 'document', source_file: `Guidance/${x}.md` });
+  const hyper = { id: 'h-secret', label: 'SECRET-HYPER-LABEL', nodes: ['a', 'b', 'hidden'], source_file: 'Guidance/hidden.md' };
+  const g = { directed: false, multigraph: false, graph: { hyperedges: [hyper] }, nodes: ['a', 'b', 'hidden'].map(doc).concat({ id: 'idea-x', label: 'SECRET-IDEA', file_type: 'concept', source_file: 'Guidance/hidden.md' }),
+    links: [{ source: 'a', target: 'b', relation: 'references' }, { source: 'a', target: 'hidden', relation: 'references' }, { source: 'b', target: 'idea-x', relation: 'mentions' }], hyperedges: [hyper] };
+  fs.mkdirSync(path.join(b.root, 'graphs', 'guidance'), { recursive: true });
+  fs.writeFileSync(path.join(b.root, 'graphs', 'guidance', 'graph.json'), JSON.stringify(g));
+  return b;
+}
+
+test('0.2.3 task 5: graph.json goes through the read() filter: a hidden note\'s label, its ideas and its hyperedge are absent; shown notes stay', async () => {
+  const b = cacheBox();
+  const s = await startServer(b);
+  try {
+    const r = await get(s.base, '/graph/guidance/graph.json', tokenOf(b, 'bot'));
+    assert.equal(r.status, 200);
+    assert.doesNotMatch(r.text, /SECRET|hidden/i, r.text);
+    const g = JSON.parse(r.text);
+    assert.deepEqual(g.nodes.map((n) => n.id).sort(), ['a', 'b']);
+    assert.deepEqual(g.links.map((l) => `${l.source}-${l.target}`), ['a-b']);
+    assert.deepEqual([g.hyperedges, g.graph.hyperedges], [[], []]);
+    assert.equal(g.nodes.find((n) => n.id === 'a').label, 'Note a', 'graphify\'s own fields are kept');
+    note(b.root, 'guidance', 'Guidance/hidden.md', { id: 'hidden', title: 'Hidden draft', status: 'active' }); // approved: now shown
+    const r2 = await get(s.base, '/graph/guidance/graph.json', tokenOf(b, 'bot'));
+    assert.match(r2.text, /SECRET-DRAFT-LABEL/, 'the should-pass twin: once shown, its label is there');
+    assert.equal(JSON.parse(r2.text).hyperedges[0].nodes.length, 3);
+  } finally { await s.stop(); cleanup(b); }
+});
+
+test('0.2.3 task 5: the graph page is cached: a repeat is a hit; a note edit, a new note, a delete, a retire or another reader is a miss', async () => {
+  const b = cacheBox();
+  const s = await startServer(b);
+  const page = async (who = 'bot') => {
+    const r = await get(s.base, '/graph/guidance/graph.html', tokenOf(b, who));
+    assert.equal(r.status, 200);
+    const data = JSON.parse(/<script id="fz-data" type="application\/json">([\s\S]*?)<\/script>/.exec(r.text)[1]);
+    return { cache: r.headers.get('x-fewzhun-cache'), notes: data.notes.map((n) => `${n.id}:${n.body}`).sort() };
+  };
+  const v = (x) => path.join(b.root, 'vault', 'Guidance', `${x}.md`);
+  try {
+    let p = await page();
+    assert.equal(p.cache, 'miss');
+    assert.deepEqual(p.notes, ['a:zebra crossing notes', 'b:zebra crossing notes']);
+    assert.deepEqual(await page(), { ...p, cache: 'hit' }, 'a repeat with nothing changed');
+    note(b.root, 'guidance', 'Guidance/a.md', { id: 'a', title: 'Note a', status: 'active' }, 'edited text');
+    p = await page();
+    assert.deepEqual(p, { cache: 'miss', notes: ['a:edited text', 'b:zebra crossing notes'] }, 'a note edit');
+    assert.equal((await page()).cache, 'hit');
+    note(b.root, 'guidance', 'Guidance/c.md', { id: 'c', title: 'Note c', status: 'active' });
+    p = await page();
+    assert.deepEqual(p, { cache: 'miss', notes: ['a:edited text', 'b:zebra crossing notes', 'c:zebra crossing notes'] }, 'a new note');
+    fs.rmSync(v('b'));
+    p = await page();
+    assert.deepEqual(p, { cache: 'miss', notes: ['a:edited text', 'c:zebra crossing notes'] }, 'a delete');
+    assert.equal((await page()).cache, 'hit');
+    const sha = crypto.createHash('sha256').update(normalize(fs.readFileSync(v('c'), 'utf8'))).digest('hex');
+    fs.mkdirSync(path.join(b.root, 'status'), { recursive: true });
+    fs.writeFileSync(path.join(b.root, 'status', 'retired.json'), JSON.stringify({ v: 1, retired: [{ id: 'c', sha }] }));
+    p = await page();
+    assert.deepEqual(p, { cache: 'miss', notes: ['a:edited text'] }, 'a retire');
+    assert.equal((await page('admin')).cache, 'miss', 'another reader (another spoke list) never gets bot\'s page');
+    assert.equal((await page('admin')).cache, 'hit');
+    assert.equal((await page()).cache, 'hit', 'bot\'s own page is still cached');
+  } finally { await s.stop(); cleanup(b); }
+});
+
+test('0.2.3 task 5: the cache key changes with the reader\'s spoke list; the cache keeps 32 pages or 256 MB, oldest dropped first', () => {
+  const b = cacheBox();
+  try {
+    const cfg = { mode: 'server', root: b.root, vault: path.join(b.root, 'vault'), file: b.file, spokes: { guidance: { folders: ['Guidance'] } } };
+    const k = pageKey(cfg, ['guidance'], { name: 'bot', spokes: ['guidance'] });
+    assert.equal(pageKey(cfg, ['guidance'], { name: 'bot', spokes: ['guidance'] }), k, 'nothing changed: the same key');
+    assert.notEqual(pageKey(cfg, ['guidance'], { name: 'bot', spokes: ['guidance', 'ops'] }), k, 'a reader\'s spoke list change');
+    assert.notEqual(pageKey(cfg, ['guidance'], { name: 'admin', spokes: ['guidance'] }), k, 'another reader');
+    fs.appendFileSync(b.file, ' ');
+    assert.notEqual(pageKey(cfg, ['guidance'], { name: 'bot', spokes: ['guidance'] }), k, 'a config change');
+  } finally { cleanup(b); }
+  const c = pageCache();
+  for (let i = 0; i < 33; i++) c.set(`p${i}`, i, 1);
+  assert.equal(c.size, 32);
+  assert.equal(c.get('p0'), undefined, 'the oldest went first');
+  assert.equal(c.get('p32'), 32);
+  c.set('big', 'x', 256 * 1024 * 1024 - 10);
+  assert.ok(c.size <= 11 && c.get('big') === 'x' && c.get('p22') === undefined && c.get('p32') === 32, `over 256 MB the oldest go: ${c.size}`);
 });

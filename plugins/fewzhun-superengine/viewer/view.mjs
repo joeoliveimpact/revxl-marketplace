@@ -61,14 +61,15 @@ export function viewData(cfg, spokes, { read, env } = {}) {
 // The kept part of one graph: nodes whose source_file is a shown note (matched the way walk.mjs matches a hit:
 // the same path, or a path ending in /<it>), with that note's path as source_file so the page's walk matches it
 // exactly; links between kept nodes; hyperedges by index, never by their (content-made) ids or labels.
+const noteFinder = (at) => (file) => {
+  const f = norm(file);
+  if (!f) return undefined;
+  const parts = f.split('/');
+  for (let i = 0; i < parts.length; i++) { const k = at.get(parts.slice(i).join('/')); if (k !== undefined) return k; }
+  return undefined;
+};
 function embedGraph(g, si, at, notes) {
-  const noteOf = (file) => {
-    const f = norm(file);
-    if (!f) return undefined;
-    const parts = f.split('/');
-    for (let i = 0; i < parts.length; i++) { const k = at.get(parts.slice(i).join('/')); if (k !== undefined) return k; }
-    return undefined;
-  };
+  const noteOf = noteFinder(at);
   const nodes = []; const kept = new Set();
   for (const n of g.nodes || []) {
     if (n?.id == null || kept.has(String(n.id))) continue;
@@ -91,6 +92,27 @@ function embedGraph(g, si, at, notes) {
     if (members.length >= 2) hyperedges.push({ id: `h${i}`, nodes: members });
   });
   return { spoke: si, nodes, links, hyperedges };
+}
+
+// A spoke's graph.json as a reader may get it (the server's /graph/<spoke>/graph.json, which `graph query|path|explain`
+// hands to graphify): graphify's own format, holding only what the page holds. Nodes whose source_file is a note
+// read() shows, links between them (from a shown note, or naming none), hyperedges from a shown note with their kept
+// members (two or more). Nothing else: graphify's own "graph" part repeats every hyperedge, so it gets the kept
+// ones only. -> graph or null
+export function shownGraph(cfg, spoke, { read, env } = {}) {
+  const g = readGraph(graphFile(cfg, spoke, { env }));
+  if (!g) return null;
+  const at = new Map();
+  for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, { env })) { const r = read(rel, spoke); if (r?.ok) at.set(r.path, 0); }
+  const noteOf = noteFinder(at);
+  const shown = (file) => noteOf(file) !== undefined;
+  const nodes = (g.nodes || []).filter((n) => n?.id != null && shown(n.source_file));
+  const kept = new Set(nodes.map((n) => String(n.id)));
+  const lk = g.links ? 'links' : 'edges';
+  const links = (g[lk] || []).filter((l) => l && kept.has(String(l.source)) && kept.has(String(l.target)) && (l.source_file == null || shown(l.source_file)));
+  const hyperedges = (g.hyperedges || []).filter((h) => h && shown(h.source_file)).map((h) => ({ ...h, nodes: (h.nodes || []).filter((m) => kept.has(String(m))) }))
+    .filter((h) => h.nodes.length >= 2);
+  return { directed: !!g.directed, multigraph: !!g.multigraph, graph: { hyperedges }, nodes, [lk]: links, hyperedges };
 }
 
 // ---------- the page's logic: these run in the browser (by their source text) and in the tests ----------
