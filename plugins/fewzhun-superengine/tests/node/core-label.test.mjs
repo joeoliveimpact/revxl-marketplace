@@ -216,6 +216,22 @@ test('claude runner: no tools, no MCP, no settings, empty folder, no API key in 
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
+test('claude runner on a Desktop-only PC: no claude on PATH, CLAUDE_CODE_EXECPATH names Desktop\'s own, and that one runs (0.2.3 task 0)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-desktop-claude-'));
+  try {
+    const bin = path.join(dir, 'desktop-claude.mjs');
+    fs.writeFileSync(bin, FAKE_CLI);
+    const empty = path.join(dir, 'empty-path');
+    fs.mkdirSync(empty);
+    const { FEWZHUN_CLAUDE, ...base } = process.env; // eslint-disable-line no-unused-vars
+    const env = { ...Object.fromEntries(Object.entries(base).filter(([k]) => k.toUpperCase() !== 'PATH')), PATH: empty, CLAUDE_CODE_EXECPATH: bin };
+    assert.deepEqual(await claudeRun('desktop', { env, model: 'haiku' }), { text: '{"terms":[]}', cost: 0.002, models: ['claude-haiku-test'] });
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'seen.json'), 'utf8')).input, 'desktop', 'the Desktop stub ran');
+    // Twin: the named Desktop copy is gone, so nothing is found and the bare name fails to start.
+    await assert.rejects(claudeRun('x', { env: { ...env, CLAUDE_CODE_EXECPATH: path.join(dir, 'gone.exe') } }), /could not start|no init event/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
+
 test('a hand-made label batch or undo snapshot that names another folder than the notes is refused, so it cannot write outside the vault', () => {
   const s = setup();
   try {
