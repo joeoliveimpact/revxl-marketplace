@@ -155,7 +155,7 @@ test('the page\'s search is core/search.mjs\'s stem rule and walk: the walk case
   // The page has no engine: it checks every shown note. So core's engine here returns every shown note above
   // the meaning floor, and only the stem rule (and the walk) decide; the order is the engine's in core, the match
   // score's in the page, so the hits are compared as sets, and in order where there is one hit.
-  const engine = () => d.notes.map((n, i) => ({ path: n.path, score: 1 - i / 100, scores: { semantic: 0.83 } }));
+  const engine = () => d.notes.map((n, i) => ({ path: n.path, score: 1 - i / 100, scores: { semantic: 0.86 } })); // above the 0.85 floor
   const ids = (hits) => hits.map((h) => d.notes[h.k].id);
   const set = (a) => [...a].sort();
   for (const q of ['what should I do before polishing', 'when should I avoid washing', 'brake dust on the paint', 'towels', 'glass streaks', 'polish the clay']) {
