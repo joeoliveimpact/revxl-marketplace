@@ -4,13 +4,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PLUGIN } from './helpers.mjs';
+import { FAKE_ENGINE, PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
-import { workDir } from '../../core/engine.mjs';
+import { engineDir, workDir } from '../../core/engine.mjs';
+import { ownerItems, pending } from '../../core/approvals.mjs';
+import { harvestLocal, statusFile } from '../../core/harvest.mjs';
+import { parseNote } from '../../core/notes.mjs';
 import { guardCheck } from '../../hooks/guard.mjs';
+import * as pane from '../../adapters/pane.mjs';
 
 const fwd = (p) => p.replace(/\\/g, '/');
 const CLI = ['cli', 'fewzhun.mjs'].join('/');
@@ -81,7 +86,8 @@ test('WSSE 95: session start writes cli.json (cli path, plugin version, written_
     const { r, dir, file } = runHook(PLUGIN, tmp);
     assert.equal(r.status, 0); assert.equal(r.stdout, ''); assert.equal(r.stderr, '');
     const j = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.deepEqual(Object.keys(j).sort(), ['cli', 'version', 'written_at']);
+    assert.deepEqual(Object.keys(j).sort(), ['cli', 'terms', 'version', 'written_at']);
+    assert.deepEqual(j.terms, {}, 'no config here, so no terms entry');
     assert.equal(path.resolve(j.cli), path.resolve(PLUGIN, 'cli', 'fewzhun.mjs'));
     assert.ok(fs.existsSync(j.cli));
     assert.equal(j.version, JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version);
@@ -95,6 +101,178 @@ test('WSSE 95: session start writes cli.json (cli path, plugin version, written_
     const r2 = spawnSync(process.execPath, [path.join(PLUGIN, 'hooks', 'cli-pointer.mjs')], { cwd: tmp, env: { ...process.env, LOCALAPPDATA: blocked, XDG_DATA_HOME: blocked }, input: '', encoding: 'utf8', timeout: 10000 });
     assert.equal(r2.status, 0); assert.equal(r2.stdout + r2.stderr, '');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// A local workspace with a curated tips spoke and the current OS user as a pane approver; data and home in tmp.
+// -> { ws, env, cfg(), cli(args, input) -> { code, json, out, err }, put, done }.
+function localWs(extra = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-wsse-ws-'));
+  const ws = path.join(tmp, 'ws'); const data = path.join(tmp, 'data'); const home = path.join(tmp, 'home');
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: data, XDG_DATA_HOME: data, HOME: home, USERPROFILE: home, TEMP: process.env.TEMP, TMP: process.env.TMP };
+  for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+  const put = (rel, text) => { const f = path.join(ws, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return text; };
+  put('.claude/revxl/fewzhun.json', JSON.stringify({ install_id: 'wsse-test-0123', spokes: { tips: { folders: ['70-Tips'], policy: 'curated' } },
+    approvals: { approvers: [{ channel: 'pane', id: os.userInfo().username, name: 'Owner' }] }, ...extra }));
+  const cli = (args, input = '') => {
+    const r = spawnSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), ...args], { cwd: ws, env, input, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    let json = null;
+    try { json = JSON.parse(r.stdout); } catch { /* text */ }
+    return { code: r.status, json, out: r.stdout, err: r.stderr };
+  };
+  return { ws, env, data, cli, put, cfg: () => loadConfig({ dir: ws, env }), done: () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }) };
+}
+
+test('WSSE Q20: cli.json carries each local install\'s resolved terms path (default, and a custom terms_file), kept across sessions in other workspaces', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-terms-'));
+  try {
+    const mk = (name, cfg) => { const ws = path.join(tmp, name); fs.mkdirSync(path.join(ws, '.claude', 'revxl'), { recursive: true }); fs.writeFileSync(path.join(ws, '.claude', 'revxl', 'fewzhun.json'), JSON.stringify(cfg)); return ws; };
+    const a = mk('shop', { spokes: { tips: { folders: ['70-Tips'] } } });
+    const b = mk('studio', { spokes: { tips: { folders: ['70-Tips'] } }, terms_file: 'vocab/terms.json' });
+    runHook(PLUGIN, tmp, a);
+    const { r, file } = runHook(PLUGIN, tmp, path.join(b));
+    assert.equal(r.status, 0);
+    const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(j.terms, { [path.resolve(a)]: path.join(a, '.claude', 'revxl', 'fewzhun-terms.json'), [path.resolve(b)]: path.resolve(b, 'vocab', 'terms.json') });
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('WSSE 93: approvals open --channel pane --json lists cards with one nonce each (twice, same nonce); a press with a key in pane_keys_dir approves it; the item leaves the listing', () => {
+  const w = localWs();
+  try {
+    w.put('70-Tips/brake-tip.md', '---\nid: brake-tip\ntype: tip\ntitle: Brake squeal\nstatus: draft\n---\nCheck the wear indicator first.\n');
+    const a = w.cli(['approvals', 'open', '--channel', 'pane', '--json']);
+    const b = w.cli(['approvals', 'open', '--channel', 'pane', '--json']);
+    assert.equal(a.code, 0, a.err);
+    assert.deepEqual(Object.keys(a.json).sort(), ['approved_suggestions', 'items', 'pane_can_approve', 'pane_keys_dir', 'session_rule']);
+    assert.deepEqual(a.json.items.map((x) => [x.kind, x.id, x.title, x.what]), [['note', 'brake-tip', 'Brake squeal', 'Check the wear indicator first.']]);
+    assert.equal(b.json.items[0].nonce, a.json.items[0].nonce);
+    assert.equal(a.json.pane_can_approve, true);
+    fs.mkdirSync(a.json.pane_keys_dir, { recursive: true });
+    fs.writeFileSync(path.join(a.json.pane_keys_dir, 'sess-1.sha256'), crypto.createHash('sha256').update('KEY1').digest('hex'));
+    // The press itself is the pane's own child process (the CLI's pane subcommand runs exactly this function).
+    const d = pane.approve(w.cfg(), { session: 'sess-1', paneKey: 'KEY1', nonce: a.json.items[0].nonce, decision: 'approve' }, { env: w.env });
+    assert.deepEqual([d.ok, d.kind, d.id, d.decision, d.row.channel], [true, 'note', 'brake-tip', 'approve', 'pane'], d.reason);
+    assert.deepEqual(w.cli(['approvals', 'open', '--channel', 'pane', '--json']).json.items, []);
+    assert.equal(w.cli(['approvals', 'open', '--json']).code, 2, 'the channel is named');
+  } finally { w.done(); }
+});
+
+// FEWZHUN-96: the local harvest. A summary in WSSE's format 1.
+const summary = (sid, top, sections, { status = 'closed', format = 1 } = {}) => [
+  '---', ...(format == null ? [] : [`format: ${format}`]), `session_id: ${sid}`, ...(top ? [`top_session_id: ${top}`] : []), 'title: A session', `status: ${status}`, 'updated: 2026-12-08T09:10:00Z', 'transcript: none', 'plugin_version: 0.17.0', '---',
+  ...['Decisions', 'Findings', 'Fixes', 'Troubleshooting', 'Changes', 'Tools used', 'Open items'].flatMap((s) => [`## ${s}`, ...(sections[s] || ['- none'])]), ''].join('\n');
+const A = 'aaaaaaaa-1111-4111-8111-111111111111'; const B = 'bbbbbbbb-2222-4222-8222-222222222222'; const C = 'cccccccc-3333-4333-8333-333333333333'; const D = 'dddddddd-4444-4444-8444-444444444444';
+// The gate's scorer, faked: lessons about the same thing score 0.9 (above the floor); "near" ones 0.7; the rest 0.5.
+const group = (x) => (/restart the engine/i.test(x) ? 'engine' : /pane key/i.test(x) ? 'pane' : null);
+const fakeScorer = () => { const t = new Map(); return { add: (k, x) => t.set(k, x), reindex: () => {}, text: (k) => t.get(k),
+  search: (x) => [...t].map(([key, y]) => ({ key, semantic: group(x) && group(x) === group(y) ? 0.9 : /oil/i.test(x) && /oil/i.test(y) ? 0.7 : 0.5 })) }; };
+function harvestWs(yml = 'layout: 2\n') {
+  const w = localWs({ harvest: { spoke: 'tips' } });
+  if (yml !== null) w.put('.claude/workspace.yml', yml);
+  w.put(`sessions/2026-12-01-${A.slice(0, 8)}.md`, summary(A, A, {
+    Decisions: ['- Keep the harvest local; run `fewzhun check` with $HOME set, a=b, REVXL. [lasting]', '- retracts: Use port 8080 for SearXNG'],
+    Findings: ['- [rule] Shell reads of the work folder are blocked; use the Read tool.'],
+    Fixes: ['- Restart the engine after a reindex failure.'],
+    Troubleshooting: ['- The pane key file must be written before the press.'],
+    Changes: ['- scripts/build.py: new [lasting]'], 'Tools used': ['- Restart the engine after a reindex failure.'], 'Open items': ['- [ ] OI-aaaaaaaa-1 (P0) Run the probe'] }));
+  w.put(`sessions/archive/2026-12-02-${B.slice(0, 8)}.md`, summary(B, B, { Fixes: ['- Restart the engine whenever a reindex fails.'] }));
+  w.put(`sessions/2026-12-03-${C.slice(0, 8)}.md`, summary(C, A, { Troubleshooting: ['- Write the pane key file before pressing.'] })); // A's side session
+  w.put('sessions/2026-12-04-eeeeeeee.md', summary('eeeeeeee-x', 'eeeeeeee-x', { Decisions: ['- An open session. [lasting]'] }, { status: 'in-progress' }));
+  w.put('sessions/2026-12-04-ffffffff.md', summary('ffffffff-x', 'ffffffff-x', { Decisions: ['- No format line. [lasting]'] }, { format: null }));
+  w.put('sessions/kickoff-2026-12-04.md', summary('k', 'k', { Decisions: ['- A kickoff file. [lasting]'] }));
+  return w;
+}
+
+test('WSSE 96: a fixture summaries folder arrives as one approval batch; a lesson seen in one top session is held, in a second it is proposed; a rerun creates nothing', async () => {
+  const w = harvestWs();
+  try {
+    const cfg = w.cfg(); const o = { env: w.env }; const sc = fakeScorer(); // one index, kept across runs like the engine's
+    const r = await harvestLocal(cfg, { scorer: sc, ...o });
+    assert.equal(r.ok, true, r.reason);
+    const drafts = pending(cfg, o);
+    const fm = (id) => parseNote(fs.readFileSync(path.join(w.ws, drafts.find((d) => d.id === id)?.path ?? 'none'), 'utf8')).fm;
+    assert.equal(r.created, 3, JSON.stringify(r));
+    const owner = ownerItems(cfg, o);
+    assert.equal(owner.length, 1, 'one approval for the batch');
+    assert.equal(owner[0].kind, 'build'); assert.equal(r.build, owner[0].id);
+    assert.equal(owner[0].notes.length, 2, 'the lasting decision and the proposed lesson; the rule is asked one by one');
+    assert.deepEqual(drafts.map((d) => fm(d.id).type), ['rule'], 'only the rule waits on its own');
+    assert.deepEqual(fm(drafts[0].id).sources, ['wsse:aaaaaaaa@2026-12-01']);
+    assert.ok(drafts[0].text.includes('Shell reads of the work folder are blocked') && !/\[rule\]/i.test(drafts[0].text));
+    const onBuild = owner[0].notes.map((n) => n.id);
+    assert.ok(onBuild.some((id) => /restart-the-engine-whenever/.test(id)), `the second session's wording is drafted: ${onBuild}`);
+    assert.ok(onBuild.some((id) => /keep-the-harvest-local/.test(id)));
+    assert.equal(r.held, 1, 'one lesson waits (pane key): a top session and its own side session count once');
+    assert.equal(r.skipped, 1, 'the file without format: 1');
+    const st = JSON.parse(fs.readFileSync(statusFile(cfg, o), 'utf8'));
+    assert.deepEqual([st.ok, st.created, st.blocked, st.denied, st.skipped, st.build], [true, 3, 0, 0, 1, r.build]);
+    const again = await harvestLocal(cfg, { scorer: sc, ...o });
+    assert.deepEqual([again.ok, again.created, again.build, again.held], [true, 0, null, 0]);
+    assert.equal(ownerItems(cfg, o).length, 1, 'a rerun sends nothing');
+    // A third top session: the engine lesson was already proposed (never again); the pane-key lesson reaches 2 tops.
+    w.put(`sessions/2026-12-05-${D.slice(0, 8)}.md`, summary(D, D, { Fixes: ['- Restart the engine if reindex fails again.'], Troubleshooting: ['- The pane key must be on disk before the press.'] }));
+    const third = await harvestLocal(cfg, { scorer: sc, ...o });
+    assert.equal(third.created, 1, JSON.stringify(third));
+    assert.equal(ownerItems(cfg, o).length, 2, 'its own build');
+    assert.ok(/pane-key/.test(ownerItems(cfg, o).find((x) => x.id === third.build).notes[0].id));
+  } finally { w.done(); }
+});
+
+test('WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; --ask-model joins a near miss on a yes and never on a failed call', async () => {
+  const runs = [['no workspace.yml', null, 0], ['no layout', 'title: x\n', 0], ['layout 1', 'layout: 1\n', 0], ['bad yaml privacy', 'layout: 2\nprivacy: nope\n', 0],
+    ...['false', 'no', 'False', '"false"', 'false  # note', ''].flatMap((v) => [[`block ${v}`, `layout: 2\nprivacy:\n  feed_fewzhun: ${v}\n`, 0], [`flow ${v}`, `layout: 2\nprivacy: {redact_client_names: true, feed_fewzhun: ${v}}\n`, 0]]),
+    ['layout 3 + true # note', 'layout: 3\nprivacy:\n  redact_client_names: false\n  feed_fewzhun: true  # note\n', 3], ['flow true', 'layout: 2\nprivacy: {feed_fewzhun: true}\n', 3]];
+  for (const [name, yml, want] of runs) {
+    const w = harvestWs(yml);
+    try {
+      const r = await harvestLocal(w.cfg(), { scorer: fakeScorer(), env: w.env });
+      assert.equal(r.created, want, `${name}: ${r.reason}`);
+      if (!want) assert.equal(ownerItems(w.cfg(), { env: w.env }).length, 0, name);
+    } finally { w.done(); }
+  }
+  const w = localWs({ spokes: { tips: { folders: ['70-Tips'], policy: 'curated' }, log: { folders: ['80-Log'], policy: 'log' } } });
+  try {
+    w.put('.claude/workspace.yml', 'layout: 2\n');
+    const none = w.cli(['harvest', 'local', '--json']);
+    assert.deepEqual([none.code, none.json.ok, none.json.created], [0, true, 0], none.out + none.err);
+    assert.match(none.json.reason, /no harvest spoke/);
+    const cfg = { ...w.cfg(), harvest: { spoke: 'log' } };
+    assert.match((await harvestLocal(cfg, { env: w.env })).reason, /needs a curated one/);
+    // --ask-model: two oil lessons score 0.7 (under the floor, above NEAR)
+    const c2 = { ...w.cfg(), harvest: { spoke: 'tips' } };
+    w.put(`sessions/2026-12-01-${A.slice(0, 8)}.md`, summary(A, A, { Fixes: ['- Check the oil level cold.'] }));
+    w.put(`sessions/2026-12-02-${B.slice(0, 8)}.md`, summary(B, B, { Fixes: ['- Read the oil dipstick only on a cold engine.'] }));
+    const sc = fakeScorer();
+    let asked = 0;
+    const failing = async () => { asked++; throw new Error('boom'); };
+    const r1 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: failing, env: w.env });
+    assert.deepEqual([r1.created, r1.held, r1.model_errors, asked], [0, 2, 1, 1], 'a failed call is never a yes');
+    w.put(`sessions/2026-12-03-${C.slice(0, 8)}.md`, summary(C, C, { Fixes: ['- Oil: check it cold.'] }));
+    const yes = async () => ({ text: '{"same": true}' });
+    const r2 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: yes, env: w.env });
+    assert.equal(r2.created, 1, JSON.stringify(r2));
+  } finally { w.done(); }
+});
+
+test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s scorer (fake engine), reads the summaries itself; a second run sends nothing', () => {
+  const w = harvestWs();
+  try {
+    const cfg = w.cfg();
+    const dst = path.join(engineDir(cfg, { env: w.env }), 'node_modules', 'obsidian-hybrid-search');
+    fs.mkdirSync(dst, { recursive: true });
+    fs.cpSync(path.dirname(path.dirname(FAKE_ENGINE)), path.join(dst, 'dist'), { recursive: true });
+    // The fake engine matches a lesson that contains the query and reads its meaning score from the text.
+    w.put(`sessions/2026-12-06-${D.slice(0, 8)}.md`, summary(D, D, { Fixes: ['- Clear the cache fake_semantic: 0.95'] }));
+    w.put('sessions/2026-12-07-99999999.md', summary('99999999-x', '99999999-x', { Fixes: ['- Clear the cache fake_semantic: 0.95'] }));
+    const r = w.cli(['harvest', 'local', '--json']);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.equal(r.json.ok, true, r.json.reason);
+    assert.equal(r.json.created, 3, JSON.stringify(r.json));
+    const again = w.cli(['harvest', 'local', '--json']);
+    assert.deepEqual([again.code, again.json.created, again.json.build], [0, 0, null]);
+    const chk = w.cli(['check', '--json']);
+    assert.deepEqual([chk.json.harvest.set_up, chk.json.harvest.spoke, chk.json.harvest.ok], [true, 'tips', true]);
+  } finally { w.done(); }
 });
 
 test('WSSE 92+95: after an update (a cache folder with a new version) cli.json names the new root, and that path in WSSE\'s shapes passes the new session\'s guard', () => {

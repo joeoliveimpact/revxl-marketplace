@@ -429,13 +429,13 @@ export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) 
   });
 }
 
-// A build's local approval (the chat's question box): one approve row per note version on the item,
-// channel chat with the answered question's nonce, under the person who answered.
-export function recordBuild(cfg, item, approver, { nonce, receipt = {} } = {}, opts = {}) {
+// A build's local approval (the chat's question box, or a pane press: channel pane): one approve row per
+// note version on the item, with the answered request's nonce, under the person who answered.
+export function recordBuild(cfg, item, approver, { nonce, receipt = {}, channel = 'chat' } = {}, opts = {}) {
   const p = approvalPaths(cfg, opts);
   const at = new Date().toISOString();
   return withLock(p.log, () => {
-    for (const n of item.notes) appendRow(p.log, { v: 1, id: n.id, sha: n.sha, spoke: n.spoke, decision: 'approve', channel: 'chat', approver_id: approver.id, approver_name: approver.name, at, receipt: { ...receipt, build: item.id, nonce }, nonce });
+    for (const n of item.notes) appendRow(p.log, { v: 1, id: n.id, sha: n.sha, spoke: n.spoke, decision: 'approve', channel, approver_id: approver.id, approver_name: approver.name, at, receipt: { ...receipt, build: item.id, nonce }, nonce });
     return item.notes.length;
   });
 }

@@ -120,6 +120,9 @@ test('graph view writes ONE self-contained page into <data>/viewer/<workspace fo
   for (let i = 0; i < 50 && !fs.existsSync(seen); i++) await new Promise((res) => { setTimeout(res, 100); });
   assert.equal(fs.readFileSync(seen, 'utf8'), path.join(data, 'revxl', 'fewzhun-superengine', 'viewer', 'id-view-test-0001', `${SPOKE}.html`));
   assert.equal((await fz(['graph', 'view', 'nope'])).code, 2, 'an unknown spoke is refused');
+  // --json (WSSE contract item 7, 0.2.3): { ok, file, opened, notes, links, missing }
+  const j = JSON.parse((await fz(['graph', 'view', SPOKE, '--json'])).out);
+  assert.deepEqual([j.ok, j.file, j.opened, typeof j.notes, Array.isArray(j.missing)], [true, path.join(data, 'revxl', 'fewzhun-superengine', 'viewer', 'id-view-test-0001', `${SPOKE}.html`), false, 'number', true]);
 });
 
 test('hidden and private notes never reach the page: not the draft, the replaced or the private/ note, not their concepts or hyperedge, not a <private> part', () => {
