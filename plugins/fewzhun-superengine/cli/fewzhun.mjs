@@ -608,14 +608,14 @@ async function cmdRules({ flags }) {
 async function cmdImport({ pos, flags }) {
   if (flags.undo) {
     const c = cfgOrSetup();
-    try { const r = undoImport(flags.undo, { force: !!flags.force, roots: [c.vault, c.harvest?.promote?.repo].filter(Boolean) }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
+    try { const r = undoImport(flags.undo, { force: !!flags.force, roots: [c.vault, c.harvest?.promote?.repo].filter(Boolean) }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before${r.out_list ? '; the out list is back as it was' : ''}` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
   }
   const cfg = cfgOrSetup();
   const r = await importBrain(cfg, { paths: pos, spoke: flags.spoke, policy: flags.policy, vouched: flags.vouched, vouchedBy: flags['vouched-by'], key: flags.key || 'rule_id', repo: flags.repo, apply: !!flags.apply, terms: termsOf(cfg), build: !flags['one-by-one'],
     sort: !!flags.yes, flipIn: flags.in || [], flipOut: flags.out || [], ...opts });
   if (r.refused && !r.report) throw refuse(r.refused);
   const ACT = { skip: 'skip', distill: 'distill', needs: 'needs your call' };
-  const lines = r.report.map((x) => (ACT[x.action] ? `${ACT[x.action]}: ${x.path}: ${x.reason}`
+  const lines = r.report.map((x) => (ACT[x.action] ? `${ACT[x.action]}: ${x.path}: ${x.reason}${x.search ? ` [${x.search}]` : ''}`
     : `${x.action}: ${x.path}${x.file ? ` -> ${x.file}` : ''} | id ${x.id} (${x.id_kept ? 'kept' : 'new'}) | type ${x.type} (${x.type_from}) | status ${x.status_before ?? 'none'} -> ${x.status} (${x.approval})`
       + `${Object.keys(x.mapped || {}).length ? ` | mapped ${Object.entries(x.mapped).map(([k, v]) => `${k}: ${v}`).join(', ')}` : ''}${x.tag_candidates?.length ? ` | tag candidates ${x.tag_candidates.join(', ')}` : ''}`
       + `${x.lossy?.length ? ` | lossy: ${x.lossy.join(', ')}` : ''}${x.scan?.length ? ` | SCAN: ${x.scan.join('; ')}` : ''}${x.would_block_at_promote?.length ? ` | would block at promote: ${x.would_block_at_promote.join('; ')}` : ''}${x.asked ? ` | asked one by one: ${x.asked}` : ''}`));
