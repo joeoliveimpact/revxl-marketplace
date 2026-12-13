@@ -44,6 +44,7 @@ import { claudeEnv } from '../core/claude.mjs';
 import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEstimate, graphFile, graphifyHome, graphifyPaths, installGraphify, readGraph } from '../core/walk.mjs';
 import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
 import { graphPage } from '../viewer/view.mjs';
+import { harvestLocal } from '../core/harvest.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(HERE, '..');
@@ -81,13 +82,14 @@ const USAGE = `usage: fewzhun <command> [--json]
   graph update                   (a newer graphify from PyPI, tested on sample notes first: a few small model calls; local: weekly at session start; server: weekly timer)
   graph view [spoke] [--out <file>] [--open]   (one offline page of the graph in <data>/viewer; --open opens it in the default browser)
   check [--details]             (--details: the owner settings and their sha too)
+  harvest local [--ask-model]   (workspace-superengine's session summaries -> drafts on one approval; --ask-model: Haiku judges near-miss lessons)
 server: sync | status | graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | harvest <args...> | graph-build [args...]
 exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup`;
 
 class Exit extends Error { constructor(code, message, data) { super(message); this.code = code; this.data = data; } }
 const refuse = (m) => new Exit(EXIT.refused, m);
 const setup = (m) => new Exit(EXIT.setup, m);
-const BOOL = new Set(['json', 'yes', 'apply', 'dry-run', 'check', 'init', 'force', 'help', 'brief', 'build', 'one-by-one', 'take-out', 'details', 'open']);
+const BOOL = new Set(['json', 'yes', 'apply', 'dry-run', 'check', 'init', 'force', 'help', 'brief', 'build', 'one-by-one', 'take-out', 'details', 'open', 'ask-model']);
 
 function parse(argv) {
   const pos = []; const flags = {};
@@ -734,8 +736,12 @@ async function cmdCheck({ flags }) {
   let shadowBytes = 0;
   try { shadowBytes = fs.statSync(shadowFile(cfg, opts)).size; } catch { /* no shadow log yet */ }
   lines.push(`Jev shadow log: ${(shadowBytes / 1048576).toFixed(2)} MB (${shadowFile(cfg, opts)})`);
+  // The harvest (WSSE contract item 6): set up or not, its spoke, its last run (status/harvest.json, or the server job's).
+  const hv = jobs.harvest;
+  const harvest = { set_up: cfg.mode === 'local' ? !!cfg.harvest?.spoke : !!cfg.harvest?.enabled, spoke: cfg.harvest?.spoke ?? null, last_run: hv?.last_run ?? hv?.ts ?? null, ok: hv ? !!hv.ok : null };
+  if (hv) lines.push(`harvest: ${hv.ok ? 'ok' : 'FAILED'} at ${harvest.last_run}${hv.reason ? ` (${String(hv.reason).slice(0, 200)})` : ''}`);
   const shown = flags.details ? lines : lines.filter((l) => !l.startsWith('owner settings')); // the owner settings' sha and JSON only with --details
-  return { code, data: { ok: code === EXIT.ok, lines: shown }, text: shown.join('\n') };
+  return { code, data: { ok: code === EXIT.ok, lines: shown, harvest }, text: shown.join('\n') };
 }
 
 // ---------- loop (the server timer, every 15 minutes) ----------
@@ -948,6 +954,19 @@ async function cmdStatus() {
 // The Python jobs (harvest, the nightly graph): python3 <app>/py/<module>.py with the arguments as an
 // argv array, never through a shell; stdio shared so their output and exit code show.
 // FEWZHUN_PYTHON (FEWZHUN_BOX_PYTHON) overrides python3 (tests); a .mjs/.js value runs under this Node.
+// harvest local (FEWZHUN-96): the local harvest of workspace-superengine's session summaries (core/harvest.mjs). No
+// config, no harvest spoke or a fenced workspace: exit 0 with one line, nothing created.
+async function cmdHarvestLocal({ pos, flags }) {
+  if (pos.length > 1) throw refuse('harvest local [--ask-model] [--json]');
+  let cfg;
+  try { cfg = cfgOrSetup(); } catch (e) { if (e.code === EXIT.setup) return { code: EXIT.ok, data: { ok: true, created: 0, reason: e.message }, text: `nothing harvested: ${e.message}` }; throw e; }
+  if (cfg.mode !== 'local') throw refuse('harvest local is for a local install; a server runs: harvest run');
+  const r = await harvestLocal(cfg, { terms: termsOf(cfg), askModel: !!flags['ask-model'], ...opts });
+  const lines = [r.reason || `harvest: ${r.created} draft(s)${r.build ? ` (the plain ones on one approval, ${r.build})` : ''}; ${r.held} lesson(s) held until a second session; ${r.blocked} blocked${r.left ? `; ${r.left} item(s) left for the next run` : ''}`,
+    ...r.blocked_items.map((b) => `blocked: ${b.key}: ${b.reason}`), ...(r.asked || []).map((a) => `asked one by one: ${a.id} (${a.why})`)];
+  return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
+}
+
 function pyJob(module) {
   return ({ raw }) => {
     let bin = env.FEWZHUN_PYTHON || env.FEWZHUN_BOX_PYTHON || 'python3';
@@ -965,7 +984,7 @@ function pyJob(module) {
 const COMMANDS = {
   search: cmdSearch, read: cmdRead, spoke: cmdSpoke, config: cmdConfig, setup: cmdSetup, draft: cmdDraft, approvals: cmdApprovals, promote: cmdPromote, rules: cmdRules,
   import: cmdImport, label: cmdLabel, jev: cmdJev, engine: cmdEngine, check: cmdCheck, loop: cmdLoop,
-  sync: cmdSync, status: cmdStatus, graph: cmdGraph, harvest: pyJob('harvest'), 'graph-build': pyJob('graph_job'),
+  sync: cmdSync, status: cmdStatus, graph: cmdGraph, harvest: (a) => (a.pos[0] === 'local' ? cmdHarvestLocal(a) : pyJob('harvest')(a)), 'graph-build': pyJob('graph_job'),
 };
 
 // Code Node loads before this file (NODE_OPTIONS --require/--import/--loader/-r, the same flags on node's
@@ -989,8 +1008,9 @@ async function main() {
   let json = rest.includes('--json');
   let res;
   try {
-    const parsed = ['harvest', 'graph-build'].includes(cmd) ? { pos: [], flags: {} } : cmd === 'graph' ? { pos: rest, flags: {} } : parse(rest);
-    json = !!parsed.flags.json;
+    const raw = ['harvest', 'graph-build'].includes(cmd) && !(cmd === 'harvest' && rest[0] === 'local'); // the server jobs take their arguments as given
+    const parsed = raw ? { pos: [], flags: {} } : cmd === 'graph' ? { pos: rest, flags: {} } : parse(rest);
+    if (cmd !== 'graph') json = !!parsed.flags.json; // graph parses its own flags; --json works for graph view too
     res = await run({ ...parsed, raw: rest });
   } catch (e) {
     if (!(e instanceof Exit)) throw e;
