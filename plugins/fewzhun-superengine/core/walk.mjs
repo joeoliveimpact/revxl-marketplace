@@ -154,14 +154,16 @@ export function installGraphify(version, { runner = run, ...opts } = {}) {
 // What a graph build sends, at most: graphify packs the notes into calls of about 60,000 tokens (4 characters
 // a token, 160 more per note) and adds its instructions (about 1,500 tokens) to each; about 4,000 tokens come
 // back per call. A note already in the graph and unchanged is not sent again. -> { notes, calls, minutes, plain_usd }
-// at haiku prices ($1 in, $5 out per million tokens), and minutes at about 2.5 a call (measured 12.07.26).
+// at price = the model's list price (claude.mjs priceOf; the caller passes it), and minutes at about 2.5 a call (measured 12.07.26 on Haiku;
+// a Sonnet high build took about 3.3 a call, 12.09.26).
+// ponytail: one minutes figure for every model; per-model figures once more builds are measured.
 export const MINUTES_PER_CALL = 2.5;
 export const BIG_BUILD_CALLS = 20;
-export function graphEstimate(dir) {
+export function graphEstimate(dir, p) {
   const notes = listNotes(dir, [''], { cloudOnly: () => [] });
   const tokens = notes.reduce((a, rel) => a + (fs.statSync(path.join(dir, rel)).size + 160) / 4, 0);
   const calls = Math.ceil(tokens / 60000);
-  return { notes: notes.length, calls, minutes: Math.ceil(calls * MINUTES_PER_CALL), plain_usd: (tokens + calls * 1500 + calls * 4000 * 5) / 1e6 };
+  return { notes: notes.length, calls, minutes: Math.ceil(calls * MINUTES_PER_CALL), plain_usd: ((tokens + calls * 1500) * p.price_in + calls * 4000 * p.price_out) / 1e6 };
 }
 // The parsed graph, or null when there is none (or it does not parse).
 export function readGraph(file) {

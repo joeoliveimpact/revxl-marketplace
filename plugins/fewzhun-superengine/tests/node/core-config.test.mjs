@@ -260,6 +260,28 @@ test('config set: safe keys change in place (other keys kept, null removes); own
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('model steps (0.2.3 A2.f): draft / graph / label model and effort are owner-only settings with defaults; bad values are refused; priceOf names each model\'s own price', async () => {
+  const { stepModel, ownerOnlyKey: ownerOnly } = await import('../../core/config.mjs');
+  const { priceOf } = await import('../../core/claude.mjs');
+  const dir = tmp();
+  try {
+    const local = (raw) => checkConfig({ spokes: { tips: { folders: ['70-Tips'] } }, ...raw }, { mode: 'local', workspace: dir });
+    const c = local({});
+    assert.deepEqual(['draft', 'graph', 'label'].map((s) => stepModel(c, s)), [{ model: 'sonnet', effort: undefined }, { model: 'sonnet', effort: 'high' }, { model: 'haiku', effort: undefined }]);
+    const set = local({ draft: { model: 'haiku', effort: 'low', parallel: 8 }, graph: { model: 'opus' }, label: { effort: 'medium' } });
+    assert.deepEqual(['draft', 'graph', 'label'].map((s) => stepModel(set, s)), [{ model: 'haiku', effort: 'low' }, { model: 'opus', effort: undefined }, { model: 'haiku', effort: 'medium' }],
+      'a model set without an effort runs at its own default');
+    for (const [raw, re] of [[{ draft: { model: 'gpt-5' } }, /draft\.model must be/], [{ graph: { effort: 'extreme' } }, /graph\.effort must be/], [{ label: { effort: 'turbo' } }, /label\.effort must be/],
+      [{ draft: { parallel: 0 } }, /draft\.parallel must be/], [{ draft: { parallel: 2.5 } }, /draft\.parallel must be/], [{ draft: { speed: 1 } }, /draft\.speed is not a setting/], [{ draft: 'sonnet' }, /draft must be an object/]]) {
+      assert.throws(() => local(raw), re, JSON.stringify(raw));
+    }
+    // a server checks graph.model too (its graph job uses it when set)
+    assert.throws(() => checkConfig({ spokes: { s: { folders: ['a'] } }, readers: { r: { spokes: ['s'] } }, graph: { model: 'big' } }, { mode: 'server', checkClaudeBin: false }), /graph\.model must be/);
+    assert.deepEqual(['draft.model', 'draft.parallel', 'graph.effort', 'label.model'].map(ownerOnly), [true, true, true, true], 'owner-only: Claude cannot change what it spends');
+    assert.deepEqual(['haiku', 'sonnet', 'opus', 'claude-haiku-4-5', 'something-new'].map((m) => Object.values(priceOf(m))), [[0.1, 0.5], [2, 10], [4, 20], [0.1, 0.5], [4, 20]]);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('desktop configs: a local spoke with no policy whose folders are not type folders shows its notes (log); type folders and spokes with rule outputs stay curated; a server keeps curated', () => {
   const dir = tmp();
   try {

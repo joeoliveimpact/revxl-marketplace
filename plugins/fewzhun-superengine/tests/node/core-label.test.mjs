@@ -122,20 +122,21 @@ test('staged terms go into the vocabulary only on the owner\'s yes (--apply); a 
   } finally { s.done(); }
 });
 
-test('label caps (0.2.3 A2.b): a term needs 3 files; synonym_of neither folds files nor suggests a merge; the prompt asks for at most 150 terms', async () => {
-  const s = setup();
+test('label caps (0.2.3 A2.b): a term needs 3 files; synonym_of neither folds files nor suggests a merge; the prompt asks for at most 150 terms; label.effort is passed through (A2.f)', async () => {
+  const s = setup({ effort: 'low' });
   try {
     for (const f of ['a', 'b', 'c']) s.put(`70-Tips/${f}.md`, `---\nstatus: active\n---\nnote ${f}\n`);
-    inventory(s.cfg, 'tips', s.o);
-    const prompts = [];
-    const claude = async (prompt) => {
-      prompts.push(prompt);
+    assert.match(inventory(s.cfg, 'tips', s.o).text, /with the haiku model at low effort\./);
+    const prompts = []; const seen = [];
+    const claude = async (prompt, o) => {
+      prompts.push(prompt); seen.push(o);
       const t = (term, files) => ({ term, category: 'Parts', files: files.map((x) => `70-Tips/${x}.md`) });
       return { text: JSON.stringify({ terms: [t('rotor', ['a', 'b', 'c']), t('caliper', ['a', 'b']), t('disc', ['c']), t('pads', ['a', 'b']), t('brake pads', ['c'])],
         relations: [{ from: 'caliper', rel: 'synonym_of', to: 'disc' }, { from: 'brake pads', rel: 'alias_of', to: 'pads' }] }) };
     };
     await candidates(s.cfg, 'tips', { yes: true, claude, ...s.o });
     assert.match(prompts[0], /at most 150 terms/);
+    assert.deepEqual([seen[0].model, seen[0].effort], ['haiku', 'low']);
     const staged = JSON.parse(fs.readFileSync(stageTerms(s.cfg, 'tips', s.o).file, 'utf8'));
     assert.deepEqual(staged.terms.map((t) => t.term).sort(), ['brake pads', 'pads', 'rotor'], 'caliper (2 files) is left out even with its synonym; pads + its alias reach 3 files');
     assert.deepEqual(staged.merges.map((m) => [m.relation, m.recommended.answer]), [['alias_of', 'merge']]);

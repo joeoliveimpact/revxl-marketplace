@@ -18,7 +18,8 @@ import { idFromTitle, isValidId } from './ids.mjs';
 import { canonicalTags, lineLabels, tagsFor } from './terms.mjs';
 import { openOwnerItem, stagedDrafts, stagingDir } from './approvals.mjs';
 import { ARCHIVE_DIR, lineThreats, todayIn } from './promote.mjs';
-import { claudeRun } from './claude.mjs';
+import { claudeRun, priceOf } from './claude.mjs';
+import { stepModel } from './config.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { CALIBRATION, labelBody } from './label.mjs';
 
@@ -193,13 +194,14 @@ export function openBuild(cfg, { spoke, plan, notes }, opts = {}) {
 
 // ---------- drafts from material (the one model call here) ----------
 const PROMPT_OVERHEAD = 900; const OUT_TOKENS = 1500;
-const settings = (cfg) => ({ model: 'haiku', price_in: 1, price_out: 5, ...(cfg.label || {}) });
+// The draft step's model and effort (owner settings draft.model / draft.effort; config.mjs stepModel) at its list price.
+const settings = (cfg) => { const m = stepModel(cfg, 'draft'); return { ...m, ...priceOf(m.model) }; };
 
 // What a material run would cost, before anything runs (the same padding as label batches).
 export function materialEstimate(cfg, text) {
   const s = settings(cfg);
   const plain = ((String(text).length / 4 + PROMPT_OVERHEAD) * s.price_in + OUT_TOKENS * s.price_out) / 1e6;
-  return { model: s.model, chars: String(text).length, plain_usd: Math.round(plain * 10000) / 10000, calibrated_usd: Math.round(plain * CALIBRATION * 10000) / 10000, calibration: CALIBRATION };
+  return { model: s.model, effort: s.effort ?? null, chars: String(text).length, plain_usd: Math.round(plain * 10000) / 10000, calibrated_usd: Math.round(plain * CALIBRATION * 10000) / 10000, calibration: CALIBRATION };
 }
 
 // The material (untrusted) is masked and stripped of <private> text, then one model call proposes
@@ -216,7 +218,8 @@ export async function draftFromMaterial(cfg, material, { spoke, source, yes = fa
     'Reply with ONLY one JSON object, no prose: {"notes":[{"title":"...","type":"...","body":"...","tags":["..."]}]}',
     '', '=== MATERIAL ===', mask(stripPrivate(material)),
   ].join('\n');
-  const r = await claude(prompt, { model: settings(cfg).model, timeoutMs: 300000, env: opts.env });
+  const { model, effort } = settings(cfg);
+  const r = await claude(prompt, { model, effort, timeoutMs: 300000, env: opts.env });
   let notes = null;
   try { notes = JSON.parse(/\{[\s\S]*\}/.exec(r.text)[0]).notes; } catch { /* below */ }
   if (!Array.isArray(notes)) return { ok: false, estimate: est, refused: 'the model did not return a notes list; nothing was written' };

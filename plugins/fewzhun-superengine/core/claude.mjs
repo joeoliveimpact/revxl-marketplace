@@ -24,6 +24,16 @@ const KEEP_ENV = new Set(['PATH', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', '
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS']);
 const MODEL_RX = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,79}$/;
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // claude --effort; same list as py/claude_guard.py
+// The models a step may be set to, and their list prices in dollars per million tokens [in, out] for what the CLI's
+// aliases name today (Haiku 5.5, Sonnet 5.5, Opus 5.5; checked 12.12.26). The 12.09.26 runs match them: Haiku about
+// $0.004 and Sonnet about $0.08 a source. Any other model name is priced as opus, so an estimate never reads low.
+export const MODELS = ['haiku', 'sonnet', 'opus'];
+export const PRICES = { haiku: [0.1, 0.5], sonnet: [2, 10], opus: [4, 20] };
+export function priceOf(model) {
+  const m = String(model).toLowerCase();
+  const [i, o] = PRICES[MODELS.find((x) => m.includes(x)) || 'opus'];
+  return { price_in: i, price_out: o };
+}
 
 export function claudeEnv(base = process.env) {
   const env = {};

@@ -44,8 +44,9 @@ before(() => {
 here = os.path.dirname(os.path.abspath(__file__))
 json.dump(sys.argv[1:], open(os.path.join(here, "claude-argv.json"), "w"))
 sys.stdin.read()
-print(json.dumps({"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "model": "claude-haiku-4-5", "apiKeySource": "none"}))
-print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "{}", "modelUsage": {"claude-haiku-4-5": {}}}))
+m = "claude-" + sys.argv[sys.argv.index("--model") + 1] + "-test"
+print(json.dumps({"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "model": m, "apiKeySource": "none"}))
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "{}", "modelUsage": {m: {}}}))
 `);
   const claude = WIN ? put(home, 'bin/claude.cmd', `@"${PY}" "${path.join(home, 'fake_claude.py')}" %*\r\n`)
     : put(home, 'bin/claude', `#!/bin/sh\nexec "${PY}" "${path.join(home, 'fake_claude.py')}" "$@"\n`);
@@ -148,7 +149,9 @@ test('graph build: the estimate (notes, model calls, price) and nothing run with
   const file = path.join(workDir(cfg(), { env }), 'graphs', 'tips', 'graph.json');
   let r = await fz(['graph', 'build', 'tips']);
   assert.equal(r.code, 1, r.err);
-  assert.match(r.out, /The graph of tips \(2 notes\) takes about 1 model call\(s\) with the haiku model on this computer's Claude login: about \$0\.\d\d \(padded 2\.7x\)/);
+  // 0.2.3 A2.f: the graph default is sonnet at high effort, priced at sonnet's list price (never "Haiku prices")
+  assert.match(r.out, /The graph of tips \(2 notes\) takes about 1 model call\(s\) with the sonnet model at high effort on this computer's Claude login: about \$0\.\d\d at sonnet's list price \(padded 2\.7x\)/);
+  assert.doesNotMatch(r.out, /Haiku prices/);
   assert.match(r.out, /Nothing was run: add --yes once the owner agrees\./);
   assert.ok(!fs.existsSync(log) && !fs.existsSync(file), 'no graphify run, no graph');
   assert.equal((await fz(['graph', 'build', 'nope', '--yes'])).code, 2, 'unknown spoke refused');
@@ -169,7 +172,7 @@ test('graph build: the estimate (notes, model calls, price) and nothing run with
   assert.ok(fs.existsSync(path.join(path.dirname(file), 'graph.html')));
   assert.match(r.out, new RegExp(`The graph of tips is built: 2 nodes, 1 model call\\(s\\)\\. Saved to ${file.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}\\.`));
   const argv = JSON.parse(fs.readFileSync(path.join(home, 'claude-argv.json'), 'utf8'));
-  assert.deepEqual(argv.slice(0, 11), ['-p', '--model', 'haiku', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '', '--disable-slash-commands'], 'the model call ran the guard\'s no-tools command');
+  assert.deepEqual(argv.slice(0, 13), ['-p', '--model', 'sonnet', '--effort', 'high', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--setting-sources', '', '--disable-slash-commands'], 'the model call ran the guard\'s no-tools command, on the graph\'s model and effort');
   assert.equal(graphFile(cfg(), 'tips', { env }), file, 'the walk reads the graph the build made');
 });
 

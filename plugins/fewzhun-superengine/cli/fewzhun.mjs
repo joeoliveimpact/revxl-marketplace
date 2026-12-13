@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findConfig, loadConfig, ownerView, ownerViewSha } from '../core/config.mjs';
+import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterial, materialEstimate, openBuild, writeDraft } from '../core/draft.mjs';
@@ -40,7 +40,7 @@ import { applySignedChanges, runLoop } from '../lib/loop.mjs';
 import { GRAPHIFY_VERSION } from '../core/config.mjs';
 import { syncMirror } from '../core/engine.mjs';
 import { CALIBRATION } from '../core/label.mjs';
-import { claudeEnv } from '../core/claude.mjs';
+import { claudeEnv, priceOf } from '../core/claude.mjs';
 import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEstimate, graphFile, graphifyHome, graphifyPaths, installGraphify, readGraph } from '../core/walk.mjs';
 import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
 import { graphPage } from '../viewer/view.mjs';
@@ -358,7 +358,7 @@ async function cmdDraft({ flags }) {
     try { material = fs.readFileSync(flags.material, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.material} (${e.code || e.message})`); }
     if (!flags.spoke) throw refuse('draft --material needs --spoke');
     const est = materialEstimate(cfg, material);
-    const estText = `Drafting from ${path.basename(flags.material)} (${est.chars} characters) with the ${est.model} model costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
+    const estText = `Drafting from ${path.basename(flags.material)} (${est.chars} characters) with the ${est.model} model${est.effort ? ` at ${est.effort} effort` : ''} costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
     if (!flags.yes) return { code: EXIT.ok, data: { ok: true, estimate_only: true, estimate: est }, text: `${estText} Estimate only, add --yes once the owner agrees; nothing was run.` };
     const source = `material:${slug(path.basename(flags.material).replace(/\.[^.]+$/, ''), 40)}@${todayIn(cfg)}`;
     const r = await draftFromMaterial(cfg, material, { spoke: flags.spoke, source, yes: true, terms, ...opts });
@@ -775,13 +775,14 @@ function graphLocal(sub, { pos, flags }) {
   if (!claude) throw setup('the graph can\'t be made on this computer yet: it makes its model calls through Claude Code\'s command line (claude), and none was found (not on PATH, and this is not a Claude Code session with CLAUDE_CODE_EXECPATH). Everything else works; search does not need the graph');
   let mirror;
   try { mirror = syncMirror(cfg, spoke, opts); } catch (e) { throw setup(e.message); }
-  const est = graphEstimate(mirror.dir);
+  const gm = stepModel(cfg, 'graph'); // graph.model / graph.effort, owner settings (default sonnet, high)
+  const est = graphEstimate(mirror.dir, priceOf(gm.model));
   if (!est.notes) return { code: EXIT.ok, data: { ok: true, spoke, notes: 0 }, text: `${spoke} has no shown notes yet, so there is nothing to graph.` };
   const usd = Math.max(0.01, Math.round(est.plain_usd * CALIBRATION * 100) / 100);
   const first = fs.existsSync(graphifyPaths(graphifyHome(opts)).graphify) ? '' : ' First it installs graphify, once, in Fewzhun\'s folder on this computer.';
   const time = est.minutes < 90 ? `${est.minutes} minutes` : `${(est.minutes / 60).toFixed(1)} hours`;
   const big = est.calls > BIG_BUILD_CALLS ? ` This is a big build: it uses a meaningful share of the Claude plan's usage window and runs for hours in the background, so the owner may prefer to build it later or overnight.` : '';
-  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the ${cfg.graph?.model || 'haiku'} model${cfg.graph?.effort ? ` at ${cfg.graph.effort} effort` : ''} on this computer's Claude login: about $${usd.toFixed(2)}${cfg.graph?.model && cfg.graph.model !== 'haiku' ? ' at Haiku prices (this model costs more)' : ''} (padded ${CALIBRATION}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
+  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the ${gm.model} model${gm.effort ? ` at ${gm.effort} effort` : ''} on this computer's Claude login: about $${usd.toFixed(2)} at ${gm.model}'s list price (padded ${CALIBRATION}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
   if (!flags.yes) return { code: EXIT.blocked, data: { ok: false, estimate_only: true, estimate: { ...est, usd } }, text: `${estText}\nNothing was run: add --yes once the owner agrees.` };
   const fake = env.FEWZHUN_GRAPHIFY; // test seam: a stand-in graphify, so nothing is installed
   const g = fake ? activeGraphify(version, opts) : install(); // a newer graphify that passed graph update's test, else the pin
@@ -806,7 +807,7 @@ function graphLocal(sub, { pos, flags }) {
     root: wd, timezone: 'UTC', spokes: { [spoke]: {} },
     graph: { enabled: true, backend: 'claude-cli', min_nodes: 1, graphify, spokes_dir: path.dirname(mirror.dir), work_root: path.dirname(job), shim_dir: g.shim,
       stuck_minutes: cfg.graph?.stuck_minutes, stuck_retries: cfg.graph_stuck_retries }, // unset: the job's defaults (20, 2); 20 outlasts one model call's cap (claude.max_run_minutes, 15)
-    claude: { local: true, bin: claude, model: cfg.graph?.model || 'haiku', ...(cfg.graph?.effort ? { effort: cfg.graph.effort } : {}), env: vars, retries: 1, retry_minutes: 0 },
+    claude: { local: true, bin: claude, model: gm.model, ...(gm.effort ? { effort: gm.effort } : {}), env: vars, retries: 1, retry_minutes: 0 },
   }, null, 2)}\n`, { mode: 0o600 });
   const statusFile = path.join(wd, 'status', 'graph.json');
   fs.rmSync(statusFile, { force: true });

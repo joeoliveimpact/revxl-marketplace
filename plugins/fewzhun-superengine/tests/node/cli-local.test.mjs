@@ -49,9 +49,11 @@ before(async () => {
 let input = ''; for await (const c of process.stdin) input += c;
 fs.appendFileSync(new URL('./calls.log', import.meta.url), (input.includes('=== MATERIAL ===') ? 'material' : 'label') + '\\n');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-out({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: 'claude-haiku-test', apiKeySource: 'none' });
+const asked = process.argv[process.argv.indexOf('--model') + 1];
+fs.appendFileSync(new URL('./models.log', import.meta.url), asked + '\\n');
+out({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: \`claude-\${asked}-test\`, apiKeySource: 'none' });
 const result = input.includes('=== MATERIAL ===') ? JSON.stringify({ notes: [{ title: 'Rotor runout', type: 'tip', body: 'Check rotor runout with a dial gauge before new pads.', tags: ['brakes'] }] }) : '{"terms":[]}';
-out({ type: 'result', is_error: false, result, total_cost_usd: 0.001, modelUsage: { 'claude-haiku-test': {} } });
+out({ type: 'result', is_error: false, result, total_cost_usd: 0.001, modelUsage: { [\`claude-\${asked}-test\`]: {} } });
 `);
   // fake Jev endpoint (the JEV_API_BASE proxy route)
   jevSrv = http.createServer((req, res) => {
@@ -133,6 +135,7 @@ test('cli local: draft (written, blocked, refused, dry run), draft --check, draf
   r = await fz(['draft', '--material', 'material/call.txt', '--spoke', 'tips', '--yes']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.deepEqual(claudeLog(), ['material']);
+  assert.deepEqual(fs.readFileSync(path.join(home, 'models.log'), 'utf8').split('\n').filter(Boolean), ['sonnet'], 'draft --material runs on draft.model, default sonnet (0.2.3 A2.f)');
   const runout = parseNote(read('70-Tips/rotor-runout.md')).fm;
   assert.deepEqual([runout.status, runout.sources[0].startsWith('material:call@')], ['draft', true]);
 });
