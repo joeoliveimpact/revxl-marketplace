@@ -158,7 +158,8 @@ test('fixture apply: the build card lists In / Out (by rule) / Needs your call w
   try {
     // search over every file in both spokes (a fake engine returns them all)
     const engine = (spoke) => listNotes(s.ws, s.cfg.spokes[spoke].folders, { cloudOnly: () => [] }).map((p, i) => ({ path: p, score: 1 - i * 0.001 }));
-    const find = async () => (await createSearch(s.cfg, { engine, env: s.env, today: TODAY }).search('brakes', { limit: 20 })).hits.map((h) => h.path).sort();
+    // floor null: this test is about what search may SHOW, not relevance (every hit must otherwise share a word).
+    const find = async () => (await createSearch({ ...s.cfg, search: { ...s.cfg.search, floor: null } }, { engine, env: s.env, today: TODAY }).search('brakes', { limit: 20 })).hits.map((h) => h.path).sort();
     const before = await find();
     const m0 = syncMirror(s.cfg, 'journal', { ...s.opts, cloudOnly: () => [] });
     assert.deepEqual([m0.private, fs.existsSync(path.join(m0.dir, 'journal', 'owner-pay.md'))], [1, false], 'private: true never reaches the mirror, imported or not');
