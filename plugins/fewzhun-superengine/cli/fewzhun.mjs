@@ -716,8 +716,20 @@ async function cmdCheck({ flags }) {
   // install, or the relay was down): the skills' <workspace>/.fewzhun-superengine/reports and graph update's. Only
   // report_to_joe.py's saved names ("2026-12-08 1200 - <plugin> - <summary>.md"), never the skills' report-body.md.
   const reportDirs = [cfg.workspace && path.join(cfg.workspace, '.fewzhun-superengine', 'reports'), (() => { try { return path.join(cfg.mode === 'local' ? graphifyHome(opts) : path.join(cfg.code_root, 'graphify'), 'reports'); } catch { return null; } })()].filter(Boolean);
-  const unsent = reportDirs.map((d) => { try { return [d, fs.readdirSync(d).filter((f) => /^\d{4}-\d\d-\d\d \d{4} - .*\.md$/.test(f)).length]; } catch { return [d, 0]; } }).filter(([, n]) => n);
-  if (unsent.length) lines.push(`failure reports: ${unsent.reduce((a, [, n]) => a + n, 0)} saved on this computer and not sent (no reporting key on this install, or the relay was down): ${unsent.map(([d]) => d).join(', ')}`);
+  const unsent = reportDirs.map((d) => { try { return [d, fs.readdirSync(d).filter((f) => /^\d{4}-\d\d-\d\d \d{4} - .*\.md$/.test(f))]; } catch { return [d, []]; } }).filter(([, names]) => names.length);
+  if (unsent.length) {
+    lines.push(`failure reports: ${unsent.reduce((a, [, f]) => a + f.length, 0)} saved on this computer and not sent (no reporting key on this install, or the relay was down): ${unsent.map(([d]) => d).join(', ')}`);
+    // One line each, newest first (the name starts with its local time): the date from the name, skill and step
+    // from report_to_joe.py's header lines. Newest 10 unless --details.
+    const all = unsent.flatMap(([d, f]) => f.map((n) => [n, d])).sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0));
+    const field = (t, k) => new RegExp(`^- \\*\\*${k}:\\*\\* (.*)$`, 'm').exec(t)?.[1].trim() || '(not given)';
+    for (const [n, d] of flags.details ? all : all.slice(0, 10)) {
+      let head = '';
+      try { head = fs.readFileSync(path.join(d, n), 'utf8').slice(0, 4096); } catch { /* gone since the listing */ }
+      lines.push(`failure report: ${n.slice(0, 10)} ${n.slice(11, 13)}:${n.slice(13, 15)}, skill ${field(head, 'Skill')}, step ${field(head, 'Step')}`);
+    }
+    if (!flags.details && all.length > 10) lines.push(`failure reports: ${all.length - 10} more (fewzhun check --details lists them all)`);
+  }
   const lint = lintQuestions(cfg);
   lines.push(`Jev: ${jevStatus(opts)}${lint.length ? `; lint: ${lint.join('; ')}` : ''}`);
   if (lint.length) worse(EXIT.blocked);
