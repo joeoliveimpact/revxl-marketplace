@@ -48,9 +48,16 @@ print(json.dumps({"type":"result", "result":"env only", "is_error":False}))
         self.cfg["graph"].update(model="sonnet", effort="high")
         cmd = claude_guard.build_cmd(claude_guard.for_graph(self.cfg), "SYS")
         self.assertEqual(cmd[1:6], ["-p", "--model", "sonnet", "--effort", "high"])
-        # unset: claude.model as before (the harvest's model), no effort flag
+        # unset: Sonnet at high effort, the same default as a local build (Joe 12.13.26), not the harvest's model
         cfg = copy.deepcopy(boxlib.DEFAULTS)
         cfg["claude"].update(bin=sys.executable)
+        cmd = claude_guard.build_cmd(claude_guard.for_graph(cfg), "SYS")
+        self.assertEqual(cmd[1:6], ["-p", "--model", "sonnet", "--effort", "high"])
+        self.assertEqual(cfg["claude"]["model"], "sonnet")
+        # a model set without an effort runs at that model's own default (no effort flag)
+        cfg = copy.deepcopy(boxlib.DEFAULTS)
+        cfg["claude"].update(bin=sys.executable, effort="low")
+        cfg["graph"]["model"] = "haiku"
         cmd = claude_guard.build_cmd(claude_guard.for_graph(cfg), "SYS")
         self.assertEqual(cmd[1:4], ["-p", "--model", "haiku"])
         self.assertNotIn("--effort", cmd)

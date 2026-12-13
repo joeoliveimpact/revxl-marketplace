@@ -154,8 +154,8 @@ Off by default. When on, a timer pulls the repo every `interval_min` minutes. It
 | `graph.min_nodes` | `1` | A new graph with fewer nodes than this is refused and the old one stays. Never below 1, so an empty graph never replaces a good one. |
 | `graph.graphify` | `<code_root>/venv/bin/graphify` | The graphify command. Leave unset; tests point it at a stand-in. |
 | `graph.stuck_minutes` | `20` | Local only. A local graph build has no time limit; when graphify reads no new note for this many minutes, the build is stopped (its whole process tree) as stuck. Keep it above `claude.max_run_minutes` (15), the cap on one model call, so a slow call is never taken for stuck. |
-| `graph.model` | `"sonnet"` (local) | `haiku`, `sonnet` or `opus`: the model a graph build asks (Joe 12.11.26: Sonnet 5.5 at high effort is the graph default). Owner-only. On a server it is used only when set; unset, the nightly job runs on `claude.model`, as before (a server's nightly build shows no estimate first, so a pricier default is not switched on there silently). `graph update`'s test always runs on `claude.model`. |
-| `graph.effort` | `"high"` (local, when `graph.model` is unset) | `low`, `medium`, `high`, `xhigh` or `max`, passed as `--effort` to every graph call (local and server). A `graph.model` set without an effort runs at that model's own default. |
+| `graph.model` | `"sonnet"` | `haiku`, `sonnet` or `opus`: the model a graph build asks, local or a server's nightly job (Joe 12.11.26: Sonnet 5.5 at high effort is the graph default; 12.13.26: everywhere). Owner-only. `graph update`'s test always runs on Haiku. |
+| `graph.effort` | `"high"` (when `graph.model` is unset) | `low`, `medium`, `high`, `xhigh` or `max`, passed as `--effort` to every graph call (local and server). A `graph.model` set without an effort runs at that model's own default. |
 | `graph_stuck_retries` | `2` | Local only (a safe key; the fewzhun-setup skill asks it once): a whole number from 0 to 10. How many times a stuck build is quietly run again from graphify's cache before the person is asked whether to keep waiting, try again or stop. |
 | `spokes.<name>.graph` | `true` | Set `false` to leave one spoke out of the graph job. |
 
@@ -306,8 +306,8 @@ The box may share one Claude login with the client's own agent. Two programs ref
 | `claude.busy_url` | `null` | A local address answering JSON with `agent_busy`; a model call runs only while it reads 0. Or `null`. |
 | `claude.min_token_minutes` | `60` | The login must have at least this many minutes left, so a run can never be the one that refreshes it. |
 | `claude.max_run_minutes` | `15` | Hard time cap on each model run (and, on a server, on each spoke's whole graph run). Over it, the run is killed. Keep it well under `min_token_minutes`. |
-| `claude.model` | `"haiku"` | The model the jobs ask for (the graph job's only when `graph.model` is unset). The CLI's own startup report must name it, or the run is killed. |
-| `claude.effort` | the model's own | `low`, `medium`, `high`, `xhigh` or `max`, passed as `--effort` (the graph job's only when `graph.effort` is unset). |
+| `claude.model` | `"haiku"` | The model the harvest job asks for (the graph job uses `graph.model`). The CLI's own startup report must name it, or the run is killed. |
+| `claude.effort` | the model's own | `low`, `medium`, `high`, `xhigh` or `max`, passed as `--effort` to the harvest job (the graph job uses `graph.effort`). |
 | `claude.retries` | `12` | Maximum checks for transient refusals; permanent refusals exit 2 immediately. |
 | `claude.retry_minutes` | `5` | Minutes between those checks. |
 

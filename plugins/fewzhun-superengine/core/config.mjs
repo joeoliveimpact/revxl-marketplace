@@ -58,7 +58,7 @@ const DEFAULTS = {
 // The pinned graphifyy: the server's venv (cli/install.sh) and a local install's own venv (graph install).
 export const GRAPHIFY_VERSION = '0.9.112';
 // The model steps' owner settings (0.2.3 A2.f): draft.model / draft.effort (draft --material), graph.model /
-// graph.effort (a local graph build; a server's graph job uses them only when set, else claude.model), label.model /
+// graph.effort (a graph build, local or a server's graph job), label.model /
 // label.effort (label run). Same lists as core/claude.mjs MODELS and EFFORTS. Defaults: Joe 12.11.26, "Sonnet 5.5
 // high is the graph default"; drafting on Sonnet (A2.f); labels stay on Haiku.
 const MODELS = ['haiku', 'sonnet', 'opus'];

@@ -374,12 +374,13 @@ SHIM_HELP = "Usage: claude [options] [prompt]\n  -p, --print   print response an
 
 
 def for_graph(cfg):
-    """graph.model / graph.effort (owner settings), when set, replace claude.model / claude.effort for graphify's
-    calls; unset, the graph runs on claude's (a server's harvest model). A local build writes claude.model itself."""
+    """graphify's calls run on graph.model / graph.effort (owner settings), default Sonnet at high effort, the same
+    as a local build (core/config.mjs stepModel; Joe 12.13.26: "sonnet high everywhere"). A graph.model set without
+    an effort runs at that model's own default. A local build writes claude.model itself."""
     g = cfg.get("graph") or {}
-    for k in ("model", "effort"):
-        if g.get(k):
-            cfg["claude"][k] = g[k]
+    model = g.get("model") or "sonnet"
+    cfg["claude"]["model"] = model
+    cfg["claude"]["effort"] = g.get("effort") or (None if g.get("model") else "high")
     return cfg
 
 

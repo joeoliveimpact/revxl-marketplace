@@ -71,7 +71,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - **A word that is in no note finds nothing (FEWZHUN-102).** A hit with no meaning score (a keyword or a fuzzy title
   match) skipped the word-stem check, so a made-up word could still find notes. Every hit now needs a shared word
-  stem. A search that finds nothing exits 4 (pending Joe), and its `--json` answer carries `no_hits: true`, so a
+  stem. A search that finds nothing exits 4, and its `--json` answer carries `no_hits: true`, so a
   caller can tell "nothing matched" from an error (1 blocked, 2 refused, 3 needs setup stay as they were; the usage
   text lists 4). A lookup log that cannot be written is exit 1 even when nothing was found.
 - **A search for a number finds it.** A question made only of numbers (an order number, a price) keeps a keyword hit
@@ -95,7 +95,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Files an import leaves out stay out of search, in every spoke.** The import keeps an out list per spoke in the
   install's work folder (`<work>/import-out/<spoke>.json`: each path with its reason), and the search mirror and
   search hide those files, so a log spoke no longer shows a CLAUDE.md or handoff.md that sat in its folder. A note
-  that is searchable now is never put on the list unless the owner names it with `--out` (pending Joe); the card then
+  that is searchable now is never put on the list unless the owner names it with `--out`; the card then
   says "was searchable, will be hidden". Taking a file in with `--in` takes it off the list, and `import --undo` puts
   the list back as it was.
 
@@ -157,9 +157,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   different sources never merge or replace each other.
 - **Each model step has its own model and effort, with its own price.** Owner-only settings `draft.model` /
   `draft.effort` (default Sonnet), `graph.model` / `graph.effort` (default Sonnet at high effort), `label.model`
-  (default Haiku) / `label.effort`. Effort is passed through on every step, and on a server's graph job when
-  `graph.model` / `graph.effort` are set; a server with no `graph.model` keeps its nightly graph on `claude.model`
-  (pending Joe). Every estimate names its model and uses that model's list price (Haiku 5.5 $0.10/$0.50, Sonnet 5.5
+  (default Haiku) / `label.effort`. Effort is passed through on every step, a server's graph job included. The
+  graph runs on Sonnet at high effort everywhere, a server's nightly graph too, unless `graph.model` is set (Joe
+  12.13: "sonnet high everywhere unless we change"); a server's harvest keeps `claude.model`. Every estimate names its model and uses that model's list price (Haiku 5.5 $0.10/$0.50, Sonnet 5.5
   $2/$10, Opus 5.5 $4/$20 per million tokens); the graph estimate no longer says "at Haiku prices".
 - **Estimates no longer come in low.** Each model has its own padding (Haiku 3.7x, Sonnet 3.4x, Opus 3.4x) instead of
   a flat 2.7x, so the 100-source runs' real charges ($8.13 on Sonnet high, $0.44 on Haiku) fall inside their
@@ -179,7 +179,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   handoff, Checkpoint, STATUS and findings only at the workspace root, session-summary-* files, sessions/ folders;
   archives; files marked as an old copy, or an older version such as v1 next to v2; and the existing skips), and
   **Needs your call** (output and build folders, unclear files, and a series of files with the same name told apart
-  only by a date, or by a version next to an unmarked file: pending Joe). Dates alone never make an older copy. Raw
+  only by a date, or by a version next to an unmarked file). Dates alone never make an older copy. Raw
   transcripts (by file name) and files over 50 KB are not adopted whole: they are listed for `draft --material`.
   - **A Haiku sorter for unclear files only.** A scratch-like name, a body that is mostly a task list, or no text
     besides headings: only these are asked one pick-one question each (in / out / distill / needs owner), and only with
@@ -247,8 +247,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   rules, Claude proposes `config propose guard.mode strict` and the owner approves the card.
 - **Estimates are higher.** The per-model padding and the new Sonnet defaults make draft and graph estimates higher
   than 0.2.2's; a graph estimate that was priced at Haiku can be about 20 times higher.
-- **Drafting and graphs now default to Sonnet** (graphs at high effort). An owner who wants the old Haiku price sets
-  `draft.model` or `graph.model` to `haiku` through `config propose`.
+- **Drafting and graphs now default to Sonnet** (graphs at high effort), a server's nightly graph too: a server
+  that never set `graph.model` moves from `claude.model` (Haiku) to Sonnet high at its next nightly build, with no
+  estimate shown first. An owner who wants the old Haiku price sets `draft.model` or `graph.model` to `haiku`
+  through `config propose`.
 - **The next graph build re-reads every note.** The graph's input no longer holds tags and term labels, so no note
   matches graphify's cache from 0.2.2.
 
