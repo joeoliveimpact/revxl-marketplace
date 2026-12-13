@@ -129,18 +129,28 @@ export function engineSearch(cfg, spoke, query, { mode = 'hybrid', limit = 24, t
 }
 
 // ---------- the mirror ----------
+// The files an import left out of a spoke (Out by rule and Needs your call: { rel: reason }), kept in the
+// install's work folder, never the workspace. The mirror and search hide them; each import rewrites the
+// list for the files it saw, so a file taken in with --in leaves it.
+export const outListFile = (cfg, spoke, opts = {}) => path.join(workDir(cfg, opts), 'import-out', `${encodeURIComponent(spoke)}.json`);
+export function readOutList(cfg, spoke, opts = {}) {
+  try { const j = JSON.parse(fs.readFileSync(outListFile(cfg, spoke, opts), 'utf8')); return j?.out && typeof j.out === 'object' ? j.out : {}; } catch { return {}; }
+}
 // The spoke's notes that its show rule lets through, as LF text without a BOM (the server sync's
 // copies). Content compare, so no edit is missed; the engine's database files are never touched.
 // Never in the mirror: notes under a private/ folder or marked pii/private/sensitive (the flags the
-// import skips), <private> text, and cloud-only files (never opened).
+// import skips), files an import left out of the spoke (its out list), <private> text, and cloud-only
+// files (never opened).
 export function syncMirror(cfg, spoke, opts = {}) {
   const dir = mirrorDir(cfg, spoke, opts);
   const sp = cfg.spokes[spoke];
   const want = new Map();
   const notes = listNotes(cfg.vault, sp.folders, opts);
-  let priv = 0;
+  const left = readOutList(cfg, spoke, opts);
+  let priv = 0; let leftOut = 0;
   for (const rel of notes) {
     if (isPrivatePath(rel)) { priv++; continue; }
+    if (Object.hasOwn(left, rel)) { leftOut++; continue; }
     let text;
     try { text = stripPrivate(normalize(fs.readFileSync(path.join(cfg.vault, rel), 'utf8'))); } catch { continue; } // vanished mid-sync
     const { fm } = parseNote(text);
@@ -163,7 +173,7 @@ export function syncMirror(cfg, spoke, opts = {}) {
     fs.unlinkSync(path.join(dir, rel));
     removed++;
   }
-  return { dir, files: want.size, copied, removed, private: priv, cloud_only: notes.cloudOnly.length, ...(notes.cloudError ? { cloud_error: notes.cloudError } : {}) };
+  return { dir, files: want.size, copied, removed, private: priv, left_out: leftOut, cloud_only: notes.cloudOnly.length, ...(notes.cloudError ? { cloud_error: notes.cloudError } : {}) };
 }
 
 // Mirror first, then an incremental reindex (never --force).

@@ -55,7 +55,7 @@ import { decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, owner
 import { ARCHIVE_DIR, todayIn, undoPromote } from './promote.mjs';
 import { APPLIES_TO, SAMPLE, buildSplit } from './draft.mjs';
 import { decide, logNormal } from './decide.mjs';
-import { workDir } from './engine.mjs';
+import { outListFile, readOutList, workDir } from './engine.mjs';
 import { claudeRun } from './claude.mjs';
 
 const OWN = ['id', 'type', 'status', 'tags', 'aliases', 'supersedes', 'superseded_by'];
@@ -502,6 +502,13 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       return { ok: false, mode: 'applied', report, counts, refused: `${e.message}; every file is back as it was` };
     }
   }
+  // The out list: every file this import saw and left out (Out by rule, Needs your call), so the mirror and
+  // search hide it too. Files this run did not see keep their entries; a file taken in leaves the list.
+  const prevOut = readOutList(cfg, spoke, opts);
+  const nextOut = Object.fromEntries(Object.entries(prevOut).filter(([rel]) => !listed.has(rel)));
+  for (const r of report) if (r.group !== 'in' && listed.has(r.path)) nextOut[r.path] = r.reason;
+  const outList = outListFile(cfg, spoke, opts);
+  if (JSON.stringify(nextOut) !== JSON.stringify(prevOut)) writeFileAtomic(outList, `${JSON.stringify({ v: 1, spoke, out: nextOut }, null, 2)}\n`);
   // The vouched notes count only once a person approves the one list: at the signer (signed), or in the
   // chat's question box (a local workspace; the hook records the rows then). Nobody types it.
   let vouchItem = null;
@@ -526,7 +533,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
         sample: [...s2.build.slice(0, SAMPLE).map((n) => ({ id: n.id, text: cutSample(stripPrivate(normalize(n.text)), 1500) })), { id: GROUPS_TITLE, text: cutSample(groupsText(report), 3000) }] }, opts);
     }
   }
-  return { ok: true, mode: 'applied', report, counts, ...(sortEst ? { sort_estimate: sortEst } : {}), snapshot: changes.length ? snapshot : null, suggested_outputs: suggested, vouch: vouchItem, build: buildItem };
+  return { ok: true, mode: 'applied', report, counts, ...(sortEst ? { sort_estimate: sortEst } : {}), out_list: { file: outList, files: Object.keys(nextOut).length }, snapshot: changes.length ? snapshot : null, suggested_outputs: suggested, vouch: vouchItem, build: buildItem };
 }
 
 // Puts back the exact bytes an import changed (new notes are removed). A file changed again since is

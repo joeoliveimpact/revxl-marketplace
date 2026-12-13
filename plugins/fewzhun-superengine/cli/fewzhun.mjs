@@ -555,6 +555,7 @@ async function cmdImport({ pos, flags }) {
   lines.push(`groups: In ${c.in}, Out (by rule) ${c.out} (${c.distill} to distill with draft --material), Needs your call ${c.needs}; flip before approving: --in <file|out|needs>,... takes them in, --out <file|in|needs>,... leaves them out`);
   if (r.sort_estimate) lines.push(`the sorter (${r.sort_estimate.model}) can read the ${r.sort_estimate.files} unclear file(s) for about $${r.sort_estimate.usd}: run again with --yes`);
   for (const o of r.suggested_outputs || []) lines.push(`to rebuild the registry from the notes, add to spoke ${flags.spoke}'s outputs: ${JSON.stringify(o)}`);
+  if (r.out_list?.files) lines.push(`kept out of search: ${r.out_list.files} file(s) left out of spoke ${flags.spoke} (${r.out_list.file}); take one in with --in`);
   if (r.snapshot) lines.push(`undo: node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs')}" import --undo "${r.snapshot}"`);
   if (r.mode === 'dry run') lines.push('Nothing was changed. Run again with --apply.');
   if (r.refused) lines.push(`failed: ${r.refused}`);

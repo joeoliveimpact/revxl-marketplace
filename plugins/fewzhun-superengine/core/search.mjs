@@ -20,7 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { inFolders, isPrivateNote, isPrivatePath, isVisible, normalize, notANote, noteDate, parseNote, recency, stripPrivate } from './notes.mjs';
-import { engineSearch, workDir } from './engine.mjs';
+import { engineSearch, readOutList, workDir } from './engine.mjs';
 import { TERM_ID_RX } from './terms.mjs';
 import { graphFile, readGraph, walk } from './walk.mjs';
 import { decisionIndex } from './approvals.mjs';
@@ -121,6 +121,8 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     const sp = cfg.spokes[spoke];
     const r = safeRel(rel);
     if (!r || !inFolders(r, sp.folders) || isPrivatePath(r)) return null;
+    // A file an import left out of this spoke (engine.mjs readOutList). ponytail: read per hit; cache per search if lists grow.
+    if (Object.hasOwn(readOutList(cfg, spoke, { env }), r)) return null;
     let real; let root;
     try { real = fs.realpathSync(path.join(cfg.vault, r)); root = fs.realpathSync(cfg.vault); } catch { return null; }
     if (!real.startsWith(root + path.sep)) return null;

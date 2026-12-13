@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN, approvalsInstall } from './helpers.mjs';
 import { checkConfig } from '../../core/config.mjs';
-import { generateRules, outputProblems, precedenceText, rulesDrift, rulesManifest } from '../../core/rules.mjs';
+import { activeRule, generateRules, outputProblems, precedenceText, rulesDrift, rulesManifest } from '../../core/rules.mjs';
 import { approvalPaths, noteSha, readRows, recordVouched, verifyApprovals } from '../../core/approvals.mjs';
 import { parseNote } from '../../core/notes.mjs';
 import { promote, promotePaths } from '../../core/promote.mjs';
@@ -33,8 +33,10 @@ const RULES = {
   'shadowed.md': rule({ id: 'shadowed', type: 'rule', title: 'SHADOWEDRULE', status: 'active', superseded_by: 'labor-cap', rule_id: 'R5' }),
   'a-tip.md': rule({ id: 'a-tip', type: 'tip', title: 'TIPNOTE', status: 'active', rule_id: 'R7' }),
   'private/hidden.md': rule({ id: 'hidden', type: 'rule', title: 'PRIVATERULE', status: 'active', rule_id: 'R6' }),
+  'flagged.md': rule({ id: 'flagged', type: 'rule', title: 'FLAGGEDRULE', status: 'active', private: true, rule_id: 'R8' }),
+  'pii.md': rule({ id: 'pii-rule', type: 'rule', title: 'PIIRULE', status: 'active', pii: 'true', rule_id: 'R9' }),
 };
-const EXCLUDED = ['DRAFTRULE', 'SUPERSEDEDRULE', 'NOSTATUSRULE', 'SHADOWEDRULE', 'TIPNOTE', 'PRIVATERULE', 'Owner margin', 'R0', 'R3', 'R4', 'R5', 'R6', 'R7'];
+const EXCLUDED = ['DRAFTRULE', 'SUPERSEDEDRULE', 'NOSTATUSRULE', 'SHADOWEDRULE', 'TIPNOTE', 'PRIVATERULE', 'FLAGGEDRULE', 'PIIRULE', 'Owner margin', 'R0', 'R3', 'R4', 'R5', 'R6', 'R7', 'R8', 'R9'];
 
 function setup(outputs = OUTPUTS) {
   const s = approvalsInstall({ approvers: [{ channel: 'github', id: 'o', name: 'O' }] }, { spokes: { shop: { folders: ['10-Rules'], outputs } } });
@@ -73,6 +75,9 @@ test('rules generator: claude-rules, markdown and json outputs from active rule 
     assert.match(man.files[s.abs('config/rules.json')].notice, notice);
     const cap = s.read('.claude/rules/fewzhun-shop--labor-cap.md');
     assert.match(cap, /\n\n# Labor rate cap\n\nQuote labor at or under the posted rate\.\n\[private part removed\]\n$/);
+    // frontmatter private / pii: never a rule in force, never a retire card (the same flags the import, mirror and search hide)
+    assert.deepEqual([activeRule(s.cfg, 'flagged'), activeRule(s.cfg, 'pii-rule'), activeRule(s.cfg, 'labor-cap')?.id], [null, null, 'labor-cap']);
+    assert.ok(!res.notInForce.some((x) => ['flagged', 'pii-rule'].includes(x.id)));
     const md = s.read('references/team-rules.md').split('\n\n');
     assert.deepEqual(md.slice(1, 3), ['# Team rules', precedenceText()]);
     assert.deepEqual(md.filter((p) => p.startsWith('## ')), ['## Deposit at or over the limit', '## Deposit under the limit', '## Labor rate cap']);

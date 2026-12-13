@@ -156,8 +156,16 @@ test('fixture flips: one file or a whole group, before the build; a file named b
 test('fixture apply: the build card lists In / Out (by rule) / Needs your call with counts (plan line) and every file with its reason (sample); search shows no out, private, scan-flagged or unapproved note', async () => {
   const s = setup();
   try {
+    // search over every file in both spokes (a fake engine returns them all)
+    const engine = (spoke) => listNotes(s.ws, s.cfg.spokes[spoke].folders, { cloudOnly: () => [] }).map((p, i) => ({ path: p, score: 1 - i * 0.001 }));
+    const find = async () => (await createSearch(s.cfg, { engine, env: s.env, today: TODAY }).search('brakes', { limit: 20 })).hits.map((h) => h.path).sort();
+    const before = await find();
+    const m0 = syncMirror(s.cfg, 'journal', { ...s.opts, cloudOnly: () => [] });
+    assert.deepEqual([m0.private, fs.existsSync(path.join(m0.dir, 'journal', 'owner-pay.md'))], [1, false], 'private: true never reaches the mirror, imported or not');
+    assert.ok(['brain/_archive/pricing-2025.md', 'journal/handoff.md'].every((p) => before.includes(p)), 'before the import: an active archive note and the handoff in a log spoke show');
     const res = await s.imp({ apply: true, build: true, vouched: path.join(s.ws, 'vouched.txt'), vouchedBy: 'Sam' });
     assert.equal(res.ok, true, JSON.stringify(res.refused));
+    assert.equal(res.out_list.files, 13, 'Out (by rule) and Needs your call are on the out list');
     const text = res.build.text;
     assert.match(text, /^plan: import of 1 path\(s\) into spoke brain \(curated\): .*; In 4, Out \(by rule\) 11, Needs your call 2 \(each file and its reason in the last sample\)$/m);
     assert.match(text, /^=== In \/ Out \(by rule\) \/ Needs your call ===$/m);
@@ -173,17 +181,21 @@ test('fixture apply: the build card lists In / Out (by rule) / Needs your call w
     assert.deepEqual([flagged.status, /^scan: /.test(flagged.asked)], ['draft', true]);
     assert.equal(log.report.find((r) => r.path === 'journal/shop-hours.md').status, 'active');
     assert.ok(pending(s.cfg, { ...s.opts, staging: null, cloudOnly: () => [] }).some((d) => d.id === flagged.id), 'it waits for its own approval');
-    // search over every file in both spokes (a fake engine returns them all)
-    const engine = (spoke) => listNotes(s.ws, s.cfg.spokes[spoke].folders, { cloudOnly: () => [] }).map((p, i) => ({ path: p, score: 1 - i * 0.001 }));
-    const find = async () => (await createSearch(s.cfg, { engine, env: s.env, today: TODAY }).search('brakes', { limit: 20 })).hits.map((h) => h.path).sort();
-    assert.deepEqual(await find(), ['journal/shop-hours.md'], 'no out, private (curated or log), scan-flagged, queued or unapproved vouched note');
-    // the mirror never holds the private note either
-    const m = syncMirror(s.cfg, 'journal', { ...s.opts, cloudOnly: () => [] });
-    assert.deepEqual([[...listNotes(m.dir, [''], { cloudOnly: () => [] })], m.private], [['journal/shop-hours.md'], 1]);
+    assert.equal(log.report.find((r) => r.path === 'journal/handoff.md').rule, 'session log');
+    assert.deepEqual(await find(), ['journal/shop-hours.md'], 'no out (curated or log), private, scan-flagged, queued or unapproved vouched note');
+    // the mirror holds neither the private note nor the out file (both on the out list now)
+    let m = syncMirror(s.cfg, 'journal', { ...s.opts, cloudOnly: () => [] });
+    assert.deepEqual([[...listNotes(m.dir, [''], { cloudOnly: () => [] })], m.private, m.left_out], [['journal/shop-hours.md'], 0, 2]);
+    // the owner takes the out file in: it leaves the out list and shows (a log spoke's note is active)
+    const flip = await importBrain(s.cfg, { paths: ['journal'], spoke: 'journal', policy: 'log', today: TODAY, apply: true, flipIn: ['journal/handoff.md'], cloudOnly: () => [], ...s.opts });
+    assert.deepEqual([flip.report.find((r) => r.path === 'journal/handoff.md').group, flip.out_list.files], ['in', 1]);
+    assert.deepEqual(await find(), ['journal/handoff.md', 'journal/shop-hours.md']);
+    m = syncMirror(s.cfg, 'journal', { ...s.opts, cloudOnly: () => [] });
+    assert.deepEqual([[...listNotes(m.dir, [''], { cloudOnly: () => [] })], m.left_out], [['journal/handoff.md', 'journal/shop-hours.md'], 1]);
     // once a person approves the vouch, the vouched note shows
     const [a] = chat.send([res.vouch], s.cfg, s.opts);
     assert.equal(chat.fromHook(s.cfg, { tool_name: 'AskUserQuestion', tool_response: { answers: { [a.ask.questions[0].question]: 'Approve' } } }, { ...s.opts, user: 'owner' })[0].ok, true);
-    assert.deepEqual(await find(), ['brain/how-to/labor-rate.md', 'journal/shop-hours.md']);
+    assert.deepEqual(await find(), ['brain/how-to/labor-rate.md', 'journal/handoff.md', 'journal/shop-hours.md']);
   } finally { s.done(); }
 });
 
