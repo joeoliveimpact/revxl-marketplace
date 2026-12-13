@@ -1005,7 +1005,12 @@ function wipeWhy(seg, ctx) {
   const list = DELETERS.includes(b) || find ? (find ? ws.slice(0, 1) : ws) : MOVERS.includes(b) ? ws.slice(0, -1)
     : b === 'robocopy' && opt(/^\/(?:mir|purge)$/i) ? ws.slice(1, 2) : b === 'rsync' && opt(/^--(?:delete|remove-source-files)/) ? ws : [];
   const hit = list.map((v) => wipeHit(v, ctx)).find(Boolean);
-  return hit ? wipeReason(hit) : null;
+  if (hit) return wipeReason(hit);
+  // Code that deletes and names Fewzhun's data folder by its parts (node -e "fs.rmSync(process.env.LOCALAPPDATA +
+  // '/revxl', ...)"): ponytail: a text match, the path is built at run time.
+  const code = OPAQUE.includes(b) || CODE_RUNNERS.includes(b) || ['powershell', 'pwsh'].includes(b);
+  return code && variants(seg.text).some((t) => /rmsync|rmdirsync|unlinksync|rimraf|rmtree|os\.remove|os\.rmdir|remove-item|\brm\s+-/.test(t) && /fewzhun-superengine|revxl(?:\W+fewzhun|[\x01'"`]?\s*[,)\]]|[\x01'"`]?$)/m.test(t))
+    ? 'it runs code that deletes inside Fewzhun\'s data folder (revxl / fewzhun-superengine); only the owner removes it, in their own terminal' : null;
 }
 // A glob that can expand to a protected folder or file, or a path inside one (<work>/appr*/x, <work>/*): compared
 // folder by folder, each part a shell pattern (* and ? do not match a leading dot, as in Bash). -> the path, or null.

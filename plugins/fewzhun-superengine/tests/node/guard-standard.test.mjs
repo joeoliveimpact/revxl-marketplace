@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN } from './helpers.mjs';
-import { loadConfig } from '../../core/config.mjs';
+import { checkConfig, loadConfig, ownerOnlyKey } from '../../core/config.mjs';
 import { workDir } from '../../core/engine.mjs';
 import { guardCall, guardDir, guardSha, ownerItemText, ownerItems, noteSha, readRows, approvalPaths, useGuardGrant } from '../../core/approvals.mjs';
 import * as chat from '../../adapters/chat.mjs';
@@ -152,11 +152,12 @@ test('guard standard, danger 4: wiping the brain is blocked (deleting or moving 
     const dataRoot = fwd(path.join(s.data, 'revxl'));
     const block = [`rm -rf "${fwd(s.wd)}"`, `rm -rf "${dataRoot}"`, `rm -rf "${fwd(s.tmp)}"`, `mv "${fwd(s.wd)}" /tmp/gone`, `find "${fwd(s.data)}" -delete`,
       `rm -rf "${fwd(s.data)}"/rev*`, `cd "${fwd(s.data)}" && rm -rf revxl`, `rm -rf "${fwd(path.join(s.other, 'approvals'))}"`, `rm -rf "${fwd(path.join(s.wd, 'status'))}"`,
-      ['PowerShell', { command: `Remove-Item -Recurse -Force "${s.data}"` }], 'rm -rf "$LOCALAPPDATA/revxl"', `find "${fwd(s.data)}" -name "*.jsonl" -delete`, ['mcp__fs__delete_file', { path: s.wd }], ['mcp__fs__move_file', { source: path.join(s.wd, 'approvals'), destination: path.join(s.tmp, 'x') }]];
+      ['PowerShell', { command: `Remove-Item -Recurse -Force "${s.data}"` }], 'rm -rf "$LOCALAPPDATA/revxl"', `find "${fwd(s.data)}" -name "*.jsonl" -delete`,
+      `node -e "require('fs').rmSync(process.env.LOCALAPPDATA + '/revxl', { recursive: true })"`, `python3 -c "import shutil, os; shutil.rmtree(os.path.join(os.environ['LOCALAPPDATA'], 'revxl', 'fewzhun-superengine'))"`, ['mcp__fs__delete_file', { path: s.wd }], ['mcp__fs__move_file', { source: path.join(s.wd, 'approvals'), destination: path.join(s.tmp, 'x') }]];
     assert.deepEqual(wrong(s, block, true), [], 'wrongly allowed');
     const pass = [`rm -rf "${fwd(path.join(s.wd, 'graphs', 'tips'))}"`, `rm -rf "${fwd(path.join(s.tmp, 'scratch'))}"`, 'rm -rf dist node_modules', `mv build.log "${fwd(s.tmp)}"`,
       `mv "${fwd(path.join(s.wd, 'graphs', 'a'))}" "${fwd(path.join(s.wd, 'graphs', 'b'))}"`, ['mcp__fs__delete_file', { path: path.join(s.ws, 'old.md') }],
-      `find "${fwd(s.ws)}" -name "*.log" -delete`, 'rm -f *.tmp', 'for d in build out; do rm -rf "$d"; done', "python - <<'EOF'\nimport json, os\nprint(json.load(open(os.path.expanduser('~/.claude/plugins/installed_plugins.json'))))\nEOF"];
+      `find "${fwd(s.ws)}" -name "*.log" -delete`, 'rm -f *.tmp', 'for d in build out; do rm -rf "$d"; done', `python3 -c "import shutil; shutil.rmtree('build')"`, `node -e "require('fs').rmSync('${fwd(path.join(s.home, '.config', 'revxl', 'socialcrawl'))}', { recursive: true })"`, "python - <<'EOF'\nimport json, os\nprint(json.load(open(os.path.expanduser('~/.claude/plugins/installed_plugins.json'))))\nEOF"];
     assert.deepEqual(wrong(s, pass, false), [], 'wrongly denied');
   } finally { s.done(); }
 });
@@ -202,6 +203,10 @@ test('guard strict (guard.mode strict): the 0.2.2 rules stand: the standard fals
       'git commit -m "document fewzhun.json keys"', ['Write', { file_path: path.join(s.ws, 'src', 'io.ts'), content: `run('fewzhun ${DEC} n approve')\n` }]];
     assert.deepEqual(wrong(s, again, true), [], 'strict lets these through');
     assert.deepEqual(wrong(s, PAIRS(s).map((x) => x[2]), true), [], 'a twin passes in strict');
+    // guard.mode: standard or strict, owner-only, no off
+    assert.equal(ownerOnlyKey('guard.mode'), true);
+    for (const mode of ['standard', 'strict']) assert.doesNotThrow(() => checkConfig({ guard: { mode } }, { mode: 'local', workspace: s.ws }));
+    for (const guard of [{ mode: 'off' }, { mode: 'standard', x: 1 }, 'strict']) assert.throws(() => checkConfig({ guard }, { mode: 'local', workspace: s.ws }), /guard must be/);
   } finally { s.done(); }
 });
 

@@ -834,7 +834,7 @@ test('guard 0.2.3: Write may create a first .claude/revxl/fewzhun.json holding s
       { jev: { offer: true } }, { jev: { relation: { act: true, threshold: 0.5 } } }, { install_id: 'cs-0123456789' }, { root: '/tmp/x' },
       out({ kind: 'markdown', path: 'r.md', write_via: { cmd: 'cp', args: ['{file}', '{target}'] } }), out({ kind: 'markdown', path: '/etc/claude/RULES.md' }),
       out({ kind: 'markdown', path: 'C:\\x\\RULES.md' }), out({ kind: 'claude-rules', dir: '../other/.claude/rules' }), out({ kind: 'markdown', path: 'a\\..\\..\\RULES.md' })]) {
-      assert.match(w(JSON.stringify(bad)) ?? '', cfgDeny, JSON.stringify(bad));
+      assert.match(w(JSON.stringify({ approvals: who, ...bad })) ?? '', cfgDeny, JSON.stringify(bad));
     }
     for (const text of ['{ not json', '[]', '"x"', 'null']) assert.match(w(text) ?? '', cfgDeny, text);
     // an existing config (another workspace's, and this one's) is never overwritten

@@ -423,8 +423,10 @@ async function cmdApprovals({ pos, flags }) {
     }
     const drafts = pending(cfg, opts).filter((d) => !ids.length || ids.includes(d.id));
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
-    // The pane decides only a guard override among the owner items (adapters/pane.mjs).
-    const items = (signer || ['chat', 'pane'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id)) && (flags.channel !== 'pane' || it.kind === 'guard_override')) : [];
+    // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer never gets one (it
+    // does not know the kind yet).
+    const items = (signer || ['chat', 'pane'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
+      && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')) : [];
     if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
     const searcher = signer ? null : createSearch(cfg, { env });
     const cards = [];
