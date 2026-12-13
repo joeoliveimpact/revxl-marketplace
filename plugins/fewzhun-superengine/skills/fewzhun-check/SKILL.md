@@ -34,7 +34,7 @@ description: >
 
 ## 1. Run the check
 
-`<fz> check` prints one line per area and exits 0 (all fine), 1 (something blocked) or 3 (needs setup). `no Fewzhun config found`: "The brain isn't set up here yet"; offer the fewzhun-setup skill and stop.
+`<fz> check` prints one line per area and exits 0 (all fine), 1 (something blocked) or 3 (needs setup). `no Fewzhun config found`: "The brain isn't set up here yet"; offer the fewzhun-setup skill and stop. Exit 3 whose only ⚠ is `index: not built yet` for spokes with no notes is a fresh setup working as expected: say the index fills in once notes arrive, and don't loop.
 
 ## 2. What each line means and the next fix
 
@@ -49,7 +49,7 @@ description: >
 | `approvals: not signed` on a server | The signer is not connected yet, so nothing on this server can be approved. | Tell the owner the installer's team still has to connect it; offer the failure report. |
 | `loop: FAILED ...` | The 15-minute job that applies approvals failed (the reason follows). | Explain the reason; a signer that can't be reached keeps the last good rule files. |
 | `search engine: missing` | Search isn't installed on this computer. | On a yes: `<fz> engine install` (about 520 MB on disk once, then offline). |
-| `index: not built yet for <spokes>` | Search has not read those spokes yet. Normal for a spoke with no notes. | On a yes: `<fz> engine reindex`. |
+| `index: not built yet for <spokes>` | Search has not read those spokes yet. Normal for a spoke with no notes. | On a yes: `<fz> engine reindex`, once. |
 | `vocabulary: does not load` | The word list used for tags is damaged. | Claude reads the message and shows the fix. |
 | `approvals: N notes waiting, M of them in K build(s)` | N notes wait for a person's yes; M of them sit on K build approval(s), one yes or no each. | Offer the fewzhun-approve skill. |
 | `... draft(s) without a valid id` | Some drafts can't be approved until they have an id. | Offer to fix their `id` line (lowercase letters, digits, hyphens). |

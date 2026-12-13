@@ -50,7 +50,7 @@ description: >
 
 ## 2. Create the spoke
 
-`<fz> spoke create <name> --folders "<folder>" --policy <curated|log> --description "<one line on what it holds>"` plus `--readers <r1,r2>` when step 1.4 named any. Propose the folder from the name. The description tells people (and Jev, when set up) what belongs in the spoke.
+`<fz> spoke create <name> --folders "<folder>" --policy <curated|log> --description "<one line on what it holds>"` plus `--readers <r1,r2>` when step 1.4 named any. Propose the folder from the name. The description tells people and Jev what belongs in the spoke.
 
 Server: the spoke lands in the live brain.json; then rerun the installer as in `${CLAUDE_PLUGIN_ROOT}/references/server-install.md` sections 3 and 4 (dry run, the owner's yes, `--apply`) so the service serves it.
 
@@ -65,8 +65,8 @@ Match the route to the material:
 - **Files, transcripts, long text, their own notes:** one material file per source. Long chat text: save it with the Write tool to `.fewzhun-superengine/material/<short-name>.txt` (a dot folder, never read as a note). Then the estimate, which runs nothing:
   `<fz> draft --material "<file>" --spoke <name>`
   Read the price line to the client (it says `Estimate only`); on a yes, the same line with `--yes`. It asks a model for notes, one per subject, and checks each one.
-- **Links:** read the page with the web fetch tool when this session has one, save its text as a material file, then as above. Wanting more than the client's own material is research: offer the client's own research skills if this session lists any, and bring their findings back as material. This skill pays for no research.
-- `draft --material` fails because `claude` is not found: write the drafts yourself as in the first route.
+- **Links:** read the page with the web fetch tool when this session has one, save its text as a material file, then as above. Wanting more than the client's own material is research: offer the client's own research skills if this session lists any, and bring their findings back as material.
+- No `claude` on PATH is normal with Claude Desktop: Fewzhun finds Desktop's own copy, so run `draft --material` anyway; only if it says `claude` is not found, write the drafts yourself (first route).
 
 Each line of the result is `draft written: <id> -> <path>` or `blocked: <id>: <reasons>`. A blocked draft is never forced: say why in plain words (a command, a link to an unknown site, something that looks like a secret or a key path) and offer to reword it without that part. More than 5 drafts: list them all before going on.
 
@@ -90,7 +90,7 @@ Tags tie notes to the install's word list (vocabulary), so search finds them by 
 
 The graph maps how the spoke's notes connect: you can see it as a page and ask how two things connect. It does not change search results. On a server the nightly graph job builds it: skip this step.
 
-1. `<fz> graph build <name>` (no `--yes`) runs nothing: it exits 1 and prints the estimate. "has no shown notes yet": say the graph can be made once notes are approved, and stop. Exit 3 saying the graph can't be made on this computer yet (no claude command line): tell the client "The graph can't be made on this computer yet; everything else works.", offer no graph and no price, and offer the failure report.
+1. `<fz> graph build <name>` (no `--yes`) runs nothing: it prints the estimate and exits 1. "has no shown notes yet" (exit 0, no estimate): say the graph can be made once notes are approved, and stop. Exit 3 saying the graph can't be made on this computer yet (no claude command line): tell the client "The graph can't be made on this computer yet; everything else works.", offer no graph and no price, and offer the failure report.
 2. Ask: "Want the graph for this spoke now? About <the price>, about <the time>." Say the price in words ("about 3 cents"), never a dollar sign. When the estimate says it is a big build, say so in plain words and offer to build it later or overnight instead.
 3. On a yes: the same command with `--yes`, in the background (the Bash tool's background run). Report its last line when it ends: built (nodes, model calls), or not built and why (any older graph is kept). Built: offer the page, `<fz> graph view <name> --open` (the fewzhun-use skill). **Got stuck** (no new note read for a while, even after the quiet retries chosen in setup): ask with the question box, "Building the graph has stopped making progress. Keep waiting, try again, or stop for now?" Keep waiting and Try again are the same: the same `--yes` command again, in the background; it goes on from where it stopped. Stop: leave it; nothing read is lost, and the next build goes on from there. The person chooses, never Claude.
 4. Exit 3 after the yes: it names a Python install command, so run it and try again (it names none, as on Linux: tell the owner the graph needs Python 3.11 to 3.13 first).
