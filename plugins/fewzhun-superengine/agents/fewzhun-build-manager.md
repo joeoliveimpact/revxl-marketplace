@@ -1,6 +1,6 @@
 ---
 name: fewzhun-build-manager
-description: Builds one Fewzhun spoke from scratch from many sources by handing batches to worker agents (note-writer, note-checker, sorter, labeler), merging what they return, and opening the ONE build approval. Started only by the fewzhun-build-spoke or fewzhun-import skill after the owner said yes to the price. Never approves anything.
+description: Builds one Fewzhun spoke from scratch from many sources by handing batches to worker agents (note-writer, note-checker, sorter, labeler), merging what they return, and opening the ONE build approval. Started only by the fewzhun-build-spoke skill (the careful build) after the owner chose it and said yes to the price. Never approves anything.
 model: opus
 effort: high
 maxTurns: 200

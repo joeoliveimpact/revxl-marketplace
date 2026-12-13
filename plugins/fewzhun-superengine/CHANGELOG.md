@@ -61,8 +61,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   0.2.2 (main a28e102) rendered, so a signed build is still re-rendered byte for byte on the box.
 - **Layer 2 build agents** (`agents/`: an Opus build manager, Sonnet note-writer and note-checker, Haiku labeler and
   sorter), measured head to head on the same 100 sources: layer 1 (Sonnet, 4 calls at once) 97/100 notes in
-  12.5 min for $8.13; layer 2 99/100 in 32.9 min with about 10.6M subagent tokens. A blind check of 25 notes each
-  found the same quality (24 good, 1 weak, 0 wrong). Recommended: cut (pending Joe: opt-in or cut).
+  12.5 min for $8.13; layer 2 99/100 in 32.9 min with about 10.6M subagent tokens. A blind accuracy check of 25
+  notes each found the same (24 good, 1 weak, 0 wrong); a paired blind usefulness test on 20 shared sources (Opus
+  judges) picked layer 2's note 17 times, layer 1's twice, one tie: layer 1 tends to restate the source instead of
+  distilling it. Ships opt-in as the **careful build**: `fewzhun-build-spoke` offers it once for about 10 or more
+  sources in Claude Code; the quick build (layer 1) stays the default. Tightening layer 1's note prompt is planned
+  for 0.2.4.
 
 ### Fixed
 - **A word that is in no note finds nothing (FEWZHUN-102).** A hit with no meaning score (a keyword or a fuzzy title
