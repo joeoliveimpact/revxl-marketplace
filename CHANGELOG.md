@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.120] ... 2026-12-13
+
+### Fixed
+- **doomsday-theme-pack v0.1.1** ... the Theme Gallery countdown no longer freezes. Desktop paused the clock's
+self-running animation while the window was hidden, so it sat still and then ran hours behind. The clock is now a still
+picture the plugin redraws every second from its own timer while the gallery is open.
+
 ## [0.1.119] ... 2026-12-12
 
 ### Changed

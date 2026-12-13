@@ -39,6 +39,8 @@ const mood = atom({ plugin: 'doomsday-theme-pack', key: 'mood' } as const, 'idle
 const current = atom({ plugin: 'doomsday-theme-pack', key: 'current' } as const, DEFAULT as LookId, { shape: 'look-1' })
 // The Theme Gallery band above the message box: on by default, switched off from the gallery itself.
 const band = atom({ plugin: 'doomsday-theme-pack', key: 'band' } as const, true as boolean, { shape: 'band-1' })
+// The second the gallery's clock last drew: each write redraws the gallery.
+const tick = atom({ plugin: 'doomsday-theme-pack', key: 'tick' } as const, 0 as number, { shape: 'tick-1' })
 const GALLERY = 'doomsday-theme-gallery'
 // Release countdown: US theaters, midnight Eastern on Dec 18 2026 (the moment avengerscountdown.com counts to).
 const RELEASE = Date.UTC(2026, 11, 18, 5, 0, 0)
@@ -58,49 +60,53 @@ function parts(now: number): number[] {
   return [months, days, hours, mins, left - mins * 60]
 }
 
-// The countdown draws itself: every digit is set with SVG animation timed from when the panel opens,
-// so it ticks down without the mod redrawing the panel (per-second redraws made the panel's scroll jump).
-function clockSvg(now: number): string {
+// The countdown is a still picture with the digits written in. While the gallery is open the plugin
+// redraws it just after each whole second, from its own timer in Claude's engine. 0.1.0 let the picture
+// animate its own digits instead: Desktop pauses that while the window is hidden, so it fell behind.
+function clockStill(now: number): string {
   const font = `font-family="Geist, 'Segoe UI', Inter, Arial, sans-serif"`
   const labels = ['MONTHS', 'DAYS', 'HOURS', 'MIN', 'SEC']
   const X = (i: number) => 54 + i * 106
-  const f = (n: number) => n.toFixed(3)
-  // One digit pair: `attrs` go on the tag, `anim` (SVG animation elements) inside it, before the value.
-  const num = (i: number, v: number, attrs = '', anim = '') =>
-    `<text x="${X(i)}" y="50" text-anchor="middle" ${font} font-size="48" font-weight="700" letter-spacing="2" fill="#fff"${attrs}>${anim}${String(v).padStart(2, '0')}</text>`
+  const v = parts(now)
   let body = ''
   for (let i = 0; i < 5; i++) {
     body += `<text x="${X(i)}" y="76" text-anchor="middle" ${font} font-size="11" font-weight="300" letter-spacing="3.4" fill="#fff" opacity="0.85">${labels[i]}</text>`
     if (i < 4) body += `<text x="${X(i) + 53}" y="46" text-anchor="middle" ${font} font-size="40" font-weight="700" fill="#fff" opacity="0.55">:</text>`
+    body += `<text x="${X(i)}" y="50" text-anchor="middle" ${font} font-size="48" font-weight="700" letter-spacing="2" fill="#fff">${String(v[i] ?? 0).padStart(2, '0')}</text>`
   }
-  const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" width="530" height="84" viewBox="0 0 530 84">${body}${inner}</svg>`
-  if (now >= RELEASE) return svg([0, 1, 2, 3, 4].map(i => num(i, 0)).join(''))
-  const [months] = parts(now)
-  const d = new Date(now); d.setUTCMonth(d.getUTCMonth() + months)
-  const left = (RELEASE - d.getTime()) / 1000   // seconds left after whole months, fractional
-  const toZero = f((RELEASE - now) / 1000)        // seconds from now until release
-  const off = `<set attributeName="opacity" to="0" begin="${toZero}s"/>`
-  // Hours, minutes, seconds repeat: value k shows in its slot of an M*P-second cycle, phased by a negative begin.
-  const cyc = (i: number, M: number, P: number) => {
-    const into = M * P - (left % (M * P))
-    let g = ''
-    for (let k = 0; k < M; k++) {
-      const j = M - 1 - k
-      const kt = j === 0 ? `values="1;0" keyTimes="0;${f(1 / M)}"` : `values="0;1;0" keyTimes="0;${f(j / M)};${f((j + 1) / M)}"`
-      g += num(i, k, ' opacity="0"', `<animate attributeName="opacity" calcMode="discrete" ${kt} dur="${M * P}s" begin="-${f(into)}s" repeatCount="indefinite"/>`)
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="530" height="84" viewBox="0 0 530 84">${body}</svg>`
+}
+
+// The clock's timer: one per load, started when the gallery draws, stopped when it closes.
+// Bumping clockRun ends a running chain; a failed tick tries again a second later instead of stopping.
+let clockRun = 0
+let clockOn = false
+function startClock($: EngineInterface, now: number) {
+  if (clockOn) return
+  clockOn = true
+  const run = ++clockRun
+  const step = async () => {
+    if (run !== clockRun) return
+    let wait = 1000
+    try {
+      const at = await $.clock.now()
+      if (run !== clockRun) return
+      await update($, tick, () => Math.floor(at / 1000))
+      if (at >= RELEASE) {
+        clockOn = false
+        return
+      }
+      wait = 1000 - (at % 1000) + 20
+    } catch {
+      // A missed second: the next one redraws the right time.
     }
-    return `<g>${off}${g}</g>`
+    if (run === clockRun) $.clock.after(wait, () => void step())
   }
-  // Days count down once: each value shows for its own day.
-  const dNow = Math.floor(left / 86400), dInto = 86400 - (left % 86400)
-  let days = ''
-  for (let v = dNow; v >= 0; v--) {
-    const start = (dNow - v) * 86400 - dInto
-    days += num(1, v, ` opacity="${v === dNow ? 1 : 0}"`,
-      (start > 0 ? `<set attributeName="opacity" to="1" begin="${f(start)}s"/>` : '') + `<set attributeName="opacity" to="0" begin="${f(start + 86400)}s"/>`)
-  }
-  const zeros = [0, 1, 2, 3, 4].map(i => num(i, 0, ' opacity="0"', `<set attributeName="opacity" to="1" begin="${toZero}s"/>`)).join('')
-  return svg(`<g>${off}${num(0, months)}</g><g>${off}${days}</g>${cyc(2, 24, 3600)}${cyc(3, 60, 60)}${cyc(4, 60, 1)}${zeros}`)
+  $.clock.after(1000 - (now % 1000) + 20, () => void step())
+}
+function stopClock() {
+  clockRun++
+  clockOn = false
 }
 // The logo as a pixel-sized drawing: an Image sits in a text-cell box, which showed as a grey frame around it.
 const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="135" viewBox="0 0 360 135"><image href="data:image/png;base64,${LOGO_PNG}" width="360" height="135"/></svg>`
@@ -268,12 +274,24 @@ export const register: Register = on => {
     return next({ ...e, props: { ...e.props, rows: [...rows.filter(r => r.plugin !== 'doomsday-theme-pack'), ...ours] } })
   })
 
+  // Closing the gallery stops its clock; drawing it again starts the clock.
+  on('ui.close', async ($, e, next) => {
+    if (e.id === GALLERY) {
+      stopClock()
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: 'Pane', requestId: GALLERY }, async ($, e) => {
     const { Box, Button, Svg, Text } = $.ui.resolve(e)
     const now = await read($, current)
     const shown = await read($, band)
     const desk = e.surface === 'desktop'
+    await read($, tick)
     const at = await $.clock.now()
+    if (desk && at < RELEASE) {
+      startClock($, at)
+    }
     const card = (id: LookId) => {
       const isOn = id === now
       const label = isOn ? `${LOOKS[id].label} (on)` : LOOKS[id].label
@@ -300,7 +318,7 @@ export const register: Register = on => {
       onPress={async () => { await update($, band, () => !shown); await $.store.set('band', !shown) }} />
     const header = desk
       ? [<Box key="dtp-head" flexDirection="column" alignItems="center">{[<Svg key="dtp-head-logo" source={LOGO_SVG} width={176} height={66} alt="Avengers: Doomsday" />,
-          ...(at < HOLD_END ? [<Svg key="dtp-clock" source={clockSvg(at)} width={398} height={63} isInteractive={at < RELEASE ? true : undefined} alt={at >= RELEASE ? 'Avengers: Doomsday is out now' : 'Countdown to Avengers: Doomsday, December 18'} />] : []),
+          ...(at < HOLD_END ? [<Svg key="dtp-clock" source={clockStill(at)} width={398} height={63} alt={at >= RELEASE ? 'Avengers: Doomsday is out now' : 'Countdown to Avengers: Doomsday, December 18'} />] : []),
           <Svg key="dtp-head-magic" source={MAGIC} height={MAGIC_H} alt="Green magic flames" />]}</Box>]
       : []
     return (

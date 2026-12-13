@@ -3,6 +3,6 @@ export type LookId = 'green-magic' | 'doom-mask-noir' | 'doom-sorcery' | 'doom-b
 
 declare module 'claude-code' {
   interface PluginState {
-    'doomsday-theme-pack': { mood: Shaped<Mood>; current: Shaped<LookId>; band: Shaped<boolean> }
+    'doomsday-theme-pack': { mood: Shaped<Mood>; current: Shaped<LookId>; band: Shaped<boolean>; tick: Shaped<number> }
   }
 }

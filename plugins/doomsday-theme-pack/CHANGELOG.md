@@ -2,6 +2,12 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.1.1 — 2026-12-12
+
+### Fixed
+
+- The Theme Gallery countdown no longer freezes. In 0.1.0 the clock picture animated its own digits, and Desktop pauses that animation while the window is hidden or minimized, then resumes it from where it stopped: the clock sat still and then ran behind by however long the window was away (3 h 41 min in a test), and it could take 30 seconds to start at all. The clock is now a still picture that the plugin redraws just after each whole second while the gallery is open, from its own timer, so it always shows the right time. Closing the gallery stops the timer.
+
 ## 0.1.0 — 2026-12-11
 
 ### Added
