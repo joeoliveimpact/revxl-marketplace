@@ -19,10 +19,10 @@ import { canonicalTags, lineLabels, tagsFor } from './terms.mjs';
 import { STOP, sameStem } from './search.mjs';
 import { openOwnerItem, stagedDrafts, stagingDir } from './approvals.mjs';
 import { ARCHIVE_DIR, lineThreats, todayIn } from './promote.mjs';
-import { claudeRun, priceOf } from './claude.mjs';
+import { claudeRun, padOf, priceOf } from './claude.mjs';
 import { stepModel } from './config.mjs';
 import { decide, logNormal } from './decide.mjs';
-import { CALIBRATION, labelBody } from './label.mjs';
+import { labelBody } from './label.mjs';
 
 export const APPLIES_TO = ['all-agents', 'humans', 'build'];
 export const STAGED_FROM = 51;
@@ -196,15 +196,15 @@ export function openBuild(cfg, { spoke, plan, notes }, opts = {}) {
 // ---------- drafts from material (the one model call here) ----------
 const PROMPT_OVERHEAD = 900; const OUT_TOKENS = 1500;
 // The draft step's model and effort (owner settings draft.model / draft.effort; config.mjs stepModel) at its list price.
-const settings = (cfg) => { const m = stepModel(cfg, 'draft'); return { ...m, ...priceOf(m.model) }; };
+const settings = (cfg) => { const m = stepModel(cfg, 'draft'); return { ...m, ...priceOf(m.model), pad: padOf(m.model) }; };
 
-// What a material run would cost, before anything runs (the same padding as label batches). text: one
-// material, or a list of them (one model call each).
+// What a material run would cost, before anything runs, padded per model (claude.mjs padOf) so it never comes in
+// low. text: one material, or a list of them (one model call each).
 export function materialEstimate(cfg, text) {
   const s = settings(cfg);
   const texts = (Array.isArray(text) ? text : [text]).map(String);
   const plain = texts.reduce((a, t) => a + ((t.length / 4 + PROMPT_OVERHEAD) * s.price_in + OUT_TOKENS * s.price_out) / 1e6, 0);
-  return { model: s.model, effort: s.effort ?? null, calls: texts.length, chars: texts.reduce((a, t) => a + t.length, 0), plain_usd: Math.round(plain * 10000) / 10000, calibrated_usd: Math.round(plain * CALIBRATION * 10000) / 10000, calibration: CALIBRATION };
+  return { model: s.model, effort: s.effort ?? null, calls: texts.length, chars: texts.reduce((a, t) => a + t.length, 0), plain_usd: Math.round(plain * 10000) / 10000, calibrated_usd: Math.ceil(plain * s.pad * 10000) / 10000, calibration: s.pad };
 }
 
 // ---------- one note per subject (0.2.3 task 1) ----------
@@ -234,17 +234,23 @@ export function mergeSameSubject(notes) {
   }
   return out;
 }
-// The active, not superseded notes of a spoke, for the same-subject check: [{ id, title }].
-function activeTitles(cfg, sp, opts) {
-  const out = [];
-  for (const rel of listNotes(cfg.vault, sp.folders, opts)) {
-    let fm;
-    try { fm = parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm; } catch { continue; }
-    const id = String(fm.id ?? '').trim();
-    if (id && String(fm.status ?? '').trim().toLowerCase() === 'active' && unsetV(fm.superseded_by)) out.push({ id, title: String(fm.title ?? '') });
-  }
+// A spoke's notes for the same-subject checks: active (not superseded) ones a draft may replace, and the drafts
+// still waiting for approval (on a server the staged ones too). -> { active, waiting: [{ id, title, sources }] }.
+function spokeNotes(cfg, sp, opts) {
+  const out = { active: [], waiting: [] };
+  const add = (fm) => {
+    const id = String(fm.id ?? '').trim(); const st = String(fm.status ?? '').trim().toLowerCase();
+    const row = { id, title: String(fm.title ?? ''), sources: asList(fm.sources) };
+    if (id && st === 'active' && unsetV(fm.superseded_by)) out.active.push(row);
+    else if (id && st === 'draft') out.waiting.push(row);
+  };
+  for (const rel of listNotes(cfg.vault, sp.folders, opts)) { try { add(parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm); } catch { /* unreadable: not a note here */ } }
+  if (cfg.mode !== 'local') for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) add(n.fm);
   return out;
 }
+// A material source without its date (material:<name>@<day>): the same file drafted on another day is the same source.
+const sourceKey = (s) => String(s ?? '').replace(/@[^@]*$/, '');
+const sharesSource = (a, b) => a.some((x) => b.some((y) => sourceKey(x) === sourceKey(y)));
 // The build card's warning: a source file that gave more than MAX_NOTES_PER_FILE of these drafts. drafts = pending
 // rows ({ text }). -> '' or one sentence.
 export function perFileWarning(drafts) {
@@ -259,17 +265,28 @@ export function perFileWarning(drafts) {
 // one model call proposes its notes. Then, over the whole run: notes with same-subject titles merge into one
 // (sameSubject); a note on the same subject as an active note of the spoke is written with supersedes: <that id>
 // (no new approval kind: the owner sees "it replaces ..." and approves or rejects as for any draft); each goes
-// through writeDraft (the same gates). A failed call or an unreadable reply is reported in failed, and nothing
-// from that material is written. yes must be true: the caller showed the estimate. parallel (A2.g): how many
-// model calls run at once (default the owner setting draft.parallel, else 4); the writes come after all calls,
-// one at a time, in the materials' order, so the run's merge and ids do not depend on which call ends first.
-// -> { ok, estimate, cost, results, failed: [{ name, error }], merged, advice, numbers_lost, numbers_added }.
+// through writeDraft (the same gates). Only the note's title, type, body and tags come from the model; what it
+// replaces is set by the same-subject rule alone, never by the reply (EGM S-I10). A failed call or an unreadable
+// reply is reported in failed, and nothing from that material is written. yes must be true: the caller showed
+// the estimate. parallel (A2.g): how many model calls run at once (default the owner setting draft.parallel,
+// else 4); the writes come after all calls, one at a time, in the materials' order, so the run's merge and ids
+// do not depend on which call ends first.
+// Running a folder again (premortem F8): a material whose drafts are still waiting for approval is skipped (no
+// model call, not in the estimate), and a note on the same subject as a waiting draft is held, not written as a
+// second one (the owner approves or rejects the waiting one first). A content spoke's notes each distill their
+// own source, so there only notes from the same source merge, replace or are held (EGM S-I11).
+// -> { ok, estimate, cost, results, failed: [{ name, error }], skipped: [{ name, waiting }], held: [{ title, like }],
+//    merged, advice, numbers_lost, numbers_added }.
 export async function draftFromMaterials(cfg, materials, { spoke, yes = false, claude = claudeRun, parallel, ...opts } = {}) {
-  const est = materialEstimate(cfg, materials.map((m) => m.text));
-  if (!yes) return { ok: false, estimate_only: true, estimate: est };
-  const types = typesOf(cfg);
   const sp = cfg.spokes?.[spoke];
   const content = sp?.profile === 'content';
+  const seen = sp ? spokeNotes(cfg, sp, opts) : { active: [], waiting: [] };
+  const waitingFrom = (m) => (m.source ? seen.waiting.filter((w) => sharesSource(w.sources, [m.source])).map((w) => w.id) : []);
+  const skipped = materials.filter((m) => waitingFrom(m).length).map((m) => ({ name: m.name, waiting: waitingFrom(m) }));
+  materials = materials.filter((m) => !waitingFrom(m).length);
+  const est = materialEstimate(cfg, materials.map((m) => m.text));
+  if (!yes) return { ok: false, estimate_only: true, estimate: est, skipped };
+  const types = typesOf(cfg);
   const { model, effort } = settings(cfg);
   const ask = async (m) => {
     const prompt = [
@@ -297,13 +314,18 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
     proposed.push({ m, count: notes.length });
     for (const n of notes) proposed.push({ note: n && typeof n === 'object' ? { ...n, sources: m.source ? [m.source] : [] } : n });
   }
-  const merged = mergeSameSubject(proposed.filter((x) => 'note' in x).map((x) => x.note));
-  const active = sp ? activeTitles(cfg, sp, opts) : [];
-  const results = [];
+  const notes = proposed.filter((x) => 'note' in x).map((x) => x.note);
+  const merged = content ? notes.map((n) => (n && typeof n === 'object' ? { ...n } : n)) : mergeSameSubject(notes);
+  const same = (row, d, sources) => sameSubject(row.title, d.title) && (!content || sharesSource(row.sources, sources));
+  const results = []; const held = [];
   // The spoke is the caller's flag; the type is the model's pick, except on a content spoke (distill, fixed by the prompt).
   for (const n of merged) {
-    const { sources, merged: k, ...d } = n && typeof n === 'object' ? n : {};
-    const old = d.supersedes == null || d.supersedes === '' ? active.find((a) => sameSubject(a.title, d.title))?.id : undefined;
+    const o = n && typeof n === 'object' ? n : {};
+    const sources = o.sources || [];
+    const d = { title: o.title, type: o.type, body: o.body, tags: o.tags };
+    const like = seen.waiting.find((w) => same(w, d, sources));
+    if (like) { held.push({ title: String(d.title ?? ''), like: like.id }); continue; }
+    const old = seen.active.find((a) => same(a, d, sources))?.id;
     results.push(await writeDraft(cfg, { ...d, spoke, source: sources, ...(old ? { supersedes: old } : {}) }, { ...opts, shadow: content ? [] : ['draftType'] }));
   }
   // Every fact against its source, as advice on the run (never a gate): numbers in the material no draft keeps,
@@ -322,12 +344,13 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
     ...(content ? [`length: ${chars} characters of notes from ${read.reduce((a, t) => a + t.length, 0)} of material (advice only)`] : []),
   ];
   const mergedCount = merged.reduce((a, n) => a + ((n?.merged || 1) - 1), 0);
-  return { ok: !failed.length && results.every((x) => x.ok), estimate: est, cost, results, failed, merged: mergedCount, advice, numbers_lost: lost, numbers_added: added };
+  return { ok: !failed.length && results.every((x) => x.ok), estimate: est, cost, results, failed, skipped, held, merged: mergedCount, advice, numbers_lost: lost, numbers_added: added };
 }
 // One material: draftFromMaterials with one item. A failed call or unreadable reply is a refusal; nothing is written.
 export async function draftFromMaterial(cfg, material, { source, ...o } = {}) {
   const r = await draftFromMaterials(cfg, [{ name: 'material', text: material, source }], o);
   if (r.estimate_only) return r;
   if (r.failed.length) return { ok: false, estimate: r.estimate, refused: `${r.failed[0].error}; nothing was written` };
+  if (r.skipped.length) return { ok: false, estimate: r.estimate, refused: `drafts from this material are still waiting for approval (${r.skipped[0].waiting.join(', ')}); approve or reject them first; nothing was run` };
   return r;
 }

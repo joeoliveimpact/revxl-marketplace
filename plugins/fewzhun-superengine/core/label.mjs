@@ -23,12 +23,12 @@ import { NO_LABEL_SECTIONS, inSections, labelSections, sectionName } from './sch
 import { slug, uniqueId } from './ids.mjs';
 import { TERM_ID_RX, canonicalTags, labelLine, tagsFor, termsIn, writeTerms } from './terms.mjs';
 import { workDir } from './engine.mjs';
-import { claudeRun, priceOf } from './claude.mjs';
+import { claudeRun, padOf, priceOf } from './claude.mjs';
 import { stepModel } from './config.mjs';
 import { USD_PER_CALL, jevStatus } from './jev.mjs';
 import { decide, logNormal } from './decide.mjs';
 
-export const CALIBRATION = 2.7; // past real spend ran 2.4-2.7x over plain estimates
+export const CALIBRATION = 2.7; // 0.2.2's flat pad (past real spend ran 2.4-2.7x over plain estimates); estimates now use claude.mjs padOf per model
 export const NO_FOLD = new Set(['claims_result', 'contrasts_with']);
 // 0.2.3 A2.b (starting values, re-measured on the 99-note set): only another name for the same thing
 // merges (synonym_of no longer does); a term must show up in MIN_FILES files; the prompt asks for at most
@@ -94,7 +94,7 @@ export function inventory(cfg, spoke, { terms, ...opts } = {}) {
   const plain = (inTok * s.price_in + chunks.length * OUT_TOKENS * s.price_out) / 1e6;
   const already = files.length - pending.length;
   const estimate = { model: s.model, batches: chunks.length, files: pending.length, already_read: already,
-    plain_usd: Math.round(plain * 100) / 100, calibrated_usd: chunks.length ? Math.max(0.01, Math.round(plain * CALIBRATION * 100) / 100) : 0, calibration: CALIBRATION, jev };
+    plain_usd: Math.round(plain * 100) / 100, calibrated_usd: chunks.length ? Math.max(0.01, Math.ceil(plain * padOf(s.model) * 100) / 100) : 0, calibration: padOf(s.model), jev };
   const ts = new Date().toISOString();
   writeJson(path.join(dir, 'inventory.json'), { v: 2, id: sha256(`${ts}|${chunks.map((c) => c.key).join(',')}`).slice(0, 16), ts, files, skipped, cloud_only: notes.cloudOnly, chunks, estimate });
   return { ok: true, estimate, skipped: skipped.length, cloud_only: notes.cloudOnly.length,

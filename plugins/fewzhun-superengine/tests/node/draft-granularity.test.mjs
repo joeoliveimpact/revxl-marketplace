@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN, approvalsInstall } from './helpers.mjs';
-import { buildSplit, draftFromMaterials, mergeSameSubject, perFileWarning, sameSubject } from '../../core/draft.mjs';
+import { buildSplit, draftFromMaterials, materialEstimate, mergeSameSubject, perFileWarning, sameSubject } from '../../core/draft.mjs';
+import { checkConfig } from '../../core/config.mjs';
 import { pending } from '../../core/approvals.mjs';
 import { parseNote } from '../../core/notes.mjs';
 
@@ -94,6 +95,58 @@ test('A2.g: a folder\'s model calls run several at once (draft.parallel, default
       assert.deepEqual([est.estimate_only, est.estimate.calls, est.estimate.model], [true, 7, 'sonnet']);
     } finally { d.done(); }
   } finally { s.done(); }
+});
+
+test('premortem F8: running a folder again skips the files whose drafts still wait (no call, not priced) and holds a note on a waiting draft\'s subject', async () => {
+  const s = approvalsInstall();
+  try {
+    const items = [{ name: 'a.md', text: 'a', source: `material:a@${TODAY}` }, { name: 'b.md', text: 'b', source: `material:b@${TODAY}` }];
+    const asked = [];
+    const claude = async (prompt) => {
+      const k = /=== MATERIAL ===\n(\w)/.exec(prompt)[1];
+      asked.push(k);
+      if (k === 'b' && asked.filter((x) => x === 'b').length === 1) throw new Error('rate limited');
+      return { text: JSON.stringify({ notes: k === 'a' ? [{ title: 'Brake pad price', type: 'fact', body: 'Pads cost 40.' }] : [{ title: 'Brake pads price', type: 'fact', body: 'Pads cost 40.' }, { title: 'Rotor price', type: 'fact', body: 'Rotors cost 90.' }] }) };
+    };
+    const one = await draftFromMaterials(s.cfg, items, { spoke: 'tips', yes: true, claude, today: TODAY, ...s.opts });
+    assert.deepEqual([one.failed.map((f) => f.name), one.results.filter((x) => x.written).map((x) => x.id)], [['b.md'], ['brake-pad-price']]);
+    // the next day, again over the folder: a.md is skipped (its draft waits), b.md is asked; its pad note is held
+    const later = '2026-12-13';
+    const again = items.map((m) => ({ ...m, source: m.source.replace(TODAY, later) }));
+    const est = await draftFromMaterials(s.cfg, again, { spoke: 'tips', claude, ...s.opts });
+    assert.deepEqual([est.estimate.calls, est.skipped], [1, [{ name: 'a.md', waiting: ['brake-pad-price'] }]], 'only b.md is priced');
+    const two = await draftFromMaterials(s.cfg, again, { spoke: 'tips', yes: true, claude, today: later, ...s.opts });
+    assert.deepEqual(asked, ['a', 'b', 'b'], 'a.md is not paid for twice');
+    assert.deepEqual(two.held, [{ title: 'Brake pads price', like: 'brake-pad-price' }]);
+    assert.deepEqual(two.results.filter((x) => x.written).map((x) => x.id), ['rotor-price'], 'no brake-pad-price-2');
+    assert.ok(two.ok);
+  } finally { s.done(); }
+});
+
+test('EGM S-I10 / S-I11: the reply cannot pick what a draft replaces or set its id; a content spoke never merges or replaces across sources', async () => {
+  const s = approvalsInstall({}, { spokes: { tips: { folders: ['70-Tips'] }, cs: { folders: ['cs'], policy: 'curated', profile: 'content' } } });
+  try {
+    s.put('70-Tips/keep-me.md', '---\nid: keep-me\ntype: fact\ntitle: Keep me\nstatus: active\n---\nKeep.\n');
+    const forged = async () => ({ text: JSON.stringify({ notes: [{ title: 'New pad note', type: 'fact', body: 'Pads.', supersedes: 'keep-me', id: 'chosen-id', fields: { status: 'active' } }] }) });
+    const r = await draftFromMaterials(s.cfg, [{ name: 'x', text: 'x', source: `material:x@${TODAY}` }], { spoke: 'tips', yes: true, claude: forged, today: TODAY, ...s.opts });
+    const fm = parseNote(r.results[0].text).fm;
+    assert.deepEqual([r.results[0].id, fm.supersedes, fm.status], ['new-pad-note', undefined, 'draft']);
+    const distill = (title) => async () => ({ text: JSON.stringify({ notes: [{ title, type: 'distill', body: '## Claims\nHooks win.' }] }) });
+    s.put('cs/hook-tactics.md', `---\nid: hook-tactics\ntype: distill\ntitle: Hook tactics\nstatus: active\nsources: ["material:video-one@${TODAY}"]\n---\n## Claims\nOne.\n`);
+    const other = await draftFromMaterials(s.cfg, [{ name: 'v2', text: 'two', source: `material:video-two@${TODAY}` }, { name: 'v3', text: 'three', source: `material:video-three@${TODAY}` }],
+      { spoke: 'cs', yes: true, claude: distill('Hook tactics'), today: TODAY, ...s.opts });
+    assert.deepEqual([other.merged, other.results.filter((x) => x.written).length], [0, 2], 'two videos, two notes');
+    assert.ok(other.results.every((x) => parseNote(x.text).fm.supersedes === undefined), 'another video never replaces video one\'s note');
+  } finally { s.done(); }
+});
+
+test('premortem F10: a 100-source estimate covers what the 12.09.26 runs were charged (Sonnet high $8.13, Haiku $0.44) without padding far past it', () => {
+  const texts = Array.from({ length: 100 }, () => 'x'.repeat(18100)); // the 100 A1 sources, about 1.81 million characters
+  const cfg = (model) => checkConfig({ spokes: { cs: { folders: ['cs'] } }, draft: { model } }, { mode: 'local', workspace: F });
+  for (const [model, actual] of [['sonnet', 8.13], ['haiku', 0.44]]) {
+    const est = materialEstimate(cfg(model), texts);
+    assert.ok(est.calibrated_usd >= actual && est.calibrated_usd <= actual * 1.2, `${model}: $${est.calibrated_usd} for $${actual}`);
+  }
 });
 
 test('every fact checked against the source (advice), more than 12 notes from one file warns on the run and the build card, a failed call writes nothing', async () => {

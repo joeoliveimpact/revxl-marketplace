@@ -26,14 +26,21 @@ const MODEL_RX = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,79}$/;
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // claude --effort; same list as py/claude_guard.py
 // The models a step may be set to, and their list prices in dollars per million tokens [in, out] for what the CLI's
 // aliases name today (Haiku 5.5, Sonnet 5.5, Opus 5.5; checked 12.12.26). The 12.09.26 runs match them: Haiku about
-// $0.004 and Sonnet about $0.08 a source. Any other model name is priced as opus, so an estimate never reads low.
+// $0.004 and Sonnet about $0.08 a source. Any other model name, a full one such as claude-haiku-4-5 included (it may
+// cost 10x the alias), is priced as opus, so an estimate never reads low (EGM S-I8).
 export const MODELS = ['haiku', 'sonnet', 'opus'];
 export const PRICES = { haiku: [0.1, 0.5], sonnet: [2, 10], opus: [4, 20] };
+const aliasOf = (model) => (MODELS.includes(String(model).toLowerCase()) ? String(model).toLowerCase() : 'opus');
 export function priceOf(model) {
-  const m = String(model).toLowerCase();
-  const [i, o] = PRICES[MODELS.find((x) => m.includes(x)) || 'opus'];
+  const [i, o] = PRICES[aliasOf(model)];
   return { price_in: i, price_out: o };
 }
+// How much an estimate is padded over its plain token count at list price, per model, so it never comes in low
+// (premortem F10). Measured on the 100-source drafting runs (12.09.26): reported spend was 3.39x the plain count on
+// Haiku ($0.44 vs $0.13) and 3.15x on Sonnet high ($8.13 vs $2.59); about 8% more on top. Opus has no full run
+// (a low-effort smoke test came in at 1.8x), so it takes Sonnet's. A thinking model writes more than the reply.
+export const PADS = { haiku: 3.7, sonnet: 3.4, opus: 3.4 };
+export const padOf = (model) => PADS[aliasOf(model)];
 
 export function claudeEnv(base = process.env) {
   const env = {};

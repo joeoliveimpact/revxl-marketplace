@@ -139,7 +139,7 @@ test('cli local: draft (written, blocked, refused, dry run), draft --check, draf
   put('material/call.txt', 'Customer said the rotor wobbles. We checked runout.\n');
   r = await fz(['draft', '--material', 'material/call.txt', '--spoke', 'tips']);
   assert.equal(r.code, 0, 'an estimate is not a failure');
-  assert.match(r.out, /costs about \$[\d.]+ \(padded 2\.7x\)\. Estimate only, add --yes once the owner agrees; nothing was run\./);
+  assert.match(r.out, /with the sonnet model costs about \$[\d.]+ \(padded 3\.4x\)\. Estimate only, add --yes once the owner agrees; nothing was run\./, 'padded per model (premortem F10)');
   assert.deepEqual(claudeLog(), [], 'no model call without --yes');
   r = await fz(['draft', '--material', 'material/call.txt', '--spoke', 'tips', '--yes']);
   assert.equal(r.code, 0, r.out + r.err);
@@ -152,17 +152,24 @@ test('cli local: draft (written, blocked, refused, dry run), draft --check, draf
   put('material/batch/a.md', 'Shop note one.\n'); put('material/batch/b.txt', 'Shop note two.\n'); put('material/batch/c.md', 'MAKE-IT-FAIL\n'); put('material/batch/skip.pdf', 'x');
   r = await fz(['draft', '--material', 'material/batch', '--spoke', 'tips']);
   assert.equal(r.code, 0);
-  assert.match(r.out, /^Drafting from 3 files in batch \(one model call each, 3 at a time\) \(\d+ characters\) with the sonnet model costs about \$[\d.]+ \(padded 2\.7x\)\. Estimate only/);
+  assert.match(r.out, /^Drafting from 3 files in batch \(one model call each, 3 at a time\) \(\d+ characters\) with the sonnet model costs about \$[\d.]+ \(padded 3\.4x\)\. Estimate only/);
   assert.deepEqual(claudeLog(), ['material'], 'no model call without --yes');
   r = await fz(['draft', '--material', 'material/batch', '--spoke', 'tips', '--yes']);
   assert.equal(r.code, 1, r.out);
   assert.deepEqual(claudeLog(), ['material', 'material', 'material', 'material']);
   assert.match(r.out, /^failed, nothing written from it: c\.md: the model call failed \(model run failed \(exit 0\): rate limited\)$/m);
-  assert.match(r.out, /^draft written: rotor-runout-2 -> 70-Tips\/rotor-runout-2\.md/m);
+  // a and b both answer "Rotor runout": merged into one, and that subject's draft (from call.txt) is still waiting,
+  // so it is held, not written a second time (premortem F8)
   assert.match(r.out, /^1 note\(s\) on a subject another note already had were merged into it$/m);
-  assert.deepEqual(parseNote(read('70-Tips/rotor-runout-2.md')).fm.sources.map((x) => x.split('@')[0]), ['material:a', 'material:b']);
+  assert.match(r.out, /^not written: "Rotor runout" is on the same subject as the waiting draft rotor-runout; approve or reject that one first$/m);
+  assert.equal(read('70-Tips/rotor-runout-2.md'), null);
+  // re-running a file whose drafts still wait: skipped before any model call or price
+  const calls = claudeLog().length;
+  r = await fz(['draft', '--material', 'material/call.txt', '--spoke', 'tips', '--yes']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^skipped, its drafts are waiting for approval: call\.txt \(rotor-runout\)\nNothing to draft/);
+  assert.equal(claudeLog().length, calls, 'no model call');
   assert.equal((await fz(['draft', '--material', 'material/nothing-here', '--spoke', 'tips'])).code, 2);
-  fs.rmSync(path.join(ws, '70-Tips', 'rotor-runout-2.md')); // the later tests count the drafts above
 });
 
 test('cli local: approvals pending, send (chat, pane, telegram bridge), decide (pane key on stdin), pull (bridge taps), legacy', async () => {

@@ -278,7 +278,8 @@ test('model steps (0.2.3 A2.f): draft / graph / label model and effort are owner
     // a server checks graph.model too (its graph job uses it when set)
     assert.throws(() => checkConfig({ spokes: { s: { folders: ['a'] } }, readers: { r: { spokes: ['s'] } }, graph: { model: 'big' } }, { mode: 'server', checkClaudeBin: false }), /graph\.model must be/);
     assert.deepEqual(['draft.model', 'draft.parallel', 'graph.effort', 'label.model'].map(ownerOnly), [true, true, true, true], 'owner-only: Claude cannot change what it spends');
-    assert.deepEqual(['haiku', 'sonnet', 'opus', 'claude-haiku-4-5', 'something-new'].map((m) => Object.values(priceOf(m))), [[0.1, 0.5], [2, 10], [4, 20], [0.1, 0.5], [4, 20]]);
+    // only the exact aliases get their own price; a full model name may cost 10x the alias, so it is priced as opus (EGM S-I8)
+    assert.deepEqual(['haiku', 'Sonnet', 'opus', 'claude-haiku-4-5', 'something-new'].map((m) => Object.values(priceOf(m))), [[0.1, 0.5], [2, 10], [4, 20], [4, 20], [4, 20]]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

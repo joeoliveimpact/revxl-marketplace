@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
-import { buildSplit, checkDraft, draftFromMaterials, materialEstimate, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
+import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
 import { buildCard, guardDir, guardSha, legacyUnnamed, openOwnerItem, ownerItems, pending, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
@@ -39,8 +39,8 @@ import { readJobs } from '../lib/status.mjs';
 import { applySignedChanges, runLoop } from '../lib/loop.mjs';
 import { GRAPHIFY_VERSION } from '../core/config.mjs';
 import { syncMirror } from '../core/engine.mjs';
-import { CALIBRATION } from '../core/label.mjs';
-import { claudeEnv, priceOf } from '../core/claude.mjs';
+
+import { claudeEnv, padOf, priceOf } from '../core/claude.mjs';
 import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEstimate, graphFile, graphStats, graphifyHome, graphifyPaths, installGraphify, readGraph } from '../core/walk.mjs';
 import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
 import { graphPage } from '../viewer/view.mjs';
@@ -397,13 +397,19 @@ async function cmdDraft({ flags }) {
       try { return { name: path.basename(f), text: fs.readFileSync(f, 'utf8'), source: `material:${slug(path.basename(f).replace(/\.[^.]+$/, ''), 40)}@${todayIn(cfg)}` }; } catch (e) { throw refuse(`cannot read ${f} (${e.code || e.message})`); }
     });
     if (!flags.spoke) throw refuse('draft --material needs --spoke');
-    const est = materialEstimate(cfg, items.map((m) => m.text));
-    const at = Math.min(cfg.draft?.parallel ?? 4, items.length);
-    const what = items.length === 1 ? path.basename(files[0]) : `${items.length} files in ${path.basename(path.resolve(flags.material))} (one model call each, ${at} at a time)`;
+    // The estimate leaves out a file whose drafts are still waiting for approval (premortem F8: a re-run after a failed call).
+    const pre = await draftFromMaterials(cfg, items, { spoke: flags.spoke, yes: false, terms, ...opts });
+    const est = pre.estimate;
+    const skips = pre.skipped.map((x) => `skipped, its drafts are waiting for approval: ${x.name} (${x.waiting.join(', ')})`);
+    const todo = items.length - pre.skipped.length;
+    if (!todo) return { code: EXIT.ok, data: { ok: true, nothing_to_do: true, skipped: pre.skipped }, text: [...skips, 'Nothing to draft: every file already has drafts waiting for approval. Nothing was run.'].join('\n') };
+    const at = Math.min(cfg.draft?.parallel ?? 4, todo);
+    const what = items.length === 1 ? path.basename(files[0]) : `${todo} files in ${path.basename(path.resolve(flags.material))} (one model call each, ${at} at a time)`;
     const estText = `Drafting from ${what} (${est.chars} characters) with the ${est.model} model${est.effort ? ` at ${est.effort} effort` : ''} costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
-    if (!flags.yes) return { code: EXIT.ok, data: { ok: true, estimate_only: true, estimate: est }, text: `${estText} Estimate only, add --yes once the owner agrees; nothing was run.` };
+    if (!flags.yes) return { code: EXIT.ok, data: { ok: true, estimate_only: true, estimate: est, skipped: pre.skipped }, text: [...skips, `${estText} Estimate only, add --yes once the owner agrees; nothing was run.`].join('\n') };
     const r = await draftFromMaterials(cfg, items, { spoke: flags.spoke, yes: true, terms, ...opts });
-    const lines = [estText, ...r.failed.map((f) => `failed, nothing written from it: ${f.name}: ${f.error}`), ...r.results.map(draftLine),
+    const lines = [...skips, estText, ...r.failed.map((f) => `failed, nothing written from it: ${f.name}: ${f.error}`), ...r.results.map(draftLine),
+      ...r.held.map((h) => `not written: "${h.title}" is on the same subject as the waiting draft ${h.like}; approve or reject that one first`),
       ...(r.merged ? [`${r.merged} note(s) on a subject another note already had were merged into it`] : []), ...(r.advice || []).map((a) => `advice: ${a}`)];
     return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
   }
@@ -853,11 +859,12 @@ function graphLocal(sub, { pos, flags }) {
   const gm = stepModel(cfg, 'graph'); // graph.model / graph.effort, owner settings (default sonnet, high)
   const est = graphEstimate(mirror.dir, priceOf(gm.model));
   if (!est.notes) return { code: EXIT.ok, data: { ok: true, spoke, notes: 0 }, text: `${spoke} has no shown notes yet, so there is nothing to graph.` };
-  const usd = Math.max(0.01, Math.round(est.plain_usd * CALIBRATION * 100) / 100);
+  const pad = padOf(gm.model); // per model, so the estimate never comes in low (premortem F10)
+  const usd = Math.max(0.01, Math.ceil(est.plain_usd * pad * 100) / 100);
   const first = fs.existsSync(graphifyPaths(graphifyHome(opts)).graphify) ? '' : ' First it installs graphify, once, in Fewzhun\'s folder on this computer.';
   const time = est.minutes < 90 ? `${est.minutes} minutes` : `${(est.minutes / 60).toFixed(1)} hours`;
   const big = est.calls > BIG_BUILD_CALLS ? ` This is a big build: it uses a meaningful share of the Claude plan's usage window and runs for hours in the background, so the owner may prefer to build it later or overnight.` : '';
-  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the ${gm.model} model${gm.effort ? ` at ${gm.effort} effort` : ''} on this computer's Claude login: about $${usd.toFixed(2)} at ${gm.model}'s list price (padded ${CALIBRATION}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
+  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the ${gm.model} model${gm.effort ? ` at ${gm.effort} effort` : ''} on this computer's Claude login: about $${usd.toFixed(2)} at ${gm.model}'s list price (padded ${pad}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
   if (!flags.yes) return { code: EXIT.blocked, data: { ok: false, estimate_only: true, estimate: { ...est, usd } }, text: `${estText}\nNothing was run: add --yes once the owner agrees.` };
   const fake = env.FEWZHUN_GRAPHIFY; // test seam: a stand-in graphify, so nothing is installed
   const g = fake ? activeGraphify(version, opts) : install(); // a newer graphify that passed graph update's test, else the pin

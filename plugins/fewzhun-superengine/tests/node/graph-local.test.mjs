@@ -150,7 +150,7 @@ test('graph build: the estimate (notes, model calls, price) and nothing run with
   let r = await fz(['graph', 'build', 'tips']);
   assert.equal(r.code, 1, r.err);
   // 0.2.3 A2.f: the graph default is sonnet at high effort, priced at sonnet's list price (never "Haiku prices")
-  assert.match(r.out, /The graph of tips \(2 notes\) takes about 1 model call\(s\) with the sonnet model at high effort on this computer's Claude login: about \$0\.\d\d at sonnet's list price \(padded 2\.7x\)/);
+  assert.match(r.out, /The graph of tips \(2 notes\) takes about 1 model call\(s\) with the sonnet model at high effort on this computer's Claude login: about \$0\.\d\d at sonnet's list price \(padded 3\.4x\)/);
   assert.doesNotMatch(r.out, /Haiku prices/);
   assert.match(r.out, /Nothing was run: add --yes once the owner agrees\./);
   assert.ok(!fs.existsSync(log) && !fs.existsSync(file), 'no graphify run, no graph');
