@@ -35,7 +35,7 @@ description: >
 
 - **Nobody types a command.** Claude runs everything in the Bash tool; the person only answers.
 - Plain English first, then the term once: "spoke (one group of notes)", "draft (a note waiting for a yes)".
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (the installed command). Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup.
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (the installed command). Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup, 4 nothing found (a search with no hits).
 - No config yet (`<fz> spoke list` exits 3): run the fewzhun-setup skill first; it creates the first spoke and the approval channel.
 
 ## 1. Ask (one question at a time; skip what the request already says)
@@ -60,7 +60,7 @@ If the spoke holds **rules agents must follow**, offer rule files: "Want your ag
 
 Match the route to the material:
 
-- **A few points typed in chat:** write each note yourself, one point per note, the client's own words kept. No extra cost. First check the brain does not already hold it: `<fz> search "<the point>" "<rephrasing 1>" "<rephrasing 2>" --spokes <name>` (the point plus two rephrasings in other words; they are searched together, which finds more by meaning on a small brain). A note that already says it: tell the client and add nothing. One this replaces: draft with `--supersedes <its id>` (an active note in the same spoke; the old one retires when the new one is promoted). Then:
+- **A few points typed in chat:** write each note yourself, one point per note, the client's own words kept. No extra cost. First check the brain does not already hold it: `<fz> search "<the point>" "<rephrasing 1>" "<rephrasing 2>" --spokes <name>` (the point plus two rephrasings in other words, three at most; they are searched together, which finds more by meaning on a small brain). Exit 4: nothing like it yet. A note that already says it: tell the client and add nothing. One this replaces: draft with `--supersedes <its id>` (an active note in the same spoke; the old one retires when the new one is promoted). Then:
   `<fz> draft --spoke <name> --type <type> --title "<title>" [--supersedes <id>]` with the body on stdin (a quoted heredoc). Types: `rule` (must / never), `tip` (optional advice), `fact`, `process` (steps), plus the install's others.
 - **Files, transcripts, long text, their own notes:** one material file per source. Long chat text: save it with the Write tool to `.fewzhun-superengine/material/<short-name>.txt` (a dot folder, never read as a note). Then the estimate, which runs nothing:
   `<fz> draft --material "<file>" --spoke <name>`
@@ -82,8 +82,8 @@ Tags tie notes to the install's word list (vocabulary), so search finds them by 
 
 1. `<fz> label inventory --spoke <name>`: free; it prints what it would read and the estimate. Tell the client the price.
 2. On a yes: `<fz> label run --spoke <name> --yes`. It never pays twice for a file it already read.
-3. New words: `<fz> label terms --spoke <name>` lists the words it found in three or more notes (`would add: ...`). Ask "Add these words to the word list?"; on a yes, the same with `--apply`. Tags come only from the word list.
-4. `<fz> label apply --spoke <name>`: writes a proposal, changes no note. Summarize it (how many notes get tags, `[term-id]` labels at line starts, and `[[links]]`).
+3. New words: `<fz> label terms --spoke <name>` lists the words it found in three or more notes (`would add: ...`; the model is asked for at most 150 per spoke). Ask "Add these words to the word list?"; on a yes, the same with `--apply`. Tags come only from the word list. A `merge question:` line names two words that may mean one thing; nothing merges on the model's say-so. Ask the owner each one; only on their yes add `--merge "<the second word>"` (several: comma-separated) to the `--apply` run.
+4. `<fz> label apply --spoke <name>`: writes a proposal, changes no note. Summarize it (how many notes get tags, at most 8 added per note, tags a person set kept; `[term-id]` labels at line starts, and `[[links]]`).
 5. On the owner's yes: `<fz> label apply --batch "<file it named>" --apply`. Tell the client the undo exists: `<fz> label undo "<snapshot>"` puts every file back.
 
 ## 6. Offer the graph (local installs)
@@ -104,7 +104,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
 2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.2 --skill fewzhun-build-spoke --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.3 --skill fewzhun-build-spoke --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

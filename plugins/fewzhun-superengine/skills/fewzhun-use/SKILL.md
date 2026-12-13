@@ -34,7 +34,8 @@ description: >
 ## Ground rules
 
 - **Nobody types a command.** Claude runs each command in the Bash tool.
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. On a server: `fewzhun` (the installed command), which reads this user's reader token from `~/.config/revxl/fewzhun/token` and the address from `~/.config/revxl/fewzhun/url`; missing ones are the fewzhun-setup skill's job. Exit codes: 0 ok, 1 blocked (the `Brain: skipped` line says why), 2 input refused, 3 needs setup.
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. On a server: `fewzhun` (the installed command), which reads this user's reader token from `~/.config/revxl/fewzhun/token` and the address from `~/.config/revxl/fewzhun/url`; missing ones are the fewzhun-setup skill's job. Exit codes: 0 ok, 1 blocked (the `Brain: skipped` line says why), 2 input refused, 3 needs setup, 4 nothing found (a search with no hits; `--json` adds `no_hits: true`).
+- **Blocked by Fewzhun's guard:** never retry the call in another form. Locally, when the message names `fewzhun guard allow-once <sha>` and that exact call is needed, tell the owner in plain words why, run `<fz> guard allow-once <sha>`, and ask with AskUserQuestion exactly the input it prints. Only the owner's own answer allows it; Claude never answers it. On Approve, run the same call again, unchanged, within 10 minutes: it is allowed once, for that exact call. On a server or with signed approvals it is refused: do it the skills' way.
 - A bot calling over the web follows `${CLAUDE_PLUGIN_ROOT}/references/agent-wiring.md` instead.
 
 ## 1. Search (hybrid, on this machine, no tokens)
@@ -42,7 +43,7 @@ description: >
 Tell people once, plainly: "Search runs on this machine. It matches by meaning and by exact words together (hybrid search), so it finds notes that use other words. It costs no tokens; only reading the results does."
 
 - Locally, once per session before the first search: `<fz> engine reindex` (it only updates what changed since last time).
-- `<fz> search "<question>" "<rephrasing 1>" "<rephrasing 2>"` searches every spoke; narrow it with `--spokes a,b`. Always pass the question plus two rephrasings in other words with the same meaning: they are searched together and merged, which finds more by meaning on a small brain and costs nothing beyond writing them. A hit below the relevance floor is dropped, so an unrelated question prints `Nothing in the brain matches that.` A Claude worker for one reader adds `--reader <name>` (locally; on a server the token decides). `--tags <id>,<id>` keeps only notes tagged with every one of those term ids; `--brief` prints one line per hit; `--run <run id>` logs the lookup for a hook that checks it (`${CLAUDE_PLUGIN_ROOT}/references/agent-wiring.md`, "Lookups").
+- `<fz> search "<question>" "<rephrasing 1>" "<rephrasing 2>"` searches every spoke; narrow it with `--spokes a,b`. Always pass the question plus two rephrasings in other words with the same meaning (three at most; more is refused): they are searched together and merged, which finds more by meaning on a small brain and costs nothing beyond writing them. A hit below the relevance floor is dropped, so an unrelated question prints `Nothing in the brain matches that.` and exits 4. A Claude worker for one reader adds `--reader <name>` (locally; on a server the token decides). `--tags <id>,<id>` keeps only notes tagged with every one of those term ids; `--brief` prints one line per hit; `--run <run id>` logs the lookup for a hook that checks it (`${CLAUDE_PLUGIN_ROOT}/references/agent-wiring.md`, "Lookups").
 - Write the question the way a person would ask it.
 - Only notes that count come back: in a curated spoke only active notes (`status: active`, which promote sets after a person's approval); in a log spoke everything except drafts, conflicts and replaced notes. Private folders and `<private>` text never come back.
 
@@ -55,7 +56,7 @@ Local hits print `[<id>] <title> (<spoke>: <path>)` with the matching lines as `
 
 ## 3. The "not in the brain" rule
 
-When a search prints `Nothing in the brain matches that.`, `not in the brain` or `nothing found in the spokes that answered`, or nothing returned answers the question:
+When a search exits 4 or prints `Nothing in the brain matches that.`, `not in the brain` or `nothing found in the spokes that answered`, or nothing returned answers the question:
 1. Try **at most one** reworded search (other words, the same meaning).
 2. Still nothing: say "That isn't in the brain." If some spokes failed, say the search covered only the spokes that answered. Never fill the gap from memory as if the brain said it; a general answer the owner asks for is labelled as not from the brain.
 3. End with the evidence line of the last search.
@@ -101,7 +102,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
 2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.2 --skill fewzhun-use --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.3 --skill fewzhun-use --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:
