@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { checkConfig } from '../../core/config.mjs';
-import { inventory, candidates, stageTerms, proposeLabels, applyLabels, undoLabels, labelDir, saveTerms } from '../../core/label.mjs';
+import { inventory, candidates, stageTerms, proposeLabels, applyLabels, undoLabels, labelDir, saveTerms, MAX_TERMS } from '../../core/label.mjs';
 import { readTerms } from '../../core/terms.mjs';
 import { undoImport } from '../../core/importer.mjs';
 import { createHash } from 'node:crypto';
@@ -141,6 +141,33 @@ test('label caps (0.2.3 A2.b): a term needs 3 files; synonym_of neither folds fi
     assert.deepEqual(staged.terms.map((t) => t.term).sort(), ['brake pads', 'pads', 'rotor'], 'caliper (2 files) is left out even with its synonym; pads + its alias reach 3 files');
     assert.deepEqual(staged.merges.map((m) => [m.relation, m.recommended.answer]), [['alias_of', 'merge']]);
   } finally { s.done(); }
+});
+
+test('EGM S-I7: a spoke stages at most MAX_TERMS new terms, those in the most files first; S-I6: a merge question on terms already in the vocabulary is no longer asked', async () => {
+  const s = setup();
+  try {
+    const files = Array.from({ length: 6 }, (_, i) => `70-Tips/n${i}.md`);
+    for (const f of files) s.put(f, '---\nstatus: active\n---\nnote\n');
+    inventory(s.cfg, 'tips', s.o);
+    // 160 terms in 3 files, and 'wide' in all 6
+    const terms = [{ term: 'wide', category: 'X', files }, ...Array.from({ length: 160 }, (_, i) => ({ term: `term ${String(i).padStart(3, '0')}`, category: 'X', files: files.slice(0, 3) }))];
+    await candidates(s.cfg, 'tips', { yes: true, claude: async () => ({ text: JSON.stringify({ terms, relations: [] }) }), ...s.o });
+    const st = stageTerms(s.cfg, 'tips', s.o);
+    const staged = JSON.parse(fs.readFileSync(st.file, 'utf8'));
+    assert.equal(MAX_TERMS, 150);
+    assert.deepEqual([staged.terms.length, st.over_cap, staged.terms[0].term], [150, 11, 'wide']);
+    assert.match(st.text, /11 more were left out: a spoke stages at most 150 new terms/);
+  } finally { s.done(); }
+  const t = setup();
+  try {
+    fs.mkdirSync(labelDir(t.cfg, 'tips', t.o), { recursive: true });
+    fs.writeFileSync(path.join(labelDir(t.cfg, 'tips', t.o), 'terms-staged.json'), JSON.stringify({ v: 1, spoke: 'tips', terms: [
+      { id: 'brake-pads', term: 'brake pads', aliases: [], files: [] }, { id: 'brake-pad', term: 'Brake Pad', aliases: [], files: [] }],
+    merges: [{ a: 'brake pads', b: 'Brake Pad', relation: 'spelling', recommended: { answer: 'merge' } }] }));
+    assert.equal(saveTerms(t.cfg, 'tips', { vocabulary: { terms: [] }, file: path.join(t.ws, 'x.json'), ...t.o }).questions.length, 1, 'asked while neither is in the vocabulary');
+    const after = { terms: [{ id: 'brake-pads', term: 'brake pads' }, { id: 'brake-pad', term: 'Brake Pad' }] };
+    assert.deepEqual(saveTerms(t.cfg, 'tips', { vocabulary: after, file: path.join(t.ws, 'x.json'), ...t.o }).questions, [], 'both already in: no question --merge could not answer');
+  } finally { t.done(); }
 });
 
 test('proposals are staged only; applyLabels writes after an undo snapshot, is idempotent; undo restores exact bytes', () => {

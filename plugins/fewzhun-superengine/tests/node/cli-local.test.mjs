@@ -78,6 +78,7 @@ after(async () => {
 test('cli local: needs setup (3) without a config; spoke create --init needs --approvals (0.2.3 A2.c), set, list; refused input (2)', async () => {
   assert.equal((await fz(['check'])).code, 3);
   assert.equal((await fz(['search', 'zebra'])).code, 3);
+  assert.equal((await fz(['graph', 'stats', 'tips'])).code, 3, 'graph stats without a config needs setup (EGM S-I11)');
   assert.equal((await fz(['nope'])).code, 2);
   // without who may approve, a first config is refused and points to setup --init; nothing is written
   let r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--description', 'Practical repair tips.', '--init']);

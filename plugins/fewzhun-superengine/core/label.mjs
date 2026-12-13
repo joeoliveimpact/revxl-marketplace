@@ -225,11 +225,15 @@ export function stageTerms(cfg, spoke, { vocabulary = [], ...opts } = {}) {
   const known = new Set(vocabulary.flatMap((t) => [t.id, t.term, ...(t.aliases || [])]).map(norm));
   const taken = new Set(vocabulary.map((t) => t.id));
   const category = (e) => Object.entries(e.cats).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0][0];
-  const qualifying = [...map.entries()].filter(([k]) => groupFiles.get(find(k)).size >= MIN_FILES);
+  const enough = [...map.entries()].filter(([k]) => groupFiles.get(find(k)).size >= MIN_FILES);
+  // At most MAX_TERMS new terms per spoke, the ones in the most files first (EGM S-I7: the prompt's cap alone
+  // let a 30-batch spoke stage far more).
+  const knownCount = enough.filter(([k]) => known.has(k)).length;
+  const fresh = enough.filter(([k]) => !known.has(k)).sort(([a], [b]) => groupFiles.get(find(b)).size - groupFiles.get(find(a)).size); // ties keep the batches' order
+  const capped = Math.max(0, fresh.length - MAX_TERMS);
+  const qualifying = fresh.slice(0, MAX_TERMS);
   const staged = { v: 1, spoke, staged_at: new Date().toISOString(), terms: [], merges: [] };
-  let knownCount = 0;
   for (const [k, e] of qualifying) {
-    if (known.has(k)) { knownCount++; continue; }
     const id = uniqueId(slug(e.term), taken);
     taken.add(id);
     staged.terms.push({ id, term: e.term, aliases: [...e.aliases], category: category(e), files: [...e.files].sort(),
@@ -249,15 +253,16 @@ export function stageTerms(cfg, spoke, { vocabulary = [], ...opts } = {}) {
       recommended: p.merge ? { answer: 'merge', why: `"${B.term}" looks like another name for "${A.term}".` } : { answer: 'keep-separate', why: `Related (${p.rel.replace(/_/g, ' ')}) but not the same thing.` } });
   }
   writeJson(path.join(dir, 'terms-staged.json'), staged);
-  const below = map.size - qualifying.length;
-  return { ok: true, file: path.join(dir, 'terms-staged.json'), staged_terms: staged.terms.length, staged_merges: staged.merges.length, below_threshold: below, known: knownCount,
-    text: `${staged.terms.length} term(s) and ${staged.merges.length} merge question(s) are waiting for approval. ${below} term(s) appeared in fewer than ${MIN_FILES} files and were left out.` };
+  const below = map.size - enough.length;
+  return { ok: true, file: path.join(dir, 'terms-staged.json'), staged_terms: staged.terms.length, staged_merges: staged.merges.length, below_threshold: below, known: knownCount, over_cap: capped,
+    text: `${staged.terms.length} term(s) and ${staged.merges.length} merge question(s) are waiting for approval. ${below} term(s) appeared in fewer than ${MIN_FILES} files and were left out.${capped ? ` ${capped} more were left out: a spoke stages at most ${MAX_TERMS} new terms, those in the most files first.` : ''}` };
 }
 
 // The staged terms as the vocabulary would take them: each new term once. A merge question folds its second
 // term into the first as aliases only when the owner named that second term (merge: the --merge words they
 // approved) and it is another name for the same thing (same_as, alias_of or a spelling variant); the model's
-// recommendation alone never merges. Known terms, ids and words are left out, so running it again adds
+// recommendation alone never merges. A question whose terms are already in the vocabulary is no longer asked
+// (EGM S-I6: --merge could not change it any more). Known terms, ids and words are left out, so running it again adds
 // nothing. vocabulary = the whole vocabulary file's data ({ terms, ... }); file = where it lives (terms.mjs
 // termsPath). apply: false lists only; true writes the file (writeTerms checks it first).
 // -> { ok, added: [term cards], questions: [open merge questions], text }.
@@ -271,7 +276,7 @@ export function saveTerms(cfg, spoke, { vocabulary = { terms: [] }, file, apply 
   const questions = [];
   for (const m of staged.merges || []) {
     const a = cards.get(norm(m.a)); const b = cards.get(norm(m.b));
-    if (!a || !b || a === b) continue;
+    if (!a || !b || a === b || used.has(norm(m.a)) || used.has(norm(m.b))) continue;
     if (!named.has(norm(m.b)) || !(MERGE_RELS.has(m.relation) || m.relation === 'spelling')) { questions.push(m); continue; }
     a.aliases.push(b.term, ...b.aliases);
     for (const [k, v] of cards) if (v === b) cards.set(k, a);
@@ -287,7 +292,7 @@ export function saveTerms(cfg, spoke, { vocabulary = { terms: [] }, file, apply 
   return { ok: true, added, questions, text: `${added.length} new term(s)${added.length ? `: ${added.map((t) => t.term).join(', ')}` : ''}${apply ? (added.length ? ` added to ${file}` : '; the word list is unchanged') : '. Nothing was written: on the owner\'s yes, run it again with --apply'}` };
 }
 
-// Tag candidates (words in notes' tag_candidates that are not terms yet): one seen in 2 or more notes
+// Tag candidates (words in notes' tag_candidates that are not terms yet): one seen in MIN_FILES or more notes
 // of the spoke is staged as a term card, next to any staged by a label run, so `label terms --apply`
 // adds it on the owner's yes. Nothing is written to the vocabulary here. vocabulary = the term cards.
 export function stageCandidates(cfg, spoke, { vocabulary = [], ...opts } = {}) {
@@ -305,7 +310,7 @@ export function stageCandidates(cfg, spoke, { vocabulary = [], ...opts } = {}) {
   const have = new Set([...known, ...(staged.terms || []).flatMap((t) => [t.id, t.term]).map(norm)]);
   const added = [];
   for (const [k, e] of seen) {
-    if (e.files.size < 2 || have.has(k) || have.has(k.replace(/_/g, ' '))) continue;
+    if (e.files.size < MIN_FILES || have.has(k) || have.has(k.replace(/_/g, ' '))) continue;
     const id = TERM_ID_RX.test(k) ? k : slug(e.word);
     if (have.has(id)) continue;
     have.add(id); have.add(k);
@@ -313,7 +318,7 @@ export function stageCandidates(cfg, spoke, { vocabulary = [], ...opts } = {}) {
       recommended: { answer: 'approve', why: `A tag in ${e.files.size} notes that is not a term yet.` } });
   }
   if (added.length) writeJson(path.join(dir, 'terms-staged.json'), { ...staged, terms: [...(staged.terms || []), ...added] });
-  return { ok: true, staged: added, text: `${added.length} tag candidate(s) seen in 2 or more notes are waiting for approval as terms${added.length ? `: ${added.map((t) => t.id).join(', ')}` : ''}. On the owner's yes: label terms --spoke ${spoke} --apply` };
+  return { ok: true, staged: added, text: `${added.length} tag candidate(s) seen in ${MIN_FILES} or more notes are waiting for approval as terms${added.length ? `: ${added.map((t) => t.id).join(', ')}` : ''}. On the owner's yes: label terms --spoke ${spoke} --apply` };
 }
 
 // ---------- proposals (staged) ----------

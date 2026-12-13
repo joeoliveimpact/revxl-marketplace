@@ -699,7 +699,7 @@ async function cmdLabel({ pos, flags }) {
     termsOf(cfg); // a broken vocabulary file stops here (exit 3)
     // A merge happens only where the owner named it (--merge "<second term>", comma-separated): never from the model's suggestion alone.
     const r = saveTerms(cfg, spoke, { vocabulary: readTerms(termsPath(cfg)), file: termsPath(cfg), apply: !!flags.apply, merge: list(flags.merge), ...opts });
-    const asks = (r.questions || []).map((m) => `merge question: "${m.b}" into "${m.a}" (${m.relation.replace(/_/g, ' ')}; suggestion: ${m.recommended?.answer === 'merge' ? 'merge' : 'keep separate'}).${['same_as', 'alias_of', 'spelling'].includes(m.relation) ? ` Only on the owner's yes: label terms --spoke ${spoke} --merge "${m.b}"` : ''}`);
+    const asks = (r.questions || []).map((m) => `merge question: "${m.b}" into "${m.a}" (${m.relation.replace(/_/g, ' ')}; suggestion: ${m.recommended?.answer === 'merge' ? 'merge' : 'keep separate'}).${['same_as', 'alias_of', 'spelling'].includes(m.relation) ? ` Only on the owner's yes: label terms --spoke ${spoke} --merge "${m.b}" --apply` : ''}`);
     return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [...r.added.map((t) => `${flags.apply ? 'added' : 'would add'}: ${t.id} "${t.term}"${t.aliases.length ? ` (also: ${t.aliases.join(', ')})` : ''}`), ...asks, r.text].join('\n') };
   }
   if (sub === 'candidates') { const r = stageCandidates(cfg, spoke, { vocabulary: termsOf(cfg), ...opts }); return { code: EXIT.ok, data: r, text: r.text }; }
@@ -995,7 +995,7 @@ async function cmdGraph({ pos }) {
   if (sub === 'stats') {
     const a = parse(rest);
     if (a.pos.length !== 1) throw refuse('graph stats <spoke> [--json]');
-    if (tryConfig()?.mode !== 'local') throw refuse('graph stats is for a local install');
+    if (cfgOrSetup().mode !== 'local') throw refuse('graph stats is for a local install'); // no config, or one that does not load: 3 (EGM S-I11)
     let s;
     try { s = graphStats(localGraph(a.pos[0])); } catch (e) { throw refuse(e.message); }
     return { code: EXIT.ok, data: { spoke: a.pos[0], ...s }, json: !!a.flags.json,
