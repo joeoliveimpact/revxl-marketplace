@@ -51,7 +51,7 @@ import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, folderFor, refRx, typesOf } 
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
 import { canonicalTags } from './terms.mjs';
-import { decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, ownerItems } from './approvals.mjs';
+import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems } from './approvals.mjs';
 import { ARCHIVE_DIR, todayIn, undoPromote } from './promote.mjs';
 import { APPLIES_TO, SAMPLE, buildSplit } from './draft.mjs';
 import { decide, logNormal } from './decide.mjs';
@@ -376,7 +376,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     const u = unclearWhy(rel, note.body);
     if (!u) return { group: 'in', reason: 'a knowledge note' };
     const s = await sorted(rel, text);
-    if (!s) { unsorted.push(text); return { group: 'needs', rule: 'unclear', reason: `unclear (${u}); the sorter has not read it` }; }
+    if (!s) return { group: 'needs', rule: 'unclear', reason: `unclear (${u}); the sorter has not read it` };
     const [group, why] = SORTED[s.pick];
     return { group, rule: s.pick === 'distill' ? 'distill' : `sorter: ${s.pick}`, reason: `unclear (${u}); ${s.failed ? `the sorter failed (${s.failed})` : why}` };
   };
@@ -403,6 +403,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const fm = note.fm;
       let place = await placeOf(rel, below, text, note);
       const to = flipTo(rel, place.group);
+      if (place.rule === 'unclear' && !to) unsorted.push(text); // a file the owner flipped needs no sorter
       if (to && to !== place.group) place = { group: to, rule: 'owner', reason: `${to === 'in' ? 'taken in' : 'left out'} by the owner (was: ${place.reason})` };
       if (place.group !== 'in') {
         report.push({ path: rel, action: place.group === 'needs' ? 'needs' : place.rule === 'distill' ? 'distill' : 'skip', group: place.group, rule: place.rule, reason: place.reason });
@@ -579,13 +580,18 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
         sample: [...s2.build.slice(0, SAMPLE).map((n) => ({ id: n.id, text: cutSample(stripPrivate(normalize(n.text)), 1500) })), { id: GROUPS_TITLE, text: cutSample(groupsText(report), 3000) }] }, opts);
     }
   }
+  // The approvals this import opened, so its undo withdraws them (nothing is left waiting on notes that are gone).
+  const opened = [vouchItem, buildItem].filter(Boolean).map((it) => it.id);
+  if (opened.length && fs.existsSync(snapshot)) writeFileAtomic(path.join(snapshot, 'opened.json'), `${JSON.stringify({ v: 1, items: opened })}\n`);
   return { ok: true, mode: 'applied', report, counts, ...(sortEst ? { sort_estimate: sortEst } : {}), out_list: { file: outList, files: Object.keys(nextOut).length }, snapshot: changes.length || outChanged ? snapshot : null, suggested_outputs: suggested, vouch: vouchItem, build: buildItem };
 }
 
 // Puts back the exact bytes an import changed (new notes are removed) and the spoke's out list as it was.
-// A file or an out list changed again since is refused unless force: true. The vouched rows stay in the
-// approvals log (it is append-only); they bind to versions that no longer exist after an undo.
-export function undoImport(snapshotDir, { force = false, roots } = {}) {
+// A file or an out list changed again since is refused unless force: true. With cfg, the vouch list and
+// build approval the import opened are withdrawn if still open (closed as withdrawn, never as approve or
+// reject), so nothing waits on notes that are gone. The vouched rows stay in the approvals log (it is
+// append-only); they bind to versions that no longer exist after an undo.
+export function undoImport(snapshotDir, { force = false, roots, cfg, ...opts } = {}) {
   let o = null;
   try { o = JSON.parse(fs.readFileSync(path.join(snapshotDir, 'out-list.json'), 'utf8')); } catch { /* the import left the out list as it was */ }
   // The list sits in the same work folder as the snapshot (<work>/import-undo/<snapshot>); never a path the snapshot names.
@@ -598,6 +604,15 @@ export function undoImport(snapshotDir, { force = false, roots } = {}) {
   if (o && !same(cur, o.before)) {
     if (o.before) writeFileAtomic(file, `${JSON.stringify({ v: 1, spoke: o.spoke, out: o.before }, null, 2)}\n`); else fs.rmSync(file, { force: true });
     r.out_list = 'restored';
+  }
+  let opened = [];
+  try { opened = JSON.parse(fs.readFileSync(path.join(snapshotDir, 'opened.json'), 'utf8')).items ?? []; } catch { /* it opened none */ }
+  if (cfg && opened.length) {
+    const open = new Set(ownerItems(cfg, opts).map((it) => it.id));
+    r.withdrawn = opened.filter((id) => open.has(id));
+    for (const id of r.withdrawn) closeOwnerItem(cfg, { id, withdrawn: 'import undone', snapshot: path.basename(snapshotDir) }, opts);
+    // and the questions already asked about them, so a late answer records nothing
+    for (const q of openRequests(cfg, opts)) if (r.withdrawn.includes(q.id)) closeRequest(cfg, q.nonce, opts);
   }
   return r;
 }

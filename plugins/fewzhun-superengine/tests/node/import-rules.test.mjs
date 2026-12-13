@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN, approvalsInstall } from './helpers.mjs';
 import { DISTILL_BYTES, OUT_RULES, copyMarks, distillWhy, groupsText, importBrain, olderCopies, outRule, sortFile, undoImport, unclearWhy } from '../../core/importer.mjs';
-import { pending } from '../../core/approvals.mjs';
+import { closedOwnerItems, openRequests, ownerItems, pending } from '../../core/approvals.mjs';
 import { createSearch } from '../../core/search.mjs';
 import { outListFile, readOutList, syncMirror } from '../../core/engine.mjs';
 import { listNotes } from '../../core/notes.mjs';
@@ -252,6 +252,36 @@ test('log spoke out list: a named out file is hidden, taken back in with --in it
     // the undo of the import that named it: the list as it was before (no entry)
     undoImport(named.snapshot);
     assert.ok((await s.find()).includes(SESSION));
+  } finally { s.done(); }
+});
+
+test('import --undo withdraws the build and vouch it opened (and the question already asked), recorded as withdrawn; nothing phantom waits', async () => {
+  const s = setup();
+  try {
+    const res = await s.imp({ apply: true, build: true, vouched: path.join(s.ws, 'vouched.txt'), vouchedBy: 'Sam' });
+    chat.send([res.build], s.cfg, s.opts);
+    assert.deepEqual(ownerItems(s.cfg, s.opts).map((it) => it.id).sort(), [res.build.id, res.vouch.id].sort());
+    assert.ok(openRequests(s.cfg, s.opts).some((q) => q.id === res.build.id));
+    const u = undoImport(res.snapshot, { cfg: s.cfg, ...s.opts });
+    assert.deepEqual(u.withdrawn.sort(), [res.build.id, res.vouch.id].sort());
+    assert.deepEqual(ownerItems(s.cfg, s.opts), [], 'no build or vouch waits any more');
+    assert.ok(!openRequests(s.cfg, s.opts).some((q) => q.id === res.build.id), 'its question is closed too');
+    const rows = closedOwnerItems(s.cfg, s.opts).filter((r) => r.id === res.build.id);
+    assert.deepEqual([rows.length, rows[0].withdrawn, rows[0].decision], [1, 'import undone', undefined], 'withdrawn, never approved or rejected');
+    assert.deepEqual(pending(s.cfg, { ...s.opts, staging: null, cloudOnly: () => [] }).filter((d) => d.path.startsWith('brain/')), [], 'no draft is left waiting');
+    // an approval already answered stays as it was: only open items are withdrawn
+    const again = await s.imp({ apply: true, vouched: path.join(s.ws, 'vouched.txt'), vouchedBy: 'Sam' });
+    assert.equal(approve(s, again.vouch).ok, true);
+    assert.deepEqual(undoImport(again.snapshot, { cfg: s.cfg, ...s.opts }).withdrawn, []);
+  } finally { s.done(); }
+});
+
+test('the sorter is never offered for a file the owner already flipped', async () => {
+  const s = setup();
+  try {
+    assert.equal((await s.imp()).sort_estimate.files, 2);
+    assert.equal((await s.imp({ flipIn: ['brain/todo.md'] })).sort_estimate.files, 1, 'only scratch.md is still unclear');
+    assert.equal((await s.imp({ apply: true, flipIn: ['needs'] })).sort_estimate, undefined, 'both flipped: no sorter offer');
   } finally { s.done(); }
 });
 

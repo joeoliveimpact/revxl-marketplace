@@ -614,7 +614,7 @@ async function cmdRules({ flags }) {
 async function cmdImport({ pos, flags }) {
   if (flags.undo) {
     const c = cfgOrSetup();
-    try { const r = undoImport(flags.undo, { force: !!flags.force, roots: [c.vault, c.harvest?.promote?.repo].filter(Boolean) }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before${r.out_list ? '; the out list is back as it was' : ''}` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
+    try { const r = undoImport(flags.undo, { force: !!flags.force, roots: [c.vault, c.harvest?.promote?.repo].filter(Boolean), cfg: c, ...opts }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before${r.out_list ? '; the out list is back as it was' : ''}${r.withdrawn?.length ? `; withdrawn, nothing waits on them now: ${r.withdrawn.join(', ')}` : ''}` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
   }
   const cfg = cfgOrSetup();
   const r = await importBrain(cfg, { paths: pos, spoke: flags.spoke, policy: flags.policy, vouched: flags.vouched, vouchedBy: flags['vouched-by'], key: flags.key || 'rule_id', repo: flags.repo, apply: !!flags.apply, terms: termsOf(cfg), build: !flags['one-by-one'],
