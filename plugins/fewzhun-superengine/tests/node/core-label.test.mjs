@@ -95,7 +95,7 @@ test('label batches: estimate first, no spend without yes, resume never pays twi
   } finally { s.done(); }
 });
 
-test('staged terms go into the vocabulary only on the owner\'s yes (--apply); a merge becomes aliases; a rerun adds nothing', () => {
+test('staged terms go into the vocabulary only on the owner\'s yes (--apply); a merge becomes aliases only where the owner named it (0.2.3 A2.b); a rerun adds nothing', () => {
   const s = setup();
   try {
     const file = path.join(s.ws, 'terms.json');
@@ -106,13 +106,39 @@ test('staged terms go into the vocabulary only on the owner\'s yes (--apply); a 
       { id: 'rotor', term: 'rotor', aliases: [], category: 'Parts', files: ['a', 'c'] }, { id: 'old-one', term: 'caliper', aliases: [], files: ['a', 'b'] }],
     merges: [{ a: 'brake pads', b: 'Brake Pad', relation: 'spelling', recommended: { answer: 'merge' } }, { a: 'rotor', b: 'brake pads', relation: 'part_of', recommended: { answer: 'keep-separate' } }] }));
     const vocabulary = { terms: [{ id: 'caliper', term: 'caliper' }] };
-    const dry = saveTerms(s.cfg, 'tips', { vocabulary, file, ...s.o });
+    // the model's "merge" suggestion alone merges nothing: both terms stay, the question stays open
+    const unnamed = saveTerms(s.cfg, 'tips', { vocabulary, file, ...s.o });
+    assert.deepEqual(unnamed.added.map((t) => [t.id, t.aliases]), [['brake-pads', ['pads']], ['brake-pad', []], ['rotor', []]]);
+    assert.deepEqual(unnamed.questions.map((m) => [m.a, m.b]), [['brake pads', 'Brake Pad'], ['rotor', 'brake pads']]);
+    // naming a part_of pair merges nothing either: only same_as, alias_of and spelling merge
+    assert.deepEqual(saveTerms(s.cfg, 'tips', { vocabulary, file, merge: ['brake pads'], ...s.o }).added.map((t) => t.id), ['brake-pads', 'brake-pad', 'rotor']);
+    const dry = saveTerms(s.cfg, 'tips', { vocabulary, file, merge: ['brake pad'], ...s.o });
     assert.deepEqual(dry.added.map((t) => [t.id, t.aliases]), [['brake-pads', ['pads', 'Brake Pad']], ['rotor', []]]);
     assert.ok(!fs.existsSync(file), 'without --apply nothing is written');
-    saveTerms(s.cfg, 'tips', { vocabulary, file, apply: true, ...s.o });
+    saveTerms(s.cfg, 'tips', { vocabulary, file, apply: true, merge: ['Brake Pad'], ...s.o });
     const saved = readTerms(file);
     assert.deepEqual(saved.terms.map((t) => t.id), ['caliper', 'brake-pads', 'rotor']);
     assert.deepEqual(saveTerms(s.cfg, 'tips', { vocabulary: saved, file, apply: true, ...s.o }).added, [], 'a rerun adds nothing');
+  } finally { s.done(); }
+});
+
+test('label caps (0.2.3 A2.b): a term needs 3 files; synonym_of neither folds files nor suggests a merge; the prompt asks for at most 150 terms', async () => {
+  const s = setup();
+  try {
+    for (const f of ['a', 'b', 'c']) s.put(`70-Tips/${f}.md`, `---\nstatus: active\n---\nnote ${f}\n`);
+    inventory(s.cfg, 'tips', s.o);
+    const prompts = [];
+    const claude = async (prompt) => {
+      prompts.push(prompt);
+      const t = (term, files) => ({ term, category: 'Parts', files: files.map((x) => `70-Tips/${x}.md`) });
+      return { text: JSON.stringify({ terms: [t('rotor', ['a', 'b', 'c']), t('caliper', ['a', 'b']), t('disc', ['c']), t('pads', ['a', 'b']), t('brake pads', ['c'])],
+        relations: [{ from: 'caliper', rel: 'synonym_of', to: 'disc' }, { from: 'brake pads', rel: 'alias_of', to: 'pads' }] }) };
+    };
+    await candidates(s.cfg, 'tips', { yes: true, claude, ...s.o });
+    assert.match(prompts[0], /at most 150 terms/);
+    const staged = JSON.parse(fs.readFileSync(stageTerms(s.cfg, 'tips', s.o).file, 'utf8'));
+    assert.deepEqual(staged.terms.map((t) => t.term).sort(), ['brake pads', 'pads', 'rotor'], 'caliper (2 files) is left out even with its synonym; pads + its alias reach 3 files');
+    assert.deepEqual(staged.merges.map((m) => [m.relation, m.recommended.answer]), [['alias_of', 'merge']]);
   } finally { s.done(); }
 });
 

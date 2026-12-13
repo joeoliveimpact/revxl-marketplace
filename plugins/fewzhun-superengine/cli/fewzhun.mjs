@@ -71,7 +71,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   loop                          (server timer: pull signed decisions, promote, rules, reindex; alerts on failure)
   import <folder|registry.json>... --spoke <name> --policy curated|log [--vouched <file> --vouched-by <name>] [--key rule_id] [--repo <clone>] [--one-by-one] [--apply]
   import --undo <snapshot> [--force]
-  label inventory --spoke s | run --spoke s [--yes] [--max-batches n] [--budget usd] | terms --spoke s [--apply] | candidates --spoke s | apply --spoke s | apply --batch <file> --apply | undo <snapshot> [--force]
+  label inventory --spoke s | run --spoke s [--yes] [--max-batches n] [--budget usd] | terms --spoke s [--apply] [--merge "<term>,..."] | candidates --spoke s | apply --spoke s | apply --batch <file> --apply | undo <snapshot> [--force]
         | canon <canon.json> [--merges <file>] [--definitions <file>] [--apply]   (a v1 canon as term cards)
   jev status | decline [--yes] | export --question <q> --dir <d> | ask <question> [--normal <json>]   (state as JSON on stdin)
   engine install | reindex [--spoke s]
@@ -616,8 +616,10 @@ async function cmdLabel({ pos, flags }) {
   }
   if (sub === 'terms') {
     termsOf(cfg); // a broken vocabulary file stops here (exit 3)
-    const r = saveTerms(cfg, spoke, { vocabulary: readTerms(termsPath(cfg)), file: termsPath(cfg), apply: !!flags.apply, ...opts });
-    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [...r.added.map((t) => `${flags.apply ? 'added' : 'would add'}: ${t.id} "${t.term}"${t.aliases.length ? ` (also: ${t.aliases.join(', ')})` : ''}`), r.text].join('\n') };
+    // A merge happens only where the owner named it (--merge "<second term>", comma-separated): never from the model's suggestion alone.
+    const r = saveTerms(cfg, spoke, { vocabulary: readTerms(termsPath(cfg)), file: termsPath(cfg), apply: !!flags.apply, merge: list(flags.merge), ...opts });
+    const asks = (r.questions || []).map((m) => `merge question: "${m.b}" into "${m.a}" (${m.relation.replace(/_/g, ' ')}; suggestion: ${m.recommended?.answer === 'merge' ? 'merge' : 'keep separate'}).${['same_as', 'alias_of', 'spelling'].includes(m.relation) ? ` Only on the owner's yes: label terms --spoke ${spoke} --merge "${m.b}"` : ''}`);
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [...r.added.map((t) => `${flags.apply ? 'added' : 'would add'}: ${t.id} "${t.term}"${t.aliases.length ? ` (also: ${t.aliases.join(', ')})` : ''}`), ...asks, r.text].join('\n') };
   }
   if (sub === 'candidates') { const r = stageCandidates(cfg, spoke, { vocabulary: termsOf(cfg), ...opts }); return { code: EXIT.ok, data: r, text: r.text }; }
   if (sub === 'apply') {
