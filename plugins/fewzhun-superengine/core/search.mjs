@@ -28,8 +28,8 @@ import { decisionIndex } from './approvals.mjs';
 export const MAX_LIMIT = 20;
 export const MAX_QUERY = 500;
 export const MAX_QUERIES = 3; // the question + 2 rephrasings: each is its own engine call
-// Calibrated 12.01.26 on the pinned engine's local model (references/shared-format.md "Search floor").
-export const DEFAULT_FLOOR = 0.82;
+// Re-calibrated 12.12.26 for per-rephrasing scoring on tests/fixtures/floor-set.json (references/shared-format.md "Search floor").
+export const DEFAULT_FLOOR = 0.85;
 const MAX_WINDOW = 4096;
 const RRF_K = 60;
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // code-unit order: the same on every OS and locale

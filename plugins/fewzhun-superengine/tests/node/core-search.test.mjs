@@ -186,14 +186,14 @@ test('a full engine window eaten by hidden notes is asked again 4x wider; bad qu
   } finally { w.done(); }
 });
 
-test('relevance floor: a hit whose meaning score is below search.floor is dropped (default 0.82; null = none); keyword-only hits stay; each query is its own engine call', async () => {
+test('relevance floor: a hit whose meaning score is below search.floor is dropped (default 0.85; null = none); keyword-only hits stay; each query is its own engine call', async () => {
   const w = workspace({ tips: { folders: ['70-Tips'] } });
   try {
     for (const n of ['near', 'far', 'words']) w.put(`70-Tips/${n}.md`, { id: n, title: n, status: 'active' }, `${n} brake pads squeal when stopping`);
     const hits = [{ path: '70-Tips/near.md', score: 1, scores: { semantic: 0.9 } }, { path: '70-Tips/far.md', score: 0.9, scores: { semantic: 0.7 } }, { path: '70-Tips/words.md', score: 0.8, scores: { semantic: null, bm25: 0.9 } }];
     const calls = [];
     const engine = (spoke, q, o) => { calls.push(q); return hits.slice(0, o.limit); };
-    assert.equal(DEFAULT_FLOOR, 0.82);
+    assert.equal(DEFAULT_FLOOR, 0.85);
     let r = await createSearch(w.cfg, { engine, today: TODAY }).search('brake noise');
     assert.deepEqual(paths(r), ['70-Tips/near.md', '70-Tips/words.md']);
     r = await createSearch({ ...w.cfg, search: { floor: 0.95 } }, { engine, today: TODAY }).search('brake noise');
