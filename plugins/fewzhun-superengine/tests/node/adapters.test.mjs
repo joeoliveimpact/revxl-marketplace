@@ -8,7 +8,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { PLUGIN, approvalsInstall as install } from './helpers.mjs';
-import { approvalPaths, legacyUnnamed, noteSha, readLog, readRequest, record, verifyApprovals } from '../../core/approvals.mjs';
+import { approvalPaths, latestDecision, legacyUnnamed, noteSha, openOwnerItem, openRequests, readLog, readRequest, record, verifyApprovals } from '../../core/approvals.mjs';
+import { shadowFile } from '../../core/decide.mjs';
 import * as telegram from '../../adapters/telegram.mjs';
 import * as pane from '../../adapters/pane.mjs';
 import * as chat from '../../adapters/chat.mjs';
@@ -221,6 +222,77 @@ test('pane: a key works once, for its own session; a wrong, missing or reused ke
     issue('sess-1', 'K1');
     assert.match(press('K1').reason, /already used once/);
     assert.ok(!fs.readFileSync(path.join(approvalPaths(s.cfg, s.opts).paneKeys, 'used.txt'), 'utf8').includes('K1'), 'the key itself is never written');
+  } finally { s.done(); }
+});
+
+// FEWZHUN-93: the pane's listing (approvals open --channel pane) and presses on notes and builds.
+const paneKey = (s, session, key) => { const f = pane.paneKeyFile(s.cfg, session, s.opts); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, crypto.createHash('sha256').update(key).digest('hex')); };
+const draftNote = (id, body, extra = '') => `---\nid: ${id}\ntype: tip\ntitle: ${id} title\nstatus: draft\nsources: [wsse:9f3c2a1b@2026-12-08]\n${extra}---\n${body}\n`;
+
+test('pane listing: one live nonce per item version (twice, and send then list, give the same); an edited draft gets a new one and the old stops working; card fields; no Jev row', () => {
+  const s = install({ approvers: [{ channel: 'pane', id: 'owner', name: 'Owner' }] });
+  try {
+    s.put('70-Tips/brake-tip.md', draftNote('brake-tip', 'Check the wear indicator first.'));
+    const o = { ...s.opts, user: 'owner' };
+    const a = pane.list(s.cfg, o); const b = pane.list(s.cfg, o);
+    assert.equal(a.items.length, 1);
+    const it = a.items[0];
+    assert.deepEqual([it.kind, it.id, it.spoke, it.title, it.what, it.why, it.replaces], ['note', 'brake-tip', 'tips', 'brake-tip title', 'Check the wear indicator first.', 'wsse:9f3c2a1b@2026-12-08', null]);
+    assert.match(it.nonce, /^[A-Za-z0-9_-]{8,64}$/);
+    assert.equal(b.items[0].nonce, it.nonce, 'listing again keeps the nonce');
+    assert.equal(pane.send([{ id: 'brake-tip', sha: it.sha, spoke: 'tips', text: '' }], s.cfg, o)[0].nonce, it.nonce, 'send reuses it too');
+    assert.equal(openRequests(s.cfg, s.opts).filter((r) => r.channel === 'pane').length, 1, 'no duplicates');
+    assert.deepEqual([a.pane_can_approve, a.pane_keys_dir, a.approved_suggestions], [true, approvalPaths(s.cfg, s.opts).paneKeys, []]);
+    assert.ok(new RegExp(a.session_rule).test('sess-1') && !new RegExp(a.session_rule).test('../x'));
+    assert.equal(pane.list(s.cfg, { ...s.opts, user: 'stranger' }).pane_can_approve, false);
+    s.put('70-Tips/brake-tip.md', draftNote('brake-tip', 'Check the wear indicator first, then the rotor.'));
+    const c = pane.list(s.cfg, o).items[0];
+    assert.notEqual(c.nonce, it.nonce, 'a new version, a new nonce');
+    assert.equal(readRequest(s.cfg, it.nonce, s.opts), null, 'the old nonce is closed');
+    paneKey(s, 'sess-1', 'K1');
+    assert.match(pane.approve(s.cfg, { session: 'sess-1', paneKey: 'K1', nonce: it.nonce, decision: 'approve' }, o).reason, /no open pane request/);
+    assert.ok(!fs.existsSync(shadowFile(s.cfg, s.opts)), 'listing makes no Jev call');
+  } finally { s.done(); }
+});
+
+test('pane press: a note and a build approve from the pane (channel pane, documented output); a decided item\'s nonce records nothing; config_change and vouch get no nonce; an unlisted user is refused', () => {
+  const s = install({ approvers: [{ channel: 'pane', id: 'owner', name: 'Owner' }] });
+  try {
+    const o = { ...s.opts, user: 'owner' };
+    const nt = s.put('70-Tips/brake-tip.md', draftNote('brake-tip', 'Check the wear indicator first.'));
+    const bt = s.put('70-Tips/tire-tip.md', draftNote('tire-tip', 'Rotate tires every 8000 km.'));
+    const build = openOwnerItem(s.cfg, { kind: 'build', spoke: 'tips', plan: 'session lessons', notes: [{ id: 'tire-tip', sha: noteSha(bt), spoke: 'tips' }], sample: [] }, s.opts);
+    openOwnerItem(s.cfg, { kind: 'config_change', key: 'search.floor', value: 0.8, before: 0.82, base_sha: 'a'.repeat(64) }, s.opts);
+    openOwnerItem(s.cfg, { kind: 'vouch', by: 'Owner', list_sha: 'b'.repeat(64), notes: [] }, s.opts);
+    const items = pane.list(s.cfg, o).items;
+    const by = (k) => items.find((x) => x.kind === k);
+    assert.deepEqual(items.map((x) => x.kind).sort(), ['build', 'config_change', 'note', 'vouch'], 'a note on a build is listed once, as the build');
+    assert.equal(by('config_change').nonce, null); assert.equal(by('vouch').nonce, null);
+    assert.deepEqual([by('build').id, by('build').notes, by('build').why, by('build').spoke], [build.id, 1, 'session lessons', 'tips']);
+    assert.ok(by('build').what.includes('tire-tip') && by('config_change').title.includes('search.floor'));
+    paneKey(s, 'sess-x', 'KX');
+    assert.match(pane.approve(s.cfg, { session: 'sess-x', paneKey: 'KX', nonce: by('build').nonce, decision: 'approve' }, { ...s.opts, user: 'stranger' }).reason, /not an approver/);
+    paneKey(s, 'sess-1', 'K1');
+    const n = pane.approve(s.cfg, { session: 'sess-1', paneKey: 'K1', nonce: by('note').nonce, decision: 'approve' }, o);
+    assert.deepEqual([n.ok, n.kind, n.id, n.decision, n.row.channel], [true, 'note', 'brake-tip', 'approve', 'pane'], n.reason);
+    paneKey(s, 'sess-2', 'K2');
+    const b = pane.approve(s.cfg, { session: 'sess-2', paneKey: 'K2', nonce: by('build').nonce, decision: 'approve' }, o);
+    assert.deepEqual([b.ok, b.kind, b.id, b.decision, b.notes], [true, 'build', build.id, 'approve', 1], b.reason);
+    const rows = readLog(s.cfg, s.opts);
+    assert.deepEqual(rows.map((r) => [r.id, r.channel, r.sha]), [['brake-tip', 'pane', noteSha(nt)], ['tire-tip', 'pane', noteSha(bt)]]);
+    assert.ok(latestDecision('tire-tip', noteSha(bt), s.cfg, s.opts), 'the build row counts');
+    const after = pane.list(s.cfg, o).items.map((x) => x.kind).sort();
+    assert.deepEqual(after, ['config_change', 'vouch'], 'decided items leave the listing');
+    paneKey(s, 'sess-3', 'K3');
+    assert.match(pane.approve(s.cfg, { session: 'sess-3', paneKey: 'K3', nonce: by('build').nonce, decision: 'reject' }, o).reason, /no open pane request/);
+    // A note decided elsewhere after it was listed: its pane nonce records nothing.
+    const ct = s.put('70-Tips/chain-tip.md', draftNote('chain-tip', 'Lube the chain weekly.'));
+    const nonce = pane.list(s.cfg, o).items.find((x) => x.id === 'chain-tip').nonce;
+    s.cfg.approvals.approvers.push({ channel: 'chat', id: 'owner', name: 'Owner' });
+    const [q] = chat.send([{ ...card('chain-tip', ct), sha: noteSha(ct) }], s.cfg, s.opts);
+    assert.equal(chat.fromHook(s.cfg, { tool_name: 'AskUserQuestion', tool_response: { answers: { [q.ask.questions[0].question]: 'Reject' } } }, o)[0].ok, true);
+    paneKey(s, 'sess-4', 'K4');
+    assert.match(pane.approve(s.cfg, { session: 'sess-4', paneKey: 'K4', nonce, decision: 'approve' }, o).reason, /already decided/);
   } finally { s.done(); }
 });
 

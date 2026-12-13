@@ -65,6 +65,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   draft --check                                    (a JSON request on stdin; the gate alone, for the harvest)
   draft --build --spoke s [--plan "..."]           (an initial build: every draft waiting in the spoke on ONE approval; rules and flagged notes are asked one by one)
   approvals pending | send --channel chat|telegram|pane|github [--id a,b] [--take-out] [--details] | pull [--channel telegram|github] [--pr 12,13] | retire <rule id> --channel chat|telegram
+            | open --channel pane  (the pane's listing: every open item with its card fields and one nonce)
             | decide <nonce> approve|reject --session <id>  (pane; the pane key on stdin) | legacy | verify
   promote [--apply] [--repo <clone>] [--staging <dir>]
   rules [--dry-run]             (a generated file changed by hand is rewritten to the rules in force, keeping a backup)
@@ -460,11 +461,20 @@ async function cmdApprovals({ pos, flags }) {
     const ok = res.every((r) => r.ok) && !(name === 'telegram' && (got.problems || []).length); // a refused tap is a block; an open PR is not
     return { code: ok ? EXIT.ok : EXIT.blocked, data: { decisions: res, problems: got.problems || [] }, text: lines.join('\n') || 'no new decisions' };
   }
+  if (sub === 'open') {
+    // The WSSE pane's one listing call (FEWZHUN-93): it writes requests, so it is not part of `pending`.
+    if (flags.channel !== 'pane') throw refuse('approvals open --channel pane [--json]');
+    if (signingRequired(cfg)) throw refuse('the pane is off when signed approvals are required (use Telegram through the signer, or a GitHub pull request)');
+    const r = pane.list(cfg, opts);
+    const lines = r.items.map((it) => `${it.nonce ? 'pane' : 'chat only'}: ${it.kind} ${it.id}${it.spoke ? ` (${it.spoke})` : ''} ${it.title}`);
+    if (!r.pane_can_approve) lines.push('this computer\'s user is not a pane approver for this install, so a press is refused');
+    return { code: EXIT.ok, data: r, text: lines.join('\n') || 'nothing waits for approval' };
+  }
   if (sub === 'decide') {
     const [, nonce, decision] = pos;
     if (!nonce || !['approve', 'reject'].includes(decision) || !flags.session) throw refuse('approvals decide <nonce> approve|reject --session <id> (the pane key on stdin)');
     const r = pane.approve(cfg, { session: flags.session, paneKey: readStdin().trim(), nonce, decision }, opts);
-    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}` : r.reason };
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: r.ok ? `recorded: ${r.decision} ${r.kind} ${r.id} by ${r.row.approver_name}${r.notes !== undefined ? ` (${r.notes} note(s))` : ''}` : r.reason };
   }
   if (sub === 'retire') {
     // A card for a rule already in force: the owner's Reject (signed at the signer, or in the chat)
@@ -498,7 +508,7 @@ async function cmdApprovals({ pos, flags }) {
     ...r.unverifiable.map((u) => `unverifiable: ${who(u.row)}: ${u.reason}`), ...r.notInForce.map((n) => `not in force: ${who(n.row)}: ${n.reason}`)];
     return { code: r.failed.length || r.notInForce.length ? EXIT.blocked : EXIT.ok, data: { verified: r.verified.length, signed: r.signed.length, failed: r.failed, unverifiable: r.unverifiable, not_in_force: r.notInForce }, text: lines.join('\n') };
   }
-  throw refuse('approvals pending | send | pull | retire | decide | legacy | verify');
+  throw refuse('approvals pending | send | open | pull | retire | decide | legacy | verify');
 }
 
 // ---------- promote, rules ----------

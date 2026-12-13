@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,6 +12,7 @@ import { PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { workDir } from '../../core/engine.mjs';
 import { guardCheck } from '../../hooks/guard.mjs';
+import * as pane from '../../adapters/pane.mjs';
 
 const fwd = (p) => p.replace(/\\/g, '/');
 const CLI = ['cli', 'fewzhun.mjs'].join('/');
@@ -95,6 +97,46 @@ test('WSSE 95: session start writes cli.json (cli path, plugin version, written_
     const r2 = spawnSync(process.execPath, [path.join(PLUGIN, 'hooks', 'cli-pointer.mjs')], { cwd: tmp, env: { ...process.env, LOCALAPPDATA: blocked, XDG_DATA_HOME: blocked }, input: '', encoding: 'utf8', timeout: 10000 });
     assert.equal(r2.status, 0); assert.equal(r2.stdout + r2.stderr, '');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+// A local workspace with a curated tips spoke and the current OS user as a pane approver; data and home in tmp.
+// -> { ws, env, cfg(), cli(args, input) -> { code, json, out, err }, put, done }.
+function localWs(extra = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-wsse-ws-'));
+  const ws = path.join(tmp, 'ws'); const data = path.join(tmp, 'data'); const home = path.join(tmp, 'home');
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: data, XDG_DATA_HOME: data, HOME: home, USERPROFILE: home, TEMP: process.env.TEMP, TMP: process.env.TMP };
+  for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+  const put = (rel, text) => { const f = path.join(ws, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return text; };
+  put('.claude/revxl/fewzhun.json', JSON.stringify({ install_id: 'wsse-test-0123', spokes: { tips: { folders: ['70-Tips'], policy: 'curated' } },
+    approvals: { approvers: [{ channel: 'pane', id: os.userInfo().username, name: 'Owner' }] }, ...extra }));
+  const cli = (args, input = '') => {
+    const r = spawnSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), ...args], { cwd: ws, env, input, encoding: 'utf8', timeout: 60000, windowsHide: true });
+    let json = null;
+    try { json = JSON.parse(r.stdout); } catch { /* text */ }
+    return { code: r.status, json, out: r.stdout, err: r.stderr };
+  };
+  return { ws, env, data, cli, put, cfg: () => loadConfig({ dir: ws, env }), done: () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }) };
+}
+
+test('WSSE 93: approvals open --channel pane --json lists cards with one nonce each (twice, same nonce); a press with a key in pane_keys_dir approves it; the item leaves the listing', () => {
+  const w = localWs();
+  try {
+    w.put('70-Tips/brake-tip.md', '---\nid: brake-tip\ntype: tip\ntitle: Brake squeal\nstatus: draft\n---\nCheck the wear indicator first.\n');
+    const a = w.cli(['approvals', 'open', '--channel', 'pane', '--json']);
+    const b = w.cli(['approvals', 'open', '--channel', 'pane', '--json']);
+    assert.equal(a.code, 0, a.err);
+    assert.deepEqual(Object.keys(a.json).sort(), ['approved_suggestions', 'items', 'pane_can_approve', 'pane_keys_dir', 'session_rule']);
+    assert.deepEqual(a.json.items.map((x) => [x.kind, x.id, x.title, x.what]), [['note', 'brake-tip', 'Brake squeal', 'Check the wear indicator first.']]);
+    assert.equal(b.json.items[0].nonce, a.json.items[0].nonce);
+    assert.equal(a.json.pane_can_approve, true);
+    fs.mkdirSync(a.json.pane_keys_dir, { recursive: true });
+    fs.writeFileSync(path.join(a.json.pane_keys_dir, 'sess-1.sha256'), crypto.createHash('sha256').update('KEY1').digest('hex'));
+    // The press itself is the pane's own child process (the CLI's pane subcommand runs exactly this function).
+    const d = pane.approve(w.cfg(), { session: 'sess-1', paneKey: 'KEY1', nonce: a.json.items[0].nonce, decision: 'approve' }, { env: w.env });
+    assert.deepEqual([d.ok, d.kind, d.id, d.decision, d.row.channel], [true, 'note', 'brake-tip', 'approve', 'pane'], d.reason);
+    assert.deepEqual(w.cli(['approvals', 'open', '--channel', 'pane', '--json']).json.items, []);
+    assert.equal(w.cli(['approvals', 'open', '--json']).code, 2, 'the channel is named');
+  } finally { w.done(); }
 });
 
 test('WSSE 92+95: after an update (a cache folder with a new version) cli.json names the new root, and that path in WSSE\'s shapes passes the new session\'s guard', () => {
