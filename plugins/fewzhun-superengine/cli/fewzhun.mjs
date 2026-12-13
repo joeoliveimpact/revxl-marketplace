@@ -269,6 +269,10 @@ function spokeFields(flags) {
   if (flags.decay !== undefined) f.decay = flags.decay === 'true' ? true : flags.decay === 'false' ? false : flags.decay;
   return f;
 }
+// A first config must let someone approve: a listed approver, or allow_any: true said in so many words. An
+// approvals object with neither ('{}') leaves nobody able to approve, the trap --approvals closes (EGM S-G10).
+const namesApprover = (a) => (Array.isArray(a.approvers) && a.approvers.length > 0) || a.allow_any === true;
+const NO_APPROVER = '--approvals must name who may approve: at least one entry in "approvers" ({ "channel", "id", "name" }), or "allow_any": true if the owner said anyone may; with neither, nobody could approve anything';
 function cmdSpoke({ pos, flags }) {
   const [sub, name] = pos;
   if (sub === 'list') {
@@ -290,6 +294,7 @@ function cmdSpoke({ pos, flags }) {
     if (!hasApprovals) throw refuse(`a new install's first config needs who may approve, from the person's own answers: fewzhun setup --init --approvals '<json>' (the fewzhun-setup skill asks), then spoke create ${name} --folders <folder>; or add --approvals '<json>' here`);
     const approvals = jsonValue(flags.approvals);
     if (!approvals || typeof approvals !== 'object' || Array.isArray(approvals)) throw refuse('--approvals must be a JSON object: { "approvers": [...], "allow_any": false, "channels": [...] }');
+    if (!namesApprover(approvals)) throw refuse(NO_APPROVER);
     try {
       const r = initConfig(found || localConfigFor(process.cwd()), { approvals, spokes: { [name]: spokeFields(flags) } });
       const sp = loadConfig({ env }).spokes[name];
@@ -348,6 +353,7 @@ function cmdSetup({ flags }) {
   if (found && fs.existsSync(found.file)) return { code: EXIT.blocked, data: { ok: false, file: found.file }, text: `a config already exists (${found.file}), so setup --init writes nothing. Owner-only settings change only once the owner approves them (fewzhun config propose).` };
   const approvals = jsonValue(flags.approvals);
   if (!approvals || typeof approvals !== 'object' || Array.isArray(approvals)) throw refuse('--approvals must be a JSON object: { "approvers": [...], "allow_any": false, "channels": [...] }');
+  if (!namesApprover(approvals)) throw refuse(NO_APPROVER);
   try {
     const r = initConfig(found || localConfigFor(process.cwd()), { approvals });
     return { code: EXIT.ok, data: r, text: `created ${r.file} with the approval settings. Next: fewzhun spoke create <name> --folders <folder>` };

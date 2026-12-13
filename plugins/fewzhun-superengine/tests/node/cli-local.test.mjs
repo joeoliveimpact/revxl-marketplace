@@ -84,6 +84,14 @@ test('cli local: needs setup (3) without a config; spoke create --init needs --a
   assert.equal(r.code, 2);
   assert.match(r.err + r.out, /needs who may approve.*setup --init --approvals/);
   assert.ok(!fs.existsSync(path.join(ws, '.claude', 'revxl', 'fewzhun.json')), 'no config without an approver');
+  // an approvals object that names nobody is refused the same way, here and in setup --init (EGM S-G10)
+  for (const bad of ['{}', '{"approvers":[]}', '{"allow_any":false,"channels":["chat"]}']) {
+    r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--init', '--approvals', bad]);
+    assert.equal(r.code, 2, bad);
+    assert.match(r.err + r.out, /must name who may approve/);
+    assert.equal((await fz(['setup', '--init', '--approvals', bad])).code, 2, `setup --init ${bad}`);
+  }
+  assert.ok(!fs.existsSync(path.join(ws, '.claude', 'revxl', 'fewzhun.json')), 'still no config');
   r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--description', 'Practical repair tips.', '--init', '--approvals', JSON.stringify({ approvers: [{ channel: 'chat', id: USER, name: 'Owner' }] })]);
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /spoke tips created in .*fewzhun\.json with the approval settings: curated, folders 70-Tips/);
