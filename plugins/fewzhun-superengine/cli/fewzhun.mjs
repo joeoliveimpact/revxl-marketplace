@@ -47,7 +47,8 @@ import { graphPage } from '../viewer/view.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(HERE, '..');
-const EXIT = { ok: 0, blocked: 1, refused: 2, setup: 3 };
+// none: the search ran and nothing matched (FEWZHUN-102): not an error, but a caller can tell it from a hit.
+const EXIT = { ok: 0, blocked: 1, refused: 2, setup: 3, none: 4 };
 const ADAPTERS = { telegram, pane, chat, github };
 const env = process.env;
 const opts = { env };
@@ -212,16 +213,19 @@ async function cmdSearch({ pos, flags }) {
       if (!r.results.length) lines.push(r.failed ? 'nothing found in the spokes that answered' : 'not in the brain');
       if (r.failed) lines.push(`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`);
       lines.push(`Brain: ${r.results.length} notes from ${r.spokes.join(', ')}`);
-      return done({ code: EXIT.ok, text: lines.join('\n'), data: r }, tryConfig(), r.results.map((h) => h.id));
+      return done({ code: r.results.length || r.failed ? EXIT.ok : EXIT.none, text: lines.join('\n'), data: r.results.length ? r : { ...r, no_hits: true } }, tryConfig(), r.results.map((h) => h.id));
     });
   }
   const cfg = cfgOrSetup();
+  // Q18: two Jev questions in shadow, asked beside the search (never instead of it; off without a key).
+  const shadow = Promise.all(['searchNeeded', 'searchSpoke'].map((name) => decide(name, { question: queries[0] }, { cfg, jev: opts }).catch(() => null)));
   const r = await createSearch(cfg, { env }).search(q, { spokes, reader: flags.reader, limit: flags.limit ? Number(flags.limit) : 6, tags });
+  for (const d of await shadow) if (d?.id) logNormal(d.id, { ok: r.ok, spokes_with_hits: [...new Set((r.hits || []).map((h) => h.spoke))], hits: (r.hits || []).length }, { cfg, jev: opts });
   if (!r.ok && r.code) return { code: r.code === 'bad_query' ? EXIT.refused : EXIT.blocked, text: r.error, data: r };
   const failed = Object.values(r.failed || {});
   if (!r.ok && failed.length && failed.every((m) => /search engine not found/.test(m))) throw setup('the search engine is not installed here: run fewzhun engine install, then fewzhun engine reindex');
   const text = [flags.brief ? (r.hits.map(briefLine).join('\n') || 'not in the brain') : render(r.hits), ...(r.failed ? [`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`] : []), `Brain: ${r.hits.length} notes from ${r.spokes.join(', ')}`].join('\n');
-  return done({ code: r.ok ? EXIT.ok : EXIT.blocked, text, data: r }, cfg, r.hits.map((h) => h.id));
+  return done({ code: !r.ok ? EXIT.blocked : r.hits.length || r.failed ? EXIT.ok : EXIT.none, text, data: r.hits.length ? r : { ...r, no_hits: true } }, cfg, r.hits.map((h) => h.id));
 }
 async function cmdRead({ pos, flags }) {
   const [spoke, rel] = pos;

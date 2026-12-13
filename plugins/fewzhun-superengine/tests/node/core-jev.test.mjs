@@ -388,3 +388,15 @@ test('LIVE Jev: one harvestWorth call (FEWZHUN_REAL_JEV=1 only)', { skip: proces
     assert.equal(r.acted, false);
   } finally { fs.rmSync(ws, { recursive: true, force: true }); }
 });
+
+test('Q18 search questions: searchNeeded is a yes/no on the question with the spokes; searchSpoke picks one spoke or all_spokes (exhaustive)', () => {
+  const cfg = checkConfig({ spokes: { tips: { folders: ['70-Tips'], description: 'Bike repair tips.' }, shop: { folders: ['shop'] } } }, { mode: 'local', workspace: os.tmpdir() });
+  const need = buildRequest('searchNeeded', { question: 'how much is a dozen cupcakes' }, cfg);
+  assert.equal(need.questions.search_needed.type, 'noul');
+  assert.deepEqual(Object.keys(need.state.spokes), ['tips', 'shop']);
+  const which = buildRequest('searchSpoke', { question: 'brake squeal' }, cfg);
+  assert.deepEqual(Object.keys(which.questions.search_spoke.criteria), ['tips', 'shop', 'all_spokes']);
+  assert.equal(which.questions.search_spoke.exhaustive, undefined, 'exhaustive is a lint flag, never sent');
+  assert.throws(() => buildRequest('searchNeeded', {}, cfg), /needs state.question/);
+});
+

@@ -250,7 +250,7 @@ test('cli local: search --brief prints one line per hit; --tags keeps the notes 
   assert.match(lines[0], /^brake-squeal \| Brake squeal \| L\d+ Check the wear indicator first on squealing brakes\.$/);
   assert.deepEqual(lines.slice(1), ['Brain: 1 notes from tips, rules']);
   r = await fz(['search', 'wear indicator', '--tags', 'brakes', '--json'], { extra: { FEWZHUN_RUN_ID: 'job-42' } });
-  assert.deepEqual([r.code, r.json.hits], [0, []], 'the note has no tag brakes');
+  assert.deepEqual([r.code, r.json.hits, r.json.no_hits], [4, [], true], 'the note has no tag brakes: exit 4, nothing found');
   assert.equal((await fz(['search', 'wear indicator', '--tags', 'Brakes!'])).code, 2);
   assert.equal((await fz(['search', 'wear indicator', '--run', '../escape'])).code, 2);
   assert.equal((await fz(['search', 'wear indicator'], { extra: { FEWZHUN_RUN_ID: 'a/b' } })).code, 2);

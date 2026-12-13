@@ -1,0 +1,33 @@
+{
+  "about": "Labelled floor set, rebuilt 12.12.26 from references/shared-format.md 'Search floor' (the original 12.01.26 set survives only as prose): 8 shop notes, 8 on-topic questions and 8 unrelated ones, each with two rephrasings. Notes are 8 of the bakery drafts in tests/fixtures/draft-granularity/old-drafts. Measured against the pinned engine's local model by scripts outside the suite; results in config/CONFIG.md next to search.floor.",
+  "notes": {
+    "allergen-policy": ["Allergen policy", "The kitchen handles wheat, nuts, eggs and dairy, so allergen-free items cannot be promised."],
+    "business-hours": ["Business hours", "Open Tuesday to Saturday 7 am to 6 pm and Sunday 8 am to 2 pm. Closed Mondays."],
+    "custom-cake-deposit": ["Custom cake deposit", "Custom cakes require a 50% deposit when the order is placed."],
+    "delivery-area-and-fee": ["Delivery area and fee", "Delivery is offered within 10 miles for $15."],
+    "cupcake-pricing": ["Cupcake pricing", "Cupcakes cost $3.50 each or $36 per dozen."],
+    "hot-cocoa-kit-offer": ["Hot cocoa kit offer", "Buying 2 holiday cookie boxes earns a free hot cocoa kit."],
+    "rush-order-surcharge": ["Rush order surcharge", "Orders due in less than 72 hours incur a 25% rush surcharge."],
+    "wedding-cake-delivery-and-setup": ["Wedding cake delivery and setup", "Wedding cakes are delivered and set up for $40."]
+  },
+  "on_topic": [
+    { "note": "allergen-policy", "q": ["can you make a nut free cake", "do you guarantee allergen free baking", "is your kitchen safe for a peanut allergy"] },
+    { "note": "business-hours", "q": ["what time do you open on sunday", "are you open on mondays", "store opening hours"] },
+    { "note": "custom-cake-deposit", "q": ["how much deposit for a custom cake", "do I pay upfront for a cake order", "custom order payment terms"] },
+    { "note": "delivery-area-and-fee", "q": ["do you deliver to my town", "how far do you deliver", "delivery charge"] },
+    { "note": "cupcake-pricing", "q": ["how much is a dozen cupcakes", "price per cupcake", "cupcake cost"] },
+    { "note": "hot-cocoa-kit-offer", "q": ["free hot cocoa with cookie boxes", "holiday cookie box promotion", "what do I get for buying two cookie boxes"] },
+    { "note": "rush-order-surcharge", "q": ["can I order a cake for tomorrow", "extra fee for last minute orders", "rush order cost"] },
+    { "note": "wedding-cake-delivery-and-setup", "q": ["do you set up wedding cakes at the venue", "wedding cake delivery price", "who assembles the wedding cake"] }
+  ],
+  "unrelated": [
+    ["how do I change a bicycle tyre", "fix a flat bike tire", "patch an inner tube"],
+    ["best time to plant tomatoes", "when to sow tomato seeds", "tomato planting season"],
+    ["how to file a tax extension", "deadline to extend my tax return", "IRS extension form"],
+    ["what is the capital of australia", "australian capital city", "canberra or sydney"],
+    ["how often should I change engine oil", "oil change interval", "car maintenance schedule"],
+    ["learn to play guitar chords", "beginner guitar lessons", "how to strum a guitar"],
+    ["train a puppy to sit", "dog obedience basics", "teach my dog commands"],
+    ["reset my wifi router password", "change router admin login", "home network security"]
+  ]
+}

@@ -58,9 +58,9 @@ test('search --run with no readable config appends the lookup to ~/.config/revxl
   assert.deepEqual(rows.map((x) => [x.run, x.query]), [['job-9', 'refund']]);
 });
 
-test('nothing found says "not in the brain"', () => {
+test('nothing found says "not in the brain" and exits 4 (FEWZHUN-102)', () => {
   const r = cli(['search', 'zzzunknown']);
-  assert.equal(r.status, 0);
+  assert.equal(r.status, 4);
   assert.match(r.stdout, /^not in the brain$/m);
   assert.equal(r.last, 'Brain: 0 notes from guidance');
 });

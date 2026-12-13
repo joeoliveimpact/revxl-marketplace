@@ -12,7 +12,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { spawn, spawnSync } from 'node:child_process';
 import { isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, syncedFolder } from './notes.mjs';
 import { slug } from './ids.mjs';
 
@@ -126,6 +128,60 @@ export function engineSearch(cfg, spoke, query, { mode = 'hybrid', limit = 24, t
   const out = hits.filter((h) => h && typeof h.path === 'string').map((h) => ({ ...h, path: toPosix(h.path) }));
   out.engineCount = hits.length;
   return out;
+}
+
+// One engine process for one spoke, for the length of one search: server/engine-worker.mjs loads the
+// embedding model once, then answers every rephrasing (and any wider retry) of that search; close() ends it.
+// Started the way engineRun starts the CLI (the installing Node, the mirror as cwd, the scrubbed env), never
+// the way the server starts its long-lived workers. -> { search(q, { limit, mode }) -> hits, close() }.
+const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server', 'engine-worker.mjs');
+export function engineSession(cfg, spoke, { timeoutMs = 20000, ...opts } = {}) {
+  let cli;
+  try { cli = fs.realpathSync(enginePath(cfg, opts)); } catch {
+    const e = new Error(`search engine not found at ${enginePath(cfg, opts)} (run setup to install it)`);
+    e.code = 'ENGINE_MISSING';
+    throw e;
+  }
+  const ptr = readJson(path.join(engineDir(cfg, opts), POINTER));
+  const node = ptr && ptr.node && fs.existsSync(ptr.node) ? ptr.node : process.execPath;
+  const dir = mirrorDir(cfg, spoke, opts);
+  fs.mkdirSync(dir, { recursive: true });
+  const child = spawn(node, [WORKER, path.dirname(cli)], { cwd: dir, env: engineEnv(dir, opts.env), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const pending = new Map(); let seq = 0; let dead = null; let err = '';
+  child.stderr.on('data', (d) => { err = (err + d).slice(-300); });
+  child.stdin.on('error', () => { /* it died; exit reports it */ });
+  const fail = (why) => { dead = why; for (const p of pending.values()) p.reject(Object.assign(new Error(`engine search failed: ${why} ${err.trim()}`), { code: 'ENGINE_FAILED' })); pending.clear(); };
+  child.on('exit', (code, sig) => fail(sig || `exit ${code}`));
+  child.on('error', (e) => fail(e.code || e.message));
+  readline.createInterface({ input: child.stdout }).on('line', (line) => {
+    let m = null;
+    try { m = JSON.parse(line); } catch { return; }
+    const p = m && pending.get(m.id);
+    if (!p) return;
+    pending.delete(m.id);
+    if (m.error) p.reject(Object.assign(new Error(`engine search failed: ${m.error}`), { code: 'ENGINE_FAILED' })); else p.resolve(m.results);
+  });
+  function search(q, { mode = 'hybrid', limit = 24 } = {}) {
+    if (String(q).startsWith('-')) return Promise.reject(new Error('a query may not start with "-"'));
+    if (dead) return Promise.reject(Object.assign(new Error(`engine search failed: ${dead} ${err.trim()}`), { code: 'ENGINE_FAILED' }));
+    return new Promise((resolve, reject) => {
+      const id = ++seq;
+      // The first request also waits for the model to load, so its clock is the same as one CLI run's.
+      const timer = setTimeout(() => { pending.delete(id); child.kill('SIGKILL'); reject(Object.assign(new Error(`engine search failed: timed out after ${timeoutMs} ms`), { code: 'ENGINE_FAILED' })); }, timeoutMs);
+      pending.set(id, {
+        resolve: (hits) => {
+          clearTimeout(timer);
+          if (!Array.isArray(hits)) return reject(new Error('engine returned something that is not a hit list'));
+          const out = hits.filter((h) => h && typeof h.path === 'string').map((h) => ({ ...h, path: toPosix(h.path) }));
+          out.engineCount = hits.length;
+          return resolve(out);
+        },
+        reject: (e) => { clearTimeout(timer); reject(e); },
+      });
+      child.stdin.write(`${JSON.stringify({ id, q: String(q), limit, mode: String(mode) })}\n`);
+    });
+  }
+  return { search, close: () => { if (!dead) { child.stdin.end(); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); } } };
 }
 
 // ---------- the mirror ----------

@@ -17,6 +17,9 @@
 //   3. harvestWorth: the harvest / import step, once per candidate passage, with { text, speaker }
 //      (speaker: who wrote it, e.g. "person" or "assistant"). The normal path is the harvest model.
 //   4. labelApplies: label.mjs shadowLabels, once per proposed inline label (capped by jev.label_cap).
+//   5. searchNeeded + searchSpoke (0.2.3, Q18): a local `search`, with { question } (the first query), asked
+//      beside the search, never instead of it. The normal result logged next to them is which spokes returned
+//      hits, so a person can label whether the search could have been skipped or narrowed to one spoke.
 //
 // decide(name, state, { cfg, jev, log }) -> { id, jev: {answer, confidence} | {error} | null, acted }.
 // Truth table (code decides, never the model):
@@ -135,6 +138,28 @@ export const QUESTIONS = {
         + 'Yes when the line talks about that thing by its name or one of its aliases. '
         + 'No when the word appears with a different meaning, only as part of a longer name for something else, or only inside a link, file path or code.',
     }),
+  },
+  searchNeeded: {
+    key: 'search_needed', need: ['question'],
+    description: 'A question an assistant is about to look up in a small business\'s own knowledge base (its approved notes: prices, procedures, policies, customers, suppliers, its content and calls), and what each spoke of that base holds.',
+    extra: (cfg) => ({ spokes: spokeCriteria(cfg) }),
+    question: () => ({
+      type: 'noul',
+      instructions: 'Could the answer to `question` be in this business\'s own notes, as `spokes` describes them? '
+        + 'Yes when it asks about this business: its prices, rules, steps, offers, people, tools, past decisions or anything a spoke in `spokes` holds, even when it does not name the business. '
+        + 'No when it asks only for public knowledge no business would write down (a definition, world facts, maths, how a public tool works) and names nothing a spoke holds.',
+    }),
+  },
+  searchSpoke: {
+    key: 'search_spoke', need: ['question'],
+    description: 'A question to look up in a knowledge base split into spokes (topic areas), and what each spoke holds.',
+    extra: (cfg) => ({ spokes: spokeCriteria(cfg) }),
+    question(cfg) {
+      const criteria = spokeCriteria(cfg);
+      if (Object.hasOwn(criteria, 'all_spokes')) throw new JevError('other', 'a spoke is named all_spokes, which is the catch-all label');
+      criteria.all_spokes = 'The answer could sit in more than one spoke above, or `question` does not point at one spoke\'s subject.';
+      return { type: 'choice', exhaustive: true, instructions: 'Which one spoke in `spokes` would hold the answer to `question`? Choose by what the question asks about, not by a word it shares with a spoke name.', criteria };
+    },
   },
 };
 if (JSON.stringify(Object.keys(QUESTIONS)) !== JSON.stringify(JEV_QUESTIONS)) throw new Error('decide.mjs QUESTIONS and config.mjs JEV_QUESTIONS differ');

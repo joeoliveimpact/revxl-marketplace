@@ -4,8 +4,8 @@
 // Every hit is re-read from the vault and re-checked here, so a stale index never shows a note
 // that has since become hidden. AGENTS.md / README.md are never notes; curated spokes never return
 // a draft, a superseded note or a note with no status. Spokes merge by reciprocal rank (k=60),
-// never by raw score. Several queries (a question and its rephrasings) go to the engine together,
-// which merges them by reciprocal rank too. Relevance floor: a hit with a meaning score (the engine's
+// never by raw score. Several queries (a question and its rephrasings) are each asked on their own and
+// merged per note (best meaning score, best engine score). Relevance floor: a hit with a meaning score (the engine's
 // semantic cosine) is kept only when it shares a word stem with the question(s) and is at or above
 // cfg.search.floor or shares two of the question's words, so an unrelated question finds nothing
 // (the local model scores unrelated notes up to 0.855); a hit
@@ -20,13 +20,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { inFolders, isPrivatePath, isVisible, normalize, notANote, noteDate, parseNote, recency, stripPrivate } from './notes.mjs';
-import { engineSearch, workDir } from './engine.mjs';
+import { engineSearch, engineSession, workDir } from './engine.mjs';
 import { TERM_ID_RX } from './terms.mjs';
 import { graphFile, readGraph, walk } from './walk.mjs';
 
 export const MAX_LIMIT = 20;
 export const MAX_QUERY = 500;
-export const MAX_QUERIES = 5;
+export const MAX_QUERIES = 3; // the question + 2 rephrasings: each is its own engine call
 // Calibrated 12.01.26 on the pinned engine's local model (references/shared-format.md "Search floor").
 export const DEFAULT_FLOOR = 0.82;
 const MAX_WINDOW = 4096;
@@ -99,7 +99,7 @@ function safeRel(rel) {
 // engine(spoke, query, { limit, mode }) -> hits [{ path, score, ... }] (or a promise of them).
 // Default: the pinned engine's CLI over the spoke's mirror. The server passes its long-lived workers.
 export function createSearch(cfg, { engine, today, env } = {}) {
-  const ask = engine || ((spoke, q, o) => engineSearch(cfg, spoke, q, { ...o, env }));
+  const ask = engine || ((spoke, q, o) => engineSearch(cfg, spoke, q, { ...o, env })); // engine: the server's workers, or a test's fake
   const day = () => today || new Date().toISOString().slice(0, 10);
   const floor = cfg.search?.floor === undefined ? DEFAULT_FLOOR : cfg.search.floor; // null = no floor
   // A hit with a meaning score must share a word stem with the question(s) (bug 6) and either reach the
@@ -107,10 +107,13 @@ export function createSearch(cfg, { engine, today, env } = {}) {
   // so a question about several things pulls every note below the floor, keyword matches included.
   // ponytail: two words is a count, not a measure; one topic word of a many-topic question still needs
   // the floor. Upgrade: a floor per rephrasing, once the engine keeps each query's own best cosine.
+  // Every hit must share a word stem, keyword-only hits too: the engine's fuzzy title match can return a
+  // note for a word in no note (FEWZHUN-102, "zzqxv7plorb").
   const relevant = (h, n, qt) => {
-    if (floor === null || typeof h.scores?.semantic !== 'number') return true;
+    if (floor === null) return true;
     const words = tokens([n.title, parseNote(n.text).body, ...tagsOf(n.fm), ...[].concat(n.fm.aliases ?? [])].join(' '));
     const shared = qt.filter((a) => words.some((b) => sameStem(a, b))).length;
+    if (typeof h.scores?.semantic !== 'number') return shared > 0;
     return shared > 0 && (h.scores.semantic >= floor || shared >= 2);
   };
   let retired = new Set(); // read again at each search and read
@@ -136,11 +139,41 @@ export function createSearch(cfg, { engine, today, env } = {}) {
 
   // One spoke: engine hits -> shown notes -> faded score -> best first (ties: path order).
   // Filters can eat the engine's window, so a short answer from a full window asks again 4x wider.
-  async function searchSpoke(spoke, q, limit, mode, qt, tags = []) {
+  // Each rephrasing is asked on its own and the lists merge per note: the highest meaning score and the
+  // highest engine score across them, so the answer never depends on the order of the rephrasings (the
+  // engine's own multi-query RRF keeps only the last query's meaning score). Locally one engine process
+  // answers every rephrasing and retry of this spoke's search, then is closed.
+  async function searchSpoke(spoke, qs, limit, mode, qt, tags = []) {
+    const sess = engine ? null : engineSession(cfg, spoke, { env });
+    const one = (q, o) => (sess ? sess.search(q, o) : ask(spoke, q, o));
+    try { return await searchSpokeWith(one, spoke, qs, limit, mode, qt, tags); } finally { sess?.close(); }
+  }
+  async function merged(one, qs, want, mode) {
+    const lists = [];
+    for (const q of qs) lists.push(await one(q, { limit: want, mode })); // one at a time: one process answers them
+    const by = new Map(); let full = false;
+    for (const raw of lists) {
+      if (!Array.isArray(raw)) throw new Error('engine returned something that is not a hit list');
+      if ((raw.engineCount ?? raw.length) >= want) full = true;
+      for (const h of raw) {
+        if (!h || typeof h.path !== 'string') continue;
+        const score = typeof h.score === 'number' && Number.isFinite(h.score) ? h.score : 0;
+        const sem = typeof h.scores?.semantic === 'number' ? h.scores.semantic : null;
+        const cur = by.get(h.path);
+        if (!cur) { by.set(h.path, { ...h, score, scores: { ...h.scores, semantic: sem } }); continue; }
+        cur.score = Math.max(cur.score, score);
+        if (sem !== null) cur.scores.semantic = cur.scores.semantic === null ? sem : Math.max(cur.scores.semantic, sem);
+        if (!cur.title && h.title) cur.title = h.title;
+      }
+    }
+    const raw = [...by.values()].sort((a, b) => cmp(a.path, b.path));
+    raw.full = full;
+    return raw;
+  }
+  async function searchSpokeWith(one, spoke, qs, limit, mode, qt, tags) {
     let want = Math.max(limit * 4, 24);
     for (;;) {
-      const raw = await ask(spoke, q, { limit: want, mode });
-      if (!Array.isArray(raw)) throw new Error('engine returned something that is not a hit list');
+      const raw = await merged(one, qs, want, mode);
       const seen = new Set(); const out = [];
       for (const h of raw) {
         if (!h || typeof h.path !== 'string') continue;
@@ -151,7 +184,7 @@ export function createSearch(cfg, { engine, today, env } = {}) {
         const score = typeof h.score === 'number' && Number.isFinite(h.score) ? h.score : 0;
         out.push(hitOf(spoke, n, score, h.title, qt));
       }
-      if (out.length >= limit || (raw.engineCount ?? raw.length) < want || want >= MAX_WINDOW) {
+      if (out.length >= limit || !raw.full || want >= MAX_WINDOW) {
         return out.sort((a, b) => b.final_score - a.final_score || cmp(a.path, b.path)).slice(0, limit);
       }
       want = Math.min(want * 4, MAX_WINDOW);
@@ -193,7 +226,6 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     const badTag = (Array.isArray(tags) ? tags : [tags]).find((t) => !TERM_ID_RX.test(String(t)));
     if (badTag !== undefined) return { ok: false, code: 'bad_query', error: `not a term id: '${badTag}' (tags are canonical term ids: lowercase letters, digits, - and _)` };
     tags = (Array.isArray(tags) ? tags : [tags]).map(String);
-    const q = qs.length > 1 ? qs : qs[0];
     let allowed;
     try { allowed = allowedSpokes(cfg, reader); } catch (e) { return { ok: false, code: 'not_allowed', error: e.message, allowed: [] }; }
     const want = Array.isArray(spokes) && spokes.length ? spokes.map(String) : allowed;
@@ -202,7 +234,7 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     const n = Math.min(Math.max(1, Math.floor(Number(limit)) || 6), MAX_LIMIT);
     retired = readRetired(cfg, env);
     const qt = [...new Set(qs.flatMap(tokens))];
-    const settled = await Promise.allSettled(want.map((s) => searchSpoke(s, q, n, mode, qt, tags)));
+    const settled = await Promise.allSettled(want.map((s) => searchSpoke(s, qs, n, mode, qt, tags)));
     const failed = {};
     settled.forEach((r, i) => { if (r.status === 'rejected') failed[want[i]] = r.reason?.message || String(r.reason); });
     // Reciprocal rank fusion; ties go to request order, then path. A note two spokes share shows once.

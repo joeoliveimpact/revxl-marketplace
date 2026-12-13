@@ -205,7 +205,7 @@ function checkSigning(s, mode, errs) {
 // install's own note types (the defaults have built-in criteria). offer: whether the setup skill asks
 // the client to set Jev up. Default false: the client-facing ask ships on only after Joe's labelled
 // tune passes. Jev still runs in shadow when a key is already there, whatever offer says.
-export const JEV_QUESTIONS = ['draftType', 'draftSpoke', 'relation', 'contradicts', 'harvestWorth', 'labelApplies'];
+export const JEV_QUESTIONS = ['draftType', 'draftSpoke', 'relation', 'contradicts', 'harvestWorth', 'labelApplies', 'searchNeeded', 'searchSpoke'];
 function checkJev(raw, c, errs) {
   const j = raw.jev ?? {};
   c.jev = { label_cap: 200, type_criteria: {}, offer: false };
