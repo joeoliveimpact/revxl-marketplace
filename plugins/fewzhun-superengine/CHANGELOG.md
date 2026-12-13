@@ -5,13 +5,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## 0.2.3 - 2026-12-12
 
 ### Added
-- **Allow once.** A blocked call's message tells Claude to ask the owner: `fewzhun guard allow-once <sha>` opens an
-  owner item (kind `guard_override`) that shows the exact call, its folder and why it was blocked (characters outside
-  printable ASCII shown escaped), and asks it in the question box; the pane can decide it too
-  (`approvals send --channel pane --id guard-...`). Only the person's own answer grants it: the call must match by
-  sha256 (tool, folder, command), it works once, within 10 minutes, and the approval and the use are both recorded in
-  `approvals/owner/closed.jsonl`. A question sent with its answers filled in is never overridable. Not available with
-  signed approvals yet (the signer does not know the kind).
+- **Allow once (local installs without signed approvals only).** When the guard blocks a call the owner wants,
+  `fewzhun guard allow-once <sha>` opens an owner item (kind `guard_override`) that shows the exact call, its folder,
+  what it would do and why it was blocked (characters outside printable ASCII shown escaped), and asks it in the
+  question box; the pane decides it too, and is the only place for a call too long for the question box.
+  - It is offered only for a change to owner-only settings, deleting Fewzhun's data or approval history, and a command
+    form the guard cannot read. Never for recording an approval, turning the guard off, or a question sent with its
+    answers filled in.
+  - Only the person's own answer grants it: exactly one decision on the item, answering a request it was asked with
+    (its nonce), with the receipt that channel writes, by an approver still on the list. The grant matches the call by
+    sha256 (tool, folder, command), works once within 10 minutes, and the approval and its use are both recorded in
+    `approvals/owner/closed.jsonl`.
+  - The question box records nothing when the options shown differ from the ones asked, and an item decided in one
+    channel can't be decided again in the other. Unanswered items stop being listed after a day.
+  - On a server or with signed approvals it is refused (the signer does not know the kind yet).
 - **`fewzhun graph stats <spoke> [--json]`** prints a local graph's nodes, links, links between two notes and the
   count of each link type, so a graph can be measured without a script over `graphs/`.
 - **`draft --material <folder>`** drafts every `.md` and `.txt` file in a folder, up to 4 model calls at once (owner
@@ -103,20 +110,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   On-topic notes scored 0.879 to 0.945 and unrelated questions at most 0.821, so 0.85 sits in the middle of the gap.
 - **The guard blocks only four dangers (standard mode, the new default).** It refuses recording an approval (the
   approvals folder, the promoted log in `status/`, `promote-undo/`, the Telegram taps and sent files, token files, the
-  local signer, the pane's decide command in any form, and code that imports the modules that record one), changing
-  owner-only settings other than through `config propose`, disabling the guard (uninstalling or disabling the plugin,
-  which stays blocked: pending Joe; the installed plugin's code, manifest
-  and hook registration, Claude's settings, managed settings, `installed_plugins.json`, and Fewzhun's folders or
-  config redirected by a variable, a profile, setx, the registry or WMI), and wiping the brain (deleting or moving the
-  work folder, the data folder, an approvals folder, a config's folder, the installed plugin, or any folder above
-  them). Everything else passes: reads anywhere (the data folder included), every command-line subcommand in any plain
-  form, commit messages, files and heredocs that only contain command text, plugin install and reinstall, `sed -n`
-  reading the command line, `jq` or a script on `graphs/`, rule outputs.
+  local signer, the pane's decide command in any form), changing owner-only settings other than through
+  `config propose`, disabling the guard (uninstalling or disabling the plugin, which stays blocked (pending Joe); the
+  installed plugin's code, manifest and hook registration, Claude's settings, managed settings,
+  `installed_plugins.json`, the marketplace's copy of the plugin, Claude Desktop's `Claude/rpm`, and Fewzhun's folders
+  or config redirected by a variable, a profile, setx, the registry or WMI), and wiping the brain (deleting or moving
+  the work folder, the data folder, an approvals folder, a config's folder, the installed plugin, or any folder above
+  them).
+- **Code is read in both modes.** Code a program runs (`node -e`, `python -c`, `perl -e`, `awk`, a PowerShell
+  pipeline), a script file a program is handed (`node x.mjs`, `python x.py`, `bash x.sh`, `npx tsx x.ts`, `./x.sh`)
+  and a script written with Write or Edit may not name Fewzhun's approval records (also when the name is built from
+  string parts), its config, its modules, Claude's hooks or this plugin turned off, or its data folder together with a
+  delete. A script written and run in the same command, and decoded or downloaded text piped into an interpreter
+  (`base64 -d | node`, `curl | sh`), are refused, because the guard cannot read what runs.
+- **Everything else passes:** reads anywhere (the data folder included); every command-line subcommand in any plain
+  form (also with `timeout`, `nice` or `time` in front, any `node.exe`, PowerShell `$fz = "<cli>"; node $fz`,
+  `Start-Process node`, `cmd /c node`, `FEWZHUN_RUN_ID=`, `--run "run-$(date +%s)"`); commit messages (Claude Code's
+  `git commit -m "$(cat <<'EOF' ...)"` form too), files and heredocs that only contain command text; interpreter code
+  that starts no program; plugin install and reinstall; `sed -n` reading the command line; `find` listings, `jq` or a
+  script on `graphs/`; rule outputs; scripts that call the installed command line by its path.
 - **`guard.mode`** (owner-only, changed only through `config propose`): `standard` (the default) or `strict` (0.2.2's
-  rules, unchanged). There is no off.
+  rules). There is no off. A local config that is there but cannot be loaded or seen (bad JSON, `chmod 000`, an ACL
+  deny) makes the guard strict; before, it fell back to standard.
 - **The guard blocks less ordinary work.** In PowerShell, a Windows path with backslashes to Fewzhun's own command line
   now matches the skills' shapes (Bash is unchanged). The Write tool may create the first `.claude/revxl/fewzhun.json`
-  in a folder that has none, when it names who approves (`approvals.approvers`, at least one; before, it could name
+  in the call's own workspace when it has none, when it names who approves (`approvals.approvers`, at least one; before, it could name
   nobody, and then nobody could approve anything in that workspace) and holds only safe settings besides (no signing,
   model, graph, write_via, or rule paths outside the workspace), and never in the home folder itself. Owner-only
   settings still go through `config propose`.
@@ -189,15 +207,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   and the links and hyperedges between them. Before, the raw file went out, so the titles, ideas and hyperedge labels
   of draft and hidden notes could reach a reader. It is still graphify's own format, so `graph query|path|explain`
   keeps working.
-- **Both guard modes now also refuse:** deleting or moving the data folder, a work folder, the installed plugin or a
-  config's folder, or any folder above them (`rm -rf "$LOCALAPPDATA/revxl"`, `Remove-Item`, `find ... -delete`,
-  `robocopy /MIR`, `rsync --delete`, an MCP delete tool); a recursive copy, move, rsync, unpacked archive or clone into
-  a work folder or the data folders above it; a glob that expands into a protected folder (`<work>/appr*/...`);
-  writing the plugin's `.claude-plugin/` manifest or Claude Code's `installed_plugins.json`; a plugin uninstalled or
-  disabled by a name built from a variable; and code (`node -e`, `python -c`, PowerShell) that deletes and names
-  Fewzhun's data folder by its parts (`fs.rmSync(process.env.LOCALAPPDATA + '/revxl')`).
-- **Standard mode refuses a copy of the command line run from outside the installed plugin** (it may have been edited
-  to record approvals) and the pane's decide command with an option between its two words.
+- **Both guard modes now also refuse:**
+  - deleting or moving the data folder, a work folder, the installed plugin or a config's folder, or any folder above
+    them, in any form found (`rm -rf "$LOCALAPPDATA/revxl"`, `cd "$LOCALAPPDATA" && rm`, `Remove-Item`,
+    `Get-ChildItem <data> | Remove-Item`, `ls <data> | xargs rm`, `find -delete` or `-exec rm`, `robocopy /MIR` or
+    `/MOVE`, `rsync --delete`, `tar --remove-files`, `zip -m`, `7z -sdel`, an MCP delete tool), and a workspace's
+    `.claude` deleted from a folder above it;
+  - a recursive copy, move, rsync, unpacked archive or clone into a work folder or the data folders above it, and a
+    copy whose source holds a Fewzhun config onto a config's folder; a glob that expands into a protected folder;
+  - writing the plugin's `.claude-plugin/` manifest, Claude Code's `installed_plugins.json`, the marketplace's copy of
+    this plugin or Claude Desktop's `Claude/rpm` folder; removing or disabling a plugin by a name built from a
+    variable, and `claude plugin marketplace remove`;
+  - changing who may read the config or the data folder (`chmod`, `icacls`, `attrib`, `takeown`, `Set-Acl`);
+  - git that would roll back or remove the config (`stash` with a changed config, `clean` with an untracked one,
+    `reset --hard`, and `checkout`, `restore`, `rm` or `mv` covering a tracked config). What git says of the config
+    decides; ordinary git passes.
+- **Standard mode also refuses** a copy of the command line run from outside the installed plugin (it may have been
+  edited to record approvals), the pane's decide command with an option between its two words, and the approvals
+  folder named by a path built at run time next to the data folder (`$W/approvals/...`).
+- **A slow check is refused, not passed:** the guard stops after 7 s of checking, so it can't run past the hook's
+  time limit.
 - **Environment variables can't be set through the registry or WMI.** The guard denies writes to the user and machine
   Environment registry keys (`reg add`, `reg import`, regedit, regini, `Set-ItemProperty`/`New-ItemProperty` and the
   other property cmdlets, .NET registry calls, wildcard paths, a registry key piped into a write, a new registry drive,
@@ -210,6 +239,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test a build, load it as the plugin for one session (`claude --plugin-dir <plugin folder>`).
 
 ### Upgrading from 0.2.2
+- **An updated install without signed approvals moves from the 0.2.2 rules to standard mode.** To keep the 0.2.2
+  rules, Claude proposes `config propose guard.mode strict` and the owner approves the card.
 - **Estimates are higher.** The per-model padding and the new Sonnet defaults make draft and graph estimates higher
   than 0.2.2's; a graph estimate that was priced at Haiku can be about 20 times higher.
 - **Drafting and graphs now default to Sonnet** (graphs at high effort). An owner who wants the old Haiku price sets
@@ -218,11 +249,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   matches graphify's cache from 0.2.2.
 
 ### Known limits
-- **A script or program that builds every path piece at run time,** with no Fewzhun path in its text, is not seen by
-  the guard (as before). A delete whose path is a variable the guard does not know (`rm -rf "$d"`) is not judged.
-- **`fewzhun guard allow-once` needs a local install without signed approvals.** On a server or a signed install the
-  override waits on the signer learning the `guard_override` kind.
-- **An unreadable server config cannot say `strict`,** so the guard runs standard there.
+- **The guard is an accident brake against Claude's own tool calls, not a wall against a determined program.** Its
+  code checks match text: a script that builds every Fewzhun name from character codes, hex or encryption, downloads
+  its code at run time, or is a compiled program, is not seen. The two forging routes the review found (a script
+  joining the approvals path from parts, and a forged allow-once grant) are closed; a program that writes
+  `owner/closed.jsonl` behind the guard's back could still meet a grant's checks, which are a consistency check, not
+  a secret.
+- **Delete paths:** a delete whose path is a variable the guard does not know (`rm -rf "$d"`) is not judged.
+- **Archives:** an archive unpacked into a workspace (not the data folder) can carry a config; only its target folder
+  is checked.
+- **git:** a branch switch (`git checkout <branch>`) or `git stash pop` that brings back an older committed config is
+  not judged.
+- **Developing Fewzhun on a computer where it is installed:** test files and scripts that name its state files or
+  import its modules are refused in both modes, and allow once does not cover them. Work in a session without the
+  plugin (`claude --plugin-dir` with another copy) or on another machine.
+- **An unreadable server config** (root-only) can't say `strict`, so the guard runs standard there; a local one runs
+  strict.
 - **The registry checks read command text, so PowerShell can still word a write they don't see:** a key path assembled
   from variables, a relative path after `cd HKCU:\`, `-EncodedCommand`, `iex` and other dynamic calls. None of these
   happens by accident.

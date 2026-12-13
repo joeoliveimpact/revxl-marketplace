@@ -7,8 +7,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [0.1.120] ... 2026-12-12
 
 ### Added
-- **fewzhun-superengine v0.2.3** ... the owner can let one blocked call run once (`guard allow-once`, asked in the
-chat or the pane), workspace-superengine's pane can list every open approval and press notes and builds, and a
+- **fewzhun-superengine v0.2.3** ... on a local install without signed approvals, the owner can let one blocked
+call run once (`guard allow-once`, asked in the chat or the pane; never for recording an approval or turning the
+guard off), workspace-superengine's pane can list every open approval and press notes and builds, and a
 local harvest turns workspace-superengine's session summaries into drafts on one build approval. `draft --material`
 takes a whole folder, `graph stats` measures a graph, and each model step has its own model, effort and price.
 
@@ -16,7 +17,9 @@ takes a whole folder, `graph stats` measures a graph, and each model step has it
 - **fewzhun-superengine v0.2.3** ... search is about four times faster (one engine process per search: median 6.7 s
 to 1.6 s on a 295-note spoke), scores each rephrasing on its own, and uses a re-measured floor of 0.85. The guard
 now blocks only four dangers by default (recording an approval, changing owner-only settings, disabling the guard,
-wiping the brain), with 0.2.2's rules kept as `guard.mode: strict`. Drafting makes one note per subject, the label
+wiping the brain), with 0.2.2's rules kept as `guard.mode: strict`
+(an updated unsigned install moves to standard; the owner keeps the old rules by approving
+`config propose guard.mode strict`). Drafting makes one note per subject, the label
 step has caps, an import sorts every file into In, Out or Needs your call, and the graph page's labels follow the
 zoom.
 
