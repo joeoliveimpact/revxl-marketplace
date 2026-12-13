@@ -72,13 +72,22 @@ after(async () => {
   for (const d of [ws, data, home]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-test('cli local: needs setup (3) without a config; spoke create --init, set, list; refused input (2)', async () => {
+test('cli local: needs setup (3) without a config; spoke create --init needs --approvals (0.2.3 A2.c), set, list; refused input (2)', async () => {
   assert.equal((await fz(['check'])).code, 3);
   assert.equal((await fz(['search', 'zebra'])).code, 3);
   assert.equal((await fz(['nope'])).code, 2);
+  // without who may approve, a first config is refused and points to setup --init; nothing is written
   let r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--description', 'Practical repair tips.', '--init']);
+  assert.equal(r.code, 2);
+  assert.match(r.err + r.out, /needs who may approve.*setup --init --approvals/);
+  assert.ok(!fs.existsSync(path.join(ws, '.claude', 'revxl', 'fewzhun.json')), 'no config without an approver');
+  r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--description', 'Practical repair tips.', '--init', '--approvals', JSON.stringify({ approvers: [{ channel: 'chat', id: USER, name: 'Owner' }] })]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /spoke tips created in .*fewzhun\.json: curated, folders 70-Tips/);
+  assert.match(r.out, /spoke tips created in .*fewzhun\.json with the approval settings: curated, folders 70-Tips/);
+  assert.match(JSON.parse(read('.claude/revxl/fewzhun.json')).install_id, /^[0-9a-f]{16}$/, 'written through initConfig: an install_id');
+  r = await fz(['spoke', 'create', 'other', '--folders', 'x', '--init', '--approvals', '{"allow_any":true}']);
+  assert.equal(r.code, 1, 'a config exists: --approvals writes nothing');
+  assert.equal(JSON.parse(read('.claude/revxl/fewzhun.json')).approvals.allow_any, undefined);
   r = await fz(['spoke', 'create', 'rules', '--folders', '10-Rules']);
   assert.equal(r.code, 0, r.err);
   // approvers, the bridge channel and a rule output, written the way an owner would
@@ -364,6 +373,30 @@ test('cli local: setup --init once (with an install_id); config set changes safe
     assert.equal(r.code, 1);
     assert.match(r.out, /^not in force: by-hand \(tips, 70-Tips\/by-hand\.md\): active but never approved - not in force$/m);
     assert.ok(!fs.readFileSync(path.join(dir, 'rules.md'), 'utf8').includes('Set active by hand'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
+
+test('cli local: a fresh spoke create --init --approvals install can approve an owner-only setting (0.2.3 A2.c)', async () => {
+  const dir = tmp('fz-cli-fresh-');
+  const run = (args) => new Promise((resolve) => {
+    const c = execFile(process.execPath, [CLI, ...args], { cwd: dir, env: { ...env, CLAUDECODE: '1' }, encoding: 'utf8', timeout: 60000, windowsHide: true }, (e, out, err) => {
+      let json = null;
+      try { json = JSON.parse(out); } catch { /* text */ }
+      resolve({ code: e ? (typeof e.code === 'number' ? e.code : 99) : 0, out, err, json });
+    });
+    c.stdin.end('');
+  });
+  const file = path.join(dir, '.claude', 'revxl', 'fewzhun.json');
+  try {
+    let r = await run(['spoke', 'create', 'tips', '--folders', '70-Tips', '--init', '--approvals', JSON.stringify({ approvers: [{ channel: 'chat', id: USER, name: 'Sam' }] })]);
+    assert.equal(r.code, 0, r.err);
+    r = await run(['config', 'propose', 'approvals.allow_any', 'false', '--json']);
+    assert.equal(r.code, 0, `${r.out}${r.err}`);
+    const q = r.json.ask.questions[0].question;
+    const out = execFileSync(process.execPath, [path.join(PLUGIN, 'hooks', 'approval-answer.mjs')], { cwd: dir, encoding: 'utf8', env: { ...env, CLAUDECODE: '1' },
+      input: JSON.stringify({ session_id: 's', cwd: dir, hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: r.json.ask, tool_response: { answers: { [q]: 'Approve' } } }) });
+    assert.match(out, /Fewzhun recorded: approve cfg-/, 'the named approver\'s answer counts');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).approvals.allow_any, false, 'the owner-only setting was applied');
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 

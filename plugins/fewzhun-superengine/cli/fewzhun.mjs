@@ -55,7 +55,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   search "<question>" ["<rephrasing>"...] [--spokes a,b] [--reader r] [--limit n] [--tags a,b] [--brief] [--run <id>]   (0.1.0 form: search "<question>" spoke1,spoke2)
          (--tags: term ids, all on the note; --brief: one line per hit; --run or FEWZHUN_RUN_ID: log the lookup)
   read <spoke> <path> [--reader r]
-  spoke list | create <name> --folders a,b [--policy curated|log] [--readers r1,r2] [--description "..."] [--decay true|false|never] [--init]
+  spoke list | create <name> --folders a,b [--policy curated|log] [--readers r1,r2] [--description "..."] [--decay true|false|never] [--init --approvals '<json>']
         | set <name> [the same settings]
   config set <key> <value>     (the value as JSON, or plain text; null removes the key; safe keys only)
   config propose <key> <value> (any key: a card the owner approves; signed installs through the signer, local ones in the chat)
@@ -115,7 +115,7 @@ function cfgOrSetup() {
     }
     return cfg;
   } catch (e) {
-    if (/no Fewzhun config found/.test(e.message)) throw setup(`${e.message}. Create the first spoke with: fewzhun spoke create <name> --folders <folder> --init`);
+    if (/no Fewzhun config found/.test(e.message)) throw setup(`${e.message}. Start with: fewzhun setup --init --approvals '<json>' (who may approve, from the person's own answers), or fewzhun spoke create <name> --folders <folder> --init --approvals '<json>'`);
     throw setup(`the config does not load: ${e.message}`);
   }
 }
@@ -254,9 +254,25 @@ function cmdSpoke({ pos, flags }) {
     return { code: EXIT.ok, data: rows, text: rows.map((r) => `${r.spoke}: ${r.policy}, folders ${r.folders.map((x) => x || '(whole workspace)').join(', ')}${r.readers.length ? `, readers ${r.readers.join(', ')}` : ''}${r.outputs ? `, ${r.outputs} rule output(s)` : ''}${r.description ? ` (${r.description})` : ''}`).join('\n') || 'no spokes yet' };
   }
   if (!['create', 'set'].includes(sub) || !name) throw refuse('spoke list | create <name> --folders a,b | set <name> ...');
-  const found = findConfig({ env }) || (flags.init ? localConfigFor(process.cwd()) : null);
-  if (!found) throw setup('no Fewzhun config here: add --init to create .claude/revxl/fewzhun.json in this folder with this spoke');
+  const found = findConfig({ env });
+  const exists = !!found && fs.existsSync(found.file);
+  if (!exists && !flags.init) throw setup('no Fewzhun config here: add --init --approvals \'<json>\' to create .claude/revxl/fewzhun.json in this folder with this spoke');
   if (sub === 'create' && !flags.folders) throw refuse('a new spoke needs --folders (use . for the whole workspace)');
+  const hasApprovals = flags.approvals !== undefined && flags.approvals !== true;
+  if (exists && hasApprovals) return { code: EXIT.blocked, data: { ok: false, file: found.file }, text: `a config already exists (${found.file}), so --approvals writes nothing. Owner-only settings change only once the owner approves them (fewzhun config propose).` };
+  if (!exists) {
+    // A new install's first config names who may approve, the way setup --init writes it (0.2.3 A2.c): without
+    // an approver nobody could approve anything, and setup --init would then refuse because a config exists.
+    if (sub !== 'create') throw refuse(`no Fewzhun config here yet, so there is no spoke ${name} to change: spoke create ${name} --folders <folder> --init --approvals '<json>'`);
+    if (!hasApprovals) throw refuse(`a new install's first config needs who may approve, from the person's own answers: fewzhun setup --init --approvals '<json>' (the fewzhun-setup skill asks), then spoke create ${name} --folders <folder>; or add --approvals '<json>' here`);
+    const approvals = jsonValue(flags.approvals);
+    if (!approvals || typeof approvals !== 'object' || Array.isArray(approvals)) throw refuse('--approvals must be a JSON object: { "approvers": [...], "allow_any": false, "channels": [...] }');
+    try {
+      const r = initConfig(found || localConfigFor(process.cwd()), { approvals, spokes: { [name]: spokeFields(flags) } });
+      const sp = loadConfig({ env }).spokes[name];
+      return { code: EXIT.ok, data: { file: r.file, spoke: sp, created: true }, text: `spoke ${name} created in ${r.file} with the approval settings: ${sp.policy}, folders ${sp.folders.map((x) => x || '(whole workspace)').join(', ')}` };
+    } catch (e) { throw refuse(e.message); }
+  }
   try {
     const r = setSpoke(found, name, spokeFields(flags), { create: sub === 'create' });
     return { code: EXIT.ok, data: r, text: `spoke ${name} ${sub === 'create' ? 'created' : 'changed'} in ${r.file}: ${r.spoke.policy}, folders ${r.spoke.folders.map((x) => x || '(whole workspace)').join(', ')}` };
@@ -277,7 +293,7 @@ async function cmdConfig({ pos, flags }) {
   const [sub, key, raw, ...more] = pos;
   if (!['set', 'propose'].includes(sub) || !key || raw === undefined || more.length || Object.keys(flags).some((k) => k !== 'json')) throw refuse('config set|propose <key> <value> (one key; the value as JSON or plain text; null removes it)');
   const found = findConfig({ env });
-  if (!found || !fs.existsSync(found.file)) throw setup('no Fewzhun config here yet: fewzhun setup --init, or fewzhun spoke create <name> --folders <folder> --init');
+  if (!found || !fs.existsSync(found.file)) throw setup('no Fewzhun config here yet: fewzhun setup --init --approvals \'<json>\', or fewzhun spoke create <name> --folders <folder> --init --approvals \'<json>\'');
   const value = jsonValue(raw);
   if (sub === 'set') {
     try {

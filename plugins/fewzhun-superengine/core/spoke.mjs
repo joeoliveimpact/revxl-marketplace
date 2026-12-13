@@ -5,7 +5,8 @@
 // a change to an owner-only setting (config.mjs ownerView) is refused unless owner: true. An owner-only
 // change is PROPOSED instead (proposeChange, fewzhun config propose) and applied only once a person
 // approved its exact text (applyChange: a signed config_change statement, or the local question box).
-// initConfig writes a local workspace's first config once (fewzhun setup --init) and never over a
+// initConfig writes a local workspace's first config once (fewzhun setup --init, or spoke create --init
+// --approvals) and never over a
 // file; a new local config gets its install_id there. Node 20+, standard library only.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,23 +18,24 @@ import { dataDir, workspaceSlug } from './engine.mjs';
 export const SPOKE_FIELDS = ['folders', 'policy', 'readers', 'description', 'decay', 'outputs'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
-// found = config.mjs findConfig(...) result, or { file, mode: 'local', workspace } for a new local file.
+// found = config.mjs findConfig(...) result. The file must exist: a new install's first config is written only
+// by initConfig, with who may approve (0.2.3 A2.c: a config made here had no approver, so nobody could approve).
 // fields = some of SPOKE_FIELDS. create: the spoke must not exist yet; else it must.
 // -> { file, spoke: <the checked spoke settings>, created }
 export function setSpoke(found, name, fields = {}, { create = false } = {}) {
-  if (!found?.file) throw new Error(`no Fewzhun config: add ${LOCAL_REL} to the workspace (or create the first spoke with --init)`);
+  if (!found?.file) throw new Error(`no Fewzhun config: add ${LOCAL_REL} to the workspace (setup --init, or spoke create --init --approvals)`);
   if (found.readOnly) throw new Error(`${found.file} is the 0.1.0 server's config and is only read here; copy it to ${SERVER_FILE} first`);
   for (const k of Object.keys(fields)) if (!SPOKE_FIELDS.includes(k)) throw new Error(`"${k}" is not a spoke setting (use ${SPOKE_FIELDS.join(', ')})`);
   let raw = {};
   let st = null;
   try { st = fs.statSync(found.file); raw = JSON.parse(fs.readFileSync(found.file, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {
-    if (e.code !== 'ENOENT' || found.mode !== 'local') throw new Error(`${found.file}: ${e.code === 'ENOENT' ? 'does not exist' : `cannot be read as JSON (${e.message})`}`);
+    throw new Error(`${found.file}: ${e.code === 'ENOENT' ? 'does not exist (a new install starts with setup --init --approvals, or spoke create --init --approvals)' : `cannot be read as JSON (${e.message})`}`);
   }
   if (!isObj(raw)) throw new Error(`${found.file}: not a JSON object`);
   const spokes = isObj(raw.spokes) ? raw.spokes : {};
   if (create && Object.hasOwn(spokes, name)) throw new Error(`spoke ${name} already exists; use spoke set to change it`);
   if (!create && !Object.hasOwn(spokes, name)) throw new Error(`no spoke called "${name}" (spoke list shows them)`);
-  const next = { ...(st ? {} : { install_id: newInstallId() }), ...raw, spokes: { ...spokes, [name]: { ...(spokes[name] || {}), ...fields } } };
+  const next = { ...raw, spokes: { ...spokes, [name]: { ...(spokes[name] || {}), ...fields } } };
   const checked = checkConfig(next, { file: found.file, mode: found.mode, workspace: found.workspace, checkClaudeBin: false });
   writeConfig(found.file, next, st);
   return { file: found.file, spoke: checked.spokes[name], created: create };

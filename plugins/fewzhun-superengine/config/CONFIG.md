@@ -2,7 +2,7 @@
 
 One schema serves both modes (`core/config.mjs` checks it: a wrong value in the keys it checks stops with the key named; `label.*`, `approvals.telegram` and the harvest sources are checked by the code that uses them, when it runs). The file must be plain JSON: no comments.
 
-- **Local workspace:** `<workspace>/.claude/revxl/fewzhun.json`. `fewzhun setup --init --approvals '<json>'` (or `fewzhun spoke create <name> --folders <folder> --init`) creates it; the fewzhun-setup skill fills in the rest through `fewzhun config set` (see "Who may change what"). Only the settings under "Both modes" apply.
+- **Local workspace:** `<workspace>/.claude/revxl/fewzhun.json`. `fewzhun setup --init --approvals '<json>'` (or `fewzhun spoke create <name> --folders <folder> --init --approvals '<json>'`, which writes the same first config with that spoke; without `--approvals` it is refused, since nobody could approve anything) creates it; the fewzhun-setup skill fills in the rest through `fewzhun config set` (see "Who may change what"). Only the settings under "Both modes" apply.
 - **Server:** `/etc/fewzhun/brain.json` (owner root, group fbx, mode 0640). A server installed by 0.1.0 keeps `/etc/fewzhun-box/brain.json`, which is still read when the new file does not exist. Start from `brain.example.json`, replace every `<...>` placeholder, then run `sh cli/install.sh` (a dry run) and `sh cli/install.sh --apply`.
 
 Found in this order: env `FEWZHUN_CONFIG` (the 0.1.0 `FEWZHUN_BOX_CONFIG` still works), `.claude/revxl/fewzhun.json` walking up from the current folder, `/etc/fewzhun/brain.json`, `/etc/fewzhun-box/brain.json`. The shapes the files and logs use are in `references/shared-format.md`.
