@@ -414,11 +414,39 @@ export function spokeStep(on, n, action, i) {
 }
 
 // Whether a drawn node shows its name. 'none': no names at all. 'hover': the pointed-at node, the search hits, the
-// walk's notes, the path's notes and the open note. 'all': those and every note (a graph idea only when lit or
-// pointed at). f = { hit, walk, path, sel }; isNote: a note, not a graph idea; hover: the pointer is on it.
-export function labelShown(mode, isNote, f, hover) {
+// walk's notes, the path's notes and the open note, at every zoom. 'all': those, and every note once zoomed in close
+// (near: zoomLabels(...).notes; a graph idea only when lit or pointed at). f = { hit, walk, path, sel }; isNote: a
+// note, not a graph idea; hover: the pointer is on it.
+export function labelShown(mode, isNote, f, hover, near) {
   if (mode === 'none') return false;
-  return !!(hover || f.hit || f.walk || f.path || f.sel || (mode === 'all' && isNote));
+  return !!(hover || f.hit || f.walk || f.path || f.sel || (mode === 'all' && isNote && near));
+}
+
+// What text the map shows at this zoom (level of detail), in 3D and 2D alike. zoom: how much closer the view is than
+// the whole graph fitted on screen (1 = fitted, 2 = twice as close: the 3D camera's distance to its target, the 2D
+// map's width). Only Labels All follows the zoom; Hover and None add nothing by zooming (labelShown keeps the
+// pointed-at, hit, walk, path and open notes' names under Hover and All). All: zoomed out, each spoke's name at its
+// centre; from ZOOM.groups, the names of the ZOOM.top largest groups on screen (topGroups) fade in (opacity from 0.25
+// to 1 over the next ZOOM.fade of zoom); from ZOOM.notes, the names of the notes on screen, decluttered, instead.
+// Thresholds from the repro page's real camera (C:/fzwg/view/all-spokes.html, 12.12.26: 3 spokes, 1,619 notes,
+// 5,849 nodes, 1,212 groups; fitted at distance 7,207, fov 50, 1024x768): every group is on screen up to zoom 1.5,
+// about 1,060 at 2; 480 notes on screen at 6, 400 at 8 (their names, decluttered, still fill the map), 310 at 12;
+// clicking a note flies to distance 150 (zoom 48). Checked in the Browser pane at zoom 1, 3 and 8 (3D)
+// and 1, 2 and 11 (2D).
+// -> { spokes: bool, groups: 0..1 (the group names' opacity; 0 = none), notes: bool }
+export const ZOOM = { groups: 1.5, notes: 10, fade: 0.5, top: 20 };
+export function zoomLabels(mode, zoom) {
+  const z = Number(zoom) > 0 ? Number(zoom) : 1;
+  if (mode !== 'all') return { spokes: false, groups: 0, notes: false };
+  if (z >= ZOOM.notes) return { spokes: false, groups: 0, notes: true };
+  if (z < ZOOM.groups) return { spokes: true, groups: 0, notes: false };
+  return { spokes: false, groups: Math.min(1, 0.25 + (0.75 * (z - ZOOM.groups)) / (ZOOM.groups * ZOOM.fade)), notes: false };
+}
+
+// The groups whose names show in the middle band: the n with the most shown notes among those on screen (ties: by
+// key). groups: [{ key, notes (shown notes in it), on (its name's anchor is on screen) }]. -> Set of keys
+export function topGroups(groups, n = 20) {
+  return new Set(groups.filter((g) => g.on && g.notes > 0).sort((a, b) => b.notes - a.notes || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).slice(0, n).map((g) => g.key));
 }
 
 // Whether holding Space turns on the hand tool (a drag moves the view): not while the focus is on a control, where
@@ -455,10 +483,10 @@ export function from3d(ev) {
 export function logicScript() {
   return ['"use strict";', 'var FZ = (() => {',
     `const STOP = new Set(${JSON.stringify([...STOP])});`, String(tokens), `const sameStem = ${sameStem};`, String(sharesStem),
-    `const MAX_LINKS = ${MAX_LINKS}; const CAP = ${CAP}; const SATURATION = ${SATURATION};`, `const norm = ${norm};`, `const cmp = ${cmp};`,
+    `const MAX_LINKS = ${MAX_LINKS}; const CAP = ${CAP}; const SATURATION = ${SATURATION};`, `const norm = ${norm};`, `const cmp = ${cmp};`, `const ZOOM = ${JSON.stringify(ZOOM)};`,
     String(walk), String(pageSearch), String(bridges), String(buildGraph), String(findPath), String(walkVia), String(historyStep),
-    String(cutBody), String(resolveLink), String(mdHtml), String(filtersHiding), String(filterCount), String(viewPrefs), String(spokeSel), String(spokeStep), String(labelShown), String(spacePans), String(clampBox), String(fallbackOnce), String(from3d),
-    'return { tokens, sharesStem, walk, pageSearch, bridges, buildGraph, findPath, walkVia, historyStep, cutBody, resolveLink, mdHtml, filtersHiding, filterCount, viewPrefs, spokeSel, spokeStep, labelShown, spacePans, clampBox, fallbackOnce, from3d };', '})();'].join('\n').replace(/\r\n/g, '\n');
+    String(cutBody), String(resolveLink), String(mdHtml), String(filtersHiding), String(filterCount), String(viewPrefs), String(spokeSel), String(spokeStep), String(labelShown), String(zoomLabels), String(topGroups), String(spacePans), String(clampBox), String(fallbackOnce), String(from3d),
+    'return { tokens, sharesStem, walk, pageSearch, bridges, buildGraph, findPath, walkVia, historyStep, cutBody, resolveLink, mdHtml, filtersHiding, filterCount, viewPrefs, spokeSel, spokeStep, labelShown, ZOOM, zoomLabels, topGroups, spacePans, clampBox, fallbackOnce, from3d };', '})();'].join('\n').replace(/\r\n/g, '\n');
 }
 
 const read = (f) => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'); // the same bytes from a Windows or a Unix checkout

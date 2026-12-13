@@ -6,7 +6,8 @@
 // most important label wins and any label that would overlap it is hidden (declutter). Motion (orbit, particles,
 // flowing path lines) is on unless the system asks for less.
 // The controls are one set in colored sections; the layout (Deck, Rails or Dock, page.html's CSS) only places them.
-// Labels: All, Hover or None (FZ.labelShown). Hold Space and drag: the hand tool (FZ.spacePans).
+// Labels: All, Hover or None (FZ.labelShown); under All the text follows the zoom (FZ.zoomLabels: spoke names, then
+// the largest groups' names, then note names on screen). Hold Space and drag: the hand tool (FZ.spacePans).
 // Spokes (a page of two or more): the spokes turned on (st.on) hide the others like a filter (FZ.filtersHiding),
 // so the galaxy, search, path, labels, filter counts and key follow them; a bridge (FZ.bridges) joins one idea
 // in two spokes and shows only while both are on.
@@ -35,6 +36,9 @@
   for (const x of N) (CM[x.comm] ||= { key: x.comm, m: [] }).m.push(x);
   const COMMS = Object.values(CM).sort((a, b) => b.m.length - a.m.length || (a.key < b.key ? -1 : 1));
   COMMS.forEach((c, i) => { c.i = i; c.name = c.key.endsWith(':none') ? 'Not in the graph yet' : short([...c.m].sort((a, b) => DEG[b.id] - DEG[a.id])[0].label, 28); });
+  // The order the groups get their places on the map: by spoke, so each spoke's groups sit side by side and its name
+  // can sit at its centre (zoomed out under Labels All).
+  const PLACE = [...COMMS].sort((a, b) => a.m[0].spoke - b.m[0].spoke || a.i - b.i);
 
   // WebGL needs real colours: one set per theme. Twelve group hues, reused in order.
   const PAL = {
@@ -115,6 +119,8 @@
       const r = rs[i];
       if (!r.width) return;
       const o = it.el.fzShift || [0, 0]; // the move on it now
+      // A name whose own place is off the map stays hidden and takes no room: only names on screen count.
+      if (r.right - o[0] <= area.left || r.left - o[0] >= area.right || r.bottom - o[1] <= area.top || r.top - o[1] >= area.bottom) { it.el.style.visibility = 'hidden'; return; }
       const d = FZ.clampBox({ left: r.left - o[0], right: r.right - o[0], top: r.top - o[1], bottom: r.bottom - o[1] }, area);
       if (d[0] !== o[0] || d[1] !== o[1]) { it.el.fzShift = d; if (it.move) it.move(d[0], d[1]); else it.el.style.translate = d[0] || d[1] ? `${d[0]}px ${d[1]}px` : ''; }
       const q = { left: r.left - o[0] + d[0], right: r.right - o[0] + d[0], top: r.top - o[1] + d[1], bottom: r.bottom - o[1] + d[1] };
@@ -237,6 +243,8 @@
   function view3d(el) {
     const { THREE, ForceGraph3D, UnrealBloomPass, CSS2DRenderer, CSS2DObject } = L;
     let needFit = true; let playT = 0;
+    // fitD: the camera's distance when the whole map (what is on) last fitted; zoom = fitD / the distance now.
+    let fitD = 0; let lod = FZ.zoomLabels(st.labels, 1);
     const shown = new Set();
     const tex = (draw) => { const c = document.createElement('canvas'); c.width = c.height = 128; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
     const TEX = {
@@ -260,7 +268,7 @@
     FG.d3Force('link').distance((l) => (same(l) ? 38 : 90)).strength((l) => (same(l) ? 0.6 * l.c : 0.05));
     // Each group pulls toward its own point on a sphere (golden-angle spread), so groups read as galaxies.
     const R = 40 + 7 * Math.sqrt(N.length) + 12 * Math.sqrt(COMMS.length); const CEN = {};
-    COMMS.forEach((c, i) => { const n = COMMS.length; const y = n === 1 ? 0 : 1 - (2 * i) / (n - 1); const r = Math.sqrt(1 - y * y); CEN[c.key] = [R * r * Math.cos(i * 2.39996), R * y, R * r * Math.sin(i * 2.39996)]; });
+    PLACE.forEach((c, i) => { const n = PLACE.length; const y = n === 1 ? 0 : 1 - (2 * i) / (n - 1); const r = Math.sqrt(1 - y * y); CEN[c.key] = [R * r * Math.cos(i * 2.39996), R * y, R * r * Math.sin(i * 2.39996)]; });
     FG.d3Force('cluster', (alpha) => { const k = 0.07 * alpha; for (const n of N) { const c = CEN[n.comm]; n.vx += (c[0] - n.x) * k; n.vy += (c[1] - n.y) * k; if (!st.flat) n.vz += (c[2] - (n.z || 0)) * k; } });
     FG.graphData({ nodes: N, links });
     const ctrl = FG.controls(); ctrl.enableDamping = true;
@@ -274,16 +282,38 @@
     const stars = new THREE.Points(sg, new THREE.PointsMaterial({ size: 2, transparent: true, opacity: 0.55, depthWrite: false }));
     FG.scene().add(stars);
     const CL = {};
-    for (const c of COMMS) { const div = document.createElement('div'); div.className = 'clab'; div.textContent = c.name; const lab = new CSS2DObject(div); FG.scene().add(lab); CL[c.key] = { div, lab }; }
+    const label = (text, cls) => { const div = document.createElement('div'); div.className = cls; div.textContent = text; const lab = new CSS2DObject(div); lab.visible = false; FG.scene().add(lab); return { div, lab, has: false }; };
+    for (const c of COMMS) CL[c.key] = label(c.name, 'clab');
+    const SPL = SPN.map((s) => label(s, 'clab spk')); // each spoke's name, at its centre
+    // Where each group's and spoke's name goes (has: it has a node that shows), and each group's shown note count.
     function updateClusters() {
       for (const c of COMMS) {
         const o = CL[c.key]; const m = c.m.filter((n) => V.has(n.id) && n.x !== undefined);
-        o.lab.visible = m.length > 0;
+        o.has = m.length > 0; c.nv = m.filter((n) => n.kind === 'note').length;
         if (!m.length) continue;
         const cx = m.reduce((t, n) => t + n.x, 0) / m.length; const cy = m.reduce((t, n) => t + n.y, 0) / m.length; const cz = m.reduce((t, n) => t + (n.z || 0), 0) / m.length;
         const r = Math.max(...m.map((n) => Math.hypot(n.x - cx, n.y - cy))) + 16;
         o.lab.position.set(cx, cy + r + 4, cz);
       }
+      SPL.forEach((o, i) => {
+        const m = N.filter((n) => n.spoke === i && V.has(n.id) && n.x !== undefined); o.has = m.length > 0;
+        if (m.length) o.lab.position.set(...['x', 'y', 'z'].map((k) => m.reduce((t, n) => t + (n[k] || 0), 0) / m.length));
+      });
+    }
+    // Each frame: the zoom's text (FZ.zoomLabels). Note names change band only when the zoom crosses a threshold; spoke
+    // names zoomed out; in between the largest groups on screen (FZ.topGroups), faded in by the zoom.
+    const PV = new THREE.Vector3();
+    const onScreen = (p) => { PV.copy(p).project(FG.camera()); return PV.z < 1 && Math.abs(PV.x) <= 1 && Math.abs(PV.y) <= 1; };
+    const zoomNow = () => { const d = FG.camera().position.distanceTo(ctrl.target); return fitD && d ? fitD / d : 1; };
+    function frameLabels() {
+      const z = FZ.zoomLabels(st.labels, zoomNow());
+      const band = z.notes !== lod.notes; lod = z;
+      if (band) N.forEach(styleNode);
+      const items = [...shown].map((n) => ({ el: n.__v.div, p: prio(n) }));
+      for (const o of SPL) { o.lab.visible = lod.spokes && o.has; if (o.lab.visible) items.push({ el: o.div, p: 6 }); }
+      const top = lod.groups ? FZ.topGroups(COMMS.map((c) => ({ key: c.key, notes: c.nv || 0, on: CL[c.key].has && onScreen(CL[c.key].lab.position) })), FZ.ZOOM.top) : new Set();
+      for (const c of COMMS) { const o = CL[c.key]; o.lab.visible = top.has(c.key); if (o.lab.visible) { o.div.style.opacity = lod.groups; items.push({ el: o.div, p: 5 }); } }
+      declutter(items, el);
     }
     function build(n) {
       const p = pal(); const r = rad(n); const g = new THREE.Group(); const stt = n.kind === 'note' ? note(n).status : 'idea';
@@ -305,7 +335,7 @@
       const rc = f.hit ? p.hit : f.walk ? p.walk : f.path || f.sel ? p.ink : null;
       v.ring.visible = !!rc;
       if (rc) { v.ring.material.color.set(rc); v.ring.material.map = f.hit || f.path ? TEX.ring : TEX.dash; v.ring.material.opacity = f.sel && !f.hit && !f.path && !f.walk ? 0.6 : 1; }
-      const show = V.has(n.id) && FZ.labelShown(st.labels, n.kind === 'note', f, hv);
+      const show = V.has(n.id) && FZ.labelShown(st.labels, n.kind === 'note', f, hv, lod.notes);
       v.lbl.visible = show;
       if (show) shown.add(n); else shown.delete(n);
       v.lbl.position.y = f.hit || f.sel ? v.r + 6 : -(v.r + 6) * (hv ? 1.4 : 1);
@@ -316,7 +346,7 @@
     const setOff = () => FG.camera().setViewOffset(el.clientWidth || 1, el.clientHeight || 1, off[0], off[1], el.clientWidth || 1, el.clientHeight || 1);
     const relayout = () => { const I = insets(); offT = [(I.r - I.l) / 2, (I.b - I.t) / 2]; };
     const ease = () => { if (Math.abs(offT[0] - off[0]) + Math.abs(offT[1] - off[1]) < 0.5) return; off = off.map((v, i) => (reduce ? offT[i] : v + (offT[i] - v) * 0.14)); setOff(); };
-    const loop = () => { requestAnimationFrame(loop); ease(); if (!document.hidden) declutter([...[...shown].map((n) => ({ el: n.__v.div, p: prio(n) })), ...Object.values(CL).filter((o) => o.lab.visible).map((o) => ({ el: o.div, p: 5 }))], el); };
+    const loop = () => { requestAnimationFrame(loop); ease(); if (!document.hidden) frameLabels(); };
     requestAnimationFrame(loop);
     const BASE_PARTICLES = links.length <= 500; // ponytail: a big graph moves only its lit links; per-link LOD if needed
     function paint() {
@@ -327,6 +357,7 @@
         .linkDirectionalParticles((l) => { if (!st.motion) return 0; const s2 = linkState(l); return s2 === 'path' ? 6 : s2 === 'walk' ? 4 : s2 === 'hl' || s2 === 'sel' ? 3 : s2 === 'br' ? 2 : BASE_PARTICLES ? (s2 === 'dim' ? 1 : 2) : 0; })
         .linkDirectionalParticleWidth((l) => { const s2 = linkState(l); return s2 === 'path' ? 2.6 : s2 === 'dim' ? 0.9 : 1.7; })
         .linkDirectionalParticleColor((l) => { const s2 = linkState(l); return s2 === 'path' ? p.ink : s2 === 'walk' ? p.walk : s2 === 'br' ? p.br : colOf(by[sid(l)]); });
+      lod = FZ.zoomLabels(st.labels, zoomNow());
       N.forEach(styleNode); updateClusters();
     }
     function applyTheme(refit) {
@@ -352,7 +383,9 @@
       const c = ['x', 'y', 'z'].map((k) => m.reduce((t, n) => t + (n[k] || 0), 0) / m.length); const r = Math.max(40, ...m.map((n) => Math.hypot(n.x - c[0], n.y - c[1], (n.z || 0) - c[2]))) + 24;
       const cam = FG.camera(); const W = el.clientWidth || 1; const Hh = el.clientHeight || 1; const I = insets(); const t = Math.tan((cam.fov * Math.PI) / 360);
       const hv = Math.atan(t * Math.max(0.25, (Hh - I.t - I.b) / Hh)); const hh = Math.atan(t * cam.aspect * Math.max(0.25, (W - I.l - I.r) / W));
-      aim(c, r / Math.sin(Math.min(hv, hh)), reset, ms);
+      const d = r / Math.sin(Math.min(hv, hh));
+      if (!f) fitD = d;
+      aim(c, d, reset, ms);
     }
     function flyTo(id) { const n = by[id]; if (!n || n.x === undefined) return; aim([n.x, n.y, st.flat ? 0 : n.z || 0], 150, false, 1300); }
     const ro = new ResizeObserver(() => { FG.width(el.clientWidth).height(el.clientHeight); relayout(); off = [...offT]; setOff(); });
@@ -377,8 +410,10 @@
     let playT = 0;
     // layout: d3-force-3d in 2 dimensions (from the vendored bundle), each group pulled to its own point
     const sim = N.map((x) => ({ id: x.id, comm: x.comm }));
+    // Each group's point: in spoke order round the circle (so each spoke is one wedge, its name at its centre), at a
+    // golden-ratio spread of distances from the middle.
     const R2 = 40 + 10 * Math.sqrt(N.length); const C2 = {};
-    COMMS.forEach((c, i) => { const r = COMMS.length === 1 ? 0 : R2 * Math.sqrt((i + 0.5) / COMMS.length) * 1.6; C2[c.key] = [r * Math.cos(i * 2.39996), r * Math.sin(i * 2.39996)]; });
+    PLACE.forEach((c, i) => { const n = PLACE.length; const r = n === 1 ? 0 : R2 * Math.sqrt(0.1 + 0.9 * ((i * 0.618034) % 1)) * 1.6; const a = (2 * Math.PI * (i + 0.5)) / n; C2[c.key] = [r * Math.cos(a), r * Math.sin(a)]; });
     if (L && L.forceSimulation) {
       const lk = links.map((l) => ({ source: sid(l), target: tid(l), c: l.c }));
       const sm = L.forceSimulation(sim, 2)
@@ -432,7 +467,8 @@
       const step = (t) => { const u = Math.min(1, (t - t0) / ms); const e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2; vb = Object.fromEntries(Object.keys(from).map((k) => [k, from[k] + (to[k] - from[k]) * e])); setVb(); if (u < 1) anim = requestAnimationFrame(step); };
       anim = requestAnimationFrame(step);
     }
-    const fit = (f, ms) => go(fitBox(N.filter((x) => V.has(x.id) && (!f || f(x))).map((x) => x.id)), ms ?? 600);
+    let fitW = 0; // the map's width when everything on last fitted; zoom = fitW / the width now
+    const fit = (f, ms) => { const b = fitBox(N.filter((x) => V.has(x.id) && (!f || f(x))).map((x) => x.id)); if (!f && b) fitW = b.w; go(b, ms ?? 600); };
     function flyTo(id) {
       const n = P2[id]; if (!n) return;
       const W = svg.clientWidth || 1; const Hh = svg.clientHeight || 1; const k = Math.min(scale(), 260 / Math.min(W, Hh)); const I = insets();
@@ -441,9 +477,11 @@
     function labels() {
       const k = scale(); gT.replaceChildren(); gT.style.fontSize = `${12.5 * k}px`; gT.style.strokeWidth = `${3 * k}px`;
       const items = [];
+      const lod = FZ.zoomLabels(st.labels, fitW ? fitW / vb.w : 1);
+      const inView = (x, y) => x >= vb.x && x <= vb.x + vb.w && y >= vb.y && y <= vb.y + vb.h; // only names on screen are made
       for (const x of N) {
         const f = flags(x.id); const on = f.hit || f.walk || f.path || f.sel; const hv = st.hover === x.id;
-        if (!V.has(x.id) || !FZ.labelShown(st.labels, x.kind === 'note', f, hv)) continue;
+        if (!V.has(x.id) || !FZ.labelShown(st.labels, x.kind === 'note', f, hv, lod.notes) || !inView(P2[x.id].x, P2[x.id].y)) continue;
         const n = P2[x.id]; const r = rad(x) * (hv ? 1.5 : 1);
         const lb = make('g', {}, gT); // the name and its pill move together
         const t = make('text', { x: n.x, y: f.hit || f.sel ? n.y - r - 6 * k : n.y + r + 14 * k, 'text-anchor': 'middle', class: f.hit ? 'hit' : hv ? 'hov' : on ? '' : 'pl' }, lb);
@@ -451,11 +489,31 @@
         if (hv && !f.hit) { const b = t.getBBox(); const pill = make('rect', { x: b.x - 7 * k, y: b.y - 3 * k, width: b.width + 14 * k, height: b.height + 6 * k, rx: (b.height + 6 * k) / 2, class: 'pill' }); pill.style.stroke = colOf(x); lb.insertBefore(pill, t); }
         items.push({ el: lb, p: prio(x), move: (dx, dy) => lb.setAttribute('transform', `translate(${dx * k} ${dy * k})`) });
       }
-      for (const c of COMMS) {
-        const m = c.m.filter((x) => V.has(x.id)); if (!m.length) continue;
-        const cx = m.reduce((t, x) => t + P2[x.id].x, 0) / m.length; const top = Math.min(...m.map((x) => P2[x.id].y));
-        const t = make('text', { x: cx, y: top - 12 * k, 'text-anchor': 'middle', class: 'clab2', fill: pal().cl[c.i % 12] }, gT);
-        t.style.fill = pal().cl[c.i % 12]; t.textContent = c.name; items.push({ el: t, p: 5, move: (dx, dy) => t.setAttribute('transform', `translate(${dx * k} ${dy * k})`) });
+      // The zoom's text (FZ.zoomLabels): each spoke's name at its centre zoomed out, the largest groups on screen
+      // (FZ.topGroups) faded in between.
+      const put = (x, y, cls, fill, text, p, op) => {
+        const t = make('text', { x, y, 'text-anchor': 'middle', class: cls }, gT);
+        if (fill) t.style.fill = fill;
+        if (op < 1) t.style.opacity = op;
+        t.textContent = text;
+        items.push({ el: t, p, move: (dx, dy) => t.setAttribute('transform', `translate(${dx * k} ${dy * k})`) });
+        return t;
+      };
+      if (lod.spokes) {
+        SPN.forEach((s, i) => {
+          const m = N.filter((x) => x.spoke === i && V.has(x.id)); if (!m.length) return;
+          put(m.reduce((t, x) => t + P2[x.id].x, 0) / m.length, m.reduce((t, x) => t + P2[x.id].y, 0) / m.length, 'spk2', null, s, 6, 1).style.fontSize = `${20 * k}px`;
+        });
+      }
+      if (lod.groups) {
+        const at = [];
+        for (const c of COMMS) {
+          const m = c.m.filter((x) => V.has(x.id)); if (!m.length) continue;
+          const cx = m.reduce((t, x) => t + P2[x.id].x, 0) / m.length; const top = Math.min(...m.map((x) => P2[x.id].y));
+          at.push({ c, cx, top, key: c.key, notes: m.filter((x) => x.kind === 'note').length, on: inView(cx, top) });
+        }
+        const keep = FZ.topGroups(at, FZ.ZOOM.top);
+        for (const a of at) if (keep.has(a.key)) put(a.cx, a.top - 12 * k, 'clab2', pal().cl[a.c.i % 12], a.c.name, 5, lod.groups);
       }
       declutter(items, svg);
     }
