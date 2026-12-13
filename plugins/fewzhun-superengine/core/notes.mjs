@@ -251,6 +251,8 @@ export const inFolders = (rel, folders) => folders.some((f) => { const k = folde
 export const PRIVATE_REMOVED = '[private part removed]';
 export const stripPrivate = (text) => String(text).replace(/<private>[\s\S]*?(<\/private>|$)/gi, PRIVATE_REMOVED);
 export const isPrivatePath = (rel) => String(rel).replace(/\\/g, '/').split('/').slice(0, -1).some((s) => s.toLowerCase() === 'private');
+// Frontmatter pii / private / sensitive: true. The import skips such a note; the mirror and search hide it.
+export const isPrivateNote = (fm) => [fm.pii, fm.private, fm.sensitive].some((v) => v === true || v === 'true');
 
 // The synced folder a path sits in (OneDrive, Dropbox, iCloud, Google Drive, Box), else null.
 const toPosix = (p) => String(p).replace(/\\/g, '/');

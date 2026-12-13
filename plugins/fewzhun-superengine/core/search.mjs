@@ -19,10 +19,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { inFolders, isPrivatePath, isVisible, normalize, notANote, noteDate, parseNote, recency, stripPrivate } from './notes.mjs';
+import { inFolders, isPrivateNote, isPrivatePath, isVisible, normalize, notANote, noteDate, parseNote, recency, stripPrivate } from './notes.mjs';
 import { engineSearch, workDir } from './engine.mjs';
 import { TERM_ID_RX } from './terms.mjs';
 import { graphFile, readGraph, walk } from './walk.mjs';
+import { decisionIndex } from './approvals.mjs';
 
 export const MAX_LIMIT = 20;
 export const MAX_QUERY = 500;
@@ -127,10 +128,15 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     try { if (!fs.statSync(real).isFile()) return null; raw = fs.readFileSync(real, 'utf8'); } catch { return null; }
     const text = stripPrivate(raw);
     const note = parseNote(text);
-    if (!isVisible(note.fm, sp.policy)) return null;
+    // pii / private / sensitive in frontmatter: the flags the import skips, hidden here too.
+    if (!isVisible(note.fm, sp.policy) || isPrivateNote(note.fm)) return null;
     const fm = note.fm;
     const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
     if (sp.policy === 'curated' && retired.size && retired.has(`${str(fm.id)}\0${crypto.createHash('sha256').update(normalize(raw)).digest('hex')}`)) return null;
+    // A vouched import (vouched_by, written by the importer) counts once a person approves the vouch: some
+    // version of the note has an approval in force. Rejected or still waiting: hidden.
+    // ponytail: builds the decision index per vouched hit; cache it per search if vouched hits get common.
+    if (str(fm.vouched_by) && ![...decisionIndex(cfg, { env }).values()].some((d) => d.id === str(fm.id) && d.decision === 'approve')) return null;
     return { rel: r, text, fm, id: str(fm.id) || path.posix.basename(r).replace(/\.md$/i, ''), title: str(fm.title), type: str(fm.type), status: str(fm.status) };
   }
 

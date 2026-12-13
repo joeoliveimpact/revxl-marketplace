@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, syncedFolder } from './notes.mjs';
+import { isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, syncedFolder } from './notes.mjs';
 import { slug } from './ids.mjs';
 
 export const ENGINE_PKG = 'obsidian-hybrid-search';
@@ -131,7 +131,8 @@ export function engineSearch(cfg, spoke, query, { mode = 'hybrid', limit = 24, t
 // ---------- the mirror ----------
 // The spoke's notes that its show rule lets through, as LF text without a BOM (the server sync's
 // copies). Content compare, so no edit is missed; the engine's database files are never touched.
-// Never in the mirror: notes under a private/ folder, <private> text, and cloud-only files (never opened).
+// Never in the mirror: notes under a private/ folder or marked pii/private/sensitive (the flags the
+// import skips), <private> text, and cloud-only files (never opened).
 export function syncMirror(cfg, spoke, opts = {}) {
   const dir = mirrorDir(cfg, spoke, opts);
   const sp = cfg.spokes[spoke];
@@ -142,7 +143,9 @@ export function syncMirror(cfg, spoke, opts = {}) {
     if (isPrivatePath(rel)) { priv++; continue; }
     let text;
     try { text = stripPrivate(normalize(fs.readFileSync(path.join(cfg.vault, rel), 'utf8'))); } catch { continue; } // vanished mid-sync
-    if (isVisible(parseNote(text).fm, sp.policy)) want.set(rel, text);
+    const { fm } = parseNote(text);
+    if (isPrivateNote(fm)) { priv++; continue; }
+    if (isVisible(fm, sp.policy)) want.set(rel, text);
   }
   let copied = 0; let removed = 0;
   for (const [rel, text] of want) {

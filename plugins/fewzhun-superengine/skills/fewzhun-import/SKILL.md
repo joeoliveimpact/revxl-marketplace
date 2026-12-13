@@ -52,7 +52,7 @@ Vouched notes count only once a person approves the one list of them, like a not
 Read the last lines: `dry run: A adopted, C created from registries, U unchanged, S skipped; Q queued for approval, V vouched; H with scan hits, B would be blocked at promote`. Tell the owner, per kind:
 - **adopt**: an existing note gets an id and an explicit status (a curated note becomes a draft that waits for approval, unless vouched; a log note becomes active). An id it already had is kept; a bad one moves to `aliases`.
 - **create**: one rule note per entry of the JSON rule file, every field kept, so the file can be rebuilt from the notes.
-- **skip**: why (cloud-only file not on this computer, private folder, generated file, an id already used).
+- **skip**: why (cloud-only file not on this computer, private folder, generated file, an id already used, workspace plumbing such as CLAUDE.md, a session log, an archive, an older copy, build output).
 - **SCAN**: something that looks like a command, an unknown link or a secret. **would block at promote**: what must be fixed before it can count. Offer to fix the note text first.
 - `lossy`: a field value that will not read back exactly (a bare number or null); name it.
 

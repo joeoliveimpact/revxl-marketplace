@@ -5,8 +5,8 @@
 // Exit codes: 0 ok; 1 something was blocked (a gate, a refusal by a person's rules, or a command that
 // would spend money and needs --yes); 2 the input was refused (bad arguments or input); 3 needs setup
 // (no config, no search engine, a broken vocabulary file). --json prints the result as JSON.
-// Nothing here spends model tokens except `label run`, `draft --material` and `graph build`, and each
-// prints the estimate first and runs only with --yes.
+// Nothing here spends model tokens except `label run`, `draft --material`, `graph build` and `import`'s
+// sorter (unclear files only), and each prints the estimate first and runs only with --yes.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -70,6 +70,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   rules [--dry-run]             (a generated file changed by hand is rewritten to the rules in force, keeping a backup)
   loop                          (server timer: pull signed decisions, promote, rules, reindex; alerts on failure)
   import <folder|registry.json>... --spoke <name> --policy curated|log [--vouched <file> --vouched-by <name>] [--key rule_id] [--repo <clone>] [--one-by-one] [--apply]
+        [--in <file|out|needs>,...] [--out <file|in|needs>,...] [--yes]   (flip files or a whole group; --yes: the sorter reads the unclear files)
   import --undo <snapshot> [--force]
   label inventory --spoke s | run --spoke s [--yes] [--max-batches n] [--budget usd] | terms --spoke s [--apply] | candidates --spoke s | apply --spoke s | apply --batch <file> --apply | undo <snapshot> [--force]
         | canon <canon.json> [--merges <file>] [--definitions <file>] [--apply]   (a v1 canon as term cards)
@@ -541,14 +542,18 @@ async function cmdImport({ pos, flags }) {
     try { const r = undoImport(flags.undo, { force: !!flags.force, roots: [c.vault, c.harvest?.promote?.repo].filter(Boolean) }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
   }
   const cfg = cfgOrSetup();
-  const r = await importBrain(cfg, { paths: pos, spoke: flags.spoke, policy: flags.policy, vouched: flags.vouched, vouchedBy: flags['vouched-by'], key: flags.key || 'rule_id', repo: flags.repo, apply: !!flags.apply, terms: termsOf(cfg), build: !flags['one-by-one'], ...opts });
+  const r = await importBrain(cfg, { paths: pos, spoke: flags.spoke, policy: flags.policy, vouched: flags.vouched, vouchedBy: flags['vouched-by'], key: flags.key || 'rule_id', repo: flags.repo, apply: !!flags.apply, terms: termsOf(cfg), build: !flags['one-by-one'],
+    sort: !!flags.yes, flipIn: flags.in || [], flipOut: flags.out || [], ...opts });
   if (r.refused && !r.report) throw refuse(r.refused);
-  const lines = r.report.map((x) => (x.action === 'skip' ? `skip: ${x.path}: ${x.reason}`
+  const ACT = { skip: 'skip', distill: 'distill', needs: 'needs your call' };
+  const lines = r.report.map((x) => (ACT[x.action] ? `${ACT[x.action]}: ${x.path}: ${x.reason}`
     : `${x.action}: ${x.path}${x.file ? ` -> ${x.file}` : ''} | id ${x.id} (${x.id_kept ? 'kept' : 'new'}) | type ${x.type} (${x.type_from}) | status ${x.status_before ?? 'none'} -> ${x.status} (${x.approval})`
       + `${Object.keys(x.mapped || {}).length ? ` | mapped ${Object.entries(x.mapped).map(([k, v]) => `${k}: ${v}`).join(', ')}` : ''}${x.tag_candidates?.length ? ` | tag candidates ${x.tag_candidates.join(', ')}` : ''}`
       + `${x.lossy?.length ? ` | lossy: ${x.lossy.join(', ')}` : ''}${x.scan?.length ? ` | SCAN: ${x.scan.join('; ')}` : ''}${x.would_block_at_promote?.length ? ` | would block at promote: ${x.would_block_at_promote.join('; ')}` : ''}${x.asked ? ` | asked one by one: ${x.asked}` : ''}`));
   const c = r.counts;
   lines.push(`${r.mode}: ${c.adopt} adopted, ${c.create} created from registries, ${c.unchanged} unchanged, ${c.skipped} skipped; ${c.queued} queued for approval, ${c.vouched} vouched; ${c.scan_hits} with scan hits, ${c.would_block} would be blocked at promote${flags['one-by-one'] ? '' : `; ${c.build} on one build approval`}`);
+  lines.push(`groups: In ${c.in}, Out (by rule) ${c.out} (${c.distill} to distill with draft --material), Needs your call ${c.needs}; flip before approving: --in <file|out|needs>,... takes them in, --out <file|in|needs>,... leaves them out`);
+  if (r.sort_estimate) lines.push(`the sorter (${r.sort_estimate.model}) can read the ${r.sort_estimate.files} unclear file(s) for about $${r.sort_estimate.usd}: run again with --yes`);
   for (const o of r.suggested_outputs || []) lines.push(`to rebuild the registry from the notes, add to spoke ${flags.spoke}'s outputs: ${JSON.stringify(o)}`);
   if (r.snapshot) lines.push(`undo: node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs')}" import --undo "${r.snapshot}"`);
   if (r.mode === 'dry run') lines.push('Nothing was changed. Run again with --apply.');

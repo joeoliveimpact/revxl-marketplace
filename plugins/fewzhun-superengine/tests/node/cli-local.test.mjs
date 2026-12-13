@@ -199,6 +199,10 @@ test('cli local: import (dry run, apply, undo), engine install (reused) + reinde
   assert.match(r.out, /^adopt: 10-Rules\/old\/a\.md \| id old-rule \(new\) \| type rule \(folder\) \| status none -> draft \(queue\)/m);
   assert.match(r.out, /Nothing was changed\. Run again with --apply\./);
   assert.equal(read('10-Rules/old/a.md'), '---\ntitle: Old rule\n---\nAlways log the mileage.\n');
+  assert.match(r.out, /^groups: In 1, Out \(by rule\) 0 \(0 to distill with draft --material\), Needs your call 0; flip before approving: /m);
+  r = await fz(['import', '10-Rules/old', '--spoke', 'rules', '--policy', 'curated', '--out', '10-Rules/old/a.md']);
+  assert.match(r.out, /^skip: 10-Rules\/old\/a\.md: left out by the owner \(was: a knowledge note\)$/m, 'one file flipped out');
+  assert.match(r.out, /^groups: In 0, Out \(by rule\) 1 /m);
   assert.equal((await fz(['import', '10-Rules/old', '--spoke', 'rules', '--policy', 'log'])).code, 2);
   r = await fz(['import', '10-Rules/old', '--spoke', 'rules', '--policy', 'curated', '--apply', '--json']);
   assert.equal(r.code, 0, r.out);
