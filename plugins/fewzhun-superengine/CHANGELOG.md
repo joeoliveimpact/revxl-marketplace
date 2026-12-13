@@ -293,6 +293,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   from, are planned for 0.2.4.
 - **The schedule offer for the local harvest stays hidden** until a probe shows a Claude scheduled task runs the
   command line without a permission box.
+- **An import build card can count its sample wrong** ("Sample (4 of 3)"); the notes, the approval and what is
+  promoted are right. The fix changes the card's bytes, so it waits for 0.2.4 with the signed-card test and the
+  n8n signer re-pinned together (Joe 12.13).
 
 ## 0.2.2 - 2026-12-08
 
