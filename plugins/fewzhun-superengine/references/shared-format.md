@@ -28,6 +28,7 @@ Frontmatter, one `key: value` per line. A value that could be misread is JSON-qu
 | `related` | `[[links]]` (a label batch adds them; import maps a v1 `wiki_articles` here) |
 | `original_type` | the type a note had before import mapped it |
 | `enforce` | import reads `enforce: false` as "needs an approval" |
+| `vouched_by` | written by the importer on vouched notes only: the vouching person's name. Search hides the note until some version of its id has an approval in force |
 | `topic` | import reads it as a tag when it names a term, else as a tag candidate; in a content spoke it is the id source (see `build-and-content.md`) |
 | a rule key (e.g. `rule_id`) and any registry fields | kept as written; the json rules output rebuilds the registry from them |
 
@@ -48,6 +49,8 @@ A spoke's `policy` is set in config. With none, a spoke whose folders are all da
 
 Never notes: `AGENTS.md` and `README.md` at any depth. `<private>...</private>` text is replaced by `[private part removed]` before anything reaches a model, the search mirror, a card or a generated rule file. Cloud-only files (OneDrive and the like) are never opened.
 
+Files an import left out: `import --apply` writes `<work folder>/import-out/<spoke>.json` = `{ v: 1, spoke, out: { "<vault path>": "<reason>" } }` (`core/engine.mjs` `outListFile`). The search mirror (`syncMirror`) and search hide those files; taking a file in with `--in` takes it off the list.
+
 Fading (one formula, `core/notes.mjs` recency): weight = 0.5 + 0.5 x max(0, 1 - age/365); undated 0.75. A note fades when its spoke has `decay: true`, or it says `sot_policy: decay`, or its spoke is a log spoke with no `decay` setting. `sot_policy: strict` and `decay: "never"` never fade.
 
 ## Ids
@@ -59,6 +62,8 @@ Lowercase letters, digits and single hyphens, at most 60 (`^[a-z0-9]+(?:-[a-z0-9
 One vocabulary per install: `{ "version": 1, "terms": [{ "id", "term", "aliases": [], "category", "definition"?, "source"? }] }` in config `terms_file`, else `<workspace>/.claude/revxl/fewzhun-terms.json` (local) or `<root>/terms.json` (server). A note's `tags` are term ids only; anything else goes to `tag_candidates`. Matching is whole-token only, and `_` and `-` are part of a word (`hook` never matches inside `hook_contrarian` or `hook-contrarian`). A line that names a term gets inline labels at its start, stacked with no space, `[a][b] ...`, after any indent, quote or list marker (a spaced stack `[a] [b]` is read too); labels are never doubled. Never labelled: headings, code, and the `## Relations` and `## Coined ids` blocks; spoke setting `label.sections` (a content spoke's default: Claims, Numbers & benchmarks, Tactics, Steps) limits labels to lines under those headings (a combined heading such as `## Tactics / Steps` counts when any part is listed).
 
 `fewzhun label canon <canon.json> [--merges <file>] [--definitions <file>] [--apply]` turns a v1 canon into term cards: `id` = the canon id, `term` = the id with `_` as spaces, `aliases` = the `drift_merges`, `lexical_rollups` and `relation_folds` keys whose target is in the canon, `definition` and `source` from the definitions file. A card or alias that clashes with the vocabulary is listed and left out.
+
+A note gets at most 8 tags from the vocabulary (`core/terms.mjs` `MAX_TAGS`): its own tags first, never dropped, then the terms found most often. A term is staged when it is in 3 files (`core/label.mjs` `MIN_FILES`); only `same_as`, `alias_of` and spelling variants fold, and a staged merge is applied only when the owner names it (`label terms --merge`).
 
 ## Approvals row
 
@@ -102,7 +107,7 @@ The rule files, an output's `where`, `write_via` and the manifest: `references/r
 
 ## Config
 
-One schema (`core/config.mjs`), found in this order: `FEWZHUN_CONFIG` (then the 0.1.0 `FEWZHUN_BOX_CONFIG`), `<workspace>/.claude/revxl/fewzhun.json` walking up, `/etc/fewzhun/brain.json`, the 0.1.0 `/etc/fewzhun-box/brain.json` (read-only). A path ending in `.claude/revxl/fewzhun.json` is a local workspace's. Settings Claude may change (`fewzhun config set`): `core/config.mjs` `SAFE_KEYS` and `SAFE_JEV`; any other change is owner-only (`ownerView` differs): an approved `config propose` card, or `setup --init` once (`core/spoke.mjs`).
+One schema (`core/config.mjs`), found in this order: `FEWZHUN_CONFIG` (then the 0.1.0 `FEWZHUN_BOX_CONFIG`), `<workspace>/.claude/revxl/fewzhun.json` walking up, `/etc/fewzhun/brain.json`, the 0.1.0 `/etc/fewzhun-box/brain.json` (read-only). A path ending in `.claude/revxl/fewzhun.json` is a local workspace's. Settings Claude may change (`fewzhun config set`): `core/config.mjs` `SAFE_KEYS` and `SAFE_JEV`; any other change is owner-only (`ownerView` differs): an approved `config propose` card, or the first config once: `setup --init --approvals`, or `spoke create --init --approvals` (`core/spoke.mjs` `initConfig`; `setSpoke` never creates a config).
 
 ## Desktop field map
 

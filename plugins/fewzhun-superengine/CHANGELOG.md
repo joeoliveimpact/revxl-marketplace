@@ -2,20 +2,169 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 0.2.3 - unreleased
+## 0.2.3 - 2026-12-12
+
+### Added
+- **Allow once.** A blocked call's message tells Claude to ask the owner: `fewzhun guard allow-once <sha>` opens an
+  owner item (kind `guard_override`) that shows the exact call, its folder and why it was blocked (characters outside
+  printable ASCII shown escaped), and asks it in the question box; the pane can decide it too
+  (`approvals send --channel pane --id guard-...`). Only the person's own answer grants it: the call must match by
+  sha256 (tool, folder, command), it works once, within 10 minutes, and the approval and the use are both recorded in
+  `approvals/owner/closed.jsonl`. A question sent with its answers filled in is never overridable. Not available with
+  signed approvals yet (the signer does not know the kind).
+- **`fewzhun graph stats <spoke> [--json]`** prints a local graph's nodes, links, links between two notes and the
+  count of each link type, so a graph can be measured without a script over `graphs/`.
+- **`draft --material <folder>`** drafts every `.md` and `.txt` file in a folder, up to 4 model calls at once (owner
+  setting `draft.parallel`). The estimate comes first, `--yes` spends, and a failed call is reported with nothing
+  written from it.
+- **The pane's approvals listing (FEWZHUN-93).** `approvals open --channel pane --json` is workspace-superengine's one
+  listing call for its pane. It returns every open draft and owner item with its card fields (`kind, id, sha, nonce,
+  spoke, title, what, why`), plus `approved_suggestions`, `pane_can_approve`, `pane_keys_dir` and `session_rule`.
+  - Each item version keeps one live nonce: listing again, listing twice at once, or sending to the pane reuses it.
+    An edited draft gets a new nonce. A decided item's nonces record nothing.
+  - Listing makes no search, model or Jev call.
+  - A build can now be approved or rejected from the pane (recorded as channel `pane`).
+  - `config_change` and `vouch` items are listed with nonce null: they are answered in the chat or at the signer.
+  - A press returns `{ ok, kind, id, decision }`.
+- **Local harvest (FEWZHUN-96).** `harvest local [--ask-model]` turns workspace-superengine's session summaries
+  (`sessions/`, `sessions/archive/`) into drafts on one build approval per run. It reads the files itself, so no
+  summary text appears in any command.
+  - It is on when the owner sets `harvest.spoke` to a curated spoke. It runs only on workspace-superengine layout 2+
+    workspaces whose `privacy.feed_fewzhun` is absent or true; any other value fails closed.
+  - A lesson is drafted only after it appears in 2 separate top sessions. Two items count as the same lesson when
+    their meaning score clears the search floor on the harvest's own index. With `--ask-model`, Haiku answers yes or
+    no on near misses, and a failed call never counts as a yes. `[rule]` and `[lasting]` items skip the 2-session
+    check.
+  - A ledger makes a rerun create nothing. Each run writes `status/harvest.json`, and `check --json` gains a
+    `harvest` field. The server harvest is unchanged.
+- **`cli.json` names each install's vocabulary file.** Session start also records each local install's terms file
+  path, keyed by workspace, so workspace-superengine can find a custom `terms_file`.
+- **Jev's search questions, in the shadow (Q18).** With Jev on, a local search also asks Jev whether the question
+  needed a search at all and which spoke it belongs to. Jev runs beside the search, never instead of it: its answers
+  are only logged in `jev-shadow.jsonl` next to which spokes really had hits, so they can be measured before they
+  are ever used. The answer you get is unchanged.
+- **A test pins the signed approval cards.** The card text for a build, a config change and a vouch is pinned to what
+  0.2.2 (main a28e102) rendered, so a signed build is still re-rendered byte for byte on the box.
+- **Layer 2 build agents** (`agents/`: an Opus build manager, Sonnet note-writer and note-checker, Haiku labeler and
+  sorter). PENDING JOE: opt-in or cut.
+
+### Fixed
+- **A word that is in no note finds nothing (FEWZHUN-102).** A hit with no meaning score (a keyword or a fuzzy title
+  match) skipped the word-stem check, so a made-up word could still find notes. Every hit now needs a shared word
+  stem. A search that finds nothing exits 4, and its `--json` answer carries `no_hits: true`, so a caller can tell
+  "nothing matched" from an error (1 blocked, 2 refused, 3 needs setup stay as they were).
+- **Model calls work on a PC with only Claude Desktop.** `draft --material` and label runs find Claude Desktop's own
+  `claude` when none is on PATH, the way `graph build` already did.
+- **`spoke create --init` needs `--approvals`.** A first config made by `spoke create --init` had no approver, so
+  nobody could approve anything and `setup --init` then refused. Now it takes `--approvals '<json>'` and writes the
+  first config the way `setup --init` does; without it, it is refused and points to `setup --init`.
+- **`graph view --json` works.** It returns `{ ok, file, opened, notes, links, missing }`. Before, `--json` was ignored
+  for every `graph` command.
+- **A scan-flagged note in a log spoke was adopted active and searchable** by an import. It is now a draft, asked one
+  by one.
+- **A note with `private: true` (or `pii`, `sensitive`)** was skipped by the import but still copied to the search
+  mirror and shown by search. Both now hide it, and the rules run, retire cards and the drift check skip it too, the
+  same as the label run already did, so a private rule note can't reach the generated rule files.
+- **Vouched notes counted in search before the owner approved the vouch.** The import marks them `vouched_by: <name>`;
+  search shows them once a person approves the vouch (a rejected vouch keeps them hidden).
+- **Files an import leaves out stay out of search, in every spoke.** The import keeps an out list per spoke in the
+  install's work folder (`<work>/import-out/<spoke>.json`: each path with its reason), and the search mirror and
+  search hide those files, so a log spoke no longer shows a CLAUDE.md or handoff.md that sat in its folder. Taking a
+  file in with `--in` takes it off the list.
 
 ### Changed
+- **Search is about four times faster.** Each search now starts the search engine once and sends every query through
+  that one process; before, every query and every widen-and-retry started it again. On a frozen copy of a 295-note
+  spoke (20 searches, 3 queries each, measured 3 times on a busy PC), the median search went from 6.7 s in 0.2.2 to
+  1.6 s.
+- **Fair scores for each rephrasing.** The question and its rephrasings (at most 3 queries) are each searched on their
+  own, and a note keeps its best meaning score and its best engine score. Before, the queries were scored together,
+  so a note that matched one rephrasing well could score low.
+- **The search floor is 0.85** (was 0.82), re-measured for the new scoring on a rebuilt question set
+  (`tests/fixtures/floor-set.json`: 8 shop notes, 8 on-topic and 8 unrelated questions, each with two rephrasings).
+  On-topic notes scored 0.879 to 0.945 and unrelated questions at most 0.821, so 0.85 sits in the middle of the gap.
+- **The guard blocks only four dangers (standard mode, the new default).** It refuses recording an approval (the
+  approvals folder, the promoted log in `status/`, `promote-undo/`, the Telegram taps and sent files, token files, the
+  local signer, the pane's decide command in any form, and code that imports the modules that record one), changing
+  owner-only settings other than through `config propose`, disabling the guard (the installed plugin's code, manifest
+  and hook registration, Claude's settings, managed settings, `installed_plugins.json`, and Fewzhun's folders or
+  config redirected by a variable, a profile, setx, the registry or WMI), and wiping the brain (deleting or moving the
+  work folder, the data folder, an approvals folder, a config's folder, the installed plugin, or any folder above
+  them). Everything else passes: reads anywhere (the data folder included), every command-line subcommand in any plain
+  form, commit messages, files and heredocs that only contain command text, plugin install and reinstall, `sed -n`
+  reading the command line, `jq` or a script on `graphs/`, rule outputs.
+- **`guard.mode`** (owner-only, changed only through `config propose`): `standard` (the default) or `strict` (0.2.2's
+  rules, unchanged). There is no off.
 - **The guard blocks less ordinary work.** In PowerShell, a Windows path with backslashes to Fewzhun's own command line
   now matches the skills' shapes (Bash is unchanged). The Write tool may create the first `.claude/revxl/fewzhun.json`
-  in a folder that has none, when it holds only safe settings (no approvers, signing, model, graph, write_via, or rule
-  paths outside the workspace), and never in the home folder itself. Owner-only settings still go through
-  `config propose`.
+  in a folder that has none, when it names who approves (`approvals.approvers`, at least one; before, it could name
+  nobody, and then nobody could approve anything in that workspace) and holds only safe settings besides (no signing,
+  model, graph, write_via, or rule paths outside the workspace), and never in the home folder itself. Owner-only
+  settings still go through `config propose`.
 - **Registry reads and quoted text pass.** Reading the Environment registry key (including `(Get-ItemProperty ...).Path`
   and a read after `Set-Location`) is allowed, and a commit message, echo or search text that only names the key, regedit
   or SetEnvironmentVariable is no longer judged as a command. The quoted text is judged in full again when the command
   sets a variable before the program (`NAME=... git ...`, `env ...`) or holds a backslash before a quote.
+- **Drafting makes one note per subject.** `draft --material` asks for one note per subject with every fact kept as
+  written. Across one run, notes whose titles name the same subject merge into one note (their text, tags and sources
+  together); a draft on the same subject as an approved note is written as its replacement (`supersedes`) and asked
+  one by one, with no new approval kind. There is no cap on notes; more than 12 from one file is warned about on the
+  run and on the build card. Every run reports numbers the material gives that no draft keeps, and numbers a draft
+  holds that the material does not. On the 3 bakery files that gave 26 notes in 0.2.2, a live Haiku run gave 8 notes,
+  no duplicate, all 25 points.
+- **Each model step has its own model and effort, with its own price.** Owner-only settings `draft.model` /
+  `draft.effort` (default Sonnet), `graph.model` / `graph.effort` (default Sonnet at high effort), `label.model`
+  (default Haiku) / `label.effort`. Effort is passed through on every step, and on a server's graph job when
+  `graph.model` / `graph.effort` are set. Every estimate names its model and uses that model's list price (Haiku 5.5
+  $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20 per million tokens); the graph estimate no longer says "at Haiku
+  prices".
+- **The graph reads each note's own text.** The `tags` and `tag_candidates` frontmatter keys and the leading
+  `[term-id]` labels are left out of what graphify reads (the note is unchanged; `related` links stay), so the
+  vocabulary no longer becomes graph nodes.
+- **The label step has caps.** At most 8 tags are added per note (tags a person set are kept first and never
+  dropped), the terms prompt asks for at most 150 terms per spoke, a term needs 3 files, and only `same_as`,
+  `alias_of` and spelling variants merge. A merge happens only when the owner names it
+  (`label terms --spoke s --merge "<term>"`); the model's suggestion alone merges nothing, and open merge questions are
+  listed.
+- **Import sorts what goes in.** Every file of an import lands in one of three groups, each with its reason: **In**
+  (knowledge notes people wrote), **Out (by rule)** (workspace plumbing such as CLAUDE.md and .claude/, session logs,
+  archives, older copies of a file whose newest copy goes in, output and build folders, and the existing skips), and
+  **Needs your call**. Raw transcripts and files over 50 KB are not adopted whole: they are listed for
+  `draft --material`.
+  - **A Haiku sorter for unclear files only.** A scratch-like name, a body that is mostly a task list, or no text
+    besides headings: only these are asked one pick-one question each (in / out / distill / needs owner), and only with
+    `--yes` after the price is shown. A failed answer is "needs owner", never "in". Answers are kept by file version,
+    so the dry run and the apply ask once.
+  - **The owner flips before approving.** `import ... --in <file|out|needs>,...` takes files or a whole group in;
+    `--out <file|in|needs>,...` leaves them out. Private, generated, duplicate-id and cloud-only files never flip.
+  - **The build card shows the groups:** counts in the plan line, every file with its reason in the last sample entry.
+    The card's rendering is unchanged, so signed builds re-render byte for byte.
+- **`check` lists each unsent failure report:** one line per report saved on this computer and not sent, newest first
+  (`failure report: <date> <time>, skill <skill>, step <step>`). Over 10: the newest 10 plus a count of the rest;
+  `--details` lists them all. The count line stays as it was.
+- **The server's graph page is cached.** A repeat request with nothing changed is served from memory; an edit, a new
+  note, a delete, a retire, a config change or a new graph rebuilds it. At most 32 pages or 256 MB, oldest dropped
+  first. Responses carry `x-fewzhun-cache: hit|miss`.
+- **Labels on the graph page follow the zoom** (3D and 2D). Labels None shows no text at all; Hover (the default) shows
+  only the pointed-at note, the search hits, walk and path notes and the open note, at every zoom. Labels All follows
+  the zoom: zoomed out, each spoke's name at its centre; closer in, the 20 largest groups on screen fade in; closer
+  still, the names of the notes on screen, spaced so they don't overlap. Groups are now placed on the map by spoke, so
+  each spoke is one region (3D: a band of the sphere; 2D: a wedge). Group names no longer appear on their own.
 
 ### Security
+- **The server's `/graph/<spoke>/graph.json` is filtered like the page.** It holds only the notes this reader is shown
+  and the links and hyperedges between them. Before, the raw file went out, so the titles, ideas and hyperedge labels
+  of draft and hidden notes could reach a reader. It is still graphify's own format, so `graph query|path|explain`
+  keeps working.
+- **Both guard modes now also refuse:** deleting or moving the data folder, a work folder, the installed plugin or a
+  config's folder, or any folder above them (`rm -rf "$LOCALAPPDATA/revxl"`, `Remove-Item`, `find ... -delete`,
+  `robocopy /MIR`, `rsync --delete`, an MCP delete tool); a recursive copy, move, rsync, unpacked archive or clone into
+  a work folder or the data folders above it; a glob that expands into a protected folder (`<work>/appr*/...`);
+  writing the plugin's `.claude-plugin/` manifest or Claude Code's `installed_plugins.json`; a plugin uninstalled or
+  disabled by a name built from a variable; and code (`node -e`, `python -c`, PowerShell) that deletes and names
+  Fewzhun's data folder by its parts (`fs.rmSync(process.env.LOCALAPPDATA + '/revxl')`).
+- **Standard mode refuses a copy of the command line run from outside the installed plugin** (it may have been edited
+  to record approvals) and the pane's decide command with an option between its two words.
 - **Environment variables can't be set through the registry or WMI.** The guard denies writes to the user and machine
   Environment registry keys (`reg add`, `reg import`, regedit, regini, `Set-ItemProperty`/`New-ItemProperty` and the
   other property cmdlets, .NET registry calls, wildcard paths, a registry key piped into a write, a new registry drive,
@@ -28,6 +177,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   test a build, load it as the plugin for one session (`claude --plugin-dir <plugin folder>`).
 
 ### Known limits
+- **A script or program that builds every path piece at run time,** with no Fewzhun path in its text, is not seen by
+  the guard (as before). A delete whose path is a variable the guard does not know (`rm -rf "$d"`) is not judged.
+- **`fewzhun guard allow-once` needs a local install without signed approvals.** On a server or a signed install the
+  override waits on the signer learning the `guard_override` kind.
+- **An unreadable server config cannot say `strict`,** so the guard runs standard there.
 - **The registry checks read command text, so PowerShell can still word a write they don't see:** a key path assembled
   from variables, a relative path after `cd HKCU:\`, `-EncodedCommand`, `iex` and other dynamic calls. None of these
   happens by accident.
@@ -37,6 +191,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which bare `fewzhun` runs. The skills call the command line by its full path.
 - **Some reads are refused:** `Start-Process reg ... query` on the Environment key, `wmic environment get`, a write
   cmdlet fed by any registry read, and text naming Win32_Environment written to a file.
+- **A question about nothing in a big spoke can still find notes** through a shared word start (the stem check counts
+  "plan" and "plants" as one stem, since they share their first 4 letters).
+- **Local harvest is not finished.** Not built yet: `suggestion` items and `suggestions ack`, `lessons check --peek`, an
+  add-harvest call (use `config propose harvest '{"spoke":"<name>"}'`), retire items for `retracts:` lines, build
+  expiry after 14 days, `loop` at the end of a run, `already_rule` matching, and the Haiku pick-one classifier. Every
+  harvested item is drafted as a decision, lesson or rule by its section, with no other sorting.
+- **`approvals add-pane` is not built.** The pane approver is still added with `config propose approvals.approvers ...`.
+- **No backfill guard for the harvest by default:** the first run takes every closed summary, up to
+  `harvest.max_items` (default 50) per run. Set `harvest.cutoff` to start later.
+- **The schedule offer for the local harvest stays hidden** until a probe shows a Claude scheduled task runs the
+  command line without a permission box.
 
 ## 0.2.2 - 2026-12-08
 

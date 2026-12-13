@@ -200,7 +200,7 @@ shows. Until the pane ships, Desktop users approve in chat.
 
 ## Version
 
-0.2.2. See `CHANGELOG.md`.
+0.2.3. See `CHANGELOG.md`.
 
 ## License
 
