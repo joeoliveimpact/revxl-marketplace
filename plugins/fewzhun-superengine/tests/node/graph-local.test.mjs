@@ -409,5 +409,24 @@ test('premortem 5: check lists failure reports saved on this computer and not se
     put(graphifyHome({ env: { LOCALAPPDATA: data, XDG_DATA_HOME: data } }), 'reports/2026-12-08 0001 - fewzhun-superengine - graphify 0.9.128 failed its test-1.md', 'saved\n');
     r = await fz(['check']);
     assert.match(r.out + r.err, /^failure reports: 2 saved on this computer and not sent \(no reporting key on this install, or the relay was down\): /m, r.out + r.err);
+    assert.match(r.out, /^failure report: 2026-12-08 00:01, skill \(not given\), step \(not given\)\r?\n^failure report: 2026-12-08 00:00, /m, 'one line each, newest first');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(path.join(graphifyHome({ env: { LOCALAPPDATA: data, XDG_DATA_HOME: data } }), 'reports'), { recursive: true, force: true }); }
+});
+
+test('0.2.3 task 4: check lists each unsent report (date, skill, step): newest 10 + "N more"; --details lists all', async () => {
+  const dir = path.join(ws, '.fewzhun-superengine', 'reports');
+  const saved = (skill, step) => `# it failed\n\n- **Plugin:** fewzhun-superengine 0.2.3\n- **Skill:** ${skill}\n- **Step:** ${step}\n- **Error line:** x\n\n---\n\nbody\n`;
+  for (let i = 1; i <= 12; i++) put(dir, `2026-12-${String(i).padStart(2, '0')} 0930 - fewzhun-superengine - r${i}.md`, saved(`skill-${i}`, `step ${i}`));
+  try {
+    let r = await fz(['check']);
+    const rows = r.out.split(/\r?\n/).filter((l) => l.startsWith('failure report: '));
+    assert.equal(rows.length, 10, r.out);
+    assert.equal(rows[0], 'failure report: 2026-12-12 09:30, skill skill-12, step step 12');
+    assert.equal(rows[9], 'failure report: 2026-12-03 09:30, skill skill-3, step step 3');
+    assert.match(r.out, /^failure reports: 2 more \(fewzhun check --details lists them all\)$/m);
+    r = await fz(['check', '--details']);
+    assert.equal(r.out.split(/\r?\n/).filter((l) => l.startsWith('failure report: ')).length, 12, r.out);
+    assert.match(r.out, /^failure report: 2026-12-01 09:30, skill skill-1, step step 1$/m);
+    assert.doesNotMatch(r.out, /more \(fewzhun check --details/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

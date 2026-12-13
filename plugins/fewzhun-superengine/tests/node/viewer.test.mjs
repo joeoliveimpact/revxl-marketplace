@@ -399,15 +399,54 @@ test('names on the graph: None shows none; Hover shows only the pointed-at node 
   assert.equal(s('hover', true, off, false), false, 'hover: a plain note is unnamed');
   assert.equal(s('hover', true, off, true), true, 'hover: until it is pointed at');
   assert.equal(s('hover', false, off, true), true);
-  assert.equal(s('all', true, off, false), true, 'all: every note');
-  assert.equal(s('all', false, off, false), false, 'all: not the graph ideas');
+  assert.equal(s('all', true, off, false, true), true, 'all, zoomed in close: every note');
+  assert.equal(s('all', true, off, false, false), false, 'all, farther out: no plain note (0.2.3 task 5b)');
+  assert.equal(s('all', false, off, false, true), false, 'all: not the graph ideas');
   assert.equal(s('all', false, off, true), true);
-  assert.equal(s('none', true, off, true), false, 'none: not even the pointed-at node');
+  assert.equal(s('none', true, off, true, true), false, 'none: not even the pointed-at node');
   const app = block(page().html, 'fz-app');
-  assert.match(app, /const show = V\.has\(n\.id\) && FZ\.labelShown\(st\.labels, n\.kind === 'note', f, hv\);/, '3D uses the rule');
-  assert.match(app, /if \(!V\.has\(x\.id\) \|\| !FZ\.labelShown\(st\.labels, x\.kind === 'note', f, hv\)\) continue;/, '2D uses the rule');
+  assert.match(app, /const show = V\.has\(n\.id\) && FZ\.labelShown\(st\.labels, n\.kind === 'note', f, hv, lod\.notes\);/, '3D uses the rule');
+  assert.match(app, /if \(!V\.has\(x\.id\) \|\| !FZ\.labelShown\(st\.labels, x\.kind === 'note', f, hv, lod\.notes\) \|\| !inView\(/, '2D uses the rule');
   assert.match(app, /v\.glow\.scale\.setScalar\(v\.r \* \(hv \? 10 :/, '3D: the pointed-at node glows bigger');
   assert.match(app, /c\.style\.filter = hv \? `drop-shadow/, '2D: the pointed-at dot glows');
+});
+
+test('0.2.3 task 5b: zoom labels, per setting x zoom band: None nothing; Hover only the pointed-at, hit, walk, path and open notes; All spokes out, the top groups fading in, then note names; group names obey the setting', () => {
+  const { zoomLabels: z, labelShown: s, topGroups, ZOOM } = logicOf(page().html);
+  const off = { hit: false, walk: false, path: false, sel: false };
+  const bands = { out: 1, mid: (ZOOM.groups + ZOOM.notes) / 2, near: ZOOM.notes * 2 };
+  assert.ok(ZOOM.groups > 1 && ZOOM.notes > ZOOM.groups && ZOOM.top === 20, JSON.stringify(ZOOM));
+  // What each note shows: a plain note, the pointed-at one, a search hit, a walk note, a path note and the open one.
+  const notes = (mode, l) => [s(mode, true, off, false, l.notes), s(mode, true, off, true, l.notes), ...['hit', 'walk', 'path', 'sel'].map((k) => s(mode, true, { ...off, [k]: true }, false, l.notes))];
+  for (const [band, zoom] of Object.entries(bands)) {
+    const none = z('none', zoom); const hover = z('hover', zoom); const all = z('all', zoom);
+    assert.deepEqual(none, { spokes: false, groups: 0, notes: false }, `none, ${band}: no spoke or group names`);
+    assert.deepEqual(notes('none', none), [false, false, false, false, false, false], `none, ${band}: no note names`);
+    assert.deepEqual(hover, { spokes: false, groups: 0, notes: false }, `hover, ${band}: zooming adds no text`);
+    assert.deepEqual(notes('hover', hover), [false, true, true, true, true, true], `hover, ${band}: only the pointed-at, hit, walk, path and open notes`);
+    assert.deepEqual(notes('all', all).slice(1), [true, true, true, true, true], `all, ${band}: the pointed-at note and the hits always keep their names`);
+    assert.equal(notes('all', all)[0], band === 'near', `all, ${band}: a plain note's name only zoomed in close`);
+    assert.equal(all.spokes, band === 'out', `all, ${band}: spoke names only zoomed out`);
+    assert.equal(all.groups > 0, band === 'mid', `all, ${band}: group names only in between`);
+  }
+  assert.equal(z('all', ZOOM.groups).groups, 0.25, 'group names start faint');
+  assert.ok(z('all', ZOOM.groups * 1.2).groups > 0.25 && z('all', ZOOM.groups * 1.2).groups < 1, 'and fade in as you zoom');
+  assert.equal(z('all', ZOOM.notes - 0.01).groups, 1);
+  assert.deepEqual(z('all', 0), z('all', 1), 'no zoom yet (before the first fit) counts as fitted');
+  assert.deepEqual(z('all', ZOOM.groups - 0.01), { spokes: true, groups: 0, notes: false });
+  assert.deepEqual(z('all', ZOOM.notes), { spokes: false, groups: 0, notes: true });
+  // The largest groups on screen, by shown notes; off-screen and empty groups never count; ties by key.
+  const gs = Array.from({ length: 30 }, (x, i) => ({ key: `g${String(i).padStart(2, '0')}`, notes: i % 15, on: i !== 29 }));
+  const top = [...topGroups(gs, 20)];
+  assert.equal(top.length, 20);
+  assert.ok(!top.includes('g29'), 'off screen');
+  assert.ok(!top.includes('g00') && !top.includes('g15'), 'no shown notes');
+  assert.deepEqual(top.slice(0, 3), ['g14', 'g13', 'g28'], 'most notes first, ties by key');
+  const app = block(page().html, 'fz-app');
+  assert.match(app, /const z = FZ\.zoomLabels\(st\.labels, zoomNow\(\)\);/, '3D: each frame follows the zoom');
+  assert.match(app, /const lod = FZ\.zoomLabels\(st\.labels, fitW \? fitW \/ vb\.w : 1\);/, '2D: each redraw follows the zoom');
+  assert.equal((app.match(/FZ\.topGroups\(/g) || []).length, 2, 'both views name only the top groups');
+  assert.doesNotMatch(app, /o\.lab\.visible = m\.length > 0/, 'a group name is no longer shown just because its group shows');
 });
 
 // Two spokes in one page (the hub page, `graph view` with no spoke): detailing-tips and md-notes, each with its own
@@ -539,5 +578,5 @@ test('a name near the edge of the map is moved back inside it (a phone at 375px 
   assert.match(app, /const d = FZ\.clampBox\(\{ left: r\.left - o\[0\]/, 'declutter moves each name first');
   assert.match(app, /items\.push\(\{ el: lb, p: prio\(x\), move: /, '2D: the name and its pill move together');
   assert.match(app, /declutter\(items, svg\);/);
-  assert.match(app, /\.map\(\(o\) => \(\{ el: o\.div, p: 5 \}\)\)\], el\); \};/, '3D: names and group names');
+  assert.match(app, /items\.push\(\{ el: o\.div, p: 5 \}\); \} \}\r?\n\s+declutter\(items, el\);/, '3D: names and group names');
 });
