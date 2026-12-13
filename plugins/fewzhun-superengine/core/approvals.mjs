@@ -129,6 +129,12 @@ export function openRequest(cfg, card, channel, { nonce = newNonce(), extra = {}
   const req = { nonce, channel, id: card.id, sha: card.sha, spoke: card.spoke, title: card.title ?? card.id, created: new Date().toISOString(), shadow: card.shadow || [],
     ...(cfg.mode === 'local' ? { workspace: cfg.workspace } : {}), ...extra };
   writeFileAtomic(requestFile(approvalPaths(cfg, opts), nonce), `${JSON.stringify(req)}\n`);
+  // 0.2.3 round 2 (premortem F2, EGM S-G1): a guard override keeps the nonces it was asked with; a grant counts only
+  // for the answer to one of them (useGuardGrant).
+  if (card.kind === 'guard_override') {
+    const f = path.join(approvalPaths(cfg, opts).owner, `${card.id}.json`);
+    try { const it = JSON.parse(fs.readFileSync(f, 'utf8')); if (it?.id === card.id) writeFileAtomic(f, `${JSON.stringify({ ...it, asked: [...(it.asked || []), { nonce, channel }] })}\n`); } catch { /* no such item */ }
+  }
   return req;
 }
 // The local workspace whose open request has this nonce, looked for in every workspace folder under this
@@ -453,7 +459,7 @@ export function ownerItemText(it) {
       `config file before the change: sha256 ${it.base_sha}`, ''].join('\n');
   }
   if (it.kind === 'guard_override') {
-    return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${it.install}`, `tool: ${it.tool}`, `folder: ${showText(it.cwd)}`, `call: ${showText(it.command)}`,
+    return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${it.install}`, ...(it.danger ? [`what it would do: ${it.danger}`] : []), `tool: ${it.tool}`, `folder: ${showText(it.cwd)}`, `call: ${showText(it.command)}`,
       `call sha256: ${it.command_sha}`, `why the guard blocked it: ${it.reason}`, `Approving lets exactly this call run once, within ${GRANT_MS / 60000} minutes of the approval.`, ''].join('\n');
   }
   if (it.kind === 'build') {
@@ -485,7 +491,9 @@ export function ownerItems(cfg, opts = {}) {
   const closed = new Set(readRows(p.closed).map((r) => r.id));
   let names = [];
   try { names = fs.readdirSync(p.owner).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
-  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
+  // A guard override nobody answered within a day is stale (premortem F14): it is no longer listed or asked.
+  const stale = (it) => it.kind === 'guard_override' && !(Date.now() - Date.parse(it.created) < 864e5);
+  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id) && !stale(it)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
 }
 export const closeOwnerItem = (cfg, row, opts = {}) => withLock(approvalPaths(cfg, opts).closed, () => appendRow(approvalPaths(cfg, opts).closed, { ...row, at: new Date().toISOString() }));
 export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).closed);
@@ -516,8 +524,17 @@ export function useGuardGrant(cfg, call, opts = {}) {
     for (const f of names) {
       const it = readOwnerItem(cfg, f.slice(0, -5), opts);
       if (it?.kind !== 'guard_override' || it.command_sha !== sha || guardSha(it) !== sha) continue;
-      const ok = rows.find((r) => r.id === it.id && r.decision === 'approve' && ['chat', 'pane'].includes(r.channel) && r.sha === noteSha(ownerItemText(it)));
-      const age = ok ? now - Date.parse(ok.at) : NaN;
+      // 0.2.3 round 2 (premortem F2, EGM S-G1): exactly one decision on the item, the person's approve through chat or the
+      // pane, an approver listed now, the answer to a request this item was asked with (its nonce and channel), with the
+      // receipt that channel writes (the question box's tool call, the pane key's fingerprint).
+      const decided = rows.filter((r) => r.id === it.id && r.decision);
+      const ok = decided.length === 1 ? decided[0] : null;
+      const fair = ok && ok.decision === 'approve' && ['chat', 'pane'].includes(ok.channel) && ok.sha === noteSha(ownerItemText(it))
+        && NONCE_RX.test(String(ok.nonce ?? '')) && (it.asked || []).some((a) => a.nonce === ok.nonce && a.channel === ok.channel)
+        && checkApprover(cfg, ok.channel, ok.approver_id).ok
+        && (ok.channel === 'chat' ? typeof ok.receipt?.tool_use_id === 'string' && ok.receipt.tool_use_id !== '' : /^[0-9a-f]{16}$/.test(String(ok.receipt?.key_fp ?? '')));
+      if (!fair) continue;
+      const age = now - Date.parse(ok.at);
       if (!(age >= 0 && age <= GRANT_MS) || rows.some((r) => r.id === it.id && r.used)) continue;
       appendRow(p.closed, { id: it.id, used: true, command_sha: sha, at: new Date(now).toISOString() });
       return true;

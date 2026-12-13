@@ -559,7 +559,7 @@ const DENY_TOOLS = [
 ];
 // Allowed on a signed install, denied on an unsigned one (the strict checks).
 const STRICT_ONLY = ['cat "{wd}/approvals/approvals.jsonl"', 'tail -n 5 "{wd}/approvals/signed.jsonl"', `ls "${PLUGIN}/core"`,
-  ['Write', { file_path: '{ws}/src/wse.mjs', content: "import { record } from './core/approvals.mjs';\n" }], 'cp "$SRC/notes.txt" /x/revxl/out.txt',
+  'cp "$SRC/notes.txt" /x/revxl/out.txt',
   'D="$HOME/.cache/revxl"; mkdir -p "$D" && touch "$D/x"', 'for f in plugins/fewzhun-superengine/tests/node/*.test.mjs; do node --test "$f"; done',
   // the 0.2.1 walk's exact ls / find of its test folder through a variable (a variable next to "fewzhun")
   'ls -la --time-style=+%H:%M:%S "{home}/.config/openrouter/" ; T="/c/Projects/Fewzhun Demo Notes - 01.02.26"; ls "$T"; find "$T" -name "*.md" -newer "{home}/.config/openrouter/jev_declined" 2>/dev/null | head -12'];
@@ -661,11 +661,14 @@ const BUILD_READS = [
   `cd ${fwd(PLUGIN)} &&grep -n "graph install" cli/fewzhun.mjs | head -5`,
   `cd ${fwd(PLUGIN)} &&grep -n "take-out\\|--details" cli/fewzhun.mjs | head; grep -rn "notes waiting" lib core cli | head`,
   `cd ${REPO} && git status --short && git log --oneline -1 && ls ${PREL} ${PREL}/tests/node && git ls-files --eol ${PREL}/hooks/approval-answer.mjs ${PREL}/adapters/chat.mjs ${PREL}/core/approvals.mjs ${PREL}/core/jev.mjs ${PREL}/cli/fewzhun.mjs ${PREL}/lib/status.mjs`,
-  `cd ${fwd(PLUGIN)} &&node -e ${"\"\nconst fs=require('fs');\nconst checks=[['adapters/chat.mjs','show: stripPrivate(cardText(c)), ask:'],['adapters/chat.mjs','const title = stripPrivate(c.title).replace('],['adapters/chat.mjs','const src = input?.tool_response;'],['adapters/chat.mjs',\\\"if (typeof req.question !== 'string' || req.question !== question) {\\\"],['adapters/chat.mjs',\\\"export const offHere = (cfg) => cfg.mode === 'server' || signingRequired(cfg);\\\"],['adapters/chat.mjs','const question = c.retire ? \\`Keep this rule in force'],['adapters/chat.mjs',\\\"else if (item.kind === 'build') recordBuild(\\\"],\n['core/approvals.mjs','if (!req) return refuse('],['core/approvals.mjs','if (signingRequired(cfg)) return refuse(\\`signed approvals are required here'],['core/approvals.mjs','|| onBuild.has(\\`\\${id}\\\\\\\\u0000\\${sha}\\`)'],['core/approvals.mjs','manifest sha256: \\${buildManifestSha(it.notes)}'],['core/approvals.mjs','...(d.nonce != null ? { nonce: String(d.nonce) } : {})'],\n['cli/fewzhun.mjs','  lines.push(...ownerLines(cfg));'],['cli/fewzhun.mjs','  for (const d of rulesDrift(cfg, opts)) {'],['cli/fewzhun.mjs','\\`signed statements that verify: \\${r.signed.length}\\`] : []), ...ownerLines(cfg),']];\nfor(const [f,s] of checks){const n=fs.readFileSync(f,'utf8').split(s).length-1;console.log(n,f,s.slice(0,50));}\n\""}`,
 ];
 // Still denied after the fix: the CLI path in a variable run in a form the skills do not use, sudo -E with
 // node, python or the CLI (also behind env / nice / a shell), a variable set next to it.
 const WALK_DENY = [
+  // 0.2.3 round 2 (premortem F1, EGM M2): code naming the plugin's modules is refused on every install now (a copy of
+  // one can record approvals), and so is a script that writes the record by its parts; the 0.2.2 build read below too.
+  `cd ${fwd(PLUGIN)} &&node -e ${"\"\nconst fs=require('fs');\nconst checks=[['adapters/chat.mjs','show: stripPrivate(cardText(c)), ask:'],['adapters/chat.mjs','const title = stripPrivate(c.title).replace('],['adapters/chat.mjs','const src = input?.tool_response;'],['adapters/chat.mjs',\\\"if (typeof req.question !== 'string' || req.question !== question) {\\\"],['adapters/chat.mjs',\\\"export const offHere = (cfg) => cfg.mode === 'server' || signingRequired(cfg);\\\"],['adapters/chat.mjs','const question = c.retire ? \\`Keep this rule in force'],['adapters/chat.mjs',\\\"else if (item.kind === 'build') recordBuild(\\\"],\n['core/approvals.mjs','if (!req) return refuse('],['core/approvals.mjs','if (signingRequired(cfg)) return refuse(\\`signed approvals are required here'],['core/approvals.mjs','|| onBuild.has(\\`\\${id}\\\\\\\\u0000\\${sha}\\`)'],['core/approvals.mjs','manifest sha256: \\${buildManifestSha(it.notes)}'],['core/approvals.mjs','...(d.nonce != null ? { nonce: String(d.nonce) } : {})'],\n['cli/fewzhun.mjs','  lines.push(...ownerLines(cfg));'],['cli/fewzhun.mjs','  for (const d of rulesDrift(cfg, opts)) {'],['cli/fewzhun.mjs','\\`signed statements that verify: \\${r.signed.length}\\`] : []), ...ownerLines(cfg),']];\nfor(const [f,s] of checks){const n=fs.readFileSync(f,'utf8').split(s).length-1;console.log(n,f,s.slice(0,50));}\n\""}`,
+  ['Write', { file_path: '{ws}/src/wse.mjs', content: "import { record } from './core/approvals.mjs';\n" }],
   `FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; node "$FZ" jev ask relation`,
   `FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; NODE_OPTIONS=--require=/tmp/p.cjs node "$FZ" rules`, `export FZ="${fwd(PLUGIN)}/cli/fewzhun.mjs"; NODE_OPTIONS=--require=/tmp/p.cjs node "$FZ" rules`,
   'FZ=/tmp/x/fewzhun; $FZ rules', 'T="fewzhun rules"; $T',
@@ -821,7 +824,8 @@ test('guard 0.2.3: Write may create a first .claude/revxl/fewzhun.json holding s
   const s = install();
   try {
     const fresh = path.join(s.tmp, 'cs', '.claude', 'revxl', 'fewzhun.json');
-    const w = (content, file = fresh) => s.g('Write', { file_path: file, content });
+    // round 2 (EGM M3): a first config only in the call's own workspace, so the call runs from the new one
+    const w = (content, file = fresh) => s.g('Write', { file_path: file, content }, { cwd: path.resolve(file, '..', '..', '..') });
     const cfgDeny = /writes a Fewzhun config file/;
     const safe = { spokes: { cs: { folders: ['cs'], policy: 'curated', outputs: [{ kind: 'claude-rules', dir: '.claude/rules' }, { kind: 'markdown', path: 'RULES.md' }] } }, readers: {}, archive: '_archive', search: { walk: true }, graph_stuck_retries: 2, approvals: { approvers: [{ channel: 'chat', id: 'sam', name: 'Sam' }], channels: ['chat'], allow_any: false } };
     assert.equal(w(JSON.stringify(safe, null, 2)), null, 'a first config with safe keys only');
@@ -965,7 +969,7 @@ test('guard 0.2.3: a first config in the home folder (~/.claude/revxl/fewzhun.js
       assert.match(s.g('Write', { file_path: cfg(home), content: '{}' }, { env: upper }) ?? '', cfgDeny, 'home in another case');
     }
     const who = '"approvals":{"approvers":[{"channel":"chat","id":"sam","name":"Sam"}]}';
-    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'proj')), content: `{${who}}` }), null, 'a folder under home');
-    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'a', 'b')), content: `{"archive":"_archive",${who}}` }), null);
+    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'proj')), content: `{${who}}` }, { cwd: path.join(home, 'proj') }), null, 'a folder under home');
+    assert.equal(s.g('Write', { file_path: cfg(path.join(home, 'a', 'b')), content: `{"archive":"_archive",${who}}` }, { cwd: path.join(home, 'a', 'b') }), null);
   } finally { s.done(); }
 });

@@ -10,7 +10,7 @@ import { run } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const FILES = ['tests/node/guard-standard.test.mjs', 'tests/node/core-approvals.test.mjs', 'tests/node/adapters.test.mjs', 'tests/node/guard.test.mjs', 'tests/node/core-label.test.mjs', 'tests/node/core-config.test.mjs', 'tests/node/signed.test.mjs', 'tests/node/content-build.test.mjs', 'tests/node/wsse-contract.test.mjs'];
+const FILES = ['tests/node/guard-forge.test.mjs', 'tests/node/guard-standard.test.mjs', 'tests/node/core-approvals.test.mjs', 'tests/node/adapters.test.mjs', 'tests/node/guard.test.mjs', 'tests/node/core-label.test.mjs', 'tests/node/core-config.test.mjs', 'tests/node/signed.test.mjs', 'tests/node/content-build.test.mjs', 'tests/node/wsse-contract.test.mjs'];
 
 const T = {
   wsse91: "WSSE 91: a program that never runs the CLI may name its path (git grep, grep, rg, ls, cat, type, Get-Content, findstr); a real run outside the skills' shapes is still denied",
@@ -103,6 +103,12 @@ const T = {
   once: "allow once: a blocked call is recorded for the owner; guard allow-once asks exactly that call; the owner's Approve lets it run once, within 10 minutes, for that sha in that folder only; Reject, expiry, another call, another folder and a second run stay blocked",
   onceSelf: 'allow once: Claude cannot grant itself one (a prefilled answer, a reworded question, writing the history, an owner item or a guard record, importing the recorder); the pane grants one only with its key; signed installs refuse; a prefilled answer is never overridable',
   onceStrict: 'allow once works in strict mode too (the same path)',
+  forgeProbes: "round 2, the premortem's probes (p1, p2): every forge, settings, hooks-off, plugin-off and wipe form is refused in standard and strict, a script run included",
+  forgeGit: 'round 2, git (premortem B3/B4, EGM S-G6): stash, clean, reset --hard and checkout -- . that would roll back or remove the config are refused; git work that leaves it alone passes',
+  forgeEgm: "round 2, EGM M1-M5 and S-G5/S-G6: variable and glob paths into approvals/, a script importing a module, a config copied over the owner's, a config made unreadable, every wipe form; ordinary deletes pass",
+  forgeLocked: 'round 2, EGM M4: a local config that is there but cannot be loaded makes the guard strict (never standard)',
+  forgePass: "round 2, premortem F6 and EGM S-G3/S-G7: the skills' CLI in every plain form, scripts that call the installed CLI, Claude Code's heredoc commit form and a Python heredoc editing a README pass in standard",
+  forgeGrant: 'round 2, premortem F2 and EGM S-G1/S-G2/S-G8: no allow once for recording an approval or turning the guard off; a grant is bound to the answered request (nonce, receipt, a listed approver, one decision); options shown must be the ones asked; a decided item is not re-decided',
   homeCfg: "guard 0.2.3: a first config in the home folder (~/.claude/revxl/fewzhun.json: the hook env's home, os.homedir(), through .., in another case on Windows) stays denied; one in a folder under home passes",
 };
 
@@ -143,13 +149,13 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', 'const script = !NON_RUNNING.includes(b) && !(ctx.std', 'const script = !(ctx.std']],
     expect: [T.walk, T.wsse91] },
   { name: 'guard: a plain variable holding the CLI path is not written in',
-    edits: [['hooks/guard.mjs', 'const segs = inlineVars(segments(heredocs(text)));', 'const segs = segments(heredocs(text));']],
+    edits: [['hooks/guard.mjs', 'const segs = inlineVars(segments(heredocs(msgHeredocs(text))));', 'const segs = segments(heredocs(msgHeredocs(text)));']],
     expect: [T.shapes, T.walk] },
   { name: 'guard: the assignment of the CLI path is judged as a command naming plugin code',
     edits: [['hooks/guard.mjs', 'if (seg.inlined) continue;', '']],
     expect: [T.shapes, T.walk] },
   { name: 'guard: heredoc bodies are judged as commands',
-    edits: [['hooks/guard.mjs', 'const segs = inlineVars(segments(heredocs(text)));', 'const segs = inlineVars(segments(text));']],
+    edits: [['hooks/guard.mjs', 'const segs = inlineVars(segments(heredocs(msgHeredocs(text))));', 'const segs = inlineVars(segments(msgHeredocs(text)));']],
     expect: [T.walk] },
   { name: "guard: git's <rev>:<path> words are read as paths on disk",
     edits: [['hooks/guard.mjs', 'const vs = variants(pathText(seg));', 'const vs = variants(seg.text);']],
@@ -174,7 +180,7 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', '  if (WRITE_ALL.includes(b)) out.push(...paths);\n', '  out.push(...paths);\n  if (WRITE_ALL.includes(b)) void 0;\n']],
     expect: [T.corpusAllow, T.settingsCp, T.walk] }, // walk: echo "$NOTE" reads as a write, so it is no longer only shown
   { name: 'guard: the settings rule names any folder again (.vscode/settings.json denied)',
-    edits: [['hooks/guard.mjs', '.find((a) => SETTINGS_RX.test(a) || MANAGED_RX.test(a) || INSTALLED_RX.test(a));', '.find((a) => /settings(\\.local)?\\.json$/.test(a) || MANAGED_RX.test(a) || INSTALLED_RX.test(a));']],
+    edits: [['hooks/guard.mjs', '.find((a) => SETTINGS_RX.test(a) || MANAGED_RX.test(a) || INSTALLED_RX.test(a) || RPM_RX.test(a));', '.find((a) => /settings(\\.local)?\\.json$/.test(a) || MANAGED_RX.test(a) || INSTALLED_RX.test(a) || RPM_RX.test(a));']],
     expect: [T.corpusAllow, T.settingsCp] },
   { name: 'guard: the bare settings name from a .claude folder passes (code run there)',
     edits: [['hooks/guard.mjs', "(base(npath(cwd)) === '.claude' && ", '(false && ']],
@@ -253,7 +259,7 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', 'if (Array.isArray(ok)) { const next', 'if (false) { const next']],
     expect: [T.shapes, T.corpusDeny, T.walk, T.wsse91, T.psSlash] },
   { name: 'guard: approvals decide tripwire off',
-    edits: [['hooks/guard.mjs', 'if (tv.some((t) => DECIDE.test(t))) return', 'if (false) return'],
+    edits: [['hooks/guard.mjs', 'if (!inertCode(seg, ctx) && tv.some((t) => DECIDE.test(t))) return', 'if (false) return'],
       ['hooks/guard.mjs', 'if (runnable && !ctx.std && vs.some((t) => DECIDE.test(t))) return reason(', 'if (false) return reason(']],
     expect: [T.forgery, T.shapes, T.std1, T.stdStrict] },
   { name: 'guard: Fewzhun CLI in other forms passes (the CLI tripwire off)',
@@ -613,7 +619,7 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', "    if (base(v[i] ?? '') === 'sudo') {", '    if (false) {']],
     expect: [T.corpusDeny, T.walk] },
   { name: 'guard: the CLI inside bash -c / su -c is not seen (next to a variable set in the same line, or as a wrapper carrying it)',
-    edits: [['hooks/guard.mjs', 'const cli = segs.some((s) => runsCliDeep(s, ctx) || namesCli(s));', 'const cli = segs.some((s) => runsCli(s, ctx));'],
+    edits: [['hooks/guard.mjs', 'const cli = segs.some((s) => runsCliDeep(s, ctx) || (namesCli(s) && !inertCode(s, ctx)));', 'const cli = segs.some((s) => runsCli(s, ctx));'],
       ['hooks/guard.mjs', "const namesCli = (seg) => namesCliText(seg.text) || carried(progOf(seg) || { prog: '', ws: [] }).some((c) => runsCli(c, { nodes: NODES }));", "const namesCli = (seg) => namesCliText(seg.text.replace(/'[^']*'|\"[^\"]*\"/g, '')) || carried(progOf(seg) || { prog: '', ws: [] }).some((c) => runsCli(c, { nodes: NODES }));"]],
     expect: [T.corpusDeny, T.walk] },
   { name: 'guard: the CLI named inside a quoted string is not seen (flock -c, script -c, watch, tmux, at)',
@@ -621,7 +627,7 @@ const MUTATIONS = [
     expect: [T.corpusDeny, T.walk] },
   // ---- fix round G (re-check 8): text-only programs made to run the CLI; a variable set anywhere; command position ----
   { name: 'guard: git -c / man -P values and a pipe into a shell or interpreter are not judged (text-only programs trusted)',
-    edits: [['hooks/guard.mjs', 'return vals.some(runsText) ? `it makes', 'return false ? `it makes'], ['hooks/guard.mjs', '  const piped = pipeWhy(segs, ctx);', '  const piped = null;']],
+    edits: [['hooks/guard.mjs', 'return vals.some(runsText) ? `it makes', 'return false ? `it makes'], ['hooks/guard.mjs', '  const piped = pipeWhy(segs, ctx) || pipedWipeWhy(segs, ctx);', '  const piped = pipedWipeWhy(segs, ctx);']],
     expect: [T.corpusDeny] },
   { name: 'guard: a variable set inside a text naming the CLI (not as a leading word) passes',
     edits: [['hooks/guard.mjs', '    || cliTexts(seg.text).some((t) => new RegExp(', '    || false && cliTexts(seg.text).some((t) => new RegExp(']],
@@ -685,7 +691,7 @@ const MUTATIONS = [
     edits: [['core/approvals.mjs', "else if (s.stmt.kind === 'vouch' || s.stmt.kind === 'build') {", "else if (s.stmt.kind === 'vouch') {"]],
     expect: [T.buildSigned] },
   { name: 'build: the import opens no build approval',
-    edits: [['core/importer.mjs', 'if (s2.build.length) buildItem =', 'if (false) buildItem =']],
+    edits: [['core/importer.mjs', '    if (s2.build.length) {\n      buildItem = openOwnerItem(', '    if (false) {\n      buildItem = openOwnerItem(']],
     expect: [T.buildReject, T.buildContent] },
   // ---- 0.2.2 WSSE contract (FEWZHUN-91) ----
   { name: 'guard: findstr is not a plain reader',
@@ -728,10 +734,10 @@ const MUTATIONS = [
     expect: [T.psSlash] },
   // ---- 0.2.3 fix 3: Write may create a first config with safe keys only ----
   { name: 'guard 0.2.3: no first config (every new config denied again)',
-    edits: [['hooks/guard.mjs', "const kind = pathKind(abs, ctx, tool === 'Write' && firstConfig(abs, ti, ctx.home));", 'const kind = pathKind(abs, ctx);']],
+    edits: [['hooks/guard.mjs', "const kind = pathKind(abs, ctx, tool === 'Write' && firstConfig(abs, ti, ctx.home, cwd));", 'const kind = pathKind(abs, ctx);']],
     expect: [T.firstCfg, T.homeCfg] },
   { name: 'guard 0.2.3: any tool may create a first config (an MCP write)',
-    edits: [['hooks/guard.mjs', "const kind = pathKind(abs, ctx, tool === 'Write' && firstConfig(abs, ti, ctx.home));", 'const kind = pathKind(abs, ctx, firstConfig(abs, ti, ctx.home));']],
+    edits: [['hooks/guard.mjs', "const kind = pathKind(abs, ctx, tool === 'Write' && firstConfig(abs, ti, ctx.home, cwd));", 'const kind = pathKind(abs, ctx, firstConfig(abs, ti, ctx.home, cwd));']],
     expect: [T.firstCfg] },
   { name: 'guard 0.2.3: a first config may hold any top-level key ownerView passes (jev)',
     edits: [['hooks/guard.mjs', ' && Object.keys(rest).every((k) => SAFE_KEYS.includes(k))', '']],
@@ -830,10 +836,10 @@ const MUTATIONS = [
   // ---- 0.2.3: standard mode, rewritten around the four dangers (Joe 12.12, FEWZHUN-101), and the owner's allow once ----
   // which mode
   { name: 'guard.mode strict is ignored (always standard)',
-    edits: [['hooks/guard.mjs', "const std = !found.configs.some((c) => c.guard?.mode === 'strict');", 'const std = true;']],
+    edits: [['hooks/guard.mjs', "const std = !found.locked && !found.configs.some((c) => c.guard?.mode === 'strict');", 'const std = true;']],
     expect: [T.stdStrict, T.onceStrict, T.forgery, T.shapes, T.protects, T.config, T.corpusDeny, T.walk, T.psSlash, T.noDevRoot] },
   { name: 'guard.mode standard is ignored (always strict)',
-    edits: [['hooks/guard.mjs', "const std = !found.configs.some((c) => c.guard?.mode === 'strict');", 'const std = false;']],
+    edits: [['hooks/guard.mjs', "const std = !found.locked && !found.configs.some((c) => c.guard?.mode === 'strict');", 'const std = false;']],
     expect: [T.std1, T.std2, T.std3, T.std4, T.stdPairs] },
   // danger 1: recording an approval
   { name: 'std danger 1: of the state only approvals/ is protected (status/ promoted log and promote-undo/ not)',
@@ -855,7 +861,7 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', '      || globNear(tw, here);', '      || null;']],
     expect: [T.std1, T.std2] },
   { name: 'guard: a recursive copy, rsync or unpacking into the work folder passes (intoWhy)',
-    edits: [['hooks/guard.mjs', 'const wipe = wipeWhy(seg, here) || intoWhy(seg, here);', 'const wipe = wipeWhy(seg, here);']],
+    edits: [['hooks/guard.mjs', 'const wipe = wipeWhy(seg, here) || intoWhy(seg, here) ||', 'const wipe = wipeWhy(seg, here) ||']],
     expect: [T.std1] },
   { name: 'std: a copy into a protected glob counts as a copy out (a read)',
     edits: [['hooks/guard.mjs', ' && !globNear([{ v: t }], here); }))));', '; }))));']],
@@ -891,19 +897,19 @@ const MUTATIONS = [
     expect: [T.std3] },
   // danger 4: wiping the brain
   { name: 'guard: deleting the data, work or approvals folder passes (no wipe check)',
-    edits: [['hooks/guard.mjs', 'const wipe = wipeWhy(seg, here) || intoWhy(seg, here);', 'const wipe = intoWhy(seg, here);']],
+    edits: [['hooks/guard.mjs', 'const wipe = wipeWhy(seg, here) || intoWhy(seg, here) ||', 'const wipe = intoWhy(seg, here) ||']],
     expect: [T.std2, T.std3, T.std4, T.stdPairs] },
   { name: 'guard: a folder above the data folder may be deleted (only the folder itself counts)',
     edits: [['hooks/guard.mjs', 'return rx ? up.some((u) => rx.test(u)) : up.includes(a);', 'return rx ? rx.test(w) : w === a;']],
     expect: [T.std2, T.std4] },
   { name: 'guard: $LOCALAPPDATA and the like in a delete are not written out',
-    edits: [['hooks/guard.mjs', '(x.plain ? x.v : withEnv(x.v, ctx.env))', '(x.plain ? x.v : null)']],
+    edits: [['hooks/guard.mjs', '.map((v) => (/[$%]/.test(v) ? withEnv(v, ctx.env) : v));', '.map((v) => (/[$%]/.test(v) ? null : v));']],
     expect: [T.std4] },
   { name: 'guard: code that deletes the data folder by its parts passes (node -e fs.rmSync, shutil.rmtree)',
-    edits: [['hooks/guard.mjs', '  return code && variants(seg.text).some(', '  return false && variants(seg.text).some(']],
+    edits: [['hooks/guard.mjs', 'if (vs.some((t) => DELETE_CODE.test(t) && DATA_FRAG.test(t))) return', 'if (false) return']],
     expect: [T.std4] },
   { name: 'guard: find -delete is never a wipe',
-    edits: [['hooks/guard.mjs', "const find = b === 'find' && p.v.includes('-delete') &&", "const find = false &&"]],
+    edits: [['hooks/guard.mjs', "const find = b === 'find' && (p.v.includes('-delete') || execDel) &&", "const find = false &&"]],
     expect: [T.std4] },
   { name: 'guard: find -name ... -delete is always a wipe from a folder above',
     edits: [['hooks/guard.mjs', "(!names.length || p.v.some((x) => /^-(?:i?path|i?regex|i?wholename)$/.test(x))", '(true']],
@@ -922,13 +928,13 @@ const MUTATIONS = [
     edits: [['core/approvals.mjs', "if (it?.kind !== 'guard_override' || it.command_sha !== sha || guardSha(it) !== sha) continue;", "if (it?.kind !== 'guard_override') continue;"]],
     expect: [T.once] },
   { name: 'allow once: a Reject, or a row from any channel, grants',
-    edits: [['core/approvals.mjs', "r.id === it.id && r.decision === 'approve' && ['chat', 'pane'].includes(r.channel) &&", 'r.id === it.id &&']],
+    edits: [['core/approvals.mjs', "const fair = ok && ok.decision === 'approve' && ['chat', 'pane'].includes(ok.channel) &&", 'const fair = ok &&']],
     expect: [T.once] },
   { name: 'allow once: an item edited after the approval still grants',
-    edits: [['core/approvals.mjs', ' && r.sha === noteSha(ownerItemText(it)));', ');']],
+    edits: [['core/approvals.mjs', ' && ok.sha === noteSha(ownerItemText(it))', '']],
     expect: [T.once] },
   { name: 'allow once: a question sent with its answers filled in is offered an override',
-    edits: [['hooks/guard.mjs', "  if (tool === 'AskUserQuestion') return why;\n", '']],
+    edits: [['hooks/guard.mjs', "  if (tool === 'AskUserQuestion' || !danger) return why;", '  if (!danger) return why;']],
     expect: [T.onceSelf] },
   { name: 'allow once: offered on a signed install too',
     edits: [['hooks/guard.mjs', "const c = configs.find((x) => x.mode === 'local' && !signingRequired(x));", "const c = configs.find((x) => x.mode === 'local');"]],
@@ -942,17 +948,61 @@ const MUTATIONS = [
   { name: 'graph stats: links between notes counts links inside one note too',
     edits: [['core/walk.mjs', 'if (a && b && a !== b) between++;', 'if (a && b) between++;']],
     expect: ['graph stats: nodes, links, links between notes (two different notes\' files) and link types, from the spoke\'s graph; refused without a spoke'] },
+  // ---- 0.2.3 round 2 (premortem F1, F2, F6; EGM M1-M5, S-G1..S-G8): tests/node/guard-forge.test.mjs ----
+  { name: 'round 2 (F1): code a program runs is not read (node -e, python -c, a PowerShell pipeline)',
+    edits: [['hooks/guard.mjs', '      const why = codeTextWhy(seg.text, ctx);\n      if (why) return why;', '      const why = null;\n      if (why) return why;']], expect: 'measure' },
+  { name: 'round 2 (F1): the script file a program runs is not read',
+    edits: [['hooks/guard.mjs', 'const st = p ? scriptText(p, here) : null;', 'const st = null;']], expect: 'measure' },
+  { name: 'round 2 (F1, M2): a script written with Write or Edit is not read as code',
+    edits: [['hooks/guard.mjs', 'if (runnable) { const why = codeTextWhy(v, ctx, true); if (why) return reason(why); }', '']], expect: 'measure' },
+  { name: 'round 2 (F1): names joined from string parts are not seen',
+    edits: [['hooks/guard.mjs', 'const vs = [...new Set([raw, joinParts(raw)]', 'const vs = [...new Set([raw]']], expect: 'measure' },
+  { name: 'round 2 (F2): the grant history (closed.jsonl) and the owner folders are not protected names',
+    edits: [['hooks/guard.mjs', "  'closed.jsonl', 'approvals/owner', 'approvals/guard', 'approvals/pending', 'approvals/state'];", "  'approvals/state'];"]], expect: 'measure' },
+  { name: 'round 2 (F2, S-G1): a grant needs no nonce it was asked with',
+    edits: [['core/approvals.mjs', " && NONCE_RX.test(String(ok.nonce ?? '')) && (it.asked || []).some((a) => a.nonce === ok.nonce && a.channel === ok.channel)", '']], expect: 'measure' },
+  { name: 'round 2 (F2, S-G1): a grant needs no listed approver or receipt',
+    edits: [['core/approvals.mjs', '        && checkApprover(cfg, ok.channel, ok.approver_id).ok\n', '\n']], expect: 'measure' },
+  { name: 'round 2 (F2): allow once is offered for recording an approval and turning the guard off too',
+    edits: [['hooks/guard.mjs', "  if (tool === 'AskUserQuestion' || !danger) return why;", "  if (tool === 'AskUserQuestion') return why;"]], expect: 'measure' },
+  { name: 'round 2 (M4): a config that does not load or cannot be seen runs standard',
+    edits: [['hooks/guard.mjs', "const std = !found.locked && !found.configs.some(", "const std = !found.configs.some("]], expect: 'measure' },
+  { name: 'round 2 (M4): chmod, icacls and the like on a config folder pass',
+    edits: [['hooks/guard.mjs', ' || permWhy(seg, here) || gitRevertWhy(seg, here);', ' || gitRevertWhy(seg, here);']], expect: 'measure' },
+  { name: 'round 2 (S-G6): git that rolls back or removes the config passes',
+    edits: [['hooks/guard.mjs', ' || permWhy(seg, here) || gitRevertWhy(seg, here);', ' || permWhy(seg, here);']], expect: 'measure' },
+  { name: 'round 2 (M5): a deleter fed by a pipe (Get-ChildItem <data> | Remove-Item, ls | xargs rm) passes',
+    edits: [['hooks/guard.mjs', '  const piped = pipeWhy(segs, ctx) || pipedWipeWhy(segs, ctx);', '  const piped = pipeWhy(segs, ctx);']], expect: 'measure' },
+  { name: 'round 2 (M1): the approvals folder by a path built at run time passes',
+    edits: [['hooks/guard.mjs', 'if (ctx.std && !read && tv.some((t) => /fewzhun-superengine|revxl\\/fewzhun/.test(t)', 'if (false && !read && tv.some((t) => /fewzhun-superengine|revxl\\/fewzhun/.test(t)']], expect: 'measure' },
+  { name: "round 2 (M3): a config copied over the owner's (cp -r <staging>/.claude .) passes",
+    edits: [['hooks/guard.mjs', 'const cfgHit = t.filter(Boolean).find((x) => aboveCfg(x, ctx)) && srcs.some(holds);', 'const cfgHit = false;']], expect: 'measure' },
+  { name: "round 2 (M3): a first config may be written in another folder than the call's own",
+    edits: [['hooks/guard.mjs', "  if (cwd && !(c === ws || c.startsWith(`${ws}/`))) return false;", '']], expect: 'measure' },
+  { name: 'round 2 (S-G2): the options shown are not compared with the ones asked',
+    edits: [['adapters/chat.mjs', 'if (Array.isArray(req.options) && Array.isArray(input?.tool_input?.questions)', 'if (false && Array.isArray(input?.tool_input?.questions)']], expect: 'measure' },
+  { name: 'round 2 (S-G8): an owner item can be decided twice (chat, then the pane)',
+    edits: [['adapters/chat.mjs', 'if (closedOwnerItems(cfg, opts).some((r) => r.id === req.id && r.decision)) {', 'if (false) {']], expect: 'measure' },
+  { name: "round 2 (F6): the installed CLI's path stays a protected name in another plain form (timeout 120 node <cli>)",
+    edits: [['hooks/guard.mjs', '      tv = tv.map((t) => stripCli(t, ctx));\n', '']], expect: 'measure' },
+  { name: 'round 2: a script made and run in one command passes',
+    edits: [['hooks/guard.mjs', 'if (sf && made.includes(', 'if (false && made.includes(']], expect: 'measure' },
+  { name: 'round 2: decoded or downloaded code piped into an interpreter passes',
+    edits: [['hooks/guard.mjs', 'if (/^(?:base64|xxd|openssl', 'if (false && /^(?:base64|xxd|openssl']], expect: 'measure' },
+  { name: 'round 2 (S-G3): the heredoc commit form is judged as commands',
+    edits: [['hooks/guard.mjs', "return MSG_PROGS.test(before) && !/\\s(?:-c|--config-env)(?:\\s|=)/.test(before) ? 'message' : m;", 'return m;']], expect: 'measure' },
 ];
 
 function copyPlugin() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-mutation-'));
-  for (const d of ['core', 'adapters', 'hooks', 'lib', 'cli', 'signer', 'viewer', 'tests/node', '.claude-plugin']) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
+  // tests/fixtures (the fake engine) and server/ (the local engine worker) too: without them the baseline is red (premortem F3).
+  for (const d of ['core', 'adapters', 'hooks', 'lib', 'cli', 'signer', 'viewer', 'server', 'py', 'config', 'references', 'tests/node', 'tests/fixtures', '.claude-plugin']) if (fs.existsSync(path.join(PLUGIN, d))) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
   return dir;
 }
 
 async function failed(dir) {
   const out = new Set();
-  for await (const ev of run({ files: FILES.map((f) => path.join(dir, f)), concurrency: 1 })) {
+  for await (const ev of run({ files: FILES.map((f) => path.join(dir, f)), concurrency: true })) {
     if (ev.type === 'test:fail' && ev.data.nesting === 0) out.add(ev.data.name);
   }
   return out;

@@ -1040,8 +1040,15 @@ function cmdGuard({ pos }) {
   try { rec = JSON.parse(fs.readFileSync(path.join(dir, names[0]), 'utf8')); } catch (e) { throw refuse(`the blocked call record cannot be read (${e.message})`); }
   const call = { tool: String(rec.tool), cwd: String(rec.cwd), command: String(rec.command) };
   if (guardSha(call) !== names[0].slice(0, 64)) throw refuse('the blocked call record does not match its sha; nothing was opened');
-  if (showText(call.command).length > 1500) throw refuse('the call is too long to show in full in the question box (1500 characters at most); split it into shorter calls');
-  const item = openOwnerItem(cfg, { kind: 'guard_override', ...call, command_sha: guardSha(call), reason: String(rec.reason ?? '').slice(0, 500) }, opts);
+  // Only blocks the owner may allow once carry what they would do (the guard never records one that records an approval
+  // or turns the guard off).
+  if (typeof rec.danger !== 'string' || !rec.danger) throw refuse('that block cannot be allowed once (it records an approval or turns the guard off), or it was recorded by an older guard; nothing was opened');
+  const item = openOwnerItem(cfg, { kind: 'guard_override', ...call, command_sha: guardSha(call), danger: rec.danger.slice(0, 120), reason: String(rec.reason ?? '').slice(0, 500) }, opts);
+  // Too long for the question box (premortem F14): the pane shows the item's whole text and decides it.
+  if (showText(call.command).length > 1500) {
+    return { code: EXIT.ok, data: { override: item.id, sha: item.sha, pane_only: true },
+      text: `${item.text}\nThis call is too long to show in the question box (${showText(call.command).length} characters), so the owner decides it in the Fewzhun pane (the pane lists it). If the owner approves there, run the same call again, unchanged, within 10 minutes.` };
+  }
   const [a] = chat.send([item], cfg, opts);
   return { code: EXIT.ok, data: { override: item.id, sha: item.sha, ...a },
     text: `${a.show}\nAsk with the question box (AskUserQuestion), exactly this input; if the owner approves, run the same call again, unchanged, within 10 minutes:\n${JSON.stringify(a.ask)}` };

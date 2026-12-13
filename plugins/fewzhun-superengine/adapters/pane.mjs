@@ -103,6 +103,10 @@ export function approve(cfg, { session, paneKey, nonce, decision } = {}, opts = 
   if (signingRequired(cfg)) return { ok: false, reason: 'the pane is off when signed approvals are required' };
   const key = checkPaneKey(cfg, { session, paneKey }, opts);
   if (!key.ok) return key;
+  // 0.2.3 round 2 (EGM S-G9): one press at a time (two presses on one build or item could both record).
+  return withLock(listLock(cfg, opts), () => press(cfg, key, nonce, decision, opts));
+}
+function press(cfg, key, nonce, decision, opts) {
   const req = readRequest(cfg, nonce, opts);
   if (!req || req.channel !== 'pane') return { ok: false, reason: 'no open pane request for that nonce: it was already decided, or never sent' };
   const user = opts.user ?? os.userInfo().username;

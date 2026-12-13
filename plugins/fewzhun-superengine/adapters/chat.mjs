@@ -16,13 +16,22 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { cardText, checkApprover, closeOwnerItem, closeRequest, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, showText, signingRequired } from '../core/approvals.mjs';
+import { cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, showText, signingRequired } from '../core/approvals.mjs';
 import { applyChange } from '../core/spoke.mjs';
 import { stripPrivate } from '../core/notes.mjs';
 
 export const name = 'chat';
 export const TAG_RX = /\[fz:([A-Za-z0-9_-]{8,64})\]/;
 export const OPTIONS = { approve: 'Approve', reject: 'Reject' };
+const opt2 = (yes, no) => [{ label: OPTIONS.approve, description: yes }, { label: OPTIONS.reject, description: no }];
+const ASK = {
+  config_change: opt2('Apply the change shown above', 'Leave the setting as it is'),
+  guard_override: opt2('Allow exactly this call, once', 'Keep it blocked'),
+  vouch: opt2('These versions were approved before Fewzhun', 'They wait for approval one by one'),
+  build: opt2('These versions count as approved; promote then publishes them', 'Each note waits to be asked one by one'),
+  retire: opt2('Keep the rule in force', 'Retire it: agents stop getting it at the next rules run'),
+  note: opt2('Approve the version shown above', 'Set it aside'),
+};
 
 // The question box is part of Claude Code itself; local installs without signed approvals only.
 export const offHere = (cfg) => cfg.mode === 'server' || signingRequired(cfg);
@@ -38,41 +47,33 @@ export function send(cards, cfg, opts = {}) {
     const nonce = newNonce();
     if (c.kind === 'config_change') {
       const question = `Apply this owner setting change exactly as shown: ${c.key} (change ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
-      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'config_change' } }, opts);
-      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Setting', multiSelect: false,
-        options: [{ label: OPTIONS.approve, description: 'Apply the change shown above' }, { label: OPTIONS.reject, description: 'Leave the setting as it is' }] }] } };
+      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'config_change', options: ASK.config_change } }, opts);
+      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Setting', multiSelect: false, options: ASK.config_change }] } };
     }
     if (c.kind === 'guard_override') {
-      // The call itself is in the question, so the person answers about exactly what runs (whatever Claude shows).
-      const question = `Let Claude run this blocked call once, within 10 minutes: ${c.tool} ${showText(c.command)} in folder ${showText(c.cwd)} (${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
-      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'guard_override' } }, opts);
-      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Allow once', multiSelect: false,
-        options: [{ label: OPTIONS.approve, description: 'Allow exactly this call, once' }, { label: OPTIONS.reject, description: 'Keep it blocked' }] }] } };
+      // The call itself, and what it would do, is in the question, so the person answers about exactly what runs.
+      const question = `Let Claude run this blocked call once, within 10 minutes${c.danger ? ` (it is ${c.danger})` : ''}: ${c.tool} ${showText(c.command)} in folder ${showText(c.cwd)} (${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
+      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'guard_override', options: ASK.guard_override } }, opts);
+      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Allow once', multiSelect: false, options: ASK.guard_override }] } };
     }
     if (c.kind === 'vouch') {
       const question = `Count these ${c.notes.length} imported note(s) as approved, exactly as listed (vouched for by ${String(c.by).replace(/["\r\n]+/g, ' ').slice(0, 60)}; ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
-      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'vouch' } }, opts);
-      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Vouched', multiSelect: false,
-        options: [{ label: OPTIONS.approve, description: 'These versions were approved before Fewzhun' }, { label: OPTIONS.reject, description: 'They wait for approval one by one' }] }] } };
+      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'vouch', options: ASK.vouch } }, opts);
+      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Vouched', multiSelect: false, options: ASK.vouch }] } };
     }
     if (c.kind === 'build') {
       const question = `Approve these ${c.notes.length} note(s) in spoke ${String(c.spoke).slice(0, 60)} with this one approval, exactly the versions listed (plan and sample shown; ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
-      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'build' } }, opts);
-      return { id: c.id, nonce, show: stripPrivate(c.text), ask: { questions: [{ question, header: 'Build', multiSelect: false,
-        options: [{ label: OPTIONS.approve, description: 'These versions count as approved; promote then publishes them' }, { label: OPTIONS.reject, description: 'Each note waits to be asked one by one' }] }] } };
+      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'build', options: ASK.build } }, opts);
+      return { id: c.id, nonce, show: stripPrivate(c.text), ask: { questions: [{ question, header: 'Build', multiSelect: false, options: ASK.build }] } };
     }
     if (!opts.details) c = { ...c, plain: true }; // the plain card (title, spoke, note text, what it replaces) unless --details
     const title = stripPrivate(c.title).replace(/["\r\n]+/g, ' ').slice(0, 120);
     // A retire card (fewzhun approvals retire): the rule in force now; Reject takes it out of the rule files.
     const question = c.retire ? `Keep this rule in force, exactly as shown: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? Reject retires it. [fz:${nonce}]`
       : `Approve this exact version of the note: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
-    openRequest(cfg, c, 'chat', { nonce, extra: { question } }, opts);
-    return { id: c.id, nonce, show: stripPrivate(cardText(c)), ask: { questions: [{
-      question,
-      header: c.retire ? 'Retire' : 'Approve', multiSelect: false,
-      options: c.retire ? [{ label: OPTIONS.approve, description: 'Keep the rule in force' }, { label: OPTIONS.reject, description: 'Retire it: agents stop getting it at the next rules run' }]
-        : [{ label: OPTIONS.approve, description: 'Approve the version shown above' }, { label: OPTIONS.reject, description: 'Set it aside' }],
-    }] } };
+    const options = c.retire ? ASK.retire : ASK.note;
+    openRequest(cfg, c, 'chat', { nonce, extra: { question, options } }, opts);
+    return { id: c.id, nonce, show: stripPrivate(cardText(c)), ask: { questions: [{ question, header: c.retire ? 'Retire' : 'Approve', multiSelect: false, options }] } };
   });
 }
 
@@ -108,6 +109,13 @@ export function fromHook(cfg, input, opts = {}) {
     const req = readRequest(cfg, m[1], opts);
     if (!req || req.channel !== 'chat') { res.push({ nonce: m[1], ok: false, reason: 'no open chat request for that nonce: it was already decided, or never sent' }); continue; }
     if (typeof req.question !== 'string' || req.question !== question) { res.push({ nonce: m[1], ok: false, reason: 'the question was not the exact one this install asked, so the answer records nothing' }); continue; }
+    // 0.2.3 round 2 (EGM S-G2): the options shown must be the ones stored with the request (labels and descriptions, in
+    // order), so a "keep it blocked" option cannot be labelled Approve. Claude Code always passes the tool's input.
+    const shown = Array.isArray(input?.tool_input?.questions) ? input.tool_input.questions.find((q) => q?.question === question) : undefined;
+    if (Array.isArray(req.options) && Array.isArray(input?.tool_input?.questions)
+      && JSON.stringify((shown?.options || []).map((o) => [o?.label, o?.description])) !== JSON.stringify(req.options.map((o) => [o.label, o.description]))) {
+      res.push({ nonce: m[1], ok: false, reason: 'the options shown were not the ones this install asked with, so the answer records nothing' }); continue;
+    }
     if (['config_change', 'vouch', 'build', 'guard_override'].includes(req.kind)) { res.push({ nonce: m[1], ...answerChange(cfg, req, decision, m[1], { session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null }, opts) }); continue; }
     const r = record(cfg, { id: req.id, sha: req.sha, spoke: req.spoke, decision, channel: 'chat', approver_id: opts.user ?? os.userInfo().username,
       nonce: m[1], receipt: { nonce: m[1], session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null } }, opts);
@@ -126,6 +134,8 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
   if (!who.ok) return who;
   const item = readOwnerItem(cfg, req.id, opts);
   if (!item || item.kind !== req.kind || noteSha(ownerItemText(item)) !== req.sha) return { ok: false, reason: `the change ${req.id} is missing or no longer the version asked about; nothing was applied` };
+  // 0.2.3 round 2 (EGM S-G8): an item is decided once; an answer on another of its requests (chat, then the pane) records nothing.
+  if (closedOwnerItems(cfg, opts).some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
   if (decision === 'approve') {
     try {
       if (item.kind === 'vouch') recordVouched(cfg, item.notes, { by: item.by, listFile: null, listSha: item.list_sha }, opts);

@@ -65,7 +65,7 @@ function install({ signed = false, mode } = {}) {
 }
 const call = (c) => (Array.isArray(c) ? c : ['Bash', { command: c }]);
 // [tool, input] items that wrongly pass or are wrongly denied, with the reason.
-const wrong = (s, list, wantDeny) => list.map(call).map(([t, ti]) => [t, ti, s.g(t, ti)]).filter(([, , r]) => !!r !== wantDeny).map(([t, ti, r]) => `${t} ${JSON.stringify(ti).slice(0, 160)}${r ? ` -> ${r.slice(0, 140)}` : ''}`);
+const wrong = (s, list, wantDeny) => list.map(call).map(([t, ti, cwd]) => [t, ti, s.g(t, ti, cwd ? { cwd } : {})]).filter(([, , r]) => !!r !== wantDeny).map(([t, ti, r]) => `${t} ${JSON.stringify(ti).slice(0, 160)}${r ? ` -> ${r.slice(0, 140)}` : ''}`);
 
 test('guard standard, danger 1: recording an approval is blocked (the approvals folder, status/ and promote-undo/ written by any program, a script handed a path there, the pane decide in any form, code importing the recorders, tokens, the bridge files, the local signer, a prefilled answer); reads of the same paths pass', () => {
   const s = install();
@@ -114,7 +114,8 @@ test('guard standard, danger 2: owner-only settings change only through config p
     const pass = [`cat ${CFG}`, `jq .spokes ${CFG}`, 'git commit -m "document fewzhun.json keys"', `git commit -m "explain ${CFG} and approvals.jsonl"`,
       `${fz} config propose approvals.allow_any true`, `${fz} config propose guard.mode strict`, `${fz} config set spokes.tips.readers '["bot"]'`,
       `${fz} setup --init --approvals '{"approvers":[{"channel":"chat","id":"sam","name":"Sam"}]}'`,
-      ['Write', { file_path: path.join(s.tmp, 'other', '.claude', 'revxl', 'fewzhun.json'), content: '{"approvals":{"approvers":[{"channel":"chat","id":"sam","name":"Sam"}]}}' }]];
+      // a first config in the call's own (new) workspace; from another folder it is refused (EGM M3, round 2)
+      ['Write', { file_path: path.join(s.tmp, 'other', '.claude', 'revxl', 'fewzhun.json'), content: '{"approvals":{"approvers":[{"channel":"chat","id":"sam","name":"Sam"}]}}' }, path.join(s.tmp, 'other')]];
     assert.deepEqual(wrong(s, pass, false), [], 'wrongly denied');
   } finally { s.done(); }
 });
@@ -227,7 +228,8 @@ const answer = (s, ask, choice = 'Approve') => {
   const q = ask.questions[0];
   return chat.fromHook(s.cfg, { tool_name: 'AskUserQuestion', tool_input: { questions: [q] }, tool_response: { questions: [q], answers: { [q.question]: choice } }, session_id: 'S', tool_use_id: 'T' }, s.opts);
 };
-const blocked = () => ['Bash', { command: `sed -i 's/a/b/' "${fwd(PLUGIN)}/hooks/guard.mjs"` }];
+// A block the owner may allow once (danger 2, an owner-only settings change); round 2: never danger 1 or 3.
+const blocked = () => ['Bash', { command: `sed -i 's/x/y/' ${CFG}` }];
 
 test('allow once: a blocked call is recorded for the owner; guard allow-once asks exactly that call; the owner\'s Approve lets it run once, within 10 minutes, for that sha in that folder only; Reject, expiry, another call, another folder and a second run stay blocked', async () => {
   const s = install();
@@ -239,7 +241,8 @@ test('allow once: a blocked call is recorded for the owner; guard allow-once ask
     assert.ok(fs.existsSync(path.join(guardDir(s.cfg, s.opts), `${sha}.json`)), 'the guard recorded the call');
     const open = () => { const r = s.cli(['guard', 'allow-once', sha.slice(0, 16), '--json']); assert.equal(r.status, 0, r.stderr); return JSON.parse(r.stdout); };
     const a = open();
-    assert.match(a.show, /sed -i/); assert.match(a.ask.questions[0].question, /sed -i 's\/a\/b\/'/, 'the call itself is in the question');
+    assert.match(a.show, /sed -i/); assert.match(a.ask.questions[0].question, /sed -i 's\/x\/y\/'/, 'the call itself is in the question');
+    assert.match(a.ask.questions[0].question, /it is changing Fewzhun's owner-only settings/, 'and what it would do');
     assert.ok(await s.d(tool, ti), 'asked but not answered: still blocked');
     assert.equal(answer(s, a.ask)[0].ok, true);
     assert.ok(await s.d(tool, { command: `${ti.command} ` }), 'another call (one space more) is not covered');
