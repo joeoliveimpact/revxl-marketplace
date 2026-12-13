@@ -24,6 +24,7 @@ try:
 except ImportError:          # Windows dev box (selftest only)
     pwd = None
 
+EFFORTS = ("low", "medium", "high", "xhigh", "max")   # claude --effort; same list as core/claude.mjs EFFORTS
 
 class GuardRefused(RuntimeError):
     """The guard said no. Nothing was started."""
@@ -84,6 +85,8 @@ def preflight(cfg):
             raise ValueError("retries")
         if not isinstance(c["model"], str) or not c["model"].strip():
             raise ValueError("model")
+        if c.get("effort") is not None and c["effort"] not in EFFORTS:
+            raise ValueError("effort")
         _home(cfg)
         _user_kwargs(cfg)
     except GuardRefused:
@@ -160,9 +163,11 @@ def wait_ready(cfg, job):
 
 def build_cmd(cfg, system_prompt):
     """The no-tools command. Input goes on stdin. Never --dangerously-skip-permissions."""
+    effort = cfg["claude"].get("effort")
     return _bin(cfg) + [
         "-p", "--model", str(cfg["claude"]["model"]),
-        "--tools", "",                                                  # no built-in tools
+        *(["--effort", effort] if effort in EFFORTS else []),           # optional; unset = the model's default
+        "--tools", "",                                                 # no built-in tools
         "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',     # no MCP servers
         "--setting-sources", "",                                        # no user/project/local settings
         "--disable-slash-commands",                                     # no skills

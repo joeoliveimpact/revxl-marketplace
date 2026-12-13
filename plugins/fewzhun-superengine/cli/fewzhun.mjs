@@ -763,7 +763,7 @@ function graphLocal(sub, { pos, flags }) {
   const first = fs.existsSync(graphifyPaths(graphifyHome(opts)).graphify) ? '' : ' First it installs graphify, once, in Fewzhun\'s folder on this computer.';
   const time = est.minutes < 90 ? `${est.minutes} minutes` : `${(est.minutes / 60).toFixed(1)} hours`;
   const big = est.calls > BIG_BUILD_CALLS ? ` This is a big build: it uses a meaningful share of the Claude plan's usage window and runs for hours in the background, so the owner may prefer to build it later or overnight.` : '';
-  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the haiku model on this computer's Claude login: about $${usd.toFixed(2)} (padded ${CALIBRATION}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
+  const estText = `The graph of ${spoke} (${est.notes} notes) takes about ${est.calls} model call(s) with the ${cfg.graph?.model || 'haiku'} model${cfg.graph?.effort ? ` at ${cfg.graph.effort} effort` : ''} on this computer's Claude login: about $${usd.toFixed(2)}${cfg.graph?.model && cfg.graph.model !== 'haiku' ? ' at Haiku prices (this model costs more)' : ''} (padded ${CALIBRATION}x) and about ${time} (about ${MINUTES_PER_CALL} minutes a call).${big} Unchanged notes already in the graph are not sent again. There is no time limit: it runs as long as it keeps reading notes. If it reads no new note for a while it is stopped, and running it again goes on from where it stopped; a model call cut off then is sent again and counted.${first}`;
   if (!flags.yes) return { code: EXIT.blocked, data: { ok: false, estimate_only: true, estimate: { ...est, usd } }, text: `${estText}\nNothing was run: add --yes once the owner agrees.` };
   const fake = env.FEWZHUN_GRAPHIFY; // test seam: a stand-in graphify, so nothing is installed
   const g = fake ? activeGraphify(version, opts) : install(); // a newer graphify that passed graph update's test, else the pin
@@ -788,7 +788,7 @@ function graphLocal(sub, { pos, flags }) {
     root: wd, timezone: 'UTC', spokes: { [spoke]: {} },
     graph: { enabled: true, backend: 'claude-cli', min_nodes: 1, graphify, spokes_dir: path.dirname(mirror.dir), work_root: path.dirname(job), shim_dir: g.shim,
       stuck_minutes: cfg.graph?.stuck_minutes, stuck_retries: cfg.graph_stuck_retries }, // unset: the job's defaults (20, 2); 20 outlasts one model call's cap (claude.max_run_minutes, 15)
-    claude: { local: true, bin: claude, model: 'haiku', env: vars, retries: 1, retry_minutes: 0 },
+    claude: { local: true, bin: claude, model: cfg.graph?.model || 'haiku', ...(cfg.graph?.effort ? { effort: cfg.graph.effort } : {}), env: vars, retries: 1, retry_minutes: 0 },
   }, null, 2)}\n`, { mode: 0o600 });
   const statusFile = path.join(wd, 'status', 'graph.json');
   fs.rmSync(statusFile, { force: true });

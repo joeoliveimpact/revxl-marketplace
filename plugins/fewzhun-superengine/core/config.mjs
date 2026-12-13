@@ -157,6 +157,9 @@ function checkCommon(raw, c, mode, errs) {
   // A local graph build is stopped after graph.stuck_minutes (owner-only) with no new note read, and tried again
   // graph_stuck_retries times (a safe key: the setup skill asks) before the person is asked (py/graph_job.py).
   if (mode === 'local' && raw.graph?.stuck_minutes !== undefined && !(typeof raw.graph.stuck_minutes === 'number' && raw.graph.stuck_minutes > 0)) errs.push('graph.stuck_minutes must be a number of minutes above 0');
+  // A local graph build's model and effort (owner-only; unset = haiku at its default effort). 0.2.3 task 11b.
+  if (mode === 'local' && raw.graph?.model !== undefined && !['haiku', 'sonnet', 'opus'].includes(raw.graph.model)) errs.push('graph.model must be haiku, sonnet or opus');
+  if (mode === 'local' && raw.graph?.effort !== undefined && !['low', 'medium', 'high', 'xhigh', 'max'].includes(raw.graph.effort)) errs.push('graph.effort must be low, medium, high, xhigh or max');
   if (raw.graph_stuck_retries !== undefined && !(Number.isInteger(raw.graph_stuck_retries) && raw.graph_stuck_retries >= 0 && raw.graph_stuck_retries <= 10)) errs.push('graph_stuck_retries must be a whole number from 0 to 10');
   checkJev(raw, c, errs);
 }

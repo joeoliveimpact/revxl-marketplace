@@ -1,0 +1,31 @@
+{
+  "about": "Every distinct point in sources/ (3 made-up bakery files from the 0.2.2 test kit). A draft set passes when, for each point, one note holds every string in `must` (case-insensitive). Written from the sources 12.09.26; to be checked by the independent checker before use.",
+  "baseline": { "commit": "a28e102", "drafts": 26, "exact_duplicates": 1, "duplicate": "rush-order-surcharge / rush-order-surcharge-2", "source_chars": 1685 },
+  "points": [
+    { "id": "cake-6", "must": ["6", "$45", "8-10"] },
+    { "id": "cake-8", "must": ["8", "$65", "14-18"] },
+    { "id": "cake-10", "must": ["10", "$95", "24-30"] },
+    { "id": "extra-tier", "must": ["tier", "$40"] },
+    { "id": "fondant", "must": ["fondant", "$15"] },
+    { "id": "photo-print", "must": ["photo", "$12"] },
+    { "id": "rush", "must": ["72", "25%"] },
+    { "id": "deposit", "must": ["deposit", "50%"] },
+    { "id": "deposit-refund", "must": ["refund", "7 days"] },
+    { "id": "cupcake-price", "must": ["$3.50", "$36"] },
+    { "id": "cupcake-minimum", "must": ["cupcake", "minimum"] },
+    { "id": "lead-time", "must": ["7 days", "3 weeks"] },
+    { "id": "gf-vegan", "must": ["gluten-free", "vegan", "friday"] },
+    { "id": "allergens", "must": ["allergen"] },
+    { "id": "delivery", "must": ["10 miles", "$15"] },
+    { "id": "wedding-delivery", "must": ["wedding", "$40"] },
+    { "id": "changes", "must": ["5 days"] },
+    { "id": "hours", "must": ["tuesday", "sunday", "monday"] },
+    { "id": "promo-dates", "must": ["12 days of cookies", "december 12", "23"] },
+    { "id": "flavor-discount", "must": ["$1", "dozen"] },
+    { "id": "cookie-box", "must": ["24", "$32", "pre-order"] },
+    { "id": "cocoa-kit", "must": ["cocoa"] },
+    { "id": "social-deadline", "must": ["8 am"] },
+    { "id": "sold-out", "must": ["december 18"] },
+    { "id": "plan-120", "must": ["120"] }
+  ]
+}

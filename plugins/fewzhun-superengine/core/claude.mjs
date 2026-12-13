@@ -22,6 +22,7 @@ const KEEP_ENV = new Set(['PATH', 'PATHEXT', 'HOME', 'USERPROFILE', 'APPDATA', '
   'TEMP', 'TMP', 'TMPDIR', 'LANG', 'LC_ALL', 'USER', 'USERNAME', 'LOGNAME', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN',
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS']);
 const MODEL_RX = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,79}$/;
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']; // claude --effort; same list as py/claude_guard.py
 
 export function claudeEnv(base = process.env) {
   const env = {};
@@ -31,9 +32,11 @@ export function claudeEnv(base = process.env) {
 
 // The fixed no-tools command. The system prompt and the empty MCP list are files in the empty
 // working folder, so every argument stays plain (a Windows .cmd shim can only take plain ones).
-export function claudeArgs(model) {
+// effort (optional): one of EFFORTS, passed as --effort; unset = the model's default.
+export function claudeArgs(model, effort) {
   if (!MODEL_RX.test(String(model))) throw new Error(`not a model name: ${model}`);
-  return ['-p', '--model', String(model), '--tools', '', '--strict-mcp-config', '--mcp-config', 'mcp.json', '--setting-sources', '',
+  if (effort != null && !EFFORTS.includes(effort)) throw new Error(`not an effort level: ${effort}`);
+  return ['-p', '--model', String(model), ...(effort != null ? ['--effort', effort] : []), '--tools', '', '--strict-mcp-config', '--mcp-config', 'mcp.json', '--setting-sources', '',
     '--disable-slash-commands', '--no-session-persistence', '--output-format', 'stream-json', '--verbose', '--system-prompt-file', 'system.txt'];
 }
 
@@ -79,8 +82,8 @@ function killTree(child) {
 
 // One guarded model run. input = the whole prompt (stdin). -> { text, cost, models }. Rejects on any doubt.
 // bin: the CLI (default env FEWZHUN_CLAUDE, else `claude`; a .mjs/.js runs under this Node, a test seam).
-export async function claudeRun(input, { model = 'haiku', system = DEFAULT_SYSTEM, timeoutMs = 300000, bin, env = process.env } = {}) {
-  const args = claudeArgs(model);
+export async function claudeRun(input, { model = 'haiku', effort, system = DEFAULT_SYSTEM, timeoutMs = 300000, bin, env = process.env } = {}) {
+  const args = claudeArgs(model, effort);
   const childEnv = claudeEnv(env);
   const { cmd, args: argv, verbatim } = command(bin || env.FEWZHUN_CLAUDE || 'claude', args, childEnv);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-claude-'));
