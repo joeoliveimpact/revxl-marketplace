@@ -1,0 +1,264 @@
+{
+  "about": "The 0.2.2 run's model replies (12.08.26, Haiku, old prompt), rebuilt from old-drafts/: per source file, the notes the model proposed (title, type, body; its tags, which that run kept as tag_candidates). 26 notes, Rush order surcharge twice. The offline test replays them.",
+  "replies": {
+    "Cake Pricing.md": {
+      "notes": [
+        {
+          "title": "Cupcake pricing",
+          "type": "fact",
+          "body": "Cupcakes cost $3.50 each or $36 per dozen.",
+          "tags": [
+            "cupcakes",
+            "cake pricing"
+          ]
+        },
+        {
+          "title": "Custom cake deposit refund policy",
+          "type": "rule",
+          "body": "The deposit is not refundable within 7 days of pickup.",
+          "tags": [
+            "cake pricing",
+            "deposits",
+            "refunds"
+          ]
+        },
+        {
+          "title": "Custom cake deposit",
+          "type": "rule",
+          "body": "Custom cakes require a 50% deposit when the order is placed.",
+          "tags": [
+            "cake pricing",
+            "deposits"
+          ]
+        },
+        {
+          "title": "Custom celebration cake price: 10 inch",
+          "type": "fact",
+          "body": "A 10 inch custom celebration cake serves 24-30 and costs $95.",
+          "tags": [
+            "cake pricing"
+          ]
+        },
+        {
+          "title": "Custom celebration cake price: 6 inch",
+          "type": "fact",
+          "body": "A 6 inch custom celebration cake serves 8-10 and costs $45.",
+          "tags": [
+            "cake pricing"
+          ]
+        },
+        {
+          "title": "Custom celebration cake price: 8 inch",
+          "type": "fact",
+          "body": "An 8 inch custom celebration cake serves 14-18 and costs $65.",
+          "tags": [
+            "cake pricing"
+          ]
+        },
+        {
+          "title": "Custom cupcake minimum order",
+          "type": "rule",
+          "body": "A dozen is the minimum for custom cupcake orders.",
+          "tags": [
+            "cupcakes",
+            "cake pricing"
+          ]
+        },
+        {
+          "title": "Edible photo print surcharge",
+          "type": "fact",
+          "body": "An edible photo print adds $12 to the cake price.",
+          "tags": [
+            "cake pricing"
+          ]
+        },
+        {
+          "title": "Extra tier surcharge",
+          "type": "fact",
+          "body": "Each extra tier adds $40 to the cake price.",
+          "tags": [
+            "cake pricing"
+          ]
+        },
+        {
+          "title": "Fondant finish surcharge",
+          "type": "fact",
+          "body": "A fondant finish adds $15 per tier.",
+          "tags": [
+            "cake pricing"
+          ]
+        },
+        {
+          "title": "Rush order surcharge",
+          "type": "rule",
+          "body": "Orders due in less than 72 hours incur a 25% rush surcharge.",
+          "tags": [
+            "cake pricing",
+            "rush orders"
+          ]
+        }
+      ]
+    },
+    "Customer FAQ.md": {
+      "notes": [
+        {
+          "title": "Allergen policy",
+          "type": "rule",
+          "body": "The kitchen handles wheat, nuts, eggs and dairy, so allergen-free items cannot be promised.",
+          "tags": [
+            "allergens",
+            "food-safety",
+            "dietary"
+          ]
+        },
+        {
+          "title": "Business hours",
+          "type": "fact",
+          "body": "Open Tuesday to Saturday 7 am to 6 pm and Sunday 8 am to 2 pm. Closed Mondays.",
+          "tags": [
+            "hours",
+            "schedule"
+          ]
+        },
+        {
+          "title": "Custom cake lead time",
+          "type": "rule",
+          "body": "Custom cakes need at least 7 days notice; wedding cakes need at least 3 weeks.",
+          "tags": [
+            "ordering",
+            "custom-cakes",
+            "lead-time"
+          ]
+        },
+        {
+          "title": "Delivery area and fee",
+          "type": "fact",
+          "body": "Delivery is offered within 10 miles for $15.",
+          "tags": [
+            "delivery",
+            "pricing"
+          ]
+        },
+        {
+          "title": "Free order changes deadline",
+          "type": "rule",
+          "body": "Order changes are free up to 5 days before pickup. Later changes are attempted but not guaranteed.",
+          "tags": [
+            "orders",
+            "changes",
+            "policy"
+          ]
+        },
+        {
+          "title": "Rush order surcharge",
+          "type": "rule",
+          "body": "Orders placed under 72 hours before needed cost 25% more and depend on schedule availability.",
+          "tags": [
+            "ordering",
+            "rush-orders",
+            "pricing"
+          ]
+        },
+        {
+          "title": "Wedding cake delivery and setup",
+          "type": "fact",
+          "body": "Wedding cakes are delivered and set up for $40.",
+          "tags": [
+            "delivery",
+            "wedding-cakes",
+            "pricing"
+          ]
+        },
+        {
+          "title": "Weekly gluten-free and vegan items",
+          "type": "fact",
+          "body": "Gluten-free brownies and vegan chocolate cupcakes are made every Friday.",
+          "tags": [
+            "menu",
+            "gluten-free",
+            "vegan",
+            "dietary"
+          ]
+        }
+      ]
+    },
+    "Holiday Promo.md": {
+      "notes": [
+        {
+          "title": "12 Days of Cookies promo runs December 12 to 23",
+          "type": "fact",
+          "body": "The December holiday promotion, named '12 Days of Cookies', runs from December 12 through December 23.",
+          "tags": [
+            "promo",
+            "december",
+            "cookies"
+          ]
+        },
+        {
+          "title": "Cookie box sold out last year on December 18",
+          "type": "lesson",
+          "body": "Last year the holiday cookie box sold out on December 18, so demand can exceed supply before the promo ends.",
+          "tags": [
+            "promo",
+            "december",
+            "cookies",
+            "inventory"
+          ]
+        },
+        {
+          "title": "Daily cookie flavor discount",
+          "type": "fact",
+          "body": "Each day of the 12 Days of Cookies promo features one cookie flavor at $1 off per dozen.",
+          "tags": [
+            "promo",
+            "december",
+            "cookies",
+            "pricing"
+          ]
+        },
+        {
+          "title": "Daily social media deadline",
+          "type": "rule",
+          "body": "The daily promo cookie flavor must be posted on social media by 8 am.",
+          "tags": [
+            "promo",
+            "december",
+            "social-media"
+          ]
+        },
+        {
+          "title": "Holiday cookie box details",
+          "type": "fact",
+          "body": "The holiday cookie box contains 24 assorted cookies and costs $32. It is available for pre-order only, with pickup December 20 through 23.",
+          "tags": [
+            "promo",
+            "december",
+            "cookies",
+            "pricing"
+          ]
+        },
+        {
+          "title": "Hot cocoa kit offer",
+          "type": "fact",
+          "body": "Buying 2 holiday cookie boxes earns a free hot cocoa kit.",
+          "tags": [
+            "promo",
+            "december",
+            "cookies"
+          ]
+        },
+        {
+          "title": "Plan for 120 holiday boxes",
+          "type": "decision",
+          "body": "Plan to produce 120 holiday cookie boxes this year and stop pre-orders once 120 are reached.",
+          "tags": [
+            "promo",
+            "december",
+            "cookies",
+            "inventory"
+          ]
+        }
+      ]
+    }
+  }
+}

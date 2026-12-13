@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
-import { buildSplit, checkDraft, draftFromMaterial, materialEstimate, openBuild, writeDraft } from '../core/draft.mjs';
+import { buildSplit, checkDraft, draftFromMaterial, materialEstimate, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
 import { buildCard, legacyUnnamed, openOwnerItem, ownerItems, pending, record, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
@@ -348,7 +348,8 @@ async function cmdDraft({ flags }) {
     const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === flags.spoke));
     const lines = split.asked.map((a) => `asked one by one: ${a.id} (${a.why})`);
     if (!split.build.length) return { code: EXIT.ok, data: { build: null, asked: split.asked }, text: [...lines, 'no drafts for a build approval'].join('\n') };
-    const plan = flags.plan || `initial build of spoke ${flags.spoke}: ${split.build.length} draft(s) on this one approval; ${split.asked.length} asked one by one`;
+    // Joe 12.09.26: no cap on notes per file, but the card warns above MAX_NOTES_PER_FILE from one file.
+    const plan = [flags.plan || `initial build of spoke ${flags.spoke}: ${split.build.length} draft(s) on this one approval; ${split.asked.length} asked one by one`, perFileWarning(split.build)].filter(Boolean).join(' ');
     const item = openBuild(cfg, { spoke: flags.spoke, plan, notes: split.build }, opts);
     const ask = await askOnce(cfg, item, `build: ${item.notes.length} draft(s)`);
     return { code: ask.blocked ? EXIT.blocked : EXIT.ok, data: { build: item, asked: split.asked }, text: [...lines, ...ask.lines].join('\n') };
