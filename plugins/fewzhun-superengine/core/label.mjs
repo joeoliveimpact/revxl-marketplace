@@ -16,7 +16,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { isPrivatePath, listNotes, parseNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { isPrivateNote, isPrivatePath, listNotes, parseNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { mask } from './scan.mjs';
 import { NO_LABEL_SECTIONS, inSections, labelSections, sectionName } from './schema.mjs';
 import { slug, uniqueId } from './ids.mjs';
@@ -35,7 +35,7 @@ const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const writeJson = (f, v) => writeFileAtomic(f, `${JSON.stringify(v, null, 2)}\n`);
 const settings = (cfg) => ({ model: 'haiku', price_in: 1, price_out: 5, chunk_chars: 12000, ...(cfg.label || {}) });
-const flagged = (fm) => [fm.pii, fm.private, fm.sensitive].some((v) => v === true || v === 'true');
+const flagged = isPrivateNote; // the same flags the import, the mirror and search hide
 
 export function labelDir(cfg, spoke, opts = {}) {
   if (!cfg.spokes || !Object.hasOwn(cfg.spokes, spoke)) throw new Error(`no spoke called "${spoke}"`);
