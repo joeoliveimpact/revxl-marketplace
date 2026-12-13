@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "doomsday-theme-pack",
   "description": "Eighteen animated Claude Desktop themes from the Doomsday universe: six Doom themes, Captain America, Thor, Black Panther, Loki, Thunderbolts, Fantastic Four, Mutants, Scarlet Witch, Spider-Man, Wolverine + Deadpool, Hulk and an Everyone battle scene. Each one breathes while Claude works and celebrates when it finishes. Click the Avengers: Doomsday logo above the message box to open the Theme Gallery: preview cards, one-click switching, Surprise me, and a live countdown to the December 18 release. Theme only: it changes how Claude looks, and never reads your files or goes online.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "Joe Olive",
     "email": "joe@engineforimpact.com"
