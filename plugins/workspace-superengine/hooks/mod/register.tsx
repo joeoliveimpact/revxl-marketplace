@@ -1,0 +1,540 @@
+import type { Register, EngineInterface } from 'claude-code'
+
+import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksSub, plural } from './lib'
+import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
+  isWork, mergeSeen, modeIn, nextHint, notClosedOut, openItems, promptPlan, seenOf, tasksLine, unsafeSetupRoot, versionAtLeast, vocabTerms, HANDOFF_START, HANDOFF_END } from './logic'
+import type { GraphResult, Handoff, Lease, Mode, PaneItem, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
+import { PANE_LISTING, ctxOf, detectFewzhun, listPending, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
+  readRecords, readSeen, readSession, readSetup, readSnapshot, readVocab, sweepStatus, tickLease, writeSeen, writeSession, writeSnapshot } from './io'
+import type { Ctx } from './io'
+import { BEGINNER, GLOSSARY, MODE } from './words'
+
+// workspace-superengine mod: the band above the prompt, the Workspace pane (/workspace), a 30 s tick (heartbeat, one
+// background runner per workspace through a lease) and, on each typed prompt, a pointer to Fewzhun for a new term.
+// refresh() reads everything into `snap`; the render hooks draw from `snap` alone and never read a file.
+// ponytail: module variables; a hot reload starts them over and the next session.start or tick reads them again.
+
+type Api = EngineInterface
+const PANE = { id: 'wse-workspace', title: 'Workspace' }
+const TABS = ['Workspace', 'Tasks', 'Approve', 'Fewzhun', 'Health', 'Settings'] as const
+type Tab = (typeof TABS)[number]
+const BRAIN_TABS = ['Feed', 'Audit', 'Graph', 'Memory'] as const
+type BrainTab = (typeof BRAIN_TABS)[number]
+const STEPS = ['Start', 'Working', 'Closeout', 'Continue']
+
+const HELP = [
+  'The lamps count what needs you: items to approve (when Fewzhun is connected), open tasks and work to close out. A lamp turns green at zero.',
+  'Closeout saves a summary of this session and a short hand-off.',
+  'Continue starts the next session with the summary and hand-off loaded.',
+]
+const NO_FEWZHUN = 'Fewzhun not detected yet (open a new session after installing it)'
+const DID_NOT_START = 'That did not start. Try again.'
+const GRAPH_UPDATE = 'The full graph needs a Fewzhun update.'
+type GraphState = 'idle' | 'working' | GraphResult
+const GRAPH_LINES: Record<GraphState, string> = {
+  idle: 'Opens a map of your whole brain in the browser on your computer. A big one can take a little while.',
+  working: 'Building the page. Your browser opens when it is ready.',
+  opened: 'Opened in the browser on your computer.',
+  none: 'No graph yet.',
+  failed: 'The graph could not be opened here.',
+}
+
+type Snap = {
+  /** `asked`: the verbosity setting in workspace.yml; `mode`: what is drawn (modeIn); `hasYml`: workspace.yml exists. */
+  name: string; c: Ctx; now: number; setup: Setup; asked: Mode; mode: Mode; hasYml: boolean; handoff: Handoff; handoffText: string | null; summaries: number
+  record: SessionRecord; others: PastSummary[]; session: Session; snapshot: Snapshot | null
+  fewzhun: { cli: string; version: string } | null; vocab: unknown; live: string[]
+  lease: Lease | null; runner: boolean; pending: PaneItem[]
+  /** Beginner mode's first-time help for this workspace; read only in beginner mode, never lowered. */
+  seen: Seen
+}
+let snap: Snap | null = null
+let active = false
+const timers = { started: false, runnerTicks: 0, ticking: false, working: false, ticks: 0 }
+/** R8: typed work prompts that came before the first read landed, and the time of the last; refresh counts them. */
+const early = { n: 0, ts: 0 }
+/** `graph`: the Graph button's state; not saved, so it starts at idle on each module load. */
+const view = { tab: 'Workspace' as Tab, brain: 'Feed' as BrainTab, help: false, handoffOpen: false, graph: 'idle' as GraphState,
+  /** Beginner mode: the band's ? lines; the glossary list in Settings; the tour's step; whether this session (`sid`)
+   *  shows the glossary lines on first use, decided at its first beginner pane draw. */
+  bandHelp: false, words: false, tourStep: 0, intro: { sid: '', show: false } }
+/** A pane tab or Fewzhun sub-tab press: a finished Graph result goes back to idle; a run in flight keeps working. */
+const graphBackToIdle = () => { if (view.graph !== 'working') view.graph = 'idle' }
+
+/** The mod runs only on a Claude Code at least MIN_VERSION; older (or unreadable), it does nothing. */
+async function isActive($: Api): Promise<boolean> {
+  try {
+    const v = await $.session.version()
+    return versionAtLeast(v.base ?? v.version, MIN_VERSION)
+  } catch { return false }
+}
+
+/** The plugin's name from its manifest, so a test build under another name runs its own skills. */
+async function nameOf($: Api): Promise<string> {
+  try {
+    const n = JSON.parse(await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`)).name
+    if (typeof n === 'string' && n) return n
+  } catch { /* the engine's name below */ }
+  return $.plugin.name
+}
+
+/** Re-reads everything into `snap`, then asks for a redraw. This session's own file is read once, at the first refresh.
+ *  R6: the other summaries are read at the first refresh and with `scan` (session start, every 10th tick), else kept. */
+async function refresh($: Api, scan = false) {
+  const name = snap?.name ?? await nameOf($)
+  const c = await ctxOf($, name)
+  const now = await $.clock.now()
+  const fewzhun = await detectFewzhun($, c.home)
+  const [{ setup, mode: asked, hasYml }, hand, recs, snapshot, vocab, live, pending] = await Promise.all([
+    readSetup($, c.root), readHandoff($, c.root), readRecords($, c.root, c.sid, scan || !snap), readSnapshot($, c), readVocab($, c.root),
+    liveOthers($, c, now),
+    fewzhun && fewzhunCan(fewzhun, 'pane') ? listPending($, fewzhun.cli, c.root) : Promise.resolve([])])
+  const session = snap && snap.c.sid === c.sid ? snap.session : await readSession($, c)
+  const mode = modeIn(asked, setup, c.root, c.home)
+  const seen = mode === 'beginner' ? await readSeen($, c) : seenOf(null)
+  // R8: a snapshot over 10 minutes old reads as unknown.
+  snap = { name, c, now, setup, asked, mode, hasYml, handoff: hand.handoff, handoffText: hand.text, summaries: recs.summaries,
+    record: recs.record, others: recs.others ?? snap?.others ?? [], session, snapshot: snapshot && now - snapshot.ts <= 600_000 ? snapshot : null,
+    fewzhun, vocab, live, lease: snap?.lease ?? null, runner: snap?.runner ?? false, pending,
+    seen: snap && snap.c.root === c.root ? mergeSeen(snap.seen, seen) : seen }
+  // R8: typed work prompts that beat the first read are counted now (never in a foreign workspace, D4).
+  if (early.n) {
+    const n = early.n
+    early.n = 0
+    if (setup !== 'foreign') void saveSession($, { prompts: snap.session.prompts + n, last_prompt_ts: early.ts })
+  }
+  void $.ui.invalidate('ui.render')
+}
+
+/** Changes this session's file (whole) and redraws. */
+async function saveSession($: Api, change: Partial<Session>) {
+  if (!snap) return
+  snap.session = { ...snap.session, ...change }
+  void $.ui.invalidate('ui.render')
+  await writeSession($, snap.c, snap.session).catch(() => false)
+}
+
+/** Raises this workspace's first-time help state in memory, then in its file (read, merge, write). */
+function saveSeen($: Api, change: Partial<Seen>) {
+  if (!snap) return
+  snap.seen = mergeSeen(snap.seen, change)
+  void writeSeen($, snap.c, change).catch(() => false)
+}
+
+/** One part of the tick; its failure leaves the rest. */
+const step = (_part: string, fn: () => Promise<unknown>) => fn().then(() => undefined, () => undefined)
+
+/** Every 30 s: the heartbeat, the lease, a refresh. A tick that comes while the last one is still running returns at
+ *  once (B14). R3: the runner's work (its first tick, then every 10th) is started here and not awaited, under its own
+ *  flag, so a long pass never delays the heartbeat or the lease; a second pass never starts while one runs. R8: with
+ *  nothing loaded yet, the tick retries the read. */
+async function tick($: Api) {
+  if (timers.ticking) return
+  timers.ticking = true
+  try { await (snap ? tickBody($) : refresh($)) } finally { timers.ticking = false }
+}
+
+async function tickBody($: Api) {
+  if (!snap) return
+  const now = await $.clock.now()
+  timers.ticks += 1
+  await step('heartbeat', () => saveSession($, { ts: now }))
+  let runner = false
+  await step('lease', async () => {
+    const t = await tickLease($, snap!.c, now)
+    runner = t.runner
+    snap!.lease = t.lease
+    snap!.runner = t.runner
+  })
+  timers.runnerTicks = runner ? timers.runnerTicks + 1 : 0
+  // R2: runner work only in a set-up workspace (ok or an old layout).
+  const s = snap
+  if (runner && timers.runnerTicks % 10 === 1 && !timers.working && (s.setup === 'ok' || s.setup === 'old-layout')) {
+    timers.working = true
+    const done = () => { timers.working = false }
+    void runnerWork($, s, now, timers.runnerTicks === 1).then(done, done)
+  }
+  await step('refresh', () => refresh($, timers.ticks % 10 === 0))
+}
+
+/** The runner's work: prune on its first tick, then the pending count, the process status, the snapshot. */
+async function runnerWork($: Api, s: Snap, now: number, firstTick: boolean) {
+  if (firstTick) await step('prune', () => pruneSessions($, s.c, now))
+  const fz = s.fewzhun
+  let approve_n: number | null = null
+  let approve_owner = 0         // how many of approve_n are owner items, answered in chat
+  let approve_checked = false   // D3: asked; with approve_n null, Fewzhun gave no usable count
+  let sweep: Snapshot['sweep'] = null
+  await step('pending', async () => {
+    if (!fz || !fewzhunCan(fz, 'pending')) return
+    approve_checked = true
+    const p = await pendingCount($, fz.cli, s.c.root)
+    approve_n = p?.n ?? null
+    approve_owner = p?.owner ?? 0
+  })
+  await step('sweep', async () => { sweep = await sweepStatus($, s.c.root) })
+  await step('snapshot', () => writeSnapshot($, s.c, { v: 1, ts: now, approve_n, approve_owner, approve_checked, sweep }))
+  // Unreachable until the owner's go flips LOOP_APPROVED.
+  await step('loop', async () => { if (LOOP_APPROVED && fz) await $.process.run(['node', fz.cli, 'loop'], { cwd: s.c.root, timeoutMs: 60000 }) })
+}
+
+/** Starts a skill; true when it was queued. A failure toasts. */
+function run($: Api, command: string) {
+  return $.command.run({ command }).then(() => true, () => { $.ui.toast(DID_NOT_START); return false })
+}
+const skill = (s: string) => `${snap?.name ?? ''}:${s}`
+function closeoutOrContinue($: Api, closed: boolean) {
+  // Beginner mode: the first three presses of each, per workspace, also say what the press does.
+  const s = snap, n = s ? (closed ? s.seen.cont : s.seen.closeout) : 3
+  if (s && s.mode === 'beginner' && n < 3) {
+    $.ui.toast(closed ? BEGINNER.toastContinue : BEGINNER.toastCloseout, { timeoutMs: 8000 })
+    saveSeen($, closed ? { cont: n + 1 } : { closeout: n + 1 })
+  }
+  if (closed) return run($, skill('session-continue'))
+  void saveSession($, { closeout_pressed: true })
+  return run($, skill('session-closeout'))
+}
+/** The Graph button: Fewzhun builds the page and opens the browser itself. A press while one is working does nothing,
+ *  so there is never a second process. Never throws. */
+async function pressGraph($: Api, cli: string, root: string) {
+  if (view.graph === 'working') return
+  view.graph = 'working'
+  let r: GraphResult = 'failed'
+  try {
+    $.ui.invalidate('ui.render')
+    r = await openGraph($, cli, root)
+  } catch { /* failed */ }
+  view.graph = r
+  try { $.ui.invalidate('ui.render') } catch { /* the next refresh draws it */ }
+}
+
+/** Opens the pane; true when the open resolved. */
+function open($: Api) {
+  return $.ui.open({ ...PANE, focus: true }).then(() => true, () => false)
+}
+
+/** The lamps and the facts beside them, from `snap`. */
+function facts(s: Snap) {
+  const k = countsOf({ approveN: s.snapshot?.approve_n ?? null, approveChecked: s.snapshot?.approve_checked === true, fewzhun: !!s.fewzhun,
+    fewzhunOld: !!s.fewzhun && !fewzhunCan(s.fewzhun, 'pending'), setup: s.setup, handoff: s.handoff, record: s.record, session: s.session })
+  return { k, side: s.live.length, saved: agoText(s.now, s.record.updated) }
+}
+
+/** The generated part of handoff.md, or null when there is none. */
+function generated(text: string | null): string | null {
+  if (text === null) return null
+  const a = text.indexOf(HANDOFF_START), b = text.indexOf(HANDOFF_END)
+  return a < 0 || b < a ? null : text.slice(a + HANDOFF_START.length, b).trim() || null
+}
+
+export const register: Register = on => {
+  on('session.start', async ($, e, nxt) => {
+    const r = await nxt(e)
+    try {
+      active = await isActive($)
+      if (!active) return r
+      await $.command.register({ name: 'workspace', description: 'Open the Workspace pane.' }).catch(() => {})
+      // B15: the first read is started, not awaited; the band and pane draw their not-ready state until it lands.
+      void refresh($, true).catch(() => {})
+      if (!timers.started) {
+        timers.started = true
+        $.clock.every(30_000, () => void tick($).catch(() => {}))
+      }
+    } catch { /* the session goes on without the mod */ }
+    return r
+  })
+
+  on('command.run', { command: 'workspace' }, async $ => {
+    return { text: (await open($)) ? 'Opened the Workspace pane.' : 'Could not open the Workspace pane.' }
+  })
+
+  // The band: the lamps, Closeout (Continue once a closeout is written), Workspace and Details. Terminal and phone: one text line.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, nxt) => {
+    const below = await nxt(e)
+    const s = snap
+    // B6: no band in a folder that is not set up, as in a foreign one; the pane keeps its Setup line and button.
+    if (e.props.hasSurvey || !active || !s || s.setup === 'foreign' || s.setup === 'not-set-up') return below
+    // R2: no band in the home folder or a drive root, whatever the layout, so Upgrade is never offered there.
+    if (unsafeSetupRoot(s.c.root, s.c.home)) return below
+    const { Box, Text, Button } = $.ui.resolve(e)
+    const desk = e.surface === 'desktop'
+    // 12.12 resize rule (ponytail): the lead (lamps or message) may shrink, down to 180 px on desktop; the buttons never
+    // shrink and stay pinned right; below that floor the button group wraps to its own line, still right-aligned.
+    const bandRow = (lead: unknown, leadKey: string, buttons: unknown[]) => Box({ key: 'wse-band', flexDirection: 'row', flexWrap: 'wrap', gap: 2, alignItems: 'center', children: [
+      Box({ key: leadKey, flexShrink: 1, minWidth: desk ? 180 : undefined, children: [lead] as never }),
+      Box({ key: 'buttons', flexDirection: 'row', flexGrow: 1, flexShrink: 0, justifyContent: 'flex-end', alignItems: 'center', gap: 2, children: buttons as never }),
+    ] })
+    if (s.setup === 'old-layout') {
+      const row = bandRow(Text({ dimColor: true, wrap: 'wrap', children: ['This workspace needs a quick upgrade.'] }), 'message', [
+        Button({ key: 'band-setup', plain: true, label: 'Upgrade', onPress: () => void run($, skill('workspace-super-setup')) }),
+        Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
+      ])
+      // 12.12: the same rounded box as the full band.
+      const framed = Box({ key: 'wse-frame', flexDirection: 'column', borderStyle: 'round', borderColor: 'claude', paddingX: 1, children: [row] })
+      return Box({ flexDirection: 'column', children: [framed, below] })
+    }
+    const { k, side, saved } = facts(s)
+    // Beginner mode draws the same lamps with plain labels, plus ?, a Next row and its help lines.
+    const beg = s.mode === 'beginner', B = BEGINNER
+    // B3: no approve lamp while its count is unknown; D2: the same for the tasks lamp.
+    const lead = desk
+      ? $.ui.resolve(e).Svg(lampsSlim(k, beg ? B.lamps : undefined))
+      : Text({ children: [
+          ...(k.approve === null ? [] : [Text({ color: k.approve ? 'claude' : 'success', children: ['●'] }), beg ? ` ${k.approve} ${B.lamps.approve} · ` : ` ${k.approve} to approve · `]),
+          ...(k.tasks === null ? [] : [Text({ ...(k.tasks ? {} : { color: 'success' }), children: ['●'] }),
+            beg ? ` ${plural(k.tasks, B.lamps.task, B.lamps.tasks)} · ` : ` ${plural(k.tasks, 'task', 'tasks')} · `]),
+          Text({ color: k.close ? 'warning' : 'success', children: ['●'] }), beg ? ` ${k.close} ${B.lamps.close} ` : ` ${k.close} to close out `,
+        ] })
+    // One slim row of plain buttons; Details opens a short strip under it, Compact closes it.
+    const details = s.session.details
+    const row = bandRow(lead, 'lamps', [
+      Button({ key: 'band-closeout', plain: true, label: k.closed ? 'Continue' : 'Closeout', hotkey: 'c', onPress: () => void closeoutOrContinue($, k.closed) }),
+      Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
+      ...(beg ? [Button({ key: 'band-help', plain: true, label: view.bandHelp ? B.helpClose : B.helpOpen, onPress: () => {
+        view.bandHelp = !view.bandHelp
+        void $.ui.invalidate('ui.render')
+      } })] : []),
+      Button({ key: 'band-details', plain: true, label: details ? 'Compact' : 'Details', onPress: () => void saveSession($, { details: !details }) }),
+    ])
+    const foot = footOf(k)
+    const strip = !details ? [] : desk
+      ? [$.ui.resolve(e).Svg(detailStrip(k, side, saved))]
+      : [Text({ dimColor: true, wrap: 'wrap', children: [`${STEPS[k.step]} · ${side} side running · saved ${saved}`] }),
+         Text({ color: foot.tone, wrap: 'wrap', children: [foot.text] })]
+    // 12.12: the band sits in its own rounded box (ARREX pattern), so it reads apart from the bands around it.
+    const help = !beg ? [] : [
+      Text({ dimColor: true, wrap: 'wrap', children: [nextHint({ missed: !!notClosedOut(s.others, s.live, s.now), approve: k.approve,
+        closed: k.closed, prompts: s.session.prompts, tasks: k.tasks })] }),
+      ...(view.bandHelp ? B.help.map(t => Text({ wrap: 'wrap', children: [t] })) : []),
+    ]
+    const framed = Box({ key: 'wse-frame', flexDirection: 'column', gap: details && desk ? 1 : 0, borderStyle: 'round', borderColor: 'claude', paddingX: 1,
+      children: [row, ...help, ...strip] })
+    return Box({ flexDirection: 'column', children: [framed, below] })
+  })
+
+  on('ui.render', { component: 'Pane', requestId: 'wse-workspace' }, async ($, e) => {
+    const { Box, Text, Button, Markdown } = $.ui.resolve(e)
+    const s = snap
+    if (!s) return Text({ dimColor: true, children: ['Loading...'] })
+    const Svg = e.surface === 'desktop' ? $.ui.resolve(e).Svg : null
+    const redraw = () => $.ui.invalidate('ui.render')
+    const { k, side, saved } = facts(s)
+    const card = { borderStyle: 'round', borderColor: 'subtle', paddingX: 1 } as const
+    const head = (label: string) => (Svg ? Svg(eyebrow(label)) : Text({ bold: true, children: [label.toUpperCase()] }))
+    const section = (key: string, label: string, children: unknown[]) => Box({ key, flexDirection: 'column', ...card, children: [head(label), ...children] as never })
+    const row = (children: unknown[]) => Box({ flexDirection: 'row', flexWrap: 'wrap', gap: 1, children: children as never })
+    const pair = (label: string, value: string) => Box({ flexDirection: 'row', justifyContent: 'space-between', children: [Text({ dimColor: true, children: [label] }), Text({ children: [value] })] })
+    const dim = (t: string) => Text({ dimColor: true, wrap: 'wrap', children: [t] })
+    const foot = footOf(k)
+    const fz = s.fewzhun
+    const approveN = s.snapshot?.approve_n ?? null
+    const items = openItems(s.handoff)
+    const unsafe = unsafeSetupRoot(s.c.root, s.c.home)
+    const setupButton = () => Button({ key: 'ws-setup', label: s.setup === 'old-layout' ? 'Upgrade' : 'Set up', onPress: () => void run($, skill('workspace-super-setup')) })
+
+    // ---- The cards: one wide session card, then To approve and Tasks open side by side.
+    const top = Svg
+      ? [Svg(sessionCard(k, side, saved)), Svg(pairCards(k))]
+      : [
+          Box({ key: 'c1', flexDirection: 'column', ...card, children: [
+            Text({ bold: true, children: [`This session: ${plural(k.close, 'note', 'notes')} to close out`] }),
+            Text({ children: [`Side sessions: ${side} running`] }),
+            Text({ children: STEPS.flatMap((st, i) => [
+              ...(i ? [Text({ dimColor: true, children: [' › '] })] : []),
+              Text({ ...(i < k.step ? { color: 'success' } : i === k.step ? { color: 'claude', bold: true } : { dimColor: true }), children: [st] }),
+            ]) }),
+            Text({ color: foot.tone, children: [foot.text] }),
+          ] }),
+          Box({ key: 'c2', flexDirection: 'column', ...card, children: [Text({ children: [`To approve: ${k.approve ?? '?'} waiting · ${approveSub(k)}`] })] }),
+          Box({ key: 'c3', flexDirection: 'column', ...card, children: [Text({ children: [`Tasks open: ${k.tasks === null ? '? tasks' : plural(k.tasks, 'task', 'tasks')} · ${tasksSub(k)}`] })] }),
+        ]
+
+    // ---- The tab row: Buttons, the active one primary. C4: a number on Approve only from a Fewzhun that reports pending counts.
+    const tabN = fz && fewzhunCan(fz, 'pending') && typeof approveN === 'number' && Number.isFinite(approveN) && approveN > 0 ? approveN : null
+    // Beginner mode: Approve only while something waits, Fewzhun and Health only after Show more; a tab no longer
+    // offered falls back to Workspace.
+    const beg = s.mode === 'beginner', B = BEGINNER
+    const tabs = !beg ? TABS : TABS.filter(t => (t === 'Approve' ? tabN !== null : t === 'Fewzhun' || t === 'Health' ? s.session.more : true))
+    if (!tabs.includes(view.tab)) view.tab = 'Workspace'
+    // E4: a session counts once, at its first beginner pane draw; the glossary lines show in a workspace's first three.
+    if (beg && view.intro.sid !== s.c.sid) {
+      view.intro = { sid: s.c.sid, show: s.seen.intro < 3 }
+      saveSeen($, { intro: s.seen.intro + 1 })
+    }
+    const firstUse = (key: keyof typeof GLOSSARY) => (beg && view.intro.show ? [dim(GLOSSARY[key].plain)] : [])
+    // E2: the tour, one card above the tabs, until Got it or Skip.
+    const endTour = () => { saveSeen($, { tour: true }); view.tourStep = 0; redraw() }
+    const last = view.tourStep >= B.tour.length - 1
+    const tour = !beg || s.seen.tour ? [] : [Box({ key: 'tour', flexDirection: 'column', ...card, children: [
+      ...(B.tour[view.tourStep] ?? []).map(t => Text({ wrap: 'wrap', children: [t] })),
+      row([
+        Button({ key: 'tour-next', label: last ? B.tourDone : B.tourNext, variant: 'primary', onPress: () => {
+          if (last) endTour()
+          else { view.tourStep += 1; redraw() }
+        } }),
+        Button({ key: 'tour-skip', label: B.tourSkip, onPress: endTour }),
+      ]),
+    ] })]
+    const tabRow = Box({ key: 'tabs', flexDirection: 'row', flexWrap: 'wrap', gap: 1, children: tabs.map(t =>
+      Button({ key: `tab-${t}`, label: t === 'Approve' && tabN !== null ? `Approve ${tabN}` : t, variant: view.tab === t ? 'primary' : 'secondary', onPress: () => {
+        view.tab = t
+        graphBackToIdle()
+        redraw()
+      } })) })
+
+    // B1: an old layout or no generated hand-off shows one line in place of the list, never "nothing open".
+    const listLine = tasksLine(s.setup, s.handoff)
+    const body = (): unknown[] => {
+      if (view.tab === 'Workspace') {
+        const gen = generated(s.handoffText)
+        const shown = gen === null ? null : clip(gen, 20000)
+        return [
+          ...(notClosedOut(s.others, s.live, s.now) ? [section('missed', 'A past session was not closed out', [
+            dim('Nothing was lost. This starts a catch-up that writes its summary.'),
+            Button({ key: 'sweep', label: 'Catch it up', onPress: () => void run($, skill('session-cold-takeover')) }),
+          ])] : []),
+          section('ws', s.c.root.replace(/\/+$/, '').split('/').pop() || s.c.root, [
+            pair('This session', s.record.title ?? s.c.sid.slice(0, 8)),
+            ...firstUse('session'),
+            pair('Side sessions', `${side} running`),
+            ...firstUse('side'),
+            pair('Last saved', saved),
+            // R2: no button in a foreign folder, the home folder or a drive root.
+            pair('Setup', s.setup === 'ok' ? 'Set up' : s.setup === 'foreign' ? 'Managed by another system' : unsafe ? 'Not a workspace folder'
+              : s.setup === 'old-layout' ? 'Needs a quick upgrade' : 'Not set up yet'),
+            ...(s.setup === 'ok' || s.setup === 'foreign' || unsafe ? [] : [row([setupButton()])]),
+          ]),
+          row([
+            Button({ key: 'ws-closeout', label: k.closed ? 'Continue in a new session' : 'Closeout', variant: 'primary', onPress: () => void closeoutOrContinue($, k.closed) }),
+            Button({ key: 'handoff', label: view.handoffOpen ? 'Hide hand-off' : 'Open hand-off', onPress: () => { view.handoffOpen = !view.handoffOpen; redraw() } }),
+          ]),
+          ...(view.handoffOpen ? [shown === null ? dim('No hand-off yet.') : Markdown ? Markdown({ key: 'handoff-text', text: shown }) : Text({ wrap: 'wrap', children: [shown] })] : []),
+          ...firstUse('handoff'),
+          section('next', 'Next up', listLine ? [dim(listLine)]
+            : items.length ? items.slice(0, 5).map((x, i) => Text({ wrap: 'wrap', children: [`${i + 1}. ${x.text}`] })) : [dim('Nothing open.')]),
+        ]
+      }
+      if (view.tab === 'Tasks') {
+        const more = items.length - 5
+        return [
+          section('tasks', k.tasks === null ? 'Tasks open' : `Tasks open · ${k.tasks}`, [
+            ...(listLine ? [dim(listLine)] : items.length ? items.slice(0, 5).map(t => Box({ key: `task-${t.id}`, flexDirection: 'column', children: [
+              Text({ bold: true, wrap: 'wrap', children: [t.text] }),
+              Text({ dimColor: true, wrap: 'wrap', children: [t.age ? `${t.pri} · ${t.age}` : t.pri] }),
+            ] })) : [dim('No open tasks.')]),
+            ...(!listLine && more > 0 ? [dim(`${more} more in the hand-off`)] : []),
+          ]),
+        ]
+      }
+      if (view.tab === 'Approve') {
+        if (!fz) return [section('approve', 'To approve', [dim(NO_FEWZHUN)])]
+        const n = typeof approveN === 'number' && Number.isFinite(approveN) ? approveN : null
+        // Owner items (a setting, an import, a build) are in the count but answered in chat; said only with a known count.
+        const owner = n === null ? 0 : s.snapshot?.approve_owner ?? 0
+        const ownerLine = owner > 0 ? [dim(`${owner === 1 ? '1 of these is' : `${owner} of these are`} answered in chat, not here: a setting, an import or a build. Ask Claude what is waiting for your approval.`)] : []
+        // R1: the cards only when this Fewzhun has the pane part AND the listing command is known; an unknown count says
+        // nothing about waiting.
+        if (!fewzhunCan(fz, 'pane') || !PANE_LISTING.args) {
+          return [section('approve', 'To approve', [dim(`Approving here arrives with a Fewzhun update.${n === null ? '' : n > 0 ? ` ${n} waiting.` : ' Nothing waiting.'}`), ...ownerLine])]
+        }
+        // Built but hidden until Fewzhun 0.2.3 and its listing command: the cards, drawn from io.listPending.
+        return [section('approve', `To approve · ${s.pending.length}`, [...(s.pending.length ? [
+          ...s.pending.slice(0, 3).map(it => Box({ key: `item-${it.nonce}`, flexDirection: 'column', ...card, children: [
+            Text({ bold: true, wrap: 'wrap', children: [it.title] }),
+            ...(it.preview ? [dim(it.preview)] : []),
+          ] })),
+          ...(s.pending.length > 3 ? [dim(`${s.pending.length - 3} more waiting`)] : []),
+        ] : [dim('Nothing waiting.')]), ...ownerLine])]
+      }
+      if (view.tab === 'Fewzhun') {
+        if (!fz) return [section('fewzhun', 'Fewzhun', [dim(NO_FEWZHUN)])]
+        const brainRow = row(BRAIN_TABS.map(b => Button({ key: `brain-${b}`, label: b, variant: view.brain === b ? 'primary' : 'secondary', onPress: () => { view.brain = b; graphBackToIdle(); redraw() } })))
+        // B2: no drawing and no graph file read; Graph's button has Fewzhun build the full page and open the browser.
+        const graph = !fewzhunCan(fz, 'graph') ? [dim(GRAPH_UPDATE)] : [
+          Button({ key: 'graph-open', label: view.graph === 'working' ? 'Opening...' : 'Open the full graph', onPress: () => void pressGraph($, fz.cli, s.c.root) }),
+          dim(GRAPH_LINES[view.graph]),
+        ]
+        return [brainRow, section(`brain-${view.brain}`, view.brain, view.brain === 'Graph' ? graph : [dim('Coming with a Fewzhun update.')])]
+      }
+      if (view.tab === 'Health') return [section('health', 'Health', healthRows({ handoff: s.handoff, summaries: s.summaries, runner: s.runner,
+        lease: s.lease, sid: s.c.sid, nowMs: s.now, sweep: s.snapshot?.sweep ?? null, fewzhun: fz, vocab: vocabTerms(s.vocab).length > 0,
+        setup: s.setup })
+        .map(h => Text({ wrap: 'wrap', children: [`${h.what}  `, Text({ ...(h.tone === 'plain' ? {} : { color: h.tone }), bold: true, children: [h.word] }),
+          ...(h.more ? [Text({ dimColor: true, children: [` · ${h.more}`] })] : [])] })))]
+      // Settings. Mode, both modes: the button runs the skill that owns the setting; it asks for a yes in chat. Only where
+      // that skill can work and setup is offered: a set-up or old layout, not the home folder or a drive root.
+      // Pass 12b: the line and button tell the setting (`asked`); an old layout with beginner set still draws standard.
+      // Pass 12c: only with a workspace.yml; an old layout with Checkpoint.md alone has no setting for the skill to change.
+      const setBeg = s.asked === 'beginner'
+      return [
+        ...((s.setup === 'ok' || s.setup === 'old-layout') && !unsafe && s.hasYml ? [section('mode', MODE.title, [
+          Text({ wrap: 'wrap', children: [!setBeg ? MODE.standardOn : beg ? B.modeOn : B.modeOnOld] }),
+          row([Button({ key: 'mode-toggle', label: setBeg ? B.toStandard : MODE.toBeginner, onPress: () => void run($, skill('workspace-set-verbosity'))
+            .then(ok => { if (ok) $.ui.toast(MODE.asked) }) })]),
+        ])] : []),
+        ...(!beg ? [] : [
+          section('more-tabs', B.moreTitle, [
+            dim(B.moreLine),
+            row([Button({ key: 'more-toggle', label: s.session.more ? B.moreHide : B.moreShow, onPress: () => void saveSession($, { more: !s.session.more }) })]),
+          ]),
+          section('words', B.wordsTitle, [
+            row([Button({ key: 'words-toggle', label: view.words ? B.wordsHide : B.wordsShow, onPress: () => { view.words = !view.words; redraw() } })]),
+            ...(!view.words ? [] : Object.values(GLOSSARY).map((g, i) => Box({ key: `word-${i}`, flexDirection: 'column', children: [
+              Text({ bold: true, wrap: 'wrap', children: [g.term] }), Text({ wrap: 'wrap', children: [g.plain] }), dim(g.picture)] }))),
+          ]),
+        ]),
+        section('band-details', 'Band details', [
+          row([
+            Button({ key: 'details-compact', label: 'Compact', variant: s.session.details ? 'secondary' : 'primary', onPress: () => void saveSession($, { details: false }) }),
+            Button({ key: 'details-open', label: 'Details', variant: s.session.details ? 'primary' : 'secondary', onPress: () => void saveSession($, { details: true }) }),
+          ]),
+        ]),
+        section('help', 'How it works', [
+          Button({ key: 'help-toggle', label: view.help ? 'Hide' : 'Show', onPress: () => { view.help = !view.help; redraw() } }),
+          ...(view.help ? HELP.map(x => Text({ wrap: 'wrap', children: [x] })) : []),
+        ]),
+      ]
+    }
+
+    return Box({ flexDirection: 'column', gap: 1, children: [...top, ...tour, tabRow, ...body()] as never })
+  })
+
+  // On a typed prompt (composer or bridge): the records line when it asks about earlier work, and a pointer to Fewzhun
+  // for the terms it names for the first time this session. Never more than 1,000 characters in all; anything else goes on untouched.
+  on('prompt.submit', async ($, e, nxt) => {
+    // R8: a typed work prompt that comes before the first read landed adds nothing, and is counted once the read lands.
+    if (active && !snap && isWork((e as { origin?: { kind?: string } }).origin?.kind, e.text)) {
+      const r = await nxt(e)
+      try {
+        if (!r.drop) {
+          const now = await $.clock.now(), s = snap as Snap | null   // the first read may have landed meanwhile
+          if (!s) { early.n += 1; early.ts = now }
+          else if (s.setup !== 'foreign') void saveSession($, { prompts: s.session.prompts + 1, last_prompt_ts: now })
+        }
+      } catch { /* the prompt went on */ }
+      return r
+    }
+    let out = e
+    let mark: string[] | null = null
+    try {
+      const s = snap
+      const kind = (e as { origin?: { kind?: string } }).origin?.kind
+      // D4: a foreign workspace (like below the gate) writes nothing: no bump, no marks.
+      if (!active || !s || !isWork(kind, e.text) || s.setup === 'foreign') return nxt(e)
+      const plan = promptPlan({ kind, text: e.text, setup: s.setup, fewzhun: s.fewzhun, vocab: s.vocab, session: s.session })
+      mark = plan.mark
+      // B10 + C6: one 1,000-character cap: the records line, then the pointer.
+      const blocks = fitBlocks({ records: plan.records, mayKnow: plan.mayKnow })
+      if (blocks.length) out = { ...e, context: [...(e.context ?? []), ...blocks] }
+    } catch { out = e }
+    const r = await nxt(out)
+    // B12: the prompt count, its time (B4) and the marks are saved only once the prompt entered (no drop).
+    try {
+      if (mark && !r.drop && snap) {
+        const now = await $.clock.now(), shown = snap.session.shown_terms
+        void saveSession($, { prompts: snap.session.prompts + 1, last_prompt_ts: now, shown_terms: [...shown, ...mark.filter(t => !shown.includes(t))] })
+      }
+    } catch { /* the prompt went on; the count waits for the next one */ }
+    return r
+  }).catch(($, e, nxt) => nxt(e))
+}

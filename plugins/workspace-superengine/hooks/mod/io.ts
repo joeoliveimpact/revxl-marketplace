@@ -1,0 +1,218 @@
+// The workspace-superengine mod's reads and writes through `$` (files and child processes). Thin: every decision is
+// in logic.ts. Every read tolerates a missing or corrupt file (the defaults); every write is wrapped so a failure
+// changes nothing visible.
+import type { EngineInterface } from 'claude-code'
+
+import { LEASE_MS, LIVE_MS, cliJsonCandidates, graphResultOf, leaseAction, leaseOf, isRunner, mergeSeen, modRoot,
+  paneItemsOf, parseHandoff, parseRecord, pendingOf, seenOf, sessionFile, sessionOf, setupState, snapshotOf, sweepOf, validSid,
+  verbosityOf, wsKey } from './logic'
+import type { GraphResult, Handoff, Lease, Mode, PaneItem, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
+
+type Api = EngineInterface
+
+/** Who and where: home, this session's id, the workspace root, the plugin's name and the mod's data root
+ *  (`<home>/.claude/<name>/mod`, B17), forward slashes. */
+export type Ctx = { home: string | null; sid: string; root: string; name: string; md: string | null }
+
+export async function ctxOf($: Api, name: string): Promise<Ctx> {
+  const home = (await $.env.get('USERPROFILE')) || (await $.env.get('HOME')) || null
+  return { home, sid: await $.session.id(), root: (await $.session.root()).replace(/\\/g, '/'), name, md: modRoot(home, name) }
+}
+
+export async function readText($: Api, path: string): Promise<string | null> {
+  try { return await $.fs.read(path) } catch { return null }
+}
+
+async function readJson($: Api, path: string): Promise<unknown> {
+  const t = await readText($, path)
+  if (t === null) return null
+  try { return JSON.parse(t) } catch { return null }
+}
+
+async function writeJson($: Api, path: string, value: unknown): Promise<boolean> {
+  try { await $.fs.write(path, JSON.stringify(value) + '\n'); return true } catch { return false }
+}
+
+function exists($: Api, path: string): Promise<boolean> {
+  return $.fs.exists(path).catch(() => false)
+}
+
+async function names($: Api, dir: string): Promise<string[]> {
+  try { return (await $.fs.list(dir)).map(f => f.name) } catch { return [] }
+}
+
+// ---- State files ----
+
+export async function readSession($: Api, c: Ctx): Promise<Session> {
+  const f = sessionFile(c.home, c.sid, c.name)
+  return sessionOf(f ? await readJson($, f) : null, c.sid, c.root)
+}
+
+/** Written only by its own session. An id that cannot name a file writes nothing. */
+export async function writeSession($: Api, c: Ctx, s: Session): Promise<boolean> {
+  const f = sessionFile(c.home, c.sid, c.name)
+  return f ? writeJson($, f, { ...s, v: 1, session_id: c.sid, workspace: c.root }) : false
+}
+
+export async function readSnapshot($: Api, c: Ctx): Promise<Snapshot | null> {
+  return c.md ? snapshotOf(await readJson($, `${c.md}/workspaces/${wsKey(c.root)}.json`)) : null
+}
+
+export async function writeSnapshot($: Api, c: Ctx, s: Snapshot): Promise<boolean> {
+  return c.md ? writeJson($, `${c.md}/workspaces/${wsKey(c.root)}.json`, s) : false
+}
+
+const seenPath = (c: Ctx) => (c.md ? `${c.md}/seen/${wsKey(c.root)}.json` : null)
+
+export async function readSeen($: Api, c: Ctx): Promise<Seen> {
+  const p = seenPath(c)
+  return seenOf(p ? await readJson($, p) : null)
+}
+
+/** Read, merge (logic.ts mergeSeen), write; any session of the workspace may write it, on a press or a first pane draw. */
+export async function writeSeen($: Api, c: Ctx, change: Partial<Seen>): Promise<boolean> {
+  const p = seenPath(c)
+  return p ? writeJson($, p, mergeSeen(seenOf(await readJson($, p)), change)) : false
+}
+
+/** One tick of the lease: read it, judge the read-back of the last tick's write, then take or renew.
+ *  ponytail: last-writer-wins lease confirmed by read-back; move to an atomic create in helper.mjs if two runners are ever seen */
+export async function tickLease($: Api, c: Ctx, nowMs: number): Promise<{ runner: boolean; lease: Lease | null }> {
+  if (!c.md || !validSid(c.sid)) return { runner: false, lease: null }
+  const path = `${c.md}/leases/${wsKey(c.root)}.json`
+  const lease = leaseOf(await readJson($, path))
+  const runner = isRunner(lease, c.sid, nowMs)
+  if (leaseAction(lease, c.sid, nowMs) !== 'wait') await writeJson($, path, { owner: c.sid, expires: nowMs + LEASE_MS })
+  return { runner, lease }
+}
+
+/** Other sessions on this workspace with a heartbeat under 90 s old: their ids. Only a file whose modified time is under
+ *  90 s old is read; an older one cannot hold a live heartbeat and is skipped unread (B16). */
+export async function liveOthers($: Api, c: Ctx, nowMs: number): Promise<string[]> {
+  if (!c.md) return []
+  const out: string[] = []
+  let files: { name: string; mtimeMs: number }[] = []
+  try { files = await $.fs.list(`${c.md}/sessions`) } catch { /* none */ }
+  for (const f of files) {
+    const n = f.name, id = n.replace(/\.json$/, '')
+    if (id === n || id === c.sid || !validSid(id) || !(nowMs - f.mtimeMs < LIVE_MS)) continue
+    const o = await readJson($, `${c.md}/sessions/${n}`) as { workspace?: unknown; ts?: unknown } | null
+    if (o && typeof o.workspace === 'string' && wsKey(o.workspace) === wsKey(c.root) && typeof o.ts === 'number' && nowMs - o.ts < LIVE_MS) out.push(id)
+  }
+  return out
+}
+
+/** The runner's first tick: helper.mjs `prune` removes other session files whose `ts` is over 7 days old, at most 50
+ *  (A13). The removal is in the helper because the engine's file API has no remove before 2.1.341. */
+export async function pruneSessions($: Api, c: Ctx, nowMs: number): Promise<number> {
+  if (!c.md) return 0
+  try {
+    const r = await $.process.run(['node', `${$.plugin.root}/hooks/mod/helper.mjs`, 'prune', '--dir', `${c.md}/sessions`, '--days', '7', '--keep', c.sid],
+      { timeoutMs: 10000 })
+    const n = r.exitCode === 0 ? (JSON.parse(r.stdout) as { removed?: unknown } | null)?.removed : 0
+    return typeof n === 'number' ? n : 0
+  } catch { return 0 }
+}
+
+// ---- The workspace ----
+
+/** The layout state and, from the same workspace.yml read, the mode and whether the file exists (`hasYml`). */
+export async function readSetup($: Api, root: string): Promise<{ setup: Setup; mode: Mode; hasYml: boolean }> {
+  const at = (p: string) => exists($, `${root}/${p}`)
+  const ghl = ['coach-profile.md', 'pipelines.md', 'follow-up.md', 'client-roster.md', 'attention-needed.md', 'automation-inventory.md']
+  const [hasClaudeMd, hasOverrides, hasRulesMd, hasCheckpoint, hasFirmConfig, ...marks] = await Promise.all(
+    ['CLAUDE.md', '.claude/rules/overrides.md', 'RULES.md', 'Checkpoint.md', 'firm.config.json', ...ghl].map(at))
+  const workspaceYml = await readText($, `${root}/.claude/workspace.yml`)
+  return { setup: setupState({ hasClaudeMd: hasClaudeMd!, hasOverrides: hasOverrides!, hasRulesMd: hasRulesMd!, hasCheckpoint: hasCheckpoint!,
+    hasFirmConfig: hasFirmConfig!, ghlFileCount: marks.filter(Boolean).length, workspaceYml }), mode: verbosityOf(workspaceYml), hasYml: workspaceYml !== null }
+}
+
+export async function readHandoff($: Api, root: string): Promise<{ handoff: Handoff; text: string | null }> {
+  const text = await readText($, `${root}/handoff.md`)
+  return { handoff: parseHandoff(text), text }
+}
+
+const SUMMARY = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]{8})\.md$/
+
+/** This session's record (`sessions/*-<id8>.md`, or `sessions/archive/`; none = nothing saved yet), the count of summary
+ *  files in both folders (session-start:131-135) and, with `scan`, the newest 10 other summaries in `sessions/` (file-name
+ *  order, newest first; not the archive). Without `scan`, `others` is null (not read). */
+export async function readRecords($: Api, root: string, sid: string, scan: boolean): Promise<{ record: SessionRecord;
+  others: PastSummary[] | null; summaries: number }> {
+  const top = (await names($, `${root}/sessions`)).filter(n => SUMMARY.test(n)).sort()
+  const archive = (await names($, `${root}/sessions/archive`)).filter(n => SUMMARY.test(n)).sort()
+  const id8 = sid.slice(0, 8)
+  const mine = top.filter(n => SUMMARY.exec(n)![2] === id8).pop()
+  const mineArchived = mine ? undefined : archive.filter(n => SUMMARY.exec(n)![2] === id8).pop()
+  const record = parseRecord(mine ? await readText($, `${root}/sessions/${mine}`)
+    : mineArchived ? await readText($, `${root}/sessions/archive/${mineArchived}`) : null)
+  const others = !scan ? null : await Promise.all(top.filter(n => SUMMARY.exec(n)![2] !== id8).reverse().slice(0, 10).map(async n => {
+    const r = parseRecord(await readText($, `${root}/sessions/${n}`))
+    return { id8: SUMMARY.exec(n)![2]!, status: r.status, title: r.title, updated: r.updated }
+  }))
+  return { record, others, summaries: top.length + archive.length }
+}
+
+// ---- Fewzhun (references/shared-format.md "WSSE contract") ----
+
+/** The first readable cli.json of `cliJsonCandidates` (logic.ts). The CLI file it names
+ *  must exist, else Fewzhun is not detected (B13). */
+export async function detectFewzhun($: Api, home: string | null): Promise<{ cli: string; version: string } | null> {
+  const env = { LOCALAPPDATA: await $.env.get('LOCALAPPDATA'), XDG_DATA_HOME: await $.env.get('XDG_DATA_HOME'), home }
+  for (const path of cliJsonCandidates(env)) {
+    const j = await readJson($, path) as { cli?: unknown; version?: unknown } | null
+    if (j && typeof j.cli === 'string' && j.cli && typeof j.version === 'string')
+      return (await exists($, j.cli)) ? { cli: j.cli, version: j.version } : null
+  }
+  return null
+}
+
+/** The workspace's Fewzhun vocabulary. The mod never reads Fewzhun's config, per the contract: a custom terms_file is
+ *  not seen until Fewzhun exposes its path. */
+export async function readVocab($: Api, root: string): Promise<unknown> {
+  return readJson($, `${root}/.claude/revxl/fewzhun-terms.json`)
+}
+
+/** Both lists' count and how many of it are owner items (logic.ts pendingOf); null when Fewzhun gave no count. */
+export async function pendingCount($: Api, cli: string, root: string): Promise<{ n: number; owner: number } | null> {
+  try {
+    const r = await $.process.run(['node', cli, 'approvals', 'pending', '--json'], { cwd: root, timeoutMs: 15000 })
+    return pendingOf(r.exitCode, r.stdout)
+  } catch { return null }
+}
+
+/** Fewzhun's `graph view --open`: it writes one offline page of the whole brain and opens it in the default browser
+ *  itself. Only the exit code is read (its --json does not work for graph commands in 0.2.2). Never throws. */
+export async function openGraph($: Api, cli: string, root: string): Promise<GraphResult> {
+  try {
+    const r = await $.process.run(['node', cli, 'graph', 'view', '--open'], { cwd: root, timeoutMs: 120000 })
+    return graphResultOf(r.exitCode)
+  } catch { return 'failed' }
+}
+
+/** The pane's approvals listing. waits on Fewzhun 0.2.3 (contract item 3): the listing command is not named yet, so
+ *  `args` stays null and the list is empty. */
+export const PANE_LISTING: { args: string[] | null } = { args: null }
+
+export async function listPending($: Api, cli: string, root: string): Promise<PaneItem[]> {
+  if (!PANE_LISTING.args) return []
+  try {
+    const r = await $.process.run(['node', cli, ...PANE_LISTING.args], { cwd: root, timeoutMs: 15000 })
+    return paneItemsOf(r.exitCode, r.stdout)
+  } catch { return [] }
+}
+
+// NOT BUILT: the card press (contract item 3's decide call). Fewzhun's write guard refused this file while it held that
+// call's text; see the step-6 build report. The cards draw with no Approve or Reject button until it is built.
+
+/** process-ledger `list`, launched as the hooks launch it (hooks.json: run-hook.cmd on Windows, which runs bash on the
+ *  extensionless script elsewhere), with CLAUDE_PROJECT_DIR set as a hook has it (process-ledger.pl:164-175). */
+export async function sweepStatus($: Api, root: string): Promise<{ live: number; degraded: boolean } | null> {
+  try {
+    const hooks = `${$.plugin.root.replace(/\\/g, '/')}/hooks`
+    const win = (await $.env.get('OS')) === 'Windows_NT'
+    const argv = win ? ['cmd.exe', '/d', '/c', `${hooks}/run-hook.cmd`.replace(/\//g, '\\'), 'process-ledger', 'list'] : ['bash', `${hooks}/process-ledger`, 'list']
+    const r = await $.process.run(argv, { cwd: root, env: { CLAUDE_PROJECT_DIR: root }, timeoutMs: 30000 })
+    return sweepOf(r.exitCode, r.stdout)
+  } catch { return null }
+}

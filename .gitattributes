@@ -10,3 +10,6 @@ plugins/editor-superengine/** text=auto eol=lf
 plugins/socialcrawl-superengine/** text=auto eol=lf
 # workspace-superengine's takeover-guard is an extensionless bash hook; keep it LF on every checkout.
 plugins/workspace-superengine/hooks/takeover-guard text eol=lf
+# workspace-superengine's mod (hooks/mod) and its tests are written LF; keep them LF on every checkout.
+plugins/workspace-superengine/hooks/mod/** text eol=lf
+plugins/workspace-superengine/tests/** text eol=lf

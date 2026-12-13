@@ -2,7 +2,7 @@
 # Settings for this workspace, read by the workspace-superengine skills.
 # To change how much Claude explains, ask Claude to switch beginner mode on or off.
 
-verbosity: standard       # 'beginner' or 'standard'
+verbosity: beginner       # 'beginner' or 'standard'
 environment: code         # 'code' (Claude Code, including the Code tab in the Desktop app) or 'cowork' (Cowork)
 layout: 2                 # file-layout version: sessions/ summaries and a generated handoff.md
 
