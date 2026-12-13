@@ -8,7 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **fewzhun-superengine v0.2.3** ... the owner can let one blocked call run once (`guard allow-once`, asked in the
-chat or the pane), workspace-superengine's pane can list and press every open approval (builds included), and a
+chat or the pane), workspace-superengine's pane can list every open approval and press notes and builds, and a
 local harvest turns workspace-superengine's session summaries into drafts on one build approval. `draft --material`
 takes a whole folder, `graph stats` measures a graph, and each model step has its own model, effort and price.
 

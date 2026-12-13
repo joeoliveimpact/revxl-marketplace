@@ -60,7 +60,7 @@ The rest of this file is for a bot that calls a server install over HTTP.
 |---|---|---|
 | `GET /health` | none, no token | `{"ok":true}` |
 | `GET /me` | none | `{"reader": ..., "spokes": [...], "view": true or false}`: what this token may read |
-| `GET /search` | `q` (required, at most 500 characters, may not start with `-`), `spokes` (optional, comma list; default every spoke the token may read), `limit` (1 to 20, default 6), `tags` (optional, comma list of term ids; only notes tagged with every one) | `{"q", "spokes", "results": [...], "ms"}`, plus `"failed": {spoke: reason}` when part of the brain didn't answer |
+| `GET /search` | `q` (required, at most 500 characters, may not start with `-`; it may repeat for rephrasings: send at most 3, the question first; a 4th and 5th are ignored, more than 5 is refused), `spokes` (optional, comma list; default every spoke the token may read), `limit` (1 to 20, default 6), `tags` (optional, comma list of term ids; only notes tagged with every one) | `{"q", "spokes", "results": [...], "ms"}`, plus `"failed": {spoke: reason}` when part of the brain didn't answer |
 | `GET /read` | `spoke`, `path` (exactly as a search result gave them) | `{"spoke", "path", "title", "date", "status", "text"}`: the whole note |
 
 Each search result has `spoke`, `path`, `title`, `date`, `status`, `score`, `weight` and `snippet`. A curated spoke returns only approved (active) notes; a log spoke returns every note except drafts, conflicts and replaced notes. Replaced notes, drafts and the `AGENTS.md` / `README.md` instruction files never come back.

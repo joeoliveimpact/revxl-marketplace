@@ -16,7 +16,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   count of each link type, so a graph can be measured without a script over `graphs/`.
 - **`draft --material <folder>`** drafts every `.md` and `.txt` file in a folder, up to 4 model calls at once (owner
   setting `draft.parallel`). The estimate comes first, `--yes` spends, and a failed call is reported with nothing
-  written from it.
+  written from it. Running a folder again does not duplicate or re-charge: each file whose drafts are still waiting
+  for approval is skipped (no model call, left out of the estimate), and a note on the same subject as a waiting
+  draft is held back with a line saying so, never written as a second copy.
 - **The pane's approvals listing (FEWZHUN-93).** `approvals open --channel pane --json` is workspace-superengine's one
   listing call for its pane. It returns every open draft and owner item with its card fields (`kind, id, sha, nonce,
   spoke, title, what, why`), plus `approved_suggestions`, `pane_can_approve`, `pane_keys_dir` and `session_rule`.
@@ -32,9 +34,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - It is on when the owner sets `harvest.spoke` to a curated spoke. It runs only on workspace-superengine layout 2+
     workspaces whose `privacy.feed_fewzhun` is absent or true; any other value fails closed.
   - A lesson is drafted only after it appears in 2 separate top sessions. Two items count as the same lesson when
-    their meaning score clears the search floor on the harvest's own index. With `--ask-model`, Haiku answers yes or
-    no on near misses, and a failed call never counts as a yes. `[rule]` and `[lasting]` items skip the 2-session
-    check.
+    their meaning score on the harvest's own index is 0.82 or more (`SAME_LESSON`, the harvest's own threshold until
+    it is measured on labelled lesson pairs; not the search floor). With `--ask-model` (opt-in, pending Joe), Haiku
+    answers yes or no on near misses, and a failed call never counts as a yes. `[rule]` and `[lasting]` items skip
+    the 2-session check (pending Joe).
+  - A comment line under `privacy:` in workspace.yml no longer hides `feed_fewzhun: false`. `harvest.cutoff` must be
+    a date written YYYY-MM-DD; anything else stops the run with a reason.
   - A ledger makes a rerun create nothing. Each run writes `status/harvest.json`, and `check --json` gains a
     `harvest` field. The server harvest is unchanged.
 - **`cli.json` names each install's vocabulary file.** Session start also records each local install's terms file
@@ -42,26 +47,35 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Jev's search questions, in the shadow (Q18).** With Jev on, a local search also asks Jev whether the question
   needed a search at all and which spoke it belongs to. Jev runs beside the search, never instead of it: its answers
   are only logged in `jev-shadow.jsonl` next to which spokes really had hits, so they can be measured before they
-  are ever used. The answer you get is unchanged.
+  are ever used. The answer you get is unchanged. Search never waits on Jev: once the search answers, the two
+  questions get at most 2 more seconds, each call is cut off at 4 seconds, and a shadow log that cannot be written
+  never fails a search.
 - **A test pins the signed approval cards.** The card text for a build, a config change and a vouch is pinned to what
   0.2.2 (main a28e102) rendered, so a signed build is still re-rendered byte for byte on the box.
 - **Layer 2 build agents** (`agents/`: an Opus build manager, Sonnet note-writer and note-checker, Haiku labeler and
-  sorter). PENDING JOE: opt-in or cut.
+  sorter), measured head to head on the same 100 sources: layer 1 (Sonnet, 4 calls at once) 97/100 notes in
+  12.5 min for $8.13; layer 2 99/100 in 32.9 min with about 10.6M subagent tokens. A blind check of 25 notes each
+  found the same quality (24 good, 1 weak, 0 wrong). Recommended: cut (pending Joe: opt-in or cut).
 
 ### Fixed
 - **A word that is in no note finds nothing (FEWZHUN-102).** A hit with no meaning score (a keyword or a fuzzy title
   match) skipped the word-stem check, so a made-up word could still find notes. Every hit now needs a shared word
-  stem. A search that finds nothing exits 4, and its `--json` answer carries `no_hits: true`, so a caller can tell
-  "nothing matched" from an error (1 blocked, 2 refused, 3 needs setup stay as they were).
+  stem. A search that finds nothing exits 4 (pending Joe), and its `--json` answer carries `no_hits: true`, so a
+  caller can tell "nothing matched" from an error (1 blocked, 2 refused, 3 needs setup stay as they were; the usage
+  text lists 4). A lookup log that cannot be written is exit 1 even when nothing was found.
+- **A search for a number finds it.** A question made only of numbers (an order number, a price) keeps a keyword hit
+  that holds the number as a whole word.
 - **Model calls work on a PC with only Claude Desktop.** `draft --material` and label runs find Claude Desktop's own
   `claude` when none is on PATH, the way `graph build` already did.
 - **`spoke create --init` needs `--approvals`.** A first config made by `spoke create --init` had no approver, so
   nobody could approve anything and `setup --init` then refused. Now it takes `--approvals '<json>'` and writes the
-  first config the way `setup --init` does; without it, it is refused and points to `setup --init`.
+  first config the way `setup --init` does; without it, it is refused and points to `setup --init`. An approvals
+  object that names nobody (`--approvals '{}'`, for `setup --init` too) is refused the same way: it needs at least one
+  approver, or `allow_any: true`. `graph stats` with no config exits 3.
 - **`graph view --json` works.** It returns `{ ok, file, opened, notes, links, missing }`. Before, `--json` was ignored
   for every `graph` command.
 - **A scan-flagged note in a log spoke was adopted active and searchable** by an import. It is now a draft, asked one
-  by one.
+  by one. A vouched note with a scan flag is asked one by one too.
 - **A note with `private: true` (or `pii`, `sensitive`)** was skipped by the import but still copied to the search
   mirror and shown by search. Both now hide it, and the rules run, retire cards and the drift check skip it too, the
   same as the label run already did, so a private rule note can't reach the generated rule files.
@@ -69,24 +83,29 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   search shows them once a person approves the vouch (a rejected vouch keeps them hidden).
 - **Files an import leaves out stay out of search, in every spoke.** The import keeps an out list per spoke in the
   install's work folder (`<work>/import-out/<spoke>.json`: each path with its reason), and the search mirror and
-  search hide those files, so a log spoke no longer shows a CLAUDE.md or handoff.md that sat in its folder. Taking a
-  file in with `--in` takes it off the list.
+  search hide those files, so a log spoke no longer shows a CLAUDE.md or handoff.md that sat in its folder. A note
+  that is searchable now is never put on the list unless the owner names it with `--out` (pending Joe); the card then
+  says "was searchable, will be hidden". Taking a file in with `--in` takes it off the list, and `import --undo` puts
+  the list back as it was.
 
 ### Changed
 - **Search is about four times faster.** Each search now starts the search engine once and sends every query through
   that one process; before, every query and every widen-and-retry started it again. On a frozen copy of a 295-note
   spoke (20 searches, 3 queries each, measured 3 times on a busy PC), the median search went from 6.7 s in 0.2.2 to
-  1.6 s.
+  1.6 s. A local search starts at most 2 spokes' engines at a time, since starting them all at once was slower on a
+  busy PC.
 - **Fair scores for each rephrasing.** The question and its rephrasings (at most 3 queries) are each searched on their
   own, and a note keeps its best meaning score and its best engine score. Before, the queries were scored together,
-  so a note that matched one rephrasing well could score low.
+  so a note that matched one rephrasing well could score low. The server's `/search` still accepts up to 5 `q` values
+  but searches only the first 3 distinct ones; more than 5 is still refused (400).
 - **The search floor is 0.85** (was 0.82), re-measured for the new scoring on a rebuilt question set
   (`tests/fixtures/floor-set.json`: 8 shop notes, 8 on-topic and 8 unrelated questions, each with two rephrasings).
   On-topic notes scored 0.879 to 0.945 and unrelated questions at most 0.821, so 0.85 sits in the middle of the gap.
 - **The guard blocks only four dangers (standard mode, the new default).** It refuses recording an approval (the
   approvals folder, the promoted log in `status/`, `promote-undo/`, the Telegram taps and sent files, token files, the
   local signer, the pane's decide command in any form, and code that imports the modules that record one), changing
-  owner-only settings other than through `config propose`, disabling the guard (the installed plugin's code, manifest
+  owner-only settings other than through `config propose`, disabling the guard (uninstalling or disabling the plugin,
+  which stays blocked: pending Joe; the installed plugin's code, manifest
   and hook registration, Claude's settings, managed settings, `installed_plugins.json`, and Fewzhun's folders or
   config redirected by a variable, a profile, setx, the registry or WMI), and wiping the brain (deleting or moving the
   work folder, the data folder, an approvals folder, a config's folder, the installed plugin, or any folder above
@@ -111,45 +130,59 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   one by one, with no new approval kind. There is no cap on notes; more than 12 from one file is warned about on the
   run and on the build card. Every run reports numbers the material gives that no draft keeps, and numbers a draft
   holds that the material does not. On the 3 bakery files that gave 26 notes in 0.2.2, a live Haiku run gave 8 notes,
-  no duplicate, all 25 points.
+  no duplicate, all 25 points. A model's reply cannot choose what a draft replaces: only the title, type, body and
+  tags come from the reply, and `supersedes` comes from the same-subject rule alone. On a content spoke, notes from
+  different sources never merge or replace each other.
 - **Each model step has its own model and effort, with its own price.** Owner-only settings `draft.model` /
   `draft.effort` (default Sonnet), `graph.model` / `graph.effort` (default Sonnet at high effort), `label.model`
   (default Haiku) / `label.effort`. Effort is passed through on every step, and on a server's graph job when
-  `graph.model` / `graph.effort` are set. Every estimate names its model and uses that model's list price (Haiku 5.5
-  $0.10/$0.50, Sonnet 5.5 $2/$10, Opus 5.5 $4/$20 per million tokens); the graph estimate no longer says "at Haiku
-  prices".
+  `graph.model` / `graph.effort` are set; a server with no `graph.model` keeps its nightly graph on `claude.model`
+  (pending Joe). Every estimate names its model and uses that model's list price (Haiku 5.5 $0.10/$0.50, Sonnet 5.5
+  $2/$10, Opus 5.5 $4/$20 per million tokens); the graph estimate no longer says "at Haiku prices".
+- **Estimates no longer come in low.** Each model has its own padding (Haiku 3.7x, Sonnet 3.4x, Opus 3.4x) instead of
+  a flat 2.7x, so the 100-source runs' real charges ($8.13 on Sonnet high, $0.44 on Haiku) fall inside their
+  estimates. Draft, label and graph estimates all use it and print it. Only the exact names `haiku`, `sonnet` and
+  `opus` get their own price; any other model name is priced as Opus.
 - **The graph reads each note's own text.** The `tags` and `tag_candidates` frontmatter keys and the leading
   `[term-id]` labels are left out of what graphify reads (the note is unchanged; `related` links stay), so the
   vocabulary no longer becomes graph nodes.
 - **The label step has caps.** At most 8 tags are added per note (tags a person set are kept first and never
-  dropped), the terms prompt asks for at most 150 terms per spoke, a term needs 3 files, and only `same_as`,
-  `alias_of` and spelling variants merge. A merge happens only when the owner names it
-  (`label terms --spoke s --merge "<term>"`); the model's suggestion alone merges nothing, and open merge questions are
-  listed.
+  dropped), a spoke stages at most 150 new terms (the ones in the most files first) and says how many it left out, a
+  term needs 3 files and a tag candidate 3 notes, and only `same_as`, `alias_of` and spelling variants merge. A merge
+  happens only when the owner names it (`label terms --spoke s --merge "<term>" --apply`, the command the run
+  prints); the model's suggestion alone merges nothing, open merge questions are listed, and a merge question whose
+  terms are already in the vocabulary is no longer asked.
 - **Import sorts what goes in.** Every file of an import lands in one of three groups, each with its reason: **In**
-  (knowledge notes people wrote), **Out (by rule)** (workspace plumbing such as CLAUDE.md and .claude/, session logs,
-  archives, older copies of a file whose newest copy goes in, output and build folders, and the existing skips), and
-  **Needs your call**. Raw transcripts and files over 50 KB are not adopted whole: they are listed for
-  `draft --material`.
+  (knowledge notes people wrote), **Out (by rule)** (workspace plumbing such as CLAUDE.md and .claude/; session logs:
+  handoff, Checkpoint, STATUS and findings only at the workspace root, session-summary-* files, sessions/ folders;
+  archives; files marked as an old copy, or an older version such as v1 next to v2; and the existing skips), and
+  **Needs your call** (output and build folders, unclear files, and a series of files with the same name told apart
+  only by a date, or by a version next to an unmarked file: pending Joe). Dates alone never make an older copy. Raw
+  transcripts (by file name) and files over 50 KB are not adopted whole: they are listed for `draft --material`.
   - **A Haiku sorter for unclear files only.** A scratch-like name, a body that is mostly a task list, or no text
     besides headings: only these are asked one pick-one question each (in / out / distill / needs owner), and only with
-    `--yes` after the price is shown. A failed answer is "needs owner", never "in". Answers are kept by file version,
-    so the dry run and the apply ask once.
+    `--yes` after the price is shown. Their text is masked first, like every other model input. A failed answer is
+    "needs owner", never "in". Answers are kept by file version, so an apply without `--yes` groups the same way as
+    the dry run with `--yes` did.
   - **The owner flips before approving.** `import ... --in <file|out|needs>,...` takes files or a whole group in;
-    `--out <file|in|needs>,...` leaves them out. Private, generated, duplicate-id and cloud-only files never flip.
-  - **The build card shows the groups:** counts in the plan line, every file with its reason in the last sample entry.
-    The card's rendering is unchanged, so signed builds re-render byte for byte.
+    `--out <file|in|needs>,...` leaves them out. A name that matches no file of the import is refused. Private,
+    generated, duplicate-id and cloud-only files never flip.
+  - **The build card shows the groups:** counts in the plan line, every file with its reason in the last sample entry;
+    private files appear as a count only, never by name. The card's rendering is unchanged, so signed builds
+    re-render byte for byte.
 - **`check` lists each unsent failure report:** one line per report saved on this computer and not sent, newest first
   (`failure report: <date> <time>, skill <skill>, step <step>`). Over 10: the newest 10 plus a count of the rest;
   `--details` lists them all. The count line stays as it was.
 - **The server's graph page is cached.** A repeat request with nothing changed is served from memory; an edit, a new
-  note, a delete, a retire, a config change or a new graph rebuilds it. At most 32 pages or 256 MB, oldest dropped
-  first. Responses carry `x-fewzhun-cache: hit|miss`.
+  note, a delete, a retire, a config change, a new graph, an import's out list or a change in approvals (a vouched
+  note approved or rejected) rebuilds it. At most 32 pages or 256 MB, oldest dropped first. Responses carry
+  `x-fewzhun-cache: hit|miss`.
 - **Labels on the graph page follow the zoom** (3D and 2D). Labels None shows no text at all; Hover (the default) shows
   only the pointed-at note, the search hits, walk and path notes and the open note, at every zoom. Labels All follows
   the zoom: zoomed out, each spoke's name at its centre; closer in, the 20 largest groups on screen fade in; closer
   still, the names of the notes on screen, spaced so they don't overlap. Groups are now placed on the map by spoke, so
-  each spoke is one region (3D: a band of the sphere; 2D: a wedge). Group names no longer appear on their own.
+  each spoke is one region (3D: a band of the sphere; 2D: a wedge; pending Joe). Group names no longer appear on
+  their own.
 
 ### Security
 - **The server's `/graph/<spoke>/graph.json` is filtered like the page.** It holds only the notes this reader is shown
@@ -176,6 +209,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   removed before release: Claude can edit that copy, so trusting it would let Claude-written code record approvals. To
   test a build, load it as the plugin for one session (`claude --plugin-dir <plugin folder>`).
 
+### Upgrading from 0.2.2
+- **Estimates are higher.** The per-model padding and the new Sonnet defaults make draft and graph estimates higher
+  than 0.2.2's; a graph estimate that was priced at Haiku can be about 20 times higher.
+- **Drafting and graphs now default to Sonnet** (graphs at high effort). An owner who wants the old Haiku price sets
+  `draft.model` or `graph.model` to `haiku` through `config propose`.
+- **The next graph build re-reads every note.** The graph's input no longer holds tags and term labels, so no note
+  matches graphify's cache from 0.2.2.
+
 ### Known limits
 - **A script or program that builds every path piece at run time,** with no Fewzhun path in its text, is not seen by
   the guard (as before). A delete whose path is a variable the guard does not know (`rm -rf "$d"`) is not judged.
@@ -198,7 +239,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   expiry after 14 days, `loop` at the end of a run, `already_rule` matching, and the Haiku pick-one classifier. Every
   harvested item is drafted as a decision, lesson or rule by its section, with no other sorting.
 - **`approvals add-pane` is not built.** The pane approver is still added with `config propose approvals.approvers ...`.
-- **No backfill guard for the harvest by default:** the first run takes every closed summary, up to
+- **No backfill guard for the harvest by default** (pending Joe): the first run takes every closed summary, up to
   `harvest.max_items` (default 50) per run. Set `harvest.cutoff` to start later.
 - **The schedule offer for the local harvest stays hidden** until a probe shows a Claude scheduled task runs the
   command line without a permission box.
