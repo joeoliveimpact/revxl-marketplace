@@ -16,7 +16,7 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { cardText, checkApprover, closeOwnerItem, closeRequest, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, signingRequired } from '../core/approvals.mjs';
+import { cardText, checkApprover, closeOwnerItem, closeRequest, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, showText, signingRequired } from '../core/approvals.mjs';
 import { applyChange } from '../core/spoke.mjs';
 import { stripPrivate } from '../core/notes.mjs';
 
@@ -41,6 +41,13 @@ export function send(cards, cfg, opts = {}) {
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'config_change' } }, opts);
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Setting', multiSelect: false,
         options: [{ label: OPTIONS.approve, description: 'Apply the change shown above' }, { label: OPTIONS.reject, description: 'Leave the setting as it is' }] }] } };
+    }
+    if (c.kind === 'guard_override') {
+      // The call itself is in the question, so the person answers about exactly what runs (whatever Claude shows).
+      const question = `Let Claude run this blocked call once, within 10 minutes: ${c.tool} ${showText(c.command)} in folder ${showText(c.cwd)} (${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
+      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'guard_override' } }, opts);
+      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Allow once', multiSelect: false,
+        options: [{ label: OPTIONS.approve, description: 'Allow exactly this call, once' }, { label: OPTIONS.reject, description: 'Keep it blocked' }] }] } };
     }
     if (c.kind === 'vouch') {
       const question = `Count these ${c.notes.length} imported note(s) as approved, exactly as listed (vouched for by ${String(c.by).replace(/["\r\n]+/g, ' ').slice(0, 60)}; ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
@@ -101,7 +108,7 @@ export function fromHook(cfg, input, opts = {}) {
     const req = readRequest(cfg, m[1], opts);
     if (!req || req.channel !== 'chat') { res.push({ nonce: m[1], ok: false, reason: 'no open chat request for that nonce: it was already decided, or never sent' }); continue; }
     if (typeof req.question !== 'string' || req.question !== question) { res.push({ nonce: m[1], ok: false, reason: 'the question was not the exact one this install asked, so the answer records nothing' }); continue; }
-    if (['config_change', 'vouch', 'build'].includes(req.kind)) { res.push({ nonce: m[1], ...answerChange(cfg, req, decision, m[1], input, opts) }); continue; }
+    if (['config_change', 'vouch', 'build', 'guard_override'].includes(req.kind)) { res.push({ nonce: m[1], ...answerChange(cfg, req, decision, m[1], { session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null }, opts) }); continue; }
     const r = record(cfg, { id: req.id, sha: req.sha, spoke: req.spoke, decision, channel: 'chat', approver_id: opts.user ?? os.userInfo().username,
       nonce: m[1], receipt: { nonce: m[1], session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null } }, opts);
     res.push({ nonce: m[1], ...r });
@@ -111,21 +118,23 @@ export function fromHook(cfg, input, opts = {}) {
 
 // The person's answer to a setting change: a listed chat approver, and the stored change still renders
 // to the version asked about. Approve applies it (only to the config version it was proposed against),
-// Reject leaves the setting. Either way the request and the change are closed with the answer on record.
-function answerChange(cfg, req, decision, nonce, input, opts) {
-  const who = checkApprover(cfg, 'chat', opts.user ?? os.userInfo().username);
+// Reject leaves the setting. Either way the request and the change are closed with the answer on record. A guard
+// override applies nothing: its closed approve row is the one-time grant the guard reads (core/approvals useGuardGrant).
+// channel: chat, or pane for a guard override pressed in the pane (adapters/pane.mjs, after its key check).
+export function answerChange(cfg, req, decision, nonce, receipt, opts, channel = 'chat') {
+  const who = checkApprover(cfg, channel, opts.user ?? os.userInfo().username);
   if (!who.ok) return who;
   const item = readOwnerItem(cfg, req.id, opts);
   if (!item || item.kind !== req.kind || noteSha(ownerItemText(item)) !== req.sha) return { ok: false, reason: `the change ${req.id} is missing or no longer the version asked about; nothing was applied` };
   if (decision === 'approve') {
     try {
       if (item.kind === 'vouch') recordVouched(cfg, item.notes, { by: item.by, listFile: null, listSha: item.list_sha }, opts);
-      else if (item.kind === 'build') recordBuild(cfg, item, who.approver, { nonce, receipt: { session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null } }, opts);
-      else applyChange({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item);
+      else if (item.kind === 'build') recordBuild(cfg, item, who.approver, { nonce, receipt }, opts);
+      else if (item.kind === 'config_change') applyChange({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item);
     } catch (e) { return { ok: false, reason: e.message }; }
   }
   closeRequest(cfg, nonce, opts);
-  const row = { id: req.id, sha: req.sha, decision, channel: 'chat', approver_id: who.approver.id, approver_name: who.approver.name, nonce, receipt: { session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null } };
+  const row = { id: req.id, sha: req.sha, decision, channel, approver_id: who.approver.id, approver_name: who.approver.name, nonce, receipt };
   closeOwnerItem(cfg, row, opts);
   return { ok: true, row, change: true };
 }

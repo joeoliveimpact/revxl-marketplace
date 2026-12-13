@@ -171,6 +171,21 @@ export function readGraph(file) {
 }
 
 export const norm = (p) => String(p ?? '').replace(/\\/g, '/').replace(/^\.\//, '');
+
+// fewzhun graph stats (A2.d): { nodes, links, between_notes (a link whose two ends come from two different notes'
+// source files), link_types: { relation: count } }, so a graph can be measured without a script over graphs/.
+export function graphStats(graph) {
+  const file = new Map((graph.nodes || []).filter((n) => n?.id != null).map((n) => [String(n.id), n.file_type !== 'concept' && n.source_file ? norm(n.source_file) : null]));
+  const links = graph.links || graph.edges || [];
+  const types = {};
+  let between = 0;
+  for (const l of links) {
+    const r = String(l?.relation ?? 'related'); types[r] = (types[r] || 0) + 1;
+    const a = file.get(String(l?.source)); const b = file.get(String(l?.target));
+    if (a && b && a !== b) between++;
+  }
+  return { nodes: file.size, links: links.length, between_notes: between, link_types: Object.fromEntries(Object.entries(types).sort((x, y) => y[1] - x[1] || cmp(x[0], y[0]))) };
+}
 export const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 // graph: a parsed graph.json (readGraph; null: no graph); hits: vault-relative paths, best first.

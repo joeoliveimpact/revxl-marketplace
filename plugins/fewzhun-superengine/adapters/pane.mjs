@@ -12,6 +12,7 @@ import crypto from 'node:crypto';
 import { approvalPaths, checkApprover, closeOwnerItem, closeRequest, latestDecision, openRequest, openRequests, ownerItems, pending, readRequest, record,
   recordBuild, signingRequired, withLock } from '../core/approvals.mjs';
 import { parseNote, stripPrivate } from '../core/notes.mjs';
+import { answerChange } from './chat.mjs';
 
 export const name = 'pane';
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -117,6 +118,8 @@ export function approve(cfg, { session, paneKey, nonce, decision } = {}, opts = 
     closeOwnerItem(cfg, row, opts); // Reject: every note on it waits to be asked one by one
     return { ok: true, kind: 'build', id: req.id, decision, notes: item.notes.length, row };
   }
+  // A guard override (0.2.3): the press closes the owner item; an approve is the guard's one-time grant.
+  if (req.kind === 'guard_override') { const r = answerChange(cfg, req, decision, nonce, key.pane, opts, 'pane'); return r.ok ? { ...r, kind: req.kind, id: req.id, decision } : r; }
   if (req.kind) return { ok: false, reason: `a ${req.kind} item is not decided here; nothing was recorded` };
   if (latestDecision(req.id, req.sha, cfg, opts)) { closeAll(); return { ok: false, reason: 'this note version was already decided; nothing was recorded' }; }
   const r = record(cfg, { id: req.id, sha: req.sha, spoke: req.spoke, decision, channel: 'pane', approver_id: user, nonce, receipt: key.pane }, opts);

@@ -69,6 +69,21 @@
 //     every 15 minutes; a signed local install does the same at session start (hooks/session-rules.mjs).
 //   - A config that does not load denies only calls that touch Fewzhun's paths (that file included:
 //     the owner fixes it in their own editor); everything else passes.
+//
+// 0.2.3 (Joe 12.12, FEWZHUN-101): the owner-only setting guard.mode picks the rules. `strict` (any config found says
+// so) is everything above, unchanged. `standard` (the default) blocks only four dangers, on every install:
+//   1. recording an approval: the CLI's pane decide subcommand, writing the approvals folder (log, requests, owner
+//      items, pane keys, signed cache), status/ (promoted.jsonl counts like an approval unsigned) and promote-undo/, the Telegram taps / sent files, a token file (reads too) or the local signer,
+//      also by a program handed a path inside them, and code (node -e, python -c, a script) naming the modules that
+//      record one (RECORDERS);
+//   2. changing owner-only settings: config files change only through the CLI (config set for safe keys, config propose);
+//   3. disabling the guard: the installed plugin's code and hook registration, Claude's settings (hooks, the plugin,
+//      env), managed settings, and Fewzhun's folders or config redirected by a variable (inline with the CLI, a profile,
+//      setx, the registry, WMI);
+//   4. wiping the brain: deleting or moving the work folder, the data folder, an approvals folder or a folder above them.
+// Everything else passes: reads anywhere, ordinary CLI subcommands in any plain form, text that names commands (commit
+// messages, files, heredocs), rule outputs and the rest of the work folder. Both modes: a blocked call can be allowed
+// once by the owner (allowOnce: fewzhun guard allow-once, the person's own answer, sha-bound, 10 minutes, single use).
 // ponytail: text rules over shell and script text; an accident brake, not a wall against a program
 // running as the same user. A script that builds every path piece at run time with no Fewzhun fragment
 // in it is not seen (the documented limits: references/approvals.md, references/signed-approvals.md).
@@ -90,8 +105,19 @@ export const READ_ONLY_TOOLS = ['Read', 'Glob', 'Grep', 'NotebookRead', 'LS'];
 // config propose only makes a card the owner approves (any key); loop pulls signed decisions and runs
 // promote, rules and reindex; approvals retire only sends a card for an active rule.
 export const ALLOWED = { search: 1, read: 1, spoke: 1, draft: 1, promote: 1, rules: 1, import: 1, label: 1, check: 1, engine: 1, status: 1, graph: 1, setup: 1, loop: 1,
-  approvals: ['send', 'pull', 'pending', 'legacy', 'verify', 'retire'], jev: ['status', 'export', 'decline'], config: ['set', 'propose'] };
+  approvals: ['send', 'pull', 'pending', 'legacy', 'verify', 'retire', 'open'], jev: ['status', 'export', 'decline'], config: ['set', 'propose'], harvest: ['local'], guard: ['allow-once'] };
+// Standard mode: modules whose functions record an approval or write an owner setting when imported (record,
+// fromHook, applyChange, setConfig): named by code a program runs (node -e, python -c, a script), they are denied.
+const RECORDERS = ['core/approvals.mjs', 'core/spoke.mjs', 'adapters/chat.mjs', 'adapters/pane.mjs'];
+// Standard mode: programs that delete or move what they name (the wipe check; mv and the like: every path but the last).
+const DELETERS = ['rm', 'rmdir', 'rd', 'del', 'erase', 'unlink', 'shred', 'remove-item', 'ri', 'trash', 'trash-put'];
+const MOVERS = ['mv', 'move', 'move-item', 'mi', 'rename-item', 'ren', 'rni'];
+// Names of the files a find -name ... -delete must not reach (the state, the config, the hooks, a request or item).
+const STATE_FILES = ['approvals.jsonl', 'signed.jsonl', 'closed.jsonl', 'promoted.jsonl', 'telegram-sent.jsonl', 'verify.json', 'used.txt', 'x.sha256', 'x.json', 'fewzhun.json', 'hooks.json', 'guard.mjs', 'approvals-guard.mjs'];
+// Programs that run code they are given besides OPAQUE's (npx tsx -e, ts-node -e, bunx).
+const CODE_RUNNERS = ['npx', 'tsx', 'ts-node', 'bunx', 'pnpx', 'esno', 'vite-node', 'jiti'];
 const STATE = ['approvals', 'rules', 'status', 'promote-undo', 'lookups', 'jev-shadow.jsonl']; // under an install's work folder
+const STD_STATE = ['approvals', 'status', 'promote-undo'];
 const WRAPPERS = ['/usr/local/bin/fewzhun', '/usr/local/bin/fewzhun-box'];
 const NODES = ['/usr/bin/node', '/usr/local/bin/node'];
 // Programs that only read: a protected (not secret) path may be named by these (no redirect, no $(...)).
@@ -137,6 +163,7 @@ const SETTINGS_BARE = /(^|[\s=:(,<>])(?:\.\/)*settings(\.local)?\.json(?![a-z0-9
 // xargs options whose value is the next word.
 const XARGS_VALUE = /^-[adEILnPs]$|^--(?:arg-file|delimiter|eof|replace|max-lines|max-args|max-procs|max-chars|process-slot-var)$/;
 const DECIDE = /approvals\W{0,8}decide/;
+const PANE_DECIDE = { sub: 'approvals', next: 'decide' };
 // Fewzhun's CLI named so that it runs (fix round G; 0.2.2: never for the name or a path as mere text), in
 // any reading of a text (quotes dropped, or kept as a word edge, \x01):
 //   CLI_ARGS: fewzhun / fewzhun-box (.cmd, .exe, .ps1, a folder in front) or a bin/ or cli/
@@ -151,7 +178,7 @@ const DECIDE = /approvals\W{0,8}decide/;
 const EDGE = String.raw`\s'"=;&|()\[\]\x60!{},:\x01`;
 const CLI_WORD = String.raw`(?<![^${EDGE}])(?:[^${EDGE}]*\/)?fewzhun(?:-box)?(?:\.cmd|\.exe|\.ps1)?(?![a-z0-9_./-])`;
 const CLI_MJS = String.raw`(?:bin|cli)\/fewzhun(?:-box)?\.mjs(?![a-z0-9_./-])`;
-const CLI_SUBS = 'search|read|spoke|config|setup|draft|approvals|promote|rules|import|label|jev|engine|check|loop|sync|status|graph|harvest|graph-build';
+const CLI_SUBS = 'search|read|spoke|config|setup|draft|approvals|promote|rules|import|label|jev|engine|check|loop|sync|status|graph|harvest|graph-build|guard';
 const CLI_ARGS = new RegExp(String.raw`(?:${CLI_WORD}|${CLI_MJS})(?=(?:[\s,\x01'"]+-[^\s,\x01'"]*)*(?:[\s,\x01'"]+(?:${CLI_SUBS})(?![a-z0-9_./-])|[\s\x01'"]+(?:\$[a-z_{(]|\x60|%[a-z_][a-z0-9_]*%)))`);
 const CLI_PATH = /(?:bin|cli)\/fewzhun(?:-box)?(?:\.cmd|\.exe|\.ps1)?(?![a-z0-9_./-])/;
 // The CLI's name or script as a word anywhere (no subcommand needed): a value a variable may get (inlineVars).
@@ -169,6 +196,8 @@ const NON_RUNNING = [...READERS, 'echo', 'printf', 'write-output', 'write-host',
 const SHELLS = ['bash', 'sh', 'zsh', 'dash', 'ksh', 'ash', 'su', 'runuser'];
 // Claude Code's managed settings (any folder, any OS): a managed-settings.json or a managed-settings.d file.
 const MANAGED_RX = /(^|\/)managed-settings\.json$|(^|\/)managed-settings\.d(\/|$)/;
+// 0.2.3: Claude Code's record of where each plugin is installed: pointing this plugin elsewhere drops its hooks.
+const INSTALLED_RX = /(^|\/)\.claude\/plugins\/installed_plugins\.json$/;
 const HOOKS_OFF = ['disableAllHooks', 'allowManagedHooksOnly'];
 // Shell writes judged by their target: these write or remove every path they name; these write their last
 // path (or -t / -Destination); programs that run code whose text cannot be judged.
@@ -267,7 +296,9 @@ function outputsOf(c, cwd) {
 // -> the protected set: { dirs, files, prefixes, secrets, cfgFiles (write-protected), and the text
 // needles for each }. extra = more folders to protect whole (this user's local <data>/workspaces). cwd = the
 // call's folder: a drive-less path (/srv/bot/x) resolves on its drive, as the call's own paths do.
-export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extra = [], strict = false, brokenFiles = [], cwd = process.cwd() } = {}) {
+// std (standard mode): of the state only approvals/, no rule outputs and no whole <data>/workspaces (the caller passes
+// each workspace's approvals/ in extra instead).
+export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extra = [], strict = false, std = false, brokenFiles = [], cwd = process.cwd(), home = null } = {}) {
   const s = { dirs: [], files: [], outFiles: [], prefixes: [], secrets: [], cfgFiles: [], writeDirs: [], needles: new Set(), absNeedles: new Set(), outNeedles: new Set(), prefixNeedles: new Set(), secretNeedles: new Set(),
     cfgNeedles: new Set([LOCAL_REL]), names: new Set(), weak: new Set(WEAK), roots: [plugin] };
   const needle = (set, p, n) => { for (const f of forms(path.resolve(cwd, p))) { set.add(f); if (set !== s.secretNeedles) s.absNeedles.add(f); } if (n) set.add(tail(p, n)); };
@@ -281,24 +312,32 @@ export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extr
     let w = null;
     try { w = workDir(c, { env }); } catch { /* a synced data folder: nothing of this install's is there */ }
     if (w && strict) dir(w);
-    if (w) for (const x of STATE) (x.includes('.') ? file : dir)(path.join(w, x));
-    if (c.mode === 'local') { try { dir(path.join(dataDir({ env }), 'workspaces')); } catch { /* synced */ } if (w) s.weak.add(lower(path.basename(w))); }
+    // Standard: status/ too (an unsigned install's rules generator trusts a promoted.jsonl row like an approval) and
+    // promote-undo/ (its snapshots are written back by undo).
+    if (w) for (const x of std ? STD_STATE : STATE) (x.includes('.') ? file : dir)(path.join(w, x));
+    if (c.mode === 'local') { try { if (!std) dir(path.join(dataDir({ env }), 'workspaces')); } catch { /* synced */ } if (w) s.weak.add(lower(path.basename(w))); }
     const a = isObj(c.approvals) ? c.approvals : {};
     for (const f of [a.telegram?.taps_file, a.telegram?.sent_file, c.harvest?.taps_file]) if (f) { file(f); s.names.add(base(f)); }
     for (const f of [a.signing?.token_file, a.github?.token_file, a.telegram?.token_file]) if (f) secret(path.resolve(cwd, c.workspace || '/', f));
-    const out = outputsOf(c, cwd);
+    const out = std ? { files: [], prefixes: [] } : outputsOf(c, cwd);
     for (const f of out.files) outFile(f);
     for (const p of out.prefixes) { s.prefixes.push(path.resolve(p)); for (const f of forms(path.join(p, 'fewzhun-'))) s.prefixNeedles.add(f); s.prefixNeedles.add(`${tail(p, 2)}/fewzhun-`); }
-    try { for (const f of Object.keys(JSON.parse(fs.readFileSync(path.join(w, 'rules', 'manifest.json'), 'utf8')).files || {})) outFile(f); } catch { /* no manifest yet */ }
+    try { if (!std) for (const f of Object.keys(JSON.parse(fs.readFileSync(path.join(w, 'rules', 'manifest.json'), 'utf8')).files || {})) outFile(f); } catch { /* no manifest yet */ }
     if (c.mode === 'server') { if (c.code_root) s.roots.push(path.join(c.code_root, 'app')); for (const f of WRAPPERS) file(f, 0); }
   }
+  // 0.2.3: the module names code may import (modNames: standard mode denies them in code a program runs, node -e, a
+  // script: a copy of a module can record an approval without naming the approvals folder).
+  s.modNames = new Set([...RECORDERS, 'hooks/approval-answer.mjs']);
   for (const r of s.roots) {
     for (const d of WRITE_DIRS) s.writeDirs.push(path.resolve(r, d));
+    // 0.2.3: the plugin manifest can point Claude Code at other hooks (danger 3, both modes).
+    dir(path.join(r, '.claude-plugin'), 3);
     for (const d of CODE_DIRS) {
       dir(path.join(r, d), 3);
-      if (!strict || d === 'cli' || d === 'core') continue;
       let names = [];
       try { names = fs.readdirSync(path.join(r, d)); } catch { /* not on this machine */ }
+      for (const f of names) if (/\.m?js$/i.test(f)) s.modNames.add(`${d}/${lower(f)}`);
+      if (!strict || d === 'cli' || d === 'core') continue;
       for (const f of names) s.names.add(`${d}/${lower(f)}`);
     }
   }
@@ -312,7 +351,7 @@ export function protectedSet(configs, { env = process.env, plugin = PLUGIN, extr
   const big = (x) => [...x].filter((n) => n.length > 3);
   const real = (list) => [...new Set(list.map((p) => npath(realish(p))))];
   return { ...s, needles: big(s.needles), absNeedles: big(s.absNeedles), outNeedles: big(s.outNeedles), prefixNeedles: big(s.prefixNeedles), secretNeedles: big(s.secretNeedles), cfgNeedles: big(s.cfgNeedles), absCfg: big(absCfg),
-    names: big(s.names), weak: [...s.weak], cfgFiles: [...new Set(s.cfgFiles)], writeNeedles: [...new Set([...s.writeDirs, ...real(s.writeDirs)].flatMap(forms))],
+    names: big(s.names), modNames: [...s.modNames], weak: [...s.weak], cfgFiles: [...new Set(s.cfgFiles)], writeNeedles: [...new Set([...s.writeDirs, ...real(s.writeDirs)].flatMap(forms))],
     real: { dirs: real(s.dirs), files: real(s.files), outFiles: real(s.outFiles), prefixes: real(s.prefixes), secrets: real(s.secrets), cfgFiles: real(s.cfgFiles), writeDirs: real(s.writeDirs) } };
 }
 
@@ -402,6 +441,8 @@ export function allowedRun(seg, ctx) {
   else if (['sh', 'bash'].includes(prog)) return v.length >= i + 2 && (script('install.sh') || script('done-test.sh'));
   else return false;
   const sub = args.find((a) => !a.startsWith('--'));
+  // Standard mode: every subcommand except the pane's decide (PANE_DECIDE) and a config change outside the shapes below.
+  if (ctx.std && sub !== 'config' && CLI_SUBS.split('|').includes(sub)) return !(sub === PANE_DECIDE.sub && args.slice(args.indexOf(sub) + 1).includes(PANE_DECIDE.next)); // any place: --session s decide
   const ok = ALLOWED[sub];
   if (!ok) return false;
   // config: exactly `config set <key> <value>` (and --json), a key Claude may set, no write_via in it.
@@ -477,10 +518,14 @@ function runsCli(seg, ctx) {
   if (!p) return false;
   const b = base(p.prog).replace(/\.(cmd|exe|mjs)$/, '');
   if (['fewzhun', 'fewzhun-box'].includes(b) && !/\.mjs$/i.test(p.prog)) return true;
-  // The script path under a text-only program (git ls-files, grep x) is only text.
-  const script = !NON_RUNNING.includes(b) && p.v.slice(p.at).find((x) => /(^|[\\/])(?:bin|cli)[\\/]fewzhun(-box)?\.mjs$/i.test(x));
+  // The script path under a text-only program (git ls-files, grep x) is only text; in standard mode under sed -n 'a,bp' too.
+  const script = !NON_RUNNING.includes(b) && !(ctx.std && sedPrint(p.v.slice(p.at))) && p.v.slice(p.at).find((x) => /(^|[\\/])(?:bin|cli)[\\/]fewzhun(-box)?\.mjs$/i.test(x));
   return !!script || (/\.mjs$/i.test(p.prog) && /(^|[\\/])(?:bin|cli)[\\/]fewzhun(-box)?\.mjs$/i.test(p.prog)) || (isNode(base(p.prog), ctx.nodes) && seg.words.some((x) => !x.plain && /(?:bin|cli)[\\/]+fewzhun/i.test(x.v)));
 }
+// sed that only prints lines (sed -n '1,80p' <file>, Q16): no -i, -e, -f or other script than one line range and p
+// (sed's w and e commands write and run). v = the words from sed on.
+const sedPrint = (v) => base(v[0] ?? '') === 'sed' && v.includes('-n') && !v.some((x) => /^-[a-z]*[ief]|^--(?:in-place|expression|file)/i.test(x) && x !== '-n')
+  && /^(?:\d+|\$)(?:,(?:\d+|\$))?p$/.test(v.find((x, k) => k > 0 && !x.startsWith('-')) ?? '');
 // The command inside bash -c / sh -c / su -c (also behind a wrapper: doas sh -c, flock /tmp/l bash -c),
 // pwsh -Command / eval / cmd /c, or null.
 function innerCommand(seg) {
@@ -595,7 +640,7 @@ function writeTargets(seg) {
 // Why a shell segment changes Claude's settings files (by its target, or a program that runs code naming
 // one: python -c, node -e, a script), or null. Reads pass whatever the pipes and redirects elsewhere.
 function settingsWhy(seg, vs, ctx) {
-  const hit = writeTargets(seg).map((t) => npath(realish(path.resolve(ctx.cwd, t)))).find((a) => SETTINGS_RX.test(a) || MANAGED_RX.test(a));
+  const hit = writeTargets(seg).map((t) => npath(realish(path.resolve(ctx.cwd, t)))).find((a) => SETTINGS_RX.test(a) || MANAGED_RX.test(a) || INSTALLED_RX.test(a));
   const p = progOf(seg);
   const b = p ? lower(base(p.prog)).replace(/\.exe$/, '') : '';
   const managed = vs.some((t) => t.includes('managed-settings'));
@@ -724,9 +769,16 @@ function firstConfig(abs, ti, home) {
   let raw;
   try { raw = JSON.parse(ti.content.replace(/^\uFEFF/, '')); } catch { return false; }
   const inside = (p) => p === undefined || (typeof p === 'string' && !/^(?:[\\/]|[a-z]:)/i.test(p) && !p.split(/[\\/]/).includes('..'));
-  return isObj(raw) && Object.keys(raw).every((k) => SAFE_KEYS.includes(k)) && ownerView(raw) === ownerView({})
+  // A2.c: it must name who approves (approvals.approvers, at least one; channels and allow_any false at most besides),
+  // else nobody could approve anything there; setup --init writes the same.
+  const a = isObj(raw) ? raw.approvals : null;
+  const named = isObj(a) && Object.keys(a).every((k) => ['approvers', 'channels', 'allow_any'].includes(k)) && a.allow_any !== true && Array.isArray(a.approvers) && a.approvers.length > 0;
+  const { approvals, ...rest } = isObj(raw) ? raw : {};
+  return named && Object.keys(rest).every((k) => SAFE_KEYS.includes(k)) && ownerView(rest) === ownerView({}) && checksAsConfig(raw, abs)
     && Object.values(isObj(raw.spokes) ? raw.spokes : {}).every((sp) => (Array.isArray(sp?.outputs) ? sp.outputs : []).every((o) => inside(o?.path) && inside(o?.dir)));
 }
+// True when a first config passes the config checks (approvers each { channel, id, name }, channels known).
+const checksAsConfig = (raw, abs) => { try { checkConfig(raw, { file: abs, mode: 'local', workspace: path.resolve(abs, '..', '..', '..'), checkClaudeBin: false }); return true; } catch { return false; } };
 // The plugin's scripts/ or server/ folder a path is in (WRITE_DIRS), or null.
 const writeDir = (abs, ctx) => { const a = npath(abs); return (ctx.real.writeDirs || []).find((x) => a === x || a.startsWith(`${x}/`)) || null; };
 // The folder a git segment works in after its -C options (git -C "<P>" checkout -- core/x names <P>/core/x), or null
@@ -904,6 +956,121 @@ function regWhy(segs, texts, text) {
   return null;
 }
 
+// Standard mode: an interpreter's code (python -c, a heredoc for node) may name the CLI; only variables set before the
+// program (FEWZHUN_CONFIG=x node -e ...) count as set for it, not its own code's (path = ...).
+function envPart(seg) {
+  const p = progOf(seg);
+  if (!p || !OPAQUE.includes(lower(base(p.prog)).replace(/\.exe$/, ''))) return seg;
+  const ws = p.ws.slice(0, p.at);
+  return { ...seg, words: ws, text: ws.map((x) => x.raw).join(' ') };
+}
+// Standard mode: a segment that runs or hands on Fewzhun's CLI outside the skills' exact shapes passes unless what runs
+// cannot be read from the text (a word built at run time; xargs or find -exec feeding it arguments), it writes its output
+// into a protected file, it changes the config outside config set's shape, or node loads other code first. -> reason or null.
+function stdCliWhy(seg, ctx) {
+  const p = progOf(seg);
+  const outs = fileRedirects(seg.words, ctx);
+  if (!outs) return 'it writes the output of Fewzhun\'s command line into one of Fewzhun\'s protected files, or a file named by a variable';
+  if (outs.some((x) => !x.redirect && !(x.plain || (ctx.pwsh && x.psPlain)))) return 'it runs Fewzhun\'s command line with a word built at run time ($VAR, $(...), a backtick), so what runs cannot be known from the text; write the command out';
+  if (p && carried(p).some((c) => runsCli(c, ctx) || namesCliText(c.text))) return 'it hands Fewzhun\'s command line to xargs or find -exec, which add arguments the text does not show; write the command out';
+  if (cliTexts(seg.text).some((t) => /(?:^|[^a-z0-9_-])config\W+set(?![a-z0-9_-])/.test(t))) return 'it changes a Fewzhun setting outside the exact shape (fewzhun config set <safe key> <value>); an owner-only setting changes through fewzhun config propose <key> <value>';
+  if (p && p.v.some((x) => /^(?:--require|--import|--loader|--experimental-loader|-r)(?:=|$)/.test(x))) return 'it runs Fewzhun\'s command line with node loading other code first (--require, --import, --loader)';
+  // A copy of the CLI outside the installed plugin (a dev folder, /tmp) may have been edited to record approvals.
+  if (p && runsCli(seg, ctx)) {
+    // The pane's decide wherever its two words stand (the CLI reads options anywhere: approvals --session s decide).
+    if (p.v.includes(PANE_DECIDE.sub) && p.v.includes(PANE_DECIDE.next)) return 'it runs the pane\'s approval command, which only the pane may run with a person\'s key';
+    const script = p.v.slice(p.at).find((x) => /(^|[\\/])(?:bin|cli)[\\/]fewzhun(-box)?\.mjs$/i.test(x));
+    const own = script ? ctx.roots.some((r) => ['fewzhun.mjs', 'fewzhun-box.mjs'].some((f) => samePath(script, path.join(r, 'cli', f), ctx.cwd)))
+      : /^fewzhun(-box)?(\.cmd|\.exe|\.ps1)?$/i.test(p.prog) || WRAPPERS.includes(p.prog);
+    if (!own) return 'it runs a copy of Fewzhun\'s command line from outside the installed plugin, which could have been changed to record approvals; run the installed one (fewzhun ... or node <plugin>/cli/fewzhun.mjs ...)';
+  }
+  return null;
+}
+// Danger 4 (both modes): deleting or moving away the work folder, the data folder, an approvals folder or any folder
+// above them (rm -rf ~, Remove-Item on the data folder, mv <work> /tmp, find <data> -delete). A glob counts when it can
+// match one of them. ctx.wipe: the folders, resolved. -> reason or null.
+// Also: the installed plugin's folder (a guard that is gone is off) and the config files; robocopy /MIR or /PURGE and
+// rsync --delete onto one. A word with $HOME, $LOCALAPPDATA, %APPDATA%, $env:X is read with this environment's values;
+// one with a variable it does not know is not judged (a loop's "$d").
+function wipeWhy(seg, ctx) {
+  const p = progOf(seg);
+  if (!p || !ctx.wipe?.length) return null;
+  const b = lower(base(p.prog)).replace(/\.exe$/, '');
+  const ws = p.ws.slice(p.at + 1).map((x) => (x.plain ? x.v : withEnv(x.v, ctx.env))).filter((v) => v && !v.startsWith('-') && !/^\/[a-z]+$/i.test(v));
+  const opt = (rx) => p.v.slice(p.at + 1).some((x) => rx.test(x));
+  // find -delete: its start folder, unless every -name / -iname pattern misses the names of what it would reach there.
+  const names = b === 'find' ? p.v.flatMap((x, k) => (/^-i?name$/.test(x) && p.v[k + 1] ? [[p.v[k + 1], x === '-iname']] : [])) : [];
+  const find = b === 'find' && p.v.includes('-delete') && (!names.length || p.v.some((x) => /^-(?:i?path|i?regex|i?wholename)$/.test(x))
+    || [...ctx.wipe.map((w) => w.split('/').pop()), ...STATE_FILES].some((n) => names.some(([pat, i]) => new RegExp(globRx(i ? pat.toLowerCase() : pat).source, i ? 'i' : '').test(n))));
+  const list = DELETERS.includes(b) || find ? (find ? ws.slice(0, 1) : ws) : MOVERS.includes(b) ? ws.slice(0, -1)
+    : b === 'robocopy' && opt(/^\/(?:mir|purge)$/i) ? ws.slice(1, 2) : b === 'rsync' && opt(/^--(?:delete|remove-source-files)/) ? ws : [];
+  const hit = list.map((v) => wipeHit(v, ctx)).find(Boolean);
+  if (hit) return wipeReason(hit);
+  // Code that deletes and names Fewzhun's data folder by its parts (node -e "fs.rmSync(process.env.LOCALAPPDATA +
+  // '/revxl', ...)"): ponytail: a text match, the path is built at run time.
+  const code = OPAQUE.includes(b) || CODE_RUNNERS.includes(b) || ['powershell', 'pwsh'].includes(b);
+  return code && variants(seg.text).some((t) => /rmsync|rmdirsync|unlinksync|rimraf|rmtree|os\.remove|os\.rmdir|remove-item|\brm\s+-/.test(t) && /fewzhun-superengine|revxl(?:\W+fewzhun|[\x01'"`]?\s*[,)\]]|[\x01'"`]?$)/m.test(t))
+    ? 'it runs code that deletes inside Fewzhun\'s data folder (revxl / fewzhun-superengine); only the owner removes it, in their own terminal' : null;
+}
+// A glob that can expand to a protected folder or file, or a path inside one (<work>/appr*/x, <work>/*): compared
+// folder by folder, each part a shell pattern (* and ? do not match a leading dot, as in Bash). -> the path, or null.
+function globNear(words, ctx) {
+  const all = [...ctx.real.dirs, ...ctx.real.files, ...ctx.real.secrets, ...ctx.real.cfgFiles];
+  for (const x of words) {
+    if (!/[*?[]/.test(x.v)) continue;
+    const a = wordPath(x, ctx.cwd);
+    if (!a) continue;
+    const g = npath(a).split('/');
+    const part = (pat, name) => (pat.startsWith('.') || !name.startsWith('.')) && globRx(pat).test(name);
+    // Only a glob as deep as the path or deeper (a shallower one is a folder above it: the wipe check's matter).
+    const hit = all.find((d) => { const n = d.split('/'); return g.length >= n.length && n.every((name, i) => part(g[i], name)); });
+    if (hit) return hit;
+  }
+  return null;
+}
+const wipeReason = (hit) => `it deletes or moves away Fewzhun's data, its approval history, its settings or the installed plugin (${hit}); only the owner removes those, in their own terminal`;
+// A word's $VAR, ${VAR}, $env:VAR and %VAR% written out from env (Windows: any case), or null when one is not set or
+// the word runs something ($(...), a backtick).
+function withEnv(v, env = {}) {
+  if (/\$\(|`/.test(v)) return null;
+  const get = (n) => { const k = Object.keys(env).find((x) => x === n || (process.platform === 'win32' && x.toLowerCase() === n.toLowerCase())); return k ? env[k] : undefined; };
+  let unknown = false;
+  const out = v.replace(/\$env:([a-z_][a-z0-9_]*)|\$\{([a-z_][a-z0-9_]*)\}|\$([a-z_][a-z0-9_]*)|%([a-z_][a-z0-9_]*)%/gi, (m, a, b, c, d) => { const x = get(a || b || c || d); if (x === undefined) unknown = true; return x ?? ''; });
+  return unknown ? null : out;
+}
+// Danger 1 and 4 (both modes): a recursive copy, a move, an unpacked archive or a clone INTO the work folder or the
+// data folders above it (cp -r x/. <work>, rsync, robocopy, tar -C, unzip -d, Expand-Archive, git clone) can lay an
+// approvals/ folder there. ctx.into: those folders. -> reason or null.
+function intoWhy(seg, ctx) {
+  const p = progOf(seg);
+  if (!p || !ctx.into?.length) return null;
+  const b = lower(base(p.prog)).replace(/\.exe$/, '');
+  const a = p.v.slice(p.at + 1);
+  const pos = a.filter((x) => !x.startsWith('-') && !/^\/[a-z]+$/i.test(x));
+  const val = (rx) => { const k = a.findIndex((x) => rx.test(x)); return k < 0 ? null : (/=/.test(a[k]) ? a[k].split('=').slice(1).join('=') : a[k].replace(rx, '') || a[k + 1]); };
+  let t = [];
+  if ((['cp', 'copy-item', 'cpi'].includes(b) && a.some((x) => SWEEP_FLAG.cp.test(x) || SWEEP_FLAG['copy-item'].test(x))) || ['rsync', 'scp'].includes(b) || MOVERS.includes(b)) t = writeTargets(seg);
+  else if (['robocopy', 'xcopy'].includes(b)) t = pos.slice(1, 2);
+  else if (b === 'tar') t = [val(/^(?:-C|--directory)$|^--directory=/)];
+  else if (b === 'unzip') t = [val(/^-d$/)];
+  else if (b === '7z') t = [val(/^-o/)];
+  else if (b === 'expand-archive') t = [val(/^-destinationpath$/i) ?? pos[1]];
+  else if (b === 'git' && a.find((x) => !x.startsWith('-')) === 'clone') t = pos.slice(2);
+  const hit = t.filter(Boolean).map((x) => npath(realish(path.resolve(ctx.cwd, x)))).find((x) => ctx.into.includes(x));
+  return hit ? `it copies, moves or unpacks into Fewzhun's data folder (${hit}), which can lay down approval records; put it elsewhere` : null;
+}
+// The ctx.wipe folder a path is, or is above (resolved from the folder, and as written: a Git Bash /c/... or WSL
+// /mnt/c/... form, which ctx.wipe holds too; a glob that can match one), or null.
+function wipeHit(v, ctx) {
+  for (const a of new Set([npath(realish(path.resolve(ctx.cwd, v))), npath(v)])) {
+    const rx = /[*?[]/.test(v) ? globRx(a) : null;
+    // up: the folder and every folder above it ('' is /, a drive is c:).
+    const hit = (ctx.wipe || []).find((w) => { const up = w.split('/').map((_, i, s) => s.slice(0, i + 1).join('/')); return rx ? up.some((u) => rx.test(u)) : up.includes(a); });
+    if (hit) return hit;
+  }
+  return null;
+}
+
 // Why a command is denied, or null.
 function judgeCommand(cmd, ctx, depth = 0) {
   const text = expandHome(String(cmd).replace(/\$\{CLAUDE_PLUGIN_ROOT\}|\$CLAUDE_PLUGIN_ROOT\b|%CLAUDE_PLUGIN_ROOT%|\$env:CLAUDE_PLUGIN_ROOT\b/gi, ctx.plugin.replace(/\$/g, '$$$$')), ctx.home).replace(/>\|/g, '>');
@@ -911,7 +1078,7 @@ function judgeCommand(cmd, ctx, depth = 0) {
   const unknown = segs.find((s) => s.unknownVar)?.unknownVar;
   if (unknown) return `it uses $${unknown}, set by +=, printf -v, read, declare or the like in a command that names Fewzhun's command line, so what runs cannot be known from the text; run the command line written out, exactly as the skill shows`;
   const cli = segs.some((s) => runsCliDeep(s, ctx) || namesCli(s));
-  if (cli && segs.some((s) => setsVar(s, RISKY))) return 'it sets a variable that changes what Fewzhun\'s command line loads or where its data lives (NODE_OPTIONS, FEWZHUN_*, PATH, HOME, ...) in the same command that runs it; run it exactly as the skill shows';
+  if (cli && segs.some((s) => setsVar(ctx.std ? envPart(s) : s, RISKY))) return 'it sets a variable that changes what Fewzhun\'s command line loads or where its data lives (NODE_OPTIONS, FEWZHUN_*, PATH, HOME, ...) in the same command that runs it; run it exactly as the skill shows';
   if (cli && variants(text).some((t) => /node_(options|path)/.test(t))) return 'it names NODE_OPTIONS or NODE_PATH in a command that names Fewzhun\'s command line; run it exactly as the skill shows';
   const su = segs.map((s) => sudoWhy(s, ctx)).find(Boolean);
   if (su) return su;
@@ -929,9 +1096,13 @@ function judgeCommand(cmd, ctx, depth = 0) {
   if (rw) return rw;
   const rest = [];
   ctx = { ...ctx };
-  for (const seg of segs) {
+  for (const [n, seg] of segs.entries()) {
     if (seg.inlined) continue;
     const vs = variants(pathText(seg));
+    // Standard mode: a text program's quoted words (a commit message, echo's text, a heredoc shown) are only text (A2.e).
+    const rtx = ctx.std ? regText(seg, segs[n + 1]) : seg.text;
+    const tv = rtx === seg.text ? vs : variants(rtx);
+    const tw = rtx === seg.text ? seg.words : seg.words.filter((x) => !/['"]/.test(x.raw));
     // git -C <dir>: the segment's paths are read from that folder (here); a cd changes ctx for the segments after it.
     const gd = gitCwd(seg, ctx.cwd); const here = gd ? { ...ctx, cwd: gd } : ctx;
     const set = settingsWhy(seg, vs, here);
@@ -942,6 +1113,10 @@ function judgeCommand(cmd, ctx, depth = 0) {
     if (near) return near;
     const given = runsGiven(seg);
     if (given) return given;
+    const wipe = wipeWhy(seg, here) || intoWhy(seg, here);
+    if (wipe) return wipe;
+    // A plugin turned off or removed by a name built at run time (claude plugin uninstall ${p}engine): not known.
+    if (tv.some((t) => /\bplugins?\s+(?:disable|uninstall|remove|rm)\b/.test(t)) && seg.words.some((x) => !x.plain && !x.redirect)) return 'it turns off or removes a plugin named by a variable, which could be Fewzhun\'s (and its guard); name the plugin in full';
     // A $(...) or `...` runs as a command of its own.
     if (depth < 3) for (const m of seg.text.matchAll(/\$\(((?:[^()]|\([^()]*\))*)\)|`([^`]*)`/g)) { const why = judgeCommand(m[1] ?? m[2], ctx, depth + 1); if (why) return why; }
     if (allowedRun(seg, ctx)) {
@@ -949,35 +1124,42 @@ function judgeCommand(cmd, ctx, depth = 0) {
       if (sec) return `it hands a Fewzhun token file (${sec}) to Fewzhun's command line; tokens never pass through Claude`;
       continue;
     }
-    if (vs.some((t) => DECIDE.test(t))) return 'it runs approvals decide, which only the pane may do with a person\'s key';
-    const off = hooksOffText(vs);
+    if (tv.some((t) => DECIDE.test(t))) return 'it runs approvals decide, which only the pane may do with a person\'s key';
+    const off = hooksOffText(tv);
     if (off) return off;
     const inner = depth < 3 ? innerCommand(seg) : null;
     if (inner) { const why = judgeCommand(inner, ctx, depth + 1); if (why) return why; }
-    if (runsCli(seg, ctx)) {
+    if (ctx.std && (runsCli(seg, ctx) || (namesCli(seg) && !dataUse(seg)))) { const why = stdCliWhy(seg, ctx); if (why) return why; } else if (runsCli(seg, ctx)) {
       const v = progOf(seg).v;
       const k = v.indexOf('config');
       if (k >= 0 && v[k + 1] === 'set' && (ownerOnlyKey(v[k + 2] ?? '') || variants(v.slice(k + 2).join(' ')).some((t) => t.includes('write_via')))) return 'it changes an owner-only Fewzhun setting (who may approve, the approval channels, a write_via, a Jev act or threshold, or a server setting); propose it instead (fewzhun config propose <key> <value>) and the owner approves it like a note';
       return 'it runs Fewzhun\'s command line in a form the skills do not use; run it exactly as the skill shows';
     }
-    if (namesCli(seg) && !dataUse(seg)) return 'it hands Fewzhun\'s command line to another program (env, doas, su -c, setsid, xargs, find -exec or any wrapper); run it exactly as the skill shows: fewzhun ..., sudo -n fewzhun ... or node <plugin>/cli/fewzhun.mjs ...';
+    if (!ctx.std && namesCli(seg) && !dataUse(seg)) return 'it hands Fewzhun\'s command line to another program (env, doas, su -c, setsid, xargs, find -exec or any wrapper); run it exactly as the skill shows: fewzhun ..., sudo -n fewzhun ... or node <plugin>/cli/fewzhun.mjs ...';
     const sec = secretReach(seg, vs, here);
     if (sec) return `it reads or names a Fewzhun token file (${sec}); tokens never pass through Claude`;
     // $PROFILE: PowerShell's profile path (0.2.3: a FEWZHUN_* variable set there passed a signed install).
     if (vs.some((t) => PERSIST_TEXT.test(t)) && (seg.words.some((x) => PROFILE_RX.test(npath(x.v))) || /\bsetx\b|setenvironmentvariable|\$profile\b/i.test(seg.text))) return 'it sets a variable that changes what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) for later sessions';
-    const read = readOnlyRun(seg);
-    const words = seg.words.map((x) => wordPath(x, here.cwd)).filter(Boolean).map((a) => pathKind(a, ctx)).filter(Boolean);
-    const named = vs.map((t) => hasNeedle(t, ctx.needles)).find(Boolean) || shortHit(seg.text, ctx) || words.find((w) => !w.cfg && !w.out)?.what;
-    const out = vs.map((t) => hasNeedle(t, ctx.outNeedles) || hasPrefix(t, ctx.prefixNeedles)).find(Boolean) || words.find((w) => w.out)?.what;
-    const cfg = vs.map((t) => hasNeedle(t, ctx.cfgNeedles)).find(Boolean) || words.find((w) => w.cfg)?.what;
+    const p = progOf(seg);
+    const b = p ? lower(base(p.prog)).replace(/\.exe$/, '') : '';
+    // Standard: sed -n printing lines, and a copy out (cp to a target that is not protected), read too.
+    const read = readOnlyRun(seg) || (ctx.std && !!p && !seg.words.some((x) => /\$\(|`|[()<>]/.test(x.raw)) && (sedPrint(p.v.slice(p.at))
+      || (['cp', 'copy', 'copy-item', 'cpi'].includes(b) && writeTargets(seg).every((t) => { const a = realish(path.resolve(here.cwd, t)); return !pathKind(a, ctx) && !writeDir(a, ctx) && !globNear([{ v: t }], here); }))));
+    const words = tw.map((x) => wordPath(x, here.cwd)).filter(Boolean).map((a) => pathKind(a, ctx)).filter(Boolean);
+    const named = tv.map((t) => hasNeedle(t, ctx.needles)).find(Boolean) || shortHit(rtx, ctx) || words.find((w) => !w.cfg && !w.out)?.what;
+    const out = tv.map((t) => hasNeedle(t, ctx.outNeedles) || hasPrefix(t, ctx.prefixNeedles)).find(Boolean) || words.find((w) => w.out)?.what;
+    const cfg = tv.map((t) => hasNeedle(t, ctx.cfgNeedles)).find(Boolean) || words.find((w) => w.cfg)?.what;
     if (cfg && !read) return `it names a Fewzhun config file (${cfg}) and is not a plain read; settings change only through fewzhun config set (safe keys) or config propose (the owner approves)`;
     if (named && (ctx.strict || !read)) return `it names Fewzhun's protected data or code (${named})${ctx.strict ? '' : ' and is not a plain read'}`;
     if (out && !read) return `it writes a rule file Fewzhun generates (${out}); agents obey these files, so only fewzhun rules writes them, from approved notes`;
-    const name = vs.map((t) => hasNeedle(t, ctx.names)).find(Boolean);
+    // Standard: code a program runs (node -e, python -c, npx tsx, a script) naming one of the plugin's modules (modNames:
+    // a copy of one, a dev folder's too, can record an approval without naming the approvals folder).
+    const runner = !!p && (OPAQUE.includes(b) || CODE_RUNNERS.includes(b) || SCRIPT_RX.test(npath(p.prog)));
+    const name = tv.map((t) => hasNeedle(t, ctx.names) || (ctx.std && runner && hasNeedle(t, ctx.modNames || RECORDERS))).find(Boolean)
+      || globNear(tw, here);
     if (name && !read) return `it names Fewzhun's protected data or code (${name})`;
     if (!read) rest.push(seg.text);
     // cd: later words are read from the new folder.
-    const p = progOf(seg);
     if (p && ['cd', 'pushd', 'set-location', 'sl', 'chdir'].includes(lower(p.prog)) && p.v[p.at + 1] && seg.words.every((x) => x.plain)) ctx.cwd = path.resolve(ctx.cwd, p.v[p.at + 1]);
   }
   // Strict: a variable anywhere in what is left, with a Fewzhun path part anywhere in it: the path is unknown.
@@ -1145,7 +1327,36 @@ function bareCheck(tool, ti, cwd, home, lookups) {
   }
 }
 
-// input = a PreToolUse hook input. opts = { env, serverFiles, plugin, platform, short, nodes } (tests).
+// What the hook runs: guardCheck, then for a denied call the owner's "allow once" (allowOnce). Async: the approvals
+// code loads only for a denied call, so a call that passes costs no more than before.
+export async function guardDecide(input, opts = {}) {
+  const why = guardCheck(input, opts);
+  return why ? allowOnce(why, input, opts) : null;
+}
+// The owner's "allow once" (both modes): a guard_override the person approved for exactly this call (tool, folder and
+// command or input, by sha256) within 10 minutes, used once (core/approvals useGuardGrant). Otherwise the call is
+// written to <approvals>/guard/<sha>.json of the first local install without signed approvals (the hook writes it,
+// Claude cannot), and the reason says how to ask the owner. Never for a question sent with its answers filled in.
+async function allowOnce(why, input, opts) {
+  const { guardCall, guardDir, guardSha, signingRequired, useGuardGrant } = await import('../core/approvals.mjs');
+  const env = opts.env || process.env;
+  const tool = String(input?.tool_name ?? '');
+  if (tool === 'AskUserQuestion') return why;
+  let configs = [];
+  try { configs = findInstalls({ cwd: input?.cwd || process.cwd(), env, serverFiles: opts.serverFiles }).configs.filter((c) => !c.unreadable); } catch { return why; }
+  const call = guardCall(tool, input?.cwd || process.cwd(), isObj(input?.tool_input) ? input.tool_input : {});
+  for (const c of configs) { try { if (useGuardGrant(c, call, { env, now: opts.now })) return null; } catch { /* not this install's */ } }
+  const c = configs.find((x) => x.mode === 'local' && !signingRequired(x));
+  if (!c) return why;
+  const sha = guardSha(call);
+  try {
+    const dir = guardDir(c, { env });
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `${sha}.json`), `${JSON.stringify({ ...call, sha, reason: why.replace(/^Blocked by Fewzhun's guard: /, '').split('. Approvals are recorded')[0], at: new Date().toISOString() })}\n`);
+  } catch { return why; }
+  return `${why} If this exact call is needed, ask the owner: run fewzhun guard allow-once ${sha.slice(0, 16)} and ask the question it prints; once the owner approves, run the same call again, unchanged, within 10 minutes.`;
+}
+// input = a PreToolUse hook input. opts = { env, serverFiles, plugin, platform, short, nodes, now } (tests).
 // -> null (pass) or the reason to deny.
 export function guardCheck(input, opts = {}) {
   const env = opts.env || process.env;
@@ -1169,11 +1380,24 @@ export function guardCheck(input, opts = {}) {
     if (tool === 'AskUserQuestion') return Object.hasOwn(ti, 'answers') ? reason('a question may not come with its answers already filled in; ask it and let the person answer') : null;
     // A config that does not load: its file is protected, and a server's default folders are.
     const configs = [...found.configs, ...found.broken.filter((b) => !npath(b.file).endsWith(`/${LOCAL_REL}`)).map((b) => ({ ...SERVER_DEFAULT, file: b.file }))];
-    const strict = found.configs.some(unsigned);
+    // 0.2.3: guard.mode strict (any config) keeps the 0.2.2 rules; else standard, the four dangers.
+    const std = !found.configs.some((c) => c.guard?.mode === 'strict');
+    const strict = !std && found.configs.some(unsigned);
     const plugin = opts.plugin || PLUGIN;
-    ps = protectedSet(configs, { env, plugin, extra: [...(local ? [local] : []), lookups], strict, brokenFiles: found.broken.map((b) => b.file), cwd });
+    let wsState = []; // every local workspace's approvals/, status/ and promote-undo/
+    try { wsState = local ? fs.readdirSync(local).flatMap((d) => STD_STATE.map((x) => path.join(local, d, x))) : []; } catch { /* none */ }
+    ps = protectedSet(configs, { env, plugin, extra: std ? wsState : [...(local ? [local] : []), lookups], strict, std, brokenFiles: found.broken.map((b) => b.file), cwd, home });
+    // Danger 4: the folders a delete or move may not reach (each work folder and its approvals, the data folder's workspaces).
+    const works = configs.flatMap((c) => { try { const w = workDir(c, { env }); return [w, path.join(w, 'approvals')]; } catch { return []; } });
+    // ...also the installed plugin (and a server's app) and every config file: removed, the guard or the settings are gone.
+    const wipe = [...new Set([...works, ...(local ? [local] : []), ...wsState, ...ps.roots, ...ps.cfgFiles.map((f) => path.dirname(f))].flatMap((p) => forms(realish(path.resolve(cwd, p)))))];
+    // Recursive copies, moves and unpacking may not land in the work folders or the data folders above them (intoWhy).
+    let dd = null;
+    try { dd = dataDir({ env }); } catch { /* none */ }
+    const into = [...new Set([...configs.flatMap((c) => { try { return [workDir(c, { env })]; } catch { return []; } }), ...(local ? [local] : []), ...(dd ? [dd, path.dirname(dd)] : [])]
+      .map((p) => npath(realish(path.resolve(cwd, p)))))];
     const nodes = [...(opts.nodes || [...NODES, process.execPath]), ...configs.filter((c) => c.mode === 'server' && c.code_root).map((c) => `${npath(c.code_root)}/node/`)];
-    const ctx = { ...ps, strict, cwd, plugin, platform, short: opts.short || shortPath, nodes, home, pwsh: tool === 'PowerShell' };
+    const ctx = { ...ps, strict, std, wipe, into, env, cwd, plugin, platform, short: opts.short || shortPath, nodes, home, pwsh: tool === 'PowerShell' };
     const brokenWhy = (f) => { const b = found.broken.find((x) => npath(realish(path.resolve(x.file))) === npath(f)); return b ? `the Fewzhun config ${b.file} does not load (${b.error}); the owner fixes that file in their own editor (Claude may not change it)` : null; };
     if (READ_ONLY_TOOLS.includes(tool)) {
       for (const [k, v] of strings(ti)) {
@@ -1197,6 +1421,7 @@ export function guardCheck(input, opts = {}) {
       if (kind) return reason(`it writes inside Fewzhun's protected data or code (${kind.what})`);
       const code = writeDir(abs, ctx);
       if (code) return reason(`it writes inside Fewzhun's plugin code (${code})`);
+      if (INSTALLED_RX.test(npath(abs))) return reason('it writes Claude Code\'s record of installed plugins, which could point Fewzhun\'s plugin, and its guard, elsewhere');
       if (MANAGED_RX.test(npath(abs))) return reason('it writes Claude Code\'s managed settings (managed-settings.json or a managed-settings.d file), which can turn every hook off; only an administrator changes them');
       const { cur, next } = fileAfter(abs, ti);
       if (SETTINGS_RX.test(npath(abs))) {
@@ -1206,12 +1431,17 @@ export function guardCheck(input, opts = {}) {
       }
       if (PROFILE_RX.test(npath(abs)) && variants(next).some((t) => PERSIST_TEXT.test(t))) return reason('it sets a variable that changes what Fewzhun\'s command line loads (NODE_OPTIONS, FEWZHUN_*, ...) in a shell profile');
     }
+    // Danger 4 through a delete or move tool (an MCP delete_file, move_file): its own path, never its destination.
+    if (!shell && /delete|remove|move|rename|trash|unlink|rmdir/i.test(tool)) {
+      const hit = strings(ti).filter(([k, v]) => PATH_KEY.test(k) && !/destination|target/i.test(k) && v).map(([, v]) => wipeHit(v, ctx)).find(Boolean);
+      if (hit) return reason(wipeReason(hit));
+    }
     for (const [k, v] of strings(ti)) {
       if (shell ? k === 'command' : CMD_KEY.test(k)) { const why = judgeCommand(v, ctx); if (why) return reason(why); continue; }
       if (shell || PATH_KEY.test(k)) continue; // a shell tool's description and other fields are not run
       const vs = variants(v);
       const runnable = script; // a script's text (command fields were judged above)
-      if (runnable && vs.some((t) => DECIDE.test(t))) return reason('the text it writes runs approvals decide');
+      if (runnable && !ctx.std && vs.some((t) => DECIDE.test(t))) return reason('the text it writes runs approvals decide');
       if (!settings && runnable) { const off = hooksOffText(vs); if (off) return reason(off); }
       const sec = vs.map((t) => hasNeedle(t, ctx.secretNeedles)).find(Boolean);
       if (sec && runnable) return reason(`the text it writes names a Fewzhun token file (${sec})`);

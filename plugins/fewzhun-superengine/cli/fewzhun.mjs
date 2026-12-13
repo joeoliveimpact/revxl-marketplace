@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, materialEstimate, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { buildCard, legacyUnnamed, openOwnerItem, ownerItems, pending, record, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { buildCard, guardDir, guardSha, legacyUnnamed, openOwnerItem, ownerItems, pending, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -41,7 +41,7 @@ import { GRAPHIFY_VERSION } from '../core/config.mjs';
 import { syncMirror } from '../core/engine.mjs';
 import { CALIBRATION } from '../core/label.mjs';
 import { claudeEnv, priceOf } from '../core/claude.mjs';
-import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEstimate, graphFile, graphifyHome, graphifyPaths, installGraphify, readGraph } from '../core/walk.mjs';
+import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEstimate, graphFile, graphStats, graphifyHome, graphifyPaths, installGraphify, readGraph } from '../core/walk.mjs';
 import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
 import { graphPage } from '../viewer/view.mjs';
 import { harvestLocal } from '../core/harvest.mjs';
@@ -82,9 +82,11 @@ const USAGE = `usage: fewzhun <command> [--json]
   graph install | build <spoke> [--yes]   (local: Fewzhun's own graphify; build calls a model: estimate first, runs only with --yes)
   graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke>   (local: the graph build made; server: over HTTP)
   graph update                   (a newer graphify from PyPI, tested on sample notes first: a few small model calls; local: weekly at session start; server: weekly timer)
+  graph stats <spoke>            (local: nodes, links, links between notes, link types)
   graph view [spoke] [--out <file>] [--open]   (one offline page of the graph in <data>/viewer; --open opens it in the default browser)
   check [--details]             (--details: the owner settings and their sha too)
   harvest local [--ask-model]   (workspace-superengine's session summaries -> drafts on one approval; --ask-model: Haiku judges near-miss lessons)
+  guard allow-once <sha>        (a call the guard blocked: asks the owner to allow it once, within 10 minutes)
 server: sync | status | graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | harvest <args...> | graph-build [args...]
 exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup`;
 
@@ -441,7 +443,7 @@ async function cmdApprovals({ pos, flags }) {
     const p = pending(cfg, opts);
     const items = ownerItems(cfg, opts);
     const lines = p.map((d) => `${d.id} (${d.spoke}) ${d.title} | ${d.path} | version ${d.sha.slice(0, 12)}`);
-    lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
+    lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : it.kind === 'guard_override' ? `allow once: ${it.tool} call ${it.command_sha.slice(0, 12)}` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
     if (p.noId.length) lines.push(`without a valid id (cannot be approved until they have one): ${p.noId.join(', ')}`);
     if (p.noSpoke.length) lines.push(`staged with no spoke for their type folder: ${p.noSpoke.join(', ')}`);
     return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke }, text: lines.join('\n') || 'nothing waits for approval' };
@@ -458,7 +460,10 @@ async function cmdApprovals({ pos, flags }) {
     }
     const drafts = pending(cfg, opts).filter((d) => !ids.length || ids.includes(d.id));
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
-    const items = (signer || flags.channel === 'chat') ? ownerItems(cfg, opts).filter((it) => !ids.length || ids.includes(it.id)) : [];
+    // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer never gets one (it
+    // does not know the kind yet).
+    const items = (signer || ['chat', 'pane'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
+      && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')) : [];
     if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
     const searcher = signer ? null : createSearch(cfg, { env });
     const cards = [];
@@ -961,6 +966,15 @@ async function cmdGraph({ pos }) {
   if (sub === 'install' || sub === 'build') return graphLocal(sub, parse(rest));
   if (sub === 'update') return graphUpdate(parse(rest));
   if (sub === 'view') return graphView(parse(rest));
+  if (sub === 'stats') {
+    const a = parse(rest);
+    if (a.pos.length !== 1) throw refuse('graph stats <spoke> [--json]');
+    if (tryConfig()?.mode !== 'local') throw refuse('graph stats is for a local install');
+    let s;
+    try { s = graphStats(localGraph(a.pos[0])); } catch (e) { throw refuse(e.message); }
+    return { code: EXIT.ok, data: { spoke: a.pos[0], ...s }, json: !!a.flags.json,
+      text: [`graph of ${a.pos[0]}: ${s.nodes} nodes, ${s.links} links, ${s.between_notes} between notes`, ...Object.entries(s.link_types).map(([r, n]) => `  ${r}: ${n}`)].join('\n') };
+  }
   const need = { query: 2, explain: 2, path: 3 }[sub];
   if (!need || rest.length !== need) throw refuse('graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | graph install | graph build <spoke> [--yes] | graph update | graph view [spoke]');
   // A local install answers from its own graph with its own graphify; a server (or a worker with a brain address) over HTTP.
@@ -983,6 +997,28 @@ async function cmdGraph({ pos }) {
       return { code: EXIT.ok, text: `${r.stdout.trimEnd()}\nBrain: graph of ${spoke} (graphify ${sub})`, data: { ok: true, out: r.stdout } };
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   });
+}
+// guard allow-once <sha>: the owner may let one call the guard blocked run once. The guard wrote the blocked call to
+// approvals/guard/<sha>.json (Claude cannot write there); this opens a guard_override owner item from that record and
+// asks it in the question box (the pane: approvals send --channel pane --id <item>). Only the person's answer grants it.
+function cmdGuard({ pos }) {
+  const [sub, sha, ...more] = pos;
+  if (sub !== 'allow-once' || !/^[0-9a-f]{12,64}$/.test(String(sha ?? '')) || more.length) throw refuse('guard allow-once <sha> (the sha the guard printed when it blocked the call)');
+  const cfg = cfgOrSetup();
+  if (signingRequired(cfg) || chat.offHere(cfg)) throw refuse('allow once is asked in the chat question box or the pane, which are off on a server and with signed approvals; there the signer would have to sign it, which it does not do yet');
+  const dir = guardDir(cfg, opts);
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => f.startsWith(sha) && /^[0-9a-f]{64}\.json$/.test(f)); } catch { /* none blocked yet */ }
+  if (names.length !== 1) throw refuse(names.length ? `more than one blocked call starts with ${sha}; give more of the sha` : `no blocked call with sha ${sha} in this install (the guard records the calls it blocks in ${dir})`);
+  let rec;
+  try { rec = JSON.parse(fs.readFileSync(path.join(dir, names[0]), 'utf8')); } catch (e) { throw refuse(`the blocked call record cannot be read (${e.message})`); }
+  const call = { tool: String(rec.tool), cwd: String(rec.cwd), command: String(rec.command) };
+  if (guardSha(call) !== names[0].slice(0, 64)) throw refuse('the blocked call record does not match its sha; nothing was opened');
+  if (showText(call.command).length > 1500) throw refuse('the call is too long to show in full in the question box (1500 characters at most); split it into shorter calls');
+  const item = openOwnerItem(cfg, { kind: 'guard_override', ...call, command_sha: guardSha(call), reason: String(rec.reason ?? '').slice(0, 500) }, opts);
+  const [a] = chat.send([item], cfg, opts);
+  return { code: EXIT.ok, data: { override: item.id, sha: item.sha, ...a },
+    text: `${a.show}\nAsk with the question box (AskUserQuestion), exactly this input; if the owner approves, run the same call again, unchanged, within 10 minutes:\n${JSON.stringify(a.ask)}` };
 }
 function cmdSync() {
   const res = sync(cfgOrSetup(), { log: (s) => process.stdout.write(`${s}\n`) });
@@ -1038,7 +1074,7 @@ function pyJob(module) {
 const COMMANDS = {
   search: cmdSearch, read: cmdRead, spoke: cmdSpoke, config: cmdConfig, setup: cmdSetup, draft: cmdDraft, approvals: cmdApprovals, promote: cmdPromote, rules: cmdRules,
   import: cmdImport, label: cmdLabel, jev: cmdJev, engine: cmdEngine, check: cmdCheck, loop: cmdLoop,
-  sync: cmdSync, status: cmdStatus, graph: cmdGraph, harvest: (a) => (a.pos[0] === 'local' ? cmdHarvestLocal(a) : pyJob('harvest')(a)), 'graph-build': pyJob('graph_job'),
+  sync: cmdSync, status: cmdStatus, graph: cmdGraph, harvest: (a) => (a.pos[0] === 'local' ? cmdHarvestLocal(a) : pyJob('harvest')(a)), 'graph-build': pyJob('graph_job'), guard: cmdGuard,
 };
 
 // Code Node loads before this file (NODE_OPTIONS --require/--import/--loader/-r, the same flags on node's
@@ -1070,7 +1106,7 @@ async function main() {
     if (!(e instanceof Exit)) throw e;
     res = { code: e.code, text: `fewzhun ${cmd}: ${e.message}`, data: { ok: false, error: e.message, exit: e.code }, stderr: true };
   }
-  if (json && res.data !== undefined) process.stdout.write(`${JSON.stringify(res.data, null, 2)}\n`);
+  if ((json || res.json) && res.data !== undefined) process.stdout.write(`${JSON.stringify(res.data, null, 2)}\n`);
   else if (res.text) (res.stderr ? process.stderr : process.stdout).write(`${res.text}\n`);
   return res.code;
 }

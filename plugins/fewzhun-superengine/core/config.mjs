@@ -185,6 +185,8 @@ function checkCommon(raw, c, mode, errs) {
     if (raw.draft.parallel !== undefined && !(Number.isInteger(raw.draft.parallel) && raw.draft.parallel >= 1 && raw.draft.parallel <= 16)) errs.push('draft.parallel must be a whole number from 1 to 16');
   }
   if (raw.graph_stuck_retries !== undefined && !(Number.isInteger(raw.graph_stuck_retries) && raw.graph_stuck_retries >= 0 && raw.graph_stuck_retries <= 10)) errs.push('graph_stuck_retries must be a whole number from 0 to 10');
+  // guard.mode (owner-only, 0.2.3): standard (default) blocks the four dangers; strict keeps 0.2.2's wider rules. No off.
+  if (raw.guard !== undefined && !(isObj(raw.guard) && Object.keys(raw.guard).every((k) => k === 'mode') && [undefined, 'standard', 'strict'].includes(raw.guard.mode))) errs.push('guard must be { "mode": "standard" | "strict" }');
   checkJev(raw, c, errs);
 }
 
@@ -329,8 +331,8 @@ export function checkConfig(raw, { file = '<config>', mode = 'server', workspace
 // Who may change what. SAFE_KEYS (top-level) and jev's SAFE_JEV settings: Claude may change them with
 // `fewzhun config set`. Everything else is OWNER-ONLY, changed only by the person in their own terminal
 // (or once, by `fewzhun setup --init`, before any config exists): approvals.* (who may approve, the
-// channels, the Telegram files), any rule output's write_via, jev.<question>.act / threshold, and every
-// server setting (root, code_root, sync, harvest, claude, ...).
+// channels, the Telegram files), any rule output's write_via, jev.<question>.act / threshold, guard.mode, and
+// every server setting (root, code_root, sync, harvest, claude, ...).
 export const SAFE_KEYS = ['spokes', 'readers', 'types', 'archive', 'search', 'terms_file', 'done_test', 'graph_stuck_retries'];
 export const SAFE_JEV = ['offer', 'label_cap', 'type_criteria'];
 // A dotted key (spokes.tips.readers) Claude may not set. The value can still make a safe key owner-only

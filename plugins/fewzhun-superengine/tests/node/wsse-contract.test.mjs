@@ -50,7 +50,7 @@ test('WSSE 91: a program that never runs the CLI may name its path (git grep, gr
     const allow = [`git grep -n "${CLI}"`, `git grep -n ${CLI} -- plugins`, `grep -rn "${CLI}" plugins`, `rg "${CLI}" plugins`, `rg -n ${CLI}`,
       `ls ${CLI}`, `cat ${CLI}`, `type ${CLI}`, ['PowerShell', `Get-Content ${CLI}`], `findstr /n search ${CLI}`, `findstr /n "${CLI}" README.md`,
       'ls ~/AppData/Local/revxl', 'git grep -n revxl'];
-    const deny = [`node ${CLI}`, `node "${fwd(PLUGIN)}/${CLI}" jev ask x`, `node "${fwd(PLUGIN)}/${CLI}"`, `python -c "print(open('${fwd(PLUGIN)}/${CLI}').read())"`,
+    const deny = [`node ${CLI}`, `node "${fwd(PLUGIN)}/${CLI}" config set approvals.allow_any true`, `node "${fwd(PLUGIN)}/${CLI}"`, `python -c "print(open('${fwd(PLUGIN)}/${CLI}').read())"`,
       'findstr /s tok .secrets', 'findstr /s /i tok .', 'findstr /si tok .'];
     assert.deepEqual(judge(s, allow).filter((x) => x.r).map((x) => `${x.who} -> ${x.r.slice(0, 120)}`), [], 'wrongly denied');
     assert.deepEqual(judge(s, deny).filter((x) => !x.r).map((x) => x.who), [], 'wrongly allowed');
