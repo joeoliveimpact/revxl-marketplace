@@ -6,6 +6,7 @@
 
 **Works in:** Claude Desktop's **Code** tab (Claude Code), in dark mode. The pack itself is free.
 
+![All 27 themes in the Doomsday Theme Pack: 22 painted themes in Stillwood, ink wash, noir and colored pencil, and 5 animated ones](assets/doomsday-themes.jpg)
 
 ## What you get
 
