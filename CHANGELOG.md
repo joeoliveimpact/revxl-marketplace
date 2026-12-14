@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.122] ... 2026-12-14
+
+### Changed
+- **doomsday-theme-pack v0.1.2** ... 22 new full-detail painted themes (Stillwood silhouette, ink wash, noir and colored
+pencil) replace 14 older ones. Each is 8 stacked layers drawn still, since Desktop only plays motion in a single layer;
+the art ships as plain files the plugin reads when a theme is drawn. An Animated section keeps Green Magic, Doom: Mask
+Noir, Scarlet Witch, Hulk and a new animated Cyclops.
+
 ## [0.1.121] ... 2026-12-13
 
 ### Added

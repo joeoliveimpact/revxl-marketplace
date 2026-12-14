@@ -2,16 +2,16 @@
 
 ![Green Magic: Doom's green sorcery glows behind the chat, then lightning cracks in when Claude finishes a reply](assets/green-magic-hero.gif)
 
-**Turn Claude into the Doomsday war room.** Eighteen illustrated, animated themes from the Doomsday universe live behind your chat. Each one breathes while Claude works and cracks with lightning in its own colors when a reply lands. Pick one with a click.
+**Turn Claude into the Doomsday war room.** Twenty-seven painted themes from the Doomsday universe live behind your chat: 22 full-detail scenes, plus 5 animated themes that breathe while Claude works and crack with lightning when a reply lands. Pick one with a click.
 
 **Works in:** Claude Desktop's **Code** tab (Claude Code), in dark mode. The pack itself is free.
 
-![All 18 themes in the Doomsday Theme Pack: six Doom themes and twelve heroes](assets/all-18-themes.jpg)
 
 ## What you get
 
-- **18 animated themes.** Six of Doom (Green Magic, Mask Noir, Sorcery, Battlement, Storm, Witches) and twelve heroes and teams: Captain America, Thor, Black Panther, Loki, Thunderbolts, Fantastic Four, Mutants, Scarlet Witch, Spider-Man, Wolverine + Deadpool, Everyone (a 31-hero battle against Doom) and Hulk.
-- **They react to Claude.** Calm while you type, energy rising while Claude works, a burst of lightning when the answer is done.
+- **22 full-detail painted themes.** Doom, the Doom battle, Doom and the witches, Captain America and Sam Wilson, Thor, Loki, the Mutants, Cyclops, Scarlet Witch, Hulk, Spider-Man, Wolverine + Deadpool, Fantastic Four and Thunderbolts as Stillwood silhouettes, plus ink wash, noir and colored-pencil versions. Each is drawn in 8 layers of detail and holds still.
+- **5 animated themes.** Green Magic, Doom: Mask Noir, Scarlet Witch, Hulk and Cyclops, in their own Animated section.
+- **The animated ones react to Claude.** Calm while you type, energy rising while Claude works, a burst of lightning when the answer is done.
 - **Green magic on your message box.** A thin bar above the box, "the band", shows the Avengers: Doomsday logo over flames rising off the top of the box. Click the logo to open the Theme Gallery.
 - **The Theme Gallery.** Every theme as a preview card. Click one and it switches instantly, or hit **🎲 Surprise me**.
 - **A live countdown to Doomsday.** The gallery counts down to the US release, midnight Eastern on December 18, 2026, to the second. It holds at zero through the opening week, then steps aside.
@@ -42,39 +42,48 @@ Prefer typing it yourself? Send these two lines in a Code tab session (or in Cla
 |---|---|
 | Switch theme | Click the logo above the message box, then click a card |
 | Get a random one | **🎲 Surprise me** in the gallery |
-| Switch by name | Send `/look thor` (names below) |
+| Switch by name | Send `/look sw-thor` (names below) |
 | Open the gallery | Click the logo, or send `/look` on its own |
 | Hide the logo and flames | **Hide the band** in the gallery (send `/look` to get it back) |
 
 <details>
-<summary>All 18 names for <code>/look</code></summary>
+<summary>All 27 names for <code>/look</code></summary>
 
 | Theme | Send |
 |---|---|
-| Green Magic (the original Doom, default) | `/look green-magic` |
-| Doom: Mask Noir | `/look doom-mask-noir` |
-| Doom: Sorcery | `/look doom-sorcery` |
-| Doom: Battlement | `/look doom-battlement` |
-| Doom: Storm | `/look doom-storm` |
-| Doom: Witches | `/look doom-witches` |
-| Captain America (Steve + Sam) | `/look captain-america` |
-| Thor | `/look thor` |
-| Black Panther | `/look black-panther` |
-| Loki | `/look loki` |
-| Thunderbolts | `/look thunderbolts` |
-| Fantastic Four | `/look fantastic-four` |
-| Mutants | `/look mutants` |
-| Scarlet Witch | `/look scarlet-witch` |
-| Spider-Man | `/look spider-man` |
-| Wolverine + Deadpool | `/look wolverine-deadpool` |
-| Everyone (the big battle) | `/look everyone` |
-| Hulk | `/look hulk` |
+| The Battle | `/look sw-battle` |
+| Doctor Doom | `/look sw-doom` |
+| Doom and the Witches | `/look sw-witches` |
+| Captain America | `/look sw-cap` |
+| Thor | `/look sw-thor` |
+| Loki | `/look sw-loki` |
+| The Mutants | `/look sw-mutants` |
+| Cyclops | `/look sw-cyclops` |
+| Scarlet Witch | `/look sw-wanda` |
+| Hulk | `/look sw-hulk` |
+| Spider-Man | `/look sw-spidey` |
+| Wolverine & Deadpool | `/look sw-wd` |
+| Fantastic Four | `/look sw-ff` |
+| Thunderbolts | `/look sw-thunderbolts` |
+| Doom, Ink Wash | `/look ink-doom` |
+| Hulk, Ink Wash | `/look ink-hulk` |
+| Spider-Man, Ink Wash | `/look ink-spidey` |
+| Scarlet Witch, Ink Wash | `/look ink-wanda` |
+| Doom, Noir | `/look noir-doom` |
+| Black Panther, Noir | `/look noir-panther` |
+| Black Panther, Pencil | `/look pencil-panther` |
+| Fantastic Four, Pencil | `/look pencil-ff` |
+| Green Magic (the original Doom, default, animated) | `/look green-magic` |
+| Doom: Mask Noir (animated) | `/look doom-mask-noir` |
+| Scarlet Witch (animated) | `/look scarlet-witch` |
+| Hulk (animated) | `/look hulk` |
+| Cyclops (animated) | `/look cyclops` |
 
 </details>
 
 ## Safe by design
 
-It's a theme and nothing else. It sets Claude's colors, draws the backdrop, the band and the gallery, and adds `/look`. It **never reads your files, never goes online, never reads your settings or keys, and never runs commands**. Every scene, preview and logo is built into the plugin. The only thing it remembers is your theme and whether the band is showing.
+It's a theme and nothing else. It sets Claude's colors, draws the backdrop, the band and the gallery, and adds `/look`. It reads only its own theme files. It **never reads your files, never goes online, never reads your settings or keys, and never runs commands**. Every scene, preview and logo ships inside the plugin. The only thing it remembers is your theme and whether the band is showing.
 
 ## How it was made
 

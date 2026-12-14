@@ -61,347 +61,6 @@
     "alt": "A hooded iron-masked sorcerer-king's face fills the right of a storm-dark green sky, eyes glowing green, in comic noir ink",
     "celebrateMs": 5000
   },
-  "doom-sorcery": {
-    "label": "Doom: Sorcery",
-    "colors": {
-      "label": "Doom: Sorcery",
-      "only": "dark",
-      "roles": {
-        "accent": "#4fe08a",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0b1410",
-            "surface-1": "#101b16",
-            "surface-2": "#16241d",
-            "surface-3": "#16241d",
-            "text-primary": "#ecf5ef",
-            "text-secondary": "#c9dccf",
-            "text-muted": "#9db5a5"
-          }
-        }
-      }
-    },
-    "scene": "doom-sorcery-17016c94",
-    "tint": "#0b1410",
-    "alt": "An armored, hooded sorcerer-king stands over a ruined city, green lightning crackling from both fists, in comic noir ink",
-    "celebrateMs": 5000
-  },
-  "doom-battlement": {
-    "label": "Doom: Battlement",
-    "colors": {
-      "label": "Doom: Battlement",
-      "only": "dark",
-      "roles": {
-        "accent": "#4fe08a",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0b1410",
-            "surface-1": "#101b16",
-            "surface-2": "#16241d",
-            "surface-3": "#16241d",
-            "text-primary": "#ecf5ef",
-            "text-secondary": "#c9dccf",
-            "text-muted": "#9db5a5"
-          }
-        }
-      }
-    },
-    "scene": "doom-battlement-91e0a93a",
-    "tint": "#0b1410",
-    "alt": "An armored, hooded sorcerer-king rests a hand on a ruined battlement above a burning city under a green storm, in dark oil",
-    "celebrateMs": 5000
-  },
-  "doom-storm": {
-    "label": "Doom: Storm",
-    "colors": {
-      "label": "Doom: Storm",
-      "only": "dark",
-      "roles": {
-        "accent": "#4fe08a",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0b1410",
-            "surface-1": "#101b16",
-            "surface-2": "#16241d",
-            "surface-3": "#16241d",
-            "text-primary": "#ecf5ef",
-            "text-secondary": "#c9dccf",
-            "text-muted": "#9db5a5"
-          }
-        }
-      }
-    },
-    "scene": "doom-storm-bba39830",
-    "tint": "#0b1410",
-    "alt": "An armored, hooded sorcerer-king strides through rain over rubble as green lightning splits the sky, in woodcut style",
-    "celebrateMs": 5000
-  },
-  "doom-witches": {
-    "label": "Doom: Witches",
-    "colors": {
-      "label": "Doom: Witches",
-      "only": "dark",
-      "roles": {
-        "accent": "#4fe08a",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0b1410",
-            "surface-1": "#101b16",
-            "surface-2": "#16241d",
-            "surface-3": "#16241d",
-            "text-primary": "#ecf5ef",
-            "text-secondary": "#c9dccf",
-            "text-muted": "#9db5a5"
-          }
-        }
-      }
-    },
-    "scene": "doom-witches-a4f02baa",
-    "tint": "#0b1410",
-    "alt": "An armored, hooded sorcerer-king stands in a gothic hall before four masked, hooded witches under green stained glass, in dark oil",
-    "celebrateMs": 5000
-  },
-  "captain-america": {
-    "label": "Captain America",
-    "colors": {
-      "label": "Captain America",
-      "only": "dark",
-      "roles": {
-        "accent": "#e8c27a",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#160c09",
-            "surface-1": "#1e110d",
-            "surface-2": "#26160f",
-            "surface-3": "#26160f",
-            "text-primary": "#f6ece4",
-            "text-secondary": "#dccbbd",
-            "text-muted": "#b39c8c"
-          }
-        }
-      }
-    },
-    "scene": "captain-america-42de5053",
-    "tint": "#160c09",
-    "alt": "A long-haired soldier in a black t-shirt raising a lightning-charged hammer with a star shield on his arm, a winged soldier flying above a ruined battlefield under a rust-red storm, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
-  "thor": {
-    "label": "Thor",
-    "colors": {
-      "label": "Thor",
-      "only": "dark",
-      "roles": {
-        "accent": "#7fb2ff",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0a1220",
-            "surface-1": "#0f1828",
-            "surface-2": "#131e30",
-            "surface-3": "#131e30",
-            "text-primary": "#eef3fc",
-            "text-secondary": "#c7d2e8",
-            "text-muted": "#9eabc8"
-          }
-        }
-      }
-    },
-    "scene": "thor-88acf8fa",
-    "tint": "#0a1220",
-    "alt": "A bearded warrior in round-disc armor and a crimson cape holding a lightning-struck axe behind his head on a ruined battlefield under a navy storm, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
-  "black-panther": {
-    "label": "Black Panther",
-    "colors": {
-      "label": "Black Panther",
-      "only": "dark",
-      "roles": {
-        "accent": "#9b5cff",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0d0a16",
-            "surface-1": "#14101f",
-            "surface-2": "#1d1630",
-            "surface-3": "#1d1630",
-            "text-primary": "#f1ecfb",
-            "text-secondary": "#d3c8e8",
-            "text-muted": "#a99cc4"
-          }
-        }
-      }
-    },
-    "scene": "black-panther-8e6c631c",
-    "tint": "#0d0a16",
-    "alt": "A young warrior in a black suit with glowing violet seams raising silver claws on a ruined battlefield under a violet storm, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
-  "loki": {
-    "label": "Loki",
-    "colors": {
-      "label": "Loki",
-      "only": "dark",
-      "roles": {
-        "accent": "#4fe08a",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0b1410",
-            "surface-1": "#101b16",
-            "surface-2": "#16241d",
-            "surface-3": "#16241d",
-            "text-primary": "#ecf5ef",
-            "text-secondary": "#c9dccf",
-            "text-muted": "#9db5a5"
-          }
-        }
-      }
-    },
-    "scene": "loki-768d743f",
-    "tint": "#0b1410",
-    "alt": "A horned sorcerer in an emerald cape holding green magic to his chest on a ruined battlefield under a green storm, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
-  "thunderbolts": {
-    "label": "Thunderbolts",
-    "colors": {
-      "label": "Thunderbolts",
-      "only": "dark",
-      "roles": {
-        "accent": "#f2ca99",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#1b1c1e",
-            "surface-1": "#212224",
-            "surface-2": "#27282a",
-            "surface-3": "#27282a",
-            "text-primary": "#f3efe6",
-            "text-secondary": "#d6d0c4",
-            "text-muted": "#aaa398"
-          }
-        }
-      }
-    },
-    "scene": "thunderbolts-911508a4",
-    "tint": "#1b1c1e",
-    "alt": "Six heroes on a burned-out ash-grey street under a storm, a hovering man in gold radiating light above them, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
-  "fantastic-four": {
-    "label": "Fantastic Four",
-    "colors": {
-      "label": "Fantastic Four",
-      "only": "dark",
-      "roles": {
-        "accent": "#ff7a1a",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#140c08",
-            "surface-1": "#1c120c",
-            "surface-2": "#241710",
-            "surface-3": "#241710",
-            "text-primary": "#f6ece4",
-            "text-secondary": "#dccbbd",
-            "text-muted": "#b39c8c"
-          }
-        }
-      }
-    },
-    "scene": "fantastic-four-54104884",
-    "tint": "#140c08",
-    "alt": "Four heroes with a white 4 on their blue suits on a ruined battlefield at night: a mustached man in an off-white jacket and a blonde woman holding a ring of light on the left, a stone giant and a young man flying in flames on the right, under an amber-lit storm, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
-  "mutants": {
-    "label": "Mutants",
-    "colors": {
-      "label": "Mutants",
-      "only": "dark",
-      "roles": {
-        "accent": "#d63fa0",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#140a14",
-            "surface-1": "#1c0f1d",
-            "surface-2": "#241426",
-            "surface-3": "#241426",
-            "text-primary": "#f7eaf4",
-            "text-secondary": "#dcc6d8",
-            "text-muted": "#b49aaf"
-          }
-        }
-      }
-    },
-    "scene": "mutants-019bccde",
-    "tint": "#140a14",
-    "alt": "Seven mutants on the grounds of a ruined Gothic mansion under a plum storm: a white-haired old man in a burgundy tunic and cape beneath a magenta vortex lifting debris, a blue-scaled woman and a bald man in a wheelchair on the left; a man in a slim ruby visor, a blue-furred giant, a blue man with a sword and a man in a trench coat holding a glowing card and staff on the right, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
   "scarlet-witch": {
     "label": "Scarlet Witch",
     "colors": {
@@ -433,99 +92,6 @@
     "alt": "A crowned sorceress in a crimson coat holding scarlet magic at her chest on a ruined battlefield under a red storm, printed in flat ink and color",
     "celebrateMs": 5000
   },
-  "spider-man": {
-    "label": "Spider-Man",
-    "colors": {
-      "label": "Spider-Man",
-      "only": "dark",
-      "roles": {
-        "accent": "#e8434c",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0a1220",
-            "surface-1": "#0f1828",
-            "surface-2": "#131e30",
-            "surface-3": "#131e30",
-            "text-primary": "#eef3fc",
-            "text-secondary": "#c7d2e8",
-            "text-muted": "#9eabc8"
-          }
-        }
-      }
-    },
-    "scene": "spider-man-ce2134f8",
-    "tint": "#0a1220",
-    "alt": "A masked hero in a red and blue suit crouching on a broken pillar over a ruined battlefield under a navy lightning storm, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
-  "wolverine-deadpool": {
-    "label": "Wolverine + Deadpool",
-    "colors": {
-      "label": "Wolverine + Deadpool",
-      "only": "dark",
-      "roles": {
-        "accent": "#f2c12e",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#120e08",
-            "surface-1": "#1a140c",
-            "surface-2": "#221a10",
-            "surface-3": "#221a10",
-            "text-primary": "#f6efe0",
-            "text-secondary": "#ddd0b8",
-            "text-muted": "#b3a38a"
-          }
-        }
-      }
-    },
-    "scene": "wolverine-deadpool-decf311b",
-    "tint": "#120e08",
-    "alt": "A stocky clawed fighter in a yellow and blue suit and a masked swordsman in red with a katana on his shoulder, facing off across a dusty wasteland under an amber dust storm, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
-  "everyone": {
-    "label": "Everyone",
-    "colors": {
-      "label": "Everyone",
-      "only": "dark",
-      "roles": {
-        "accent": "#4fe08a",
-        "danger": "#ff5a5f",
-        "success": "#3ddc97",
-        "warning": "#f2b84b",
-        "pro": "#9aa8ff"
-      },
-      "dark": {
-        "gray": {
-          "anchors": {
-            "surface-0": "#0b1410",
-            "surface-1": "#101b16",
-            "surface-2": "#16241d",
-            "surface-3": "#16241d",
-            "text-primary": "#ecf5ef",
-            "text-secondary": "#c9dccf",
-            "text-muted": "#9db5a5"
-          }
-        }
-      }
-    },
-    "scene": "everyone-3a4f2e45",
-    "tint": "#0b1410",
-    "alt": "Thirty-one heroes charge a hooded green sorcerer hurling green bolts from the eye of a storm over a ruined battlefield, a giant helmeted hero looming behind, lightning crackling off a hammer and an axe, printed in flat ink and color",
-    "celebrateMs": 5000
-  },
   "hulk": {
     "label": "Hulk",
     "colors": {
@@ -555,6 +121,719 @@
     "scene": "hulk-f2e18b3b",
     "tint": "#0b120c",
     "alt": "A colossal roaring brute in silhouette with fists raised against a glowing dust cloud, green rim light and flying rubble, painted in flat color patches",
+    "celebrateMs": 5000
+  },
+  "cyclops": {
+    "label": "Cyclops",
+    "colors": {
+      "label": "Cyclops",
+      "only": "dark",
+      "roles": {
+        "accent": "#ff2a3a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#120607",
+            "surface-1": "#1a090b",
+            "surface-2": "#260c10",
+            "surface-3": "#260c10",
+            "text-primary": "#fbecec",
+            "text-secondary": "#e6c9c9",
+            "text-muted": "#c29c9c"
+          }
+        }
+      }
+    },
+    "scene": "cyclops-36b27275",
+    "tint": "#120607",
+    "alt": "A man in a dark suit with yellow harness straps, seen as a near-black silhouette, throws his head back as a solid pillar of ruby light erupts from his visor straight up out of the frame, lit from behind by a glowing blood-red cloud over a ruined skyline",
+    "celebrateMs": 5000
+  },
+  "sw-battle": {
+    "label": "The Battle",
+    "colors": {
+      "label": "The Battle",
+      "only": "dark",
+      "roles": {
+        "accent": "#4fe08a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0b1410",
+            "surface-1": "#101b16",
+            "surface-2": "#16241d",
+            "surface-3": "#16241d",
+            "text-primary": "#ecf5ef",
+            "text-secondary": "#c9dccf",
+            "text-muted": "#9db5a5"
+          }
+        }
+      }
+    },
+    "scene": "sw-battle-d9bd7335",
+    "tint": "#0b1410",
+    "alt": "The whole roster charges across a ruined city at Doctor Doom, all near-black silhouettes against a glowing cloud of smoke",
+    "celebrateMs": 5000
+  },
+  "sw-doom": {
+    "label": "Doctor Doom",
+    "colors": {
+      "label": "Doctor Doom",
+      "roles": {
+        "accent": "#b56bff",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#87aa84"
+      },
+      "only": "dark",
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#081a22",
+            "surface-1": "#0d2129",
+            "surface-2": "#10262d",
+            "surface-3": "#10262d",
+            "text-primary": "#f3eefc",
+            "text-secondary": "#d0c7e8",
+            "text-muted": "#a99ec8"
+          }
+        }
+      }
+    },
+    "scene": "sw-doom-460ebe35",
+    "tint": "#081a22",
+    "alt": "Doctor Doom in his hood and iron mask, a near-black silhouette against glowing green smoke",
+    "celebrateMs": 5000
+  },
+  "sw-witches": {
+    "label": "Doom and the Witches",
+    "colors": {
+      "label": "Doom and the Witches",
+      "only": "dark",
+      "roles": {
+        "accent": "#4fe08a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0b1410",
+            "surface-1": "#101b16",
+            "surface-2": "#16241d",
+            "surface-3": "#16241d",
+            "text-primary": "#ecf5ef",
+            "text-secondary": "#c9dccf",
+            "text-muted": "#9db5a5"
+          }
+        }
+      }
+    },
+    "scene": "sw-witches-4313e31d",
+    "tint": "#0b1410",
+    "alt": "Doctor Doom stands among the Latverian witches, silhouettes against a glowing cloud of smoke",
+    "celebrateMs": 5000
+  },
+  "sw-cap": {
+    "label": "Captain America",
+    "colors": {
+      "label": "Captain America",
+      "only": "dark",
+      "roles": {
+        "accent": "#e8c27a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#160c09",
+            "surface-1": "#1e110d",
+            "surface-2": "#26160f",
+            "surface-3": "#26160f",
+            "text-primary": "#f6ece4",
+            "text-secondary": "#dccbbd",
+            "text-muted": "#b39c8c"
+          }
+        }
+      }
+    },
+    "scene": "sw-cap-67ee951f",
+    "tint": "#160c09",
+    "alt": "Steve Rogers with his shield and Sam Wilson with his wings, silhouettes against a burning dusk",
+    "celebrateMs": 5000
+  },
+  "sw-thor": {
+    "label": "Thor",
+    "colors": {
+      "label": "Thor",
+      "only": "dark",
+      "roles": {
+        "accent": "#7fb2ff",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0a1220",
+            "surface-1": "#0f1828",
+            "surface-2": "#131e30",
+            "surface-3": "#131e30",
+            "text-primary": "#eef3fc",
+            "text-secondary": "#c7d2e8",
+            "text-muted": "#9eabc8"
+          }
+        }
+      }
+    },
+    "scene": "sw-thor-3e6a7927",
+    "tint": "#0a1220",
+    "alt": "Thor raises Stormbreaker in a storm, a silhouette rimmed in blue lightning",
+    "celebrateMs": 5000
+  },
+  "sw-loki": {
+    "label": "Loki",
+    "colors": {
+      "label": "Loki",
+      "only": "dark",
+      "roles": {
+        "accent": "#4fe08a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0b1410",
+            "surface-1": "#101b16",
+            "surface-2": "#16241d",
+            "surface-3": "#16241d",
+            "text-primary": "#ecf5ef",
+            "text-secondary": "#c9dccf",
+            "text-muted": "#9db5a5"
+          }
+        }
+      }
+    },
+    "scene": "sw-loki-3ba9cdd9",
+    "tint": "#0b1410",
+    "alt": "Loki in his horned crown, a silhouette against swirling green smoke",
+    "celebrateMs": 5000
+  },
+  "sw-mutants": {
+    "label": "The Mutants",
+    "colors": {
+      "label": "The Mutants",
+      "only": "dark",
+      "roles": {
+        "accent": "#d63fa0",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#140a14",
+            "surface-1": "#1c0f1d",
+            "surface-2": "#241426",
+            "surface-3": "#241426",
+            "text-primary": "#f7eaf4",
+            "text-secondary": "#dcc6d8",
+            "text-muted": "#b49aaf"
+          }
+        }
+      }
+    },
+    "scene": "sw-mutants-b1728734",
+    "tint": "#140a14",
+    "alt": "Cyclops fires a magenta pillar in front of his team while Magneto floats behind, all silhouettes",
+    "celebrateMs": 5000
+  },
+  "sw-cyclops": {
+    "label": "Cyclops",
+    "colors": {
+      "label": "Cyclops",
+      "only": "dark",
+      "roles": {
+        "accent": "#ff2a3a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#120607",
+            "surface-1": "#1a090b",
+            "surface-2": "#260c10",
+            "surface-3": "#260c10",
+            "text-primary": "#fbecec",
+            "text-secondary": "#e6c9c9",
+            "text-muted": "#c29c9c"
+          }
+        }
+      }
+    },
+    "scene": "sw-cyclops-8c425690",
+    "tint": "#120607",
+    "alt": "Cyclops throws his head back as a pillar of ruby light erupts from his visor, a silhouette against blood-red smoke",
+    "celebrateMs": 5000
+  },
+  "sw-wanda": {
+    "label": "Scarlet Witch",
+    "colors": {
+      "label": "Scarlet Witch",
+      "only": "dark",
+      "roles": {
+        "accent": "#e0283f",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#14080c",
+            "surface-1": "#1c0c12",
+            "surface-2": "#2a0f18",
+            "surface-3": "#2a0f18",
+            "text-primary": "#fbecef",
+            "text-secondary": "#e6c9cf",
+            "text-muted": "#c29ca5"
+          }
+        }
+      }
+    },
+    "scene": "sw-wanda-ec7cecb6",
+    "tint": "#14080c",
+    "alt": "The Scarlet Witch raises both hands as scarlet chaos magic spirals around her, a silhouette against rose smoke",
+    "celebrateMs": 5000
+  },
+  "sw-hulk": {
+    "label": "Hulk",
+    "colors": {
+      "label": "Hulk",
+      "only": "dark",
+      "roles": {
+        "accent": "#5fd35a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0b120c",
+            "surface-1": "#101a11",
+            "surface-2": "#172418",
+            "surface-3": "#172418",
+            "text-primary": "#eef6ee",
+            "text-secondary": "#cde0cd",
+            "text-muted": "#a0b8a0"
+          }
+        }
+      }
+    },
+    "scene": "sw-hulk-a9488bd9",
+    "tint": "#0b120c",
+    "alt": "The Hulk looms huge and close, a dark silhouette rimmed in green light",
+    "celebrateMs": 5000
+  },
+  "sw-spidey": {
+    "label": "Spider-Man",
+    "colors": {
+      "label": "Spider-Man",
+      "only": "dark",
+      "roles": {
+        "accent": "#e8434c",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0a1220",
+            "surface-1": "#0f1828",
+            "surface-2": "#131e30",
+            "surface-3": "#131e30",
+            "text-primary": "#eef3fc",
+            "text-secondary": "#c7d2e8",
+            "text-muted": "#9eabc8"
+          }
+        }
+      }
+    },
+    "scene": "sw-spidey-4aa31fc7",
+    "tint": "#0a1220",
+    "alt": "Spider-Man crouches on a rooftop, a silhouette rimmed in red against a night city",
+    "celebrateMs": 5000
+  },
+  "sw-wd": {
+    "label": "Wolverine & Deadpool",
+    "colors": {
+      "label": "Wolverine & Deadpool",
+      "only": "dark",
+      "roles": {
+        "accent": "#f2c12e",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#120e08",
+            "surface-1": "#1a140c",
+            "surface-2": "#221a10",
+            "surface-3": "#221a10",
+            "text-primary": "#f6efe0",
+            "text-secondary": "#ddd0b8",
+            "text-muted": "#b3a38a"
+          }
+        }
+      }
+    },
+    "scene": "sw-wd-8b78d8e6",
+    "tint": "#120e08",
+    "alt": "Wolverine with his claws out and Deadpool with a katana stand before a burning field",
+    "celebrateMs": 5000
+  },
+  "sw-ff": {
+    "label": "Fantastic Four",
+    "colors": {
+      "label": "Fantastic Four",
+      "only": "dark",
+      "roles": {
+        "accent": "#ff7a1a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#140c08",
+            "surface-1": "#1c120c",
+            "surface-2": "#241710",
+            "surface-3": "#241710",
+            "text-primary": "#f6ece4",
+            "text-secondary": "#dccbbd",
+            "text-muted": "#b39c8c"
+          }
+        }
+      }
+    },
+    "scene": "sw-ff-5dda94e7",
+    "tint": "#140c08",
+    "alt": "The Fantastic Four stand together, silhouettes rimmed in ember orange",
+    "celebrateMs": 5000
+  },
+  "sw-thunderbolts": {
+    "label": "Thunderbolts",
+    "colors": {
+      "label": "Thunderbolts",
+      "only": "dark",
+      "roles": {
+        "accent": "#f2ca99",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#1b1c1e",
+            "surface-1": "#212224",
+            "surface-2": "#27282a",
+            "surface-3": "#27282a",
+            "text-primary": "#f3efe6",
+            "text-secondary": "#d6d0c4",
+            "text-muted": "#aaa398"
+          }
+        }
+      }
+    },
+    "scene": "sw-thunderbolts-0f48a38b",
+    "tint": "#1b1c1e",
+    "alt": "Yelena, Bucky, Red Guardian, U.S. Agent, Ghost and Sentry stand together, silhouettes against gold light",
+    "celebrateMs": 5000
+  },
+  "ink-doom": {
+    "label": "Doom, Ink Wash",
+    "colors": {
+      "label": "Doom, Ink Wash",
+      "roles": {
+        "accent": "#b56bff",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#87aa84"
+      },
+      "only": "dark",
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#081a22",
+            "surface-1": "#0d2129",
+            "surface-2": "#10262d",
+            "surface-3": "#10262d",
+            "text-primary": "#f3eefc",
+            "text-secondary": "#d0c7e8",
+            "text-muted": "#a99ec8"
+          }
+        }
+      }
+    },
+    "scene": "ink-doom-cbb5b031",
+    "tint": "#081a22",
+    "alt": "Doctor Doom painted in loose ink wash, a dark silhouette",
+    "celebrateMs": 5000
+  },
+  "ink-hulk": {
+    "label": "Hulk, Ink Wash",
+    "colors": {
+      "label": "Hulk, Ink Wash",
+      "only": "dark",
+      "roles": {
+        "accent": "#5fd35a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0b120c",
+            "surface-1": "#101a11",
+            "surface-2": "#172418",
+            "surface-3": "#172418",
+            "text-primary": "#eef6ee",
+            "text-secondary": "#cde0cd",
+            "text-muted": "#a0b8a0"
+          }
+        }
+      }
+    },
+    "scene": "ink-hulk-87f79482",
+    "tint": "#0b120c",
+    "alt": "The Hulk painted in loose ink wash, a dark silhouette",
+    "celebrateMs": 5000
+  },
+  "ink-spidey": {
+    "label": "Spider-Man, Ink Wash",
+    "colors": {
+      "label": "Spider-Man, Ink Wash",
+      "only": "dark",
+      "roles": {
+        "accent": "#e8434c",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0a1220",
+            "surface-1": "#0f1828",
+            "surface-2": "#131e30",
+            "surface-3": "#131e30",
+            "text-primary": "#eef3fc",
+            "text-secondary": "#c7d2e8",
+            "text-muted": "#9eabc8"
+          }
+        }
+      }
+    },
+    "scene": "ink-spidey-121fc04b",
+    "tint": "#0a1220",
+    "alt": "Spider-Man painted in loose ink wash, a dark silhouette",
+    "celebrateMs": 5000
+  },
+  "ink-wanda": {
+    "label": "Scarlet Witch, Ink Wash",
+    "colors": {
+      "label": "Scarlet Witch, Ink Wash",
+      "only": "dark",
+      "roles": {
+        "accent": "#e0283f",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#14080c",
+            "surface-1": "#1c0c12",
+            "surface-2": "#2a0f18",
+            "surface-3": "#2a0f18",
+            "text-primary": "#fbecef",
+            "text-secondary": "#e6c9cf",
+            "text-muted": "#c29ca5"
+          }
+        }
+      }
+    },
+    "scene": "ink-wanda-7fe09972",
+    "tint": "#14080c",
+    "alt": "The Scarlet Witch painted in loose ink wash, a dark silhouette",
+    "celebrateMs": 5000
+  },
+  "noir-doom": {
+    "label": "Doom, Noir",
+    "colors": {
+      "label": "Doom, Noir",
+      "only": "dark",
+      "roles": {
+        "accent": "#4fe08a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0b1410",
+            "surface-1": "#101b16",
+            "surface-2": "#16241d",
+            "surface-3": "#16241d",
+            "text-primary": "#ecf5ef",
+            "text-secondary": "#c9dccf",
+            "text-muted": "#9db5a5"
+          }
+        }
+      }
+    },
+    "scene": "noir-doom-f9df6be3",
+    "tint": "#0b1410",
+    "alt": "Doctor Doom as a noir silhouette, his iron mask catching the light",
+    "celebrateMs": 5000
+  },
+  "noir-panther": {
+    "label": "Black Panther, Noir",
+    "colors": {
+      "label": "Black Panther, Noir",
+      "only": "dark",
+      "roles": {
+        "accent": "#9b5cff",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0d0a16",
+            "surface-1": "#14101f",
+            "surface-2": "#1d1630",
+            "surface-3": "#1d1630",
+            "text-primary": "#f1ecfb",
+            "text-secondary": "#d3c8e8",
+            "text-muted": "#a99cc4"
+          }
+        }
+      }
+    },
+    "scene": "noir-panther-5597225d",
+    "tint": "#0d0a16",
+    "alt": "Black Panther as a noir silhouette rimmed in violet",
+    "celebrateMs": 5000
+  },
+  "pencil-panther": {
+    "label": "Black Panther, Pencil",
+    "colors": {
+      "label": "Black Panther, Pencil",
+      "only": "dark",
+      "roles": {
+        "accent": "#9b5cff",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0d0a16",
+            "surface-1": "#14101f",
+            "surface-2": "#1d1630",
+            "surface-3": "#1d1630",
+            "text-primary": "#f1ecfb",
+            "text-secondary": "#d3c8e8",
+            "text-muted": "#a99cc4"
+          }
+        }
+      }
+    },
+    "scene": "pencil-panther-ba49f03c",
+    "tint": "#0d0a16",
+    "alt": "Black Panther drawn in colored pencil on black paper",
+    "celebrateMs": 5000
+  },
+  "pencil-ff": {
+    "label": "Fantastic Four, Pencil",
+    "colors": {
+      "label": "Fantastic Four, Pencil",
+      "only": "dark",
+      "roles": {
+        "accent": "#ff7a1a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#140c08",
+            "surface-1": "#1c120c",
+            "surface-2": "#241710",
+            "surface-3": "#241710",
+            "text-primary": "#f6ece4",
+            "text-secondary": "#dccbbd",
+            "text-muted": "#b39c8c"
+          }
+        }
+      }
+    },
+    "scene": "pencil-ff-3e26ecd8",
+    "tint": "#140c08",
+    "alt": "The Fantastic Four drawn in colored pencil on black paper",
     "celebrateMs": 5000
   }
 }
