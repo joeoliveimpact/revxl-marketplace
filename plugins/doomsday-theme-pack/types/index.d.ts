@@ -1,5 +1,5 @@
 export type Mood = 'idle' | 'busy' | 'done'
-export type LookId = 'green-magic' | 'doom-mask-noir' | 'doom-sorcery' | 'doom-battlement' | 'doom-storm' | 'doom-witches' | 'captain-america' | 'thor' | 'black-panther' | 'loki' | 'thunderbolts' | 'fantastic-four' | 'mutants' | 'scarlet-witch' | 'spider-man' | 'wolverine-deadpool' | 'everyone' | 'hulk'
+export type LookId = 'sw-battle' | 'sw-doom' | 'sw-witches' | 'sw-cap' | 'sw-thor' | 'sw-loki' | 'sw-mutants' | 'sw-cyclops' | 'sw-wanda' | 'sw-hulk' | 'sw-spidey' | 'sw-wd' | 'sw-ff' | 'sw-thunderbolts' | 'ink-doom' | 'ink-hulk' | 'ink-spidey' | 'ink-wanda' | 'noir-doom' | 'noir-panther' | 'pencil-panther' | 'pencil-ff' | 'green-magic' | 'doom-mask-noir' | 'scarlet-witch' | 'hulk' | 'cyclops'
 
 declare module 'claude-code' {
   interface PluginState {

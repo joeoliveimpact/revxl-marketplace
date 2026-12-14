@@ -9,17 +9,18 @@ import type { LookId, Mood } from '../types'
 import { LOOK_DATA } from './looks'
 import { THUMBS_1 } from './thumbs-1'
 import { THUMBS_2 } from './thumbs-2'
+import { THUMBS_K } from './thumbs-keepers'
 import { LOGO_PNG } from './logo'
 import { makeColors } from './make-colors.js'
 
-type Look = { label: string; set: ThemeSetArgs; scenes: Record<Mood, string>; alt: string; celebrateMs: number; problems: string[] }
+type Look = { label: string; set: ThemeSetArgs; scenes: Record<Mood, string | string[]>; alt: string; celebrateMs: number; problems: string[] }
 
 function look(
   label: string,
   colors: Parameters<typeof makeColors>[0],
   scene: string,
   tint: string,
-  scenes: Record<Mood, string>,
+  scenes: Record<Mood, string | string[]>,
   alt: string,
   celebrateMs: number,
 ): Look {
@@ -110,16 +111,23 @@ function stopClock() {
 }
 // The logo as a pixel-sized drawing: an Image sits in a text-cell box, which showed as a grey frame around it.
 const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="135" viewBox="0 0 360 135"><image href="data:image/png;base64,${LOGO_PNG}" width="360" height="135"/></svg>`
-const THUMBS: Record<string, string> = { ...THUMBS_1, ...THUMBS_2 }
+const THUMBS: Record<string, string> = { ...THUMBS_1, ...THUMBS_2, ...THUMBS_K }
 // Gallery layout B: the Doom themes first, then the heroes; one line under each card.
-const DOOM: string[] = ['green-magic', 'doom-mask-noir', 'doom-sorcery', 'doom-battlement', 'doom-storm', 'doom-witches']
+// Joe 12.14: the 22 keepers ship as full-detail stills, by art style; everything that moves goes under ANIMATED
+// (Desktop plays motion only when the backdrop is one Svg).
+const KEEPER_SECTIONS: [string, string[]][] = [['STILLWOOD', ['sw-battle', 'sw-doom', 'sw-witches', 'sw-cap', 'sw-thor', 'sw-loki', 'sw-mutants', 'sw-cyclops', 'sw-wanda', 'sw-hulk', 'sw-spidey', 'sw-wd', 'sw-ff', 'sw-thunderbolts']], ['INK WASH', ['ink-doom', 'ink-hulk', 'ink-spidey', 'ink-wanda']], ['NOIR', ['noir-doom', 'noir-panther']], ['COLORED PENCIL', ['pencil-panther', 'pencil-ff']]]
+const KEEPERS: string[] = KEEPER_SECTIONS.flatMap(([, ids]) => ids)
+// The keeper whose layer files were read last, and their text (the Backdrop draws them as a still stack).
+let artKey = ''
+let artLayers: string[] = []
 const DESC: Record<string, string> = {
   'green-magic': 'Green sorcery, the original', 'doom-mask-noir': 'The iron mask up close', 'doom-sorcery': 'Lightning from both fists',
   'doom-battlement': 'Over a burning city', 'doom-storm': 'Striding through the rain', 'doom-witches': 'The Latverian coven',
   'captain-america': 'Shield, hammer, rust dusk', thor: 'Stormbreaker and lightning', 'black-panther': 'Violet claws and energy',
   loki: 'Horned gold, green magic', thunderbolts: 'Charcoal and gold', 'fantastic-four': 'Ember orange', mutants: 'Plum and magenta',
   'scarlet-witch': 'Crown and crimson', 'spider-man': 'Rooftop, spider-sense', 'wolverine-deadpool': 'Amber dust storm',
-  everyone: 'The big battle', hulk: 'The giant silhouette',
+  everyone: 'The big battle', hulk: 'The giant silhouette', cyclops: 'Ruby pillar, breathing',
+  'sw-battle': 'Doom at the center', 'sw-doom': 'Hooded, in green light', 'sw-witches': 'The Latverian coven', 'sw-cap': 'Steve and Sam', 'sw-thor': 'Stormbreaker in the storm', 'sw-loki': 'Horned crown, green glow', 'sw-mutants': 'Cyclops in front', 'sw-cyclops': 'Ruby pillar, full detail', 'sw-wanda': 'Crown and chaos magic', 'sw-hulk': 'The giant silhouette', 'sw-spidey': 'Rooftop crouch', 'sw-wd': 'Claws and katanas', 'sw-ff': 'First family', 'sw-thunderbolts': 'Yelena and her team', 'ink-doom': 'Brush and shadow', 'ink-hulk': 'Brush and shadow', 'ink-spidey': 'Brush and shadow', 'ink-wanda': 'Brush and shadow', 'noir-doom': 'Iron mask in shadow', 'noir-panther': 'Violet in shadow', 'pencil-panther': 'Colored pencil on black', 'pencil-ff': 'Colored pencil on black',
 }
 // Thumbnails as pixel-sized drawings (an Image's text-cell box drew a grey frame around the logo).
 const thumbSvg = (id: LookId, isOn: boolean) =>
@@ -127,7 +135,8 @@ const thumbSvg = (id: LookId, isOn: boolean) =>
   + `<defs><clipPath id="r"><rect x="8" y="5" width="224" height="126" rx="10"/></clipPath>`
   + `<filter id="g" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3.5"/></filter></defs>`
   + (isOn ? `<rect x="8" y="5" width="224" height="126" rx="10" fill="none" stroke="#4fe08a" stroke-width="6" opacity="0.55" filter="url(#g)"/>` : '')
-  + `<image href="data:image/png;base64,${THUMBS[id] ?? ''}" x="8" y="5" width="224" height="126" clip-path="url(#r)"/>`
+  // keeper thumbnails are JPEG (base64 starts "/9j/") to stay inside the plugin's 8 MiB of imports
+  + `<image href="data:image/${THUMBS[id]?.startsWith('/9j/') ? 'jpeg' : 'png'};base64,${THUMBS[id] ?? ''}" x="8" y="5" width="224" height="126" clip-path="url(#r)"/>`
   + `<rect x="8" y="5" width="224" height="126" rx="10" fill="none" stroke="${isOn ? '#4fe08a' : '#2f4a3d'}" stroke-width="${isOn ? 2.5 : 1.5}"/></svg>`
 const THUMB_ON = Object.fromEntries(IDS.map(id => [id, thumbSvg(id, true)])) as Record<LookId, string>
 const THUMB_OFF = Object.fromEntries(IDS.map(id => [id, thumbSvg(id, false)])) as Record<LookId, string>
@@ -325,8 +334,8 @@ export const register: Register = on => {
       <Box flexDirection="column" gap={1}>
         {[...header,
           <Box key="dtp-bar" flexDirection="row" gap={1}>{[surprise, toggle]}</Box>,
-          ...section('DOOM', IDS.filter(id => DOOM.includes(id))),
-          ...section('HEROES', IDS.filter(id => !DOOM.includes(id))),
+          ...KEEPER_SECTIONS.flatMap(([title, ids]) => section(title, IDS.filter(id => ids.includes(id)))),
+          ...section('ANIMATED', IDS.filter(id => !KEEPERS.includes(id))),
           <Box key="dtp-end" height={3} />]}
       </Box>
     )
@@ -336,9 +345,30 @@ export const register: Register = on => {
     if (e.surface !== 'desktop' && e.surface !== 'mobile') {
       return next(e)
     }
-    const { Svg } = $.ui.resolve(e)
+    const { Box, Svg } = $.ui.resolve(e)
     const chosen = LOOKS[await read($, current)]
     // One prebuilt scene per mood: Desktop's player ignores mood classes.
-    return <Svg source={chosen.scenes[await read($, mood)]} alt={chosen.alt} isInteractive />
+    let scene = chosen.scenes[await read($, mood)]
+    if (typeof scene === 'string') return <Svg source={scene} alt={chosen.alt} isInteractive />
+    // Keepers list their layer files (art/<id>/L1.svg ..) instead of importing the art: a plugin's imports
+    // may total 8 MiB, and the 22 keepers alone are ~11M characters. Read on draw, the current theme kept.
+    if (scene[0]?.startsWith('art/')) {
+      const key = scene.join('|')
+      if (artKey !== key) {
+        artLayers = await Promise.all(scene.map(path => $.fs.read(`${$.plugin.root}/${path}`)))
+        artKey = key
+      }
+      scene = artLayers
+    }
+    // Stacked layers, bottom first, each Svg under its own cap. The root Box must be sized or it draws blank.
+    return (
+      <Box width="100%" height="100%">
+        {scene.map((source, k) => (
+          <Box key={`l${k}`} position="absolute" top={0} left={0} width="100%" height="100%">
+            <Svg source={source} alt={k === 0 ? chosen.alt : 'Scene layer'} isInteractive={k === scene.length - 1} />
+          </Box>
+        ))}
+      </Box>
+    )
   })
 }

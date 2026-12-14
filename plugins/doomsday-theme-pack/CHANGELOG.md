@@ -2,6 +2,23 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.1.2 — 2026-12-14
+
+### Added
+
+- 22 full-detail painted themes, sorted in the gallery by style: Stillwood silhouette (14), ink wash (4), noir (2) and colored pencil (2). Each is 8 stacked layers of detail, so faces, armor and smoke keep far more detail than one layer can hold. They hold still: Desktop only plays motion when a backdrop is a single layer.
+- An animated Cyclops: his ruby pillar breathes and red sky lightning strikes when a reply lands.
+- An **Animated** section in the gallery for the themes that move.
+
+### Changed
+
+- The painted themes' art ships as plain files in `art/`, read by the plugin only when that theme is drawn. A plugin's code may total 8 MiB, and the new art alone is about 11 MB.
+- New gallery thumbnails for the painted themes.
+
+### Removed
+
+- 14 older themes: Doom: Sorcery, Battlement, Storm and Witches, Captain America, Thor, Black Panther, Loki, Thunderbolts, Fantastic Four, Mutants, Spider-Man, Wolverine + Deadpool and Everyone. Painted versions of most of them are in the new set. Green Magic, Doom: Mask Noir, Scarlet Witch and Hulk stay as animated themes. A saved pick of a removed theme opens Green Magic.
+
 ## 0.1.1 — 2026-12-12
 
 ### Fixed
