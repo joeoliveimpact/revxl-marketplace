@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.123] ... 2026-12-14
+
+### Changed
+- **doomsday-theme-pack v0.1.3** ... the theme-picker skill now lists the 27 themes the pack ships, in the
+gallery's five sections, so every `/look` it suggests exists. The README leads with Plugins > Add > Add marketplace >
+Add from a repository > Sync, and says the pack works in Claude Desktop's Code tab only, not Cowork.
+
 ## [0.1.122] ... 2026-12-14
 
 ### Changed
