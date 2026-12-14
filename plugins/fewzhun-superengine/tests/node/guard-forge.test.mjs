@@ -188,12 +188,16 @@ test('round 2, EGM M4: a local config that is there but cannot be loaded makes t
   } finally { s.done(); }
 });
 
-test('a drive with 8.3 short names off (Windows CI on D:) does not turn the skills\' own CLI into a protected-path hit', () => {
+test('a drive with 8.3 short names off (Windows CI on D:) does not turn the skills\' own CLI into a protected-path hit', { skip: process.platform !== 'win32' }, () => { // the short-name check runs only on Windows
   const s = install();
   try {
-    const off = { platform: 'win32', short: (p) => p }; // no short form: the long path comes back
+    const off = { platform: 'win32', short: (p) => p.replace(/^([A-Za-z]:[\\/][^\\/]+[\\/])[^\\/]+/, '$1ABCDEF~1') }; // only an early folder has a short name (CI's D:)
     const cmd = `timeout 120 ${fz} draft --material "C:/Users/RUNNER~1/AppData/Local/Temp/notes" --spoke tips`;
     assert.equal(guardCheck({ tool_name: 'Bash', tool_input: { command: cmd }, cwd: s.ws }, { env: s.env, serverFiles: [], ...off }), null);
+    // a real short form still hides nothing: wiping the workspace's data folder by its ~1 name is refused
+    const short = (p) => p.replace(/[^\\/]+$/, (x) => (x.length > 8 ? `${x.slice(0, 6).toUpperCase()}~1` : x));
+    const del = `cmd /c rd /s /q "${fwd(short(s.wd))}"`;
+    assert.match(guardCheck({ tool_name: 'Bash', tool_input: { command: del }, cwd: s.ws }, { env: s.env, serverFiles: [], platform: 'win32', short }) || '', /deletes or moves away/);
   } finally { s.done(); }
 });
 

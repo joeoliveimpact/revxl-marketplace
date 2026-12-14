@@ -1496,10 +1496,12 @@ function shortHit(text, ctx) {
   const t = variants(text)[0];
   for (const d of ctx.dirs) {
     const s = ctx.short(d);
-    // A drive with 8.3 names off gives the long path back: it has no short form to hide behind, and its tail would match
-    // the skills' own CLI path (Windows CI on D:, 12.13.26). The normal path checks cover it.
-    if (!s || !/~\d/.test(s)) continue;
-    if (t.includes(npath(s)) || t.includes(tail(s, 2))) return tail(s, 2);
+    if (!s) continue;
+    // The tail counts only when it is itself shortened: a long tail is the folder's own name, which the normal path checks
+    // judge (and which the skills' CLI path holds). Drives with 8.3 names off, or only on early folders, give one
+    // (Windows CI on D:, 12.13.26).
+    const st = tail(s, 2);
+    if (t.includes(npath(s)) || (/~\d/.test(st) && t.includes(st))) return st;
   }
   return null;
 }
