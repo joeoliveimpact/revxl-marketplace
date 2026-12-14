@@ -71,6 +71,29 @@ for (const surface of SURFACES) {
       await ui.unmount()
     })
 
+  // Pane scroll rule: every pane Svg has a fixed width and height and sits alone in a Box of ceil(h / 20) rows.
+  if (surface === 'desktop')
+    test('desktop pane: every Svg is held in a Box of rows (scroll rule)', async ($, on) => {
+      const { seed } = await engine($, on)
+      const ui = await pane($, surface)
+      for (const tab of TABS) {
+        await ui.press({ key: `tab-${tab}` })
+        await seed($, 'busy')
+        await drawn(ui, surface)
+        const svgs = await ui.findAll({ type: 'Svg' })
+        const holds = (await ui.findAll({ type: 'Box' })).filter((b: any) => String(b.key).endsWith('-hold'))
+        expect(svgs.length).toBeGreaterThan(0)
+        expect(holds.length).toBe(svgs.length)
+        for (const [i, s] of svgs.entries()) {
+          expect(s.props.width).toBe(340)
+          expect(typeof s.props.height).toBe('number')
+          expect(holds[i]!.props.height).toBe(Math.ceil(Number(s.props.height) / 20))
+          expect(holds[i]!.props.overflow).toBe('hidden')
+        }
+      }
+      await ui.unmount()
+    })
+
   test(`${surface} pane: Fewzhun sub-tabs`, async ($, on) => {
     await engine($, on)
     const ui = await pane($, surface)

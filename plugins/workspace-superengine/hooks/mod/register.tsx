@@ -21,6 +21,15 @@ type Tab = (typeof TABS)[number]
 const BRAIN_TABS = ['Feed', 'Audit', 'Graph', 'Memory'] as const
 type BrainTab = (typeof BRAIN_TABS)[number]
 const STEPS = ['Start', 'Working', 'Closeout', 'Continue']
+// Pane scroll rule (~/.claude/mod-design-kit/pane-scroll-svg-rule.md): a plain-image Svg in a Pane gets a fixed size and
+// sits alone in a Box of rows, or Desktop's redraw on each wheel tick makes the pane jump back. Desktop draws a pane row
+// 20 px tall; 340 px fits a docked pane. Every pane drawing is 400 px wide in its own frame, drawn here at 340.
+const ROW_PX = 20, PANE_PX = 340
+const steadySvg = (Box: any, Svg: any, key: string, d: { source: string; alt: string }, w: number, h: number) => {
+  const height = Math.round((h * PANE_PX) / w)
+  return Box({ key: `${key}-hold`, height: Math.ceil(height / ROW_PX), overflow: 'hidden', flexShrink: 0,
+    children: [Svg({ ...d, width: PANE_PX, height })] })
+}
 
 const HELP = [
   'The lamps count what needs you: items to approve (when Fewzhun is connected), open tasks and work to close out. A lamp turns green at zero.',
@@ -320,7 +329,7 @@ export const register: Register = on => {
     const redraw = () => $.ui.invalidate('ui.render')
     const { k, side, saved } = facts(s)
     const card = { borderStyle: 'round', borderColor: 'subtle', paddingX: 1 } as const
-    const head = (label: string) => (Svg ? Svg(eyebrow(label)) : Text({ bold: true, children: [label.toUpperCase()] }))
+    const head = (label: string) => (Svg ? steadySvg(Box, Svg, `head-${label}`, eyebrow(label), 400, 16) : Text({ bold: true, children: [label.toUpperCase()] }))
     const section = (key: string, label: string, children: unknown[]) => Box({ key, flexDirection: 'column', ...card, children: [head(label), ...children] as never })
     const row = (children: unknown[]) => Box({ flexDirection: 'row', flexWrap: 'wrap', gap: 1, children: children as never })
     const pair = (label: string, value: string) => Box({ flexDirection: 'row', justifyContent: 'space-between', children: [Text({ dimColor: true, children: [label] }), Text({ children: [value] })] })
@@ -334,7 +343,7 @@ export const register: Register = on => {
 
     // ---- The cards: one wide session card, then To approve and Tasks open side by side.
     const top = Svg
-      ? [Svg(sessionCard(k, side, saved)), Svg(pairCards(k))]
+      ? [steadySvg(Box, Svg, 'card-session', sessionCard(k, side, saved), 400, 136), steadySvg(Box, Svg, 'card-pair', pairCards(k), 400, 100)]
       : [
           Box({ key: 'c1', flexDirection: 'column', ...card, children: [
             Text({ bold: true, children: [`This session: ${plural(k.close, 'note', 'notes')} to close out`] }),
