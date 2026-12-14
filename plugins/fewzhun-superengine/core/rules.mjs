@@ -57,7 +57,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { isValidId } from './ids.mjs';
 import { VOUCHED, decisionIndex, latestDecision, noteSha, readRows, signedStatements, signingRequired, unverifiedApprovals, withLock } from './approvals.mjs';
 import { promotePaths } from './promote.mjs';
@@ -158,6 +158,7 @@ export function spokeRules(cfg, spoke, opts = {}) {
     const text = readText(path.join(cfg.vault, rel));
     if (text === null) { problems.push(`${rel} cannot be read`); continue; }
     const { fm } = parseNote(normalize(text));
+    if (isPrivateNote(fm)) continue; // pii / private / sensitive frontmatter never reaches a rule file
     if (String(fm.type ?? '').trim().toLowerCase() !== 'rule' || !isVisible(fm, 'curated')) continue;
     const id = String(fm.id ?? '').trim();
     if (!isValidId(id)) { problems.push(`${rel} is an active rule without a valid id`); continue; }
@@ -188,7 +189,7 @@ export function activeRule(cfg, id) {
       const text = readText(path.join(cfg.vault, rel));
       if (text === null || isPrivatePath(rel)) continue;
       const { fm } = parseNote(normalize(text));
-      const ruleHere = String(fm.id ?? '').trim() === id && String(fm.type ?? '').trim().toLowerCase() === 'rule' && isVisible(fm, 'curated');
+      const ruleHere = String(fm.id ?? '').trim() === id && String(fm.type ?? '').trim().toLowerCase() === 'rule' && isVisible(fm, 'curated') && !isPrivateNote(fm);
       if (!ruleHere) continue;
       return { id, sha: noteSha(text), spoke, path: rel, title: stripPrivate(String(fm.title ?? '').trim()) || id, text };
     }
@@ -404,7 +405,7 @@ export function rulesDrift(cfg, opts = {}) {
     const o = (cfg.spokes?.[e.spoke]?.outputs || []).find((x) => outputId(e.spoke, x) === e.output);
     if (!o) continue; // no longer an output: the next rules run removes its file
     if (!Array.isArray(e.inputs)) { out.push({ file, reasons: ['the manifest does not say which approved notes it was built from; run fewzhun rules'] }); continue; }
-    notes[e.spoke] ??= listNotes(cfg.vault, cfg.spokes[e.spoke].folders).filter((rel) => !isPrivatePath(rel)).map((rel) => [rel, readText(path.join(cfg.vault, rel))]).filter(([, t]) => t !== null).map(([rel, t]) => ({ ...ruleOf(rel, t), text: t }));
+    notes[e.spoke] ??= listNotes(cfg.vault, cfg.spokes[e.spoke].folders).filter((rel) => !isPrivatePath(rel)).map((rel) => [rel, readText(path.join(cfg.vault, rel))]).filter(([, t]) => t !== null && !isPrivateNote(parseNote(t).fm)).map(([rel, t]) => ({ ...ruleOf(rel, t), text: t }));
     const reasons = []; const rules = [];
     for (const x of e.inputs) {
       const n = notes[e.spoke].find((r) => r.id === x?.id && r.sha === x?.sha);

@@ -49,9 +49,12 @@ before(async () => {
 let input = ''; for await (const c of process.stdin) input += c;
 fs.appendFileSync(new URL('./calls.log', import.meta.url), (input.includes('=== MATERIAL ===') ? 'material' : 'label') + '\\n');
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
-out({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: 'claude-haiku-test', apiKeySource: 'none' });
+const asked = process.argv[process.argv.indexOf('--model') + 1];
+fs.appendFileSync(new URL('./models.log', import.meta.url), asked + '\\n');
+out({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: \`claude-\${asked}-test\`, apiKeySource: 'none' });
+const failing = input.includes('MAKE-IT-FAIL');
 const result = input.includes('=== MATERIAL ===') ? JSON.stringify({ notes: [{ title: 'Rotor runout', type: 'tip', body: 'Check rotor runout with a dial gauge before new pads.', tags: ['brakes'] }] }) : '{"terms":[]}';
-out({ type: 'result', is_error: false, result, total_cost_usd: 0.001, modelUsage: { 'claude-haiku-test': {} } });
+out({ type: 'result', is_error: failing, result: failing ? 'rate limited' : result, total_cost_usd: 0.001, modelUsage: { [\`claude-\${asked}-test\`]: {} } });
 `);
   // fake Jev endpoint (the JEV_API_BASE proxy route)
   jevSrv = http.createServer((req, res) => {
@@ -72,13 +75,31 @@ after(async () => {
   for (const d of [ws, data, home]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-test('cli local: needs setup (3) without a config; spoke create --init, set, list; refused input (2)', async () => {
+test('cli local: needs setup (3) without a config; spoke create --init needs --approvals (0.2.3 A2.c), set, list; refused input (2)', async () => {
   assert.equal((await fz(['check'])).code, 3);
   assert.equal((await fz(['search', 'zebra'])).code, 3);
+  assert.equal((await fz(['graph', 'stats', 'tips'])).code, 3, 'graph stats without a config needs setup (EGM S-I11)');
   assert.equal((await fz(['nope'])).code, 2);
+  // without who may approve, a first config is refused and points to setup --init; nothing is written
   let r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--description', 'Practical repair tips.', '--init']);
+  assert.equal(r.code, 2);
+  assert.match(r.err + r.out, /needs who may approve.*setup --init --approvals/);
+  assert.ok(!fs.existsSync(path.join(ws, '.claude', 'revxl', 'fewzhun.json')), 'no config without an approver');
+  // an approvals object that names nobody is refused the same way, here and in setup --init (EGM S-G10)
+  for (const bad of ['{}', '{"approvers":[]}', '{"allow_any":false,"channels":["chat"]}']) {
+    r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--init', '--approvals', bad]);
+    assert.equal(r.code, 2, bad);
+    assert.match(r.err + r.out, /must name who may approve/);
+    assert.equal((await fz(['setup', '--init', '--approvals', bad])).code, 2, `setup --init ${bad}`);
+  }
+  assert.ok(!fs.existsSync(path.join(ws, '.claude', 'revxl', 'fewzhun.json')), 'still no config');
+  r = await fz(['spoke', 'create', 'tips', '--folders', '70-Tips', '--description', 'Practical repair tips.', '--init', '--approvals', JSON.stringify({ approvers: [{ channel: 'chat', id: USER, name: 'Owner' }] })]);
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /spoke tips created in .*fewzhun\.json: curated, folders 70-Tips/);
+  assert.match(r.out, /spoke tips created in .*fewzhun\.json with the approval settings: curated, folders 70-Tips/);
+  assert.match(JSON.parse(read('.claude/revxl/fewzhun.json')).install_id, /^[0-9a-f]{16}$/, 'written through initConfig: an install_id');
+  r = await fz(['spoke', 'create', 'other', '--folders', 'x', '--init', '--approvals', '{"allow_any":true}']);
+  assert.equal(r.code, 1, 'a config exists: --approvals writes nothing');
+  assert.equal(JSON.parse(read('.claude/revxl/fewzhun.json')).approvals.allow_any, undefined);
   r = await fz(['spoke', 'create', 'rules', '--folders', '10-Rules']);
   assert.equal(r.code, 0, r.err);
   // approvers, the bridge channel and a rule output, written the way an owner would
@@ -119,13 +140,37 @@ test('cli local: draft (written, blocked, refused, dry run), draft --check, draf
   put('material/call.txt', 'Customer said the rotor wobbles. We checked runout.\n');
   r = await fz(['draft', '--material', 'material/call.txt', '--spoke', 'tips']);
   assert.equal(r.code, 0, 'an estimate is not a failure');
-  assert.match(r.out, /costs about \$[\d.]+ \(padded 2\.7x\)\. Estimate only, add --yes once the owner agrees; nothing was run\./);
+  assert.match(r.out, /with the sonnet model costs about \$[\d.]+ \(padded 3\.4x\)\. Estimate only, add --yes once the owner agrees; nothing was run\./, 'padded per model (premortem F10)');
   assert.deepEqual(claudeLog(), [], 'no model call without --yes');
   r = await fz(['draft', '--material', 'material/call.txt', '--spoke', 'tips', '--yes']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.deepEqual(claudeLog(), ['material']);
+  assert.deepEqual(fs.readFileSync(path.join(home, 'models.log'), 'utf8').split('\n').filter(Boolean), ['sonnet'], 'draft --material runs on draft.model, default sonnet (0.2.3 A2.f)');
   const runout = parseNote(read('70-Tips/rotor-runout.md')).fm;
   assert.deepEqual([runout.status, runout.sources[0].startsWith('material:call@')], ['draft', true]);
+  // A2.g: a folder: estimate first (one call per file), then the calls several at once; same-subject notes merge;
+  // a failed call is reported and nothing from it is written (exit 1)
+  put('material/batch/a.md', 'Shop note one.\n'); put('material/batch/b.txt', 'Shop note two.\n'); put('material/batch/c.md', 'MAKE-IT-FAIL\n'); put('material/batch/skip.pdf', 'x');
+  r = await fz(['draft', '--material', 'material/batch', '--spoke', 'tips']);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /^Drafting from 3 files in batch \(one model call each, 3 at a time\) \(\d+ characters\) with the sonnet model costs about \$[\d.]+ \(padded 3\.4x\)\. Estimate only/);
+  assert.deepEqual(claudeLog(), ['material'], 'no model call without --yes');
+  r = await fz(['draft', '--material', 'material/batch', '--spoke', 'tips', '--yes']);
+  assert.equal(r.code, 1, r.out);
+  assert.deepEqual(claudeLog(), ['material', 'material', 'material', 'material']);
+  assert.match(r.out, /^failed, nothing written from it: c\.md: the model call failed \(model run failed \(exit 0\): rate limited\)$/m);
+  // a and b both answer "Rotor runout": merged into one, and that subject's draft (from call.txt) is still waiting,
+  // so it is held, not written a second time (premortem F8)
+  assert.match(r.out, /^1 note\(s\) on a subject another note already had were merged into it$/m);
+  assert.match(r.out, /^not written: "Rotor runout" is on the same subject as the waiting draft rotor-runout; approve or reject that one first$/m);
+  assert.equal(read('70-Tips/rotor-runout-2.md'), null);
+  // re-running a file whose drafts still wait: skipped before any model call or price
+  const calls = claudeLog().length;
+  r = await fz(['draft', '--material', 'material/call.txt', '--spoke', 'tips', '--yes']);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /^skipped, its drafts are waiting for approval: call\.txt \(rotor-runout\)\nNothing to draft/);
+  assert.equal(claudeLog().length, calls, 'no model call');
+  assert.equal((await fz(['draft', '--material', 'material/nothing-here', '--spoke', 'tips'])).code, 2);
 });
 
 test('cli local: approvals pending, send (chat, pane, telegram bridge), decide (pane key on stdin), pull (bridge taps), legacy', async () => {
@@ -199,6 +244,10 @@ test('cli local: import (dry run, apply, undo), engine install (reused) + reinde
   assert.match(r.out, /^adopt: 10-Rules\/old\/a\.md \| id old-rule \(new\) \| type rule \(folder\) \| status none -> draft \(queue\)/m);
   assert.match(r.out, /Nothing was changed\. Run again with --apply\./);
   assert.equal(read('10-Rules/old/a.md'), '---\ntitle: Old rule\n---\nAlways log the mileage.\n');
+  assert.match(r.out, /^groups: In 1, Out \(by rule\) 0 \(0 to distill with draft --material\), Needs your call 0; flip before approving: /m);
+  r = await fz(['import', '10-Rules/old', '--spoke', 'rules', '--policy', 'curated', '--out', '10-Rules/old/a.md']);
+  assert.match(r.out, /^skip: 10-Rules\/old\/a\.md: left out by the owner \(was: a knowledge note\)$/m, 'one file flipped out');
+  assert.match(r.out, /^groups: In 0, Out \(by rule\) 1 /m);
   assert.equal((await fz(['import', '10-Rules/old', '--spoke', 'rules', '--policy', 'log'])).code, 2);
   r = await fz(['import', '10-Rules/old', '--spoke', 'rules', '--policy', 'curated', '--apply', '--json']);
   assert.equal(r.code, 0, r.out);
@@ -250,13 +299,38 @@ test('cli local: search --brief prints one line per hit; --tags keeps the notes 
   assert.match(lines[0], /^brake-squeal \| Brake squeal \| L\d+ Check the wear indicator first on squealing brakes\.$/);
   assert.deepEqual(lines.slice(1), ['Brain: 1 notes from tips, rules']);
   r = await fz(['search', 'wear indicator', '--tags', 'brakes', '--json'], { extra: { FEWZHUN_RUN_ID: 'job-42' } });
-  assert.deepEqual([r.code, r.json.hits], [0, []], 'the note has no tag brakes');
+  assert.deepEqual([r.code, r.json.hits, r.json.no_hits], [4, [], true], 'the note has no tag brakes: exit 4, nothing found');
   assert.equal((await fz(['search', 'wear indicator', '--tags', 'Brakes!'])).code, 2);
   assert.equal((await fz(['search', 'wear indicator', '--run', '../escape'])).code, 2);
   assert.equal((await fz(['search', 'wear indicator'], { extra: { FEWZHUN_RUN_ID: 'a/b' } })).code, 2);
   const rows = fs.readFileSync(path.join(workDir(cfg(), opts()), 'lookups', 'job-42.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   assert.deepEqual(rows.map(({ ts, ...x }) => x), [{ run: 'job-42', tags: [], query: 'wear indicator', ids: ['brake-squeal'] }, { run: 'job-42', tags: ['brakes'], query: 'wear indicator', ids: [] }]);
   assert.ok(rows.every((x) => /^\d{4}-\d\d-\d\dT/.test(x.ts)));
+});
+
+test('cli local: the search never waits on the Jev shadow (premortem F11): a slow Jev is cut off and only answered rows get the normal result; a lookup log that fails is exit 1 even with no hits (EGM S-S3)', async () => {
+  const slow = http.createServer((req, res) => { req.resume(); setTimeout(() => { try { res.writeHead(200); res.end('{"answers":{}}'); } catch { /* closed */ } }, 9000); });
+  await new Promise((ok) => slow.listen(0, '127.0.0.1', ok));
+  try {
+    const shadowRows = () => readShadow(shadowFile(cfg(), opts())).filter((x) => ['searchNeeded', 'searchSpoke'].includes(x.question));
+    const before = shadowRows().length;
+    const t0 = Date.now();
+    let r = await fz(['search', 'wear indicator', '--brief'], { extra: { JEV_API_BASE: `http://127.0.0.1:${slow.address().port}` } });
+    const took = Date.now() - t0;
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.ok(took < 7500, `the search and the whole command end long before the slow Jev answers (${took} ms)`);
+    const late = shadowRows().slice(before);
+    assert.ok(late.length === 2 && late.every((x) => x.jev?.error && x.normal === null), 'cut off: logged as errors, never as answers, no normal result');
+    // a Jev that answers in time: both rows get the search's normal result
+    r = await fz(['search', 'wear indicator', '--brief'], { extra: { JEV_API_BASE: jevBase } });
+    assert.equal(r.code, 0);
+    const fast = shadowRows().slice(before + 2);
+    assert.deepEqual(fast.map((x) => [x.question, !x.jev?.error, x.normal?.hits]), [['searchNeeded', true, 1], ['searchSpoke', true, 1]].filter(() => true).sort((a, b) => (a[0] < b[0] ? -1 : 1)).sort((a, b) => fast.findIndex((x) => x.question === a[0]) - fast.findIndex((x) => x.question === b[0])));
+  } finally { await new Promise((ok) => slow.close(ok)); slow.closeAllConnections?.(); }
+  fs.mkdirSync(path.join(workDir(cfg(), opts()), 'lookups', 'jammed.jsonl'), { recursive: true });
+  const r = await fz(['search', 'no such words zzz', '--run', 'jammed']);
+  assert.equal(r.code, 1, 'nothing found AND the lookup log failed: blocked, not 4');
+  assert.match(r.out, /the lookup log could not be written/);
 });
 
 test('cli local: label inventory, run (estimate first; the model only with --yes), apply (a batch, then --apply), undo', async () => {
@@ -364,6 +438,30 @@ test('cli local: setup --init once (with an install_id); config set changes safe
     assert.equal(r.code, 1);
     assert.match(r.out, /^not in force: by-hand \(tips, 70-Tips\/by-hand\.md\): active but never approved - not in force$/m);
     assert.ok(!fs.readFileSync(path.join(dir, 'rules.md'), 'utf8').includes('Set active by hand'));
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
+
+test('cli local: a fresh spoke create --init --approvals install can approve an owner-only setting (0.2.3 A2.c)', async () => {
+  const dir = tmp('fz-cli-fresh-');
+  const run = (args) => new Promise((resolve) => {
+    const c = execFile(process.execPath, [CLI, ...args], { cwd: dir, env: { ...env, CLAUDECODE: '1' }, encoding: 'utf8', timeout: 60000, windowsHide: true }, (e, out, err) => {
+      let json = null;
+      try { json = JSON.parse(out); } catch { /* text */ }
+      resolve({ code: e ? (typeof e.code === 'number' ? e.code : 99) : 0, out, err, json });
+    });
+    c.stdin.end('');
+  });
+  const file = path.join(dir, '.claude', 'revxl', 'fewzhun.json');
+  try {
+    let r = await run(['spoke', 'create', 'tips', '--folders', '70-Tips', '--init', '--approvals', JSON.stringify({ approvers: [{ channel: 'chat', id: USER, name: 'Sam' }] })]);
+    assert.equal(r.code, 0, r.err);
+    r = await run(['config', 'propose', 'approvals.allow_any', 'false', '--json']);
+    assert.equal(r.code, 0, `${r.out}${r.err}`);
+    const q = r.json.ask.questions[0].question;
+    const out = execFileSync(process.execPath, [path.join(PLUGIN, 'hooks', 'approval-answer.mjs')], { cwd: dir, encoding: 'utf8', env: { ...env, CLAUDECODE: '1' },
+      input: JSON.stringify({ session_id: 's', cwd: dir, hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: r.json.ask, tool_response: { answers: { [q]: 'Approve' } } }) });
+    assert.match(out, /Fewzhun recorded: approve cfg-/, 'the named approver\'s answer counts');
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).approvals.allow_any, false, 'the owner-only setting was applied');
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 

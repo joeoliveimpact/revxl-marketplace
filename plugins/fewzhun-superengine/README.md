@@ -124,7 +124,7 @@ installer's team sets up the signer for each client before handing the brain ove
 | `fewzhun-use` | "search the brain for", "what does the brain say about", "wire my agent to the brain" | Hybrid search, read and cite; which notes win; the precedence line for your agents |
 | `fewzhun-check` | "is the brain working", "brain health" | Setup file, search engine, index, waiting approvals, unnamed approvals, rule files, Jev; on a server also the service and nightly jobs |
 
-No agents. References: `references/approvals.md` (channels and the approvals log),
+Agents: `agents/` holds the optional careful build (an Opus build manager with note-writer, note-checker, labeler and sorter workers), started only from `fewzhun-build-spoke` when the owner picks it. References: `references/approvals.md` (channels and the approvals log),
 `references/agent-wiring.md` (rule files, the precedence line, a bot over HTTP),
 `references/promotion.md`, `references/precedence.md`, `references/shared-format.md` (with `rule-outputs.md` and `build-and-content.md`),
 `references/signed-approvals.md`, `references/server-install.md`, `references/server-check.md`,
@@ -200,7 +200,7 @@ shows. Until the pane ships, Desktop users approve in chat.
 
 ## Version
 
-0.2.2. See `CHANGELOG.md`.
+0.2.3. See `CHANGELOG.md`.
 
 ## License
 

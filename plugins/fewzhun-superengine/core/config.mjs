@@ -57,6 +57,20 @@ const DEFAULTS = {
 };
 // The pinned graphifyy: the server's venv (cli/install.sh) and a local install's own venv (graph install).
 export const GRAPHIFY_VERSION = '0.9.112';
+// The model steps' owner settings (0.2.3 A2.f): draft.model / draft.effort (draft --material), graph.model /
+// graph.effort (a graph build, local or a server's graph job), label.model /
+// label.effort (label run). Same lists as core/claude.mjs MODELS and EFFORTS. Defaults: Joe 12.11.26, "Sonnet 5.5
+// high is the graph default"; drafting on Sonnet (A2.f); labels stay on Haiku.
+const MODELS = ['haiku', 'sonnet', 'opus'];
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+export const STEP_DEFAULTS = { draft: { model: 'sonnet' }, graph: { model: 'sonnet', effort: 'high' }, label: { model: 'haiku' } };
+// -> { model, effort } (effort undefined: the model's own default). A model set without an effort runs at that
+// model's default, not at another model's default effort.
+export function stepModel(cfg, step) {
+  const s = isObj(cfg?.[step]) ? cfg[step] : {};
+  const d = STEP_DEFAULTS[step];
+  return s.model ? { model: s.model, effort: s.effort } : { model: d.model, effort: s.effort ?? d.effort };
+}
 const SECTION_DEFAULTS = {
   sync: { enabled: false, repo: null, deploy_key: '/etc/fewzhun-box/deploy_key', git_config: '/etc/fewzhun-box/sync.gitconfig', interval_min: 15 },
   graph: { enabled: true, graphify_version: GRAPHIFY_VERSION, backend: 'claude-cli', time: '03:30' },
@@ -157,7 +171,22 @@ function checkCommon(raw, c, mode, errs) {
   // A local graph build is stopped after graph.stuck_minutes (owner-only) with no new note read, and tried again
   // graph_stuck_retries times (a safe key: the setup skill asks) before the person is asked (py/graph_job.py).
   if (mode === 'local' && raw.graph?.stuck_minutes !== undefined && !(typeof raw.graph.stuck_minutes === 'number' && raw.graph.stuck_minutes > 0)) errs.push('graph.stuck_minutes must be a number of minutes above 0');
+  // Each model step's model and effort (owner-only; stepModel below has the defaults). 0.2.3 A2.f. draft.parallel:
+  // how many draft --material model calls run at once over a folder (A2.g).
+  for (const step of ['draft', 'graph', 'label']) {
+    const v = raw[step];
+    if (v === undefined) continue;
+    if (!isObj(v)) { errs.push(`${step} must be an object`); continue; }
+    if (step !== 'label' && v.model !== undefined && !MODELS.includes(v.model)) errs.push(`${step}.model must be ${MODELS.join(', ')}`);
+    if (v.effort !== undefined && !EFFORTS.includes(v.effort)) errs.push(`${step}.effort must be ${EFFORTS.join(', ')}`);
+  }
+  if (isObj(raw.draft)) {
+    for (const k of Object.keys(raw.draft)) if (!['model', 'effort', 'parallel'].includes(k)) errs.push(`draft.${k} is not a setting (use model, effort, parallel)`);
+    if (raw.draft.parallel !== undefined && !(Number.isInteger(raw.draft.parallel) && raw.draft.parallel >= 1 && raw.draft.parallel <= 16)) errs.push('draft.parallel must be a whole number from 1 to 16');
+  }
   if (raw.graph_stuck_retries !== undefined && !(Number.isInteger(raw.graph_stuck_retries) && raw.graph_stuck_retries >= 0 && raw.graph_stuck_retries <= 10)) errs.push('graph_stuck_retries must be a whole number from 0 to 10');
+  // guard.mode (owner-only, 0.2.3): standard (default) blocks the four dangers; strict keeps 0.2.2's wider rules. No off.
+  if (raw.guard !== undefined && !(isObj(raw.guard) && Object.keys(raw.guard).every((k) => k === 'mode') && [undefined, 'standard', 'strict'].includes(raw.guard.mode))) errs.push('guard must be { "mode": "standard" | "strict" }');
   checkJev(raw, c, errs);
 }
 
@@ -202,7 +231,7 @@ function checkSigning(s, mode, errs) {
 // install's own note types (the defaults have built-in criteria). offer: whether the setup skill asks
 // the client to set Jev up. Default false: the client-facing ask ships on only after Joe's labelled
 // tune passes. Jev still runs in shadow when a key is already there, whatever offer says.
-export const JEV_QUESTIONS = ['draftType', 'draftSpoke', 'relation', 'contradicts', 'harvestWorth', 'labelApplies'];
+export const JEV_QUESTIONS = ['draftType', 'draftSpoke', 'relation', 'contradicts', 'harvestWorth', 'labelApplies', 'searchNeeded', 'searchSpoke'];
 function checkJev(raw, c, errs) {
   const j = raw.jev ?? {};
   c.jev = { label_cap: 200, type_criteria: {}, offer: false };
@@ -302,8 +331,8 @@ export function checkConfig(raw, { file = '<config>', mode = 'server', workspace
 // Who may change what. SAFE_KEYS (top-level) and jev's SAFE_JEV settings: Claude may change them with
 // `fewzhun config set`. Everything else is OWNER-ONLY, changed only by the person in their own terminal
 // (or once, by `fewzhun setup --init`, before any config exists): approvals.* (who may approve, the
-// channels, the Telegram files), any rule output's write_via, jev.<question>.act / threshold, and every
-// server setting (root, code_root, sync, harvest, claude, ...).
+// channels, the Telegram files), any rule output's write_via, jev.<question>.act / threshold, guard.mode, and
+// every server setting (root, code_root, sync, harvest, claude, ...).
 export const SAFE_KEYS = ['spokes', 'readers', 'types', 'archive', 'search', 'terms_file', 'done_test', 'graph_stuck_retries'];
 export const SAFE_JEV = ['offer', 'label_cap', 'type_criteria'];
 // A dotted key (spokes.tips.readers) Claude may not set. The value can still make a safe key owner-only

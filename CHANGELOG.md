@@ -4,6 +4,30 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.121] ... 2026-12-13
+
+### Added
+- **fewzhun-superengine v0.2.3** ... on a local install without signed approvals, the owner can let one blocked
+call run once (`guard allow-once`, asked in the chat or the pane; never for recording an approval or turning the
+guard off), workspace-superengine's pane can list every open approval and press notes and builds, and a
+local harvest turns workspace-superengine's session summaries into drafts on one build approval. `draft --material`
+takes a whole folder, `graph stats` measures a graph, and each model step has its own model, effort and price.
+
+### Changed
+- **fewzhun-superengine v0.2.3** ... search is about four times faster (one engine process per search: median 6.7 s
+to 1.6 s on a 295-note spoke), scores each rephrasing on its own, and uses a re-measured floor of 0.85. The guard
+now blocks only four dangers by default (recording an approval, changing owner-only settings, disabling the guard,
+wiping the brain), with 0.2.2's rules kept as `guard.mode: strict`
+(an updated unsigned install moves to standard; the owner keeps the old rules by approving
+`config propose guard.mode strict`). Drafting makes one note per subject, the label
+step has caps, an import sorts every file into In, Out or Needs your call, and the graph page's labels follow the
+zoom.
+
+### Fixed
+- **fewzhun-superengine v0.2.3** ... a made-up word no longer finds notes, and a search with no hits exits 4; a first
+config always names who approves; `graph view --json` works; Claude Desktop's own `claude` is used for drafting and
+labels; private, scan-flagged, left-out and not-yet-approved vouched notes stay out of search and the rule files; and
+a server's `graph.json` no longer shows a reader the titles of notes it hides.
 ## [0.1.120] ... 2026-12-13
 
 ### Fixed

@@ -165,7 +165,8 @@ const MUTATIONS = [
 
 function copyPlugin() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-mutation-'));
-  for (const d of ['core', 'adapters', 'hooks', 'references', 'tests/node']) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
+  // tests/fixtures and server/ too (premortem F3: the engine fixtures and the local engine worker).
+  for (const d of ['core', 'adapters', 'hooks', 'references', 'lib', 'cli', 'server', 'tests/node', 'tests/fixtures']) if (fs.existsSync(path.join(PLUGIN, d))) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
   return dir;
 }
 

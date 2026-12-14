@@ -18,8 +18,9 @@ import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig } from '../core/config.mjs';
-import { createSearch } from '../core/search.mjs';
-import { graphPage } from '../viewer/view.mjs';
+import { MAX_QUERIES, createSearch } from '../core/search.mjs';
+import { VENDOR, graphPage, shownGraph } from '../viewer/view.mjs';
+import { pageCache, pageKey } from './page-cache.mjs';
 import { DB_FILE, engineEnv } from '../core/engine.mjs';
 import { resolveBind } from '../lib/config.mjs';
 import { readJobs } from '../lib/status.mjs';
@@ -41,6 +42,10 @@ const VIEW_JS = fs.readFileSync(path.join(HERE, 'view', 'view.js'));
 const SPOKES = Object.keys(CFG.spokes);
 const MAX_LIMIT = 20;
 const TICKET_MS = 60000;
+// Graph pages and filtered graph.json, cached (server/page-cache.mjs: 32 entries or 256 MB). The page's own files
+// are in the key, so a plugin update rebuilds them.
+const PAGES = pageCache();
+const PAGE_FILES = [VENDOR, path.join(HERE, '..', 'viewer', 'app.js'), path.join(HERE, '..', 'viewer', 'page.html')];
 
 // The viewer runs only its own script file; notes are shown as text, never as page code.
 const VIEW_CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
@@ -255,10 +260,25 @@ async function handle(req, res) {
       try { ok = fs.lstatSync(f).isFile(); } catch { /* no graph yet */ }
       log({ ip, who: who.name, ep: '/graph', spoke, file, status: ok ? 200 : 404, ms: Date.now() - t0 });
       if (!ok) return send(404, { error: `no graph yet for ${spoke}` });
-      if (file === 'graph.json') return send(200, fs.readFileSync(f));
-      // graph.html: the graph page of this spoke as this reader may read it (search's read(): the show rule).
-      const page = graphPage(CFG, [spoke], { read: (rel, s) => SEARCH.read(rel, { reader: who.name, spoke: s }) });
-      return send(200, page.html, 'text/html', graphCsp(page.hashes));
+      // Both as this reader may read them (search's read(): the show rule): graph.html, the spoke's graph page, and
+      // graph.json with only the shown notes' part of the graph (never the raw file: it names drafts and hidden notes).
+      const read = (rel, s) => SEARCH.read(rel, { reader: who.name, spoke: s });
+      const key = `${file}\0${pageKey(CFG, [spoke], who, PAGE_FILES)}`;
+      let out = PAGES.get(key);
+      const cache = out ? 'hit' : 'miss';
+      if (!out) {
+        if (file === 'graph.json') {
+          const g = shownGraph(CFG, spoke, { read });
+          out = g && { body: Buffer.from(JSON.stringify(g)) };
+        } else {
+          const page = graphPage(CFG, [spoke], { read });
+          out = { body: Buffer.from(page.html), hashes: page.hashes };
+        }
+        if (!out) return send(404, { error: `no graph yet for ${spoke}` });
+        PAGES.set(key, out, out.body.length);
+      }
+      return file === 'graph.json' ? send(200, out.body, undefined, undefined, { 'x-fewzhun-cache': cache })
+        : send(200, out.body, 'text/html', graphCsp(out.hashes), { 'x-fewzhun-cache': cache });
     }
 
     const a = auth(req);
@@ -308,7 +328,10 @@ async function handle(req, res) {
       log({ ip, who: who.name, ep, q, spokes: want, status: 403 });
       return send(403, { error: `spoke not allowed for this token: ${denied || '(none allowed)'}`, spokes: allowed });
     }
-    const r = await SEARCH.search(qs.length > 1 ? qs : q, { spokes: use, reader: who.name, limit, tags });
+    // Up to 5 q values are still accepted (the 0.2.2 API), but only the first MAX_QUERIES distinct ones (3) are
+    // searched: each is its own engine call, and core search refuses more.
+    const asked = [...new Set(qs)].slice(0, MAX_QUERIES);
+    const r = await SEARCH.search(asked.length > 1 ? asked : q, { spokes: use, reader: who.name, limit, tags });
     if (!r.hits) {
       log({ ip, who: who.name, ep, q, spokes: want, status: r.code === 'bad_query' ? 400 : 403 });
       return r.code === 'bad_query' ? send(400, { error: r.error }) : send(403, { error: r.error, spokes: allowed });

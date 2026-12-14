@@ -43,7 +43,7 @@ Run one at a time: `node --version`, `uname -s 2>/dev/null || echo Windows`, `ec
 
 - `<fz> check` names a config: an earlier setup. Say which mode it is in, show its spokes (`<fz> spoke list`), ask what the owner wants changed, and go to that step only.
 - Exit 3 `no Fewzhun config found`: a new setup; ignore its hint.
-- Read `uname -s` this way: `Windows`, or a name starting `MINGW`, `MSYS` or `CYGWIN` (Git Bash), is Windows; `Darwin` is macOS; `Linux` is Linux.
+- `uname -s` `Windows`, `MINGW*`, `MSYS*` or `CYGWIN*` is Windows (Git Bash); `Darwin` is macOS.
 - Windows or macOS, or the entrypoint is `claude-desktop`: **local** (this workspace on this computer).
 - Linux: an existing `/etc/fewzhun/brain.json` or `/etc/fewzhun-box/brain.json` means **server**. Otherwise ask once: "Should the brain serve only this workspace (local), or run on this server for your bot and Claude workers around the clock (server)?" Suggest server when there is no screen (`echo "${DISPLAY:-}${WAYLAND_DISPLAY:-}"` prints nothing) and `sudo -n true` works.
 - **Server:** follow `${CLAUDE_PLUGIN_ROOT}/references/server-install.md` from its section 1, and use steps 4, 5 and 5b below for its `approvals` settings. Then step 7.
@@ -56,7 +56,7 @@ The config is `<workspace>/.claude/revxl/fewzhun.json`. On a new setup, ask step
 
 `<fz> setup --init --approvals '<the approvals JSON from step 5>'`
 
-It refuses if a config already exists. Then ask:
+Then ask:
 
 1. "What is the first group of notes about?" (for example repair tips, a county's area rules, nutrition).
 2. The spoke name: propose a short lowercase name from the answer (`repair-tips`).
@@ -123,12 +123,12 @@ On a server, approvals are signed off the box, so an agent running as root canno
 Jev, a small decision model, can suggest a note's type, spoke and link to an older note. Run `<fz> jev status --json` (it prints a label, never a key):
 - `key` or `proxy`: say: "Jev only suggests; nothing acts on its answers. It sends note text, secrets masked and private parts removed, to the Jev decision service, asking it to keep nothing. Say 'stop Jev' to turn it off." On that: `<fz> jev decline` (it prints a warning and records nothing); say the warning to the owner, and on their yes run `<fz> jev decline --yes`.
 - `declined`: say nothing (an earlier "no" is kept; either decline record counts).
-- `none` and `offer: false`: **do not ask**, say nothing (the ask is off in this release: config `jev.offer`).
+- `none` and `offer: false`: **do not ask**, say nothing (config `jev.offer`).
 - `none` and `offer: true`: ask once: "Want to add Jev? It helps sort and check notes and uses fewer tokens. It's optional and runs on an OpenRouter key with a few dollars of prepaid credit." **No**: decline as above, and say "set up Jev for fewzhun" adds it later. **Yes**: open https://openrouter.ai/settings/keys for them; the key goes in the user environment variable `OPENROUTER_API_KEY` (Windows: Start, search "Edit environment variables for your account", New) or the owner-only file `~/.config/openrouter/api_key`, opened in their editor like the own-bot token file. Never read it; `<fz> jev status` then says `key`.
 
 ## 7. Finish
 
-Run `<fz> check` (server: `sudo -n fewzhun check`) and report by the output contract. Index "not built yet" on a fresh spoke with no notes is normal. Then offer the next step: "Want to add notes to <spoke> now?" (the fewzhun-build-spoke skill), or bring in notes you already have (fewzhun-import).
+Run `<fz> check` (server: `sudo -n fewzhun check`) and report by the output contract. `check` exit 3 right after setup is expected when its only issues are `index: not built yet` (a spoke with no notes) or `search engine: missing` (step 3): never rerun setup or loop on check. Then offer the next step: "Want to add notes to <spoke> now?" (the fewzhun-build-spoke skill), or bring in notes you already have (fewzhun-import).
 
 ## Failure report (offer after any failure you can't fix in two tries)
 
@@ -139,7 +139,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
 2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.2 --skill fewzhun-setup --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.3 --skill fewzhun-setup --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

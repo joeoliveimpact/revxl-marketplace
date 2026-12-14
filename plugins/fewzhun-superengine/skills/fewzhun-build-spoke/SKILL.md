@@ -35,7 +35,7 @@ description: >
 
 - **Nobody types a command.** Claude runs everything in the Bash tool; the person only answers.
 - Plain English first, then the term once: "spoke (one group of notes)", "draft (a note waiting for a yes)".
-- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (the installed command). Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup.
+- `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. Server: `sudo -n fewzhun` (the installed command). Exit codes: 0 ok, 1 blocked, 2 input refused, 3 needs setup, 4 nothing found (a search with no hits).
 - No config yet (`<fz> spoke list` exits 3): run the fewzhun-setup skill first; it creates the first spoke and the approval channel.
 
 ## 1. Ask (one question at a time; skip what the request already says)
@@ -50,7 +50,7 @@ description: >
 
 ## 2. Create the spoke
 
-`<fz> spoke create <name> --folders "<folder>" --policy <curated|log> --description "<one line on what it holds>"` plus `--readers <r1,r2>` when step 1.4 named any. Propose the folder from the name. The description tells people (and Jev, when set up) what belongs in the spoke.
+`<fz> spoke create <name> --folders "<folder>" --policy <curated|log> --description "<one line on what it holds>"` plus `--readers <r1,r2>` when step 1.4 named any. Propose the folder from the name. The description tells people and Jev what belongs in the spoke.
 
 Server: the spoke lands in the live brain.json; then rerun the installer as in `${CLAUDE_PLUGIN_ROOT}/references/server-install.md` sections 3 and 4 (dry run, the owner's yes, `--apply`) so the service serves it.
 
@@ -60,13 +60,14 @@ If the spoke holds **rules agents must follow**, offer rule files: "Want your ag
 
 Match the route to the material:
 
-- **A few points typed in chat:** write each note yourself, one point per note, the client's own words kept. No extra cost. First check the brain does not already hold it: `<fz> search "<the point>" "<rephrasing 1>" "<rephrasing 2>" --spokes <name>` (the point plus two rephrasings in other words; they are searched together, which finds more by meaning on a small brain). A note that already says it: tell the client and add nothing. One this replaces: draft with `--supersedes <its id>` (an active note in the same spoke; the old one retires when the new one is promoted). Then:
+- **A few points typed in chat:** write each note yourself, one point per note, the client's own words kept. No extra cost. First check the brain does not already hold it: `<fz> search "<the point>" "<rephrasing 1>" "<rephrasing 2>" --spokes <name>` (the point plus two rephrasings in other words, three at most; they are searched together, which finds more by meaning on a small brain). Exit 4: nothing like it yet. A note that already says it: tell the client and add nothing. One this replaces: draft with `--supersedes <its id>` (an active note in the same spoke; the old one retires when the new one is promoted). Then:
   `<fz> draft --spoke <name> --type <type> --title "<title>" [--supersedes <id>]` with the body on stdin (a quoted heredoc). Types: `rule` (must / never), `tip` (optional advice), `fact`, `process` (steps), plus the install's others.
 - **Files, transcripts, long text, their own notes:** one material file per source. Long chat text: save it with the Write tool to `.fewzhun-superengine/material/<short-name>.txt` (a dot folder, never read as a note). Then the estimate, which runs nothing:
   `<fz> draft --material "<file>" --spoke <name>`
-  Read the price line to the client (it says `Estimate only`); on a yes, the same line with `--yes`. It asks a small model for notes and checks each one.
-- **Links:** read the page with the web fetch tool when this session has one, save its text as a material file, then as above. Wanting more than the client's own material is research: offer the client's own research skills if this session lists any, and bring their findings back as material. This skill pays for no research.
-- `draft --material` fails because `claude` is not found: write the drafts yourself as in the first route.
+  Read the price line to the client (it says `Estimate only`); on a yes, the same line with `--yes`. It asks a model for notes, one per subject, and checks each one.
+- **Many sources (about 10 or more) in Claude Code:** with the price, offer the careful build once: "There's also a careful build: worker agents write and check each note. In a blind test its notes came out tighter; it takes about 2.5 times as long and costs about 4 times as much, about <4 times the quick price>. Quick or careful?" (measured 12.13.26 on 100 sources). Quick is the default. On careful and a yes to that price: start the `fewzhun-build-manager` agent with the spoke, the workspace folder, `<fz>`, the source file paths, no tags, no graph, and that careful price as the price agreed; it replaces `draft --material`. Its return: `done`: go to step 4 with `--plan "<the plan line it returned>"`. `owner_questions`: ask each with the question box first. `blocked`: say why in plain words; a new estimate gets its own yes and a fresh start, otherwise offer the quick build for the sources not drafted. Outside Claude Code (no agents), offer only the quick build.
+- **Links:** read the page with the web fetch tool when this session has one, save its text as a material file, then as above. Wanting more than the client's own material is research: offer the client's own research skills if this session lists any, and bring their findings back as material.
+- No `claude` on PATH is normal with Claude Desktop: Fewzhun finds Desktop's own copy, so run `draft --material` anyway; only if it says `claude` is not found, write the drafts yourself (first route).
 
 Each line of the result is `draft written: <id> -> <path>` or `blocked: <id>: <reasons>`. A blocked draft is never forced: say why in plain words (a command, a link to an unknown site, something that looks like a secret or a key path) and offer to reword it without that part. More than 5 drafts: list them all before going on.
 
@@ -82,15 +83,15 @@ Tags tie notes to the install's word list (vocabulary), so search finds them by 
 
 1. `<fz> label inventory --spoke <name>`: free; it prints what it would read and the estimate. Tell the client the price.
 2. On a yes: `<fz> label run --spoke <name> --yes`. It never pays twice for a file it already read.
-3. New words: `<fz> label terms --spoke <name>` lists the words it found in two or more notes (`would add: ...`). Ask "Add these words to the word list?"; on a yes, the same with `--apply`. Tags come only from the word list.
-4. `<fz> label apply --spoke <name>`: writes a proposal, changes no note. Summarize it (how many notes get tags, `[term-id]` labels at line starts, and `[[links]]`).
+3. New words: `<fz> label terms --spoke <name>` lists words found in three or more notes (`would add: ...`; at most 150 new per spoke). Ask "Add these words to the word list?" and each `merge question: "<word>" into "<other>"` before any `--apply`: once the words are in the list, the question is gone. On a yes, the same with `--apply`, plus `--merge "<word>"` per merge the owner approved (comma-separated). Nothing merges on the model's say-so, nor from a question without a `--merge` command. Tags come only from the word list.
+4. `<fz> label apply --spoke <name>`: writes a proposal, changes no note. Summarize it (how many notes get tags, at most 8 added per note, tags a person set kept; `[term-id]` labels at line starts, and `[[links]]`).
 5. On the owner's yes: `<fz> label apply --batch "<file it named>" --apply`. Tell the client the undo exists: `<fz> label undo "<snapshot>"` puts every file back.
 
 ## 6. Offer the graph (local installs)
 
 The graph maps how the spoke's notes connect: you can see it as a page and ask how two things connect. It does not change search results. On a server the nightly graph job builds it: skip this step.
 
-1. `<fz> graph build <name>` (no `--yes`) runs nothing: it exits 1 and prints the estimate. "has no shown notes yet": say the graph can be made once notes are approved, and stop. Exit 3 saying the graph can't be made on this computer yet (no claude command line): tell the client "The graph can't be made on this computer yet; everything else works.", offer no graph and no price, and offer the failure report.
+1. `<fz> graph build <name>` (no `--yes`) runs nothing: it prints the estimate and exits 1. "has no shown notes yet" (exit 0, no estimate): say the graph can be made once notes are approved, and stop. Exit 3 saying the graph can't be made on this computer yet (no claude command line): tell the client "The graph can't be made on this computer yet; everything else works.", offer no graph and no price, and offer the failure report.
 2. Ask: "Want the graph for this spoke now? About <the price>, about <the time>." Say the price in words ("about 3 cents"), never a dollar sign. When the estimate says it is a big build, say so in plain words and offer to build it later or overnight instead.
 3. On a yes: the same command with `--yes`, in the background (the Bash tool's background run). Report its last line when it ends: built (nodes, model calls), or not built and why (any older graph is kept). Built: offer the page, `<fz> graph view <name> --open` (the fewzhun-use skill). **Got stuck** (no new note read for a while, even after the quiet retries chosen in setup): ask with the question box, "Building the graph has stopped making progress. Keep waiting, try again, or stop for now?" Keep waiting and Try again are the same: the same `--yes` command again, in the background; it goes on from where it stopped. Stop: leave it; nothing read is lost, and the next build goes on from there. The person chooses, never Claude.
 4. Exit 3 after the yes: it names a Python install command, so run it and try again (it names none, as on Linux: tell the owner the graph needs Python 3.11 to 3.13 first).
@@ -104,7 +105,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
 2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.2 --skill fewzhun-build-spoke --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.3 --skill fewzhun-build-spoke --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

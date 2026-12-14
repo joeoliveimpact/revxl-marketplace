@@ -34,7 +34,7 @@ description: >
 
 ## 1. Run the check
 
-`<fz> check` prints one line per area and exits 0 (all fine), 1 (something blocked) or 3 (needs setup). `no Fewzhun config found`: "The brain isn't set up here yet"; offer the fewzhun-setup skill and stop.
+`<fz> check` prints one line per area and exits 0 (all fine), 1 (something blocked) or 3 (needs setup). `no Fewzhun config found`: "The brain isn't set up here yet"; offer the fewzhun-setup skill and stop. Exit 3 whose only ⚠ is `index: not built yet` for spokes with no notes is a fresh setup working as expected: say the index fills in once notes arrive, and don't loop.
 
 ## 2. What each line means and the next fix
 
@@ -43,13 +43,13 @@ description: >
 | `config: <file> (local)` or `(server)` | The setup file was found and is valid. | none |
 | `config: ... 0.1.0 file, read-only` | An older server setup; it still works. | None now; the installer's team moves it on the next upgrade. |
 | `the config does not load: ...` | The setup file has a mistake; the message names the setting. | Claude reads the file with the Read tool and names the bad line and its fix in plain words. Claude may not save it (the guard denies it): the owner opens it in their own editor (Windows: File Explorer, right-click the file, Open with, Notepad; Mac: Finder, right-click, Open With, TextEdit), makes that one change, saves, and says done. Then check again. |
-| `Blocked by Fewzhun's guard: ...` (a refused tool call) | Claude tried something only a person or Fewzhun itself may do; the reason names it. | Do it the skills' way; never work around the guard. |
+| `Blocked by Fewzhun's guard: ...` (a refused tool call) | Claude tried something only a person or Fewzhun itself may do; the reason names it. | Do it the skills' way; never work around the guard or retry in another form. If it names `guard allow-once <sha>`: the fewzhun-use skill, Ground rules. |
 | `approvals: signed only (install ...; ... key(s): <fingerprint>)` | Approvals on this server are signed off the box. | none (the installer's team can compare the fingerprint) |
 | `approvals: not signed (normal for a local install)` | Approvals on this computer are answered in the chat, which is how a local install works. | none |
 | `approvals: not signed` on a server | The signer is not connected yet, so nothing on this server can be approved. | Tell the owner the installer's team still has to connect it; offer the failure report. |
 | `loop: FAILED ...` | The 15-minute job that applies approvals failed (the reason follows). | Explain the reason; a signer that can't be reached keeps the last good rule files. |
 | `search engine: missing` | Search isn't installed on this computer. | On a yes: `<fz> engine install` (about 520 MB on disk once, then offline). |
-| `index: not built yet for <spokes>` | Search has not read those spokes yet. Normal for a spoke with no notes. | On a yes: `<fz> engine reindex`. |
+| `index: not built yet for <spokes>` | Search has not read those spokes yet. Normal for a spoke with no notes. | On a yes: `<fz> engine reindex`, once. |
 | `vocabulary: does not load` | The word list used for tags is damaged. | Claude reads the message and shows the fix. |
 | `approvals: N notes waiting, M of them in K build(s)` | N notes wait for a person's yes; M of them sit on K build approval(s), one yes or no each. | Offer the fewzhun-approve skill. |
 | `... draft(s) without a valid id` | Some drafts can't be approved until they have an id. | Offer to fix their `id` line (lowercase letters, digits, hyphens). |
@@ -67,10 +67,11 @@ description: >
 | `Jev: declined` | The owner said no to Jev; that is kept. | none |
 | `lint: ...` after Jev | A Jev question is worded badly for this install (the message names it, for example a spoke called none or a note type with no description). | Explain the named reason; offer the fix it names (a spoke description: `<fz> spoke set <name> --description "..."`; a type: `jev.type_criteria` in the config). |
 | `Jev shadow log: N MB` | How much Jev has logged on this computer. It grows only while Jev is set up. | Report the size; nothing to fix. |
+| `failure reports: N saved on this computer and not sent`, then one `failure report: <date> <time>, skill <skill>, step <step>` line each, newest first | Failure reports that never reached Joe (no reporting key, or the relay was down). Over 10: the newest 10, and `<fz> check --details` lists all. | Tell the owner each one in plain words (when, which skill, which step). Nothing to fix; they stay on this computer. |
 
 ## 3. Search works for real (local)
 
-When the engine and index lines are fine, one real search proves it: `<fz> search "<a word from a note the client approved>"`. A hit = ✓. `Nothing in the brain matches that.` with approved notes present: run `<fz> engine reindex` once on a yes and try again; still nothing, report it.
+When the engine and index lines are fine, one real search proves it: `<fz> search "<a word from a note the client approved>"`. A hit = ✓. `Nothing in the brain matches that.` (exit 4) with approved notes present: run `<fz> engine reindex` once on a yes and try again; still nothing, report it.
 
 ## 4. On a server
 
@@ -89,7 +90,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
 2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.2 --skill fewzhun-check --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.3 --skill fewzhun-check --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

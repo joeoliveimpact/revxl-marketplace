@@ -129,6 +129,12 @@ export function openRequest(cfg, card, channel, { nonce = newNonce(), extra = {}
   const req = { nonce, channel, id: card.id, sha: card.sha, spoke: card.spoke, title: card.title ?? card.id, created: new Date().toISOString(), shadow: card.shadow || [],
     ...(cfg.mode === 'local' ? { workspace: cfg.workspace } : {}), ...extra };
   writeFileAtomic(requestFile(approvalPaths(cfg, opts), nonce), `${JSON.stringify(req)}\n`);
+  // 0.2.3 round 2 (premortem F2, EGM S-G1): a guard override keeps the nonces it was asked with; a grant counts only
+  // for the answer to one of them (useGuardGrant).
+  if (card.kind === 'guard_override') {
+    const f = path.join(approvalPaths(cfg, opts).owner, `${card.id}.json`);
+    try { const it = JSON.parse(fs.readFileSync(f, 'utf8')); if (it?.id === card.id) writeFileAtomic(f, `${JSON.stringify({ ...it, asked: [...(it.asked || []), { nonce, channel }] })}\n`); } catch { /* no such item */ }
+  }
   return req;
 }
 // The local workspace whose open request has this nonce, looked for in every workspace folder under this
@@ -429,19 +435,20 @@ export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) 
   });
 }
 
-// A build's local approval (the chat's question box): one approve row per note version on the item,
-// channel chat with the answered question's nonce, under the person who answered.
-export function recordBuild(cfg, item, approver, { nonce, receipt = {} } = {}, opts = {}) {
+// A build's local approval (the chat's question box, or a pane press: channel pane): one approve row per
+// note version on the item, with the answered request's nonce, under the person who answered.
+export function recordBuild(cfg, item, approver, { nonce, receipt = {}, channel = 'chat' } = {}, opts = {}) {
   const p = approvalPaths(cfg, opts);
   const at = new Date().toISOString();
   return withLock(p.log, () => {
-    for (const n of item.notes) appendRow(p.log, { v: 1, id: n.id, sha: n.sha, spoke: n.spoke, decision: 'approve', channel: 'chat', approver_id: approver.id, approver_name: approver.name, at, receipt: { ...receipt, build: item.id, nonce }, nonce });
+    for (const n of item.notes) appendRow(p.log, { v: 1, id: n.id, sha: n.sha, spoke: n.spoke, decision: 'approve', channel, approver_id: approver.id, approver_name: approver.name, at, receipt: { ...receipt, build: item.id, nonce }, nonce });
     return item.notes.length;
   });
 }
 
 // ---------- owner items: setting changes, vouched lists and builds, approved like a note ----------
-const OWNER_ID_RX = /^(cfg|vouch|build)-[0-9a-f]{12}$/;
+const OWNER_ID_RX = /^(cfg|vouch|build|guard)-[0-9a-f]{12}$/;
+const OWNER_PREFIX = { vouch: 'vouch', build: 'build', guard_override: 'guard' };
 // The manifest sha a build binds: every note id and version on it, one "<id> <sha>" line each.
 export const buildManifestSha = (notes) => sha256(notes.map((n) => `${n.id} ${n.sha}\n`).join(''));
 const J = (v) => JSON.stringify(v === undefined ? null : v);
@@ -450,6 +457,10 @@ export function ownerItemText(it) {
   if (it.kind === 'config_change') {
     return [`Fewzhun owner setting change ${it.id}`, `install: ${it.install}`, `setting: ${it.key}`, `new value: ${J(it.value)}`, `old value: ${J(it.before)}`,
       `config file before the change: sha256 ${it.base_sha}`, ''].join('\n');
+  }
+  if (it.kind === 'guard_override') {
+    return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${it.install}`, ...(it.danger ? [`what it would do: ${it.danger}`] : []), `tool: ${it.tool}`, `folder: ${showText(it.cwd)}`, `call: ${showText(it.command)}`,
+      `call sha256: ${it.command_sha}`, `why the guard blocked it: ${it.reason}`, `Approving lets exactly this call run once, within ${GRANT_MS / 60000} minutes of the approval.`, ''].join('\n');
   }
   if (it.kind === 'build') {
     return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
@@ -465,7 +476,7 @@ export const installName = (cfg) => cfg.approvals?.signing?.install || (cfg.mode
 // [{ id, sha, spoke }] } or { kind: 'build', spoke, plan, notes: [{ id, sha, spoke }], sample: [{ id, text }] }
 // -> the stored item with id, install, created, text and sha.
 export function openOwnerItem(cfg, item, opts = {}) {
-  const it = { ...item, id: `${['vouch', 'build'].includes(item.kind) ? item.kind : 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
+  const it = { ...item, id: `${OWNER_PREFIX[item.kind] || 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
   writeFileAtomic(path.join(approvalPaths(cfg, opts).owner, `${it.id}.json`), `${JSON.stringify(it)}\n`);
   const text = ownerItemText(it);
   return { ...it, text, sha: noteSha(text) };
@@ -480,10 +491,57 @@ export function ownerItems(cfg, opts = {}) {
   const closed = new Set(readRows(p.closed).map((r) => r.id));
   let names = [];
   try { names = fs.readdirSync(p.owner).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
-  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
+  // A guard override nobody answered within a day is stale (premortem F14): it is no longer listed or asked.
+  const stale = (it) => it.kind === 'guard_override' && !(Date.now() - Date.parse(it.created) < 864e5);
+  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id) && !stale(it)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
 }
 export const closeOwnerItem = (cfg, row, opts = {}) => withLock(approvalPaths(cfg, opts).closed, () => appendRow(approvalPaths(cfg, opts).closed, { ...row, at: new Date().toISOString() }));
 export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).closed);
+
+// ---------- the guard's "allow once" (0.2.3, owner item kind guard_override) ----------
+// A call the guard blocked: { tool, cwd, command } where command is a shell call's text or another tool's input as
+// JSON. Its sha256 binds the owner's approval to exactly that call in that folder. The guard writes each blocked call
+// to approvals/guard/<sha>.json (Claude cannot write there); `fewzhun guard allow-once <sha>` opens the item from it.
+export const GRANT_MS = 10 * 60 * 1000;
+export const guardCall = (tool, cwd, input) => ({ tool: String(tool), cwd: String(cwd), command: ['Bash', 'PowerShell'].includes(tool) && typeof input?.command === 'string' ? input.command : JSON.stringify(input ?? {}) });
+export const guardSha = (c) => sha256(JSON.stringify([c.tool, c.cwd, c.command]));
+export const guardDir = (cfg, opts = {}) => path.join(approvalPaths(cfg, opts).dir, 'guard');
+// Text as one JSON string with every character outside printable ASCII escaped, so a hidden or right-to-left
+// character cannot make the shown call read differently from the one that runs.
+export const showText = (s) => JSON.stringify(String(s)).replace(/[^\x20-\x7e]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+// True (and the grant is used up) when a guard_override item for exactly this call was approved by a person's own
+// answer (question box or pane: a closed row with that channel) within GRANT_MS and not used yet. The item's text must
+// still render to the approved version. The use is recorded in owner/closed.jsonl, the item's approval history.
+export function useGuardGrant(cfg, call, opts = {}) {
+  if (signingRequired(cfg)) return false; // chat and pane are off there; a signed grant needs the signer to know the kind
+  const p = approvalPaths(cfg, opts);
+  const sha = guardSha(call);
+  const now = opts.now ?? Date.now();
+  return withLock(p.closed, () => {
+    const rows = readRows(p.closed);
+    let names = [];
+    try { names = fs.readdirSync(p.owner).filter((f) => /^guard-[0-9a-f]{12}\.json$/.test(f)); } catch { return false; }
+    for (const f of names) {
+      const it = readOwnerItem(cfg, f.slice(0, -5), opts);
+      if (it?.kind !== 'guard_override' || it.command_sha !== sha || guardSha(it) !== sha) continue;
+      // 0.2.3 round 2 (premortem F2, EGM S-G1): exactly one decision on the item, the person's approve through chat or the
+      // pane, an approver listed now, the answer to a request this item was asked with (its nonce and channel), with the
+      // receipt that channel writes (the question box's tool call, the pane key's fingerprint).
+      const decided = rows.filter((r) => r.id === it.id && r.decision);
+      const ok = decided.length === 1 ? decided[0] : null;
+      const fair = ok && ok.decision === 'approve' && ['chat', 'pane'].includes(ok.channel) && ok.sha === noteSha(ownerItemText(it))
+        && NONCE_RX.test(String(ok.nonce ?? '')) && (it.asked || []).some((a) => a.nonce === ok.nonce && a.channel === ok.channel)
+        && checkApprover(cfg, ok.channel, ok.approver_id).ok
+        && (ok.channel === 'chat' ? typeof ok.receipt?.tool_use_id === 'string' && ok.receipt.tool_use_id !== '' : /^[0-9a-f]{16}$/.test(String(ok.receipt?.key_fp ?? '')));
+      if (!fair) continue;
+      const age = now - Date.parse(ok.at);
+      if (!(age >= 0 && age <= GRANT_MS) || rows.some((r) => r.id === it.id && r.used)) continue;
+      appendRow(p.closed, { id: it.id, used: true, command_sha: sha, at: new Date(now).toISOString() });
+      return true;
+    }
+    return false;
+  });
+}
 // Takes a note out of the open build it is on, so it can be decided alone: the build is stored again
 // without it (a new version, so an answer to the old build question records nothing; emptied, it is
 // closed) and the note waits to be asked one by one. Not on a signed install, where the signer decides a

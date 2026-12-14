@@ -24,6 +24,7 @@ try:
 except ImportError:          # Windows dev box (selftest only)
     pwd = None
 
+EFFORTS = ("low", "medium", "high", "xhigh", "max")   # claude --effort; same list as core/claude.mjs EFFORTS
 
 class GuardRefused(RuntimeError):
     """The guard said no. Nothing was started."""
@@ -84,6 +85,8 @@ def preflight(cfg):
             raise ValueError("retries")
         if not isinstance(c["model"], str) or not c["model"].strip():
             raise ValueError("model")
+        if c.get("effort") is not None and c["effort"] not in EFFORTS:
+            raise ValueError("effort")
         _home(cfg)
         _user_kwargs(cfg)
     except GuardRefused:
@@ -160,9 +163,11 @@ def wait_ready(cfg, job):
 
 def build_cmd(cfg, system_prompt):
     """The no-tools command. Input goes on stdin. Never --dangerously-skip-permissions."""
+    effort = cfg["claude"].get("effort")
     return _bin(cfg) + [
         "-p", "--model", str(cfg["claude"]["model"]),
-        "--tools", "",                                                  # no built-in tools
+        *(["--effort", effort] if effort in EFFORTS else []),           # optional; unset = the model's default
+        "--tools", "",                                                 # no built-in tools
         "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',     # no MCP servers
         "--setting-sources", "",                                        # no user/project/local settings
         "--disable-slash-commands",                                     # no skills
@@ -368,6 +373,17 @@ SHIM_SYSTEM = ("You are a JSON extraction function. You have no tools. The user 
 SHIM_HELP = "Usage: claude [options] [prompt]\n  -p, --print   print response and exit\n"
 
 
+def for_graph(cfg):
+    """graphify's calls run on graph.model / graph.effort (owner settings), default Sonnet at high effort, the same
+    as a local build (core/config.mjs stepModel; Joe 12.13.26: "sonnet high everywhere"). A graph.model set without
+    an effort runs at that model's own default. A local build writes claude.model itself."""
+    g = cfg.get("graph") or {}
+    model = g.get("model") or "sonnet"
+    cfg["claude"]["model"] = model
+    cfg["claude"]["effort"] = g.get("effort") or (None if g.get("model") else "high")
+    return cfg
+
+
 def shim(args):
     """graphify's claude-cli backend runs `claude -p --output-format json ...` from PATH. graph_job puts this
     first on PATH. Its arguments are ignored (whitelist: our fixed no-tools command), the guard runs before
@@ -382,7 +398,7 @@ def shim(args):
     text = sys.stdin.read()
     calls = os.environ.get("FEWZHUN_BOX_CALLS")
     try:
-        cfg = boxlib.load_config()
+        cfg = for_graph(boxlib.load_config())
         why = preflight(cfg)
         if why:
             raise GuardRefused("login guard: " + "; ".join(why), permanent=False)

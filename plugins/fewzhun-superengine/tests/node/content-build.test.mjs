@@ -176,16 +176,17 @@ test('import into a content spoke (v1 notes): id = the topic slug (old id in ali
   } finally { s.done(); }
 });
 
-test('tag candidates: a word seen in 2 or more notes is staged as a term card; one note is not enough; it joins the vocabulary only with --apply', () => {
+test('tag candidates: a word seen in 3 or more notes (MIN_FILES, like every term) is staged as a term card; two notes are not enough; it joins the vocabulary only with --apply', () => {
   const s = approvalsInstall({}, content());
   try {
     const n = (id, c) => `---\nid: ${id}\nstatus: active\ntags: []\ntag_candidates: [${c}]\n---\nBody.\n`;
-    s.put('cs/one.md', n('one', 'thumbnail_test, rare_word'));
-    s.put('cs/two.md', n('two', 'Thumbnail_Test'));
+    s.put('cs/one.md', n('one', 'thumbnail_test, rare_word, pair_word'));
+    s.put('cs/two.md', n('two', 'Thumbnail_Test, pair_word'));
+    s.put('cs/five.md', n('five', 'thumbnail_test'));
     s.put('cs/three.md', n('three', 'hook'));
     s.put('cs/four.md', n('four', 'hook'));
     const r = stageCandidates(s.cfg, 'cs', { vocabulary: TERMS, ...s.opts });
-    assert.deepEqual(r.staged.map((t) => [t.id, t.term, t.files.length]), [['thumbnail_test', 'thumbnail test', 2]], 'known terms and single-note words are not staged');
+    assert.deepEqual(r.staged.map((t) => [t.id, t.term, t.files.length]), [['thumbnail_test', 'thumbnail test', 3]], 'known terms and words in fewer than 3 notes are not staged');
     const file = path.join(s.ws, 'terms.json');
     assert.deepEqual(saveTerms(s.cfg, 'cs', { vocabulary: { terms: TERMS }, file, ...s.opts }).added.map((t) => t.id), ['thumbnail_test']);
     assert.equal(fs.existsSync(file), false, 'nothing written without apply');

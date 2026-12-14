@@ -24,7 +24,7 @@ An output can hold only some rules: `where` matches tags and frontmatter fields,
 
 `"tags": ["a", "b"]` needs every listed term id on the note; any other key needs the field's value (or one of its list values) to equal the given value, or one of a given list. It is protected like any generated file.
 
-An agent's existing hand-kept rules files (its CLAUDE.md, a RULES.md, a hand-kept JSON rule registry) are import sources (the fewzhun-import skill), never generator targets: point every output at a new file. The generator refuses a file it did not make. Switching an agent over to the generated files is a separate step, done only on the owner's yes.
+An agent's existing hand-kept rules files (a RULES.md, a hand-kept JSON rule registry) are import sources (the fewzhun-import skill), never generator targets: point every output at a new file. Its CLAUDE.md is workspace plumbing: the import leaves it out by rule, and the owner can take it in with `--in`. The generator refuses a file it did not make. Switching an agent over to the generated files is a separate step, done only on the owner's yes.
 
 **The precedence pointer.** Paste this one line, with the client's rule file path filled in, at the top of each place an agent takes its rules from: a RULES.md it reads, the header of its CLAUDE.md, and a bridge bot's guard (its system prompt, or the check it runs before acting on a rule):
 
@@ -60,7 +60,7 @@ The rest of this file is for a bot that calls a server install over HTTP.
 |---|---|---|
 | `GET /health` | none, no token | `{"ok":true}` |
 | `GET /me` | none | `{"reader": ..., "spokes": [...], "view": true or false}`: what this token may read |
-| `GET /search` | `q` (required, at most 500 characters, may not start with `-`), `spokes` (optional, comma list; default every spoke the token may read), `limit` (1 to 20, default 6), `tags` (optional, comma list of term ids; only notes tagged with every one) | `{"q", "spokes", "results": [...], "ms"}`, plus `"failed": {spoke: reason}` when part of the brain didn't answer |
+| `GET /search` | `q` (required, at most 500 characters, may not start with `-`; it may repeat for rephrasings: send at most 3, the question first; a 4th and 5th are ignored, more than 5 is refused), `spokes` (optional, comma list; default every spoke the token may read), `limit` (1 to 20, default 6), `tags` (optional, comma list of term ids; only notes tagged with every one) | `{"q", "spokes", "results": [...], "ms"}`, plus `"failed": {spoke: reason}` when part of the brain didn't answer |
 | `GET /read` | `spoke`, `path` (exactly as a search result gave them) | `{"spoke", "path", "title", "date", "status", "text"}`: the whole note |
 
 Each search result has `spoke`, `path`, `title`, `date`, `status`, `score`, `weight` and `snippet`. A curated spoke returns only approved (active) notes; a log spoke returns every note except drafts, conflicts and replaced notes. Replaced notes, drafts and the `AGENTS.md` / `README.md` instruction files never come back.

@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkConfig } from '../../core/config.mjs';
-import { createSearch, allowedSpokes, citeLines, tokens, DEFAULT_FLOOR } from '../../core/search.mjs';
+import { createSearch, allowedSpokes, citeLines, tokens, DEFAULT_FLOOR, SPOKES_AT_ONCE, settleAll } from '../../core/search.mjs';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const TODAY = '2026-12-01';
@@ -186,14 +186,14 @@ test('a full engine window eaten by hidden notes is asked again 4x wider; bad qu
   } finally { w.done(); }
 });
 
-test('relevance floor: a hit whose meaning score is below search.floor is dropped (default 0.82; null = none); keyword-only hits stay; several queries go to the engine together', async () => {
+test('relevance floor: a hit whose meaning score is below search.floor is dropped (default 0.85; null = none); keyword-only hits stay; each query is its own engine call', async () => {
   const w = workspace({ tips: { folders: ['70-Tips'] } });
   try {
     for (const n of ['near', 'far', 'words']) w.put(`70-Tips/${n}.md`, { id: n, title: n, status: 'active' }, `${n} brake pads squeal when stopping`);
     const hits = [{ path: '70-Tips/near.md', score: 1, scores: { semantic: 0.9 } }, { path: '70-Tips/far.md', score: 0.9, scores: { semantic: 0.7 } }, { path: '70-Tips/words.md', score: 0.8, scores: { semantic: null, bm25: 0.9 } }];
     const calls = [];
     const engine = (spoke, q, o) => { calls.push(q); return hits.slice(0, o.limit); };
-    assert.equal(DEFAULT_FLOOR, 0.82);
+    assert.equal(DEFAULT_FLOOR, 0.85);
     let r = await createSearch(w.cfg, { engine, today: TODAY }).search('brake noise');
     assert.deepEqual(paths(r), ['70-Tips/near.md', '70-Tips/words.md']);
     r = await createSearch({ ...w.cfg, search: { floor: 0.95 } }, { engine, today: TODAY }).search('brake noise');
@@ -204,7 +204,7 @@ test('relevance floor: a hit whose meaning score is below search.floor is droppe
     assert.deepEqual([r.ok, r.hits.length, r.text], [true, 0, 'Nothing in the brain matches that.']);
     calls.length = 0;
     r = await createSearch(w.cfg, { engine, today: TODAY }).search(['brake noise', 'squeal when stopping', 'brake noise']);
-    assert.deepEqual(calls, [['brake noise', 'squeal when stopping']], 'one engine call with every distinct query');
+    assert.deepEqual(calls, ['brake noise', 'squeal when stopping'], 'one engine call per distinct query');
     assert.ok(r.hits[0].lines[0].text.includes('squeal'), 'cited lines use every query\'s words');
     assert.equal((await createSearch(w.cfg, { engine }).search(['ok', '-x'])).code, 'bad_query');
     assert.equal((await createSearch(w.cfg, { engine }).search(['a1', 'a2', 'a3', 'a4', 'a5', 'a6'])).code, 'bad_query');
@@ -290,3 +290,63 @@ test('real engine: install, mirror outside the workspace, reindex, hybrid search
       if (!process.env.FEWZHUN_REAL_ENGINE_DATA) fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
+
+test('rephrasings: each is asked on its own and merged per note (best meaning score, best engine score); order does not change the answer, also on a wider retry', async () => {
+  const w = workspace({ tips: { folders: ['70-Tips'], policy: 'log' } });
+  try {
+    for (const n of ['pads', 'rotor', 'cable']) w.put(`70-Tips/${n}.md`, { id: n, title: n, status: 'active' }, `${n} brake squeal when stopping`);
+    // The meaning score of each note depends on which rephrasing found it; the engine's own RRF kept only the last one.
+    const per = { 'brake noise': [['pads', 0.9, 0.95], ['rotor', 0.7, 0.4]], 'squeal when stopping': [['rotor', 0.88, 0.5], ['cable', 0.6, 0.3]], 'pads wear': [['cable', 0.85, 0.2]] };
+    const calls = [];
+    const engine = (spoke, q, o) => { calls.push([q, o.limit]); return (per[q] || []).map(([n, sem, score]) => ({ path: `70-Tips/${n}.md`, score, scores: { semantic: sem } })).slice(0, o.limit); };
+    const s = createSearch(w.cfg, { engine, today: TODAY });
+    const a = await s.search(['brake noise', 'squeal when stopping', 'pads wear']);
+    const b = await s.search(['pads wear', 'squeal when stopping', 'brake noise']);
+    assert.deepEqual(paths(a), ['70-Tips/pads.md', '70-Tips/rotor.md', '70-Tips/cable.md']);
+    assert.deepEqual(paths(b), paths(a));
+    assert.deepEqual(a.hits.map((h) => h.score), b.hits.map((h) => h.score));
+    // A full window that the filters eat: every rephrasing is asked again, 4x wider, and merged the same way.
+    const many = Array.from({ length: 30 }, (_, i) => `70-Tips/x${String(i).padStart(2, '0')}.md`);
+    for (const p of many) w.put(p, { status: 'draft' }, 'brake squeal');
+    const full = (spoke, q, o) => { calls.push([q, o.limit]); return [...many.map((p) => ({ path: p, score: 1, scores: { semantic: 0.99 } })), ...(per[q] || []).map(([n, sem, score]) => ({ path: `70-Tips/${n}.md`, score, scores: { semantic: sem } }))].slice(0, o.limit); };
+    calls.length = 0;
+    const c = await createSearch(w.cfg, { engine: full, today: TODAY }).search(['squeal when stopping', 'brake noise'], { limit: 2 });
+    const d = await createSearch(w.cfg, { engine: full, today: TODAY }).search(['brake noise', 'squeal when stopping'], { limit: 2 });
+    assert.deepEqual(calls.slice(0, 4), [['squeal when stopping', 24], ['brake noise', 24], ['squeal when stopping', 96], ['brake noise', 96]]);
+    assert.deepEqual(paths(c), paths(d));
+    assert.equal((await s.search(['a1', 'a2', 'a3', 'a4'])).code, 'bad_query', 'at most 3 queries');
+  } finally { w.done(); }
+});
+
+test('a word in no note finds nothing, keyword-only and fuzzy title hits included (FEWZHUN-102)', async () => {
+  const w = workspace({ tips: { folders: ['70-Tips'], policy: 'log' } });
+  try {
+    w.put('70-Tips/pads.md', { id: 'pads', title: 'Brake pads', status: 'active' }, 'Brake pads squeal when worn.');
+    const engine = () => [{ path: '70-Tips/pads.md', score: 0.33, scores: { semantic: null, fuzzy: 0.4 } }];
+    const r = await createSearch(w.cfg, { engine, today: TODAY }).search('zzqxv7plorb');
+    assert.deepEqual([r.ok, r.hits.length], [true, 0]);
+    assert.equal((await createSearch(w.cfg, { engine, today: TODAY }).search('brake')).hits.length, 1, 'a keyword hit that shares a word stays');
+  } finally { w.done(); }
+});
+
+test('a question of numbers only (an order number, a price) keeps a keyword hit holding that number as a whole word (EGM S-S5)', async () => {
+  const w = workspace({ tips: { folders: ['70-Tips'], policy: 'log' } });
+  try {
+    w.put('70-Tips/order.md', { id: 'order', title: 'Order 20431', status: 'active' }, 'Order 20431 shipped late.');
+    w.put('70-Tips/other.md', { id: 'other', title: 'Order 204310', status: 'active' }, 'A different order, 204310.');
+    const engine = () => [{ path: '70-Tips/order.md', score: 0.5, scores: { semantic: null } }, { path: '70-Tips/other.md', score: 0.4, scores: { semantic: null } }];
+    const r = await createSearch(w.cfg, { engine, today: TODAY }).search('20431');
+    assert.deepEqual(r.hits.map((h) => h.id), ['order'], 'the whole number only, never a longer one');
+    assert.equal((await createSearch(w.cfg, { engine, today: TODAY }).search('99999')).hits.length, 0, 'a number in no note finds nothing');
+    const sem = () => [{ path: '70-Tips/order.md', score: 0.5, scores: { semantic: 0.5 } }];
+    assert.equal((await createSearch(w.cfg, { engine: sem, today: TODAY }).search('20431')).hits.length, 0, 'a meaning-score hit still needs the floor rules');
+  } finally { w.done(); }
+});
+
+test('a local search asks at most SPOKES_AT_ONCE spokes at a time, results in order, a failure kept as rejected (premortem F12)', async () => {
+  assert.equal(SPOKES_AT_ONCE, 2);
+  let now = 0; let most = 0;
+  const r = await settleAll([1, 2, 3, 4, 5], async (x) => { now++; most = Math.max(most, now); await new Promise((ok) => setTimeout(ok, 20 - x * 3)); now--; if (x === 3) throw new Error('down'); return x * 10; }, SPOKES_AT_ONCE);
+  assert.equal(most, 2);
+  assert.deepEqual(r.map((x) => (x.status === 'fulfilled' ? x.value : x.reason.message)), [10, 20, 'down', 40, 50]);
+});

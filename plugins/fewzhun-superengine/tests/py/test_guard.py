@@ -43,6 +43,29 @@ print(json.dumps({"type":"result", "result":"env only", "is_error":False}))
         self.assertNotIn(self.token, status)
         self.assertNotIn(str(self.token_path), status)
 
+    def test_graph_model_and_effort_replace_claude_for_graphify_calls(self):
+        # 0.2.3 A2.f: a server's graph.model / graph.effort (owner settings), when set, run graphify's calls
+        self.cfg["graph"].update(model="sonnet", effort="high")
+        cmd = claude_guard.build_cmd(claude_guard.for_graph(self.cfg), "SYS")
+        self.assertEqual(cmd[1:6], ["-p", "--model", "sonnet", "--effort", "high"])
+        # unset: Sonnet at high effort, the same default as a local build (Joe 12.13.26), not the harvest's model
+        cfg = copy.deepcopy(boxlib.DEFAULTS)
+        cfg["claude"].update(bin=sys.executable)
+        cmd = claude_guard.build_cmd(claude_guard.for_graph(cfg), "SYS")
+        self.assertEqual(cmd[1:6], ["-p", "--model", "sonnet", "--effort", "high"])
+        self.assertEqual(cfg["claude"]["model"], "sonnet")
+        # a model set without an effort runs at that model's own default (no effort flag)
+        cfg = copy.deepcopy(boxlib.DEFAULTS)
+        cfg["claude"].update(bin=sys.executable, effort="low")
+        cfg["graph"]["model"] = "haiku"
+        cmd = claude_guard.build_cmd(claude_guard.for_graph(cfg), "SYS")
+        self.assertEqual(cmd[1:4], ["-p", "--model", "haiku"])
+        self.assertNotIn("--effort", cmd)
+        # a bad graph.effort is refused before any run
+        self.cfg["graph"]["effort"] = "extreme"
+        with self.assertRaises(claude_guard.GuardRefused):
+            claude_guard.preflight(claude_guard.for_graph(self.cfg))
+
     def test_permanent_refusals_do_not_retry(self):
         cases = [
             {"token_file": str(self.root / "missing")},

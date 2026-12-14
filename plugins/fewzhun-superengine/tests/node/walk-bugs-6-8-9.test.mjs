@@ -26,9 +26,10 @@ function brain() {
   const cfg = checkConfig({ spokes: { 'detailing-tips': { folders: ['detailing-tips'], policy: 'curated' } } }, { mode: 'local', workspace: ws });
   return { cfg, done: () => fs.rmSync(ws, { recursive: true, force: true }) };
 }
-// The real engine's answer to "what should I do before polishing" over the two notes (12.04.26).
-const SUN = { path: 'detailing-tips/never-wash-in-direct-sun.md', score: 0.995, scores: { semantic: 0.8281, bm25: 0.000002, fuzzy_title: 1e-9 } };
-const WHEELS = { path: 'detailing-tips/rinse-wheels-first.md', score: 0.848, scores: { semantic: 0.8547, bm25: 0.000001, fuzzy_title: null } };
+// The real engine's answer to "what should I do before polishing" over the two notes (12.04.26), meaning scores
+// shifted +0.03 in 0.2.3 so they sit above the 0.85 floor as they sat above 0.82 (these tests are about the stem rule).
+const SUN = { path: 'detailing-tips/never-wash-in-direct-sun.md', score: 0.995, scores: { semantic: 0.8581, bm25: 0.000002, fuzzy_title: 1e-9 } };
+const WHEELS = { path: 'detailing-tips/rinse-wheels-first.md', score: 0.848, scores: { semantic: 0.8847, bm25: 0.000001, fuzzy_title: null } };
 const engine = () => [SUN, WHEELS];
 
 test('bug 6: "what should I do before polishing" over the sun and wheels notes finds no match', async () => {

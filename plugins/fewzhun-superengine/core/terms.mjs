@@ -81,12 +81,20 @@ export function canonicalTags(values, terms) {
 }
 
 // Auto-tag on approve: the note's existing tags (canonicalized; unknown ones are not term ids and are
-// left out) plus every term found as a whole token in its title and body. note = parseNote(...).
-export function tagsFor(note, terms) {
+// left out) plus the terms found as a whole token in its title and body, most often found first, until
+// the note has MAX_TAGS (0.2.3 A2.b: a starting value, re-measured on the 99-note set). Existing tags are
+// never dropped, so a note a person tagged past the cap keeps its tags and gets no new ones. note = parseNote(...).
+export const MAX_TAGS = 8;
+const countIn = (low, t) => wordsOf(t).reduce((n, w) => n + [...low.matchAll(new RegExp(`(?:^|[^\\p{L}\\p{N}_-])${esc(w)}(?=$|[^\\p{L}\\p{N}_-])`, 'gu'))].length, 0);
+export function tagsFor(note, terms, max = MAX_TAGS) {
   const fm = note.fm || {};
   const have = Array.isArray(fm.tags) ? fm.tags : String(fm.tags ?? '').split(',');
   const { tags } = canonicalTags(have, terms);
-  for (const id of termsIn(`${fm.title ?? ''}\n${note.body ?? ''}`, terms)) if (!tags.includes(id)) tags.push(id);
+  const text = `${fm.title ?? ''}\n${note.body ?? ''}`;
+  const low = text.toLowerCase();
+  const byId = new Map(terms.map((t) => [t.id, t]));
+  const found = termsIn(text, terms).filter((id) => !tags.includes(id)).map((id, i) => ({ id, i, n: countIn(low, byId.get(id)) }));
+  for (const f of found.sort((a, b) => b.n - a.n || a.i - b.i)) { if (tags.length >= max) break; tags.push(f.id); }
   return tags;
 }
 

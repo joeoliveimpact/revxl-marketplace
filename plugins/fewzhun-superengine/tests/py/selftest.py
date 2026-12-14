@@ -50,7 +50,7 @@ json.dump(sys.argv[1:], open(os.path.join(here, "argv.json"), "w"))
 mode = open(os.path.join(here, "mode")).read().strip()
 stdin = sys.stdin.read()
 refs = re.findall(r"^=== (\S+)", stdin, re.M)
-init = {"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "model": "claude-haiku-4-5",
+init = {"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "model": "claude-%s-5-5" % (sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else "haiku"),
         "apiKeySource": "none"}
 if mode == "tools": init["tools"] = ["Bash"]
 if mode == "opus": init["model"] = "claude-opus-5-5"
@@ -70,7 +70,7 @@ if mode == "graph":
     text = json.dumps({"nodes": [{"id": m.group(1) if m else "x", "label": "n"}], "edges": []})
 print(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}))
 print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": text,
-                  "total_cost_usd": 0.001, "modelUsage": {"claude-haiku-4-5": {}}}))
+                  "total_cost_usd": 0.001, "modelUsage": {init["model"]: {}}}))
 ''')
 FAKE_GRAPHIFY = os.path.join(T, "fake_graphify.py")
 w(FAKE_GRAPHIFY, r'''import glob, hashlib, json, os, shutil, subprocess, sys
@@ -227,6 +227,8 @@ ok(rc == 0 and "--json-schema" not in out, "shim: --help hides --json-schema (st
 mode("graph")
 rc, out = shim(["-p", "--output-format", "json"], "NOTE-TITLE: n1")
 ok(rc == 0 and json.loads(json.loads(out)["result"])["nodes"][0]["id"] == "n1", "shim: returns the result envelope")
+asked = json.load(open(os.path.join(T, "argv.json")))
+ok(asked[asked.index("--model") + 1] == "sonnet" and asked[asked.index("--effort") + 1] == "high", "shim: an unset graph.model asks for Sonnet at high effort")
 login(expires_in_s=900)
 rc, out = shim(["-p", "--output-format", "json"])
 ok(rc == 1 and json.loads(out)["is_error"] and "login guard" in json.loads(out)["result"],

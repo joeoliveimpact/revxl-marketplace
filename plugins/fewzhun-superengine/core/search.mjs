@@ -4,12 +4,12 @@
 // Every hit is re-read from the vault and re-checked here, so a stale index never shows a note
 // that has since become hidden. AGENTS.md / README.md are never notes; curated spokes never return
 // a draft, a superseded note or a note with no status. Spokes merge by reciprocal rank (k=60),
-// never by raw score. Several queries (a question and its rephrasings) go to the engine together,
-// which merges them by reciprocal rank too. Relevance floor: a hit with a meaning score (the engine's
+// never by raw score. Several queries (a question and its rephrasings) are each asked on their own and
+// merged per note (best meaning score, best engine score). Relevance floor: a hit with a meaning score (the engine's
 // semantic cosine) is kept only when it shares a word stem with the question(s) and is at or above
-// cfg.search.floor or shares two of the question's words, so an unrelated question finds nothing
-// (the local model scores unrelated notes up to 0.855); a hit
-// with no meaning score (keyword or title only) is kept, and floor null turns both checks off. A rule
+// cfg.search.floor or shares two of the question's words, so an unrelated question finds nothing; a hit
+// with no meaning score (keyword or title only) needs the shared stem too, or, for a question of numbers
+// only, one of its numbers as a whole word of the note; floor null turns every check off. A rule
 // version the owner retired (a Reject of its text in force, listed by the rules run in
 // <work>/status/retired.json) is not in force, so a curated
 // spoke hides it like a draft. tags (canonical term ids): only notes whose frontmatter tags hold every
@@ -19,16 +19,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { inFolders, isPrivatePath, isVisible, normalize, notANote, noteDate, parseNote, recency, stripPrivate } from './notes.mjs';
-import { engineSearch, workDir } from './engine.mjs';
+import { inFolders, isPrivateNote, isPrivatePath, isVisible, normalize, notANote, noteDate, parseNote, recency, stripPrivate } from './notes.mjs';
+import { engineSearch, engineSession, readOutList, workDir } from './engine.mjs';
 import { TERM_ID_RX } from './terms.mjs';
 import { graphFile, readGraph, walk } from './walk.mjs';
+import { decisionIndex } from './approvals.mjs';
 
 export const MAX_LIMIT = 20;
 export const MAX_QUERY = 500;
-export const MAX_QUERIES = 5;
-// Calibrated 12.01.26 on the pinned engine's local model (references/shared-format.md "Search floor").
-export const DEFAULT_FLOOR = 0.82;
+export const MAX_QUERIES = 3; // the question + 2 rephrasings: each is its own engine call
+// Re-calibrated 12.12.26 for per-rephrasing scoring on tests/fixtures/floor-set.json (references/shared-format.md "Search floor").
+export const DEFAULT_FLOOR = 0.85;
 const MAX_WINDOW = 4096;
 const RRF_K = 60;
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0); // code-unit order: the same on every OS and locale
@@ -52,6 +53,24 @@ export const sameStem = (a, b) => {
   const [s, l] = a.length <= b.length ? [a, b] : [b, a];
   return s.length >= 4 ? l.startsWith(s.slice(0, 4)) : s.length === 3 ? l.startsWith(s) : s === l;
 };
+// The numbers of a text as whole words ("499", "20431"; "4.99" is "4" and "99").
+export const numberWords = (s) => new Set(String(s || '').split(/[^\p{L}\p{N}]+/u).filter((t) => /^\d+$/.test(t)));
+// How many spokes one local search asks at once: each spoke's engine process loads the embedding model, so
+// all at once on a busy PC is slower than two at a time (premortem F12: 4 spokes ~2.8 s vs 1.5 s for one).
+// The server's warm workers are asked all at once.
+export const SPOKES_AT_ONCE = 2;
+// Like Promise.allSettled(items.map(fn)), at most n at a time, results in the items' order.
+export async function settleAll(items, fn, n) {
+  const out = new Array(items.length); let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      try { out[i] = { status: 'fulfilled', value: await fn(items[i]) }; } catch (e) { out[i] = { status: 'rejected', reason: e }; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, n), items.length) }, worker));
+  return out;
+}
 export function sharesStem(queryTokens, text) {
   const nt = tokens(text);
   return queryTokens.some((a) => nt.some((b) => sameStem(a, b)));
@@ -99,18 +118,23 @@ function safeRel(rel) {
 // engine(spoke, query, { limit, mode }) -> hits [{ path, score, ... }] (or a promise of them).
 // Default: the pinned engine's CLI over the spoke's mirror. The server passes its long-lived workers.
 export function createSearch(cfg, { engine, today, env } = {}) {
-  const ask = engine || ((spoke, q, o) => engineSearch(cfg, spoke, q, { ...o, env }));
+  const ask = engine || ((spoke, q, o) => engineSearch(cfg, spoke, q, { ...o, env })); // engine: the server's workers, or a test's fake
   const day = () => today || new Date().toISOString().slice(0, 10);
   const floor = cfg.search?.floor === undefined ? DEFAULT_FLOOR : cfg.search.floor; // null = no floor
   // A hit with a meaning score must share a word stem with the question(s) (bug 6) and either reach the
   // floor or share two of the question's words: the meaning score is one cosine for the whole question,
   // so a question about several things pulls every note below the floor, keyword matches included.
   // ponytail: two words is a count, not a measure; one topic word of a many-topic question still needs
-  // the floor. Upgrade: a floor per rephrasing, once the engine keeps each query's own best cosine.
-  const relevant = (h, n, qt) => {
-    if (floor === null || typeof h.scores?.semantic !== 'number') return true;
-    const words = tokens([n.title, parseNote(n.text).body, ...tagsOf(n.fm), ...[].concat(n.fm.aliases ?? [])].join(' '));
+  // the floor (the meaning score is each rephrasing's own best, merged below).
+  // Every hit must share a word stem, keyword-only hits too: the engine's fuzzy title match can return a
+  // note for a word in no note (FEWZHUN-102, "zzqxv7plorb"). tokens() drops numbers, so a keyword-only hit
+  // also counts when one of the question's numbers (qd: "20431", "499") is a whole word of the note.
+  const relevant = (h, n, qt, qd = []) => {
+    if (floor === null) return true;
+    const all = [n.title, parseNote(n.text).body, ...tagsOf(n.fm), ...[].concat(n.fm.aliases ?? [])].join(' ');
+    const words = tokens(all);
     const shared = qt.filter((a) => words.some((b) => sameStem(a, b))).length;
+    if (typeof h.scores?.semantic !== 'number') return shared > 0 || (qd.length > 0 && qd.some((d) => numberWords(all).has(d)));
     return shared > 0 && (h.scores.semantic >= floor || shared >= 2);
   };
   let retired = new Set(); // read again at each search and read
@@ -120,6 +144,8 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     const sp = cfg.spokes[spoke];
     const r = safeRel(rel);
     if (!r || !inFolders(r, sp.folders) || isPrivatePath(r)) return null;
+    // A file an import left out of this spoke (engine.mjs readOutList). ponytail: read per hit; cache per search if lists grow.
+    if (Object.hasOwn(readOutList(cfg, spoke, { env }), r)) return null;
     let real; let root;
     try { real = fs.realpathSync(path.join(cfg.vault, r)); root = fs.realpathSync(cfg.vault); } catch { return null; }
     if (!real.startsWith(root + path.sep)) return null;
@@ -127,31 +153,66 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     try { if (!fs.statSync(real).isFile()) return null; raw = fs.readFileSync(real, 'utf8'); } catch { return null; }
     const text = stripPrivate(raw);
     const note = parseNote(text);
-    if (!isVisible(note.fm, sp.policy)) return null;
+    // pii / private / sensitive in frontmatter: the flags the import skips, hidden here too.
+    if (!isVisible(note.fm, sp.policy) || isPrivateNote(note.fm)) return null;
     const fm = note.fm;
     const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
     if (sp.policy === 'curated' && retired.size && retired.has(`${str(fm.id)}\0${crypto.createHash('sha256').update(normalize(raw)).digest('hex')}`)) return null;
+    // A vouched import (vouched_by, written by the importer) counts once a person approves the vouch: some
+    // version of the note has an approval in force. Rejected or still waiting: hidden.
+    // ponytail: builds the decision index per vouched hit; cache it per search if vouched hits get common.
+    if (str(fm.vouched_by) && ![...decisionIndex(cfg, { env }).values()].some((d) => d.id === str(fm.id) && d.decision === 'approve')) return null;
     return { rel: r, text, fm, id: str(fm.id) || path.posix.basename(r).replace(/\.md$/i, ''), title: str(fm.title), type: str(fm.type), status: str(fm.status) };
   }
 
   // One spoke: engine hits -> shown notes -> faded score -> best first (ties: path order).
   // Filters can eat the engine's window, so a short answer from a full window asks again 4x wider.
-  async function searchSpoke(spoke, q, limit, mode, qt, tags = []) {
+  // Each rephrasing is asked on its own and the lists merge per note: the highest meaning score and the
+  // highest engine score across them, so the answer never depends on the order of the rephrasings (the
+  // engine's own multi-query RRF keeps only the last query's meaning score). Locally one engine process
+  // answers every rephrasing and retry of this spoke's search, then is closed.
+  async function searchSpoke(spoke, qs, limit, mode, qt, tags = [], qd = []) {
+    const sess = engine ? null : engineSession(cfg, spoke, { env });
+    const one = (q, o) => (sess ? sess.search(q, o) : ask(spoke, q, o));
+    try { return await searchSpokeWith(one, spoke, qs, limit, mode, qt, tags, qd); } finally { sess?.close(); }
+  }
+  async function merged(one, qs, want, mode) {
+    const lists = [];
+    for (const q of qs) lists.push(await one(q, { limit: want, mode })); // one at a time: one process answers them
+    const by = new Map(); let full = false;
+    for (const raw of lists) {
+      if (!Array.isArray(raw)) throw new Error('engine returned something that is not a hit list');
+      if ((raw.engineCount ?? raw.length) >= want) full = true;
+      for (const h of raw) {
+        if (!h || typeof h.path !== 'string') continue;
+        const score = typeof h.score === 'number' && Number.isFinite(h.score) ? h.score : 0;
+        const sem = typeof h.scores?.semantic === 'number' ? h.scores.semantic : null;
+        const cur = by.get(h.path);
+        if (!cur) { by.set(h.path, { ...h, score, scores: { ...h.scores, semantic: sem } }); continue; }
+        cur.score = Math.max(cur.score, score);
+        if (sem !== null) cur.scores.semantic = cur.scores.semantic === null ? sem : Math.max(cur.scores.semantic, sem);
+        if (!cur.title && h.title) cur.title = h.title;
+      }
+    }
+    const raw = [...by.values()].sort((a, b) => cmp(a.path, b.path));
+    raw.full = full;
+    return raw;
+  }
+  async function searchSpokeWith(one, spoke, qs, limit, mode, qt, tags, qd) {
     let want = Math.max(limit * 4, 24);
     for (;;) {
-      const raw = await ask(spoke, q, { limit: want, mode });
-      if (!Array.isArray(raw)) throw new Error('engine returned something that is not a hit list');
+      const raw = await merged(one, qs, want, mode);
       const seen = new Set(); const out = [];
       for (const h of raw) {
         if (!h || typeof h.path !== 'string') continue;
         const n = load(h.path, spoke);
         if (!n || seen.has(n.rel) || (tags.length && !tags.every((t) => tagsOf(n.fm).includes(t)))) continue;
-        if (!relevant(h, n, qt)) continue;
+        if (!relevant(h, n, qt, qd)) continue;
         seen.add(n.rel);
         const score = typeof h.score === 'number' && Number.isFinite(h.score) ? h.score : 0;
         out.push(hitOf(spoke, n, score, h.title, qt));
       }
-      if (out.length >= limit || (raw.engineCount ?? raw.length) < want || want >= MAX_WINDOW) {
+      if (out.length >= limit || !raw.full || want >= MAX_WINDOW) {
         return out.sort((a, b) => b.final_score - a.final_score || cmp(a.path, b.path)).slice(0, limit);
       }
       want = Math.min(want * 4, MAX_WINDOW);
@@ -193,7 +254,6 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     const badTag = (Array.isArray(tags) ? tags : [tags]).find((t) => !TERM_ID_RX.test(String(t)));
     if (badTag !== undefined) return { ok: false, code: 'bad_query', error: `not a term id: '${badTag}' (tags are canonical term ids: lowercase letters, digits, - and _)` };
     tags = (Array.isArray(tags) ? tags : [tags]).map(String);
-    const q = qs.length > 1 ? qs : qs[0];
     let allowed;
     try { allowed = allowedSpokes(cfg, reader); } catch (e) { return { ok: false, code: 'not_allowed', error: e.message, allowed: [] }; }
     const want = Array.isArray(spokes) && spokes.length ? spokes.map(String) : allowed;
@@ -202,7 +262,8 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     const n = Math.min(Math.max(1, Math.floor(Number(limit)) || 6), MAX_LIMIT);
     retired = readRetired(cfg, env);
     const qt = [...new Set(qs.flatMap(tokens))];
-    const settled = await Promise.allSettled(want.map((s) => searchSpoke(s, q, n, mode, qt, tags)));
+    const qd = qt.length ? [] : [...new Set(qs.flatMap((q) => [...numberWords(q)]))]; // a question of numbers only
+    const settled = await settleAll(want, (s) => searchSpoke(s, qs, n, mode, qt, tags, qd), engine ? want.length : SPOKES_AT_ONCE);
     const failed = {};
     settled.forEach((r, i) => { if (r.status === 'rejected') failed[want[i]] = r.reason?.message || String(r.reason); });
     // Reciprocal rank fusion; ties go to request order, then path. A note two spokes share shows once.
