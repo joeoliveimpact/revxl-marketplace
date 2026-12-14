@@ -192,8 +192,10 @@ test('a drive with 8.3 short names off (Windows CI on D:) does not turn the skil
   const s = install();
   try {
     const off = { platform: 'win32', short: (p) => p.replace(/^([A-Za-z]:[\\/][^\\/]+[\\/])[^\\/]+/, '$1ABCDEF~1') }; // only an early folder has a short name (CI's D:)
+    const none = { platform: 'win32', short: (p) => p }; // no 8.3 form at all: the long path comes back
     const cmd = `timeout 120 ${fz} draft --material "C:/Users/RUNNER~1/AppData/Local/Temp/notes" --spoke tips`;
     assert.equal(guardCheck({ tool_name: 'Bash', tool_input: { command: cmd }, cwd: s.ws }, { env: s.env, serverFiles: [], ...off }), null);
+    assert.equal(guardCheck({ tool_name: 'Bash', tool_input: { command: cmd }, cwd: s.ws }, { env: s.env, serverFiles: [], ...none }), null, 'no 8.3 form');
     // a real short form still hides nothing: wiping the workspace's data folder by its ~1 name is refused
     const short = (p) => p.replace(/[^\\/]+$/, (x) => (x.length > 8 ? `${x.slice(0, 6).toUpperCase()}~1` : x));
     const del = `cmd /c rd /s /q "${fwd(short(s.wd))}"`;

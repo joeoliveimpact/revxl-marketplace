@@ -1489,17 +1489,18 @@ export function hooksOff(before, after) {
 
 // shortPath once per path per process (EGM S-G4: it starts cmd.exe; uncached it could run the hook past its timeout).
 const SHORT = new Map();
-const memoShort = (f) => (p) => { if (!SHORT.has(p)) SHORT.set(p, f(p)); return SHORT.get(p); };
+// One cache per lookup function: keyed by path alone, a test's (or a caller's) own lookup got another's answers.
+const memoShort = (f) => { if (!SHORT.has(f)) SHORT.set(f, new Map()); const m = SHORT.get(f); return (p) => { if (!m.has(p)) m.set(p, f(p)); return m.get(p); }; };
 // Windows 8.3 short names (FEWZHU~1) can stand for a protected folder.
 function shortHit(text, ctx) {
   if (ctx.platform !== 'win32' || !/~\d/.test(text)) return null;
   const t = variants(text)[0];
   for (const d of ctx.dirs) {
     const s = ctx.short(d);
-    if (!s) continue;
-    // The tail counts only when it is itself shortened: a long tail is the folder's own name, which the normal path checks
-    // judge (and which the skills' CLI path holds). Drives with 8.3 names off, or only on early folders, give one
-    // (Windows CI on D:, 12.13.26).
+    // Only a shortened spelling is a hiding place: a folder with no 8.3 form (s comes back long) is the folder's own
+    // path, and a long tail is its own name, which the normal path checks judge and which the skills' CLI path holds.
+    // Drives with 8.3 names off, or on early folders only, give both (Windows CI on D:, 12.13.26).
+    if (!s || !/~\d/.test(s)) continue;
     const st = tail(s, 2);
     if (t.includes(npath(s)) || (/~\d/.test(st) && t.includes(st))) return st;
   }
