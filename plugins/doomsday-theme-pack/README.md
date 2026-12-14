@@ -4,7 +4,7 @@
 
 **Turn Claude into the Doomsday war room.** Twenty-seven painted themes from the Doomsday universe live behind your chat: 22 full-detail scenes, plus 5 animated themes that breathe while Claude works and crack with lightning when a reply lands. Pick one with a click.
 
-**Works in:** Claude Desktop's **Code** tab (Claude Code), in dark mode. The pack itself is free.
+**Works in:** Claude Desktop's **Code** tab (Claude Code), in dark mode. It does not work in Cowork. The pack itself is free.
 
 ![All 27 themes in the Doomsday Theme Pack: 22 painted themes in Stillwood, ink wash, noir and colored pencil, and 5 animated ones](assets/doomsday-themes.jpg)
 
@@ -22,13 +22,12 @@
 
 You need **Claude Desktop** with Claude Code, the app's **Code** tab.
 
-1. Open a session in the **Code** tab.
-2. Paste this message and send it. (A plugin is an add-on for Claude; this one only changes how Claude looks.)
-   > Install the doomsday-theme-pack plugin from the GitHub marketplace joeoliveimpact/revxl-marketplace.
-
-   If Claude asks to run a command to install it, say yes.
-3. When Claude says it's installed, **start a new session**: open a new chat in the Code tab. Green Magic appears behind the chat and the logo sits above the message box.
+1. In Claude Desktop, open **Plugins**, click **Add**, then **Add marketplace**.
+2. Choose **Add from a repository**, paste `joeoliveimpact/revxl-marketplace`, and click **Sync**. (A plugin is an add-on for Claude; this one only changes how Claude looks.)
+3. **Start a new session**: open a new chat in the Code tab. Green Magic appears behind the chat and the logo sits above the message box.
 4. Click the logo and pick a theme.
+
+Rather ask Claude? In a Code tab session, send: *Install the doomsday-theme-pack plugin from the GitHub marketplace joeoliveimpact/revxl-marketplace.* Say yes if it asks to run a command.
 
 Prefer typing it yourself? Send these two lines in a Code tab session (or in Claude Code in a terminal):
 

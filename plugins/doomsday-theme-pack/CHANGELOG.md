@@ -2,6 +2,14 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.1.3 — 2026-12-14
+
+### Changed
+
+- The theme-picker skill lists the 27 themes the pack ships (ids like `sw-thor`, `ink-doom`), in the gallery's five sections, so every `/look` it suggests exists. The table is generated from the registry by `scripts/theme_table.py` (`--check` catches drift).
+- The plugin has a display name, "Doomsday Theme Pack", and an icon (`assets/icon.png`, Doom with green magic) for plugin listings.
+- README: install through Plugins > Add > Add marketplace > Add from a repository > Sync; asking Claude and the typed commands stay as alternatives. The pack works in Claude Desktop's Code tab only, not Cowork.
+
 ## 0.1.2 — 2026-12-14
 
 ### Added
