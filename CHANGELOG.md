@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.125] ... 2026-12-14
+
+### Added
+- **doomsday-theme-pack v0.1.4** ... five animated versions of painted keepers: Wolverine + Deadpool,
+Thor, Scarlet Witch, Doctor Doom and Loki (`/look sw-wd-live`, `sw-thor-live`, `sw-wanda-live`, `sw-doom-live`,
+`sw-loki-live`). Their magic throbs, embers rise and lightning cracks when a reply lands. The stills stay; the pack
+now has 32 themes, 10 of them animated.
+
 ## [0.1.123] ... 2026-12-14
 
 ### Changed

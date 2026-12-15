@@ -154,6 +154,37 @@
     "alt": "A man in a dark suit with yellow harness straps, seen as a near-black silhouette, throws his head back as a solid pillar of ruby light erupts from his visor straight up out of the frame, lit from behind by a glowing blood-red cloud over a ruined skyline",
     "celebrateMs": 5000
   },
+  "sw-wd-live": {
+    "label": "Wolverine + Deadpool",
+    "colors": {
+      "label": "Wolverine + Deadpool",
+      "only": "dark",
+      "roles": {
+        "accent": "#f2b23a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#120d06",
+            "surface-1": "#1a1309",
+            "surface-2": "#261c0e",
+            "surface-3": "#261c0e",
+            "text-primary": "#fbf3e6",
+            "text-secondary": "#e6d6bd",
+            "text-muted": "#c2ab88"
+          }
+        }
+      }
+    },
+    "scene": "sw-wd-live-7ed0cf25",
+    "tint": "#120d06",
+    "alt": "Two masked heroes, one in yellow and blue with three steel claws, one in red with a katana, walk out of a burning golden haze",
+    "celebrateMs": 5000
+  },
   "sw-battle": {
     "label": "The Battle",
     "colors": {
@@ -834,6 +865,130 @@
     "scene": "pencil-ff-3e26ecd8",
     "tint": "#140c08",
     "alt": "The Fantastic Four drawn in colored pencil on black paper",
+    "celebrateMs": 5000
+  },
+  "sw-thor-live": {
+    "label": "Thor",
+    "colors": {
+      "label": "Thor",
+      "only": "dark",
+      "roles": {
+        "accent": "#7fb2ff",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0a1220",
+            "surface-1": "#0f1828",
+            "surface-2": "#131e30",
+            "surface-3": "#131e30",
+            "text-primary": "#eef3fc",
+            "text-secondary": "#c7d2e8",
+            "text-muted": "#9eabc8"
+          }
+        }
+      }
+    },
+    "scene": "sw-thor-live-f3886833",
+    "tint": "#0a1220",
+    "alt": "Thor raises Stormbreaker in a storm, a silhouette rimmed in blue lightning",
+    "celebrateMs": 5000
+  },
+  "sw-wanda-live": {
+    "label": "Scarlet Witch",
+    "colors": {
+      "label": "Scarlet Witch",
+      "only": "dark",
+      "roles": {
+        "accent": "#e0283f",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#14080c",
+            "surface-1": "#1c0c12",
+            "surface-2": "#2a0f18",
+            "surface-3": "#2a0f18",
+            "text-primary": "#fbecef",
+            "text-secondary": "#e6c9cf",
+            "text-muted": "#c29ca5"
+          }
+        }
+      }
+    },
+    "scene": "sw-wanda-live-181b99a9",
+    "tint": "#14080c",
+    "alt": "The Scarlet Witch raises both hands as scarlet chaos magic spirals around her, a silhouette against rose smoke",
+    "celebrateMs": 5000
+  },
+  "sw-doom-live": {
+    "label": "Doctor Doom",
+    "colors": {
+      "label": "Doctor Doom",
+      "roles": {
+        "accent": "#b56bff",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#87aa84"
+      },
+      "only": "dark",
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#081a22",
+            "surface-1": "#0d2129",
+            "surface-2": "#10262d",
+            "surface-3": "#10262d",
+            "text-primary": "#f3eefc",
+            "text-secondary": "#d0c7e8",
+            "text-muted": "#a99ec8"
+          }
+        }
+      }
+    },
+    "scene": "sw-doom-live-ee376320",
+    "tint": "#081a22",
+    "alt": "Doctor Doom in his hood and iron mask, a near-black silhouette against glowing green smoke",
+    "celebrateMs": 5000
+  },
+  "sw-loki-live": {
+    "label": "Loki",
+    "colors": {
+      "label": "Loki",
+      "only": "dark",
+      "roles": {
+        "accent": "#4fe08a",
+        "danger": "#ff5a5f",
+        "success": "#3ddc97",
+        "warning": "#f2b84b",
+        "pro": "#9aa8ff"
+      },
+      "dark": {
+        "gray": {
+          "anchors": {
+            "surface-0": "#0b1410",
+            "surface-1": "#101b16",
+            "surface-2": "#16241d",
+            "surface-3": "#16241d",
+            "text-primary": "#ecf5ef",
+            "text-secondary": "#c9dccf",
+            "text-muted": "#9db5a5"
+          }
+        }
+      }
+    },
+    "scene": "sw-loki-live-41754750",
+    "tint": "#0b1410",
+    "alt": "Loki in his horned crown, a silhouette against swirling green smoke",
     "celebrateMs": 5000
   }
 }

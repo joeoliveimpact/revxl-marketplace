@@ -2,6 +2,17 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.1.4 — 2026-12-14
+
+### Added
+
+- Five animated versions of painted keepers, each traced as one layer so it can move: Wolverine + Deadpool (`sw-wd-live`), Thor (`sw-thor-live`), Scarlet Witch (`sw-wanda-live`), Doctor Doom (`sw-doom-live`) and Loki (`sw-loki-live`). Their magic throbs (Thor's axe, Wanda's hands, Doom's orb, Loki's sphere; a glow behind Wolverine and Deadpool), embers rise, and lightning cracks the sky when a reply lands. They sit in the Animated section; the still versions stay.
+
+### Changed
+
+- The animated keepers' gallery cards use their still's picture.
+- The theme-picker skill lists all 32 themes.
+
 ## 0.1.3 — 2026-12-14
 
 ### Changed
