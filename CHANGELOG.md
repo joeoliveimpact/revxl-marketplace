@@ -4,7 +4,7 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.124] ... 2026-12-14
+## [0.1.126] ... 2026-12-14
 
 ### Removed
 - **editor-superengine v0.2.4** ... two bad, mislabelled starter-pack sound effects (`count-tick.mp3`,
@@ -12,6 +12,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Sound Board stops offering them, and their credits rows are gone. The pack download moves to a rebuilt
 `editor-sound-pack-v2.zip` without them, and a pack update now replaces untouched sounds instead of saving a second
 `-2` copy of each.
+
+## [0.1.125] ... 2026-12-14
+
+### Added
+- **doomsday-theme-pack v0.1.4** ... five animated versions of painted keepers: Wolverine + Deadpool,
+Thor, Scarlet Witch, Doctor Doom and Loki (`/look sw-wd-live`, `sw-thor-live`, `sw-wanda-live`, `sw-doom-live`,
+`sw-loki-live`). Their magic throbs, embers rise and lightning cracks when a reply lands. The stills stay; the pack
+now has 32 themes, 10 of them animated.
 
 ## [0.1.123] ... 2026-12-14
 

@@ -2,16 +2,16 @@
 
 ![Green Magic: Doom's green sorcery glows behind the chat, then lightning cracks in when Claude finishes a reply](assets/green-magic-hero.gif)
 
-**Turn Claude into the Doomsday war room.** Twenty-seven painted themes from the Doomsday universe live behind your chat: 22 full-detail scenes, plus 5 animated themes that breathe while Claude works and crack with lightning when a reply lands. Pick one with a click.
+**Turn Claude into the Doomsday war room.** Thirty-two painted themes from the Doomsday universe live behind your chat: 22 full-detail scenes, plus 10 animated themes that breathe while Claude works and crack with lightning when a reply lands. Pick one with a click.
 
 **Works in:** Claude Desktop's **Code** tab (Claude Code), in dark mode. It does not work in Cowork. The pack itself is free.
 
-![All 27 themes in the Doomsday Theme Pack: 22 painted themes in Stillwood, ink wash, noir and colored pencil, and 5 animated ones](assets/doomsday-themes.jpg)
+![The Doomsday Theme Pack: 22 painted themes in Stillwood, ink wash, noir and colored pencil, and the first 5 animated ones](assets/doomsday-themes.jpg)
 
 ## What you get
 
 - **22 full-detail painted themes.** Doom, the Doom battle, Doom and the witches, Captain America and Sam Wilson, Thor, Loki, the Mutants, Cyclops, Scarlet Witch, Hulk, Spider-Man, Wolverine + Deadpool, Fantastic Four and Thunderbolts as Stillwood silhouettes, plus ink wash, noir and colored-pencil versions. Each is drawn in 8 layers of detail and holds still.
-- **5 animated themes.** Green Magic, Doom: Mask Noir, Scarlet Witch, Hulk and Cyclops, in their own Animated section.
+- **10 animated themes.** Green Magic, Doom: Mask Noir, Scarlet Witch, Hulk and Cyclops, plus moving versions of five painted keepers (Wolverine + Deadpool, Thor, Scarlet Witch, Doctor Doom and Loki), in their own Animated section.
 - **The animated ones react to Claude.** Calm while you type, energy rising while Claude works, a burst of lightning when the answer is done.
 - **Green magic on your message box.** A thin bar above the box, "the band", shows the Avengers: Doomsday logo over flames rising off the top of the box. Click the logo to open the Theme Gallery.
 - **The Theme Gallery.** Every theme as a preview card. Click one and it switches instantly, or hit **🎲 Surprise me**.
@@ -47,7 +47,7 @@ Prefer typing it yourself? Send these two lines in a Code tab session (or in Cla
 | Hide the logo and flames | **Hide the band** in the gallery (send `/look` to get it back) |
 
 <details>
-<summary>All 27 names for <code>/look</code></summary>
+<summary>All 32 names for <code>/look</code></summary>
 
 | Theme | Send |
 |---|---|
@@ -78,6 +78,11 @@ Prefer typing it yourself? Send these two lines in a Code tab session (or in Cla
 | Scarlet Witch (animated) | `/look scarlet-witch` |
 | Hulk (animated) | `/look hulk` |
 | Cyclops (animated) | `/look cyclops` |
+| Wolverine + Deadpool (animated) | `/look sw-wd-live` |
+| Thor (animated) | `/look sw-thor-live` |
+| Scarlet Witch, chaos magic (animated) | `/look sw-wanda-live` |
+| Doctor Doom (animated) | `/look sw-doom-live` |
+| Loki (animated) | `/look sw-loki-live` |
 
 </details>
 
