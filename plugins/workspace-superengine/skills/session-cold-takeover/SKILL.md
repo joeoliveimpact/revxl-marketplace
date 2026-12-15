@@ -54,7 +54,7 @@ Cold takeover:
 python "$S/inventory.py" --self <id> -o "<run>/inventory.json"
 python "$S/prepare_reads.py" "<run>"
 ```
-The inventory reads the app's session files, not transcripts: exact transcript ids, parent, children, scheduled-task id, notify targets, app summary, needs-action, error, Remote Control. A detached side session counts as its own top session, so it never holds its old parent open. Prepare writes capped extracts, reader batches (oversized families are split), `scope.json` and `scheduled-digest.md`, and prints the batch count, the largest batch and a token estimate.
+The inventory reads the app's session files, not transcripts: exact transcript ids, parent, children, scheduled-task id, notify targets, app summary, needs-action, error, Remote Control. A detached side session counts as its own top session, so it never holds its old parent open. Sessions of another account on this PC (used in the last 30 days) are read too and marked `other_account`: this account's tools can't archive them, so `init` keeps them open and they go on the "Archive from the sidebar" list for after the owner switches accounts. Prepare writes capped extracts, reader batches (oversized families are split), `scope.json` and `scheduled-digest.md`, and prints the batch count, the largest batch and a token estimate.
 
 Ask the owner with `AskUserQuestion`, quoting those numbers: all workspaces, all except some (`--skip-workspace`), or only some (`--workspace`). If they narrow it, re-run prepare with `--force`. Never use `--force` after Step 2 starts: it deletes the summaries. Done when `scope.json` matches the answer.
 
@@ -112,7 +112,7 @@ Tell the owner what went wrong in plain words, and whether anything was archived
 - [references/notes-format.md](references/notes-format.md): the reader's summary format (§1), the workspace report (§2) and the roll-up (§3).
 - [references/step-7-act.md](references/step-7-act.md): Step 7 in full, opened when the owner has answered.
 - `agents/takeover-reader.md` (plugin root): the reader agent. Its write guard is `hooks/takeover-guard`, wired in the plugin's `hooks/hooks.json`, because plugin agents ignore a `hooks` frontmatter field.
-- `scripts/inventory.py`: one row per open session in the current account. `--self` is required.
+- `scripts/inventory.py`: one row per open session, on every recently used account on this PC (`--this-account-only` skips the others). `--self` is required.
 - `scripts/prepare_reads.py`: scope flags, capped extracts, split batches, `scheduled-digest.md`. `--force` replaces an earlier prepare.
 - `scripts/plan.py`: init, check, set, rollup, approve, recheck, order and after. Each command refuses to overwrite state unless told to.
 - `scripts/extract_transcript.py`: one session by hand.
