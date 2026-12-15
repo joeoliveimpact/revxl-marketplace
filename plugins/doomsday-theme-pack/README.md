@@ -24,8 +24,8 @@ You need **Claude Desktop** with Claude Code, the app's **Code** tab.
 
 1. In Claude Desktop, open **Plugins**, click **Add**, then **Add marketplace**.
 2. Choose **Add from a repository**, paste `joeoliveimpact/revxl-marketplace`, and click **Sync**. (A plugin is an add-on for Claude; this one only changes how Claude looks.)
-3. **Start a new session**: open a new chat in the Code tab. Green Magic appears behind the chat and the logo sits above the message box.
-4. Click the logo and pick a theme.
+3. **Start a new session**: open a new chat in the Code tab.
+4. **Send `/look`**: it opens the Theme Gallery. Click a theme and it switches right away. After that, the logo above the message box opens the gallery too.
 
 Rather ask Claude? In a Code tab session, send: *Install the doomsday-theme-pack plugin from the GitHub marketplace joeoliveimpact/revxl-marketplace.* Say yes if it asks to run a command.
 
