@@ -137,7 +137,7 @@ Run the one finishing call:
 
 In every non-zero case, say that this session's summary is saved, so nothing is lost and the next successful run includes it.
 
-**Fewzhun feeding.** Then follow [references/fewzhun-feed.md](references/fewzhun-feed.md) part A. It asks at most once per workspace, stays silent when Fewzhun isn't here or is already fed, and never blocks closeout.
+**Fewzhun feeding.** Then follow [references/fewzhun-feed.md](references/fewzhun-feed.md) part A. It asks at most once per workspace, runs Fewzhun's harvest when feeding is on, and never blocks closeout.
 
 ## Step 5: Tracker sync
 

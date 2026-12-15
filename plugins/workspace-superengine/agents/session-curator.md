@@ -52,11 +52,14 @@ The prompt gives `workspace`, `session id`, `summary` (the file's path), `stretc
 
 1. **Read the summary.** Missing, or `status: closed`: write nothing and reply *"Delta skipped: the summary is closed or missing. Nothing written."* Its `curated_to:` already at or past `mark`: reply *"Delta already saved."* and stop.
 2. **Read the stretch file**, all of it. It is the session since the last mark: `USER:` and `ASSISTANT:` lines, one `TOOL:` line per tool call, `TOOL ERROR:` and `ANSWER:` lines. It is all you read of the session; never open the transcript.
-3. **Add what the stretch holds and the file lacks**, to three sections only:
+3. **Add what the stretch holds and the file lacks**, to every section the hooks don't write:
+   - **Decisions:** choices the person made in plain chat (not in a question box: those are the hooks' `Asked:` lines). Quote their words when short.
+   - **Troubleshooting:** dead ends worth not repeating: `- <what was tried>: <why it failed>`.
+   - **Tools used:** tools, connectors or skills this stretch used, once each.
    - **Findings:** facts learned or measured. `[lasting]` only when it stays true beyond this session.
    - **Fixes:** `- <problem>: <the command or setting that fixed it>; verified by <how>; undo: <how>`. Write `not shown` for a part the stretch doesn't show; never guess it.
    - **Open items:** work still to do, or waiting on someone, numbered after the file's highest `n`. An item the stretch shows finished gets `- closes: <id>: <why>`.
-   Skip anything already in the file in any wording. Leave Decisions and Changes to the hooks.
+   Skip anything already in the file in any wording. Never add `Asked:` lines or Changes lines: those are the hooks'.
 4. **Unsure? Mark it; never drop it or guess.** When you can't tell whether a line is right (a finding that may be a guess, an item that may already be done), put `unsure:` right after the bullet, or after the priority on an Open item: `- unsure: <text>`, `- [ ] OI-<id8>-<n> (P2) unsure: <text>`. Never `[lasting]` on an unsure line. Closeout checks each one.
 5. **Move the mark** in the same write: `curated_to: <mark>` and `updated: <time>` in the frontmatter, every other field kept. A section's `- none` goes once it has an item.
 6. **Reply** with one line and nothing else: `Delta saved: sessions/<file>, +<F> findings, +<X> fixes, +<O> open items (<U> unsure). Mark <mark>.`

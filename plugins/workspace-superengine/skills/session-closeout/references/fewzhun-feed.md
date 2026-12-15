@@ -15,8 +15,18 @@ Run every Fewzhun command as `node "<cli>" ...` from the workspace folder.
 
 `node "<cli>" check --json`. Read its JSON whatever the exit code: a non-zero exit can come from an unrelated warning.
 - No `harvest` field, or `"exit": 3`: stop, silent.
-- `harvest.set_up: true`: stop, silent. In part B this means the harvest takes the import's lasting facts by itself.
+- `harvest.set_up: true`: in part B, stop, silent (the harvest takes the import's lasting facts by itself). In part A, run the harvest now (section 2a), then stop.
 - Then `node "<cli>" approvals pending --json`: an `owner` item with `kind: config_change` and `key: harvest` means the change already waits for the owner. Stop, silent.
+
+## 2a. Run the harvest (part A, feeding already on)
+
+Fewzhun 0.2.3 and 0.2.4 have no schedule for the harvest (the probe that would unlock one is parked on FEWZHUN-96), so closeout runs it, once, after this session's summary is closed.
+1. `node "<cli>" harvest local --json`. Read its JSON whatever the exit code.
+2. If it prints an approval card with an AskUserQuestion input, show the card and ask with exactly that input. Never answer it yourself.
+3. Say one plain line from its counts, e.g. "Fewzhun drafted 3 notes from your sessions; each waits for your OK." Nothing drafted: say nothing.
+4. Failed: "Fewzhun's harvest didn't run: <its line in plain words>. Your closeout is still done." Not fixed in two tries: the closeout's Failure report ([failure-report.md](failure-report.md)).
+
+Add a row to the Step 9 table: `Fewzhun harvest` | drafted N, nothing new, or failed.
 
 ## 3. Which notes group
 
