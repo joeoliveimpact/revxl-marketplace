@@ -34,7 +34,7 @@ A workspace is on layout 2 when `.claude/workspace.yml` has `layout: 2`. Layout 
 
 ### Path and id
 
-- **Path:** `sessions/<YYYY-MM-DD>-<id8>.md`. The id comes from `CLAUDE_CODE_SESSION_ID` (`echo $CLAUDE_CODE_SESSION_ID` in Bash). No hook writes summaries in 0.17.0.
+- **Path:** `sessions/<YYYY-MM-DD>-<id8>.md`. The id comes from `CLAUDE_CODE_SESSION_ID` (`echo $CLAUDE_CODE_SESSION_ID` in Bash); the hooks read the same id from their input. From 0.17.0 the plugin's hooks also write this session's in-progress summary as the session runs (see Written as the session runs).
 - The date is the session's start date (UTC) and never changes, so a session crossing midnight keeps one file.
 - **Found by id, never by date:** glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`; found in either folder, update it where it is.
 - **A resumed session can get a new id.** When no file matches, look up its earlier ids (the Desktop session record's `priorCliSessionIds`, read as takeover's `inventory.py` does) and update the matching file. Create a new file only when none matches. New items in that file keep the file's id8 and continue its numbering.
@@ -62,11 +62,12 @@ plugin_version: 0.17.0
 | `session_id` | The full id the file was created under. Never changed, including after a resume. A writer updates a matched file only when its `session_id` is this session's id or one of its earlier ids. |
 | `top_session_id` | A session is a side session only when its Desktop session record has `spawnedFrom.sideSession: true`, a `dispatchParentId` or a `displayParentSessionId`; every other session (the CLI, a chip-started session, `lineageDetached: true`) is a top session and writes its own `session_id` here. A side session writes the CLI id of the family's top session (desktop-record.md step 4), left out only when unresolvable. Not a join key. Missing = side (covers old files). |
 | `title` | One line saying what the session did; the handoff headings use it. Always double-quoted; an inner `"` becomes `'` and a `\` becomes `/`. |
-| `status` | `in-progress` (curator), then `closed` (closeout, takeover, import). A closed file stays closed; only closeout rewrites it. The harvest takes each item once, keyed by its text, so an item added or reworded later is a new item to it. |
+| `status` | `in-progress` (the hooks, curator), then `closed` (closeout, takeover, import). A closed file stays closed; only closeout rewrites it. The harvest takes each item once, keyed by its text, so an item added or reworded later is a new item to it. |
 | `updated` | ISO time, UTC, of the last write. |
 | `transcript` | Absolute path of the newest session log. `none` when there is no log. |
 | `plugin_version` | The `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, read at write time. |
 | `written_by` | Optional: `takeover` (from the session's log on disk, P10-31) or `import` (from an old handoff.md). |
+| `curated_to` | Optional: the byte offset in the `transcript:` file up to which this file holds everything worth recording (the curate mark). Valid only for the file `transcript:` names. The hooks write `0` when they create a file and move it when their check finds nothing new; the curator moves it after a delta save; closeout sets it to the transcript's size when it closes the file. Writers keep it. |
 
 Fields marked Optional are left out when they do not apply; every other field is required.
 
@@ -117,6 +118,20 @@ A Decisions line `- retracts: <text>` removes a lasting fact from `sessions/last
 
 A session with nothing to record in any section still gets a summary: `status: closed`, a title, and `- none` in every section, so continue can tell "nothing happened" from "closeout never ran".
 
+### Written as the session runs (0.17.0)
+
+So that closeout reads the file plus the last stretch of the session instead of the whole session, three layers keep the in-progress file current. All of them are `hooks/session_capture.py` (through the `hooks/session-capture` launcher) or the curator; none runs below layout 2, in Cowork, in another plugin's workspace, or on a closed file.
+
+1. **Code capture** (PostToolUse, async, no model). An AskUserQuestion answer becomes a Decisions line, `- Asked: <question> Answer: <answer> (<UTC time>)`, verbatim on one line. A Write or Edit becomes `- <path>: new`, `edited` or `rewritten` under Changes (workspace-relative; `~/` outside it; never file contents; scratch, temp and this summary itself are skipped; one line per path). A `git commit`, `git push`, `gh pr create` or `gh pr merge` that succeeded becomes `- commit <hash> (<branch>): <subject>`, `- pushed <refs> to <remote>`, `- PR opened: <url>` or `- PR merged: <ref>`. Credentials are redacted. The first capture creates the file by the find-or-create rules above (earlier ids from the Desktop record included), with `title: "In progress: <the first prompt>"` and `curated_to: 0`. With `privacy: {redact_client_names: true}` nothing is captured (code cannot tell a client's name from any other word) and a file the Stop hook creates gets a plain title.
+2. **The trigger** (Stop). When the transcript has grown `curate_bytes` past `curated_to:` (default 500,000 bytes, standing in for about 20% of a 200,000-token context: the log measured a median 12.6 bytes per context token; `session_capture: {curate_bytes: N}` in `.claude/workspace.yml` changes it, 0 turns it off), a rule decides. **Yes** when the stretch holds an edit, an answered question, or a to-do or waiting line in Claude's text (`TODO`, `- [ ]`, waits on, blocked on, next step, follow-up, open item) that the file does not already record. Then the hook writes the stretch (what was said, one line per tool call, errors) to a file in the session's scratchpad and returns Stop `additionalContext` asking Claude to say one line and start the curator in delta mode in the background; the CLI shows it as `Stop hook says: ...`. **No**: the hook moves `curated_to:` to the end of the stretch. Per-session state (next check, pending curate, the last 40 decisions) lives outside the workspace in `~/.claude/workspace-superengine/session-capture/`.
+3. **The curator, delta mode** (Haiku). It reads the summary and the stretch file only, adds Findings, Fixes and Open items the file lacks, marks what it is not sure of with `unsure:` (right after the bullet; after the priority on an Open item), and sets `curated_to:` to the mark it was given.
+
+**Jev, shadow mode.** When Jev is set up (as in `skills/session-closeout/references/jev-sort.md`) and client names are not redacted, each decision is also put to Jev as one question (`skills/session-closeout/references/curate-check.json`, pinned model, `zdr` and `data_collection: deny`), in a detached process the Stop hook starts after printing: one call, a 3-second timeout, no retries, nothing printed. Its answer is logged beside the rule's in `~/.claude/workspace-superengine/jev-shadow/curate-check.out.jsonl` (inputs in `curate-check.items.jsonl`); a failure is logged as an error, never as a no. The rule decides until real stretches are labelled and `jev.py tune --question curate` sets a threshold.
+
+**`unsure:` lines** are drafts, not items: closeout checks each one, removes the marker or deletes the line (an Open item with an id is closed instead), and a closed file holds none. The harvest never sees them, since it reads closed files only.
+
+**Closeout** reads the file plus only the transcript after `curated_to:` (`scripts/extract-transcript.py <transcript> --from-byte <N>`), checks the `unsure:` lines, and closes the file with `curated_to:` set to the transcript's size. It reads the whole session only when no file exists. Detail: `skills/session-closeout/references/in-progress-summary.md`.
+
 ### Redaction
 
 Every writer replaces credentials (keys, tokens, passwords, cookie values) with `[REDACTED]`. Client names are replaced only when `.claude/workspace.yml` has `privacy: {redact_client_names: true}`; each client then gets one label, numbered by first mention in that file (`Client 1`, `Client 2`); labels are per file (P10-29).
@@ -131,14 +146,15 @@ It reads only `status: closed`, `format: 1` summaries (including takeover and im
 
 ## Who writes and reads what
 
-- **Curator** (mid-session save): writes or updates this session's summary with `status: in-progress`.
+- **Session capture hooks** (no model): add Decisions and Changes lines to this session's in-progress summary, create it when missing, move `curated_to:`, and ask for the curator (Written as the session runs).
+- **Curator** (mid-session save): writes or updates this session's summary with `status: in-progress`; in delta mode, from the stretch file only.
 - **Closeout:** writes this session's summary with `status: closed` (or a closed stub), redacted, and runs `build_handoff.py`. Its commit stages and commits only this session's files, by path (`scripts/session_files.py`); files written by scripts this session ran count as this session's. It writes no Checkpoint.md or MEMORY.md, and writes handoff.md by hand only in the no-Python fallback below.
 - **No Python** (`bash scripts/run-py.sh` exits 127): closeout still writes the summary, then writes between the handoff markers only the line "Generated by hand by Claude: Python could not run. The next closeout with Python rebuilds it." and a flat list of open items by the open rule, P0 first (no groups, no ages). It skips lasting.md, never overwrites a handoff.md without a start marker, and the next `build_handoff.py` run regenerates that part.
 - **Continue:** "closeout ran" means this session's summary exists with `status: closed`. Continue builds the kickoff from the summary and handoff.md.
 - **session-start:** reads the newest summaries, `sessions/lasting.md` (newest first, up to about 3,000 tokens), `handoff.md` and the tracker.
 - **Takeover:** writes each idle session's own summary from its log on disk, or closes its in-progress one (`written_by: takeover`, `status: closed`), lists open items by the open rule, then runs `build_handoff.py`.
 
-**Where this format is repeated** (change them together; paths from the plugin root). Writers: `skills/session-closeout/SKILL.md`, `skills/session-closeout/references/no-python-handoff.md`, `agents/session-curator.md`, `skills/session-cold-takeover/scripts/plan.py` (summaries), `scripts/build_handoff.py` (import). Readers: `skills/session-start/SKILL.md`, `skills/session-continue/SKILL.md`, `skills/session-closeout/references/desktop-record.md`, `skills/session-cold-takeover/references/notes-format.md` §1, `skills/session-cold-takeover/references/step-7-act.md` (exit codes), `skills/session-cold-takeover/SKILL.md` (open-items grep).
+**Where this format is repeated** (change them together; paths from the plugin root). Writers: `skills/session-closeout/SKILL.md`, `skills/session-closeout/references/in-progress-summary.md`, `skills/session-closeout/references/no-python-handoff.md`, `agents/session-curator.md`, `hooks/session_capture.py`, `skills/session-cold-takeover/scripts/plan.py` (summaries), `scripts/build_handoff.py` (import). Readers: `skills/session-start/SKILL.md`, `skills/session-continue/SKILL.md`, `skills/session-closeout/references/desktop-record.md`, `skills/session-cold-takeover/references/notes-format.md` §1, `skills/session-cold-takeover/references/step-7-act.md` (exit codes), `skills/session-cold-takeover/SKILL.md` (open-items grep).
 
 ---
 
@@ -244,4 +260,5 @@ Every non-zero exit prints one plain-English line on stderr. On exit 4 nothing w
 - A JSON or SQLite store: rejected; the person cannot read or edit it and git cannot diff it.
 - The ledger as the open/closed record: rejected; it is outside the workspace and git, so it keeps only `first_seen`.
 - A ticked `[x]` closes an item: rejected; the reason is lost (`closes:` keeps it).
-- Not in 0.17.0: a hook that writes summaries, automatic archiving (workspace-cleanup, later), closing items by tracker key.
+- Not in 0.17.0: automatic archiving (workspace-cleanup, later), closing items by tracker key.
+- The curate trigger: a UserPromptSubmit hook adding context to the next prompt was rejected, because that context leaves no visible entry, so the person could not see the save happen, and it would ride on an unrelated request. A Stop `decision: block` was not needed: the hooks reference names Stop `additionalContext` as the non-error way to keep Claude working. `asyncRewake` wakes Claude only on exit code 2, which breaks the fail-silent rule.

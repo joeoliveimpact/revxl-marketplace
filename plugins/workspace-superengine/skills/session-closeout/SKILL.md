@@ -64,7 +64,7 @@ Done when you know which path you're on.
 
 1. **Session id.** Run `echo $CLAUDE_CODE_SESSION_ID`. Empty: say "I can't save this session's record: Claude didn't give me a session id, and the record is named by it." and stop. id8 is its first 8 characters.
 2. **Transcript.** `ls ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl`. Write the path it finds with forward slashes, in the form your OS uses (Windows: `C:/...`, not `/c/...`). Nothing found: write `transcript: none` and mention it in the Step 9 table.
-3. **Find or create the file.** Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`. Found in either folder (the curator's in-progress copy, or an earlier closeout): update it where it is, keeping every line already in it (close items, never delete them); if it has `written_by: takeover`, delete that line; if it lacks `format: 1`, add it. Not found: the app may have given this session a new id on resume, so look up its earlier ids in [references/desktop-record.md](references/desktop-record.md) and update the file one of them names. Still none: create `sessions/<date>-<id8>.md`, where the date is this session's start date in UTC (`grep -m1 -o '"timestamp":"[0-9-]*' "<transcript>"`; no transcript: `date -u +%F`). Create `sessions/` if needed. Never choose the file by today's date: a session that crosses midnight keeps its first file.
+3. **Find or create the file.** Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`. Found in either folder (an in-progress file written as the session ran, or an earlier closeout): update it where it is by [references/in-progress-summary.md](references/in-progress-summary.md), which reads only the transcript after its `curated_to:` mark and checks its `unsure:` lines. Keep every line already in it (close items, never delete them); if it has `written_by: takeover`, delete that line; if it lacks `format: 1`, add it. Not found: the app may have given this session a new id on resume, so look up its earlier ids in [references/desktop-record.md](references/desktop-record.md) and update the file one of them names. Still none: create `sessions/<date>-<id8>.md`, where the date is this session's start date in UTC (`grep -m1 -o '"timestamp":"[0-9-]*' "<transcript>"`; no transcript: `date -u +%F`). Create `sessions/` if needed. Never choose the file by today's date: a session that crosses midnight keeps its first file. Only with no file at all do you write from the whole session.
 4. **Write it in exactly this shape.** Frontmatter:
 
 ```yaml
@@ -77,6 +77,7 @@ updated: <now in UTC, YYYY-MM-DDTHH:MM:SSZ>
 transcript: <path from item 2>
 plugin_version: <version from plugin.json>
 format: 1
+curated_to: <bytes in the transcript now: wc -c < "<transcript>">
 ---
 ```
 
@@ -210,11 +211,8 @@ After any failure you can't fix in two tries, offer to report it to Joe: [refere
 
 ## Resources
 
-- [references/jev-sort.md](references/jev-sort.md): Step 3's optional Jev shadow sort, opened only when Jev is set up.
-- [references/summary-sort.json](references/summary-sort.json): the Jev preset that file runs. Run it through jev.py; don't read it.
-- [references/goals-check.md](references/goals-check.md): Step 6's goal pass, its failure branches, and reopening after a decline.
-- [references/failure-report.md](references/failure-report.md): the report to Joe after a failure.
-- [references/fewzhun-feed.md](references/fewzhun-feed.md): Step 4's one-time offer to feed Fewzhun, and the upgrade import's Fewzhun drafts.
-- [references/no-python-handoff.md](references/no-python-handoff.md): Step 4's hand-written handoff when Python can't run.
-- [references/desktop-record.md](references/desktop-record.md): Step 2's read of the Desktop session record, for earlier ids after a resume and `top_session_id`.
-- The summary format for maintainers: `docs/session-summary-format.md`. The process ledger in depth: `docs/process-ledger.md` (plugin root).
+- Step 2: [references/in-progress-summary.md](references/in-progress-summary.md) (a file written as the session ran), [references/desktop-record.md](references/desktop-record.md) (earlier ids, `top_session_id`).
+- Step 3: [references/jev-sort.md](references/jev-sort.md), only when Jev is set up; its preset [references/summary-sort.json](references/summary-sort.json) runs through jev.py, unread.
+- Step 4: [references/fewzhun-feed.md](references/fewzhun-feed.md) (also the upgrade import's Fewzhun drafts), [references/no-python-handoff.md](references/no-python-handoff.md).
+- Step 6: [references/goals-check.md](references/goals-check.md). After a failure: [references/failure-report.md](references/failure-report.md).
+- For maintainers (plugin root): `docs/session-summary-format.md`, `docs/process-ledger.md`.

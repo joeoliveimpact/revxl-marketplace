@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Session capture ... thin launcher for session_capture.py (0.17.0).
+#
+# All the logic lives in session_capture.py. This file exists because hook scripts
+# here are extensionless bash invoked through run-hook.cmd (see the comment block in
+# run-hook.cmd for why the names carry no extension).
+#
+# Usage, from hooks.json:
+#   run-hook.cmd session-capture post   PostToolUse: Write, Edit, Bash, AskUserQuestion
+#   run-hook.cmd session-capture stop   Stop
+#
+# Silence is the only failure: no stdout, exit 0, whatever breaks. The summary it
+# keeps is a convenience that closeout rebuilds from the transcript anyway, so a
+# broken capture must cost the session nothing.
+#
+# Two cheap filters run before Python starts, because these hooks fire on every
+# matching tool call and every turn:
+#   post  a Bash call whose input mentions no git commit/push and no gh pr is dropped
+#         here (Python re-checks the command itself; this only saves the start-up).
+#   stop  when the transcript is still smaller than the size Python wrote in
+#         ~/.claude/workspace-superengine/session-capture/<session id>.next, exit.
+
+# Bash builtins only, up to the one size check: on Windows every extra process costs
+# about 0.1 s, and the Stop hook runs at the end of every turn. run-hook.cmd passes a
+# Windows path with backslashes, so they are turned around before the folder is cut off.
+SRC="${BASH_SOURCE[0]//\\//}"
+SCRIPT_DIR="${SRC%/*}"
+[ "$SCRIPT_DIR" = "$SRC" ] && SCRIPT_DIR="."
+[ -f "${SCRIPT_DIR}/session_capture.py" ] || exit 0
+MODE="${1:-}"
+INPUT=""
+IFS= read -r -d '' INPUT
+[ -n "$INPUT" ] || exit 0
+
+case "$MODE" in
+    post)
+        case "$INPUT" in
+            *'"tool_name":"Bash"'*|*'"tool_name": "Bash"'*)
+                case "$INPUT" in
+                    *git*commit*|*git*push*|*gh*pr*) ;;
+                    *) exit 0 ;;
+                esac
+                ;;
+        esac
+        ;;
+    stop)
+        case "$INPUT" in
+            *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0 ;;
+        esac
+        re_sid='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9-]+)"'
+        re_tp='"transcript_path"[[:space:]]*:[[:space:]]*"([^"]+)"'
+        sid=""
+        tp=""
+        [[ $INPUT =~ $re_sid ]] && sid="${BASH_REMATCH[1]}"
+        [[ $INPUT =~ $re_tp ]] && tp="${BASH_REMATCH[1]}"
+        if [ -n "$sid" ] && [ -n "$tp" ]; then
+            tp="${tp//\\\\//}"
+            home="${USERPROFILE:-$HOME}"
+            home="${home//\\//}"
+            nf="${home}/.claude/workspace-superengine/session-capture/${sid}.next"
+            if [ -f "$nf" ] && [ -f "$tp" ]; then
+                next=""
+                read -r next < "$nf" 2>/dev/null
+                next="${next//[!0-9]/}"
+                size="$(wc -c < "$tp" 2>/dev/null)"
+                size="${size//[!0-9]/}"
+                if [ -n "$next" ] && [ -n "$size" ] && [ "$size" -lt "$next" ]; then
+                    exit 0
+                fi
+            fi
+        fi
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+printf '%s' "$INPUT" | bash "${SCRIPT_DIR}/../scripts/run-py.sh" "${SCRIPT_DIR}/session_capture.py" "$MODE" 2>/dev/null
+exit 0

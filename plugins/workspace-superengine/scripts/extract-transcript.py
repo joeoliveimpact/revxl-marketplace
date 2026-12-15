@@ -4,6 +4,9 @@
 Usage:
     python extract-transcript.py <session-id>
     python extract-transcript.py <path/to/session.jsonl>
+    python extract-transcript.py <session-id or path> --from-byte <N>
+        (only what follows byte N, e.g. a summary's curated_to: mark; nothing
+        there is normal and exits 0)
 
 Prints one "USER: ..." / "ASSISTANT: ..." line-group per text block, in order.
 Everything else in the .jsonl is plumbing and is dropped: tool_use, tool_result,
@@ -105,11 +108,14 @@ def resolve(arg):
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    if len(sys.argv) != 2:
+    args, start = sys.argv[1:], 0
+    if len(args) == 3 and args[1] == "--from-byte" and args[2].isdigit():
+        args, start = args[:1], int(args[2])
+    if len(args) != 1:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
 
-    path = resolve(sys.argv[1])
+    path = resolve(args[0])
     if path is None:
         print("No transcript found for %r. Give a full .jsonl path, or a session "
               "id that exists under ~/.claude/projects/." % sys.argv[1],
@@ -121,8 +127,13 @@ def main():
         return 1
 
     kept = dropped = 0
-    with open(path, encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+    with open(path, "rb") as fh:
+        if start:
+            fh.seek(start - 1)
+            if fh.read(1) != b"\n":
+                fh.readline()  # the mark sits inside a line: start at the next whole one
+        for raw in fh:
+            line = raw.decode("utf-8", errors="replace")
             try:
                 rec = json.loads(line)
             except ValueError:
@@ -156,6 +167,10 @@ def main():
                 kept += 1
                 print("%s: %s" % (role.upper(), text))
 
+    if kept == 0 and start:
+        print("[0 conversation blocks after byte %d of %s: nothing was said since the mark]"
+              % (start, path.name), file=sys.stderr)
+        return 0
     if kept == 0:
         print("Read %s but found no user/assistant text blocks. The file parsed; "
               "it just holds no conversation layer." % path, file=sys.stderr)

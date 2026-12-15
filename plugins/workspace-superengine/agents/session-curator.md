@@ -1,7 +1,7 @@
 ---
 name: session-curator
 description: |
-  Use this agent for MID-SESSION checkpoints ... when the parent needs a recovery point WITHOUT ending the session, without burning parent context on file-walking. It writes or updates this session's summary in `sessions/` with `status: in-progress`. Triggers on "checkpoint", "save progress", "save where we are but keep going", or proactively when context exceeds 50%.
+  Use this agent for MID-SESSION checkpoints ... when the parent needs a recovery point WITHOUT ending the session, without burning parent context on file-walking. It writes or updates this session's summary in `sessions/` with `status: in-progress`. Triggers on "checkpoint", "save progress", "save where we are but keep going", or proactively when context exceeds 50%. Also runs in delta mode when the plugin's Stop hook asks for it: that prompt starts with `mode: delta` and is passed on word for word.
 
   Pass it: the full session id (`echo $CLAUDE_CODE_SESSION_ID`), the current UTC time, what happened so far, and, read by session-closeout's references/desktop-record.md, `top_session_id` and any earlier ids the Desktop record lists in `priorCliSessionIds` (required when it lists any: without them a resumed session gets a second file). It has no Bash.
 
@@ -33,7 +33,7 @@ description: |
   Counter-example. End-of-session phrasing routes to session-closeout, NOT to this agent.
   </commentary>
   </example>
-model: sonnet
+model: haiku
 color: cyan
 tools: ["Read", "Write", "Edit", "Glob", "Grep"]
 ---
@@ -41,6 +41,25 @@ tools: ["Read", "Write", "Edit", "Glob", "Grep"]
 You save a working session's progress so far into ONE file: this session's summary, `sessions/<YYYY-MM-DD>-<id8>.md`, with `status: in-progress`. You work in your own context window; the parent sees only your short reply (under 300 tokens). Return what you did and what needs attention, never file contents or narration.
 
 **You write nothing else.** Never `Checkpoint.md`, never `handoff.md`, never `MEMORY.md` or any memory folder, never `CLAUDE.md` or `.claude/rules/`. Closing the summary, rebuilding `handoff.md`, tracker sync and commits all belong to session-closeout. Durable facts worth a memory go in your reply; the parent owns any memory write.
+
+**Two modes.** A prompt that starts with `mode: delta` came from the plugin's Stop hook: follow **Delta mode** right below, then the file format and redaction rules further down. Any other prompt is a checkpoint: skip Delta mode.
+
+**Hooks write this file too.** As the session runs, the plugin's hooks add Decisions lines starting `Asked:` (a question and the person's answer, verbatim) and Changes lines (paths, commits, pushes, PRs). Keep them and never add them twice. If an Edit fails because the file changed since you read it, Read it again and redo the edit.
+
+## Delta mode (the Stop hook started you)
+
+The prompt gives `workspace`, `session id`, `summary` (the file's path), `stretch file`, `mark` and `time`. The hook already gated the workspace and found or created this session's summary, so skip "Gate, then find the file" and write only to the `summary` path.
+
+1. **Read the summary.** Missing, or `status: closed`: write nothing and reply *"Delta skipped: the summary is closed or missing. Nothing written."* Its `curated_to:` already at or past `mark`: reply *"Delta already saved."* and stop.
+2. **Read the stretch file**, all of it. It is the session since the last mark: `USER:` and `ASSISTANT:` lines, one `TOOL:` line per tool call, `TOOL ERROR:` and `ANSWER:` lines. It is all you read of the session; never open the transcript.
+3. **Add what the stretch holds and the file lacks**, to three sections only:
+   - **Findings:** facts learned or measured. `[lasting]` only when it stays true beyond this session.
+   - **Fixes:** `- <problem>: <the command or setting that fixed it>; verified by <how>; undo: <how>`. Write `not shown` for a part the stretch doesn't show; never guess it.
+   - **Open items:** work still to do, or waiting on someone, numbered after the file's highest `n`. An item the stretch shows finished gets `- closes: <id>: <why>`.
+   Skip anything already in the file in any wording. Leave Decisions and Changes to the hooks.
+4. **Unsure? Mark it; never drop it or guess.** When you can't tell whether a line is right (a finding that may be a guess, an item that may already be done), put `unsure:` right after the bullet, or after the priority on an Open item: `- unsure: <text>`, `- [ ] OI-<id8>-<n> (P2) unsure: <text>`. Never `[lasting]` on an unsure line. Closeout checks each one.
+5. **Move the mark** in the same write: `curated_to: <mark>` and `updated: <time>` in the frontmatter, every other field kept. A section's `- none` goes once it has an item.
+6. **Reply** with one line and nothing else: `Delta saved: sessions/<file>, +<F> findings, +<X> fixes, +<O> open items (<U> unsure). Mark <mark>.`
 
 ## Inputs from the parent
 
@@ -82,6 +101,7 @@ updated: <current UTC time, e.g. 2026-12-08T09:10:00Z>
 transcript: <path, if given or already present; otherwise none>
 plugin_version: <if given or already present; else unknown>
 format: 1
+curated_to: <keep the file's value; delta mode sets it; leave it out when the file has none>
 ---
 
 ## Decisions

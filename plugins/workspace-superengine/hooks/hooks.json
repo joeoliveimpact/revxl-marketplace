@@ -76,6 +76,29 @@
             "async": false
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|Bash|AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture post",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture stop",
+            "async": false,
+            "timeout": 5
+          }
+        ]
       }
     ]
   }
