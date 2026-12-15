@@ -112,6 +112,8 @@ function stopClock() {
 // The logo as a pixel-sized drawing: an Image sits in a text-cell box, which showed as a grey frame around it.
 const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="135" viewBox="0 0 360 135"><image href="data:image/png;base64,${LOGO_PNG}" width="360" height="135"/></svg>`
 const THUMBS: Record<string, string> = { ...THUMBS_1, ...THUMBS_2, ...THUMBS_K }
+// Animated keepers share their still's picture (Joe 12.14)
+for (const [a, k] of [['sw-wd-live', 'sw-wd'], ['sw-thor-live', 'sw-thor'], ['sw-wanda-live', 'sw-wanda'], ['sw-doom-live', 'sw-doom'], ['sw-loki-live', 'sw-loki']]) THUMBS[a] ??= THUMBS[k]
 // Gallery layout B: the Doom themes first, then the heroes; one line under each card.
 // Joe 12.14: the 22 keepers ship as full-detail stills, by art style; everything that moves goes under ANIMATED
 // (Desktop plays motion only when the backdrop is one Svg).
@@ -123,9 +125,9 @@ let artLayers: string[] = []
 const DESC: Record<string, string> = {
   'green-magic': 'Green sorcery, the original', 'doom-mask-noir': 'The iron mask up close', 'doom-sorcery': 'Lightning from both fists',
   'doom-battlement': 'Over a burning city', 'doom-storm': 'Striding through the rain', 'doom-witches': 'The Latverian coven',
-  'captain-america': 'Shield, hammer, rust dusk', thor: 'Stormbreaker and lightning', 'black-panther': 'Violet claws and energy',
-  loki: 'Horned gold, green magic', thunderbolts: 'Charcoal and gold', 'fantastic-four': 'Ember orange', mutants: 'Plum and magenta',
-  'scarlet-witch': 'Crown and crimson', 'spider-man': 'Rooftop, spider-sense', 'wolverine-deadpool': 'Amber dust storm',
+  'captain-america': 'Shield, hammer, rust dusk', thor: 'Stormbreaker and lightning', 'sw-thor-live': 'Stormbreaker, sky crackling', 'black-panther': 'Violet claws and energy',
+  loki: 'Horned gold, green magic', 'sw-loki-live': 'Green sphere, breathing', thunderbolts: 'Charcoal and gold', 'fantastic-four': 'Ember orange', mutants: 'Plum and magenta',
+  'scarlet-witch': 'Crown and crimson', 'spider-man': 'Rooftop, spider-sense', 'wolverine-deadpool': 'Amber dust storm', 'sw-wd-live': 'Claws and katana, embers rising', 'sw-doom-live': 'Sorcery orb, breathing', 'sw-wanda-live': 'Chaos magic in both hands',
   everyone: 'The big battle', hulk: 'The giant silhouette', cyclops: 'Ruby pillar, breathing',
   'sw-battle': 'Doom at the center', 'sw-doom': 'Hooded, in green light', 'sw-witches': 'The Latverian coven', 'sw-cap': 'Steve and Sam', 'sw-thor': 'Stormbreaker in the storm', 'sw-loki': 'Horned crown, green glow', 'sw-mutants': 'Cyclops in front', 'sw-cyclops': 'Ruby pillar, full detail', 'sw-wanda': 'Crown and chaos magic', 'sw-hulk': 'The giant silhouette', 'sw-spidey': 'Rooftop crouch', 'sw-wd': 'Claws and katanas', 'sw-ff': 'First family', 'sw-thunderbolts': 'Yelena and her team', 'ink-doom': 'Brush and shadow', 'ink-hulk': 'Brush and shadow', 'ink-spidey': 'Brush and shadow', 'ink-wanda': 'Brush and shadow', 'noir-doom': 'Iron mask in shadow', 'noir-panther': 'Violet in shadow', 'pencil-panther': 'Colored pencil on black', 'pencil-ff': 'Colored pencil on black',
 }

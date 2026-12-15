@@ -7,7 +7,7 @@
     "email": "joe@engineforimpact.com"
   },
   "metadata": {
-    "version": "0.1.123"
+    "version": "0.1.125"
   },
   "plugins": [
     {
@@ -570,10 +570,10 @@
     },
     {
       "name": "doomsday-theme-pack",
-      "description": "v0.1.3 \u00b7 Twenty-seven Claude Desktop themes from the Doomsday universe: 22 full-detail painted scenes (Stillwood silhouette, ink wash, noir and colored pencil) and 5 animated themes (Green Magic, Doom: Mask Noir, Scarlet Witch, Hulk and Cyclops) that breathe while Claude works and celebrate when it finishes. Click the Avengers: Doomsday logo above the message box to open the Theme Gallery: preview cards, one-click switching, Surprise me, and a live countdown to the December 18 release. Theme only: it changes how Claude looks, reads only its own theme files, and never reads your files or goes online.",
+      "description": "v0.1.4 \u00b7 Thirty-two Claude Desktop themes from the Doomsday universe: 22 full-detail painted scenes (Stillwood silhouette, ink wash, noir and colored pencil) and 10 animated themes (Green Magic, Doom: Mask Noir, Scarlet Witch, Hulk, Cyclops, and moving versions of Wolverine + Deadpool, Thor, Scarlet Witch, Doctor Doom and Loki) that breathe while Claude works and celebrate when it finishes. Click the Avengers: Doomsday logo above the message box to open the Theme Gallery: preview cards, one-click switching, Surprise me, and a live countdown to the December 18 release. Theme only: it changes how Claude looks, reads only its own theme files, and never reads your files or goes online.",
       "source": "./plugins/doomsday-theme-pack",
       "category": "productivity",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"

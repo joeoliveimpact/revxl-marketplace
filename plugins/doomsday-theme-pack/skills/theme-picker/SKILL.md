@@ -1,6 +1,6 @@
 ---
 name: theme-picker
-description: Helps the user pick one of the Doomsday theme pack's 27 Claude Desktop themes, points them to its card in the Theme Gallery (or the exact /look line), and fixes a theme, the logo band or the gallery that does not show. Use when the user asks to change, switch or list their Claude theme or background, names a hero or Doom theme, asks about the countdown or the logo above the message box, or says the theme, gallery or /look is not working.
+description: Helps the user pick one of the Doomsday theme pack's 32 Claude Desktop themes, points them to its card in the Theme Gallery (or the exact /look line), and fixes a theme, the logo band or the gallery that does not show. Use when the user asks to change, switch or list their Claude theme or background, names a hero or Doom theme, asks about the countdown or the logo above the message box, or says the theme, gallery or /look is not working.
 ---
 
 # Theme Picker
@@ -44,6 +44,11 @@ The person switches themes themselves: Claude can't click the gallery or send a 
 | `scarlet-witch` | Scarlet Witch | Animated | Crown and crimson |
 | `hulk` | Hulk | Animated | The giant silhouette |
 | `cyclops` | Cyclops | Animated | Ruby pillar, breathing |
+| `sw-wd-live` | Wolverine + Deadpool | Animated | Claws and katana, embers rising |
+| `sw-thor-live` | Thor | Animated | Stormbreaker, sky crackling |
+| `sw-wanda-live` | Scarlet Witch | Animated | Chaos magic in both hands |
+| `sw-doom-live` | Doctor Doom | Animated | Sorcery orb, breathing |
+| `sw-loki-live` | Loki | Animated | Green sphere, breathing |
 <!-- themes:end -->
 
 ## Switching
