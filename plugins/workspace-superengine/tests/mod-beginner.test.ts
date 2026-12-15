@@ -56,7 +56,7 @@ test('D2: the glossary copy holds the six entries the mod uses, in order, entry 
 
 test('nextHint: every branch, in order of precedence', () => {
   const x = { missed: true, approve: 2 as number | null, closed: true, prompts: 0, tasks: 3 as number | null }
-  expect(nextHint(x)).toBe('Next: a past session was left open. Open Workspace and press Catch it up.')
+  expect(nextHint(x)).toBe('Next: a past session was left open. Press Closeout, then Catch up past sessions.')
   x.missed = false
   expect(nextHint(x)).toBe('Next: 2 things are waiting for your OK. Ask Claude to show them.')
   expect(nextHint({ ...x, approve: 1 })).toBe('Next: 1 thing is waiting for your OK. Ask Claude to show it.')
@@ -148,7 +148,7 @@ test('beginner band: the Next row follows the state; the old-layout band and no-
   expect(await next()).toBe('Next: 1 thing is waiting for your OK. Ask Claude to show it.')
   w.files[`${ROOT}/sessions/2026-12-08-e5f6a7b8.md`] = record('in-progress', 'Side job', '2026-12-09T10:00:00Z')
   await clock.advance(10 * 30_000)
-  expect(await next()).toBe('Next: a past session was left open. Open Workspace and press Catch it up.')
+  expect(await next()).toBe('Next: a past session was left open. Press Closeout, then Catch up past sessions.')
   // the old layout: the one Upgrade row, no ? and no Next row
   w.files[YML] = 'layout: 1\nverbosity: beginner\n'
   await clock.advance(30_000)
@@ -395,19 +395,19 @@ test('the tour is shown in another workspace, which has its own seen file', asyn
   await ui.unmount()
 })
 
-test('first presses: Closeout and Continue each toast three times per workspace, then never; the press itself is as before', async ($, on) => {
+test('first presses: Close out and Close out and continue each toast three times per workspace, then never; the press itself is as before', async ($, on) => {
   const { w, clock } = beginnerWorld(on, { files: { [SEEN]: JSON.stringify({ v: 1, tour: true }) } })
   await start($, clock)
   const ui = await band($, 'terminal')
-  for (let i = 0; i < 4; i++) await ui.press({ key: 'band-closeout' })
+  const pick = async (key: string) => { await ui.press({ key: 'band-closeout' }); await ui.press({ key }) }
+  for (let i = 0; i < 4; i++) await pick('band-save-btn')
   await clock.settle()
   expect(w.toasts).toEqual(Array(3).fill('Closeout saves what you did in this session, so the next one can pick it up.'))
   expect(w.ran).toEqual(Array(4).fill('workspace-superengine:session-closeout'))
   expect(seenFile(w)).toMatchObject({ closeout: 3, cont: 0 })
-  w.files[`${ROOT}/sessions/2026-12-11-a1b2c3d4.md`] = record('closed', 'Main work', new Date(clock.now()).toISOString())
-  await clock.advance(30_000)
-  for (let i = 0; i < 4; i++) await ui.press({ key: 'band-closeout' })
+  for (let i = 0; i < 4; i++) await pick('band-cont-btn')
   await clock.settle()
+  expect(w.ran.slice(4)).toEqual(Array(4).fill('workspace-superengine:session-continue'))
   expect(w.toasts.slice(3)).toEqual(Array(3).fill('Continue saves this session and gets the next one ready for you.'))
   expect(w.toastOpts).toEqual(Array(6).fill({ timeoutMs: 8000 }))   // pass 12: each stays 8 s
   expect(seenFile(w)).toMatchObject({ closeout: 3, cont: 3 })
@@ -420,13 +420,13 @@ test('first presses: the count survives a new session, and a larger stored count
   const a = beginnerWorld(on, { files: { [SEEN]: tourSeen! } })
   await start($, a.clock)
   const p = await pane($, 'desktop')
-  await p.press({ key: 'ws-closeout' })
+  await p.press({ key: 'ws-save-btn' })
   await a.clock.settle()
   expect(a.w.toasts).toEqual([])
   expect(a.w.ran).toEqual(['workspace-superengine:session-closeout'])
   // another session raised closeout to 9 after this one read 3: a press here writes the larger, never 3 or 4
   a.w.files[SEEN] = JSON.stringify({ v: 1, tour: true, closeout: 9, cont: 1, intro: 0 })
-  await p.press({ key: 'ws-closeout' })
+  await p.press({ key: 'ws-save-btn' })
   await a.clock.settle()
   expect(seenFile(a.w)).toMatchObject({ closeout: 9, cont: 1 })
   await p.unmount()
@@ -437,7 +437,8 @@ test('first presses: a stored count of 1 with another session raising it meanwhi
   await start($, clock)
   w.files[SEEN] = JSON.stringify({ v: 1, tour: true, closeout: 5 })   // written by another session after this one read 1
   const ui = await band($, 'terminal')
-  await ui.press({ key: 'band-closeout' })                             // shows its hint (memory read 1), writes 2
+  await ui.press({ key: 'band-closeout' })
+  await ui.press({ key: 'band-save-btn' })                             // shows its hint (memory read 1), writes 2
   await clock.settle()
   expect(w.toasts).toHaveLength(1)
   expect(seenFile(w).closeout).toBe(5)
@@ -475,7 +476,8 @@ test('standard mode: no tour, no first-use lines, no hint toasts, and the seen f
   const ui = await pane($, 'desktop')
   expect(await ui.find({ key: 'tour' })).toBeFalsy()
   for (const t of lines) expect(await ui.find({ type: 'Text', text: t })).toBeFalsy()
-  await ui.press({ key: 'ws-closeout' })
+  await ui.press({ key: 'ws-save-btn' })
+  await ui.press({ key: 'ws-cont-btn' })
   await clock.advance(60_000)
   expect(w.toasts).toEqual([])
   expect(w.reads.filter((r: string) => r.includes('/seen/'))).toEqual([])
@@ -618,21 +620,19 @@ for (const surface of SURFACES)
 
 // pass 12c: the first-press help follows the drawn mode, not the setting. The old-layout band has no Closeout button
 // (Upgrade and Workspace only), so only the pane's button can be pressed there.
-test('pass 12c: an old layout with verbosity: beginner: the pane Closeout and Continue press as in standard, no toast, the seen file neither read nor written', async ($, on) => {
+test('pass 12c: an old layout with verbosity: beginner: the pane Close out and Close out and continue press as in standard, no toast, the seen file neither read nor written', async ($, on) => {
   const { w, clock } = placeWorld(on, PLACES.find(p => p[0] === 'an old layout')!, 'beginner')
   await start($, clock)
   const b = await band($, 'terminal')
   expect((await b.findAll({ type: 'Button' })).map((x: any) => x.props.label)).toEqual(['Upgrade', 'Workspace'])
   await b.unmount()
   const ui = await pane($, 'terminal')
-  expect(await label(ui, 'ws-closeout')).toBe('Closeout')
-  await ui.press({ key: 'ws-closeout' })
+  expect(await label(ui, 'ws-save-btn')).toBe('Close out')
+  await ui.press({ key: 'ws-save-btn' })
   await clock.settle()
   expect(w.session().closeout_pressed).toBe(true)
-  w.files[`${ROOT}/sessions/2026-12-11-a1b2c3d4.md`] = record('closed', 'Main work', new Date(clock.now()).toISOString())
-  await clock.advance(30_000)
-  expect(await label(ui, 'ws-closeout')).toBe('Continue in a new session')
-  await ui.press({ key: 'ws-closeout' })
+  expect(await label(ui, 'ws-cont-btn')).toBe('Close out and continue')
+  await ui.press({ key: 'ws-cont-btn' })
   await clock.settle()
   expect(w.ran).toEqual(['workspace-superengine:session-closeout', 'workspace-superengine:session-continue'])
   expect(w.toasts).toEqual([])

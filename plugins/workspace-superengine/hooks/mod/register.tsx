@@ -7,7 +7,7 @@ import type { GraphResult, Handoff, Lease, Mode, PaneItem, PastSummary, Seen, Se
 import { PANE_LISTING, ctxOf, detectFewzhun, listPending, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
   readRecords, readSeen, readSession, readSetup, readSnapshot, readVocab, sweepStatus, tickLease, writeSeen, writeSession, writeSnapshot } from './io'
 import type { Ctx } from './io'
-import { BEGINNER, GLOSSARY, MODE } from './words'
+import { BEGINNER, GLOSSARY, MODE, SESSIONS } from './words'
 
 // workspace-superengine mod: the band above the prompt, the Workspace pane (/workspace), a 30 s tick (heartbeat, one
 // background runner per workspace through a lease) and, on each typed prompt, a pointer to Fewzhun for a new term.
@@ -66,7 +66,9 @@ const early = { n: 0, ts: 0 }
 const view = { tab: 'Workspace' as Tab, brain: 'Feed' as BrainTab, help: false, handoffOpen: false, graph: 'idle' as GraphState,
   /** Beginner mode: the band's ? lines; the glossary list in Settings; the tour's step; whether this session (`sid`)
    *  shows the glossary lines on first use, decided at its first beginner pane draw. */
-  bandHelp: false, words: false, tourStep: 0, intro: { sid: '', show: false } }
+  bandHelp: false, words: false, tourStep: 0, intro: { sid: '', show: false },
+  /** 12.14 (Joe, option A): the band's Closeout press opens the row of session choices; a second press closes it. */
+  closeOpen: false }
 /** A pane tab or Fewzhun sub-tab press: a finished Graph result goes back to idle; a run in flight keeps working. */
 const graphBackToIdle = () => { if (view.graph !== 'working') view.graph = 'idle' }
 
@@ -203,6 +205,24 @@ function closeoutOrContinue($: Api, closed: boolean) {
   void saveSession($, { closeout_pressed: true })
   return run($, skill('session-closeout'))
 }
+/** The three session choices (12.14, Joe: A plus C), each a button over one dim line: the band's Closeout row and the
+ *  pane's Sessions card draw the same ones. Catch up is the primary button while a past session was left open. */
+function sessionChoices($: Api, ui: { Box: any; Text: any; Button: any }, at: 'band' | 'ws', missed: boolean, after: () => void) {
+  const { Box, Text, Button } = ui, W = SESSIONS
+  // 12.14 (Joe, "even columns"): in the band, three equal columns of plain buttons like the band's own, as the Details
+  // strip lays out its columns; a missed session shows as Catch up's line in the warning colour. The pane keeps buttons.
+  const band = at === 'band'
+  const one = (key: string, label: string, sub: string, press: () => unknown, primary = false) =>
+    Box({ key: `${at}-${key}`, flexDirection: 'column', ...(band ? { flexGrow: 1, flexShrink: 1, width: 0 } : {}), children: [
+      Button({ key: `${at}-${key}-btn`, label, ...(band ? { plain: true } : primary ? { variant: 'primary' } : {}), onPress: () => { after(); void press() } }),
+      Text({ ...(band && primary ? { color: 'warning' } : { dimColor: true }), wrap: 'wrap', children: [sub] }),
+    ] })
+  return Box({ key: `${at}-choices`, flexDirection: 'row', flexWrap: band ? 'nowrap' : 'wrap', gap: 2, children: [
+    one('save', W.save.label, W.save.sub, () => closeoutOrContinue($, false)),
+    one('cont', W.cont.label, W.cont.sub, () => closeoutOrContinue($, true)),
+    one('catchup', W.catchup.label, missed ? W.catchup.subMissed : W.catchup.sub, () => run($, skill('session-cold-takeover')), missed),
+  ] })
+}
 /** The Graph button: Fewzhun builds the page and opens the browser itself. A press while one is working does nothing,
  *  so there is never a second process. Never throws. */
 async function pressGraph($: Api, cli: string, root: string) {
@@ -267,10 +287,14 @@ export const register: Register = on => {
     if (unsafeSetupRoot(s.c.root, s.c.home)) return below
     const { Box, Text, Button } = $.ui.resolve(e)
     const desk = e.surface === 'desktop'
-    // 12.12 resize rule (ponytail): the lead (lamps or message) may shrink, down to 180 px on desktop; the buttons never
-    // shrink and stay pinned right; below that floor the button group wraps to its own line, still right-aligned.
-    const bandRow = (lead: unknown, leadKey: string, buttons: unknown[]) => Box({ key: 'wse-band', flexDirection: 'row', flexWrap: 'wrap', gap: 2, alignItems: 'center', children: [
-      Box({ key: leadKey, flexShrink: 1, minWidth: desk ? 180 : undefined, children: [lead] as never }),
+    // 12.12 resize rule (ponytail): the lead (lamps or message) may shrink, down to about 180 px on desktop; the buttons
+    // never shrink and stay pinned right; below that floor the button group wraps to its own line, still right-aligned.
+    // 12.14: Box widths count cells, not px (the old `minWidth: 180` was 180 cells, wider than any window, so the buttons
+    // always wrapped). The lamps Box gets the drawing's own width in cells, so lamps and buttons share one line.
+    // ponytail: COL_PX is a guess at Desktop's cell width; measure on screen if the lamps look cut or padded.
+    const COL_PX = 8
+    const bandRow = (lead: unknown, leadKey: string, buttons: unknown[], leadPx = 0) => Box({ key: 'wse-band', flexDirection: 'row', flexWrap: 'wrap', gap: 2, alignItems: 'center', children: [
+      Box({ key: leadKey, flexShrink: 1, ...(desk && leadPx ? { width: Math.ceil(leadPx / COL_PX), minWidth: Math.min(Math.ceil(leadPx / COL_PX), Math.ceil(180 / COL_PX)) } : {}), children: [lead] as never }),
       Box({ key: 'buttons', flexDirection: 'row', flexGrow: 1, flexShrink: 0, justifyContent: 'flex-end', alignItems: 'center', gap: 2, children: buttons as never }),
     ] })
     if (s.setup === 'old-layout') {
@@ -286,8 +310,9 @@ export const register: Register = on => {
     // Beginner mode draws the same lamps with plain labels, plus ?, a Next row and its help lines.
     const beg = s.mode === 'beginner', B = BEGINNER
     // B3: no approve lamp while its count is unknown; D2: the same for the tasks lamp.
-    const lead = desk
-      ? $.ui.resolve(e).Svg(lampsSlim(k, beg ? B.lamps : undefined))
+    const lamps = desk ? lampsSlim(k, beg ? B.lamps : undefined) : null
+    const lead = desk && lamps
+      ? $.ui.resolve(e).Svg(lamps)
       : Text({ children: [
           ...(k.approve === null ? [] : [Text({ color: k.approve ? 'claude' : 'success', children: ['●'] }), beg ? ` ${k.approve} ${B.lamps.approve} · ` : ` ${k.approve} to approve · `]),
           ...(k.tasks === null ? [] : [Text({ ...(k.tasks ? {} : { color: 'success' }), children: ['●'] }),
@@ -296,15 +321,22 @@ export const register: Register = on => {
         ] })
     // One slim row of plain buttons; Details opens a short strip under it, Compact closes it.
     const details = s.session.details
+    const missed = !!notClosedOut(s.others, s.live, s.now)
+    // 12.14 (Joe, option A): Closeout opens the row of session choices under the band; a pick closes it again.
+    const toggleClose = (open: boolean) => { view.closeOpen = open; void $.ui.invalidate('ui.render') }
     const row = bandRow(lead, 'lamps', [
-      Button({ key: 'band-closeout', plain: true, label: k.closed ? 'Continue' : 'Closeout', hotkey: 'c', onPress: () => void closeoutOrContinue($, k.closed) }),
+      Button({ key: 'band-closeout', plain: true, label: view.closeOpen ? 'Closeout ▴' : 'Closeout', hotkey: 'c', onPress: () => toggleClose(!view.closeOpen) }),
       Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
       ...(beg ? [Button({ key: 'band-help', plain: true, label: view.bandHelp ? B.helpClose : B.helpOpen, onPress: () => {
         view.bandHelp = !view.bandHelp
         void $.ui.invalidate('ui.render')
       } })] : []),
       Button({ key: 'band-details', plain: true, label: details ? 'Compact' : 'Details', onPress: () => void saveSession($, { details: !details }) }),
-    ])
+    ], lamps?.width ?? 0)
+    // The hairline above the columns, as the Details strip draws its own (desktop only; a Box has no one-sided border).
+    const hair = desk ? [$.ui.resolve(e).Svg({ source: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="2" viewBox="0 0 720 2" preserveAspectRatio="none"><line x1="0" y1="1" x2="720" y2="1" stroke="#F3F2EF" stroke-opacity=".14"/></svg>', alt: '' })] : []
+    const choices = view.closeOpen ? [Box({ key: 'band-close-row', flexDirection: 'column', children: [...hair,
+      sessionChoices($, { Box, Text, Button }, 'band', missed, () => toggleClose(false))] })] : []
     const foot = footOf(k)
     const strip = !details ? [] : desk
       ? [$.ui.resolve(e).Svg(detailStrip(k, side, saved))]
@@ -312,12 +344,12 @@ export const register: Register = on => {
          Text({ color: foot.tone, wrap: 'wrap', children: [foot.text] })]
     // 12.12: the band sits in its own rounded box (ARREX pattern), so it reads apart from the bands around it.
     const help = !beg ? [] : [
-      Text({ dimColor: true, wrap: 'wrap', children: [nextHint({ missed: !!notClosedOut(s.others, s.live, s.now), approve: k.approve,
+      Text({ dimColor: true, wrap: 'wrap', children: [nextHint({ missed, approve: k.approve,
         closed: k.closed, prompts: s.session.prompts, tasks: k.tasks })] }),
       ...(view.bandHelp ? B.help.map(t => Text({ wrap: 'wrap', children: [t] })) : []),
     ]
-    const framed = Box({ key: 'wse-frame', flexDirection: 'column', gap: details && desk ? 1 : 0, borderStyle: 'round', borderColor: 'claude', paddingX: 1,
-      children: [row, ...help, ...strip] })
+    const framed = Box({ key: 'wse-frame', flexDirection: 'column', gap: (details || view.closeOpen) && desk ? 1 : 0, borderStyle: 'round', borderColor: 'claude', paddingX: 1,
+      children: [row, ...choices, ...help, ...strip] })
     return Box({ flexDirection: 'column', children: [framed, below] })
   })
 
@@ -398,10 +430,13 @@ export const register: Register = on => {
         const gen = generated(s.handoffText)
         const shown = gen === null ? null : clip(gen, 20000)
         return [
-          ...(notClosedOut(s.others, s.live, s.now) ? [section('missed', 'A past session was not closed out', [
-            dim('Nothing was lost. This starts a catch-up that writes its summary.'),
-            Button({ key: 'sweep', label: 'Catch it up', onPress: () => void run($, skill('session-cold-takeover')) }),
-          ])] : []),
+          // 12.14 (Joe, option C): one Sessions card with the band's three choices, each explained; it replaces the
+          // missed-session card (its line now heads this one) and the Closeout button under the workspace card.
+          ...(() => {
+            const missed = !!notClosedOut(s.others, s.live, s.now)
+            return [section('sessions', SESSIONS.title, [...(missed ? [Text({ color: 'warning', wrap: 'wrap', children: [SESSIONS.missed] })] : []),
+              sessionChoices($, { Box, Text, Button }, 'ws', missed, () => {})])]
+          })(),
           section('ws', s.c.root.replace(/\/+$/, '').split('/').pop() || s.c.root, [
             pair('This session', s.record.title ?? s.c.sid.slice(0, 8)),
             ...firstUse('session'),
@@ -414,7 +449,6 @@ export const register: Register = on => {
             ...(s.setup === 'ok' || s.setup === 'foreign' || unsafe ? [] : [row([setupButton()])]),
           ]),
           row([
-            Button({ key: 'ws-closeout', label: k.closed ? 'Continue in a new session' : 'Closeout', variant: 'primary', onPress: () => void closeoutOrContinue($, k.closed) }),
             Button({ key: 'handoff', label: view.handoffOpen ? 'Hide hand-off' : 'Open hand-off', onPress: () => { view.handoffOpen = !view.handoffOpen; redraw() } }),
           ]),
           ...(view.handoffOpen ? [shown === null ? dim('No hand-off yet.') : Markdown ? Markdown({ key: 'handoff-text', text: shown }) : Text({ wrap: 'wrap', children: [shown] })] : []),

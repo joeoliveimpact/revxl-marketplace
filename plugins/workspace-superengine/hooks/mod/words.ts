@@ -30,7 +30,7 @@ export const BEGINNER = {
   helpOpen: '?',
   helpClose: 'Hide help',
   next: {
-    missed: 'Next: a past session was left open. Open Workspace and press Catch it up.',
+    missed: 'Next: a past session was left open. Press Closeout, then Catch up past sessions.',
     approve: (n: number) => (n === 1 ? 'Next: 1 thing is waiting for your OK. Ask Claude to show it.'
       : `Next: ${n} things are waiting for your OK. Ask Claude to show them.`),
     saved: 'Next: this session is saved. You can close it, or keep going.',
@@ -69,6 +69,16 @@ export const BEGINNER = {
   /** Shown with the first three presses of each, per workspace. */
   toastCloseout: 'Closeout saves what you did in this session, so the next one can pick it up.',
   toastContinue: 'Continue saves this session and gets the next one ready for you.',
+}
+
+/** The three session choices (12.14, Joe: A plus C): the band's Closeout row and the pane's Sessions card, both modes. */
+export const SESSIONS = {
+  title: 'Sessions',
+  missed: 'A past session was not closed out. Nothing was lost.',
+  save: { label: 'Close out', sub: "Save this session's notes." },
+  cont: { label: 'Close out and continue', sub: 'Save, then set up the next session for one click.' },
+  catchup: { label: 'Catch up past sessions', subMissed: 'A past session was left open. Read it in.',
+    sub: 'Read in past sessions that were never closed out.' },
 }
 
 /** The Settings tab's Mode section, both modes (the beginner line and button are in BEGINNER). */

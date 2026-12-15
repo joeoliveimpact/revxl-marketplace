@@ -1,6 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import { RECORDS_LINE } from '../hooks/mod/logic'
 import { PANE_LISTING } from '../hooks/mod/io'
+import { SESSIONS } from '../hooks/mod/words'
 import { CLI, CLI_JSON, HOME, LEASE_PATH, MD, ROOT, SET_UP, SID, SID2, SNAP_PATH, SURFACES, T0, VOCAB, VOCAB_PATH, band, fewzhun, handoff, helperOut,
   item, label, norm, pane, record, sessionJson, snapshot, start, typed, world } from './mod-world'
 import type { Run } from './mod-world'
@@ -113,13 +114,15 @@ test('4. not set up: no band (B6), the pane keeps Set up; an old layout: one qui
 })
 
 for (const name of ['workspace-superengine', 'wse-test'])
-  test(`5. band buttons run ${name}:session-closeout, then with a closed record ${name}:session-continue`, async ($, on) => {
+  test(`5. band Closeout, then Close out, runs ${name}:session-closeout; with a closed record, Closeout then Close out and continue runs ${name}:session-continue`, async ($, on) => {
     const { w, clock } = world(on, { name, files: { ...SET_UP } })
     await start($, clock)
     for (const surface of SURFACES) {
       const ui = await band($, surface)
       expect(await label(ui, 'band-closeout')).toBe('Closeout')
       await ui.press({ key: 'band-closeout' })
+      await ui.press({ key: 'band-save-btn' })
+      expect(await label(ui, 'band-closeout')).toBe('Closeout')   // the pick closed the row
       await ui.unmount()
     }
     await clock.settle()
@@ -128,8 +131,9 @@ for (const name of ['workspace-superengine', 'wse-test'])
     await clock.advance(30_000)
     for (const surface of SURFACES) {
       const ui = await band($, surface)
-      expect(await label(ui, 'band-closeout')).toBe('Continue')
+      expect(await label(ui, 'band-closeout')).toBe('Closeout')     // 12.14: a closed record no longer turns it into Continue
       await ui.press({ key: 'band-closeout' })
+      await ui.press({ key: 'band-cont-btn' })
       await ui.unmount()
     }
     expect(w.ran).toEqual([...Array(3).fill(`${name}:session-closeout`), ...Array(3).fill(`${name}:session-continue`)])
@@ -500,12 +504,21 @@ for (const mode of ['ok', 'reject', 'exit'] as const)
 //   15. labels written from the pane read by tune: needs real Fewzhun 0.2.3, not shipped.
 
 const OTHER = `${ROOT}/sessions/2026-12-10-e5f6a7b8.md`
+/** 12.14: the Sessions card always holds Catch up; a missed session adds the warning line and makes Catch up primary. */
+const missed = async (ui: any) => {
+  const line = await ui.find({ type: 'Text', text: SESSIONS.missed })
+  if (line) expect(line.props.color).toBe('warning')
+  expect(await label(ui, 'ws-catchup-btn')).toBe(SESSIONS.catchup.label)
+  expect((await ui.find({ type: 'Button', key: 'ws-catchup-btn' }))?.props.variant === 'primary').toBe(!!line)
+  return !!line
+}
 
-test('20. B4: a typed prompt after the closeout brings back 1 to close out and the Closeout button', async ($, on) => {
+test('20. B4: a typed prompt after the closeout brings back 1 to close out; the button reads Closeout throughout', async ($, on) => {
   const { w, clock } = world(on, { files: { ...SET_UP, [MINE]: record('closed', 'Main work', '2026-12-11T11:56:00Z') } })
   await start($, clock)
   let ui = await band($, 'terminal')
-  expect(await label(ui, 'band-closeout')).toBe('Continue')
+  expect(await label(ui, 'band-closeout')).toBe('Closeout')
+  expect(JSON.stringify(await ui.drawn())).toContain(' 0 to close out ')
   await ui.unmount()
   await typed($, 'one more change')
   await clock.settle()
@@ -660,27 +673,27 @@ test('29. B1: an old layout says tasks show after the upgrade; with no hand-off 
   await check('No hand-off yet.', /^Hand-off  Nothing generated yet$/)
 })
 
-test('30. B8: an in-progress record updated under 24 hours ago shows no catch-up; one over 24 hours old does', async ($, on) => {
+test('30. B8: an in-progress record updated under 24 hours ago is not missed; one over 24 hours old is: the warning line, Catch up primary', async ($, on) => {
   const { w, clock } = world(on, { files: { ...SET_UP, [OTHER]: record('in-progress', 'Side job', '2026-12-11T10:00:00Z') } })
   await start($, clock)
   let ui = await pane($, 'terminal')
-  expect(await ui.find({ type: 'Button', key: 'sweep' })).toBeFalsy()
+  expect(await missed(ui)).toBe(false)
   await ui.unmount()
   w.files[OTHER] = record('in-progress', 'Side job', '2026-12-10T11:00:00Z')
   await clock.advance(30_000)                  // R6: the other summaries are kept between scans, so not seen yet
   ui = await pane($, 'terminal')
-  expect(await ui.find({ type: 'Button', key: 'sweep' })).toBeFalsy()
+  expect(await missed(ui)).toBe(false)
   await ui.unmount()
   await clock.advance(9 * 30_000)              // the 10th tick scans them again
   ui = await pane($, 'terminal')
-  expect(await label(ui, 'sweep')).toBe('Catch it up')
-  expect(await ui.find({ type: 'Text', text: 'A PAST SESSION WAS NOT CLOSED OUT' })).toBeTruthy()
-  await ui.press({ key: 'sweep' })
+  expect(await missed(ui)).toBe(true)
+  expect(await ui.find({ type: 'Text', text: 'SESSIONS' })).toBeTruthy()
+  await ui.press({ key: 'ws-catchup-btn' })
   expect(w.ran).toEqual(['workspace-superengine:session-cold-takeover'])
   await ui.unmount()
 })
 
-test('30b. R6: an older unclosed summary behind newer ones (closed, recent, live) still shows the catch-up; only the newest 10 are read', async ($, on) => {
+test('30b. R6: an older unclosed summary behind newer ones (closed, recent, live) is still missed; only the newest 10 are read', async ($, on) => {
   const SID3 = 'c3c3c3c3-0000-4000-8000-000000000003'
   const sum = (day: string, id8: string) => `${ROOT}/sessions/2026-12-${day}-${id8}.md`
   const { w, clock } = world(on, { files: { ...SET_UP,
@@ -691,13 +704,13 @@ test('30b. R6: an older unclosed summary behind newer ones (closed, recent, live
     [OTHER]: record('in-progress', 'Side job', '2026-12-09T09:00:00Z') } })
   await start($, clock)
   const ui = await pane($, 'terminal')
-  expect(await label(ui, 'sweep')).toBe('Catch it up')
+  expect(await missed(ui)).toBe(true)
   await ui.unmount()
-  // eleven newer closed summaries push it out of the newest 10: no catch-up, and the 11th newest is never read
+  // eleven newer closed summaries push it out of the newest 10: not missed, and the 11th newest is never read
   for (let i = 0; i < 11; i++) w.files[sum('11', `d${String(i).padStart(7, '0')}`)] = record('closed', `Closed ${i}`, '2026-12-11T11:00:00Z')
   await clock.advance(10 * 30_000)
   const p = await pane($, 'terminal')
-  expect(await p.find({ type: 'Button', key: 'sweep' })).toBeFalsy()
+  expect(await missed(p)).toBe(false)
   expect(w.reads.filter(r => r === OTHER)).toHaveLength(1)
   await p.unmount()
 })

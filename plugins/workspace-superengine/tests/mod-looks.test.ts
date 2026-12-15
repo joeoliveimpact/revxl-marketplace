@@ -2,6 +2,7 @@ import { test, expect } from 'claude-code/testing'
 import { LEASE_PATH, ROOT, SET_UP, SNAP_PATH, SURFACES, T0, band, fewzhun, handoff, item, label, pane, record, snapshot, start, typed, world } from './mod-world'
 import type { Surface } from './mod-world'
 import { detailStrip } from '../hooks/mod/lib'
+import { SESSIONS } from '../hooks/mod/words'
 import type { Counts } from '../hooks/mod/lib'
 
 // The 49 locked look tests (wse-looks-locked-12.12.26/tests/looks.test.ts), carried over to real data: each state is
@@ -159,18 +160,26 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`${surface} pane: Closeout, Continue, hand-off, sweep, Tasks and Approve`, async ($, on) => {
+  test(`${surface} pane: the Sessions card (Close out, Close out and continue, Catch up), hand-off, Tasks and Approve`, async ($, on) => {
     const { w, seed } = await engine($, on)
     const ui = await pane($, surface)
     await seed($, 'mid')
     await ui.press({ key: 'tab-Workspace' })
-    await ui.press({ key: 'ws-closeout' })
+    expect(await ui.find({ key: 'sessions' })).toBeTruthy()
+    if (surface !== 'desktop') expect(await ui.find({ type: 'Text', text: 'SESSIONS' })).toBeTruthy()
+    for (const [k, c] of [['save', SESSIONS.save], ['cont', SESSIONS.cont]] as const) {
+      expect(await label(ui, `ws-${k}-btn`)).toBe(c.label)
+      expect(await ui.find({ type: 'Text', text: c.sub })).toBeTruthy()
+    }
+    expect(await ui.find({ type: 'Text', text: SESSIONS.missed })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: SESSIONS.catchup.sub })).toBeTruthy()
+    expect((await ui.find({ type: 'Button', key: 'ws-catchup-btn' }))?.props.variant).not.toBe('primary')
+    await ui.press({ key: 'ws-save-btn' })
     await drawn(ui, surface)
     expect(w.ran.at(-1)).toBe('workspace-superengine:session-closeout')
     await seed($, 'after')
     await drawn(ui, surface)
-    expect(await label(ui, 'ws-closeout')).toBe('Continue in a new session')
-    await ui.press({ key: 'ws-closeout' })
+    await ui.press({ key: 'ws-cont-btn' })
     expect(w.ran.at(-1)).toBe('workspace-superengine:session-continue')
     await ui.press({ key: 'handoff' })
     await drawn(ui, surface)
@@ -181,10 +190,12 @@ for (const surface of SURFACES) {
 
     await seed($, 'missed')
     await drawn(ui, surface)
-    expect(await ui.find({ type: 'Text', text: 'Nothing was lost. This starts a catch-up that writes its summary.' })).toBeTruthy()
-    expect(await label(ui, 'sweep')).toBe('Catch it up')
-    if (surface !== 'desktop') expect(await ui.find({ type: 'Text', text: 'A PAST SESSION WAS NOT CLOSED OUT' })).toBeTruthy()
-    await ui.press({ key: 'sweep' })
+    expect((await ui.find({ type: 'Text', text: SESSIONS.missed }))?.props.color).toBe('warning')
+    expect(await ui.find({ type: 'Text', text: SESSIONS.catchup.subMissed })).toBeTruthy()
+    expect(await label(ui, 'ws-catchup-btn')).toBe(SESSIONS.catchup.label)
+    expect((await ui.find({ type: 'Button', key: 'ws-catchup-btn' }))?.props.variant).toBe('primary')
+    for (const gone of ['ws-closeout', 'sweep']) expect(await ui.find({ type: 'Button', key: gone })).toBeFalsy()
+    await ui.press({ key: 'ws-catchup-btn' })
     expect(w.ran.at(-1)).toBe('workspace-superengine:session-cold-takeover')
 
     await ui.press({ key: 'tab-Approve' })
@@ -233,24 +244,58 @@ for (const surface of SURFACES) {
       await drawn(ui, surface)
       expect(await ui.findAll({ type: 'Button' })).toHaveLength(3)
       expect(await ui.find({ type: 'Text', text: /lower band/ })).toBeTruthy()
-      expect(await label(ui, 'band-closeout')).toBe(s === 'after' ? 'Continue' : 'Closeout')
+      expect(await label(ui, 'band-closeout')).toBe('Closeout')
+      // the open row draws in every state: plain buttons; Catch up's line takes the warning colour only while a past
+      // session was left open (12.14 even columns)
+      await ui.press({ key: 'band-closeout' })
+      await drawn(ui, surface)
+      expect(await ui.findAll({ type: 'Button' })).toHaveLength(6)
+      for (const k of ['save', 'cont', 'catchup']) expect((await ui.find({ type: 'Button', key: `band-${k}-btn` }))?.props.plain).toBe(true)
+      const sub = await ui.find({ type: 'Text', text: s === 'missed' ? SESSIONS.catchup.subMissed : SESSIONS.catchup.sub })
+      expect(sub?.props.color === 'warning').toBe(s === 'missed')
+      await ui.press({ key: 'band-closeout' })
+      expect(await ui.findAll({ type: 'Button' })).toHaveLength(3)
     }
     await ui.unmount()
   })
 
-  test(`${surface} band: Closeout then Continue`, async ($, on) => {
+  test(`${surface} band: Closeout opens three choices in the box; Close out runs closeout, Close out and continue runs continue, Catch up runs the takeover; a pick closes the row`, async ($, on) => {
     const { w, clock, seed } = await engine($, on)
     await seed($, 'mid')
     const ui = await band($, surface)
+    expect(await ui.find({ key: 'band-choices' })).toBeFalsy()
     await ui.press({ key: 'band-closeout' })
+    await drawn(ui, surface)
+    expect(await label(ui, 'band-closeout')).toBe('Closeout ▴')
+    const frame = await ui.find({ key: 'wse-frame' })
+    expect(frame.children.map((n: any) => n.key ?? n.props?.key).slice(0, 2)).toEqual(['wse-band', 'band-close-row'])   // inside the box, under the row
+    // desktop: a hairline picture first, as the Details strip has; then the choices
+    const closeRow = await ui.find({ key: 'band-close-row' })
+    expect(closeRow.children.map((n: any) => n.type)).toEqual(surface === 'desktop' ? ['Svg', 'Box'] : ['Box'])
+    const choices = await ui.find({ key: 'band-choices' })
+    expect(choices.props.flexWrap).toBe('nowrap')
+    expect(choices.children.map((n: any) => [n.key ?? n.props?.key, n.children.map((c: any) => c.type)])).toEqual(
+      ['band-save', 'band-cont', 'band-catchup'].map(k => [k, ['Button', 'Text']]))
+    // even columns: each grows from zero width, so all three take the same share
+    for (const c of choices.children) expect(c.props).toMatchObject({ flexGrow: 1, flexShrink: 1, width: 0 })
+    for (const [k, c] of [['save', SESSIONS.save], ['cont', SESSIONS.cont], ['catchup', SESSIONS.catchup]] as const) {
+      expect(await label(ui, `band-${k}-btn`)).toBe(c.label)
+      expect((await ui.find({ type: 'Text', text: c.sub }))?.props.dimColor).toBe(true)
+    }
+    expect((await ui.find({ type: 'Button', key: 'band-catchup-btn' }))?.props.plain).toBe(true)
+    await ui.press({ key: 'band-save-btn' })
     await clock.settle()
     expect(w.ran).toEqual(['workspace-superengine:session-closeout'])
     expect(w.session().closeout_pressed).toBe(true)
-    await seed($, 'after')
-    await drawn(ui, surface)
-    expect(await label(ui, 'band-closeout')).toBe('Continue')
+    expect(await ui.find({ key: 'band-choices' })).toBeFalsy()
+    expect(await label(ui, 'band-closeout')).toBe('Closeout')
     await ui.press({ key: 'band-closeout' })
-    expect(w.ran).toEqual(['workspace-superengine:session-closeout', 'workspace-superengine:session-continue'])
+    await ui.press({ key: 'band-cont-btn' })
+    expect(await ui.find({ key: 'band-choices' })).toBeFalsy()
+    await ui.press({ key: 'band-closeout' })
+    await ui.press({ key: 'band-catchup-btn' })
+    expect(await ui.find({ key: 'band-choices' })).toBeFalsy()
+    expect(w.ran).toEqual(['workspace-superengine:session-closeout', 'workspace-superengine:session-continue', 'workspace-superengine:session-cold-takeover'])
     await ui.unmount()
   })
 }
@@ -464,7 +509,12 @@ for (const verbosity of ['standard', 'beginner'] as const)
         expect(row.children.map(keyOf)).toEqual([lead, 'buttons'])          // no spacer
         const box: any = await ui.find({ key: lead })
         expect(box.props.flexShrink).toBe(1)
-        expect(box.props.minWidth).toBe(surface === 'desktop' ? 180 : undefined)
+        // 12.14: on desktop the lamps Box is the drawing's own width in 8 px cells, its floor that or 180 px (23 cells), whichever is less
+        const svg: any = lead === 'lamps' && surface === 'desktop' ? await ui.find({ type: 'Svg' }) : null
+        const cells = svg ? Math.ceil(Number(svg.props.width) / 8) : undefined
+        if (svg) expect(cells).toBeGreaterThan(0)
+        expect(box.props.width).toBe(cells)
+        expect(box.props.minWidth).toBe(cells === undefined ? undefined : Math.min(cells, Math.ceil(180 / 8)))
         const group: any = await ui.find({ key: 'buttons' })
         expect(group.props).toMatchObject({ flexDirection: 'row', flexGrow: 1, flexShrink: 0, justifyContent: 'flex-end', alignItems: 'center', gap: 2 })
         expect(group.children.map(keyOf)).toEqual(buttons)
