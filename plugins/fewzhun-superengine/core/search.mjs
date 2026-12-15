@@ -45,13 +45,27 @@ export const STOP = new Set(('a an and are as at be but by for from has have how
 export function tokens(s) {
   return String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 1 && !STOP.has(t) && !/^\d+$/.test(t));
 }
-// A query word and a note word share a stem when they share their first 4 letters (polish ~ polishing,
-// stop ~ stopping); a 3-letter word must start the other (car ~ cars), a 2-letter word must equal it.
-// ponytail: prefix match, not a stemmer; a note that answers only in synonyms ("noise" vs "squeal") is
-// dropped. Upgrade path: a real stemmer, or a second, higher meaning bar measured on labelled questions.
+// A query word and a note word share a stem when they share a base after taking off one inflection: -s
+// (not after s), -es after s/x/z/ch/sh, -ies/-ied (back to y), -ed (not after e) or -ing, then putting back
+// a dropped e or undoing a doubled last letter; a base keeps at least 3 letters (plan ~ plans, planned,
+// planning; study ~ studies; rinse ~ rinsing; plan !~ plants, seed !~ see). Self-contained: viewer/view.mjs
+// copies this source into the page. ponytail: inflections only, not a stemmer; derived words no longer
+// match (polisher !~ polish, quickly !~ quick), a few false pairs remain (news ~ new, evening ~ even), and a
+// note that answers only in synonyms ("noise" vs "squeal") is dropped. Upgrade path: a real stemmer, or a
+// second, higher meaning bar measured on labelled questions.
 export const sameStem = (a, b) => {
-  const [s, l] = a.length <= b.length ? [a, b] : [b, a];
-  return s.length >= 4 ? l.startsWith(s.slice(0, 4)) : s.length === 3 ? l.startsWith(s) : s === l;
+  const bases = (w) => {
+    const out = [w];
+    const add = (r) => { if (r.length >= 3) out.push(r); };
+    if (/ie[sd]$/.test(w)) add(w.slice(0, -3) + 'y');
+    if (/(s|x|z|ch|sh)es$/.test(w)) add(w.slice(0, -2));
+    if (/[^s]s$/.test(w)) add(w.slice(0, -1));
+    const r = (/^(.*[^e])ed$/.exec(w) || /^(.+)ing$/.exec(w) || [])[1];
+    if (r) { add(r); add(r + 'e'); if (/([^aeiou])\1$/.test(r)) add(r.slice(0, -1)); }
+    return out;
+  };
+  const x = bases(a);
+  return bases(b).some((q) => x.includes(q));
 };
 // The numbers of a text as whole words ("499", "20431"; "4.99" is "4" and "99").
 export const numberWords = (s) => new Set(String(s || '').split(/[^\p{L}\p{N}]+/u).filter((t) => /^\d+$/.test(t)));

@@ -52,9 +52,13 @@ test('bug 6: a question that shares a word stem with a note above the floor stil
   } finally { b.done(); }
 });
 
-test('bug 6: word stems: 4 shared letters, a 3-letter word starts the other, a 2-letter word is equal', () => {
-  for (const [q, t] of [['polishing', 'polish'], ['stop', 'stopping'], ['car', 'cars'], ['tires', 'tire'], ['braking', 'brake']]) assert.ok(sharesStem([q], t), `${q} ~ ${t}`);
-  for (const [q, t] of [['reach', 're'], ['my', 'myths'], ['polishing', 'paint'], ['ai', 'aim']]) assert.ok(!sharesStem([q], t), `${q} !~ ${t}`);
+test('bug 6: word stems: words share a base after one inflection is taken off (FEWZHUN-109)', () => {
+  const yes = [['polishing', 'polish'], ['stop', 'stopping'], ['car', 'cars'], ['tires', 'tire'], ['braking', 'brake'],
+    ['plan', 'plans'], ['plan', 'planned'], ['plan', 'planning'], ['study', 'studies'], ['try', 'tried'], ['rinse', 'rinsing'],
+    ['use', 'using'], ['box', 'boxes'], ['wash', 'washes']];
+  const no = [['reach', 're'], ['my', 'myths'], ['polishing', 'paint'], ['ai', 'aim'], ['plan', 'plants'], ['plan', 'plane'], ['seed', 'see']];
+  for (const [q, t] of yes) { assert.ok(sharesStem([q], t), `${q} ~ ${t}`); assert.ok(sharesStem([t], q), `${t} ~ ${q}`); }
+  for (const [q, t] of no) { assert.ok(!sharesStem([q], t), `${q} !~ ${t}`); assert.ok(!sharesStem([t], q), `${t} !~ ${q}`); }
 });
 
 test('bug 8: the label price shows only the final price', () => {
