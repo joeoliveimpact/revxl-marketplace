@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.127] ... 2026-12-14
+
+### Fixed
+- **workspace-superengine v0.16.5** ... `session-cold-takeover` now reads the open sessions of every account used on
+this PC in the last 30 days, not only the one signed in now. Sessions on another account are summarised like the rest,
+then kept open and listed to archive from the sidebar after switching accounts, because this account's tools can't
+archive them. `--this-account-only` keeps the old behaviour.
+
 ## [0.1.126] ... 2026-12-14
 
 ### Removed

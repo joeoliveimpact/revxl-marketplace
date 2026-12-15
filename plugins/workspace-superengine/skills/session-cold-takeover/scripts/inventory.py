@@ -14,6 +14,8 @@ Usage:
   python inventory.py --self <this session's local_ id> -o inventory.json   # every workspace
   python inventory.py --self <id> --under "C:/Workspaces/Content Studio"     # one folder tree
   python inventory.py --selftest
+Other accounts' recently used session stores on this PC are read too (rows marked
+other_account); --this-account-only skips them.
 Prints a count table; -o writes the full rows as JSON.
 """
 import argparse, collections, glob, json, os, sys, tempfile, time
@@ -114,8 +116,8 @@ def notify_targets(org_dir):
 
 def current_org_dir(sessions_root=SESSIONS):
     """The account/org folder the app uses now. Old accounts and orgs keep stale session files
-    the app no longer shows, so only the current account (config.json lastKnownAccountUuid)
-    is read, and within it the org folder with the newest session file."""
+    the app no longer shows, so the current account is config.json lastKnownAccountUuid, and
+    within it the org folder with the newest session file. Other accounts: other_org_dirs."""
     acct = ''
     try:
         with open(os.path.join(os.path.dirname(sessions_root), 'config.json'), encoding='utf-8') as f:
@@ -133,12 +135,43 @@ def current_org_dir(sessions_root=SESSIONS):
     return best
 
 
-def load(sessions_root=SESSIONS, projects_root=PROJECTS, include_archived=False, org_dir=None):
+OTHER_DAYS = 30  # another account's org counts only if a session file in it changed this recently
+
+
+def other_org_dirs(sessions_root=SESSIONS, current=None, now=None):
+    """Org folders of the OTHER accounts (and orgs) on this PC that were used in the last OTHER_DAYS.
+    The owner may switch between two accounts on one PC; each keeps its own open sessions, and a
+    takeover that reads only the current one misses live work (12.14.26: 83 open sessions skipped).
+    Old orgs the app no longer shows have only old files, so the age cut leaves them out."""
+    now = now or time.time()
+    out = []
+    for org in glob.glob(os.path.join(sessions_root, '*', '*')):
+        if not os.path.isdir(org) or (current and os.path.normcase(org) == os.path.normcase(current)):
+            continue
+        t = max((os.path.getmtime(f) for f in glob.glob(os.path.join(org, 'local_*.json'))), default=-1)
+        if t > 0 and (now - t) / 86_400 <= OTHER_DAYS:
+            out.append(org)
+    return out
+
+
+def load(sessions_root=SESSIONS, projects_root=PROJECTS, include_archived=False, org_dir=None, all_accounts=False):
+    """Rows for the current org; with all_accounts, also every recently used org of another account,
+    marked other_account (this account's session tools cannot archive those: the owner archives
+    them from the sidebar after switching accounts)."""
     idx = transcript_index(projects_root)
     rows = {}
     org_dir = org_dir or current_org_dir(sessions_root)
-    notify = notify_targets(org_dir) if org_dir else set()
-    for f in glob.glob(os.path.join(org_dir, 'local_*.json')) if org_dir else []:
+    orgs = [(org_dir, False)] if org_dir else []
+    if all_accounts:
+        orgs += [(o, True) for o in other_org_dirs(sessions_root, org_dir)]
+    for org_dir, other in orgs:
+        _load_org(org_dir, other, idx, include_archived, rows)
+    return _families(rows)
+
+
+def _load_org(org_dir, other, idx, include_archived, rows):
+    notify = notify_targets(org_dir)
+    for f in glob.glob(os.path.join(org_dir, 'local_*.json')):
         try:
             with open(f, encoding='utf-8') as fh:
                 d = json.load(fh)
@@ -165,6 +198,7 @@ def load(sessions_root=SESSIONS, projects_root=PROJECTS, include_archived=False,
             'btw': bool(sf.get('btw')),  # a side chat Joe opened himself: no parent brief
             'parent': parent, 'detached_from': spawned_by if detached else None,
             'remote_control': bool(d.get('remoteControlUserEnabled')),  # archive may be refused while a client is live
+            'other_account': other,  # another account's session: read it, archive it from the sidebar there
             'scheduledTaskId': d.get('scheduledTaskId'),
             'lastActivityAt': _iso(d.get('lastActivityAt')), '_ms': d.get('lastActivityAt') or 0,
             'continued': bool(d.get('scheduledRunContinued')),
@@ -178,6 +212,9 @@ def load(sessions_root=SESSIONS, projects_root=PROJECTS, include_archived=False,
             'transcripts': paths, 'missing_transcripts': [c for c in cli if c not in idx],
             'mb': round(sum(os.path.getsize(p) for p in paths) / 1_048_576, 2),
         }
+
+
+def _families(rows):
     # families: walk parents to the top; a parent that is archived or gone ends the walk
     for r in rows.values():
         seen, top = set(), r
@@ -370,6 +407,16 @@ def selftest():
         rows = classify(load(os.path.join(t, 's'), os.path.join(t, 'p')), self_id='local_me', now_ms=now)
         by = {r['id']: r for r in rows}
         assert set(by) == {'local_top', 'local_side', 'local_run', 'local_run2', 'local_det'}, by.keys()  # self, archived, bad, stale org dropped
+        other = os.path.join(t, 's', 'acct2', 'org2'); os.makedirs(other)  # a second account, used recently
+        json.dump({'lastKnownAccountUuid': 'acct'}, open(os.path.join(t, 'config.json'), 'w'))  # acct stays current
+        json.dump(dict(sessionId='local_o', cliSessionId='b1', cwd=w, spawnedFrom={'sessionId': 'local_top'}),
+                  open(os.path.join(other, 'local_o.json'), 'w'))
+        both = {r['id']: r for r in classify(load(os.path.join(t, 's'), os.path.join(t, 'p'), all_accounts=True),
+                                             self_id='local_me', now_ms=now)}
+        assert set(both) == set(by) | {'local_o'}, both.keys()          # other account read, stale org still left out
+        assert both['local_o']['other_account'] and not both['local_top']['other_account']
+        assert both['local_o']['family'] == 'local_top'                 # families span accounts
+        assert other_org_dirs(os.path.join(t, 's'), s) == [other]
         assert by['local_det']['kind'] == 'top' and by['local_det']['family'] == 'local_det'   # detached: its own top
         assert by['local_det']['detached_from'] == 'local_top' and by['local_det']['remote_control']
         assert by['local_run2']['tier'] == 'summary-only'
@@ -393,6 +440,8 @@ def main():
     ap.add_argument('--self', default='', help="this session's local_ id (or transcript id), always left out")
     ap.add_argument('--under', default='', help='only sessions whose folder is this folder or inside it')
     ap.add_argument('--recent-days', type=float, default=RECENT_DAYS)
+    ap.add_argument('--this-account-only', action='store_true',
+                    help="skip other accounts' sessions (read by default when used in the last %d days)" % OTHER_DAYS)
     ap.add_argument('-o', '--out', help='write all rows as JSON here')
     ap.add_argument('--selftest', action='store_true')
     a = ap.parse_args()
@@ -402,9 +451,9 @@ def main():
         sys.exit('--self <this session\'s local_ id> is required: it keeps this session and its ancestors off every list.')
     if not os.path.isdir(SESSIONS):
         sys.exit(f'No session store at {SESSIONS}. This script needs Claude Code Desktop on Windows.')
-    allrows = load()
+    allrows = load(all_accounts=not a.this_account_only)
     if not any(a.self in (r['id'], *[os.path.basename(p)[:-6] for p in r['transcripts']]) for r in allrows.values()):
-        sys.exit(f'--self {a.self} matches no open session in {current_org_dir()}. Use get_session "self".')
+        sys.exit(f'--self {a.self} matches no open session (current store: {current_org_dir()}). Use get_session "self".')
     rows = classify(allrows, a.self, recent_days=a.recent_days)
     recent = [r for r in rows if r['age_days'] <= 14]
     lost = [r for r in recent if not r['transcripts']]
@@ -420,6 +469,10 @@ def main():
         with open(a.out, 'w', encoding='utf-8') as f:
             json.dump([{k: v for k, v in r.items() if not k.startswith('_')} for r in rows], f, ensure_ascii=False, indent=1)
     print(f'{len(rows)} open sessions' + (f' under {a.under}' if a.under else '') + f' (session store: {current_org_dir()})')
+    others = [r for r in rows if r.get('other_account')]
+    if others:
+        print(f'{len(others)} of them are on another account on this PC (read them; archive them from the sidebar '
+              f'after switching accounts): ' + ', '.join(sorted(other_org_dirs(SESSIONS, current_org_dir()))))
     print(table(rows))
     print('busy (active <15 min, leave alone):', ', '.join(r['title'] or r['id'] for r in rows if r['busy']) or 'none')
     if a.out:

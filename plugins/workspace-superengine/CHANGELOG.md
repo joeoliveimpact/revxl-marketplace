@@ -2,6 +2,16 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.5 ... 2026-12-14
+
+### Fixed
+- session-cold-takeover: `inventory.py` read only the signed-in account, so a takeover on a PC with two accounts
+silently skipped the other account's open sessions (12.14.26: 83 missed). It now also reads every other account/org
+store with a session file changed in the last 30 days (`other_org_dirs`), marks those rows `other_account`, and
+`plan.py init` keeps them open with an "archive it from the sidebar after switching accounts" reason, since this
+account's session tools can't archive them; `plan.py set ... archive`, `approve` and `recheck` refuse them too.
+`--this-account-only` skips them. Selftests cover both.
+
 ## 0.16.4 ... 2026-12-09
 
 ### Fixed
