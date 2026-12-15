@@ -56,6 +56,17 @@ export function lampsSlim(k: Counts, labels: typeof LAMPS = LAMPS): Drawing & { 
     : `${[...said.slice(0, -1), ...(k.tasks === null ? ['tasks not known yet'] : []), ...said.slice(-1)].join(', ')}.`, width: w }
 }
 
+/** Crockpot's lamp, drawn like one of lampsSlim's (12.15): a dot, a bold lead and muted words. Coral while warming (heat),
+ *  amber once stopped, faint while off or resting. */
+export const CROCK_TONES = { on: L.acc, stopped: L.warn, off: L.faint, idle: L.faint } as const
+export function crockLamp(tone: keyof typeof CROCK_TONES, lead: string, rest: string): Drawing & { width: number } {
+  const col = CROCK_TONES[tone]
+  const w = Math.ceil(4 + 16 + (lead.length + rest.length) * 6.4 + 8)
+  const body = `<circle cx="9" cy="11" r="7" fill="${mix(col, 0.25)}"/><circle cx="9" cy="11" r="4" fill="${col}"/>` +
+    text(20, 15, 12, L.ink, `${esc(lead)}<tspan fill="${L.muted}">${esc(rest)}</tspan>`, 'font-weight="600"')
+  return { source: svg(w, 22, body), alt: `${lead}${rest}.`, width: w }
+}
+
 /** The band's Details strip (12.12, ponytail pattern): a hairline, then four even columns of label, bold value and sub line.
  *  Same 720 x 64 frame and type sizes as ponytail's metrics strip, so both bands scale alike. */
 export function detailStrip(k: Counts, side: number, saved: string): Drawing {

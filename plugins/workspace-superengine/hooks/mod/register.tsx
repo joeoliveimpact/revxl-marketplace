@@ -1,13 +1,15 @@
 import type { Register, EngineInterface } from 'claude-code'
 
-import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksSub, plural } from './lib'
+import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksSub, plural, crockLamp } from './lib'
+import { BUDGETS, fmtUsd, guard as crockGuard, readFleet, registerCrockpot, saveSettings, settings as crockSettings, stopHere, view as crockView } from './crockpot'
+import type { Here } from './crockpot'
 import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
   isWork, mergeSeen, modeIn, nextHint, notClosedOut, openItems, promptPlan, seenOf, tasksLine, unsafeSetupRoot, versionAtLeast, vocabTerms, HANDOFF_START, HANDOFF_END } from './logic'
 import type { GraphResult, Handoff, Lease, Mode, PaneItem, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
 import { PANE_LISTING, ctxOf, detectFewzhun, listPending, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
   readRecords, readSeen, readSession, readSetup, readSnapshot, readVocab, sweepStatus, tickLease, writeSeen, writeSession, writeSnapshot } from './io'
 import type { Ctx } from './io'
-import { BEGINNER, GLOSSARY, MODE, SESSIONS } from './words'
+import { BEGINNER, CROCKPOT, GLOSSARY, MODE, SESSIONS } from './words'
 
 // workspace-superengine mod: the band above the prompt, the Workspace pane (/workspace), a 30 s tick (heartbeat, one
 // background runner per workspace through a lease) and, on each typed prompt, a pointer to Fewzhun for a new term.
@@ -108,6 +110,8 @@ async function refresh($: Api, scan = false) {
     record: recs.record, others: recs.others ?? snap?.others ?? [], session, snapshot: snapshot && now - snapshot.ts <= 600_000 ? snapshot : null,
     fewzhun, vocab, live, lease: snap?.lease ?? null, runner: snap?.runner ?? false, pending,
     seen: snap && snap.c.root === c.root ? mergeSeen(snap.seen, seen) : seen }
+  // Crockpot's settings and the other sessions' warming and spend, for the band (only where Crockpot works).
+  if (crockHere() && c.md) await readFleet($, c.md, c.sid, now).catch(() => {})
   // R8: typed work prompts that beat the first read are counted now (never in a foreign workspace, D4).
   if (early.n) {
     const n = early.n
@@ -115,6 +119,14 @@ async function refresh($: Api, scan = false) {
     if (setup !== 'foreign') void saveSession($, { prompts: snap.session.prompts + n, last_prompt_ts: early.ts })
   }
   void $.ui.invalidate('ui.render')
+}
+
+/** What Crockpot works from: null while the mod is off here or where no band draws (a foreign folder, one not set up,
+ *  the home folder or a drive root), so it never warms where its spend would not show. */
+function crockHere(): Here | null {
+  const s = snap
+  if (!active || !s || !s.c.md || s.setup === 'foreign' || s.setup === 'not-set-up' || unsafeSetupRoot(s.c.root, s.c.home)) return null
+  return { md: s.c.md, home: s.c.home, sid: s.c.sid, prompts: s.session.prompts, lastOwnerAt: s.session.last_prompt_ts, beginner: s.mode === 'beginner' }
 }
 
 /** Changes this session's file (whole) and redraws. */
@@ -257,6 +269,9 @@ function generated(text: string | null): string | null {
 }
 
 export const register: Register = on => {
+  // Crockpot (keep-warm): its turn, compaction, resume and model-switch hooks; the guard runs in prompt.submit below.
+  registerCrockpot(on, { here: crockHere })
+
   on('session.start', async ($, e, nxt) => {
     const r = await nxt(e)
     try {
@@ -319,20 +334,31 @@ export const register: Register = on => {
             beg ? ` ${plural(k.tasks, B.lamps.task, B.lamps.tasks)} · ` : ` ${plural(k.tasks, 'task', 'tasks')} · `]),
           Text({ color: k.close ? 'warning' : 'success', children: ['●'] }), beg ? ` ${k.close} ${B.lamps.close} ` : ` ${k.close} to close out `,
         ] })
+    // 12.15 Crockpot: its lamp sits after the others while it has something to say (sessions warming, spend tonight, a
+    // stop here, cache-tax warming this one, or off); otherwise the band is as before.
+    const cv = crockView(beg, s.now)
+    const crock = cv.show && desk ? crockLamp(cv.tone, cv.lead, cv.rest) : null
+    const leadAll = !cv.show ? lead : crock && desk
+      ? Box({ key: 'lamps-crock', flexDirection: 'row', gap: 2, alignItems: 'center', children: [lead, $.ui.resolve(e).Svg(crock)] as never })
+      : Box({ key: 'lamps-crock', flexDirection: 'row', children: [lead, Text({ children: [
+          Text({ ...(cv.tone === 'on' ? { color: 'claude' } : cv.tone === 'stopped' ? { color: 'warning' } : { dimColor: true }), children: ['●'] }),
+          ` ${cv.lead}${cv.rest} `] })] as never })
     // One slim row of plain buttons; Details opens a short strip under it, Compact closes it.
     const details = s.session.details
     const missed = !!notClosedOut(s.others, s.live, s.now)
     // 12.14 (Joe, option A): Closeout opens the row of session choices under the band; a pick closes it again.
     const toggleClose = (open: boolean) => { view.closeOpen = open; void $.ui.invalidate('ui.render') }
-    const row = bandRow(lead, 'lamps', [
+    const row = bandRow(leadAll, 'lamps', [
       Button({ key: 'band-closeout', plain: true, label: view.closeOpen ? 'Closeout ▴' : 'Closeout', hotkey: 'c', onPress: () => toggleClose(!view.closeOpen) }),
       Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
+      ...(cv.warmingHere ? [Button({ key: 'band-crockpot-stop', plain: true, label: (beg ? CROCKPOT.beginner : CROCKPOT.standard).stopButton,
+        onPress: () => void stopHere($).catch(() => {}) })] : []),
       ...(beg ? [Button({ key: 'band-help', plain: true, label: view.bandHelp ? B.helpClose : B.helpOpen, onPress: () => {
         view.bandHelp = !view.bandHelp
         void $.ui.invalidate('ui.render')
       } })] : []),
       Button({ key: 'band-details', plain: true, label: details ? 'Compact' : 'Details', onPress: () => void saveSession($, { details: !details }) }),
-    ], lamps?.width ?? 0)
+    ], (lamps?.width ?? 0) + (crock ? crock.width + 16 : 0))
     // The hairline above the columns, as the Details strip draws its own (desktop only; a Box has no one-sided border).
     const hair = desk ? [$.ui.resolve(e).Svg({ source: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="2" viewBox="0 0 720 2" preserveAspectRatio="none"><line x1="0" y1="1" x2="720" y2="1" stroke="#F3F2EF" stroke-opacity=".14"/></svg>', alt: '' })] : []
     const choices = view.closeOpen ? [Box({ key: 'band-close-row', flexDirection: 'column', children: [...hair,
@@ -526,6 +552,19 @@ export const register: Register = on => {
               Text({ bold: true, wrap: 'wrap', children: [g.term] }), Text({ wrap: 'wrap', children: [g.plain] }), dim(g.picture)] }))),
           ]),
         ]),
+        // 12.15 Crockpot: on or off for every session on this computer, and the nightly budget. Only where it works.
+        ...(!crockHere() ? [] : [(() => {
+          const cw = beg ? CROCKPOT.beginner : CROCKPOT.standard, cv = crockView(beg, s.now)
+          return section('crockpot', CROCKPOT.settingsTitle, [
+            Text({ wrap: 'wrap', children: [crockSettings.on ? cw.settingsOn : cw.settingsOff] }),
+            row([Button({ key: 'crockpot-toggle', label: crockSettings.on ? cw.turnOff : cw.turnOn, onPress: () => void saveSettings($, { on: !crockSettings.on }) })]),
+            dim(cw.budget(fmtUsd(crockSettings.budget), fmtUsd(cv.spent))),
+            row(BUDGETS.map(b => Button({ key: `crockpot-budget-${b}`, label: fmtUsd(b), variant: crockSettings.budget === b ? 'primary' : 'secondary',
+              onPress: () => void saveSettings($, { budget: b }) }))),
+            ...(cv.reason ? [dim(cw.stoppedHere(cv.reason))] : []),
+            dim(cw.note),
+          ])
+        })()]),
         section('band-details', 'Band details', [
           row([
             Button({ key: 'details-compact', label: 'Compact', variant: s.session.details ? 'secondary' : 'primary', onPress: () => void saveSession($, { details: false }) }),
@@ -545,6 +584,9 @@ export const register: Register = on => {
   // On a typed prompt (composer or bridge): the records line when it asks about earlier work, and a pointer to Fewzhun
   // for the terms it names for the first time this session. Never more than 1,000 characters in all; anything else goes on untouched.
   on('prompt.submit', async ($, e, nxt) => {
+    // Crockpot's cold-send guard, before anything is counted: a dropped prompt is not work.
+    const cold = await crockGuard($, e as { text?: unknown; origin?: { kind?: string } })
+    if (cold) return cold
     // R8: a typed work prompt that comes before the first read landed adds nothing, and is counted once the read lands.
     if (active && !snap && isWork((e as { origin?: { kind?: string } }).origin?.kind, e.text)) {
       const r = await nxt(e)

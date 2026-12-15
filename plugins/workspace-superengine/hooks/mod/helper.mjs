@@ -8,6 +8,13 @@
  *     ends with /.claude/<plugin name>/mod/sessions, the name matching [A-Za-z0-9_-]+. Prints exactly one JSON line and exits 0:
  *       {"ok":true,"removed":N}
  *       {"ok":false,"reason":"usage"}                           any other folder: nothing is removed
+ *   node helper.mjs side --sid <session id> --dir <app data>/Claude/claude-code-sessions
+ *     Crockpot: whether this session is a Desktop side session. Reads only the local_ records two folders below <dir>
+ *     (account, then organization) changed in the last 12 hours, newest first, at most 200, and takes the first whose
+ *     cliSessionId is <sid>. Side:
+ *     its spawnedFrom has "sideSession":true, or it has a displayParentSessionId or a dispatchParentId, and it is not
+ *     lineageDetached (desktop-record.md). Prints exactly one JSON line and exits 0:
+ *       {"ok":true,"found":true,"side":true}   {"ok":true,"found":false,"side":false}   {"ok":false,"reason":"usage"}
  *   node helper.mjs --selftest
  *     Prunes folders in a temp folder and checks the usage answer; prints "selftest: N/N passed", exit 1 on any failure.
  *   Any other command prints {"ok":false,"reason":"usage"} and exits 0.
@@ -38,6 +45,31 @@ function prune({ dir, days, keep, max }) {
     } catch { /* left alone */ }
   }
   return { ok: true, removed };
+}
+
+const SID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+
+function side({ dir, sid }) {
+  if (typeof sid !== "string" || !SID.test(sid) || typeof dir !== "string" || !dir) return { ok: false, reason: "usage" };
+  const list = (d) => { try { return readdirSync(d, { withFileTypes: true }); } catch { return []; } };
+  const since = Date.now() - 12 * 3600000, records = [];
+  for (const a of list(dir)) if (a.isDirectory()) for (const o of list(join(dir, a.name))) if (o.isDirectory())
+    for (const f of list(join(dir, a.name, o.name))) if (f.isFile() && /^local_.*\.json$/.test(f.name)) {
+      const path = join(dir, a.name, o.name, f.name);
+      try { const m = statSync(path).mtimeMs; if (m >= since) records.push({ path, m }); } catch {}
+    }
+  records.sort((x, y) => y.m - x.m);
+  const mine = new RegExp(`"cliSessionId"\\s*:\\s*"${sid}"`);
+  for (const r of records.slice(0, 200)) {
+    let text = "";
+    try { text = readFileSync(r.path, "utf8"); } catch { continue; }
+    if (!mine.test(text)) continue;
+    const spawned = /"spawnedFrom"\s*:\s*\{[^}]*"sideSession"\s*:\s*true/.test(text);
+    const parent = /"(?:displayParentSessionId|dispatchParentId)"\s*:\s*"[^"]+"/.test(text);
+    const detached = /"lineageDetached"\s*:\s*true/.test(text);
+    return { ok: true, found: true, side: (spawned || parent) && !detached };
+  }
+  return { ok: true, found: false, side: false };
 }
 
 function args(argv) {
@@ -106,6 +138,21 @@ async function selftest() {
       p4.json && p4.json.ok === true && p4.json.removed === 1 && !existsSync(join(s4, "old.json"))
       && p5.json && p5.json.ok === false && p5.json.reason === "usage" && existsSync(join(s5, "old.json")), `${p4.raw.trim()} ${p5.raw.trim()}`);
 
+    /* side: a side record, a top one, a detached one, an unknown id, and a bad id. */
+    const recs = join(dir, "cc-sessions", "acct", "org");
+    mkdirSync(recs, { recursive: true });
+    put(recs, "local_a.json", JSON.stringify({ cliSessionId: "sid-side", spawnedFrom: { sessionId: "local_p", sideSession: true } }));
+    put(recs, "local_b.json", JSON.stringify({ cliSessionId: "sid-top", spawnedFrom: { sessionId: "local_p" } }));
+    put(recs, "local_c.json", JSON.stringify({ cliSessionId: "sid-cut", dispatchParentId: "local_p", lineageDetached: true }));
+    put(recs, "local_d.json", JSON.stringify({ cliSessionId: "sid-disp", displayParentSessionId: "local_p" }));
+    const sideOf = (sid) => call(["side", "--sid", sid, "--dir", join(dir, "cc-sessions")]).json;
+    const want = { "sid-side": [true, true], "sid-top": [true, false], "sid-cut": [true, false], "sid-disp": [true, true], "sid-none": [false, false] };
+    const got = Object.fromEntries(Object.keys(want).map((k) => [k, sideOf(k)]));
+    check("side: sideSession and a parent id are side; a plain spawnedFrom, a detached one and an unknown id are not",
+      Object.entries(want).every(([k, [found, isSide]]) => got[k] && got[k].ok === true && got[k].found === found && got[k].side === isSide), JSON.stringify(got));
+    const bad = call(["side", "--sid", "../x", "--dir", join(dir, "cc-sessions")]);
+    check("side: an id that is not a session id -> reason usage", bad.json && bad.json.ok === false && bad.json.reason === "usage", bad.raw);
+
     /* Any command but prune (the old search command included) and no command at all: the usage answer, exit 0. */
     const used = [call(["search", "--q", "hook"]), call([])];
     check("search or no command -> reason usage, exit 0",
@@ -124,6 +171,10 @@ else if (argv[0] === "prune") {
   const a = args(argv.slice(1));
   const r = prune({ dir: a.dir, days: Number(a.days), keep: a.keep, max: a.max === undefined ? 50 : Number(a.max) });
   process.stdout.write(JSON.stringify(r) + "\n");
+  process.exitCode = 0;
+} else if (argv[0] === "side") {
+  const a = args(argv.slice(1));
+  process.stdout.write(JSON.stringify(side({ dir: a.dir, sid: a.sid })) + "\n");
   process.exitCode = 0;
 } else {
   process.stdout.write(JSON.stringify({ ok: false, reason: "usage" }) + "\n");
