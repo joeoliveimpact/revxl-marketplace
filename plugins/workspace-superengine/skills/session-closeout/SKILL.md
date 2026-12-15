@@ -64,7 +64,7 @@ Done when you know which path you're on.
 
 1. **Session id.** Run `echo $CLAUDE_CODE_SESSION_ID`. Empty: say "I can't save this session's record: Claude didn't give me a session id, and the record is named by it." and stop. id8 is its first 8 characters.
 2. **Transcript.** `ls ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl`. Write the path it finds with forward slashes, in the form your OS uses (Windows: `C:/...`, not `/c/...`). Nothing found: write `transcript: none` and mention it in the Step 9 table.
-3. **Find or create the file.** Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`. Found in either folder (the curator's in-progress copy, or an earlier closeout): update it where it is, keeping every line already in it (close items, never delete them); if it has `written_by: takeover`, delete that line. Not found: the app may have given this session a new id on resume, so look up its earlier ids in [references/desktop-record.md](references/desktop-record.md) and update the file one of them names. Still none: create `sessions/<date>-<id8>.md`, where the date is this session's start date in UTC (`grep -m1 -o '"timestamp":"[0-9-]*' "<transcript>"`; no transcript: `date -u +%F`). Create `sessions/` if needed. Never choose the file by today's date: a session that crosses midnight keeps its first file.
+3. **Find or create the file.** Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`. Found in either folder (the curator's in-progress copy, or an earlier closeout): update it where it is, keeping every line already in it (close items, never delete them); if it has `written_by: takeover`, delete that line; if it lacks `format: 1`, add it. Not found: the app may have given this session a new id on resume, so look up its earlier ids in [references/desktop-record.md](references/desktop-record.md) and update the file one of them names. Still none: create `sessions/<date>-<id8>.md`, where the date is this session's start date in UTC (`grep -m1 -o '"timestamp":"[0-9-]*' "<transcript>"`; no transcript: `date -u +%F`). Create `sessions/` if needed. Never choose the file by today's date: a session that crosses midnight keeps its first file.
 4. **Write it in exactly this shape.** Frontmatter:
 
 ```yaml
@@ -135,6 +135,8 @@ Run the one finishing call:
 | any other | The script failed | Tell the user its stderr line, leave handoff.md alone, go on to Step 5 |
 
 In every non-zero case, say that this session's summary is saved, so nothing is lost and the next successful run includes it.
+
+**Fewzhun feeding.** Then follow [references/fewzhun-feed.md](references/fewzhun-feed.md) part A. It asks at most once per workspace, stays silent when Fewzhun isn't here or is already fed, and never blocks closeout.
 
 ## Step 5: Tracker sync
 
@@ -212,6 +214,7 @@ After any failure you can't fix in two tries, offer to report it to Joe: [refere
 - [references/summary-sort.json](references/summary-sort.json): the Jev preset that file runs. Run it through jev.py; don't read it.
 - [references/goals-check.md](references/goals-check.md): Step 6's goal pass, its failure branches, and reopening after a decline.
 - [references/failure-report.md](references/failure-report.md): the report to Joe after a failure.
+- [references/fewzhun-feed.md](references/fewzhun-feed.md): Step 4's one-time offer to feed Fewzhun, and the upgrade import's Fewzhun drafts.
 - [references/no-python-handoff.md](references/no-python-handoff.md): Step 4's hand-written handoff when Python can't run.
 - [references/desktop-record.md](references/desktop-record.md): Step 2's read of the Desktop session record, for earlier ids after a resume and `top_session_id`.
 - The summary format for maintainers: `docs/session-summary-format.md`. The process ledger in depth: `docs/process-ledger.md` (plugin root).

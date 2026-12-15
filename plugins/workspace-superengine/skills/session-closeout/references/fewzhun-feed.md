@@ -1,0 +1,53 @@
+# Feeding Fewzhun
+
+Open this from session-closeout Step 4 (part A) or from the upgrade's last step (part B, `skills/workspace-super-setup/references/upgrade.md` step 6). Never show this file to the user. Fewzhun is a separate plugin that keeps lasting notes; its harvest reads this workspace's closed summaries and drafts notes that wait for the owner's OK. Nothing here blocks closeout or the upgrade: a step that fails gets one plain line, then the work goes on.
+
+## 1. Is Fewzhun here?
+
+Stop at the first check that fails, and say nothing:
+1. `.claude/workspace.yml` has `layout: 2` or higher, and its `privacy:` block has no `feed_fewzhun`, or `feed_fewzhun: true`. Any other value means the owner kept this workspace out.
+2. A Fewzhun config exists: Glob `.claude/revxl/fewzhun.json` in this folder and each folder above it.
+3. Fewzhun's pointer file exists: Read `<home>/AppData/Local/revxl/fewzhun-superengine/cli.json` on Windows (Mac: `<home>/Library/Application Support/`, Linux: `$XDG_DATA_HOME/` or `<home>/.local/share/`, then the same `revxl/...` tail). Use the Read tool, never Bash: Fewzhun's guard blocks shell reads of its folders. Its `cli` value is `<cli>` below; its `version` must be 0.2.3 or later.
+
+Run every Fewzhun command as `node "<cli>" ...` from the workspace folder.
+
+## 2. Already feeding?
+
+`node "<cli>" check --json`. Read its JSON whatever the exit code: a non-zero exit can come from an unrelated warning.
+- No `harvest` field, or `"exit": 3`: stop, silent.
+- `harvest.set_up: true`: stop, silent. In part B this means the harvest takes the import's lasting facts by itself.
+- Then `node "<cli>" approvals pending --json`: an `owner` item with `kind: config_change` and `key: harvest` means the change already waits for the owner. Stop, silent.
+
+## 3. Which notes group
+
+`node "<cli>" spoke list --json`. Keep the rows with `policy: curated` (the harvest refuses any other kind). None: stop, silent. One: use it. Two or more: the question names up to three of them, one yes option each.
+
+## 4. Part A, closeout: one question
+
+Ask with AskUserQuestion, one question:
+- Question: "Want Fewzhun, your notes brain, to learn from your work sessions? From today on it can draft notes from what you decided and learned. Each note waits for your OK, and older sessions stay out."
+- Options: "Yes, turn it on" (or "Yes, into <group>" per group) and "No, don't ask again".
+
+**Yes:**
+1. Read `.claude/revxl/fewzhun.json` with the Read tool. The value is its `harvest` object with every key kept (none: `{}`), plus `"spoke": "<group>"` and `"cutoff": "<date>"`. `<date>` is today in UTC (`date -u +%F`). If a summary in `sessions/` dated today has a `- Fewzhun: ... drafted` line under Tools used (part B), use tomorrow's date instead, so those notes are never drafted twice.
+2. `node "<cli>" config propose harvest '<the value as one line of JSON>'`. It opens Fewzhun's own approval card and changes nothing yet.
+   - On this computer it prints the card and an AskUserQuestion input: show the card, then ask with exactly that input. Never answer it yourself and never edit Fewzhun's config: the owner's answer applies it.
+   - With signed approvals it says the card went to the signer: tell the owner to approve it there.
+   - Refused or failed: say "I couldn't turn on Fewzhun feeding: <its line in plain words>. Nothing changed." Not fixed in two tries: the closeout's Failure report ([failure-report.md](failure-report.md)).
+3. After the owner answers, run `check --json` again. `harvest.set_up: true`: say "Done. Fewzhun can now learn from sessions closed from today on." The card rejected: treat it as No.
+
+**No:** add `feed_fewzhun: false` to the `privacy:` block of `.claude/workspace.yml` with Edit (create the block if it is missing; keep its other lines). Say: "Okay, I won't ask again. If you change your mind, ask me to turn on Fewzhun feeding." That later request: remove the line, then run this file from section 2.
+
+When this part asked, add a row to the Step 9 table: `Fewzhun feeding` | on, waiting for the owner's OK, or declined.
+
+## 5. Part B, the upgrade: the import's lasting facts
+
+Only when section 2 found the harvest not set up and the import summary has `[lasting]` lines. Ask: "Fewzhun can keep these <n> long-term notes too. Want me to draft them there for you to OK, all on one approval?" No: nothing more; the facts stay in `sessions/lasting.md`.
+
+**Yes:**
+1. For each `[lasting]` line, Write its text (no tag, no `(from ...)` link) to `<tmp>/fewzhun/<n>.md`, then run `node "<cli>" draft --spoke <group> --type <decision for a Decisions line, lesson for a Findings line> --title "<its first 80 characters>" --source wsse:<import id>@<import file date> < "<tmp>/fewzhun/<n>.md"`. Exit 1 (a `blocked:` line) or exit 2 (refused) skips that note; count it.
+2. `node "<cli>" draft --build --spoke <group> --plan "Upgrade import: <n> long-term notes"`. It prints the card and an AskUserQuestion input: show the card, then ask with exactly that input.
+3. Add `- Fewzhun: <n> lasting facts drafted (build <build id>)` under the import summary's `## Tools used`. Part A reads it, so the harvest never drafts them again.
+4. Say: "<n> notes are drafted in Fewzhun (<k> were held back by its checks). They count once you OK them."
+
+A failure not fixed in two tries: say which notes were drafted and that the workspace update itself is fine, then follow [failure-report.md](failure-report.md) with `--skill workspace-super-setup`.

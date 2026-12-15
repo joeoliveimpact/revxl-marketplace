@@ -58,11 +58,11 @@ plugin_version: 0.17.0
 
 | Field | Meaning |
 |---|---|
-| `format` | The format version, `1` for this document; a file without it is format 1. Fewzhun's harvest skips formats it does not know; `build_handoff.py` reads every summary whatever its format. |
+| `format` | The format version, `1` for this document. Every writer writes it, and closeout adds it to a file it updates that lacks it. Fewzhun's harvest skips (and counts) a file without `format: 1`; `build_handoff.py` reads every summary whatever its format. |
 | `session_id` | The full id the file was created under. Never changed, including after a resume. A writer updates a matched file only when its `session_id` is this session's id or one of its earlier ids. |
 | `top_session_id` | A session is a side session only when its Desktop session record has `spawnedFrom.sideSession: true`, a `dispatchParentId` or a `displayParentSessionId`; every other session (the CLI, a chip-started session, `lineageDetached: true`) is a top session and writes its own `session_id` here. A side session writes the CLI id of the family's top session (desktop-record.md step 4), left out only when unresolvable. Not a join key. Missing = side (covers old files). |
 | `title` | One line saying what the session did; the handoff headings use it. Always double-quoted; an inner `"` becomes `'` and a `\` becomes `/`. |
-| `status` | `in-progress` (curator), then `closed` (closeout, takeover, import). A closed file stays closed; only closeout rewrites it. The harvest treats a newer `updated` as a new version. |
+| `status` | `in-progress` (curator), then `closed` (closeout, takeover, import). A closed file stays closed; only closeout rewrites it. The harvest takes each item once, keyed by its text, so an item added or reworded later is a new item to it. |
 | `updated` | ISO time, UTC, of the last write. |
 | `transcript` | Absolute path of the newest session log. `none` when there is no log. |
 | `plugin_version` | The `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, read at write time. |
@@ -121,11 +121,11 @@ A session with nothing to record in any section still gets a summary: `status: c
 
 Every writer replaces credentials (keys, tokens, passwords, cookie values) with `[REDACTED]`. Client names are replaced only when `.claude/workspace.yml` has `privacy: {redact_client_names: true}`; each client then gets one label, numbered by first mention in that file (`Client 1`, `Client 2`); labels are per file (P10-29).
 
-**Harvest opt-out.** `privacy: {feed_fewzhun: false}` keeps the workspace out of Fewzhun's harvest; the harvest reads this flag, closeout does not.
+**Harvest opt-out.** `privacy: {feed_fewzhun: false}` keeps the workspace out of Fewzhun's harvest; the harvest reads this flag. Closeout reads it only to skip its offer to turn the harvest on, and writes it when the person declines that offer (`skills/session-closeout/references/fewzhun-feed.md`).
 
 ### The harvest
 
-It reads only `status: closed` summaries (including takeover and import ones) in `sessions/` and `sessions/archive/`, takes items only from Decisions, Findings, Fixes and Troubleshooting (P10-2), and skips `closes:`, `retracts:` and `- none` lines.
+It reads only `status: closed`, `format: 1` summaries (including takeover and import ones) in `sessions/` and `sessions/archive/` dated on or after its `harvest.cutoff` (unset: all of them), takes items only from Decisions, Findings, Fixes and Troubleshooting (P10-2), and skips `closes:`, `retracts:` and `- none` lines.
 
 ---
 

@@ -2,6 +2,16 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased (0.17.0 draft)
+
+### Deferred (12.14.26)
+- Plan 10 Step 5, suggestions (P10-35): not built. They need Fewzhun's `suggestion` kind, `suggestions ack`
+and `lessons check`, which Fewzhun 0.2.3 does not have (its shared-format.md lists them as not built yet).
+Build them once Fewzhun ships them.
+- Plan 10 Step 5, the offer to run Fewzhun's harvest on a schedule: not built. Fewzhun 0.2.3 does not schedule
+`harvest local` itself, and its contract keeps that offer hidden until a probe shows a Claude scheduled task
+runs the command without a permission box.
+
 ## 0.16.5 ... 2026-12-14
 
 ### Fixed

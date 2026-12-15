@@ -1,6 +1,6 @@
 # Failure report
 
-Open this from session-closeout after any failure you can't fix in two tries: writing the summary, build_handoff, the tracker sync or the commit. Never show this file to the user. `python` means `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh"`, as in SKILL.md.
+Open this from session-closeout after any failure you can't fix in two tries: writing the summary, build_handoff, the Fewzhun feeding offer, the tracker sync or the commit. Never show this file to the user. `python` means `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh"`, as in SKILL.md.
 
 Tell the user what went wrong in plain words, and whether anything was changed. Then offer: "Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
 
