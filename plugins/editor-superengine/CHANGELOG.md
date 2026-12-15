@@ -4,6 +4,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-12-14
+
+### Removed
+- Two starter-pack sound effects, `count-tick.mp3` and `swish-hit-short.mp3`: they sounded bad and
+  did not match their names. The library check now deletes them from any install that still has
+  them (on setup and before every sound pass), so the Sound Board stops offering them. Their rows
+  are gone from `LICENSES/SOUND-PACK-CREDITS.md`. The starter pack download is now
+  `editor-sound-pack-v2.zip` (114 files, without them).
+
+### Fixed
+- **Starter pack updates**: when a newer pack arrives, a sound still exactly as the last pack
+  left it is replaced. Before, every sound was saved a second time with a `-2` name. A sound
+  the client changed is still kept, and the new one is saved beside it.
+
 ## [0.2.3] — 2026-11-17
 
 ### Added
