@@ -6,6 +6,8 @@
       to a temp file; its size and sha256 are checked BEFORE anything is unpacked (mismatch: exit 1, the temp
       file is deleted, nothing unpacked). Then it unpacks into <paths.editor>/sound/ (no entry may land outside
       it) and records every file's sha256 in library-index.json.
+      Sounds retired from the pack (RETIRED) are deleted from the library and the index by fetch and verify,
+      so a fresh unpack and an existing install both stop offering them.
   sfx_ingest.py verify
       every file in the library matches its recorded sha256 (exit 1 on any difference).
   sfx_ingest.py add <file>
@@ -27,6 +29,8 @@ from safe_fetch import download, write_new  # noqa: E402
 INDEX = "library-index.json"
 TRIM_DB, KEEP_S = -50.0, 0.01
 NO_LIBRARY = "There is no sound library yet, so the mix will be voice only."
+# Joe 12.14.26: removed from the pack as bad, mislabelled sounds. Drop them wherever an install still has them.
+RETIRED = ("count-tick.mp3", "swish-hit-short.mp3")
 
 
 def library():
@@ -44,6 +48,17 @@ def library_files(lib):
     return sorted(p for p in lib.rglob("*") if p.is_file() and p.name != INDEX and not p.name.endswith(".tmp"))
 
 
+def drop_retired(lib):
+    """Delete RETIRED pack files from the library and its index (index rewritten only if it named one)."""
+    for name in RETIRED:
+        (lib / name).unlink(missing_ok=True)
+    index = load_index(lib)
+    files = index.get("files", {})
+    if any(name in files for name in RETIRED):
+        index["files"] = {k: v for k, v in files.items() if k not in RETIRED}
+        write_json(lib / INDEX, index)
+
+
 def manifest(path):
     if path:
         return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -56,6 +71,7 @@ def fetch(a):
         print(NO_LIBRARY)
         return 0
     lib = library()
+    drop_retired(lib)
     index = load_index(lib)
     files = index.get("files", {})
     if m.get("sha256") and index.get("pack", {}).get("sha256") == m["sha256"] and all((lib / rel).is_file() for rel in files):
@@ -90,6 +106,7 @@ def fetch(a):
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+    drop_retired(lib)
     index = {"pack": {"url": m["url"], "sha256": m["sha256"]},
              "files": {p.relative_to(lib).as_posix(): {"sha256": cost_ask.file_sha256(p)} for p in library_files(lib)}}
     write_json(lib / INDEX, index)
@@ -99,6 +116,7 @@ def fetch(a):
 
 def verify(a):
     lib = library()
+    drop_retired(lib)
     files = load_index(lib).get("files", {})
     if not files:
         print(NO_LIBRARY)

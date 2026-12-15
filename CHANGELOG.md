@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.124] ... 2026-12-14
+
+### Removed
+- **editor-superengine v0.2.4** ... two bad, mislabelled starter-pack sound effects (`count-tick.mp3`,
+`swish-hit-short.mp3`) are retired. The library check deletes them from every install that still has them, so the
+Sound Board stops offering them, and their credits rows are gone.
+
 ## [0.1.123] ... 2026-12-14
 
 ### Changed

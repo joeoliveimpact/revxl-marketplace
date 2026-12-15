@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-12-14
+
+### Removed
+- Two starter-pack sound effects, `count-tick.mp3` and `swish-hit-short.mp3`: they sounded bad and
+  did not match their names. The library check now deletes them from any install that still has
+  them (on setup and before every sound pass), so the Sound Board stops offering them. Their rows
+  are gone from `LICENSES/SOUND-PACK-CREDITS.md`.
+
 ## [0.2.3] — 2026-11-17
 
 ### Added
