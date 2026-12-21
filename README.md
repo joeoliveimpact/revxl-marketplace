@@ -21,7 +21,7 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 
 ## The catalog
 
-24 plugins. Versions are current as of catalog `0.1.127`.
+24 plugins. Versions are current as of catalog `0.1.128`.
 
 ### 📣 Marketing & Content
 
@@ -46,7 +46,7 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 | [sales-call-blueprint-superengine](plugins/sales-call-blueprint-superengine/) | 0.1.2 | Turns pre-call DM threads and transcripts into customized sales-call blueprints (triage or strategy). 5 skills + 1 agent. |
 | [ghl-coach-superengine](plugins/ghl-coach-superengine/) | 0.1.1 | Done-with-you GoHighLevel toolkit: MCP install, tags, pipelines, automations, coach-assistant agent. 8 skills + 2 agents. Requires [GoHighLevel-MCP](https://github.com/mastanley13/GoHighLevel-MCP). |
 | [gokollab-community-superengine](plugins/gokollab-community-superengine/) | 0.1.4 | Community-management engine: member onboarding, 1-on-1 call history, Fathom-powered deep posts. 6 skills. |
-| [offer-architect](plugins/offer-architect/) | 0.3.0 | Build market-validated offers Hormozi-style: intake, market research, value stack, pricing matrix, launch gate audit. 10 skills + 1 agent. |
+| [offer-architect](plugins/offer-architect/) | 0.3.1 | Build market-validated offers Hormozi-style: intake, market research, value stack, pricing matrix, launch gate audit. 10 skills + 1 agent. |
 | [booking-bandit](plugins/booking-bandit/) | 0.0.1 | Drafts Instagram DM replies in your own voice so more conversations turn into booked calls. Skeleton release: catalog entry and plugin structure only, no drafting logic yet. 1 placeholder skill. |
 
 ### ⚙️ Productivity & Meta
@@ -54,8 +54,8 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 | Plugin | Version | What it does |
 |---|---|---|
 | [promptception](plugins/promptception/) | 0.3.3 | Prompts that write prompts: brain-dump in, expert prompt out. Orchestrator Mode (tiered subagent crew + premortem), builders for `/goal`, `/loop`, `/schedule`, plus `/plan-builder` for jobs too big for one prompt. 7 skills + 5 agents. |
-| [workspace-superengine](plugins/workspace-superengine/) | 0.16.5 | Workspace lifecycle: scaffold, session-start, session-closeout, checkpointing, cleanup. Plus `/update-everything`, the one command that updates every plugin, marketplace, and skill layer at once, and `revxl-vault-search`, the one way RevXL plugins reach the RevXL Vault, and `session-cold-takeover`, which carries the work of idle sessions forward from their transcripts on disk without waking them. Stops Claude from forgetting where you left off. 16 skills + 2 agents. |
-| [notebooklm-superengine](plugins/notebooklm-superengine/) | 0.5.0 | Drive NotebookLM from Claude: build notebooks, curate sources, ask, studio outputs. 8 skills. |
+| [workspace-superengine](plugins/workspace-superengine/) | 0.17.0 | Workspace lifecycle: scaffold, session-start, session-closeout, checkpointing, cleanup. Plus `/update-everything`, the one command that updates every plugin, marketplace, and skill layer at once, and `revxl-vault-search`, the one way RevXL plugins reach the RevXL Vault, and `session-cold-takeover`, which carries the work of idle sessions forward from their transcripts on disk without waking them. Stops Claude from forgetting where you left off. 16 skills + 2 agents. |
+| [notebooklm-superengine](plugins/notebooklm-superengine/) | 0.5.1 | Drive NotebookLM from Claude: build notebooks, curate sources, ask, studio outputs. 8 skills. |
 | [doomsday-theme-pack](plugins/doomsday-theme-pack/) | 0.1.4 | Thirty-two Claude Desktop themes from the Doomsday universe: 22 full-detail painted scenes (Stillwood silhouette, ink wash, noir, colored pencil) and 10 animated ones (Green Magic, Doom: Mask Noir, Scarlet Witch, Hulk, Cyclops, plus moving Wolverine + Deadpool, Thor, Scarlet Witch, Doctor Doom and Loki), a Theme Gallery and a live countdown to the December 18 release. |
 | [course-crawler](plugins/course-crawler/) | 0.7.1 | Capture online course content into structured, searchable local knowledge. 5 skills. |
 | [duet-setup](plugins/duet-setup/) | 0.5.3 | Sets up Claude Duet from its main chat: a coordinator you name, channels that each do one kind of work with their own instructions and Rule cards, one routing map, a task tracker, and an optional link to Claude Code. 1 skill. |

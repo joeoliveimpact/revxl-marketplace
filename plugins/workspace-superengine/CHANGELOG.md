@@ -2,7 +2,105 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased (0.17.0 draft)
+## 0.17.0 ... 2026-12-21 (draft, not released; set the date at the PR)
+
+### Added
+- Layout 2, one record per session. Each session keeps its own summary in `sessions/<date>-<id8>.md` (decisions,
+findings, fixes, troubleshooting, changes, tools used, open items). The new `scripts/build_handoff.py` builds
+`handoff.md` and `sessions/lasting.md` (the facts that stay true) from all of them, so side sessions and parallel
+sessions no longer overwrite each other's open items. The rules are in `docs/session-summary-format.md`.
+- workspace-super-setup: upgrades an older workspace to layout 2 (`references/upgrade.md`, `scripts/upgrade_layout.py`).
+It shows one plan and asks for one yes. Old files move into `sessions/archive/`, checked byte for byte, nothing
+deleted; long-term notes and unfinished tasks are carried into one import summary; `GOALS.md` and `ARCHITECTURE.md`
+fold into CLAUDE.md's `## Goals` and `## Workspace`; instruction files that named the old files are repointed.
+"Undo the workspace upgrade" puts every moved or edited file back (`references/upgrade-undo.md`), and an upgrade that
+stopped part way can be finished or undone. Another plugin's workspace (Clawyer, GoHighLevel) is left alone.
+- records-check agent (Haiku, read-only): before Claude says what happened in an earlier session, it searches the
+workspace's own records and answers with file and line, or "not in the records". It does not read Linear or another
+tracker. New CLAUDE.md files carry a `## Records check` section that asks for it.
+- Live session capture (`hooks/session_capture.py`, started by `hooks/session-capture`). While a session runs, hooks
+keep its summary up to date: an AskUserQuestion answer goes under Decisions word for word, and a written file, a git
+commit, a push or a PR goes under Changes. Once the transcript has grown about 500 KB since the last save, the Stop
+hook checks whether the new stretch holds anything the hooks did not record; if it does, it asks Claude to start the
+session-curator in delta mode. `session_capture: {curate_bytes: N}` in `.claude/workspace.yml` changes that size, and
+0 turns it off. Jev, when set up, answers the same check in shadow mode; its answer is only logged. Only layout 2
+workspaces, never another plugin's; any error is silent and costs the session nothing.
+- session-closeout: closes the summary the session already has, reading only the transcript after its `curated_to:`
+mark (`references/in-progress-summary.md`, and `extract-transcript.py --from-byte`). Lines the curator marked
+`unsure:` are checked before the summary closes.
+- session-closeout: feeds Fewzhun, only when Fewzhun 0.2.3 or newer is installed and set up for the folder
+(`references/fewzhun-feed.md`). It asks once per workspace whether Fewzhun may learn from sessions closed from then on,
+and the change goes through Fewzhun's own approval card. With feeding on, each closeout runs Fewzhun's harvest once,
+and every note it drafts waits for the owner's OK. "No, don't ask again" writes `feed_fewzhun: false` under
+`privacy:` in `.claude/workspace.yml`. After an upgrade it also offers to draft the import's long-term notes in
+Fewzhun on one approval. Without Fewzhun, closeout says nothing about it.
+- session-closeout: Jev sorting in shadow mode, when Jev is set up (`references/jev-sort.md`). Claude's sort stays in
+the summary; Jev's is only logged. New references also cover the goals pass (`goals-check.md`), a resumed session
+keeping its first summary (`desktop-record.md`), a hand-written handoff when there is no Python
+(`no-python-handoff.md`) and the failure report (`failure-report.md`).
+- The Workspace mod (`hooks/mod/`, Claude Code 2.1.341 or newer). A band above the message box shows lamps for notes
+waiting for your OK (when Fewzhun is connected), open tasks and work not yet saved, plus a Closeout button that opens
+three choices (Close out, Close out and continue, Catch up past sessions), a Workspace button and Details or Compact.
+An older-layout workspace gets one line with an Upgrade button instead, and there is no band in a folder that is not
+set up, another plugin's folder, the home folder or a drive root. The Workspace pane (the band's button, or
+`/workspace`) has six tabs: Workspace (the Sessions card, this session, side sessions, last saved, setup, the
+hand-off and the next five open items), Tasks, Approve, Fewzhun (an "Open the full graph" button; its other parts wait
+on a Fewzhun update), Health and Settings. On a typed prompt the mod adds the records-check line when the prompt asks
+about earlier work, and a short pointer to Fewzhun for a term Fewzhun knows, the first time a session names it.
+- Beginner mode in the mod, read from `verbosity` in `.claude/workspace.yml`: plain lamp labels, a ? button with help
+lines and a Next line on the band, a four-step tour in the pane, a short tip on the first three Closeout and Continue
+presses, a "What the words mean" list in Settings, and the Approve, Fewzhun and Health tabs kept out of the way until
+needed (Show more brings the last two back). Settings switches modes through workspace-set-verbosity, which asks for
+a yes in chat. New workspaces start in beginner mode.
+- Crockpot keep-warm (`hooks/mod/crockpot.ts`, ported from cache-tax 2.4.2 under the MIT License; see
+`THIRD-PARTY-NOTICES`). About 50 minutes into a break it sends one short ping to each session you typed in during the
+last 16 hours, so your next message reads the prompt cache instead of paying to write it again. At most 3 sessions
+warm at once on the computer. Warming stops at the nightly budget ($1 unless changed to $0.50, $2 or $5 in Settings),
+once plan usage reaches 80%, in a session billed per use (an API key or a cloud account), and once pings in one break
+reach half the cost of a rewrite. It steps aside where cache-tax already warms a session. It is on by default; the
+band shows a lamp and a Stop warming button, and Settings turns it on or off. Separately, before a message would
+re-write a cold cache of 50,000 tokens or more, it asks first; that question comes with keep-warm off too.
+- hooks/session-start: a short brief when a session starts: up to 5 open items from handoff.md's generated part, a
+line when handoff.md is missing or out of date, or one line in an older-layout workspace. At most 2,000 characters,
+and nothing at all in another plugin's workspace.
+- `scripts/run-py.sh`: every script now runs through it. It finds a working Python 3 and skips the Microsoft Store
+stub; with no Python it says so in one plain line.
+
+### Changed
+- `super-setup` is renamed `workspace-super-setup` (`/workspace-super-setup`). A fresh setup writes `CLAUDE.md` (with
+`## Goals`, `## Workspace` and `## Records check`), `handoff.md`, `.claude/workspace.yml` and
+`.claude/rules/overrides.md`, plus empty `sessions/`, `output/drafts/`, `output/final/` and `.claude/rules/` folders,
+and checks every one before it reports done. It never overwrites a file: an existing CLAUDE.md is backed up first and
+gets only its missing sections, on a yes. It needs Claude Code and says so where it can't run. Run on a workspace that
+is already up to date, it changes nothing.
+- session-closeout: rewritten for layout 2 and much shorter. It writes this session's summary, runs build_handoff.py,
+syncs the tracker, checks goals, offers to stop background processes and commits only this session's files. Below
+layout 2 it still saves the session's summary and points to the upgrade.
+- session-start: reads the newest session summaries, `sessions/lasting.md` and handoff.md, and says when handoff.md
+is out of date. An older-layout workspace is read without writing anything (`references/old-layout.md`).
+- session-continue: checks that closeout closed this session's summary and rebuilt handoff.md before it builds the
+next session's kickoff prompt.
+- session-curator: runs on Haiku and writes only this session's in-progress summary in `sessions/`, as a checkpoint
+or in delta mode for the Stop hook. Closing out stays with session-closeout.
+- session-cold-takeover: after your approval it writes each archived session's own summary in its workspace and
+rebuilds handoff.md, instead of appending to files. It needs layout 2 workspaces and Python 3.9 or newer.
+- workspace-cleanup: writes no Checkpoint.md entry; the session's summary records the moves. workspace-add-module,
+workspace-set-verbosity, the process ledger and the docs point at `/workspace-super-setup`.
+
+### Removed
+- The old scaffold templates: `ARCHITECTURE.md`, `GOALS.md`, `PLANNING.md`, `MEMORY.md`, `Checkpoint.md`,
+`tasks/STATUS.md`, `tasks/findings.md` and `troubleshooting/known-issues.md`. New workspaces don't get them, and the
+upgrade archives them in older ones.
+- session-closeout's quick mode: every step runs every time, and each is cheap when there is little to do.
+- The plugin-level references `checkpoint-demotion.md` and `session-log-stamping.md`. `degraded-branches.md` and
+`kickoff-prompt-template.md` moved under session-continue.
+
+### Not finished in this draft
+- Crockpot has no modes yet: only on or off and a nightly budget. It has not had a live test of a 70-minute idle
+break.
+- The pane's Approve tab lists nothing you can press yet. It waits on Fewzhun's `approvals add-pane` (Fewzhun 0.2.4).
+- There is no "Work on this" button.
+- The Tasks tab reads only handoff.md.
 
 ### Deferred (12.14.26)
 - Plan 10 Step 5, suggestions (P10-35): not built. They need Fewzhun's `suggestion` kind, `suggestions ack`

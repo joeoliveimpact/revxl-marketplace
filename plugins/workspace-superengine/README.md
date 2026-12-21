@@ -19,16 +19,16 @@ Built on top of the four `agent-optimizer` override constraints (Intent Clarific
 ### `workspace-super-setup`
 **Triggers:** "set up my workspace", "scaffold this folder", "initialize a new project"
 
-Creates eight canonical scaffold files in any folder so Claude knows where things live:
-- `.claude/rules/overrides.md` — non-negotiable override constraints, loaded by the harness every session
-- `CLAUDE.md` — system instructions
-- `ARCHITECTURE.md` — workspace map
-- `GOALS.md` — primary objectives
-- `PLANNING.md` — active initiatives
-- `sessions/` - one summary per session, written at closeout (it replaces the old `MEMORY.md` and `Checkpoint.md`)
-- `handoff.md` — next-session priorities
+Sets up a new workspace from the plugin's templates, so Claude knows where things live. It writes four files and four empty folders:
+- `.claude/rules/overrides.md`: the four ground rules, loaded every session
+- `CLAUDE.md`: what this workspace is for, with `## Goals`, `## Workspace` (outside systems and check commands) and `## Records check`
+- `handoff.md`: the next session's to-do list, built for you from the session records
+- `.claude/workspace.yml`: settings (beginner or standard mode, environment, layout, privacy). New workspaces start in beginner mode
+- `sessions/`: one summary per session (it replaces the old `MEMORY.md` and `Checkpoint.md`), plus `output/drafts/`, `output/final/` and `.claude/rules/`
 
-Optionally chains into `anthropic-skills:setup-cowork` for plugin/connector setup.
+It never overwrites a file that is already there, and it checks every one before it says it is done. If you can't name goals yet, they are parked until your first closeout suggests some. Needs Claude Code (the Code tab in the Desktop app, or the terminal version). When Linear is connected, it offers to link the workspace to it.
+
+**Upgrade and undo for older workspaces.** A workspace set up by an older version (with `Checkpoint.md`, `GOALS.md`, `ARCHITECTURE.md`, `PLANNING.md` and so on) gets an offer to update it. You see one plan and give one yes. The old files move into `sessions/archive/`, checked byte for byte and never deleted; long-term notes and unfinished tasks are carried into one record; goals and the workspace notes move into CLAUDE.md. Say "undo the workspace upgrade" any time to put it all back. If an update stopped part way, the next run offers to finish it or undo it. Another tool's workspace (Clawyer, GoHighLevel) is left alone.
 
 ### `session-start`
 **Triggers:** "pick up where we left off", "what's the status?", "where are we?", session start
@@ -69,13 +69,14 @@ workspace before your answer.
 ### `session-curator` (Claude Code only)
 **Triggers:** "checkpoint", "save progress", "save where we are but keep going", proactive when context > 50%, also manually delegatable. **Mid-session only** — end-of-session phrases route to `session-closeout` or `session-continue`.
 
-Token-efficient session compression. Runs the full file walk in its own context window, returns a ~300-token verification table to the parent. Saves an estimated **~5K parent tokens per closeout** by keeping eight scaffold-file reads out of the parent context.
+Saves a recovery point without ending the session. It runs on Haiku in its own context window, writes only this session's summary in `sessions/` (marked in progress), and sends the parent a short reply of under 300 tokens. Closing out stays with `session-closeout`.
 
 Two modes:
-- **Mid-session checkpoint** — parent stays working, agent saves a recovery point
-- **Full closeout** — agent walks all eight files and updates everything
+- **Checkpoint**: you or Claude ask for it; the parent keeps working while it saves
+- **Delta**: the live session capture below starts it when a long stretch of the session has gone unsaved, and it adds only what is new
 
-Built-in override-constraint compliance self-check before returning.
+### `records-check` (Claude Code only)
+Runs before Claude tells you what happened in an earlier session. It runs on Haiku, only reads, and searches this workspace's own records (session summaries, `sessions/lasting.md`, handoff.md and archived old files). It answers with the file and line it found, or "not in the records". It does not read Linear or any other tracker, so work filed only there is a known gap.
 
 ### `takeover-reader` (Claude Code only)
 Used only by `session-cold-takeover`. Reads one batch of transcript extracts and writes one summary file. The
@@ -116,6 +117,61 @@ and, like the nudge, says nothing at all when it cannot be sure.
 
 ---
 
+## The Workspace band and pane
+
+A mod (a small add-on the app loads with the plugin, in `hooks/mod/`) adds two things, drawn for the Code tab of the Claude Desktop app.
+
+**The band**, a slim strip above the message box. Its lamps count what needs you: notes waiting for your OK (only when Fewzhun is connected), open tasks from your handoff, and work this session has not saved yet. A lamp turns green at zero. Its buttons:
+- **Closeout** opens three choices: Close out, Close out and continue, and Catch up past sessions (reads in past sessions that were never closed out).
+- **Workspace** opens the pane.
+- **Details** shows a short strip under the band; **Compact** hides it.
+
+In a workspace on the older layout, the band is one line with an **Upgrade** button instead. There is no band in a folder that isn't set up, in another tool's workspace, in your home folder or at the top of a drive.
+
+**The pane**, a panel beside the chat (the band's Workspace button, or type `/workspace`). Its tabs:
+- **Workspace**: the three session choices, this session, side sessions running, when work was last saved, setup state, the handoff note, and the next five open items.
+- **Tasks**: the open items from handoff.md.
+- **Approve**: how many Fewzhun notes wait for your OK. You approve them in the chat for now.
+- **Fewzhun**: an "Open the full graph" button that opens a map of your Fewzhun notes in your browser. Its other parts arrive with a Fewzhun update.
+- **Health**: whether the handoff note is up to date, whether the background checks are running, any background processes still running, and whether Fewzhun's terms are ready.
+- **Settings**: beginner or standard mode, Crockpot, and band details.
+
+**Beginner mode** follows the `verbosity` setting in `.claude/workspace.yml`, and new workspaces start in it. The band uses plain labels and adds a **?** button with help lines and a "Next:" line that says what to do now. The pane starts with a four-step tour, the first three Closeout and Continue presses each show a one-line tip, and Settings has a "What the words mean" list. Approve shows only while something waits, and Fewzhun and Health hide until you press **Show more**. The mode button in Settings asks you to confirm in the chat.
+
+When you type a message that asks about earlier work, the mod reminds Claude to check the records first (the `records-check` agent above). With Fewzhun installed, the first time a session names a term Fewzhun knows, it adds a short pointer to it.
+
+---
+
+## Crockpot (keeps idle sessions warm)
+
+Claude keeps a recent copy of your conversation (the prompt cache) for about an hour. After that the session goes "cold", and your next message pays to load the whole conversation again. Crockpot keeps the sessions you are working in warm while you are away, even overnight.
+
+About 50 minutes into a break, it sends one short ping to each session you typed in during the last 16 hours. Today it is simply **on or off, plus a nightly budget**: $1 a night unless you pick $0.50, $2 or $5 in Settings. It is on by default. It also stops on its own when plan usage reaches 80%, when 3 sessions are already warming on this computer, in a session billed per use (an API key or a cloud account), and when pings in one break would cost more than they save. The band shows a Crockpot lamp while it has something to say, and a **Stop warming** button in a session it is warming. If the cache-tax plugin is already warming a session, Crockpot leaves that one alone.
+
+Separately, before a message would reload a large cold session (50,000 tokens or more), Crockpot asks you first, with the estimated cost when it can read one. That question comes even with warming off.
+
+Dollar figures are Claude Code's own estimates. On a subscription they are not billed, but pings count toward your plan's usage. Choosing between modes (for example, warming only the sessions you pick) is coming; it is not in this version. Crockpot's engine is adapted from cache-tax 2.4.2 under the MIT License (see `THIRD-PARTY-NOTICES`).
+
+---
+
+## Live session capture
+
+You no longer have to wait for closeout for a session's record to exist. While you work, the plugin's hooks keep this session's summary in `sessions/` up to date:
+- An answer you give to one of Claude's multiple-choice questions goes under Decisions, word for word.
+- A file Claude writes, a git commit, a push or a pull request goes under Changes.
+
+After a long stretch (the transcript grows about 500 KB since the last save), a check runs at the end of a turn. If the stretch holds something the hooks did not record, Claude is asked to start `session-curator` in delta mode to add it. To change that size, set `session_capture: {curate_bytes: N}` in `.claude/workspace.yml`; 0 turns it off. Closeout then reads only what came after the last save, so it has less to do. Capture runs only in workspaces on the new layout, never in another tool's, and if anything goes wrong it stays silent and costs the session nothing.
+
+---
+
+## Feeding Fewzhun at closeout (optional)
+
+Fewzhun is a separate plugin that keeps lasting notes. This only happens when Fewzhun 0.2.3 or newer is installed and set up for this folder; without it, closeout never mentions it.
+
+The first closeout asks once whether Fewzhun may learn from your work sessions from that day on. A yes goes through Fewzhun's own approval card. After that, each closeout runs Fewzhun's harvest once, and every note it drafts waits for your OK. "No, don't ask again" writes `feed_fewzhun: false` under `privacy:` in `.claude/workspace.yml`, and you can ask Claude to turn it on later. After a workspace upgrade, it also offers to draft the carried-over long-term notes in Fewzhun on one approval.
+
+---
+
 ## Quick install
 
 ### Claude Desktop
@@ -139,9 +195,11 @@ Just talk to Claude naturally:
 
 | Say this | What happens |
 |----------|--------------|
-| "set up my workspace" | workspace-super-setup scaffolds the 8 files |
+| "set up my workspace" | workspace-super-setup writes the rules file, CLAUDE.md, workspace.yml, the handoff note and the sessions folder |
+| "upgrade this workspace" | workspace-super-setup moves an older workspace to the new layout, on one yes |
+| "undo the workspace upgrade" | workspace-super-setup puts the older layout back |
 | "what's the status?" | session-start reads handoff + briefs you |
-| "close out the session" | session-closeout writes checkpoint + handoff |
+| "close out the session" | session-closeout closes this session's summary and rebuilds handoff.md |
 | "checkpoint mid-session" | session-curator saves progress without ending |
 | "take over my old sessions" | session-cold-takeover reads idle sessions from disk, then archives on your yes |
 
@@ -151,10 +209,18 @@ You don't need command names. The triggers match how people actually talk.
 
 ## Design principles
 
-- **One source of truth per concern.** `.claude/rules/overrides.md` owns rules. ARCHITECTURE.md owns the map. handoff.md owns next-session priorities. No file blurs roles.
+- **One source of truth per concern.** `.claude/rules/overrides.md` owns rules. CLAUDE.md owns the goals and the workspace notes. handoff.md owns next-session priorities. No file blurs roles.
 - **One record per session, a generated brief.** Each session writes its own summary in `sessions/` and never edits another's. handoff.md is built from all of them.
 - **Never edit `.claude/rules/overrides.md`** unless explicitly asked. Constraints are deliberate, not curatorial.
-- **Verifiable scaffolding.** Either all eight files exist, or none — no partial state.
+- **Verifiable scaffolding.** Setup checks every file and folder it writes before it says it is done, and never overwrites one that is already there.
+
+---
+
+## Requirements
+
+- **The band, the pane and Crockpot** need Claude Code engine 2.1.341 or newer, and `node` on your PATH. On an older engine the mod does nothing at all.
+- **The hooks** need bash and Python 3 (3.9 or newer). Session capture and the setup, upgrade, closeout and takeover scripts run on Python. On Windows, bash comes with Git for Windows.
+- **Optional:** Fewzhun (notes, the Approve and Fewzhun tabs, feeding at closeout), Jev (a second opinion on sorting, logged only) and cache-tax (Crockpot steps aside where it warms a session). Everything else works without them.
 
 ---
 

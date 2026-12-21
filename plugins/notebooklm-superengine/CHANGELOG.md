@@ -2,6 +2,12 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.5.1 ... 2026-12-21 (draft, not released)
+
+### Changed
+
+- `notebooklm-suggest` no longer points at workspace-superengine's `super-setup` skill, which 0.17.0 renames to `workspace-super-setup`. No change to what it does.
+
 ## 0.5.0 ... 2026-09-25
 
 ### Fixed
