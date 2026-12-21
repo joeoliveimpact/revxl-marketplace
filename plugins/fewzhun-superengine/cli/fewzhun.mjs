@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -89,7 +89,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   graph view [spoke] [--out <file>] [--open]   (one offline page of the graph in <data>/viewer; --open opens it in the default browser)
   check [--details]             (--details: the owner settings and their sha too)
   harvest local [--ask-model]   (workspace-superengine's session summaries -> drafts on one approval; --ask-model: Haiku judges near-miss lessons)
-  guard allow-once <sha>        (a call the guard blocked: asks the owner to allow it once, within 10 minutes)
+  guard allow-once <sha>        (a call the guard blocked: asks the owner to allow it once, within 10 minutes; signed installs through the signer)
 server: sync | status | graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | harvest <args...> | graph-build [args...]
 exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup, 4 the search ran and found nothing`;
 
@@ -486,8 +486,8 @@ async function cmdApprovals({ pos, flags }) {
     }
     const drafts = pending(cfg, opts).filter((d) => !ids.length || ids.includes(d.id));
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
-    // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer never gets one (it
-    // does not know the kind yet).
+    // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer gets one only
+    // from guard allow-once itself (0.2.4), never from a bulk send.
     const items = (signer || ['chat', 'pane'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
       && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')) : [];
     if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
@@ -1043,11 +1043,12 @@ async function cmdGraph({ pos }) {
 // guard allow-once <sha>: the owner may let one call the guard blocked run once. The guard wrote the blocked call to
 // approvals/guard/<sha>.json (Claude cannot write there); this opens a guard_override owner item from that record and
 // asks it in the question box (the pane: approvals send --channel pane --id <item>). Only the person's answer grants it.
-function cmdGuard({ pos }) {
+// 0.2.4 (FEWZHUN-108): with signed approvals the item goes to the signer as a card, and only its signed statement grants it.
+async function cmdGuard({ pos }) {
   const [sub, sha, ...more] = pos;
   if (sub !== 'allow-once' || !/^[0-9a-f]{12,64}$/.test(String(sha ?? '')) || more.length) throw refuse('guard allow-once <sha> (the sha the guard printed when it blocked the call)');
   const cfg = cfgOrSetup();
-  if (signingRequired(cfg) || chat.offHere(cfg)) throw refuse('allow once is asked in the chat question box or the pane, which are off on a server and with signed approvals; there the signer would have to sign it, which it does not do yet');
+  if (!signingRequired(cfg) && chat.offHere(cfg)) throw refuse('this server has no signer yet, so a blocked call has no one to allow it once; the installer\'s team sets approvals.signing in the install config (references/server-install.md)');
   const dir = guardDir(cfg, opts);
   let names = [];
   try { names = fs.readdirSync(dir).filter((f) => f.startsWith(sha) && /^[0-9a-f]{64}\.json$/.test(f)); } catch { /* none blocked yet */ }
@@ -1060,6 +1061,12 @@ function cmdGuard({ pos }) {
   // or turns the guard off).
   if (typeof rec.danger !== 'string' || !rec.danger) throw refuse('that block cannot be allowed once (it records an approval or turns the guard off), or it was recorded by an older guard; nothing was opened');
   const item = openOwnerItem(cfg, { kind: 'guard_override', ...call, command_sha: guardSha(call), danger: rec.danger.slice(0, 120), reason: String(rec.reason ?? '').slice(0, 500) }, opts);
+  if (signingRequired(cfg)) {
+    const sent = await telegram.send([item], cfg, opts);
+    const bad = sent.problems.map((p) => `${p.what}: ${p.reason}`);
+    return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { override: item.id, sha: item.sha, sent, problems: sent.problems },
+      text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')}. Run fewzhun guard allow-once ${sha} again once the signer answers.` : `sent to the owner as an approval card (${item.id}). Once the owner approves it there, run fewzhun approvals pull, then the same call again, unchanged, within 10 minutes of the approval.`}` };
+  }
   // Too long for the question box (premortem F14): the pane shows the item's whole text and decides it.
   if (showText(call.command).length > 1500) {
     return { code: EXIT.ok, data: { override: item.id, sha: item.sha, pane_only: true },
@@ -1151,6 +1158,8 @@ async function main() {
     const parsed = raw ? { pos: [], flags: {} } : cmd === 'graph' ? { pos: rest, flags: {} } : parse(rest);
     if (cmd !== 'graph') json = !!parsed.flags.json; // graph parses its own flags; --json works for graph view too
     res = await run({ ...parsed, raw: rest });
+    // 0.2.4 (FEWZHUN-111): old blocked-call records go on any run, never one an allow-once still waits on.
+    try { pruneGuardRecords(loadConfig({ env }), opts); } catch { /* no config here, or not this user's folder */ }
   } catch (e) {
     if (!(e instanceof Exit)) throw e;
     res = { code: e.code, text: `fewzhun ${cmd}: ${e.message}`, data: { ok: false, error: e.message, exit: e.code }, stderr: true };
