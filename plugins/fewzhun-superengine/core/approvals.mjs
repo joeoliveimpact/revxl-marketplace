@@ -466,7 +466,7 @@ export function ownerItemText(it) {
     return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
       `notes: ${it.notes.length}; manifest sha256: ${buildManifestSha(it.notes)}`,
       'Approving makes exactly these note versions count as approved (a note changed later is not covered; rules, conflicts and flagged notes are asked one by one):',
-      it.notes.map((n) => n.id).join(', '), '', `Sample (${it.sample.length} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
+      it.notes.map((n) => n.id).join(', '), '', `Sample (${it.sample.filter((s) => it.notes.some((n) => n.id === s.id)).length} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
   }
   return [`Fewzhun vouched import ${it.id}`, `install: ${it.install}`, `vouched for by: ${it.by}`, `list file sha256: ${it.list_sha}`,
     'These notes were approved before Fewzhun. Approving makes exactly these versions count as approved:', ...it.notes.map((n) => `${n.id} ${n.sha}`), ''].join('\n');

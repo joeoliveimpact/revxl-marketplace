@@ -21,3 +21,20 @@ export const PINNED = {
 test('owner-item card text renders byte for byte as on a28e102 (signed builds re-render the same)', () => {
   for (const [k, it] of Object.entries(ITEMS)) assert.equal(noteSha(ownerItemText(it)), PINNED[k], k);
 });
+
+// FEWZHUN-106 (0.2.4): an import build's last sample entry is the In / Out / Needs your call list, not a note, so it
+// is not counted: the card said "Sample (4 of 3)". Only the count on that one line changed; a card whose sample holds
+// notes only (ITEMS.build above) renders as before.
+test('build card: the sample count never exceeds the note count (an import\'s groups entry is shown, not counted)', () => {
+  const groups = { id: 'In / Out (by rule) / Needs your call', text: 'In (3):\n- 70-Tips/brake-pads.md: a knowledge note' };
+  const all3 = [...ITEMS.build.sample, { id: 'tyre-pressure', text: 'Check tyre pressure cold.' }];
+  const it = { ...ITEMS.build, sample: [...all3, groups] };
+  const text = ownerItemText(it);
+  assert.ok(text.split('\n').includes('Sample (3 of 3):'), text);
+  assert.ok(text.includes('=== In / Out (by rule) / Needs your call ===\nIn (3):'), 'the groups entry is still shown');
+  assert.equal(noteSha(text), '8dc20c27c8db084d71b944833f3bf0c78992c7b5d91fcaf56081d855b90bfe66', 'pinned 12.21.26 (0.2.4)');
+  for (let n = 0; n <= 3; n++) {
+    const m = /^Sample \((\d+) of (\d+)\):$/m.exec(ownerItemText({ ...ITEMS.build, sample: [...all3.slice(0, n), groups] }));
+    assert.deepEqual([Number(m[1]), Number(m[2])], [n, 3]);
+  }
+});
