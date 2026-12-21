@@ -104,6 +104,45 @@ test('WSSE 95: session start writes cli.json (cli path, plugin version, written_
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+test('FEWZHUN-110: the first session after an update from 0.2.2 tells the owner of an unsigned install once, in plain words, that the guard moved to standard mode; never a fresh install, a signed one, one set to strict, or an update from 0.2.3', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-notice-'));
+  try {
+    const key = Buffer.alloc(32, 7).toString('base64');
+    const signing = { required: true, install: 'shop', public_keys: [{ id: 'k1', ed25519_public_key_b64: key }], signer_url: 'https://signer.example', token_file: 'tok' };
+    const ws = (name, extra = {}) => {
+      const dir = path.join(tmp, name);
+      fs.mkdirSync(path.join(dir, '.claude', 'revxl'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.claude', 'revxl', 'fewzhun.json'), JSON.stringify({ install_id: `${name}-0123456789`, spokes: { tips: { folders: ['70-Tips'] } }, ...extra }));
+      return dir;
+    };
+    const [plain, second, signed, strict, fresh] = [ws('plain'), ws('second'), ws('signed', { approvals: { signing } }), ws('strict', { guard: { mode: 'strict' } }), ws('fresh')];
+    const data = path.join(tmp, 'data', 'revxl', 'fewzhun-superengine');
+    const cliJson = path.join(data, 'cli.json');
+    // what a 0.2.2 box holds: its cli.json and one data folder per install it had (not the fresh one)
+    for (const n of ['plain', 'second', 'signed', 'strict']) fs.mkdirSync(path.join(data, 'workspaces', `id-${n}-0123456789`), { recursive: true });
+    const was = (version) => fs.writeFileSync(cliJson, JSON.stringify({ cli: 'x', version, written_at: 'x', terms: {} }));
+    const said = (cwd) => { const { r } = runHook(PLUGIN, tmp, cwd); assert.equal(r.status, 0); assert.equal(r.stderr, ''); return r.stdout; };
+    was('0.2.2');
+    const out = JSON.parse(said(plain));
+    assert.match(out.systemMessage, /safety guard now works in a lighter way/);
+    assert.match(out.systemMessage, /ask Claude to switch it back; you will get a card to approve/);
+    assert.doesNotMatch(out.systemMessage, /fewzhun |guard\.mode|config propose|0\.2\./, 'plain words for the owner: no command, setting name or version');
+    assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
+    assert.match(out.hookSpecificOutput.additionalContext, /config propose/, 'Claude is told how the owner switches back');
+    assert.notEqual(JSON.parse(fs.readFileSync(cliJson, 'utf8')).version, '0.2.2', 'cli.json is still written');
+    assert.equal(said(plain), '', 'once: the next session there says nothing');
+    assert.equal(said(fresh), '', 'an install made after the update is never told');
+    assert.equal(said(signed), '', 'a signed install is not told');
+    assert.equal(said(strict), '', 'an install set to strict did not change, so it is not told');
+    assert.match(JSON.parse(said(second)).systemMessage, /lighter way/, 'another install from before the update is told at its own first session');
+    assert.equal(said(second), '');
+    assert.ok(!fs.existsSync(path.join(data, 'guard-notice.json')), 'nothing left to tell');
+    // an update from 0.2.3 (already standard) and a first install (no cli.json) say nothing
+    was('0.2.3'); assert.equal(said(plain), '');
+    fs.rmSync(cliJson); assert.equal(said(plain), '');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
 // A local workspace with a curated tips spoke and the current OS user as a pane approver; data and home in tmp.
 // -> { ws, env, cfg(), cli(args, input) -> { code, json, out, err }, put, done }.
 function localWs(extra = {}) {
