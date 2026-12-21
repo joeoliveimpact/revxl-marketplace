@@ -17,7 +17,7 @@ The installer's team, per client, on the signer side: the keys, the request toke
 Every call carries `Authorization: Bearer <request token>` (one token per install).
 
 - `POST <signer_url>/card` with `{ install, kind, note_id, note_sha?, text, nonce }` -> `{ card_id, epoch, existing? }`.
-  - `kind`: `note` (default), `config_change` (an owner setting change) or `vouch` (a list of imported notes).
+  - `kind`: `note` (default), `config_change` (an owner setting change), `vouch` (a list of imported notes) or `guard_override` (0.2.4: the owner lets one call the guard blocked run once).
   - `text` is the FULL text: the whole note with line endings LF (private parts included), or the change or vouch text. The signer computes the version itself (sha256 of the text, LF, no BOM) and signs THAT. A `note_sha` from the box must equal it, and a note's frontmatter `id` must equal `note_id`, or the card is refused (400) and nothing is shown.
   - The person sees only what the signer makes from that text: `Note: <id> (version <first 12 of the sha>)`, then the text with every `<private>...</private>` part shown as `[private part hidden]`.
   - An open card for the same install, kind, id and version is never posted twice: the signer answers with that card (`existing: true`).

@@ -513,7 +513,7 @@ export const showText = (s) => JSON.stringify(String(s)).replace(/[^\x20-\x7e]/g
 // answer (question box or pane: a closed row with that channel) within GRANT_MS and not used yet. The item's text must
 // still render to the approved version. The use is recorded in owner/closed.jsonl, the item's approval history.
 export function useGuardGrant(cfg, call, opts = {}) {
-  if (signingRequired(cfg)) return false; // chat and pane are off there; a signed grant needs the signer to know the kind
+  if (signingRequired(cfg)) return useSignedGrant(cfg, call, opts); // chat and pane are off there: only the signer's statement grants
   const p = approvalPaths(cfg, opts);
   const sha = guardSha(call);
   const now = opts.now ?? Date.now();
@@ -541,6 +541,58 @@ export function useGuardGrant(cfg, call, opts = {}) {
     }
     return false;
   });
+}
+// 0.2.4 (FEWZHUN-108), signed approvals: the grant is the signer's own guard_override statement, pulled into the cache
+// and verified again here (a listed key, this install). It must be the last decision on that override, an approve of
+// the text the stored item still renders to, the answer to a card this box sent for it (its nonce), issued within
+// GRANT_MS, and not used yet. So an unsigned row, a statement changed after signing, one for another call or install,
+// and a second run are all refused. The use is recorded in owner/closed.jsonl.
+function useSignedGrant(cfg, call, opts = {}) {
+  const p = approvalPaths(cfg, opts);
+  const sha = guardSha(call);
+  const now = opts.now ?? Date.now();
+  return withLock(p.closed, () => {
+    const spent = new Set(readRows(p.closed).filter((r) => r.used).map((r) => r.id));
+    const last = new Map();
+    for (const s of inOrder(signedStatements(cfg, opts))) if (s.stmt.kind === 'guard_override') last.set(s.stmt.note_id, s.stmt);
+    for (const [id, stmt] of last) {
+      const it = readOwnerItem(cfg, id, opts);
+      if (!it || it.kind !== 'guard_override' || guardSha(it) !== sha || it.command_sha !== sha || spent.has(id)) continue;
+      if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;
+      if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;
+      const age = now - Date.parse(stmt.issued_at);
+      if (age < 0 || age > GRANT_MS) continue;
+      appendRow(p.closed, { id, used: true, command_sha: sha, at: new Date(now).toISOString(), epoch: stmt.epoch, seq: stmt.seq });
+      return true;
+    }
+    return false;
+  });
+}
+// 0.2.4 (FEWZHUN-111): the guard's blocked-call records (approvals/guard/<sha>.json) older than GUARD_KEEP_MS are
+// removed on a normal run (the guard's next block, any command-line run). A record whose call an allow-once still
+// waits on (an override opened within the last day, not rejected and not used) is kept. -> how many were removed.
+export const GUARD_KEEP_MS = 864e5;
+export function pruneGuardRecords(cfg, opts = {}) {
+  const dir = guardDir(cfg, opts);
+  const now = opts.now ?? Date.now();
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return 0; }
+  if (!names.length) return 0;
+  const p = approvalPaths(cfg, opts);
+  const over = new Set(readRows(p.closed).filter((r) => r.used || r.decision === 'reject').map((r) => r.id));
+  const waiting = new Set();
+  let items = [];
+  try { items = fs.readdirSync(p.owner).filter((f) => /^guard-[0-9a-f]{12}\.json$/.test(f)); } catch { /* none */ }
+  for (const f of items) {
+    const it = readOwnerItem(cfg, f.slice(0, -5), opts);
+    if (it?.kind === 'guard_override' && !over.has(it.id) && now - Date.parse(it.created) < 864e5) waiting.add(String(it.command_sha));
+  }
+  let n = 0;
+  for (const f of names) {
+    if (waiting.has(f.slice(0, 64))) continue;
+    try { if (now - fs.statSync(path.join(dir, f)).mtimeMs > GUARD_KEEP_MS) { fs.rmSync(path.join(dir, f), { force: true }); n++; } } catch { /* gone */ }
+  }
+  return n;
 }
 // Takes a note out of the open build it is on, so it can be decided alone: the build is stored again
 // without it (a new version, so an answer to the old build question records nothing; emptied, it is

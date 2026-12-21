@@ -83,7 +83,8 @@
 //   4. wiping the brain: deleting or moving the work folder, the data folder, an approvals folder or a folder above them.
 // Everything else passes: reads anywhere, ordinary CLI subcommands in any plain form, text that names commands (commit
 // messages, files, heredocs), rule outputs and the rest of the work folder. Both modes: a blocked call can be allowed
-// once by the owner (allowOnce: fewzhun guard allow-once, the person's own answer, sha-bound, 10 minutes, single use).
+// once by the owner (allowOnce: fewzhun guard allow-once, the person's own answer, sha-bound, 10 minutes, single use;
+// 0.2.4: with signed approvals, the signer's signed guard_override statement instead).
 // ponytail: text rules over shell and script text; an accident brake, not a wall against a program
 // running as the same user. A script that builds every path piece at run time with no Fewzhun fragment
 // in it is not seen (the documented limits: references/approvals.md, references/signed-approvals.md).
@@ -1595,7 +1596,7 @@ const OVERRIDES = [
 ];
 export const overrideDanger = (why) => { const w = String(why).replace(/^Blocked by Fewzhun's guard: /, ''); return (OVERRIDES.find(([rx]) => rx.test(w)) || [])[1] ?? null; };
 async function allowOnce(why, input, opts) {
-  const { guardCall, guardDir, guardSha, signingRequired, useGuardGrant } = await import('../core/approvals.mjs');
+  const { guardCall, guardDir, guardSha, pruneGuardRecords, signingRequired, useGuardGrant } = await import('../core/approvals.mjs');
   const env = opts.env || process.env;
   const tool = String(input?.tool_name ?? '');
   const danger = overrideDanger(why);
@@ -1604,16 +1605,19 @@ async function allowOnce(why, input, opts) {
   try { configs = findInstalls({ cwd: input?.cwd || process.cwd(), env, serverFiles: opts.serverFiles }).configs.filter((c) => !c.unreadable); } catch { return why; }
   const call = guardCall(tool, input?.cwd || process.cwd(), isObj(input?.tool_input) ? input.tool_input : {});
   for (const c of configs) { try { if (useGuardGrant(c, call, { env, now: opts.now })) return null; } catch { /* not this install's */ } }
-  const c = configs.find((x) => x.mode === 'local' && !signingRequired(x));
+  // 0.2.4 (FEWZHUN-108): with signed approvals (a server too) the owner allows it at the signer; a server without a
+  // signer has nobody to ask.
+  const c = configs.find((x) => x.mode === 'local' && !signingRequired(x)) || configs.find((x) => signingRequired(x));
   if (!c) return why;
   const sha = guardSha(call);
   try {
     const dir = guardDir(c, { env });
     fs.mkdirSync(dir, { recursive: true });
-    // ponytail: a day's blocked calls are kept (F14); older records go when a new one is written.
-    for (const f of fs.readdirSync(dir)) { try { if (Date.now() - fs.statSync(path.join(dir, f)).mtimeMs > 864e5) fs.rmSync(path.join(dir, f), { force: true }); } catch { /* gone */ } }
+    // A day's blocked calls are kept; older ones go here and on any command-line run, never one an allow-once waits on (FEWZHUN-111).
+    pruneGuardRecords(c, { env });
     fs.writeFileSync(path.join(dir, `${sha}.json`), `${JSON.stringify({ ...call, sha, danger, reason: why.replace(/^Blocked by Fewzhun's guard: /, '').split('. Approvals are recorded')[0], at: new Date().toISOString() })}\n`);
   } catch { return why; }
+  if (signingRequired(c)) return `${why} If this exact call is needed (it is ${danger}), ask the owner: run fewzhun guard allow-once ${sha.slice(0, 16)}, which sends the owner an approval card; once the owner approves it there, run fewzhun approvals pull, then the same call again, unchanged, within 10 minutes of the approval.`;
   return `${why} If this exact call is needed (it is ${danger}), ask the owner: run fewzhun guard allow-once ${sha.slice(0, 16)} and ask the question it prints; once the owner approves, run the same call again, unchanged, within 10 minutes.`;
 }
 // input = a PreToolUse hook input. opts = { env, serverFiles, plugin, platform, short, nodes, now } (tests).

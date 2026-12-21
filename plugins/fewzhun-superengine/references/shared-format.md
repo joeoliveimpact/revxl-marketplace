@@ -2,7 +2,7 @@
 
 The shapes `core/` reads and writes: the format contract for anything that reads or writes Fewzhun's notes, approvals, rule files or logs. Fewzhun is its own plugin; workspace-superengine's skills call Fewzhun (its command line) when it is installed, and never carry a copy of `core/`.
 
-core sha256: `0d82641b1e98d8b14e4030c291ef5ecd0b7271c624767647a9b5b54575350b75`
+core sha256: `7af0d71e3072150d29b98baa590614d958131a91c7eba364ecfaed70e23fe7a9`
 
 `node scripts/core-sha.mjs` computes it: every file under `core/`, sorted by its posix path, hashed as `path NUL content NUL`, with CRLF turned into LF first. `--write` puts the value above; `--check` (and a test) fails when `core/` changed and this line did not, so a change to the code behind these shapes always shows here.
 
@@ -77,7 +77,7 @@ One append-only log, `<work folder>/approvals/approvals.jsonl` (local: Fewzhun's
 
 With `approvals.signing.required`, only these count (merges too, signed by the signer). Cache: `approvals/signed.jsonl`, `{ stmt, sig }` per line, verified on every read; pull state `approvals/state/signer.json`.
 
-`stmt` = exactly `{ "v": 1, "kind": "note"|"config_change"|"vouch"|"build", "install", "note_id", "note_sha", "decision": "approve"|"reject", "approver_id", "approver_name", "channel", "nonce", "card_id", "issued_at", "epoch", "seq" }`, strings but `v` and `seq` (from 1); any other field refuses it. Signed bytes: `canonical(stmt)` = `JSON.stringify` with keys sorted, UTF-8 (`core/signed.mjs`). `sig` = base64 Ed25519. A public key is `{ "id", "ed25519_public_key_b64" }` (raw 32 bytes, base64). It counts when a listed key verifies it for this `install`. `note_sha` is computed by the signer from the full text sent. `config_change` / `vouch` / `build`: an owner item (`approvals/owner/<id>.json`) whose text (`ownerItemText`) has that sha. Later wins: epochs by first `issued_at`, then `seq`; a new epoch or a `seq` gap re-reads from the start. Protocol: `signer/README.md`. Signing lives only in `signer/`.
+`stmt` = exactly `{ "v": 1, "kind": "note"|"config_change"|"vouch"|"build"|"guard_override", "install", "note_id", "note_sha", "decision": "approve"|"reject", "approver_id", "approver_name", "channel", "nonce", "card_id", "issued_at", "epoch", "seq" }`, strings but `v` and `seq` (from 1); any other field refuses it. Signed bytes: `canonical(stmt)` = `JSON.stringify` with keys sorted, UTF-8 (`core/signed.mjs`). `sig` = base64 Ed25519. A public key is `{ "id", "ed25519_public_key_b64" }` (raw 32 bytes, base64). It counts when a listed key verifies it for this `install`. `note_sha` is computed by the signer from the full text sent. `config_change` / `vouch` / `build`: an owner item (`approvals/owner/<id>.json`) whose text (`ownerItemText`) has that sha. Later wins: epochs by first `issued_at`, then `seq`; a new epoch or a `seq` gap re-reads from the start. Protocol: `signer/README.md`. Signing lives only in `signer/`.
 
 ## Build approval, content spoke
 
