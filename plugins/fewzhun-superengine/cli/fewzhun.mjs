@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { buildCard, guardDir, guardSha, legacyUnnamed, openOwnerItem, ownerItems, pending, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -71,6 +71,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   approvals pending | send --channel chat|telegram|pane|github [--id a,b] [--take-out] [--details] | pull [--channel telegram|github] [--pr 12,13] | retire <rule id> --channel chat|telegram
             | open --channel pane  (the pane's listing: every open item with its card fields and one nonce)
             | decide <nonce> approve|reject --session <id>  (pane; the pane key on stdin) | legacy | verify
+            | add-pane --session <id> [--name <name>]  (registers the pane through one owner card; sha256 of the pane's key on stdin)
   promote [--apply] [--repo <clone>] [--staging <dir>]
   rules [--dry-run]             (a generated file changed by hand is rewritten to the rules in force, keeping a backup)
   loop                          (server timer: pull signed decisions, promote, rules, reindex; alerts on failure)
@@ -468,7 +469,7 @@ async function cmdApprovals({ pos, flags }) {
     const p = pending(cfg, opts);
     const items = ownerItems(cfg, opts);
     const lines = p.map((d) => `${d.id} (${d.spoke}) ${d.title} | ${d.path} | version ${d.sha.slice(0, 12)}`);
-    lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : it.kind === 'guard_override' ? `allow once: ${it.tool} call ${it.command_sha.slice(0, 12)}` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
+    lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : it.kind === 'guard_override' ? `allow once: ${it.tool} call ${it.command_sha.slice(0, 12)}` : it.kind === 'pane_approver' ? `pane approvals for ${it.name}` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
     if (p.noId.length) lines.push(`without a valid id (cannot be approved until they have one): ${p.noId.join(', ')}`);
     if (p.noSpoke.length) lines.push(`staged with no spoke for their type folder: ${p.noSpoke.join(', ')}`);
     return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke }, text: lines.join('\n') || 'nothing waits for approval' };
@@ -535,6 +536,14 @@ async function cmdApprovals({ pos, flags }) {
     const lines = r.items.map((it) => `${it.nonce ? 'pane' : 'chat only'}: ${it.kind} ${it.id}${it.spoke ? ` (${it.spoke})` : ''} ${it.title}`);
     if (!r.pane_can_approve) lines.push('this computer\'s user is not a pane approver for this install, so a press is refused');
     return { code: EXIT.ok, data: r, text: lines.join('\n') || 'nothing waits for approval' };
+  }
+  if (sub === 'add-pane') {
+    // FEWZHUN-112: the pane registers itself through one owner card (adapters/pane.mjs addPane); sha256 of its key on stdin.
+    if (signingRequired(cfg) || chat.offHere(cfg)) throw refuse('the pane approves on a local install without signed approvals only (use Telegram through the signer, or a GitHub pull request)');
+    const r = pane.addPane(cfg, { session: flags.session === true ? '' : flags.session, keySha: readStdin().trim().toLowerCase(), name: flags.name === true ? '' : flags.name }, opts);
+    if (r.refused) throw refuse(r.refused);
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: !r.ok ? r.reason : r.registered ? `the pane session ${r.session} is registered: its Approve and Reject buttons count as ${r.user}`
+      : `${r.show}\nAsk with the question box (AskUserQuestion), exactly this input; the owner's answer registers the pane:\n${JSON.stringify(r.ask)}` };
   }
   if (sub === 'decide') {
     const [, nonce, decision] = pos;
@@ -770,6 +779,13 @@ async function cmdCheck({ flags }) {
   lines.push(...ownerLines(cfg));
   let code = EXIT.ok;
   const worse = (c) => { code = Math.max(code, c); };
+  // 0.2.4 (FEWZHUN-105): an install from before 0.2.3 with no approver: every approval is refused until one is named.
+  if (noApprover(cfg)) {
+    lines.push(`approvals: nobody may approve here yet: this install was set up before 0.2.3 and names no approver, so every approval is refused. The one step: ${cfg.mode === 'local'
+      ? `ask the owner who approves, then fewzhun config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' and the owner answers the question it prints`
+      : 'the installer\'s team sets approvals.approvers, or the signer (approvals.signing), in the install config (references/server-install.md)'}`);
+    worse(EXIT.blocked);
+  }
   if (cfg.mode === 'server' && !signingRequired(cfg)) worse(EXIT.blocked); // a server without its signer is not finished
   const engine = enginePath(cfg, opts);
   if (fs.existsSync(engine)) lines.push(`search engine: ${engine}`); else { lines.push(`search engine: missing (${engine}); run fewzhun engine install`); worse(EXIT.setup); }

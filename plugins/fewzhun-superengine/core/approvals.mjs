@@ -53,7 +53,7 @@ export const signingRequired = (cfg) => cfg.approvals?.signing?.required === tru
 export function approvalPaths(cfg, opts = {}) {
   const dir = path.join(workDir(cfg, opts), 'approvals');
   const state = path.join(dir, 'state');
-  return { dir, log: path.join(dir, 'approvals.jsonl'), requests: path.join(dir, 'pending'), paneKeys: path.join(dir, 'pane-keys'), state,
+  return { dir, log: path.join(dir, 'approvals.jsonl'), requests: path.join(dir, 'pending'), paneKeys: path.join(dir, 'pane-keys'), paneRegistered: path.join(dir, 'pane-keys', 'registered'), state,
     sent: path.join(state, 'telegram-sent.jsonl'), verify: path.join(state, 'verify.json'), signed: path.join(dir, 'signed.jsonl'), signer: path.join(state, 'signer.json'),
     owner: path.join(dir, 'owner'), closed: path.join(dir, 'owner', 'closed.jsonl') };
 }
@@ -119,6 +119,19 @@ export function checkApprover(cfg, channel, id, name) {
   if (listed) return { ok: true, approver: { channel, id: who, name: listed.name } };
   if (cfg.approvals?.allow_any === true) return { ok: true, approver: { channel, id: who, name: named(name) ? String(name) : who } };
   return refuse(`${channel} user ${who}${named(name) ? ` (${name})` : ''} is not an approver for this install: add { "channel": "${channel}", "id": "${who}", "name": "..." } to approvals.approvers, or set approvals.allow_any to true`);
+}
+
+// 0.2.4 (FEWZHUN-105): an unsigned install with no listed approver and allow_any off (a config from before 0.2.3):
+// nobody can approve anything. The one way out is the first-approver card (firstApproverItem), answered in the chat
+// question box by the person at this computer; every other approval stays refused until then.
+export const noApprover = (cfg) => !signingRequired(cfg) && !(cfg.approvals?.approvers || []).length && cfg.approvals?.allow_any !== true;
+export const firstApproverItem = (it) => it?.kind === 'pane_approver' || (it?.kind === 'config_change' && it.key === 'approvals.approvers');
+// Whether the owner was already asked who approves: a first-approver card exists, open or decided.
+export function firstApproverAsked(cfg, opts = {}) {
+  const dir = approvalPaths(cfg, opts).owner;
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return false; }
+  return names.some((f) => firstApproverItem(readOwnerItem(cfg, f.slice(0, -5), opts)));
 }
 
 // ---------- requests (one per card sent) ----------
@@ -447,8 +460,8 @@ export function recordBuild(cfg, item, approver, { nonce, receipt = {}, channel 
 }
 
 // ---------- owner items: setting changes, vouched lists and builds, approved like a note ----------
-const OWNER_ID_RX = /^(cfg|vouch|build|guard)-[0-9a-f]{12}$/;
-const OWNER_PREFIX = { vouch: 'vouch', build: 'build', guard_override: 'guard' };
+const OWNER_ID_RX = /^(cfg|vouch|build|guard|pane)-[0-9a-f]{12}$/;
+const OWNER_PREFIX = { vouch: 'vouch', build: 'build', guard_override: 'guard', pane_approver: 'pane' };
 // The manifest sha a build binds: every note id and version on it, one "<id> <sha>" line each.
 export const buildManifestSha = (notes) => sha256(notes.map((n) => `${n.id} ${n.sha}\n`).join(''));
 const J = (v) => JSON.stringify(v === undefined ? null : v);
@@ -462,11 +475,17 @@ export function ownerItemText(it) {
     return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${it.install}`, ...(it.danger ? [`what it would do: ${it.danger}`] : []), `tool: ${it.tool}`, `folder: ${showText(it.cwd)}`, `call: ${showText(it.command)}`,
       `call sha256: ${it.command_sha}`, `why the guard blocked it: ${it.reason}`, `Approving lets exactly this call run once, within ${GRANT_MS / 60000} minutes of the approval.`, ''].join('\n');
   }
+  // 0.2.4 (FEWZHUN-112, approvals add-pane): the pane as an approver. The key's sha256 is in the text, so the approval
+  // binds this person, this pane session and this key.
+  if (it.kind === 'pane_approver') {
+    return [`Fewzhun pane approver ${it.id}`, `install: ${it.install}`, `person: ${it.name} (this computer's user ${it.user})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`,
+      'Approving lets the Approve and Reject buttons in the Fewzhun pane record this person\'s decisions on notes, builds and one-time guard permissions. It adds the person as a pane approver, and turns the pane on if this install limits its approval channels.', ''].join('\n');
+  }
   if (it.kind === 'build') {
     return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
       `notes: ${it.notes.length}; manifest sha256: ${buildManifestSha(it.notes)}`,
       'Approving makes exactly these note versions count as approved (a note changed later is not covered; rules, conflicts and flagged notes are asked one by one):',
-      it.notes.map((n) => n.id).join(', '), '', `Sample (${it.sample.length} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
+      it.notes.map((n) => n.id).join(', '), '', `Sample (${it.sample.filter((s) => it.notes.some((n) => n.id === s.id)).length} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
   }
   return [`Fewzhun vouched import ${it.id}`, `install: ${it.install}`, `vouched for by: ${it.by}`, `list file sha256: ${it.list_sha}`,
     'These notes were approved before Fewzhun. Approving makes exactly these versions count as approved:', ...it.notes.map((n) => `${n.id} ${n.sha}`), ''].join('\n');
@@ -495,6 +514,9 @@ export function ownerItems(cfg, opts = {}) {
   const stale = (it) => it.kind === 'guard_override' && !(Date.now() - Date.parse(it.created) < 864e5);
   return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id) && !stale(it)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
 }
+// An approved pane_approver item's key (its sha256; the key itself stays with the pane): what `approvals decide
+// --session <session>` checks from then on, press after press, until another approved item replaces it.
+export const registerPaneKey = (cfg, item, opts = {}) => writeFileAtomic(path.join(approvalPaths(cfg, opts).paneRegistered, `${item.session}.sha256`), `${item.key_sha}\n`);
 export const closeOwnerItem = (cfg, row, opts = {}) => withLock(approvalPaths(cfg, opts).closed, () => appendRow(approvalPaths(cfg, opts).closed, { ...row, at: new Date().toISOString() }));
 export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).closed);
 
