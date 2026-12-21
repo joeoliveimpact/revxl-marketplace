@@ -12,7 +12,7 @@ import { FAKE_ENGINE, PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { engineDir, workDir } from '../../core/engine.mjs';
 import { ownerItems, pending } from '../../core/approvals.mjs';
-import { SAME_LESSON, fence, harvestLocal, itemKey, statusFile } from '../../core/harvest.mjs';
+import { DEFAULT_CUTOFF_DAYS, SAME_LESSON, fence, harvestLocal, itemKey, readLedger, statusFile } from '../../core/harvest.mjs';
 import { writeDraft } from '../../core/draft.mjs';
 import { parseNote } from '../../core/notes.mjs';
 import { guardCheck } from '../../hooks/guard.mjs';
@@ -188,7 +188,7 @@ test('WSSE 96: a fixture summaries folder arrives as one approval batch; a lesso
   const w = harvestWs();
   try {
     const cfg = w.cfg(); const o = { env: w.env }; const sc = fakeScorer(); // one index, kept across runs like the engine's
-    const r = await harvestLocal(cfg, { scorer: sc, ...o });
+    const r = await harvestLocal(cfg, { scorer: sc, today: '2026-12-08', ...o }); // a named day: the default cutoff counts from the first run (FEWZHUN-107)
     assert.equal(r.ok, true, r.reason);
     const drafts = pending(cfg, o);
     const fm = (id) => parseNote(fs.readFileSync(path.join(w.ws, drafts.find((d) => d.id === id)?.path ?? 'none'), 'utf8')).fm;
@@ -212,7 +212,7 @@ test('WSSE 96: a fixture summaries folder arrives as one approval batch; a lesso
     assert.equal(ownerItems(cfg, o).length, 1, 'a rerun sends nothing');
     // A third top session: the engine lesson was already proposed (never again); the pane-key lesson reaches 2 tops.
     w.put(`sessions/2026-12-05-${D.slice(0, 8)}.md`, summary(D, D, { Fixes: ['- Restart the engine if reindex fails again.'], Troubleshooting: ['- The pane key must be on disk before the press.'] }));
-    const third = await harvestLocal(cfg, { scorer: sc, ...o });
+    const third = await harvestLocal(cfg, { scorer: sc, today: '2026-12-08', ...o });
     assert.equal(third.created, 1, JSON.stringify(third));
     assert.equal(ownerItems(cfg, o).length, 2, 'its own build');
     assert.ok(/pane-key/.test(ownerItems(cfg, o).find((x) => x.id === third.build).notes[0].id));
@@ -246,11 +246,11 @@ test('WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun
     const sc = fakeScorer();
     let asked = 0;
     const failing = async () => { asked++; throw new Error('boom'); };
-    const r1 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: failing, env: w.env });
+    const r1 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: failing, today: '2026-12-08', env: w.env });
     assert.deepEqual([r1.created, r1.held, r1.model_errors, asked], [0, 2, 1, 1], 'a failed call is never a yes');
     w.put(`sessions/2026-12-03-${C.slice(0, 8)}.md`, summary(C, C, { Fixes: ['- Oil: check it cold.'] }));
     const yes = async () => ({ text: '{"same": true}' });
-    const r2 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: yes, env: w.env });
+    const r2 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: yes, today: '2026-12-08', env: w.env });
     assert.equal(r2.created, 1, JSON.stringify(r2));
   } finally { w.done(); }
 });
@@ -306,6 +306,94 @@ test('harvest: newest sessions first (Joe 12.13.26): the per-run cap takes the m
     assert.ok(r.ok && r.build, JSON.stringify(r));
     assert.ok(ownerItems(cfg, { env: v.env }).find((x) => x.id === r.build).notes.some((n) => n.id === pre.id), 'the crashed run\'s draft is on the card');
     assert.ok(!r.drafts.includes(pre.id), 'and it is not written again');
+  } finally { v.done(); }
+});
+
+// FEWZHUN-107: a history longer than the cap. Three old summaries (three top sessions) hold the same lesson, one
+// old summary holds a hand-marked decision, and eight newer ones hold one unrelated lesson each.
+const ODD = ['Label the paint tins by room.', 'Grease the gate hinge in spring.', 'Count the till every Friday.', 'Order flour before the holiday rush.',
+  'Sweep the loading bay at close.', 'Check the fridge seal monthly.', 'Rotate the stock by date.', 'Wipe the display glass at lunch.'];
+function longHistory() {
+  const w = localWs({ harvest: { spoke: 'tips', max_items: 4 } });
+  w.put('.claude/workspace.yml', 'layout: 2\n');
+  const one = (date, id8, sections) => w.put(`sessions/${date}-${id8}.md`, summary(`${id8}-x`, `${id8}-x`, sections));
+  one('2025-03-01', 'old00001', { Fixes: ['- Restart the engine after a reindex failure.'] });
+  one('2025-04-01', 'old00002', { Fixes: ['- Restart the engine whenever a reindex fails.'] });
+  one('2025-05-01', 'old00003', { Fixes: ['- Restart the engine if the reindex fails again.'] });
+  one('2025-06-01', 'old00004', { Decisions: ['- Quotes are valid for thirty days. [lasting]'] });
+  ODD.forEach((x, i) => one(`2026-01-0${i + 1}`, `odd0000${i + 1}`, { Findings: [`- ${x}`] }));
+  return w;
+}
+
+test('harvest 107: before the first run a scan reads the whole history and takes the strongest lessons first; each draft links to its source summaries; no index note; the drafts wait on one approval', async () => {
+  const w = longHistory();
+  try {
+    const cfg = w.cfg(); const o = { env: w.env };
+    const r = await harvestLocal(cfg, { scorer: fakeScorer(), today: '2026-12-08', ...o });
+    assert.equal(r.ok, true, r.reason);
+    assert.deepEqual(r.scan, { summaries: 12, items: 12, lessons: 2 }, 'the scan read all 12 summaries; 2 lessons are strong (one in 3 sessions, one hand-marked)');
+    assert.equal(r.created, 2, `the cap is 4 and the 8 newest items are unrelated: only a scan reaches the old lessons. ${JSON.stringify(r)}`);
+    assert.equal(r.left, 0, 'the old unrelated items are not queued for later runs');
+    const files = fs.readdirSync(path.join(w.ws, '70-Tips')).sort();
+    assert.equal(files.length, 2, `the two drafts and nothing else (no index note): ${files}`);
+    const notes = files.map((f) => parseNote(fs.readFileSync(path.join(w.ws, '70-Tips', f), 'utf8')));
+    const lesson = notes.find((n) => /Restart the engine/.test(n.body)); const marked = notes.find((n) => /thirty days/.test(n.body));
+    assert.deepEqual(lesson.fm.related, ['[[2025-03-01-old00001]]', '[[2025-04-01-old00002]]', '[[2025-05-01-old00003]]'], 'a wikilink to every summary the lesson came from');
+    assert.deepEqual(lesson.fm.sources, ['wsse:old00001@2025-03-01', 'wsse:old00002@2025-04-01', 'wsse:old00003@2025-05-01']);
+    assert.deepEqual([marked.fm.related, marked.fm.sources], [['[[2025-06-01-old00004]]'], ['wsse:old00004@2025-06-01']]);
+    assert.deepEqual(notes.map((n) => n.fm.status), ['draft', 'draft'], 'nothing is approved by the harvest');
+    const owner = ownerItems(cfg, o);
+    assert.deepEqual([owner.length, owner[0].kind, owner[0].notes.length], [1, 'build', 2], 'both drafts wait on ONE approval');
+    assert.match(owner[0].plan, /^first harvest \(12 session summaries read, the strongest lessons first\): 2 note\(s\) on this one approval/);
+    assert.equal(fs.existsSync(path.join(w.ws, 'sessions', '2025-03-01-old00001.md')), true, 'the links point at files that exist');
+  } finally { w.done(); }
+});
+
+test('harvest 107: after the scan the cap and newest-first hold, and with no harvest.cutoff set later runs read from 30 days before the first run (no backfill; a long gap between runs loses nothing); a cutoff that is set wins', async () => {
+  const w = longHistory();
+  try {
+    const cfg = w.cfg(); const o = { env: w.env }; const sc = fakeScorer();
+    await harvestLocal(cfg, { scorer: sc, today: '2026-12-08', ...o });
+    assert.equal(DEFAULT_CUTOFF_DAYS, 30);
+    assert.equal(Object.keys(readLedger(cfg, o).items).length, 4, 'the scan run took 4 items (its cap)');
+    // No cutoff set: the 8 old unrelated items (January) stay where they are, run after run.
+    const quiet = await harvestLocal(cfg, { scorer: sc, today: '2027-03-01', ...o });
+    assert.deepEqual([quiet.ok, quiet.scan, quiet.created, quiet.left, Object.keys(readLedger(cfg, o).items).length], [true, null, 0, 0, 4], 'one scan only, and no backfill');
+    // New summaries, harvested months later: the cap takes the newest first, the older one waits; one dated a day before the window is left alone.
+    for (const [date, id8, text] of [['2026-11-07', 'new00000', 'Too old by one day.'], ['2026-12-06', 'new00001', 'The older new decision.'], ['2026-12-07', 'new00002', 'The newest decision of all.']]) {
+      w.put(`sessions/${date}-${id8}.md`, summary(`${id8}-x`, `${id8}-x`, { Decisions: [`- ${text} [lasting]`] }));
+    }
+    const one = { ...cfg, harvest: { spoke: 'tips', max_items: 1 } };
+    const later = await harvestLocal(one, { scorer: sc, today: '2027-03-01', ...o });
+    assert.deepEqual([later.created, later.left], [1, 1], JSON.stringify(later));
+    assert.match(later.drafts[0], /newest/, 'newest first');
+    const next = await harvestLocal(one, { scorer: sc, today: '2027-03-01', ...o });
+    assert.match(next.drafts[0], /older-new/);
+    assert.deepEqual([next.created, next.left], [1, 0], 'the 2026-11-07 summary is one day outside the default window');
+    // A cutoff the owner set is used as written: the run goes back to that day (cap and newest-first as ever).
+    const back = await harvestLocal({ ...cfg, harvest: { spoke: 'tips', cutoff: '2026-01-05', max_items: 50 } }, { scorer: sc, today: '2027-03-01', ...o });
+    assert.equal(back.ok, true, back.reason);
+    assert.equal(Object.keys(readLedger(cfg, o).items).length, 4 + 2 + 1 + 4, 'the too-old decision and the 4 January items from the 5th on');
+  } finally { w.done(); }
+});
+
+test('harvest 107: a ledger from before the scan existed (0.2.3) gets its scan on the next run; an explicit cutoff limits the scan too', async () => {
+  const w = longHistory();
+  try {
+    const cfg = w.cfg(); const o = { env: w.env };
+    const r = await harvestLocal({ ...cfg, harvest: { spoke: 'tips', cutoff: '2025-05-01', max_items: 4 } }, { scorer: fakeScorer(), today: '2026-12-08', ...o });
+    assert.deepEqual(r.scan, { summaries: 10, items: 10, lessons: 1 }, 'summaries before the cutoff are not read: the engine lesson has one session left, so only the marked one is strong');
+    assert.equal(r.created, 1, JSON.stringify(r));
+  } finally { w.done(); }
+  const v = longHistory();
+  try {
+    const cfg = v.cfg(); const o = { env: v.env };
+    const file = path.join(workDir(cfg, o), 'harvest', 'ledger.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ v: 1, items: { 'odd00008-2026-01-08-000000000000': { state: 'seen', lesson: 'lesson-x', top: 'odd00008-x' } }, lessons: { 'lesson-x': { tops: ['odd00008-x'], state: 'waiting' } } }));
+    const r = await harvestLocal(cfg, { scorer: fakeScorer(), today: '2026-12-08', ...o });
+    assert.ok(r.scan && r.created === 2, JSON.stringify(r));
+    assert.ok(readLedger(cfg, o).scan?.at, 'the ledger remembers that the scan ran');
   } finally { v.done(); }
 });
 
