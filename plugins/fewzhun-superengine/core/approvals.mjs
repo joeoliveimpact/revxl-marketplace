@@ -121,6 +121,19 @@ export function checkApprover(cfg, channel, id, name) {
   return refuse(`${channel} user ${who}${named(name) ? ` (${name})` : ''} is not an approver for this install: add { "channel": "${channel}", "id": "${who}", "name": "..." } to approvals.approvers, or set approvals.allow_any to true`);
 }
 
+// 0.2.4 (FEWZHUN-105): an unsigned install with no listed approver and allow_any off (a config from before 0.2.3):
+// nobody can approve anything. The one way out is the first-approver card (firstApproverItem), answered in the chat
+// question box by the person at this computer; every other approval stays refused until then.
+export const noApprover = (cfg) => !signingRequired(cfg) && !(cfg.approvals?.approvers || []).length && cfg.approvals?.allow_any !== true;
+export const firstApproverItem = (it) => it?.kind === 'pane_approver' || (it?.kind === 'config_change' && it.key === 'approvals.approvers');
+// Whether the owner was already asked who approves: a first-approver card exists, open or decided.
+export function firstApproverAsked(cfg, opts = {}) {
+  const dir = approvalPaths(cfg, opts).owner;
+  let names = [];
+  try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return false; }
+  return names.some((f) => firstApproverItem(readOwnerItem(cfg, f.slice(0, -5), opts)));
+}
+
 // ---------- requests (one per card sent) ----------
 const requestFile = (p, nonce) => path.join(p.requests, `${nonce}.json`);
 export function openRequest(cfg, card, channel, { nonce = newNonce(), extra = {} } = {}, opts = {}) {

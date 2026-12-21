@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { buildCard, guardDir, guardSha, legacyUnnamed, openOwnerItem, ownerItems, pending, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -770,6 +770,13 @@ async function cmdCheck({ flags }) {
   lines.push(...ownerLines(cfg));
   let code = EXIT.ok;
   const worse = (c) => { code = Math.max(code, c); };
+  // 0.2.4 (FEWZHUN-105): an install from before 0.2.3 with no approver: every approval is refused until one is named.
+  if (noApprover(cfg)) {
+    lines.push(`approvals: nobody may approve here yet: this install was set up before 0.2.3 and names no approver, so every approval is refused. The one step: ${cfg.mode === 'local'
+      ? `ask the owner who approves, then fewzhun config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' and the owner answers the question it prints`
+      : 'the installer\'s team sets approvals.approvers, or the signer (approvals.signing), in the install config (references/server-install.md)'}`);
+    worse(EXIT.blocked);
+  }
   if (cfg.mode === 'server' && !signingRequired(cfg)) worse(EXIT.blocked); // a server without its signer is not finished
   const engine = enginePath(cfg, opts);
   if (fs.existsSync(engine)) lines.push(`search engine: ${engine}`); else { lines.push(`search engine: missing (${engine}); run fewzhun engine install`); worse(EXIT.setup); }

@@ -16,7 +16,7 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, showText, signingRequired } from '../core/approvals.mjs';
+import { cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, firstApproverItem, newNonce, noApprover, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, showText, signingRequired } from '../core/approvals.mjs';
 import { applyChange } from '../core/spoke.mjs';
 import { stripPrivate } from '../core/notes.mjs';
 
@@ -130,9 +130,12 @@ export function fromHook(cfg, input, opts = {}) {
 // override applies nothing: its closed approve row is the one-time grant the guard reads (core/approvals useGuardGrant).
 // channel: chat, or pane for a guard override pressed in the pane (adapters/pane.mjs, after its key check).
 export function answerChange(cfg, req, decision, nonce, receipt, opts, channel = 'chat') {
-  const who = checkApprover(cfg, channel, opts.user ?? os.userInfo().username);
-  if (!who.ok) return who;
+  const user = opts.user ?? os.userInfo().username;
+  let who = checkApprover(cfg, channel, user);
   const item = readOwnerItem(cfg, req.id, opts);
+  // 0.2.4 (FEWZHUN-105): with nobody able to approve, the person at this computer answers the one card that names who may.
+  if (!who.ok && channel === 'chat' && noApprover(cfg) && firstApproverItem(item)) who = { ok: true, approver: { channel, id: user, name: user } };
+  if (!who.ok) return who;
   if (!item || item.kind !== req.kind || noteSha(ownerItemText(item)) !== req.sha) return { ok: false, reason: `the change ${req.id} is missing or no longer the version asked about; nothing was applied` };
   // 0.2.3 round 2 (EGM S-G8): an item is decided once; an answer on another of its requests (chat, then the pane) records nothing.
   if (closedOwnerItems(cfg, opts).some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
