@@ -1101,7 +1101,7 @@ async function cmdHarvestLocal({ pos, flags }) {
   try { cfg = cfgOrSetup(); } catch (e) { if (e.code === EXIT.setup) return { code: EXIT.ok, data: { ok: true, created: 0, reason: e.message }, text: `nothing harvested: ${e.message}` }; throw e; }
   if (cfg.mode !== 'local') throw refuse('harvest local is for a local install; a server runs: harvest run');
   const r = await harvestLocal(cfg, { terms: termsOf(cfg), askModel: !!flags['ask-model'], ...opts });
-  const lines = [r.reason || `harvest: ${r.created} draft(s)${r.build ? ` (the plain ones on one approval, ${r.build})` : ''}; ${r.held} lesson(s) held until a second session; ${r.blocked} blocked${r.left ? `; ${r.left} item(s) left for the next run` : ''}`,
+  const lines = [r.reason || `harvest: ${r.created} draft(s)${r.build ? ` (the plain ones on one approval, ${r.build})` : ''}; ${r.held} lesson(s) held until a second session; ${r.blocked} blocked${r.left ? `; ${r.left} item(s) left for the next run` : ''}${r.scan ? `; first run: ${r.scan.summaries} summaries read, ${r.scan.lessons} strong lesson(s) taken first` : ''}`,
     ...r.blocked_items.map((b) => `blocked: ${b.key}: ${b.reason}`), ...(r.asked || []).map((a) => `asked one by one: ${a.id} (${a.why})`)];
   return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
 }

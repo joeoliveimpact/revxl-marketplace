@@ -287,7 +287,7 @@ fewzhun promote --repo <clone of the vault> --apply    # writes and commits
 | Key | Default | What it does |
 |-----|---------|--------------|
 | `harvest.spoke` | none (off) | The curated spoke the drafts go to. Unset: the run creates nothing and says so; a spoke that is not curated is refused. Set it with `config propose harvest '{"spoke": "<name>"}'`. |
-| `harvest.cutoff` | `null` | `"YYYY-MM-DD"`: summaries dated earlier (by their file name's date) are left alone. `null` = every summary. Any other value stops the run with a reason. |
+| `harvest.cutoff` | `null` | `"YYYY-MM-DD"`: summaries dated earlier (by their file name's date) are left alone. `null` = the first run reads every summary once and takes the strongest lessons first (the scan pass); later runs read from 30 days before that first run's day, so old history is not backfilled. Set a day to go back further, or to limit the first run too. Any other value stops the run with a reason. |
 | `harvest.max_items` | `50` | New items per run; the rest wait for the next run, counted in `left`. |
 
 It runs only on workspace-superengine layout 2+ workspaces whose `privacy.feed_fewzhun` is absent or true. Two items are the same lesson at a meaning score of 0.82 or more (`core/harvest.mjs` `SAME_LESSON`, the harvest's own threshold, not `search.floor`); with `--ask-model`, Haiku answers yes or no for a near miss from 0.6.
