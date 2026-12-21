@@ -158,6 +158,132 @@ test('WSSE 93: approvals open --channel pane --json lists cards with one nonce e
   } finally { w.done(); }
 });
 
+// FEWZHUN-112 (0.2.4): approvals add-pane. The caller sends sha256 of its key on stdin and keeps the key; it never
+// writes Fewzhun's data folder or reads its config. ONE owner card (the chat question box) registers it.
+const ME = os.userInfo().username;
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const keys = (o) => Object.keys(o).sort();
+const TIP = (id, body) => `---\nid: ${id}\ntype: tip\ntitle: ${id}\nstatus: draft\n---\n${body}\n`;
+// The person's answer in the question box, as Claude Code hands it to the PostToolUse hook.
+const answer = (w, ask, pick = 'Approve') => spawnSync(process.execPath, [path.join(PLUGIN, 'hooks', 'approval-answer.mjs')], { cwd: w.ws, env: w.env, encoding: 'utf8', timeout: 20000,
+  input: JSON.stringify({ session_id: 's', cwd: w.ws, hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: ask, tool_response: { answers: { [ask.questions[0].question]: pick } } }) }).stdout;
+const ADD = ['approvals', 'add-pane', '--session', 'wsse-pane', '--name', 'Sam', '--json'];
+
+test('WSSE 112: approvals add-pane registers the pane through ONE owner card and returns what decide needs; decide keeps its 0.2.3 command line and output', () => {
+  const w = localWs({ approvals: { approvers: [{ channel: 'chat', id: ME, name: 'Owner' }], channels: ['chat'] } });
+  try {
+    w.put('70-Tips/a.md', TIP('tip-a', 'Check the wear indicator first.'));
+    w.put('70-Tips/b.md', TIP('tip-b', 'Torque the wheel nuts in a star pattern.'));
+    const file = path.join(w.ws, '.claude', 'revxl', 'fewzhun.json');
+    const before = fs.readFileSync(file, 'utf8');
+    assert.equal(w.cli(['approvals', 'open', '--channel', 'pane', '--json']).json.pane_can_approve, false);
+    // refused input: exit 2, { ok: false, error, exit }
+    for (const [args, input] of [[['approvals', 'add-pane', '--json'], sha('K')], [['approvals', 'add-pane', '--session', 'bad id', '--json'], sha('K')], [ADD, 'K'], [ADD, '']]) {
+      const bad = w.cli(args, input);
+      assert.deepEqual([bad.code, keys(bad.json), bad.json.ok, bad.json.exit], [2, ['error', 'exit', 'ok'], false, 2], bad.out);
+    }
+    const a = w.cli(ADD, `${sha('K')}\n`);
+    assert.equal(a.code, 0, a.out + a.err);
+    assert.deepEqual(keys(a.json), ['ask', 'change', 'key_fp', 'nonce', 'ok', 'registered', 'session', 'session_rule', 'sha', 'show', 'user']);
+    assert.deepEqual([a.json.ok, a.json.registered, a.json.user, a.json.session, a.json.key_fp], [true, false, ME, 'wsse-pane', sha(sha('K')).slice(0, 16)]);
+    assert.ok(new RegExp(a.json.session_rule).test('wsse-pane'));
+    assert.match(a.json.change, /^pane-[0-9a-f]{12}$/);
+    assert.match(a.json.show, new RegExp(`^Fewzhun pane approver pane-[0-9a-f]{12}\\ninstall: .*\\nperson: Sam \\(this computer's user .*\\)\\npane session: wsse-pane\\npane key sha256: ${sha('K')}\\n`));
+    assert.deepEqual(keys(a.json.ask.questions[0]), ['header', 'multiSelect', 'options', 'question']);
+    assert.ok(a.json.ask.questions[0].question.endsWith(`[fz:${a.json.nonce}]`));
+    assert.ok(!a.out.includes('"K"') && fs.readFileSync(file, 'utf8') === before, 'nothing changes before the owner answers');
+    const again = w.cli(ADD, sha('K'));
+    assert.deepEqual([again.json.change, again.json.nonce, again.json.ask], [a.json.change, a.json.nonce, a.json.ask], 'asking again is the same one card');
+    assert.equal(w.cfg().approvals.approvers.length, 1);
+    // the owner's answer: the approver, the pane channel and this session's key, in one approval
+    assert.match(answer(w, a.json.ask), /Fewzhun recorded: approve pane-/);
+    const ap = JSON.parse(fs.readFileSync(file, 'utf8')).approvals;
+    assert.deepEqual(ap, { approvers: [{ channel: 'chat', id: ME, name: 'Owner' }, { channel: 'pane', id: ME, name: 'Sam' }], channels: ['chat', 'pane'] });
+    const done = w.cli(ADD, sha('K'));
+    assert.deepEqual([done.code, keys(done.json), done.json.registered], [0, ['key_fp', 'ok', 'registered', 'session', 'session_rule', 'user'], true]);
+    // decide: the 0.2.3 command line and output; the registered key works press after press, a wrong one never
+    const open = w.cli(['approvals', 'open', '--channel', 'pane', '--json']).json;
+    assert.equal(open.pane_can_approve, true);
+    assert.deepEqual(open.items.map((x) => x.id), ['tip-a', 'tip-b'], 'the decided card is gone');
+    const press = (nonce, d, key) => w.cli(['approvals', 'decide', nonce, d, '--session', 'wsse-pane', '--json'], key);
+    const no = press(open.items[0].nonce, 'approve', 'not-the-key');
+    assert.deepEqual([no.code, keys(no.json), no.json.ok], [1, ['ok', 'reason'], false]);
+    const p1 = press(open.items[0].nonce, 'approve', 'K'); const p2 = press(open.items[1].nonce, 'reject', 'K');
+    for (const [p, id, d] of [[p1, 'tip-a', 'approve'], [p2, 'tip-b', 'reject']]) {
+      assert.deepEqual([p.code, keys(p.json), p.json.ok, p.json.kind, p.json.id, p.json.decision], [0, ['decision', 'id', 'kind', 'ok', 'row'], true, 'note', id, d], p.out);
+      assert.deepEqual([p.json.row.channel, p.json.row.approver_id, p.json.row.approver_name, p.json.row.receipt], ['pane', ME, 'Sam', { session: 'wsse-pane', key_fp: a.json.key_fp }]);
+    }
+    assert.equal(press(open.items[0].nonce, 'approve', 'K').code, 1, 'a decided item records nothing');
+    // a new key for the session is a new card; until the owner answers, the old key stays the one on record
+    const k2 = w.cli(ADD, sha('K2'));
+    assert.deepEqual([k2.json.registered, k2.json.change !== a.json.change], [false, true]);
+    assert.match(answer(w, k2.json.ask, 'Reject'), /Fewzhun recorded: reject pane-/);
+    assert.equal(w.cli(ADD, sha('K')).json.registered, true);
+  } finally { w.done(); }
+  // the default (standard) guard lets Claude run add-pane; the pane's decide stays refused to Claude
+  const s = installs();
+  try {
+    const fz = `node "${fwd(PLUGIN)}/${CLI}"`;
+    assert.equal(s.installs[0].g('Bash', `printf '%s' '${sha('K')}' | ${fz} approvals add-pane --session wsse-pane --name "Sam" --json`), null);
+    assert.ok(s.installs[0].g('Bash', `printf '%s' 'K' | ${fz} approvals decide abcdefgh12345678 approve --session wsse-pane --json`));
+  } finally { s.done(); }
+});
+
+test('WSSE 112: add-pane error cases: nobody here can answer the card (exit 1), signed approvals (exit 2); on an install with no approver at all the person at this computer answers it (FEWZHUN-105)', () => {
+  const other = localWs({ approvals: { approvers: [{ channel: 'telegram', id: '1001', name: 'Owner' }] } });
+  try {
+    const r = other.cli(ADD, sha('K'));
+    assert.deepEqual([r.code, keys(r.json), r.json.ok], [1, ['ok', 'reason'], false], r.out);
+    assert.match(r.json.reason, /is not an approver/);
+  } finally { other.done(); }
+  const key = Buffer.alloc(32, 7).toString('base64');
+  const signed = localWs({ approvals: { signing: { required: true, install: 'studio', public_keys: [{ id: 'k1', ed25519_public_key_b64: key }], signer_url: 'https://signer.example', token_file: '.secrets/signer-token' } } });
+  try {
+    const r = signed.cli(ADD, sha('K'));
+    assert.deepEqual([r.code, r.json.ok, r.json.exit], [2, false, 2], r.out);
+  } finally { signed.done(); }
+  const old = localWs({ approvals: undefined }); // a 0.2.2-shaped config: nobody may approve
+  try {
+    const a = old.cli(ADD, sha('K'));
+    assert.equal(a.code, 0, a.out + a.err);
+    assert.match(answer(old, a.json.ask), /Fewzhun recorded: approve pane-/);
+    assert.deepEqual(old.cfg().approvals.approvers, [{ channel: 'pane', id: ME, name: 'Sam' }]);
+    assert.deepEqual(old.cfg().approvals.channels, [], 'an install that does not limit its channels is left that way');
+    assert.equal(old.cli(ADD, sha('K')).json.registered, true);
+  } finally { old.done(); }
+});
+
+// The output shapes WSSE reads (FEWZHUN-112, "Done when" 3): a key added, renamed or dropped fails here first.
+test('WSSE 112: the --json shapes WSSE reads are locked: approvals open --channel pane, approvals pending, check (harvest) and spoke list', async () => {
+  const w = localWs({ harvest: { spoke: 'tips' } });
+  try {
+    w.put('70-Tips/a.md', TIP('tip-a', 'Check the wear indicator first.'));
+    w.put('70-Tips/b.md', TIP('tip-b', 'Torque the wheel nuts in a star pattern.'));
+    const cfg = w.cfg();
+    const { openBuild } = await import('../../core/draft.mjs');
+    openBuild(cfg, { spoke: 'tips', plan: 'one lesson', notes: pending(cfg, { env: w.env }).filter((d) => d.id === 'tip-b') }, { env: w.env });
+    const open = w.cli(['approvals', 'open', '--channel', 'pane', '--json']);
+    assert.equal(open.code, 0, open.err);
+    assert.deepEqual(keys(open.json), ['approved_suggestions', 'items', 'pane_can_approve', 'pane_keys_dir', 'session_rule']);
+    assert.deepEqual(open.json.items.map((x) => [x.kind, keys(x)]), [['note', ['id', 'kind', 'nonce', 'path', 'replaces', 'sha', 'spoke', 'title', 'what', 'why']],
+      ['build', ['id', 'kind', 'nonce', 'notes', 'sha', 'spoke', 'title', 'what', 'why']]]);
+    assert.deepEqual([typeof open.json.pane_can_approve, typeof open.json.pane_keys_dir, typeof open.json.session_rule, open.json.approved_suggestions], ['boolean', 'string', 'string', []]);
+    const pend = w.cli(['approvals', 'pending', '--json']);
+    assert.equal(pend.code, 0, pend.err);
+    assert.deepEqual(keys(pend.json), ['no_id', 'no_spoke', 'owner', 'pending']);
+    assert.deepEqual(pend.json.pending.map(keys), [['id', 'path', 'sha', 'spoke', 'title']]);
+    assert.deepEqual(pend.json.owner.map(keys), [['created', 'id', 'install', 'kind', 'notes', 'plan', 'sample', 'sha', 'spoke']]);
+    assert.deepEqual([pend.json.no_id, pend.json.no_spoke], [[], []]);
+    const chk = w.cli(['check', '--json']);
+    assert.deepEqual(keys(chk.json), ['harvest', 'lines', 'ok']);
+    assert.deepEqual(chk.json.harvest, { set_up: true, spoke: 'tips', last_run: null, ok: null });
+    assert.ok(typeof chk.json.ok === 'boolean' && chk.json.lines.every((l) => typeof l === 'string'));
+    const spokes = w.cli(['spoke', 'list', '--json']);
+    assert.equal(spokes.code, 0, spokes.err);
+    assert.deepEqual(spokes.json, [{ spoke: 'tips', policy: 'curated', folders: ['70-Tips'], readers: [], decay: null, outputs: 0, description: '' }]);
+  } finally { w.done(); }
+});
+
 // FEWZHUN-96: the local harvest. A summary in WSSE's format 1.
 const summary = (sid, top, sections, { status = 'closed', format = 1 } = {}) => [
   '---', ...(format == null ? [] : [`format: ${format}`]), `session_id: ${sid}`, ...(top ? [`top_session_id: ${top}`] : []), 'title: A session', `status: ${status}`, 'updated: 2026-12-08T09:10:00Z', 'transcript: none', 'plugin_version: 0.17.0', '---',

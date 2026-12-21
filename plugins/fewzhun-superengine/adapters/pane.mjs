@@ -9,15 +9,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { approvalPaths, checkApprover, closeOwnerItem, closeRequest, latestDecision, openRequest, openRequests, ownerItems, pending, readRequest, record,
+import { approvalPaths, checkApprover, closeOwnerItem, closeRequest, latestDecision, noApprover, openOwnerItem, openRequest, openRequests, ownerItems, pending, readRequest, record,
   recordBuild, signingRequired, withLock } from '../core/approvals.mjs';
 import { parseNote, stripPrivate } from '../core/notes.mjs';
-import { answerChange } from './chat.mjs';
+import { answerChange, send as askInChat } from './chat.mjs';
 
 export const name = 'pane';
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const SESSION_RX = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/;
 export const paneKeyFile = (cfg, session, opts = {}) => path.join(approvalPaths(cfg, opts).paneKeys, `${session}.sha256`);
+const registeredFile = (cfg, session, opts = {}) => path.join(approvalPaths(cfg, opts).paneRegistered, `${session}.sha256`);
 const usedFile = (cfg, opts = {}) => path.join(approvalPaths(cfg, opts).paneKeys, 'used.txt');
 
 // The pane is there once it has written a key folder.
@@ -31,10 +32,14 @@ export function checkPaneKey(cfg, { session, paneKey } = {}, opts = {}) {
   if (!SESSION_RX.test(sid)) return no('the session id is not valid');
   const keyFile = paneKeyFile(cfg, sid, opts);
   return withLock(keyFile.replace(/\.sha256$/, ''), () => {
-    let want;
-    try { want = fs.readFileSync(keyFile, 'utf8').trim().toLowerCase(); } catch { return no('no pane key is on record for this session'); }
+    let want; let once = true;
+    try { want = fs.readFileSync(keyFile, 'utf8').trim().toLowerCase(); } catch {
+      // 0.2.4: no single-use key file, so the key the owner approved for this session (approvals add-pane), if any.
+      try { want = fs.readFileSync(registeredFile(cfg, sid, opts), 'utf8').trim().toLowerCase(); once = false; } catch { return no('no pane key is on record for this session'); }
+    }
     const got = sha256(String(paneKey));
     if (!/^[0-9a-f]{64}$/.test(want) || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) return no('the pane key does not match');
+    if (!once) return { ok: true, pane: { session: sid, key_fp: sha256(want).slice(0, 16) } }; // a registered key works press after press
     let used = '';
     try { used = fs.readFileSync(usedFile(cfg, opts), 'utf8'); } catch { /* none used yet */ }
     if (used.split(/\r?\n/).map((l) => l.trim().toLowerCase()).includes(want)) return no('this pane key was already used once');
@@ -67,8 +72,8 @@ export function send(cards, cfg, opts = {}) {
 // A pane request whose item was decided, or is no longer open, is closed here.
 export const PANE_KINDS = ['note', 'build', 'guard_override'];
 const list1 = (v) => [].concat(v ?? []).map(String).map((x) => x.trim()).filter(Boolean);
-const OWNER_TITLE = { build: (it) => `Build of spoke ${it.spoke}: ${it.notes.length} note(s) on one approval`, vouch: (it) => `Vouched import: ${it.notes.length} note(s)`, config_change: (it) => `Owner setting change: ${it.key}` };
-const OWNER_WHY = { build: (it) => it.plan, vouch: (it) => `vouched for by ${it.by}`, config_change: () => 'proposed with fewzhun config propose' };
+const OWNER_TITLE = { pane_approver: (it) => `Pane approvals for ${it.name}`, build: (it) => `Build of spoke ${it.spoke}: ${it.notes.length} note(s) on one approval`, vouch: (it) => `Vouched import: ${it.notes.length} note(s)`, config_change: (it) => `Owner setting change: ${it.key}` };
+const OWNER_WHY = { pane_approver: () => 'asked with fewzhun approvals add-pane', build: (it) => it.plan, vouch: (it) => `vouched for by ${it.by}`, config_change: () => 'proposed with fewzhun config propose' };
 export function list(cfg, opts = {}) {
   const p = approvalPaths(cfg, opts);
   const drafts = pending(cfg, opts).map((d) => {
@@ -91,6 +96,31 @@ export function list(cfg, opts = {}) {
     return out;
   });
   return { items, approved_suggestions: [], pane_can_approve: checkApprover(cfg, 'pane', opts.user ?? os.userInfo().username).ok, pane_keys_dir: p.paneKeys, session_rule: SESSION_RX.source };
+}
+
+// approvals add-pane (FEWZHUN-112, 0.2.4): registers this computer's user as a pane approver and the pane's key for
+// one session, through ONE owner card answered in the chat question box. keySha = sha256 of a key the pane made and
+// keeps (the key never comes here). Asking again with the same session and key is the same card and the same question.
+// -> { refused } (bad input), { ok: false, reason } (nobody here can answer the card),
+//    { ok: true, registered: true, user, session, session_rule, key_fp } or the same with registered: false plus
+//    { change, sha, nonce, show, ask } (show the text, ask exactly `ask` with the question box; the answer applies it).
+export function addPane(cfg, { session, keySha, name } = {}, opts = {}) {
+  if (!SESSION_RX.test(String(session ?? ''))) return { refused: `approvals add-pane --session <id> [--name <name>], with the sha256 of the pane's key on stdin; the session id must match ${SESSION_RX.source}` };
+  if (!/^[0-9a-f]{64}$/.test(String(keySha ?? ''))) return { refused: 'approvals add-pane reads the sha256 of the pane\'s key (64 hex characters) on stdin; the key itself stays with the pane' };
+  const user = opts.user ?? os.userInfo().username;
+  const base = { user, session, session_rule: SESSION_RX.source, key_fp: sha256(keySha).slice(0, 16) };
+  let have = '';
+  try { have = fs.readFileSync(registeredFile(cfg, session, opts), 'utf8').trim(); } catch { /* not registered */ }
+  if (have === keySha && checkApprover(cfg, 'pane', user).ok) return { ok: true, registered: true, ...base };
+  const who = checkApprover(cfg, 'chat', user);
+  if (!who.ok && !noApprover(cfg)) return { ok: false, reason: `Nobody at this computer can answer the question that adds the pane: ${who.reason}` };
+  return withLock(listLock(cfg, opts), () => {
+    const item = ownerItems(cfg, opts).find((it) => it.kind === 'pane_approver' && it.user === user && it.session === session && it.key_sha === keySha)
+      || openOwnerItem(cfg, { kind: 'pane_approver', user, name: String(name ?? '').replace(/[\u0000-\u001f"]+/g, ' ').trim().slice(0, 60) || user, session, key_sha: keySha }, opts);
+    const req = openRequests(cfg, opts).find((r) => r.channel === 'chat' && r.id === item.id && r.sha === item.sha);
+    const a = req ? { nonce: req.nonce, show: item.text, ask: { questions: [{ question: req.question, header: 'Pane', multiSelect: false, options: req.options }] } } : askInChat([item], cfg, opts)[0];
+    return { ok: true, registered: false, ...base, change: item.id, sha: item.sha, nonce: a.nonce, show: a.show, ask: a.ask };
+  });
 }
 
 // The pane calls approve() per press; there is nothing to poll.

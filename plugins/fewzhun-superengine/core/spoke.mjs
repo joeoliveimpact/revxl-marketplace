@@ -103,6 +103,16 @@ export function applyChange(found, item) {
   return setConfig(found, item.key, item.value, { owner: true });
 }
 
+// An approved pane_approver item (approvals add-pane, 0.2.4): this computer's user becomes a pane approver, and the
+// pane channel is turned on when the install limits its channels. Applied to the config as it is now.
+export function addPaneApprover(found, { user, name }) {
+  const a = JSON.parse(fs.readFileSync(found.file, 'utf8').replace(/^\uFEFF/, '')).approvals ?? {};
+  const approvers = Array.isArray(a.approvers) ? a.approvers : [];
+  const next = { ...a, approvers: approvers.some((p) => p?.channel === 'pane' && p.id === user) ? approvers : [...approvers, { channel: 'pane', id: user, name }],
+    ...(Array.isArray(a.channels) && a.channels.length && !a.channels.includes('pane') ? { channels: [...a.channels, 'pane'] } : {}) };
+  return JSON.stringify(next) === JSON.stringify(a) ? null : setConfig(found, 'approvals', next, { owner: true });
+}
+
 // A local workspace's first config, written once and never over a file (owner-only settings included,
 // from what the person answered), with a new install_id. raw = the whole config, checked first. -> { file }
 export function initConfig(found, raw) {

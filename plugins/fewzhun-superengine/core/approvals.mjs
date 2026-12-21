@@ -53,7 +53,7 @@ export const signingRequired = (cfg) => cfg.approvals?.signing?.required === tru
 export function approvalPaths(cfg, opts = {}) {
   const dir = path.join(workDir(cfg, opts), 'approvals');
   const state = path.join(dir, 'state');
-  return { dir, log: path.join(dir, 'approvals.jsonl'), requests: path.join(dir, 'pending'), paneKeys: path.join(dir, 'pane-keys'), state,
+  return { dir, log: path.join(dir, 'approvals.jsonl'), requests: path.join(dir, 'pending'), paneKeys: path.join(dir, 'pane-keys'), paneRegistered: path.join(dir, 'pane-keys', 'registered'), state,
     sent: path.join(state, 'telegram-sent.jsonl'), verify: path.join(state, 'verify.json'), signed: path.join(dir, 'signed.jsonl'), signer: path.join(state, 'signer.json'),
     owner: path.join(dir, 'owner'), closed: path.join(dir, 'owner', 'closed.jsonl') };
 }
@@ -460,8 +460,8 @@ export function recordBuild(cfg, item, approver, { nonce, receipt = {}, channel 
 }
 
 // ---------- owner items: setting changes, vouched lists and builds, approved like a note ----------
-const OWNER_ID_RX = /^(cfg|vouch|build|guard)-[0-9a-f]{12}$/;
-const OWNER_PREFIX = { vouch: 'vouch', build: 'build', guard_override: 'guard' };
+const OWNER_ID_RX = /^(cfg|vouch|build|guard|pane)-[0-9a-f]{12}$/;
+const OWNER_PREFIX = { vouch: 'vouch', build: 'build', guard_override: 'guard', pane_approver: 'pane' };
 // The manifest sha a build binds: every note id and version on it, one "<id> <sha>" line each.
 export const buildManifestSha = (notes) => sha256(notes.map((n) => `${n.id} ${n.sha}\n`).join(''));
 const J = (v) => JSON.stringify(v === undefined ? null : v);
@@ -474,6 +474,12 @@ export function ownerItemText(it) {
   if (it.kind === 'guard_override') {
     return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${it.install}`, ...(it.danger ? [`what it would do: ${it.danger}`] : []), `tool: ${it.tool}`, `folder: ${showText(it.cwd)}`, `call: ${showText(it.command)}`,
       `call sha256: ${it.command_sha}`, `why the guard blocked it: ${it.reason}`, `Approving lets exactly this call run once, within ${GRANT_MS / 60000} minutes of the approval.`, ''].join('\n');
+  }
+  // 0.2.4 (FEWZHUN-112, approvals add-pane): the pane as an approver. The key's sha256 is in the text, so the approval
+  // binds this person, this pane session and this key.
+  if (it.kind === 'pane_approver') {
+    return [`Fewzhun pane approver ${it.id}`, `install: ${it.install}`, `person: ${it.name} (this computer's user ${it.user})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`,
+      'Approving lets the Approve and Reject buttons in the Fewzhun pane record this person\'s decisions on notes, builds and one-time guard permissions. It adds the person as a pane approver, and turns the pane on if this install limits its approval channels.', ''].join('\n');
   }
   if (it.kind === 'build') {
     return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
@@ -508,6 +514,9 @@ export function ownerItems(cfg, opts = {}) {
   const stale = (it) => it.kind === 'guard_override' && !(Date.now() - Date.parse(it.created) < 864e5);
   return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id) && !stale(it)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
 }
+// An approved pane_approver item's key (its sha256; the key itself stays with the pane): what `approvals decide
+// --session <session>` checks from then on, press after press, until another approved item replaces it.
+export const registerPaneKey = (cfg, item, opts = {}) => writeFileAtomic(path.join(approvalPaths(cfg, opts).paneRegistered, `${item.session}.sha256`), `${item.key_sha}\n`);
 export const closeOwnerItem = (cfg, row, opts = {}) => withLock(approvalPaths(cfg, opts).closed, () => appendRow(approvalPaths(cfg, opts).closed, { ...row, at: new Date().toISOString() }));
 export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).closed);
 
