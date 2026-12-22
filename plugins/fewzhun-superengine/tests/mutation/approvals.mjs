@@ -119,6 +119,7 @@ const T = {
   addPane: 'WSSE 112: approvals add-pane registers the pane through ONE owner card and returns what decide needs; decide keeps its 0.2.3 command line and output',
   unlockNarrow: 'FEWZHUN-105: on an install that already names an approver, another chat user cannot answer an approvers card (refused, config unchanged)',
   paneKey: 'FEWZHUN-112: a registered pane key works press after press only as that key (checkPaneKey)',
+  onceCli: 'allow once (signed): a signer not yet updated for one-time guard approvals is named as the cause and leaves no owner item behind; approvals pull reports a guard approval as what it is', // premortem fixes 6 and 8
   homeCfg: "guard 0.2.3: a first config in the home folder (~/.claude/revxl/fewzhun.json: the hook env's home, os.homedir(), through .., in another case on Windows) stays denied; one in a folder under home passes",
 };
 
@@ -946,7 +947,7 @@ const MUTATIONS = [
   // ---- 0.2.4 (FEWZHUN-108): with signed approvals only the signer's guard_override statement grants ----
   { name: 'allow once (signed): a signed install is not offered one (no record, nothing to send to the signer)',
     edits: [['hooks/guard.mjs', ' || configs.find((x) => signingRequired(x));', ';']],
-    expect: [T.onceSelf, T.onceSigned] },
+    expect: [T.onceSelf, T.onceSigned, T.onceCli] },
   { name: 'allow once (signed): a signed install reads the unsigned history (the chat and pane path)',
     edits: [['core/approvals.mjs', 'if (signingRequired(cfg)) return useSignedGrant(cfg, call, opts);', 'if (false) return useSignedGrant(cfg, call, opts);']],
     expect: [T.onceSigned] },
@@ -973,7 +974,7 @@ const MUTATIONS = [
     expect: [T.onceSigned] },
   { name: 'allow once (signed): the box and the local signer do not know the guard_override kind',
     edits: [['core/signed.mjs', "'build', 'guard_override'];", "'build'];"]],
-    expect: [T.onceSigned] },
+    expect: [T.onceSigned, T.onceCli] },
   { name: 'allow once (signed): the n8n signer does not know the guard_override kind',
     edits: [['signer/n8n-signer.workflow.json', "const KINDS = ['note', 'config_change', 'vouch', 'build', 'guard_override'];", "const KINDS = ['note', 'config_change', 'vouch', 'build'];"]],
     expect: [T.onceSigned] },
@@ -992,7 +993,13 @@ const MUTATIONS = [
     expect: [T.prune] },
   // ---- 0.2.4 (FEWZHUN-110): the one-time notice after an update from 0.2.2 ----
   { name: 'guard notice: shown at every session (the install stays on the list)',
-    edits: [['hooks/cli-pointer.mjs', 'if (left.length) fs.writeFileSync(noticeFile, `${JSON.stringify({ ...notice, installs: left })}\\n`); else fs.rmSync(noticeFile, { force: true });', 'void left;']],
+    edits: [['hooks/cli-pointer.mjs', 'fs.writeFileSync(noticeFile, `${JSON.stringify({ ...notice, installs: left })}\\n`); // kept even when empty', 'void left; // kept even when empty']],
+    expect: [T.notice] },
+  { name: 'premortem 9: the used-up notice list is deleted, so the notice can come back',
+    edits: [['hooks/cli-pointer.mjs', 'fs.writeFileSync(noticeFile, `${JSON.stringify({ ...notice, installs: left })}\\n`); // kept even when empty', 'if (left.length) fs.writeFileSync(noticeFile, `${JSON.stringify({ ...notice, installs: left })}\\n`); else fs.rmSync(noticeFile, { force: true }); // kept even when empty']],
+    expect: [T.notice] },
+  { name: 'premortem 10: the guard notice promises the switch-back card to an install with no approver',
+    edits: [['hooks/cli-pointer.mjs', 'const how = noApprover(cfg)', 'const how = false']],
     expect: [T.notice] },
   { name: 'guard notice: shown to a signed install and one set to strict',
     edits: [['hooks/cli-pointer.mjs', "if (cfg.approvals?.signing?.required !== true && cfg.guard?.mode !== 'strict') {", 'if (true) {']],
@@ -1021,7 +1028,7 @@ const MUTATIONS = [
     expect: [T.onceSelf] },
   { name: 'allow once: the guard records no blocked call (nothing to ask the owner about)',
     edits: [['hooks/guard.mjs', 'fs.writeFileSync(path.join(dir, `${sha}.json`)', 'void (path.join(dir, `${sha}.json`)']],
-    expect: [T.once, T.onceSelf, T.onceStrict, T.forgeGrant, T.prune, T.onceSigned] },
+    expect: [T.once, T.onceSelf, T.onceStrict, T.forgeGrant, T.prune, T.onceSigned, T.onceCli] },
   { name: 'graph stats: links between notes counts links inside one note too',
     edits: [['core/walk.mjs', 'if (a && b && a !== b) between++;', 'if (a && b) between++;']],
     expect: ['graph stats: nodes, links, links between notes (two different notes\' files) and link types, from the spoke\'s graph; refused without a spoke'] },

@@ -115,7 +115,7 @@ test('FEWZHUN-110: the first session after an update from 0.2.2 tells the owner 
       fs.writeFileSync(path.join(dir, '.claude', 'revxl', 'fewzhun.json'), JSON.stringify({ install_id: `${name}-0123456789`, spokes: { tips: { folders: ['70-Tips'] } }, ...extra }));
       return dir;
     };
-    const [plain, second, signed, strict, fresh] = [ws('plain'), ws('second'), ws('signed', { approvals: { signing } }), ws('strict', { guard: { mode: 'strict' } }), ws('fresh')];
+    const [plain, second, signed, strict, fresh] = [ws('plain'), ws('second', { approvals: { approvers: [{ channel: 'chat', id: 'sam', name: 'Sam' }] } }), ws('signed', { approvals: { signing } }), ws('strict', { guard: { mode: 'strict' } }), ws('fresh')];
     const data = path.join(tmp, 'data', 'revxl', 'fewzhun-superengine');
     const cliJson = path.join(data, 'cli.json');
     // what a 0.2.2 box holds: its cli.json and one data folder per install it had (not the fresh one)
@@ -129,16 +129,27 @@ test('FEWZHUN-110: the first session after an update from 0.2.2 tells the owner 
     assert.doesNotMatch(out.systemMessage, /fewzhun |guard\.mode|config propose|0\.2\./, 'plain words for the owner: no command, setting name or version');
     assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
     assert.match(out.hookSpecificOutput.additionalContext, /config propose/, 'Claude is told how the owner switches back');
+    // premortem fix 10: this install names no approver (set up before 0.2.3), so the card to switch back would be refused: Claude is told to name the approver first
+    assert.match(out.hookSpecificOutput.additionalContext, /nobody is named to approve here yet.*first.*approvals\.approvers.*only after the owner has approved that/i);
     assert.notEqual(JSON.parse(fs.readFileSync(cliJson, 'utf8')).version, '0.2.2', 'cli.json is still written');
     assert.equal(said(plain), '', 'once: the next session there says nothing');
     assert.equal(said(fresh), '', 'an install made after the update is never told');
     assert.equal(said(signed), '', 'a signed install is not told');
     assert.equal(said(strict), '', 'an install set to strict did not change, so it is not told');
-    assert.match(JSON.parse(said(second)).systemMessage, /lighter way/, 'another install from before the update is told at its own first session');
+    const two = JSON.parse(said(second));
+    assert.match(two.systemMessage, /lighter way/, 'another install from before the update is told at its own first session');
+    assert.ok(/guard\.mode strict/.test(two.hookSpecificOutput.additionalContext) && !/nobody is named/i.test(two.hookSpecificOutput.additionalContext), 'an install that names an approver gets the plain switch-back step');
     assert.equal(said(second), '');
-    assert.ok(!fs.existsSync(path.join(data, 'guard-notice.json')), 'nothing left to tell');
+    // premortem fix 9: the used-up list is kept (empty), so the notice cannot come back
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(data, 'guard-notice.json'), 'utf8')).installs, [], 'nothing left to tell, and the file stays');
+    fs.mkdirSync(path.join(data, 'workspaces', 'id-fresh-0123456789'), { recursive: true }); // the fresh install has its data folder by now
+    was('0.2.2'); // an older session, still on the 0.2.2 plugin, writes cli.json again
+    assert.equal(said(plain), '', 'not shown a second time');
+    assert.equal(said(fresh), '', 'and never to the install made after the update');
     // an update from 0.2.3 (already standard) and a first install (no cli.json) say nothing
+    fs.rmSync(path.join(data, 'guard-notice.json')); // a box that never saw the update from 0.2.2
     was('0.2.3'); assert.equal(said(plain), '');
+    assert.ok(!fs.existsSync(path.join(data, 'guard-notice.json')), 'an update from 0.2.3 makes no list');
     fs.rmSync(cliJson); assert.equal(said(plain), '');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
