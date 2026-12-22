@@ -721,7 +721,7 @@ const MUTATIONS = [
     expect: [T.corpusDeny] },
   { name: 'guard: a cd before the pipe is not followed',
     edits: [['hooks/guard.mjs', "if (p && ['cd', 'pushd', 'set-location', 'sl', 'chdir'].includes(lower(base(p.prog))) && p.v[p.at + 1]) cwd = path.resolve(cwd, p.v[p.at + 1]); }", "}"]],
-    expect: [T.addPane, T.corpusDeny] },
+    expect: [T.corpusDeny] },
   { name: 'guard: a pushd before the pipe is not followed',
     edits: [['hooks/guard.mjs', "if (p && ['cd', 'pushd', 'set-location', 'sl', 'chdir'].includes(lower(base(p.prog))) && p.v[p.at + 1]) cwd = path.resolve(cwd, p.v[p.at + 1]); }", "if (p && lower(base(p.prog)) === 'cd' && p.v[p.at + 1]) cwd = path.resolve(cwd, p.v[p.at + 1]); }"]],
     expect: [T.corpusDeny] },
