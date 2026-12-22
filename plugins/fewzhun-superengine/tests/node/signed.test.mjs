@@ -432,6 +432,15 @@ test('allow once (signed, FEWZHUN-108): a blocked call goes to the signer as one
     fs.writeFileSync(f, stored);
     assert.equal(await d(), null, 'put back as approved, it grants its one run');
     assert.ok(await d());
+    // the signer's clock ahead of the box (0.2.4, 60-second allowance): an approval dated up to 60 s in the future is
+    // honoured now, one dated further ahead is not yet, and the window still ends 10 minutes after the signed time
+    const h = await open();
+    sg.signer.decide(h.card_id, 'approve'); await pull();
+    const signedAt = Date.parse(readRows(p.signed).find((r) => r.stmt?.note_id === h.override).stmt.issued_at);
+    assert.ok(await d(ti, { now: signedAt - 61000 }), 'an approval dated 61 s ahead of the box is not honoured yet');
+    assert.ok(await d(ti, { now: signedAt + 10 * 60000 + 1000 }), 'the allowance does not lengthen the window: still over 10 minutes after the signed time');
+    assert.equal(await d(ti, { now: signedAt - 30000 }), null, 'an approval dated 30 s ahead of the box is honoured now');
+    assert.ok(await d(), 'and only once');
     // the n8n workflow's Code nodes take the same card: only a listed approver's tap signs it, and the box honours that statement
     const g = await open();
     const wf = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'signer', 'n8n-signer.workflow.json'), 'utf8'));

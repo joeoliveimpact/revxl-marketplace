@@ -525,6 +525,8 @@ export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, 
 // JSON. Its sha256 binds the owner's approval to exactly that call in that folder. The guard writes each blocked call
 // to approvals/guard/<sha>.json (Claude cannot write there); `fewzhun guard allow-once <sha>` opens the item from it.
 export const GRANT_MS = 10 * 60 * 1000;
+// Signed grants only: the signer's clock may run this far ahead of the box. The window still ends GRANT_MS after issued_at.
+export const GRANT_SKEW_MS = 60 * 1000;
 export const guardCall = (tool, cwd, input) => ({ tool: String(tool), cwd: String(cwd), command: ['Bash', 'PowerShell'].includes(tool) && typeof input?.command === 'string' ? input.command : JSON.stringify(input ?? {}) });
 export const guardSha = (c) => sha256(JSON.stringify([c.tool, c.cwd, c.command]));
 export const guardDir = (cfg, opts = {}) => path.join(approvalPaths(cfg, opts).dir, 'guard');
@@ -583,7 +585,7 @@ function useSignedGrant(cfg, call, opts = {}) {
       if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;
       if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;
       const age = now - Date.parse(stmt.issued_at);
-      if (age < 0 || age > GRANT_MS) continue;
+      if (age < -GRANT_SKEW_MS || age > GRANT_MS) continue;
       appendRow(p.closed, { id, used: true, command_sha: sha, at: new Date(now).toISOString(), epoch: stmt.epoch, seq: stmt.seq });
       return true;
     }
