@@ -19,14 +19,20 @@ without its cost is how a 2cr call becomes a surprise.
    **COVERAGE:** with no named subject we can only describe the category, never their actual
    content.
 3. **Platforms** — which platforms genuinely matter for this question?
-   **COST:** most known platforms land on `/v1/{platform}/search` at **1cr** (5cr on the retail
-   ones, metered up to 125cr on others) — the bottom rung of Ground rule 6. **LinkedIn, X and Facebook have no `{platform}/search`: they search
-   through `linkedin/search/posts` (1–56cr), `twitter/search/tweets` (1–9cr, 1 a page) and `facebook/search/posts` (1–9cr, 1 a page)**;
-   Facebook's `marketplace/search` and `events/search` are 1cr but narrow, and Snapchat has no search at all. "Everywhere" is the 20cr sweep.
+   **COST:** most known platforms land on `/v1/{platform}/search` at **1cr** (5cr on 12, including Weibo and Quora, metered up to 218cr a page on others; walk default: 50 pages) — the bottom rung of Ground rule 6. **LinkedIn, X and Facebook have no `{platform}/search`: they search
+   through `linkedin/search/posts` (1–56cr), `twitter/search/tweets` (1–9cr, 1 a page) and `facebook/search/posts` (1–17cr, 1 a page)**;
+   Facebook's `marketplace/search` and `events/search` are 1cr but narrow, and Snapchat has no search at all. "Everywhere" is the sweep (20 per keyword per language, up to 480).
    **COVERAGE:** every platform dropped is a named blind spot; every one added is another rung.
    Say which, out loud.
 4. **Depth & freshness** — a quick read or a defensible audit? A snapshot of right now, or a
-   trend across time?
+   trend across time? On search asks, also ask once: **Does recency matter here, or is this general research?**
+   Offer launch/news (7-day half-life), recent trend (14-day half-life), recent but broad
+   (30-day half-life), or general (no re-rank). In unattended routines, use general unless
+   the run's own prompt specifies recency. For large replies send `format=compact` or
+   `format=evidence` with `limit` to trim the output.
+   After saving the reply, re-rank it for any choice other than general. For example, for
+   launch/news run `node "${CLAUDE_PLUGIN_ROOT}/skills/research-plays/scripts/rerank.mjs" "/tmp/sc-search.json" --half-life 7`.
+   Use the actual saved path and the number of days selected above.
    **COST:** depth is the metered dimension — `max=`, `runs=`, `preset=`, page counts. It is
    where a 2cr call becomes 160cr. Freshness across time means repeat runs, so quote per run.
    **COVERAGE:** shallow finds the pattern, deep proves it; one pull cannot show a trend.
@@ -85,6 +91,36 @@ stalls on a question is a run that did nothing, and nobody finds out until they 
 When you price the plan the rubric shaped, lead with the **strongest** option that fits the goal, not
 the cheapest one — cheapest is a rung on the ladder, never the recommendation by default.
 
+For an ask about to reach the router, use the session's existing `GET /v1/credits/balance`
+probe. After a 200, make these two free calls once for this ask, in order:
+
+1. `GET /v1/utility/plan` — take the first 600 Unicode characters of the ask.
+   Replace every `%` with ` percent` because the guard refuses an encoded percent sign.
+   Then percent-encode its UTF-8 bytes except letters, digits and `-._~`. This encodes spaces as `%20` and also
+   encodes both kinds of quote, dollar signs, hashes, braces and brackets.
+2. `GET /v1/utility/estimate` — read the successful plan payload (`data` in an API envelope).
+   Encode the UTF-8 JSON `{"steps": <its steps array>}` as unpadded base64url. Use it as
+   `plan=`; the plan reply has no id.
+
+Prepare each URL outside its Bash call. In these templates substitute the literal SocialCrawl base
+URL from the socialcrawl skill and the prepared value. Create a fresh directory for this ask
+and type its absolute path in place of `/tmp/sc-ask-742`. Use the working header from that skill.
+Run each line as a separate plain curl, with the path typed out after `-o`. Read its file
+separately after curl exits successfully with HTTP 200.
+
+```bash
+curl -s -H "x-api-key: $SOCIALCRAWL_API_KEY" -w '%{http_code}' -o /tmp/sc-ask-742/plan.json "<origin>/v1/utility/plan?query=<query>"
+curl -s -H "x-api-key: $SOCIALCRAWL_API_KEY" -w '%{http_code}' -o /tmp/sc-ask-742/estimate.json "<origin>/v1/utility/estimate?plan=<plan>"
+```
+
+Hand off both saved replies by absolute path, including on a second dispatch for the same ask.
+On a 401 from `GET /v1/credits/balance`, a non-200, a failed curl, an unreadable or malformed
+reply, a missing steps array, an estimate without `valid: true`, a guard refusal of either free call,
+or headless trouble, skip any remaining call.
+If routing, run the router as today with no replies. Never show a failure as a result.
+Keep each option's price from `costs.json`. Beside the option, print its router note verbatim
+when the matching calls differ in price: `SocialCrawl's estimate differs: <estimate> vs <our price>`.
+
 **Every research ask reaching the pitch is routed first.** Dispatch
 `agents/research-router.md`, never on a named call, the express lane, a free-only ask, or a
 suggest-hook notice, handing it the absolute paths of what it reads:
@@ -100,8 +136,7 @@ its free-path fourth choice.
 
 **A "what are people saying" ask always gets the sweep.** For an ask the `people_saying` row in
 `packages.json` fits (what people say, feel or complain about a topic, brand or person, a named
-platform or not), the menu always lists `search-everywhere`, the universal search (one 20-credit
-call across up to 17 sources), usually as the recommended first option; the deeper platform pulls
+platform or not), the menu always lists `search-everywhere`, the universal search (one call, 20 per keyword per language, up to 480, covering up to 23 sources across 18 platforms), usually as the recommended first option; the deeper platform pulls
 (a named platform's own search or comments, Reddit, YouTube) come after it. Reddit is an option,
 never the default.
 

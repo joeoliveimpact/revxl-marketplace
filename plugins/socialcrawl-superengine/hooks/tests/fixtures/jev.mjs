@@ -17,10 +17,11 @@
  * THE FROZEN TEXT below is copied from Step 0.5 (09.23.26) and T2 (09.22.26), byte for byte, so a
  * drifted question fails here and not in a live call.
  */
+import strict from "node:assert/strict";
 import { assert } from "../lib.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -490,14 +491,14 @@ export default [
   },
   {
     id: "J5-jev-argv-is-mode-plus-path",
-    desc: "argv is exactly <intake|cuts|worth> <request.json>; the ask is read from the file, never from argv; anything else exits 6 before a request",
+    desc: "argv is exactly <intake|cuts|worth|suggest> <request.json>; the request is read from the file, never from argv; anything else exits 6 before a request",
     fn() {
       const q = reqFile({ ask: ASK });
       const ok = cli(["intake", q]);
       assert(ok.exit === 3, `a well-formed argv reaches the key check (no key here -> 3), got ${ok.exit}\n${ok.stderr}`);
       for (const argv of [["intake"], ["intake", q, "extra"], ["route", q], []]) {
         const r = cli(argv);
-        assert(r.exit === 6 && /usage/.test(r.stderr), `argv ${J(argv)} must exit 6 with the usage line, got ${r.exit}\n${r.stderr}`);
+        assert(r.exit === 6 && r.stderr === "jev: usage: node jev.mjs <intake|cuts|worth|suggest> <request.json>\n", `argv ${J(argv)} must exit 6 with the usage line, got ${r.exit}\n${r.stderr}`);
       }
       const d = drive(
         `const onArgv = await run(["intake", ${J(ASK)}]);\n` +
@@ -999,11 +1000,12 @@ export default [
   },
   {
     id: "J17-jev-ranking-margin-level-3-within-5",
-    desc: "the lane L margin (Joe 09.25.26): a level-2 pick gives way to the cheapest level-3 option whose quote.high is at most 5 credits above it — competitor_offer's site-teardown (L2, high 5) flips to link-in-bio-recon (L3, high 7), replayed end to end; 20 vs 1050 does not; a free level-2 pick flips to a level-3 at exactly 5 and not at 6; a level-3 with no ceiling never does; the J9 tie case is unchanged",
+    desc: "the lane L margin (Joe 09.25.26): a level-2 pick gives way to the cheapest level-3 option whose quote.high is at most 5 credits above it — competitor_offer's site-teardown (L2, high 5) flips to link-in-bio-recon (L3, curated quote), replayed end to end; 20 vs 1050 does not; a free level-2 pick flips to a level-3 at exactly 5 and not at 6; a level-3 with no ceiling never does; the J9 tie case is unchanged",
     fn() {
       const o = (id, level, high, calls, score = level) => ({ id, level, score, quote: { low: 0, high }, calls });
+      const linkInBioHigh = CURATED.get("link-in-bio-recon").quote.high;
       const CASES = [
-        ["lane-competitor-offer", [o("site-teardown", 2, 5, 5), o("link-in-bio-recon", 3, 7, 3), o("websearch", 1, 0, 0)], "link-in-bio-recon"],
+        ["lane-competitor-offer", [o("site-teardown", 2, 5, 5), o("link-in-bio-recon", 3, linkInBioHigh, 3), o("websearch", 1, 0, 0)], "link-in-bio-recon"],
         ["20-vs-1050-holds", [o("search-forums", 2, 20, 2), o("voice-of-customer", 3, 1050, 7)], "search-forums"],
         ["free-l2-vs-l3-at-5-flips", [o("websearch", 2, 0, 0), o("a", 3, 5, 1)], "a"],
         ["free-l2-vs-l3-at-6-holds", [o("websearch", 2, 0, 0), o("a", 3, 6, 1)], "websearch"],
@@ -1027,7 +1029,7 @@ export default [
       CASES.forEach((c, n) => assert(j.ranked[n] === c.rec, `${c.name}: recommended ${j.ranked[n]} (want ${c.rec})`));
       const L = j.lane;
       const q = Object.fromEntries(((L && L.options) || []).map((x) => [x.id, x.quote.high]));
-      assert(L && L.recommended === "link-in-bio-recon" && L.strongest === "link-in-bio-recon" && L.options[0].id === "link-in-bio-recon" && q["site-teardown"] === 5 && q["link-in-bio-recon"] === 7, `the lane replay must recommend link-in-bio-recon (7 within 5 of site-teardown's 5)\n${J(L)}`);
+      assert(L && L.recommended === "link-in-bio-recon" && L.strongest === "link-in-bio-recon" && L.options[0].id === "link-in-bio-recon" && q["site-teardown"] === 5 && q["link-in-bio-recon"] === linkInBioHigh, `the lane replay must recommend link-in-bio-recon (${linkInBioHigh} within 5 of site-teardown's 5)\n${J(L)}`);
 
       // KILLS, one per clause: no margin; a margin of 4; "<" for "<="; the null guard dropped; the
       // first level-3 by position instead of the cheapest.
@@ -1194,6 +1196,79 @@ export default [
       assert(leaked.length === WORDS.length * 2, `the raw-regex mutant must send every "_" label and name, or J21 proves nothing (${J(leaked)})`);
       assert(check(mutate([["if (PRICE_WORDS.test(k)) throw", "if (hasPriceWord(k)) throw"]])).intake.code === 6, "the keys-too mutant must refuse free_web, or J21 proves nothing");
       assert(/free_tier/.test(check(mutate([[".filter((s) => s.trim() && !hasPriceWord(s))", ".filter((s) => s.trim() && !PRICE_WORDS.test(s))"]])).desc.get_fixture_page), "the raw plainDesc mutant must keep the free_tier sentence, or J21 proves nothing");
+    },
+  },
+  {
+    id: "M3-jev-suggest-timeout",
+    desc: "suggest passes a five-second timeout and each mode stops after one failed transport",
+    async fn() {
+      const { main } = await import("../../jev.mjs");
+      const source = readFileSync(JEV, "utf8");
+      const decide = source.slice(source.indexOf("async function decide("), source.indexOf("function num("));
+      strict.equal([...decide.matchAll(/\btransport\s*\(/g)].length, 1);
+      strict.doesNotMatch(decide, /\b(?:for|while)\s*\(|\bdo\s*\{/);
+      const home = tmp();
+      try {
+        const file = join(home, "request.json");
+        for (const mode of ["suggest", "intake", "cuts", "worth"]) {
+          const req = mode === "suggest" ? { called: ["topics"], planned: [], featured: [{ id: "topic", name: "Topics" }] }
+            : { ask: "Find recent topics", row: "website" };
+          writeFileSync(file, JSON.stringify(req));
+          const timeouts = [];
+          const code = await main([mode, file], { env: { OPENROUTER_API_KEY: FAKE_KEY }, home, out() {}, err() {},
+            transport: async (_url, _key, _body, timeoutMs) => { timeouts.push(timeoutMs); throw new Error("offline"); } });
+          strict.equal(code, 6);
+          strict.deepEqual(timeouts, [mode === "suggest" ? 5000 : 10000], mode);
+        }
+      } finally { rmSync(home, { recursive: true, force: true }); }
+    },
+  },
+  {
+    id: "M3-jev-suggest-request",
+    desc: "price-free unique options round-trip through a single pinned decision, including none_fit",
+    async fn() {
+      const { suggestRequest, suggestVerdict, assertNoPriceWords, PRICE_WORDS, main } = await import("../../jev.mjs");
+      const featured = [
+        { id: "free:topic", name: "Paid   Free topic scout session   cap" }, { id: "two-words", name: "Two words" },
+        { id: "two:words", name: "free" }, { id: "option_4", name: "Named option" },
+        { id: "none_fit", name: "Reserved name" }, { id: "__proto__", name: "Prototype" },
+      ];
+      const req = { called: ["social/profile", "credits_left"], planned: ["GET topic", "GET free-tier"], featured };
+      const { map, body } = suggestRequest(req.called, req.planned, featured);
+      assertNoPriceWords(body);
+      const criteria = body.questions.suggest.criteria;
+      strict.deepEqual(Object.keys(map), ["option_0", "two_words", "option_2", "option_4", "option_5", "__proto__"]);
+      strict.deepEqual(Object.values(map), featured.map(item => item.id));
+      strict.deepEqual(Object.keys(criteria), [...Object.keys(map), "none_fit"]);
+      strict.ok(Object.keys(criteria).every(key => !PRICE_WORDS.test(key.replace(/_/g, " "))));
+      strict.deepEqual(body.state.called, ["social/profile"]);
+      strict.deepEqual(body.state.planned, ["GET topic"]);
+      strict.equal(criteria.option_0, "topic scout");
+      strict.equal(criteria.option_2, "option_2");
+      const answers = choice => ({ suggest: { choice, probabilities: { [choice]: 0.8 } } });
+      strict.deepEqual(suggestVerdict(answers("two_words"), map), { pick: "two-words", p: 0.8 });
+      strict.deepEqual(suggestVerdict(answers("none_fit"), map), { pick: null, p: 0.8 });
+      strict.throws(() => suggestVerdict(answers("constructor"), map), { code: 6 });
+      strict.throws(() => suggestVerdict({ suggest: { choice: "two_words", probabilities: {} } }, map), { code: 6 });
+
+      const home = mkdtempSync(join(tmpdir(), "sc-jev-suggest-"));
+      try {
+        const file = join(home, "req.json");
+        const sent = [], out = [], err = [];
+        const io = { env: { OPENROUTER_API_KEY: FAKE_KEY }, home, out: s => out.push(s), err: s => err.push(s),
+          transport: async (_url, _key, b) => { sent.push(b); return { status: 200, json: { answers: answers("two_words") } }; } };
+        writeFileSync(file, JSON.stringify(req));
+        strict.equal(await main(["suggest", file], io), 0);
+        strict.deepEqual(out, [JSON.stringify({ mode: "suggest", pick: "two-words", p: 0.8, calls: 1 }) + "\n"]);
+        strict.deepEqual(err, []);
+        strict.deepEqual(sent, [{ ...body, model: "typesafe/jev-1.13-20260917", provider: { zdr: true, data_collection: "deny" } }]);
+        for (const bad of [{ ask: "unused" }, { called: [] }, { called: [1] }, { planned: null }, { planned: [false] }, { featured: [] },
+          { featured: [{ id: "a" }] }, { featured: [featured[0], featured[0]] }]) {
+          writeFileSync(file, JSON.stringify({ ...req, ...bad }));
+          strict.equal(await main(["suggest", file], io), 6);
+        }
+        strict.equal(sent.length, 1);
+      } finally { rmSync(home, { recursive: true, force: true }); }
     },
   },
 ];

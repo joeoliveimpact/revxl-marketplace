@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync, copyFileSync, mkdirSync, existsSync, rmSyn
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const EP = "instagram/profile/posts";
+// P3 deliberate: giveback.mjs:7. Use a 17-credit metered page for the ledger arithmetic.
+const EP = "facebook/search/posts";
 const GFILE = "credit" + "-guard.mjs";
 const command = (ep = EP) => `curl -s -H "x-api-key: $SOCIALCRAWL_API_KEY" "${V1}${ep}?id=example"`;
 const silent = (r) => assert(r.raw === "" && r.stderr === "" && r.exit === 0, "after event is silent and exits zero", r);

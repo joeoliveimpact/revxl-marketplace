@@ -65,10 +65,10 @@ export const HUMAN_ALIASES = {
  *
  * RECONCILED: this used to derive 50 canonical names while the plugin's prose claimed 48, and
  * which two the vendor's 48 excluded was not determinable from the plugin or the vendor's site.
- * The prose now states what costs.json can PROVE — "645 endpoints across 68 platform
+ * The prose now states what costs.json can PROVE — "837 endpoints across 95 platform
  * namespaces" — and tools/socialcrawl/check_canon_counts.mjs derives both from that same file
  * and fails if any sentence disagrees. This stop-list is still NOT part of that reconciliation:
- * it withholds fourteen names from the TRIGGER set and changes no count. 68 minus fourteen is
+ * it withholds twenty-four names from the TRIGGER set and changes no count. 95 minus twenty-four is
  * not a count.
  */
 export const STOP_TOKENS = new Set([
@@ -78,6 +78,8 @@ export const STOP_TOKENS = new Set([
   "finance", "jobs", "on_page",
   // an ordinary English word the 10-06 catalogue added as a platform name (R18-6, Q-g)
   "economy",
+  // Common terms in the 12-12 catalogue.
+  "steam", "homes", "booking", "apartments", "sprouts", "gab", "bing", "yahoo", "npm", "realtor",
   // API function groups, not platforms
   "prism", "utility", "content_analysis",
 ]);

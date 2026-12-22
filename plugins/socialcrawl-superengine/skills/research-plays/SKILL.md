@@ -38,10 +38,9 @@ require is stated in both modes.
 ## Ground rules (every play)
 
 1. Resolve the API key + policies via the `socialcrawl` skill in this plugin — key
-   resolution, response envelope, error handling all live there. Its transcript gate
-   applies here verbatim: **a `*/transcript` call bills per item (3cr per YouTube video,
-   ~10cr per item elsewhere), so quote that price and the cheaper route, and run it only
-   on an explicit yes.**
+   resolution, response envelope, error handling all live there. Quote each transcript and
+   its cheaper route: YouTube 3cr per video; elsewhere
+   10 per item, up to 59 (Instagram) / 64 (Facebook) with `include=segments`. Run it only on an explicit yes.
 2. **Pre-flight**: `GET /v1/credits/balance` (0cr) before the first paid call of any play.
    State the play's estimated total cost before starting it.
 3. **Loops**: estimate `calls × cost` up front and say it.
@@ -120,12 +119,10 @@ menu, no Jev call and no free fallback. Never *"you forgot
 to set up your key"* or *"you haven't onboarded"*, and never pitch a paid plan this session
 cannot run.
 
-**This is the only SocialCrawl call before the go** — a `dry_run=1` is no free probe: the
-guard counts it at full price. Everything up to the explicit yes
-stays read-only;
-the first billed call comes after it, in the pitch. Probe once per session — the never-re-ask
-rule in `references/elicitation.md` covers this too. The probe is free, so the headless
-rule in that same file already allows it.
+Only three free SocialCrawl calls before the go: `GET /v1/credits/balance` once per session, then
+`GET /v1/utility/plan` and `GET /v1/utility/estimate` for asks reaching the router.
+A `dry_run=1` is no free probe: the guard counts it at full price. Stay read-only until
+the explicit yes; the first billed call comes after it.
 
 ### The express lane — a named ask skips the rubric
 
@@ -301,7 +298,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    apostrophe from them, and use no script names, web addresses or file paths (those go in the body
    file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.4.4 --skill research-plays --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.0 --skill research-plays --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

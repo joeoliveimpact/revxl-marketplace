@@ -202,7 +202,7 @@ export default [
   },
   {
     id: "P3a-A3-uncountable-classes-counted",
-    desc: "A3 (D28a): a transcript, an unresolved literal path (each unresolved call at UNRESOLVED_FLOOR, 50), an uncomputable call with a stated maximum (web/sessions 20, investigate 200 or its budget) and one without (prism/jobs 0), and an unpriced call (cohorts 0) each pass within the limit and are counted at exactly that figure, attended and unattended, from spent 0 and from spent 100",
+    desc: "A3 (D28a): a transcript, an unresolved literal path (each unresolved call at UNRESOLVED_FLOOR, 50), an uncomputable call with a stated maximum (web/sessions 20, investigate 200 or its budget) and a request-priced job (one profile, 1), and an unpriced call (cohorts 0) each pass within the limit and are counted at exactly that figure, attended and unattended, from spent 0 and from spent 100",
     fn() {
       const cases = [
         ["a YouTube transcript", `curl -s "${V1}youtube/video/${TSCRIPT}?id=a"`, 3],
@@ -212,7 +212,7 @@ export default [
         ["web/sessions (stated 20)", `curl -X POST "${V1}web/sessions" -d '{}'`, 20],
         ["investigate, no budget (stated 200)", `curl -s "${V1}prism/investigate?goal=x"`, 200],
         ["investigate budget=40", `curl -s "${V1}prism/investigate?goal=x&budget=40"`, 40],
-        ["prism/jobs (no stated maximum)", `curl -X POST "${V1}prism/jobs" -d '{}'`, 0],
+        ["prism/jobs (one profile)", `curl -X POST "${V1}prism/jobs" -d '{"endpoint":"prism/profiles","items":[{"platform":"instagram","handle":"x"}]}'`, 1],
         ["cohorts (unpriced)", `curl -s "${V1}cohorts?segment=a"`, 0],
         ["a transcript and a flat 1 in one command", `curl -s "${V1}youtube/video/${TSCRIPT}?id=a" && curl -s "${V1}amazon/shop?q=a"`, 4],
       ];
@@ -535,7 +535,7 @@ export default [
         ["a routine pass", P1, RON],
         ["a transcript", `curl -s "${V1}youtube/video/${TSCRIPT}?id=a"`, NOLOCAL],
         ["unreadable", `curl -s "${V1}prism/no-such-endpoint?h=a"`, {}],
-        ["uncomputable", `curl -X POST "${V1}web/batch-scrape" -d '{}'`, {}],
+        ["uncomputable", `curl -X POST "${V1}web/monitors" -d '{}'`, {}],
         ["unpriced", `curl -s "${V1}cohorts?segment=a"`, {}],
         ["the former cap step (199 + 1)", P1, { seed: { spent: 199 } }],
         ["the former cap step, no balance", P50, { balance: null }],

@@ -8,6 +8,9 @@ Standard library only. Claude runs it from a skill in a non-interactive shell:
   python report_to_joe.py send <draft.json> [--local-dir D]   # the client said Send
   python report_to_joe.py skip <draft.json>                   # the client said Skip
   python report_to_joe.py --selftest                          # offline checks, never the real relay
+  ask   Preview the draft and ask whether to send it.
+  auto  Preview the draft and send it automatically.
+  off   Keep a local copy without sending it.
 
 Exit codes: 0 sent or skipped, 2 usage error, 3 saved locally (not sent).
 The REVXL Vault key (env VAULT_API_KEY, else ~/.config/revxl/vault_api_key) only ever goes
@@ -318,6 +321,22 @@ def missing(payload):
     return [f for f in REQUIRED if not payload.get(f, "").strip()]
 
 
+def revxl_dir():
+    root = os.environ.get("SC_REVXL_HOME", "")
+    return Path(root) if root.strip() else HOME / ".claude" / "revxl"
+
+
+def bug_mode():
+    try:
+        raw = (revxl_dir() / "bug-reports.json").read_bytes()
+        data = json.loads(raw.decode("utf-16" if raw.startswith(b"\xff\xfe") else "utf-8-sig"))
+        if isinstance(data, dict) and data.get("mode") in ("ask", "auto", "off"):
+            return data["mode"]
+    except (OSError, ValueError, RecursionError):
+        pass
+    return "ask"
+
+
 def cmd_draft(a):
     if a.body_stdin:
         body = sys.stdin.buffer.read().decode("utf-8", "replace")
@@ -335,6 +354,13 @@ def cmd_draft(a):
     if missing(payload):
         print(f"ERROR: empty required field(s): {', '.join(missing(payload))}", file=sys.stderr)
         return 2
+    mode = bug_mode()
+    if mode == "off":
+        path = save_local(payload, a.local_dir, "bug reports are Off in SocialCrawl Settings", "(not sent)")
+        print("OFF: bug reports are Off in SocialCrawl Settings, so nothing was sent.")
+        print(f"SAVED LOCALLY: {path}")
+        print("NEXT: tell the client the details are in that file. Do not ask Send or Skip.")
+        return 3
     slug = re.sub(r"[^a-z0-9]+", "-", payload["summary"].lower()).strip("-")[:40] or "report"
     try:
         path = write_new(Path(a.local_dir) / "drafts", f"{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{slug}",
@@ -356,6 +382,11 @@ def cmd_draft(a):
     print(f"Created at: {payload['created_at']}")
     print(f"Body:\n{payload['body']}")
     print("----- END PREVIEW -----")
+    if mode == "auto":
+        print("AUTO: bug reports are set to Automatic in SocialCrawl Settings, so this report is sent without asking.")
+        result = send_draft(path, a.local_dir, mode)
+        print("NEXT: tell the client in one line that the report was sent, or where the local copy is. Do not ask Send or Skip.")
+        return result
     print(f'NEXT: show this preview to the client and ask Send or Skip. Then run '
           f'`report_to_joe.py send "{path}"` or `report_to_joe.py skip "{path}"`.')
     return 0
@@ -374,7 +405,11 @@ def _load_draft(path):
 
 
 def cmd_send(a):
-    raw = _load_draft(a.draft)
+    return send_draft(Path(a.draft), a.local_dir, "ask")
+
+
+def send_draft(draft, local_dir, mode):
+    raw = _load_draft(draft)
     if raw is None:
         return 2
     payload = clean(raw)  # re-scrub: defence in depth
@@ -393,13 +428,22 @@ def cmd_send(a):
     if data:
         print(f"SENT: {data.get('name', '(no name)')} (Drive id {data.get('id', '?')})"
               + (f" in {data['folder']}" if data.get("folder") else ""))
-        Path(a.draft).unlink()
+        try:
+            root = revxl_dir()
+            root.mkdir(parents=True, exist_ok=True)
+            row = {"ts": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                   **{k: payload[k] for k in ("plugin", "plugin_version", "summary")}, "mode": mode}
+            with (root / "bug-reports-sent.jsonl").open("a", encoding="utf-8", newline="\n") as log:
+                log.write(json.dumps(row) + "\n")
+        except (OSError, ValueError):
+            pass
+        draft.unlink()
         return 0
     reason = scrub(reason)
-    path = save_local(payload, a.local_dir, reason, fp)  # save before deleting the draft
+    path = save_local(payload, local_dir, reason, fp)  # save before deleting the draft
     print(f"SAVED LOCALLY: {path}")
     print(f"Reason: {reason}")
-    Path(a.draft).unlink()
+    draft.unlink()
     return 3
 
 
@@ -453,6 +497,7 @@ def selftest():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     global HOME, USE_REGISTRY
     USE_REGISTRY = False
+    os.environ.pop("SC_REVXL_HOME", None)
     for n in list(os.environ):  # drop real secrets from this process only, so nothing real is read
         if SECRET_NAME.search(n) or n == "REVXL_RELAY_URL":
             del os.environ[n]
@@ -550,6 +595,27 @@ def selftest():
         return code, out, (new[0].read_text(encoding="utf-8") if new else None)
 
     # 1. scrubber across every field, draft JSON, preview and local .md (via a 503 = 3c)
+    os.environ["REVXL_RELAY_URL"] = good_url
+    settings = revxl_dir() / "bug-reports.json"
+    check("missing settings default to ask", bug_mode() == "ask")
+    settings.parent.mkdir(parents=True)
+    settings.write_text("{", encoding="utf-8")
+    code, out, p = draft()
+    check("garbled settings ask without a request", bug_mode() == "ask" and code == 0
+          and "and ask Send or Skip." in out and not state["seen"])
+    run("skip", str(p))
+    settings.write_text('{"mode":"auto"}', encoding="utf-8-sig")
+    code, out, p = draft()
+    log = revxl_dir() / "bug-reports-sent.jsonl"
+    check("automatic sends once and logs the sent report", code == 0 and "SENT:" in out and "and ask Send or Skip." not in out
+          and len(state["seen"]) == 1 and json.loads(log.read_text(encoding="utf-8"))["mode"] == "auto")
+    settings.write_bytes(b"\xff\xfe" + '{"mode":"off"}'.encode("utf-16le"))
+    before = set(mds())
+    code, out, _ = draft()
+    check("off keeps a local copy without a request", code == 3 and len(set(mds()) - before) == 1
+          and len(state["seen"]) == 1 and not list((reports / "drafts").glob("*.json")))
+    settings.unlink()
+
     body = "## What happened\nMulti-byte: café 漢字 😀\n" + "\n".join(planted + list(env.values()) + [FILE_VAULT, OR_FILE])
     code, out, p = draft(f"Guard failed vk_patternOnlyVault12345 {env['N8N_API_KEY']}", body,
                          "--client-label", "Acme hunter2hunter2", "--error-code", f"HF_402 {env['HF_API_KEY_SECRET']}")

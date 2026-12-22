@@ -112,7 +112,7 @@ successful setup.
 ## Step 2 — Verify
 
 1. `GET /v1/credits/balance` (0 credits) — confirms auth, shows their balance.
-2. Tell the user the next call costs 1 credit, then:
+2. Tell the user the plain test call costs 1 credit (2 credits with `include=account`), then:
    `GET /v1/tiktok/profile?handle=tiktok` — confirms live data flows.
 3. Report both results plainly: *"Key works. You have N credits."*
 
@@ -131,19 +131,20 @@ Tell the user, in beginner voice:
 > guard keeps a running count and never stops to ask you: it lets calls through quietly up
 > to a limit for each session or scheduled run — your own limit if you set one (press **Open
 > SocialCrawl** on the SocialCrawl band above the prompt, then **Settings**; the band shows once
-> setup is done), otherwise the smaller of 500
+> you name SocialCrawl in a message or a SocialCrawl call runs), otherwise the smaller of 500
 > credits or a quarter of your balance (500 if the balance can't be read) — and refuses any
 > call that would go past it, as it counts it. While a call runs, the guard counts its highest
 > price. Usually a couple of minutes after it finishes, once SocialCrawl's free record of charges
 > shows what that kind of call cost, it gives back the difference; until then, and for some calls,
-> the count stays higher than what you spent. A few calls it can't price up front (cohort lookups,
-> batch jobs, batch scrapes, website monitors, and transcripts that bill many items) it counts low
-> or at 0, and the limit doesn't stop the ones it counts at 0, even once it's used up; I'll name the
-> real price before running one. It also refuses any command that carries a SocialCrawl link but
+> the count stays higher than what you spent. Batch jobs are counted from their items and batch scrapes from their URLs.
+> A monitor or listener cannot be created or resumed once the session limit is reached, and a
+> running website monitor bills every check (its own cost plus 1, on its schedule) until it's
+> paused, which the guard can't see, so I'll name that cost before setting one up.
+> It also refuses any command that carries a SocialCrawl link but
 > isn't a plain API call, like a
 > loop or a note. The big reports never run in batches. Two more things: repeat calls
 > within a few minutes are usually free (cached), and transcripts from this API are
-> **priced per item** — 3 credits a video on YouTube, about 10 credits an item elsewhere —
+> **priced per item** — 3 credits a video on YouTube, elsewhere 10 per item, up to 59 (Instagram) / 64 (Facebook) with `include=segments` —
 > so I'll always show you that price and the cheaper route (YouTube captions for 1 credit,
 > or transcribing free on your machine) and only buy one if you say yes. If you'd like the guard
 > to enforce that too, block them in Settings — I'll show you how in a moment."
@@ -196,17 +197,37 @@ Tell the user in a sentence or two what was found, then:
 
 - **The check found something** → *"Paid transcripts cost far more than what you already have.
   Press **Open SocialCrawl** on the band above the prompt and go to **Settings**: **Blocked** is
-  picked for you (unless you saved a choice there before), so just press **Save**."*
+  picked for you (unless you saved a choice there before), so just press **Save** in the
+  **Transcript endpoints** box."*
 - **It found nothing** → *"Paid transcripts run unless you block them. To block them, press
-  **Open SocialCrawl**, go to **Settings**, press **Blocked**, then **Save**."*
+  **Open SocialCrawl**, go to **Settings**, press **Blocked**, then that box's **Save**."*
 - **A name only in a key store** → Settings can't see it and picks by the check above alone, so
   say: *"Settings can't see that, so press **Blocked** yourself if you want them blocked."*
 
-If they don't see the band yet, say it appears once setup finishes (after Step 4), and to do this
-then.
+If they don't see the band yet, say it shows once they name SocialCrawl in a message or a
+SocialCrawl call runs (or in every session, after /socialcrawl-band on), and to do this then.
 
 Onboarding writes nothing in this step: the choice is saved only when the user presses Save,
 and until Blocked is saved, paid transcripts still run.
+
+## Step 3d — The band, and bug reports (asked once)
+
+**The band.** Say, and ask nothing about it: *"The SocialCrawl band above the message box shows
+this session's credits. It is on **Auto**: it shows once a message names SocialCrawl or this
+session makes a SocialCrawl call. To change it later, type /socialcrawl-band on, /socialcrawl-band off or /socialcrawl-band auto."*
+(It answers `SocialCrawl band: Always on.`, `SocialCrawl band: Off.` or `SocialCrawl band: Auto.`)
+
+**Bug reports.** Say, in plain words: *"If something in this plugin breaks, it can send a short
+bug report through a webhook. In its own words: When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds the plugin and its version, the step that failed, the error line and a short summary. It never holds your keys or your own content (notes, contacts, messages, file text).
+You choose how in SocialCrawl → **Settings** → **Bug reports**: **Ask each time** (the default:
+you see every report before it goes, and choose Send or Skip), **Automatic** (reports go
+without asking, with the same scrub) or **Off** (nothing is sent; a copy stays on this
+computer). The list there shows every report sent."* Then ask once which they want. Ask each
+time needs nothing; for the others, tell them to press **Open SocialCrawl**, go to **Settings**
+and press their choice in **Bug reports**: it saves at once and shows Saved, and if it shows
+"Not saved. Press your choice again." they press it again.
+
+Onboarding writes nothing in this step: the person makes the bug-report choice themselves.
 
 ## Step 4 — Write the marker
 
@@ -236,7 +257,7 @@ default) — don't create files the user didn't ask for.
 Two-line menu:
 
 - **Ad-hoc API calls** — "ask me for any profile, post, comments, or search; the
-  `socialcrawl` skill covers all 68 platform namespaces."
+  `socialcrawl` skill covers all 95 platform namespaces."
 - **Guided research** — "say things like *'what are people saying about X'*, *'what ads
   is <competitor> running'*, or *'does AI recommend me'* — the `research-plays` skill
   runs the full workflow with costs stated up front."
@@ -260,7 +281,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    apostrophe from them, and use no script names, web addresses or file paths (those go in the body
    file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.4.4 --skill onboarding --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.0 --skill onboarding --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

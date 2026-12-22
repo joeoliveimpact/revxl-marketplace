@@ -1,0 +1,168 @@
+{
+  "success": true,
+  "platform": "search",
+  "endpoint": "/v1/search/everywhere",
+  "data": {
+    "query": "sample topic",
+    "items": [
+      {
+        "item_id": "t-1",
+        "source": "threads",
+        "title": "Unrelated thread",
+        "url": "https://example.invalid/thread",
+        "engagement": 12,
+        "source_items": [
+          { "item_id": "t-1", "source": "threads", "published_at": "2026-12-06", "date_confidence": "high", "engagement": {} }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "neutral" } }
+      },
+      {
+        "item_id": "r-1",
+        "source": "reddit",
+        "title": "Older spike",
+        "url": "https://example.invalid/archive",
+        "engagement": 90,
+        "source_items": [
+          { "item_id": "r-1", "source": "reddit", "published_at": "2026-10-12", "date_confidence": "high", "engagement": { "score": 9999 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "negative" } }
+      },
+      {
+        "item_id": "r-2",
+        "source": "reddit",
+        "title": "Fresh launch",
+        "url": "https://example.invalid/launch",
+        "engagement": 77,
+        "source_items": [
+          { "item_id": "r-2", "source": "reddit", "published_at": "2026-12-12T00:00:00Z", "date_confidence": "low", "engagement": { "score": 79, "num_comments": 10 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "positive" } }
+      },
+      {
+        "item_id": "r-3",
+        "source": "reddit",
+        "title": "Excluded row",
+        "url": "https://example.invalid/excluded",
+        "engagement": 99,
+        "source_items": [
+          { "item_id": "r-3", "source": "reddit", "published_at": "2026-12-12", "date_confidence": "high", "engagement": { "score": 10000 } }
+        ],
+        "computed": { "relevance": { "on_topic": false }, "stance": { "label": "negative" } }
+      },
+      {
+        "item_id": "w-1",
+        "source": "web",
+        "title": "Undated note",
+        "url": "https://example.invalid/note",
+        "engagement": 0,
+        "source_items": [
+          { "item_id": "w-1", "source": "web", "published_at": "2026-12-12", "date_confidence": "none", "engagement": {} }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": null } }
+      },
+      {
+        "item_id": "2130452363473846272",
+        "source": "x",
+        "title": "Status update",
+        "url": "https://x.com/i/status/2130452363473846272",
+        "engagement": 40,
+        "source_items": [
+          { "item_id": "2130452363473846272", "source": "x", "date_confidence": "none", "engagement": { "views": 900 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "positive" } }
+      },
+      {
+        "item_id": "12345",
+        "source": "x",
+        "title": "Early status id",
+        "url": "https://x.com/i/status/12345",
+        "engagement": 5,
+        "source_items": [
+          { "item_id": "12345", "source": "x", "date_confidence": "none", "engagement": { "views": 50 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "neutral" } }
+      },
+      {
+        "item_id": "99999999999999999999",
+        "source": "x",
+        "title": "Far status id",
+        "url": "https://x.com/i/status/99999999999999999999",
+        "engagement": 5,
+        "source_items": [
+          { "item_id": "99999999999999999999", "source": "x", "date_confidence": "none", "engagement": { "views": 50 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "neutral" } }
+      },
+      {
+        "item_id": "90001",
+        "source": "hackernews",
+        "title": "Item discussion",
+        "url": "https://example.invalid/discussion",
+        "engagement": 20,
+        "source_items": [
+          { "item_id": "90001", "source": "hackernews", "date_confidence": "none", "engagement": { "score": 3 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "no_opinion" } }
+      },
+      {
+        "item_id": "w-2",
+        "source": "web",
+        "title": "Page announcement",
+        "url": "https://example.invalid/announcement",
+        "engagement": 30,
+        "source_items": [
+          { "item_id": "w-2", "source": "web", "date_confidence": "none", "engagement": { "shares": 39 },
+            "metadata": { "article:published_time": "2026-12-10T00:00:00Z" } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "neutral" } }
+      },
+      {
+        "item_id": "k-1",
+        "source": "tiktok",
+        "title": "Unix stamp",
+        "url": "https://example.invalid/clip",
+        "engagement": 10,
+        "source_items": [
+          { "item_id": "k-1", "source": "tiktok", "published_at": 1796601600, "date_confidence": "med", "engagement": { "views": 0 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "uncertain" } }
+      },
+      {
+        "item_id": "k-2",
+        "source": "tiktok",
+        "title": "Milli stamp",
+        "url": "https://example.invalid/clip-2",
+        "engagement": 10,
+        "source_items": [
+          { "item_id": "k-2", "source": "tiktok", "published_at": 1796428800000, "date_confidence": "med", "engagement": { "views": 0 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "uncertain" } }
+      },
+      {
+        "item_id": "k-3",
+        "source": "tiktok",
+        "title": "Negative stamp",
+        "url": "https://example.invalid/clip-3",
+        "engagement": 10,
+        "source_items": [
+          { "item_id": "k-3", "source": "tiktok", "published_at": -5, "date_confidence": "med", "engagement": { "views": 0 } }
+        ],
+        "computed": { "relevance": { "on_topic": true }, "stance": { "label": "uncertain" } }
+      }
+    ],
+    "stance_split": {
+      "methodology_version": "search-everywhere-stance/1",
+      "overall": {
+        "posts": 8,
+        "counted": 6,
+        "positive": 2,
+        "negative": 2,
+        "neutral": 2,
+        "shares": { "positive": 0.333, "negative": 0.333, "neutral": 0.333 },
+        "no_opinion": 1,
+        "uncertain": 1,
+        "unjudged": 0
+      }
+    }
+  }
+}

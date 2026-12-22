@@ -7,6 +7,8 @@ import { uptime } from "node:os";
 import { createHash } from "node:crypto";
 
 const G = "credit" + "-guard.mjs", GB = "give-back.mjs", EP = "instagram/profile/posts";
+const costs = JSON.parse(readFileSync(COSTS, "utf8"));
+const postsHold = costs[`GET ${EP}`].range[1];
 const ROOT = resolve(dirname(GUARD), "../../..");
 const KEY = "$SOCIALCRAWL_API_KEY";
 const cmd = (ep = EP, header = `-H "x-api-key: ${KEY}"`) => `curl -s ${header} "${V1}${ep}?id=fixture"`;
@@ -96,7 +98,8 @@ function start(s, event, { id = "call1", command = cmd(), replies = [page([])], 
 }
 
 const M_SETTINGS = "SocialCrawl call not run: your SocialCrawl settings file can't be read, so this session's credit limit can't be checked. Re-save your limit in SocialCrawl → Settings to fix it." + T;
-const W6_CHECK = '  if (budgetRead === "bad" && cmdWorst > 0 && transcriptCalls.length === 0) {\n' +
+// P2 deliberate: g4fix.mjs:99. Remove the bad-settings refusal including its new noCeiling condition.
+const W6_CHECK = '  if (budgetRead === "bad" && (cmdWorst > 0 || noCeiling) && transcriptCalls.length === 0) {\n' +
   '    return deny("SocialCrawl call not run: your SocialCrawl settings file can\'t be read, so this session\'s credit limit can\'t be checked. Re-save your limit in SocialCrawl → Settings to fix it." + T, "error");\n' +
   '  }\n';
 function badBudget(s, raw) {
@@ -186,7 +189,7 @@ const fixtures = [
     pre(s, "routine", cmd(), { env: { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_HOST_SCHEDULED_RUN: "1" } });
     const lines = s.logLines();
     assert(lines.length === 1 && lines[0].decision === "pass" && lines[0].kind === "under-cap" &&
-      lines[0].cmdWorst === 17 && lines[0].committed === 17, "routine paid pass writes exactly one pass line with cmdWorst 17");
+      lines[0].cmdWorst === postsHold && lines[0].committed === postsHold, `routine paid pass writes exactly one pass line with cmdWorst ${postsHold}`);
     rmSync(join(s.revxl, "credit-guard-unattended.jsonl"));
     pre(s, "attended", cmd(), { env: { CLAUDE_CODE_SESSION_ATTENDED: "1" } });
     assert(s.logLines().length === 0, "ordinary attended paid pass writes no unattended-log line");
@@ -232,7 +235,7 @@ const fixtures = [
     batch(s, [page([row(-1)])]);
     const h = s.state().holds.call1;
     assert(h.nc === true && h.post === undefined, "Authorization never gets a finite window");
-    assert(h.calls[0][1] === 17 && s.state().full === 1, "the full 17-credit hold is retained beside the row");
+    assert(h.calls[0][1] === postsHold && s.state().full === 1, "the full posts hold is retained beside the row");
   })),
   ...[
     "api_key=other", "apikey=other", "key=other", "x_api_key=other", "access_token=other", "token=other", "auth=other",
@@ -244,7 +247,7 @@ const fixtures = [
     batch(s, [page([row(-1)])]);
     const h = s.state().holds.call1;
     assert(h.nc === true && h.post === undefined, "query key never gets a finite window");
-    assert(h.calls[0][1] === 17 && s.state().full === 1, "the full 17-credit hold is retained beside the row");
+    assert(h.calls[0][1] === postsHold && s.state().full === 1, "the full posts hold is retained beside the row");
   })),
   test("G3-H2-keyword", "an ordinary keyword parameter still closes and settles to the one-credit row", s => {
     ready(s, cmd().replace("?id=fixture", "?keyword=test"));
@@ -282,8 +285,8 @@ const fixtures = [
     assert(A.nc && B.nc && A.post === undefined && B.post === undefined && stamp < B.t - 32000,
       "A's row is inside its open window and earlier than B's window");
     batch(s, [page([row(-30, "reqA", stamp, EP, "only-A")])]);
-    total(s, 64);
-    assert(s.state().usage === 30 && s.state().full === 2, "34 full holds plus one 30-credit row");
+    total(s, 2 * postsHold + 30);
+    assert(s.state().usage === 30 && s.state().full === 2, "two full holds plus one 30-credit row");
   }),
   test("F2-freeze", "late frozen read adds deductions and conservatively ignores the new refund", async s => {
     const gb = await moduleFor(s), T0 = 1.8e12, up0 = 5e8;
@@ -373,10 +376,12 @@ const fixtures = [
       pre(s, "call1", command, o); post(s, "call1", command, o);
       assert(s.state().holds.call1.nc && s.state().holds.call1.post === undefined, "a lexical dot alias is never closable");
     })),
-  ...[["zero", 0, 5], ["hold", 17, 1], ["row", 17, 30]].map(([name, held, charge]) =>
+  ...[["zero", EP, 5], ["hold", EP, 1], ["row", "facebook/search/posts", 30]].map(([name, ep, charge]) =>
     test(`R2-open-${name === "hold" ? "hold-row" : name}`, "an actual piped call counts its full hold plus open rows", async s => {
-      let command = cmd() + " | jq .";
-      if (held === 0) {
+      const command = cmd(ep) + " | jq .";
+      const held = name === "zero" ? 0 : costs[`GET ${ep}`].range[1];
+      if (name === "row") assert(charge > held, "the billed row exceeds the quoted hold");
+      if (name === "zero") {
         const src = readFileSync(s.guard, "utf8"), anchor = "const gatedCalls = calls.filter";
         assert(src.includes(anchor), "uncomputable-price injection anchor exists");
         s.guard = copyHooks(s, anchor, 'calls[0].kind = "uncomputable"; calls[0].worst = null;\n  ' + anchor);
@@ -384,19 +389,19 @@ const fixtures = [
       pre(s, "call1", command); post(s, "call1", command); age(s);
       const h = s.state().holds.call1;
       assert(h.nc && h.post === undefined && h.calls[0][1] === held, "piped uncomputable/ordinary call retains its quoted hold");
-      batch(s, [page([row(-charge, "r", h.t)])]);
+      batch(s, [page([row(-charge, "r", h.t, ep)])]);
       const expected = held + charge, st = s.state(); total(s, expected);
       assert(st.usage === charge && st.full === 1, "usage counts rows while the full hold stays counted");
       assert(Number.isInteger(st.spent) && Number.isInteger(st.usage), "public counts stay integral");
       const line = s.callLines().find(x => x.decision === "settle");
-      assert(line?.over.includes(EP), "counted rows above released holds flag the endpoint");
+      assert(line?.over.includes(ep), "counted rows above released holds flag the endpoint");
     })),
   test("R2-open-AB", "two piped calls retain both full holds beside one visible billed row", s => {
     const command = cmd() + " | jq .";
     for (const id of ["A", "B"]) { pre(s, id, command); post(s, id, command); }
     age(s); batch(s, [page([row(-30, "reqA", s.state().holds.A.t)])]);
-    const st = s.state(); total(s, 64);
-    assert(st.spent >= 47 && st.usage === 30 && st.full === 2, "34 holds plus 30 rows cover at least 47 owed");
+    const st = s.state(); total(s, 2 * postsHold + 30);
+    assert(st.spent >= postsHold + 30 && st.usage === 30 && st.full === 2, "two holds plus one row cover the outstanding call and the billed row");
   }),
   test("R2-open-overlap", "one request inside two open windows counts once for the endpoint", async s => {
     const st = state(EP, 17, false); st.holds.call1.nc = true;
@@ -518,7 +523,8 @@ const fixtures = [
     const h = s.state().holds.call1;
     assert(!!h.nc === nc, `nc must be ${nc}`);
     assert((h.post === undefined) === nc, "only a proven account gets a finite window");
-    total(s, nc ? (name === "chained" ? 35 : 18) : 1);
+    const openHolds = name === "chained" ? 2 : 1;
+    total(s, nc ? openHolds * postsHold + 1 : 1);
   })),
   test("C2-16", "ten calls on another account cannot settle to one unrelated row", s => {
     const c = cmd("prism/creator-vet", '-H "x-api-key: $OTHER_KEY"');
@@ -539,7 +545,7 @@ syncBuiltinESMExports();`);
   })),
   test("C3-3", "an eleven-second stale lock can be broken", s => {
     writeFileSync(s.stateFile + ".lock", "dead-owner"); const old = new Date(Date.now() - 11000); utimesSync(s.stateFile + ".lock", old, old);
-    pre(s); total(s, 17); assert(!existsSync(s.stateFile + ".lock"), "own lock removed");
+    pre(s); total(s, postsHold); assert(!existsSync(s.stateFile + ".lock"), "own lock removed");
   }),
   test("C3-4", "unlock leaves another owner's token intact", s => {
     const p = preload(s, `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
@@ -596,7 +602,7 @@ fs.writeFileSync = (p, ...a) => { if (!once && String(p).startsWith(process.env.
       const survived = existsSync(lock) && readFileSync(lock, "utf8") === owner && s.stateRaw() === before;
       writeFileSync(bGo, "go"); const br = await b.done; quiet(br);
       assert(survived && pr.exit === 0 && JSON.parse(pr.raw).hookSpecificOutput.permissionDecision === "deny", "B fresh lock survives P's break attempt");
-      total(s, 34); assert(s.state().holds.call1 && s.state().holds.b && !s.state().holds.p, "B saves its own committed hold");
+      total(s, 2 * postsHold); assert(s.state().holds.call1 && s.state().holds.b && !s.state().holds.p, "B saves its own committed hold");
     } finally {
       writeFileSync(pGo, "go"); writeFileSync(bGo, "go");
       for (const child of [p, b].filter(Boolean)) { if (child.child.exitCode === null) child.child.kill(); await child.done; }
@@ -689,21 +695,23 @@ fs.writeFileSync = (p, ...a) => { if (!once && String(p).startsWith(process.env.
     const st = state(); st.holds.call1.stuck = true;
     await sum(s, st, [row(-4, "r", st.holds.call1.t)], 21);
   }),
-  test("R3-1", "the single async-start constant matches positive-price catalogue descriptions", () => {
-    const costs = JSON.parse(readFileSync(COSTS, "utf8"));
-    const expected = [...new Set(Object.entries(costs).filter(([, v]) => /async|background job/i.test(v.desc || "") &&
-      (typeof v.credits !== "number" || v.credits > 0)).map(([k]) => k.replace(/^\S+ /, "")))].sort();
+  test("R3-1", "the async-start constant matches the snapshot delivery rows and four Prism additions", () => {
+    // P2 deliberate: g4fix.mjs:692-705. Compare exact verb/path keys to the delivery metadata.
+    const rows = JSON.parse(readFileSync(join(ROOT, "research/socialcrawl-docs-2026-12-12/utility-endpoints.json"))).data.endpoints;
+    const expected = rows.filter(r => r.delivery === "async_job").map(r => r.method + " " + r.id)
+      .concat(["GET prism/jobs", "POST prism/jobs", "GET prism/creators", "GET prism/discover"]).sort();
     const src = readFileSync(GUARD, "utf8"), sets = [...src.matchAll(/const\s+\w+\s*=\s*(?:new Set\()?\[([^\]]*)\]/g)];
     const candidates = sets.map(m => [...m[1].matchAll(/["']([^"']+)["']/g)].map(x => x[1]).sort());
     assert(candidates.some(x => JSON.stringify(x) === JSON.stringify(expected)), `single async constant must equal ${expected.join(", ")}`);
   }),
   ...["web/agent", "web/batch-scrape", "web/crawl", "prism/jobs"].map((ep, i) => test(`R3-${i + 2}`, "async start never acquires a clean-return window", s => {
-    const c = `curl -s -X POST -H "x-api-key: ${KEY}" "${V1}${ep}" -d '{"urls":["x"],"limit":10}'`;
+    const body = ep === "prism/jobs" ? '{"endpoint":"prism/profiles","items":[{"platform":"instagram","handle":"x"}]}' : '{"urls":["x"],"limit":10}';
+    const c = `curl -s -X POST -H "x-api-key: ${KEY}" "${V1}${ep}" -d '${body}'`;
     pre(s, "call1", c); post(s, "call1", c);
     const h = s.state().holds.call1; assert(h.nc === true && h.post === undefined, `${ep} stays open`);
   })),
   test("R3-6", "async path detection also covers GET with repeated and trailing slashes", s => {
-    const c = cmd("web//agent/"); pre(s, "call1", c); post(s, "call1", c);
+    const c = cmd("prism//jobs/"); pre(s, "call1", c); post(s, "call1", c);
     assert(s.state().holds.call1.nc && s.state().holds.call1.post === undefined, "normalised async path never closes with another verb");
   }),
   test("R4-1", "after path takes the lock before its first readState", () => {
@@ -715,12 +723,12 @@ fs.writeFileSync = (p, ...a) => { if (!once && String(p).startsWith(process.env.
 const rename = fs.renameSync; let n = 0;
 fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.appendFileSync(process.env.G4_TRACE, Date.now() + "\\n"); if (n++ < 2) throw Object.assign(new Error("transient"), { code: process.env.G4_CODE }); } return rename(a, b, ...rest); }; syncBuiltinESMExports();`);
     const r = run(s, cmd(), { node: ["--import", p], env: { SOCIALCRAWL_API_KEY: FAKE_KEY, G4_STATE: s.stateFile, G4_TRACE: trace, G4_CODE: code }, extra: { tool_use_id: "call1" } });
-    quiet(r); total(s, 17);
+    quiet(r); total(s, postsHold);
     const ts = readFileSync(trace, "utf8").trim().split("\n").map(Number);
     assert(ts.length === 3 && ts[1] - ts[0] >= 18 && ts[2] - ts[1] >= 18, "20 ms pauses between rename retries");
   })),
   ...["empty", "Read", "PostToolUse", "refusal"].map((shape, i) => test(`W-MINOR-1-${i + 1}`, "no key writes no session bytes for an after event or refusal", s => {
-    ready(s); s.budget({ sessionBudget: 20 }); const before = s.stateRaw(), o = { env: { SOCIALCRAWL_API_KEY: "" } };
+    ready(s); s.budget({ sessionBudget: postsHold + 3 }); const before = s.stateRaw(), o = { env: { SOCIALCRAWL_API_KEY: "" } };
     if (shape === "refusal") {
       const r = run(s, cmd(), { ...o, extra: { tool_use_id: "call2" } }); assert(r.decision === "deny", "over limit still denied");
     } else if (shape === "PostToolUse") {
@@ -731,12 +739,12 @@ fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.append
     assert(s.stateRaw() === before && txCount(s) === 0, "no-key state byte-identical; no failed read counted");
   })),
   test("W-MINOR-1-5", "two refusals within thirty seconds make only one failed read", s => {
-    ready(s); s.budget({ sessionBudget: 20 });
+    ready(s); s.budget({ sessionBudget: postsHold + 3 });
     for (const id of ["call2", "call3"]) {
       const r = run(s, cmd(), { extra: { tool_use_id: id }, fetch: { transactions: [{ throw: true }] } });
       assert(r.decision === "deny", "transport failure preserves refusal");
     }
-    total(s, 17); assert(txCount(s) === 1 && s.state().led.fails === 1, "before-refusal spacing is thirty seconds");
+    total(s, postsHold); assert(txCount(s) === 1 && s.state().led.fails === 1, "before-refusal spacing is thirty seconds");
   }),
   ...["PostToolUse", "PostToolBatch"].map((event, i) => test(`W-MINOR-2-${i + 1}`, "after-call lock wait stays below 2600 ms", s => {
     pre(s); const before = s.stateRaw(); writeFileSync(s.stateFile + ".lock", "foreign-fresh-owner");
@@ -749,7 +757,7 @@ fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.append
     assert(r.decision === "deny" && r.exit === 0 && r.stderr === "" && r.ms >= 3500 && r.ms < 5000, `Pre waits four seconds: ${r.ms}`, r);
     assert(s.stateRaw() === before, "refused Pre leaves state unchanged");
   }),
-  test("R5-1", "hook description contains exactly the four frozen wording replacements", () => {
+  test("R5-1", "hook description contains exactly the five frozen wording replacements", () => {
     let original = readFileSync(join(dirname(GUARD), "hooks.json"), "utf8");
     const desc = JSON.parse(original).description;
     const pairs = [
@@ -757,6 +765,8 @@ fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.append
       ["and reaching it exactly passes.", "and reaching it exactly passes. Before such a refusal, when one of its counted calls has returned, it reads the free ledger once (at most once per 30 seconds) and settles returned holds first."],
       ["and whether the run is a Desktop routine, never a key or a command", "whether the run is a Desktop routine and the call's tool_use_id; a change the give-back makes to the total adds a settle line (decision settle, the total before and after); never a key or a command"],
       ["is denied before anything else and is not logged;", "is denied before anything else and is not logged (a command over 65,536 characters naming " + HOST.slice(4) + " is denied as not plain first, and logged when unattended);"],
+      // P6 (L5, H-79, H-83): the no-ceiling sentence now says these calls are refused at a full limit.
+      ["Unpriced calls (cohorts) and calls with no stated ceiling (POST prism/jobs, POST web/batch-scrape, POST web/monitors), and the /v1/monitors calls (free to make, but each scheduled run then bills, unseen), are counted at 0, so the session limit does not stop them, even once it is used up.", "Unpriced cohorts calls, creating a monitor (POST web/monitors, POST monitors), a PATCH or PUT on one and POST web/sessions/{id}/execute are counted at 0, and creating, resuming, PATCHing or PUTting a listener at the 50-credit floor; once the session limit is reached all of them are refused, and each scheduled monitor check then bills its upstream cost plus 1, unseen. POST web/batch-scrape counts 1 per URL and POST prism/jobs counts its items. Pausing a listener (POST listening/streams/{id}/pause, or a PATCH whose JSON body has one top-level status of paused and whose query names no status), deleting one and cancelling a bulk review job pass a full limit, counted at their floor."],
     ];
     for (const [old, fresh] of pairs) {
       assert(desc.includes(fresh), `new phrase required: ${fresh}`);
@@ -803,15 +813,16 @@ fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.append
     await sum(s, st, [row(-5, "a", t), row(8, "a", t + 2000), row(-4, "b", t)], 4);
   }),
   test("R11-1", "Pre re-reads under lock after a hanging read and preserves a concurrent commit", async s => {
-    ready(s); s.budget({ sessionBudget: 20 });
+    ready(s); s.budget({ sessionBudget: postsHold + 3 });
+    const concurrentTotal = postsHold + costs["GET amazon/shop"].range[1];
     const a = start(s, "PreToolUse", { id: "denied", replies: [{ hang: true }] });
     try {
       await waitFor(() => txCount(s) === 1);
       assert(!existsSync(s.stateFile + ".lock"), "ledger wait is unlocked");
-      pre(s, "concurrent", cmd("amazon/shop")); total(s, 18);
+      pre(s, "concurrent", cmd("amazon/shop")); total(s, concurrentTotal);
       assert(a.child.exitCode === null, "concurrent commit happened during hanging read");
       const r = await a.done; assert(r.exit === 0 && r.stderr === "" && JSON.parse(r.raw).hookSpecificOutput.permissionDecision === "deny", "first Pre refuses");
-      total(s, 18); assert(s.state().holds.call1 && s.state().holds.concurrent, "both committed holds survive");
+      total(s, concurrentTotal); assert(s.state().holds.call1 && s.state().holds.concurrent, "both committed holds survive");
     } finally { if (a.child.exitCode === null) { a.child.kill(); await a.done; } }
   }),
   ...["500", "non-json", "shape", "iterable-shape", "no-date"].map((name, i) => test(`R12-${i + 1}`, "failed read has a valid Date except the explicit missing-Date control", async s => {
@@ -829,10 +840,10 @@ fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.append
     assert(result && result.rows.length === 0 && result.uncovered === null, "ordinary dated empty response succeeds");
   }),
   test("R13-1", "hanging before-refusal read denies within nine seconds and never changes spent", s => {
-    ready(s); s.budget({ sessionBudget: 20 });
+    ready(s); s.budget({ sessionBudget: postsHold + 3 });
     const r = run(s, cmd(), { extra: { tool_use_id: "denied" }, fetch: { transactions: [{ hang: true }] } });
     assert(r.exit === 0 && r.stderr === "" && r.decision === "deny" && r.ms < 9000, `hanging Pre: ${r.ms} ms`, r);
-    total(s, 17); assert(!s.state().holds.denied, "refused call never committed");
+    total(s, postsHold); assert(!s.state().holds.denied, "refused call never committed");
   }),
   test("Fake-ledger-1", "refund carries endpoint on its deduction page with a three-second Date skew", async s => {
     const st = state(), t = st.holds.call1.t, now = Math.floor(Date.now() / 1000) * 1000;
@@ -902,7 +913,8 @@ const mutationCases = [
   ["C4-price", "C4-1", G, "if (normalized === u) return typed;", "if (true) return typed;"],
   ["R1-storage", "R1-1", G, 'normalPath(c.p).replace(/sc_[^/?#]*/gi, "sc_…")', "normalPath(c.p)"],
   ["R2-open-window", "F1-open-unmarked", GB, "w.end !== Infinity && inside(w, stamp)", "inside(w, stamp)"],
-  ["R3-async", "R3-2", G, "if (ASYNC_START.has(path))", "if (false)"],
+  // P2 deliberate: g4fix.mjs:905. Kill removal of the verb-qualified start test.
+  ["R3-async", "R3-2", G, 'if (ASYNC_START.has(method + " " + path))', "if (false)"],
   ["R4-retry", "R4-2", G, 'if (!["EPERM", "EACCES", "EBUSY"].includes(e?.code) || left() < 20) throw e;', "throw e;"],
   ["W-MINOR-1-key", "W-MINOR-1-3", G, "!gb.hasKey() ||", "false ||"],
   ["W-MINOR-1-spacing", "W-MINOR-1-5", G, " && Date.now() - (st.led?.at || 0) >= 30000", ""],

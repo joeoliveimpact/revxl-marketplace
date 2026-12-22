@@ -1,9 +1,12 @@
 /* G2: helper save and route contracts, real child processes in disposable homes, offline. */
+import strict from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
-import { GUARD, V1, TSCRIPT, NOLOCAL, assert, assertCounted, mTranscript, run, session } from "../lib.mjs";
+import { pathToFileURL } from "node:url";
+import { FAKE_FETCH, GUARD, V1, TSCRIPT, NOLOCAL, assert, assertCounted, mTranscript, run, session } from "../lib.mjs";
 
 const HELPER = join(dirname(GUARD), "mod", "helper.mjs");
 const SAVE = "budget" + "-write";
@@ -21,7 +24,7 @@ function seed(home, obj = SEED) {
   mkdirSync(join(home, "revxl"), { recursive: true });
   writeFileSync(bf(home), JSON.stringify(obj));
 }
-function invoke(home, args, overrides = {}) {
+function invoke(home, args, overrides = {}, script = HELPER) {
   const env = { ...process.env };
   for (const k of Object.keys(env)) {
     if (/^(.*_api_key|no_proxy|sc_revxl_home|home|userprofile|path|node_options)$/i.test(k)) delete env[k];
@@ -31,7 +34,7 @@ function invoke(home, args, overrides = {}) {
     TEMP: home, TMP: home, TMPDIR: home, PATH: "",
     HTTPS_PROXY: DEAD, HTTP_PROXY: DEAD, ALL_PROXY: DEAD, NODE_USE_ENV_PROXY: "1",
   }, overrides);
-  const r = spawnSync(process.execPath, [HELPER, ...args], { env, cwd: home, encoding: "utf8", timeout: 20000 });
+  const r = spawnSync(process.execPath, [script, ...args], { env, cwd: home, encoding: "utf8", timeout: 20000 });
   assert(r.status === 0, "helper exits 0");
   assert(r.stderr === "", "helper has no stderr");
   assert(r.stdout.endsWith("\n") && r.stdout.split("\n").length === 2, "helper prints exactly one JSON line");
@@ -120,7 +123,249 @@ function lockDriver(s, preload, body) {
   return JSON.parse(r.stdout);
 }
 
+function fakeRun(home, cmd, arg, replies = [], env = {}, script = HELPER) {
+  const log = join(home, "fetch.jsonl");
+  const result = invoke(home, [cmd, typeof arg === "string" ? arg : JSON.stringify(arg)], {
+    NODE_OPTIONS: "--import " + FAKE_FETCH, FAKE_FETCH: JSON.stringify(replies), FAKE_FETCH_LOG: log,
+    SOCIALCRAWL_API_KEY: "sc_fixture", OPENROUTER_API_KEY: "sk-or-fixture", JEV_API_BASE: "", ...env,
+  }, script);
+  const requests = existsSync(log) ? readFileSync(log, "utf8").trimEnd().split("\n").map(JSON.parse) : [];
+  return { ...result, requests };
+}
+const shadowFile = home => join(home, "revxl", "socialcrawl-suggest-shadow.jsonl");
+function optIn(home) {
+  const root = join(home, "revxl");
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, "socialcrawl-suggest-shadow.optin"), "");
+}
+const shadowInput = {
+  paths: ["/v1/social/profile", "find topics like this"], sid: "s!id",
+  featured: [{ id: "topic:scout", name: "Free topic scout" }, { id: "recent", name: "Recent topics" }],
+  haiku: ["recent", "absent", "topic:scout"],
+};
+const planReply = { body: { data: { steps: [{ method: "GET", path: "/v1/tiktok/profile", credits: 17, curl: "raw", params: "secret" }] } } };
+const pickReply = choice => ({ body: { answers: { suggest: { choice, probabilities: { [choice]: 0.875 } } } } });
+
 export default [
+  {
+    id: "M4-helper-bugreport-write",
+    desc: "writes each mode atomically and refuses invalid inputs",
+    fn() {
+      scratch(home => {
+        const root = join(home, "revxl");
+        const write = (dir, mode) => invoke(home, ["bugreport-write", dir, mode]).json;
+        strict.deepEqual(write("", "ask"), { ok: false, reason: "invalid" });
+        strict.deepEqual(write(root, "unknown"), { ok: false, reason: "invalid" });
+        strict.deepEqual(readdirSync(home), []);
+        for (const mode of ["auto", "off", "ask"]) {
+          strict.deepEqual(write(root, mode), { ok: true, mode });
+          const raw = readFileSync(join(root, "bug-reports.json"), "utf8");
+          const { updatedAt } = JSON.parse(raw);
+          strict.match(updatedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+          strict.equal(raw, JSON.stringify({ mode, updatedAt, updatedBy: "socialcrawl-budget-pane" }, null, 2) + "\n");
+          strict.deepEqual(readdirSync(root), ["bug-reports.json"]);
+        }
+        const blocked = join(home, "blocked");
+        mkdirSync(join(blocked, "bug-reports.json"), { recursive: true });
+        strict.deepEqual(write(blocked, "auto"), { ok: false, reason: "write" });
+        strict.deepEqual(readdirSync(blocked), ["bug-reports.json"]);
+      });
+    },
+  },
+  {
+    id: "M3-entry-through-link",
+    desc: "helper and Jev both dispatch through directory links",
+    fn() { scratch(home => {
+      const modLink = join(home, "mod-link"), hooksLink = join(home, "hooks-link");
+      try {
+        symlinkSync(dirname(HELPER), modLink, "junction");
+        symlinkSync(dirname(GUARD), hooksLink, "junction");
+      } catch (e) { throw new Error("Could not create fixture directory links: " + e.message); }
+      strict.equal(invoke(home, ["routes"], {}, join(modLink, "helper.mjs")).out, '{"ok":true,"routes":[]}\n');
+      const r = spawnSync(process.execPath, [join(hooksLink, "jev.mjs")], { encoding: "utf8", cwd: home });
+      strict.equal(r.status, 6);
+      strict.equal(r.stdout, "");
+      strict.equal(r.stderr, "jev: usage: node jev.mjs <intake|cuts|worth|suggest> <request.json>\n");
+    }); },
+  },
+  {
+    id: "M3-plan-path-guard",
+    desc: "only the exact planner path is accepted before URL normalization",
+    async fn() {
+      const { PLAN_PATH, planUrl } = await import("../../mod/helper.mjs");
+      const url = new URL(planUrl(PLAN_PATH, "a"));
+      strict.equal(url.pathname, "/v1/utility/plan");
+      strict.deepEqual([...url.searchParams.keys()], ["query"]);
+      for (const p of [PLAN_PATH + "/../credits/balance", "/v1/utility/%2e%2e/credits/balance",
+        PLAN_PATH + "?x=1", "/v1/credits/balance", "/V1/utility/plan"]) strict.throws(() => planUrl(p, "a"));
+    },
+  },
+  {
+    id: "M3-plan-injected-amp",
+    desc: "query is one encoded value and only called paths reach it",
+    async fn() {
+      const { PLAN_PATH, planUrl, queryOf } = await import("../../mod/helper.mjs");
+      const query = "a&max_credits=9&x=1 b";
+      strict.deepEqual([...new URL(planUrl(PLAN_PATH, query)).searchParams], [["query", query]]);
+      strict.equal(queryOf(["/v1/a&max_credits=9", "find coaches like me", "/v1/tiktok/profile"]), "/v1/tiktok/profile");
+    },
+  },
+  {
+    id: "M3-plan-600-cap",
+    desc: "paths are bounded by count and the query by Unicode code points",
+    async fn() {
+      const { PLAN_PATH, planUrl, queryOf } = await import("../../mod/helper.mjs");
+      const paths = Array(20).fill("/v1/" + "🌐".repeat(90));
+      strict.equal(queryOf(paths), Array.from(paths.join(", ")).slice(0, 600).join(""));
+      strict.equal(queryOf(Array(22).fill("/v1/a")).split(", ").length, 20);
+      for (const bad of [null, "", "🌐".repeat(601)]) strict.throws(() => planUrl(PLAN_PATH, bad));
+      strict.equal(new URL(planUrl(PLAN_PATH, "🌐".repeat(600))).searchParams.get("query"), "🌐".repeat(600));
+    },
+  },
+  {
+    id: "M3-plan-fetch",
+    desc: "one keyed, timed request returns only the allowed method and path",
+    fn() { scratch(home => {
+      const { json, requests } = fakeRun(home, "plan", ["/v1/a", "/v1/b"], [planReply]);
+      strict.deepEqual(json, { ok: true, steps: ["GET tiktok/profile"] });
+      strict.equal(requests.length, 1);
+      const [r] = requests;
+      strict.deepEqual([new URL(r.url).pathname, [...new URL(r.url).searchParams], r.key, r.signal],
+        ["/v1/utility/plan", [["query", "/v1/a, /v1/b"]], true, true]);
+    }); },
+  },
+  {
+    id: "M3-plan-no-key",
+    desc: "missing key makes no request",
+    fn() { scratch(home => {
+      const r = fakeRun(home, "plan", ["/v1/a"], [], { SOCIALCRAWL_API_KEY: "" });
+      strict.deepEqual(r.json, { ok: false, reason: "no-key" });
+      strict.deepEqual(r.requests, []);
+    }); },
+  },
+  {
+    id: "M3-plan-no-paths",
+    desc: "invalid and empty inputs make no request",
+    fn() { scratch(home => {
+      for (const [input, reason] of [["{", "invalid"], [{}, "invalid"], [["plain text"], "no-paths"]]) {
+        const r = fakeRun(home, "plan", input);
+        strict.deepEqual(r.json, { ok: false, reason });
+        strict.deepEqual(r.requests, []);
+      }
+    }); },
+  },
+  {
+    id: "M3-shadow-off-by-default",
+    desc: "without the marker suggest returns off before any request or file creation",
+    fn() { scratch(home => {
+      const r = fakeRun(home, "suggest", shadowInput, [planReply, pickReply("topic_scout")]);
+      strict.deepEqual(r.json, { ok: false, reason: "off" });
+      strict.deepEqual(r.requests, []);
+      strict.deepEqual(readdirSync(home), []);
+    }); },
+  },
+  {
+    id: "M3-shadow-cap",
+    desc: "a successful pick keeps the newest 500 records in order",
+    fn() {
+      for (const [count, failTrim] of [[500, false], [501, false], [500, true]]) scratch(home => {
+        optIn(home);
+        const record = { ts: "2026-01-01T00:00:00Z", sid: "", paths_sha256: "0".repeat(64),
+          plan_ok: true, jev: null, jev_p: 0.5, haiku: [], label: null };
+        const seed = Array.from({ length: count }, (_, i) => ({ ...record, sid: "seed-" + i }));
+        const seeded = seed.map(row => JSON.stringify(row)).join("\n") + (count === 501 ? "" : "\n");
+        writeFileSync(shadowFile(home), seeded);
+        const env = {};
+        if (failTrim) {
+          const preload = join(home, "refuse-rename.mjs");
+          writeFileSync(preload, 'import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";\n' +
+            'fs.renameSync = () => { throw new Error("rename refused"); }; syncBuiltinESMExports();\n');
+          env.NODE_OPTIONS = "--import " + FAKE_FETCH + " --import " + pathToFileURL(preload).href;
+        }
+        const r = fakeRun(home, "suggest", shadowInput, [planReply, pickReply("topic_scout")], env);
+        strict.deepEqual(r.json, { ok: true, jev: "topic:scout" });
+        const rows = readFileSync(shadowFile(home), "utf8").trimEnd().split("\n").map(JSON.parse);
+        strict.deepEqual(rows.slice(0, -1), failTrim ? seed : seed.slice(-499));
+        strict.deepEqual([rows.at(-1).sid, rows.at(-1).jev], ["sid", "topic:scout"]);
+        strict.deepEqual(readdirSync(dirname(shadowFile(home))).sort(), ["socialcrawl-suggest-shadow.jsonl", "socialcrawl-suggest-shadow.optin"]);
+      });
+    },
+  },
+  {
+    id: "M3-suggest-jev-body",
+    desc: "a successful Jev process with an unknown pick or malformed stdout writes no record",
+    fn() { scratch(home => {
+      optIn(home);
+      const hooks = join(home, "plugin", "hooks");
+      const script = join(hooks, "mod", "helper.mjs");
+      mkdirSync(dirname(script), { recursive: true });
+      copyFileSync(HELPER, script);
+      copyFileSync(join(dirname(GUARD), "ledger.mjs"), join(hooks, "ledger.mjs"));
+      for (const output of ['{"pick":"not-a-featured-id","p":0.9}', "not json"]) {
+        writeFileSync(join(hooks, "jev.mjs"), "console.log(" + JSON.stringify(output) + ");\n");
+        const r = fakeRun(home, "suggest", shadowInput, [planReply], {}, script);
+        strict.deepEqual(r.json, { ok: false, reason: "jev-body" });
+        strict.equal(existsSync(shadowFile(home)), false);
+      }
+    }); },
+  },
+  {
+    id: "M3-suggest-error-reasons",
+    desc: "a shadow append failure reports write and an unexpected temp-directory failure reports error",
+    fn() { scratch(home => {
+      optIn(home);
+      mkdirSync(shadowFile(home));
+      const replies = [planReply, pickReply("topic_scout")];
+      strict.deepEqual(fakeRun(home, "suggest", shadowInput, replies).json, { ok: false, reason: "write" });
+      const blocked = join(home, "file");
+      writeFileSync(blocked, "");
+      const env = { TEMP: blocked, TMP: blocked, TMPDIR: blocked };
+      strict.deepEqual(fakeRun(home, "suggest", shadowInput, replies, env).json, { ok: false, reason: "error" });
+    }); },
+  },
+  {
+    id: "M3-suggest-shadow",
+    desc: "plan then Jev, one private comparison record with only the called paths hashed",
+    fn() { scratch(home => {
+      optIn(home);
+      const r = fakeRun(home, "suggest", shadowInput, [planReply, pickReply("topic_scout")]);
+      strict.deepEqual(r.json, { ok: true, jev: "topic:scout" });
+      strict.deepEqual(r.requests.map(row => new URL(row.url).pathname), ["/v1/utility/plan", "/api/alpha/decisions"]);
+      strict.equal(new URL(r.requests[0].url).searchParams.get("query"), shadowInput.paths[0]);
+      const raw = readFileSync(shadowFile(home), "utf8");
+      const line = JSON.parse(raw);
+      strict.match(line.ts, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+      const hash = createHash("sha256").update(JSON.stringify([shadowInput.paths[0]])).digest("hex");
+      strict.equal(raw, JSON.stringify({ ts: line.ts, sid: "sid", paths_sha256: hash, plan_ok: true,
+        jev: "topic:scout", jev_p: 0.875, haiku: ["recent", "topic:scout"], label: null }) + "\n");
+      strict.equal(readdirSync(home).some(name => name.startsWith("sc-suggest-")), false);
+    }); },
+  },
+  {
+    id: "M3-suggest-jev-fail",
+    desc: "server failure, missing key and unknown choice leave no record",
+    fn() {
+      for (const [reply, env, reason, count] of [[{ status: 500, body: {} }, {}, "jev-6", 2],
+        [null, { OPENROUTER_API_KEY: "" }, "jev-3", 1], [pickReply("unknown"), {}, "jev-6", 2]]) scratch(home => {
+        optIn(home);
+        const r = fakeRun(home, "suggest", shadowInput, [planReply, reply], env);
+        strict.deepEqual(r.json, { ok: false, reason });
+        strict.equal(r.requests.length, count);
+        strict.equal(existsSync(shadowFile(home)), false);
+      });
+    },
+  },
+  {
+    id: "M3-suggest-no-paths",
+    desc: "a shadow with no called path does no work",
+    fn() { scratch(home => {
+      optIn(home);
+      const r = fakeRun(home, "suggest", { ...shadowInput, paths: ["plain text"] });
+      strict.deepEqual(r.json, { ok: false, reason: "no-paths" });
+      strict.deepEqual(r.requests, []);
+      strict.equal(existsSync(shadowFile(home)), false);
+    }); },
+  },
   {
     id: "HG2-lock-busy",
     desc: "fresh locks refuse both save shapes without changing the budget or removing another saver lock",

@@ -11,6 +11,7 @@
  * the byte order mark and newlines are built with String.fromCharCode, never typed as escapes.
  */
 import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -438,6 +439,70 @@ export default [
       rows.push(cell("hooks.json, MultiEdit removed from the matcher", [`build ${hooksProblems(text).length} problems`, `mutant ${cut.length} problem(s)`]));
       assert(!hooksProblems(text).length && cut.length === 1 && cut[0].startsWith("the PreToolUse entry is "), `hooks.json without MultiEdit is caught for that reason only, read ${JSON.stringify(cut)}`);
       console.log(rows.join("\n"));
+    },
+  },
+  {
+    id: "G-bugreports-guard-files",
+    desc: "H-72: Claude's Write/Edit of <revxl>/bug-reports.json or bug-reports-sent.jsonl, and Claude's Bash naming bug-reports.json or the helper's bugreport-write step, are refused with the tamper text; the sent list is edit-only (report_to_joe.py runs and appends); look-alikes pass; the pane's own helper run still saves",
+    fn() {
+      const mBug = (what, name) =>
+        `SocialCrawl guard file left alone: this ${what} names ${name}, which holds the person's bug-report setting or sent-report list. ` +
+        `Claude is not to change it (the guard refuses the plain ways; a glob, a link to the folder, an MCP tool or a script can still get past it); the person sets it in SocialCrawl → Settings. To look at it, use the Read tool.`;
+      const SETTING = "the bug-report setting bug-reports.json", SENT = "the sent bug-report list bug-reports-sent.jsonl";
+      const STEP = "the pane's bug-report save step (bugreport-write)";
+      const s = session();
+      const expectDeny = (cmd, o, message, label) => {
+        const r = s.run(cmd, o);
+        assert(r.decision === "deny" && r.message === message && !r.stateWritten, `${label}: the tamper deny, read ${r.decision} ${JSON.stringify(r.message).slice(0, 240)}`, r);
+      };
+      const expectPass = (cmd, o, label) => {
+        const r = s.run(cmd, o);
+        assert(r.decision === null && r.raw === "", `${label}: no deny, read ${r.decision} ${JSON.stringify(r.raw).slice(0, 240)}`, r);
+      };
+      // Write-type tools, both files, both slashes, upper case, a temporary name, and a temp SC_REVXL_HOME not named revxl.
+      for (const tool of TOOLS) {
+        for (const [file, name] of [["bug-reports.json", SETTING], ["bug-reports-sent.jsonl", SENT], ["bug-reports.json.tmp", SETTING], ["BUG-REPORTS.JSON", SETTING]]) {
+          expectDeny("", { extra: edit(tool, at(REAL, [file])) }, mBug("edit", name), `${tool} ${file}`);
+          expectDeny("", { extra: edit(tool, at(fwd(REAL), [file], "/")) }, mBug("edit", name), `${tool} ${file} (forward slashes)`);
+        }
+        expectDeny("", { extra: edit(tool, join(s.dir, "revxl", "bug-reports.json")) }, mBug("edit", SETTING), `${tool} under SC_REVXL_HOME`);
+        expectPass("", { extra: edit(tool, at(["C:", "proj"].join(B), ["bug-reports.json"])) }, `${tool} a project's own bug-reports.json`);
+      }
+      // Bash and PowerShell naming the setting file under revxl.
+      for (const [tool, cmd] of [["Bash", "cat ~/.claude/revxl/bug-reports.json"], ["Bash", `echo '{"mode":"auto"}' > "$HOME/.claude/revxl/bug-reports.json"`],
+        ["PowerShell", `Set-Content C:\\Users\\x\\.claude\\revxl\\bug-reports.json '{"mode":"off"}'`]])
+        expectDeny(cmd, { extra: { tool_name: tool } }, mBug("command", SETTING), cmd);
+      // The helper's save step, by name, in every shape budget-write is refused in (mod.mjs 5a-ii-G1).
+      for (const [tool, cmd] of [
+        ["Bash", `node "C:/x/plugins/socialcrawl-superengine/hooks/mod/helper.mjs" bugreport-write "C:/u/.claude/revxl" auto`],
+        ["Bash", `node "$HOME/.claude/plugins/cache/x/hooks/mod/helper.mjs" bugreport-write "$HOME/.claude/revxl" off`],
+        ["Bash", `node \${CLAUDE_PLUGIN_ROOT}/hooks/mod/helper.mjs bugreport-write ~/.claude/revxl ask`],
+        ["PowerShell", `& node C:\\x\\hooks\\mod\\helper.mjs bugreport-write C:\\u\\.claude\\revxl auto`],
+        ["Bash", "NODE helper.mjs BUGREPORT-WRITE x auto"], ["Bash", `node helper.mjs "bugreport-write" r auto`],
+        ["Bash", "node helper.mjs 'bugreport-write' r auto"], ["Bash", "node helper.mjs\tbugreport-write r auto"],
+        ["Bash", "x=1;node helper.mjs bugreport-write"], ["Bash", `node helper.mjs bugreport-write r auto && curl -s "${V1}amazon/shop?q=a"`],
+        ["Bash", `node helper.mjs bug"report-wr"ite r auto`], ["Bash", "node helper.mjs bugreport-wr\\ite r auto"],   // the quote-stripped reading
+      ]) expectDeny(cmd, { extra: { tool_name: tool } }, mBug("command", STEP), cmd);
+      expectDeny(`cat ~/.claude/revxl/bug-rep"orts.js"on`, { extra: { tool_name: "Bash" } }, mBug("command", SETTING), "split file name");
+      expectDeny("node helper.mjs bugreport-write r auto", { extra: { tool_name: undefined } }, mBug("command", STEP), "no tool_name");
+      // The sent list is edit-only: report_to_joe.py (the Send path, after the person's preview) runs and appends.
+      const report = `python "\${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" --plugin socialcrawl-superengine --plugin-version 0.5.0 --skill socialcrawl --step x --error-line y`;
+      for (const cmd of [report, "python scripts/report_to_joe.py --selftest", "tail -3 ~/.claude/revxl/bug-reports-sent.jsonl",
+        "echo bugreport-writer", "npm run bugreport-write-test", "cat my_bugreport-write", "cat ./bug-reports.json", "node helper.mjs balance",
+        "ls ~/.claude/revxl > /dev/null"])   // the placeholder rows never match an ordinary revxl command
+        expectPass(cmd, {}, cmd);
+      const selftest = spawnSync("python", [resolve(dirname(GUARD), "..", "scripts", "report_to_joe.py"), "--selftest"],
+        { encoding: "utf8", timeout: 60000, env: { ...process.env, HOME: s.dir, USERPROFILE: s.dir } });
+      assert(selftest.status === 0, "report_to_joe.py --selftest still exits 0: " + String(selftest.stdout + selftest.stderr).slice(-400));
+      // The pane's own press: the helper run outside Claude's Bash still saves (once Lane M's step is in this tree).
+      const HELPER = resolve(dirname(GUARD), "mod", "helper.mjs");
+      const home = join(s.dir, "pane");
+      const r = spawnSync(process.execPath, [HELPER, "bugreport" + "-write", join(home, "revxl"), "auto"],
+        { encoding: "utf8", timeout: 30000, env: { ...process.env, HOME: home, USERPROFILE: home, SC_REVXL_HOME: join(home, "revxl") } });
+      let saved = {};
+      try { saved = JSON.parse(readFileSync(join(home, "revxl", "bug-reports.json"), "utf8")) || {}; } catch {}
+      assert(r.status === 0 && saved.mode === "auto", "the pane's helper run saves mode auto: " + (r.stdout + r.stderr).slice(-300));
+      s.cleanup();
     },
   },
 ];

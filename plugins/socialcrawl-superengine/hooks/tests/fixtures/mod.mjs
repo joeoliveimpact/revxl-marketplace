@@ -8,6 +8,7 @@
  * every balance request is answered by the fake-fetch.mjs preload. The one dead-proxy case uses the real fetch and
  * reaches nothing. Zero credits, zero network.
  */
+import strict from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,6 +19,8 @@ import { isDeepStrictEqual } from "node:util";
 import { BALANCE, COSTS, FAKE_FETCH, GUARD, ROUTINE, V1, assert, session } from "../lib.mjs";
 import { ledgerUrl } from "../../ledger.mjs";
 import { ask } from "../lib-suggest.mjs";
+import lookupFixtures from "../../../tests/lookups.mjs";
+import bandFixtures, { button, world } from "../../../tests/band.mjs";
 
 const HOOKS = dirname(GUARD);
 const HELPER = join(HOOKS, "mod", "helper.mjs");
@@ -121,6 +124,23 @@ function libJson(body, env = {}) {
   assert(r.status === 0, `lib.ts ran, read ${r.status} ${r.stderr}`);
   return JSON.parse(r.stdout);
 }
+
+async function pressPrism(s, path, target) {
+  const w = await world({ files: {
+    "revxl/socialcrawl-budget.json": readFileSync(s.bf, "utf8"),
+    "revxl/sessions/socialcrawl-s1.json": s.stateRaw(),
+    "plugin/hooks/costs.json": readFileSync(COSTS, "utf8"),
+  } });
+  const draw = () => w.run("Pane", { surface: "terminal", props: { bodyColumns: 100 } });
+  await button(await draw(), "sub-prism").onPress();
+  const pane = await draw();
+  pane.children.at(-1).children.find(n => n.props.key === "target").props.onInput(target);
+  const pick = button(pane, "prism-" + path);
+  await pick.onPress();
+  assert(w.submits.length === 1 && w.submits[0].asUser, "one user prompt from prism/" + path);
+  return { label: pick.label, prompt: w.submits[0].text };
+}
+
 /** 5b: words a launcher's prompt never holds (the guard's own files and its key, R §4). */
 const FORBIDDEN = ["budget-write", "revxl", "socialcrawl-budget", "socialcrawl-day", "socialcrawl-calls", "credit-guard-unattended", "sessions/", "x-api-key", "api_key", "SOCIALCRAWL_API_KEY"];
 /** A preload that makes every renameSync throw EPERM, the file system left as it was. */
@@ -144,17 +164,102 @@ function guardOn(s, env) {
 
 export default [
   {
+    id: "M4-settings-press",
+    desc: "the switch serializes presses, verifies the file and avoids reads on scroll",
+    async fn() {
+      const setting = "revxl/bug-reports.json", history = "revxl/bug-reports-sent.jsonl";
+      const reads = [], runs = [];
+      const files = new Proxy({}, { get(target, key) {
+        if (key === setting || key === history) reads.push(key);
+        return target[key];
+      } });
+      let finish;
+      const w = await world({ files, runProcess: argv => {
+        runs.push(argv);
+        return new Promise(resolve => { finish = resolve; });
+      } });
+      const draw = (offset = 0) => w.run("Pane", { surface: "terminal", props: { bodyColumns: 100, scroll: { offset } } });
+      await button(await draw(), "tab-Settings").onPress();
+      strict.deepEqual(reads, []);
+      const pane = await draw();
+      strict.deepEqual(reads, [setting, history]);
+      strict.equal(button(pane, "br-ask").variant, "primary");
+      await draw(2);
+      strict.deepEqual(reads, [setting, history]);
+      const press = button(pane, "br-auto").onPress();
+      await button(pane, "br-off").onPress();
+      strict.deepEqual(runs, [["node", "plugin/hooks/mod/helper.mjs", "bugreport-write", "revxl", "auto"]]);
+      files[setting] = '{"mode":"auto"}';
+      finish({ exitCode: 0, stdout: '{"ok":true,"mode":"auto"}' });
+      await press;
+      const saved = await draw();
+      strict.equal(button(saved, "br-auto").variant, "primary");
+      strict.ok(JSON.stringify(saved).includes('"Saved"'));
+      // A fallback to ask is not proof that ask was saved.
+      const retry = button(saved, "br-ask").onPress();
+      delete files[setting];
+      finish({ exitCode: 0, stdout: '{"ok":true,"mode":"ask"}' });
+      await retry;
+      const failed = JSON.stringify(await draw());
+      strict.ok(failed.includes("Not saved. Press your choice again.") && !failed.includes('"Saved"'));
+      strict.deepEqual(w.writes, []);
+    },
+  },
+  {
+    id: "M3-helper-names-no-paid-path",
+    desc: "helper path literals are credits or zero-cost GETs, and every fetch uses a locked URL builder",
+    fn() {
+      const src = readFileSync(HELPER, "utf8");
+      const costs = JSON.parse(readFileSync(COSTS, "utf8"));
+      function check(source) {
+        for (const [template] of source.matchAll(/`(?:\\[\s\S]|[^`\\])*`/g)) {
+          assert(!(template.includes("${") && template.includes("/v1/")), "interpolated API path");
+        }
+        const paths = [...source.matchAll(/(["'`])(\/v1\/[^"'`\r\n]*)\1/g)].map(match => match[2]);
+        assert(paths.includes("/v1/utility/plan"), "planner path is present");
+        for (const path of paths) {
+          if (!path.startsWith("/v1/credits/")) assert(isDeepStrictEqual(costs["GET " + path.slice(4)]?.range, [0, 0]), "paid or unknown path");
+        }
+        for (const call of source.matchAll(/\bfetch\s*\(\s*/g)) {
+          assert(/^(?:ledgerUrl|planUrl)\s*\(/.test(source.slice(call.index + call[0].length)), "unlocked fetch");
+        }
+      }
+      check(src);
+      strict.throws(() => check(src + '\n"/v1/tiktok/profile"'), /paid or unknown path/);
+      strict.throws(() => check(src + '\n`/v1/${"tiktok"}/profile`'), /interpolated API path/);
+      strict.throws(() => check(src + "\nfetch(someUrl)"), /unlocked fetch/);
+    },
+  },
+  {
+    id: "M3-shadow-optin-read-only",
+    desc: "shipped hooks, scripts and skills only reference the shadow marker for reading",
+    fn() {
+      const marker = "suggest-shadow.optin";
+      const read = /\b(?:existsSync|readFileSync|accessSync|statSync)\(\s*(?:join|resolve)\(\s*[\w.]+\s*,\s*["']socialcrawl-suggest-shadow\.optin["']\s*\)/g;
+      strict.match(readFileSync(HELPER, "utf8"), read);
+      const files = readdirSync(HOOKS, { withFileTypes: true }).filter(entry => entry.name !== "tests")
+        .flatMap(entry => entry.isDirectory() ? walk(join(HOOKS, entry.name)) : [join(HOOKS, entry.name)]);
+      for (const file of [...files, ...walk(join(HOOKS, "..", "scripts")), ...walk(join(HOOKS, "..", "skills"))]) {
+        const source = readFileSync(file, "utf8");
+        const code = file === HELPER ? source.replace(/^#![^\n]*\n\/\*[\s\S]*?\*\//, "") : source;
+        assert(!code.replace(read, "").includes(marker), "unexpected opt-in marker reference in " + file);
+      }
+    },
+  },
+  ...bandFixtures,
+  ...lookupFixtures,
+  {
     id: "EGM B3b: 5-real-charge-starting-kinds",
-    desc: "real costs.json independently classifies all More rows, including 584 priced, 25 free and 7 request-priced; Search has 13 free calls",
+    desc: "real costs.json independently classifies all More rows, including 760 priced, 23 free and 10 request-priced; Prism and Web scraping have 14 free calls",
     fn() {
       const costs = JSON.parse(readFileSync(COSTS, "utf8"));
       const r = libJson(`const c = JSON.parse(readFileSync(process.env.COSTS_FILE, "utf8"));` +
-        `out({ rows: lib.moreOf(c, Object.keys(c._platforms)), shortlist: lib.ENDPOINTS.map(e => e.call), search: lib.moreOf(c, lib.GROUP_PLATFORMS.Search) });`, { COSTS_FILE: COSTS });
+        `out({ rows: lib.moreOf(c, Object.keys(c._platforms)), shortlist: lib.ENDPOINTS.map(e => e.call), search: lib.moreOf(c, [...lib.GROUP_PLATFORMS.Prism, ...lib.GROUP_PLATFORMS["Web scraping"]]) });`, { COSTS_FILE: COSTS });
       const expected = Object.keys(costs).filter(call => !call.startsWith("_") && !r.shortlist.includes(call));
       assert(isDeepStrictEqual(r.rows.map(row => row.call), expected), "all real non-shortlist calls remain in file order");
       const counts = ["priced", "free", "unpriced"].map(kind => r.rows.filter(row => row.kind === kind).length);
-      assert(isDeepStrictEqual(counts, [584, 25, 7]), `kinds 584/25/7, read ${counts.join("/")}`);
-      assert(r.search.filter(row => row.kind === "free").length === 13, "Search has 13 free calls");
+      assert(isDeepStrictEqual(counts, [760, 23, 10]), `kinds 760/23/10, read ${counts.join("/")}`);
+      assert(r.search.filter(row => row.kind === "free").length === 14, "Prism and Web scraping have 14 free calls");
       for (const row of r.rows) {
         const range = costs[row.call].range;
         const kind = row.call === "PATCH web/monitors/{monitor_id}" || range === null ? "unpriced" : range[0] === 0 && range[1] === 0 ? "free" : "priced";
@@ -185,18 +290,21 @@ export default [
   },
   {
     id: "M6 C1: 5-runtime-more-inventory",
-    desc: "real costs through libJson: groups plus 56 other platforms partition all 616 non-shortlist calls, with pinned kinds, metering, transcript flags and unique verb-bearing keys",
+    desc: "real costs through libJson: groups plus 78 other platforms partition all 793 non-shortlist calls, with pinned kinds, metering, transcript flags and unique verb-bearing keys",
     fn() {
-      const groups = { Instagram: ["instagram"], TikTok: ["tiktok", "tiktokshop"], YouTube: ["youtube"], LinkedIn: ["linkedin"], "Facebook ads": ["facebook"], Reddit: ["reddit"], Search: ["prism", "search", "tavily", "perplexity", "web"] };
+      const groups = { Instagram: ["instagram"], TikTok: ["tiktok", "tiktokshop"], YouTube: ["youtube"], LinkedIn: ["linkedin"], "Facebook ads": ["facebook"], Reddit: ["reddit"], Search: ["google", "bing", "duckduckgo", "tavily", "perplexity", "search"], Prism: ["prism"], "Web scraping": ["web"], Mentions: ["content_analysis"], Tools: ["utility"] };
       const r = libJson(`const c = JSON.parse(readFileSync(process.env.COSTS_FILE, "utf8")); const groups = JSON.parse(process.env.GROUPS);` +
-        `const others = lib.otherPlatforms?.(c); out({ groups: lib.GROUP_PLATFORMS, others, shortlist: lib.ENDPOINTS.map(e => e.call),` +
+        `const others = lib.otherPlatforms?.(c); const moreGroups = lib.platformGroups(c), siteGroups = lib.platformGroups(c, true); out({ groups: lib.GROUP_PLATFORMS, others, shortlist: lib.ENDPOINTS.map(e => e.call),` +
         `sets: [...Object.values(groups), ...(others ?? []).map(p => [p])].map(ps => ({ ps, rows: lib.moreOf?.(c, ps) ?? null })),` +
-        `platformOptions: lib.platformOptions?.(c) });`, { COSTS_FILE: COSTS, GROUPS: JSON.stringify(groups) });
-      assert(JSON.stringify(r.groups) === JSON.stringify(groups), "M6 C1: GROUP_PLATFORMS is the exact seven-group map");
+        `moreGroups, siteGroups,` +
+        `groupOptions: [lib.groupOptions(moreGroups), lib.groupOptions(siteGroups)],` +
+        `platformOptions: Object.entries(moreGroups).map(([group, ids]) => [group, lib.platformOptions(c, ids)]),` +
+        `siteOptions: Object.entries(siteGroups).map(([group, ids]) => [group, lib.siteOptions(ids)]) });`, { COSTS_FILE: COSTS, GROUPS: JSON.stringify(groups) });
+      assert(JSON.stringify(r.groups) === JSON.stringify(groups), "M6 C1: GROUP_PLATFORMS is the exact eleven-group map");
       const costs = JSON.parse(readFileSync(COSTS, "utf8"));
       const routes = Object.keys(costs).filter(c => !c.startsWith("_"));
       const others = Object.keys(costs._platforms).filter(p => !Object.values(groups).flat().includes(p));
-      assert(routes.length === 645 && r.others?.length === 56 && new Set(r.others).size === 56 && others.every(p => r.others.includes(p)), "645 routes and exactly the other 56 platforms");
+      assert(routes.length === 837 && r.others?.length === 78 && new Set(r.others).size === 78 && others.every(p => r.others.includes(p)), "837 routes and exactly the other 78 platforms");
       const rows = r.sets.flatMap(s => s.rows ?? []);
       for (const { ps, rows: got } of r.sets) {
         const want = routes.filter(c => ps.includes(c.split(" ")[1].split("/")[0]) && !r.shortlist.includes(c));
@@ -210,26 +318,35 @@ export default [
         }
       }
       const remaining = routes.filter(c => !r.shortlist.includes(c));
-      assert(rows.length === 616 && new Set(rows.map(r => r.call)).size === 616 && remaining.every(c => rows.some(r => r.call === c)), "all and only the 616, each once");
-      assert(["priced", "free", "unpriced"].map(k => rows.filter(r => r.kind === k).length).join("/") === "584/25/7", "kinds 584/25/7");
-      assert(rows.filter(r => r.metered).length === 115 && rows.filter(r => r.transcript).length === 11, "115 metered and 11 transcript rows");
-      assert(new Set(rows.map(r => r.key)).size === 616, "unique More keys");
+      assert(rows.length === 793 && new Set(rows.map(r => r.call)).size === 793 && remaining.every(c => rows.some(r => r.call === c)), "all and only the 793, each once");
+      assert(["priced", "free", "unpriced"].map(k => rows.filter(r => r.kind === k).length).join("/") === "760/23/10", "kinds 760/23/10");
+      assert(rows.filter(r => r.metered).length === 196 && rows.filter(r => r.transcript).length === 11, "196 metered and 11 transcript rows");
+      assert(new Set(rows.map(r => r.key)).size === 793, "unique More keys");
       const shortKeys = r.shortlist.map(c => c.split(" ")[1].replace(/\//g, "-"));
       assert(rows.every(row => !shortKeys.includes(row.key)), "no shortlist key reused");
       const names = libJson(`out(Object.fromEntries(Object.keys(JSON.parse(readFileSync(process.env.COSTS_FILE, "utf8"))._platforms).map(p => [p, lib.siteName?.(p)])));`, { COSTS_FILE: COSTS });
       const sorted = [...others].sort((a, b) => names[a].localeCompare(names[b]));
       assert(JSON.stringify(r.others) === JSON.stringify(sorted), "other platforms sorted by display name");
-      const options = [{ value: "", label: "Choose a platform…" }, ...sorted.map(p => ({ value: p, label: `${names[p]} · ${rows.filter(r => r.platform === p).length}` }))];
-      assert(JSON.stringify(r.platformOptions) === JSON.stringify(options), "platform options display their live counts");
+      const members = Object.values(r.moreGroups).flat();
+      assert(isDeepStrictEqual(members.sort(), [...others].sort()), "each non-featured platform appears exactly once");
+      assert(isDeepStrictEqual(r.siteGroups, { Featured: [...Object.values(groups).flat()].sort((a, b) => names[a].localeCompare(names[b])), ...r.moreGroups }), "Settings adds the featured platforms");
+      for (const [group, options] of r.platformOptions) {
+        const ids = [...r.moreGroups[group]].sort((a, b) => names[a].localeCompare(names[b]));
+        assert(ids.length > 0, `${group}: non-empty group`);
+        assert(isDeepStrictEqual(options, [{ value: "", label: "Choose a platform…" }, ...ids.map(p => ({ value: p, label: `${names[p]} · ${rows.filter(r => r.platform === p).length}` }))]), `${group}: alphabetical options with live counts`);
+      }
+      for (const options of [...r.groupOptions, ...r.platformOptions.map(([, opts]) => opts), ...r.siteOptions.map(([, opts]) => opts)]) {
+        assert(options.length > 0 && options.length <= 64, `valid Select size: ${options.length}`);
+      }
     },
   },
   {
     id: "M6 G1: 5-real-glossary-coverage",
-    desc: "SITES covers exactly the real 68 platform ids; one short sentence, digits only inside its own name, without superlatives or coach",
+    desc: "SITES covers exactly the real 95 platform ids; one short sentence, digits only inside its own name, without superlatives or coach",
     fn() {
       const sites = libJson("out(lib.SITES ?? null);");
       const costs = JSON.parse(readFileSync(COSTS, "utf8"));
-      assert(JSON.stringify(Object.keys(sites ?? {}).sort()) === JSON.stringify(Object.keys(costs._platforms).sort()), "M6 G1: SITES exactly covers the real _platforms ids");
+      assert(Object.keys(sites ?? {}).length === 95 && JSON.stringify(Object.keys(sites ?? {}).sort()) === JSON.stringify(Object.keys(costs._platforms).sort()), "M6 G1: SITES exactly covers the real _platforms ids");
       for (const [id, { name, line }] of Object.entries(sites)) {
         assert(typeof name === "string" && name.trim().length > 0, `${id}: non-empty name`);
         assert(typeof line === "string" && line.length <= 160 && /^[^.?!]+[.]$/.test(line), `${id}: one sentence, at most 160 chars`);
@@ -259,7 +376,8 @@ export default [
               const [verb, template] = c.call.split(' ');
               const path = template.replace(/\\{[^}]+\\}/g, 'plain-id');
               const url = V1 + path + (c.param ? '?' + c.param + '=' + encodeURIComponent(c.value) : '');
-              const body = ['POST', 'PATCH', 'DELETE'].includes(verb) ? ' -X ' + verb + " -d '{}'" : '';
+              const payload = c.call === 'POST prism/profiles' ? { items: [{ platform: 'linkedin', url: 'https://www.linkedin.com/in/x' }] } : {};
+              const body = ['POST', 'PATCH', 'DELETE'].includes(verb) ? ' -X ' + verb + " -d '" + JSON.stringify(payload) + "'" : '';
               const cmd = 'curl -sS' + body + ' -H "x-api-key: $SOCIALCRAWL_API_KEY" "' + url + '"';
               const r = s.run(cmd, { fetch: [{ body: { data: { balance: 1000000000 } } }] });
               out.push({ ...c, exit: r.exit, raw: r.raw, decision: r.decision, spent: s.state()?.spent, worst: s.callLines().at(-1)?.worst });
@@ -291,25 +409,26 @@ export default [
       }
       for (const r of results) {
         const m = /^(\d+)(?:–(\d+))? cr(?: · varies)?$/.exec(prices[r.call] ?? "");
-        const top = m ? Number(m[2] ?? m[1]) : NaN;
+        const top = prices[r.call] === "free" ? 0 : m ? Number(m[2] ?? m[1]) : NaN;
         const counted = r.worst ?? r.spent;
+        if (r.call === "POST prism/profiles" && counted !== 5) errors.push(`POST prism/profiles: expected 5, counted=${counted}`);
         if (r.error || r.exit !== 0 || r.raw !== "" || r.decision !== null || !Number.isFinite(counted) || !(counted <= top)) errors.push(`${r.call}${r.param ? ` ${r.param}=${r.value}` : ""}: counted=${counted}, displayed=${prices[r.call]}, decision=${r.decision}, error=${r.error ?? r.raw}`);
       }
-      assert(results.length === cases.length && numeric.length === 639 && routes.length - numeric.length === 6, "all 639 numeric routes and each conditional tested; six unpriced skipped");
+      assert(results.length === cases.length && numeric.length === 826 && routes.length - numeric.length === 11, "all 826 numeric routes and each conditional tested; eleven unpriced skipped");
       assert(errors.length === 0, `M6 P: shown ceiling must cover guard's count (${errors.length} failures; first 12):\n${errors.slice(0, 12).join("\n")}`);
       assert(elapsed < 170000, `M6 P: guard sweep under ~170 s, read ${elapsed} ms`);
     },
   },
   {
     id: "M6 FX: 5-shared-toggle-six-buttons",
-    desc: "5a-iii-A5 addition: six Button calls remain six; the sixth is a top-level toggle with a string label, shared by help, sites and More options",
+    desc: "5a-iii-A5 addition (M1: six became eight with the band's Limit and Details): eight Button calls, no more; one is a top-level toggle with a string label, shared by help, sites and More options",
     fn() {
       const reg = readFileSync(REG, "utf8");
-      assert((reg.match(/\bButton\(/g) ?? []).length === 6, "six Button calls stay six");
+      assert((reg.match(/\bButton\(/g) ?? []).length === 8, "eight Button calls stay eight");
       assert(/function toggle\(\$: [^,]+, e: [^,]+, key: string, label: string, onPress:/.test(reg), "M6 FX: top-level toggle($, e, key, label, onPress) declares a string label");
       const at = reg.indexOf("function toggle(");
       const body = reg.slice(at, reg.indexOf("\n}", at) + 2);
-      assert(/Button\(\{ key, label, onPress \}\)/.test(body), "toggle owns Button({ key, label, onPress }): shorthand label is its plain string parameter");
+      assert(body.includes("face => Button({ key, label, onPress, ...face })"), "toggle owns Button({ key, label, onPress, ...face }): shorthand label is its plain string parameter");
       for (const key of ["help-toggle", "sites-toggle"]) assert(new RegExp("toggle\\(\\$, e, ['\"]" + key).test(reg), `${key} uses toggle`);
       assert(/toggle\(\$, e, [`'"]more-/.test(reg), "More options uses the same toggle");
     },
@@ -323,7 +442,7 @@ export default [
       assert(!reg.includes("https://") && !reg.includes("social" + "crawl.dev"), "register holds no literal https:// or API host");
       const src = readFileSync(LIB, "utf8");
       assert((src.match(/export (?:function|const) moreText\b/g) ?? []).length === 1, "one More prompt builder");
-      assert((src.match(/My pick from the Endpoints tab, priced \$\{row.price\}/g) ?? []).length === 1 && !/My pick from the Endpoints tab/.test(reg), "only moreText owns the More prompt frame");
+      assert((src.match(/My pick from the Lookups tab, priced \$\{row.price\}/g) ?? []).length === 1 && !/My pick from the Lookups tab/.test(reg), "only moreText owns the More prompt frame");
       const contexts = reg.split("moreText(").slice(1).map(s => s.slice(0, s.indexOf("\n}")));
       assert(contexts.every(s => !/requestOf\(|endpointText\(|https:\/\//.test(s)), "More launch path builds no URL");
     },
@@ -482,15 +601,14 @@ export default [
   },
   {
     id: "5a-i-S1-mod-source",
-    desc: "A2/A5/B6 (5c rewrite): the hooks module (register.tsx, lib.ts) never fetches and checks only key-file existence: no http.fetch, SOCIALCRAWL_API_KEY or x-api-key; its one model.complete is register.tsx's refresh, on haiku; and no Joe-only bit in any mod file (workspace.yml only inside the brand resolver)",
+    desc: "A2/A5/B6: the hooks module never fetches or names the key file; its one model.complete is register.tsx's refresh, on haiku; workspace.yml only inside the brand resolver",
     fn() {
       for (const f of MOD) {
         const src = readFileSync(f, "utf8");
-        for (const bad of [/\.http\.fetch\b/, /SOCIALCRAWL_API_KEY/, /x-api-key/i]) assert(!bad.test(src), `${f} holds ${bad}`);
+        for (const bad of [/\.http\.fetch\b/, /api_key/i, /x-api-key/i]) assert(!bad.test(src), `${f} holds ${bad}`);
       }
-      const keyCheck = "$.fs.exists(`${home}/.config/socialcrawl/api_key`).catch(() => false)";
-      const keyReg = readFileSync(REG, "utf8");
-      assert(keyReg.includes(keyCheck) && !/api_key/i.test(keyReg.replace(keyCheck, "")) && !/api_key/i.test(readFileSync(LIB, "utf8")), "api_key appears only in its guarded existence check");
+      const wake = readFileSync(join(HOOKS, "research-suggest.mjs"), "utf8").match(/^const WAKE_RE = (\/.+\/[a-z]*);$/m)?.[1];
+      assert(wake && readFileSync(LIB, "utf8").match(/^export const WAKE_RE = (\/.+\/[a-z]*)$/m)?.[1] === wake, "the two wake expressions have identical source and flags");
       // 5c: exactly one model call in the module, inside register.tsx's refresh, with model 'haiku'.
       const reg = readFileSync(REG, "utf8");
       const inFn = (name, at) => { const s = reg.indexOf(`\nasync function ${name}(`); const e = reg.indexOf("\n}\n", s); return s > 0 && at > s && at < e; };
@@ -501,7 +619,7 @@ export default [
         const src = readFileSync(f, "utf8");
         for (const bad of [/r16-keyvault/i, /tasks\/findings\.md/i, /\bsealed\b/i, /C:[\\/]Users/i]) assert(!bad.test(src), `${f} holds ${bad}`);
       }
-      // 5c: workspace.yml is workspace-superengine's shared config, not Joe-only; it is named only inside the brand resolver.
+      // 5c: workspace.yml is workspace-superengine's shared config, not owner-only; it is named only inside the brand resolver.
       const ws = [...MOD, HELPER].flatMap((f) => [...readFileSync(f, "utf8").matchAll(/workspace\.yml/gi)].map((m) => [f, m.index]));
       assert(ws.length >= 1 && ws.every(([f, at]) => f === REG && inFn("brandFile", at)), `workspace.yml only inside register.tsx's brandFile, read ${JSON.stringify(ws)}`);
     },
@@ -712,7 +830,7 @@ export default [
   },
   {
     id: "5a-ii-S2-budget-write-source",
-    desc: "A13/B1/B12 (M5): the Settings tab's Save sends both keys in one budget-write call inside its onPress; the pane is the only shipped writer (G1): no mod file calls $.fs.write, $.state or $.http or registers a tool; its one $.model is the refresh's model.complete (S1), its only command socialcrawl-budget, its one $.prompt.submit inside the launcher onPress; store holds only appearance, help entries live only in L, and routes is asked only on Settings activation, never from a draw",
+    desc: "A13/B1/B12: Settings Save calls budget-write inside onPress; budget and band are the commands, the launcher owns the single submit, store holds appearance and band mode, and routes is asked only on Settings activation",
     fn() {
       const reg = readFileSync(REG, "utf8");
       const askAt = reg.indexOf("function askRoutes($: Api)");
@@ -743,25 +861,27 @@ export default [
       const calls = reg.match(/["'`]budget-write["'`]/g) || [];
       assert(calls.length === 1, `register.tsx has one budget-write call, read ${calls.length}`);
       const commands = [...reg.matchAll(/on\('command\.run', \{ command: '([^']+)' \}/g)].map((m) => m[1]);
-      assert(JSON.stringify(commands) === '["socialcrawl-budget"]' && (reg.match(/on\('command\.run'/g) || []).length === 1,
-        `the only command hook is socialcrawl-budget, read ${commands}`);
+      assert(JSON.stringify(commands) === '["socialcrawl-budget","socialcrawl-band"]' && (reg.match(/on\('command\.run'/g) || []).length === 2,
+        `only budget and band command hooks, read ${commands}`);
       // 5b A13: one submit, inside the onPress of the launcher's one Button call (never a start, timer or render path).
       // 5c: the only other prompt.submit is the hook that records the person's prompts and passes each on unchanged.
       const HOOK = "on('prompt.submit', async ($, e, next) => {";
       assert(reg.split(HOOK).length === 2 && (reg.match(/prompt\.submit/g) || []).length === 2, `register.tsx names prompt.submit twice: the launcher's call and the one recording hook`);
       const submits = [...reg.matchAll(/\$\.prompt\.submit\b/g)].map((m) => m.index);
       const launcherAt = reg.indexOf("function launcher(");
-      const btn = reg.indexOf("const button = Button({", launcherAt);
+      const btn = reg.indexOf("face => Button({ key, label: action, ...face,", launcherAt);
       const press = reg.indexOf("onPress: async () => {", btn);
-      const btnEnd = reg.indexOf("\n  } })", btn);
+      const btnEnd = reg.indexOf("\n  } }))", btn);
       assert(submits.length === 1 && launcherAt > 0 && btn > launcherAt && press > btn && submits[0] > press && btnEnd > submits[0] && reg.slice(btn, btnEnd).split("Button(").length === 2,
         `register.tsx's one prompt.submit sits inside the launcher Button's onPress (submits ${submits}, launcher ${launcherAt}, Button ${btn}, onPress ${press}, end ${btnEnd})`);
       const paneAt = reg.indexOf("on('ui.render', { component: 'Pane', requestId: 'sc-pane' }");
       const paneEnd = reg.indexOf("\n  on(", paneAt + 1);
-      const save = reg.indexOf("Button({ key: 'save'", paneAt);
+      const draw = reg.indexOf("const drawSave = (field: SaveField) => {", paneAt);
+      const save = reg.indexOf("Button({ key, label: 'Save  →', variant: 'primary', ...face, onPress: async () => {", draw);
+      const saveEnd = reg.indexOf("\n          } }), true)", save);
       const at = reg.search(/["'`]budget-write["'`]/);
       const nextButton = reg.indexOf("Button(", save + 1);
-      assert(paneAt > 0 && save > paneAt && at > save && at < paneEnd && (nextButton < 0 || at < nextButton) && reg.slice(save, at).includes("onPress:"),
+      assert(paneAt > 0 && draw > paneAt && save > draw && at > save && at < saveEnd && saveEnd < paneEnd && (nextButton < 0 || at < nextButton) && reg.slice(save, at).includes("onPress:"),
         `the budget-write call sits inside the Save Button's onPress, in the Settings tab (pane ${paneAt}, save ${save}, call ${at}, end ${paneEnd})`);
       const lib = readFileSync(LIB, "utf8");
       const stores = MOD.flatMap(f => [...readFileSync(f, "utf8").matchAll(/\.store\b/g)].map(m => [f, m.index]));
@@ -769,7 +889,9 @@ export default [
       const styleEnd = reg.indexOf("\n}", styleAt);
       const getAt = reg.indexOf('.store.get(APPEARANCE_KEY)');
       const styleBody = reg.slice(styleAt, styleEnd);
-      assert(stores.length === 2 && stores.every(([f]) => f === REG) && reg.split('.store.get(APPEARANCE_KEY)').length === 2 && reg.split('.store.set(APPEARANCE_KEY,').length === 2 &&
+      assert(stores.length === 4 && stores.every(([f]) => f === REG) &&
+        reg.split('.store.get(BAND_MODE_KEY)').length === 2 && reg.split('.store.set(BAND_MODE_KEY,').length === 2 &&
+        reg.split('.store.get(APPEARANCE_KEY)').length === 2 && reg.split('.store.set(APPEARANCE_KEY,').length === 2 &&
         styleAt >= 0 && getAt > styleAt && getAt < styleEnd &&
         /return\s+styleOf\(\s*look\.style\s*\?\?\s*\(\s*await\s+\$\.store\.get\(APPEARANCE_KEY\)\s*\)\s*\)/.test(styleBody) &&
         lib.includes("export const APPEARANCE_KEY = 'appearance'"), "Mfix FX/P2: exactly one appearance get inside styleNow's styleOf expression (fresh choice first), and one appearance set, in R only");
@@ -797,7 +919,7 @@ export default [
   },
   {
     id: "5a-iii-A5-look-source",
-    desc: "A5/B3/B7/B8 (M6: six Button calls, shared toggle's string label, Summarize through launcher()): the Lantern look keeps the mod kit's rules in source: no hex colour in a color, borderColor or backgroundColor prop, none anywhere in register.tsx, and in lib.ts only inside its Lantern Svg section (whose only exports are Drawing, bandDial, chip, detailCards, esc, eyebrow, rowCard and sessionCard); no hover, Image, opacity or zIndex in either file; every Button a plain-text label (a label, no children, no Text, no JSX Button)",
+    desc: "A5/B3/B7/B8: eight reviewed Button calls with plain-text labels, exact band keys, and an explicit Lantern export list; no hex outside the palette section, hover, Image, opacity or zIndex",
     fn() {
       // 5b: no new module file (the source fixtures cover the hooks module whole; B10).
       assert(JSON.stringify(MOD.map((f) => f.slice(join(HOOKS, "mod").length + 1))) === '["lib.ts","register.tsx"]',
@@ -815,7 +937,7 @@ export default [
       const inside = at < 0 ? [] : lib.slice(at).match(HEX) || [];
       assert(at > 0 && outside.length === 0 && inside.length > 0, `lib.ts: hex only in the Lantern Svg section (section at ${at}, outside ${outside}, inside ${inside.length})`);
       const exported = [...lib.slice(at).matchAll(/^export (?:const|function|type) (\w+)/gm)].map((m) => m[1]).sort();
-      assert(JSON.stringify(exported) === '["Drawing","bandDial","chip","detailCards","esc","eyebrow","rowCard","sessionCard"]', `the Lantern section exports only Drawing, bandDial, chip, detailCards, esc, eyebrow, rowCard and sessionCard (never the palette), read ${exported}`);
+      assert(JSON.stringify(exported) === '["Drawing","PILL_COLOURS","bandDial","chip","controlFace","controlWidth","detailCards","detailStrip","esc","eyebrow","flatTab","pill","rowCard","sessionCard","steadySvg","summaryCard"]', `unexpected Lantern exports: ${exported}`);
       assert(!/<Button\b/.test(reg), "register.tsx draws no JSX Button: each is a Button({...}) call, read below");
       const calls = [];
       for (let i = reg.indexOf("Button("); i >= 0; i = reg.indexOf("Button(", i + 1)) {
@@ -823,16 +945,27 @@ export default [
         for (; j < reg.length; j++) { if (reg[j] === "(") depth++; else if (reg[j] === ")" && --depth === 0) break; }
         calls.push(reg.slice(i, j + 1));
       }
-      assert(calls.length === 6, `the six Button calls (the band's Open, a tab, the one pick, Save, the shared help/sites/More toggle, a launcher) are read, read ${calls.length}`);
+      assert(calls.length === 8, `eight reviewed Button calls, read ${calls.length}`);
+      const band = reg.slice(reg.indexOf("on('ui.render', { component: 'AbovePrompt' }"), reg.indexOf("on('command.run'"));
+      const keys = [...band.matchAll(/Button\(\{ key: '([^']+)'/g)].map(m => m[1]);
+      assert(JSON.stringify(keys) === '["sc-limit","sc-open","sc-details"]', `the three band buttons in order, read ${keys}`);
       assert(calls.filter((c) => c.startsWith("Button({ key: 'sc-open', label: 'Open SocialCrawl', hotkey: 'd',")).length === 1, "the band's Open Button, hotkey d");
       for (const key of ["sc-suggested-open", "sc-roundup-open", "sc-endpoints-open", "sc-budget-open"]) assert(!reg.includes(key), `no old opener ${key}`);
       assert(reg.split("launcher($, Button, pane, 'sc-roundup-summarize', 'Summarize', 'Summarize  →', () => text, e)").length === 2, "Summarize is drawn by launcher(), once");
       // The launcher's label is its string parameter, or "Queued · <name>" while its press is in flight (5b).
-      const LAUNCHER_LABEL = "label: tabs.queued === key ? (row || card ? 'Queued' : `Queued · ${name}`) : card ? 'Run  →' : row ? 'Run' : label,";
-      const TOGGLE_LABEL = "Button({ key, label, onPress })";
+      const LAUNCHER_LABEL = "Button({ key, label: action, ...face,";
+      assert(reg.includes("const action = tabs.queued === key ? (row || card ? 'Queued' : `Queued · ${name}`) : row ? 'Run' : card && !capped ? 'Run  →' : label"), "the action label stays plain text");
+      assert(reg.includes("return build({ plain: true, children: [steadySvg(Box, Svg, { key: `${key}-pill`, ...controlFace(label, width, selected) })] })"), "control children are a single stable drawing");
+      const TOGGLE_LABEL = "Button({ key, label, onPress, ...face })";
+      const PILL_BUTTON = "Button({ key, label, onPress, ...(drawn\n          ? { plain: true, children: [steadySvg(Box, Svg, { key: `${key}-pill`, ...(tone === 'coral' ? flatTab(label, selected, widthPx, fontPx) : pill(label, tone, selected, widthPx, fontPx)) })] }\n          : { variant: selected ? 'primary' : 'secondary' }) })";
+      assert(calls.filter(c => c === PILL_BUTTON).length === 1, "one reviewed drawn pill Button");
+      assert(calls.filter(c => c.startsWith("Button({ key, label: 'Save  →', variant: 'primary', ...face, onPress:")).length === 1 &&
+        ["session", "transcripts"].every(field => reg.split("drawSave('" + field + "')").length === 2), "one labelled Save Button shared by both sections");
       for (const c of calls) {
+        if (c === PILL_BUTTON) continue;
         const label = c.match(/\blabel\b(\s*:\s*(.))?/);
-        assert(label && (!label[1] || label[2] === "'" || label[2] === '"' || c.includes(LAUNCHER_LABEL) || c.includes(TOGGLE_LABEL)) && !/\bchildren\b/.test(c) && !/\bText\(/.test(c),
+        const detailsLabel = c.startsWith("Button({ key: 'sc-details', label: DETAILS_LABEL[details ? 'open' : 'closed'],");
+        assert(label && (!label[1] || label[2] === "'" || label[2] === '"' || detailsLabel || c.includes(LAUNCHER_LABEL) || c.includes(TOGGLE_LABEL)) && !/\bchildren\b/.test(c) && !/\bText\(/.test(c),
           `a Button takes a plain-text label only (a label, no children, no Text), read ${c.slice(0, 120)}`);
       }
       assert(/const pick = \(key: string, label: string,/.test(reg), "the preset Buttons' label is pick's string parameter");
@@ -841,18 +974,21 @@ export default [
   },
   {
     id: "5b-A2-endpoint-prices",
-    desc: "A2/B1: lib.ts's rangeIn + rowPrice over the real hooks/costs.json for all 29 calls: each entry there with a numeric range, the label's high end range[1] (G's worst, G:763-764), never `credits`; pins prism/lookup 1–5, reddit/omni-search 5–9, search/news 2–62, tiktok/ads/top 10–100, prism/post-stats 1–500, instagram/profile 1 cr",
+    desc: "A2/B1: lib.ts's rangeIn + rowPrice over the real hooks/costs.json for all 44 calls: exactly two capped Prism rows, every other entry with a numeric range, the label's high end range[1] (G's worst, G:763-764), never `credits`; pins prism/lookup 1–5, reddit/omni-search 5–9, search/news 2–62, tiktok/ads/top 10–400, prism/post-stats 1–500, instagram/profile 1–2 cr",
     fn() {
       const rows = libJson(`const costs = JSON.parse(readFileSync(process.env.COSTS_FILE, "utf8"));` +
-        `out(lib.ENDPOINTS.map((e) => { const r = lib.rangeIn(costs, e.call); return [e.call, r, lib.rowPrice(costs, e.call)]; }));`, { COSTS_FILE: COSTS });
+        `out(lib.ENDPOINTS.map((e) => { const r = lib.rangeIn(costs, e.call); const cap = lib.capOf(e.call, 500, 100); return [e.call, r, cap?.label ?? lib.rowPrice(costs, e.call), cap !== undefined]; }));`, { COSTS_FILE: COSTS });
       const costs = JSON.parse(readFileSync(COSTS, "utf8"));
-      assert(rows.length === 29, `29 calls, read ${rows.length}`);
+      assert(rows.length === 44, `44 calls, read ${rows.length}`);
+      const capped = ["GET prism/creators", "GET prism/discover"];
+      assert(isDeepStrictEqual(rows.filter(row => row[3]).map(([call]) => call), capped), "only the two Prism calls use a cap");
       for (const [call, r, label] of rows) {
         const want = costs[call] && costs[call].range;
+        if (capped.includes(call)) { assert(want === null && r === null && label === "up to 400 cr", call + ": capped without a catalogue range"); continue; }
         assert(Array.isArray(want) && want.length === 2 && want.every(Number.isFinite) && JSON.stringify(r) === JSON.stringify(want), `${call}: the range is costs.json's, read ${JSON.stringify(r)} (costs.json ${JSON.stringify(want)})`);
-        assert(label === (want[0] === want[1] ? `${want[1]} cr` : `${want[0]}–${want[1]} cr`) + (want[0] !== want[1] ? " · varies" : ""), `${call}: the label comes from range, high end range[1], read ${label}`);
+        assert(label === (want[1] === 0 ? "free" : want[0] === want[1] ? `${want[1]} cr` : `${want[0]}–${want[1]} cr`) + (want[0] !== want[1] ? " · varies" : ""), `${call}: the label comes from range, high end range[1], read ${label}`);
       }
-      const pins = { "GET prism/lookup": "1–5 cr · varies", "GET reddit/omni-search": "5–9 cr · varies", "GET search/news": "2–62 cr · varies", "GET tiktok/ads/top": "10–100 cr · varies", "POST prism/post-stats": "1–500 cr · varies", "GET instagram/profile": "1 cr" };
+      const pins = { "GET prism/lookup": "1–5 cr · varies", "GET reddit/omni-search": "5–9 cr · varies", "GET search/news": "2–62 cr · varies", "GET tiktok/ads/top": "10–400 cr · varies", "POST prism/post-stats": "1–500 cr · varies", "GET instagram/profile": "1–2 cr · varies" };
       for (const [call, want] of Object.entries(pins)) {
         const got = (rows.find((x) => x[0] === call) || [])[2];
         assert(got === want, `pin ${call}: ${want}, read ${got}`);
@@ -861,42 +997,118 @@ export default [
   },
   {
     id: "5b-A4-guard-prices-the-click",
-    desc: "A4/B2/B3/B11: for the targets `mom's café #1 @x/y?z&w`, `@nike`, `nike` and a YouTube URL on every call with a target (and once on each target-less call), the URL (and post-stats' body) taken out of the submitted text, sent as one plain curl with the skill's header through the real credit-guard.mjs in a scratch session: a silent pass counted at that call's range[1]; post-stats refuses the three that aren't URLs; no text names the guard's own words",
-    fn() {
+    desc: "A4/B2/B3/B11: for the targets `mom's café #1 @x/y?z&w`, `@nike`, `nike` and a YouTube URL on every call with a target (and once on each target-less call), the URL (and post-stats' body) taken out of the submitted text, sent as one plain curl with the skill's header through the real credit-guard.mjs in a scratch session: a silent pass counted at that call's range[1] or its Prism cap; post-stats refuses the three that aren't URLs; no text names the guard's own words",
+    async fn() {
       const TARGETS = ["mom's café #1 @x/y?z&w", "@nike", "nike", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"];
       const cases = libJson(`const costs = JSON.parse(readFileSync(process.env.COSTS_FILE, "utf8")); const res = [];` +
         `for (const e of lib.ENDPOINTS) for (const t of e.kind === "none" ? [""] : JSON.parse(process.env.TARGETS)) {` +
         ` const q = lib.requestOf(e, t); const price = lib.rowPrice(costs, e.call);` +
-        ` res.push({ call: e.call, kind: e.kind, target: t, note: "note" in q ? q.note : null, text: "note" in q ? null : lib.endpointText(e, price, q) }); }` +
+        ` res.push({ call: e.call, kind: e.kind, target: t, note: "note" in q ? q.note : null, text: price === null || "note" in q ? null : "ask" in q ? lib.moreText({ ...e, key: lib.slugOf(e.call), price }, t) : lib.endpointText(e, price, q) }); }` +
         `out(res);`, { COSTS_FILE: COSTS, TARGETS: JSON.stringify(TARGETS) });
       const costs = JSON.parse(readFileSync(COSTS, "utf8"));
       const HEADER = '-H "x-api-key: $SOCIALCRAWL_API_KEY"';   // the socialcrawl skill's API Key table, env form
       let ran = 0;
       for (const c of cases) {
         const label = `${c.call} target ${JSON.stringify(c.target)}`;
+        if (c.kind === "ask") { assert(c.text.includes("make exactly one SocialCrawl call to " + c.call + ".") && !c.text.includes(V1), label + ": ask for missing parameters"); continue; }
         if (c.kind === "urls" && c.target !== TARGETS[3]) {
           assert(c.note === "Post stats can't take that URL from here. Ask Claude in the chat." && c.text === null, `${label}: refused with the note, read ${JSON.stringify(c)}`);
           continue;
         }
-        assert(c.note === null && typeof c.text === "string", `${label}: a text, read ${JSON.stringify(c)}`);
-        for (const w of FORBIDDEN) assert(!c.text.includes(w), `${label}: the text names ${w}`);
-        const m = /, (GET|POST) (https:\/\/\S+?)( with body (\{\S*\}))?\. Use one plain curl in the Bash tool /.exec(c.text);
-        assert(m && m[1] === c.call.split(" ")[0] && (m[1] === "POST") === Boolean(m[4]), `${label}: the text names the call's verb, its URL and (POST) its body, read ${c.text}`);
-        const cmd = m[1] === "POST"
-          ? `curl -sS -X POST ${HEADER} -H "content-type: application/json" -d '${m[4]}' "${m[2]}" -o /tmp/sc-a4.json`
-          : `curl -sS ${HEADER} "${m[2]}" -o /tmp/sc-a4.json`;
         const s = session();
-        s.budget({ sessionBudget: 1000 });   // above post-stats' 500, so every call is within the limit
-        const r = s.run(cmd);
-        const worst = costs[c.call].range[1];
-        const st = s.state();
-        s.cleanup();
-        assert(r.decision === null && r.raw === "" && st && st.spent === worst, `${label}: a silent pass counted at ${worst}, read ${r.decision} spent ${st && st.spent} ${r.message.slice(0, 240)}`, r);
-        ran++;
+        const capped = ["GET prism/creators", "GET prism/discover"].includes(c.call);
+        const limit = capped ? 400 : 1000;
+        try {
+          s.seed({ spent: 0 });
+          s.budget({ sessionBudget: limit });
+          const text = capped ? (await pressPrism(s, c.call.slice("GET prism/".length), c.target)).prompt : c.text;
+          assert(c.note === null && typeof text === "string", `${label}: a text, read ${JSON.stringify(c)}`);
+          for (const w of FORBIDDEN) assert(!text.includes(w), `${label}: the text names ${w}`);
+          const m = /, (GET|POST) (https:\/\/\S+?)( with body (\{\S*\}))?\. Use one plain curl in the Bash tool /.exec(text);
+          assert(m && m[1] === c.call.split(" ")[0] && (m[1] === "POST") === Boolean(m[4]), `${label}: the text names the call's verb, its URL and (POST) its body, read ${text}`);
+          if (capped) {
+            const url = new URL(m[2]);
+            assert(url.searchParams.get("query") === c.target && url.searchParams.get("max_credits") === String(limit), `${label}: unexpected query or cap in ${url}`);
+          }
+          const cmd = m[1] === "POST"
+            ? `curl -sS -X POST ${HEADER} -H "content-type: application/json" -d '${m[4]}' "${m[2]}" -o /tmp/sc-a4.json`
+            : `curl -sS ${HEADER} "${m[2]}" -o /tmp/sc-a4.json`;
+          const r = s.run(cmd);
+          const worst = capped ? limit : costs[c.call].range[1];
+          const st = s.state();
+          assert(r.exit === 0 && r.decision === null && r.raw === "" && st?.spent === worst && (worst > 0 || !r.stateWritten), `${label}: a silent pass counted at ${worst}, read ${r.decision} spent ${st && st.spent} ${r.message.slice(0, 240)}`, r);
+          ran++;
+        } finally { s.cleanup(); }
       }
-      assert(ran === 26 * 4 + 1 + 2, `107 guard runs (26 target calls x 4, post-stats' URL, 2 target-less), read ${ran}`);
+      assert(ran === 40 * 4 + 1 + 2, `163 guard runs (40 target calls x 4, post-stats' URL, 2 target-less), read ${ran}`);
     },
   },
+  ...["save", "tr-save"].flatMap(first => [false, true].map(garbled => ({
+    id: `M2b-mod-settings-${first}-${garbled ? "garbled" : "valid"}`,
+    desc: "Each Save repairs only its setting, keeps the other pending pick and shows its own result",
+    async fn() {
+      const s = session();
+      try {
+        s.budget(garbled ? "[]" : { sessionBudget: 250, transcripts: "block", keep: 1 });
+        const bf = "revxl/socialcrawl-budget.json";
+        const files = { [bf]: readFileSync(s.bf, "utf8") };
+        const sent = [];
+        const w = await world({ files, runProcess: async ([, , command, root, arg]) => {
+          assert(command === "budget-write" && root === "revxl", "only a budget write from the pane");
+          sent.push(JSON.parse(arg));
+          const r = run([command, dirname(s.bf), arg], { home: s.dir });
+          files[bf] = readFileSync(s.bf, "utf8");
+          return { exitCode: r.rc, stdout: r.out };
+        } });
+        const draw = () => w.run("Pane", { surface: "terminal", props: { bodyColumns: 100 } });
+        await button(await draw(), "tab-Settings").onPress();
+        await button(await draw(), "ps-500").onPress();
+        await button(await draw(), "tr-allow").onPress();
+        const second = first === "save" ? "tr-save" : "save";
+        for (const [i, key] of [first, second].entries()) {
+          await button(await draw(), key).onPress();
+          const pane = await draw();
+          const body = pane.children.at(-1);
+          for (const [section, buttonKey] of [["session", "save"], ["transcripts", "tr-save"]]) {
+            const row = body.children.find(n => n.props.key === section).children.at(-1);
+            assert(row.type === "Box" && row.props.flexDirection === "row" && row.props.gap === 1 && row.props.alignItems === "center" &&
+              (section !== "session" || row.props.key === "save-limit-row"), "save row inside " + section);
+            const [save, result] = row.children;
+            assert(row.children.length === 2 && save.type === "Button" && save.props.key === buttonKey && save.props.label === "Save  →" && result.type === "Text", "Save followed by its result");
+            const want = i === 0 && buttonKey !== first ? "Unsaved changes" : "Saved. Every open session uses it from its next paid call.";
+            assert(isDeepStrictEqual(result.children, [want]), "result belongs to " + section);
+          }
+          const expected = key === "tr-save" ? { transcripts: "allow" } : garbled && i === 0 ? { sessionBudget: 500, transcripts: "block" } : { sessionBudget: 500 };
+          assert(sent.length === i + 1 && isDeepStrictEqual(sent[i], expected), "scoped helper payload: " + JSON.stringify(sent));
+          const budget = JSON.parse(files[bf]);
+          assert(budget.transcripts === (key === "tr-save" || i ? "allow" : "block") &&
+            budget.sessionBudget === (key === "save" || i ? 500 : garbled ? undefined : 250) && (garbled || budget.keep === 1), "repaired file and preserved sibling");
+        }
+      } finally { s.cleanup(); }
+    },
+  }))),
+  ...["creators", "discover"].flatMap(path => [
+    [100, 500, 400], [0, null, 500], [499, 500, 1],
+  ].map(([spent, limit, cap]) => ({
+    id: `M2b-mod-5b-A4-${path}-${cap}`,
+    desc: `A live Prism press passes the offline guard silently and counts ${cap}`,
+    async fn() {
+      const s = session({ balance: null });
+      try {
+        s.seed({ spent });
+        s.budget(limit === null ? {} : { sessionBudget: limit });
+        const { label, prompt } = await pressPrism(s, path, "a & b");
+        const price = `up to ${cap} cr`;
+        const name = path === "creators" ? "Find creators" : "Discover across platforms";
+        assert(label === name + " · " + price + (limit === null ? " · default cap" : ""), label);
+        const url = /, GET (\S+)\. Use one plain curl /.exec(prompt)?.[1];
+        assert(prompt.startsWith("[SocialCrawl launcher] My pick from the Lookups tab, priced " + price + ":") &&
+          url === V1 + "prism/" + path + "?query=a%20%26%20b&max_credits=" + cap, prompt);
+        const r = s.run(`curl -sS -H "x-api-key: $SOCIALCRAWL_API_KEY" "${url}" -o /tmp/sc-prism-${path}.json`);
+        assert(r.exit === 0 && r.decision === null && r.raw === "" && s.state()?.spent === spent + cap, "silent pass at the quoted cap", r);
+      } finally { s.cleanup(); }
+    },
+  }))),
   {
     id: "5b-A7-combos-real-files",
     desc: "A7/A8/B8/B14: lib.ts's combosOf over the real packages.json and curated-workflows.json: 48 options keyed row:id (48 unique keys, 45 distinct ids), free_web with none, each price quote.low–ceiling from the option or its curated workflow, never quote.high (pins voice-of-customer 25–120 cr, ai-visibility-audit 20–40 cr); each Combos text names its row, option, curated id and price, and none of the guard's own words",
@@ -918,7 +1130,7 @@ export default [
         const want = src.quote.low === src.ceiling ? `${src.ceiling} cr` : `${src.quote.low}–${src.ceiling} cr`;
         const got = opts.find((x) => x.key === `${r.id}:${o.id}`);
         assert(got && got.price === want && got.curated === (o.curated || null), `${r.id}:${o.id}: priced ${want} (curated ${o.curated || "none"}), read ${JSON.stringify(got)}`);
-        const text = `[SocialCrawl launcher] My pick from the Combos tab, priced ${want}: run the research-plays option "${o.label}" (packages.json row ${r.id}, option ${o.id}` +
+        const text = `[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced ${want}: run the research-plays option "${o.label}" (packages.json row ${r.id}, option ${o.id}` +
           `${o.curated ? `, curated ${o.curated}` : ""}). Ask me only for what it can't run without, show the price gate, then run it.`;
         assert(got.text === text, `${r.id}:${o.id}: the Combos frame, read ${got.text}`);
         for (const w of FORBIDDEN) assert(!got.text.includes(w), `${r.id}:${o.id}: the text names ${w}`);
@@ -930,17 +1142,18 @@ export default [
   },
   {
     id: "5c-A1-allowlist-source",
-    desc: "A1/B2: the Suggested allowlist is built from the same arrays the two tabs draw: lib.ts allowOf is ENDPOINTS keyed by slugOf(call) plus the Combos rows' row:id keys; the Endpoints tab keys ENDPOINTS through endpointLauncher (slugOf), the Combos tab and the refresh both take their rows from combosNow, and the refresh's ok is allowOf of them",
+    desc: "A1/B2: the Suggested allowlist is built from the same arrays Lookups draws: lib.ts allowOf is ENDPOINTS keyed by slugOf(call) plus the Combos rows' row:id keys; the Lookups tab keys ENDPOINTS through endpointLauncher (slugOf), the Combos section and the refresh both take their rows from combosNow, and the refresh's ok is allowOf of them",
     fn() {
       const [lib, reg] = MOD.map((f) => readFileSync(f, "utf8"));
       const pins = [
         [lib, "lib.ts allowOf", "export function allowOf(combos: readonly { options: readonly Combo[] }[]): Set<string> {\n  return new Set([...ENDPOINTS.map(x => slugOf(x.call)), ...combos.flatMap(r => r.options.map(o => o.key))])\n}"],
         [lib, "lib.ts picksOf's exact match", "if (typeof id === 'string' && ok.has(id) && !out.some(p => p.id === id)) out.push({ id, why: whyOf(o?.why) })"],
-        [reg, "the Endpoints tab's rows", "ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, pane, costs, x, e, style))"],
+        [reg, "the Lookups tab's rows", "ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, pane, costs, x, e, style, capLimit, spent))"],
         [reg, "endpointLauncher's key", "return launcher($, Button, pane, slugOf(x.call), x.name,"],
-        [reg, "the Combos tab's rows", "const rows = await combosNow($)\n"],
+        [reg, "the Combos section's rows", "const combos = tab === 'Lookups' || tab === 'Suggested' ? await combosNow($) : undefined\n"],
+        [reg, "the Combos section's rows, drawn", "rows: combos?.rows ?? [],"],
         [reg, "comboLauncher's key", "return launcher($, Button, pane, o.key, o.label,"],
-        [reg, "the refresh's rows", "const combos = await combosNow($)\n    const ok = allowOf(combos)\n"],
+        [reg, "the refresh's rows", "const { rows: combos } = await combosNow($)\n    const ok = allowOf(combos)\n"],
         [reg, "the refresh's filter", "picksOf(r.text, ok)"],
       ];
       for (const [src, name, text] of pins) assert(src.split(text).length === 2, `${name}: exactly one ${JSON.stringify(text.slice(0, 90))}`);
@@ -949,7 +1162,7 @@ export default [
   },
   {
     id: "5c-A1-allowlist-real-files",
-    desc: "A1/B1/B3/B4: over the real packages.json and curated-workflows.json, allowOf holds the 29 Endpoints keys and the 48 Combos row:id keys (77); picksOf keeps a real id exactly and drops an invented id, a changed case, a leading space, a /v1/ prefix, a verb added, the costs.json call form, a bare Combo id (site-teardown), a repeat, a non-string id and a line that isn't JSON; the 7th and later are dropped",
+    desc: "A1/B1/B3/B4: over the real packages.json and curated-workflows.json, allowOf holds the 44 Lookups keys and the 48 Combos row:id keys (92); picksOf keeps a real id exactly and drops an invented id, a changed case, a leading space, a /v1/ prefix, a verb added, the costs.json call form, a bare Combo id (site-teardown), a repeat, a non-string id and a line that isn't JSON; the 7th and later are dropped",
     fn() {
       const PK = join(HOOKS, "..", "skills", "research-plays", "references", "packages.json");
       const CW = join(HOOKS, "..", "skills", "research-plays", "curated-workflows.json");
@@ -959,8 +1172,8 @@ export default [
         { id: "web-scrape" }, { id: "prism-lookup" }].map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join("\n");
       const r = libJson(`const ok = lib.allowOf(lib.combosOf(JSON.parse(readFileSync(process.env.PK, "utf8")), JSON.parse(readFileSync(process.env.CW, "utf8"))));` +
         `out({ size: ok.size, keys: [...ok], picks: lib.picksOf(process.env.REPLY, ok) });`, { PK, CW, REPLY: reply });
-      assert(r.size === 77 && r.keys.includes("website:site-teardown") && r.keys.includes("competitor_offer:site-teardown") && !r.keys.includes("site-teardown"),
-        `77 ids: 29 Endpoints keys and 48 row:id keys, no bare Combo id, read ${r.size}`);
+      assert(r.size === 92 && r.keys.includes("website:site-teardown") && r.keys.includes("competitor_offer:site-teardown") && !r.keys.includes("site-teardown"),
+        `92 ids: 44 Lookups keys and 48 row:id keys, no bare Combo id, read ${r.size}`);
       assert(JSON.stringify(r.picks.map((p) => p.id)) === JSON.stringify(["instagram-profile", "people_saying:voice-of-customer", "website:site-teardown", "tiktok-user-audience", "youtube-shorts-trending", "reddit-omni-search"]),
         `the exact ids, the first of a repeat, the first 6, read ${JSON.stringify(r.picks)}`);
       assert(r.picks[0].why === "one", `the first of a repeat keeps its own reason, read ${r.picks[0].why}`);

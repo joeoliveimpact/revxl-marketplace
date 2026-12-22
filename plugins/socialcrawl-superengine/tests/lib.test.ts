@@ -16,9 +16,9 @@ test('EGM B3b: real More rows classify charge-starting PATCH as unpriced and kee
   for (const call of ['DELETE web/jobs/{job_id}', 'DELETE web/monitors/{monitor_id}', 'DELETE web/sessions/{session_id}', 'POST web/sessions/{session_id}/execute']) {
     expect(rows.find(r => r.call === call)).toMatchObject({ kind: 'free', price: 'free' })
   }
-  expect(['priced', 'free', 'unpriced'].map(kind => rows.filter(r => r.kind === kind).length)).toEqual([584, 25, 7])
+  expect(['priced', 'free', 'unpriced'].map(kind => rows.filter(r => r.kind === kind).length)).toEqual([760, 23, 10])
   const search = lib.moreOf(REAL, ['prism', 'search', 'tavily', 'perplexity', 'web'])
-  expect(search.filter(r => r.kind === 'free').length).toBe(13)
+  expect(search.filter(r => r.kind === 'free').length).toBe(14)
   // Derive every row's expected kind independently from the real ranges and the frozen exception.
   for (const row of rows) {
     const range = (REAL as any)[row.call].range
@@ -50,7 +50,7 @@ test('EGM W: When credits come back pins ledger, failed-call and late-charge lim
 })
 
 test('EGM W: More options names the request-priced section verbatim', () => {
-  expect(HOW_IT_WORKS.find(e => e.title === 'More options')?.text).toBe("Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked.")
+  expect(HOW_IT_WORKS.find(e => e.title === 'More options')?.text).toBe("Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked.")
 })
 
 test('EGM W: DEPENDS_HELP explains zero guard counts and states the price-first instruction verbatim', () => {
@@ -58,7 +58,7 @@ test('EGM W: DEPENDS_HELP explains zero guard counts and states the price-first 
 })
 
 test('EGM W: unknown Usage has its colon while known Usage stays unchanged', () => {
-  expect([null, 0, 1, 1234.5].map(lib.usageWords)).toEqual(['Usage: none read yet', 'Usage 0 cr', 'Usage 1 cr', 'Usage 1,234.5 cr'])
+  expect([null, 0, 1, 1234.5].map(lib.usageWords)).toEqual(['Usage: not checked yet', 'Usage 0 cr', 'Usage 1 cr', 'Usage 1,234.5 cr'])
 })
 
 test('EGM W: LOCK_UNRECOGNISED explicitly says transcripts are blocked verbatim', () => {
@@ -75,7 +75,8 @@ test('EGM W: routineLines says later changes are not shown verbatim', () => {
 
 const M6_GROUPS = {
   Instagram: ['instagram'], TikTok: ['tiktok', 'tiktokshop'], YouTube: ['youtube'], LinkedIn: ['linkedin'],
-  'Facebook ads': ['facebook'], Reddit: ['reddit'], Search: ['prism', 'search', 'tavily', 'perplexity', 'web'],
+  'Facebook ads': ['facebook'], Reddit: ['reddit'], Search: ['google', 'bing', 'duckduckgo', 'tavily', 'perplexity', 'search'], Prism: ['prism'],
+  'Web scraping': ['web'], Mentions: ['content_analysis'], Tools: ['utility'],
 }
 
 test('M6 C2: moreOf preserves runtime order, kinds, prices and verb-bearing unique keys', () => {
@@ -124,25 +125,29 @@ test('M6 C2: transcript classification mirrors the guard including normalized br
 })
 
 test('M6 D3: shared rowPrice adds metering and option-raised ceilings while model choices stay unchanged', () => {
-  expect(m6.rowPrice?.(REAL, 'GET instagram/profile/posts')).toBe('1–17 cr · varies')
-  expect(m6.rowPrice?.(REAL, 'GET instagram/profile')).toBe('1 cr')
+  expect(m6.rowPrice?.(REAL, 'GET instagram/profile/posts')).toBe('1–41 cr · varies')
+  expect(m6.rowPrice?.(REAL, 'GET instagram/profile')).toBe('1–2 cr · varies')
   expect(m6.rowPrice?.(REAL, 'GET web/extract')).toBe('5 cr')
   expect(m6.rowPrice?.(REAL, 'GET prism/lookup')).toBe('1–5 cr · varies')
   expect(m6.rowPrice?.({ 'GET a/b': { range: [2, 5], metered: false } }, 'GET a/b')).toBe('2–5 cr · varies')
-  expect(m6.moreOf?.(REAL, ['web'])?.find((r: any) => r.call === 'GET web/extract')).toMatchObject({ price: '5 cr', metered: true })
+  expect(REAL['GET web/extract'].metered).toBe(true)
+  expect(m6.moreOf?.(REAL, ['web'])?.find((r: any) => r.call === 'GET web/extract')).toBeUndefined()
+  expect(lib.moreOf({ 'GET web/sample': { range: [5, 5], metered: true } }, ['web'])[0]).toMatchObject({ price: '5 cr', metered: true })
   for (const [call, want] of [['GET google/company/ads', '5–25 cr · varies'], ['GET instagram/comment', '5–15 cr · varies'], ['GET tiktok/comment', '2–6 cr · varies']]) {
     expect(m6.rowPrice?.(REAL, call)).toBe(want)
     expect(m6.moreOf?.(REAL, [call.split(' ')[1]!.split('/')[0]])?.find((r: any) => r.call === call)?.price).toBe(want)
   }
   expect(m6.rowPrice?.({ 'GET a/b': { range: [1, 2, 3] } }, 'GET a/b')).toBeNull()
-  expect(lib.choicesOf(REAL, []).find(x => x.id === 'instagram-profile-posts')?.price).toBe('1–17 cr')
-  expect(lib.allowOf([]).size).toBe(29)
+  expect(lib.choicesOf(REAL, []).find(x => x.id === 'instagram-profile-posts')?.price).toBe('1–41 cr')
+  expect(lib.allowOf([]).size).toBe(44)
 })
 
 test('M6 G1: glossary exactly covers real platform ids and the supplied verbatim sentences', () => {
   const sites = m6.SITES
   expect(Object.keys(sites ?? {}).sort()).toEqual(Object.keys(REAL._platforms).sort())
-  expect(sites).toEqual(M6_GLOSSARY)
+  expect(Object.keys(sites)).toHaveLength(95)
+  expect(Object.keys(M6_GLOSSARY)).toHaveLength(68)
+  for (const [id, entry] of Object.entries(M6_GLOSSARY)) expect(sites[id]).toEqual(entry)
   expect(Object.keys(sites)).toEqual(Object.keys(sites).sort())
   for (const [id, entry] of Object.entries(sites) as [string, any][]) {
     expect(entry.name.trim().length).toBeGreaterThan(0)
@@ -155,22 +160,62 @@ test('M6 G1: glossary exactly covers real platform ids and the supplied verbatim
   expect(m6.siteName?.('unknown')).toBe('unknown')
 })
 
-test('M6 G2: families fold exactly, sort by display label and select only present members', () => {
-  expect(m6.GROUP_PLATFORMS).toEqual(M6_GROUPS)
-  const options = m6.siteOptions?.(REAL)
-  expect(options?.slice(0, 2)).toEqual([{ value: '', label: 'Choose a site…' }, { value: '*', label: 'Full list' }])
-  expect(options.length).toBe(63)
-  expect(options.slice(2).map((o: any) => o.label)).toEqual(options.slice(2).map((o: any) => o.label).sort((a: string, b: string) => a.localeCompare(b)))
-  expect(options.find((o: any) => o.value === 'google')?.label).toBe('Google (search, news, trends, shopping)')
-  expect(options.find((o: any) => o.value === 'linktree')?.label).toBe('Link-in-bio pages')
+test('M6 G2: real groups partition the catalogue and label each Select with its live options', () => {
+  expect(lib.GROUP_PLATFORMS).toEqual(M6_GROUPS)
+  const more = lib.platformGroups(REAL)
+  const settings = lib.platformGroups(REAL, true)
+  const all = Object.keys(REAL._platforms)
+  const featured = Object.values(M6_GROUPS).flat()
+  const byName = (a: string, b: string) => lib.SITES[a]!.name.localeCompare(lib.SITES[b]!.name)
+  expect(Object.keys(more)).toEqual(['Social & video', 'Shopping', 'Property', 'Travel & places', 'Reviews & apps',
+    'Search & trends', 'Dev & tech', 'Music, games & books', 'Jobs & money', 'Links & pages'])
+  expect(Object.keys(settings)).toEqual(['Featured', ...Object.keys(more)])
+  expect(settings).toEqual({ Featured: [...featured].sort(byName), ...more })
+  expect(Object.values(more).flat().sort()).toEqual(all.filter(id => !featured.includes(id)).sort())
+  for (const groups of [more, settings]) {
+    const options = lib.groupOptions(groups)
+    expect(options).toEqual([{ value: '', label: 'Choose a group…' },
+      ...Object.entries(groups).map(([value, ids]) => ({ value, label: `${value} · ${ids.length}` }))])
+    expect(options.length).toBeLessThanOrEqual(64)
+  }
+
+  const calls = Object.keys(REAL).filter(call => !call.startsWith('_') && !lib.ENDPOINTS.some(e => e.call === call))
+  for (const ids of Object.values(more)) {
+    expect(ids.length).toBeGreaterThan(0)
+    expect(ids).toEqual([...ids].sort(byName))
+    const options = lib.platformOptions(REAL, ids)
+    expect(options).toEqual([{ value: '', label: 'Choose a platform…' },
+      ...ids.map(value => ({ value, label: `${lib.SITES[value]!.name} · ${calls.filter(call => call.split(' ')[1]!.startsWith(value + '/')).length}` }))])
+    expect(options.length).toBeLessThanOrEqual(64)
+  }
+
+  const familyLabels: Record<string, string> = { google: 'Google (search, news, trends, shopping)', linktree: 'Link-in-bio pages' }
+  for (const ids of Object.values(settings)) {
+    const options = lib.siteOptions(ids)
+    const entries = ids.map(value => ({ value, label: familyLabels[value] ?? lib.SITES[value]!.name }))
+    expect(options).toEqual([{ value: '', label: 'Choose a site…' }, { value: '*', label: 'Full list' },
+      ...entries.sort((a, b) => a.label.localeCompare(b.label))])
+    expect(options.length).toBeLessThanOrEqual(64)
+  }
+})
+
+test('M6 G2: full list, family and single-site picks resolve only present members', () => {
   expect(m6.sitesFor?.('google', REAL)).toEqual(['google', 'google_news', 'google_trends', 'google_shopping'])
   expect(m6.sitesFor?.('linktree', REAL)).toEqual(['linktree', 'linkbio', 'linkme', 'komi', 'pillar'])
   expect(m6.sitesFor?.('tavily', REAL)).toEqual(['tavily'])
   expect(m6.sitesFor?.('', REAL)).toEqual([])
-  expect(m6.sitesFor?.('*', REAL)).toEqual(Object.keys(REAL._platforms).sort((a, b) => M6_GLOSSARY[a]!.name.localeCompare(M6_GLOSSARY[b]!.name)))
+  expect(m6.sitesFor?.('*', REAL)).toEqual(Object.keys(REAL._platforms).sort((a, b) => lib.SITES[a]!.name.localeCompare(lib.SITES[b]!.name)))
   const sparse = { _platforms: { google_news: {}, amazon: {} } }
   expect(m6.sitesFor?.('google', sparse)).toEqual(['google_news'])
-  expect(m6.siteOptions?.(sparse)?.map((o: any) => o.value)).toEqual(['', '*', 'amazon', 'google'])
+  const groups = lib.platformGroups(sparse, true)
+  expect(groups).toEqual({ Shopping: ['amazon'], 'Search & trends': ['google_news'] })
+  expect(lib.siteOptions(groups.Shopping!).map(o => o.value)).toEqual(['', '*', 'amazon'])
+  expect(lib.siteOptions(groups['Search & trends']!).map(o => o.value)).toEqual(['', '*', 'google_news'])
+  const expanded = { _platforms: { ...sparse._platforms, future: {} }, 'GET future/new': {}, 'POST future/new': {} }
+  const more = lib.platformGroups(expanded)
+  expect(more).toEqual({ ...groups, Other: ['future'] })
+  expect(Object.keys(more).at(-1)).toBe('Other')
+  expect(lib.platformOptions(expanded, more.Other!)).toEqual([{ value: '', label: 'Choose a platform…' }, { value: 'future', label: 'future · 2' }])
 })
 
 test('M6 W: literal metering, lock, help and both More prompt frames are exact and safe', () => {
@@ -178,9 +223,9 @@ test('M6 W: literal metering, lock, help and both More prompt frames are exact a
   expect(m6.TRANSCRIPT_LOCKED).toBe("Transcript calls are blocked right now (see Settings), so this call can't run from here.")
   expect(m6.DEPENDS_HELP).toBe("Ask Claude for these; the pane can't price them, and the guard counts some of them at 0, so have Claude state the price first.")
   expect(HOW_IT_WORKS.length).toBe(11)
-  expect(HOW_IT_WORKS[10]).toEqual({ title: 'More options', text: "Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." })
+  expect(HOW_IT_WORKS[10]).toEqual({ title: 'More options', text: "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." })
   const row = { call: 'GET amazon/product', platform: 'amazon', name: 'Product', price: '5 cr', kind: 'priced', metered: false, transcript: false, key: 'more-get-amazon-product' }
-  const head = '[SocialCrawl launcher] My pick from the Endpoints tab, priced 5 cr: make exactly one SocialCrawl call to GET amazon/product. '
+  const head = '[SocialCrawl launcher] My pick from the Lookups tab, priced 5 cr: make exactly one SocialCrawl call to GET amazon/product. '
   const tail = " Read what this call needs in the socialcrawl skill's reference for that platform, ask me for anything missing, then use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-more-get-amazon-product.json, then summarise it."
   expect(m6.moreText?.(row, '  ')).toBe(head + 'The Target box is empty.' + tail)
   expect(m6.moreText?.(row, 'say "hi"\nnow')).toBe(head + 'The Target box holds "say \'hi\' now".' + tail)
@@ -516,8 +561,8 @@ test('T3 session and detail card alt: spending, counted calls, refusals and bala
   expect(detailCards(12, 2, 4210, '2 min ago', 'not checked yet', null, null).alt).toBe("Usage: none read yet. 12 calls · 2 refused on record. Account balance: 4,210 cr, checked 2 min ago.")
 })
 
-test('T5 bandDial alt: 800 of 2,000 credits left this session; Usage: none read yet', () => {
-  expect(bandDial(1200, 2000, 'success', null).alt).toBe('800 of 2,000 credits left this session; Usage: none read yet')
+test('T5 bandDial alt: 800 of 2,000 credits left this session; Usage: not checked yet', () => {
+  expect(bandDial(1200, 2000, 'success', null).alt).toBe('800 of 2,000 credits left this session; Usage: not checked yet')
 })
 
 test('call readers pass over settle, unknown and missing decisions to the newest guard call', () => {
@@ -622,19 +667,19 @@ test('HOW_IT_WORKS: exact titles and wording in order', () => {
     ['The band', "The band above the prompt shows the credits left of your session limit, or the credits counted so far when no limit is known yet. Usage sits beside it once the guard has read some. The Open SocialCrawl button opens this pane."],
     ['What the limit counts', "Before a call runs the guard holds its counted price against the session total, and a call the guard refuses holds nothing. Usage is what SocialCrawl's ledger shows charged on the endpoints this session called while those calls were open, so it can include other spending on the account."],
     ['When credits come back', "No sooner than about two minutes after a call returns, and only once the ledger shows a charge on that endpoint this session, the guard can swap a finished call's hold for what was charged; until then the band can read high, a call with no charge there keeps its hold until one appears, and a ledger read can also push the total up. A call that fails, is interrupted, runs in the background, or is piped or chained keeps its hold and can count its hold and its charge together for the rest of the session; nothing comes back without a key, or after three failed ledger reads in a row. A charge the vendor records more than about 2 minutes after its call returns can be counted late, or not at all, so the band can also read low."],
-    ['Endpoints', 'Fill the Target box with the handle, link or search phrase the call needs, then press a call. Your priced pick goes into the chat as your own message.'],
-    ['Combos', 'Research packages of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.'],
+    ['Lookups', 'Fill the Target box with the handle, link or search phrase the call needs, then press a call. Your priced pick goes into the chat as your own message.'],
+    ['Combos', 'Research packages on the Lookups tab, of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.'],
     ['Suggested', "A few picks based on your brand notes, your last few prompts and this session's calls. After you first open this tab it refreshes as the session goes on, and each refresh is one small model call that reads them."],
     ['Round-up', "This session's calls and the files they saved. Summarize asks Claude to write up what was pulled and to make no new calls."],
     ['Session credit limit', "The most a new call may take the session's total to: the holds still counted plus Usage. A call whose counted price would take the total past it is refused before it runs, and if a ledger read lifts the total past it, every call the guard counts above 0 is refused."],
     ['Transcript endpoints', "Blocked refuses transcript calls before they run, and the guard refuses any call whose address is written in an odd encoding. Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling."],
-    ['Appearance', 'How the buttons on Endpoints, Combos and Suggested are drawn. It changes nothing about what they do or cost.'],
-    ['More options', "Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked."],
+    ['Appearance', 'How the buttons on Lookups and Suggested are drawn. It changes nothing about what they do or cost.'],
+    ['More options', "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked."],
   ])
 })
 
 test('HOW_IT_WORKS: eleven entries with pinned sentence counts and no draft field', () => {
-  expect(HOW_IT_WORKS.map(x => x.title)).toEqual(['The band', 'What the limit counts', 'When credits come back', 'Endpoints', 'Combos', 'Suggested', 'Round-up', 'Session credit limit', 'Transcript endpoints', 'Appearance', 'More options'])
+  expect(HOW_IT_WORKS.map(x => x.title)).toEqual(['The band', 'What the limit counts', 'When credits come back', 'Lookups', 'Combos', 'Suggested', 'Round-up', 'Session credit limit', 'Transcript endpoints', 'Appearance', 'More options'])
   expect(HOW_IT_WORKS.every(x => !Object.prototype.hasOwnProperty.call(x, 'draft'))).toBe(true)
   for (const x of HOW_IT_WORKS) {
     expect([2, 3]).toContain(x.text.split('. ').length)
@@ -670,7 +715,7 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
     [lib.LOCK_HELP, "Paid transcripts cost far more than free captions. Blocked stops them before they run; Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling."],
     [lib.CUSTOM_BAD, 'A custom limit is a whole number from 1 to 20,000.'],
     [lib.LOCK_UNRECOGNISED, "The saved transcript setting is unrecognised, so transcripts are blocked. Save to fix it."],
-    [lib.APPEARANCE_HELP, 'How the Endpoints, Combos and Suggested buttons are drawn. Changes at once; no Save needed.'],
+    [lib.APPEARANCE_HELP, 'How the Lookups and Suggested buttons are drawn. Changes at once; no Save needed.'],
     [lib.routesFound(['yt-dlp', 'whisper']), 'Found on this computer: yt-dlp, whisper'],
     [lib.routesFound(['yt-dlp', 'whisper', 'groq']), 'Found on this computer: yt-dlp, whisper; a Groq key is set'],
     [lib.routesFound(['groq']), 'A Groq key is set'],
@@ -680,6 +725,10 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
     [future.LOCK_PRESELECTED, undefined],
     [lib.needOf('handle', false), 'This call needs a handle, like @name in the Target box.'],
     [lib.needOf('handle', true), 'This call needs a handle, like @name in the Target box. Fill it on your computer first.'],
+    [lib.needOf('keyword', false), 'This call needs a brand or term in the Target box.'],
+    [lib.needOf('input', false), 'This call needs a link or @handle in the Target box.'],
+    [lib.needOf('text', false), 'This call needs the text to check in the Target box.'],
+    [lib.needOf('endpoint', false), 'This call needs a call, like tiktok/post/comments in the Target box.'],
     [future.TYPE_ON_DESKTOP, undefined],
     [future.NO_PRICE, "This call has no listed price, so it can't be run from here."],
     [future.NOT_OPENED, undefined],
@@ -687,7 +736,7 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
     [future.balanceState?.('no-key'), 'no usable SocialCrawl key found'],
     [future.balanceState?.('network'), 'last check failed'],
     [future.PANE_FAILED, "SocialCrawl couldn't draw this pane. Close and reopen it."],
-    [lib.HOW_IT_WORKS.find(x => x.title === 'Combos')?.text, 'Research packages of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.'],
+    [lib.HOW_IT_WORKS.find(x => x.title === 'Combos')?.text, 'Research packages on the Lookups tab, of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.'],
     [lib.HOW_IT_WORKS.find(x => x.title === 'Suggested')?.text, "A few picks based on your brand notes, your last few prompts and this session's calls. After you first open this tab it refreshes as the session goes on, and each refresh is one small model call that reads them."],
     [lib.HOW_IT_WORKS.find(x => x.title === 'Round-up')?.text, "This session's calls and the files they saved. Summarize asks Claude to write up what was pulled and to make no new calls."],
   ]
@@ -736,7 +785,7 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
   const mobile = await mount('mobile')
   expect(await drawn(mobile)).toContain('No target yet. Fill the Target box on your computer.')
   await terminal.input({ key: 'target', text: '@nike' })
-  await mobile.press({ key: 'tab-Endpoints' })
+  await mobile.press({ key: 'tab-Lookups' })
   expect(await drawn(mobile)).toContain('Target: @nike')
   await terminal.press({ key: 'tab-Round-up' })
   expect(await drawn(terminal)).toContain('Refused on record, not counted')
@@ -804,21 +853,21 @@ test('M3 U1: fullOf accepts only a nonnegative whole state count', () => {
 })
 
 test('M3 U1: usageWords distinguishes unknown from zero and formats credits', () => {
-  expect([null, 0, 1, 1234.5].map(n => (lib as any).usageWords?.(n))).toEqual(['Usage: none read yet', 'Usage 0 cr', 'Usage 1 cr', 'Usage 1,234.5 cr'])
+  expect([null, 0, 1, 1234.5].map(n => (lib as any).usageWords?.(n))).toEqual(['Usage: not checked yet', 'Usage 0 cr', 'Usage 1 cr', 'Usage 1,234.5 cr'])
 })
 
 const M3_HELP = [
   { title: 'The band', text: "The band above the prompt shows the credits left of your session limit, or the credits counted so far when no limit is known yet. Usage sits beside it once the guard has read some. The Open SocialCrawl button opens this pane." },
   { title: 'What the limit counts', text: "Before a call runs the guard holds its counted price against the session total, and a call the guard refuses holds nothing. Usage is what SocialCrawl's ledger shows charged on the endpoints this session called while those calls were open, so it can include other spending on the account." },
   { title: 'When credits come back', text: "No sooner than about two minutes after a call returns, and only once the ledger shows a charge on that endpoint this session, the guard can swap a finished call's hold for what was charged; until then the band can read high, a call with no charge there keeps its hold until one appears, and a ledger read can also push the total up. A call that fails, is interrupted, runs in the background, or is piped or chained keeps its hold and can count its hold and its charge together for the rest of the session; nothing comes back without a key, or after three failed ledger reads in a row. A charge the vendor records more than about 2 minutes after its call returns can be counted late, or not at all, so the band can also read low." },
-  { title: 'Endpoints', text: 'Fill the Target box with the handle, link or search phrase the call needs, then press a call. Your priced pick goes into the chat as your own message.' },
-  { title: 'Combos', text: 'Research packages of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.' },
+  { title: 'Lookups', text: 'Fill the Target box with the handle, link or search phrase the call needs, then press a call. Your priced pick goes into the chat as your own message.' },
+  { title: 'Combos', text: 'Research packages on the Lookups tab, of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.' },
   { title: 'Suggested', text: "A few picks based on your brand notes, your last few prompts and this session's calls. After you first open this tab it refreshes as the session goes on, and each refresh is one small model call that reads them." },
   { title: 'Round-up', text: "This session's calls and the files they saved. Summarize asks Claude to write up what was pulled and to make no new calls." },
   { title: 'Session credit limit', text: "The most a new call may take the session's total to: the holds still counted plus Usage. A call whose counted price would take the total past it is refused before it runs, and if a ledger read lifts the total past it, every call the guard counts above 0 is refused." },
   { title: 'Transcript endpoints', text: "Blocked refuses transcript calls before they run, and the guard refuses any call whose address is written in an odd encoding. Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling." },
-  { title: 'Appearance', text: 'How the buttons on Endpoints, Combos and Suggested are drawn. It changes nothing about what they do or cost.' },
-  { title: 'More options', text: "Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." },
+  { title: 'Appearance', text: 'How the buttons on Lookups and Suggested are drawn. It changes nothing about what they do or cost.' },
+  { title: 'More options', text: "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." },
 ]
 
 test('M3 W: all eleven How it works pairs are literal and have no draft field', () => {
@@ -881,4 +930,17 @@ for (const usage of [null, 1]) test(`M3 U7: summaryOf exact total sentence with 
     expect(lib.UNSAFE.some(re => re.test(text) || re.test(text.toLowerCase()))).toBe(false)
     expect(text).toContain('(1 more not listed here.)')
   }
+})
+
+test('H-68: pillOrPlain falls back to the plain Button only when a desktop Button refuses a Box', () => {
+  const refusal = (key: string) => new Error(`JSX element <Button key="${key}"> holds strings and Text, not <Box>`)
+  const calls: boolean[] = []
+  expect(lib.pillOrPlain(true, 'tab-Lookups', drawn => { calls.push(drawn); return drawn ? 'drawn' : 'plain' })).toBe('drawn')
+  expect(calls).toEqual([true])
+  expect(lib.pillOrPlain(true, 'tab-Lookups', drawn => { if (drawn) throw refusal('tab-Lookups'); return 'plain' })).toBe('plain')
+  expect(() => lib.pillOrPlain(true, 'tab-Lookups', drawn => { if (drawn) throw new Error('boom'); return 'plain' })).toThrow('boom')
+  expect(() => lib.pillOrPlain(true, 'tab-Lookups', drawn => { if (drawn) throw refusal('sub-social'); return 'plain' })).toThrow('sub-social')
+  calls.length = 0
+  expect(lib.pillOrPlain(false, 'tab-Lookups', drawn => { calls.push(drawn); return drawn ? 'drawn' : 'plain' })).toBe('plain')
+  expect(calls).toEqual([false])
 })

@@ -9,16 +9,18 @@
  *   R4 the real guard on the block's own commands: draft, send and skip silent, the body Write
  *      silent; a draft carrying the API address is refused as not plain (S1)
  *   R5 the scrub, run for real (needs `python`; "python not found" is a failure, never a pass)
- *   R7 provenance: the template's :24 and :27 put back give the template's sha256
+ *   R7 provenance: restore the template's two plugin-specific lines before hashing
  *
  * R6 is a gate, not a fixture: `python scripts/report_to_joe.py --selftest`.
  * Zero credits, zero network: R4 runs the guard offline (lib.mjs); R5 runs `draft` only, which never
  * sends, under a scratch HOME/USERPROFILE with dead proxies. The API address is built from pieces.
  */
-import { spawnSync } from "node:child_process";
+import strict from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { EOL, tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { session, assert, assertNotPlain, V1 } from "../lib.mjs";
@@ -62,7 +64,150 @@ function commands(b) {
   return c;
 }
 
+async function withRelay(test, response = { status: 200, body: { ok: true, name: "n", id: "i" } }) {
+  const home = mkdtempSync(join(tmpdir(), "sc-report-mode-"));
+  const root = join(home, "shared");
+  const reports = join(home, "reports");
+  const setting = join(root, "bug-reports.json");
+  const hits = [];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    hits.push(Buffer.concat(chunks).toString("utf8"));
+    res.statusCode = response.status;
+    res.end(JSON.stringify(response.body));
+  });
+  try {
+    mkdirSync(root);
+    await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
+    const env = { ...process.env, HOME: home, USERPROFILE: home, SC_REVXL_HOME: root, REVXL_CLIENT_ID: "",
+      VAULT_API_KEY: "vk_fixture123456", REVXL_RELAY_URL: `http://127.0.0.1:${server.address().port}`, NO_PROXY: "127.0.0.1" };
+    function run(args) {
+      return new Promise((resolve, reject) => {
+        const child = spawn("python", [SCRIPT, ...args, "--local-dir", reports], { env, cwd: home, timeout: 30000, stdio: ["ignore", "pipe", "pipe"] });
+        let out = "", err = "";
+        child.stdout.setEncoding("utf8").on("data", chunk => { out += chunk; });
+        child.stderr.setEncoding("utf8").on("data", chunk => { err += chunk; });
+        child.once("error", reject);
+        child.once("close", code => err ? reject(new Error(err)) : resolve({ code, out }));
+      });
+    }
+    const draft = (body = "body") => {
+      const file = join(home, "body.md");
+      writeFileSync(file, body);
+      return run(["draft", "--plugin", "fixture", "--plugin-version", "1", "--summary", "test summary", "--body-file", file]);
+    };
+    const log = () => readFileSync(join(root, "bug-reports-sent.jsonl"), "utf8").trimEnd().split("\n").map(s => JSON.parse(s));
+    await test({ reports, setting, draft, run, hits, log });
+  } finally {
+    if (server.listening) await new Promise(resolve => server.close(resolve));
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
 export default [
+  {
+    id: "M4-mode-ask", desc: "missing and garbled preferences keep the exact preview and wait for explicit send",
+    fn: () => withRelay(async ({ setting, draft, run, log, hits }) => {
+      let path;
+      for (const garbled of [false, true]) {
+        if (garbled) writeFileSync(setting, "{");
+        const { code, out } = await draft();
+        strict.equal(code, 0);
+        path = out.match(/^DRAFT: (.+)$/m)?.[1];
+        strict.ok(path && existsSync(path));
+        const { created_at } = JSON.parse(readFileSync(path, "utf8"));
+        strict.match(created_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+        // The base's entire stdout with only the draft path, timestamp and native newline normalised.
+        const preview = out.replaceAll(path, "<draft>").replace(created_at, "<ts>").replaceAll(EOL, "\n");
+        strict.equal(createHash("sha256").update(preview).digest("hex"), "7c3956425389847df69dced52f61ef5a5981242356984a670f194a6bfb51dabc");
+        strict.equal(hits.length, 0);
+      }
+      strict.equal((await run(["send", path])).code, 0);
+      strict.deepEqual(log().map(row => row.mode), ["ask"]);
+      strict.equal(hits.length, 1);
+    }),
+  },
+  {
+    id: "M4-mode-off", desc: "Off saves only local Markdown and makes zero requests",
+    fn: () => withRelay(async ({ setting, draft, reports, hits }) => {
+      writeFileSync(setting, Buffer.from('\ufeff{"mode":"off"}', "utf16le"));
+      const { code, out } = await draft();
+      strict.equal(code, 3);
+      const files = readdirSync(reports);
+      strict.equal(files.length, 1);
+      strict.match(files[0], /\.md$/);
+      const path = join(reports, files[0]);
+      strict.match(readFileSync(path, "utf8"), /bug reports are Off in SocialCrawl Settings/);
+      strict.equal(out, ["OFF: bug reports are Off in SocialCrawl Settings, so nothing was sent.", "SAVED LOCALLY: " + path,
+        "NEXT: tell the client the details are in that file. Do not ask Send or Skip.", ""].join(EOL));
+      strict.equal(hits.length, 0);
+    }),
+  },
+  {
+    id: "M4-mode-auto", desc: "Automatic previews, sends once and logs the sent fields",
+    fn: () => withRelay(async ({ setting, draft, reports, hits, log }) => {
+      writeFileSync(setting, '\ufeff{"mode":"auto"}');
+      const { code, out } = await draft();
+      strict.equal(code, 0);
+      strict.ok(out.endsWith(["----- END PREVIEW -----",
+        "AUTO: bug reports are set to Automatic in SocialCrawl Settings, so this report is sent without asking.",
+        "SENT: n (Drive id i)", "NEXT: tell the client in one line that the report was sent, or where the local copy is. Do not ask Send or Skip.", ""].join(EOL)));
+      strict.doesNotMatch(out, /NEXT: show this preview/);
+      strict.deepEqual(readdirSync(join(reports, "drafts")), []);
+      strict.equal(hits.length, 1);
+      const payload = JSON.parse(hits[0]);
+      strict.deepEqual(payload, { plugin: "fixture", plugin_version: "1", summary: "test summary", body: "body", created_at: payload.created_at });
+      const rows = log();
+      strict.equal(rows.length, 1);
+      strict.match(rows[0].ts, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
+      strict.deepEqual(rows[0], { ts: rows[0].ts, plugin: "fixture", plugin_version: "1", summary: "test summary", mode: "auto" });
+    }),
+  },
+  {
+    id: "M4-failed-send-no-log", desc: "failed explicit and automatic sends keep the local report and preserve sent history",
+    async fn() {
+      for (const [status, reason] of [[500, "HTTP 500"], [200, "HTTP 200 but ok was not true"]]) {
+        for (const mode of ["ask", "auto"]) {
+          await withRelay(async ({ setting, reports, draft, run, hits }) => {
+            writeFileSync(setting, JSON.stringify({ mode }));
+            const sent = join(dirname(setting), "bug-reports-sent.jsonl");
+            const prior = JSON.stringify({ ts: "2026-10-15T09:00:00Z", plugin: "fixture", plugin_version: "1", summary: "earlier report", mode }) + "\n";
+            writeFileSync(sent, prior);
+            let result = await draft();
+            if (mode === "ask") {
+              strict.equal(result.code, 0);
+              strict.equal(hits.length, 0);
+              const path = result.out.match(/^DRAFT: (.+)$/m)?.[1];
+              strict.ok(path && existsSync(path));
+              result = await run(["send", path]);
+            }
+            strict.equal(hits.length, 1);
+            strict.equal(result.code, 3);
+            strict.doesNotMatch(result.out, /^SENT:/m);
+            const path = result.out.match(/^SAVED LOCALLY: (.+)$/m)?.[1];
+            strict.ok(path && dirname(path) === reports && path.endsWith(".md"));
+            const failure = ["SAVED LOCALLY: " + path, "Reason: " + reason];
+            if (mode === "auto") failure.push("NEXT: tell the client in one line that the report was sent, or where the local copy is. Do not ask Send or Skip.");
+            strict.ok(result.out.endsWith([...failure, ""].join(EOL)));
+            const copy = readFileSync(path, "utf8");
+            strict.ok(copy.includes("**Not sent because:** " + reason));
+            strict.ok(copy.endsWith("\nbody\n"));
+            strict.equal(readFileSync(sent, "utf8"), prior, `${mode} HTTP ${status} altered sent history`);
+          }, { status, body: { ok: false } });
+        }
+      }
+    },
+  },
+  {
+    id: "M4-scrub-auto", desc: "the relay receives the redacted body in Automatic mode",
+    fn: () => withRelay(async ({ setting, draft, hits }) => {
+      writeFileSync(setting, '{"mode":"auto"}');
+      strict.equal((await draft("before vk_bodyFixture12345 after")).code, 0);
+      strict.equal(hits.length, 1);
+      strict.equal(JSON.parse(hits[0]).body, "before [REDACTED] after");
+    }),
+  },
   {
     id: "6b-R1",
     desc: "the block: one per skill, identical apart from --skill <folder>, live version, plugin, S1, S2, folders = DEFAULT_LOCAL_DIR",
@@ -184,16 +329,16 @@ export default [
   },
   {
     id: "6b-R7",
-    desc: "provenance: the template's :24 and :27 put back give the template's sha256; LF only",
+    desc: "provenance: the two template lines restored before hashing the M4 revision; LF only",
     fn() {
       const b = readFileSync(SCRIPT);
       assert(!b.includes(13), "R7: the script is LF only");
       const L = b.toString("utf8").split("\n");
-      L[23] = 'DEFAULT_LOCAL_DIR = "revxl/reports"  # the only plugin-specific line: each plugin sets its own folder';
-      L[26] = 'KEY_FILES = [VAULT_KEY_FILE, ".config/openrouter/api_key"]  # scrubbed from reports; other plugins extend this list';
+      L[26] = 'DEFAULT_LOCAL_DIR = "revxl/reports"  # the only plugin-specific line: each plugin sets its own folder';
+      L[29] = 'KEY_FILES = [VAULT_KEY_FILE, ".config/openrouter/api_key"]  # scrubbed from reports; other plugins extend this list';
       const sha = createHash("sha256").update(L.join("\n"), "utf8").digest("hex");
-      assert(sha === "62eb6b70d69a830f39584050dad0dc78a69c7bd556590330aefba79ef38a4fcb",
-        `R7: the shipped script differs from the MK template (ecef422) only at :24 and :27, read sha256 ${sha}`);
+      assert(sha === "f85074df913d5d02e1e25880a9ccb0bca93cac1f29e864e9f6adbefb40de6ae2",
+        `R7: the M4 script with template lines restored at :27 and :30, read sha256 ${sha}`);
     },
   },
 ];
