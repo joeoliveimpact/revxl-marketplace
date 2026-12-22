@@ -158,18 +158,28 @@ export function readLedger(cfg, opts = {}) {
 // decides what is drafted. shortcut: "the same lesson" here is shared words (3 or more, at least half of the
 // shorter item), not the engine's meaning score, because the engine is one process per search and a history can
 // hold thousands of items; a lesson reworded with no shared words ranks as new. Upgrade: score with one engine session.
-export function rankByStrength(items) {
+// 0.2.4 premortem 7: two items of each strong lesson, from two different top sessions (what the gate needs), go
+// ahead of everything else, so the cap is not spent on copies of the most repeated lesson. dropped: the strong
+// lessons with no item among the first `cap`.
+export function rankByStrength(items, cap = Infinity) {
   const groups = [];
   const rows = items.map((it, i) => {
     const w = new Set(tokens(it.text));
     let g = groups.find((x) => { const k = [...w].filter((y) => x.words.has(y)).length; return k >= 3 && k / Math.min(w.size, x.words.size) >= 0.5; });
-    if (!g) groups.push(g = { n: groups.length, words: w, tops: new Set() });
+    if (!g) groups.push(g = { n: groups.length, words: w, tops: new Set(), took: new Set() });
     g.tops.add(it.top);
     return { it, i, g };
   });
   const strength = (r) => Math.max(r.g.tops.size, r.it.rule || r.it.lasting ? 2 : 1);
   rows.sort((a, b) => strength(b) - strength(a) || a.g.n - b.g.n || a.i - b.i);
-  return { items: rows.map((r) => r.it), lessons: new Set(rows.filter((r) => strength(r) >= 2).map((r) => r.g.n)).size };
+  const head = []; const tail = [];
+  for (const r of rows) {
+    if (strength(r) >= 2 && r.g.took.size < 2 && !r.g.took.has(r.it.top)) { r.g.took.add(r.it.top); head.push(r); } else tail.push(r);
+  }
+  const order = [...head, ...tail];
+  const strong = new Set(head.map((r) => r.g.n));
+  const taken = new Set(order.slice(0, cap).map((r) => r.g.n));
+  return { items: order.map((r) => r.it), lessons: strong.size, dropped: [...strong].filter((n) => !taken.has(n)).length };
 }
 
 // ponytail: one lock file, stale after an hour (a crashed run); a second run meanwhile stops with a reason.
@@ -185,7 +195,7 @@ const titleOf = (text) => { const t = text.replace(/^(decision|finding|fix)\s*:\
 
 // One run. opts: { terms, today, scorer (default engineScorer), askModel, claude, env, home }. -> the status
 // written to <work folder>/status/harvest.json: { ok, ts, last_run, created, blocked, denied, skipped, held,
-// left, build, drafts, scan, reason }. scan: null, or on the scan pass { summaries, items, lessons }.
+// left, build, drafts, scan, reason }. scan: null, or on the scan pass { summaries, items, lessons, dropped }.
 export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = false, claude = claudeRun, ...opts } = {}) {
   const ts = new Date().toISOString();
   const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, scan: null, reason: null };
@@ -222,9 +232,9 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
       for (const it of s.items) { const key = itemKey(s, it.text); if (!led.items[key] && !fresh.some((f) => f.key === key)) fresh.push({ ...it, key, top: s.top, source: s.source, date: s.date }); }
     }
     if (scanRun) {
-      const ranked = rankByStrength(fresh);
+      const ranked = rankByStrength(fresh, cap);
       fresh = ranked.items;
-      res.scan = { summaries: summaries.filter((s) => s.date >= from).length, items: fresh.length, lessons: ranked.lessons };
+      res.scan = { summaries: summaries.filter((s) => s.date >= from).length, items: fresh.length, lessons: ranked.lessons, dropped: ranked.dropped };
       led.scan = { at: ts, day, ...res.scan };
     }
     res.left = fresh.slice(cap).filter((f) => f.date >= later).length; // what a later run will take
