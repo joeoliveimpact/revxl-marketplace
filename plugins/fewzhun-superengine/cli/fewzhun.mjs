@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { approvalPaths, buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -454,11 +454,21 @@ function ownerLines(cfg) {
   try { raw = JSON.parse(fs.readFileSync(cfg.file, 'utf8').replace(/^\uFEFF/, '')); } catch { /* loadConfig already read it */ }
   return [`owner settings sha256: ${ownerViewSha(raw)}`, `owner settings: ${ownerView(raw)}`];
 }
+// What a signed owner decision is called in the pull lines (0.2.4 premortem fix 8: a guard approval, a build and a
+// vouched import were all reported as "setting change ...: applied (null)").
+const CHANGE_NAME = { guard_override: 'one-time guard permission', build: 'build approval', vouch: 'vouched import' };
+const changeLine = (c) => {
+  const what = `${CHANGE_NAME[c.kind] || 'setting change'} ${c.id}`;
+  if (!c.ok) return `${what}: not applied: ${c.reason}`;
+  if (c.kind === 'guard_override') return `${what}: ${c.decision === 'approve' ? 'approved. Run the blocked call again now, unchanged: it runs once, within 10 minutes of the approval' : 'rejected; the call stays blocked'}`;
+  if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}`;
+  return `${what}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}`;
+};
 const pullLines = (lines, got, changes) => {
   const s = got.signed;
   lines.push(...s.added.map((x) => `signed: ${x.decision} ${x.kind === 'note' ? '' : `${x.kind} `}${x.note_id} (version ${x.note_sha.slice(0, 12)}) by ${x.approver_name || x.approver_id}`),
     ...got.problems.map((p) => `${p.what}: ${p.reason}`),
-    ...changes.map((c) => (c.ok ? `setting change ${c.id}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}` : `setting change ${c.id}: not applied: ${c.reason}`)));
+    ...changes.map(changeLine));
   if (s.duplicate) lines.push(`${s.duplicate} statement(s) already pulled`);
   return lines;
 };
@@ -782,7 +792,7 @@ async function cmdCheck({ flags }) {
   // 0.2.4 (FEWZHUN-105): an install from before 0.2.3 with no approver: every approval is refused until one is named.
   if (noApprover(cfg)) {
     lines.push(`approvals: nobody may approve here yet: this install was set up before 0.2.3 and names no approver, so every approval is refused. The one step: ${cfg.mode === 'local'
-      ? `ask the owner who approves, then fewzhun config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' and the owner answers the question it prints`
+      ? `ask the owner who approves, then node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs').replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' and the owner answers the question it prints`
       : 'the installer\'s team sets approvals.approvers, or the signer (approvals.signing), in the install config (references/server-install.md)'}`);
     worse(EXIT.blocked);
   }
@@ -1064,6 +1074,13 @@ async function cmdGuard({ pos }) {
   if (signingRequired(cfg)) {
     const sent = await telegram.send([item], cfg, opts);
     const bad = sent.problems.map((p) => `${p.what}: ${p.reason}`);
+    // 0.2.4 premortem fix 6: HTTP 400 is the signer refusing the card itself, which is what a signer set up before 0.2.4
+    // does with this kind. Nothing reached the owner, so the item is taken back (no orphan per try) and the cause is said.
+    if (sent.problems.some((p) => /HTTP 400/.test(p.reason))) {
+      fs.rmSync(path.join(approvalPaths(cfg, opts).owner, `${item.id}.json`), { force: true });
+      return { code: EXIT.blocked, data: { override: null, signer_outdated: true, problems: sent.problems },
+        text: `The owner could not be asked: the signer refused the card (${bad.join('; ')}). That means the signer for this install has not been updated for one-time guard approvals yet (they are new in 0.2.4). Nothing was sent and nothing is waiting. Running this again will not help. Tell the owner in plain words, and ask whoever set up Fewzhun here to update the signer (signer/README.md, "Updating a live signer"). Until then, do it the skills' way.` };
+    }
     return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { override: item.id, sha: item.sha, sent, problems: sent.problems },
       text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')}. Run fewzhun guard allow-once ${sha} again once the signer answers.` : `sent to the owner as an approval card (${item.id}). Once the owner approves it there, run fewzhun approvals pull, then the same call again, unchanged, within 10 minutes of the approval.`}` };
   }

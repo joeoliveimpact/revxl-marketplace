@@ -488,6 +488,7 @@ test('cli local: an install upgraded from 0.2.2 with no approver is flagged by c
     assert.equal(r.code, 3, 'the engine is missing too; the worst code wins');
     const line = r.json.lines.find((l) => /nobody may approve/.test(l));
     assert.match(line, /^approvals: nobody may approve here yet: .*set up before 0\.2\.3.*config propose approvals\.approvers/);
+    assert.match(line, /then node "[^"\\]+\/cli\/fewzhun\.mjs" config propose approvals\.approvers/, 'premortem fix 13: the command is named the way a local install can run it (fewzhun is not on PATH there)');
     // session start: Claude is told to ask the owner once, with the one command (this computer's user filled in)
     const first = start();
     assert.match(first, /nobody who may approve/);

@@ -460,6 +460,47 @@ test('allow once (signed, FEWZHUN-108): a blocked call goes to the signer as one
   } finally { sg.close(); s.done(); }
 });
 
+// 0.2.4 premortem fixes 6 and 8: what the command line tells Claude around a signed allow-once.
+test('allow once (signed): a signer not yet updated for one-time guard approvals is named as the cause and leaves no owner item behind; approvals pull reports a guard approval as what it is', async () => {
+  const cliRun = (s, args) => new Promise((res) => { execFile(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), ...args], { cwd: s.ws, env: s.env, encoding: 'utf8', timeout: 30000 }, (e, out, err) => res({ code: e ? e.code : 0, out, err })); });
+  const ti = { command: "sed -i 's/x/y/' .claude/revxl/fewzhun.json" };
+  const block = async (s) => { await guardDecide({ tool_name: 'Bash', tool_input: ti, cwd: s.ws }, { env: s.env, serverFiles: [] }); return guardSha(guardCall('Bash', s.ws, ti)).slice(0, 16); };
+  // a live signer still on the 0.2.3 workflow: it answers 400 to a kind it does not know
+  const s = signedInstall();
+  const old = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'kind must be one of note, config_change, vouch, build' })); }); });
+  await new Promise((r) => old.listen(0, '127.0.0.1', r));
+  try {
+    const cfg = withConfigFile(s, { install_id: 'shop-0123456789', spokes: { tips: { folders: ['70-Tips'] } }, approvals: { approvers: [TG], signing: signingRaw(s, `http://127.0.0.1:${old.address().port}`) } });
+    const sha = await block(s);
+    for (let i = 0; i < 2; i++) {
+      const r = await cliRun(s, ['guard', 'allow-once', sha]);
+      assert.equal(r.code, 1, r.out + r.err);
+      assert.match(r.out, /the signer for this install has not been updated for one-time guard approvals yet/);
+      assert.match(r.out, /ask whoever set up Fewzhun here to update the signer/i);
+      assert.ok(!/again once the signer answers/.test(r.out), 'no advice to simply retry');
+    }
+    let left = [];
+    try { left = fs.readdirSync(approvalPaths(cfg, s.opts).owner); } catch { /* never made */ }
+    assert.deepEqual(left.filter((f) => f.startsWith('guard-')), [], 'no orphan owner item, however often it is tried');
+  } finally { old.closeAllConnections(); old.close(); s.done(); }
+  // an updated signer: the pull line says what was approved, not "setting change ...: applied (null)"
+  const s2 = signedInstall();
+  const sg = await startSigner();
+  try {
+    withConfigFile(s2, { install_id: 'shop-0123456789', spokes: { tips: { folders: ['70-Tips'] } }, approvals: { approvers: [TG], signing: signingRaw(s2, sg.url) } });
+    const sha = await block(s2);
+    const a = JSON.parse((await cliRun(s2, ['guard', 'allow-once', sha, '--json'])).out);
+    sg.signer.decide(a.sent[0].card_id, 'approve');
+    const pull = await cliRun(s2, ['approvals', 'pull']);
+    assert.equal(pull.code, 0, pull.out + pull.err);
+    assert.ok(!/setting change/.test(pull.out) && !/\(null\)/.test(pull.out), pull.out);
+    assert.match(pull.out, new RegExp(`one-time guard permission ${a.override}: approved\\. Run the blocked call again now, unchanged: it runs once, within 10 minutes of the approval`));
+    const b = JSON.parse((await cliRun(s2, ['guard', 'allow-once', sha, '--json'])).out);
+    sg.signer.decide(b.sent[0].card_id, 'reject');
+    assert.match((await cliRun(s2, ['approvals', 'pull'])).out, new RegExp(`one-time guard permission ${b.override}: rejected; the call stays blocked`));
+  } finally { sg.close(); s2.done(); }
+});
+
 test('vouched import (signed): one vouch card lists every id and version; the notes count only once it is signed; an edited list counts nothing', async () => {
   const s = signedInstall();
   const sg = await startSigner();
