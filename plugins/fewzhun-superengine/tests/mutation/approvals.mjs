@@ -274,7 +274,7 @@ const MUTATIONS = [
     expect: [T.forgery, T.corpusDeny] },
   { name: 'guard: approvals and jev subcommands not checked (decide, ask pass as allowed shapes)',
     edits: [['hooks/guard.mjs', 'if (Array.isArray(ok)) { const next', 'if (false) { const next']],
-    expect: [T.shapes, T.corpusDeny, T.walk, T.psSlash, T.stdStrict, T.onceStrict] },
+    expect: [T.shapes, T.corpusDeny, T.walk, T.psSlash, T.stdStrict, T.onceStrict, T.paneOnly] },
   { name: 'guard: approvals decide tripwire off',
     edits: [['hooks/guard.mjs', 'if (!inertCode(seg, ctx) && tv.some((t) => DECIDE.test(t))) return', 'if (false) return'],
       ['hooks/guard.mjs', 'if (runnable && !ctx.std && vs.some((t) => DECIDE.test(t))) return reason(', 'if (false) return reason(']],
