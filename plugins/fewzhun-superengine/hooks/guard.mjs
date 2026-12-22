@@ -72,7 +72,7 @@
 //
 // 0.2.3 (Joe 12.12, FEWZHUN-101): the owner-only setting guard.mode picks the rules. `strict` (any config found says
 // so) is everything above, unchanged. `standard` (the default) blocks only four dangers, on every install:
-//   1. recording an approval: the CLI's pane decide subcommand, writing the approvals folder (log, requests, owner
+//   1. recording an approval: the CLI's pane subcommands (decide; 0.2.4: add-pane), writing the approvals folder (log, requests, owner
 //      items, pane keys, signed cache), status/ (promoted.jsonl counts like an approval unsigned) and promote-undo/, the Telegram taps / sent files, a token file (reads too) or the local signer,
 //      also by a program handed a path inside them, and code (node -e, python -c, a script) naming the modules that
 //      record one (RECORDERS);
@@ -179,8 +179,11 @@ const SETTINGS_NAME = /(^|[^a-z0-9_.-])settings(\.local)?\.json(?![a-z0-9_-])/;
 const SETTINGS_BARE = /(^|[\s=:(,<>])(?:\.\/)*settings(\.local)?\.json(?![a-z0-9_-])/;
 // xargs options whose value is the next word.
 const XARGS_VALUE = /^-[adEILnPs]$|^--(?:arg-file|delimiter|eof|replace|max-lines|max-args|max-procs|max-chars|process-slot-var)$/;
-const DECIDE = /approvals\W{0,8}decide/;
-const PANE_DECIDE = { sub: 'approvals', next: 'decide' };
+// The two commands only the pane's own process runs: decide (a press) and, 0.2.4, add-pane (registering its key: a key
+// Claude registered would look like the pane's; premortem 11, Joe 12.22.26). Claude asks a waiting pane card with approvals send.
+const DECIDE = /approvals\W{0,8}(?:decide|add-pane)/;
+const PANE_ONLY = { sub: 'approvals', next: ['decide', 'add-pane'] };
+const PANE_WHY = 'it runs approvals decide or approvals add-pane, which only the pane\'s own program may run (a pane card that waits shows in fewzhun approvals pending; ask the owner with fewzhun approvals send --channel chat --id <its id>)';
 // Fewzhun's CLI named so that it runs (fix round G; 0.2.2: never for the name or a path as mere text), in
 // any reading of a text (quotes dropped, or kept as a word edge, \x01):
 //   CLI_ARGS: fewzhun / fewzhun-box (.cmd, .exe, .ps1, a folder in front) or a bin/ or cli/
@@ -469,8 +472,8 @@ export function allowedRun(seg, ctx) {
   else if (['sh', 'bash'].includes(prog)) return v.length >= i + 2 && (script('install.sh') || script('done-test.sh'));
   else return false;
   const sub = args.find((a) => !a.startsWith('--'));
-  // Standard mode: every subcommand except the pane's decide (PANE_DECIDE) and a config change outside the shapes below.
-  if (ctx.std && sub !== 'config' && CLI_SUBS.split('|').includes(sub)) return !(sub === PANE_DECIDE.sub && args.slice(args.indexOf(sub) + 1).includes(PANE_DECIDE.next)); // any place: --session s decide
+  // Standard mode: every subcommand except the pane's own (PANE_ONLY) and a config change outside the shapes below.
+  if (ctx.std && sub !== 'config' && CLI_SUBS.split('|').includes(sub)) return !(sub === PANE_ONLY.sub && args.slice(args.indexOf(sub) + 1).some((x) => PANE_ONLY.next.includes(x))); // any place: --session s decide
   const ok = ALLOWED[sub];
   if (!ok) return false;
   // config: exactly `config set <key> <value>` (and --json), a key Claude may set, no write_via in it.
@@ -1011,8 +1014,6 @@ function stdCliWhy(seg, ctx) {
   if (p && p.v.some((x) => /^(?:--require|--import|--loader|--experimental-loader|-r)(?:=|$)/.test(x))) return 'it runs Fewzhun\'s command line with node loading other code first (--require, --import, --loader)';
   // A copy of the CLI outside the installed plugin (a dev folder, /tmp) may have been edited to record approvals.
   if (p && runsCli(seg, ctx)) {
-    // The pane's decide wherever its two words stand (the CLI reads options anywhere: approvals --session s decide).
-    if (p.v.includes(PANE_DECIDE.sub) && p.v.includes(PANE_DECIDE.next)) return 'it runs the pane\'s approval command, which only the pane may run with a person\'s key';
     const script = p.v.slice(p.at).find((x) => /(^|[\\/])(?:bin|cli)[\\/]fewzhun(-box)?\.mjs$/i.test(x));
     const own = script ? ctx.roots.some((r) => ['fewzhun.mjs', 'fewzhun-box.mjs'].some((f) => samePath(script, path.join(r, 'cli', f), ctx.cwd)))
       : /^fewzhun(-box)?(\.cmd|\.exe|\.ps1)?$/i.test(p.prog) || WRAPPERS.includes(p.prog);
@@ -1214,7 +1215,7 @@ function codeTextWhy(text, ctx, writing = false) {
   if (compact.some((t) => t.includes('fewzhunsuperengine') && (/plugins?(?:disable|uninstall|remove)/.test(t) || t.includes('enabledplugins')))) return `it ${doing} code that would turn the fewzhun-superengine plugin, and its guard, off`;
   if (vs.some((t) => DELETE_CODE.test(t) && DATA_FRAG.test(t))) return `it ${doing} code that deletes or moves Fewzhun's data folder (revxl / fewzhun-superengine); only the owner removes it, in their own terminal`;
   if (vs.some((t) => /fewzhun-superengine|revxl\/fewzhun/.test(t) && /(?:^|[^a-z0-9_-])(?:approvals|pane-keys)(?![a-z0-9_-])/.test(t))) return `it ${doing} code that names Fewzhun's approvals folder by its parts; only a person's own answer records an approval`;
-  if (!writing && SPAWN_RX.test(lower(raw)) && vs.some((t) => DECIDE.test(t))) return 'it runs code that runs the pane\'s approval command, which only the pane may run with a person\'s key';
+  if (!writing && SPAWN_RX.test(lower(raw)) && vs.some((t) => DECIDE.test(t))) return 'it runs code that runs approvals decide or approvals add-pane, which only the pane\'s own program may run';
   return null;
 }
 // The text of the script file a segment runs (node x.mjs, python tools/fix.py, bash run.sh, pwsh -File x.ps1, ./x.sh),
@@ -1323,7 +1324,10 @@ function judgeCommand(cmd, ctx, depth = 0) {
       if (sec) return `it hands a Fewzhun token file (${sec}) to Fewzhun's command line; tokens never pass through Claude`;
       continue;
     }
-    if (!inertCode(seg, ctx) && tv.some((t) => DECIDE.test(t))) return 'it runs approvals decide, which only the pane may do with a person\'s key';
+    if (!inertCode(seg, ctx) && tv.some((t) => DECIDE.test(t))) return PANE_WHY;
+    // The pane's own commands wherever their two words stand (the CLI reads options anywhere: approvals --session s decide).
+    const pv = progOf(seg)?.v ?? [];
+    if (pv.includes(PANE_ONLY.sub) && PANE_ONLY.next.some((x) => pv.includes(x)) && runsCli(seg, ctx)) return PANE_WHY;
     const off = hooksOffText(tv);
     if (off) return off;
     const inner = depth < 3 ? innerCommand(seg) : null;
@@ -1710,7 +1714,7 @@ export function guardCheck(input, opts = {}) {
       // plugin's modules, hooks or the plugin off, or the data folder with a delete (codeTextWhy).
       if (runnable) { const why = codeTextWhy(v, ctx, true); if (why) return reason(why); }
       const vs = variants(v).map((t) => (runnable ? stripCli(t, ctx) : t));
-      if (runnable && !ctx.std && vs.some((t) => DECIDE.test(t))) return reason('the text it writes runs approvals decide');
+      if (runnable && !ctx.std && vs.some((t) => DECIDE.test(t))) return reason('the text it writes runs approvals decide or approvals add-pane');
       if (!settings && runnable) { const off = hooksOffText(vs); if (off) return reason(off); }
       const sec = vs.map((t) => hasNeedle(t, ctx.secretNeedles)).find(Boolean);
       if (sec && runnable) return reason(`the text it writes names a Fewzhun token file (${sec})`);

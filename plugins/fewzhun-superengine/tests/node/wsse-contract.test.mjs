@@ -270,13 +270,25 @@ test('WSSE 112: approvals add-pane registers the pane through ONE owner card and
     assert.match(answer(w, k2.json.ask, 'Reject'), /Fewzhun recorded: reject pane-/);
     assert.equal(w.cli(ADD, sha('K')).json.registered, true);
   } finally { w.done(); }
-  // the default (standard) guard lets Claude run add-pane; the pane's decide stays refused to Claude
+  // the guard refuses add-pane and decide to Claude's own tools (Joe 12.22.26); the pane runs both as its own process
   const s = installs();
   try {
     const fz = `node "${fwd(PLUGIN)}/${CLI}"`;
-    assert.equal(s.installs[0].g('Bash', `printf '%s' '${sha('K')}' | ${fz} approvals add-pane --session wsse-pane --name "Sam" --json`), null);
+    assert.match(s.installs[0].g('Bash', `printf '%s' '${sha('K')}' | ${fz} approvals add-pane --session wsse-pane --name "Sam" --json`), /only the pane's own program may run/);
     assert.ok(s.installs[0].g('Bash', `printf '%s' 'K' | ${fz} approvals decide abcdefgh12345678 approve --session wsse-pane --json`));
   } finally { s.done(); }
+});
+
+test('WSSE 112: after the pane\'s process ran add-pane, Claude asks the waiting card with approvals send (it never runs add-pane), and the answer registers the pane', () => {
+  const w = localWs({ approvals: { approvers: [{ channel: 'chat', id: ME, name: 'Owner' }] } });
+  try {
+    const a = w.cli(ADD, sha('K')); // the pane's own process
+    assert.deepEqual(w.cli(['approvals', 'pending', '--json']).json.owner.map((x) => x.id), [a.json.change]);
+    const sent = w.cli(['approvals', 'send', '--channel', 'chat', '--id', a.json.change, '--json']);
+    assert.equal(sent.code, 0, sent.out + sent.err);
+    assert.match(answer(w, sent.json[0].ask), /Fewzhun recorded: approve pane-/);
+    assert.equal(w.cli(ADD, sha('K')).json.registered, true);
+  } finally { w.done(); }
 });
 
 test('WSSE 112: add-pane error cases: nobody here can answer the card (exit 1), signed approvals (exit 2); on an install with no approver at all the person at this computer answers it (FEWZHUN-105)', () => {
@@ -557,7 +569,7 @@ test('harvest 107: before the first run a scan reads the whole history and takes
     const r = await harvestLocal(cfg, { scorer: fakeScorer(), today: '2026-12-08', ...o });
     assert.equal(r.ok, true, r.reason);
     assert.deepEqual(r.scan, { summaries: 12, items: 12, lessons: 2, dropped: 0 }, 'the scan read all 12 summaries; 2 lessons are strong (one in 3 sessions, one hand-marked)');
-    assert.equal(r.created, 2, `the cap is 4 and the 8 newest items are unrelated: only a scan reaches the old lessons. ${JSON.stringify(r)}`);
+    assert.equal(r.created, 2, `the cap is 4 lessons and the 8 newest items are unrelated: only a scan reaches the old lessons. ${JSON.stringify(r)}`);
     assert.equal(r.left, 0, 'the old unrelated items are not queued for later runs');
     const files = fs.readdirSync(path.join(w.ws, '70-Tips')).sort();
     assert.equal(files.length, 2, `the two drafts and nothing else (no index note): ${files}`);
@@ -580,10 +592,10 @@ test('harvest 107: after the scan the cap and newest-first hold, and with no har
     const cfg = w.cfg(); const o = { env: w.env }; const sc = fakeScorer();
     await harvestLocal(cfg, { scorer: sc, today: '2026-12-08', ...o });
     assert.equal(DEFAULT_CUTOFF_DAYS, 30);
-    assert.equal(Object.keys(readLedger(cfg, o).items).length, 4, 'the scan run took 4 items (its cap)');
-    // No cutoff set: the 8 old unrelated items (January) stay where they are, run after run.
+    assert.equal(Object.keys(readLedger(cfg, o).items).length, 6, 'the scan run took 4 lessons (its cap): 3 items of the engine lesson, the marked one, 2 unrelated');
+    // No cutoff set: the 6 old unrelated items the scan left (January) stay where they are, run after run.
     const quiet = await harvestLocal(cfg, { scorer: sc, today: '2027-03-01', ...o });
-    assert.deepEqual([quiet.ok, quiet.scan, quiet.created, quiet.left, Object.keys(readLedger(cfg, o).items).length], [true, null, 0, 0, 4], 'one scan only, and no backfill');
+    assert.deepEqual([quiet.ok, quiet.scan, quiet.created, quiet.left, Object.keys(readLedger(cfg, o).items).length], [true, null, 0, 0, 6], 'one scan only, and no backfill');
     // New summaries, harvested months later: the cap takes the newest first, the older one waits; one dated a day before the window is left alone.
     for (const [date, id8, text] of [['2026-11-07', 'new00000', 'Too old by one day.'], ['2026-12-06', 'new00001', 'The older new decision.'], ['2026-12-07', 'new00002', 'The newest decision of all.']]) {
       w.put(`sessions/${date}-${id8}.md`, summary(`${id8}-x`, `${id8}-x`, { Decisions: [`- ${text} [lasting]`] }));
@@ -598,7 +610,7 @@ test('harvest 107: after the scan the cap and newest-first hold, and with no har
     // A cutoff the owner set is used as written: the run goes back to that day (cap and newest-first as ever).
     const back = await harvestLocal({ ...cfg, harvest: { spoke: 'tips', cutoff: '2026-01-05', max_items: 50 } }, { scorer: sc, today: '2027-03-01', ...o });
     assert.equal(back.ok, true, back.reason);
-    assert.equal(Object.keys(readLedger(cfg, o).items).length, 4 + 2 + 1 + 4, 'the too-old decision and the 4 January items from the 5th on');
+    assert.equal(Object.keys(readLedger(cfg, o).items).length, 6 + 2 + 1 + 2, 'the too-old decision and January 5th and 6th (the scan took the 7th and 8th)');
   } finally { w.done(); }
 });
 
@@ -644,27 +656,34 @@ test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s sco
 });
 
 // 0.2.4 premortem 7: the scan spent its cap on copies of the most repeated lesson (rank-cap-probe.mjs: 31 strong
-// lessons, the 50 items taken covered 5) and told nobody about the rest.
-test('harvest 107: the scan takes at most 2 items per lesson before the cap, and counts the strong lessons that did not fit', () => {
+// lessons, the 50 items taken covered 5) and told nobody about the rest. Joe 12.22.26: the cap counts lessons.
+test('harvest 107: the scan\'s cap counts lessons (two items each first, at most two items per lesson of the cap), and the strong lessons that did not fit are counted', () => {
   const lesson = (n) => `lesson${n} alpha${n} bravo${n} charlie${n} delta${n} echo${n}`;
   const items = [];
   for (let i = 0; i < 40; i++) items.push({ text: `${lesson(0)} variant${i}`, top: `top-a${i}` }); // one lesson seen in 40 sessions
   for (let L = 1; L <= 30; L++) for (let j = 0; j < 3; j++) items.push({ text: `${lesson(L)} take${j}`, top: `top-${L}-${j}` }); // 30 lessons, 3 sessions each
-  const r = rankByStrength(items, 50);
+  const all = rankByStrength(items, 50);
+  assert.deepEqual([new Set(all.items.slice(0, all.take).map((it) => /lesson(\d+)/.exec(it.text)[1])).size, all.dropped], [31, 0], 'a cap of 50 holds all 31 lessons');
+  assert.equal(all.take, 100, 'copies fill the room that is left, never past two items per lesson of the cap');
+  const r = rankByStrength(items, 25);
   assert.equal(r.items.length, items.length, 'nothing is removed, only reordered');
-  const taken = r.items.slice(0, 50);
+  assert.equal(r.take, 50);
+  const taken = r.items.slice(0, r.take);
   const per = new Map();
   for (const it of taken) { const n = /lesson(\d+)/.exec(it.text)[1]; per.set(n, [...(per.get(n) || []), it.top]); }
-  assert.equal(per.size, 25, 'the 50 items cover 25 lessons, two each');
+  assert.equal(per.size, 25, 'a cap of 25 is 25 lessons, two items each');
   for (const tops of per.values()) assert.equal(new Set(tops).size, 2, 'from two different sessions, so the 2-session gate passes');
   assert.deepEqual([r.lessons, r.dropped], [31, 6]);
   // Room to spare: a lesson's other copies still come in ahead of the one-session items, so every source is linked.
   const few = rankByStrength([{ text: 'odd one out here', top: 'z' }, ...items.slice(0, 5)], 50);
-  assert.deepEqual([few.items.slice(0, 5).every((it) => /lesson0/.test(it.text)), few.dropped], [true, 0]);
+  assert.deepEqual([few.items.slice(0, 5).every((it) => /lesson0/.test(it.text)), few.take, few.dropped], [true, 6, 0]);
+  // A hand-marked item is drafted on its own, so each one is a lesson of its own under the cap: never more drafts than the cap.
+  const marked = Array.from({ length: 6 }, (_, i) => ({ text: `never push the release branch ${i}`, top: `m${i}`, rule: true }));
+  assert.equal(rankByStrength(marked, 4).take, 4);
 });
 
 test('harvest 107: the first run reports the strong lessons it left out, in the status and in the CLI line', () => {
-  const w = localWs({ harvest: { spoke: 'tips', max_items: 4 } });
+  const w = localWs({ harvest: { spoke: 'tips', max_items: 2 } });
   try {
     w.put('.claude/workspace.yml', 'layout: 2\n');
     const cfg = w.cfg();

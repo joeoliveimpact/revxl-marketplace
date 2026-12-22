@@ -23,7 +23,7 @@ import { todayIn } from './promote.mjs';
 
 export const CANDIDATES = ['Decisions', 'Findings', 'Fixes', 'Troubleshooting'];
 const TYPE = { Decisions: 'decision', Findings: 'lesson', Fixes: 'lesson', Troubleshooting: 'lesson' };
-export const MAX_ITEMS = 50;  // new items per run (harvest.max_items); the rest wait for the next run
+export const MAX_ITEMS = 50;  // new items per run (harvest.max_items), on the scan pass lessons; the rest wait for the next run
 // Two lessons are the same at this meaning score or above. Its own number, not the search floor (premortem F9: the
 // floor is set for a question against a note, with rephrasings; this compares one lesson with another). 0.82, the
 // floor it was built on, until it is measured on labelled lesson pairs.
@@ -159,8 +159,10 @@ export function readLedger(cfg, opts = {}) {
 // shorter item), not the engine's meaning score, because the engine is one process per search and a history can
 // hold thousands of items; a lesson reworded with no shared words ranks as new. Upgrade: score with one engine session.
 // 0.2.4 premortem 7: two items of each strong lesson, from two different top sessions (what the gate needs), go
-// ahead of everything else, so the cap is not spent on copies of the most repeated lesson. dropped: the strong
-// lessons with no item among the first `cap`.
+// ahead of everything else, so the cap is not spent on copies of the most repeated lesson.
+// Joe 12.22.26: the cap counts lessons, not items (50 = 50 lessons). take: how many items, from the front, the scan
+// reads: those of the first `cap` lessons, at most 2 * cap items. A hand-marked item is drafted on its own, so it
+// counts as a lesson of its own. dropped: the strong lessons with no item among them.
 export function rankByStrength(items, cap = Infinity) {
   const groups = [];
   const rows = items.map((it, i) => {
@@ -176,10 +178,14 @@ export function rankByStrength(items, cap = Infinity) {
   for (const r of rows) {
     if (strength(r) >= 2 && r.g.took.size < 2 && !r.g.took.has(r.it.top)) { r.g.took.add(r.it.top); head.push(r); } else tail.push(r);
   }
-  const order = [...head, ...tail];
+  const batch = []; const rest = []; const units = new Set();
+  for (const r of [...head, ...tail]) {
+    const unit = r.it.rule || r.it.lasting ? `item-${r.i}` : r.g.n;
+    if (batch.length < 2 * cap && (units.has(unit) || units.size < cap)) { units.add(unit); batch.push(r); } else rest.push(r);
+  }
   const strong = new Set(head.map((r) => r.g.n));
-  const taken = new Set(order.slice(0, cap).map((r) => r.g.n));
-  return { items: order.map((r) => r.it), lessons: strong.size, dropped: [...strong].filter((n) => !taken.has(n)).length };
+  const taken = new Set(batch.map((r) => r.g.n));
+  return { items: [...batch, ...rest].map((r) => r.it), take: batch.length, lessons: strong.size, dropped: [...strong].filter((n) => !taken.has(n)).length };
 }
 
 // ponytail: one lock file, stale after an hour (a crashed run); a second run meanwhile stops with a reason.
@@ -225,7 +231,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     const day = today || todayIn(cfg);
     const later = cutoff !== '' ? cutoff : daysBefore(led.scan?.day || day, DEFAULT_CUTOFF_DAYS);
     const from = scanRun ? cutoff : later;
-    let fresh = [];
+    let fresh = []; let take = cap; // how many of fresh this run reads
     // Newest first (Joe 12.13.26): on a long history the per-run cap takes the most recent lessons; older ones come in on later runs.
     for (const s of [...summaries].reverse()) {
       if (s.date < from) continue;
@@ -233,20 +239,20 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     }
     if (scanRun) {
       const ranked = rankByStrength(fresh, cap);
-      fresh = ranked.items;
+      fresh = ranked.items; take = ranked.take;
       res.scan = { summaries: summaries.filter((s) => s.date >= from).length, items: fresh.length, lessons: ranked.lessons, dropped: ranked.dropped };
       led.scan = { at: ts, day, ...res.scan };
     }
-    res.left = fresh.slice(cap).filter((f) => f.date >= later).length; // what a later run will take
+    res.left = fresh.slice(take).filter((f) => f.date >= later).length; // what a later run will take
     // The gate then runs in date order, so a lesson's newest wording is the one drafted.
-    const batch = fresh.slice(0, cap).sort((a, b) => a.date.localeCompare(b.date));
+    const batch = fresh.slice(0, take).sort((a, b) => a.date.localeCompare(b.date));
     // A draft this harvest wrote before a crash (its harvest_key is in the vault): taken, not written again.
     const written = new Map();
     for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, opts)) {
       try { const fm = parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm; if (fm.harvest_key) written.set(String(fm.harvest_key), String(fm.id)); } catch { /* vanished */ }
     }
     // Those drafts rejoin the run even when newer summaries pushed them out of the newest-first window (review 12.13.26).
-    for (const f of fresh.slice(cap)) if (written.has(f.key)) { batch.push(f); if (f.date >= later) res.left--; }
+    for (const f of fresh.slice(take)) if (written.has(f.key)) { batch.push(f); if (f.date >= later) res.left--; }
     batch.sort((a, b) => a.date.localeCompare(b.date));
     // The gate, for the items without a hand mark: every new lesson is indexed first, so two summaries in one run match too.
     const gated = batch.filter((it) => !it.rule && !it.lasting);

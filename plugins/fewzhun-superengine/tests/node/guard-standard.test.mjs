@@ -15,7 +15,7 @@ import { workDir } from '../../core/engine.mjs';
 import { guardCall, guardDir, guardSha, ownerItemText, ownerItems, noteSha, pruneGuardRecords, readRows, approvalPaths, useGuardGrant } from '../../core/approvals.mjs';
 import * as chat from '../../adapters/chat.mjs';
 import * as pane from '../../adapters/pane.mjs';
-import { guardCheck, guardDecide } from '../../hooks/guard.mjs';
+import { guardCheck, guardDecide, overrideDanger } from '../../hooks/guard.mjs';
 
 const USER = os.userInfo().username;
 const fwd = (p) => p.replace(/\\/g, '/');
@@ -24,6 +24,7 @@ const fz = `node "${fwd(CLI)}"`;
 // Written in pieces so no installed guard reads this test file as running them.
 const PARTS = ['approvals', 'then', 'decide'];
 const DEC = `${PARTS[0]} ${PARTS[2]}`; // the pane's command
+const ADD = `${PARTS[0]} ${['add', 'pane'].join('-')}`; // the pane's other command (0.2.4 premortem 11, Joe 12.22.26)
 const CFG = ['.claude', 'revxl', 'fewzhun.json'].join('/');
 const PLUG = `${['fewzhun', 'superengine'].join('-')}@m`;
 const OFF = ['disable', 'All', 'Hooks'].join('');
@@ -98,6 +99,24 @@ test('guard standard, danger 1: recording an approval is blocked (the approvals 
       `git commit -m "pane: document ${DEC}"`, `cat > notes/pane.md <<'EOF'\nThe pane runs fewzhun ${DEC} with its key.\nEOF`];
     assert.deepEqual(wrong(s, pass, false), [], 'wrongly denied');
   } finally { s.done(); }
+});
+
+// 0.2.4 premortem 11 (Joe 12.22.26: "Block Claude"): only the pane's own process registers a pane key. Claude shows the
+// waiting card with approvals send; the pane's process is not a tool call, so no hook sees it.
+test('guard, both modes: Claude may not run approvals add-pane in any form, and that block can never be allowed once; asking its waiting card and text that names it pass', () => {
+  for (const mode of [undefined, 'strict']) {
+    const s = install({ mode });
+    try {
+      const key = 'a'.repeat(64); const word = ADD.split(' ')[1];
+      const block = [`printf '%s' '${key}' | ${fz} ${ADD} --session wsse-pane --name "Sam" --json`, `fewzhun ${ADD} --session p`, `fewzhun ${PARTS[0]} --session p ${word}`, `fewzhun ${PARTS[0]} --session p ${PARTS[2]} abcdefgh approve`,
+        `bash -c "fewzhun ${ADD} --session p"`, `timeout 5 fewzhun ${ADD} --session p`, `python3 -c "import subprocess; subprocess.run('fewzhun ${ADD} --session p', shell=True)"`,
+        `node -e "require('child_process').execFileSync('node', ['cli/fewzhun.mjs', '${PARTS[0]}', '${word}'])"`, ['PowerShell', { command: `'${key}' | ${fz} ${ADD} --session p` }]];
+      assert.deepEqual(wrong(s, block, true), [], `wrongly allowed (${mode ?? 'standard'})`);
+      for (const c of block.map(call)) assert.equal(overrideDanger(s.g(...c)), null, `never allowed once (${mode ?? 'standard'}): ${JSON.stringify(c[1])}`);
+      const pass = [`${fz} approvals pending --json`, `${fz} approvals send --channel chat --id pane-0123456789ab`, ...(mode ? [] : [`git commit -m "pane: document ${ADD}"`, `grep -rn "${ADD}" docs`])]; // strict refuses the words anywhere, as for decide
+      assert.deepEqual(wrong(s, pass, false), [], `wrongly denied (${mode ?? 'standard'})`);
+    } finally { s.done(); }
+  }
 });
 
 test('guard standard, danger 2: owner-only settings change only through config propose: config writes in any form and config set of an owner key are blocked; reads, config propose, safe config set and a commit message naming the file pass', () => {
