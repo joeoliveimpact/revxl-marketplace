@@ -1028,7 +1028,7 @@ const MUTATIONS = [
     edits: [['adapters/chat.mjs', "if (!who.ok && channel === 'chat' && noApprover(cfg) && firstApproverItem(item))", "if (!who.ok && channel === 'chat' && firstApproverItem(item))"]],
     expect: [T.unlockNarrow] },
   { name: 'premortem 4: the no-approver unlock opens every owner card, not only the one that names who approves',
-    edits: [['adapters/chat.mjs', 'noApprover(cfg) && firstApproverItem(item)) who =', 'noApprover(cfg)) who =']],
+    edits: [['adapters/chat.mjs', 'noApprover(cfg) && firstApproverItem(item)) {', 'noApprover(cfg)) {']],
     expect: [T.addPaneErr] },
   { name: 'premortem 4: a registered pane key passes without the key check',
     edits: [['adapters/pane.mjs', "    const got = sha256(String(paneKey));\n", "    if (!once) return { ok: true, pane: { session: sid, key_fp: sha256(want).slice(0, 16) } };\n    const got = sha256(String(paneKey));\n"]],
