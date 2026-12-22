@@ -116,7 +116,7 @@ export function addPane(cfg, { session, keySha, name } = {}, opts = {}) {
   if (!who.ok && !noApprover(cfg)) return { ok: false, reason: `Nobody at this computer can answer the question that adds the pane: ${who.reason}` };
   return withLock(listLock(cfg, opts), () => {
     const item = ownerItems(cfg, opts).find((it) => it.kind === 'pane_approver' && it.user === user && it.session === session && it.key_sha === keySha)
-      || openOwnerItem(cfg, { kind: 'pane_approver', user, name: String(name ?? '').replace(/[\u0000-\u001f"]+/g, ' ').trim().slice(0, 60) || user, session, key_sha: keySha }, opts);
+      || openOwnerItem(cfg, { kind: 'pane_approver', user, name: String(name ?? '').replace(/[\u0000-\u001f"]+/g, ' ').trim().slice(0, 60) || user, session, key_sha: keySha, ...(noApprover(cfg) ? { first: true } : {}) }, opts);
     const req = openRequests(cfg, opts).find((r) => r.channel === 'chat' && r.id === item.id && r.sha === item.sha);
     const a = req ? { nonce: req.nonce, show: item.text, ask: { questions: [{ question: req.question, header: 'Pane', multiSelect: false, options: req.options }] } } : askInChat([item], cfg, opts)[0];
     return { ok: true, registered: false, ...base, change: item.id, sha: item.sha, nonce: a.nonce, show: a.show, ask: a.ask };

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { FAKE_ENGINE, PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { engineDir, workDir } from '../../core/engine.mjs';
-import { ownerItems, pending } from '../../core/approvals.mjs';
+import { approvalPaths, ownerItems, pending } from '../../core/approvals.mjs';
 import { DEFAULT_CUTOFF_DAYS, SAME_LESSON, fence, harvestLocal, itemKey, readLedger, statusFile } from '../../core/harvest.mjs';
 import { writeDraft } from '../../core/draft.mjs';
 import { parseNote } from '../../core/notes.mjs';
@@ -283,13 +283,61 @@ test('WSSE 112: add-pane error cases: nobody here can answer the card (exit 1), 
   } finally { signed.done(); }
   const old = localWs({ approvals: undefined }); // a 0.2.2-shaped config: nobody may approve
   try {
+    // the unlock is for the card that names who approves, nothing else
+    const other = old.cli(['config', 'propose', 'approvals.allow_any', 'true', '--json']);
+    assert.match(answer(old, other.json.ask), /did not record an answer: chat user .* is not an approver/);
+    assert.equal(old.cfg().approvals.allow_any, false);
     const a = old.cli(ADD, sha('K'));
     assert.equal(a.code, 0, a.out + a.err);
     assert.match(answer(old, a.json.ask), /Fewzhun recorded: approve pane-/);
-    assert.deepEqual(old.cfg().approvals.approvers, [{ channel: 'pane', id: ME, name: 'Sam' }]);
+    // premortem fix 1 (ruling 4): that one answer also names the person as the approver in the chat, so the owner is not locked out
+    assert.deepEqual(old.cfg().approvals.approvers, [{ channel: 'chat', id: ME, name: 'Sam' }, { channel: 'pane', id: ME, name: 'Sam' }]);
+    assert.match(a.json.show, /Nobody is named to approve here yet, so approving also names this person as the approver in the chat\./, 'the card says so');
     assert.deepEqual(old.cfg().approvals.channels, [], 'an install that does not limit its channels is left that way');
     assert.equal(old.cli(ADD, sha('K')).json.registered, true);
+    assert.ok(!old.cli(['check', '--json']).json.lines.some((l) => /nobody may approve/.test(l)));
+    const later = old.cli(['config', 'propose', 'guard.mode', '"strict"', '--json']);
+    assert.equal(later.code, 0, later.out + later.err);
+    assert.match(answer(old, later.json.ask), /Fewzhun recorded: approve cfg-/, 'the owner can still answer a later settings card in the chat');
+    assert.equal(old.cfg().guard.mode, 'strict');
   } finally { old.done(); }
+  // an install that already names approvers: add-pane adds the pane approver only (no chat approver, no extra line on the card)
+  const named = localWs({ approvals: { approvers: [{ channel: 'chat', id: ME, name: 'Owner' }] } });
+  try {
+    const a = named.cli(ADD, sha('K'));
+    assert.ok(!/Nobody is named/.test(a.json.show));
+    assert.match(answer(named, a.json.ask), /Fewzhun recorded: approve pane-/);
+    assert.deepEqual(named.cfg().approvals.approvers, [{ channel: 'chat', id: ME, name: 'Owner' }, { channel: 'pane', id: ME, name: 'Sam' }]);
+  } finally { named.done(); }
+});
+
+// premortem fix 4: the FEWZHUN-105 unlock is only for an install with NO approver. With approver A listed, this
+// computer's user (not listed) answering a card that names approvers records nothing and changes nothing.
+test('FEWZHUN-105: on an install that already names an approver, another chat user cannot answer an approvers card (refused, config unchanged)', () => {
+  const w = localWs({ approvals: { approvers: [{ channel: 'chat', id: `${ME}-not-me`, name: 'A' }] } });
+  try {
+    const file = path.join(w.ws, '.claude', 'revxl', 'fewzhun.json');
+    const before = fs.readFileSync(file, 'utf8');
+    const r = w.cli(['config', 'propose', 'approvals.approvers', JSON.stringify([{ channel: 'chat', id: ME, name: 'B' }]), '--json']);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(answer(w, r.json.ask), /did not record an answer: chat user .* is not an approver/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(w.cli(['approvals', 'pending', '--json']).json.owner.length, 1, 'the card is still open, undecided');
+  } finally { w.done(); }
+});
+
+// premortem fix 4: a registered pane key (approvals add-pane) is checked on every press: a wrong key, and no key, record nothing.
+test('FEWZHUN-112: a registered pane key works press after press only as that key (checkPaneKey)', () => {
+  const w = localWs();
+  try {
+    const cfg = w.cfg(); const o = { env: w.env };
+    const reg = approvalPaths(cfg, o).paneRegistered;
+    fs.mkdirSync(reg, { recursive: true });
+    fs.writeFileSync(path.join(reg, 'wsse-pane.sha256'), `${sha('K')}\n`);
+    for (let i = 0; i < 2; i++) assert.deepEqual(pane.checkPaneKey(cfg, { session: 'wsse-pane', paneKey: 'K' }, o), { ok: true, pane: { session: 'wsse-pane', key_fp: sha(sha('K')).slice(0, 16) } });
+    for (const k of ['not-the-key', sha('K'), '']) assert.equal(pane.checkPaneKey(cfg, { session: 'wsse-pane', paneKey: k }, o).ok, false, k);
+    assert.equal(pane.checkPaneKey(cfg, { session: 'other-session', paneKey: 'K' }, o).ok, false, 'another session has no key on record');
+  } finally { w.done(); }
 });
 
 // The output shapes WSSE reads (FEWZHUN-112, "Done when" 3): a key added, renamed or dropped fails here first.

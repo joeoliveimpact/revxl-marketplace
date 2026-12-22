@@ -105,10 +105,13 @@ export function applyChange(found, item) {
 
 // An approved pane_approver item (approvals add-pane, 0.2.4): this computer's user becomes a pane approver, and the
 // pane channel is turned on when the install limits its channels. Applied to the config as it is now.
-export function addPaneApprover(found, { user, name }) {
+// first (the card was asked on an install with no approver at all): the same person is named on the chat channel too,
+// or the owner could never answer another card (0.2.4 premortem fix 1).
+export function addPaneApprover(found, { user, name, first }) {
   const a = JSON.parse(fs.readFileSync(found.file, 'utf8').replace(/^\uFEFF/, '')).approvals ?? {};
-  const approvers = Array.isArray(a.approvers) ? a.approvers : [];
-  const next = { ...a, approvers: approvers.some((p) => p?.channel === 'pane' && p.id === user) ? approvers : [...approvers, { channel: 'pane', id: user, name }],
+  let approvers = Array.isArray(a.approvers) ? a.approvers : [];
+  for (const channel of [...(first ? ['chat'] : []), 'pane']) if (!approvers.some((p) => p?.channel === channel && p.id === user)) approvers = [...approvers, { channel, id: user, name }];
+  const next = { ...a, approvers,
     ...(Array.isArray(a.channels) && a.channels.length && !a.channels.includes('pane') ? { channels: [...a.channels, 'pane'] } : {}) };
   return JSON.stringify(next) === JSON.stringify(a) ? null : setConfig(found, 'approvals', next, { owner: true });
 }

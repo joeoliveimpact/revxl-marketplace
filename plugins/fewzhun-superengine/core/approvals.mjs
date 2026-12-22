@@ -479,7 +479,9 @@ export function ownerItemText(it) {
   // binds this person, this pane session and this key.
   if (it.kind === 'pane_approver') {
     return [`Fewzhun pane approver ${it.id}`, `install: ${it.install}`, `person: ${it.name} (this computer's user ${it.user})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`,
-      'Approving lets the Approve and Reject buttons in the Fewzhun pane record this person\'s decisions on notes, builds and one-time guard permissions. It adds the person as a pane approver, and turns the pane on if this install limits its approval channels.', ''].join('\n');
+      'Approving lets the Approve and Reject buttons in the Fewzhun pane record this person\'s decisions on notes, builds and one-time guard permissions. It adds the person as a pane approver, and turns the pane on if this install limits its approval channels.',
+      // premortem fix 1: asked on an install with no approver at all (it.first), the same answer names the first chat approver (ruling 4).
+      ...(it.first ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []), ''].join('\n');
   }
   if (it.kind === 'build') {
     return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
