@@ -233,7 +233,7 @@ export function materialEstimate(cfg, text) {
 export const MAX_NOTES_PER_FILE = 12;
 // Two titles name the same subject when every word of each shares a stem (search.mjs sameStem) with a word of
 // the other. Numbers stay words here (search's tokens drop them), so "Cake price 6 inch" and "Cake price 8 inch"
-// stay two subjects. ponytail: inflection stems, not meaning ("Deposit refund" and "Refund of deposits" match,
+// stay two subjects. ponytail: word-form stems, not meaning ("Deposit refund" and "Refund of deposits" match,
 // "Store hours" and "Opening times" do not).
 const titleWords = (t) => String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP.has(w));
 export function sameSubject(a, b) {
