@@ -265,15 +265,15 @@
       },
       "quote": {
         "low": 2,
-        "high": 7,
+        "high": 8,
         "driver": "What the dispatcher resolves the link to — 1 credit for most social links, 5 for an advanced one (Amazon, LinkedIn) — and whether you need the direct page endpoint after it, 1 extra credit if you do."
       },
-      "ceiling": 7,
+      "ceiling": 8,
       "ceilingBasis": "Derived: equals quote.high.",
       "artifact": "Offer-ladder map — every link, its offer, price point if visible, and funnel position (lead magnet -> low ticket -> core -> high ticket).",
       "source": "plugins/socialcrawl-superengine/skills/research-plays/references/plays.md",
       "notes": [
-        "prism/lookup is quoted at 1-5, not 0. The catalogue's price field stores 0, but its label prices it as the resolved endpoint's own: 1 credit for most social lookups and 5 for the advanced ones (Amazon, LinkedIn). The free-offer-sketch row builds the same offer-ladder artifact for 0cr from public pages; the 2-7cr here buys the dispatcher resolving a hosted link page the free route cannot open cleanly."
+        "prism/lookup is quoted at 1-5, not 0. The catalogue's price field stores 0, but its label prices it as the resolved endpoint's own: 1 credit for most social lookups and 5 for the advanced ones (Amazon, LinkedIn). The free-offer-sketch row builds the same offer-ladder artifact for 0cr from public pages; the 2–8cr here buys the dispatcher resolving a hosted link page the free route cannot open cleanly."
       ]
     },
 
@@ -564,24 +564,24 @@
 
     {
       "id": "search-everywhere",
-      "name": "Universal search (up to 17 sources)",
+      "name": "Universal search (up to 23 sources across 18 platforms)",
       "tier": "1 standard",
       "route": "socialcrawl",
       "kind": "derivable",
       "derivationLint": "enforced",
       "audience": "[CJ]",
-      "when": "Scouting a NEW topic once — \"where does this conversation even live?\" Fourteen platforms (up to 17 sources), one ranked and clustered result.",
+      "when": "Scouting a NEW topic once — \"where does this conversation even live?\" Up to 23 sources across 18 platforms, one ranked and clustered result.",
       "endpoints": [
-        { "call": "GET search/everywhere", "countLow": 1, "countHigh": 1, "role": "The full cross-platform sweep (up to 17 sources). Auto-refunds if every source fails." }
+        { "call": "GET search/everywhere", "countLow": 1, "countHigh": 1, "role": "The full cross-platform sweep (up to 23 sources across 18 platforms). lookback_days ranks by freshness. For a hard cutoff use since/until or from_date/to_date, or a named period. Auto-refunds if every source fails." }
       ],
-      "params": { "query": "The topic." },
-      "quote": { "low": 20, "high": 20, "driver": "Flat 20 credits for one call." },
+      "params": { "query": "One keyword in the default language; recalculate the quote before adding keywords or languages." },
+      "quote": { "low": 20, "high": 20, "driver": "One keyword in one language here. In general, 20 per keyword per language, up to 480." },
       "ceiling": 20,
       "ceilingBasis": "Derived: equals quote.high.",
-      "artifact": "Platform map — which 2-3 platforms own this topic. Then leave this endpoint alone and search those platforms at 1 credit each.",
+      "artifact": "Platform map — which 2-3 platforms own this topic. Then leave this endpoint alone and search those platforms at their own page prices.",
       "source": "plugins/socialcrawl-superengine/skills/research-plays/references/big-guns.md",
       "notes": [
-        "Climb the ladder before booking this: one platform search is 1 credit a page on 12 platforms and up to 125 a call on others, reddit/omni-search is 5-9, search/news is 2-62, search/forums is 10 flat. Only pay 20 when you actually want the fused cross-platform result."
+        "Climb the ladder before booking this: one platform search is 1 credit a page on 34 platforms, flat 5 on 12 and up to 218 a page on others (walk default: 50 pages), reddit/omni-search is 5-9, search/news is 2-62, search/forums is 10 flat. Use universal search (20 per keyword per language, up to 480) when you actually want the fused cross-platform result."
       ]
     },
 

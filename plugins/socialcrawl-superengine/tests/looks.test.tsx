@@ -1,10 +1,12 @@
+import { drawsPills } from './pill-probe'
+import { register } from '../hooks/mod/register'
 import { expect, mock, test } from 'claude-code/testing'
 import * as lib from '../hooks/mod/lib'
 import M6_REAL from './costs-real'
 
 import { ENDPOINTS, HOW_IT_WORKS, STYLES, bandDial, chip, detailCards, esc, eyebrow, rowCard, sessionCard } from '../hooks/mod/lib'
 
-// The Lantern look. The draw sweep mounts the band and each of the five tabs on the desktop
+// The Lantern look. The draw sweep mounts the band and each of the four tabs on the desktop
 // surface and must draw with no refusal (drawn() rejects with one); the same states on the terminal, and the pane on
 // mobile, show every Svg has its plain-text fallback. The world beneath is in memory: no fs, network or process.
 const PLUGIN = 'socialcrawl-superengine'
@@ -28,8 +30,9 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) for (const sty
   test(`EGM B3a: monitor PATCH is text only under request pricing on ${surface}, ${style}`, async ($, on) => {
     world(on, { store: { appearance: style }, plugin: { 'hooks/costs.json': JSON.stringify(M6_REAL) } })
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: PANE as any })
-    await ui.press({ key: 'tab-Endpoints' })
-    await ui.press({ key: 'more-Search' })
+    await ui.press({ key: 'tab-Lookups' })
+    await ui.press({ key: 'sub-web' })
+    await ui.press({ key: 'more-Web scraping' })
     const row = lib.moreOf(M6_REAL, ['web']).find(r => r.call === 'PATCH web/monitors/{monitor_id}')
     expect(row).toBeDefined()
     expect(await ui.find({ type: 'Button', key: row!.key })).toBeUndefined()
@@ -50,94 +53,111 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) for (const sty
   })
 }
 
-test('M6 S1: real Select options fit 64; eight extra platforms or two extra sites cross the limit', () => {
-  const m6 = lib as any
-  const platform = m6.platformOptions?.(M6_REAL)
-  const site = m6.siteOptions?.(M6_REAL)
-  expect(platform).toBeDefined()
-  expect(site).toBeDefined()
-  expect(platform.length).toBe(57)
-  expect(site.length).toBe(63)
-  const tree = (options: any[]) => ({ type: 'Select', props: { options } })
-  selectsOk(tree(platform))
-  selectsOk(tree(site))
-  const extra = (n: number) => {
-    const platforms = Object.fromEntries(Array.from({ length: n }, (_, i) => [`m6_extra_${i}`, {}]))
-    const routes = Object.fromEntries(Object.keys(platforms).map(p => [`GET ${p}/one`, { range: [1, 1], desc: 'One call' }]))
-    return { ...M6_REAL, ...routes, _platforms: { ...M6_REAL._platforms, ...platforms } }
+test('M6 S1: every grouped Select fits 64 options and a group change clears the pick', async ($, on) => {
+  const counts: Record<string, number> = {
+    'Social & video': 15, Shopping: 19, Property: 5, 'Travel & places': 4, 'Reviews & apps': 6,
+    'Search & trends': 8, 'Dev & tech': 5, 'Music, games & books': 5, 'Jobs & money': 5, 'Links & pages': 6,
   }
-  const tooManyPlatforms = m6.platformOptions(extra(8))
-  const tooManySites = m6.siteOptions(extra(2))
-  expect(tooManyPlatforms.length).toBe(65)
-  expect(tooManySites.length).toBe(65)
-  expect(() => selectsOk(tree(tooManyPlatforms))).toThrow()
-  expect(() => selectsOk(tree(tooManySites))).toThrow()
+  world(on, { plugin: { 'hooks/costs.json': JSON.stringify(M6_REAL) } })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'sc-pane', props: PANE as any })
+  for (const settings of [false, true]) {
+    await ui.press({ key: settings ? 'tab-Settings' : 'tab-Lookups' })
+    await ui.press({ key: settings ? 'sites-toggle' : 'sub-more' })
+    const groupKey = settings ? 'site-group' : 'more-group'
+    const pickKey = settings ? 'site' : 'more-platform'
+    const countsHere = settings ? { Featured: 17, ...counts } : counts
+    const groups = lib.platformGroups(M6_REAL, settings)
+    const groupSelect = await ui.find({ type: 'Select', key: groupKey })
+    expect(groupSelect?.props.options).toEqual([{ value: '', label: 'Choose a group…' },
+      ...Object.entries(countsHere).map(([value, count]) => ({ value, label: `${value} · ${count}` }))])
+    expect(await ui.find({ key: pickKey })).toBeUndefined()
+    selectsOk(await ui.drawn())
+    for (const [group, count] of Object.entries(countsHere)) {
+      await ui.select({ key: groupKey, value: group })
+      const pick = await ui.find({ type: 'Select', key: pickKey })
+      expect(pick?.props.value).toBe('')
+      const options = pick!.props.options
+      expect(options.length).toBe(count + (settings ? 2 : 1))
+      expect(options.slice(settings ? 2 : 1).map((o: any) => o.value).sort()).toEqual([...groups[group]!].sort())
+      await ui.select({ key: pickKey, value: groups[group]![0]! })
+      selectsOk(await ui.drawn())
+    }
+  }
+  await ui.unmount()
 })
 
 for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
   for (const style of STYLES) for (const transcripts of ['block', 'allow'] as const) {
     test(`M6 R: More rows, picked platform and closed/full/family glossary draw on ${surface}, ${style}, ${transcripts}`, async ($, on) => {
       const clock = world(on, { files: { [BF]: JSON.stringify({ transcripts }) }, store: { appearance: style }, plugin: { 'hooks/costs.json': JSON.stringify(M6_REAL) } })
+      const drawnPills = await drawsPills($, on, PANE, surface)
       const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: PANE as any })
       const capture = async () => {
         const t: any = await ui.drawn()
         selectsOk(t)
         walk(t, el => {
-          if (el.type === 'Button') expect([typeof el.props.label, el.children ?? []]).toEqual(['string', []])
+          if (el.type === 'Button') buttonShape(el, drawnPills)
           if (surface !== 'desktop') expect(el.type).not.toBe('Svg')
         })
         return t
       }
-      await ui.press({ key: 'tab-Endpoints' })
+      await ui.press({ key: 'tab-Lookups' })
       await capture()
+      await ui.press({ key: 'sub-prism' })
       const lookup = await ui.find({ key: style === 'Cards' ? 'card-prism-lookup' : surface === 'desktop' && style === 'Lantern rows' ? 'row-prism-lookup' : 'prism-lookup' })
       expect(JSON.stringify(lookup)).toContain('1–5 cr · varies')
-      expect((await ui.find({ key: 'more-Instagram' }))?.props.label).toBe('More options · 34')
-      for (const group of ['Instagram', 'Search']) {
+      await ui.press({ key: 'sub-social' })
+      expect((await ui.find({ key: 'more-Instagram' }))?.props.label).toBe('More options · 42')
+      const m6 = lib
+      let dependsRows = 0
+      for (const [id, group] of [['sub-social', 'Instagram'], ['sub-search', 'Search'], ['sub-prism', 'Prism'], ['sub-web', 'Web scraping']] as const) {
+        await ui.press({ key: id })
         await ui.press({ key: `more-${group}` })
         await capture()
-      }
-      const m6 = lib as any
-      const rows = m6.moreOf?.(M6_REAL, ['prism', 'search', 'tavily', 'perplexity', 'web'])
-      expect(rows).toBeDefined()
-      const keys = (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key).filter((k: string) => rows.some((r: any) => r.key === k))
-      expect(keys).toEqual(['priced', 'free'].flatMap(kind => rows.filter((r: any) => r.kind === kind).map((r: any) => r.key)))
-      for (const heading of ['Free calls', 'Price depends on the request']) expect((await ui.find({ type: 'Text', text: heading }))?.props.dimColor).toBe(true)
-      const allRows = [...m6.moreOf(M6_REAL, ['instagram']), ...rows]
-      for (const row of allRows) {
-        if (row.kind === 'unpriced') {
-          expect(await ui.find({ type: 'Button', key: row.key })).toBeUndefined()
-          expect(await ui.find({ type: 'Text', text: `${row.name} · depends` })).toBeDefined()
-          continue
+        const rows = m6.moreOf(M6_REAL, m6.GROUP_PLATFORMS[group]!)
+        const keys = (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.key).filter((k: string) => rows.some(r => r.key === k))
+        expect(keys).toEqual(['priced', 'free'].flatMap(kind => rows.filter(r => r.kind === kind).map(r => r.key)))
+        for (const [kind, heading] of [['free', 'Free calls'], ['unpriced', 'Price depends on the request']]) {
+          if (rows.some(r => r.kind === kind)) expect((await ui.find({ type: 'Text', text: heading }))?.props.dimColor).toBe(true)
         }
-        const name = `${row.transcript && transcripts === 'block' ? '🔒 ' : ''}${row.name}`
-        const price = row.price ?? 'no price'
-        const button = await ui.find({ key: row.key })
-        expect(button?.type).toBe('Button')
-        if (style === 'Cards') {
-          const card = await ui.find({ key: `card-${row.key}` })
-          expect(card?.children.map((c: any) => c.type)).toEqual(['Text', 'Text', 'Button'])
-          expect(textOf(card.children[0])).toBe(name)
-          expect(textOf(card.children[1])).toBe(price)
-          expect(button.props.label).toBe('Run  →')
-        } else if (style === 'Lantern rows' && surface === 'desktop') {
-          const card = await ui.find({ key: `row-${row.key}` })
-          expect(card?.children.map((c: any) => c.type)).toEqual(['Svg', 'Button'])
-          expect(card.children[0].props.alt).toBe(`${name}, ${price}`)
-          expect(button.props.label).toBe('Run')
-        } else expect(button.props.label).toBe(`${name} · ${price}`)
+        dependsRows += rows.filter(r => r.kind === 'unpriced').length
+        for (const row of rows) {
+          if (row.kind === 'unpriced') {
+            expect(await ui.find({ type: 'Button', key: row.key })).toBeUndefined()
+            expect(await ui.find({ type: 'Text', text: `${row.name} · depends` })).toBeDefined()
+            continue
+          }
+          const name = `${row.transcript && transcripts === 'block' ? '🔒 ' : ''}${row.name}`
+          const price = row.price ?? 'no price'
+          const button = await ui.find({ key: row.key })
+          expect(button?.type).toBe('Button')
+          if (style === 'Cards') {
+            const card = await ui.find({ key: `card-${row.key}` })
+            expect(card?.children.map((c: any) => c.type)).toEqual(['Text', 'Text', 'Button'])
+            expect(textOf(card.children[0])).toBe(name)
+            expect(textOf(card.children[1])).toBe(price)
+            expect(button.props.label).toBe('Run  →')
+          } else if (style === 'Lantern rows' && surface === 'desktop') {
+            const card = await ui.find({ key: `row-${row.key}` })
+            expect(card?.children.map((c: any) => c.type)).toEqual(['Box', 'Button'])
+            expect(card.children[0].children[0].props.alt).toBe(`${name}, ${price}`)
+            expect(button.props.label).toBe('Run')
+          } else expect(button.props.label).toBe(`${name} · ${price}`)
+        }
       }
       // Check Select bounds after a locked/unlocked press and a free press.
-      for (const call of ['GET instagram/media/transcript', 'GET prism/brief-check', 'GET web/monitors']) {
-        const row = allRows.find((r: any) => r.call === call)
+      for (const [section, call] of [['sub-social', 'GET instagram/media/transcript'], ['sub-prism', 'GET prism/brief-check'], ['sub-web', 'GET web/monitors']] as const) {
+        await ui.press({ key: section })
+        const row = lib.moreOf(M6_REAL, [call.split(' ')[1]!.split('/')[0]!]).find(r => r.call === call)
         expect(row).toBeDefined()
-        await ui.press({ key: row.key })
+        await ui.press({ key: row!.key })
         await clock.settle()
         await capture()
       }
-      // H-80 / EGM B3: cover all seven request-priced rows, including economy in More platforms.
-      let dependsRows = rows.filter((r: any) => r.kind === 'unpriced').length
+      // H-80 / EGM B3: cover all ten request-priced rows and check economy in More platforms.
       expect((await ui.findAll({ type: 'Text', text: "Ask Claude for these; the pane can't price them, and the guard counts some of them at 0, so have Claude state the price first." })).length).toBe(1)
+      await ui.press({ key: 'sub-more' })
+      await ui.select({ key: 'more-group', value: 'Jobs & money' })
       await ui.select({ key: 'more-platform', value: 'economy' })
       await capture()
       for (const row of m6.moreOf(M6_REAL, ['economy']).filter((r: any) => r.kind === 'unpriced')) {
@@ -145,14 +165,16 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
         expect(await ui.find({ type: 'Text', text: `${row.name} · depends` })).toBeDefined()
         dependsRows++
       }
-      expect(dependsRows).toBe(7)
-      expect((await ui.findAll({ type: 'Text', text: "Ask Claude for these; the pane can't price them, and the guard counts some of them at 0, so have Claude state the price first." })).length).toBe(2)
+      expect(dependsRows).toBe(10)
+      expect((await ui.findAll({ type: 'Text', text: lib.DEPENDS_HELP })).length).toBe(0)
       expect(await ui.find({ key: 'more-platform' })).toBeDefined()
-      for (const value of ['amazon', 'github']) {
+      for (const [group, value] of [['Shopping', 'amazon'], ['Dev & tech', 'github']] as const) {
+        await ui.select({ key: 'more-group', value: group })
         await ui.select({ key: 'more-platform', value })
         const picked = await capture()
         for (const row of m6.moreOf(M6_REAL, [value])) expect(JSON.stringify(picked)).toContain(row.key)
       }
+      await ui.press({ key: 'sub-social' })
       await ui.press({ key: 'more-Instagram' })
       await capture()
       await ui.press({ key: 'more-Instagram' })
@@ -164,11 +186,12 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
       expect((await ui.findAll({ type: 'Select' })).length).toBe(0)
       await ui.press({ key: 'sites-toggle' })
       await capture()
-      for (const value of ['*', 'google', 'tavily']) {
+      for (const [group, value] of [['Featured', '*'], ['Featured', 'google'], ['Featured', 'tavily']] as const) {
+        await ui.select({ key: 'site-group', value: group })
         await ui.select({ key: 'site', value })
         const t = await capture()
         const expected = value === '*' ? Object.keys(M6_REAL._platforms) : value === 'google' ? ['google', 'google_news', 'google_trends', 'google_shopping'] : ['tavily']
-        for (const id of Object.keys(M6_REAL._platforms)) expect(JSON.stringify(t).includes(m6.SITES[id].line)).toBe(expected.includes(id))
+        for (const id of Object.keys(M6_REAL._platforms)) expect(JSON.stringify(t).includes(m6.SITES[id]!.line)).toBe(expected.includes(id))
       }
       await ui.press({ key: 'sites-toggle' })
       await capture()
@@ -177,7 +200,8 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
   }
 }
 
-type W = { files?: Record<string, string>; busy?: boolean; balance?: number; fail?: boolean
+type W = { files?: Record<string, string>; fsRequests?: string[]; busy?: boolean; balance?: number; fail?: boolean
+  failReadOnce?: string
   routes?: string[] | 'fail'; store?: Record<string, any>
   /** 5b: the plugin's own JSON files by path from its root, and the answer beneath `$.prompt.submit`. */
   plugin?: Record<string, string>; submit?: (e: any) => unknown
@@ -189,19 +213,33 @@ type W = { files?: Record<string, string>; busy?: boolean; balance?: number; fai
 /** The world beneath the plugin: the guard's files in memory, a fake helper, and another plugin's band below ours. */
 function world(on: any, o: W = {}) {
   const files: Record<string, string> = { ...(o.files ?? {}) }
+  let failRead = o.failReadOnce
   const norm = (p: string) => p.replace(/\\/g, '/')
   const clock = mock.clock(on, { now: T0 })
   mock.store(on, o.store)
   on('env.get', ($: any, e: any) => ({ value: e.name === 'USERPROFILE' ? HOME : undefined }))
   on('session.id', () => ({ value: SID }))
   on('fs.read', ($: any, e: any) => {
+    o.fsRequests?.push(`read ${norm(e.path)}`)
     const p = norm(e.path)
+    if (failRead && (p === failRead || p.endsWith('/' + failRead))) {
+      failRead = undefined
+      return { deny: 'EBUSY' }
+    }
     const t = files[p] ?? Object.entries(o.plugin ?? {}).find(([rel]) => p.endsWith(`/${rel}`))?.[1]
     if (o.busy || t === undefined) return { deny: `${o.busy ? 'EBUSY' : 'ENOENT'}: ${p}` }
     return { value: e.as === 'bytes' ? { base64: btoa(String.fromCharCode(...new TextEncoder().encode(t))) } : t }
   })
-  on('fs.exists', ($: any, e: any) => ({ value: files[norm(e.path)] !== undefined }))
+  on('fs.exists', ($: any, e: any) => {
+    o.fsRequests?.push(`exists ${norm(e.path)}`)
+    return { value: files[norm(e.path)] !== undefined }
+  })
+  on('fs.list', ($: any, e: any) => {
+    o.fsRequests?.push(`list ${norm(e.path)}`)
+    return { value: [] }
+  })
   on('fs.stat', ($: any, e: any) => {
+    o.fsRequests?.push(`stat ${norm(e.path)}`)
     const t = o.bash === undefined ? undefined : files[norm(e.path)]
     return t === undefined ? { deny: `ENOENT: ${norm(e.path)}` } : { value: { kind: 'file', size: t.length, mtimeMs: 1, isLink: false } }
   })
@@ -242,12 +280,12 @@ function world(on: any, o: W = {}) {
 // ---- A1/A2: the band. Desktop: one Svg dial, warning Text when one applies, and the Open Button.
 // Terminal: the text row, no Svg. The band beneath survives every time.
 const BANDS: { name: string; files: Record<string, string>; warn: string | null; alt: string; fill: string | null; text: string }[] = [
-  { name: 'normal', files: { [SF]: state(120), [CALLS]: line({ committed: 120 }) }, warn: null, alt: '380 of 500 credits left this session; Usage: none read yet', fill: 'var(--acc, #FF5A3C)', text: '380 cr left of 500' },
-  { name: 'near the limit', files: { [SF]: state(460), [CALLS]: line({ committed: 460 }) }, warn: ' · ⚠ 40 cr left', alt: '40 of 500 credits left this session; Usage: none read yet', fill: 'var(--warn, #F5B14C)', text: '40 cr left of 500' },
+  { name: 'normal', files: { [SF]: state(120), [CALLS]: line({ committed: 120 }) }, warn: null, alt: '380 of 500 credits left this session; Usage: not checked yet', fill: 'var(--acc, #FF5A3C)', text: '380 cr left of 500' },
+  { name: 'near the limit', files: { [SF]: state(460), [CALLS]: line({ committed: 460 }) }, warn: ' · ⚠ 40 cr left', alt: '40 of 500 credits left this session; Usage: not checked yet', fill: 'var(--warn, #F5B14C)', text: '40 cr left of 500' },
   { name: 'refused', files: { [SF]: state(460), [CALLS]: line({ committed: 460 }) + line({ decision: 'deny', kind: 'over-limit', committed: 460 }) },
-    warn: ' · ⚠ last call refused: over the limit', alt: '40 of 500 credits left this session; Usage: none read yet', fill: 'var(--acc, #FF5A3C)', text: '40 cr left of 500' },
-  { name: 'no limit', files: { [SF]: state(5), [CALLS]: line({ committed: 5, limit: null }) }, warn: null, alt: '5 credits counted this session, automatic cap; Usage: none read yet', fill: null, text: '5 cr counted this session · automatic cap' },
-  { name: 'state file only', files: { [SF]: state(0) }, warn: null, alt: '0 credits counted this session, automatic cap; Usage: none read yet', fill: null, text: '0 cr counted this session · automatic cap' },
+    warn: ' · ⚠ last call refused: over the limit', alt: '40 of 500 credits left this session; Usage: not checked yet', fill: 'var(--acc, #FF5A3C)', text: '40 cr left of 500' },
+  { name: 'no limit', files: { [SF]: state(5), [CALLS]: line({ committed: 5, limit: null }) }, warn: null, alt: '5 credits counted this session, automatic cap; Usage: not checked yet', fill: null, text: '5 cr counted this session · automatic cap' },
+  { name: 'state file only', files: { [SF]: state(0) }, warn: null, alt: '0 credits counted this session, automatic cap; Usage: not checked yet', fill: null, text: '0 cr counted this session · automatic cap' },
 ]
 
 for (const surface of ['desktop', 'terminal'] as const) {
@@ -260,13 +298,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(t.children.length).toBe(2)
       expect(t.children[0].props.key).toBe('sc-band')
       expect(JSON.stringify(t.children[1])).toContain('lower-band')
-      const kids: any[] = t.children[0].children
-      expect(kids.filter(k => k.type === 'Button').map(k => [k.props.key, k.props.label, k.props.hotkey])).toEqual([['sc-open', 'Open SocialCrawl', 'd']])
-      expect(kids.at(-1).type).toBe('Button')
+      const [status, buttons] = t.children[0].children[0].children
+      const kids: any[] = status.children
+      expect(buttons.children.map((k: any) => [k.type, k.props.key, k.props.label, k.props.hotkey])).toEqual([
+        ['Button', 'sc-limit', 'Limit', undefined], ['Button', 'sc-open', 'Open SocialCrawl', 'd'], ['Button', 'sc-details', 'Details', undefined],
+      ])
       expect(kids.filter(k => k.type === 'Text' && textOf(k).includes('⚠')).map(k => [textOf(k), k.props.color])).toEqual(
         c.warn ? [[c.warn, c.name === 'refused' ? 'error' : 'warning']] : [])
       if (surface === 'desktop') {
-        expect(kids.map(k => k.type)).toEqual(c.warn ? ['Svg', 'Text', 'Button'] : ['Svg', 'Button'])
+        expect(kids.map(k => k.type)).toEqual(c.warn ? ['Svg', 'Text'] : ['Svg'])
         expect(kids[0].props.alt).toBe(c.alt)
         const src: string = kids[0].props.source
         expect(src.split('<circle').length - 1).toBe(c.fill ? 2 : 1)
@@ -275,7 +315,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
       } else {
         expect(JSON.stringify(t).includes('"Svg"')).toBe(surface === 'desktop')
         expect(kids[0].type).toBe('Text')
-        expect(textOf(kids[1])).toBe(` ${c.text} · Usage: none read yet`)
+        expect(textOf(kids[1])).toBe(` ${c.text} · Usage: not checked yet`)
+      }
+      if (c.name === 'normal') {
+        await ui.press({ key: 'sc-details' })
+        const expanded = (await ui.drawn()).children[0]
+        expect(expanded.children.length).toBe(surface === 'desktop' ? 2 : 6)
+        expect(JSON.stringify(expanded)).toContain('Compact')
+        await ui.press({ key: 'sc-details' })
+        expect((await ui.drawn()).children[0].children.length).toBe(1)
       }
       await ui.unmount()
     })
@@ -302,6 +350,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
   for (const c of PANES) {
     test(`A1/A3 Settings tab draws on ${surface}: ${c.name}`, async ($, on) => {
       const clock = world(on, c.w)
+      const drawnPills = await drawsPills($, on, PANE, surface)
       if (c.start) {
         await $.session.start({ surface: 'terminal', isInteractive: true, cwd: 'C:/ws' } as any)
         await clock.settle()
@@ -311,19 +360,19 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
       for (const key of c.press ?? []) await ui.press({ key })
       const t: any = await ui.drawn()   // rejects with the refusal
       selectsOk(t)
-      const top = t.children[0]
+      const top = surface === 'desktop' ? t.children[0].children[0] : t.children[0]
       if (surface === 'desktop') {
         expect(top.type).toBe('Svg')
         expect(top.props.alt).toMatch(/^This session: .+\.$/)
         expect(top.props.source.replace(/<[^>]*>/g, '')).toContain(c.headline)
-        expect(JSON.stringify(t).split('"Svg"').length - 1).toBe(7)
+        expect(JSON.stringify(t).split('"Svg"').length - 1).toBe(7 + (drawnPills ? (await ui.findAll({ type: 'Button' })).length : 0))
       } else {
         expect([top.type, top.props.borderStyle, top.props.borderColor, top.props.paddingX]).toEqual(['Box', 'round', 'subtle', 1])
         expect(top.children.map((k: any) => k.type)).toEqual(['Text', 'Text'])
         expect(textOf(top.children[0])).toBe(c.headline)
         expect(JSON.stringify(t).includes('"Svg"')).toBe(surface === 'desktop')
       }
-      for (const key of ['session', 'transcripts', 'appearance', 'help']) {
+      for (const key of ['session', 'transcripts', 'bug-reports', 'appearance', 'help']) {
         const b = await ui.find({ key })
         expect([b?.type, b?.props.borderStyle, b?.props.borderColor, b?.props.paddingX]).toEqual(['Box', 'round', 'subtle', 1])
       }
@@ -345,9 +394,10 @@ test('S2: the session and detail cards carry the guard and balance facts in word
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane', props: PANE as any })
   const t: any = await ui.drawn()
   selectsOk(t)
-  expect(t.children[0].props.alt).toBe('This session: 120 of 500 cr counted. 380 cr left before the limit.')
-  expect(t.children[0].props.source).toContain('>THIS SESSION<')
-  expect(t.children[1].props.alt).toBe("Usage: none read yet. 1 call · 0 refused on record. Account balance: 4,210 cr, checked 2 min ago.")
+  expect(t.children[0].props.key).toBe('summary-card-hold')
+  expect(t.children[0].children[0].props.alt).toBe('This session: 120 of 500 cr counted. 380 cr left before the limit. Usage: none read yet. 1 call · 0 refused on record. Account balance: 4,210 cr, checked 2 min ago.')
+  expect(t.children[0].children[0].props.source).toContain('>THIS SESSION<')
+  expect(t.children[0].children[0].props.height <= 170).toBe(true)
   await ui.unmount()
 })
 
@@ -355,7 +405,9 @@ test('S2: the session and detail cards carry the guard and balance facts in word
 test('A6: Lantern markup escapes hostile labels and ages, and its numbers never contain NaN', () => {
   const bad = `<script>&'"`
   expect(esc(bad)).toBe('&lt;script&gt;&amp;&#39;&quot;')
-  const drawings = [detailCards(2, 1, 3, bad, 'not checked yet', null, null), rowCard(bad, bad), eyebrow(bad), chip(bad, true), chip(bad, false)]
+  const drawings: lib.Drawing[] = [...detailCards(2, 1, 3, bad, 'not checked yet', null, null).tiles,
+    lib.detailStrip([{ label: bad, value: bad, sub: bad }]), bandDial(null, 500, 'success', null),
+    rowCard(bad, bad), eyebrow(bad), chip(bad, true), chip(bad, false)]
   for (const spent of [0, 1, 1200, 3000]) for (const limit of [null, 2000]) {
     drawings.push(sessionCard(spent, limit, 'warning'), bandDial(spent, limit, 'success', null))
   }
@@ -366,17 +418,19 @@ test('A6: Lantern markup escapes hostile labels and ages, and its numbers never 
     expect(typeof d.alt).toBe('string')
     expect(d.alt.length).toBeGreaterThan(0)
   }
-  expect(rowCard('A long label '.repeat(20), '1 cr').source.match(/<text /g)?.length).toBe(5)
+  const longRow = rowCard('A long label '.repeat(20), '1 cr', 160)
+  expect(longRow.source.match(/label/g)?.length).toBe(20)
+  expect(longRow.source).not.toContain('…')
   expect(rowCard('Name', '').source.match(/<rect /g)?.length).toBe(1)
   expect(rowCard('Name', '').alt).toBe('Name')
-  expect(bandDial(1200, 2000, 'success', null).alt).toBe('800 of 2,000 credits left this session; Usage: none read yet')
-  expect(bandDial(5, null, 'warning', null).alt).toBe('5 credits counted this session, automatic cap; Usage: none read yet')
+  expect(bandDial(1200, 2000, 'success', null).alt).toBe('800 of 2,000 credits left this session; Usage: not checked yet')
+  expect(bandDial(5, null, 'warning', null).alt).toBe('5 credits counted this session, automatic cap; Usage: not checked yet')
   expect(chip('Found on this computer: yt-dlp', true).alt).toBe('Found on this computer: yt-dlp')
   expect(chip(bad, true).source).not.toBe(chip(bad, false).source)
 })
 
-// ---- 5b A10: the Endpoints and Combos tabs keep the kit's rules on every surface and in every state: each draws with no
-// refusal (drawn() rejects with one), every Button a plain string label with no children, every card a round subtle
+// ---- 5b A10: the Lookups sections keep the kit's rules on every surface and in every state: each draws with no
+// refusal (drawn() rejects with one), each Button labelled and only desktop pills holding a drawing, every card a round subtle
 // Box, desktop Lantern rows and headings, and the target an Input except on mobile. The JSON files are synthetic; the world is in memory.
 const TAB_COSTS: Record<string, unknown> = Object.fromEntries(ENDPOINTS.map(x => [x.call, { credits: 0, range: [1, 5], metered: (M6_REAL as any)[x.call].metered === true }]))
 const TAB_PK = { rows: [
@@ -407,13 +461,214 @@ const TABS: Record<'sc-endpoints' | 'sc-combos', TabCase[]> = {
     { name: 'no-price', cw: { workflows: [TAB_CW.workflows[0]] }, shows: { key: 'people_saying:voice-of-customer', label: 'Run · no price' } },
   ],
 }
+function buttonShape(el: any, drawnPills: boolean) {
+  expect(typeof el.props.label).toBe('string')
+  const pill = /^(tab|sub)-/.test(el.props.key)
+  if (drawnPills) {
+    expect(el.props.plain).toBe(true)
+    expect(el.children.map((n: any) => n.type)).toEqual(['Box'])
+    const hold = el.children[0]
+    expect(hold.props).toMatchObject({ key: `${el.props.key}-pill-hold`, height: Math.ceil(hold.children[0].props.height / 20), overflow: 'hidden', flexShrink: 0 })
+    expect(hold.children.map((n: any) => n.type)).toEqual(['Svg'])
+    expect(hold.children[0].props.alt).toBe(el.props.label)
+    const source = hold.children[0].props.source
+    if (['tab-Lookups', 'tab-Suggested', 'tab-Round-up', 'tab-Settings'].includes(el.props.key)) {
+      expect(source).not.toMatch(/<(?:rect|path|polygon|polyline)\b/)
+    } else {
+      expect(source.match(/<(?:rect|line|path)\b[^>]*>/)?.[0]).toContain('stroke="')
+    }
+    if (pill) expect(hold.children[0].props.height).toBe(20)
+  } else {
+    expect(el.children ?? []).toEqual([])
+    if (pill) expect(['primary', 'secondary']).toContain(el.props.variant)
+  }
+}
+
 const walk = (el: any, f: (el: any) => void) => { f(el); for (const c of el?.children ?? []) if (c && typeof c === 'object') walk(c, f) }
+
+test('H-66: desktop tabs and section labels fit their drawn pills at each pane width', async ($, on) => {
+  world(on, { plugin: tabFiles() })
+  const drawnPills = await drawsPills($, on, PANE, 'desktop')
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane', props: PANE as any })
+  const full = ['Lookups', 'Suggested', 'Round-up', 'Settings', 'Social', 'Search', 'Prism', 'Web scraping', 'Mentions', 'Tools', 'Combos', 'More platforms']
+  const keys = ['tab-Lookups', 'tab-Suggested', 'tab-Round-up', 'tab-Settings', 'sub-social', 'sub-search', 'sub-prism', 'sub-web', 'sub-mentions', 'sub-tools', 'sub-combos', 'sub-more']
+  for (const bodyColumns of [36, 48, 60, 100]) {
+    await ui.redraw({ ...PANE, bodyColumns } as any)
+    const pills: any[] = []
+    walk(await ui.drawn(), el => {
+      if (el.type === 'Button' && /^(tab|sub)-/.test(el.props.key)) pills.push(el)
+    })
+    expect(pills.map(b => b.props.key)).toEqual(keys)
+    const short: Record<string, string> = bodyColumns === 36 ? { Suggested: 'Picks', 'Web scraping': 'Web', 'More platforms': 'More' }
+      : bodyColumns === 48 ? { 'More platforms': 'More' } : {}
+    expect(pills.map(b => b.props.label)).toEqual(full.map(label => short[label] ?? label))
+    for (const b of pills) {
+      buttonShape(b, drawnPills)
+      if (!drawnPills) {
+        expect(b.props.variant).toBe(['tab-Lookups', 'sub-social'].includes(b.props.key) ? 'primary' : 'secondary')
+        continue
+      }
+      const { width, source } = b.children[0].children[0].props
+      const size = Number(/<text\b[^>]*\bfont-size="(\d+)"/.exec(source)?.[1])
+      const label = b.props.label
+      const start = b.props.key.startsWith('tab-') ? 12 : 11
+      expect(source).toContain(`>${label}</text>`)
+      expect(size >= 9 && size <= start).toBe(true)
+      expect(label.length * size * 0.6 + 12 <= width).toBe(true)
+      if (Object.values(short).includes(label)) expect(size).toBe(9)
+      else if (size < start) expect(label.length * (size + 1) * 0.6 + 12 > width).toBe(true)
+    }
+  }
+  await ui.unmount()
+})
+
+test('L25: every desktop Pane Svg has its own fixed-height row holder', async ($, on) => {
+  const clock = world(on, { plugin: tabFiles(M6_REAL), routes: ['yt-dlp', 'whisper', 'groq'] })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane', props: PANE as any })
+  for (const tab of ['Lookups', 'Combos', 'Suggested', 'Round-up', 'Settings']) {
+    await ui.press({ key: `tab-${tab === 'Combos' ? 'Lookups' : tab}` })
+    if (tab === 'Combos') await ui.press({ key: 'sub-combos' })
+    if (tab === 'Lookups') await ui.press({ key: 'more-Instagram' })
+    await clock.settle()
+    const tree = await ui.drawn()
+    expect(tree.type).toBe('Box')
+    const labels: string[] = []
+    walk(tree, parent => {
+      for (const child of parent.children ?? []) {
+        if (child.type !== 'Svg') continue
+        const { width, height, source, alt } = child.props
+        expect(typeof width).toBe('number')
+        expect(width).toBeGreaterThan(0)
+        expect(width <= 340).toBe(true)
+        expect(typeof height).toBe('number')
+        expect(height).toBeGreaterThan(0)
+        expect(source).toContain(`width="${width}" height="${height}"`)
+        expect(parent.type).toBe('Box')
+        expect(parent.children.length).toBe(1)
+        expect(parent.props).toMatchObject({ height: Math.ceil(height / 20), overflow: 'hidden', flexShrink: 0 })
+        labels.push(alt)
+      }
+    })
+    expect(labels.filter(label => /^This session:.* Usage:.* Account balance:/.test(label))).toHaveLength(1)
+    for (const key of ['session-card-hold', 'usage-hold', 'balance-hold']) expect(await ui.find({ key })).toBeUndefined()
+    if (tab === 'Lookups') {
+      const extra = lib.moreOf(M6_REAL, ['instagram']).find(r => r.kind === 'priced' && !r.transcript)!
+      expect(labels).toContain(`${extra.name}, ${extra.price}`)
+    }
+    if (tab === 'Combos') expect(labels.some(label => label.startsWith('One web page,'))).toBe(true)
+    if (tab === 'Settings') expect(labels).toContain(lib.routesFound(['yt-dlp', 'whisper', 'groq']))
+  }
+  await ui.unmount()
+})
+
+test('L25: a desktop Pane scroll reads no files', async ($, on) => {
+  const fsRequests: string[] = []
+  world(on, { fsRequests, plugin: tabFiles() })
+  const mount = (offset: number) => $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane',
+    props: { ...PANE, scroll: { ...PANE.scroll, offset } } as any })
+  const first = await mount(0)
+  expect((await first.drawn()).type).toBe('Box')
+  expect(fsRequests.length).toBeGreaterThan(0)
+  await first.unmount()
+  const count = fsRequests.length
+  const scrolled = await mount(3)
+  expect((await scrolled.drawn()).type).toBe('Box')
+  expect(fsRequests.slice(count)).toEqual([])
+  await $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer' } as any)
+  await scrolled.drawn()
+  expect(fsRequests.slice(count)).toContain(`read ${SF}`)
+  await scrolled.unmount()
+})
+
+test('L25: a scroll retries a failed Pane session-state load', async ($, on) => {
+  const fsRequests: string[] = []
+  world(on, { files: { [SF]: state(42), [BF]: '{"sessionBudget":500}' }, failReadOnce: SF, fsRequests, plugin: tabFiles() })
+  const mount = (offset: number) => $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane',
+    props: { ...PANE, scroll: { ...PANE.scroll, offset } } as any })
+  const first = await mount(0)
+  const failed = await first.drawn()
+  expect(failed.type).toBe('Text')
+  expect(failed.children).toEqual([lib.PANE_FAILED])
+  await first.unmount()
+
+  const retry = await mount(1)
+  const cards = await retry.drawn()
+  expect(cards.type).toBe('Box')
+  expect(cards.children[0].children[0].props.alt).toBe('This session: 42 of 500 cr counted. 458 cr left before the limit. Usage: none read yet. 0 calls · 0 refused on record. Account balance: unavailable, not checked yet.')
+  expect(fsRequests.filter(request => request === `read ${SF}`)).toHaveLength(2)
+  await retry.unmount()
+})
+
+test('H-22: scrolling Combos retries an unreadable package file and draws its rows', async ($, on) => {
+  const fsRequests: string[] = []
+  const path = 'skills/research-plays/references/packages.json'
+  const plugin: Record<string, string> = tabFiles()
+  delete plugin[path]
+  world(on, { plugin, fsRequests })
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'sc-pane', props: PANE as any })
+  await ui.press({ key: 'sub-combos' })
+  expect(await ui.find({ type: 'Text', text: "The research packages couldn't be read." })).toBeDefined()
+  const reads = () => fsRequests.filter(r => r.startsWith('read ') && r.endsWith(path)).length
+  const before = reads()
+  expect(before).toBeGreaterThan(0)
+  plugin[path] = JSON.stringify(TAB_PK)
+  await ui.redraw({ ...PANE, scroll: { ...PANE.scroll, offset: 1 } } as any)
+  expect(await ui.find({ key: 'website:web-scrape' })).toBeDefined()
+  expect(reads()).toBe(before + 1)
+  await ui.unmount()
+})
+
+test('H-7: Prism remains selected after switching tabs and reopening from the band', async ($, on) => {
+  world(on, { files: { [CALLS]: line({}) }, plugin: tabFiles() })
+  const mount = () => $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'sc-pane', props: PANE as any })
+  const ui = await mount()
+  expect(await ui.find({ key: 'instagram-profile' })).toBeDefined()
+  await ui.press({ key: 'sub-prism' })
+  await ui.press({ key: 'tab-Round-up' })
+  await ui.press({ key: 'tab-Lookups' })
+  expect(await ui.find({ key: 'prism-lookup' })).toBeDefined()
+  await ui.unmount()
+  const band = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: BAND as any })
+  await band.press({ key: 'sc-open' })
+  await band.unmount()
+  const again = await mount()
+  expect(await again.find({ key: 'prism-lookup' })).toBeDefined()
+  expect(await again.find({ key: 'instagram-profile' })).toBeUndefined()
+  await again.unmount()
+})
+
+const retryCases: { kind: string; path: string; files: Record<string, string>; failed: string; recovered: string }[] = [
+  { kind: 'budget', path: BF, files: { [BF]: '{"sessionBudget":500}' }, failed: 'This session: 0 cr counted · automatic cap.', recovered: 'This session: 0 of 500 cr counted.' },
+  { kind: 'record', path: CALLS, files: { [CALLS]: line({}) }, failed: '0 calls · 0 refused on record', recovered: '1 call · 0 refused on record' },
+  { kind: 'costs', path: 'hooks/costs.json', files: {}, failed: 'Profile, no price', recovered: 'Profile, 1–5 cr · varies' },
+]
+for (const c of retryCases) {
+  test(`L25: a scroll retries a failed Pane ${c.kind} load`, async ($, on) => {
+    const fsRequests: string[] = []
+    world(on, { files: c.files, plugin: tabFiles(), failReadOnce: c.path, fsRequests })
+    const draw = async (offset: number) => {
+      const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane',
+        props: { ...PANE, scroll: { ...PANE.scroll, offset } } as any })
+      const tree = await ui.drawn()
+      await ui.unmount()
+      return JSON.stringify(tree)
+    }
+    expect(await draw(0)).toContain(c.failed)
+    const reads = fsRequests.filter(r => r.startsWith('read ') && r.endsWith(c.path))
+    expect(reads).toHaveLength(1)
+    fsRequests.length = 0
+    const recovered = await draw(1)
+    expect(fsRequests).toContain(reads[0])
+    expect(recovered).toContain(c.recovered)
+  })
+}
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`Combos labels appear once on ${surface}, with dim wrapping Text on terminal`, async ($, on) => {
     world(on, { plugin: tabFiles() })
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: PANE as any })
-    await ui.press({ key: 'tab-Combos' })
+    await ui.press({ key: 'tab-Lookups' })
+    await ui.press({ key: 'sub-combos' })
     const t: any = await ui.drawn()
     selectsOk(t)
     for (const o of TAB_PK.rows.flatMap(r => r.options)) {
@@ -434,16 +689,18 @@ for (const surface of ['desktop', 'terminal'] as const) {
 for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
   for (const id of ['sc-endpoints', 'sc-combos'] as const) {
     for (const c of TABS[id]) {
-      test(`A10 ${id === 'sc-endpoints' ? 'Endpoints' : 'Combos'} tab draws on ${surface}: ${c.name}`, async ($, on) => {
+      test(`A10 ${id === 'sc-endpoints' ? 'Lookups' : 'Combos'} tab draws on ${surface}: ${c.name}`, async ($, on) => {
         const at: { clock?: any } = {}
         at.clock = world(on, { plugin: tabFiles(c.costs, c.cw), submit: async (e: any) => {
           if (c.submit === 'drop') return { drop: 'busy' }
           await at.clock.sleep(5000)
           return { text: e.text }
         } })
+        const drawnPills = await drawsPills($, on, PANE, surface)
         const mount = async (s: typeof surface) => {
           const ui = await $.ui.mount({ plugin: PLUGIN, surface: s, component: 'Pane', requestId: 'sc-pane', props: PANE as any })
-          await ui.press({ key: id === 'sc-endpoints' ? 'tab-Endpoints' : 'tab-Combos' })
+          await ui.press({ key: 'tab-Lookups' })
+          await ui.press({ key: id === 'sc-combos' ? 'sub-combos' : c.press === 'prism-post-stats' ? 'sub-prism' : 'sub-social' })
           return ui
         }
         if (c.type !== undefined) {   // typed where there is a box; the target is the module's, so mobile draws with it too
@@ -458,8 +715,11 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
       selectsOk(t)
         expect(JSON.stringify(t).includes('"Svg"')).toBe(surface === 'desktop')
         expect(JSON.stringify(t).includes('"Input"')).toBe(id === 'sc-endpoints' && surface !== 'mobile')
+        const labels = ['Lookups', 'Suggested', 'Round-up', 'Settings']
+        expect((await ui.find({ key: 'tabs' }))?.children.map((b: any) => [b.type, b.props.key, b.props.label])).toEqual(
+          labels.map(label => ['Button', `tab-${label}`, label]))
         walk(t, el => {
-          if (el.type === 'Button') expect([typeof el.props.label, el.children ?? []]).toEqual(['string', []])
+          if (el.type === 'Button') buttonShape(el, drawnPills)
           if (el.type === 'Box' && (CARD_KEYS.has(el.props?.key) || el.props?.key?.startsWith('s-'))) expect([el.props.borderStyle, el.props.borderColor, el.props.paddingX]).toEqual(['round', 'subtle', 1])
         })
         if ('text' in c.shows) expect(await ui.find({ type: 'Text', text: surface === 'mobile' && c.name === 'empty-target' ? 'This call needs a handle, like @name in the Target box. Fill it on your computer first.' : c.shows.text })).toBeDefined()
@@ -474,7 +734,7 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
 
 // ---- 5c A11: the Suggested tab on every surface and in every state draws with no refusal; every Button is a plain
 // string label (a suggestion's Button is the real tab's own), every card a round subtle Box, the reason a Text
-// with no line break, the target box only where a shown Endpoints suggestion takes a target (never on mobile), and the
+// with no line break, the target box only where a shown Lookups suggestion takes a target (never on mobile), and the
 // token footer always. Every model call is faked beneath the plugin.
 const SUG_USE = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 const SUG_ANSWER = (ids: string[]) => ({ isAnswered: true, text: ids.map(id => JSON.stringify({ id, why: `why ${id}\nsecond line` })).join('\n'), usage: SUG_USE })
@@ -500,6 +760,7 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
         if (c.sleep) await at.clock.sleep(5000)
         return { value: outs.shift() }
       } })
+      const drawnPills = await drawsPills($, on, PANE, surface)
       if (c.outs) {
         const ends = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane', props: { ...PANE, title: 'sc-endpoints' } as any })
         await ends.press({ key: 'tab-Suggested' })
@@ -517,15 +778,19 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
       expect(JSON.stringify(t).includes('"Svg"')).toBe(surface === 'desktop')
       expect(JSON.stringify(t).includes('"Input"')).toBe((c.outs ? c.input : true) && surface !== 'mobile')
       walk(t, el => {
-        if (el.type === 'Button') expect([typeof el.props.label, el.children ?? []]).toEqual(['string', []])
+        if (el.type === 'Button') buttonShape(el, drawnPills)
         if (el.type === 'Box' && (CARD_KEYS.has(el.props?.key) || el.props?.key?.startsWith('s-'))) expect([el.props.borderStyle, el.props.borderColor, el.props.paddingX]).toEqual(['round', 'subtle', 1])
         if (el.type === 'Text') expect(textOf(el)).not.toMatch(/[\n\r]/)
       })
-      expect((await ui.findAll({ type: 'Button' })).filter((b: any) => !b.key.startsWith('tab-')).map((b: any) => b.key)).toEqual(c.outs ? c.keys : ENDPOINTS.map(x => x.call.split(' ')[1]!.replaceAll('/', '-')))
+      expect((await ui.findAll({ type: 'Button' })).filter((b: any) => !/^(tab|sub)-/.test(b.key)).map((b: any) => b.key)).toEqual(c.outs ? c.keys : ENDPOINTS.slice(0, 19).map(x => x.call.split(' ')[1]!.replaceAll('/', '-')))
       expect((await ui.findAll({ type: 'Text', text: /^why / })).map((x: any) => x.text)).toEqual(c.keys.map(k => `why ${k} second line`))
       if (c.shows) expect(await ui.find({ type: 'Text', text: c.shows })).toBeDefined()
       if (c.outs) expect(await ui.find({ type: 'Text', text: /^Suggestions used \d+ model tokens this session \(not credits\)$/ })).toBeDefined()
-      else expect((await ui.find({ key: 'tab-Endpoints' }))?.props.variant).toBe('primary')
+      else if (drawnPills) {
+        const selected: any = await ui.find({ key: 'tab-Lookups' })
+        expect(selected.children[0].children[0].props.source).toContain('stroke-width="3"')
+      }
+      else expect((await ui.find({ key: 'tab-Lookups' }))?.props.variant).toBe('primary')
       await at.clock.advance(5000)
       await ui.unmount()
     })
@@ -555,6 +820,7 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
         await at.clock.sleep(5000)
         return { text: e.text }
       } })
+      const drawnPills = await drawsPills($, on, PANE, surface)
       if (c.command) await $.tool.call({ tool: 'Bash', command: c.command } as any)
       const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: { ...PANE, title: 'SocialCrawl Round-up' } as any })
       await ui.press({ key: 'tab-Round-up' })
@@ -562,11 +828,11 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
       await at.clock.settle()
       const t: any = await ui.drawn()   // rejects with the refusal
       selectsOk(t)
-      expect(JSON.stringify(t).split('"Svg"').length - 1).toBe(surface === 'desktop' ? (c.files?.[CALLS] === RU_REC || c.queued ? 6 : 5) : 0)
+      expect(JSON.stringify(t).split('"Svg"').length - 1).toBe(surface === 'desktop' ? (c.files?.[CALLS] === RU_REC || c.queued ? 5 : 4) + (drawnPills ? 5 : 0) : 0)
       expect(JSON.stringify(t)).not.toContain('"Input"')
       const links: [string, string][] = []
       walk(t, el => {
-        if (el.type === 'Button') expect([typeof el.props.label, el.children ?? []]).toEqual(['string', []])
+        if (el.type === 'Button') buttonShape(el, drawnPills)
         if (el.type === 'Box' && (CARD_KEYS.has(el.props?.key) || el.props?.key?.startsWith('s-'))) expect([el.props.borderStyle, el.props.borderColor, el.props.paddingX]).toEqual(['round', 'subtle', 1])
         if (el.type === 'Text') expect(textOf(el)).not.toMatch(/[\n\r]/)
         if (el.type === 'Link') links.push([el.props.href, el.props.label])
@@ -602,6 +868,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
   ]
   for (const c of states) test(`M5 Settings draws on ${surface}: ${c.name}`, async ($, on) => {
     const clock = world(on, c.w)
+    const drawnPills = await drawsPills($, on, PANE, surface)
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: PANE as any })
     await ui.press({ key: 'tab-Settings' })
     await clock.settle()
@@ -613,14 +880,16 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     expect(!!(await ui.find({ key: 'limit-custom' }))).toBe(surface !== 'mobile')
     for (const entry of HOW_IT_WORKS) expect(!!(await ui.find({ type: 'Text', text: entry.text }))).toBe(!!c.open)
     if (c.open) expect((await ui.find({ key: 'help-toggle' }))?.props.label).toBe('Hide')
-    walk(tree, el => { if (el.type === 'Button') expect([typeof el.props.label, el.children ?? []]).toEqual(['string', []]) })
+    walk(tree, el => { if (el.type === 'Button') buttonShape(el, drawnPills) })
     await ui.unmount()
   })
 
-  for (const style of STYLES) for (const tab of ['Endpoints', 'Combos', 'Suggested']) test(`M5 ${style} ${tab} draws on ${surface}`, async ($, on) => {
+  for (const style of STYLES) for (const tab of ['Lookups', 'Combos', 'Suggested']) test(`M5 ${style} ${tab} draws on ${surface}`, async ($, on) => {
     const clock = world(on, { store: { appearance: style }, plugin: tabFiles(), model: () => ({ value: SUG_ANSWER(THREE) }) })
+    const drawnPills = await drawsPills($, on, PANE, surface)
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: PANE as any })
-    await ui.press({ key: `tab-${tab}` })
+    await ui.press({ key: `tab-${tab === 'Combos' ? 'Lookups' : tab}` })
+    if (tab === 'Combos') await ui.press({ key: 'sub-combos' })
     await clock.settle()
     const tree: any = await ui.drawn()
     selectsOk(tree)
@@ -629,8 +898,8 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     walk(tree, el => {
       expect(el.props ?? {}).not.toHaveProperty('hover')
       if (el.type === 'Button') {
-        expect([typeof el.props.label, el.children ?? []]).toEqual(['string', []])
-        if (!el.props.key.startsWith('tab-')) buttons.push(el)
+        buttonShape(el, drawnPills)
+        if (!/^(tab|sub)-/.test(el.props.key)) buttons.push(el)
       }
       if (el.type === 'Box' && el.props?.key?.startsWith('card-')) cards.push(el)
     })
@@ -644,7 +913,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
       expect(textOf(card.children[0]).length).toBeGreaterThan(0)
       expect(textOf(card.children[1])).toMatch(/cr( · varies)?$/)
     }
-    if (style === 'Chips' && tab === 'Endpoints') {
+    if (style === 'Chips' && tab === 'Lookups') {
       const flow = await ui.find({ key: 'flow-Instagram' })
       expect(flow?.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', gap: 1 })
       expect(flow?.children.every((x: any) => x.type === 'Button')).toBe(true)
@@ -679,7 +948,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.press({ key: 'tab-Settings' })
     await clock.settle()
     expect((await ui.find({ type: 'Text', text: "Paid transcripts cost far more than free captions. Blocked stops them before they run; Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling." }))?.text).toBe("Paid transcripts cost far more than free captions. Blocked stops them before they run; Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling.")
-    expect((await ui.find({ type: 'Text', text: 'How the Endpoints, Combos and Suggested buttons are drawn. Changes at once; no Save needed.' }))?.text).toBe('How the Endpoints, Combos and Suggested buttons are drawn. Changes at once; no Save needed.')
+    expect((await ui.find({ type: 'Text', text: 'How the Lookups and Suggested buttons are drawn. Changes at once; no Save needed.' }))?.text).toBe('How the Lookups and Suggested buttons are drawn. Changes at once; no Save needed.')
     expect(await ui.find({ type: 'Text', text: 'Not saved yet, so paid transcripts still run until you press Save. Blocked is picked for you because a transcript tool was found on this computer.' })).toBeDefined()
     expect(JSON.stringify(await ui.drawn())).toContain('Found on this computer: yt-dlp, whisper; a Groq key is set')
   })
@@ -694,7 +963,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     await neverInvitation()
     await clock.settle()
     await neverInvitation()
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     await ui.press({ key: 'tab-Suggested' })
     await neverInvitation()
     await clock.settle()
@@ -706,7 +975,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
 
 for (const usage of [null, 1]) test(`M3 U2: desktop dial source and alt agree on Usage ${usage} and widen for it`, () => {
   const dial = (lib.bandDial as any)(17, 500, 'success', usage)
-  const words = usage === null ? 'Usage: none read yet' : 'Usage 1 cr'
+  const words = usage === null ? 'Usage: not checked yet' : 'Usage 1 cr'
   expect(dial.source).toContain(words)
   expect(dial.alt).toBe(`483 of 500 credits left this session; ${words}`)
   expect(dial.width).toBeGreaterThan(Math.round(48 + Math.max('of 500 cr'.length * 7.2, 40) + 16))
@@ -728,31 +997,192 @@ for (const limit of [500, null]) test(`M3 U5: desktop session card source and al
   expect(card.alt).toContain(head)
   if (limit === null) {
     const foot = "Automatic cap: a quarter of your account balance as the guard first read it this session, up to 500; 500 while the guard has no balance it can use"
-    expect(card.source).toContain(lib.esc(foot))
+    expect(card.source.replace(/<[^>]*>/g, '')).toContain(lib.esc(foot))
     expect(card.alt).toContain(foot)
   }
 })
 
 for (const usage of [null, 1]) for (const full of [0, 2]) test(`M3 U5: desktop Usage tile renders usage ${usage}, full ${full}, and account balance`, () => {
-  const card = (lib.detailCards as any)(3, 1, 4210, 'just now', 'not checked yet', usage, full)
+  const [card, account] = lib.detailCards(3, 1, 4210, 'just now', 'not checked yet', usage, full).tiles
   expect(card.source).toContain('>USAGE<')
   expect(card.source).toContain(usage === null ? '>none read yet<' : '>1 cr<')
   expect(card.source).toContain('3 calls · 1 refused on record')
   if (full > 0) expect(card.source).toContain('2 still counted in full')
   else expect(card.source).not.toContain('still counted in full')
-  expect(card.source).toContain('ACCOUNT BALANCE')
-  expect(card.source).toContain('4,210 cr')
-  expect(card.alt).toContain('Account balance')
+  expect(account.source).toContain('ACCOUNT BALANCE')
+  expect(account.source).toContain('4,210 cr')
+  expect(account.alt).toContain('Account balance')
 })
 
 test('M3 U8: mounted desktop band without a limit draws short counted spent', async ($, on) => {
   world(on, { files: { [SF]: state(1234, 1, 0), [CALLS]: line({ limit: null, committed: 1234 }) + settle({ committed: 1234 }) } })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'AbovePrompt', props: BAND as any })
   const tree: any = await ui.drawn()
-  const dial = tree.children[0].children.find((n: any) => n.type === 'Svg')
+  const dial = tree.children[0].children[0].children[0].children.find((n: any) => n.type === 'Svg')
   expect(dial?.props.source).toContain('>COUNTED<')
   expect(dial?.props.source).toContain('>1.2k<')
   expect(dial?.props.source).not.toContain('>auto<')
   expect(dial?.props.alt).toContain('; Usage 1 cr')
   await ui.unmount()
 })
+
+test('M5-H90: desktop lookup, combo, platform, suggestion and round-up rows fit their containers', { timeoutMs: 60000 }, async ($, on) => {
+  const clock = world(on, { plugin: tabFiles(M6_REAL), model: () => ({ value: SUG_ANSWER(THREE) }) })
+  const drawn = await drawsPills($, on, PANE, 'desktop')
+  const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane', props: PANE as any })
+  for (const bodyColumns of [36, 48, 60, 100]) {
+    await ui.redraw({ ...PANE, bodyColumns } as any)
+    const check = async () => {
+      const rows: any[] = []
+      walk(await ui.drawn(), el => { if (el.type === 'Box' && el.props.key?.startsWith('row-')) rows.push(el) })
+      expect(rows.length).toBeGreaterThan(0)
+      for (const row of rows) {
+        const [holder, button] = row.children
+        const card = holder.children[0].props
+        expect(button.props.label).toBe('Run')
+        buttonShape(button, drawn)
+        if (['prism-creators', 'prism-discover'].includes(button.props.key)) {
+          expect(card.source).toMatch(/>up to [\d,]+ cr(?: · default cap)?</)
+        }
+        const action = drawn ? button.children[0].children[0].props.width : (button.props.label.length + 4) * 7
+        const used = row.props.flexDirection === 'column' ? Math.max(card.width, action) : card.width + row.props.gap * 7 + action
+        expect(used <= (bodyColumns - 4) * 7).toBe(true)
+      }
+    }
+    await ui.press({ key: 'tab-Lookups' })
+    for (const section of lib.SECTIONS) {
+      await ui.press({ key: section.key })
+      if (section.key === 'sub-more') {
+        await ui.select({ key: 'more-group', value: 'Shopping' })
+        await ui.select({ key: 'more-platform', value: 'amazon' })
+      }
+      const more = (await ui.findAll({ type: 'Button' })).filter((b: any) => b.props.label.startsWith('More options'))
+      for (const b of more) await ui.press({ key: b.props.key })
+      await check()
+    }
+    await ui.press({ key: 'tab-Suggested' })
+    await clock.settle()
+    await check()
+    await ui.press({ key: 'tab-Round-up' })
+    const summarize = await ui.find({ type: 'Button', key: 'sc-roundup-summarize' })
+    expect(summarize?.props.label).toBe('Summarize  →')
+    buttonShape(summarize, drawn)
+    if (drawn) {
+      const face = summarize!.children[0].children[0].props
+      expect(face.source).toContain('>Summarize  →</text>')
+      expect(face.width <= bodyColumns * 7).toBe(true)
+    }
+  }
+  await ui.unmount()
+})
+
+// rowCard budgets a fixed number of pixels per character for each of these two fields.
+function pressSample<T extends { key: string; name: string; price: string | null }>(rows: T[], requiredKey?: string) {
+  const first = requiredKey ? rows.find(row => row.key === requiredKey) : rows[0]
+  expect(first).toBeDefined()
+  const widest = (field: 'name' | 'price') => rows.reduce((best, row) =>
+    (row[field] ?? '').length > (best[field] ?? '').length ? row : best)
+  return [...new Set([first!, widest('name'), widest('price')])]
+}
+
+for (const bodyColumns of [36, 37, 38, 48, 60, 63, 100]) {
+  test(`M5-H93: a pending launcher keeps its layout at ${bodyColumns} columns`, { timeoutMs: 180000 }, async ($, on) => {
+    const clock = world(on, { plugin: tabFiles(M6_REAL), model: () => ({ value: SUG_ANSWER(THREE) }),
+      submit: async e => { await clock.sleep(5000); return { text: e.text } } })
+    const drawn = await drawsPills($, on, PANE, 'desktop')
+    const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane',
+      props: { ...PANE, bodyColumns } as any })
+    const whileQueued = async (key: string, check: () => Promise<void>) => {
+      const press = ui.press({ key })
+      try {
+        await clock.settle()
+        await check()
+      } finally {
+        await clock.advance(5000)
+        await press
+      }
+    }
+    const geometry = (row: any) => {
+      const holder = row.children[0]
+      const card = holder.children[0].props
+      return [row.props.flexDirection, card.width, card.height, holder.props.key]
+    }
+    const checkRow = async (key: string) => {
+      const query = { key: 'row-' + key }
+      const row: any = await ui.find(query)
+      expect(row.children[1].props.label).toBe('Run')
+      const idle = geometry(row)
+      await whileQueued(key, async () => {
+        const queued: any = await ui.find(query)
+        expect(queued.children[1].props.label).toBe('Queued')
+        expect(geometry(queued)).toEqual(idle)
+      })
+    }
+    const listedRows = async () => {
+      const rows: { key: string; name: string; price: string; toggle?: string }[] = []
+      walk(await ui.drawn(), el => {
+        if (el.type !== 'Box' || !el.props.key?.startsWith('row-')) return
+        const alt: string = el.children[0].children[0].props.alt
+        const split = alt.lastIndexOf(', ')
+        expect(split).toBeGreaterThan(0)
+        rows.push({ key: el.children[1].props.key, name: alt.slice(0, split), price: alt.slice(split + 2) })
+      })
+      return rows
+    }
+    await ui.press({ key: 'tab-Lookups' })
+    await ui.input({ key: 'target', text: 'https://example.org/post' })
+    for (const section of lib.SECTIONS) {
+      await ui.press({ key: section.key })
+      if (section.key === 'sub-more') {
+        const rows = Object.entries(lib.platformGroups(M6_REAL)).flatMap(([group, platforms]) =>
+          lib.moreOf(M6_REAL, platforms).filter(r => r.price !== null).map(r => ({ ...r, group })))
+        for (const row of pressSample(rows)) {
+          await ui.select({ key: 'more-group', value: row.group })
+          await ui.select({ key: 'more-platform', value: row.platform })
+          await checkRow(row.key)
+        }
+      } else {
+        const rows = await listedRows()
+        // Rank the collapsed groups too, then open only groups containing a sampled row.
+        for (const b of await ui.findAll({ type: 'Button' })) {
+          if (!String(b.props.label).startsWith('More options')) continue
+          const platforms = lib.GROUP_PLATFORMS[b.key!.slice('more-'.length)]!
+          for (const r of lib.moreOf(M6_REAL, platforms)) {
+            if (r.price !== null) rows.push({ key: r.key, name: r.name, price: r.price, toggle: b.key })
+          }
+        }
+        const sample = pressSample(rows, section.key === 'sub-social' ? 'instagram-profile' : undefined)
+        for (const toggle of new Set(sample.map(r => r.toggle))) if (toggle) await ui.press({ key: toggle })
+        for (const row of sample) await checkRow(row.key)
+      }
+    }
+    await ui.press({ key: 'tab-Suggested' })
+    await clock.settle()
+    const suggested = await listedRows()
+    expect(suggested.map(r => r.key)).toEqual(THREE)
+    for (const row of pressSample(suggested)) await checkRow(row.key)
+    await ui.press({ key: 'tab-Round-up' })
+    const key = 'sc-roundup-summarize'
+    const standalone = async () => {
+      const tree: any = await ui.drawn()
+      const body = tree.children.at(-1)
+      const button = body.children.find((el: any) => el.props?.key === key)
+      expect(button).toBeDefined()
+      // Drawn engines must draw a face; the plain-text fallback must be exactly that, so undefined never equals undefined.
+      buttonShape(button, drawn)
+      if (!drawn) return [body.props.flexDirection, button.props.key, 'plain']
+      const holder = button.children[0]
+      const face = holder.children[0].props
+      expect(face.width).toBeGreaterThan(0)
+      expect(face.height).toBeGreaterThan(0)
+      return [body.props.flexDirection, button.props.key, holder.props.key, face.width, face.height]
+    }
+    expect((await ui.find({ key }))?.props.label).toBe('Summarize  →')
+    const idle = await standalone()
+    await whileQueued(key, async () => {
+      expect((await ui.find({ key }))?.props.label).toBe('Queued · Summarize')
+      expect(await standalone()).toEqual(idle)
+    })
+    await ui.unmount()
+  })
+}

@@ -50,7 +50,12 @@ export default [
         [leg("GET linkedin/search/posts", 2, 3), leg("GET search/news", 0, 1), leg("GET instagram/profile", 1, 4)],
         costs
       );
-      assert(same(three, { low: 3, high: 234 }), `2+0+1 .. 168+62+4 = 3..234, got ${JSON.stringify(three)}`);
+      const posts = costs["GET linkedin/search/posts"].range;
+      const news = costs["GET search/news"].range;
+      const profile = costs["GET instagram/profile"].range;
+      const low = 2 * posts[0] + 0 * news[0] + profile[0];
+      const high = 3 * posts[1] + news[1] + 4 * profile[1];
+      assert(same(three, { low, high }), `expected ${low}..${high} from the three leg ranges, got ${JSON.stringify(three)}`);
       assert(same(quote([], costs), { low: 0, high: 0 }), "no legs is a derived 0, not an error");
     },
   },

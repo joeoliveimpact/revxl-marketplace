@@ -62,21 +62,16 @@ Error responses:
 
 ## Credit Tiers
 
-| Tier | Cost | Count | Typical endpoints |
-|------|------|-------|-------------------|
-| standard | 1 credit | 359 endpoints | Profiles, posts, search, comments, GitHub direct calls, HN, Tavily, Perplexity research |
-| advanced | 5 credits | 240 endpoints | Audience, ad libraries, trending, full-profile bundles, GitHub composites (`repo/top-issues`, `repo/dossier`), Twitter AI Search |
-| premium | 10 credits | 46 endpoints | Transcripts (⚠️ gated in this plugin: 10cr **per item**, 3cr per video on YouTube — quote a cheaper route, run only on an explicit yes), age/gender detection, deep listings-database search |
-| **flat override** | **0–50 credits** | 98 of the 645 | Prism intelligence bundles (`leads`/`brand-mentions` = **50**, `creator-vet` = **50–75**, `share-of-voice`/`korea-gap` = 40, several reports 25–35), all `content_analysis/*` (20), `search/everywhere` (20), `web/agent` (**25**) — and at the low end `prism/lookup` (1–5, never 0) and the metered `prism/post-stats` (1–500) and `prism/comments` (2–200) |
+| Tier label | Unit credits | Coverage |
+|---|---|---|
+| standard | 1 | 331 endpoints |
+| advanced | 5 | 180 endpoints |
+| premium | 10 | 23 endpoints |
+| Explicit override | See the endpoint | 53 of those 837 endpoints |
 
-> The tier label and the actual charge are **not** the same thing: 98 of the 645 tiered
-> endpoints carry a spec price off their tier's 1/5/10 figure. Counted from the committed spec's
-> `x-credit-tier` and `x-credit-cost` (10.06.26) — 31 tiered endpoints are free, the spec prices
-> run 0 to 50 credits, and 19 account/meta operations (credits, status, monitors, cohorts) carry
-> no tier. Always read the per-endpoint
-> credit column in the platform reference; never infer cost from the tier name.
+These counts use the catalogue billing labels. Read the endpoint section for metering, units and add-ons before quoting a call.
 
-Total: **645 endpoints across 68 platform namespaces.**
+Total: **837 endpoints across 95 platform namespaces.**
 
 Flat overrides bypass the 1/5/10 ladder entirely — the band runs **0 to 50 credits**, so the
 tier label alone understates the expensive end by 5×. The per-endpoint credit column in every
@@ -119,7 +114,9 @@ balance: the body then carries `credits_remaining: null` (and `credits_used: 0`)
 
 Every `/v1/monitors` call — list, get, create, pause/resume (`PATCH`), delete, `runs`,
 `timeseries`, `export` — costs 0 credits (the spec's `x-credit-cost` is 0), and the plugin's
-guard lets it through without a prompt. What bills is each scheduled run: the recipe endpoint's
+guard counts it at 0 without a prompt. Once the session limit is reached the guard refuses
+creating a monitor and any `PATCH` or `PUT` on one (pause and resume included); `DELETE` still
+passes, so delete a monitor to stop it at a full limit. What bills is each scheduled run: the recipe endpoint's
 own price plus 1 credit for orchestration (the spec's `x-credit-cost-formula`), at its cadence
 (hourly at most), until the monitor is paused or deleted; a paused monitor bills nothing, a run
 whose recipe fails outright is refunded in full, and `runs` shows the credits each run used.
@@ -261,7 +258,7 @@ Six platforms proxy upstreams other than ScrapeCreators and behave identically t
 | **Polymarket** | Gamma API (no auth) | 1 thin proxy + 1 fan-out research endpoint (5cr). Returns full Gamma event shape — no unified Author/Post mapping. |
 | **Tavily** | Tavily POST API (Bearer auth) | Public surface is GET; fetcher translates to POST + JSON body server-side. CSV array params. |
 | **Twitter AI Search** | Grok 4.20 via Vercel AI Gateway with `x_search` tool | `/v1/twitter/ai-search` only — the other 6 Twitter endpoints stay on ScrapeCreators. |
-| **Search (universal)** | Internal — fans out to 14 platforms (up to 17 sources) | Flat 20cr. Sync JSON or SSE streaming. Auto-refunds on zero-floor (every source failed). |
+| **Search (universal)** | Internal — fans out to up to 23 sources across 18 platforms | 20 per keyword per language, up to 480. Sync JSON or SSE streaming. Auto-refunds on zero-floor (every source failed). |
 
 Field maps and computed fields apply only to ScrapeCreators-backed Author/Post endpoints. `?format=raw` is therefore a no-op on non-ScrapeCreators platforms — there's no transform pipeline to bypass.
 

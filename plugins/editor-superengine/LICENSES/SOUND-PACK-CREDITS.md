@@ -52,7 +52,6 @@ renamed for the pack; the old name is shown where that happened.
 | `comedy-sad-trombone.mp3` | sound effect | 2.00 s | ElevenLabs sound-effects library |  |
 | `comment-type-send.mp3` | sound effect | 0.78 s | ElevenLabs sound generation |  |
 | `confirm-stamp.mp3` | sound effect | 0.36 s | ElevenLabs sound generation |  |
-| `count-tick.mp3` | sound effect | 0.88 s | ElevenLabs sound generation |  |
 | `future-pop.mp3` | sound effect | 0.88 s | ElevenLabs sound generation |  |
 | `glitch-blip.mp3` | sound effect | 0.60 s | ElevenLabs sound generation |  |
 | `heli-slow-heavy.mp3` | sound effect | 3.91 s | ElevenLabs sound-effects library |  |
@@ -103,7 +102,6 @@ renamed for the pack; the old name is shown where that happened.
 | `sting-dun-dun-dun.mp3` | sound effect | 2.40 s | ElevenLabs sound-effects library |  |
 | `strike-swipe-hot.mp3` | sound effect | 0.60 s | ElevenLabs sound generation |  |
 | `strike-swipe.mp3` | sound effect | 0.46 s | ElevenLabs sound generation |  |
-| `swish-hit-short.mp3` | sound effect | 1.89 s | ElevenLabs sound generation | `gen-0309-02.mp3` |
 | `tap-mid.mp3` | sound effect | 0.48 s | ElevenLabs sound generation | `gen-0427-11.mp3` |
 | `thud-deep.mp3` | sound effect | 0.48 s | ElevenLabs sound generation | `gen-0427-07.mp3` |
 | `thump-low-soft.mp3` | sound effect | 0.48 s | ElevenLabs sound generation | `gen-0427-02.mp3` |

@@ -4,6 +4,43 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.128] ... 2026-12-21
+
+### Changed
+- **socialcrawl-superengine v0.5.0** ... the full SocialCrawl catalogue (837 endpoints across 95 platform namespaces,
+prices regenerated from the vendor's list) and a new pane with four tabs: Lookups, Suggested, Round-up and Settings.
+The band shows once a message names SocialCrawl or a SocialCrawl call runs, opens a Details strip, and
+`/socialcrawl-band` keeps it on or hides it. Once the session limit is reached, the guard now refuses the calls it
+can't price up front (web monitors, cohort lookups). Settings has a bug-report choice (Ask each time, Automatic or
+Off), and search research asks whether recency matters. Finished creator, discover and universal-search runs and
+bulk review jobs stay readable at a full limit. Setup checks for Node.js (and Git for Windows on Windows) and offers
+to install what's missing. The plugin also installs from its own repository.
+
+## [0.1.127] ... 2026-12-14
+
+### Fixed
+- **workspace-superengine v0.16.5** ... `session-cold-takeover` now reads the open sessions of every account used on
+this PC in the last 30 days, not only the one signed in now. Sessions on another account are summarised like the rest,
+then kept open and listed to archive from the sidebar after switching accounts, because this account's tools can't
+archive them. `--this-account-only` keeps the old behaviour.
+
+## [0.1.126] ... 2026-12-14
+
+### Removed
+- **editor-superengine v0.2.4** ... two bad, mislabelled starter-pack sound effects (`count-tick.mp3`,
+`swish-hit-short.mp3`) are retired. The library check deletes them from every install that still has them, so the
+Sound Board stops offering them, and their credits rows are gone. The pack download moves to a rebuilt
+`editor-sound-pack-v2.zip` without them, and a pack update now replaces untouched sounds instead of saving a second
+`-2` copy of each.
+
+## [0.1.125] ... 2026-12-14
+
+### Added
+- **doomsday-theme-pack v0.1.4** ... five animated versions of painted keepers: Wolverine + Deadpool,
+Thor, Scarlet Witch, Doctor Doom and Loki (`/look sw-wd-live`, `sw-thor-live`, `sw-wanda-live`, `sw-doom-live`,
+`sw-loki-live`). Their magic throbs, embers rise and lightning cracks when a reply lands. The stills stay; the pack
+now has 32 themes, 10 of them animated.
+
 ## [0.1.123] ... 2026-12-14
 
 ### Changed

@@ -6,6 +6,7 @@ import {
   session, V1, TSCRIPT, GUARD, COSTS, LIMIT, NOLOCAL, M_NOTPLAIN, M_NOTBASH, M_LOST,
   mTranscript, mStateRead, mBudgetRead, mError, ROUTINE, assert, T,
 } from "../lib.mjs";
+import { suiteFilter } from "./lists.mjs";
 import { stateFault } from "./balance.mjs";
 
 const UN = { CLAUDE_CODE_SESSION_ATTENDED: "0" };
@@ -17,6 +18,16 @@ const SHAPES = [
   ["other", `curl -s "${V1}tiktok/post/${TSCRIPT}?url=X"`],
 ];
 const P1 = `curl -s "${V1}amazon/shop?q=a"`;
+// H-64 (4) revises H-51: a path with ; is refused (blocked or allowed), never priced as its base route.
+const semicolonPath = (path) => path.split(/[?#]/, 1)[0].includes(";");
+const semicolonUrl = (cmd) => /"[^"]*;[^"]*"/.test(cmd);   // H-79 (3), deliberate: a ; in the quoted URL
+function semicolonRefused(cmd, o) {
+  for (const row of [ROWS[3], { value: { transcripts: "allow", sessionBudget: 1000 } }]) {
+    const r = probe(cmd, row, o);
+    assert(r.exit === 0 && r.decision === "deny" && r.message === "SocialCrawl call not run: Send the URL without ;." + T &&
+      r.unchanged && !r.stateWritten, cmd + ": refused for its ;, nothing counted", r);
+  }
+}
 const FIELDS = ["ts", "session_id", "decision", "kind", "paths", "cmdWorst", "committed", "cap"];
 const ROWS = [
   { id: "absent" },
@@ -68,7 +79,7 @@ function notPlain(r) {
     "malformed URL keeps the exact not-plain denial without counting", r);
 }
 
-export default [
+export default suiteFilter("tlock", [
   {
     id: "TL-G4c-permit-newline", desc: "a permit word followed by a newline remains unrecognised",
     fn(guard) {
@@ -143,6 +154,7 @@ export default [
             for (const row of [ROWS[3], ROWS[2], ROWS[0]]) notPlain(probe(cmd, row, { env, guard }));
             continue;
           }
+          if (semicolonUrl(cmd)) { semicolonRefused(cmd, { env, guard }); continue; }   // H-79 (3), deliberate
           locked(probe(cmd, ROWS[3], { env, guard }), "blocked", shape, LIMIT, unattended);
           for (const row of [{ value: { transcripts: "allow", sessionBudget: 1000 } }, ROWS[0]]) {
             passed(probe(cmd, row, { env, guard }), expected);
@@ -164,8 +176,8 @@ export default [
       const name = `include_${TSCRIPT}s`;
       const search = "search/everywhere?query=";
       const query = (tail) => `curl -s "${V1}${search}${tail}"`;
-      const post = `curl -X POST "${V1}${search}x"`;
-      // Both form commands committed exactly 20 in control runs at b557a7c.
+      // P2 deliberate: tlock.mjs:167. Supply R3's required cap so the form probes reach the transcript lock.
+      const post = `curl -X POST "${V1}${search}x&max_credits=20"`;
       const cases = [
         ...[
           `x&${name}=false;x`, `x&${name}=0;`, `x%23&${name}=false;x`,
@@ -183,6 +195,7 @@ export default [
       for (const unattended of [false, true]) {
         const env = unattended ? UN : {};
         for (const [cmd, expected] of cases) {
+          if (semicolonUrl(cmd)) { semicolonRefused(cmd, { env, guard }); continue; }   // H-79 (3), deliberate
           locked(probe(cmd, ROWS[3], { env, guard }), "blocked", `param:${name}`, LIMIT, unattended);
           for (const row of [{ value: { transcripts: "allow", sessionBudget: 1000 } }, ROWS[0]]) {
             passed(probe(cmd, row, { env, guard }), expected);
@@ -196,7 +209,10 @@ export default [
           [`curl -s "${V1}amazon/shop?q=${TSCRIPT};x"`, 1],
           [`${post} -d '${name}=false'`, 20],
           [`${post} -d 'a=1&${name}=0'`, 20],
-        ]) passed(probe(cmd, ROWS[3], { env, guard }), expected);
+        ]) {
+          if (semicolonUrl(cmd)) semicolonRefused(cmd, { env, guard });   // H-79 (3), deliberate
+          else passed(probe(cmd, ROWS[3], { env, guard }), expected);
+        }
       }
     },
   },
@@ -322,7 +338,8 @@ export default [
       const name = `include_${TSCRIPT}s`;
       const search = `search/everywhere?query=x`;
       const query = (piece, path = search) => `curl -s "${V1}${path}&${piece}"`;
-      const post = `curl -X POST "${V1}${search}"`;
+      // P2 deliberate: tlock.mjs:325. Keep POST transcript-name probes at their original 20-credit price under R3.
+      const post = `curl -X POST "${V1}${search}&max_credits=20"`;
       const json = (value) => `${post} -d '{"query":"x","${name}":${value}}'`;
       const documented = query(`${name}=true`);
       // Control runs on the base tree committed 20 for both POST JSON true and false.
@@ -357,7 +374,7 @@ export default [
         [query(`include=${TSCRIPT}&${name}=true`), name, 20],
         [`${post} -d '{"include":"${TSCRIPT}","${name}":true}'`, name, bodyBase],
         [query(`${name}=true&with_${TSCRIPT}=yes`), name, 20],
-        [`${documented} -d '{"with_${TSCRIPT}":true}'`, name, 20],
+        [`${query(`${name}=true&max_credits=20`)} -d '{"with_${TSCRIPT}":true}'`, name, 20],
       ];
       const passed = (r, expected) => {
         assert(r.exit === 0 && r.decision === null && r.raw === "" && r.state.spent === expected,
@@ -368,6 +385,7 @@ export default [
       for (const unattended of [false, true]) {
         const env = unattended ? UN : {};
         for (const [cmd, param, expected] of cases) {
+          if (semicolonUrl(cmd)) { semicolonRefused(cmd, { env, guard }); continue; }   // H-79 (3), deliberate
           locked(probe(cmd, ROWS[3], { env, guard }), "blocked", param ? `param:${param}` : "bolt", LIMIT, unattended);
           for (const row of [{ value: { transcripts: "allow", sessionBudget: 1000 } }, ROWS[0]]) {
             passed(probe(cmd, row, { env, guard }), expected);
@@ -790,7 +808,7 @@ export default [
         ...["%c3%89%54", "%ff%54"].map((run) => ["bolt", `prism/video-intel?url=a&x=%zz&include=${run}${TSCRIPT.slice(1)}`, undefined, true]),
         ...["full,%20", "%20", "full,%09"].map((prefix) => ["bolt", `prism/video-intel?url=a&include=${prefix}${TSCRIPT}`]),
         ...["%5B%5D", "%5B0%5D", "%5B%5D%5B%5D", "%5Ba%5D%5Bb%5D"].map((suffix) => ["bolt", `prism/video-intel?url=a&include${suffix}=${TSCRIPT}`]),
-        ["bolt", `prism/video-intel?url=a;include=${TSCRIPT}`],
+        ["semicolon", `prism/video-intel?url=a;include=${TSCRIPT}`],
         ...[";", ":", "~", ",", "@"].map((sep) => ["youtube", `youtube/video${sep}x/${TSCRIPT}?id=a`]),
         ["other", `tiktok/post;x/${TSCRIPT}?url=X`],
         ["batch", `youtube/${TSCRIPT}s;x`, "POST"],
@@ -803,6 +821,7 @@ export default [
           for (const row of [ROWS[3], ROWS[2], ROWS[0]]) notPlain(probe(cmd, row, { env }));
           continue;
         }
+        if (shape === "semicolon" || semicolonPath(path)) { semicolonRefused(cmd, { env }); continue; }   // H-64 (4), deliberate
         locked(probe(cmd, ROWS[3], { env }), "blocked", shape, LIMIT, unattended);
         const r = probe(cmd, { value: { transcripts: "allow", sessionBudget: 1000 } }, { env });
         assert(r.exit === 0 && r.decision === null && r.raw === "" && r.state.spent > 0,
@@ -843,7 +862,7 @@ export default [
         ["bolt", `prism/leads?query=x&y=%zz&include=${TSCRIPT.slice(0, -1)}%74`, 50, true],
         ["other", `prism/leads;x/${TSCRIPT}?query=x`, 50],
         ["other", `prism/no-such;${TSCRIPT}?h=a`, 50],
-        ["other", `youtube;x/${TSCRIPT}s?ids=a`, 50],
+        ["batch", `youtube;x/${TSCRIPT}s?ids=a`, 300],
         ["youtube", `youtube/video;x/${TSCRIPT}?id=a`, 10],
         ["other", `amazon/shop;${TSCRIPT}?q=a`, 10],
         ["bolt", `prism/leads?query=x&include=${TSCRIPT}`, 50],
@@ -857,6 +876,7 @@ export default [
           for (const row of [ROWS[3], ROWS[2], ROWS[0]]) notPlain(probe(cmd, row, { env, guard }));
           continue;
         }
+        if (semicolonPath(path)) { semicolonRefused(cmd, { env, guard }); continue; }   // H-64 (4), deliberate
         locked(probe(cmd, ROWS[3], { env, guard }), "blocked", shape, LIMIT, unattended);
         const r = probe(cmd, { value: { transcripts: "allow", sessionBudget: 1000 } }, { env, guard });
         assert(r.exit === 0 && r.decision === null && r.raw === "" && r.state.spent === spent,
@@ -968,4 +988,4 @@ export default [
       }
     },
   },
-];
+]);

@@ -24,8 +24,9 @@ const PS = { extra: { tool_name: "PowerShell" } };
 const API ="https://api." + "social" + "crawl" + ".dev/v1/";
 const MIXED = "https://www." + "Social" + "Crawl" + ".DEV/v1/";
 /** A2 (i)-(vii): [label, command, visible worst]. (i) is a valid Bash plain curl. */
+// P3 deliberate: plain.mjs:28. Instagram profile holds 2 with its optional lookup.
 const PS_CASES = [
-  ["(i) a valid Bash plain curl, -o out.json", `curl -s "${V1}instagram/profile?handle=x" -o out.json`, 1],
+  ["(i) a valid Bash plain curl, -o out.json", `curl -s "${V1}instagram/profile?handle=x" -o out.json`, 2],
   ["(ii) $env: key header, api. host", `curl -s -H "x-api-key: $env:SOCIALCRAWL_API_KEY" "${API}prism/leads?q=a" -o out.json`, 50],
   ["(iii) curl.exe", `curl.exe -s "${P}" -o out.json`, 50],
   ["(iv) Invoke-RestMethod", `Invoke-RestMethod -Uri "${P}" -Headers @{"x-api-key"=$env:SOCIALCRAWL_API_KEY}`, 50],
@@ -139,7 +140,84 @@ function templates() {
   return out;
 }
 
-export default [
+import { both, curl, expect, suiteFilter } from "./lists.mjs";
+
+export default suiteFilter("plain", [
+  both("walk", "walk bounds use the row ceiling and the largest sent page count", guard => {
+    const path = "amazon/shop";
+    for (const [query, body, want] of [
+      ["?max_pages=2", '{"max_pages":4}', 4], ["?max_pages=0", undefined, 50],
+      ["?max_pages=2&max_pages=x", undefined, 50], ["?max_items=2", undefined, 50],
+      ["", "max_items=1&max_credits=4", 5], ["?max_credits=0", undefined, 50],
+      ["", undefined, 1]
+    ]) expect(guard, curl(path + query, "GET", body), want);
+    expect(guard, curl("search/everywhere?keywords=a&max_credits=1"), 21);
+    // P3 deliberate: plain.mjs:154. Both installed and scratch Yelp rows now cap at 5.
+    const top = 5;
+    for (const [query, want] of [["max_pages=10", 10 * top], ["max_items=3", 50 * top], ["max_credits=30", 30 + top], ["max_credits=1", 1 + top]])
+      expect(guard, curl("yelp/business/reviews?" + query), want);
+  }),
+  both("keywords", "GET search prices each phrase in each language and reserves six searches for unreadable keywords", guard => {
+    for (const [query, body, want] of [
+      ["?keywords=a,b&keywords=c", '{"keywords":"d,e"}', 100], ["", undefined, 20],
+      ["?keywords=a,b,c", undefined, 60], ["?keywords=a,b,c,d,e,f,g", undefined, 140],
+      ["?keywords=a,,b", undefined, 120],
+      ["?keywords=a", undefined, 20], ["?keywords=", undefined, 120],
+      ["", '{"keywords":["a"]}', 120], ["", '{"keywords":7}', 120],
+      ["?keywords=a&languages=en,es,fr,de", undefined, 80],
+      ["?keywords=a,b,c&languages=en,es,fr", undefined, 180],
+      ["?query=x&languages=ko,ja", undefined, 40],
+      ["?keywords=a,b&languages=en", '{"languages":"es,fr"}', 120],
+      ["?query=x", '{"languages":"en","languages":"ko,ja"}', 60],
+      ["?query=x", "languages=ko,ja", 40]
+    ]) expect(guard, curl("search/everywhere" + query, "GET", body), want);
+    for (const [query, body] of [["?languages=en,,fr"], ["?languages="], ["", '{"languages":["en"]}']])
+      expect(guard, curl("search/everywhere" + query, "GET", body), /Send languages as a comma-separated list of language codes\./);
+  }),
+  both("max-credits", "strict query and raw top-level JSON/form maxima with dry-run and GET floors", guard => {
+    for (const path of ["prism/creators", "prism/discover", "search/everywhere"]) {
+      const post = (body, want, query = "") => expect(guard, curl(path + query, "POST", body), want);
+      for (const token of ['"13"', "13"]) post('{"max_credits":' + token + '}', path.startsWith("search/") ? 20 : 13);
+      for (const token of ["1e5", '"0500"', "500.9", '""', "0", "-1", "true", "null", "[]", "{}"])
+        post('{"max_credits":' + token + ',"max_credits":25}', /max_credits/);
+      post('{"max_credits":680,"max_credits":25}', 680);
+      post('{"meta":{"max_credits":900},"max_credits":25}', 25);
+      post('{"meta":{"max_credits":900}}', /max_credits/);
+      post('["x&max_credits=65&y"]', /max_credits/);
+      post("max_credits=30 ", /max_credits/);
+      post('{"max_credits":0500}', /max_credits/);
+      post("max_credits=90", 100, "?max_credits=100&max_credits=30");
+      post("max_credits=109", 109, "?max_credits=100");
+      post("max_credits=109", /max_credits/, "?max_credits=0");
+      for (const token of ["true", '"true"', "1", '"1"']) {
+        const r = post('{"dry_run":' + token + '}', 0);
+        assert(!r.stateWritten, "dry run leaves session untouched", r);
+      }
+      post('{"max_credits":30,"dry_run":true}', 30);
+      post('{}', /max_credits/);
+      if (path.startsWith("prism/")) {
+        expect(guard, curl(path), 500);
+        expect(guard, curl(path + "?max_credits=4"), 4);
+        expect(guard, curl(path, "GET", "max_credits=5"), 500);
+        expect(guard, curl(path + "?max_credits=650", "GET", "max_credits=5"), 650);
+        expect(guard, `curl -G "${V1}${path}" -d 'max_credits=10'`, 500);
+        expect(guard, `curl -G "${V1}${path}" -d 'max_credits=900'`, 900);
+      }
+    }
+  }),
+  both("profiles", "profile handles are priced individually and invalid bodies are refused", guard => {
+    const price = (body, want) => expect(guard, curl("prism/profiles", "POST", JSON.stringify(body)), want);
+    const items = [{ platform: "instagram", handle: "@a" }, { handle: "https://www.linkedin.com/in/x", platform: "twitter" }];
+    price({ items }, 6);
+    price({ items, include: "posts,comments,insights", comments_top_posts: 2, comments_per_post: 3 }, 108);
+    price({ items, include: "posts", posts_limit: 100 }, 66);
+    price({ items: [items[0]], include: "comments", comments_top_posts: 50, comments_per_post: 200 }, 5055);
+    price({ items: [{ url: "https://www.linkedin.com./in/x" }] }, 5);
+    for (const extra of [{ posts_limit: "10" }, { comments_top_posts: -1 }, { include: "typo" }])
+      price({ items, ...extra }, 10110);
+    for (const body of [{}, { items: "[]" }, { items: [{ platform: "typo", handle: "@x" }] }, { items: Array(51).fill(items[0]) }])
+      price(body, /items|platform/i);
+  }),
   {
     id: "N1-x8-x11-shapes",
     desc: "R14a.1's red shapes X8-X11 (brace-list fan-outs, a loop hidden by an apostrophe or piped into bash, Python shelling out after &&, curl config and target options): each is denied with M_NOTPLAIN attended and unattended, nothing counted, and logged unattended at its visible total (D28)",
@@ -260,7 +338,8 @@ export default [
     desc: "PLAIN: the template shapes (probe Q1 A, B, C1-C8) and tidy output (| jq, | head, | python -m json.tool, > / >> file, 2>/dev/null, 2>&1, -o, -w, -sS --fail, --max-time), chains on && ; and newlines with sleep and full-line comments are counted and silent, attended and unattended",
     fn() {
       const rows = [
-        plain("A: URL first, continued key header", `curl "${V1}instagram/profile?handle=x" \\\n  ${KEY}`, 1),
+        // P3 deliberate: plain.mjs:339. The continued header form counts the same 2-credit profile.
+        plain("A: URL first, continued key header", `curl "${V1}instagram/profile?handle=x" \\\n  ${KEY}`, 2),
         plain("B: -X POST, headers, -d '<json>'", `curl -X POST "${V1}youtube/videos" \\\n  ${KEY} \\\n  -H "content-type: application/json" \\\n  -d '{"ids": ["a"]}'`, 100),
         plain("C1: -s, $(cat key) header, one line", `curl -s -H "x-api-key: $(cat ~/.config/socialcrawl/api_key)" "${P}"`, 50),
         plain("C2: URL first, $(cat key) header", `curl "${P}" -H "x-api-key: $(cat ~/.config/socialcrawl/api_key)"`, 50),
@@ -443,10 +522,10 @@ export default [
       const bad = [];
       const each = (f) => { try { rows.push(f()); } catch (e) { bad.push(String(e.message).split("\n")[0]); } };
       for (const [label, cmd, want] of PS_CASES) each(() => notBash(label, cmd, want));
-      for (const name of ["powershell", "PowerShell7"]) each(() => notBash(`tool_name ${JSON.stringify(name)}, (i)`, PS_CASES[0][1], 1, { tool_name: name }));
+      for (const name of ["powershell", "PowerShell7"]) each(() => notBash(`tool_name ${JSON.stringify(name)}, (i)`, PS_CASES[0][1], 2, { tool_name: name }));
       each(() => {                                        // B3: no tool_name is Bash, so (i) is plain
         const { r, st } = once(PS_CASES[0][1], { extra: { tool_name: undefined } });
-        assert(r.exit === 0 && r.raw === "" && st.spent === 1, `no tool_name: read as Bash, (i) silent and counted 1, read ${r.decision} / ${JSON.stringify(st)}`, r);
+        assert(r.exit === 0 && r.raw === "" && st.spent === 2, `no tool_name: read as Bash, (i) silent and counted 2, read ${r.decision} / ${JSON.stringify(st)}`, r);
         return `    ${"no tool_name (Bash), (i)".padEnd(52)} att null  spent=${st.spent}`;
       });
       each(() => {                                        // B1: no SocialCrawl URL, the fast path
@@ -465,7 +544,7 @@ export default [
     id: "P2-A5-powershell-post-counts",
     desc: "POWERSHELL (0.3.1, A5; D28): a PowerShell call is denied with M_NOTBASH and never counted, and its stray PostToolUse or PostToolUseFailure input (tool_name PowerShell, the same command) writes nothing; a not-plain command ends in the same state through either tool, nothing counted; after a PowerShell deny a 1cr Bash call counts from the same total",
     fn() {
-      const cmd = PS_CASES[0][1];                         // (i): 1cr, plain only through Bash
+      const cmd = PS_CASES[0][1];                         // (i): 2cr, plain only through Bash
       const IRM = PS_CASES[3][1];                         // (iv): 50cr, not plain through either tool
       const rows = [];
       for (const failure of [false, true]) {
@@ -512,7 +591,8 @@ export default [
         const mut = once(cmd, { ...opts, guard: m });
         const fix = once(cmd, opts);
         rows.push(`    ${mode.padEnd(6)} mutant ${String(mut.r.decision).padEnd(5)} spent=${mut.st.spent || 0} | fix ${fix.r.decision} spent=${fix.st.spent || 0}`);
-        assert(mut.r.decision === null && mut.r.raw === "" && mut.st.spent === 1,
+        // P3 deliberate: plain.mjs:591. The mutant admits the same 2-credit call through PowerShell.
+        assert(mut.r.decision === null && mut.r.raw === "" && mut.st.spent === 2,
           `mutant (${mode}): the PowerShell call slips through silently and is committed (the leak this fixture catches), read ${mut.r.decision} / ${JSON.stringify(mut.st)}`, mut.r);
         assert(fix.r.decision === "deny" && fix.r.message === M_NOTBASH && !fix.st.spent, `fix (${mode}): M_NOTBASH, nothing committed, read ${fix.r.decision} / ${JSON.stringify(fix.st)}`, fix.r);
       }
@@ -520,4 +600,4 @@ export default [
       rmSync(dir, { recursive: true, force: true });
     },
   },
-];
+]);

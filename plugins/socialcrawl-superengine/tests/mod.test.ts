@@ -1,3 +1,4 @@
+import { drawsPills } from './pill-probe'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import { HOW_IT_WORKS, STYLES } from '../hooks/mod/lib'
 import { register } from '../hooks/mod/register'
@@ -21,17 +22,17 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
   test(`M6 D1: collapsed Instagram expands, collapses and survives tab changes on ${surface}`, async ($, on) => {
     world(on, { plugin: PLUGIN_FILES(M6_REAL) })
     const ui = await tab($, 'sc-endpoints', surface)
-    expect(await label(ui, 'more-Instagram')).toBe('More options · 34')
+    expect(await label(ui, 'more-Instagram')).toBe('More options · 42')
     expect(await m6DrawnCalls(ui)).toEqual([])
     await ui.press({ key: 'more-Instagram' })
     expect(await label(ui, 'more-Instagram')).toBe('Fewer options')
     expect((await m6DrawnCalls(ui)).sort()).toEqual(m6Calls(['instagram']).map(m6Key).sort())
     await ui.press({ key: 'tab-Settings' })
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     expect(await label(ui, 'more-Instagram')).toBe('Fewer options')
-    expect((await m6DrawnCalls(ui)).length).toBe(34)
+    expect((await m6DrawnCalls(ui)).length).toBe(42)
     await ui.press({ key: 'more-Instagram' })
-    expect(await label(ui, 'more-Instagram')).toBe('More options · 34')
+    expect(await label(ui, 'more-Instagram')).toBe('More options · 42')
     expect(await m6DrawnCalls(ui)).toEqual([])
     await ui.unmount()
   })
@@ -51,7 +52,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     expect(w.submits.length).toBe(1)
     expect(w.submits[0].origin).toMatchObject({ kind: 'plugin', asUser: true })
     expect(w.submits[0].text).toBe((m6lib as any).moreText?.(row, 'Nike "sample"'))
-    expect(w.submits[0].text).toContain('My pick from the Endpoints tab, priced ')
+    expect(w.submits[0].text).toContain('My pick from the Lookups tab, priced ')
     expect(w.submits[0].text).toContain('-o /tmp/sc-more-get-instagram-basic-profile.json')
     for (const part of [call, row.price, "Nike 'sample'"]) expect(w.submits[0].text).toContain(part)
     expect(w.submits[0].text).not.toMatch(/http|:\/\/|socialcrawl[.]dev|curl -/)
@@ -62,8 +63,9 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     expect(w.submits.length).toBe(2)
     expect(w.submits[1].text).toBe((m6lib as any).moreText?.(row, '   '))
     expect(w.submits[1].text).toContain('The Target box is empty.')
-    await m6Open(ui, 'Search')
-    const free = m6Calls(['prism', 'search', 'tavily', 'perplexity', 'web']).find(c => {
+    await ui.press({ key: 'sub-web' })
+    await m6Open(ui, 'Web scraping')
+    const free = m6Calls(['web']).find(c => {
       const r = (M6_REAL as any)[c].range
       return r?.length === 2 && r[0] === 0 && r[1] === 0
     })!
@@ -74,12 +76,14 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     expect(await ui.find({ type: 'Button', key: m6Key('POST web/monitors') })).toBeUndefined()
     expect(w.submits.length).toBe(3)
     expect(await ui.find({ type: 'Text', text: "Ask Claude for these; the pane can't price them, and the guard counts some of them at 0, so have Claude state the price first." })).toBeDefined()
+    await ui.press({ key: 'sub-more' })
+    await m6Choose(ui, 'more-group', 'Shopping')
     await m6Choose(ui, 'more-platform', 'amazon')
     const platformRow = (m6lib as any).moreOf(M6_REAL, ['amazon'])[0]
     await pick(ui, clock, platformRow.key)
     expect(w.submits.length).toBe(4)
     expect(w.submits[3].text).toBe((m6lib as any).moreText(platformRow, '   '))
-    expect(w.submits[3].text).toContain('My pick from the Endpoints tab, priced ')
+    expect(w.submits[3].text).toContain('My pick from the Lookups tab, priced ')
     expect(w.writes()).toEqual([])
     expect(w.models).toEqual([])
     expect(w.fetches).toBe(0)
@@ -90,14 +94,14 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     const { w, clock } = world(on, { plugin: PLUGIN_FILES(M6_REAL) })
     const ui = await tab($, 'sc-endpoints', surface)
     const tree = JSON.stringify(await ui.drawn())
-    expect(tree).toContain('1–17 cr · varies')
-    const flatDraw = surface === 'desktop' ? await ui.find({ key: 'row-instagram-profile' }) : await ui.find({ key: 'instagram-profile' })
-    expect(JSON.stringify(flatDraw)).toContain('1 cr')
+    expect(tree).toContain('1–41 cr · varies')
+    const flatDraw = surface === 'desktop' ? await ui.find({ key: 'row-tiktok-user-audience' }) : await ui.find({ key: 'tiktok-user-audience' })
+    expect(JSON.stringify(flatDraw)).toContain('5 cr')
     expect(JSON.stringify(flatDraw)).not.toContain(' · varies')
     const computer = surface === 'mobile' ? await tab($, 'sc-endpoints', 'terminal') : ui
     await computer.input({ key: 'target', text: '@nike' })
     if (computer !== ui) await computer.unmount()
-    for (const [key, price] of [['instagram-profile-posts', '1–17 cr · varies'], ['instagram-profile', '1 cr']]) {
+    for (const [key, price] of [['instagram-profile-posts', '1–41 cr · varies'], ['tiktok-user-audience', '5 cr']]) {
       await pick(ui, clock, key!)
       expect(w.submits.at(-1)?.text).toContain(`priced ${price}:`)
     }
@@ -106,11 +110,12 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     expect(JSON.stringify(await ui.drawn())).toContain('5–15 cr · varies')
     await pick(ui, clock, m6Key('GET instagram/comment'))
     expect(w.submits.at(-1)?.text).toContain('priced 5–15 cr · varies:')
-    await m6Open(ui, 'Search')
-    await pick(ui, clock, m6Key('GET web/extract'))
+    await ui.press({ key: 'sub-web' })
+    await pick(ui, clock, 'web-extract')
     expect(w.submits.at(-1)?.text).toContain('priced 5 cr:')
     expect(w.submits.at(-1)?.text).not.toContain(' · varies')
-    await m6Choose(ui, 'more-platform', 'google')
+    await ui.press({ key: 'sub-search' })
+    await m6Open(ui, 'Search')
     expect(JSON.stringify(await ui.drawn())).toContain('5–25 cr · varies')
     await ui.unmount()
   })
@@ -129,14 +134,16 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
       await pick(ui, clock, m6Key(call))
       expect(w.submits.length).toBe(locked ? 0 : 1)
       if (locked) expect(await ui.find({ type: 'Text', text: "Transcript calls are blocked right now (see Settings), so this call can't run from here." })).toBeDefined()
-      await m6Open(ui, 'Search')
+      await ui.press({ key: 'sub-prism' })
+      await m6Open(ui, 'Prism')
       await pick(ui, clock, m6Key('GET prism/brief-check'))
       expect(w.submits.length).toBe(locked ? 0 : 2)
+      await ui.press({ key: 'sub-social' })
       await pick(ui, clock, m6Key('GET instagram/basic-profile'))
       expect(w.submits.length).toBe(locked ? 1 : 3)
       await ui.press({ key: 'tab-Settings' })
       if (budget !== 'unreadable') await ui.press({ key: locked ? 'tr-allow' : 'tr-block' })
-      await ui.press({ key: 'tab-Endpoints' })
+      await ui.press({ key: 'tab-Lookups' })
       await pick(ui, clock, m6Key(call))
       expect(w.submits.length).toBe(locked ? 1 : 4)
       expect(w.writes()).toEqual([])
@@ -144,17 +151,23 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     })
   }
 
-  test(`M6 D5: More platforms has one real 57-option Select and replaces the picked platform on ${surface}`, async ($, on) => {
+  test(`M6 D5: More platforms starts with one real 11-option group Select and replaces the picked platform on ${surface}`, async ($, on) => {
     world(on, { plugin: PLUGIN_FILES(M6_REAL) })
     const ui = await tab($, 'sc-endpoints', surface)
-    expect(JSON.stringify(await ui.drawn())).toContain('More platforms · 56')
+    await ui.press({ key: 'sub-more' })
+    expect(JSON.stringify(await ui.drawn())).toContain('More platforms · 78')
     const selects = await ui.findAll({ type: 'Select' })
     expect(selects.length).toBe(1)
-    expect(selects[0]?.props).toMatchObject({ key: 'more-platform', label: 'Platform', value: '' })
-    expect(selects[0]?.props.options.length).toBe(57)
-    expect(selects[0]?.props.options[0]).toEqual({ value: '', label: 'Choose a platform…' })
-    expect(selects[0]?.props.options).toEqual((m6lib as any).platformOptions?.(M6_REAL))
-    for (const platform of ['amazon', 'github']) {
+    const groups = m6lib.platformGroups(M6_REAL)
+    expect(selects[0]?.props).toMatchObject({ key: 'more-group', label: 'Group', value: '' })
+    expect(selects[0]?.props.options.length).toBe(11)
+    expect(selects[0]?.props.options).toEqual(m6lib.groupOptions(groups))
+    for (const [group, platform] of [['Shopping', 'amazon'], ['Dev & tech', 'github']] as const) {
+      await m6Choose(ui, 'more-group', group)
+      const select = await ui.find({ key: 'more-platform' })
+      expect(select?.props).toMatchObject({ key: 'more-platform', label: 'Platform', value: '' })
+      expect(select?.props.options[0]).toEqual({ value: '', label: 'Choose a platform…' })
+      expect(select?.props.options).toEqual(m6lib.platformOptions(M6_REAL, groups[group]!))
       await m6Choose(ui, 'more-platform', platform)
       expect((await m6DrawnCalls(ui)).sort()).toEqual(m6Calls([platform]).map(m6Key).sort())
       expect((await ui.find({ key: 'more-platform' }))?.props.value).toBe(platform)
@@ -171,25 +184,28 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     }
     world(on, { plugin: PLUGIN_FILES(extra) })
     const ui = await tab($, 'sc-endpoints', surface)
-    expect(JSON.stringify(await ui.drawn())).toContain('More platforms · 58')
+    await ui.press({ key: 'sub-more' })
+    expect(JSON.stringify(await ui.drawn())).toContain('More platforms · 80')
     await ui.press({ key: 'tab-Settings' })
-    expect(JSON.stringify(await ui.drawn())).toContain('Sites and sources · 70')
+    expect(JSON.stringify(await ui.drawn())).toContain('Sites and sources · 97')
     await ui.unmount()
   })
 
   test(`M6 G2: glossary opens, shows full list or family or one site, and hides on ${surface}`, async ($, on) => {
     const { w } = world(on, { plugin: PLUGIN_FILES(M6_REAL) })
     const ui = await pane($, surface)
-    expect(JSON.stringify(await ui.drawn())).toContain('Sites and sources · 68')
+    expect(JSON.stringify(await ui.drawn())).toContain('Sites and sources · 95')
     expect(await label(ui, 'sites-toggle')).toBe('Show sites and sources')
     expect((await ui.findAll({ type: 'Select' })).length).toBe(0)
     await ui.press({ key: 'sites-toggle' })
     expect(await label(ui, 'sites-toggle')).toBe('Hide')
-    const select = await ui.find({ key: 'site' })
-    expect(select?.props.label).toBe('Site')
-    expect(select?.props.options.slice(0, 2)).toEqual([{ value: '', label: 'Choose a site…' }, { value: '*', label: 'Full list' }])
     const sites = (m6lib as any).SITES
-    for (const [value, ids] of [['*', Object.keys(M6_REAL._platforms)], ['google', ['google', 'google_news', 'google_trends', 'google_shopping']], ['tavily', ['tavily']]] as [string, string[]][]) {
+    for (const [group, value, ids] of [['Featured', '*', Object.keys(M6_REAL._platforms)], ['Featured', 'google', ['google', 'google_news', 'google_trends', 'google_shopping']], ['Featured', 'tavily', ['tavily']]] as [string, string, string[]][]) {
+      await m6Choose(ui, 'site-group', group)
+      const select = await ui.find({ key: 'site' })
+      expect(select?.props.label).toBe('Site')
+      expect(select?.props.value).toBe('')
+      expect(select?.props.options.slice(0, 2)).toEqual([{ value: '', label: 'Choose a site…' }, { value: '*', label: 'Full list' }])
       await m6Choose(ui, 'site', value)
       const drawn = JSON.stringify(await ui.drawn())
       for (const id of Object.keys(M6_REAL._platforms)) expect(drawn.includes(sites[id].line)).toBe(ids.includes(id))
@@ -214,7 +230,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     const ui = await pane($, surface)
     expect(JSON.stringify(await ui.drawn())).toContain('1 call ·')
     files[`${RX}/socialcrawl-calls.jsonl`] += line({ ts: '2026-10-15T12:01:00Z' })
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     expect(JSON.stringify(await ui.drawn())).toContain('2 calls ·')
     await ui.unmount()
   })
@@ -235,7 +251,9 @@ const FAIL = (reason: string) => ({ exitCode: 0, stdout: JSON.stringify({ ok: fa
 
 type Run = { exitCode: number; stdout: string; stderr: string } | 'reject' | 'late'
 type Opts = { busy?: boolean; budgetReadError?: boolean; env?: Record<string, string>; files?: Record<string, string>; bytes?: Record<string, number[]>; id?: string; runs?: Run[]; onBash?: (w: World) => void; write?: (argv: string[]) => Run | Promise<Run>
+  unreadable?: Set<string>
   routes?: string[] | 'fail' | 'reject'; store?: Record<string, any>
+  shadow?: Exclude<Run, 'late'>
   routeAnswer?: () => Run
   storeGet?: (key: string) => unknown
   storeSet?: (key: string, value: unknown) => unknown
@@ -268,6 +286,7 @@ function world(on: any, o: Opts = {}) {
   let tick = 1
   const runs = [...(o.runs ?? [])]
   const w = {
+    failNextReadBeforeRedraw: undefined as string | undefined,
     asked: [] as string[], envNames: [] as string[], runs: [] as { argv: string[]; timeoutMs?: number }[],
     statuses: [] as (string | undefined)[], toasts: [] as string[], fetches: 0, invalidations: 0, opens: [] as unknown[], commands: [] as string[], submits: [] as any[],
     models: [] as any[], fsWrites: [] as string[], storeSets: [] as [string, unknown][],
@@ -309,9 +328,13 @@ function world(on: any, o: Opts = {}) {
   on('fs.read', ($: any, e: any) => {
     const p = norm(e.path)
     w.asked.push(`read ${p}`)
+    if (p === w.failNextReadBeforeRedraw) {
+      w.failNextReadBeforeRedraw = undefined
+      return { deny: `EACCES: ${p}` }
+    }
     if (p.endsWith('/api_key') || p.endsWith('/.superengine')) throw new Error('Existence-only file read: ' + p)
     if (o.busy) return { deny: `EBUSY: ${p}` }
-    if (o.budgetReadError && p.endsWith('/socialcrawl-budget.json')) return { deny: `EACCES: ${p}` }
+    if (o.unreadable?.has(p) || (o.budgetReadError && p.endsWith('/socialcrawl-budget.json'))) return { deny: `EACCES: ${p}` }
     if (e.as === 'bytes') {
       const b = bytes[p] ?? (files[p] !== undefined ? utf8(files[p]) : undefined)
       return b === undefined ? { deny: `ENOENT: ${p}` } : { value: { base64: b64(b) } }
@@ -326,14 +349,23 @@ function world(on: any, o: Opts = {}) {
     const t = files[p]
     return t === undefined ? { deny: `ENOENT: ${p}` } : { value: { kind: 'file', size: t.length, mtimeMs: mtimes.get(p) ?? 1, isLink: false } }
   })
-  on('fs.exists', ($: any, e: any) => ({ value: files[norm(e.path)] !== undefined || bytes[norm(e.path)] !== undefined }))
+  on('fs.exists', ($: any, e: any) => {
+    const p = norm(e.path)
+    w.asked.push(`exists ${p}`)
+    return { value: files[p] !== undefined || bytes[p] !== undefined }
+  })
   on('process.run', async ($: any, e: any) => {
     w.runs.push({ argv: [...e.argv], timeoutMs: e.init?.timeoutMs })
+    if (e.argv[2] === 'suggest' && o.shadow !== undefined) {
+      if (o.shadow === 'reject') throw new Error('shadow unavailable')
+      return { value: o.shadow }
+    }
     if (e.argv[2] === 'budget-write') {
       const r = o.write ? await o.write(e.argv) : fakeWrite(e.argv)
       if (r === 'reject') throw new Error('spawn node ENOENT')
       return { value: r }
     }
+    if (e.argv[2] === 'bugreport-write' && o.write) return { value: await o.write(e.argv) }
     if (e.argv[2] === 'routes' && o.routeAnswer) {
       const r = o.routeAnswer()
       if (r === 'reject') throw new Error('routes unavailable')
@@ -353,7 +385,11 @@ function world(on: any, o: Opts = {}) {
   on('fs.write', ($: any, e: any) => { w.fsWrites.push(norm(e.path)); return { deny: 'no writes in this test' } })   // 5d: A11 records any
   on('ui.status', ($: any, e: any) => { w.statuses.push(e.text); return { value: undefined } })
   on('ui.toast', ($: any, e: any) => { w.toasts.push(e.text); return { value: undefined } })
-  on('ui.invalidate', ($: any, e: any, next: any) => { w.invalidations++; return next(e) })
+  on('ui.invalidate', ($: any, e: any, next: any) => {
+    w.failNextReadBeforeRedraw = undefined
+    w.invalidations++
+    return next(e)
+  })
   on('ui.open', ($: any, e: any) => { w.opens.push(e); return { value: { isPlaced: true } } })
   on('command.register', ($: any, e: any) => { w.commands.push(e.name); return { value: { command: e.name } } })
   on('session.start', ($: any, e: any) => ({ cwd: e.cwd }))
@@ -363,6 +399,7 @@ function world(on: any, o: Opts = {}) {
   on('session.root', () => ({ value: 'C:/ws' }))
   on('fs.list', ($: any, e: any) => {
     const d = norm(e.path).replace(/\/$/, '')
+    w.asked.push(`list ${d}`)
     const names = [...new Set([...Object.keys(files), ...Object.keys(bytes)].filter(k => k.startsWith(`${d}/`)).map(k => k.slice(d.length + 1).split('/')[0]!))]
     return { value: names.map(name => ({ name, kind: files[`${d}/${name}`] !== undefined ? 'file' : 'dir', size: 0, mtimeMs: 0, isLink: false })) }
   })
@@ -386,17 +423,17 @@ async function drawn($: any, surface: 'terminal' | 'desktop', props = BAND) {
 }
 
 /** Our row, when the band draws one: [gauge, text, warning?] as { text, color } (on desktop the gauge and text are
- *  one Svg dial, as { alt }), then the Open SocialCrawl Button (d). */
+ *  one Svg dial, as { alt }), beside the three band controls. */
 function rowOf(t: any) {
   expect(JSON.stringify(t)).toContain('lower-band')   // the band beneath ours survives
   if (t.type !== 'Box' || t.props?.flexDirection !== 'column' || t.children?.[0]?.props?.key !== 'sc-band') return null
   expect(t.children.length).toBe(2)
   expect(JSON.stringify(t.children[1])).toContain('lower-band')
-  const kids = t.children[0].children
-  expect(kids.filter((c: any) => c.type === 'Button').length).toBe(1)
-  expect(kids.slice(-1).map((c: any) => c.type)).toEqual(['Button'])
-  expect(kids.slice(-1).map((c: any) => [c.props.key, c.props.label, c.props.hotkey])).toEqual([['sc-open', 'Open SocialCrawl', 'd']])
-  return kids.slice(0, -1).map((c: any) => c.type === 'Svg' ? { type: c.type, alt: c.props.alt } : { type: c.type, text: (c.children ?? []).join(''), color: c.props?.color })
+  const [status, buttons] = t.children[0].children[0].children
+  expect(buttons.children.map((c: any) => [c.type, c.props.key, c.props.label, c.props.hotkey])).toEqual([
+    ['Button', 'sc-limit', 'Limit', undefined], ['Button', 'sc-open', 'Open SocialCrawl', 'd'], ['Button', 'sc-details', 'Details', undefined],
+  ])
+  return status.children.map((c: any) => c.type === 'Svg' ? { type: c.type, alt: c.props.alt } : { type: c.type, text: (c.children ?? []).join(''), color: c.props?.color })
 }
 
 describe('band (AbovePrompt): this session\'s spending', () => {
@@ -411,10 +448,10 @@ describe('band (AbovePrompt): this session\'s spending', () => {
       const t = await drawn($, s)
       expect(rowOf(t)).toEqual(s === 'terminal' ? [
         { type: 'Text', text: '██░░░░░░░░', color: 'success' },
-        { type: 'Text', text: ' 380 cr left of 500 · Usage: none read yet', color: undefined },
-      ] : [{ type: 'Svg', alt: '380 of 500 credits left this session; Usage: none read yet' }])
+        { type: 'Text', text: ' 380 cr left of 500 · Usage: not checked yet', color: undefined },
+      ] : [{ type: 'Svg', alt: '380 of 500 credits left this session; Usage: not checked yet' }])
       expect(JSON.stringify(t.children[0])).toContain('Open SocialCrawl')
-      expect(JSON.stringify(t).split('"Button"').length - 1).toBe(1)   // the band's only Button
+      expect(JSON.stringify(t).split('"Button"').length - 1).toBe(3)
     }
   })
 
@@ -422,7 +459,7 @@ describe('band (AbovePrompt): this session\'s spending', () => {
     world(on, { files: { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(0) } })
     expect(rowOf(await drawn($, 'terminal'))).toEqual([
       { type: 'Text', text: '░░░░░░░░░░', color: 'success' },
-      { type: 'Text', text: ' 0 cr counted this session · automatic cap · Usage: none read yet', color: undefined },
+      { type: 'Text', text: ' 0 cr counted this session · automatic cap · Usage: not checked yet', color: undefined },
     ])
   })
 
@@ -439,7 +476,7 @@ describe('band (AbovePrompt): this session\'s spending', () => {
       files[`${RX}/sessions/socialcrawl-${SID}.json`] = state(spent)
       files[`${RX}/socialcrawl-calls.jsonl`] = line({ committed: spent, limit, balance: limit * 4 })
       const row = rowOf(await drawn($, 'terminal'))
-      expect(row[1].text).toBe(` ${Math.max(0, limit - spent)} cr left of ${limit} · Usage: none read yet`)
+      expect(row[1].text).toBe(` ${Math.max(0, limit - spent)} cr left of ${limit} · Usage: not checked yet`)
       if (warn) expect(row.slice(2)).toEqual([{ type: 'Text', text: warn, color: 'warning' }])
       else expect(row.length).toBe(2)
       expect(row[0].color).toBe(warn ? 'warning' : 'success')
@@ -453,11 +490,11 @@ describe('band (AbovePrompt): this session\'s spending', () => {
     } })
     expect(rowOf(await drawn($, 'terminal'))).toEqual([
       { type: 'Text', text: '█████████░', color: 'error' },
-      { type: 'Text', text: ' 40 cr left of 500 · Usage: none read yet', color: undefined },
+      { type: 'Text', text: ' 40 cr left of 500 · Usage: not checked yet', color: undefined },
       { type: 'Text', text: ' · ⚠ last call refused: over the limit', color: 'error' },
     ])
     expect(rowOf(await drawn($, 'desktop'))).toEqual([
-      { type: 'Svg', alt: '40 of 500 credits left this session; Usage: none read yet' },
+      { type: 'Svg', alt: '40 of 500 credits left this session; Usage: not checked yet' },
       { type: 'Text', text: ' · ⚠ last call refused: over the limit', color: 'error' },
     ])
   })
@@ -469,7 +506,7 @@ describe('band (AbovePrompt): this session\'s spending', () => {
     world(on, { files: { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(10) }, bytes })
     for (const b of [le, [0xef, 0xbb, 0xbf, ...utf8(json)], utf8(json)]) {
       bytes[`${RX}/socialcrawl-budget.json`] = b
-      expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 790 cr left of 800 · Usage: none read yet')
+      expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 790 cr left of 800 · Usage: not checked yet')
     }
   })
 
@@ -478,7 +515,7 @@ describe('band (AbovePrompt): this session\'s spending', () => {
       files: { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(5), [`${RX}/socialcrawl-calls.jsonl`]: line({ decision: 'deny', kind: 'lost', limit: null }) },
       bytes: { [`${RX}/socialcrawl-budget.json`]: utf8('{"sessionBudget":300}') },
     })
-    expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 295 cr left of 300 · Usage: none read yet')
+    expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 295 cr left of 300 · Usage: not checked yet')
   })
 
   test('a garbled, array, string or null budget (or an invalid number) is no budget, never a throw', async ($, on) => {
@@ -486,23 +523,26 @@ describe('band (AbovePrompt): this session\'s spending', () => {
     world(on, { files: { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(3) }, bytes })
     for (const t of ['{', '[1]', '"x"', 'null', '{"sessionBudget":"500"}', '{"sessionBudget":20001}', '{"sessionBudget":0}', '{"sessionBudget":2.5}']) {
       bytes[`${RX}/socialcrawl-budget.json`] = utf8(t)
-      expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 3 cr counted this session · automatic cap · Usage: none read yet')
+      expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 3 cr counted this session · automatic cap · Usage: not checked yet')
     }
   })
 
-  test('a partial last line and garbage are skipped walking back; spent that is no whole number reads 0', async ($, on) => {
-    world(on, { files: {
+  test('a partial last line and garbage are skipped walking back; invalid spending stays unknown', async ($, on) => {
+    const files = {
       [`${RX}/sessions/socialcrawl-${SID}.json`]: '{"spent":-4}',
       [`${RX}/socialcrawl-calls.jsonl`]: line({ limit: 200, balance: 800 }) + 'not json\n' + line({ sid: 'other', limit: 900 }) + '{"sid":"sid-1","lim',
-    } })
-    expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 200 cr left of 200 · Usage: none read yet')
+    }
+    world(on, { files })
+    expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' not checked yet · Usage: not checked yet')
+    files[`${RX}/sessions/socialcrawl-${SID}.json`] = state(1)
+    expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 199 cr left of 200 · Usage: not checked yet')
   })
 
   test('reads that reject never break the band or the lower band', async ($, on) => {
     world(on, { busy: true, files: { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(40), [`${RX}/socialcrawl-calls.jsonl`]: line({}) } })
     expect(rowOf(await drawn($, 'terminal'))).toEqual([   // the state file is there (exists), its reads all refused
       { type: 'Text', text: '░░░░░░░░░░', color: 'success' },
-      { type: 'Text', text: ' 0 cr counted this session · automatic cap · Usage: none read yet', color: undefined },
+      { type: 'Text', text: ' not checked yet · Usage: not checked yet', color: undefined },
     ])
   })
 
@@ -514,7 +554,7 @@ describe('band (AbovePrompt): this session\'s spending', () => {
 
   test('the sid is the guard\'s: a raw id with "." and "/" is sanitised', async ($, on) => {
     world(on, { id: 'ab.c/d', files: { [`${RX}/sessions/socialcrawl-abcd.json`]: state(7), [`${RX}/socialcrawl-calls.jsonl`]: line({ sid: 'abcd', limit: 70, balance: 280 }) } })
-    expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 63 cr left of 70 · Usage: none read yet')
+    expect(rowOf(await drawn($, 'terminal'))[1].text).toBe(' 63 cr left of 70 · Usage: not checked yet')
   })
 
   test('SC_REVXL_HOME is used untrimmed when it holds more than spaces; spaces alone fall back to the home', async ($, on) => {
@@ -744,6 +784,17 @@ const SAVED = 'Saved. Every open session uses it from its next paid call.'
 const GARBLED = "The settings file couldn't be read; saving will replace it."
 const OUT = (o: unknown, exitCode = 0) => ({ exitCode, stdout: JSON.stringify(o) + '\n', stderr: '' })
 
+async function selectedTab(ui: any, label: string, drawnPills: boolean) {
+  const b = await ui.find({ key: `tab-${label}` })
+  if (drawnPills) {
+    const svg = b?.children[0]?.children[0]
+    expect(svg?.props.source).toMatch(/<line\b[^>]*stroke="var\(--acc,[^"]+"[^>]*stroke-width="3"/)
+  } else {
+    expect(b?.props).toMatchObject({ key: `tab-${label}`, label, variant: 'primary' })
+    expect(b?.children ?? []).toEqual([])
+  }
+}
+
 async function mountTab($: any, name: string, surface: 'terminal' | 'desktop' | 'mobile' | 'vscode' = 'terminal') {
   const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', props: { ...PANE_PROPS, title: 'SocialCrawl' } as any, requestId: 'sc-pane' })
   await ui.press({ key: `tab-${name}` })
@@ -767,7 +818,7 @@ async function noteOf(ui: any): Promise<string | undefined> {
 }
 
 describe("5a-ii: the band's Open SocialCrawl button and /socialcrawl-budget", () => {
-  test("the band's one Button opens sc-pane, titled SocialCrawl, on both surfaces without writing", async ($, on) => {
+  test("the band's Open button opens sc-pane, titled SocialCrawl, on both surfaces without writing", async ($, on) => {
     const { w } = world(on, { files: { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(120), [`${RX}/socialcrawl-calls.jsonl`]: line({ committed: 120 }) } })
     for (const s of SURFACES) {
       const ui = await $.ui.mount({ plugin: PLUGIN, surface: s, component: 'AbovePrompt', props: BAND as any })
@@ -782,7 +833,7 @@ describe("5a-ii: the band's Open SocialCrawl button and /socialcrawl-budget", ()
   test('/socialcrawl-budget is registered at session.start (no skill name), opens the same pane and writes nothing', async ($, on) => {
     const { w, clock } = world(on)
     await $.session.start(START(false))
-    expect(w.commands).toEqual(['socialcrawl-budget'])
+    expect(w.commands).toEqual(['socialcrawl-budget', 'socialcrawl-band'])
     expect(['onboarding', 'research-plays', 'socialcrawl']).not.toContain(w.commands[0])
     const r: any = await $.command.run({ command: 'socialcrawl-budget' })
     expect(r.text).toBe('Opened SocialCrawl on Settings.')
@@ -795,15 +846,17 @@ describe("5a-ii: the band's Open SocialCrawl button and /socialcrawl-budget", ()
 describe('5a-ii: the Settings tab', () => {
   test('A3: Settings sections and Save on terminal, desktop, mobile and vscode; no old routines controls', async ($, on) => {
     world(on)
+    const drawnPills = await drawsPills($, on, PANE_PROPS, 'desktop')
     for (const s of [...ALL, 'vscode'] as const) {
       const ui = await pane($, s as any)
       const t = await texts(ui)
-      if (s === 'desktop') expect((await ui.drawn()).children[0]).toMatchObject({ type: 'Svg', props: { alt: "This session: 0 cr counted · automatic cap. Automatic cap: a quarter of your account balance as the guard first read it this session, up to 500; 500 while the guard has no balance it can use." } })
+      await selectedTab(ui, 'Settings', s === 'desktop' && drawnPills)
+      if (s === 'desktop') expect(summaryDrawing(await ui.drawn()).alt).toBe("This session: 0 cr counted · automatic cap. Automatic cap: a quarter of your account balance as the guard first read it this session, up to 500; 500 while the guard has no balance it can use. Usage: none read yet. 0 calls · 0 refused on record. Account balance: unavailable, not checked yet.")
       else expect(t[0]).toBe('0 cr counted · automatic cap')
       expect(t).toContain(HELP)
       expect(JSON.stringify(await ui.drawn())).toContain('Session credit limit')
       expect(t.join('\n')).not.toMatch(/Routines|Session budget|Per run|Per day|per-run and per-day|scheduled Desktop routines/)
-      expect((await ui.findAll({ type: 'Button' })).filter((b: any) => !b.key.startsWith('tab-')).map((b: any) => b.props.label)).toEqual(['250', '500', '1,000', '2,000', 'Automatic', 'Blocked', 'Allowed', 'Save  →', 'Chips', 'Lantern rows', 'Cards', 'Show how everything works', 'Show sites and sources'])
+      expect((await ui.findAll({ type: 'Button' })).filter((b: any) => !b.key.startsWith('tab-')).map((b: any) => b.props.label)).toEqual(['250', '500', '1,000', '2,000', 'Automatic', 'Save  →', 'Blocked', 'Allowed', 'Save  →', 'Ask each time', 'Automatic', 'Off', 'Chips', 'Lantern rows', 'Cards', 'Show how everything works', 'Show sites and sources'])
       expect(await ui.find({ key: 'session' })).toBeDefined()
       expect(await ui.find({ key: 'routines' })).toBeUndefined()
       if (s === 'desktop' || s === 'terminal') expect(await ui.find({ key: 'limit-custom' })).toBeDefined()
@@ -874,13 +927,13 @@ describe('5a-ii: the Settings tab', () => {
     expect(await unsaved(ui)).toBeUndefined()
   })
 
-  test('Saved survives switching from Settings to Endpoints and back', async ($, on) => {
+  test('Saved survives switching from Settings to Lookups and back', async ($, on) => {
     world(on, { files: { [BF]: '{"sessionBudget":500}' } })
     const ui = await pane($)
     await ui.press({ key: 'ps-1000' })
     await ui.press({ key: 'save' })
     expect(await noteOf(ui)).toBe(SAVED)
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     await ui.press({ key: 'tab-Settings' })
     expect(await noteOf(ui)).toBe(SAVED)
     await ui.unmount()
@@ -983,7 +1036,7 @@ describe('5a-ii: the Settings tab', () => {
     expect((await garbled(ui))?.text).toBe(GARBLED)
     expect(await primaries(ui)).toEqual(['ps-auto', 'save'])
     await ui.press({ key: 'save' })
-    expect(w.writes().map(r => r.argv[4])).toEqual(['{"sessionBudget":null}'])
+    expect(w.writes().map(r => r.argv[4])).toEqual(['{"sessionBudget":null,"transcripts":"block"}'])
     expect(await garbled(ui)).toBeUndefined()
   })
 
@@ -1021,9 +1074,13 @@ describe('5a-ii round 2', () => {
     expect(await ui.find({ type: 'Text', text: "The settings file couldn't be read just now. Close and reopen this pane to try again." })).toBeDefined()
     expect(await garbled(ui)).toBeUndefined()
     expect(await ui.find({ type: 'Button', key: 'save' })).toBeUndefined()
-    for (const key of ['ps-250', 'ps-500', 'ps-1000', 'ps-2000', 'ps-auto', 'limit-custom', 'tr-block', 'tr-allow']) expect(await ui.find({ key })).toBeUndefined()
-    expect(await ui.find({ type: 'Text', text: "The limit and the transcript setting can't be changed here until it can be read." })).toBeDefined()
-    expect(await ui.find({ type: 'Button', key: 'save' })).toBeUndefined()
+    for (const key of ['ps-250', 'ps-500', 'ps-1000', 'ps-2000', 'ps-auto', 'limit-custom', 'tr-block', 'tr-allow', 'tr-save']) expect(await ui.find({ key })).toBeUndefined()
+    const session = await ui.find({ key: 'session' })
+    expect(session.children.slice(-2).map(textOf)).toEqual([
+      "The settings file couldn't be read just now. Close and reopen this pane to try again.",
+      "The limit and the transcript setting can't be changed here until it can be read.",
+    ])
+    expect(await ui.find({ type: 'Button', key: 'tr-save' })).toBeUndefined()
     expect(w.runs).toEqual([])
   })
 
@@ -1036,28 +1093,57 @@ describe('5a-ii round 2', () => {
   })
 })
 
-// ---- 5b: the Endpoints and Combos tabs. The plugin's JSON files are synthetic here (a test has no fs and imports no
+// ---- 5b: Lookups launchers. The plugin's JSON files are synthetic here (a test has no fs and imports no
 // JSON); hooks/tests/fixtures/mod.mjs 5b-A2/A4/A7 run the same lib.ts rules over the real files.
-// Pinned here, not imported: the D22 table, its ranges (costs.json at 75b28b5) and the two frames.
-const TABLE: [string, string, string, number, number][] = [
-  ['Instagram', 'GET instagram/profile/posts', 'Profile posts', 1, 17], ['Instagram', 'GET instagram/profile', 'Profile', 1, 1],
-  ['Instagram', 'GET instagram/post/comments', 'Post comments', 5, 19], ['Instagram', 'GET instagram/search/profiles', 'Search profiles', 1, 25],
-  ['TikTok', 'GET tiktok/user/audience', 'Audience', 5, 5], ['TikTok', 'GET tiktok/post/comments', 'Post comments', 1, 7],
-  ['TikTok', 'GET tiktok/search/users', 'Search users', 1, 100], ['TikTok', 'GET tiktok/trending', 'Trending feed', 5, 5],
-  ['TikTok', 'GET tiktok/ads/top', 'Top ads', 10, 100], ['YouTube', 'GET youtube/video/comments', 'Video comments', 1, 5],
-  ['YouTube', 'GET youtube/shorts/trending', 'Trending Shorts', 5, 15], ['YouTube', 'GET youtube/channel', 'Channel', 1, 1],
-  ['YouTube', 'GET youtube/channel/videos', 'Channel videos', 1, 2], ['LinkedIn', 'GET linkedin/profile', 'Profile', 5, 5],
-  ['LinkedIn', 'GET linkedin/profile/complete', 'Full profile', 10, 10], ['Facebook ads', 'GET facebook/adlibrary/search/companies', 'Find advertisers', 5, 5],
-  ['Facebook ads', 'GET facebook/adlibrary/company/ads', "Advertiser's ads", 5, 35], ['Facebook ads', 'GET facebook/adlibrary/ad', 'One ad', 5, 5],
-  ['Reddit', 'GET reddit/omni-search', 'Search threads', 5, 9], ['Search', 'GET prism/creator-card', 'Creator card', 5, 8],
-  ['Search', 'GET search/creators', 'Find creators', 10, 12], ['Search', 'GET search/forums', 'Search forums', 10, 10],
-  ['Search', 'GET search/news', 'Search news', 2, 62], ['Search', 'GET tavily/search', 'Web search (Tavily)', 1, 1],
-  ['Search', 'GET perplexity/research', 'Research (Perplexity)', 1, 1], ['Search', 'GET web/scrape', 'Scrape a page', 1, 5],
-  ['Search', 'GET prism/comments', 'All comments on a post', 2, 200], ['Search', 'GET prism/lookup', 'Look up a post URL', 1, 5],
-  ['Search', 'POST prism/post-stats', 'Post stats (URL list)', 1, 500],
+// Pinned here, not imported: the D22 table, its ranges (the regenerated costs.json) and the two frames.
+const TABLE: [string, string, string, string, number | null, number | null][] = [
+  ['Instagram', 'GET instagram/profile/posts', 'Profile posts', 'handle', 1, 41],
+  ['Instagram', 'GET instagram/profile', 'Profile', 'handle', 1, 2],
+  ['Instagram', 'GET instagram/post/comments', 'Post comments', 'url', 5, 19],
+  ['Instagram', 'GET instagram/search/profiles', 'Search profiles', 'query', 1, 37],
+  ['TikTok', 'GET tiktok/user/audience', 'Audience', 'handle', 5, 5],
+  ['TikTok', 'GET tiktok/post/comments', 'Post comments', 'url', 1, 7],
+  ['TikTok', 'GET tiktok/search/users', 'Search users', 'query', 1, 100],
+  ['TikTok', 'GET tiktok/trending', 'Trending feed', 'region', 5, 15],
+  ['TikTok', 'GET tiktok/ads/top', 'Top ads', 'none', 10, 400],
+  ['YouTube', 'GET youtube/video/comments', 'Video comments', 'url', 1, 5],
+  ['YouTube', 'GET youtube/shorts/trending', 'Trending Shorts', 'none', 5, 15],
+  ['YouTube', 'GET youtube/channel', 'Channel', 'channel', 1, 1],
+  ['YouTube', 'GET youtube/channel/videos', 'Channel videos', 'handle', 1, 2],
+  ['LinkedIn', 'GET linkedin/profile', 'Profile', 'url', 5, 5],
+  ['LinkedIn', 'GET linkedin/profile/complete', 'Full profile', 'url', 10, 10],
+  ['Facebook ads', 'GET facebook/adlibrary/search/companies', 'Find advertisers', 'query', 5, 5],
+  ['Facebook ads', 'GET facebook/adlibrary/company/ads', "Advertiser's ads", 'company', 5, 35],
+  ['Facebook ads', 'GET facebook/adlibrary/ad', 'One ad', 'ad', 5, 5],
+  ['Reddit', 'GET reddit/omni-search', 'Search threads', 'query', 5, 9],
+  ['Search', 'GET google/search', 'Google search', 'query', 1, 1],
+  ['Search', 'GET bing/search', 'Bing search', 'query', 1, 1],
+  ['Search', 'GET duckduckgo/search', 'DuckDuckGo search', 'query', 1, 1],
+  ['Search', 'GET tavily/search', 'Web search (Tavily)', 'query', 1, 1],
+  ['Search', 'GET perplexity/research', 'Research (Perplexity)', 'query', 1, 1],
+  ['Search', 'GET search/news', 'Search news', 'query', 2, 62],
+  ['Search', 'GET search/forums', 'Search forums', 'query', 10, 10],
+  ['Search', 'GET search/everywhere', 'Search everywhere', 'query', 20, 20],
+  ['Prism', 'GET prism/creators', 'Find creators', 'query', null, null],
+  ['Prism', 'GET prism/discover', 'Discover across platforms', 'query', null, null],
+  ['Prism', 'GET prism/creator-card', 'Creator card', 'handle', 5, 8],
+  ['Prism', 'GET prism/comments', 'All comments on a post', 'url', 2, 200],
+  ['Prism', 'GET prism/lookup', 'Look up a post URL', 'url', 1, 5],
+  ['Prism', 'POST prism/post-stats', 'Post stats (URL list)', 'urls', 1, 500],
+  ['Web scraping', 'GET web/scrape', 'Scrape a page', 'url', 1, 5],
+  ['Web scraping', 'GET web/map', "Map a site's pages", 'url', 1, 1],
+  ['Web scraping', 'GET web/extract', 'Extract data from a page', 'url', 5, 5],
+  ['Web scraping', 'GET web/search', 'Search the web', 'query', 2, 120],
+  ['Mentions', 'GET content_analysis/summary', 'Mention summary', 'keyword', 20, 20],
+  ['Mentions', 'GET content_analysis/sentiment', 'Sentiment breakdown', 'keyword', 20, 20],
+  ['Mentions', 'GET content_analysis/phrase-trends', 'Mentions over time', 'ask', 20, 20],
+  ['Tools', 'GET utility/plan', 'Find the right call', 'query', 0, 0],
+  ['Tools', 'GET utility/estimate', 'Estimate a cost', 'endpoint', 0, 0],
+  ['Tools', 'GET utility/resolve', 'Identify a link', 'input', 0, 0],
+  ['Tools', 'GET utility/ai-detection', 'AI-written text check', 'text', 1, 1],
 ]
 // `credits` 0 on every entry: a label read from it, not from range, would show.
-const COSTS = Object.fromEntries(TABLE.map(([, call, , lo, hi]) => [call, { credits: 0, range: [lo, hi], metered: (M6_REAL as any)[call].metered === true }]))
+const COSTS = Object.fromEntries(TABLE.map(([, call, , , lo, hi]) => [call, { credits: 0, range: lo === null ? null : [lo, hi], metered: (M6_REAL as any)[call].metered === true }]))
 const PK = { rows: [
   { id: 'website', options: [{ id: 'web-scrape', label: 'One web page, scraped', quote: { low: 1, high: 5 }, ceiling: 5 }, { id: 'site-teardown', label: 'Site teardown (Tavily)', curated: 'site-teardown' }] },
   { id: 'competitor_offer', options: [{ id: 'site-teardown', label: 'Site teardown (Tavily)', curated: 'site-teardown' }] },
@@ -1071,12 +1157,12 @@ const PLUGIN_FILES = (costs: unknown = COSTS, cw: unknown = CW) => ({ 'hooks/cos
   'skills/research-plays/references/packages.json': JSON.stringify(PK), 'skills/research-plays/curated-workflows.json': JSON.stringify(cw) })
 const API = 'https://www.' + 'social' + 'crawl.dev/v1/'   // assembled, as the guard suite does
 const slug = (call: string) => call.split(' ')[1]!.replace(/\//g, '-')
-const cr = (lo: number, hi: number, _call: string) => (lo === hi ? `${hi} cr` : `${lo}–${hi} cr`) + (lo !== hi ? ' · varies' : '')
+const cr = (lo: number | null, hi: number | null) => lo === null ? 'no price' : hi === 0 ? 'free' : (lo === hi ? `${hi} cr` : `${lo}–${hi} cr`) + (lo !== hi ? ' · varies' : '')
 const FRAME = (price: string, verb: string, url: string, file: string, body?: string) =>
-  `[SocialCrawl launcher] My pick from the Endpoints tab, priced ${price}: make exactly one SocialCrawl call, ${verb} ${url}${body ? ` with body ${body}` : ''}. ` +
+  `[SocialCrawl launcher] My pick from the Lookups tab, priced ${price}: make exactly one SocialCrawl call, ${verb} ${url}${body ? ` with body ${body}` : ''}. ` +
   `Use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${file}.json, then summarise it.`
 const COMBO = (price: string, label: string, row: string, id: string, curated?: string) =>
-  `[SocialCrawl launcher] My pick from the Combos tab, priced ${price}: run the research-plays option "${label}" (packages.json row ${row}, option ${id}${curated ? `, curated ${curated}` : ''}). ` +
+  `[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced ${price}: run the research-plays option "${label}" (packages.json row ${row}, option ${id}${curated ? `, curated ${curated}` : ''}). ` +
   `Ask me only for what it can't run without, show the price gate, then run it.`
 const FORBIDDEN = ['budget-write', 'revxl', 'socialcrawl-budget', 'socialcrawl-day', 'socialcrawl-calls', 'credit-guard-unattended', 'sessions/', 'x-api-key', 'api_key', 'SOCIALCRAWL_API_KEY']
 const NEED = 'This call needs a handle, like @name in the Target box.'
@@ -1084,8 +1170,20 @@ const BUSY = 'One click at a time: wait for the queued one.'
 const REFUSED = "Post stats can't take that URL from here. Ask Claude in the chat."
 const USED = { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(120), [`${RX}/socialcrawl-calls.jsonl`]: line({ committed: 120 }) }
 
-function tab($: any, id: 'sc-endpoints' | 'sc-combos', surface: 'terminal' | 'desktop' | 'mobile' | 'vscode' = 'terminal') {
-  return mountTab($, id === 'sc-endpoints' ? 'Endpoints' : 'Combos', surface)
+const FEATURED_GROUPS: Record<string, string[]> = {
+  'sub-social': ['Instagram', 'TikTok', 'YouTube', 'LinkedIn', 'Facebook ads', 'Reddit'],
+  'sub-search': ['Search'], 'sub-prism': ['Prism'], 'sub-web': ['Web scraping'], 'sub-mentions': ['Mentions'], 'sub-tools': ['Tools'],
+}
+async function showFeatured(ui: any, key: string) {
+  const group = TABLE.find(([, call]) => slug(call) === key)![0]
+  const section = Object.keys(FEATURED_GROUPS).find(id => FEATURED_GROUPS[id]!.includes(group))!
+  await ui.press({ key: section })
+}
+
+async function tab($: any, id: 'sc-endpoints' | 'sc-combos', surface: 'terminal' | 'desktop' | 'mobile' | 'vscode' = 'terminal') {
+  const ui = await mountTab($, 'Lookups', surface)
+  await ui.press({ key: id === 'sc-endpoints' ? 'sub-social' : 'sub-combos' })
+  return ui
 }
 const textOf = (el: any) => (el.children ?? []).filter((c: unknown) => typeof c === 'string').join('')
 const label = async (ui: any, key: string) => (await ui.find({ type: 'Button', key }))?.props.label
@@ -1096,28 +1194,36 @@ async function pick(ui: any, clock: any, key: string, target?: string) {
   await clock.settle()
 }
 
-describe('5b: the Endpoints tab', () => {
-  test('A1: the 29 calls (D22) in group order, each a Button "<name> · <range price>"; no search/everywhere, no swap-ins', async ($, on) => {
+describe('5b: the Lookups tab', () => {
+  test('A1: all 44 featured calls in section order with their kind, label and price', async ($, on) => {
     world(on, { plugin: PLUGIN_FILES() })
-    const t: any = await (await tab($, 'sc-endpoints')).drawn()
-    const groups = t.children.at(-1).children.filter((c: any) => c.type === 'Box' && TABLE.some(r => r[0] === c.props.key)).map((b: any) =>
-      [b.props.key, textOf(b.children[0]), b.children.slice(1).map((x: any) => [x.type, x.props.key, x.props.label])])
-    expect(groups).toEqual([...new Set(TABLE.map(r => r[0]))].map(g => [g, g,
-      TABLE.filter(r => r[0] === g).map(([, call, name, lo, hi]) => ['Button', slug(call), `${name} · ${cr(lo, hi, call)}`])]))
-    expect(JSON.stringify(t)).not.toContain('everywhere')
+    expect(m6lib.ENDPOINTS.map(({ group, call, name, kind }) => [group, call, name, kind])).toEqual(TABLE.map(r => r.slice(0, 4)))
+    const ui = await tab($, 'sc-endpoints')
+    for (const [section, groups] of Object.entries(FEATURED_GROUPS)) {
+      await ui.press({ key: section })
+      const body = (await ui.drawn()).children.at(-1)
+      const cards = body.children.filter((el: any) => el.type === 'Box' && el.props.key !== 'submenu')
+      expect(cards.map((b: any) => [b.props.key, textOf(b.children[0]), b.children.slice(1).map((x: any) => [x.type, x.props.key, x.props.label])]))
+        .toEqual(groups.map(g => [g, g, TABLE.filter(r => r[0] === g).map(([, call, name, , lo, hi]) => ['Button', slug(call), `${name} · ${lo === null ? 'up to 500 cr · default cap' : cr(lo, hi)}`])]))
+    }
+    await ui.unmount()
   })
 
-  test('A3: one press, one prompt.submit asUser, in the exact frame; each kind fills its param; no forbidden word in any of the 29', async ($, on) => {
+  test('A3: one press, one prompt.submit asUser, in the exact frame; each kind fills its param; no forbidden word in any featured prompt', async ($, on) => {
     const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
     const ui = await tab($, 'sc-endpoints')
     await pick(ui, clock, 'instagram-profile', '@nike')
     expect(w.submits.length).toBe(1)
     expect(w.submits[0].origin).toMatchObject({ kind: 'plugin', asUser: true })
-    expect(w.submits[0].text).toBe(FRAME('1 cr', 'GET', `${API}instagram/profile?handle=nike`, 'instagram-profile'))
+    expect(w.submits[0].text).toBe(FRAME('1–2 cr · varies', 'GET', `${API}instagram/profile?handle=nike`, 'instagram-profile'))
     const cases: [string, string, string, string, string?][] = [
-      ['', 'tiktok-trending', `${API}tiktok/trending?region=US`, '5 cr'],
-      ['GB', 'tiktok-trending', `${API}tiktok/trending?region=GB`, '5 cr'],
-      ['', 'tiktok-ads-top', `${API}tiktok/ads/top`, '10–100 cr · varies'],
+      ['', 'tiktok-trending', `${API}tiktok/trending?region=US`, '5–15 cr · varies'],
+      ['two words', 'content_analysis-summary', `${API}content_analysis/summary?keyword=two%20words`, '20 cr'],
+      ['a/b', 'utility-estimate', `${API}utility/estimate?id=a%2Fb`, 'free'],
+      ['@sample', 'utility-resolve', `${API}utility/resolve?input=%40sample`, 'free'],
+      ['two words', 'utility-ai-detection', `${API}utility/ai-detection?text=two%20words`, '1 cr'],
+      ['GB', 'tiktok-trending', `${API}tiktok/trending?region=GB`, '5–15 cr · varies'],
+      ['', 'tiktok-ads-top', `${API}tiktok/ads/top`, '10–400 cr · varies'],
       ['https://www.youtube.com/@nike', 'youtube-channel', `${API}youtube/channel?url=https%3A%2F%2Fwww.youtube.com%2F%40nike`, '1 cr'],
       ['@@nike', 'youtube-channel', `${API}youtube/channel?handle=%40nike`, '1 cr'],
       ['123456', 'facebook-adlibrary-company-ads', `${API}facebook/adlibrary/company/ads?pageId=123456`, '5–35 cr · varies'],
@@ -1129,18 +1235,37 @@ describe('5b: the Endpoints tab', () => {
       ['https://a.co/p/1, https://b.co/p/2\nhttps://c.co/p/3', 'prism-post-stats', `${API}prism/post-stats`, '1–500 cr · varies', '{"urls":["https://a.co/p/1","https://b.co/p/2","https://c.co/p/3"]}'],
     ]
     for (const [target, key, url, price, body] of cases) {
+      await showFeatured(ui, key)
       await pick(ui, clock, key, target)
       expect(w.submits.at(-1).text).toBe(FRAME(price, body ? 'POST' : 'GET', url, key, body))
     }
     w.submits.length = 0
-    for (const [, call] of TABLE) await pick(ui, clock, slug(call), 'https://a.co/p/1')
-    expect(w.submits.length).toBe(29)
-    for (const [i, s] of w.submits.entries()) {
-      const [, call, , lo, hi] = TABLE[i]!
+    for (const [, call, , kind, lo, hi] of TABLE) {
+      const key = slug(call)
+      await showFeatured(ui, key)
+      const before = w.submits.length
+      await pick(ui, clock, key, 'https://a.co/p/1')
+      if (lo === null) {
+        expect(['GET prism/creators', 'GET prism/discover']).toContain(call)
+        expect(w.submits.length).toBe(before + 1)
+        const capped = w.submits.at(-1)
+        expect(capped.origin?.asUser).toBe(true)
+        expect(capped.text).toBe(FRAME('up to 500 cr', 'GET', API + call.slice(4) + '?query=https%3A%2F%2Fa.co%2Fp%2F1&max_credits=500', key))
+        for (const bad of FORBIDDEN) expect(capped.text).not.toContain(bad)
+        continue
+      }
+      expect(w.submits.length).toBe(before + 1)
+      const s = w.submits.at(-1)
       expect(s.origin?.asUser).toBe(true)
-      expect(s.text.startsWith(`[SocialCrawl launcher] My pick from the Endpoints tab, priced ${cr(lo, hi, call)}: make exactly one SocialCrawl call, ${call.split(' ')[0]} ${API}${call.split(' ')[1]}`)).toBe(true)
+      const start = `[SocialCrawl launcher] My pick from the Lookups tab, priced ${cr(lo, hi)}: make exactly one SocialCrawl call`
+      expect(s.text.startsWith(kind === 'ask' ? `${start} to ${call}. ` : `${start}, ${call.split(' ')[0]} ${API}${call.split(' ')[1]}`)).toBe(true)
+      if (kind === 'ask') {
+        expect(s.text).toContain('ask me for anything missing')
+        expect(s.text).toContain('-o /tmp/sc-contentanalysis-phrase-trends.json')
+      }
       for (const bad of FORBIDDEN) expect(s.text).not.toContain(bad)
     }
+    expect(w.submits.length).toBe(44)
   })
 
   test('an empty target on a row that needs one says "This call needs a handle, like @name in the Target box."; post-stats refuses a URL with @, \' or ", and anything not a URL', async ($, on) => {
@@ -1150,6 +1275,7 @@ describe('5b: the Endpoints tab', () => {
     for (const [target, key, want] of [['', 'instagram-profile', NEED], ['   ', 'search-news', 'This call needs a search phrase in the Target box.'], ['@', 'prism-creator-card', NEED], ['', 'prism-post-stats', 'This call needs one or more post links in the Target box.'],
       ['https://www.tiktok.com/@a/video/1', 'prism-post-stats', REFUSED], ["https://a.co/it's", 'prism-post-stats', REFUSED], ['https://a.co/"x"', 'prism-post-stats', REFUSED],
       ['nike', 'prism-post-stats', REFUSED], ['https://www.' + 'social' + 'crawl.dev/blog/x', 'prism-post-stats', REFUSED]] as const) {
+      await showFeatured(ui, key)
       await pick(ui, clock, key, target)
       expect(await note()).toBe(want)
     }
@@ -1187,7 +1313,7 @@ describe('5b: the Endpoints tab', () => {
     expect(w.submits.map(s => s.text.match(/, GET (\S+)\. Use/)?.[1])).toEqual([`${API}tiktok/ads/top`, `${API}youtube/shorts/trending`, `${API}tiktok/trending?region=US`])
   })
 
-  test('A6: one click at a time: Queued while the submit is pending, other presses (either tab) send nothing, both clear on resolve; a drop and a rejection say Not sent', async ($, on) => {
+  test('A6: one click at a time: Queued while the submit is pending, other presses (either section) send nothing, both clear on resolve; a drop and a rejection say Not sent', async ($, on) => {
     let mode: 'sleep' | 'drop' | 'throw' = 'sleep'
     const at: { clock?: any } = {}
     const { w, clock } = world(on, { plugin: PLUGIN_FILES(), submit: async (e: any) => {
@@ -1204,12 +1330,14 @@ describe('5b: the Endpoints tab', () => {
     const combos = ui
     // Not awaited: a press that wrongly submits would wait on its own sleeping submit, so the count below names it.
     const extra = [ui.press({ key: 'youtube-shorts-trending' }), ui.press({ key: 'tiktok-ads-top' })]
-    await ui.press({ key: 'tab-Combos' })
+    await ui.press({ key: 'tab-Lookups' })
+    await ui.press({ key: 'sub-combos' })
     extra.push(ui.press({ key: 'people_saying:voice-of-customer' }))
     await clock.settle()
     expect(w.submits.length).toBe(1)
     expect((await ui.find({ type: 'Text', text: BUSY }))?.text).toBe(BUSY)
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
+    await ui.press({ key: 'sub-social' })
     extra.push(ui.press({ key: 'youtube-shorts-trending' }))
     await clock.settle()
     expect((await combos.find({ type: 'Text', text: BUSY }))?.text).toBe(BUSY)
@@ -1217,7 +1345,7 @@ describe('5b: the Endpoints tab', () => {
     await clock.advance(5000)
     await first
     await Promise.all(extra)
-    expect(await label(ui, 'tiktok-ads-top')).toBe('Top ads · 10–100 cr · varies')
+    expect(await label(ui, 'tiktok-ads-top')).toBe('Top ads · 10–400 cr · varies')
     mode = 'drop'
     await pick(ui, clock, 'youtube-shorts-trending')
     expect((await ui.find({ type: 'Text', text: /^Not sent/ }))?.text).toBe('Not sent: busy')
@@ -1235,11 +1363,11 @@ describe('5b: the Endpoints tab', () => {
   })
 })
 
-describe('5b: the Combos tab', () => {
+describe('5b: the Combos section', () => {
   test('A7: every row with options in file order, a header from its id, each option a dim wrapping label and one Run Button keyed row:id at quote.low–ceiling; free_web draws nothing', async ($, on) => {
     world(on, { plugin: PLUGIN_FILES() })
     const t: any = await (await tab($, 'sc-combos')).drawn()
-    const rows = t.children.at(-1).children.filter((c: any) => c.type === 'Box').map((b: any) => [b.props.key, textOf(b.children[0]),
+    const rows = t.children.at(-1).children.filter((c: any) => c.type === 'Box' && c.props.key !== 'submenu').map((b: any) => [b.props.key, textOf(b.children[0]),
       b.children.slice(1).map((x: any) => (x.type === 'Text' ? ['Text', x.props.dimColor, x.props.wrap, textOf(x)] : [x.type, x.props.key, x.props.label]))])
     const opt = (lab: string, key: string, price: string) => [['Text', true, 'wrap', lab], ['Button', key, `Run · ${price}`]]
     expect(rows).toEqual([
@@ -1275,16 +1403,17 @@ describe('5b: the Combos tab', () => {
 })
 
 describe('5b: opening the tabs, and nothing submits on its own', () => {
-  test('A9: the band opens one pane, and Endpoints and Combos switch without submitting', async ($, on) => {
+  test('A9: the band opens one pane, and Lookups and Combos switch without submitting', async ($, on) => {
     const { w, clock } = world(on, { files: { ...USED }, plugin: PLUGIN_FILES() })
     for (const s of SURFACES) {
       const band = await $.ui.mount({ plugin: PLUGIN, surface: s, component: 'AbovePrompt', props: BAND as any })
       rowOf(await band.drawn())
       await band.press({ key: 'sc-open' })
       await band.unmount()
-      const ui = await mountTab($, 'Combos', s)
+      const ui = await tab($, 'sc-combos', s)
       expect(await ui.find({ key: 'website:web-scrape' })).toBeDefined()
-      await ui.press({ key: 'tab-Endpoints' })
+      await ui.press({ key: 'tab-Lookups' })
+      await ui.press({ key: 'sub-social' })
       expect(await ui.find({ key: 'instagram-profile' })).toBeDefined()
       await ui.unmount()
     }
@@ -1302,8 +1431,8 @@ describe('5b: opening the tabs, and nothing submits on its own', () => {
     await clock.settle()
     await clock.advance(20 * MIN)
     for (const s of ['terminal', 'desktop', 'mobile'] as const) {
-      const ui = await mountTab($, 'Endpoints', s)
-      for (const name of ['Endpoints', 'Combos', 'Suggested', 'Round-up', 'Settings']) {
+      const ui = await mountTab($, 'Lookups', s)
+      for (const name of ['Lookups', 'Suggested', 'Round-up', 'Settings']) {
         await ui.press({ key: `tab-${name}` })
         await ui.drawn()
       }
@@ -1331,7 +1460,7 @@ const NOT_ANSWERED = (reason: string, more: Record<string, unknown> = {}, usage 
 function sug($: any, surface: 'terminal' | 'desktop' | 'mobile' | 'vscode' = 'terminal') {
   return mountTab($, 'Suggested', surface)
 }
-/** The person presses Suggested at the top of the Endpoints tab; the refresh it starts settles. */
+/** The person presses Suggested at the top of the Lookups tab; the refresh it starts settles. */
 async function openSug($: any, clock: any) {
   const ui = await tab($, 'sc-endpoints')
   await ui.press({ key: 'tab-Suggested' })
@@ -1364,12 +1493,13 @@ describe('5c: the Suggested tab', () => {
     await ui.input({ key: 'target', text: '@nike' })
     await pick(ui, clock, 'instagram-profile')
     await pick(ui, clock, 'people_saying:voice-of-customer')
-    expect(w.submits.map(s => s.text)).toEqual([FRAME('1 cr', 'GET', `${API}instagram/profile?handle=nike`, 'instagram-profile'),
+    expect(w.submits.map(s => s.text)).toEqual([FRAME('1–2 cr · varies', 'GET', `${API}instagram/profile?handle=nike`, 'instagram-profile'),
       COMBO('25–120 cr', 'Voice-of-Customer mining', 'people_saying', 'voice-of-customer', 'voice-of-customer')])
     // The same presses on the real tabs send the same texts (the target box is the same one).
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     await pick(ui, clock, 'instagram-profile')
-    await ui.press({ key: 'tab-Combos' })
+    await ui.press({ key: 'tab-Lookups' })
+    await ui.press({ key: 'sub-combos' })
     await pick(ui, clock, 'people_saying:voice-of-customer')
     expect(w.submits.slice(2).map(s => s.text)).toEqual(w.submits.slice(0, 2).map(s => s.text))
     expect(w.submits.length).toBe(4)
@@ -1394,7 +1524,7 @@ describe('5c: the Suggested tab', () => {
     expect(e.prompt).toContain('find coaches like me')
     expect(e.prompt).toContain('/v1/instagram/profile')
     for (const bad of ['VOC-PROFILE', 'VOICE-GUIDE', 'KIND-MARK', '98765', 'under-cap', '"sid"', 'balanceAt', 'TOOL-OUT-MARK']) expect(e.prompt).not.toContain(bad)
-    expect(e.system).toContain('instagram-profile | Instagram Profile | 1 cr')
+    expect(e.system).toContain('instagram-profile | Instagram Profile | 1–2 cr')
     expect(e.system).toContain('people_saying:voice-of-customer | Voice-of-Customer mining | 25–120 cr')
   })
 
@@ -1487,7 +1617,7 @@ describe('5c: the Suggested tab', () => {
     expect(w.models.length).toBe(6)
   })
 
-  test('A6: a start, an attach, prompts, turn ends, record changes and the open Endpoints tab make 0 calls; the Suggested press makes 1', async ($, on) => {
+  test('A6: a start, an attach, prompts, turn ends, record changes and the open Lookups tab make 0 calls; the Suggested press makes 1', async ($, on) => {
     const { w, clock } = world(on, { files: { ...USED }, plugin: PLUGIN_FILES(), onBash: x => x.append(CALLS5, line({ committed: 121 })), model: () => V(ANSWER([{ id: 'instagram-profile' }])) })
     await $.session.start(START(true))
     await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' } as any)
@@ -1630,7 +1760,7 @@ async function shown($: any, key: string, surface: 'terminal' | 'desktop' | 'mob
 async function topOf(mount: Promise<any>, desk = false) {
   const ui = await mount
   try {
-    return desk ? (await ui.drawn()).children[0].props.alt : (await texts(ui))[0]
+    return desk ? (await ui.drawn()).children[0].children[0].props.alt : (await texts(ui))[0]
   } finally {
     await ui.unmount()
   }
@@ -1650,7 +1780,7 @@ describe('5d: the Round-up tab', () => {
       const ui = await ru($, s)
       expect(await rowsIn(ui, 'calls')).toEqual([`${hm(TS(3))} · youtube/channel, reddit/omni-search · counted 10 cr`, `${hm(TS(1))} · instagram/profile · counted 1 cr`])
       const ref = await ui.find({ key: 'refused' })
-      if (s === 'desktop') expect(ref.children[0].props.alt).toBe('Refused on record, not counted')
+      if (s === 'desktop') expect(ref.children[0].children[0].props.alt).toBe('Refused on record, not counted')
       else expect([textOf(ref.children[0]), ref.children[0].props.dimColor, ref.children[0].props.bold]).toEqual(['Refused on record, not counted', true, true])
       expect(ref.children.slice(1).map((c: any) => [textOf(c), c.props.dimColor])).toEqual([ [`${hm(TS(4))} · tiktok/ads/top · refused: over the limit. Raise the limit in Settings to go further (20,000 is the highest).`, true]])
       expect((await ui.find({ type: 'Text', text: QUOTES }))?.props.dimColor).toBe(true)
@@ -1663,11 +1793,11 @@ describe('5d: the Round-up tab', () => {
     const files: Record<string, string> = {}
     world(on, { env: ENV5, files })
     const cases: [Record<string, string>, string, string][] = [
-      [{ [SF5]: state(120), [CALLS5]: line({ worst: 31, committed: 120 }), [BF]: '{"sessionBudget":800}' }, '120 of 800 cr counted', ' 680 cr left of 800 · Usage: none read yet'],
-      [{ [SF5]: state(7), [BF]: '{"sessionBudget":800}' }, '7 of 800 cr counted', ' 793 cr left of 800 · Usage: none read yet'],
-      [{ [SF5]: state(7), [BF]: '{"sessionBudget":20001}' }, '7 cr counted · automatic cap', ' 7 cr counted this session · automatic cap · Usage: none read yet'],
+      [{ [SF5]: state(120), [CALLS5]: line({ worst: 31, committed: 120 }), [BF]: '{"sessionBudget":800}' }, '120 of 800 cr counted', ' 680 cr left of 800 · Usage: not checked yet'],
+      [{ [SF5]: state(7), [BF]: '{"sessionBudget":800}' }, '7 of 800 cr counted', ' 793 cr left of 800 · Usage: not checked yet'],
+      [{ [SF5]: state(7), [BF]: '{"sessionBudget":20001}' }, '7 cr counted · automatic cap', ' 7 cr counted this session · automatic cap · Usage: not checked yet'],
       [{ [SF5]: state(40), [CALLS5]: line({ worst: 30, committed: 40, limit: 2000 }), [BF]: '{"sessionBudget":2000}' },
-        '40 of 2,000 cr counted', ' 1960 cr left of 2000 · Usage: none read yet'],
+        '40 of 2,000 cr counted', ' 1960 cr left of 2000 · Usage: not checked yet'],
     ]
     for (const [f, top, band] of cases) {
       for (const k of Object.keys(files)) delete files[k]
@@ -1816,7 +1946,7 @@ describe('5d: the Round-up tab', () => {
     const ends = ui
     // Not awaited: a press that wrongly submits would wait on its own sleeping submit, so the count below names it.
     const extra = [ui.press({ key: 'sc-roundup-summarize' })]
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     extra.push(ends.press({ key: 'tiktok-ads-top' }))
     await clock.settle()
     expect(w.submits.length).toBe(1)
@@ -1835,6 +1965,7 @@ describe('5d: the Round-up tab', () => {
 
   test('A9: Round-up switches in the single pane and survives reopening from the band', async ($, on) => {
     const { w, clock } = world(on, { env: ENV5, files: { ...USED } })
+    const drawnPills = await drawsPills($, on, PANE_PROPS, 'desktop')
     const pane = await ru($)
     await pane.unmount()
     for (const surface of SURFACES) {
@@ -1843,7 +1974,7 @@ describe('5d: the Round-up tab', () => {
       await band.press({ key: 'sc-open' })
       await band.unmount()
       const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: PANE_PROPS as any })
-      expect((await ui.find({ key: 'tab-Round-up' }))?.props.variant).toBe('primary')
+      await selectedTab(ui, 'Round-up', surface === 'desktop' && drawnPills)
       expect(await ui.find({ key: 'sc-roundup-summarize' })).toBeDefined()
       await ui.unmount()
     }
@@ -1895,24 +2026,186 @@ describe('5d: the Round-up tab', () => {
   })
 })
 
-// M2: onboarding or a key makes the band available before the first call; neither file may be read.
+// The setup marker and key file alone never wake the band.
 for (const marker of ['.claude/socialcrawl-superengine/.superengine', '.config/socialcrawl/api_key', null]) {
   test(`M2 band before use: ${marker ?? 'neither file'}`, async ($, on) => {
     const { w } = world(on, { files: marker ? { [`${HOME}/${marker}`]: 'existence only' } : {} })
     for (const surface of SURFACES) {
       const row = rowOf(await drawn($, surface))
-      if (marker) expect(row).not.toBeNull()
-      else expect(row).toBeNull()
+      expect(row).toBeNull()
     }
     expect(w.asked.filter(a => /api_key|\.superengine/.test(a))).toEqual([])
   })
 }
 
+describe('M1 band and pane', () => {
+  const band = ($: any, surface = 'desktop', props = BAND) =>
+    $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props })
+  const openPane = ($: any, surface = 'desktop') =>
+    $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: PANE_PROPS })
+  const visible = async ($: any) => {
+    const ui = await band($)
+    const frame = await ui.find({ key: 'sc-band' })
+    await ui.unmount()
+    return !!frame
+  }
+
+  test('a named prompt wakes the band', async ($, on) => {
+    world(on)
+    await composer($, 'research something')
+    expect(await visible($)).toBe(false)
+    await composer($, 'try SOCIAL-CRAWL')
+    expect(await visible($)).toBe(true)
+  })
+
+  test('a free Bash call wakes the band without a record', async ($, on) => {
+    const { w } = world(on)
+    expect(await visible($)).toBe(false)
+    const API_HOST = ['social', 'crawl.dev'].join('')
+    await $.tool.call({ tool: 'Bash', command: 'curl https://' + API_HOST + '/v1/account/balance' })
+    expect(await visible($)).toBe(true)
+    expect(w.fsWrites).toEqual([])
+  })
+
+  test('wake survives removal of both session files', async ($, on) => {
+    const files: Record<string, string> = { ...USED }
+    world(on, { files })
+    expect(await visible($)).toBe(true)
+    delete files[SF5]
+    delete files[CALLS5]
+    expect(await visible($)).toBe(true)
+  })
+
+  test('band mode controls visibility and persists only valid arguments', async ($, on) => {
+    const { w } = world(on)
+    await $.session.start(START(false))
+    const mode = (args: string) => $.command.run({ command: 'socialcrawl-band', args })
+    await mode('on')
+    expect(await visible($)).toBe(true)
+    await mode('auto')
+    expect(await visible($)).toBe(false)
+    await composer($, 'use SocialCrawl')
+    expect(await visible($)).toBe(true)
+    await mode('off')
+    expect(await visible($)).toBe(false)
+    await mode('?')
+    expect(await visible($)).toBe(false)
+    await mode('auto')
+    expect(await visible($)).toBe(true)
+    expect(w.storeSets).toEqual(['on', 'auto', 'off', 'auto'].map(v => ['band-mode', v]))
+  })
+
+  test('Limit opens a working Settings pane with unknown spending', async ($, on) => {
+    const { w } = world(on, { files: { [SF5]: '{"spent":-4}' }, plugin: PLUGIN_FILES() })
+    const drawnPills = await drawsPills($, on, PANE_PROPS, 'desktop')
+    const ui = await band($)
+    await ui.press({ key: 'sc-limit' })
+    expect(w.opens).toEqual([{ id: 'sc-pane', title: 'SocialCrawl' }])
+    const settings = await openPane($)
+    await selectedTab(settings, 'Settings', drawnPills)
+    expect(await settings.find({ key: 'save' })).toBeDefined()
+    await settings.unmount()
+    await ui.unmount()
+  })
+
+  test('narrow frame wraps a 26-cell status and keeps the buttons right-aligned', async ($, on) => {
+    world(on, { files: USED })
+    const ui = await band($, 'desktop', { ...BAND, bodyColumns: 20 })
+    const frame = (await ui.drawn()).children[0]
+    expect(frame.props).toMatchObject({ key: 'sc-band', borderStyle: 'round' })
+    const [row] = frame.children
+    expect(row.props.flexWrap).toBe('wrap')
+    expect(row.children[0].props).toMatchObject({ flexShrink: 1, minWidth: 26 })
+    expect(row.children[1].props).toMatchObject({ flexShrink: 0, justifyContent: 'flex-end' })
+    await ui.unmount()
+  })
+
+  test('Details distinguishes an unreadable record from missing files', async ($, on) => {
+    const files: Record<string, string> = { ...USED }
+    const unreadable = new Set([CALLS5])
+    world(on, { files, unreadable })
+    const ui = await band($, 'terminal')
+    await ui.press({ key: 'sc-details' })
+    expect(await texts(ui)).toContain('Calls: not checked yet')
+    expect(await texts(ui)).toContain('Last call: not checked yet')
+    await ui.unmount()
+    delete files[SF5]
+    delete files[CALLS5]
+    unreadable.clear()
+    const empty = await band($, 'terminal')
+    expect(await texts(empty)).toContain('Calls: 0 · 0 refused')
+    expect(await texts(empty)).toContain('Last call: none yet')
+    await empty.unmount()
+  })
+
+  for (const surface of ['desktop', 'mobile']) {
+    test(`expanded ${surface} strip names the platform and call`, async ($, on) => {
+      const files = { [CALLS5]: line({ paths: ['/v1/tiktok/search/users'] }) }
+      world(on, { files })
+      const ui = await band($, surface)
+      await ui.press({ key: 'sc-details' })
+      const assertName = async (name: string, drawnName = name) => {
+        const strip = (await ui.drawn()).children[0].children.slice(1)
+        if (surface === 'desktop') {
+          expect(strip[0].type).toBe('Svg')
+          expect(strip[0].props.source).toContain('>' + drawnName + '<')
+          expect(strip[0].props.alt).toContain('Last call: ' + name + ' · 1 cr')
+        } else {
+          expect(strip.map((n: any) => n.type)).toEqual(Array(5).fill('Text'))
+          expect(strip[3].children[0]).toContain('Last call: ' + name + ' · 1 cr')
+        }
+      }
+      await assertName('TikTok search')
+      files[CALLS5] = line({ paths: ['instagram/profile'] })
+      await ui.press({ key: 'sc-details' })
+      await ui.press({ key: 'sc-details' })
+      await assertName('Instagram profile', 'Instagram prof…')
+      await ui.unmount()
+    })
+  }
+
+  for (const surface of ['desktop', 'terminal']) {
+    test(`readable negative spending leaves ${surface} Settings and Round-up usable`, async ($, on) => {
+      const { w, clock } = world(on, { files: { [SF5]: '{"spent":-4}', [BF]: '{"sessionBudget":500}' }, plugin: PLUGIN_FILES() })
+      const drawnPills = await drawsPills($, on, PANE_PROPS, surface)
+      const ui = await openPane($, surface)
+      expect(await texts(ui)).not.toContain(m6lib.PANE_FAILED)
+      if (surface === 'desktop') {
+        const card = (await ui.findAll({ type: 'Svg' }))[0]
+        expect(card.props.alt).toContain('not checked yet')
+        expect(card.props.source).toContain('>not checked yet<')
+      } else {
+        expect(JSON.stringify(await ui.find({ key: 'c1' }))).toContain('Counted: not checked yet')
+      }
+      await ui.press({ key: 'tab-Settings' })
+      await selectedTab(ui, 'Settings', drawnPills)
+      expect(JSON.stringify(await ui.find({ key: 'session' }))).toContain('Counted this session: not checked yet')
+      expect(await ui.find({ key: 'warnings' })).toBeUndefined()
+      await ui.press({ key: 'tab-Round-up' })
+      await pick(ui, clock, 'sc-roundup-summarize')
+      expect(w.submits.at(-1)?.text).toContain('Counted: not checked yet.')
+      await ui.unmount()
+    })
+  }
+
+  test('an unreadable state fails one render and retries the same tab', async ($, on) => {
+    const unreadable = new Set([SF5])
+    world(on, { files: USED, unreadable, plugin: PLUGIN_FILES() })
+    const failed = await openPane($, 'terminal')
+    expect((await failed.drawn()).children).toEqual([m6lib.PANE_FAILED])
+    await failed.unmount()
+    unreadable.clear()
+    const recovered = await openPane($, 'terminal')
+    expect(await texts(recovered)).toContain('120 of 500 cr counted')
+    await recovered.unmount()
+  })
+})
+
 test('M2 tabs draw their own bodies, mark only the selected tab primary, and Settings command lands there', async ($, on) => {
   const { w, clock } = world(on, { plugin: PLUGIN_FILES(), model: () => V(ANSWER([{ id: 'instagram-profile' }])) })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'sc-pane', props: PANE_PROPS as any })
-  const cases = [['Endpoints', 'instagram-profile'], ['Combos', 'website:web-scrape'], ['Suggested', 'instagram-profile'], ['Round-up', 'sc-roundup-summarize'], ['Settings', 'save']]
-  expect((await ui.find({ key: 'tab-Endpoints' }))?.props.variant).toBe('primary')
+  const cases = [['Lookups', 'instagram-profile'], ['Suggested', 'instagram-profile'], ['Round-up', 'sc-roundup-summarize'], ['Settings', 'save']]
+  expect((await ui.find({ key: 'tab-Lookups' }))?.props.variant).toBe('primary')
   expect(w.models.length).toBe(0)
   for (const [tab, key] of cases) {
     await ui.press({ key: `tab-${tab}` })
@@ -1920,7 +2213,7 @@ test('M2 tabs draw their own bodies, mark only the selected tab primary, and Set
     expect((await ui.findAll({ type: 'Button' })).filter((b: any) => b.key.startsWith('tab-') && b.props.variant === 'primary').map((b: any) => b.key)).toEqual([`tab-${tab}`])
     expect(await ui.find({ key })).toBeDefined()
   }
-  await ui.press({ key: 'tab-Endpoints' })
+  await ui.press({ key: 'tab-Lookups' })
   await ui.unmount()
   await $.command.run({ command: 'socialcrawl-budget' })
   const settings = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'Pane', requestId: 'sc-pane', props: PANE_PROPS as any })
@@ -1973,7 +2266,177 @@ test('M2 settle and unknown lines never change CALL readers; Usage and its toast
   expect(rowOf(await drawn($, 'terminal'))?.at(-1)?.text).toBe(' · ⚠ last call refused: over the limit')
 })
 
-// ---- M5: Settings owns one combined save; appearance changes only the drawing.
+// ---- Settings saves each section independently. Appearance changes only the drawing.
+const reportSetting = `${RX}/bug-reports.json`
+const reportHistory = `${RX}/bug-reports-sent.jsonl`
+const reportLines = Array.from({ length: 7 }, (_, i) => JSON.stringify({
+  ts: `2026-10-15T09:0${i}:10Z`, plugin: `plugin-${i}`, summary: 'one\ntwo',
+})).concat('{', '[]', '{"ts":3,"plugin":"p","summary":"s"}').join('\n')
+const recentReports = [6, 5, 4, 3, 2].map(i => `2026-10-15 09:0${i} UTC · plugin-${i} · one two`)
+
+test('M4 sentRows skips malformed rows, strips controls and caps each complete row', () => {
+  expect(m6lib.sentRows(reportLines)).toEqual(recentReports)
+  const row = JSON.stringify({ ts: '2026-10-16T01:02:03+02:00', plugin: 'p\u001b', summary: 'x'.repeat(200) })
+  expect(m6lib.sentRows(row)).toEqual([('2026-10-15 23:02 UTC · p  · ' + 'x'.repeat(200)).slice(0, 120)])
+})
+
+test('M4 sentRows keeps the whole emoji at the 120th code point', () => {
+  const prefix = '2026-10-15 09:00 UTC · p · '
+  const summary = 'x'.repeat(119 - prefix.length) + '😀tail'
+  const [row] = m6lib.sentRows(JSON.stringify({ ts: '2026-10-15T09:00:00Z', plugin: 'p', summary }))
+  const points = Array.from(row!)
+  expect(points).toHaveLength(120)
+  expect(points[119]).toBe('😀')
+})
+
+for (const surface of SURFACES) {
+  const sentLine = (summary: string) => JSON.stringify({ ts: '2026-10-15T09:00:00Z', plugin: 'fixture', summary }) + '\n'
+  const settingsFiles = () => ({
+    ...USED, [BF]: '{"sessionBudget":500}', [reportSetting]: '{"mode":"auto"}', [reportHistory]: sentLine('first report'),
+  })
+  const paneProps = { ...PANE_PROPS, title: 'SocialCrawl' }
+  const scroll = async (ui: any, offset: number) => {
+    await ui.redraw({ ...paneProps, scroll: { ...paneProps.scroll, offset } })
+    await ui.drawn()
+  }
+
+  test(`M4 clean Settings scroll makes no file calls on ${surface}`, async ($, on) => {
+    const { w, clock } = world(on, { files: settingsFiles(), plugin: PLUGIN_FILES(), routes: [] })
+    const ui = await pane($, surface)
+    await clock.settle()
+    await ui.drawn()
+    expect(w.asked).toContain(`read ${reportSetting}`)
+    expect(w.asked).toContain(`read ${reportHistory}`)
+    const start = w.asked.length
+    await scroll(ui, 3)
+    await scroll(ui, 7)
+    expect(w.asked.slice(start)).toEqual([])
+    expect(w.fsWrites).toEqual([])
+    await ui.unmount()
+  })
+
+  test(`M4 Settings retries keep reports until tab press or pane open on ${surface}`, async ($, on) => {
+    const files = settingsFiles()
+    const { w, clock } = world(on, { files, routes: [] }) // costs.json is missing
+    const ui = await pane($, surface)
+    await clock.settle()
+    expect((await ui.find({ key: 'br-auto' }))?.props.variant).toBe('primary')
+    expect(await texts(ui)).toContain('2026-10-15 09:00 UTC · fixture · first report')
+
+    files[reportSetting] = '{"mode":"off"}'
+    files[reportHistory] += sentLine('second report')
+    const start = w.asked.length
+    await scroll(ui, 3)
+    const retry = w.asked.slice(start)
+    expect(retry.filter(call => call.includes('/bug-'))).toEqual([])
+    expect(retry.some(call => call.startsWith('read ') && call.endsWith('/hooks/costs.json'))).toBe(true)
+    expect((await ui.find({ key: 'br-auto' }))?.props.variant).toBe('primary')
+    expect(await texts(ui)).not.toContain('2026-10-15 09:00 UTC · fixture · second report')
+
+    await ui.press({ key: 'tab-Lookups' })
+    await ui.press({ key: 'tab-Settings' })
+    expect((await ui.find({ key: 'br-off' }))?.props.variant).toBe('primary')
+    expect(await texts(ui)).toContain('2026-10-15 09:00 UTC · fixture · second report')
+    await ui.unmount()
+
+    files[reportSetting] = '{"mode":"auto"}'
+    files[reportHistory] += sentLine('third report')
+    const band = await $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props: BAND as any })
+    await clock.settle()
+    await band.press({ key: 'sc-open' })
+    await band.unmount()
+    expect(w.opens).toEqual([{ id: 'sc-pane', title: 'SocialCrawl' }])
+    const reopened = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: paneProps as any })
+    await clock.settle()
+    expect((await reopened.find({ key: 'br-auto' }))?.props.variant).toBe('primary')
+    expect(await texts(reopened)).toContain('2026-10-15 09:00 UTC · fixture · third report')
+    await reopened.unmount()
+  })
+
+  test(`M4 a session-state read failure during save verification still shows Saved on ${surface}`, async ($, on) => {
+    const files = settingsFiles()
+    const { w, clock } = world(on, { files, routes: [], write: argv => {
+      files[reportSetting] = JSON.stringify({ mode: argv[4] })
+      w.failNextReadBeforeRedraw = SF5
+      return OUT({ ok: true, mode: argv[4] })
+    } })
+    const ui = await pane($, surface)
+    await clock.settle()
+    expect((await ui.find({ key: 'br-auto' }))?.props.variant).toBe('primary')
+    await ui.press({ key: 'br-off' })
+    expect((await ui.find({ key: 'br-off' }))?.props.variant).toBe('primary')
+    expect(await texts(ui)).toContain('Saved')
+    await ui.unmount()
+  })
+
+  // H-99: Saved needs the helper's ok AND the read-back; a failed helper never says Saved, even when the file already holds the pressed mode.
+  test(`M4 a failed helper never shows Saved, even when the file holds the pressed mode, on ${surface}`, async ($, on) => {
+    const files = settingsFiles()
+    const { w, clock } = world(on, { files, routes: [], write: argv => {
+      files[reportSetting] = JSON.stringify({ mode: argv[4] })   // the file is written, then the helper reports a failure
+      return FAIL('write')
+    } })
+    const ui = await pane($, surface)
+    await clock.settle()
+    expect((await ui.find({ key: 'br-auto' }))?.props.variant).toBe('primary')
+    for (const mode of ['off', 'off']) {   // a fresh mode, then the mode already selected
+      await ui.press({ key: `br-${mode}` })
+      expect(await texts(ui)).toContain('Not saved. Press your choice again.')
+      expect(await texts(ui)).not.toContain('Saved')
+    }
+    expect(w.runs.filter(r => r.argv[2] === 'bugreport-write')).toHaveLength(2)
+    await ui.unmount()
+  })
+
+  test(`M4 reporting controls, immediate save and independent read-back on ${surface}`, async ($, on) => {
+    const files: Record<string, string> = surface === 'desktop' ? { [reportSetting]: '{', [reportHistory]: reportLines } : {}
+    let answer = 'save'
+    const { w, clock } = world(on, { files, routes: [], write: argv => {
+      if (answer === 'fail') return FAIL('write')
+      if (answer === 'save') files[reportSetting] = JSON.stringify({ mode: argv[4] })
+      return OUT({ ok: true, mode: argv[4] })
+    } })
+    const ui = await pane($, surface)
+    await clock.settle()
+    const card = await ui.find({ key: 'bug-reports' })
+    expect(JSON.stringify(card)).toContain('Bug reports')
+    const help = 'When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds what you asked for, the command Claude ran and the error it gave, the skill and step that failed, a short summary, the time, the plugin and its version, and your name and RevXL client id if they are set. Keys in formats we recognize are removed before it is sent, but a name or folder path inside an error message is not. Your RevXL key is used to sign the report in, and is not part of the report. Claude is told to leave out your notes, contacts, private messages and file contents.'
+    expect((await ui.find({ type: 'Text', text: help }))?.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
+    expect((await ui.find({ type: 'Text', text: 'Reports sent' }))?.props.bold).toBe(true)
+    const buttons = (await ui.findAll({ type: 'Button' })).filter((b: any) => b.key.startsWith('br-'))
+    expect(buttons.map((b: any) => [b.key, b.props.label, b.props.variant])).toEqual([
+      ['br-ask', 'Ask each time', 'primary'], ['br-auto', 'Automatic', 'secondary'], ['br-off', 'Off', 'secondary'],
+    ])
+    const initial = await texts(ui)
+    expect(initial).toContain('Ask each time: you see every report before it goes, and choose Send or Skip.')
+    if (surface === 'terminal') expect(initial).toContain('No reports sent yet.')
+    else expect(initial.filter(t => t.includes(' UTC · '))).toEqual(recentReports)
+    const start = w.runs.length
+    for (const mode of ['auto', 'off']) {
+      await ui.press({ key: `br-${mode}` })
+      expect((await ui.find({ key: `br-${mode}` }))?.props.variant).toBe('primary')
+      expect(await texts(ui)).toContain('Saved')
+      expect(await texts(ui)).toContain(mode === 'auto' ? 'Automatic: reports go without asking, with the same scrub.' : 'Off: nothing is sent; a copy stays on this computer.')
+    }
+    for (answer of ['fail', 'mismatch']) {
+      await ui.press({ key: 'br-ask' })
+      expect((await ui.find({ key: 'br-off' }))?.props.variant).toBe('primary')
+      expect(await texts(ui)).toContain('Not saved. Press your choice again.')
+      expect(await texts(ui)).not.toContain('Saved')
+    }
+    expect(w.runs.slice(start).map(r => r.argv.slice(2))).toEqual(
+      ['auto', 'off', 'ask', 'ask'].map(mode => ['bugreport-write', RX, mode]))
+    await ui.press({ key: 'tab-Lookups' })
+    const fromDisk = surface === 'desktop' ? 'auto' : 'off'
+    files[reportSetting] = '\ufeff' + JSON.stringify({ mode: fromDisk })
+    await ui.press({ key: 'tab-Settings' })
+    expect((await ui.find({ key: `br-${fromDisk}` }))?.props.variant).toBe('primary')
+    expect(w.runs.filter(r => r.argv[2] === 'bugreport-write')).toHaveLength(4)
+    expect(w.fsWrites).toEqual([])
+    await ui.unmount()
+  })
+}
+
 for (const surface of SURFACES) {
   test(`M5 an unreadable existing budget hides editors and Save on ${surface}`, async ($, on) => {
     const { clock } = world(on, { busy: true, files: { [BF]: '{"sessionBudget":250,"transcripts":"allow"}' }, routes: ['yt-dlp'] })
@@ -2003,7 +2466,7 @@ for (const surface of SURFACES) {
     const { clock } = world(on, { busy: true, files: { [BF]: '{"sessionBudget":250,"transcripts":"allow"}' }, routes: ['yt-dlp'] })
     const ui = await pane($, surface)
     await clock.settle()
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     await ui.press({ key: 'tab-Settings' })
     expect(await ui.find({ key: 'tr-block' })).toBeUndefined()
     expect(await ui.find({ key: 'tr-allow' })).toBeUndefined()
@@ -2018,7 +2481,7 @@ for (const surface of SURFACES) {
     const ui = await pane($, surface)
     await clock.settle()
     await ui.press({ key: 'tr-allow' })
-    await ui.press({ key: 'save' })
+    await ui.press({ key: 'tr-save' })
     expect(w.writes().map(r => r.argv[4])).toEqual(['{"transcripts":"allow"}'])
     expect(JSON.parse(files[BF]!).transcripts).toBe('allow')
     await ui.unmount()
@@ -2028,7 +2491,7 @@ for (const surface of SURFACES) {
     const { w } = world(on, { files })
     const ui = await pane($, surface)
     await ui.press({ key: 'tr-allow' })
-    await ui.press({ key: 'save' })
+    await ui.press({ key: 'tr-save' })
     expect(w.writes().map(r => r.argv[4])).toEqual(['{"transcripts":"allow"}'])
     expect(JSON.parse(files[BF]!)).toMatchObject({ sessionBudget: 250, transcripts: 'allow' })
     files[BF] = '{"sessionBudget":250,"transcripts":"block"}'
@@ -2053,7 +2516,7 @@ for (const surface of SURFACES) {
       return { text: e.text }
     } })
     at.clock = clock
-    const ui = await mountTab($, 'Endpoints', surface)
+    const ui = await mountTab($, 'Lookups', surface)
     const first = ui.press({ key: 'tiktok-ads-top' })
     await clock.settle()
     expect(w.submits.length).toBe(1)
@@ -2093,22 +2556,28 @@ for (const surface of SURFACES) {
     { name: 'Allowed from Blocked', file: { sessionBudget: 250, transcripts: 'block' }, press: ['tr-allow'], sent: '{"transcripts":"allow"}', after: { sessionBudget: 250, transcripts: 'allow' } },
     { name: 'transcripts only', file: { sessionBudget: 250, transcripts: 'allow', other: 1 }, press: ['tr-block'], sent: '{"transcripts":"block"}', after: { sessionBudget: 250, transcripts: 'block', other: 1 } },
     { name: 'session only', file: { sessionBudget: 250, transcripts: 'allow', other: 1 }, press: ['ps-500'], sent: '{"sessionBudget":500}', after: { sessionBudget: 500, transcripts: 'allow', other: 1 } },
-    { name: 'both', file: { sessionBudget: 250, transcripts: 'allow', other: 1 }, press: ['ps-500', 'tr-block'], sent: '{"sessionBudget":500,"transcripts":"block"}', after: { sessionBudget: 500, transcripts: 'block', other: 1 } },
+    { name: 'both pending', file: { sessionBudget: 250, transcripts: 'allow', other: 1 }, press: ['ps-500', 'tr-block'], sent: '{"sessionBudget":500}', after: { sessionBudget: 500, transcripts: 'allow', other: 1 } },
     { name: 'unrecognised repair', file: { sessionBudget: 250, transcripts: 'nope' }, press: [], sent: '{"transcripts":"block"}', after: { sessionBudget: 250, transcripts: 'block' } },
     { name: 'route preselection', file: { sessionBudget: 250 }, press: [], routes: ['yt-dlp'], sent: '{"transcripts":"block"}', after: { sessionBudget: 250, transcripts: 'block' } },
     { name: 'unchanged', file: { sessionBudget: 250, transcripts: 'allow' }, press: [], sent: null, after: { sessionBudget: 250, transcripts: 'allow' } },
   ]
-  for (const c of saves) test(`M5 one Save: ${c.name} on ${surface}`, async ($, on) => {
+  for (const c of saves) test(`M5 section Save: ${c.name} on ${surface}`, async ($, on) => {
     const files = { [BF]: JSON.stringify(c.file) }
     const { w, clock } = world(on, { files, routes: c.routes })
     const ui = await pane($, surface)
     await clock.settle()
     for (const key of c.press) await ui.press({ key })
     expect(!!(await unsaved(ui))).toBe(c.sent !== null)
-    await ui.press({ key: 'save' })
+    await ui.press({ key: c.sent?.includes('transcripts') ? 'tr-save' : 'save' })
     expect(w.writes().map(r => r.argv[4])).toEqual(c.sent === null ? [] : [c.sent])
     expect(JSON.parse(files[BF]!)).toMatchObject(c.after)
     expect(await noteOf(ui)).toBe(c.sent === null ? 'Nothing to save: the file already holds this.' : SAVED)
+    if (c.name === 'both pending') {
+      expect(await unsaved(ui)).toBeDefined()
+      await ui.press({ key: 'tr-save' })
+      expect(w.writes().map(r => r.argv[4])).toEqual([c.sent, '{"transcripts":"block"}'])
+      expect(JSON.parse(files[BF]!)).toEqual({ ...c.after, transcripts: 'block', updatedAt: '2026-10-15T12:00:00Z', updatedBy: 'socialcrawl-budget-pane' })
+    }
     expect(await unsaved(ui)).toBeUndefined()
     await ui.unmount()
   })
@@ -2119,7 +2588,7 @@ for (const surface of SURFACES) {
     const ui = await pane($, surface)
     await ui.press({ key: 'tr-block' })
     for (let n = 1; n <= 2; n++) {
-      await ui.press({ key: 'save' })
+      await ui.press({ key: 'tr-save' })
       expect(w.writes().length).toBe(n)
       expect(await ui.find({ type: 'Text', text: "Settings are being saved in another window. Press Save again." })).toBeDefined()
       expect((await ui.find({ key: 'tr-block' }))?.props.variant).toBe('primary')
@@ -2167,7 +2636,7 @@ test('M5 routes runs once only after Settings is activated, never by drawing', a
   await $.session.start(START(false))
   await $.session.attach({ surface: 'desktop', clientId: 'desktop:default' } as any)
   await clock.settle()
-  const ui = await mountTab($, 'Endpoints')
+  const ui = await mountTab($, 'Lookups')
   await ui.drawn()
   await $.tool.call({ tool: 'Bash', command: 'echo hi' })
   await clock.settle()
@@ -2176,7 +2645,7 @@ test('M5 routes runs once only after Settings is activated, never by drawing', a
   expect(w.routeRuns().length).toBe(0)
   await clock.settle()
   expect(w.routeRuns().length).toBe(1)
-  for (const tab of ['Settings', 'Endpoints', 'Settings']) { await ui.press({ key: `tab-${tab}` }); await ui.drawn() }
+  for (const tab of ['Settings', 'Lookups', 'Settings']) { await ui.press({ key: `tab-${tab}` }); await ui.drawn() }
   await $.command.run({ command: 'socialcrawl-budget' })
   await clock.settle()
   expect(w.routeRuns().length).toBe(1)
@@ -2199,10 +2668,10 @@ test('M5 Appearance writes once, changes at once, and survives a remount', async
   expect(w.storeSets).toEqual([['appearance', 'Cards']])
   expect(await noteOf(ui)).toBeUndefined()
   expect(w.writes()).toEqual([])
-  await ui.press({ key: 'tab-Endpoints' })
+  await ui.press({ key: 'tab-Lookups' })
   expect(await ui.find({ key: 'card-instagram-profile' })).toBeDefined()
   await ui.unmount()
-  const again = await mountTab($, 'Endpoints')
+  const again = await mountTab($, 'Lookups')
   expect(await again.find({ key: 'card-instagram-profile' })).toBeDefined()
   await again.unmount()
 })
@@ -2211,8 +2680,8 @@ for (const appearance of ['Chips', 'chips', 7, {}, 'Cards ']) test(`M5 persisted
   const { w } = world(on, { store: { appearance }, plugin: PLUGIN_FILES() })
   const ui = await pane($)
   expect((await ui.find({ key: appearance === 'Chips' ? 'style-chips' : 'style-lantern' }))?.props.variant).toBe('primary')
-  await ui.press({ key: 'tab-Endpoints' })
-  expect((await ui.find({ key: 'instagram-profile' }))?.props.label).toBe('Profile · 1 cr')
+  await ui.press({ key: 'tab-Lookups' })
+  expect((await ui.find({ key: 'instagram-profile' }))?.props.label).toBe('Profile · 1–2 cr · varies')
   expect(!!(await ui.find({ key: 'flow-Instagram' }))).toBe(appearance === 'Chips')
   expect(w.storeSets).toEqual([])
   await ui.unmount()
@@ -2220,7 +2689,7 @@ for (const appearance of ['Chips', 'chips', 7, {}, 'Cards ']) test(`M5 persisted
 
 for (const style of STYLES) for (const surface of ALL) test(`M5 ${style} launchers on ${surface} keep their prompts`, async ($, on) => {
   const { w, clock } = world(on, { store: { appearance: style }, plugin: PLUGIN_FILES(), model: () => V(ANSWER([{ id: 'instagram-profile' }, { id: 'website:web-scrape' }])) })
-  const ui = await mountTab($, 'Endpoints', surface)
+  const ui = await mountTab($, 'Lookups', surface)
   // A target-less endpoint lets the same press run on every surface, including mobile.
   const check = async (key: string, name: string, price: string, label: string) => {
     const button = await ui.find({ key })
@@ -2235,17 +2704,18 @@ for (const style of STYLES) for (const surface of ALL) test(`M5 ${style} launche
     const scan = (x: any) => { expect(x.props ?? {}).not.toHaveProperty('hover'); for (const c of x.children ?? []) if (typeof c === 'object') scan(c) }
     scan(await ui.drawn())
   }
-  await check('tiktok-ads-top', 'Top ads', '10–100 cr · varies', 'Top ads · 10–100 cr · varies')
+  await check('tiktok-ads-top', 'Top ads', '10–400 cr · varies', 'Top ads · 10–400 cr · varies')
   if (style !== 'Lantern rows') expect((await ui.find({ key: 'flow-TikTok' }))?.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', gap: 1 })
   await pick(ui, clock, 'tiktok-ads-top')
-  expect(w.submits.at(-1).text).toBe(FRAME('10–100 cr · varies', 'GET', `${API}tiktok/ads/top`, 'tiktok-ads-top'))
-  await ui.press({ key: 'tab-Combos' })
+  expect(w.submits.at(-1).text).toBe(FRAME('10–400 cr · varies', 'GET', `${API}tiktok/ads/top`, 'tiktok-ads-top'))
+  await ui.press({ key: 'tab-Lookups' })
+  await ui.press({ key: 'sub-combos' })
   await check('website:web-scrape', 'One web page, scraped', '1–5 cr', 'Run · 1–5 cr')
   if (style === 'Cards') expect(await ui.find({ key: 'flow-website' })).toBeDefined()
   if (style === 'Chips') expect((await ui.find({ type: 'Text', text: 'One web page, scraped' }))?.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
   await pick(ui, clock, 'website:web-scrape')
   const comboPrompt = w.submits.at(-1).text
-  expect(comboPrompt).toBe('[SocialCrawl launcher] My pick from the Combos tab, priced 1–5 cr: run the research-plays option "One web page, scraped" (packages.json row website, option web-scrape). Ask me only for what it can\'t run without, show the price gate, then run it.')
+  expect(comboPrompt).toBe('[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced 1–5 cr: run the research-plays option "One web page, scraped" (packages.json row website, option web-scrape). Ask me only for what it can\'t run without, show the price gate, then run it.')
   await ui.press({ key: 'tab-Suggested' })
   await clock.settle()
   await check('website:web-scrape', 'One web page, scraped', '1–5 cr', 'Run · 1–5 cr')
@@ -2296,7 +2766,7 @@ for (const surface of SURFACES) {
     const ui = await pane($, surface)
     const tree = await ui.drawn()
     const foot = "Automatic cap: a quarter of your account balance as the guard first read it this session, up to 500; 500 while the guard has no balance it can use"
-    const actual = surface === 'desktop' ? tree.children[0].props.source.replace(/<[^>]*>/g, '').replace(/&#39;/g, "'") : (await texts(ui)).join('\n')
+    const actual = surface === 'desktop' ? tree.children[0].children[0].props.source.replace(/<[^>]*>/g, '').replace(/&#39;/g, "'") : (await texts(ui)).join('\n')
     expect(actual).toContain(foot)
     expect(await texts(ui)).toContain("The most one session, or one run with no person at the prompt, may spend, as the guard counts it. Automatic = a quarter of your account balance as the guard first read it this session, up to 500; 500 while the guard has no balance it can use.")
   })
@@ -2328,7 +2798,7 @@ for (const surface of SURFACES) {
       expect(t).toContain('1 call · 1 refused on record')
       expect(t).toContain('Refused on record, not counted')
     } else {
-      expect(tree.children[1].props.source).toContain('1 refused on record')
+      expect(summaryDrawing(tree).source).toContain('1 refused on record')
       expect(JSON.stringify(tree)).toContain('Refused on record, not counted')
     }
     const band = await drawn($, surface)
@@ -2373,7 +2843,7 @@ for (const surface of SURFACES) {
     let pending: string[] = [], during = 0
     try {
       await clock.settle()
-      extra.push(ui.press({ key: 'tr-allow' }), ui.press({ key: 'ps-1000' }), ui.press({ key: 'save' }))
+      extra.push(ui.press({ key: 'tr-allow' }), ui.press({ key: 'ps-1000' }), ui.press({ key: 'save' }), ui.press({ key: 'tr-save' }))
       await clock.settle()
       pending = await texts(ui)
       during = w.writes().length
@@ -2432,7 +2902,7 @@ for (const surface of SURFACES) {
     expect((await ui.find({ key: 'tr-block' }))?.props.variant).toBe('primary')
     await ui.drawn()
     files[BF] = '{"transcripts":"allow"}' // No invalidate or redraw before this press.
-    await ui.press({ key: 'save' })
+    await ui.press({ key: 'tr-save' })
     expect(w.writes().map(r => r.argv[4])).toEqual(['{"transcripts":"block"}'])
     expect(JSON.parse(files[BF]).transcripts).toBe('block')
   })
@@ -2444,18 +2914,18 @@ for (const surface of SURFACES) {
     expect((await ui.find({ key: 'tr-allow' }))?.props.variant).toBe('primary')
     await ui.drawn()
     files[BF] = '{"transcripts":"block"}' // No invalidate or redraw before this press.
-    await ui.press({ key: 'save' })
+    await ui.press({ key: 'tr-save' })
     expect(w.writes()).toEqual([])
     expect(JSON.parse(files[BF])).toEqual({ transcripts: 'block' })
   })
 
-  test(`Mfix S3b: a stale garbled draw cannot erase a fresh session limit on ${surface}`, async ($, on) => {
+  for (const key of ['save', 'tr-save']) test(`Mfix S3b: a stale garbled draw cannot erase a fresh session limit via ${key} on ${surface}`, async ($, on) => {
     const files = { [BF]: '{' }
     const { w } = world(on, { files })
     const ui = await pane($, surface)
     await ui.drawn()
     files[BF] = '{"sessionBudget":300}'
-    await ui.press({ key: 'save' })
+    await ui.press({ key })
     expect(w.writes().map(r => Object.hasOwn(JSON.parse(r.argv[4]!), 'sessionBudget'))).not.toContain(true)
     expect(JSON.parse(files[BF]).sessionBudget).toBe(300)
   })
@@ -2497,10 +2967,14 @@ for (const surface of SURFACES) {
     for (const [json, limit, left] of [['{"sessionBudget":250}', 250, 130], ['{}', 500, 380]] as const) {
       files[BF] = json
       const band = rowOf(await drawn($, surface))
-      expect(surface === 'desktop' ? band[0].alt : band[1].text).toBe(surface === 'desktop' ? `${left} of ${limit} credits left this session; Usage: none read yet` : ` ${left} cr left of ${limit} · Usage: none read yet`)
+      expect(surface === 'desktop' ? band[0].alt : band[1].text).toBe(surface === 'desktop' ? `${left} of ${limit} credits left this session; Usage: not checked yet` : ` ${left} cr left of ${limit} · Usage: not checked yet`)
       const ui = await pane($, surface)
-      if (surface === 'desktop') expect((await ui.drawn()).children[0].props.alt).toBe(`This session: 120 of ${limit} cr counted. ${left} cr left before the limit.`)
-      else expect(await texts(ui)).toContain(`120 of ${limit} cr counted`)
+      if (surface === 'desktop') {
+        const { alt } = summaryDrawing(await ui.drawn())
+        const first = `This session: 120 of ${limit} cr counted.`
+        expect(alt.split('. ')[0] + '.').toBe(first)
+        expect(alt).toBe(`${first} ${left} cr left before the limit. Usage: none read yet. 1 call · 0 refused on record. Account balance: unavailable, not checked yet.`)
+      } else expect(await texts(ui)).toContain(`120 of ${limit} cr counted`)
       await ui.unmount()
     }
   })
@@ -2511,7 +2985,7 @@ for (const surface of SURFACES) {
     const snapshots: any[] = []
     const capture = async () => {
       const tree = await ui.drawn()
-      snapshots.push(surface === 'desktop' ? tree.children[1].props : await texts(ui))
+      snapshots.push(surface === 'desktop' ? summaryDrawing(tree) : await texts(ui))
     }
     await capture()
     await $.session.start(START(true))
@@ -2532,7 +3006,7 @@ for (const surface of SURFACES) {
     world(on, { busy: true, files: { [BF]: '{"sessionBudget":250}' } })
     const ui = await pane($, surface)
     const tree = await ui.drawn()
-    expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.key).filter((k: string) => /^ps-|^tr-(block|allow)$|^save$/.test(k))).toEqual([])
+    expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.key).filter((k: string) => /^ps-|^tr-(block|allow|save)$|^save$/.test(k))).toEqual([])
     expect(await ui.find({ key: 'limit-custom' })).toBeUndefined()
     expect(await texts(ui)).toContain("The settings file couldn't be read just now. Close and reopen this pane to try again.")
     expect(await texts(ui)).toContain("The limit and the transcript setting can't be changed here until it can be read.")
@@ -2567,7 +3041,7 @@ for (const surface of SURFACES) {
 
   test(`Mfix U5: no-price endpoint gives a note without submitting on ${surface}`, async ($, on) => {
     const { w } = world(on, { plugin: PLUGIN_FILES({}) })
-    const ui = await mountTab($, 'Endpoints', surface)
+    const ui = await mountTab($, 'Lookups', surface)
     await ui.input({ key: 'target', text: '@nike' })
     await ui.press({ key: 'instagram-profile' })
     expect(w.submits).toEqual([])
@@ -2580,7 +3054,7 @@ for (const surface of SURFACES) {
     const ui = await pane($, surface)
     await clock.settle()
     expect(w.routeRuns().length).toBe(1)
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     await ui.press({ key: 'tab-Settings' })
     await clock.settle()
     expect(w.routeRuns().length).toBe(2)
@@ -2594,14 +3068,14 @@ for (const surface of SURFACES) {
     const ui = await pane($, surface)
     expect(await texts(ui)).toContain("The saved transcript setting is unrecognised, so transcripts are blocked. Save to fix it.")
     expect(await texts(ui)).toContain("Paid transcripts cost far more than free captions. Blocked stops them before they run; Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling.")
-    expect(await texts(ui)).toContain('How the Endpoints, Combos and Suggested buttons are drawn. Changes at once; no Save needed.')
+    expect(await texts(ui)).toContain('How the Lookups and Suggested buttons are drawn. Changes at once; no Save needed.')
     await ui.input({ key: 'limit-custom', text: 'bad', submit: true })
     expect(await texts(ui)).toContain('A custom limit is a whole number from 1 to 20,000.')
     busy = true
-    await ui.press({ key: 'save' })
+    await ui.press({ key: 'tr-save' })
     expect(await texts(ui)).toContain('Settings are being saved in another window. Press Save again.')
     files[BF] = '{}'
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     await ui.press({ key: 'tab-Settings' })
     await clock.settle()
     expect(await texts(ui)).toContain('Not saved yet, so paid transcripts still run until you press Save. Blocked is picked for you because a Groq key is set.')
@@ -2638,8 +3112,8 @@ test('Mfix P1/X1: a fault after next returns the lower band alone', async () => 
 test('Mfix X2: mobile band keeps the text gauge and one opener', async ($, on) => {
   world(on, { files: USED })
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'mobile', component: 'AbovePrompt', props: BAND as any })
-  expect(rowOf(await ui.drawn())).toEqual([{ type: 'Text', text: '██░░░░░░░░', color: 'success' }, { type: 'Text', text: ' 380 cr left of 500 · Usage: none read yet', color: undefined }])
-  expect((await ui.findAll({ type: 'Button' })).map((x: any) => x.key)).toEqual(['sc-open'])
+  expect(rowOf(await ui.drawn())).toEqual([{ type: 'Text', text: '██░░░░░░░░', color: 'success' }, { type: 'Text', text: ' 380 cr left of 500 · Usage: not checked yet', color: undefined }])
+  expect((await ui.findAll({ type: 'Button' })).map((x: any) => x.key)).toEqual(['sc-limit', 'sc-open', 'sc-details'])
 })
 
 for (const surface of SURFACES) {
@@ -2648,8 +3122,8 @@ for (const surface of SURFACES) {
       if (mode === 'throws synchronously') throw new Error('store failed')
       return Promise.reject(new Error('store failed'))
     } })
-    const ui = await mountTab($, 'Endpoints', surface)
-    expect((await ui.findAll({ type: 'Button' })).filter((x: any) => x.key.startsWith('tab-')).map((x: any) => x.props.label)).toEqual(['Endpoints', 'Combos', 'Suggested', 'Round-up', 'Settings'])
+    const ui = await mountTab($, 'Lookups', surface)
+    expect((await ui.findAll({ type: 'Button' })).filter((x: any) => x.key.startsWith('tab-')).map((x: any) => x.props.label)).toEqual(['Lookups', 'Suggested', 'Round-up', 'Settings'])
     if (surface === 'desktop') expect(await ui.find({ key: 'row-instagram-profile' })).toBeDefined()
     else expect(await ui.find({ key: 'instagram-profile' })).toBeDefined()
     await ui.press({ key: 'tab-Settings' })
@@ -2671,13 +3145,13 @@ for (const surface of SURFACES) {
     const ui = await pane($, surface)
     await ui.press({ key: 'style-cards' })
     expect((await ui.find({ key: 'style-cards' }))?.props.variant).toBe('primary')
-    await ui.press({ key: 'tab-Endpoints' })
+    await ui.press({ key: 'tab-Lookups' })
     expect(await ui.find({ key: 'card-instagram-profile' })).toBeDefined()
   })
 
   test(`Mfix U1: missing desktop target sentence on ${surface}`, async ($, on) => {
     const { w } = world(on, { plugin: PLUGIN_FILES() })
-    const ui = await mountTab($, 'Endpoints', surface)
+    const ui = await mountTab($, 'Lookups', surface)
     await ui.press({ key: 'instagram-profile' })
     expect(w.submits).toEqual([])
     expect(await texts(ui)).toContain('This call needs a handle, like @name in the Target box.')
@@ -2686,17 +3160,17 @@ for (const surface of SURFACES) {
 
 test('Mfix U1: mobile draws a target held from another surface', async ($, on) => {
   world(on, { plugin: PLUGIN_FILES() })
-  const desktop = await mountTab($, 'Endpoints', 'desktop')
+  const desktop = await mountTab($, 'Lookups', 'desktop')
   await desktop.input({ key: 'target', text: '@nike\u202e' })
   await desktop.unmount()
-  const phone = await mountTab($, 'Endpoints', 'mobile')
+  const phone = await mountTab($, 'Lookups', 'mobile')
   expect(await texts(phone)).toContain('Target: @nike ')
   expect(await phone.find({ key: 'target' })).toBeUndefined()
 })
 
 test('Mfix U1: mobile empty target and missing-target press explain the computer box', async ($, on) => {
   const { w } = world(on, { plugin: PLUGIN_FILES() })
-  const phone = await mountTab($, 'Endpoints', 'mobile')
+  const phone = await mountTab($, 'Lookups', 'mobile')
   expect(await texts(phone)).toContain('No target yet. Fill the Target box on your computer.')
   await phone.press({ key: 'instagram-profile' })
   expect(w.submits).toEqual([])
@@ -2713,8 +3187,13 @@ function m3Nodes(tree: any): any[] {
   if (!tree || typeof tree !== 'object') return []
   return [tree, ...(tree.children ?? []).flatMap(m3Nodes)]
 }
+function summaryDrawing(tree: any) {
+  const holder = m3Nodes(tree).find(n => n.props?.key === 'summary-card-hold')
+  expect(holder?.children.map((child: any) => child.type)).toEqual(['Svg'])
+  return holder.children[0].props
+}
 function m3Words(tree: any): string {
-  return m3Nodes(tree).flatMap(n => n.type === 'Svg' ? [n.props.alt, n.props.source.replace(/<[^>]*>/g, '').replace(/&#39;/g, "'").replace(/&amp;/g, '&')] : n.type === 'Text' ? [textOf(n)] : []).join('\n')
+  return m3Nodes(tree).flatMap(n => n.type === 'Svg' ? [n.props.alt, n.props.source.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '').replace(/<[^>]*>/g, '').replace(/&#39;/g, "'").replace(/&amp;/g, '&')] : n.type === 'Text' ? [textOf(n)] : []).join('\n')
 }
 
 for (const surface of ALL) {
@@ -2723,7 +3202,7 @@ for (const surface of ALL) {
     const band = await $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props: BAND as any })
     expect(m3Words(await band.drawn())).toContain(`Usage ${usage} cr`)
     await band.unmount()
-    const ui = await mountTab($, 'Endpoints', surface)
+    const ui = await mountTab($, 'Lookups', surface)
     expect(m3Words(await ui.drawn())).toContain(`${usage} cr`)
     expect(m3Words(await ui.drawn())).not.toContain('none read yet')
     await ui.unmount()
@@ -2734,13 +3213,13 @@ for (const surface of ALL) {
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props: BAND as any })
     const tree = await ui.drawn()
     const words = m3Words(tree)
-    expect(words).toContain('Usage: none read yet')
+    expect(words).toContain('Usage: not checked yet')
     expect(words).not.toContain('Usage 0')
     expect(words).not.toContain('Held')
     if (surface === 'desktop') {
       const dial = m3Nodes(tree).find(n => n.type === 'Svg')
-      expect(dial.props.source).toContain('Usage: none read yet')
-      expect(dial.props.alt).toContain('; Usage: none read yet')
+      expect(dial.props.source).toContain('Usage: not checked yet')
+      expect(dial.props.alt).toContain('; Usage: not checked yet')
     }
     await ui.unmount()
   })
@@ -2765,7 +3244,7 @@ for (const surface of ALL) {
 
   for (const full of [2, 0]) test(`M3 U3: over endpoints stay internal and full ${full} controls the Usage card on ${surface}`, async ($, on) => {
     world(on, { files: { [SF5]: state(17, 1, full), [CALLS5]: line({}) + settle({ over: ['instagram/profile'] }) } })
-    const ui = await mountTab($, 'Endpoints', surface)
+    const ui = await mountTab($, 'Lookups', surface)
     const words = m3Words(await ui.drawn())
     expect(words).not.toMatch(/\[\s*["']instagram\/profile["']\s*\]|undefined|NaN/)
     expect(words).toContain(surface === 'desktop' ? 'USAGE' : 'Usage')
@@ -2781,13 +3260,13 @@ for (const surface of ALL) {
     expect(bandWords).toContain('Usage 3 cr')
     expect(bandWords).not.toContain('40')
     await band.unmount()
-    const ui = await mountTab($, 'Endpoints', surface)
-    for (const name of ['Endpoints', 'Combos', 'Suggested', 'Round-up', 'Settings']) {
+    const ui = await mountTab($, 'Lookups', surface)
+    for (const name of ['Lookups', 'Suggested', 'Round-up', 'Settings']) {
       await ui.press({ key: `tab-${name}` })
       const words = m3Words(await ui.drawn())
       expect(words).toContain(surface === 'desktop' ? 'USAGE' : 'Usage')
-      expect(words).toContain('3 cr')
       expect(words).not.toContain('40')
+      expect(words).toContain('3 cr')
       if (name === 'Round-up') expect(words).toContain('Usage: 3 cr read from the ledger so far')
     }
     await ui.unmount()
@@ -2797,7 +3276,7 @@ for (const surface of ALL) {
 for (const surface of SURFACES) {
   for (const limit of [500, null]) test(`M3 U5: card 1 counted headline and automatic foot with limit ${limit} on ${surface}`, async ($, on) => {
     world(on, { files: { [SF5]: state(17), [CALLS5]: line({ committed: 17, limit }) } })
-    const ui = await mountTab($, 'Endpoints', surface)
+    const ui = await mountTab($, 'Lookups', surface)
     const tree = await ui.drawn()
     const head = limit === null ? '17 cr counted · automatic cap' : '17 of 500 cr counted'
     if (surface === 'desktop') expect(m3Nodes(tree).find(n => n.type === 'Svg').props.alt).toContain(head)
@@ -2812,12 +3291,12 @@ for (const surface of SURFACES) {
     const ui = await ru($, surface)
     const tree = await ui.drawn()
     if (surface === 'desktop') {
-      const detail = m3Nodes(tree).filter(n => n.type === 'Svg')[1]
-      expect(detail.props.source).toContain('USAGE')
-      expect(detail.props.source).toContain(known ? '1 cr' : 'none read yet')
-      expect(detail.props.source).toContain('1 call · 1 refused on record')
-      expect(detail.props.source).toContain('2 still counted in full')
-      expect(detail.props.alt).toContain('Account balance')
+      const { source, alt } = summaryDrawing(tree)
+      expect(source).toContain('>USAGE<')
+      expect(source).toContain(known ? '>1 cr<' : '>none read yet<')
+      expect(source).toContain('1 call · 1 refused on record')
+      expect(source).toContain('2 still counted in full')
+      expect(alt).toContain('Account balance')
     } else {
       const card = await ui.find({ key: 'c2' })
       expect(card?.children.map(textOf)).toEqual(['Usage', known ? '1 cr read from the ledger' : 'none read yet', '1 call · 1 refused on record · 2 still counted in full'])
@@ -2854,49 +3333,57 @@ for (const surface of SURFACES) {
 
   test(`M3 T: Target hint sits under the Input and handle refusal is specific on ${surface}`, async ($, on) => {
     const { w } = world(on, { plugin: PLUGIN_FILES() })
-    const ui = await mountTab($, 'Endpoints', surface)
-    const nodes = m3Nodes(await ui.drawn())
-    const targetAt = nodes.findIndex(n => n.props?.key === 'target')
-    expect(targetAt).toBeGreaterThan(-1)
-    expect(nodes[targetAt + 1]?.type).toBe('Text')
-    expect(textOf(nodes[targetAt + 1])).toBe(M3_HINT)
-    expect(nodes[targetAt + 1]?.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
+    const ui = await mountTab($, 'Lookups', surface)
+    const checkHint = async (expected: string) => {
+      const nodes = m3Nodes(await ui.drawn())
+      const targetAt = nodes.findIndex(n => n.type === 'Input' && n.props?.key === 'target')
+      expect(targetAt).toBeGreaterThan(-1)
+      const hint = nodes[targetAt + 1]
+      expect(hint?.type).toBe('Text')
+      expect(textOf(hint)).toBe(expected)
+      expect(hint.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
+    }
+    await checkHint(m6lib.GROUP_HELP['sub-social'])
     await ui.press({ key: 'instagram-profile' })
     expect(await texts(ui)).toContain('This call needs a handle, like @name in the Target box.')
     expect(w.submits).toEqual([])
+    await ui.press({ key: 'sub-search' })
+    await checkHint('Type a search phrase, the same words you would type into a search engine.')
     await ui.unmount()
   })
 
   test(`M3 N: endpoint note is directly below tabs and before the first launcher on ${surface}`, async ($, on) => {
     world(on, { plugin: PLUGIN_FILES() })
-    const ui = await mountTab($, 'Endpoints', surface)
+    const ui = await mountTab($, 'Lookups', surface)
     await ui.press({ key: 'instagram-profile' })
     const tree = await ui.drawn()
     const nodes = m3Nodes(tree)
     const noteAt = nodes.findIndex(n => n.type === 'Text' && /^(This call needs|Fill the Target box)/.test(textOf(n)))
-    const launcherAt = nodes.findIndex(n => n.type === 'Button' && !n.props.key.startsWith('tab-'))
+    const launcherAt = nodes.findIndex(n => n.type === 'Button' && m6lib.ENDPOINTS.some(x => m6lib.slugOf(x.call) === n.props.key))
     expect(noteAt).toBeGreaterThan(-1)
     expect(noteAt).toBeLessThan(launcherAt)
-    const tabsAt = tree.children.findIndex((n: any) => n.props?.key === 'tabs')
-    expect(textOf(tree.children[tabsAt + 1])).toBe('This call needs a handle, like @name in the Target box.')
-    expect(tree.children[tabsAt + 1].props.color).toBe('warning')
+    const tabsAt = tree.children.findIndex((block: any) => m3Nodes(block).some(n => n.props?.key === 'tabs'))
+    expect(tabsAt).toBeGreaterThan(-1)
+    expect(tree.children[tabsAt + 1]).toBe(nodes[noteAt])
+    expect(textOf(nodes[noteAt])).toBe('This call needs a handle, like @name in the Target box.')
+    expect(nodes[noteAt].props.color).toBe('warning')
     await ui.unmount()
   })
 
-  test(`M3 N: Saved note is directly below tabs and before the session section on ${surface}`, async ($, on) => {
+  test(`M2b: Saved is beside its Save at the end of the limit box on ${surface}`, async ($, on) => {
     world(on, { files: { [BF]: '{"sessionBudget":500}' } })
     const ui = await pane($, surface)
     await ui.press({ key: 'ps-1000' })
     await ui.press({ key: 'save' })
     const tree = await ui.drawn()
     const nodes = m3Nodes(tree)
-    const noteAt = nodes.findIndex(n => n.type === 'Text' && textOf(n) === SAVED)
-    const sessionAt = nodes.findIndex(n => n.props?.key === 'session')
-    expect(noteAt).toBeGreaterThan(-1)
-    expect(noteAt).toBeLessThan(sessionAt)
-    const tabsAt = tree.children.findIndex((n: any) => n.props?.key === 'tabs')
-    expect(textOf(tree.children[tabsAt + 1])).toBe(SAVED)
-    expect(tree.children[tabsAt + 1].props.color).toBe('success')
+    const row = nodes.find(n => n.props?.key === 'session').children.at(-1)
+    expect(row.props).toMatchObject({ key: 'save-limit-row', flexDirection: 'row', gap: 1, alignItems: 'center' })
+    expect(row.children.map((n: any) => n.type)).toEqual(['Button', 'Text'])
+    expect(row.children[0].props.key).toBe('save')
+    expect(textOf(row.children[1])).toBe(SAVED)
+    expect(row.children[1].props.color).toBe('success')
+    expect(nodes.filter(n => n.type === 'Text' && textOf(n) === SAVED)).toHaveLength(1)
     await ui.unmount()
   })
 
@@ -2911,7 +3398,7 @@ for (const surface of SURFACES) {
 
 test('M3 T: mobile omits Target hint and names the handle plus computer instruction', async ($, on) => {
   const { w } = world(on, { plugin: PLUGIN_FILES() })
-  const ui = await mountTab($, 'Endpoints', 'mobile')
+  const ui = await mountTab($, 'Lookups', 'mobile')
   expect(await ui.find({ key: 'target' })).toBeUndefined()
   expect(await texts(ui)).not.toContain(M3_HINT)
   await ui.press({ key: 'instagram-profile' })
@@ -2944,7 +3431,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
         ...(view === 'band' ? {} : { requestId: 'sc-pane' }), props: (view === 'band' ? BAND : PANE_PROPS) as any })
       const first = surface === 'desktop' ? (await ui.findAll({ type: 'Svg' }))[0] : view === 'card 1' ? await ui.find({ key: 'c1' }) : await ui.find({ key: 'sc-band' })
       expect(first).toBeDefined()
-      const words = JSON.stringify(first)
+      const words = JSON.stringify(first, (key, value) => key === 'handle' ? undefined : value)   // a button's handle is a random number that can hold 250 or 750
       await ui.unmount()
       return words
     }
@@ -3006,10 +3493,116 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
       await ui.press({ key: 'tr-block' })
       expect(await label(ui, 'tr-block')).toBe('Blocked')
       expect(await ui.find({ type: 'Text', text: m6lib.lockPreselected(['yt-dlp']) })).toBeUndefined()
-      await ui.press({ key: 'save' })
+      await ui.press({ key: 'tr-save' })
       await clock.settle()
       expect(await label(ui, 'tr-block')).toBe('Blocked')
       await ui.unmount()
     })
   }
+}
+
+test('M3 shadow sends only the session paths, featured names and current Haiku picks', async ($, on) => {
+  const paths = ['/v1/topic/recent']
+  const files = { [CALLS5]: line({ paths }) }
+  const { w, clock } = world(on, { files, plugin: PLUGIN_FILES(), shadow: OUT({ ok: true, jev: 'web-scrape' }),
+    model: () => V(ANSWER([{ id: 'search-news', why: 'Newest stories' }], use({ output_tokens: 9 }))) })
+  await composer($, 'SECRET-PROMPT-MARK')
+  await openSug($, clock)
+  const ui = await sug($)
+  const shown = await keysOf(ui)
+  expect(shown).toEqual(['search-news'])
+  expect(w.models.length).toBe(1)
+  const runs = w.runs.filter(r => r.argv[2] === 'suggest')
+  expect(runs.length).toBe(1)
+  const { argv, timeoutMs } = runs[0]!
+  expect([argv[0], argv.length, timeoutMs]).toEqual(['node', 4, 20000])
+  expect(norm(argv[1]!)).toMatch(/\/hooks\/mod\/helper\.mjs$/)
+  const payload = JSON.parse(argv[3]!)
+  const combos = m6lib.combosOf(PK, CW)
+  const featured = m6lib.choicesOf(COSTS, combos).map(({ id, name }) => ({ id, name }))
+  expect(payload).toEqual({ sid: SID, paths, featured, haiku: shown })
+  expect(featured.map(x => x.id)).toEqual([...m6lib.allowOf(combos)])
+  expect(argv.join(' ')).not.toMatch(/SECRET-PROMPT-MARK|\bcr\b/)
+  expect(await texts(ui)).toContain(m6lib.tokensLine(9))
+  await ui.unmount()
+})
+
+for (const [label, shadow] of [
+  ['rejects', 'reject'], ['returns empty stdout', { exitCode: 0, stdout: '', stderr: '' }],
+  ['returns failure', FAIL('jev-6')],
+] as const) {
+  test('M3 shadow ' + label + ' leaves the Haiku set, note and call count intact', async ($, on) => {
+    const files: Record<string, string> = {}
+    let answer = ANSWER([{ id: 'search-news' }])
+    const { w, clock } = world(on, { files, plugin: PLUGIN_FILES(), shadow, model: () => V(answer) })
+    await openSug($, clock)
+    const ui = await sug($)
+    const before = await keysOf(ui)
+    expect(before).toEqual(['search-news'])
+    answer = ANSWER([])
+    await composer($, 'change without paths')
+    await turnEnd($)
+    await clock.settle()
+    const status = () => ui.find({ type: 'Text', text: /^No new suggestions$/ })
+    expect((await status())?.text).toBe('No new suggestions')
+    expect(w.runs.filter(r => r.argv[2] === 'suggest')).toEqual([])
+    const count = w.models.length
+    files[CALLS5] = line({ paths: ['/v1/topic/recent'] })
+    await turnEnd($)
+    await clock.settle()
+    const runs = w.runs.filter(r => r.argv[2] === 'suggest')
+    expect(runs.length).toBe(1)
+    expect(JSON.parse(runs[0]!.argv[3]!).haiku).toEqual([])
+    expect(w.models.length).toBe(count + 1)
+    expect(await keysOf(ui)).toEqual(before)
+    expect((await status())?.text).toBe('No new suggestions')
+    await ui.unmount()
+  })
+}
+
+async function expectCreatorCap(ui: any, surface: typeof SURFACES[number], price: string) {
+  const key = 'prism-creators'
+  if (surface === 'desktop') {
+    expect(await label(ui, key)).toBe('Run')
+    const row = await ui.find({ key: `row-${key}` })
+    const svg = row?.children[0].children[0]
+    expect(svg?.type).toBe('Svg')
+    expect(svg.props.source).toContain(`>${price}</text>`)
+    expect(svg.props.alt).toBe(`Find creators, ${price}`)
+  } else expect(await label(ui, key)).toBe(`Find creators · ${price}`)
+}
+
+for (const surface of SURFACES) {
+  test('M3 H-71 Suggested Find creators uses the automatic balance cap on ' + surface, async ($, on) => {
+    const key = 'prism-creators'
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES(), runs: [BAL(400)], model: () => V(ANSWER([{ id: key }])) })
+    await $.session.start(START(true))
+    await clock.settle()
+    const ui = await sug($, surface)
+    await clock.settle()
+    await expectCreatorCap(ui, surface, 'up to 100 cr')
+    await pick(ui, clock, key, 'film')
+    expect(w.submits.at(-1).text).toContain('&max_credits=100')
+    await ui.unmount()
+  })
+
+  test('M3 H-71 first Prism press uses the automatic balance cap on ' + surface, async ($, on) => {
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES(), runs: [FAIL('http'), BAL(400)] })
+    await $.session.start(START(true))
+    await clock.settle()
+    const ui = await mountTab($, 'Lookups', surface)
+    await ui.press({ key: 'sub-prism' })
+    const key = 'prism-creators'
+    expect(w.balanceRuns()).toBe(1)
+    await expectCreatorCap(ui, surface, 'up to 500 cr · default cap')
+    await pick(ui, clock, key, 'film')
+    expect(w.submits.at(-1).text).toContain('&max_credits=500')
+    await clock.advance(15 * MIN)
+    await clock.settle()
+    expect(w.balanceRuns()).toBe(2)
+    await expectCreatorCap(ui, surface, 'up to 100 cr')
+    await pick(ui, clock, key, 'film')
+    expect(w.submits.at(-1).text).toContain('&max_credits=100')
+    await ui.unmount()
+  })
 }

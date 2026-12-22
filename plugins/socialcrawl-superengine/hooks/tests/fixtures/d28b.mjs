@@ -136,13 +136,18 @@ export default [
   },
   {
     id: "P3b-A4-zero-worst-never-over-limit",
-    desc: "B-A4 (R4, H2): with 300 committed against the automatic cap of 200, GET web/monitors and cohorts (worst 0) pass silently, attended and unattended (logged under-cap at worst 0), committing nothing more, and a 1cr call is still denied with exactly M_LIMIT; in a routine beside a day file at 4500 of a perDay of 4000 (D55: never read), GET web/monitors is a silent pass committing nothing, and a 50cr call is a silent pass counted 50, the day file byte-identical",
+    desc: "B-A4 (R4, H2): with 300 committed against the automatic cap of 200, GET web/monitors passes silently and cohorts and monitor creation take L5, attended and unattended (logged under-cap at worst 0), committing nothing more, and a 1cr call is still denied with exactly M_LIMIT; in a routine beside a day file at 4500 of a perDay of 4000 (D55: never read), GET web/monitors is a silent pass committing nothing, and a 50cr call is a silent pass counted 50, the day file byte-identical",
     fn() {
       const rows = [];
-      for (const [label, cmd] of [["GET web/monitors", MON], ["cohorts", COH]]) {
+      for (const [label, cmd] of [["GET web/monitors", MON], ["cohorts", COH], ["create", `curl -X POST "${V1}web/monitors" -d '{}'`]]) {
         for (const [who, env] of [["attended", {}], ["unattended", UN]]) {
           const r = once(cmd, { seed: { spent: 300 }, env });
           rows.push(cell(`${label} at 300 of 200, ${who}`, [what(r), `committed ${r.state.spent}`, `log ${JSON.stringify(r.log.map((l) => `${l.decision}/${l.kind}/${l.cmdWorst}`))}`]));
+          // P2 deliberate: d28b.mjs:139. GET stays free; cohorts and creation take L5.
+          if (cmd !== MON) {
+            assert(r.decision === "deny" && /Settings.*give-back/.test(r.message) && r.state.spent === 300, label + ": refused at a full limit", r);
+            continue;
+          }
           assert(r.raw === "" && r.state.spent === 300, `${label} at 300 of 200, ${who}: a silent pass, nothing more committed, read ${what(r)} / ${r.message.slice(0, 120)} / ${r.stateRaw}`, r);
           if (who === "unattended") assert(r.log.length === 1 && r.log[0].decision === "pass" && r.log[0].kind === "under-cap" && r.log[0].cmdWorst === 0 && r.log[0].cap === 200, `${label}, unattended: logged under-cap at worst 0, read ${JSON.stringify(r.log)}`);
         }
@@ -375,7 +380,8 @@ export default [
         ["a read error saved as lost", [["  if (code) return null;\n", "  if (code) return { spent: 0, lost: true };\n"]], [
           ["every session read EACCES", P50, { seed: { spent: 100 } }, (s) => f.on(s.stateFile, ["read", "EACCES"]), (r) => r.message === mStateRead(r.s.stateFile) && r.stateRaw === r.before.state],
         ]],
-        ["an unreadable budget read as no file", [['  if (bfRead.code && bfRead.code !== "ENOENT" && bfRead.code !== "ENOTDIR" && bfRead.code !== "EISDIR" && cmdWorst > 0) {\n', "  if (false) {\n"]], [
+        // P2 deliberate: d28b.mjs:383. Disable the read-error branch including its new noCeiling condition.
+        ["an unreadable budget read as no file", [['  if (bfRead.code && bfRead.code !== "ENOENT" && bfRead.code !== "ENOTDIR" && bfRead.code !== "EISDIR" && (cmdWorst > 0 || noCeiling)) {\n', "  if (false) {\n"]], [
           ["a budget of 50 that can't be read, 40 + 50", P50, { seed: { spent: 40 }, budget: B50 }, (s) => f.on(s.bf, ["read", "EBUSY"]), (r) => r.message === mBudgetRead(r.bf)],
         ]],
       ];

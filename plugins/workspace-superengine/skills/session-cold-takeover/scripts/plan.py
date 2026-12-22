@@ -139,6 +139,9 @@ def init(run, force=False):
             verdict, why = 'archive', 'scheduled run, app summary only'
         else:
             verdict, why = 'open', 'not in scope this run'
+        if verdict == 'archive' and r.get('other_account'):
+            # this account's session tools cannot reach another account's sessions
+            verdict, why = 'open', 'another account: read; archive it from the sidebar after switching accounts'
         v[sid] = {'verdict': verdict, 'why': why}
     _guard(rows, v)
     _save(run, 'verdicts.json', v)
@@ -216,8 +219,8 @@ def set_verdict(run, sid, verdict, why):
     if sid not in v:
         sys.exit(f'{sid} is not in verdicts.json')
     r = next((r for r in _rows(run) if r['id'] == sid), {})
-    if verdict == 'archive' and (r.get('busy') or r.get('self_ancestor') or r.get('notify_target')):
-        sys.exit(f'{sid} is busy, a notify target or this session\'s ancestor: it cannot be archived.')
+    if verdict == 'archive' and (r.get('busy') or r.get('self_ancestor') or r.get('notify_target') or r.get('other_account')):
+        sys.exit(f'{sid} is busy, a notify target, this session\'s ancestor or on another account: it cannot be archived here.')
     v[sid] = {'verdict': verdict, 'why': why}
     _guard(_rows(run), v)
     _save(run, 'verdicts.json', v)
@@ -247,7 +250,8 @@ def _safe_ids(ids, rows_by, read_children=None):
             if r is None:
                 continue
             grew = read_children is not None and set(r['children']) - set(read_children.get(sid, []))
-            if r['busy'] or r.get('self_ancestor') or r.get('notify_target') or grew or any(c not in keep for c in r['children']):
+            if r['busy'] or r.get('self_ancestor') or r.get('notify_target') or r.get('other_account') or grew \
+                    or any(c not in keep for c in r['children']):
                 ids.remove(sid)
                 changed = True
     return ids
@@ -403,10 +407,11 @@ def selftest():
                 R('local_s2', kind='scheduled', tier='summary-only', scheduledTaskId='daily'),
                 R('local_s9', kind='scheduled', tier='summary-only', scheduledTaskId='other-ws'),
                 R('local_me', self_ancestor=True), R('local_b', busy=True, children=['local_bk']), R('local_bk', parent='local_b'),
-                R('local_n', notify_target=True), R('local_x')]
+                R('local_n', notify_target=True), R('local_x'),
+                R('local_s3', kind='scheduled', tier='summary-only', scheduledTaskId='daily', other_account=True)]
         _save(run, 'inventory.json', rows)
         _save(run, 'scope.json', {'in_scope_ids': ['local_p', 'local_c1', 'local_c2', 'local_x'],
-                                  'summary_only_ids': ['local_s1', 'local_s2']})
+                                  'summary_only_ids': ['local_s1', 'local_s2', 'local_s3']})
         os.makedirs(os.path.join(run, 'summaries'))
         os.makedirs(os.path.join(run, 'extracts', 'w'))
         ex = os.path.join(run, 'extracts', 'w', 'c1.txt')
@@ -428,6 +433,12 @@ def selftest():
         v = init(run)
         assert v['local_x']['verdict'] == 'open' and 'partial' in v['local_x']['why']       # no full notes, no archive
         assert v['local_s9']['verdict'] == 'open'                                          # out-of-scope run stays
+        assert v['local_s3']['verdict'] == 'open' and 'sidebar' in v['local_s3']['why']    # other account: sidebar, never the tool
+        assert _safe_ids(['local_s3', 'local_s1'], {r['id']: r for r in rows}) == ['local_s1']  # approve/recheck drop it too
+        try:
+            set_verdict(run, 'local_s3', 'archive', 'x'); raise AssertionError('other account archived')
+        except SystemExit:
+            pass
         assert v['local_bk']['verdict'] == 'open' and v['local_n']['verdict'] == 'open' and v['local_me']['verdict'] == 'open'
         bad = check(run)
         ids_bad = sorted({b[0] for b in bad})

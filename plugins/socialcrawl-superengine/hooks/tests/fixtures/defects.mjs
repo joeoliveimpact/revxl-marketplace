@@ -6,23 +6,24 @@
  * Every fixture reproduces the checker's own command shape. They are written to FAIL on the
  * pre-fix build at 0c7d980 — that is the point of committing them.
  */
-import { run, session, visible, V1, HOST, TSCRIPT, quoted, mLimit, srcAuto, BALANCE, LIMIT, assert, assertDecision, assertCounted, assertNotPlain, assertNoMatch, NOLOCAL } from "../lib.mjs";
+import { readFileSync } from "node:fs";
+import { run, session, visible, V1, HOST, COSTS, TSCRIPT, quoted, mLimit, srcAuto, BALANCE, LIMIT, assert, assertDecision, assertCounted, assertNotPlain, assertNoMatch, NOLOCAL } from "../lib.mjs";
 
 const B = "https://" + HOST + "/v1/";
 
 export default [
   {
     id: "D1-batch-scrape-no-nan",
-    desc: "D1: a non-numeric `high` never produces NaN, never writes {\"spent\":null}, and never wipes the counter (D28a: the call is counted at 0, a stated LIMIT, and passes within the limit)",
+    desc: "D1: a non-numeric `high` never produces NaN, never writes {\"spent\":null}, and never wipes the counter (one URL is counted at 1, and passes within the limit)",
     fn() {
-      // (a) the single call: counted at 0 (no stated maximum), silently, no NaN anywhere.
-      const r = run(`curl -X POST "${V1}web/batch-scrape" -d '{}'`);
-      assertDecision(r, null, "an un-quotable priced call is counted at 0, not denied for it");
+      // (a) the single call: counted at 1 per submitted URL, silently, no NaN anywhere.
+      const r = run(`curl -X POST "${V1}web/batch-scrape" -d '{"urls":["https://example.org/"]}'`);
+      assertDecision(r, null, "a one-URL batch passes");
       assertNoMatch(r, /NaN/, "no NaN may reach any output");
-      assert(r.raw === "" && r.state && r.state.spent === 0, `counted 0, read ${r.stateRaw}`, r);
+      assert(r.raw === "" && r.state && r.state.spent === 1, `counted 1, read ${r.stateRaw}`, r);
       assert(r.stateRaw === null || !/null/.test(r.stateRaw), `state file must never contain null: ${r.stateRaw}`, r);
 
-      // (b) the counter-wipe chain the checker captured: 200 -> 275 -> (batch) -> 350, under a
+      // (b) the counter-wipe chain the checker captured: 200 -> 275 -> 276 -> 351, under a
       // 1,000 session budget (contract §1) so every step is within the limit.
       const s = session().budget({ sessionBudget: 1000 });
       const sov = `curl -s "${V1}prism/share-of-voice?brands=a,b"`;
@@ -30,18 +31,18 @@ export default [
       assert(s.state().spent === 200, `step 1 should record 200, got ${s.stateRaw()}`);
       s.run(`curl -s "${V1}prism/creator-vet?handle=abc"`);
       assert(s.state().spent === 275, `step 2 should record 275, got ${s.stateRaw()}`);
-      const batch = s.run(`curl -X POST "${V1}web/batch-scrape" -d '{}'`);
+      const batch = s.run(`curl -X POST "${V1}web/batch-scrape" -d '{"urls":["https://example.org/"]}'`);
       assertNoMatch(batch, /NaN/, "the batch-scrape leg must not emit NaN");
-      assert(s.state().spent === 275, `step 3 must PRESERVE 275, got ${s.stateRaw()} (this is the counter wipe)`);
+      assert(s.state().spent === 276, `step 3 must add 1 to 275, got ${s.stateRaw()} (this is the counter wipe)`);
       s.run(`curl -s "${V1}prism/creator-vet?handle=abc"`);
-      assert(s.state().spent === 350, `step 4 should record 350, got ${s.stateRaw()} (75 means history was erased)`);
+      assert(s.state().spent === 351, `step 4 should record 351, got ${s.stateRaw()} (75 means history was erased)`);
       s.cleanup();
 
       // (c) the chain it used to poison: the total must be >= the priced leg, never NaN. At the
-      // 200 limit the 200 total reaches it exactly, so it passes and counts 200.
-      const ch = run(`curl -X POST "${V1}web/batch-scrape" -d '{}' && curl -s "${V1}prism/share-of-voice?brands=a,b"`);
+      // 201 limit the 201 total reaches it exactly, so it passes and counts 201.
+      const ch = run(`curl -X POST "${V1}web/batch-scrape" -d '{"urls":["https://example.org/"]}' && curl -s "${V1}prism/share-of-voice?brands=a,b"`, { budget: { sessionBudget: 201 } });
       assertNoMatch(ch, /NaN/, "a chain containing an un-quotable leg must not go NaN");
-      assert(ch.raw === "" && ch.state.spent === 200, `the priced leg still carries the total, 200, read ${ch.stateRaw}`, ch);
+      assert(ch.raw === "" && ch.state.spent === 201, `the chain counts both legs, 201, read ${ch.stateRaw}`, ch);
     },
   },
   {
@@ -147,13 +148,14 @@ export default [
   },
   {
     id: "D6-percent-encoded-transcript",
-    desc: "D6: a percent-encoded transcript path is decoded before the gate; a `%` in the path is not plain (R14a.2), so each is denied with M_NOTPLAIN, and its visible total is the decoded transcript's per-unit price, not an unreadable floor",
+    desc: "D6: a percent-encoded transcript path is decoded before the gate; a `%` in the path is not plain (R14a.2), so each is denied with M_NOTPLAIN, and its visible total equals the decoded transcript's worst-case price",
     fn() {
       const enc = "transcr" + "%69" + "pt";           // decodes to the gated token
       const enc2 = "%74" + "ranscript";
+      const costs = JSON.parse(readFileSync(COSTS, "utf8"));
       const cases = [
         [`curl -s "${V1}youtube/video/${enc}?id=abc"`, 3, "%69 inside the token"],
-        [`curl -s "${V1}instagram/media/${enc2}?id=abc"`, 10, "%74 leading the token"],
+        [`curl -s "${V1}instagram/media/${enc2}?id=abc"`, costs[`GET instagram/media/${TSCRIPT}`].range[1], "%74 leading the token"],
         [`curl -s "${V1}youtube%2Fvideo%2F${enc}?id=abc"`, 3, "%2F slashes plus %69"],
       ];
       for (const [cmd, price, label] of cases) {
