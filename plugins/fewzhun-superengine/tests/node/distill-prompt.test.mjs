@@ -21,7 +21,7 @@ test('104 prompt (content spoke): say each thing once, keep real names, keep tea
       /Say each thing once/, /merge claims that say the same thing/i,
       /Numbers & benchmarks lists each number once/,
       /Keep every real name the material gives.*exactly as written/, /never swap a name for a description/i,
-      /Keep the teaching detail/, /templates/, /the order of steps and the reason for that order/,
+      /Keep the teaching detail/, /templates/, /the order of steps and the reason for that order/, /\[KEY\], \[MASKED\], \[LONG-ID\], \[EMAIL\] or \[PHONE\].*is left out/,
       /Leave out the material's own metadata/, /Relations.*plain sentences/, /only relations the material states/,
       // unchanged rules
       /Write ONE note of type distill/, /## Hook, ## Subject, ## Claims, ## Tactics \/ Steps, ## Numbers & benchmarks, ## Examples, ## Relations/,

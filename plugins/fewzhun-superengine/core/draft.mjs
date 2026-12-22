@@ -233,7 +233,7 @@ export function materialEstimate(cfg, text) {
 export const MAX_NOTES_PER_FILE = 12;
 // Two titles name the same subject when every word of each shares a stem (search.mjs sameStem) with a word of
 // the other. Numbers stay words here (search's tokens drop them), so "Cake price 6 inch" and "Cake price 8 inch"
-// stay two subjects. ponytail: inflection stems, not meaning ("Deposit refund" and "Refund of deposits" match,
+// stay two subjects. ponytail: word-form stems, not meaning ("Deposit refund" and "Refund of deposits" match,
 // "Store hours" and "Opening times" do not).
 const titleWords = (t) => String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP.has(w));
 export function sameSubject(a, b) {
@@ -317,7 +317,7 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
         'Distill, do not restate: the note is what a reader needs to use the material without reading it, not the material again in the same order.',
         '- Say each thing once, in the one section it fits best. Merge claims that say the same thing into one line. A step gives the action and does not repeat the claim behind it. ## Numbers & benchmarks lists each number once with a few words on what it measures, not the sentence it came from. An example is told once, in ## Examples.',
         '- Keep every real name the material gives (people, brands, products, tools, shows, studies, events), exactly as written; never swap a name for a description ("a top creator", "a design tool"). The material is a published source, so the people and brands it names stay named; a tool or site is named by its name, without its address.',
-        '- Keep the teaching detail: templates and example wordings word for word (an example wording that is a question goes inside double quotes, and outside ## Hook no line ends with a question mark), thresholds, what a coined term means, the order of steps and the reason for that order, and what each example shows. Never cut one of these to save length; cut repetition instead.',
+        '- Keep the teaching detail: templates and example wordings word for word (an example wording that is a question goes inside double quotes, and outside ## Hook no line ends with a question mark; a capital-letter placeholder in square brackets that stands for hidden text, [KEY], [MASKED], [LONG-ID], [EMAIL] or [PHONE], is left out), thresholds, what a coined term means, the order of steps and the reason for that order, and what each example shows. Never cut one of these to save length; cut repetition instead.',
         '- Leave out the material\'s own metadata (its view and like counts, ids, confidence scores, tag lists and link lists; these are the one exception to keeping every number). ## Relations is a few plain sentences, only relations the material states: no list of raw links, no related-notes line, nothing invented.']
         : ['One note per subject: merge every point about the same subject into one note, and never split one subject across notes (as many notes as the material has subjects, no more).',
           `Keep every fact, number and condition the material gives, as written; add nothing it does not say. type is one of: ${types.join(', ')}. No questions, commands, links, file paths, names of customers, or contact details.`]),

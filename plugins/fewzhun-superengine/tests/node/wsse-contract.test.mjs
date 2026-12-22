@@ -12,7 +12,7 @@ import { FAKE_ENGINE, PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { engineDir, workDir } from '../../core/engine.mjs';
 import { approvalPaths, ownerItems, pending } from '../../core/approvals.mjs';
-import { DEFAULT_CUTOFF_DAYS, SAME_LESSON, fence, harvestLocal, itemKey, readLedger, statusFile } from '../../core/harvest.mjs';
+import { DEFAULT_CUTOFF_DAYS, SAME_LESSON, fence, harvestLocal, itemKey, rankByStrength, readLedger, statusFile } from '../../core/harvest.mjs';
 import { writeDraft } from '../../core/draft.mjs';
 import { parseNote } from '../../core/notes.mjs';
 import { guardCheck } from '../../hooks/guard.mjs';
@@ -556,7 +556,7 @@ test('harvest 107: before the first run a scan reads the whole history and takes
     const cfg = w.cfg(); const o = { env: w.env };
     const r = await harvestLocal(cfg, { scorer: fakeScorer(), today: '2026-12-08', ...o });
     assert.equal(r.ok, true, r.reason);
-    assert.deepEqual(r.scan, { summaries: 12, items: 12, lessons: 2 }, 'the scan read all 12 summaries; 2 lessons are strong (one in 3 sessions, one hand-marked)');
+    assert.deepEqual(r.scan, { summaries: 12, items: 12, lessons: 2, dropped: 0 }, 'the scan read all 12 summaries; 2 lessons are strong (one in 3 sessions, one hand-marked)');
     assert.equal(r.created, 2, `the cap is 4 and the 8 newest items are unrelated: only a scan reaches the old lessons. ${JSON.stringify(r)}`);
     assert.equal(r.left, 0, 'the old unrelated items are not queued for later runs');
     const files = fs.readdirSync(path.join(w.ws, '70-Tips')).sort();
@@ -607,7 +607,7 @@ test('harvest 107: a ledger from before the scan existed (0.2.3) gets its scan o
   try {
     const cfg = w.cfg(); const o = { env: w.env };
     const r = await harvestLocal({ ...cfg, harvest: { spoke: 'tips', cutoff: '2025-05-01', max_items: 4 } }, { scorer: fakeScorer(), today: '2026-12-08', ...o });
-    assert.deepEqual(r.scan, { summaries: 10, items: 10, lessons: 1 }, 'summaries before the cutoff are not read: the engine lesson has one session left, so only the marked one is strong');
+    assert.deepEqual(r.scan, { summaries: 10, items: 10, lessons: 1, dropped: 0 }, 'summaries before the cutoff are not read: the engine lesson has one session left, so only the marked one is strong');
     assert.equal(r.created, 1, JSON.stringify(r));
   } finally { w.done(); }
   const v = longHistory();
@@ -640,6 +640,43 @@ test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s sco
     assert.deepEqual([again.code, again.json.created, again.json.build], [0, 0, null]);
     const chk = w.cli(['check', '--json']);
     assert.deepEqual([chk.json.harvest.set_up, chk.json.harvest.spoke, chk.json.harvest.ok], [true, 'tips', true]);
+  } finally { w.done(); }
+});
+
+// 0.2.4 premortem 7: the scan spent its cap on copies of the most repeated lesson (rank-cap-probe.mjs: 31 strong
+// lessons, the 50 items taken covered 5) and told nobody about the rest.
+test('harvest 107: the scan takes at most 2 items per lesson before the cap, and counts the strong lessons that did not fit', () => {
+  const lesson = (n) => `lesson${n} alpha${n} bravo${n} charlie${n} delta${n} echo${n}`;
+  const items = [];
+  for (let i = 0; i < 40; i++) items.push({ text: `${lesson(0)} variant${i}`, top: `top-a${i}` }); // one lesson seen in 40 sessions
+  for (let L = 1; L <= 30; L++) for (let j = 0; j < 3; j++) items.push({ text: `${lesson(L)} take${j}`, top: `top-${L}-${j}` }); // 30 lessons, 3 sessions each
+  const r = rankByStrength(items, 50);
+  assert.equal(r.items.length, items.length, 'nothing is removed, only reordered');
+  const taken = r.items.slice(0, 50);
+  const per = new Map();
+  for (const it of taken) { const n = /lesson(\d+)/.exec(it.text)[1]; per.set(n, [...(per.get(n) || []), it.top]); }
+  assert.equal(per.size, 25, 'the 50 items cover 25 lessons, two each');
+  for (const tops of per.values()) assert.equal(new Set(tops).size, 2, 'from two different sessions, so the 2-session gate passes');
+  assert.deepEqual([r.lessons, r.dropped], [31, 6]);
+  // Room to spare: a lesson's other copies still come in ahead of the one-session items, so every source is linked.
+  const few = rankByStrength([{ text: 'odd one out here', top: 'z' }, ...items.slice(0, 5)], 50);
+  assert.deepEqual([few.items.slice(0, 5).every((it) => /lesson0/.test(it.text)), few.dropped], [true, 0]);
+});
+
+test('harvest 107: the first run reports the strong lessons it left out, in the status and in the CLI line', () => {
+  const w = localWs({ harvest: { spoke: 'tips', max_items: 4 } });
+  try {
+    w.put('.claude/workspace.yml', 'layout: 2\n');
+    const cfg = w.cfg();
+    const dst = path.join(engineDir(cfg, { env: w.env }), 'node_modules', 'obsidian-hybrid-search');
+    fs.mkdirSync(dst, { recursive: true });
+    fs.cpSync(path.dirname(path.dirname(FAKE_ENGINE)), path.join(dst, 'dist'), { recursive: true });
+    ['Clear the cache', 'Grease the hinge', 'Label the tins'].forEach((x, i) => { for (let j = 1; j <= 3; j++) w.put(`sessions/2025-0${i + 1}-0${j}-rep${i}000${j}.md`, summary(`rep${i}000${j}-x`, `rep${i}000${j}-x`, { Fixes: [`- ${x} fake_semantic: 0.95`] })); });
+    const r = w.cli(['harvest', 'local']);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, /first run: 9 summaries read, 2 strong lesson\(s\) taken first; 1 more strong lesson\(s\) did not fit and were left out/);
+    const st = JSON.parse(fs.readFileSync(statusFile(cfg, { env: w.env }), 'utf8'));
+    assert.deepEqual([st.created, st.scan], [2, { summaries: 9, items: 9, lessons: 3, dropped: 1 }], JSON.stringify(st));
   } finally { w.done(); }
 });
 
