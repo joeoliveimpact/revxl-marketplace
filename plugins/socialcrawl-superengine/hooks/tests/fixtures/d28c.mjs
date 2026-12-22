@@ -30,9 +30,9 @@ const HOOKS_JSON = resolve(dirname(GUARD), "hooks.json");
 const SKILL_MD = resolve(dirname(GUARD), "..", "skills", "socialcrawl", "SKILL.md");
 const URL50 = `${V1}prism/leads?query=x`;
 const P50 = `curl -s "${URL50}"`;                         // plain, flat 50
-const MATCHER = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit";
+const MATCHER = "Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit";
 const TOOLS = ["Write", "Edit", "MultiEdit", "NotebookEdit"];
-const SHELLS = ["Bash", "PowerShell"];
+const SHELLS = ["Bash", "PowerShell", "Monitor"];
 const REAL = ["C:", "Users", "x", ".claude", "revxl"].join(B);   // a real-shaped default <revxl>, never opened
 /** K1-K5: each guarded file's place below <revxl> and its NAME. */
 const K = [
@@ -435,7 +435,7 @@ export default [
       // hooks.json with MultiEdit taken out of the matcher: a copy of its text, read by C-A5's check.
       const text = readFileSync(HOOKS_JSON, "utf8");
       assert(text.split(`"${MATCHER}"`).length === 2, "hooks.json: the matcher occurs exactly once");
-      const cut = hooksProblems(text.replace(`"${MATCHER}"`, '"Bash|PowerShell|Write|Edit|NotebookEdit"'));
+      const cut = hooksProblems(text.replace(`"${MATCHER}"`, '"Bash|PowerShell|Monitor|Write|Edit|NotebookEdit"'));
       rows.push(cell("hooks.json, MultiEdit removed from the matcher", [`build ${hooksProblems(text).length} problems`, `mutant ${cut.length} problem(s)`]));
       assert(!hooksProblems(text).length && cut.length === 1 && cut[0].startsWith("the PreToolUse entry is "), `hooks.json without MultiEdit is caught for that reason only, read ${JSON.stringify(cut)}`);
       console.log(rows.join("\n"));

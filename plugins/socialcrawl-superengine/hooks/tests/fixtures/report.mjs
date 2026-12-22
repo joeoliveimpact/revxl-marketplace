@@ -3,7 +3,8 @@
  *
  *   R1 the block: one per skill, identical apart from `--skill <folder>`, the live plugin version,
  *      `--plugin socialcrawl-superengine`, S1's sentence, S2's paragraph, its folders = DEFAULT_LOCAL_DIR
- *   R2 socialcrawl: the block sits in a canon-only pair, ends before byte 20,000, before ## First Use
+ *   R2 socialcrawl: the block sits in its own canon-only pair, last in the file; the spend rules end
+ *      before byte 20,000 and the re-invoke line sits near the top
  *   R3 the script: DEFAULT_LOCAL_DIR holds no revxl and equals the blocks' folder; KEY_FILES names
  *      the SocialCrawl key file
  *   R4 the real guard on the block's own commands: draft, send and skip silent, the body Write
@@ -82,9 +83,12 @@ async function withRelay(test, response = { status: 200, body: { ok: true, name:
     await new Promise((resolve, reject) => server.once("error", reject).listen(0, "127.0.0.1", resolve));
     const env = { ...process.env, HOME: home, USERPROFILE: home, SC_REVXL_HOME: root, REVXL_CLIENT_ID: "",
       VAULT_API_KEY: "vk_fixture123456", REVXL_RELAY_URL: `http://127.0.0.1:${server.address().port}`, NO_PROXY: "127.0.0.1" };
-    function run(args) {
+    // The runner's own session may be unattended; only a fixture sets these.
+    delete env.CLAUDE_CODE_SESSION_ATTENDED;
+    delete env.CLAUDE_CODE_HOST_SCHEDULED_RUN;
+    function run(args, extra = {}) {
       return new Promise((resolve, reject) => {
-        const child = spawn("python", [SCRIPT, ...args, "--local-dir", reports], { env, cwd: home, timeout: 30000, stdio: ["ignore", "pipe", "pipe"] });
+        const child = spawn("python", [SCRIPT, ...args, "--local-dir", reports], { env: { ...env, ...extra }, cwd: home, timeout: 30000, stdio: ["ignore", "pipe", "pipe"] });
         let out = "", err = "";
         child.stdout.setEncoding("utf8").on("data", chunk => { out += chunk; });
         child.stderr.setEncoding("utf8").on("data", chunk => { err += chunk; });
@@ -209,6 +213,78 @@ export default [
     }),
   },
   {
+    id: "G2F-F7-scrub-sc-key", desc: "G2fix E-F7: a SocialCrawl key saved nowhere on this computer is removed from the preview and from what is sent",
+    fn: () => withRelay(async ({ setting, draft, hits }) => {
+      const made = "sc_" + "madeUpFixture-Key_01";   // never a real key; split so no scanner reads it as one
+      writeFileSync(setting, '{"mode":"auto"}');
+      const { code, out } = await draft(`before ${made} "${made}" key=${made} after, disc_golf_course stays`);
+      strict.equal(code, 0);
+      strict.doesNotMatch(out, /madeUpFixture/);
+      strict.equal(JSON.parse(hits[0]).body, 'before [REDACTED] "[REDACTED]" key=[REDACTED] after, disc_golf_course stays');
+    }),
+  },
+  {
+    id: "G2F4-scrub-vendor-keys", desc: "G2fix commit 4: Groq, Google API, Slack and Composio keys, and a Slack webhook address, saved nowhere on this computer are removed from what is sent; ordinary text that looks close stays",
+    fn: () => withRelay(async ({ setting, draft, hits }) => {
+      // Made up; each prefix is split off so no scanner reads one as a real key.
+      const made = ["gsk" + "_madeUpFixtureKey01abcdefghijkl", "AI" + "zaMadeUpFixture-Key_0123456789abcdefg", "xo" + "xb-1234567890-madeUpFixture01",
+        "xo" + "xe.xo" + "xp-1-madeUpFixture01", "xa" + "pp-1-A0MADEUP-123456-madeUpFixture01", "a" + "k_madeUpFixture-Key_01", "ua" + "k_madeUpFixtureNoDigits", "oa" + "k_madeUpFixture-Key_01"];
+      const kept = ["gsk_annual_report_for_the_whole_team", "Aizawa is a name", "xapp-development-kit", "break_even_point_2026_forecast", "ak_ and oak_street_planting_schedule stay"];
+      const hook = "hooks.slack" + ".com/services", path = "T0MADEUP/B0MADEUP/madeUpFixtureHook01";
+      const hooks = [`https://${hook}/${path}`, `"url":"${`https://${hook}/${path}`.replaceAll("/", "\\/")}", next`, "see hooks.slack.com/docs for help"];
+      writeFileSync(setting, '{"mode":"auto"}');
+      const { code, out } = await draft([...made.flatMap((k) => [k, `key="${k}"`]), ...kept, ...hooks].join("\n"));
+      strict.equal(code, 0);
+      strict.doesNotMatch(out, /madeUp/i);
+      const lines = JSON.parse(hits[0]).body.split("\n");
+      made.forEach((k, i) => strict.match(lines[2 * i] + lines[2 * i + 1], /^(?:xoxe\.)?\[REDACTED\]key="(?:xoxe\.)?\[REDACTED\]"$/, k));
+      strict.deepEqual(lines.slice(2 * made.length, -3), kept);
+      strict.deepEqual(lines.slice(-3), [`https://${hook}/[REDACTED]`, `"url":"https:\\/\\/${hook.replace("/", "\\/")}\\/[REDACTED]", next`, "see hooks.slack.com/docs for help"]);
+    }),
+  },
+  {
+    id: "G2F4-disclosure-covers-payload", desc: "G2fix commit 4: every field a report can send is named in the bug-report text people read, and the text's last sentence is what the report block tells Claude",
+    fn: () => withRelay(async ({ setting, run, hits, reports }) => {
+      const help = /^export const BUG_REPORTS_HELP = '([^'\n]*)'$/m.exec(readFileSync(join(PLUGIN, "hooks", "mod", "lib.ts"), "utf8"))?.[1] ?? "";
+      const error = "the command Claude ran and the error it gave", step = "the skill and step that failed", plugin = "the plugin and its version";
+      const says = { plugin, plugin_version: plugin, summary: "a short summary", body: "what you asked for, " + error, client_label: "your name and", error_code: error,
+        created_at: "the time", skill: step, step, error_line: error, client_id: "RevXL client id if they are set" };
+      const limits = /^LIMITS = \{([^}]*)\}/m.exec(script())?.[1] ?? "";
+      strict.deepEqual([...limits.matchAll(/"(\w+)":/g)].map((m) => m[1]).sort(), Object.keys(says).sort(), "the script's LIMITS (every field clean() lets through) and the fields this text covers");
+      const body = join(dirname(reports), "all.md");
+      writeFileSync(body, "body");
+      writeFileSync(setting, '{"mode":"auto"}');
+      const all = ["plugin", "plugin-version", "summary", "skill", "step", "error-line", "error-code", "client-id", "client-label"].flatMap((o) => ["--" + o, "x"]);
+      strict.equal((await run(["draft", ...all, "--body-file", body])).code, 0);
+      strict.deepEqual(Object.keys(JSON.parse(hits[0])).sort(), Object.keys(says).sort(), "the fields really posted and the fields this text covers");
+      for (const [field, words] of Object.entries(says)) strict.ok(help.includes(words), `the bug-report text covers ${field}: "${words}"`);
+      strict.ok(help.includes("Your RevXL key is used to sign the report in, and is not part of the report."), "the text names the sign-in key");
+      strict.ok(!hits[0].includes("vk_fixture123456"), "the RevXL key is not in the posted report");
+      strict.ok(help.endsWith("Claude is told to leave out your notes, contacts, private messages and file contents."), "the text's last sentence");
+      for (const s of SKILLS) strict.ok(ws(block(s)).includes("never the client's own content (their notes, contacts, messages, file text)"), `${s}: the block tells Claude to leave them out`);
+    }),
+  },
+  {
+    id: "G2F-F8-send-honours-off", desc: "G2fix E-F8: send posts nothing and keeps the draft when bug reports are Off or nobody is there (unattended, a Desktop routine); an attended send on Ask still posts",
+    fn: () => withRelay(async ({ setting, draft, run, hits }) => {
+      const path = (await draft()).out.match(/^DRAFT: (.+)$/m)?.[1];
+      strict.ok(path && existsSync(path));
+      for (const [mode, env, line] of [["off", {}, "OFF: bug reports are Off in SocialCrawl Settings, so nothing was sent."],
+        ["ask", { CLAUDE_CODE_SESSION_ATTENDED: "0" }, "UNATTENDED: nobody is here to approve this report, so nothing was sent."],
+        ["ask", { CLAUDE_CODE_HOST_SCHEDULED_RUN: "1" }, "UNATTENDED: nobody is here to approve this report, so nothing was sent."]]) {
+        writeFileSync(setting, JSON.stringify({ mode }));
+        const { code, out } = await run(["send", path], env);
+        strict.equal(code, 3);
+        strict.equal(out, [line, "DRAFT KEPT: " + path, ""].join(EOL));
+        strict.equal(hits.length, 0);
+        strict.ok(existsSync(path));
+      }
+      writeFileSync(setting, '{"mode":"ask"}');
+      strict.equal((await run(["send", path], { CLAUDE_CODE_SESSION_ATTENDED: "1" })).code, 0);
+      strict.equal(hits.length, 1);
+    }),
+  },
+  {
     id: "6b-R1",
     desc: "the block: one per skill, identical apart from --skill <folder>, live version, plugin, S1, S2, folders = DEFAULT_LOCAL_DIR",
     fn() {
@@ -224,6 +300,7 @@ export default [
         assert(b.includes("--plugin socialcrawl-superengine "), `R1: ${s}'s block holds --plugin socialcrawl-superengine`);
         assert(ws(b).includes(S1), `R1: ${s}'s block holds S1's sentence`);
         assert(ws(b).includes(s2(dir)), `R1: ${s}'s block holds S2's paragraph naming ${dir}`);
+        assert(ws(b).includes("- **`auto` or `off`** → make no offer.") && ws(b).includes("- **`ask`, or no file** → offer:"), `R1: ${s}'s block makes the offer on Ask only`);
         const dirs = [...b.matchAll(/`?([\w./~-]+)\/report-body\.md/g)].map((m) => m[1]);
         assert(dirs.length >= 2 && dirs.every((d) => d === dir), `R1: ${s}'s block folders are all ${dir}, read ${JSON.stringify(dirs)}`);
         norm[s] = b.replace(/--skill \S+/, "--skill <skill>");
@@ -234,7 +311,7 @@ export default [
   },
   {
     id: "6b-R2",
-    desc: "socialcrawl: the block is inside a canon-only pair, ends before byte 20,000 and comes before ## First Use",
+    desc: "socialcrawl: the block is inside its own canon-only pair, last in the file, so the spend rules sit above the compaction cut; the re-invoke line names a heading that exists",
     fn() {
       const t = skill("socialcrawl");
       const h = t.indexOf(HEAD);
@@ -245,10 +322,12 @@ export default [
       const e = t.indexOf(END, h);
       assert(e >= 0 && !t.slice(h, e).includes("<!-- canon-only:"), "R2: the block's own canon-only end marker closes it, with no marker inside");
       assert(!t.slice(h + HEAD.length, e).includes("\n## "), "R2: no other section sits inside the pair");
-      const endByte = Buffer.byteLength(t.slice(0, e + END.length), "utf8");
-      assert(endByte < 20000, `R2: the pair ends before byte 20,000, read ${endByte}`);
-      const fu = t.indexOf("\n## First Use");
-      assert(fu > e, `R2: the block comes before ## First Use (end ${e}, First Use ${fu})`);
+      assert(t.slice(e + END.length) === "\n" && t.indexOf("\n## References") < b, "R2: the block comes after ## References and ends the file");
+      const spend = t.indexOf("\n## Platforms");
+      assert(t.indexOf("### Spend rules") > 0 && spend > 0 && Buffer.byteLength(t.slice(0, spend), "utf8") < 20000,
+        `R2: the spend rules end before byte 20,000, read ${Buffer.byteLength(t.slice(0, spend), "utf8")}`);
+      const cut = ws(t).indexOf("If this file seems to end before `## References`, it was cut after context compaction: re-invoke `socialcrawl`");
+      assert(cut > 0 && cut < ws(t).indexOf("## API Key"), "R2: the re-invoke line sits above ## API Key");
     },
   },
   {
@@ -329,7 +408,7 @@ export default [
   },
   {
     id: "6b-R7",
-    desc: "provenance: the two template lines restored before hashing the M4 revision; LF only",
+    desc: "provenance: the two template lines restored before hashing the G2fix revision (M4 plus the sc_, Groq, Google API, Slack (tokens and webhooks) and Composio scrubs and the send checks); LF only",
     fn() {
       const b = readFileSync(SCRIPT);
       assert(!b.includes(13), "R7: the script is LF only");
@@ -337,8 +416,8 @@ export default [
       L[26] = 'DEFAULT_LOCAL_DIR = "revxl/reports"  # the only plugin-specific line: each plugin sets its own folder';
       L[29] = 'KEY_FILES = [VAULT_KEY_FILE, ".config/openrouter/api_key"]  # scrubbed from reports; other plugins extend this list';
       const sha = createHash("sha256").update(L.join("\n"), "utf8").digest("hex");
-      assert(sha === "f85074df913d5d02e1e25880a9ccb0bca93cac1f29e864e9f6adbefb40de6ae2",
-        `R7: the M4 script with template lines restored at :27 and :30, read sha256 ${sha}`);
+      assert(sha === "b8a87bb4affc0f7d64af2f51f738846a037e36060d48e12ff7eef1097da60dac",
+        `R7: the G2fix script with template lines restored at :27 and :30, read sha256 ${sha}`);
     },
   },
 ];

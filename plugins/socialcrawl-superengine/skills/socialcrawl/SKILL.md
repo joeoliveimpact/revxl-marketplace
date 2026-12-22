@@ -24,6 +24,9 @@ description: >
 
 Unified social + research data API. One API key, one response format, **837 endpoints across 95 platform namespaces**, plus a universal search that fans out to up to 23 sources across 18 platforms in parallel. Author and Post responses are normalized through platform field maps and augmented with deterministic computed fields (`engagement_rate`, `language`, `content_category`, `estimated_reach`) under `data.computed`. List archetypes (PostList, CommentList, SearchResult, Audience, Analytics) pass through as `{ items, next_cursor?, total? }` without computed fields. Add `?format=raw` to bypass the transform pipeline entirely.
 
+**If this file seems to end before `## References`, it was cut after context compaction: re-invoke
+`socialcrawl` before quoting or spending anything.**
+
 > ## ⚠️ Transcription policy — priced, gated, and run only on an explicit yes
 > **Every `*/transcript` endpoint is a real, working option that costs money — it is paid
 > compute, not a caption download.** The gated set (9): Instagram `media/transcript`, TikTok
@@ -80,34 +83,6 @@ env form; with `file=ok`, swap in the file form. **Never build the key into a sh
 (`K=…`, `${SOCIALCRAWL_API_KEY:-$(cat …)}`): the guard can't read a variable, so every call is then
 denied as not plain.
 
-<!-- canon-only:begin -->
-## Failure report (offer after any failure you can't fix in two tries)
-
-Tell the client what went wrong in plain words, and whether anything was charged or changed. Then offer:
-"Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
-
-1. With the Write tool, put the details in `socialcrawl-superengine/reports/report-body.md`: what the client asked for, the step
-   that failed, the command shape, and the error output. Never a key, and never the client's own content
-   (their notes, contacts, messages, file text).
-2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
-   apostrophe from them, and use no script names, web addresses or file paths (those go in the body
-   file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
-
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.0 --skill socialcrawl --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
-
-3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
-4. Send, using the path after `DRAFT:`:
-
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
-
-`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it couldn't be sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
-
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
-
-No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in
-`socialcrawl-superengine/reports/report-body.md`, to email to Joe.
-<!-- canon-only:end -->
 ## First Use
 
 **Ask once per session — one answer for both skills.** Unless the ask names SocialCrawl, ask
@@ -153,7 +128,7 @@ Five endpoints that change the cost math for everything:
 | Endpoint | Credits | Why it matters |
 |----------|---------|----------------|
 | `GET /v1/prism/lookup?url=…` | **1–5** | Universal URL dispatcher — any social/commerce URL → the right detail endpoint's unified response. ⚠️ **Not free: it bills the resolved endpoint's own price** — 1 credit for most social lookups, 5 for the advanced ones (Amazon, LinkedIn); `resolved.endpoint` in the response names what was charged. Still the cheapest way to resolve a pasted URL — just not a free one. |
-| `POST /v1/prism/post-stats` | **1–500** (1 _per URL_) | Current engagement for up to 100 post URLs in one call (failed URLs refunded). ⚠️ **Metered per successful URL, NOT per call** — 1cr most platforms, **2cr Instagram, 5cr LinkedIn**. 100 IG URLs = **200 credits**, not 1. **POST only** — URLs go in a JSON body. |
+| `POST /v1/prism/post-stats` | **1–500** (1 _per URL_) | Current engagement for up to 100 post URLs in one call (failed URLs refunded). ⚠️ **Metered per successful URL, NOT per call** — 1cr most platforms, **2cr Instagram, 5cr LinkedIn**. 100 IG URLs = **200 credits**, not 1. **POST only** — URLs go in a JSON body. The guard counts any batch at 500, so it needs a session limit with 500 left, and refuses a body holding an `@` (every `/@name` link, so TikTok) as not a plain `curl`: for those, or on a smaller limit, use `prism/lookup` per link. |
 | `GET /v1/prism/comments?url=…` | **2–200** (1 _per page_) | Every comment on a post, replies nested, paginated to completion. ⚠️ **Metered: 1cr per internal page scanned (min 2), driven by `max`, not `limit`.** A deep pull is not 1 credit. An Instagram URL is a flat 5cr instead. Still usually beats the platform-native comments call. |
 | `GET /v1/reddit/omni-search?query=…` | **5–9** (1 _per page + thread_) | One keyword → threads across all of Reddit with top comments inline. Still the cheapest voice-of-customer entry point, but ⚠️ **metered: 1cr per search page + 1cr per expanded thread (min 5)**; failed threads refunded. |
 | `GET /v1/prism/handle-audit?handle=…` | **5–8** (+1 per platform past 4) | Should you pull this handle? Scores it across platforms and **projects the data volume + credit cost** before you spend. |
@@ -252,8 +227,9 @@ curl -s -X POST "https://www.socialcrawl.dev/v1/prism/post-stats" \
   command with a SocialCrawl URL (a loop, a pipe into a program, a variable, a heredoc, a note,
   `grep`, `echo`) is denied, attended and unattended. A `dry_run=1` is counted at its
   full price.
-- **Big guns (up to 243 credits a call, `prism/comment-leads`; a full `ai-visibility` audit up to 1,605)** — one-shot
-  deliverables only: **never batched, never auto-repeated**.
+- **Big guns (the one-shot Prism reports: up to 243 credits a call, `prism/comment-leads`; a full `ai-visibility`
+  audit up to 1,605)** — one-shot deliverables only: **never batched, never auto-repeated**. Bulk and
+  `web/research` calls can cost more than that: name the row's top price.
 <!-- canon-only:begin -->
   The `research-plays` skill carries the per-play runbooks.
 <!-- canon-only:end -->
@@ -686,4 +662,38 @@ Successful responses may include an optional `data._warnings: string[]` with adv
 For guided multi-endpoint research (voice-of-customer mining, ad-library recon, AI-visibility
 audits, link-in-bio offer mapping, audience demographics, dev radar, and the priced
 big-gun one-shots), use the `research-plays` skill in this plugin.
+<!-- canon-only:end -->
+
+<!-- canon-only:begin -->
+## Failure report (offer after any failure you can't fix in two tries)
+
+Tell the client what went wrong in plain words, and whether anything was charged or changed. Then Read
+`bug-reports.json` in `$SC_REVXL_HOME`, else `~/.claude/revxl`: its `mode` is their Bug reports choice.
+
+- **`auto` or `off`** → make no offer. Do steps 1 and 2, follow the `NEXT:` line, tell the client the
+  result in one line, and stop.
+- **`ask`, or no file** → offer: "Want me to send Joe a short report so he can fix it? You'll see exactly
+  what's in it first." On a yes, do all four steps. Nobody there → steps 1 and 2 only.
+
+1. With the Write tool, put the details in `socialcrawl-superengine/reports/report-body.md`: what the client asked for, the step
+   that failed, the command shape, and the error output. Never a key, and never the client's own content
+   (their notes, contacts, messages, file text).
+2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
+   apostrophe from them, and use no script names, web addresses or file paths (those go in the body
+   file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
+
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.0 --skill socialcrawl --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
+
+3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
+4. Send, using the path after `DRAFT:`:
+
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
+
+`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it wasn't sent; tell the client where the file is
+so they can email it to Joe. Skip instead:
+
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
+
+No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in
+`socialcrawl-superengine/reports/report-body.md`, to email to Joe.
 <!-- canon-only:end -->

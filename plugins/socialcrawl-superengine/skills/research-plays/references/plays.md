@@ -74,7 +74,8 @@ asked?" — the AI-era SEO check.
    defaults (`runs=8` × 2 engines = 16 probes per prompt) a **5-prompt audit is ~160cr, not
    10.** Measured live: `preset=quick` = **20cr**, 20 prompts × 20 runs = **1,600cr** (`include=web_baseline` adds 5, the 1,605cr ceiling).
    **Always pass an explicit `preset=` for a flat budget, state the number, and get an
-   explicit yes.** This is a big-gun gate (up to 1,605cr), not a 2cr call.
+   explicit yes.** This is a big-gun gate (up to 1,605cr), not a 2cr call. The guard counts it at 1,605
+   whatever the `preset`, so it needs a session limit of at least that: the 2,000 button in Settings.
 3. Read per-engine appearance-% + the cited-domain ranking.
 
 **Output:** AI-visibility report — per prompt: which engines mention the brand, who IS

@@ -8,8 +8,8 @@
 > counts each paid call in a plain `curl` silently against the session's limit, as it counts it
 > (a few at 0 or low: see the table below), and never asks: a call that would take the session past the limit, and any
 > other command with a SocialCrawl URL, is denied, attended and unattended, with the fix
-> in its message. It watches the Bash and PowerShell tools. A SocialCrawl call through
-> PowerShell is always denied, so run SocialCrawl calls through the Bash tool.
+> in its message. It watches the Bash, PowerShell and Monitor tools. A SocialCrawl call through
+> PowerShell or Monitor is always denied, so run SocialCrawl calls through the Bash tool.
 > Treat that as
 > a backstop, not a license to skip the ritual below — an engine without the hook
 > relies on this ritual alone.
@@ -79,7 +79,7 @@ made while a call to it that finished cleanly was open, swaps the endpoint's fin
   [Unattended runs and routines](#unattended-runs-and-routines).
 - **Claude does not write, edit, delete or move** the guard's files (the budget file, the
   old routine day file, the session files in `<revxl>/sessions/`, the unattended log, the call
-  record) or the revxl folder itself; the guard denies that from Bash, PowerShell and the
+  record) or the revxl folder itself; the guard denies that from Bash, PowerShell, Monitor and the
   write-type tools when a command or path names them. It can't catch every route: a glob, a `cd`
   into the folder followed by a bare file name, a path built at runtime, an 8.3 short name, another
   spelling of `SC_REVXL_HOME`, a script Claude writes, a name in a disguised shell form, a link or
@@ -99,8 +99,9 @@ Send `max_pages` to limit the pages walked, `max_items` to stop after the reques
 
 | Call | What happens |
 |------|------|
-| **0cr** — balance, cache hits, refunds | a free endpoint (the balance) is never counted; a cache hit or a refund costs nothing at the vendor, but the guard can't tell before the call, so it holds that call's price like any other (except a free POST dry run on the max_credits rows below) |
+| **0cr** — balance, cache hits, refunds | a free endpoint (the balance; a GET of a stored run: `prism/creators/runs/{run_id}`, `prism/discover/runs/{run_id}` or `search/everywhere/runs/{run_id}`, each with or without `/results.jsonl`; a bulk review job, `prism/reviews/bulk/{job_id}`; `web/jobs/{job_id}/errors`; `status`) is never counted, so results already paid for can be read at a full limit; a cache hit or a refund costs nothing at the vendor, but the guard can't tell before the call, so it holds that call's price like any other (except a free POST dry run on the max_credits rows below) |
 | **flat** — e.g. `amazon/shop` at 1 | counted at its price (× pages when walk params are sent). A **loop** over items is not a plain `curl` and is denied (see below), so say the count first ("N handles × `facebook/profile` 1cr = Ncr"), then send one plain `curl` per item |
+| **not in the price list** (such as a POST that resumes or extends a run) | counted at 50, or at the `max_credits` it sends when that is higher. A `max_credits` that can't be read is refused: “SocialCrawl call not run: Send max_credits as a positive whole number in every occurrence. Nothing was sent and nothing was counted.” |
 | **metered** — `post-stats`, `comments`, `omni-search`, `ai-visibility`, `share-of-voice`, `org-radar`, `search/news`, `threads/search`, `*/profile/*/full`, the batch POSTs that state a ceiling (`profiles`, `comment-lookup`, `youtube/videos`, `web/crawl`) | counted at the **worst case**, never the floor. State `low–high` and what drives it before the first call |
 | **transcripts** — any path with `transcript` in it (the 9 `*/transcript` endpoints and `POST youtube/transcripts`), an `include` value naming `transcript` on any call (e.g. `prism/video-intel`), any parameter whose name holds `transcript` unless it is `false` or `0` (`search/everywhere` `include_transcripts`, `facebook/post` `get_transcript`), and `prism/brief-check` | refused before it runs when the user's transcript setting (SocialCrawl → Settings) is Blocked. The lock catches these known spellings: a command with odd URL encoding is refused as not plain, and a spelling it doesn't know can get past the lock, where it is counted at that call's ordinary price, which can be lower than the transcript price. Otherwise counted at one unit's price (10 where no price is listed), or at the call's metered ceiling when that is higher, and a call that bills many units is counted low. Run one only on an explicit yes (see Never) |
 | Walks (any priced row with walk parameters) | Count `max_pages` × the row’s top. Without it count 50 pages × top, or the lower of that and `max_credits` + one page’s top. |
@@ -122,7 +123,7 @@ Send `max_pages` to limit the pages walked, `max_items` to stop after the reques
 | GET prism/investigate | Counted at the `budget` you send (200 when it is absent or not a plain number), and refused once the session limit is reached. |
 | POST web/sessions | Counted at 20 (the 3,600-second hold), and refused once the session limit is reached. |
 | `listening/*` (other than preview) | Counted at the 50-credit floor, and refused once the session limit is reached. To stop a listener, send POST listening/streams/{id}/pause (or DELETE listening/streams/{id}); both pass a full limit, counted at the floor. A PATCH listening/streams/{id} stops it only when its JSON body has exactly one top-level `"status": "paused"` and the query names no `status`; any other PATCH is a change and is refused at a full limit. Other `cohorts` routes have no published price: counted at 0, and refused once the session limit is reached. |
-| **not a plain `curl`** — any other command with a SocialCrawl URL: a loop, a pipe into a program, a wrapper, a variable, a heredoc, a note, `grep`, `echo`, a commit message, a docs URL, or any call through PowerShell | denied, attended and unattended, before any lock is taken or the session file, budget file or balance is read, so nothing is counted (unattended, the deny is still logged): rewrite it as one plain `curl` per call in the Bash tool, or use the Read or Grep tool for a mere mention |
+| **not a plain `curl`** — any other command with a SocialCrawl URL: a loop, a pipe into a program, a wrapper, a variable, a heredoc, a note, `grep`, `echo`, a commit message, a docs URL, or any call through PowerShell or Monitor | denied, attended and unattended, before any lock is taken or the session file, budget file or balance is read, so nothing is counted (unattended, the deny is still logged): rewrite it as one plain `curl` per call in the Bash tool, or use the Read or Grep tool for a mere mention |
 | **big guns** — reports at up to 243cr a call (`prism/comment-leads` 0–243; a full `ai-visibility` audit up to 1,605) | one-shot deliverables only: never batched, never auto-repeated |
 | **can't record** — the guard can't save its count (no session lock before its wait ends, no session folder it can make, a save that fails; every wait ends within 7 seconds of the guard's start) | the call is refused, attended and unattended, with the reason and the session file; run it again |
 

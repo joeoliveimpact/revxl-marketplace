@@ -13,29 +13,37 @@ calls.
 
 | Skill | What it does |
 |-------|--------------|
-| `socialcrawl` | The full API canon: key resolution, response envelope, credit gates, the priced transcript gate, cheat codes (a 1–5-credit URL dispatcher, batch stats billed per URL), and 68 generated platform references with **exact credits per endpoint**. |
+| `socialcrawl` | The full API canon: key resolution, response envelope, credit gates, the priced transcript gate, cheat codes (a 1–5-credit URL dispatcher, batch stats billed per URL), and 95 generated platform references with **exact credits per endpoint**. |
 | `research-plays` | Guided workflows: voice-of-customer mining, competitor ad-library recon, AI-visibility (GEO) audits, link-in-bio offer mapping, TikTok audience demographics, dev/tool radar — plus priced big-gun one-shots (creator vetting, lead discovery, share of voice, reputation reports). |
 | `onboarding` | One-time setup: bring-your-own API key (guided signup if needed), a 1-credit verify, a plain-English credit-policy briefing, and the detection marker other engines look for. |
 
 ## Setup
 
-1. Install `socialcrawl-superengine` one of two ways (or ask Claude to install it for you),
-   then say **"set up socialcrawl"**:
-   - From the RevXL marketplace, in the Claude Code CLI:
+You need two free programs: **Node.js**, which the credit guard runs on, and, on Windows, **Git for
+Windows**. Not sure you have them? Setup checks, and Claude offers to install what's missing.
+
+1. Install `socialcrawl-superengine` from either address: `joeoliveimpact/revxl-marketplace` (all the
+   RevXL plugins) or `joeoliveimpact/socialcrawl-superengine`
+   ([its own repository](https://github.com/joeoliveimpact/socialcrawl-superengine)).
+   - **Claude Desktop:** click **Customize** in the left sidebar, then **Skills**, then **+** next to
+     *"Personal plugins"*. Paste the address, click **Sync**, then **Install** on
+     **socialcrawl-superengine**.
+   - **Terminal,** from the RevXL marketplace:
      ```
      /plugin marketplace add joeoliveimpact/revxl-marketplace
      /plugin install socialcrawl-superengine@revxl-marketplace
      ```
-   - From its own repository, [joeoliveimpact/socialcrawl-superengine](https://github.com/joeoliveimpact/socialcrawl-superengine).
-     In Claude Code Desktop, open the plugin marketplace box (add marketplace), add
-     `joeoliveimpact/socialcrawl-superengine` and install **socialcrawl-superengine**. Or in the CLI:
+     or from its own repository:
      ```
      /plugin marketplace add joeoliveimpact/socialcrawl-superengine
      /plugin install socialcrawl-superengine@socialcrawl-superengine
      ```
-2. Bring your own SocialCrawl API key (accounts start with 100 free credits) — the
-   onboarding skill walks the signup if you don't have one.
-3. Done. Ask for data ("get @handle's reels") or outcomes ("what are people saying
+2. Say **"set up socialcrawl"**. Bring your own SocialCrawl API key (accounts start with 100 free
+   credits); the onboarding skill walks the signup if you don't have one.
+3. Set your session limit: press **Limit** on the SocialCrawl band above the message box, pick a number,
+   then press **Save** in the **Session credit limit** box. Until you do, the automatic limit applies. On a
+   new 100-credit account that is 25 credits, and some single searches are counted above it.
+4. Done. Ask for data ("get @handle's reels") or outcomes ("what are people saying
    about X", "what ads is <competitor> running").
 
 Your key, your data, your credits — nothing routes through anyone else's account.
@@ -53,7 +61,7 @@ Your key, your data, your credits — nothing routes through anyone else's accou
   your own limit if you set one in SocialCrawl → Settings, else the smaller of 500 credits and 25% of your balance,
   else 500 when the balance can't be read; the same limit holds for every session, Desktop routine
   and `claude -p` run ([credit-guard.md](skills/_shared/references/credit-guard.md)).
-- The research reports ("big guns", up to 243 credits a call (`prism/comment-leads`); a full AI-visibility audit up to 1,605)
+- The one-shot Prism reports ("big guns", up to 243 credits a call (`prism/comment-leads`); a full AI-visibility audit up to 1,605)
   always get a balance check + named price — one call, never batched.
 - Transcript endpoints work, and they are **priced and gated**: Claude quotes the per-unit
   price (3cr per YouTube video, elsewhere 10 per item, up to 59 (Instagram) / 64 (Facebook) with `include=segments`) and the
@@ -66,8 +74,8 @@ Your key, your data, your credits — nothing routes through anyone else's accou
   `get_transcript`, and `prism/brief-check`). It catches the known spellings: a command with odd
   URL encoding is refused as not plain, and a spelling it doesn't know can get past the lock, where it
   is counted at that call's ordinary price, which can be lower than the transcript price. Until you save a choice they run, and are counted.
-- **What it needs.** The band and the SocialCrawl pane are a mod, so they need Claude Code 2.1.286 or later with mods on. Without them the guard still holds every session to the automatic limit, or to a budget file already set, as it counts it (the calls it counts at 0 are refused once the limit is reached). The guard reads calls made in the Bash tool, which on Windows needs Git for Windows; a SocialCrawl call through PowerShell is denied.
-- **What it covers.** The guard counts the SocialCrawl calls Claude makes as commands. A plugin script that calls SocialCrawl inside itself (shortform-superengine's Goldmine fetch, until shortform 0.7.0) isn't seen. The guard refuses Claude's own Bash, PowerShell and file-tool changes to the budget and the guard's record files when a command or path names them; a glob, a `cd` into the folder followed by a bare file name, a path built at runtime, an 8.3 short name in a command, another spelling of `SC_REVXL_HOME`, a script Claude writes, a name spelled in a disguised shell form (ANSI-C quoting, brace expansion and the like), a link or junction to the folder, an MCP tool, or another plugin can still get past it. The same goes for Save: the guard refuses Claude running Save in any plain form; a deliberately disguised command is not caught. If the guard itself hits an error with you at the prompt, a command that mentions transcripts is refused, but any other call passes uncounted (Claude Code's own permission settings still apply); with nobody there, or in a routine, it is refused.
+- **What it needs.** The credit guard needs Node.js. The band and the SocialCrawl pane are a mod, so they need Claude Code 2.1.286 or later with mods on (they are on by default). Without the mod the guard still holds every session to the automatic limit, or to a budget file already set, as it counts it (the calls it counts at 0 are refused once the limit is reached). The guard reads calls made in the Bash tool, which on Windows needs Git for Windows; a SocialCrawl call through PowerShell or the Monitor tool is denied.
+- **What it covers.** The guard counts the SocialCrawl calls Claude makes as commands. A plugin script that calls SocialCrawl inside itself (shortform-superengine's Goldmine fetch, until shortform 0.7.0) isn't seen. The guard refuses Claude's own Bash, PowerShell, Monitor and file-tool changes to the budget and the guard's record files when a command or path names them; a glob, a `cd` into the folder followed by a bare file name, a path built at runtime, an 8.3 short name in a command, another spelling of `SC_REVXL_HOME`, a script Claude writes, a name spelled in a disguised shell form (ANSI-C quoting, brace expansion and the like), a link or junction to the folder, an MCP tool, or another plugin can still get past it. The same goes for Save: the guard refuses Claude running Save in any plain form; a deliberately disguised command is not caught. If the guard itself hits an error with you at the prompt, a command that mentions transcripts is refused, but any other call passes uncounted (Claude Code's own permission settings still apply); with nobody there, or in a routine, it is refused.
 - **The mod.** With mods on, a band above the prompt shows this session's credits: what is left of your limit (or, before a limit is known, what has been counted so far) and Usage, what SocialCrawl's ledger shows was charged. Its buttons are **Limit** (opens Settings), **Open SocialCrawl** (hotkey d) and **Details**, which opens a strip with the session limit, calls, account balance, last call and what is still counted in full (**Compact** closes it). In **Auto** mode, the default, the band shows once a prompt names SocialCrawl or the session makes a SocialCrawl call; **Always on** shows it in every session and **Off** hides it. To change it later, type `/socialcrawl-band auto`, `/socialcrawl-band on` or `/socialcrawl-band off`. The pane has four tabs: Lookups, Suggested (a few picks from your brand notes, your last few prompts and this session's calls; after you first open it, each refresh is one small model call), Round-up (this session's calls) and Settings. Lookups sorts its priced one-click calls into eight groups:
   - **Social:** Pick a platform, then type a handle (@name) or a post link. These calls read public profiles, posts and comments. A call that asks for a region reads the box as a region code and uses US when it is empty.
   - **Search:** Type a search phrase, the same words you would type into a search engine.
@@ -75,9 +83,9 @@ Your key, your data, your credits — nothing routes through anyone else's accou
   - **Web scraping:** Type the full link of one page (https://…). The call reads that page.
   - **Mentions:** Type a brand, product or category name to see who talks about it and how that changes over time.
   - **Tools:** Helper calls: type what the row's name asks for, such as a link, a handle or a company name.
-  - **Combos:** A combo runs several calls in one go. Type the one target it names, usually a handle, a link or a company.
+  - **Combos:** A combo is a research package of one or more calls. Press Run; Claude asks for what it needs and shows the price first.
   - **More platforms:** Pick a platform, then type a handle or a link from it. Calls the pane can't price are listed for Claude to run.
-  Settings holds the session credit limit (its own **Save** saves the limit and shows the result beside it), the transcript setting (**Blocked** or **Allowed**, with its own **Save**) and **Bug reports**: When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds the plugin and its version, the step that failed, the error line and a short summary. It never holds your keys or your own content (notes, contacts, messages, file text). Pick **Ask each time** (the default: you see every report before it goes, and choose Send or Skip), **Automatic** (reports go without asking, with the same scrub) or **Off** (nothing is sent; a copy stays on this computer). A press saves at once and shows Saved, or "Not saved. Press your choice again." if it didn't; **Reports sent** lists the newest reports. The status line shows your total balance, and a toast follows each counted call. The [CHANGELOG](CHANGELOG.md) has the full list.
+  Settings holds the session credit limit (its own **Save** saves the limit and shows the result beside it), the transcript setting (**Blocked** or **Allowed**, with its own **Save**) and **Bug reports**: When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds what you asked for, the command Claude ran and the error it gave, the skill and step that failed, a short summary, the time, the plugin and its version, and your name and RevXL client id if they are set. Keys in formats we recognize are removed before it is sent, but a name or folder path inside an error message is not. Your RevXL key is used to sign the report in, and is not part of the report. Claude is told to leave out your notes, contacts, private messages and file contents. Pick **Ask each time** (the default: you see every report before it goes, and choose Send or Skip), **Automatic** (reports go without asking, with the same scrub) or **Off** (nothing is sent; a copy stays on this computer). A press saves at once and shows Saved, or "Not saved. Press your choice again." if it didn't; **Reports sent** lists the newest reports. The status line shows your total balance, and a toast follows each counted call. The [CHANGELOG](CHANGELOG.md) has the full list.
 - **When credits come back.** Credits the guard held for a call come back about two minutes after the call returns, at the earliest, and only once the ledger shows a charge on that endpoint this session: a call with no charge there (a cache hit, a free not-found answer, a transcript with no captions) keeps its hold until one appears. Until then the band can read high. A call that fails, is interrupted, runs in the background, or is piped or chained keeps its hold, and can count its hold and its charge together for the rest of the session. Nothing comes back without a key, or after three failed ledger reads in a row. Other spending on your account, on the same endpoint while a call is open, counts against the session, and a charge the vendor records more than about 2 minutes after its call returns can be counted late, or not at all.
 
 ## License

@@ -2400,7 +2400,7 @@ for (const surface of SURFACES) {
     await clock.settle()
     const card = await ui.find({ key: 'bug-reports' })
     expect(JSON.stringify(card)).toContain('Bug reports')
-    const help = 'When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds the plugin and its version, the step that failed, the error line and a short summary. It never holds your keys or your own content (notes, contacts, messages, file text).'
+    const help = 'When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds what you asked for, the command Claude ran and the error it gave, the skill and step that failed, a short summary, the time, the plugin and its version, and your name and RevXL client id if they are set. Keys in formats we recognize are removed before it is sent, but a name or folder path inside an error message is not. Your RevXL key is used to sign the report in, and is not part of the report. Claude is told to leave out your notes, contacts, private messages and file contents.'
     expect((await ui.find({ type: 'Text', text: help }))?.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
     expect((await ui.find({ type: 'Text', text: 'Reports sent' }))?.props.bold).toBe(true)
     const buttons = (await ui.findAll({ type: 'Button' })).filter((b: any) => b.key.startsWith('br-'))
@@ -3431,7 +3431,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
         ...(view === 'band' ? {} : { requestId: 'sc-pane' }), props: (view === 'band' ? BAND : PANE_PROPS) as any })
       const first = surface === 'desktop' ? (await ui.findAll({ type: 'Svg' }))[0] : view === 'card 1' ? await ui.find({ key: 'c1' }) : await ui.find({ key: 'sc-band' })
       expect(first).toBeDefined()
-      const words = JSON.stringify(first)
+      const words = JSON.stringify(first, (key, value) => key === 'handle' ? undefined : value)   // a button's handle is a random number that can hold 250 or 750
       await ui.unmount()
       return words
     }

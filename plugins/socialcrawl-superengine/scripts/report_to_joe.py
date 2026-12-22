@@ -12,7 +12,7 @@ Standard library only. Claude runs it from a skill in a non-interactive shell:
   auto  Preview the draft and send it automatically.
   off   Keep a local copy without sending it.
 
-Exit codes: 0 sent or skipped, 2 usage error, 3 saved locally (not sent).
+Exit codes: 0 sent or skipped, 2 usage error, 3 not sent (a local copy or the draft is kept).
 The REVXL Vault key (env VAULT_API_KEY, else ~/.config/revxl/vault_api_key) only ever goes
 into the x-api-key header. It is never printed, logged, or written to a file.
 Relay contract: output/orchestrator-mode/09.26.26/phase-1/RELAY.md
@@ -72,6 +72,13 @@ PATTERNS = [(re.compile(p, re.I), r) for p, r in (
     (r"Bearer\s+[^\s\"']+", RED),
     (r"vk_[a-z0-9_\-]{8,}", RED),
     (_LB + r"sk-[a-z0-9_\-]{16,}", RED),
+    (_LB + r"sc_[a-z0-9_\-]{8,}", RED),  # SocialCrawl key, also one saved nowhere here
+    (_LB + r"gsk_[a-z0-9]{16,}", RED),  # Groq
+    (_LB + r"AIza[a-z0-9_\-]{30,}", RED),  # Google API
+    (_LB + r"(?:(?:xoxe\.)?xox[a-z]|xapp-[0-9])-[a-z0-9%+/=_\-]{10,}", RED),  # Slack
+    (r"(hooks\.slack\.com(?:\\?/|%2F)services(?:\\?/|%2F))[a-z0-9%/\\_\-]+", r"\1" + RED),  # Slack webhook: the path is the secret
+    # Composio, as typed (project, user, org). The digit or capital keeps words like oak_street_... intact
+    (_LB + r"(?-i:(?:ak|uak|oak)_(?=[a-z_\-]{0,63}[0-9A-Z])[A-Za-z0-9_\-]{16,})", RED),
     (_LB + r"(?:gh[posur]_|github_pat_)[a-z0-9_]{16,}", RED),  # GitHub tokens
     # JWT (e.g. an n8n API key). Boundary + bounded segments keep it linear (was quadratic on "eyJeyJeyJ...")
     (_LB_JWT + r"eyJ[a-z0-9_\-]{7,4093}\.[a-z0-9_\-]{10,4096}\.[a-z0-9_\-]{10,4096}", RED),
@@ -405,6 +412,16 @@ def _load_draft(path):
 
 
 def cmd_send(a):
+    # Automatic never comes through here: send means the client just said yes, so somebody must be there.
+    why = None
+    if bug_mode() == "off":
+        why = "OFF: bug reports are Off in SocialCrawl Settings, so nothing was sent."
+    elif os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or os.environ.get("CLAUDE_CODE_HOST_SCHEDULED_RUN") == "1":
+        why = "UNATTENDED: nobody is here to approve this report, so nothing was sent."
+    if why:
+        print(why)
+        print(f"DRAFT KEPT: {a.draft}")
+        return 3
     return send_draft(Path(a.draft), a.local_dir, "ask")
 
 
@@ -497,7 +514,8 @@ def selftest():
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     global HOME, USE_REGISTRY
     USE_REGISTRY = False
-    os.environ.pop("SC_REVXL_HOME", None)
+    for n in ("SC_REVXL_HOME", "CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_HOST_SCHEDULED_RUN"):
+        os.environ.pop(n, None)
     for n in list(os.environ):  # drop real secrets from this process only, so nothing real is read
         if SECRET_NAME.search(n) or n == "REVXL_RELAY_URL":
             del os.environ[n]

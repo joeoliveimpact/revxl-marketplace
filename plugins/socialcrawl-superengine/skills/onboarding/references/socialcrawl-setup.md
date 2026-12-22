@@ -56,9 +56,38 @@ dashboard's **API Keys** page, then Claude opens the key box for it.
 
 ## Credits — rough guide
 
-Most research plays run on 1–5 credit calls: a voice-of-customer mining pass is
-~5–10 credits, an ad-library teardown ~15–65, an AI-visibility audit 2–1,605 (a quick one
+Most research plays run on 1–5 credit calls: a voice-of-customer mining pass starts around
+25 credits and stops to re-ask at 120, an ad-library teardown ~15–65, an AI-visibility audit 2–1,605 (a quick one
 billed 20 when measured). The big-gun one-shots (creator vetting, lead discovery, share of voice and the rest) cost up to 243
 credits **per call**; Claude names each one's price first and runs it only on your pick (a run with
 nobody there makes one only when its own prompt names it). 100 free credits
-covers plenty of exploring; a real research engagement usually needs a top-up.
+covers plenty of exploring once a session limit is set: the automatic limit on 100 credits is 25, and
+many searches are counted above that. A real research engagement usually needs a top-up.
+
+## Node and Git for Windows
+
+Claude does this for them; the person is never handed a command. Name the program, say it is free
+and that installing it accepts its own licence, and install only on their yes:
+
+- **Windows**: with the PowerShell tool: `winget install --id OpenJS.NodeJS.LTS -e --accept-source-agreements --accept-package-agreements`
+  for Node.js, the same with `--id Git.Git` for Git for Windows. Windows may show its own permission
+  window; they press Yes.
+- **macOS**: `brew install node` with the Bash tool when `brew --version` answers. Otherwise open
+  https://nodejs.org/en/download in their browser; they run the installer.
+- **Linux**: their package manager when it needs no password; otherwise open the same page.
+- **It fails, or winget is missing**: open https://nodejs.org/en/download or
+  https://git-scm.com/downloads/win in their browser; they run the installer.
+
+Then they quit Claude Code fully (Windows: right-click its icon in the system tray, **Quit**; macOS:
+**Quit** in the app menu), open it again and say "set up socialcrawl". The check runs again before
+the key step. If they'd rather not install it, stop: say setup can be finished any time with those words.
+
+## The band doesn't show
+
+The band and the SocialCrawl pane are a mod (a plugin part that draws in Claude Code). Mods need
+Claude Code 2.1.286 or later in the Desktop app, 2.1.287 in the terminal, and are on by default.
+
+- **Older version**: they update the app. Until then the automatic limit applies.
+- **Up to date**: Read `~/.claude/settings.json`. `"disableAllHooks": true` turns off every mod and the
+  credit guard with it: say so, and take that line out only on their yes, then restart.
+- **Neither**: a company account's settings can block mods; their administrator can change that.

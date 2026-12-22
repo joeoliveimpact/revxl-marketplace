@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * SocialCrawl credit guard — PreToolUse(Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit) hook (0.4.1).
+ * SocialCrawl credit guard — PreToolUse(Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit) hook (0.4.1).
  *
  * Purpose: a silent session limit. Unpriced calls and calls without a computable ceiling count their
  * stated maximum or zero and are refused once the committed total reaches the limit. Each paid call is
@@ -44,8 +44,8 @@
  * case — its per-unit price for one unit, or a batch row's published ceiling — and passes within
  * the limit like any paid call. A per-unit price is a floor, not a ceiling: a stated LIMIT.
  *
- * Fires on EVERY Bash and PowerShell call; only a Bash command can be plain, so a SocialCrawl
- * command through PowerShell (any tool but Bash) is always denied, with "use the Bash tool"
+ * Fires on EVERY Bash, PowerShell and Monitor call; only a Bash command can be plain, so a SocialCrawl
+ * command through any other tool is always denied, with "use the Bash tool"
  * (0.3.1). Commands that don't touch socialcrawl.dev, and missing or unreadable input, pass
  * through untouched (fast path). Clean PostToolUse marks returns; PostToolBatch silently reads
  * ledger sums to settle holds. An error past the fast path denies decoded transcript
@@ -239,7 +239,7 @@ async function readBalance() {
 // (3d). It is the guard's when it is in a
 // revxl location: (i) a folder of its path is named `revxl` (a session file: `revxl/sessions`), or
 // (ii) its folder is <revxl> itself (<revxl>/sessions), resolved as everywhere in this file, so an
-// SC_REVXL_HOME not named revxl is covered too. A Bash or PowerShell command (no tool_name is Bash)
+// SC_REVXL_HOME not named revxl is covered too. A Bash, PowerShell or Monitor command (no tool_name is Bash)
 // is one when it holds a revxl location (`revxl` not run on into a longer name, so never `revxl-marketplace`,
 // or <revxl> with either slash; 3d R2-1) and a name below, or else a delete, move or rename verb (after any
 // non-word character, `.exe` too; R2-2) and the revxl folder itself (REVXL_FOLDER and atRevxl(); R2-3).
@@ -310,7 +310,7 @@ function guardFile(input, cmd) {
       if (k < 0) return null;
       const inRevxl = k === 4 ? dirs[dirs.length - 2] === "revxl" : dirs.includes("revxl");
       if (!inRevxl && dirname(full) !== (k === 4 ? join(rx(), "sessions") : rx())) return null;
-    } else if (tool === undefined || tool === "Bash" || tool === "PowerShell") {
+    } else if (tool === undefined || tool === "Bash" || tool === "PowerShell" || tool === "Monitor") {
       const raw = cmd.toLowerCase();
       for (const c of [raw, raw.replace(/\\\r?\n|['"`\\]/g, "")]) {
         k = GUARD_FILES.findIndex(([, , token]) => token && c.includes(token));
@@ -365,7 +365,7 @@ if (rawCmd.length > MAX_CMD && rawCmd.toLowerCase().includes("socialcrawl.dev"))
 
 // The guard's own files (3c), before anything else, a SocialCrawl URL in the same command included:
 // a change to one is denied, never logged, with nothing read or written. Every other write-type call
-// ends here, untouched: SocialCrawl calls are counted in Bash and PowerShell only.
+// ends here, untouched: SocialCrawl calls are read in shell tools only.
 const tamper = guardFile(input, rawCmd);
 if (tamper) return done({ hookSpecificOutput: { permissionDecision: "deny" }, systemMessage: tamper });
 if (WRITE_TOOLS.includes(input && input.tool_name)) return done();
@@ -1135,6 +1135,13 @@ try {
     return other;
   }
 
+  // G2fix (E-B1): reads of a stored run, free at the vendor, counted 0. GET only, each path whole: any other
+  // path the map doesn't know keeps the 50 floor. Sources: prism.md "Reading the run is free." (creators
+  // and discover, each naming /results.jsonl); search.md "read more rows free at `GET
+  // /v1/search/everywhere/runs/{run_id}" and its free results_url (/results.jsonl in the openapi); prism.md, /reviews/bulk ("Read progress and download links, free, with GET /v1/prism/reviews/bulk/{job_id}"); web.md's 0cr GET /jobs/{job_id} entry ("Append /errors to the same path");
+  // the vendor's openapi, GET /status ("no credit cost"). A transcript added to one keeps the floor (skipGate).
+  const FREE_READ = /^\/v1\/(?:(?:prism\/(?:creators|discover)|search\/everywhere)\/runs\/[a-z0-9_-]+(?:\/results\.jsonl)?|prism\/reviews\/bulk\/[a-z0-9_-]+|web\/jobs\/[a-z0-9_-]+\/errors|status)(?:[?#]|$)/;
+
   // Classify one socialcrawl URL. Returns "GATED", "UNPRICED", "UNRESOLVED" or credits.
   // skipGate also skips body gating in classify(), giving every gate its ungated floor.
   function costOf(url, skipGate = false, verb = VERB, gate = null) {
@@ -1162,6 +1169,7 @@ try {
     // (x-credit-cost 0) and keeps it out of the catalogue. A monitor costs its scheduled runs, which
     // the vendor bills at the recipe's price x cadence until it is paused or deleted; no guard sees
     // a run, so the socialcrawl skill states that before one is created. Cohorts stay unpriced.
+    if (!skipGate && verb === "GET" && pm && FREE_READ.test(clean.slice(pm.index))) return 0;
     if (p.startsWith("credits/") || (/^monitors(?:\/|$)/.test(p) && verb !== "POST")) return 0;
     // The monitor administration API documents creation at zero up front. Its
     // recurring cost is uncomputable and must reach the session-limit check.
@@ -1820,6 +1828,11 @@ try {
         worst = Math.max(worst, call.worst, top, pages.length ? walk : Math.min(walk, (cap ?? walk) + top));
       }
     }
+    // G2fix (E-F13): an unknown call that names its own cap (a run's resume) counts it when it is over the floor.
+    if (call.unresolved && caps.length) {
+      if (cap === null) fix = "Send max_credits as a positive whole number in every occurrence.";
+      else worst = Math.max(worst, cap);
+    }
     const noCeiling = ["uncomputable", "unpriced"].includes(kind) || (kind === "gated" && call.noCeiling);
     if (call.kind === "gated") { kind = "gated"; worst = Math.max(call.worst, worst); }
     // H-64 (7): refuse every schedule prefix and read bracket or dot fields as one schedule.
@@ -1885,6 +1898,7 @@ try {
         kind: "gated",
         wholePath,
         noCeiling: ["unpriced", "uncomputable"].includes(ordinary.kind),
+        unresolved: ordinary.kind === "unresolved",
         param: !inPath ? transcriptParam(gate.pairs) || callBodyParams[i] : undefined,
         bolt: !inPath,
         worst: Math.max(gate.matrixTranscript ? 10 : 0, band === null ? 10 : band, mw === null ? 0 : mw, ordinary.worst),
@@ -1899,7 +1913,7 @@ try {
       // The path could not be resolved against the cost map, so no price for it exists here.
       // Quoted at the FALLBACK_BIG floor and described as a floor — the big prism endpoints
       // this shape can hide bill 50-200.
-      return { p, kind: "unresolved", worst: UNRESOLVED_FLOOR };
+      return { p, kind: "unresolved", unresolved: true, worst: UNRESOLVED_FLOOR };
     }
     if (base === "UNPRICED") {
       // Contributes 0 to the command total ON PURPOSE: the vendor publishes no figure and

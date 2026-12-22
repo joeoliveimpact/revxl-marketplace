@@ -410,8 +410,8 @@ export default [
       }
       assert(guardEntries.length === 3, `exactly three credit-guard entries, read ${JSON.stringify(guardEntries)}`);
       const [g] = guardEntries;
-      assert(g.event === "PreToolUse" && g.matcher === "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit" && g.timeout === 10 && g.type === "command" && g.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/credit-guard.mjs"',
-        `PreToolUse, Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit, timeout 10, read ${JSON.stringify(g)}`);
+      assert(g.event === "PreToolUse" && g.matcher === "Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit" && g.timeout === 10 && g.type === "command" && g.command === 'node "${CLAUDE_PLUGIN_ROOT}/hooks/credit-guard.mjs"',
+        `PreToolUse, Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit, timeout 10, read ${JSON.stringify(g)}`);
       for (const [event, matcher] of [["PostToolUse", "Bash"], ["PostToolBatch", undefined]]) {
         const entry = guardEntries.find(e => e.event === event);
         assert(entry && entry.matcher === matcher && entry.timeout === 5 && entry.type === "command" && entry.command === g.command,

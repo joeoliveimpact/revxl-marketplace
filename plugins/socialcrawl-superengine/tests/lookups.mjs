@@ -273,7 +273,7 @@ export default [
       'Type the full link of one page (https://…). The call reads that page.',
       'Type a brand, product or category name to see who talks about it and how that changes over time.',
       "Helper calls: type what the row's name asks for, such as a link, a handle or a company name.",
-      'A combo runs several calls in one go. Type the one target it names, usually a handle, a link or a company.',
+      'A combo is a research package of one or more calls. Press Run; Claude asks for what it needs and shows the price first.',
       "Pick a platform, then type a handle or a link from it. Calls the pane can't price are listed for Claude to run.",
     ]
     for (const surface of ['desktop', 'terminal']) {

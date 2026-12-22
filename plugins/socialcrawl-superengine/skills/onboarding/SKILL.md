@@ -13,8 +13,7 @@ description: >
 
 # SocialCrawl Superengine — Onboarding
 
-One-time guided setup. Takes about 3 minutes with an existing SocialCrawl account,
-~5 with a fresh signup.
+One-time setup: about 3 minutes, 5 with a new account.
 
 **Teach mode:** read `~/.claude/revxl/teach-mode` if it exists; absent = `beginner`.
 Beginner voice = plain English, no jargon unglossed, one step at a time.
@@ -23,15 +22,26 @@ Beginner voice = plain English, no jargon unglossed, one step at a time.
 quick API call, not setup), ask first: *"Want me to run the full superengine setup, or
 just make that call?"* Explicit invocation skips the question.
 
+## Before anything: Node, and Git Bash on Windows
+
+The credit guard runs on Node.js. On Windows these steps also need the Bash tool, which comes with
+Git for Windows. Run `node --version` with the Bash tool. A version → Step 0. No version, or no Bash
+tool → stop here: say which free program is missing and what needs it, offer to install it, and
+follow "Node and Git for Windows" in [references/socialcrawl-setup.md](references/socialcrawl-setup.md).
+No key step and no paid call until this check passes.
+
 ## Step 0 — Already set up?
 
 Check the marker: `~/.claude/socialcrawl-superengine/.superengine`. The marker is not
 proof the key works; the key decides.
 
-- **Present** → run 1a. Key works → say so, show the marker's contents (version, onboarded
-  date), and offer: (a) re-verify the key, (b) refresh the marker, (c) nothing — exit. Don't
-  redo setup. Then run Step 3b, which skips itself if Jev is set up or was declined. No key,
-  or a **401** → say the key isn't working and follow 1a's routing.
+- **Present** → run 1a. No key, or a **401** → say the key isn't working and follow 1a's routing.
+  Key works → say so, then go by the marker:
+  - **`via` is `first-use`** → setup was never finished: continue from Step 2 to the end.
+  - **`version` is older than this plugin's** → run Step 3d, then Step 3b, then rewrite the marker (Step 4).
+  - **Otherwise** → show its version and onboarded date, and offer: (a) re-verify the key,
+    (b) refresh the marker, (c) nothing. Don't redo setup. Then run Step 3b, which skips
+    itself if Jev is set up or was declined.
 - **Absent** → continue.
 
 ## Step 1 — API key
@@ -44,7 +54,7 @@ working key is on disk, which the free balance call gives you.
 **1a. Already working?** Run the `socialcrawl` skill's API Key steps 1–2 (they print a
 label, never the key) and note which one answered.
 No key starting with `sc_` → 1b if they have no account, else 1c. A key → make Step 2's free
-balance call now. **200** → the key works: if Step 0 sent you here, back to its menu;
+balance call now. **200** → the key works: if Step 0 sent you here, return there and go by the marker;
 otherwise go to Step 2 and use this answer for its first check. **401** from the file → the
 key is dead; go to 1c. **401** from `SOCIALCRAWL_API_KEY` → the box can't fix it, because the
 env var wins over the file: say the env var holds a dead key, then take the route for their OS,
@@ -126,12 +136,11 @@ or revoked: from `SOCIALCRAWL_API_KEY`, handle it as in 1a; otherwise open the k
 Tell the user, in beginner voice:
 
 > "Every SocialCrawl call costs credits — most cost 1, some cost 5, heavy research reports
-> cost up to 243 **per call**, and a full AI-visibility audit can reach 1,605. My rules with your credits: I tell you
+> usually cost 20 to 500 **per call**, a full AI-visibility audit can reach 1,605, and a few bulk jobs can
+> cost far more, so I always name the top price first. My rules with your credits: I tell you
 > the price before a run, and the option you pick is the go-ahead. After that a built-in
 > guard keeps a running count and never stops to ask you: it lets calls through quietly up
-> to a limit for each session or scheduled run — your own limit if you set one (press **Open
-> SocialCrawl** on the SocialCrawl band above the prompt, then **Settings**; the band shows once
-> you name SocialCrawl in a message or a SocialCrawl call runs), otherwise the smaller of 500
+> to a limit for each session or scheduled run — your own limit if you set one, otherwise the smaller of 500
 > credits or a quarter of your balance (500 if the balance can't be read) — and refuses any
 > call that would go past it, as it counts it. While a call runs, the guard counts its highest
 > price. Usually a couple of minutes after it finishes, once SocialCrawl's free record of charges
@@ -148,6 +157,15 @@ Tell the user, in beginner voice:
 > so I'll always show you that price and the cheaper route (YouTube captions for 1 credit,
 > or transcribing free on your machine) and only buy one if you say yes. If you'd like the guard
 > to enforce that too, block them in Settings — I'll show you how in a moment."
+
+**Then set the limit, as its own step.** Say what the automatic limit is on their balance (100 credits
+gives 25), then: *"Some single searches are counted above a small limit like that and get refused. To set
+your own, press **Limit** on the SocialCrawl band above the message box, pick a number, then press
+**Save** in the **Session credit limit** box. Nothing changes until you press Save."*
+
+**No band?** It shows once they name SocialCrawl in a message or a SocialCrawl call runs (or in every
+session, after /socialcrawl-band on). Still none → "The band doesn't show" in
+[references/socialcrawl-setup.md](references/socialcrawl-setup.md).
 
 ## Step 3b — Optional: Jev (an OpenRouter key)
 
@@ -204,9 +222,6 @@ Tell the user in a sentence or two what was found, then:
 - **A name only in a key store** → Settings can't see it and picks by the check above alone, so
   say: *"Settings can't see that, so press **Blocked** yourself if you want them blocked."*
 
-If they don't see the band yet, say it shows once they name SocialCrawl in a message or a
-SocialCrawl call runs (or in every session, after /socialcrawl-band on), and to do this then.
-
 Onboarding writes nothing in this step: the choice is saved only when the user presses Save,
 and until Blocked is saved, paid transcripts still run.
 
@@ -217,17 +232,17 @@ this session's credits. It is on **Auto**: it shows once a message names SocialC
 session makes a SocialCrawl call. To change it later, type /socialcrawl-band on, /socialcrawl-band off or /socialcrawl-band auto."*
 (It answers `SocialCrawl band: Always on.`, `SocialCrawl band: Off.` or `SocialCrawl band: Auto.`)
 
-**Bug reports.** Say, in plain words: *"If something in this plugin breaks, it can send a short
-bug report through a webhook. In its own words: When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds the plugin and its version, the step that failed, the error line and a short summary. It never holds your keys or your own content (notes, contacts, messages, file text).
+**Bug reports.** Say, in plain words: *"This plugin can send bug reports through a
+webhook: When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds what you asked for, the command Claude ran and the error it gave, the skill and step that failed, a short summary, the time, the plugin and its version, and your name and RevXL client id if they are set. Keys in formats we recognize are removed before it is sent, but a name or folder path inside an error message is not. Your RevXL key is used to sign the report in, and is not part of the report. Claude is told to leave out your notes, contacts, private messages and file contents.
 You choose how in SocialCrawl → **Settings** → **Bug reports**: **Ask each time** (the default:
 you see every report before it goes, and choose Send or Skip), **Automatic** (reports go
 without asking, with the same scrub) or **Off** (nothing is sent; a copy stays on this
-computer). The list there shows every report sent."* Then ask once which they want. Ask each
+computer). The list there shows the newest reports."* Then ask once which they want. Ask each
 time needs nothing; for the others, tell them to press **Open SocialCrawl**, go to **Settings**
 and press their choice in **Bug reports**: it saves at once and shows Saved, and if it shows
 "Not saved. Press your choice again." they press it again.
 
-Onboarding writes nothing in this step: the person makes the bug-report choice themselves.
+Write nothing in this step: the choice is theirs.
 
 ## Step 4 — Write the marker
 
@@ -246,11 +261,9 @@ Write `~/.claude/socialcrawl-superengine/.superengine` as JSON:
 }
 ```
 
-This marker is how other RevXL engines (e.g. shortform-superengine) detect that the
-deep-research layer is installed and offer its plays.
+This marker is how other RevXL engines detect this plugin and offer its plays.
 
-If `~/.claude/revxl/teach-mode` does not exist, leave it absent (absent = beginner
-default) — don't create files the user didn't ask for.
+Leave `~/.claude/revxl/teach-mode` absent if it isn't there (absent = beginner).
 
 ## Step 5 — What now
 
@@ -266,13 +279,18 @@ Two-line menu:
 handles, and a competitor or two?"* Put each answer through the roster writer:
 `node "${CLAUDE_PLUGIN_ROOT}/hooks/roster-write.mjs" --handle <h> --source onboarding` — the
 only sanctioned writer for `~/.claude/revxl/entities.jsonl`. A rostered handle lets a later
-*"research …"* wake the `research-plays` suggestion on its own. If they skip, say so and move
-on — the roster fills itself from the first play that names a subject.
+*"research …"* wake the `research-plays` suggestion on its own. If they skip, move on: the
+roster fills itself from the first play that names a subject.
 
 ## Failure report (offer after any failure you can't fix in two tries)
 
-Tell the client what went wrong in plain words, and whether anything was charged or changed. Then offer:
-"Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
+Tell the client what went wrong in plain words, and whether anything was charged or changed. Then Read
+`bug-reports.json` in `$SC_REVXL_HOME`, else `~/.claude/revxl`: its `mode` is their Bug reports choice.
+
+- **`auto` or `off`** → make no offer. Do steps 1 and 2, follow the `NEXT:` line, tell the client the
+  result in one line, and stop.
+- **`ask`, or no file** → offer: "Want me to send Joe a short report so he can fix it? You'll see exactly
+  what's in it first." On a yes, do all four steps. Nobody there → steps 1 and 2 only.
 
 1. With the Write tool, put the details in `socialcrawl-superengine/reports/report-body.md`: what the client asked for, the step
    that failed, the command shape, and the error output. Never a key, and never the client's own content
@@ -288,7 +306,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
 
-`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it couldn't be sent; tell the client where the file is
+`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it wasn't sent; tell the client where the file is
 so they can email it to Joe. Skip instead:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`

@@ -14,11 +14,11 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { session, run, visible, V1, HOST, TSCRIPT, GUARD, COSTS, BALANCE, LIMIT, M_NOTPLAIN, M_LOST, mLimit, srcAuto, assert, assertDecision, assertNoMatch, NOLOCAL } from "../lib.mjs";
+import { session, run, visible, V1, HOST, TSCRIPT, GUARD, COSTS, BALANCE, LIMIT, M_NOTPLAIN, M_NOTBASH, M_LOST, mLimit, srcAuto, assert, assertDecision, assertNoMatch, NOLOCAL } from "../lib.mjs";
 
 const UNATTENDED = { env: { CLAUDE_CODE_SESSION_ATTENDED: "0" } };
 const FLAT = `curl -s "${V1}prism/leads?query=x"`;             // flat 50
@@ -694,6 +694,92 @@ export default suiteFilter("cap", [
       for (const spent of [190, LIMIT]) {
         const r = run(`curl -s -X DELETE "${M}/mon_1"`, { seedState: { spent } });
         assert(r.exit === 0 && r.raw === "" && r.state.spent === spent, `DELETE monitors/mon_1 at ${spent}: a silent pass counting nothing, read ${r.decision}`, r);
+      }
+    },
+  },
+  {
+    id: "G2F-B1-free-run-reads",
+    desc: "G2fix E-B1: a GET read of a stored run the vendor documents as free (creators, discover, search/everywhere: the run and its results.jsonl; prism/reviews/bulk/{id}; web/jobs/{id}/errors; status) passes at a full limit and counts 0; every neighbour shape (extra segment, POST, look-alike name, no id) keeps the 50 floor",
+    fn() {
+      const free = ["prism/creators/runs/run_1aB", "prism/creators/runs/run_1aB/results.jsonl",
+        "prism/discover/runs/run_1aB", "prism/discover/runs/run_1aB/results.jsonl",
+        "search/everywhere/runs/run_1aB", "search/everywhere/runs/run_1aB/results.jsonl", "prism/reviews/bulk/job_1aB", "web/jobs/job_1/errors", "status"];
+      for (const p of free) for (const q of ["", "?wait_s=25&cursor=a.b", "?offset=0&limit=100"]) {
+        const r = run(`curl -s "${V1}${p}${q}"`, { seedState: { spent: LIMIT } });
+        assert(r.exit === 0 && r.raw === "" && r.state.spent === LIMIT, `GET ${p}${q} at a full limit: a silent pass counting nothing, read ${r.decision} / ${r.message}`, r);
+      }
+      const get = (p) => `curl -s "${V1}${p}"`, post = (p) => `curl -s -X POST "${V1}${p}"`;
+      const priced = [
+        ...["resume", "more", "save", "results", "results.jsonl/x"].map((t) => get(`prism/creators/runs/run_1/${t}`)),
+        ...["resume", "results.jsonl/x"].flatMap((t) => [get(`prism/discover/runs/run_1/${t}`), get(`search/everywhere/runs/run_1/${t}`)]),
+        ...["prism/creators/runs/run_1", "prism/creators/runs/run_1/results.jsonl", "prism/creators/runs/run_1/resume", "prism/creators/runs/run_1/continue",
+          "prism/discover/runs/run_1", "search/everywhere/runs/run_1", "prism/reviews/bulk/job_1", "web/jobs/job_1/errors", "status"].map(post),
+        ...["prism/creators/runs", "prism/creators/runsx/run_1", "prism/creator/runs/run_1", "prism/leads/runs/run_1", "x/prism/creators/runs/run_1",
+          "prism/creators/runs/run_1~x", "search/multi/runs/run_1", "web/jobs/job_1/errors/x", "web/jobs/job_1/error", "web/job/job_1/errors",
+          ...["job_1/cancel", "job_1/results.jsonl", "job_1/", "job_1~x", ""].map((t) => `prism/reviews/bulk/${t}`),
+          "prism/reviews/bulkx/job_1", "prism/review/bulk/job_1", "x/prism/reviews/bulk/job_1", "tiktok/reviews/bulk/job_1",
+          "status/tiktok", "statuses", "status.json", "xstatus"].map(get),
+      ];
+      for (const cmd of priced) {
+        const under = run(cmd, { seedState: { spent: 10 } }), over = run(cmd, { seedState: { spent: LIMIT } });
+        assert(under.raw === "" && under.state.spent === 60 && over.decision === "deny" && over.state.spent === LIMIT,
+          `${cmd.replace(V1, "")}: counted 50, refused at a full limit, read ${under.state.spent} / ${over.decision}`, over);
+      }
+      // A chain still counts its paid leg, and a transcript bolt-on is still a transcript call.
+      const chain = run(`${get(free[0])} && ${SMALL}`, { seedState: { spent: 10 } });
+      assert(chain.raw === "" && chain.state.spent === 15, `a free read beside a 5-credit call counts 5, read ${chain.state.spent}`, chain);
+      for (const p of free) {
+        const bolt = run(get(`${p}?include=${TSCRIPT}`), { seedState: { spent: 10 } });
+        assert(bolt.raw === "" && bolt.state.spent === 60, `${p} with a transcript bolt-on is not a free read: still 50, read ${bolt.state.spent}`, bolt);
+      }
+    },
+  },
+  {
+    id: "G2F-F13-unresolved-max-credits",
+    desc: "G2fix E-F13: a call the price list does not know counts the larger of 50 and the max_credits it sends (body or query, the largest of several); one that sends a max_credits that can't be read is refused with the existing fix; without one it stays at 50",
+    fn() {
+      const R = `${V1}prism/creators/runs/run_1/resume`;
+      const post = (q, d) => `curl -s -X POST "${R}${q}"${d ? ` -H "Content-Type: application/json" -d '${d}'` : ""}`;
+      const roomy = { budget: { sessionBudget: 20000 }, seedState: { spent: 0 } };
+      for (const [cmd, want] of [[post("", '{"max_credits":5000}'), 5000], [post("", '{"max_credits":"5000"}'), 5000], [post("?max_credits=5000", ""), 5000],
+        [post("?max_credits=70", '{"max_credits":300}'), 300], [post("", '{"max_credits":10}'), 50], [post("", "{}"), 50], [post("", ""), 50],
+        [`curl -s "${V1}prism/no-such-endpoint?max_credits=900"`, 900]]) {
+        const r = run(cmd, roomy);
+        assert(r.raw === "" && r.state.spent === want, `${cmd.replace(V1, "")}: counted ${want}, read ${r.state.spent} / ${r.message}`, r);
+      }
+      const past = run(post("", '{"max_credits":5000}'), { seedState: { spent: 100 } });
+      assert(past.decision === "deny" && past.message.includes("worst case: ~5000 credits"), `a resume past the limit is refused at 5000, read ${past.message}`, past);
+      for (const cap of ['{"max_credits":5e3}', '{"max_credits":"lots"}']) {
+        const r = run(post("", cap), roomy);
+        assert(r.decision === "deny" && r.message === "SocialCrawl call not run: Send max_credits as a positive whole number in every occurrence. Nothing was sent and nothing was counted.",
+          `${cap}: refused with the fix, read ${r.message}`, r);
+      }
+    },
+  },
+  {
+    id: "G2F-F12-monitor-tool",
+    desc: "G2fix E-F12: hooks.json sends the Monitor tool to the guard; a SocialCrawl command from it is refused with the use-the-Bash-tool fix and counts nothing; the guard's own files are protected from it; any other Monitor command, or a web socket one, passes with nothing written",
+    fn() {
+      const cfg = JSON.parse(readFileSync(join(GUARD, "..", "hooks.json"), "utf8"));
+      const entry = cfg.hooks.PreToolUse.find((m) => m.hooks.some((h) => h.command.includes("credit-guard")));
+      assert(new RegExp(`^(?:${entry.matcher})$`).test("Monitor"), `the guard's matcher covers Monitor, read ${entry.matcher}`);
+      const go = (tool_input) => {
+        const s = session();
+        const before = s.stateRaw();
+        const r = s.run("", { extra: { tool_name: "Monitor", tool_input: { description: "d", timeout_ms: 1000, ...tool_input } } });
+        r.clean = s.stateRaw() === before && !s.callLines().length && !s.logLines().length && readdirSync(join(s.revxl, "sessions")).length === 1;
+        s.cleanup();
+        return r;
+      };
+      for (const command of [SMALL, `while true; do ${SMALL}; sleep 30; done`]) {
+        const r = go({ command });
+        assert(r.exit === 0 && r.decision === "deny" && r.message === M_NOTBASH && r.clean, `${command.slice(0, 20)}: exactly M_NOTBASH, nothing written, read ${r.message}`, r);
+      }
+      const own = go({ command: "rm -rf ~/.claude/revxl" });
+      assert(own.decision === "deny" && own.message.startsWith("SocialCrawl guard file left alone"), `Monitor can't remove the guard's folder, read ${own.message}`, own);
+      for (const input of [{ command: "tail -f app.log | grep --line-buffered ERROR" }, { command: undefined, ws: { url: "wss://example.org/x" } }]) {
+        const r = go(input);
+        assert(r.exit === 0 && r.raw === "" && r.clean, `an unrelated Monitor call is silent and writes nothing, read ${r.raw}`, r);
       }
     },
   },

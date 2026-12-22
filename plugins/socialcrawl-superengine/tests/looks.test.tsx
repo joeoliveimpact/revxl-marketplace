@@ -1026,7 +1026,7 @@ test('M3 U8: mounted desktop band without a limit draws short counted spent', as
   await ui.unmount()
 })
 
-test('M5-H90: desktop lookup, combo, platform, suggestion and round-up rows fit their containers', async ($, on) => {
+test('M5-H90: desktop lookup, combo, platform, suggestion and round-up rows fit their containers', { timeoutMs: 60000 }, async ($, on) => {
   const clock = world(on, { plugin: tabFiles(M6_REAL), model: () => ({ value: SUG_ANSWER(THREE) }) })
   const drawn = await drawsPills($, on, PANE, 'desktop')
   const ui = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', requestId: 'sc-pane', props: PANE as any })

@@ -757,7 +757,7 @@ fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.append
     assert(r.decision === "deny" && r.exit === 0 && r.stderr === "" && r.ms >= 3500 && r.ms < 5000, `Pre waits four seconds: ${r.ms}`, r);
     assert(s.stateRaw() === before, "refused Pre leaves state unchanged");
   }),
-  test("R5-1", "hook description contains exactly the five frozen wording replacements", () => {
+  test("R5-1", "hook description contains exactly the ten frozen wording replacements", () => {
     let original = readFileSync(join(dirname(GUARD), "hooks.json"), "utf8");
     const desc = JSON.parse(original).description;
     const pairs = [
@@ -767,6 +767,12 @@ fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.append
       ["is denied before anything else and is not logged;", "is denied before anything else and is not logged (a command over 65,536 characters naming " + HOST.slice(4) + " is denied as not plain first, and logged when unattended);"],
       // P6 (L5, H-79, H-83): the no-ceiling sentence now says these calls are refused at a full limit.
       ["Unpriced calls (cohorts) and calls with no stated ceiling (POST prism/jobs, POST web/batch-scrape, POST web/monitors), and the /v1/monitors calls (free to make, but each scheduled run then bills, unseen), are counted at 0, so the session limit does not stop them, even once it is used up.", "Unpriced cohorts calls, creating a monitor (POST web/monitors, POST monitors), a PATCH or PUT on one and POST web/sessions/{id}/execute are counted at 0, and creating, resuming, PATCHing or PUTting a listener at the 50-credit floor; once the session limit is reached all of them are refused, and each scheduled monitor check then bills its upstream cost plus 1, unseen. POST web/batch-scrape counts 1 per URL and POST prism/jobs counts its items. Pausing a listener (POST listening/streams/{id}/pause, or a PATCH whose JSON body has one top-level status of paused and whose query names no status), deleting one and cancelling a bulk review job pass a full limit, counted at their floor."],
+      // G2fix (E-F12, E-F13): the Monitor tool, and an unknown call that sends max_credits.
+      ["(not a plain curl, or through PowerShell)", "(not a plain curl, or through PowerShell or Monitor)"],
+      ["unreadable calls, counted at 50,", "unreadable calls, counted at 50 or at the max_credits they send when that is higher,"],
+      ["fires on Bash and PowerShell and only acts", "fires on Bash, PowerShell and Monitor and only acts"],
+      ["or a Bash or PowerShell command naming one of them", "or a Bash, PowerShell or Monitor command naming one of them"],
+      ["so is a Bash or PowerShell command that deletes", "so is a Bash, PowerShell or Monitor command that deletes"],
     ];
     for (const [old, fresh] of pairs) {
       assert(desc.includes(fresh), `new phrase required: ${fresh}`);
@@ -774,6 +780,9 @@ fs.renameSync = (a, b, ...rest) => { if (b === process.env.G4_STATE) { fs.append
       if (!fresh.includes(old)) assert(!desc.includes(old), "replaced phrase is gone");
       original = original.replace(fresh, old);
     }
+    const matcher = '"matcher": "Bash|PowerShell|Monitor|Write';   // G2fix (E-F12): the one byte change outside the description
+    assert(original.split(matcher).length === 2, "the Monitor matcher occurs exactly once");
+    original = original.replace(matcher, matcher.replace("Monitor|", ""));
     assert(createHash("sha256").update(original).digest("hex") === "b0fa468401c80421fbfcc886d99a2911838a43a025d3c5e13745bfa1767ced33", "all other hooks.json bytes stay identical to baseline (re-pinned by G3: the wording sweep and the give-back limits; re-pinned by EGfix-G: B1, B2, C1, W1, W6 wording)");
   }),
   ...["early", "late"].map((which, i) => test(`R6-${i + 1}`, "guard-error deny gives the retry instruction with the usual tail", s => {

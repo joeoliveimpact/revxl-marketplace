@@ -43,9 +43,7 @@ without its cost is how a 2cr call becomes a surprise.
    nothing has to be re-bought on a second pass.
 
 **A dimension may be left open, never guessed silently.** State the reading you took in the plan
-you re-show, and get a yes on that plan before the run starts. Do not lean on the cost gate to
-catch it: Ground rule 4 only asks for an explicit yes from 10cr up, so on a 1cr or 5cr play
-nothing downstream will.
+you re-show, and get a yes on that plan before the run starts. The pitch still needs its own yes.
 
 ### How to ask (popup first, text second)
 
@@ -59,8 +57,8 @@ nothing downstream will.
   answers opened new gaps, and ask only about what is still fuzzy.
 - **Never re-ask something already answered** — not in a later round, not in a later play, not
   after an escalation from `onboarding`.
-- **Re-show the plan and the price between rounds.** They watch the plan sharpen and the number
-  move as they answer. That visible before → after is the lesson.
+- **Re-show the plan between rounds; the price comes at the pitch.** They watch the plan sharpen as
+  they answer. That visible before → after is the lesson.
 - **One question per real ambiguity.** If the answer would not change what gets built or what it
   costs, do not ask it.
 - **Batched, never scattered.** Ask a round together; never drip one question per turn.
