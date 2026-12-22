@@ -38,15 +38,23 @@ Windows**. Not sure you have them? Setup checks, and Claude offers to install wh
      /plugin marketplace add joeoliveimpact/socialcrawl-superengine
      /plugin install socialcrawl-superengine@socialcrawl-superengine
      ```
-2. Say **"set up socialcrawl"**. Bring your own SocialCrawl API key (accounts start with 100 free
-   credits); the onboarding skill walks the signup if you don't have one.
+2. In Claude Code (the desktop app or a terminal), say **"set up socialcrawl"**. Bring your own
+   SocialCrawl API key (accounts start with 100 free credits); the onboarding skill walks the signup if you don't have one.
 3. Set your session limit: press **Limit** on the SocialCrawl band above the message box, pick a number,
    then press **Save** in the **Session credit limit** box. Until you do, the automatic limit applies. On a
-   new 100-credit account that is 25 credits, and some single searches are counted above it.
+   new 100-credit account that is 25 credits, and some single searches are counted above it. Every preset there is
+   above a 100-credit balance, so type 100 in **Custom**, press **set**, then **Save**.
 4. Done. Ask for data ("get @handle's reels") or outcomes ("what are people saying
    about X", "what ads is <competitor> running").
 
 Your key, your data, your credits — nothing routes through anyone else's account.
+
+## Updating from 0.4.x?
+
+Your saved key, session limit and transcript setting stay. The band above the message box now waits: it
+shows once a message names SocialCrawl or a SocialCrawl call runs. Say **"set up socialcrawl"** once, and
+Claude explains the band and asks how you want bug reports handled; until you choose, it asks
+before sending each one. The [CHANGELOG](CHANGELOG.md) lists what's new.
 
 ## Credit discipline (built in)
 

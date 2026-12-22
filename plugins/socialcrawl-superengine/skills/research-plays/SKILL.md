@@ -220,7 +220,7 @@ explicit yes. Nothing is asked after the pick.
 **After the run, report what the API returned, not what we estimated.** `credits_used` and
 `credits_remaining` (null on a cache hit) come back in the response, and
 [credit-guard.md](../_shared/references/credit-guard.md) requires both after every call. Report
-`Cache: hit|miss` alongside them — it is the third field of the vendor's post-response template.
+`Cache: hit|miss` alongside them.
 A cache hit is why a run can come back charging nothing. **Teach off
 changes nothing here** — the teach block at the top of this file is the one place that rule is
 stated.
@@ -309,9 +309,9 @@ Tell the client what went wrong in plain words, and whether anything was charged
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
 
 `SENT` means Joe has it. `SAVED LOCALLY: <path>` means it wasn't sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
+so they can email it to Joe at joe@engineforimpact.com. Skip instead:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
 
 No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in
-`socialcrawl-superengine/reports/report-body.md`, to email to Joe.
+`socialcrawl-superengine/reports/report-body.md`, to email to Joe at joe@engineforimpact.com.

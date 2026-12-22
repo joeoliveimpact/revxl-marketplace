@@ -690,10 +690,10 @@ Tell the client what went wrong in plain words, and whether anything was charged
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
 
 `SENT` means Joe has it. `SAVED LOCALLY: <path>` means it wasn't sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
+so they can email it to Joe at joe@engineforimpact.com. Skip instead:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
 
 No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in
-`socialcrawl-superengine/reports/report-body.md`, to email to Joe.
+`socialcrawl-superengine/reports/report-body.md`, to email to Joe at joe@engineforimpact.com.
 <!-- canon-only:end -->

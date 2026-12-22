@@ -37,7 +37,7 @@ const ws = (s) => s.replace(/\s+/g, " ");
 const S1 = "and use no script names, web addresses or file paths (those go in the body file; a command " +
   "carrying the SocialCrawl address that isn't a plain `curl` is refused):";
 const s2 = (dir) => `No \`python\`? Use \`python3\`. If neither runs, nothing was sent: tell the client the details are in ` +
-  `\`${dir}/report-body.md\`, to email to Joe.`;
+  `\`${dir}/report-body.md\`, to email to Joe at joe@engineforimpact.com.`;
 
 const skill = (s) => readFileSync(join(PLUGIN, "skills", s, "SKILL.md"), "utf8");
 const version = () => JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin", "plugin.json"), "utf8")).version;
@@ -301,6 +301,7 @@ export default [
         assert(ws(b).includes(S1), `R1: ${s}'s block holds S1's sentence`);
         assert(ws(b).includes(s2(dir)), `R1: ${s}'s block holds S2's paragraph naming ${dir}`);
         assert(ws(b).includes("- **`auto` or `off`** → make no offer.") && ws(b).includes("- **`ask`, or no file** → offer:"), `R1: ${s}'s block makes the offer on Ask only`);
+        assert(ws(b).includes("so they can email it to Joe at joe@engineforimpact.com."), `R1: ${s}'s block gives Joe's address where a report was only saved`);
         const dirs = [...b.matchAll(/`?([\w./~-]+)\/report-body\.md/g)].map((m) => m[1]);
         assert(dirs.length >= 2 && dirs.every((d) => d === dir), `R1: ${s}'s block folders are all ${dir}, read ${JSON.stringify(dirs)}`);
         norm[s] = b.replace(/--skill \S+/, "--skill <skill>");

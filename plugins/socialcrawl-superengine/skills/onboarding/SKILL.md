@@ -24,6 +24,9 @@ just make that call?"* Explicit invocation skips the question.
 
 ## Before anything: Node, and Git Bash on Windows
 
+No shell tool at all (no Bash, no PowerShell)? This is an ordinary chat, not Claude Code: ask them to
+open Claude Code in the desktop app and say "set up socialcrawl" there, then stop.
+
 The credit guard runs on Node.js. On Windows these steps also need the Bash tool, which comes with
 Git for Windows. Run `node --version` with the Bash tool. A version → Step 0. No version, or no Bash
 tool → stop here: say which free program is missing and what needs it, offer to install it, and
@@ -47,8 +50,8 @@ proof the key works; the key decides.
 ## Step 1 — API key
 
 **Never ask the user to type or paste the key into the conversation.** A pasted key is
-written into the transcript, the session log, and any screenshot of either. Everything
-below exists to avoid that. You never need the key's *value* — only confirmation that a
+written into the transcript, the session log, and any screenshot of either.
+You never need the key's *value* — only confirmation that a
 working key is on disk, which the free balance call gives you.
 
 **1a. Already working?** Run the `socialcrawl` skill's API Key steps 1–2 (they print a
@@ -65,7 +68,7 @@ restart. **macOS / Linux:** with the Bash tool, find the file that sets it
 which prints file names only) and open that file in their text editor (`open -t <file>`; Linux:
 `xdg-open <file>`); they delete that line, save, close the editor and restart. Never read the
 file. Removed → 1c. A file on disk
-proves nothing; the balance call does. Do not re-run setup on a working key.
+proves nothing; the balance call does.
 
 **1b. No account yet?** Walk them through
 [references/socialcrawl-setup.md](references/socialcrawl-setup.md) — referral signup link,
@@ -161,7 +164,9 @@ Tell the user, in beginner voice:
 **Then set the limit, as its own step.** Say what the automatic limit is on their balance (100 credits
 gives 25), then: *"Some single searches are counted above a small limit like that and get refused. To set
 your own, press **Limit** on the SocialCrawl band above the message box, pick a number, then press
-**Save** in the **Session credit limit** box. Nothing changes until you press Save."*
+**Save** in the **Session credit limit** box."* On a
+100-credit account every preset is above the balance, so tell them: type 100 in **Custom**, press
+**set**, then **Save**.
 
 **No band?** It shows once they name SocialCrawl in a message or a SocialCrawl call runs (or in every
 session, after /socialcrawl-band on). Still none → "The band doesn't show" in
@@ -193,7 +198,8 @@ OpenRouter key, which needs a few dollars of prepaid credit."*
   Never read the file, and make no OpenRouter call.
   - **0** → delete `<revxl>/jev-declined` if it exists and say the key is saved. With
     `prefix=False`, say it doesn't start with `sk-or-` and offer the box again.
-  - **2** → stop here; say it can be done any time with "set up my OpenRouter key".
+  - **2** → skip Jev: say it can be done any time with "set up my OpenRouter key", then go on with
+    the next step.
   - **3**, no desktop, or Linux → as in 1d, with `OPENROUTER_API_KEY` as the Windows variable
     name and `~/.config/openrouter/api_key` as the file on macOS and Linux.
   - A key pasted into chat → as in 1e: advise rotation, then open the key box above with
@@ -202,8 +208,8 @@ OpenRouter key, which needs a few dollars of prepaid credit."*
 ## Step 3c — Transcripts: what this computer already has
 
 With the Bash tool, run the helper's label-only check:
-`node "${CLAUDE_PLUGIN_ROOT}/hooks/mod/helper.mjs" routes`. It prints `{"ok":true,"routes":[…]}`
-with labels only, never a value: `yt-dlp` and `whisper` are free transcript tools found on this
+`node "${CLAUDE_PLUGIN_ROOT}/hooks/mod/helper.mjs" routes`. It prints `{"ok":true,"routes":[…]}`:
+`yt-dlp` and `whisper` are free transcript tools found on this
 computer, and `groq` means a Groq key is set.
 
 Then look at this session's own connections, **by name only**: if a 1Password, Composio or
@@ -222,15 +228,13 @@ Tell the user in a sentence or two what was found, then:
 - **A name only in a key store** → Settings can't see it and picks by the check above alone, so
   say: *"Settings can't see that, so press **Blocked** yourself if you want them blocked."*
 
-Onboarding writes nothing in this step: the choice is saved only when the user presses Save,
-and until Blocked is saved, paid transcripts still run.
+Onboarding writes nothing in this step: the choice is saved only when the user presses Save.
 
 ## Step 3d — The band, and bug reports (asked once)
 
 **The band.** Say, and ask nothing about it: *"The SocialCrawl band above the message box shows
 this session's credits. It is on **Auto**: it shows once a message names SocialCrawl or this
 session makes a SocialCrawl call. To change it later, type /socialcrawl-band on, /socialcrawl-band off or /socialcrawl-band auto."*
-(It answers `SocialCrawl band: Always on.`, `SocialCrawl band: Off.` or `SocialCrawl band: Auto.`)
 
 **Bug reports.** Say, in plain words: *"This plugin can send bug reports through a
 webhook: When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds what you asked for, the command Claude ran and the error it gave, the skill and step that failed, a short summary, the time, the plugin and its version, and your name and RevXL client id if they are set. Keys in formats we recognize are removed before it is sent, but a name or folder path inside an error message is not. Your RevXL key is used to sign the report in, and is not part of the report. Claude is told to leave out your notes, contacts, private messages and file contents.
@@ -261,9 +265,7 @@ Write `~/.claude/socialcrawl-superengine/.superengine` as JSON:
 }
 ```
 
-This marker is how other RevXL engines detect this plugin and offer its plays.
-
-Leave `~/.claude/revxl/teach-mode` absent if it isn't there (absent = beginner).
+Leave `~/.claude/revxl/teach-mode` absent if it isn't there.
 
 ## Step 5 — What now
 
@@ -307,9 +309,9 @@ Tell the client what went wrong in plain words, and whether anything was charged
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
 
 `SENT` means Joe has it. `SAVED LOCALLY: <path>` means it wasn't sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
+so they can email it to Joe at joe@engineforimpact.com. Skip instead:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
 
 No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in
-`socialcrawl-superengine/reports/report-body.md`, to email to Joe.
+`socialcrawl-superengine/reports/report-body.md`, to email to Joe at joe@engineforimpact.com.
