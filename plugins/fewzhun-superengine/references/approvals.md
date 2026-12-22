@@ -90,5 +90,5 @@ Claude shows the card, then asks in the question box. The question ends with `[f
 
 ## Pane, GitHub
 
-- **Pane:** a fresh key per press, used once. See `adapters/pane.mjs`.
+- **Pane:** the key the owner approved for that pane (`approvals add-pane`, 0.2.4; checked on every press), or a fresh single-use key file as before. Every press also needs the item's one-time nonce. See `adapters/pane.mjs`.
 - **GitHub:** a merged PR approves the notes it adds or changes, exactly as merged. Config `approvals.github`: `{ "repo": "<owner>/<name>", "token_file": "<a file holding a read-only token>" }`. The PR, its files and each note at the merge commit are read straight from the GitHub API over HTTPS, never through a `gh` binary. The approver is its `merged_by` login and must be listed; the row keeps `verified_at`. With signing, `approvals pull --pr <n>` has the signer read and sign the merge (its own token and list).

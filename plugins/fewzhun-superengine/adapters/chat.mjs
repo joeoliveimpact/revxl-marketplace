@@ -140,7 +140,10 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
   let who = checkApprover(cfg, channel, user);
   const item = readOwnerItem(cfg, req.id, opts);
   // 0.2.4 (FEWZHUN-105): with nobody able to approve, the person at this computer answers the one card that names who may.
-  if (!who.ok && channel === 'chat' && noApprover(cfg) && firstApproverItem(item)) who = { ok: true, approver: { channel, id: user, name: user } };
+  if (!who.ok && channel === 'chat' && noApprover(cfg) && firstApproverItem(item)) {
+    const named = item.kind === 'pane_approver' ? item.name : [item.value].flat().find((a) => String(a?.id) === user)?.name;
+    who = { ok: true, approver: { channel, id: user, name: String(named || user) } };
+  }
   if (!who.ok) return who;
   if (!item || item.kind !== req.kind || noteSha(ownerItemText(item)) !== req.sha) return { ok: false, reason: `the change ${req.id} is missing or no longer the version asked about; nothing was applied` };
   // 0.2.3 round 2 (EGM S-G8): an item is decided once; an answer on another of its requests (chat, then the pane) records nothing.

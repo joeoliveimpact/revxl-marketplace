@@ -113,6 +113,11 @@ test('guard, both modes: Claude may not run approvals add-pane in any form, and 
         `node -e "require('child_process').execFileSync('node', ['cli/fewzhun.mjs', '${PARTS[0]}', '${word}'])"`, ['PowerShell', { command: `'${key}' | ${fz} ${ADD} --session p` }]];
       assert.deepEqual(wrong(s, block, true), [], `wrongly allowed (${mode ?? 'standard'})`);
       for (const c of block.map(call)) assert.equal(overrideDanger(s.g(...c)), null, `never allowed once (${mode ?? 'standard'}): ${JSON.stringify(c[1])}`);
+      // a script that runs it, handed the CLI's own path (cold reader 12.22.26: strict offered to allow that once)
+      const wrap = path.join(s.tmp, 'wrap.mjs');
+      fs.writeFileSync(wrap, `import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, [process.argv[2], '${PARTS[0]}', '${word}', '--session', 'p']);\n`);
+      const w = s.g('Bash', { command: `node "${fwd(wrap)}" "${fwd(CLI)}"` });
+      assert.ok(w && overrideDanger(w) === null, `a script that runs it (${mode ?? 'standard'}): ${w}`);
       const pass = [`${fz} approvals pending --json`, `${fz} approvals send --channel chat --id pane-0123456789ab`, ...(mode ? [] : [`git commit -m "pane: document ${ADD}"`, `grep -rn "${ADD}" docs`])]; // strict refuses the words anywhere, as for decide
       assert.deepEqual(wrong(s, pass, false), [], `wrongly denied (${mode ?? 'standard'})`);
     } finally { s.done(); }

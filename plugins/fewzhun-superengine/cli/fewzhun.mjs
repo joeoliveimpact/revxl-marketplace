@@ -792,7 +792,7 @@ async function cmdCheck({ flags }) {
   // 0.2.4 (FEWZHUN-105): an install from before 0.2.3 with no approver: every approval is refused until one is named.
   if (noApprover(cfg)) {
     lines.push(`approvals: nobody may approve here yet: this install was set up before 0.2.3 and names no approver, so every approval is refused. The one step: ${cfg.mode === 'local'
-      ? `ask the owner who approves, then node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs').replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' and the owner answers the question it prints`
+      ? `ask the owner who approves, then node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs').replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' (in the Bash tool: PowerShell strips its quotes) and the owner answers the question it prints`
       : 'the installer\'s team sets approvals.approvers, or the signer (approvals.signing), in the install config (references/server-install.md)'}`);
     worse(EXIT.blocked);
   }

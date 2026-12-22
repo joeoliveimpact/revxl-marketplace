@@ -504,7 +504,11 @@ test('cli local: an install upgraded from 0.2.2 with no approver is flagged by c
     assert.equal(r.code, 0, `${r.out}${r.err}`);
     const later = start();
     assert.ok(!/Ask the owner once/.test(later) && /nobody may approve notes here yet/.test(later), 'asked once; after that a short warning');
-    assert.match(answer(r), /Fewzhun recorded: approve cfg-/);
+    assert.match(later, new RegExp(`approvals send --channel chat --id ${r.json.change} `), 'the card that waits is asked again, never a second one (cold reader 12.22.26)');
+    assert.ok(!/config propose/.test(later));
+    r = await run(['approvals', 'send', '--channel', 'chat', '--id', r.json.change, '--json']);
+    r.json = r.json[0];
+    assert.match(answer(r), /Fewzhun recorded: approve cfg-[0-9a-f]+ .*\bSam\b/, 'recorded under the name the card gives');
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).approvals.approvers, [{ channel: 'chat', id: USER, name: 'Sam' }]);
     assert.ok(!/may approve/.test(start()), 'fixed: session start says nothing more about it');
     assert.ok(!(await run(['check', '--json'])).json.lines.some((l) => /nobody may approve/.test(l)));

@@ -1343,6 +1343,10 @@ function judgeCommand(cmd, ctx, depth = 0) {
       tw = tw.filter((x) => { const a = wordPath(x, here.cwd); return !a || !cliForms(ctx).includes(npath(a)) || writeTargets(seg).includes(x.v); });
     } else if (runsCli(seg, ctx)) {
       const v = progOf(seg).v;
+      // A script handed the CLI's path: what the script does is judged first, so running a pane-only command or naming an
+      // approval record is refused as that, never as a form the owner may allow once (cold reader 12.22.26).
+      const st = scriptText(progOf(seg), here); const inScript = st === null ? null : codeTextWhy(st, ctx);
+      if (inScript) return `${inScript} (in the script it runs)`;
       const k = v.indexOf('config');
       if (k >= 0 && v[k + 1] === 'set' && (ownerOnlyKey(v[k + 2] ?? '') || variants(v.slice(k + 2).join(' ')).some((t) => t.includes('write_via')))) return 'it changes an owner-only Fewzhun setting (who may approve, the approval channels, a write_via, a Jev act or threshold, or a server setting); propose it instead (fewzhun config propose <key> <value>) and the owner approves it like a note';
       return 'it runs Fewzhun\'s command line in a form the skills do not use; run it exactly as the skill shows';

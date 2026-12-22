@@ -679,7 +679,8 @@ test('harvest 107: the scan\'s cap counts lessons (two items each first, at most
   assert.deepEqual([few.items.slice(0, 5).every((it) => /lesson0/.test(it.text)), few.take, few.dropped], [true, 6, 0]);
   // A hand-marked item is drafted on its own, so each one is a lesson of its own under the cap: never more drafts than the cap.
   const marked = Array.from({ length: 6 }, (_, i) => ({ text: `never push the release branch ${i}`, top: `m${i}`, rule: true }));
-  assert.equal(rankByStrength(marked, 4).take, 4);
+  const m = rankByStrength(marked, 4);
+  assert.deepEqual([m.take, m.lessons, m.dropped], [4, 6, 2], 'cold reader 12.22.26: a hand-marked item that did not fit is counted, never left out in silence');
 });
 
 test('harvest 107: the first run reports the strong lessons it left out, in the status and in the CLI line', () => {

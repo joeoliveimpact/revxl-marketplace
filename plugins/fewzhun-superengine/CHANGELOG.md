@@ -15,7 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
     command says the signer has not been updated, and leaves nothing waiting.
 - **`fewzhun approvals add-pane` (FEWZHUN-112).** A pane registers itself as an approver through one owner card, and no
   longer writes key files into Fewzhun's data folder. Only the pane's own program can run it: the guard refuses it to
-  Claude in both modes, and that block can never be allowed once. Claude asks the waiting card with
+  Claude in both modes, and that refusal can't be allowed once. Claude asks the waiting card with
   `approvals send --channel chat --id <its id>`. On an install with nobody named to approve, that one approval also names
   the person as the approver in the chat. The JSON workspace-superengine reads is now locked by tests.
 - **A one-time note after updating from 0.2.2 (FEWZHUN-110).** On an install without signed approvals, the first session
@@ -23,7 +23,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   switch the stricter guard back. Installs already on 0.2.3 are not shown it.
 
 ### Changed
-- **The standard note build distills a source instead of restating it (FEWZHUN-104).** Each point is said once, real
+- **On a content spoke (`profile: "content"`), the standard note build distills a source instead of restating it
+  (FEWZHUN-104).** Other spokes' notes are written as before. Each point is said once, real
   names of people, brands and tools are kept as written, templates and step order are kept (masked placeholders such as
   [EMAIL] are left out), and the source's own view counts and raw link lists are dropped. A build also says when a note
   repeats itself or drops a name. Measured on the 20 sources of 0.2.3's paired blind test, against the same layer 2 notes
@@ -51,13 +52,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Old blocked-call records are cleaned up (FEWZHUN-111).** Records of calls the guard blocked are removed after a day
   on any normal run; one that an allow-once still waits on is kept.
 - In strict mode, `approvals --session <id> decide` (the option written in the middle) got the general refusal, which the
-  owner could be asked to allow once. It now gets the pane-only refusal, which can never be allowed once.
+  owner could be asked to allow once. It now gets the pane-only refusal, which can't be. The same goes for a script that
+  runs a pane-only command.
+- The careful build is no longer offered as writing tighter notes: that came from the 0.2.3 test.
 
 ### Upgrading from 0.2.3
+- A local install without signed approvals has nothing to do.
 - Signed approvals: update each n8n signer in place, never by importing the workflow again (that wipes its keys, open
-  cards and signed statements). A signer set up from 0.2.0 also lacks the `build` card kind: replace both lines whole, as
-  the signer README shows.
-- An import build question left open in the chat across the update has to be sent again.
+  cards and signed statements). A signer set up from a copy older than the 0.2.0 release also lacks the `build`
+  card kind: replace both lines whole, as the signer README shows.
 - An install that already harvested with 0.2.3 gets the whole-history scan on its next run.
 
 ### Known limits
@@ -65,7 +68,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Search's word rule is not a dictionary.** A few unrelated words that begin alike still match (custom and customer,
   count and county), fewer than in 0.2.3; short derived words do not (pay and payment).
 - **The first harvest's ranking compares shared words, not meaning**, so a lesson reworded with no words in common ranks
-  as new. The 2-session check still compares meaning.
+  as new. The 2-session check still compares meaning. When the limit is reached, a lesson seen in many sessions links to
+  two of them.
 - A registered pane key does not expire, and there is no command to remove one yet.
 - Whether Claude Desktop shows the one-time note itself is not confirmed; Claude is told either way.
 

@@ -162,7 +162,7 @@ export function readLedger(cfg, opts = {}) {
 // ahead of everything else, so the cap is not spent on copies of the most repeated lesson.
 // Joe 12.22.26: the cap counts lessons, not items (50 = 50 lessons). take: how many items, from the front, the scan
 // reads: those of the first `cap` lessons, at most 2 * cap items. A hand-marked item is drafted on its own, so it
-// counts as a lesson of its own. dropped: the strong lessons with no item among them.
+// counts as a lesson of its own (in lessons and dropped too). dropped: the strong lessons with no item among them.
 export function rankByStrength(items, cap = Infinity) {
   const groups = [];
   const rows = items.map((it, i) => {
@@ -179,13 +179,13 @@ export function rankByStrength(items, cap = Infinity) {
     if (strength(r) >= 2 && r.g.took.size < 2 && !r.g.took.has(r.it.top)) { r.g.took.add(r.it.top); head.push(r); } else tail.push(r);
   }
   const batch = []; const rest = []; const units = new Set();
+  const unitOf = (r) => (r.it.rule || r.it.lasting ? `item-${r.i}` : r.g.n);
   for (const r of [...head, ...tail]) {
-    const unit = r.it.rule || r.it.lasting ? `item-${r.i}` : r.g.n;
+    const unit = unitOf(r);
     if (batch.length < 2 * cap && (units.has(unit) || units.size < cap)) { units.add(unit); batch.push(r); } else rest.push(r);
   }
-  const strong = new Set(head.map((r) => r.g.n));
-  const taken = new Set(batch.map((r) => r.g.n));
-  return { items: [...batch, ...rest].map((r) => r.it), take: batch.length, lessons: strong.size, dropped: [...strong].filter((n) => !taken.has(n)).length };
+  const strong = new Set(rows.filter((r) => strength(r) >= 2).map(unitOf));
+  return { items: [...batch, ...rest].map((r) => r.it), take: batch.length, lessons: strong.size, dropped: [...strong].filter((u) => !units.has(u)).length };
 }
 
 // ponytail: one lock file, stale after an hour (a crashed run); a second run meanwhile stops with a reason.

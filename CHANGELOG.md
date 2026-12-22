@@ -13,8 +13,8 @@ owner card (`approvals add-pane`, which only the pane's own program can run, nev
 the owner is told once that the guard moved to its lighter mode.
 
 ### Changed
-- **fewzhun-superengine v0.2.4** ... the standard note build distills a source instead of restating it and keeps real
-names: in a 20-pair blind test its notes won 16, up from 2. The first harvest reads the whole session history once and
+- **fewzhun-superengine v0.2.4** ... on a content spoke the standard note build distills a source instead of restating
+it and keeps real names: in a 20-pair blind test its notes won 16, up from 2. The first harvest reads the whole session history once and
 drafts the strongest lessons first, up to 50, each linked to the sessions it came from.
 
 ### Fixed
