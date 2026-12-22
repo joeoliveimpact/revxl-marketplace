@@ -1605,7 +1605,7 @@ async function allowOnce(why, input, opts) {
   try { configs = findInstalls({ cwd: input?.cwd || process.cwd(), env, serverFiles: opts.serverFiles }).configs.filter((c) => !c.unreadable); } catch { return why; }
   const call = guardCall(tool, input?.cwd || process.cwd(), isObj(input?.tool_input) ? input.tool_input : {});
   for (const c of configs) { try { if (useGuardGrant(c, call, { env, now: opts.now })) return null; } catch { /* not this install's */ } }
-  // 0.2.4 (FEWZHUN-108): with signed approvals (a server too) the owner allows it at the signer; a server without a
+  // 0.2.4 (FEWZHUN-108): with signed approvals (a server too, when Claude runs as root there and so reads its config) the owner allows it at the signer; a server without a
   // signer has nobody to ask.
   const c = configs.find((x) => x.mode === 'local' && !signingRequired(x)) || configs.find((x) => signingRequired(x));
   if (!c) return why;
