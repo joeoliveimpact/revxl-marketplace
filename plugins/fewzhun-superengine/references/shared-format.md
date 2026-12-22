@@ -2,7 +2,7 @@
 
 The shapes `core/` reads and writes: the format contract for anything that reads or writes Fewzhun's notes, approvals, rule files or logs. Fewzhun is its own plugin; workspace-superengine's skills call Fewzhun (its command line) when it is installed, and never carry a copy of `core/`.
 
-core sha256: `cd2045820e86dfcd69fd4cf851c7d6b1fe2db76d74122b5a2d623bbdca7f745b`
+core sha256: `6089280d78caea656f1079c49fb38a695991bac8d45415101c5e9aab3d48aa43`
 
 `node scripts/core-sha.mjs` computes it: every file under `core/`, sorted by its posix path, hashed as `path NUL content NUL`, with CRLF turned into LF first. `--write` puts the value above; `--check` (and a test) fails when `core/` changed and this line did not, so a change to the code behind these shapes always shows here.
 
@@ -181,7 +181,7 @@ A press: the pane writes sha256 of a fresh single-use key to `<pane_keys_dir>/<s
 | field | meaning |
 |---|---|
 | `pending` | drafts with no named decision on their current version: `{ id, sha, spoke, path, title }`, plus `staged: true` on a server's staged draft |
-| `owner` | open owner items: `{ id, kind, sha, ... }`; `kind` `config_change` (`key`, `value`, `before`, `base_sha`), `vouch` (`by`, `list_sha`, `notes`) or `build` (`spoke`, `plan`, `notes`, `sample`); `notes` = `[{ id, sha, spoke }]` |
+| `owner` | open owner items: `{ id, kind, sha, ... }`; `kind` `config_change` (`key`, `value`, `before`, `base_sha`), `vouch` (`by`, `list_sha`, `notes`) or `build` (`spoke`, `plan`, `notes`, `sample`, and from 0.2.4 `card`: 2, the card text version; a build stored by 0.2.3 has none and keeps the text it was signed with); `notes` = `[{ id, sha, spoke }]` |
 | `no_id` | draft paths without a valid id |
 | `no_spoke` | staged drafts whose type folder is in no spoke |
 

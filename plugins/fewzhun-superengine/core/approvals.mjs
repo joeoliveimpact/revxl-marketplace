@@ -484,10 +484,13 @@ export function ownerItemText(it) {
       ...(it.first ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []), ''].join('\n');
   }
   if (it.kind === 'build') {
+    // Card text version (0.2.4 premortem fix 2): an item made by 0.2.4 carries card: 2 and counts only the sample entries
+    // that are notes (FEWZHUN-106). One without it was stored, and maybe signed, by 0.2.3: it renders byte for byte as then.
+    const shown = it.card >= 2 ? it.sample.filter((s) => it.notes.some((n) => n.id === s.id)).length : it.sample.length;
     return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
       `notes: ${it.notes.length}; manifest sha256: ${buildManifestSha(it.notes)}`,
       'Approving makes exactly these note versions count as approved (a note changed later is not covered; rules, conflicts and flagged notes are asked one by one):',
-      it.notes.map((n) => n.id).join(', '), '', `Sample (${it.sample.filter((s) => it.notes.some((n) => n.id === s.id)).length} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
+      it.notes.map((n) => n.id).join(', '), '', `Sample (${shown} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
   }
   return [`Fewzhun vouched import ${it.id}`, `install: ${it.install}`, `vouched for by: ${it.by}`, `list file sha256: ${it.list_sha}`,
     'These notes were approved before Fewzhun. Approving makes exactly these versions count as approved:', ...it.notes.map((n) => `${n.id} ${n.sha}`), ''].join('\n');
@@ -497,7 +500,7 @@ export const installName = (cfg) => cfg.approvals?.signing?.install || (cfg.mode
 // [{ id, sha, spoke }] } or { kind: 'build', spoke, plan, notes: [{ id, sha, spoke }], sample: [{ id, text }] }
 // -> the stored item with id, install, created, text and sha.
 export function openOwnerItem(cfg, item, opts = {}) {
-  const it = { ...item, id: `${OWNER_PREFIX[item.kind] || 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
+  const it = { ...item, ...(item.kind === 'build' ? { card: 2 } : {}), id: `${OWNER_PREFIX[item.kind] || 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
   writeFileAtomic(path.join(approvalPaths(cfg, opts).owner, `${it.id}.json`), `${JSON.stringify(it)}\n`);
   const text = ownerItemText(it);
   return { ...it, text, sha: noteSha(text) };
