@@ -2,6 +2,73 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.2.4 - 2026-12-22
+
+### Added
+- **Allow once works with signed approvals (FEWZHUN-108).** On a local install with signed approvals, when the guard
+  blocks a settings change, a delete of Fewzhun's data or a command it cannot read, `fewzhun guard allow-once <sha>`
+  sends the owner one approval card through the signer. Once approved, and after `fewzhun approvals pull`, exactly that
+  call runs once, within 10 minutes of the approval (60 seconds are allowed for a signer clock that runs ahead).
+  - On a server it works only when Claude runs as root there and both the server's installed Fewzhun and the signer are
+    updated. In a normal server session nothing changes: no allow-once is offered.
+  - Every n8n signer must be updated in place first (`signer/README.md`, "Updating a live signer"). Until then the
+    command says the signer has not been updated, and leaves nothing waiting.
+- **`fewzhun approvals add-pane` (FEWZHUN-112).** A pane registers itself as an approver through one owner card, and no
+  longer writes key files into Fewzhun's data folder. Only the pane's own program can run it: the guard refuses it to
+  Claude in both modes, and that block can never be allowed once. Claude asks the waiting card with
+  `approvals send --channel chat --id <its id>`. On an install with nobody named to approve, that one approval also names
+  the person as the approver in the chat. The JSON workspace-superengine reads is now locked by tests.
+- **A one-time note after updating from 0.2.2 (FEWZHUN-110).** On an install without signed approvals, the first session
+  tells the owner in plain words that the guard now works in the lighter standard way, and that they can ask Claude to
+  switch the stricter guard back. Installs already on 0.2.3 are not shown it.
+
+### Changed
+- **The standard note build distills a source instead of restating it (FEWZHUN-104).** Each point is said once, real
+  names of people, brands and tools are kept as written, templates and step order are kept (masked placeholders such as
+  [EMAIL] are left out), and the source's own view counts and raw link lists are dropped. A build also says when a note
+  repeats itself or drops a name. Measured on the 20 sources of 0.2.3's paired blind test, against the same layer 2 notes
+  as then: the new layer 1 note won 16 of 20 (0.2.3: 2 wins, 17 losses, 1 tie), and the judges listed no swapped name in
+  it. One judge per pair, one run; layer 2 was not rerun.
+- **The first harvest reads the whole history once and drafts the strongest lessons first (FEWZHUN-107).** A lesson is
+  stronger the more top sessions it shows up in. Each draft links to the session summaries it came from; there is no
+  index note.
+  - On this run `harvest.max_items` (default 50) counts lessons, not items: up to 50 lessons, read from up to 100 items.
+    The run says how many strong lessons did not fit.
+  - Later runs take the newest sessions first, as before. With no `harvest.cutoff` set they start 30 days before the
+    first run's day, so they no longer reach back into old history.
+- `fewzhun approvals pull` reports a one-time guard approval, a build approval and a vouched import as what they are.
+
+### Fixed
+- **An install set up before 0.2.3 with nobody named to approve is no longer stuck (FEWZHUN-105).** At session start
+  Claude asks the owner once who approves, and the owner's one answer fixes it. `fewzhun check` flags it too (on a server,
+  only there).
+- **The build card counts its sample right (FEWZHUN-106).** The In / Out / Needs your call list on an import card is
+  shown but no longer counted as a note ("Sample (4 of 3)"). A card made by 0.2.3 keeps its text, so an approval already
+  given for it still counts. Build rows in `approvals pending --json` gain a `card` key.
+- **Search no longer matches words that only start alike (FEWZHUN-109).** "plan" finds plans, planned and planning, but
+  not plants. Related forms of longer words still match (deliver and delivery, cancel and cancellation, reserve and
+  reservation). Words of 4 letters or fewer match only their own endings, so "wash" no longer finds "washer".
+- **Old blocked-call records are cleaned up (FEWZHUN-111).** Records of calls the guard blocked are removed after a day
+  on any normal run; one that an allow-once still waits on is kept.
+- In strict mode, `approvals --session <id> decide` (the option written in the middle) got the general refusal, which the
+  owner could be asked to allow once. It now gets the pane-only refusal, which can never be allowed once.
+
+### Upgrading from 0.2.3
+- Signed approvals: update each n8n signer in place, never by importing the workflow again (that wipes its keys, open
+  cards and signed statements). A signer set up from 0.2.0 also lacks the `build` card kind: replace both lines whole, as
+  the signer README shows.
+- An import build question left open in the chat across the update has to be sent again.
+- An install that already harvested with 0.2.3 gets the whole-history scan on its next run.
+
+### Known limits
+- 0.2.3's limits below still apply, except the ones removed there because this version fixes them.
+- **Search's word rule is not a dictionary.** A few unrelated words that begin alike still match (custom and customer,
+  count and county), fewer than in 0.2.3; short derived words do not (pay and payment).
+- **The first harvest's ranking compares shared words, not meaning**, so a lesson reworded with no words in common ranks
+  as new. The 2-session check still compares meaning.
+- A registered pane key does not expire, and there is no command to remove one yet.
+- Whether Claude Desktop shows the one-time note itself is not confirmed; Claude is told either way.
+
 ## 0.2.3 - 2026-12-12
 
 ### Added
@@ -280,22 +347,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   which bare `fewzhun` runs. The skills call the command line by its full path.
 - **Some reads are refused:** `Start-Process reg ... query` on the Environment key, `wmic environment get`, a write
   cmdlet fed by any registry read, and text naming Win32_Environment written to a file.
-- **A question about nothing in a big spoke can still find notes** through a shared word start (the stem check counts
-  "plan" and "plants" as one stem, since they share their first 4 letters).
 - **Local harvest is not finished.** Not built yet: `suggestion` items and `suggestions ack`, `lessons check --peek`, an
   add-harvest call (use `config propose harvest '{"spoke":"<name>"}'`), retire items for `retracts:` lines, build
   expiry after 14 days, `loop` at the end of a run, `already_rule` matching, and the Haiku pick-one classifier. Every
   harvested item is drafted as a decision, lesson or rule by its section, with no other sorting.
-- **`approvals add-pane` is not built.** The pane approver is still added with `config propose approvals.approvers ...`.
-- **No backfill guard for the harvest by default**: the first run takes every closed summary, newest first, up to
-  `harvest.max_items` (default 50) per run, so a long history starts with its most recent lessons; older ones come in
-  on later runs. Set `harvest.cutoff` to start later. A scan first, and lessons linked to the summaries they came
-  from, are planned for 0.2.4.
 - **The schedule offer for the local harvest stays hidden** until a probe shows a Claude scheduled task runs the
   command line without a permission box.
-- **An import build card can count its sample wrong** ("Sample (4 of 3)"); the notes, the approval and what is
-  promoted are right. The fix changes the card's bytes, so it waits for 0.2.4 with the signed-card test and the
-  n8n signer re-pinned together (Joe 12.13).
 
 ## 0.2.2 - 2026-12-08
 

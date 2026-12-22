@@ -64,7 +64,7 @@ Use a channel listed in the config's `approvals.channels` (empty = any). More th
 
 **GitHub pull request.** `<fz> approvals send --channel github` lists the draft files. On the owner's yes, with their own access: commit exactly those files on a new branch (`fewzhun/drafts-<date>`), push that branch, and open a PR with `gh pr create`. Never merge it yourself. Once merged by a listed login: `<fz> approvals pull --channel github --pr <number>` (it reads the PR with the read token in `approvals.github`); on a signed install, `<fz> approvals pull --pr <number>` instead (the signer reads and signs the merge). `skipped PR <n>: not merged` means it is still open.
 
-**Desktop pane.** The pane's Approve buttons come with the workspace-superengine plugin; until it is installed, approve in chat.
+**Desktop pane.** The pane's Approve buttons come with the workspace-superengine plugin; until it is installed, approve in chat. A pane that asks to be added leaves a card (`pane-...` in `<fz> approvals pending`): ask it with `<fz> approvals send --channel chat --id <id>`. Never run `approvals add-pane` yourself; the guard refuses it.
 
 ## 3. Promote (approved drafts in)
 
@@ -99,7 +99,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
 2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.3 --skill fewzhun-approve --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.4 --skill fewzhun-approve --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:
