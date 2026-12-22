@@ -5,7 +5,7 @@ import { CROCKPOT } from '../hooks/mod/words'
 import { MD, SET_UP, SID, T0, band, helperOut, label, norm, pane, start, typed, world } from './mod-world'
 
 // Engine tests for Crockpot (hooks/mod/crockpot.ts, keep-warm ported from cache-tax 2.4.2): the mod runs in the real
-// engine on the world of mod-world.ts, plus the engine answers Crockpot reads here: the sign-in kind, the usage
+// engine on the world of mod-world.ts, plus the engine answers Crockpot reads here: the usage
 // figures (context, plan windows, the cost ledger), the fork, the dialog and the transcript log.
 
 const MIN = 60_000
@@ -19,10 +19,8 @@ const OTHERS = ['b0000000-0000-4000-8000-00000000000b', 'c0000000-0000-4000-8000
 type Fork = { read: number; write: number } | { isAnswered: false; reason: string; status?: number | null; error?: string }
 type Opts = {
   files?: Record<string, string>
-  /** `$.session.identity()`'s kind; `deny` refuses the call. */
-  kind?: string | 'deny'
   pct?: number
-  /** percentUsed of the plan windows. */
+  /** percentUsed of the plan windows; [] is a sign-in with no plan. */
   limits?: number[]
   ttl?: '5m' | '1h'
   /** What each ping adds to the session's cost ledger. */
@@ -35,6 +33,8 @@ type Opts = {
   answer?: string | null
   /** No set-up workspace: `files` alone. */
   bare?: boolean
+  /** No settings file: Crockpot as it ships, off. Every other test runs with it turned on. */
+  asShipped?: boolean
 }
 
 let turns = 0
@@ -42,14 +42,13 @@ const usage = (o: Record<string, unknown> = {}) => ({ input_tokens: 2, output_to
 const turn = (o: Record<string, unknown> = {}) => ({ answer: 'ok', durationMs: 1000, isAborted: false, turnId: `t${++turns}`, reason: 'answer', usage: usage(), ...o }) as any
 
 function crockWorld(on: any, o: Opts = {}) {
-  const { w, clock } = world(on, { files: { ...(o.bare ? {} : SET_UP), ...(o.files ?? {}) },
+  const { w, clock } = world(on, { files: { ...(o.bare ? {} : SET_UP), ...(o.asShipped ? {} : { [SETTINGS]: JSON.stringify({ v: 1, on: true, budget: 1 }) }), ...(o.files ?? {}) },
     run: argv => (argv.includes('side') ? helperOut({ ok: true, found: true, side: o.side === true }) : { exitCode: 0, stdout: '', stderr: '' }) })
   const c = { forks: 0, cost: 0, logs: [] as string[], asked: [] as { question: string; options: string[] }[] }
   const forks = [...(o.forks ?? [])]
-  on('session.identity', () => (o.kind === 'deny' ? { deny: 'privacy' } : { value: { kind: o.kind ?? 'claude.ai', isVerified: false } }))
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.usage', () => ({ value: { startedAt: T0, context: { window: 1_000_000, tokens: 200_000, percent: o.pct ?? 20 },
-    rateLimits: (o.limits ?? []).map((p, i) => ({ kind: i ? 'seven_day' : 'five_hour', percentUsed: p })),
+    rateLimits: (o.limits ?? [12]).map((p, i) => ({ kind: i ? 'seven_day' : 'five_hour', percentUsed: p })),
     ...(o.noCost ? {} : { cost: { usd: c.cost } }), promptCache: { isWarm: true, ttl: o.ttl ?? '1h' } } }))
   on('model.fork', () => {
     c.forks++
@@ -241,19 +240,18 @@ test("K6b. the nightly budget: this session's own pings stop before the next wou
   expect(await lamp($)).toBe(`Crockpot stopped here · ${S.why.budget(FLEET_CAP)}.`)
 })
 
-for (const [kind, why] of [['api-key', 'auth'], ['console', 'auth'], ['bedrock', 'auth'], ['vertex', 'auth'], ['deny', 'auth']] as const) {
-  test(`K7. sign-in "${kind}": Crockpot never pings and the band says why`, LONG, async ($, on) => {
-    const { clock, c } = crockWorld(on, { kind })
-    await start($, clock)
-    await worked($, clock)
-    await clock.advance(2 * 60 * MIN)
-    expect(c.forks).toBe(0)
-    expect(await lamp($)).toBe(`Crockpot stopped here · ${S.why[why](FLEET_CAP)}.`)
-  })
-}
+test('K7. no plan windows (an API key or a cloud account): Crockpot never pings and the band says why', LONG, async ($, on) => {
+  const { clock, c } = crockWorld(on, { limits: [] })
+  await start($, clock)
+  await worked($, clock)
+  await clock.advance(2 * 60 * MIN)
+  expect(c.forks).toBe(0)
+  expect(await lamp($)).toBe(`Crockpot stopped here · ${S.why.auth(FLEET_CAP)}.`)
+})
 
-test('K7b. a host-handed token (oauth-token) warms like a claude.ai sign-in', LONG, async ($, on) => {
-  const { clock, c } = crockWorld(on, { kind: 'oauth-token' })
+test('K7b. Crockpot warms where the engine refuses $.session.identity(), as it does for every marketplace plugin', LONG, async ($, on) => {
+  const { clock, c } = crockWorld(on)
+  on('session.identity', () => ({ deny: 'answers only a mod that managed settings enable' }))
   await start($, clock)
   await worked($, clock)
   await clock.advance(50 * MIN)
@@ -418,12 +416,19 @@ test('K12e. with cache-tax installed its own guard asks, so Crockpot does not', 
 
 // ---- Settings, Stop warming, where it works ----
 
-test('K13. Settings: Crockpot is on by default with a $1.00 budget; Turn Crockpot off writes the setting, the band reads "Crockpot off" and nothing is pinged; a budget press saves it', LONG, async ($, on) => {
-  const { w, clock, c } = crockWorld(on)
+test('K13. Settings: Crockpot ships off: no ping, no lamp; Turn on writes the setting and warms; a budget press saves it; Turn off stops it and the lamp goes', LONG, async ($, on) => {
+  const { w, clock, c } = crockWorld(on, { asShipped: true })
   await start($, clock)
+  await worked($, clock)
+  await clock.advance(2 * 60 * MIN)
+  expect(c.forks).toBe(0)
+  expect(await lamp($)).toBe('')
   const p = await pane($, 'terminal')
   await p.press({ key: 'tab-Settings' })
   expect(await p.find({ key: 'crockpot' })).toBeTruthy()
+  expect(await p.find({ type: 'Text', text: S.settingsOff })).toBeTruthy()
+  expect(await label(p, 'crockpot-toggle')).toBe(S.turnOn)
+  await p.press({ key: 'crockpot-toggle' })
   expect(await p.find({ type: 'Text', text: S.settingsOn })).toBeTruthy()
   expect((await p.find({ type: 'Button', key: 'crockpot-budget-1' }))?.props.variant).toBe('primary')
   await p.press({ key: 'crockpot-budget-2' })
@@ -432,11 +437,15 @@ test('K13. Settings: Crockpot is on by default with a $1.00 budget; Turn Crockpo
   await p.press({ key: 'crockpot-toggle' })
   expect(JSON.parse(w.files[SETTINGS]!)).toMatchObject({ on: false, budget: 2 })
   expect(await label(p, 'crockpot-toggle')).toBe(S.turnOn)
-  await p.unmount()
-  expect(await lamp($)).toBe('Crockpot off.')
   await worked($, clock)
   await clock.advance(2 * 60 * MIN)
   expect(c.forks).toBe(0)
+  expect(await lamp($)).toBe('')
+  await p.press({ key: 'crockpot-toggle' })
+  await p.unmount()
+  await worked($, clock)
+  await clock.advance(50 * MIN)
+  expect(c.forks).toBe(1)
 })
 
 test('K13b. beginner mode words: the lamp and Settings use the plain wording', LONG, async ($, on) => {

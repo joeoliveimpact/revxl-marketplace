@@ -55,8 +55,6 @@ export const BUDGETS = [0.5, 1, 2, 5] as const
 export const PLAN_STOP_PCT = 80
 /** A night runs from noon to noon, local time. */
 export const NIGHT_TURN_HOUR = 12
-/** How this session must be signed in for pings to be covered by a plan: a claude.ai login, or a token its host handed it. */
-const PLAN_AUTH = new Set(['claude.ai', 'oauth-token'])
 // Prompts no person sent, so nobody could send them again after a refusal (cache-tax's UNATTENDED).
 const UNATTENDED = new Set(['task-notification', 'scheduled-trigger', 'peer', 'peer-send-message', 'projects-relay', 'coordinator', 'observer', 'observer-activity'])
 
@@ -109,12 +107,13 @@ export function crockFileOf(raw: unknown): CrockFile {
     rate: typeof o.rate === 'number' && o.rate > 0 && Number.isFinite(o.rate) ? o.rate : null }
 }
 
-/** The settings, `<mod root>/crockpot.json`: on by default, the nightly budget one of BUDGETS. */
+/** The settings, `<mod root>/crockpot.json`: off until its owner turns it on (Joe 12.22.26, until a live test proves a
+ *  ping keeps the cache warm), the nightly budget one of BUDGETS. */
 export type CrockSettings = { on: boolean; budget: number }
 
 export function settingsOf(raw: unknown): CrockSettings {
   const o = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-  return { on: o.on !== false, budget: (BUDGETS as readonly number[]).includes(o.budget as number) ? o.budget as number : DEFAULT_BUDGET }
+  return { on: o.on === true, budget: (BUDGETS as readonly number[]).includes(o.budget as number) ? o.budget as number : DEFAULT_BUDGET }
 }
 
 export type Fleet = { warming: { sid: string; since: number }[]; spent: number; rates: Record<string, { rate: number; ts: number }> }
@@ -141,13 +140,13 @@ type S = {
   pending: Timer | null; inFlight: boolean; tick: number; gen: number; retries: number; waitForTurn: boolean
   warming: boolean; since: number; until: number; stopped: Why | null; idleFor: 'cache-tax' | null; last: Receipt | null; breakUsd: number
   night: string; spent: number; rate: number | null; rateModel: string | null; ackedAt: number
-  side: boolean | null; auth: string | null; loaded: boolean
+  side: boolean | null; loaded: boolean
 }
 const fresh = (sid = ''): S => ({ sid, lastRequestAt: 0, ctx: 0, pct: null, model: null, compacted: false, pending: null, inFlight: false,
   tick: 0, gen: 0, retries: 0, waitForTurn: false, warming: false, since: 0, until: 0, stopped: null, idleFor: null, last: null, breakUsd: 0,
-  night: '', spent: 0, rate: null, rateModel: null, ackedAt: 0, side: null, auth: null, loaded: false })
+  night: '', spent: 0, rate: null, rateModel: null, ackedAt: 0, side: null, loaded: false })
 let s: S = fresh()
-export const settings: CrockSettings = { on: true, budget: DEFAULT_BUDGET }
+export const settings: CrockSettings = { on: false, budget: DEFAULT_BUDGET }
 let fleet: Fleet = { warming: [], spent: 0, rates: {} }
 
 /** What register.tsx hands Crockpot: null while the mod is off here (version gate, nothing read yet, or a folder that
@@ -285,15 +284,14 @@ async function checks($: Api, h: Here, now: number): Promise<Why | 'rest' | 'cac
   if (!el.ok || el.until <= now) return 'rest'
   const ct = await cacheTax($)
   if (ct && ct.keepwarm === 'on' && ct.pingSkipped !== true) return 'cache-tax'
-  if (s.auth === null) {
-    try { s.auth = String((await $.session.identity()).kind ?? '') } catch { s.auth = '' }
-  }
-  if (!PLAN_AUTH.has(s.auth)) return 'auth'
   try {
     const u = await $.session.usage()
     if (typeof u.context?.tokens === 'number' && u.context.tokens > 0) s.ctx = u.context.tokens
     if (typeof u.context?.percent === 'number') s.pct = u.context.percent
-    if ((u.rateLimits ?? []).some(l => typeof l.percentUsed === 'number' && l.percentUsed >= PLAN_STOP_PCT)) return 'plan'
+    // Plan windows are empty off a subscription, so none means pings would be billed. `$.session.identity()` would say
+    // it outright, but the engine answers that only for mods an organization's managed settings enable (measured 12.22.26).
+    if (!u.rateLimits?.length) return 'auth'
+    if (u.rateLimits.some(l => typeof l.percentUsed === 'number' && l.percentUsed >= PLAN_STOP_PCT)) return 'plan'
     // promptCache arrived after 2.1.332's declarations; absent there, so read loosely.
     if ((u as { promptCache?: { ttl?: string } }).promptCache?.ttl === '5m') return 'ttl'
   } catch { return 'cost' }
@@ -402,7 +400,7 @@ async function ping($: Api) {
 export type View = { show: boolean; tone: 'on' | 'off' | 'stopped' | 'idle'; lead: string; rest: string; warmingHere: boolean; n: number; spent: number; reason: string | null }
 
 /** The Crockpot lamp's line. Drawn only when there is something to say: sessions warming, money spent tonight, a stop
- *  in this session, cache-tax warming it, or Crockpot off. */
+ *  in this session or cache-tax warming it. Off, the default, draws no lamp unless money was spent tonight. */
 export function view(beginner: boolean, now: number): View {
   const w = beginner ? CROCKPOT.beginner : CROCKPOT.standard
   const tonight = nightOf(now)
@@ -411,7 +409,7 @@ export function view(beginner: boolean, now: number): View {
   const money = w.money(fmtUsd(spent), fmtUsd(settings.budget))
   const reason = s.stopped ? w.why[s.stopped](FLEET_CAP) : null
   const base = { warmingHere: s.warming, n, spent, reason }
-  if (!settings.on) return { ...base, show: true, tone: 'off', lead: w.off, rest: spent > 0 ? ` · ${money}` : '' }
+  if (!settings.on) return { ...base, show: spent > 0, tone: 'off', lead: w.off, rest: spent > 0 ? ` · ${money}` : '' }
   if (s.idleFor) return { ...base, show: true, tone: 'idle', lead: w.idle, rest: ` · ${w.idleWhy}` }
   if (n > 0) return { ...base, show: true, tone: 'on', lead: w.on, rest: ` · ${w.warming(n)} · ${money}` }
   if (reason) return { ...base, show: true, tone: 'stopped', lead: w.stopped, rest: ` · ${reason}` }

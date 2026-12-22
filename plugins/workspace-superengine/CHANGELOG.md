@@ -57,8 +57,8 @@ a yes in chat. New workspaces start in beginner mode.
 last 16 hours, so your next message reads the prompt cache instead of paying to write it again. At most 3 sessions
 warm at once on the computer. Warming stops at the nightly budget ($1 unless changed to $0.50, $2 or $5 in Settings),
 once plan usage reaches 80%, in a session billed per use (an API key or a cloud account), and once pings in one break
-reach half the cost of a rewrite. It steps aside where cache-tax already warms a session. It is on by default; the
-band shows a lamp and a Stop warming button, and Settings turns it on or off. Separately, before a message would
+reach half the cost of a rewrite. It steps aside where cache-tax already warms a session. It is off until you turn it on
+in Settings; while it works, the band shows a lamp and a Stop warming button. Separately, before a message would
 re-write a cold cache of 50,000 tokens or more, it asks first; that question comes with keep-warm off too.
 - hooks/session-start: a short brief when a session starts: up to 5 open items from handoff.md's generated part, a
 line when handoff.md is missing or out of date, or one line in an older-layout workspace. At most 2,000 characters,
@@ -97,7 +97,7 @@ upgrade archives them in older ones.
 
 ### Not finished in this draft
 - Crockpot has no modes yet: only on or off and a nightly budget. It has not had a live test of a 70-minute idle
-break.
+break, which is why it ships off.
 - The pane's Approve tab lists nothing you can press yet. It waits on Fewzhun's `approvals add-pane` (Fewzhun 0.2.4).
 - There is no "Work on this" button.
 - The Tasks tab reads only handoff.md.
