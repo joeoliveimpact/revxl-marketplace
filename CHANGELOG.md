@@ -4,6 +4,18 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.128] ... 2026-12-21
+
+### Changed
+- **socialcrawl-superengine v0.5.0** ... the full SocialCrawl catalogue (837 endpoints across 95 platform namespaces,
+prices regenerated from the vendor's list) and a new pane with four tabs: Lookups, Suggested, Round-up and Settings.
+The band shows once a message names SocialCrawl or a SocialCrawl call runs, opens a Details strip, and
+`/socialcrawl-band` keeps it on or hides it. Once the session limit is reached, the guard now refuses the calls it
+can't price up front (web monitors, cohort lookups). Settings has a bug-report choice (Ask each time, Automatic or
+Off), and search research asks whether recency matters. Finished creator, discover and universal-search runs and
+bulk review jobs stay readable at a full limit. Setup checks for Node.js (and Git for Windows on Windows) and offers
+to install what's missing. The plugin also installs from its own repository.
+
 ## [0.1.127] ... 2026-12-14
 
 ### Fixed

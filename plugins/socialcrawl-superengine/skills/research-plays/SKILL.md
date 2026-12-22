@@ -38,10 +38,9 @@ require is stated in both modes.
 ## Ground rules (every play)
 
 1. Resolve the API key + policies via the `socialcrawl` skill in this plugin — key
-   resolution, response envelope, error handling all live there. Its transcript gate
-   applies here verbatim: **a `*/transcript` call bills per item (3cr per YouTube video,
-   ~10cr per item elsewhere), so quote that price and the cheaper route, and run it only
-   on an explicit yes.**
+   resolution, response envelope, error handling all live there. Quote each transcript and
+   its cheaper route: YouTube 3cr per video; elsewhere
+   10 per item, up to 59 (Instagram) / 64 (Facebook) with `include=segments`. Run it only on an explicit yes.
 2. **Pre-flight**: `GET /v1/credits/balance` (0cr) before the first paid call of any play.
    State the play's estimated total cost before starting it.
 3. **Loops**: estimate `calls × cost` up front and say it.
@@ -105,7 +104,7 @@ The round rules, the subagent rule and the headless rule are in
 Before promising anything that spends, find out whether this session can reach the paid tier at
 all. One call answers it: `GET /v1/credits/balance` — the free account-meta call (it reads the
 account, not a platform). **Ground rule 2** already requires that call before the first paid
-call. Same call, so make it **once** and use the one answer for both. Do not call it twice.
+call. Same call, so make it **once** and use the one answer for both.
 
 **The response decides — never a key file.** Never decide from whether a key file exists: the
 presence of `~/.config/socialcrawl/api_key`, or a set `SOCIALCRAWL_API_KEY`, proves nothing — a
@@ -120,12 +119,10 @@ menu, no Jev call and no free fallback. Never *"you forgot
 to set up your key"* or *"you haven't onboarded"*, and never pitch a paid plan this session
 cannot run.
 
-**This is the only SocialCrawl call before the go** — a `dry_run=1` is no free probe: the
-guard counts it at full price. Everything up to the explicit yes
-stays read-only;
-the first billed call comes after it, in the pitch. Probe once per session — the never-re-ask
-rule in `references/elicitation.md` covers this too. The probe is free, so the headless
-rule in that same file already allows it.
+Only three free SocialCrawl calls before the go: `GET /v1/credits/balance` once per session, then
+`GET /v1/utility/plan` and `GET /v1/utility/estimate` for asks reaching the router.
+A `dry_run=1` is no free probe: the guard counts it at full price. Stay read-only until
+the explicit yes; the first billed call comes after it.
 
 ### The express lane — a named ask skips the rubric
 
@@ -165,8 +162,7 @@ the gate.
 
 **It fires after the rubric, or straight from a named ask — the express lane above says when.**
 On the rubric path the five dimensions are answered or knowingly left open; on the express path
-the named play stands in for them. Either way the probe above came back 200; a 401 never gets
-here — it took the key-setup path.
+the named play stands in for them.
 
 **Every row is the same six-line cost check**, the vendor's preflight re-rendered once per tier:
 
@@ -180,9 +176,14 @@ here — it took the key-setup path.
 - `Balance` — the balance now → the worst case after this run, using the number the probe's 200
   already returned.
 
+**Check the row's legs, added up, against the session limit before you show it.** The guard counts each
+call at the top of its `range` in `${CLAUDE_PLUGIN_ROOT}/hooks/costs.json`, whatever the row leads with. The limit is their saved
+`sessionBudget` (Read `socialcrawl-budget.json` in the revxl folder), else the automatic one in
+[credit-guard.md](../_shared/references/credit-guard.md). A sum above it → say on the row: *"needs a session limit of at
+least N: SocialCrawl → Settings → Session credit limit, then Save."*
+
 `Upfront` and `Settlement` stay **two separate lines**. The hold is what leaves the account now;
-the settlement is what they actually keep. Fold the two together and the refund becomes
-invisible.
+the settlement is what they actually keep.
 
 **No paid call goes out until all six lines can be filled in.** When the exact total cannot
 be known before the call, put the hold or a clearly labelled maximum on the `Upfront` line.
@@ -194,24 +195,22 @@ own `quote` — `low`, `high` and `driver` — and that row is the authority**; 
 render time. Ground rule 4 is the metered case: it
 is what makes the range and the driver mandatory before a metered call, not what puts them on
 the row. **Never write a credit figure into this section.** The row and
-[credit-guard.md](../_shared/references/credit-guard.md) hold the numbers; a price copied here
-is one more copy to keep in step, and stale copies are the failure this file keeps paying for.
+[credit-guard.md](../_shared/references/credit-guard.md) hold the numbers.
 
 **If a deny names a bigger number than the row, show both:** *"we quote what we measured; the
-guard rounds up."* Two honest numbers beat one tidy one.
+guard rounds up."*
 
 **Above the ceiling, stop and re-ask.** The row's `ceiling` is an abort control, not a prediction
 of the bill — it is the line where the run halts and the plan goes back to them, never a number
 to sail past and settle up afterwards. The row's own `ceilingBasis` says where that number came
-from. The row is the authority — read it there, do not re-derive it here.
+from.
 
 **The go is blocking.** Nothing paid runs before an explicit yes on the plan you just priced. Ask
 for it the way `### How to ask` in `references/elicitation.md` says: popup first, plain text where the popup is not
 available. A default answer never opens this gate. If no answer arrives, nothing runs —
 silence is not a yes, and never start on a timer. Headless or unattended, the headless
 paragraph in `references/elicitation.md` governs — spend only what the run's prompt names, report the rest ([credit-guard.md](../_shared/references/credit-guard.md)). If they already asked for this exact priced
-plan — attended, never headless — show the gate and carry on: a second confirmation of the same
-request is noise, not safety. Anything wider than what they approved — more handles, more pages,
+plan — attended, never headless — show the gate and carry on. Anything wider than what they approved — more handles, more pages,
 a deeper `max=` — is a new
 plan and needs its own go.
 The go is that popup: fire `AskUserQuestion` with *"Which one should I run?"*, two or three
@@ -221,9 +220,8 @@ explicit yes. Nothing is asked after the pick.
 **After the run, report what the API returned, not what we estimated.** `credits_used` and
 `credits_remaining` (null on a cache hit) come back in the response, and
 [credit-guard.md](../_shared/references/credit-guard.md) requires both after every call. Report
-`Cache: hit|miss` alongside them — it is the third field of the vendor's post-response template.
-A cache hit is why a run can come back charging nothing. Ground
-rule 4 and that doc own the gates; this section only renders the numbers. **Teach off
+`Cache: hit|miss` alongside them.
+A cache hit is why a run can come back charging nothing. **Teach off
 changes nothing here** — the teach block at the top of this file is the one place that rule is
 stated.
 
@@ -271,28 +269,30 @@ Run its `snapshot` and `diff` as `node "${CLAUDE_PLUGIN_ROOT}/hooks/ledger.mjs"`
 
 **Say why at forks only.** When you pick one road over another mid-run — the cheap search rung
 instead of the sweep, two keyword variants instead of four — say why in one clause as you do it.
-Where there was no real fork, say nothing: narrating a step that had no choice in it is noise,
-and noise is what makes people stop reading the parts that matter.
+Where there was no real fork, say nothing.
 
 **One upgrade, last line, once.** Name the single thing they did not ask for that they would want
 next if they knew it existed — one, not a menu. It carries its price, and if they want it, it
 goes back through the pitch gate above like any other plan. **The nudge never runs anything**;
-naming an upgrade is not permission to spend on it. When nothing genuinely qualifies, skip it —
-a manufactured nudge is worse than none.
+naming an upgrade is not permission to spend on it. When nothing genuinely qualifies, skip it.
 
 **Repeat users pick first.** Ask once per session: *"Have you built one of these with me
 before?"* Never re-ask it — the never-re-ask rule under `### How to ask` in
 [references/elicitation.md](references/elicitation.md) covers this question too. Never make them prove it either. If they say yes, they pick their own tier and depth
 before the pitch renders, and you coach
 the pick instead of making it. Coach it out loud against the rubric: what you would change and
-why, and — said specifically — what they already got right. If the pick is fine, run it and do
-not manufacture edits to look useful. If they stall or say "just pick", pick, and make no second
+why, and — said specifically — what they already got right. If the pick is fine, run it. If they stall or say "just pick", pick, and make no second
 offer.
 
 ## Failure report (offer after any failure you can't fix in two tries)
 
-Tell the client what went wrong in plain words, and whether anything was charged or changed. Then offer:
-"Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
+Tell the client what went wrong in plain words, and whether anything was charged or changed. Then Read
+`bug-reports.json` in `$SC_REVXL_HOME`, else `~/.claude/revxl`: its `mode` is their Bug reports choice.
+
+- **`auto` or `off`** → make no offer. Do steps 1 and 2, follow the `NEXT:` line, tell the client the
+  result in one line, and stop.
+- **`ask`, or no file** → offer: "Want me to send Joe a short report so he can fix it? You'll see exactly
+  what's in it first." On a yes, do all four steps. Nobody there → steps 1 and 2 only.
 
 1. With the Write tool, put the details in `socialcrawl-superengine/reports/report-body.md`: what the client asked for, the step
    that failed, the command shape, and the error output. Never a key, and never the client's own content
@@ -301,17 +301,17 @@ Tell the client what went wrong in plain words, and whether anything was charged
    apostrophe from them, and use no script names, web addresses or file paths (those go in the body
    file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.4.4 --skill research-plays --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.0 --skill research-plays --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
 
-`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it couldn't be sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
+`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it wasn't sent; tell the client where the file is
+so they can email it to Joe at joe@engineforimpact.com. Skip instead:
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
 
 No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in
-`socialcrawl-superengine/reports/report-body.md`, to email to Joe.
+`socialcrawl-superengine/reports/report-body.md`, to email to Joe at joe@engineforimpact.com.

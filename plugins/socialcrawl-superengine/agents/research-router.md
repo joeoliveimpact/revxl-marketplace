@@ -19,6 +19,15 @@ path only) — never a value you invent.
 - `ask` — what the user said, in their words.
 - The paths — read each file at the absolute path the dispatch hands you, never at a path of your
   own relative to the working directory.
+- Optional on either path: the absolute paths of the saved `GET /v1/utility/plan` and
+  `GET /v1/utility/estimate` replies for this ask. Both are hints, never prices. Read the
+  steps as suggestions. Without both usable replies, compose the usual menu.
+- Price every option from `costs.json`. Compare only the estimate entries for the same calls,
+  parameters and counts as that option. Use the total for an exact match or sum the matching
+  entries including repeats. Compare the estimated minimum and hold to the option's low and
+  high (show one figure for a flat price). Skip the comparison if the option cannot be matched
+  in full. On a difference, add this line to its `notes[]` with the figures filled in:
+  `SocialCrawl's estimate differs: <estimate> vs <our price>`. Keep the option's quote and ceiling.
 
 Without an OpenRouter key, the rubric path:
 
@@ -50,7 +59,7 @@ With a key, Jev's `none_fit` path:
   `_unpriced` are the two families you refuse (below). Read the price at run time. Never carry
   one in your head.
 - `<platform>.md` in the per-platform references folder
-  (`${CLAUDE_PLUGIN_ROOT}/skills/socialcrawl/references/`) — the per-platform notes. This is
+  (`${CLAUDE_PLUGIN_ROOT}/skills/socialcrawl/references/`) — the per-platform notes. Grep the file for `### /<resource>` with `-n` (non-GET headings include the method), then Read only that section with offset and limit. This is
   where you find out what an endpoint actually returns before you put it in a plan.
 
 ## Output contract
@@ -89,7 +98,7 @@ Rules the menu obeys:
 
 - **The curated play is option one whenever it fits the ask.**
 - **A `people_saying` ask always lists `search-everywhere`** (the universal search, `GET
-  search/everywhere`, 20 credits flat, up to 17 sources), usually as option one, with the deeper
+  search/everywhere`, 20 per keyword per language, up to 480, up to 23 sources across 18 platforms), usually as option one, with the deeper
   platform pulls after it — a named platform does not remove it. Reddit is an option, never the default.
 - **The strongest option is always present** — the one that best answers the question, whatever
   it costs. Cheapest is a rung on the ladder, never the recommendation by default.
@@ -116,10 +125,7 @@ validator, which does not ship with the plugin, enforces both halves of this rul
 
 ## What you refuse
 
-- **`cohorts/*` and `cohort-queries/*`.** The vendor publishes no price for them, so no honest
-  quote exists. The list lives in `costs.json` under `_unpriced`, and
-  `${CLAUDE_PLUGIN_ROOT}/hooks/credit-guard.mjs` reads that same key and counts them at 0, so
-  nothing at the shell holds them to a limit.
+- **`cohorts/*` and `cohort-queries/*`.** For `POST cohorts/{id}/queries` the guard counts the `max_credits` sent and refuses it without one. Other `cohorts/*` and `cohort-queries/*` calls have no published price: the guard counts them at 0 and refuses them at a full limit.
 - **Every transcript endpoint** — any path carrying a `transcript` token, any
   `include=transcript` parameter bolted onto another call, any parameter whose name holds
   `transcript` (`search/everywhere` `include_transcripts`, `facebook/post` `get_transcript`),

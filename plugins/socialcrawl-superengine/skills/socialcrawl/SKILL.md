@@ -8,8 +8,8 @@ description: >
   the SocialCrawl API, (5) understand SocialCrawl endpoints, pricing, or
   capabilities, (6) check their SocialCrawl credit balance, or mentions
   "SocialCrawl", "social crawl", or "social media API". The SocialCrawl API
-  — a unified social media + research data API spanning 645 endpoints
-  across 68 platform namespaces. For outcome-level research — what
+  — a unified social media + research data API spanning 837 endpoints
+  across 95 platform namespaces. For outcome-level research — what
   customers say, what a competitor is running, whether AI recommends you,
   who an audience is — use `research-plays`; this skill is the single-call
   layer underneath it. Covers TikTok, Instagram, YouTube, Facebook,
@@ -17,12 +17,15 @@ description: >
   (including GitHub, Hacker News, Google Trends, Spotify, Perplexity, and
   Tavily); plus the Prism cross-platform layer (URL resolution, metered
   batch post stats, unified creator cards, handle audits) and a universal
-  search fanning out to up to 17 sources.
+  search fanning out to up to 23 sources across 18 platforms.
 ---
 
 # SocialCrawl API
 
-Unified social + research data API. One API key, one response format, **645 endpoints across 68 platform namespaces**, plus a universal search that fans out to up to 17 sources in parallel. Author and Post responses are normalized through platform field maps and augmented with deterministic computed fields (`engagement_rate`, `language`, `content_category`, `estimated_reach`) under `data.computed`. List archetypes (PostList, CommentList, SearchResult, Audience, Analytics) pass through as `{ items, next_cursor?, total? }` without computed fields. Add `?format=raw` to bypass the transform pipeline entirely.
+Unified social + research data API. One API key, one response format, **837 endpoints across 95 platform namespaces**, plus a universal search that fans out to up to 23 sources across 18 platforms in parallel. Author and Post responses are normalized through platform field maps and augmented with deterministic computed fields (`engagement_rate`, `language`, `content_category`, `estimated_reach`) under `data.computed`. List archetypes (PostList, CommentList, SearchResult, Audience, Analytics) pass through as `{ items, next_cursor?, total? }` without computed fields. Add `?format=raw` to bypass the transform pipeline entirely.
+
+**If this file seems to end before `## References`, it was cut after context compaction: re-invoke
+`socialcrawl` before quoting or spending anything.**
 
 > ## ⚠️ Transcription policy — priced, gated, and run only on an explicit yes
 > **Every `*/transcript` endpoint is a real, working option that costs money — it is paid
@@ -30,8 +33,8 @@ Unified social + research data API. One API key, one response format, **645 endp
 > `post/transcript`, YouTube `video/transcript`, Facebook `post/transcript` +
 > `adlibrary/ad/transcript`, Twitter `tweet/transcript`, Reddit `post/transcript`, Rumble
 > `video/transcript`, LinkedIn `post/transcript`. They bill **per item, not per request**:
-> **3 credits per video** on YouTube, **10 credits per item** everywhere else — so 100 items
-> is 300–1,000 credits, never one call's worth.
+> On YouTube, `youtube/video/transcript` costs 3 credits per video. Other gated transcripts start at 10 credits per item and reach 59 credits on Instagram or 64 credits on Facebook with `include=segments`.
+> For 100 Facebook post transcripts, budget up to 6,400 credits. Instagram reaches 59 with segments and description together.
 > **Always offer the cheaper route first**: on YouTube, `youtube/video/subtitles` (1cr) returns
 > the same words off the caption track; elsewhere, pull the media URL from that platform's
 > post/media endpoint (usually 1–5cr) and transcribe it yourself on the **captions → Groq →
@@ -80,34 +83,6 @@ env form; with `file=ok`, swap in the file form. **Never build the key into a sh
 (`K=…`, `${SOCIALCRAWL_API_KEY:-$(cat …)}`): the guard can't read a variable, so every call is then
 denied as not plain.
 
-<!-- canon-only:begin -->
-## Failure report (offer after any failure you can't fix in two tries)
-
-Tell the client what went wrong in plain words, and whether anything was charged or changed. Then offer:
-"Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
-
-1. With the Write tool, put the details in `socialcrawl-superengine/reports/report-body.md`: what the client asked for, the step
-   that failed, the command shape, and the error output. Never a key, and never the client's own content
-   (their notes, contacts, messages, file text).
-2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
-   apostrophe from them, and use no script names, web addresses or file paths (those go in the body
-   file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
-
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.4.4 --skill socialcrawl --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
-
-3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
-4. Send, using the path after `DRAFT:`:
-
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
-
-`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it couldn't be sent; tell the client where the file is
-so they can email it to Joe. Skip instead:
-
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
-
-No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in
-`socialcrawl-superengine/reports/report-body.md`, to email to Joe.
-<!-- canon-only:end -->
 ## First Use
 
 **Ask once per session — one answer for both skills.** Unless the ask names SocialCrawl, ask
@@ -120,12 +95,12 @@ that prompt names (the one rule for such runs:
 [credit-guard.md](../_shared/references/credit-guard.md)). Yes, or named → the steps below.
 
 <!-- canon-only:begin -->
-A prompt that starts `[SocialCrawl launcher] My pick from the Endpoints tab` is the person's priced pick of that one call: make it, with no test call first and no ask-once question. (A Combos-tab launcher prompt names a `research-plays` option; that skill runs it.)
+A prompt that starts `[SocialCrawl launcher] My pick from the Lookups tab` is the person's priced pick of that one call: make it, with no test call first and no ask-once question. (A launcher prompt from Combos on the Lookups tab names a `research-plays` option; that skill runs it.)
 
 <!-- canon-only:end -->
 On the first interaction with this skill in a session:
 
-1. Briefly introduce: "SocialCrawl provides a single API for 645 endpoints across 68 platform namespaces, plus a universal search across up to 17 sources. Let me verify your API key."
+1. Briefly introduce: "SocialCrawl provides a single API for 837 endpoints across 95 platform namespaces, plus a universal search covering up to 23 sources across 18 platforms. Let me verify your API key."
 2. Resolve the API key using the steps above. If the key is missing or a placeholder, stop here: say *"This needs a SocialCrawl key and I don't see one in this session"*, then open the `onboarding` skill.
 3. Tell the user you'll make a test call that costs 1 credit, then run it as one plain `curl`
    (shown with the `file=ok` header; for `env=ok` use the env header from the table above):
@@ -153,7 +128,7 @@ Five endpoints that change the cost math for everything:
 | Endpoint | Credits | Why it matters |
 |----------|---------|----------------|
 | `GET /v1/prism/lookup?url=…` | **1–5** | Universal URL dispatcher — any social/commerce URL → the right detail endpoint's unified response. ⚠️ **Not free: it bills the resolved endpoint's own price** — 1 credit for most social lookups, 5 for the advanced ones (Amazon, LinkedIn); `resolved.endpoint` in the response names what was charged. Still the cheapest way to resolve a pasted URL — just not a free one. |
-| `POST /v1/prism/post-stats` | **1–500** (1 _per URL_) | Current engagement for up to 100 post URLs in one call (failed URLs refunded). ⚠️ **Metered per successful URL, NOT per call** — 1cr most platforms, **2cr Instagram, 5cr LinkedIn**. 100 IG URLs = **200 credits**, not 1. **POST only** — URLs go in a JSON body. |
+| `POST /v1/prism/post-stats` | **1–500** (1 _per URL_) | Current engagement for up to 100 post URLs in one call (failed URLs refunded). ⚠️ **Metered per successful URL, NOT per call** — 1cr most platforms, **2cr Instagram, 5cr LinkedIn**. 100 IG URLs = **200 credits**, not 1. **POST only** — URLs go in a JSON body. The guard counts any batch at 500, so it needs a session limit with 500 left, and refuses a body holding an `@` (every `/@name` link, so TikTok) as not a plain `curl`: for those, or on a smaller limit, use `prism/lookup` per link. |
 | `GET /v1/prism/comments?url=…` | **2–200** (1 _per page_) | Every comment on a post, replies nested, paginated to completion. ⚠️ **Metered: 1cr per internal page scanned (min 2), driven by `max`, not `limit`.** A deep pull is not 1 credit. An Instagram URL is a flat 5cr instead. Still usually beats the platform-native comments call. |
 | `GET /v1/reddit/omni-search?query=…` | **5–9** (1 _per page + thread_) | One keyword → threads across all of Reddit with top comments inline. Still the cheapest voice-of-customer entry point, but ⚠️ **metered: 1cr per search page + 1cr per expanded thread (min 5)**; failed threads refunded. |
 | `GET /v1/prism/handle-audit?handle=…` | **5–8** (+1 per platform past 4) | Should you pull this handle? Scores it across platforms and **projects the data volume + credit cost** before you spend. |
@@ -185,8 +160,7 @@ like `d=…;`, a variable in the path (`-o "$d/x"`), a loop, or a pipe into any 
 outside it and is denied. Piping or chaining keeps the call's full hold (no credits come back for
 it), so prefer `-o`.
 
-**18 endpoints are not GET** — they take a JSON body instead of query params, and they live
-only on `web`, `youtube` and `prism`. Each platform reference file marks them with a method
+**29 endpoints are not GET** across seven namespaces — `google`, `prism`, `search`, `trustpilot`, `web`, `yelp` and `youtube`. Each platform reference file marks them with a method
 prefix (**POST** / **DELETE** / **PATCH**) and shows the body shape. The ones worth knowing:
 
 ```
@@ -199,12 +173,12 @@ curl -s -X POST "https://www.socialcrawl.dev/v1/prism/post-stats" \
 | Endpoint | Credits | What it's for |
 |----------|---------|---------------|
 | `POST /v1/prism/post-stats` | 1 **per URL** (IG 2, LI 5), 1–500 a call | Up to 100 post URLs, current engagement, failures refunded |
-| `POST /v1/prism/profiles` | 1 **per item** (LI 5), 1–250 a call | Up to 50 handles → canonical Author each |
+| `POST /v1/prism/profiles` | 1 **per item** (LI 5), up to 126,375 a call with posts and comments (25 handles × 5,055) | Up to 50 handles → canonical Author each |
 | `POST /v1/prism/comment-lookup` | 2 **per item** (IG 5), 2–100 a call | Re-check up to 25 known comments |
 | `POST /v1/youtube/transcripts` | 3 **per video** | ⚠️ Gated — run it only on an explicit yes. No batch discount: 100 videos = **300cr**, the published ceiling for ONE call. Offer `youtube/video/subtitles` (1cr) first. |
 | `POST /v1/youtube/videos` · `/channels` | 5 **per 50-id chunk**, 5–100 a call | Batch video / channel detail, up to 1000 ids. Still the best saving available — 1000 ids = 20 chunks = 100cr vs 1000cr one-at-a-time — but it is not a flat 5cr. |
 | `POST /v1/web/crawl` | 1 **per page** crawled; holds `limit` up front (10 by default, up to **10,000**) | Start an async crawl job → poll `GET /v1/web/jobs/{job_id}` (0cr) |
-| `POST /v1/web/batch-scrape` | 1 **per URL** submitted, no ceiling | Start an async scrape job → poll `GET /v1/web/jobs/{job_id}` (0cr). ⚠️ The guard counts it at **0**, so the session limit does not stop it: name the price (URLs × 1) first. |
+| `POST /v1/web/batch-scrape` | 1 **per URL** submitted, no ceiling | Start an async scrape job → poll `GET /v1/web/jobs/{job_id}` (0cr). ⚠️ The guard counts it at 1 per URL and refuses a body without a readable `urls` array: name the price (URLs × 1) first. |
 | `POST /v1/web/agent` | **25** | Agentic browse-and-extract. Name the price first, every time. |
 
 > ### ⚠️ "Batch" does not mean "flat rate" — check which kind you have
@@ -217,12 +191,12 @@ curl -s -X POST "https://www.socialcrawl.dev/v1/prism/post-stats" \
 > | Endpoint | The unit you are billed for | Worked example |
 > |----------|-----------------------------|----------------|
 > | `POST /prism/post-stats` | one successful **URL** — 1cr, but **2cr Instagram**, **5cr LinkedIn** | 100 IG URLs = **200cr**, 100 LinkedIn URLs = **500cr** |
-> | `POST /prism/profiles` | one **item** — 1cr, LinkedIn 5cr | 50 LinkedIn handles = **250cr** |
+> | `POST /prism/profiles` | one **item** — 1cr, LinkedIn 5cr | 50 LinkedIn handles = **250cr** without add-ons (with posts and comments: up to 25 handles × 5,055 = 126,375cr) |
 > | `POST /prism/comment-lookup` | one **item** — 2cr TikTok, 5cr Instagram, more with `deep_scan` | the whole batch holds at most **100cr** |
 > | `POST /youtube/transcripts` | one successful **row** — 3cr | 100 videos = **300cr** (⚠️ gated — explicit yes only, and 300 is this call's published ceiling) |
 > | `POST /youtube/videos` · `/channels` | one **50-id chunk** — 5cr | 1000 ids = **100cr** (vs 1000cr singly) |
 > | `GET /facebook/profile/reels/full` | one **page of 10 reels** — 5cr | `limit=50` = **25cr** |
-> | `GET /threads/search` | one **window** (~15–20 posts) — 1cr | `limit=100` **up to 34cr** |
+> | `GET /threads/search` | one **window** (~15–20 posts) — 1cr | `max_pages=3` → up to 3 × 218 = 654cr (50 pages without `max_pages`) |
 >
 > The chunked ones (`youtube/videos`, `youtube/channels`) are still by far the cheapest way to
 > pull many ids — a 10× saving — just not a flat one. The per-row ones offer no discount at
@@ -253,8 +227,9 @@ curl -s -X POST "https://www.socialcrawl.dev/v1/prism/post-stats" \
   command with a SocialCrawl URL (a loop, a pipe into a program, a variable, a heredoc, a note,
   `grep`, `echo`) is denied, attended and unattended. A `dry_run=1` is counted at its
   full price.
-- **Big guns (up to 243 credits a call, `prism/comment-leads`; a full `ai-visibility` audit up to 1,605)** — one-shot
-  deliverables only: **never batched, never auto-repeated**.
+- **Big guns (the one-shot Prism reports: up to 243 credits a call, `prism/comment-leads`; a full `ai-visibility`
+  audit up to 1,605)** — one-shot deliverables only: **never batched, never auto-repeated**. Bulk and
+  `web/research` calls can cost more than that: name the row's top price.
 <!-- canon-only:begin -->
   The `research-plays` skill carries the per-play runbooks.
 <!-- canon-only:end -->
@@ -268,81 +243,104 @@ call (`GET /v1/credits/balance` is free).
 <!-- gen:platform-table:begin -->
 | Platform | Endpoints | Reference |
 |----------|-----------|-----------|
+| airbnb | 4 | [references/airbnb.md](references/airbnb.md) |
 | aliexpress | 9 | [references/aliexpress.md](references/aliexpress.md) |
-| amazon | 8 | [references/amazon.md](references/amazon.md) |
+| amazon | 9 | [references/amazon.md](references/amazon.md) |
+| apartments | 2 | [references/apartments.md](references/apartments.md) |
 | app_store | 9 | [references/app_store.md](references/app_store.md) |
+| apple_maps | 2 | [references/apple_maps.md](references/apple_maps.md) |
 | apple_music | 5 | [references/apple_music.md](references/apple_music.md) |
-| bluesky | 4 | [references/bluesky.md](references/bluesky.md) |
+| baidu | 1 | [references/baidu.md](references/baidu.md) |
+| bestbuy | 1 | [references/bestbuy.md](references/bestbuy.md) |
+| bing | 7 | [references/bing.md](references/bing.md) |
+| bluesky | 6 | [references/bluesky.md](references/bluesky.md) |
+| booking | 4 | [references/booking.md](references/booking.md) |
 | content_analysis | 10 | [references/content_analysis.md](references/content_analysis.md) |
 | douyin | 8 | [references/douyin.md](references/douyin.md) |
+| duckduckgo | 7 | [references/duckduckgo.md](references/duckduckgo.md) |
 | ebay | 2 | [references/ebay.md](references/ebay.md) |
-| economy | 5 | [references/economy.md](references/economy.md) |
+| economy | 9 | [references/economy.md](references/economy.md) |
 | etsy | 4 | [references/etsy.md](references/etsy.md) |
-| facebook | 29 | [references/facebook.md](references/facebook.md) |
+| facebook | 35 | [references/facebook.md](references/facebook.md) |
 | finance | 8 | [references/finance.md](references/finance.md) |
 | g2 | 7 | [references/g2.md](references/g2.md) |
-| github | 12 | [references/github.md](references/github.md) |
-| google | 11 | [references/google.md](references/google.md) |
+| gab | 5 | [references/gab.md](references/gab.md) |
+| github | 14 | [references/github.md](references/github.md) |
+| goodreads | 10 | [references/goodreads.md](references/goodreads.md) |
+| google | 23 | [references/google.md](references/google.md) |
 | google_news | 1 | [references/google_news.md](references/google_news.md) |
-| google_play | 9 | [references/google_play.md](references/google_play.md) |
+| google_play | 11 | [references/google_play.md](references/google_play.md) |
 | google_shopping | 5 | [references/google_shopping.md](references/google_shopping.md) |
-| google_trends | 3 | [references/google_trends.md](references/google_trends.md) |
+| google_trends | 4 | [references/google_trends.md](references/google_trends.md) |
 | gumtree | 11 | [references/gumtree.md](references/gumtree.md) |
-| hackernews | 4 | [references/hackernews.md](references/hackernews.md) |
+| hackernews | 5 | [references/hackernews.md](references/hackernews.md) |
 | hm | 6 | [references/hm.md](references/hm.md) |
 | home_depot | 4 | [references/home_depot.md](references/home_depot.md) |
-| instagram | 38 | [references/instagram.md](references/instagram.md) |
-| jobs | 11 | [references/jobs.md](references/jobs.md) |
+| homes | 1 | [references/homes.md](references/homes.md) |
+| idealo | 2 | [references/idealo.md](references/idealo.md) |
+| ikea | 1 | [references/ikea.md](references/ikea.md) |
+| instagram | 46 | [references/instagram.md](references/instagram.md) |
+| jobs | 18 | [references/jobs.md](references/jobs.md) |
 | kick | 1 | [references/kick.md](references/kick.md) |
 | klarna | 18 | [references/klarna.md](references/klarna.md) |
 | kohls | 5 | [references/kohls.md](references/kohls.md) |
 | komi | 1 | [references/komi.md](references/komi.md) |
+| kroger | 1 | [references/kroger.md](references/kroger.md) |
 | kwai | 3 | [references/kwai.md](references/kwai.md) |
 | linkbio | 1 | [references/linkbio.md](references/linkbio.md) |
-| linkedin | 68 | [references/linkedin.md](references/linkedin.md) |
+| linkedin | 78 | [references/linkedin.md](references/linkedin.md) |
 | linkme | 1 | [references/linkme.md](references/linkme.md) |
 | linktree | 1 | [references/linktree.md](references/linktree.md) |
-| naver | 14 | [references/naver.md](references/naver.md) |
+| naver | 21 | [references/naver.md](references/naver.md) |
+| npm | 2 | [references/npm.md](references/npm.md) |
 | on_page | 1 | [references/on_page.md](references/on_page.md) |
 | perplexity | 1 | [references/perplexity.md](references/perplexity.md) |
 | pillar | 1 | [references/pillar.md](references/pillar.md) |
-| pinterest | 6 | [references/pinterest.md](references/pinterest.md) |
-| polymarket | 1 | [references/polymarket.md](references/polymarket.md) |
-| prism | 46 | [references/prism.md](references/prism.md) |
-| producthunt | 1 | [references/producthunt.md](references/producthunt.md) |
+| pinterest | 7 | [references/pinterest.md](references/pinterest.md) |
+| polymarket | 2 | [references/polymarket.md](references/polymarket.md) |
+| prism | 54 | [references/prism.md](references/prism.md) |
+| producthunt | 5 | [references/producthunt.md](references/producthunt.md) |
+| pypi | 1 | [references/pypi.md](references/pypi.md) |
 | quora | 7 | [references/quora.md](references/quora.md) |
-| reddit | 14 | [references/reddit.md](references/reddit.md) |
+| realtor | 2 | [references/realtor.md](references/realtor.md) |
+| reddit | 16 | [references/reddit.md](references/reddit.md) |
+| redfin | 2 | [references/redfin.md](references/redfin.md) |
 | rumble | 5 | [references/rumble.md](references/rumble.md) |
-| search | 5 | [references/search.md](references/search.md) |
+| search | 6 | [references/search.md](references/search.md) |
 | sephora | 11 | [references/sephora.md](references/sephora.md) |
 | snapchat | 2 | [references/snapchat.md](references/snapchat.md) |
-| spotify | 6 | [references/spotify.md](references/spotify.md) |
+| soundcloud | 1 | [references/soundcloud.md](references/soundcloud.md) |
+| spotify | 7 | [references/spotify.md](references/spotify.md) |
+| sprouts | 2 | [references/sprouts.md](references/sprouts.md) |
+| stackoverflow | 4 | [references/stackoverflow.md](references/stackoverflow.md) |
+| steam | 2 | [references/steam.md](references/steam.md) |
 | target | 5 | [references/target.md](references/target.md) |
 | tavily | 4 | [references/tavily.md](references/tavily.md) |
-| telegram | 3 | [references/telegram.md](references/telegram.md) |
+| telegram | 5 | [references/telegram.md](references/telegram.md) |
 | threads | 6 | [references/threads.md](references/threads.md) |
-| tiktok | 37 | [references/tiktok.md](references/tiktok.md) |
-| tiktokshop | 6 | [references/tiktokshop.md](references/tiktokshop.md) |
-| tripadvisor | 16 | [references/tripadvisor.md](references/tripadvisor.md) |
-| trustpilot | 2 | [references/trustpilot.md](references/trustpilot.md) |
+| tiktok | 39 | [references/tiktok.md](references/tiktok.md) |
+| tiktokshop | 11 | [references/tiktokshop.md](references/tiktokshop.md) |
+| tripadvisor | 15 | [references/tripadvisor.md](references/tripadvisor.md) |
+| trustpilot | 3 | [references/trustpilot.md](references/trustpilot.md) |
 | truthsocial | 3 | [references/truthsocial.md](references/truthsocial.md) |
 | twitch | 4 | [references/twitch.md](references/twitch.md) |
-| twitter | 15 | [references/twitter.md](references/twitter.md) |
+| twitter | 28 | [references/twitter.md](references/twitter.md) |
 | us_congress_trades | 19 | [references/us_congress_trades.md](references/us_congress_trades.md) |
-| utility | 12 | [references/utility.md](references/utility.md) |
+| utility | 13 | [references/utility.md](references/utility.md) |
 | walmart | 5 | [references/walmart.md](references/walmart.md) |
 | wayfair | 3 | [references/wayfair.md](references/wayfair.md) |
-| web | 22 | [references/web.md](references/web.md) |
+| web | 27 | [references/web.md](references/web.md) |
+| weibo | 8 | [references/weibo.md](references/weibo.md) |
+| wikipedia | 2 | [references/wikipedia.md](references/wikipedia.md) |
 | xiaohongshu | 6 | [references/xiaohongshu.md](references/xiaohongshu.md) |
+| yahoo | 1 | [references/yahoo.md](references/yahoo.md) |
+| yandex | 2 | [references/yandex.md](references/yandex.md) |
 | yelp | 5 | [references/yelp.md](references/yelp.md) |
-| youtube | 29 | [references/youtube.md](references/youtube.md) |
+| youtube | 32 | [references/youtube.md](references/youtube.md) |
+| zillow | 3 | [references/zillow.md](references/zillow.md) |
 <!-- gen:platform-table:end -->
 
-> **Always open the platform's reference file before constructing a call.** Each one lists
-> every endpoint for that platform with its exact parameters, credit cost, and a description
-> of what it returns and when to reach for it. That file — not this table, and not memory —
-> is the authority on which endpoint answers the question. Loading one platform's reference
-> is what keeps this skill cheap; the alternative is carrying all 645 endpoints in context.
+> Grep the platform's reference for `### /<resource>` with `-n` (non-GET headings include the method), then Read only that section with offset and limit (the legend at the top explains shared parameters). Never read a whole reference: the largest are 120–200 KB.
 
 ## Which endpoint should I use?
 
@@ -359,7 +357,7 @@ call.
 | Your goal | Use this | Credits |
 |-----------|----------|---------|
 | Just the profile object | `/v1/{platform}/profile` | 1 (LinkedIn and Xiaohongshu 5, Douyin 6) |
-| Profile + recent posts + analytics in one call | `/v1/{platform}/profile/full` | 5 |
+| Profile + recent posts + analytics in one call | `/v1/{platform}/profile/full` | 5–25 |
 
 `profile/full` exists for tiktok, instagram, youtube, twitter, facebook and linkedin. Use plain
 `profile` when you only need counts; use `/full` when the next step is always "and their posts".
@@ -371,12 +369,12 @@ unlock what it hides.
 
 | Your goal | Use this | Credits |
 |-----------|----------|---------|
-| Profile, posts, reels, a single post | `/v1/instagram/profile` · `/v1/instagram/profile/posts` · `/profile/reels` · `/v1/instagram/post` | 1 (posts up to 17 and reels up to 18 a page with include= and label= extras) |
+| Profile, posts, reels, a single post | `/v1/instagram/profile` · `/v1/instagram/profile/posts` · `/profile/reels` · `/v1/instagram/post` | 1 (profile up to 2, posts up to 41 and reels up to 18 a page with include= and label= extras) |
 | A post's **share count** | `/v1/instagram/post/stats` | 5–9 (include=saves holds 4 more) |
-| Followers / following / similar accounts | `/v1/instagram/followers` · `/following` · `/similar` | 5 (followers/following up to 10 with coverage=full, similar up to 85 with include=profile and limit=80) |
+| Followers / following / similar accounts | `/v1/instagram/followers` · `/following` · `/v1/instagram/similar` | 5 (followers/following up to 10 with coverage=full, similar up to 85 with include=profile and limit=80) |
 | Comments on a post | `/v1/instagram/post/comments` | 5–19 (5 a page, spam/toxic labels hold more) |
-| Posts by hashtag | `/v1/instagram/search/hashtag` | 5 |
-| Find accounts by keyword | `/v1/instagram/search/profiles` | 1–25 (include=about adds 2 per row filled) |
+| Posts by hashtag | `/v1/instagram/search/hashtag` | 1–61 |
+| Find accounts by keyword | `/v1/instagram/search/profiles` | 1–37 (include=about adds 2 per row filled) |
 
 The trap: `/v1/instagram/post` (1cr) returns everything about a post **except** shares. Reach for
 `/post/stats` (5–9cr) only when you specifically need the share count.
@@ -385,7 +383,7 @@ The trap: `/v1/instagram/post` (1cr) returns everything about a post **except** 
 
 | Your goal | Use this | Credits |
 |-----------|----------|---------|
-| One page of a user's reels / posts | `/v1/instagram/profile/reels` · `/v1/instagram/profile/posts` | 1 (reels up to 18 and posts up to 17 a page with include= and label= extras) |
+| One page of a user's reels / posts | `/v1/instagram/profile/reels` · `/v1/instagram/profile/posts` | 1 (reels up to 18 and posts up to 41 a page with include= and label= extras) |
 | …with views, likes, comments and per-item shares | `/v1/instagram/profile/reels/full` · `/profile/posts/full` | **5–25** (5 _per page_, up to 5 pages with `limit`) ⚠️ metered — measured 5cr at one page, 10cr at two. Not a flat 5cr for a back catalogue. |
 
 Paging a long back catalogue without needing per-item shares? The plain list is far cheaper.
@@ -417,17 +415,17 @@ first rung.
 
 | Your goal | Use this | Credits |
 |-----------|----------|---------|
-| Search a platform you already chose | `/v1/{platform}/search` (tiktok, youtube, reddit, github, google, hackernews…) | **1 a page** on 12 platforms (github, google…), a flat 5 on 11; ⚠️ more on the rest (most metered), up to 125 a call: Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–42, Reddit 1–34, Threads 1–34 |
+| Search a platform you already chose | `/v1/{platform}/search` (tiktok, youtube, reddit, github, google, hackernews…) | **1 a page** on 34 platforms (github, google…), a flat 5 on 12; ⚠️ more on the rest (most metered), up to 218 a page (walk default: 50 pages): Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–52, Reddit 1–73, Threads 1–218 |
 | One keyword across all of Reddit | `/v1/reddit/omni-search` | **5–9** ⚠️ metered: 1/search page + 1/expanded thread, min 5 |
 | News across the web | `/v1/search/news` | **2–62** ⚠️ metered: base fee + 1/leg returning articles |
 | Fused forum search (Reddit + Hacker News + Naver) | `/v1/search/forums` | 10 |
-| One query across 14 platforms (up to 17 sources) | `/v1/search/everywhere` | 20 |
+| One query covering up to 23 sources across 18 platforms | `/v1/search/everywhere` | 20 per keyword per language, up to 480 |
 
-If the platform is known, per-platform `search` is the answer — 1cr a page on some platforms and a
-flat 5 on others, and more on the rest (most metered), up to 125cr a call (Douyin): read its range in the platform's
-reference.
+If the platform is known, `/v1/{platform}/search` is the answer — 1cr a page on some platforms and a
+flat 5 on others, and more on the rest (most metered), up to 218cr a page (walk default: 50 pages) (Threads): read its range in the platform's
+reference (grep it for `### /<resource>` with `-n` and Read only that section, offset and limit).
 `search/forums` (10cr) is the middle rung for voice-of-customer questions
-that span discussion sites. Escalate to `/v1/search/everywhere` (20cr) only when you genuinely
+that span discussion sites. Escalate to `/v1/search/everywhere` (20 per keyword per language, up to 480) only when you genuinely
 want the cross-platform sweep and would otherwise be fusing a dozen results by hand.
 
 ### Which comment endpoint?
@@ -454,12 +452,12 @@ The whole menu, cheapest first:
 |-----------|----------|---------|
 | YouTube captions, cheapest | `/v1/youtube/video/subtitles` | 1 |
 | Anything else, cheapest | media URL (1–5cr) → local captions → Groq → Whisper chain | 0 for the transcription itself |
-| The vendor's own cleaned transcript | `/v1/{platform}/…/transcript` | 3 **per video** (YouTube) · 10 **per item** elsewhere |
+| The vendor's own cleaned transcript | `/v1/{platform}/…/transcript` | 3 **per video** (YouTube) · elsewhere 10 per item, up to 59 (Instagram) / 64 (Facebook) with `include=segments` |
 | Many YouTube videos in one call | `POST /v1/youtube/transcripts` | 3 **per successful video** — ceiling **300** for ONE call |
 
 `/v1/youtube/video/subtitles` (1cr) is **not** a transcript endpoint and the guard does not gate
 it — it returns raw caption files. Parse those when 1cr of captions answers the question, and
-quote the 3–10cr-per-item paid route alongside it when it does not.
+quote the 3–64cr-per-item paid route alongside it when it does not.
 
 ### Still unsure?
 
@@ -477,7 +475,7 @@ detail endpoint's unified response — prefer it over per-platform URL parsing.
 
 **User wants data:**
 1. Identify the platform and resource from their request
-2. Read the platform's reference file from the table above
+2. Find the endpoint in the platform's reference from the table above: grep the platform's reference for `### /<resource>` with `-n` (non-GET headings include the method), then Read only that section with offset and limit
 3. Resolve API key
 4. Run it as one plain `curl` in its own Bash call, saving to a literal `-o` file (see Making API Calls)
 5. Read the file in a separate call and return the JSON
@@ -490,26 +488,25 @@ detail endpoint's unified response — prefer it over per-platform URL parsing.
 
 **User wants code:**
 1. Identify platform, resource, and target language
-2. Read the platform's reference file
+2. Grep the platform's reference for `### /<resource>` with `-n` (non-GET headings include the method), then Read only that section with offset and limit
 3. Generate a working code snippet using `$SOCIALCRAWL_API_KEY` env var for the key
 4. Present the code without executing
 
 **User wants a search ("what's everyone saying about X", "search across Reddit + Twitter + YouTube + …"):**
 1. **Climb the ladder — start at the bottom rung that answers the question**, not at the top:
-   - One platform named or implied → `/v1/{platform}/search` (**1cr a page** on 12 platforms,
-     a fixed 5 on 11, more on the rest (most metered), up to 125cr a call (Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–42, Reddit 1–34, Threads 1–34): read the range in the
-     platform's reference). All of Reddit → `/v1/reddit/omni-search` (**5–9cr**, metered: 1cr per
+   - One platform named or implied → `/v1/{platform}/search` (**1cr a page** on 34 platforms,
+     a fixed 5 on 12, more on the rest (most metered), up to 218cr a page (walk default: 50 pages) (Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–52, Reddit 1–73, Threads 1–218): read the range in the
+     platform's reference: grep it for `### /<resource>` with `-n` and Read only that section (offset and limit)). All of Reddit → `/v1/reddit/omni-search` (**5–9cr**, metered: 1cr per
      search page + 1cr per expanded thread, min 5). News → `/v1/search/news` (**2–62cr**, metered:
      2 + 1cr per leg returning articles, up to 14 on the default engine).
    - Discussion sites collectively (Reddit + Hacker News + Naver) → `/v1/search/forums` (**10cr**).
-   - A genuine sweep across 14 platforms (up to 17 sources) → `/v1/search/everywhere` (**20cr**).
-2. Read [references/search.md](references/search.md) before the 10cr or 20cr rungs
+   - A genuine sweep covering up to 23 sources across 18 platforms → `/v1/search/everywhere` (**20 per keyword per language, up to 480**).
+2. Grep [references/search.md](references/search.md) for `### /<resource>` with `-n` (non-GET headings include the method), then Read only that section with offset and limit before the forums or universal-search rungs
 3. Name the price to the user before running anything above 1cr (their pick is the go; no per-call yes)
 4. For `everywhere`, construct `/v1/search/everywhere?query=…` (sync JSON or SSE — see search.md)
 
 > Do not reach for `search/everywhere` because the request *sounds* broad. "What are people
-> saying about X on Reddit" is one `reddit/search` page: **1 credit**, up to 34 credits with extras
-> such as `include_body`. The `search/everywhere` endpoint (20cr) is for when you want the
+> saying about X on Reddit" is one `reddit/search` page: **1 credit**, up to 73 credits per page with `limit`, `include_body` and `include=media` (50 pages without `max_pages`). The `search/everywhere` endpoint (20 per keyword per language, up to 480) is for when you want the
 > planned, fused, reranked cross-platform result and would otherwise fuse a dozen calls by hand.
 
 **User asks about capabilities:**
@@ -523,7 +520,7 @@ detail endpoint's unified response — prefer it over per-platform URL parsing.
 
 **Ambiguous platform:** If the user says "get profile for @nike" without specifying a platform, ask which platform they mean.
 
-**Multi-platform requests:** Load each platform's reference file and make sequential calls. For "search every platform at once", use `/v1/search/everywhere` instead — one billable call beats up to 17 separate ones.
+**Multi-platform requests:** For each platform, grep the platform's reference for `### /<resource>` with `-n` (non-GET headings include the method), then Read only that section with offset and limit, and make sequential calls. For "search every platform at once", use `/v1/search/everywhere` instead — one billable call can search up to 23 sources across 18 platforms.
 
 ## Credits — real costs and gates
 
@@ -538,18 +535,20 @@ detail endpoint's unified response — prefer it over per-platform URL parsing.
 > the fix in its message. It's a backstop — still follow the ritual.
 <!-- canon-only:end -->
 
-The tier ladder covers most endpoints, but it is NOT the whole story:
+Send `max_pages` to limit the pages walked, `max_items` to stop after the requested number of items, and `max_credits` to limit spend. Always send `max_pages` on a walk. The guard counts pages × the row’s top price. Without `max_pages` it counts 50 pages, or the lower of that and `max_credits` + one page’s top when a credit cap is sent (the vendor can start one more page).
+
+Catalogue labels with an explicit tier or override:
 
 | Tier | Cost | Coverage |
 |------|------|----------|
-| standard | 1 credit | 359 endpoints — profiles, posts, comments, basic search |
-| advanced | 5 credits | 240 endpoints — full-profile bundles, ad libraries, trending, audience |
-| premium | 10 credits | 46 endpoints — transcripts (⚠️ gated: 10cr **per item**, explicit yes only), age/gender, deep listings |
-| **flat override** | **0–50 credits** | 98 of those 645 priced individually, up to 50 credits for a flat call; a metered call goes far higher: `share-of-voice` **up to 200cr**, `ai-visibility` **1,605cr**, `web/crawl` **10,000cr** |
+| standard | 1 credit | 331 endpoints — profiles, posts, comments, basic search |
+| advanced | 5 credits | 180 endpoints — full-profile bundles, ad libraries, trending, audience |
+| premium | 10 credits | 23 endpoints — age/gender, deep listings |
+| **flat override** | **0–50 credits** | 53 of those 837 labelled override, up to 50 credits for a flat call; a metered call goes far higher: `share-of-voice` **up to 200cr**, `ai-visibility` **1,605cr**, `web/crawl` **10,000cr** |
 
 **The override band is the trap.** `prism/creator-vet` holds **50–75**; `prism/leads` **50 per
 call**; `prism/share-of-voice` 40 **per brand**, up to 200 (5 brands); several `prism/*` reports 25–35; every `content_analysis/*`
-report and `search/everywhere` 20. The per-endpoint credit column in each reference file is
+report bills 20, and `search/everywhere` bills 20 per keyword per language, up to 480. The per-endpoint credit column in each reference file is
 exact — trust it over the tier label. (Source: the pricing registry, not the public tier docs.)
 
 <!-- canon-only:begin -->
@@ -576,8 +575,8 @@ not the final charge.
   reads in a row.
 - **Other spending counts.** Other spending on the account, on the same endpoint while a call is
   open, counts against this session.
-- **Save** (the Save button in SocialCrawl → Settings, which saves the session limit and the
-  transcript setting). The guard refuses Claude running Save in any plain form; a deliberately disguised
+- **Save** (the Save buttons in SocialCrawl → Settings: the one in the session-limit box saves the
+  limit, the one in the Transcript endpoints box saves the transcript setting). The guard refuses Claude running Save in any plain form; a deliberately disguised
   command is not caught.
 <!-- canon-only:end -->
 
@@ -595,13 +594,17 @@ not the final charge.
   `export`. The runs are what bill: see Monitors below.
 
 **Monitors (`/v1/monitors`) bill by the run, not the call.** Every monitors call costs 0 credits
-and the guard lets it through without a prompt. Each scheduled run bills the recipe's own price
+and the guard counts it at 0 without a prompt, but once the session limit is reached it refuses
+creating a monitor and any `PATCH` or `PUT` on one (pause and resume included); `DELETE` still
+passes, so delete a monitor to stop it at a full limit. Each scheduled run bills the recipe's own price
 **plus 1 credit for orchestration**, at its cadence (hourly at most), until the monitor is paused
 or deleted; a paused monitor bills nothing, and a run whose recipe fails outright is refunded.
 **Before creating one, state the monthly cost** — (the recipe's price + 1) × its runs a month (a
-20-credit `search/everywhere` recipe run daily ≈ 630 credits a month; hourly ≈ 15,120) — and that
+single-keyword, single-language `search/everywhere` recipe (20 per keyword per language, up to 480) run daily ≈ 630 credits a month; hourly ≈ 15,120) — and that
 it keeps charging until it is paused or deleted. The create response returns
 `estimated_monthly_cost`: state that figure to the user as well. No guard sees a run.
+
+For a `schedule`, set it up yourself in your SocialCrawl account. Claude never sends one.
 
 ## Idempotent Retries
 
@@ -638,8 +641,8 @@ Successful responses may include an optional `data._warnings: string[]` with adv
 | MISSING_API_KEY | 401 | Never ask for the key value. Say "This needs a SocialCrawl key and I don't see one in this session", then open the `onboarding` skill (the key box), as in API Key step 3. |
 | INVALID_API_KEY | 401 | Never ask for the new key value. Say "Your SocialCrawl key isn't working (wrong or revoked)", then open the `onboarding` skill: it opens the key box for a new key from the dashboard, and handles a dead `SOCIALCRAWL_API_KEY`. |
 | INSUFFICIENT_CREDITS | 402 | "You're out of credits. Top up at socialcrawl.dev/dashboard/billing" |
-| INVALID_REQUEST | 400 | Missing required param OR malformed handle/URL (format validator). Check required params + formats in the platform reference. |
-| METHOD_NOT_ALLOWED | 405 | This endpoint takes a different method: check the platform reference file (18 endpoints are not GET). The response carries an `Allow` header. |
+| INVALID_REQUEST | 400 | Missing required param OR malformed handle/URL (format validator). Check required params + formats in the platform reference: grep it for `### /<resource>` with `-n` and Read only that section (offset and limit). |
+| METHOD_NOT_ALLOWED | 405 | This endpoint takes a different method: check the platform reference file (grep it for `### /<resource>` with `-n` and Read only that section (offset and limit); 29 endpoints are not GET). The response carries an `Allow` header. |
 | ENDPOINT_NOT_FOUND | 404 | "That endpoint doesn't exist. Check the platform table above." |
 | RESOURCE_NOT_FOUND | 404 | "That profile/post wasn't found on the platform." Credits were refunded if the upstream returned an empty body. |
 | IDEMPOTENCY_KEY_CONFLICT | 409 | "That Idempotency-Key is in use by a different account. Pick a new key." |
@@ -652,11 +655,45 @@ Successful responses may include an optional `data._warnings: string[]` with adv
 ## References
 
 - **[references/api-overview.md](references/api-overview.md)** — Read when user asks about authentication, response format, error details, credit system, or the `?format=raw` parameter
-- **[references/search.md](references/search.md)** — Read for universal cross-platform search (`/v1/search/everywhere`) — sync JSON vs SSE, up-to-17-source fan-out, ranked + clustered results, 20-credit flat cost
-- **[references/{platform}.md](references/)** — Read the specific platform file when user asks about or wants to call that platform's endpoints
+- **[references/search.md](references/search.md)** — Read for universal cross-platform search (`/v1/search/everywhere`) — sync JSON vs SSE, coverage of up to 23 sources across 18 platforms, ranked + clustered results, 20 per keyword per language, up to 480
+- **[references/{platform}.md](references/)** — Grep the specific platform file for `### /<resource>` with `-n` and Read only that section (offset and limit) when user asks about or wants to call that platform's endpoints
 
 <!-- canon-only:begin -->
 For guided multi-endpoint research (voice-of-customer mining, ad-library recon, AI-visibility
 audits, link-in-bio offer mapping, audience demographics, dev radar, and the priced
 big-gun one-shots), use the `research-plays` skill in this plugin.
+<!-- canon-only:end -->
+
+<!-- canon-only:begin -->
+## Failure report (offer after any failure you can't fix in two tries)
+
+Tell the client what went wrong in plain words, and whether anything was charged or changed. Then Read
+`bug-reports.json` in `$SC_REVXL_HOME`, else `~/.claude/revxl`: its `mode` is their Bug reports choice.
+
+- **`auto` or `off`** → make no offer. Do steps 1 and 2, follow the `NEXT:` line, tell the client the
+  result in one line, and stop.
+- **`ask`, or no file** → offer: "Want me to send Joe a short report so he can fix it? You'll see exactly
+  what's in it first." On a yes, do all four steps. Nobody there → steps 1 and 2 only.
+
+1. With the Write tool, put the details in `socialcrawl-superengine/reports/report-body.md`: what the client asked for, the step
+   that failed, the command shape, and the error output. Never a key, and never the client's own content
+   (their notes, contacts, messages, file text).
+2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
+   apostrophe from them, and use no script names, web addresses or file paths (those go in the body
+   file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
+
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.0 --skill socialcrawl --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
+
+3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
+4. Send, using the path after `DRAFT:`:
+
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`
+
+`SENT` means Joe has it. `SAVED LOCALLY: <path>` means it wasn't sent; tell the client where the file is
+so they can email it to Joe at joe@engineforimpact.com. Skip instead:
+
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`
+
+No `python`? Use `python3`. If neither runs, nothing was sent: tell the client the details are in
+`socialcrawl-superengine/reports/report-body.md`, to email to Joe at joe@engineforimpact.com.
 <!-- canon-only:end -->

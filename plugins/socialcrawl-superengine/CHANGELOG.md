@@ -1,5 +1,18 @@
 # Changelog — socialcrawl-superengine
 
+## 0.5.0 - 2026-12-21
+
+- **The full catalogue.** 837 endpoints across 95 platform namespaces, with prices regenerated from the vendor's own list.
+- **A band that shows when you need it.** The band above the message box has three buttons: **Limit** (opens Settings), **Open SocialCrawl** and **Details**, which opens a strip with the session limit, calls, balance, last call and what is still counted in full. In **Auto**, the default, it shows once a message names SocialCrawl or a SocialCrawl call runs; `/socialcrawl-band on` keeps it on in every session, `/socialcrawl-band off` hides it, and `/socialcrawl-band auto` switches back. Onboarding explains it.
+- **A new pane layout.** Four tabs: Lookups (priced one-click calls in eight groups: Social, Search, Prism, Web scraping, Mentions, Tools, Combos and More platforms), Suggested, Round-up and Settings. In Settings, the session limit has its own Save and the transcript setting keeps its own.
+- **Bug reports you control.** Settings → Bug reports: **Ask each time** (the default, as before), **Automatic** or **Off**, with a list of the reports sent. Onboarding explains it at install and asks once. On Automatic or Off, Claude no longer offers "send or skip": it tells you the result in one line. SocialCrawl, Groq, Google, Slack and Composio keys in the formats we recognize are removed from a report even when they are saved nowhere on your computer.
+- **The limit now stops the calls it can't price.** Once the session limit is reached, creating or resuming a monitor or listener, a cohort lookup and a browser-session step are refused. A batch scrape is counted at 1 per URL, a prism job from its items, and a bulk review job from its pages (each listed language on Yelp and Google Play adds its own); it needs `max_reviews_per_item` in the body. Refused with a fix: a `refresh_of`, a `;` in the URL (send a literal one as `%3B`), JSON in `curl -G` data, and any call that sets up a SocialCrawl schedule. Pausing or deleting a listener and cancelling a bulk review job still pass at a full limit.
+- **Results you already paid for stay readable.** Reading a finished creator, discover or universal-search run, or a bulk review job, is free, so the guard lets it through at a full limit. Continuing a run counts the `max_credits` it sends when that is over 50.
+- **The Monitor tool is covered.** A SocialCrawl call made through Claude Code's Monitor tool is now refused, like one through PowerShell.
+- **Setup checks your computer first.** Onboarding looks for Node.js (and Git for Windows on Windows) before the key step and offers to install what's missing. It shows how to set and save your own session limit, and a first lookup made before setup no longer hides the setup steps.
+- **Recency in research.** On search asks the front door asks whether recency matters (7-, 14- or 30-day half-life, or general research) and re-ranks the saved reply with a free script. Universal search now covers up to 23 sources across 18 platforms, and `lookback_days` is taught as a ranking signal, not a cutoff.
+- **Two ways to install.** From the RevXL marketplace, or from the plugin's own repository, which is now its homepage.
+
 ## 0.4.4 - 2026-12-12
 
 - **A slimmer band.** On Claude Code Desktop, the SocialCrawl band above the message box is now one thin row: a small ring for this session's spending, then credits left, the limit and Usage on one line. It is 26 pixels tall instead of a three-line card. Light and dark mode both work as before; the terminal is unchanged.
