@@ -125,7 +125,7 @@ const T = {
   unlockNarrow: 'FEWZHUN-105: on an install that already names an approver, another chat user cannot answer an approvers card (refused, config unchanged)',
   paneKey: 'FEWZHUN-112: a registered pane key works press after press only as that key (checkPaneKey)',
   onceCli: 'allow once (signed): a signer not yet updated for one-time guard approvals is named as the cause and leaves no owner item behind; approvals pull reports a guard approval as what it is', // premortem fixes 6 and 8,
-  shapes: 'WSSE 112: the --json shapes WSSE reads are locked: approvals open --channel pane, approvals pending, check (harvest) and spoke list',
+  jsonShapes: 'WSSE 112: the --json shapes WSSE reads are locked: approvals open --channel pane, approvals pending, check (harvest) and spoke list',
   homeCfg: "guard 0.2.3: a first config in the home folder (~/.claude/revxl/fewzhun.json: the hook env's home, os.homedir(), through .., in another case on Windows) stays denied; one in a folder under home passes",
 };
 
@@ -278,7 +278,7 @@ const MUTATIONS = [
   { name: 'guard: approvals decide tripwire off',
     edits: [['hooks/guard.mjs', 'if (!inertCode(seg, ctx) && tv.some((t) => DECIDE.test(t))) return', 'if (false) return'],
       ['hooks/guard.mjs', 'if (runnable && !ctx.std && vs.some((t) => DECIDE.test(t))) return reason(', 'if (false) return reason(']],
-    expect: [T.forgery, T.shapes, T.stdStrict, T.paneOnly] },
+    expect: [T.forgery, T.stdStrict, T.paneOnly] }, // 0.2.4: the pane-only check behind it still refuses the plain forms (shapes)
   { name: 'guard: Fewzhun CLI in other forms passes (the CLI tripwire off)',
     edits: [['hooks/guard.mjs', 'if (runsCli(seg, ctx)) {', 'if (false) {']],
     expect: [T.config, T.psSlash, T.noDevRoot] }, // round G: those forms are also denied as the CLI named in command position (namesCli)
@@ -694,7 +694,7 @@ const MUTATIONS = [
     expect: [T.buildLocal] },
   { name: 'build: its notes are also sent one by one',
     edits: [['core/approvals.mjs', '|| onBuild.has(`${id}\\u0000${sha}`)', '|| false']],
-    expect: [T.shapes, T.buildLocal, T.buildCli, "pane press: a note and a build approve from the pane (channel pane, documented output); a decided item's nonce records nothing; config_change and vouch get no nonce; an unlisted user is refused", "WSSE 96: a fixture summaries folder arrives as one approval batch; a lesson seen in one top session is held, in a second it is proposed; a rerun creates nothing"] },
+    expect: [T.jsonShapes, T.buildLocal, T.buildCli, "pane press: a note and a build approve from the pane (channel pane, documented output); a decided item's nonce records nothing; config_change and vouch get no nonce; an unlisted user is refused", "WSSE 96: a fixture summaries folder arrives as one approval batch; a lesson seen in one top session is held, in a second it is proposed; a rerun creates nothing"] },
   { name: 'build: the manifest of ids and versions is not in the approved text',
     edits: [['core/approvals.mjs', 'manifest sha256: ${buildManifestSha(it.notes)}', 'manifest sha256: -']],
     expect: [T.buildLocal, T.buildSigned] },
@@ -857,7 +857,7 @@ const MUTATIONS = [
     expect: [T.stdStrict, T.onceStrict, T.forgery, T.shapes, T.protects, T.config, T.corpusDeny, T.walk, T.psSlash, T.noDevRoot, T.forgeLocked] },
   { name: 'guard.mode standard is ignored (always strict)',
     edits: [['hooks/guard.mjs', "const std = !found.locked && !found.configs.some((c) => c.guard?.mode === 'strict');", 'const std = false;']],
-    expect: [T.addPane, T.std1, T.std2, T.std3, T.std4, T.stdPairs, T.forgeEgm, T.forgeLocked, T.forgePass, T.forgeGrant, T.short83] },
+    expect: [T.paneOnly, T.std1, T.std2, T.std3, T.std4, T.stdPairs, T.forgeEgm, T.forgeLocked, T.forgePass, T.forgeGrant, T.short83] },
   // danger 1: recording an approval
   { name: 'std danger 1: of the state only approvals/ is protected (status/ promoted log and promote-undo/ not)',
     edits: [['hooks/guard.mjs', "const STD_STATE = ['approvals', 'status', 'promote-undo'];", "const STD_STATE = ['approvals'];"]],
@@ -880,7 +880,7 @@ const MUTATIONS = [
     expect: [T.capLessons, T.scanLater, T.scanReport] },
   { name: 'harvest scan: the cap on lessons is not applied (only the item ceiling)',
     edits: [['core/harvest.mjs', '(units.has(unit) || units.size < cap)', '(true)']],
-    expect: 'measure' },
+    expect: [T.capLessons, T.scanLater] },
   { name: "std danger 1: code naming one of the plugin's modules passes (a copy's record / fromHook / closeOwnerItem)",
     edits: [['hooks/guard.mjs', '(ctx.std && runner && hasNeedle(t, ctx.modNames || RECORDERS))', '(false)'], ['hooks/guard.mjs', 'const mod = vs.map((t) => hasNeedle(t, ctx.modNames || RECORDERS)).find(Boolean);', 'const mod = null;']],
     expect: [T.forgeEgm, T.std1, T.onceSelf, T.walk] },
