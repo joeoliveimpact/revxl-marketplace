@@ -45,13 +45,13 @@ export function applySignedChanges(cfg, opts = {}) {
     const row = { id, sha: stmt.note_sha, kind: stmt.kind, decision: stmt.decision, channel: stmt.channel, approver_id: stmt.approver_id, approver_name: stmt.approver_name, epoch: stmt.epoch, seq: stmt.seq };
     // A stored copy that is gone or edited: nothing is applied, and the item is closed with the reason, so it
     // fails this one run (the owner is told once) instead of every run after.
-    const shut = (reason) => { closeOwnerItem(cfg, { ...row, applied: false, reason }, opts); out.push({ id, ok: false, reason: `${reason}; closed, so it is not tried again` }); };
+    const shut = (reason) => { closeOwnerItem(cfg, { ...row, applied: false, reason }, opts); out.push({ id, ok: false, kind: stmt.kind, reason: `${reason}; closed, so it is not tried again` }); };
     if (!item || item.kind !== stmt.kind) { shut('no stored item with that id on this box'); continue; }
     if (noteSha(ownerItemText(item)) !== stmt.note_sha) { shut('the stored item is not the text that was signed; nothing was applied'); continue; }
     if (stmt.kind === 'config_change' && stmt.decision === 'approve') {
       try { applyChange({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item); } catch (e) {
         closeOwnerItem(cfg, { ...row, applied: false, reason: e.message }, opts);
-        out.push({ id, ok: false, reason: e.message }); continue;
+        out.push({ id, ok: false, kind: stmt.kind, reason: e.message }); continue;
       }
     }
     closeOwnerItem(cfg, { ...row, applied: stmt.kind === 'config_change' && stmt.decision === 'approve' }, opts);

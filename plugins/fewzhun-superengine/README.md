@@ -40,7 +40,7 @@ installer's team sets up the signer for each client before handing the brain ove
     which the installer's team sets up per client.
   - **GitHub**: merging a pull request by a listed login approves the notes in it (read straight from
     the GitHub API).
-  - **Desktop pane**: Fewzhun already checks the pane's one-time keys; the buttons arrive with the
+  - **Desktop pane**: Fewzhun already checks the pane's key on every press; the buttons arrive with the
     workspace-superengine plugin.
 
   On a server a 15-minute timer closes the loop: it pulls the signed decisions, moves approved
@@ -200,7 +200,7 @@ shows. Until the pane ships, Desktop users approve in chat.
 
 ## Version
 
-0.2.3. See `CHANGELOG.md`.
+0.2.4. See `CHANGELOG.md`.
 
 ## License
 

@@ -465,6 +465,59 @@ test('cli local: a fresh spoke create --init --approvals install can approve an 
   } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
+// FEWZHUN-105 (0.2.4): a config written by 0.2.2 (spokes only: no approvals, no install_id) lets nobody approve.
+test('cli local: an install upgraded from 0.2.2 with no approver is flagged by check and at session start, and the owner\'s one answer names the first approver (no other setting opens that way)', async () => {
+  const dir = tmp('fz-cli-022-');
+  const e = { ...env, CLAUDECODE: '1' };
+  const run = (args) => new Promise((resolve) => {
+    const c = execFile(process.execPath, [CLI, ...args], { cwd: dir, env: e, encoding: 'utf8', timeout: 60000, windowsHide: true }, (err, out, stderr) => {
+      let json = null;
+      try { json = JSON.parse(out); } catch { /* text */ }
+      resolve({ code: err ? (typeof err.code === 'number' ? err.code : 99) : 0, out, err: stderr, json });
+    });
+    c.stdin.end('');
+  });
+  const file = path.join(dir, '.claude', 'revxl', 'fewzhun.json');
+  const start = () => { const out = execFileSync(process.execPath, [path.join(PLUGIN, 'hooks', 'brain-context.mjs')], { cwd: dir, encoding: 'utf8', env: e, input: JSON.stringify({ hook_event_name: 'SessionStart', cwd: dir }) }); return JSON.parse(out).hookSpecificOutput.additionalContext; };
+  const answer = (r) => execFileSync(process.execPath, [path.join(PLUGIN, 'hooks', 'approval-answer.mjs')], { cwd: dir, encoding: 'utf8', env: e,
+    input: JSON.stringify({ session_id: 's', cwd: dir, hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: r.json.ask, tool_response: { answers: { [r.json.ask.questions[0].question]: 'Approve' } } }) });
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ spokes: { tips: { folders: ['70-Tips'] } } }));
+    let r = await run(['check', '--json']);
+    assert.equal(r.code, 3, 'the engine is missing too; the worst code wins');
+    const line = r.json.lines.find((l) => /nobody may approve/.test(l));
+    assert.match(line, /^approvals: nobody may approve here yet: .*set up before 0\.2\.3.*config propose approvals\.approvers/);
+    assert.match(line, /then node "[^"\\]+\/cli\/fewzhun\.mjs" config propose approvals\.approvers/, 'premortem fix 13: the command is named the way a local install can run it (fewzhun is not on PATH there)');
+    // session start: Claude is told to ask the owner once, with the one command (this computer's user filled in)
+    const first = start();
+    assert.match(first, /nobody who may approve/);
+    assert.match(first, /Ask the owner once/);
+    const cmd = /node "[^"]+fewzhun\.mjs" config propose approvals\.approvers '(\[.*?\])'/.exec(first);
+    assert.deepEqual(JSON.parse(cmd[1]), [{ channel: 'chat', id: USER, name: 'THEIR NAME' }]);
+    // no other owner setting opens without an approver
+    r = await run(['config', 'propose', 'approvals.allow_any', 'true', '--json']);
+    assert.match(answer(r), /did not record an answer: chat user .* is not an approver/);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).approvals, undefined);
+    assert.match(start(), /Ask the owner once/, 'another setting\'s card is not the ask');
+    r = await run(['config', 'propose', 'approvals.approvers', JSON.stringify([{ channel: 'chat', id: USER, name: 'Sam' }]), '--json']);
+    assert.equal(r.code, 0, `${r.out}${r.err}`);
+    const later = start();
+    assert.ok(!/Ask the owner once/.test(later) && /nobody may approve notes here yet/.test(later), 'asked once; after that a short warning');
+    assert.match(later, new RegExp(`approvals send --channel chat --id ${r.json.change} `), 'the card that waits is asked again, never a second one (cold reader 12.22.26)');
+    assert.ok(!/config propose/.test(later));
+    r = await run(['approvals', 'send', '--channel', 'chat', '--id', r.json.change, '--json']);
+    r.json = r.json[0];
+    assert.match(answer(r), /Fewzhun recorded: approve cfg-[0-9a-f]+ .*\bSam\b/, 'recorded under the name the card gives');
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).approvals.approvers, [{ channel: 'chat', id: USER, name: 'Sam' }]);
+    assert.ok(!/may approve/.test(start()), 'fixed: session start says nothing more about it');
+    assert.ok(!(await run(['check', '--json'])).json.lines.some((l) => /nobody may approve/.test(l)));
+    // with an approver named, the list changes only by that approver's answer, as before
+    r = await run(['config', 'propose', 'approvals.allow_any', 'false', '--json']);
+    assert.match(answer(r), /Fewzhun recorded: approve cfg-/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
+});
+
 test('cli local: a config from before install_id gets one on the first run, and its approvals move with it (nothing lost); a second run changes nothing', () => {
   const w = tmp('fz-mig-ws-'); const d = tmp('fz-mig-data-');
   try {

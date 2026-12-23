@@ -4,6 +4,24 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.129] ... 2026-12-22
+
+### Added
+- **fewzhun-superengine v0.2.4** ... with signed approvals, the owner can now let one blocked call run once through the
+signer (each n8n signer has to be updated in place first), and a pane can register itself as an approver through one
+owner card (`approvals add-pane`, which only the pane's own program can run, never Claude). After an update from 0.2.2
+the owner is told once that the guard moved to its lighter mode.
+
+### Changed
+- **fewzhun-superengine v0.2.4** ... on a content spoke the standard note build distills a source instead of restating
+it and keeps real names: in a 20-pair blind test its notes won 16, up from 2. The first harvest reads the whole session history once and
+drafts the strongest lessons first, up to 50, each linked to the sessions it came from.
+
+### Fixed
+- **fewzhun-superengine v0.2.4** ... an install from before 0.2.3 with nobody named to approve is asked once who approves
+instead of refusing everything, an import card counts its sample right, search no longer finds "plants" for "plan" while
+"deliver" still finds "delivery", and old records of blocked calls are cleaned up.
+
 ## [0.1.128] ... 2026-12-21
 
 ### Changed

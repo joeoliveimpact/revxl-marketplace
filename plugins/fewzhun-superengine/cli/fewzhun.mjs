@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { buildCard, guardDir, guardSha, legacyUnnamed, openOwnerItem, ownerItems, pending, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { approvalPaths, buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -71,6 +71,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   approvals pending | send --channel chat|telegram|pane|github [--id a,b] [--take-out] [--details] | pull [--channel telegram|github] [--pr 12,13] | retire <rule id> --channel chat|telegram
             | open --channel pane  (the pane's listing: every open item with its card fields and one nonce)
             | decide <nonce> approve|reject --session <id>  (pane; the pane key on stdin) | legacy | verify
+            | add-pane --session <id> [--name <name>]  (registers the pane through one owner card; sha256 of the pane's key on stdin)
   promote [--apply] [--repo <clone>] [--staging <dir>]
   rules [--dry-run]             (a generated file changed by hand is rewritten to the rules in force, keeping a backup)
   loop                          (server timer: pull signed decisions, promote, rules, reindex; alerts on failure)
@@ -88,7 +89,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   graph view [spoke] [--out <file>] [--open]   (one offline page of the graph in <data>/viewer; --open opens it in the default browser)
   check [--details]             (--details: the owner settings and their sha too)
   harvest local [--ask-model]   (workspace-superengine's session summaries -> drafts on one approval; --ask-model: Haiku judges near-miss lessons)
-  guard allow-once <sha>        (a call the guard blocked: asks the owner to allow it once, within 10 minutes)
+  guard allow-once <sha>        (a call the guard blocked: asks the owner to allow it once, within 10 minutes; signed installs through the signer)
 server: sync | status | graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | harvest <args...> | graph-build [args...]
 exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup, 4 the search ran and found nothing`;
 
@@ -453,11 +454,21 @@ function ownerLines(cfg) {
   try { raw = JSON.parse(fs.readFileSync(cfg.file, 'utf8').replace(/^\uFEFF/, '')); } catch { /* loadConfig already read it */ }
   return [`owner settings sha256: ${ownerViewSha(raw)}`, `owner settings: ${ownerView(raw)}`];
 }
+// What a signed owner decision is called in the pull lines (0.2.4 premortem fix 8: a guard approval, a build and a
+// vouched import were all reported as "setting change ...: applied (null)").
+const CHANGE_NAME = { guard_override: 'one-time guard permission', build: 'build approval', vouch: 'vouched import' };
+const changeLine = (c) => {
+  const what = `${CHANGE_NAME[c.kind] || 'setting change'} ${c.id}`;
+  if (!c.ok) return `${what}: not applied: ${c.reason}`;
+  if (c.kind === 'guard_override') return `${what}: ${c.decision === 'approve' ? 'approved. Run the blocked call again now, unchanged: it runs once, within 10 minutes of the approval' : 'rejected; the call stays blocked'}`;
+  if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}`;
+  return `${what}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}`;
+};
 const pullLines = (lines, got, changes) => {
   const s = got.signed;
   lines.push(...s.added.map((x) => `signed: ${x.decision} ${x.kind === 'note' ? '' : `${x.kind} `}${x.note_id} (version ${x.note_sha.slice(0, 12)}) by ${x.approver_name || x.approver_id}`),
     ...got.problems.map((p) => `${p.what}: ${p.reason}`),
-    ...changes.map((c) => (c.ok ? `setting change ${c.id}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}` : `setting change ${c.id}: not applied: ${c.reason}`)));
+    ...changes.map(changeLine));
   if (s.duplicate) lines.push(`${s.duplicate} statement(s) already pulled`);
   return lines;
 };
@@ -468,7 +479,7 @@ async function cmdApprovals({ pos, flags }) {
     const p = pending(cfg, opts);
     const items = ownerItems(cfg, opts);
     const lines = p.map((d) => `${d.id} (${d.spoke}) ${d.title} | ${d.path} | version ${d.sha.slice(0, 12)}`);
-    lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : it.kind === 'guard_override' ? `allow once: ${it.tool} call ${it.command_sha.slice(0, 12)}` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
+    lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : it.kind === 'guard_override' ? `allow once: ${it.tool} call ${it.command_sha.slice(0, 12)}` : it.kind === 'pane_approver' ? `pane approvals for ${it.name}` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
     if (p.noId.length) lines.push(`without a valid id (cannot be approved until they have one): ${p.noId.join(', ')}`);
     if (p.noSpoke.length) lines.push(`staged with no spoke for their type folder: ${p.noSpoke.join(', ')}`);
     return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke }, text: lines.join('\n') || 'nothing waits for approval' };
@@ -485,8 +496,8 @@ async function cmdApprovals({ pos, flags }) {
     }
     const drafts = pending(cfg, opts).filter((d) => !ids.length || ids.includes(d.id));
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
-    // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer never gets one (it
-    // does not know the kind yet).
+    // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer gets one only
+    // from guard allow-once itself (0.2.4), never from a bulk send.
     const items = (signer || ['chat', 'pane'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
       && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')) : [];
     if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
@@ -535,6 +546,14 @@ async function cmdApprovals({ pos, flags }) {
     const lines = r.items.map((it) => `${it.nonce ? 'pane' : 'chat only'}: ${it.kind} ${it.id}${it.spoke ? ` (${it.spoke})` : ''} ${it.title}`);
     if (!r.pane_can_approve) lines.push('this computer\'s user is not a pane approver for this install, so a press is refused');
     return { code: EXIT.ok, data: r, text: lines.join('\n') || 'nothing waits for approval' };
+  }
+  if (sub === 'add-pane') {
+    // FEWZHUN-112: the pane registers itself through one owner card (adapters/pane.mjs addPane); sha256 of its key on stdin.
+    if (signingRequired(cfg) || chat.offHere(cfg)) throw refuse('the pane approves on a local install without signed approvals only (use Telegram through the signer, or a GitHub pull request)');
+    const r = pane.addPane(cfg, { session: flags.session === true ? '' : flags.session, keySha: readStdin().trim().toLowerCase(), name: flags.name === true ? '' : flags.name }, opts);
+    if (r.refused) throw refuse(r.refused);
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: !r.ok ? r.reason : r.registered ? `the pane session ${r.session} is registered: its Approve and Reject buttons count as ${r.user}`
+      : `${r.show}\nAsk with the question box (AskUserQuestion), exactly this input; the owner's answer registers the pane:\n${JSON.stringify(r.ask)}` };
   }
   if (sub === 'decide') {
     const [, nonce, decision] = pos;
@@ -770,6 +789,13 @@ async function cmdCheck({ flags }) {
   lines.push(...ownerLines(cfg));
   let code = EXIT.ok;
   const worse = (c) => { code = Math.max(code, c); };
+  // 0.2.4 (FEWZHUN-105): an install from before 0.2.3 with no approver: every approval is refused until one is named.
+  if (noApprover(cfg)) {
+    lines.push(`approvals: nobody may approve here yet: this install was set up before 0.2.3 and names no approver, so every approval is refused. The one step: ${cfg.mode === 'local'
+      ? `ask the owner who approves, then node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs').replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' (in the Bash tool: PowerShell strips its quotes) and the owner answers the question it prints`
+      : 'the installer\'s team sets approvals.approvers, or the signer (approvals.signing), in the install config (references/server-install.md)'}`);
+    worse(EXIT.blocked);
+  }
   if (cfg.mode === 'server' && !signingRequired(cfg)) worse(EXIT.blocked); // a server without its signer is not finished
   const engine = enginePath(cfg, opts);
   if (fs.existsSync(engine)) lines.push(`search engine: ${engine}`); else { lines.push(`search engine: missing (${engine}); run fewzhun engine install`); worse(EXIT.setup); }
@@ -1027,11 +1053,12 @@ async function cmdGraph({ pos }) {
 // guard allow-once <sha>: the owner may let one call the guard blocked run once. The guard wrote the blocked call to
 // approvals/guard/<sha>.json (Claude cannot write there); this opens a guard_override owner item from that record and
 // asks it in the question box (the pane: approvals send --channel pane --id <item>). Only the person's answer grants it.
-function cmdGuard({ pos }) {
+// 0.2.4 (FEWZHUN-108): with signed approvals the item goes to the signer as a card, and only its signed statement grants it.
+async function cmdGuard({ pos }) {
   const [sub, sha, ...more] = pos;
   if (sub !== 'allow-once' || !/^[0-9a-f]{12,64}$/.test(String(sha ?? '')) || more.length) throw refuse('guard allow-once <sha> (the sha the guard printed when it blocked the call)');
   const cfg = cfgOrSetup();
-  if (signingRequired(cfg) || chat.offHere(cfg)) throw refuse('allow once is asked in the chat question box or the pane, which are off on a server and with signed approvals; there the signer would have to sign it, which it does not do yet');
+  if (!signingRequired(cfg) && chat.offHere(cfg)) throw refuse('this server has no signer yet, so a blocked call has no one to allow it once; the installer\'s team sets approvals.signing in the install config (references/server-install.md)');
   const dir = guardDir(cfg, opts);
   let names = [];
   try { names = fs.readdirSync(dir).filter((f) => f.startsWith(sha) && /^[0-9a-f]{64}\.json$/.test(f)); } catch { /* none blocked yet */ }
@@ -1044,6 +1071,19 @@ function cmdGuard({ pos }) {
   // or turns the guard off).
   if (typeof rec.danger !== 'string' || !rec.danger) throw refuse('that block cannot be allowed once (it records an approval or turns the guard off), or it was recorded by an older guard; nothing was opened');
   const item = openOwnerItem(cfg, { kind: 'guard_override', ...call, command_sha: guardSha(call), danger: rec.danger.slice(0, 120), reason: String(rec.reason ?? '').slice(0, 500) }, opts);
+  if (signingRequired(cfg)) {
+    const sent = await telegram.send([item], cfg, opts);
+    const bad = sent.problems.map((p) => `${p.what}: ${p.reason}`);
+    // 0.2.4 premortem fix 6: HTTP 400 is the signer refusing the card itself, which is what a signer set up before 0.2.4
+    // does with this kind. Nothing reached the owner, so the item is taken back (no orphan per try) and the cause is said.
+    if (sent.problems.some((p) => /HTTP 400/.test(p.reason))) {
+      fs.rmSync(path.join(approvalPaths(cfg, opts).owner, `${item.id}.json`), { force: true });
+      return { code: EXIT.blocked, data: { override: null, signer_outdated: true, problems: sent.problems },
+        text: `The owner could not be asked: the signer refused the card (${bad.join('; ')}). That means the signer for this install has not been updated for one-time guard approvals yet (they are new in 0.2.4). Nothing was sent and nothing is waiting. Running this again will not help. Tell the owner in plain words, and ask whoever set up Fewzhun here to update the signer (signer/README.md, "Updating a live signer"). Until then, do it the skills' way.` };
+    }
+    return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { override: item.id, sha: item.sha, sent, problems: sent.problems },
+      text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')}. Run fewzhun guard allow-once ${sha} again once the signer answers.` : `sent to the owner as an approval card (${item.id}). Once the owner approves it there, run fewzhun approvals pull, then the same call again, unchanged, within 10 minutes of the approval.`}` };
+  }
   // Too long for the question box (premortem F14): the pane shows the item's whole text and decides it.
   if (showText(call.command).length > 1500) {
     return { code: EXIT.ok, data: { override: item.id, sha: item.sha, pane_only: true },
@@ -1085,7 +1125,7 @@ async function cmdHarvestLocal({ pos, flags }) {
   try { cfg = cfgOrSetup(); } catch (e) { if (e.code === EXIT.setup) return { code: EXIT.ok, data: { ok: true, created: 0, reason: e.message }, text: `nothing harvested: ${e.message}` }; throw e; }
   if (cfg.mode !== 'local') throw refuse('harvest local is for a local install; a server runs: harvest run');
   const r = await harvestLocal(cfg, { terms: termsOf(cfg), askModel: !!flags['ask-model'], ...opts });
-  const lines = [r.reason || `harvest: ${r.created} draft(s)${r.build ? ` (the plain ones on one approval, ${r.build})` : ''}; ${r.held} lesson(s) held until a second session; ${r.blocked} blocked${r.left ? `; ${r.left} item(s) left for the next run` : ''}`,
+  const lines = [r.reason || `harvest: ${r.created} draft(s)${r.build ? ` (the plain ones on one approval, ${r.build})` : ''}; ${r.held} lesson(s) held until a second session; ${r.blocked} blocked${r.left ? `; ${r.left} item(s) left for the next run` : ''}${r.scan ? `; first run: ${r.scan.summaries} summaries read, ${r.scan.lessons - (r.scan.dropped || 0)} strong lesson(s) taken first${r.scan.dropped ? `; ${r.scan.dropped} more strong lesson(s) did not fit and were left out (an earlier harvest.cutoff brings them in on a later run)` : ''}` : ''}`,
     ...r.blocked_items.map((b) => `blocked: ${b.key}: ${b.reason}`), ...(r.asked || []).map((a) => `asked one by one: ${a.id} (${a.why})`)];
   return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
 }
@@ -1135,6 +1175,8 @@ async function main() {
     const parsed = raw ? { pos: [], flags: {} } : cmd === 'graph' ? { pos: rest, flags: {} } : parse(rest);
     if (cmd !== 'graph') json = !!parsed.flags.json; // graph parses its own flags; --json works for graph view too
     res = await run({ ...parsed, raw: rest });
+    // 0.2.4 (FEWZHUN-111): old blocked-call records go on any run, never one an allow-once still waits on.
+    try { pruneGuardRecords(loadConfig({ env }), opts); } catch { /* no config here, or not this user's folder */ }
   } catch (e) {
     if (!(e instanceof Exit)) throw e;
     res = { code: e.code, text: `fewzhun ${cmd}: ${e.message}`, data: { ok: false, error: e.message, exit: e.code }, stderr: true };

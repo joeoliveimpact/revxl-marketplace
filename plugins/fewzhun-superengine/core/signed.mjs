@@ -8,7 +8,9 @@
 // kind: "note" (a note version), "config_change" (an owner setting; note_id = the change id, note_sha =
 // the sha of the change text the person read), "vouch" (a list of imported notes; note_sha = the sha
 // of the list text) or "build" (one approval for an initial build or import; note_sha = the sha of its
-// text, which carries the manifest sha of every note id and version on it). note_sha is the sha the SIGNER computed from the full text the box sent. epoch:
+// text, which carries the manifest sha of every note id and version on it) or "guard_override" (0.2.4: the owner lets
+// one call the guard blocked run once; note_id = the override id, note_sha = the sha of its text, which carries the
+// call's own sha256). note_sha is the sha the SIGNER computed from the full text the box sent. epoch:
 // the signer store's id (a new one after a reset); seq: 1, 2, 3 ... per install within an epoch, so the
 // box can see a statement missing from its cache, and the later of two decisions wins.
 // Signature: base64 of the 64-byte Ed25519 signature. Public key: base64 of the raw 32-byte key.
@@ -16,7 +18,7 @@
 import crypto from 'node:crypto';
 
 export const STATEMENT_FIELDS = ['approver_id', 'approver_name', 'card_id', 'channel', 'decision', 'epoch', 'install', 'issued_at', 'kind', 'nonce', 'note_id', 'note_sha', 'seq', 'v'];
-export const KINDS = ['note', 'config_change', 'vouch', 'build'];
+export const KINDS = ['note', 'config_change', 'vouch', 'build', 'guard_override'];
 const SHA_RX = /^[0-9a-f]{64}$/;
 const str = (v) => typeof v === 'string' && v.trim() !== '';
 

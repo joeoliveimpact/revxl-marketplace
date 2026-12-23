@@ -35,7 +35,7 @@ description: >
 
 - **Nobody types a command.** Claude runs each command in the Bash tool.
 - `<fz>` = `node "${CLAUDE_PLUGIN_ROOT}/cli/fewzhun.mjs"` from the workspace folder. On a server: `fewzhun` (the installed command), which reads this user's reader token from `~/.config/revxl/fewzhun/token` and the address from `~/.config/revxl/fewzhun/url`; missing ones are the fewzhun-setup skill's job. Exit codes: 0 ok, 1 blocked (the `Brain: skipped` line says why), 2 input refused, 3 needs setup, 4 nothing found (a search with no hits; `--json` adds `no_hits: true`).
-- **Blocked by Fewzhun's guard:** never retry the call in another form. Locally, when the message names `fewzhun guard allow-once <sha>` and that exact call is needed, tell the owner in plain words why, run `<fz> guard allow-once <sha>`, and ask with AskUserQuestion exactly the input it prints. Only the owner's own answer allows it; Claude never answers it. On Approve, run the same call again, unchanged, within 10 minutes: it is allowed once, for that exact call. On a server or with signed approvals it is refused: do it the skills' way.
+- **Blocked by Fewzhun's guard:** never retry the call in another form. Locally, when the message names `fewzhun guard allow-once <sha>` and that exact call is needed, tell the owner in plain words why, run `<fz> guard allow-once <sha>`, and ask with AskUserQuestion exactly the input it prints. Only the owner's own answer allows it; Claude never answers it. On Approve, run the same call again, unchanged, within 10 minutes: it is allowed once, for that exact call. On a local install with signed approvals, run `<fz> guard allow-once <sha>`: it sends the owner an approval card instead of a question. Tell the owner in plain words what the card is for; once they approve it, run `<fz> approvals pull`, then the same call again, unchanged, within 10 minutes of the approval. If the command says the signer has not been updated for one-time guard approvals yet, do not retry: tell the owner, and ask whoever set up Fewzhun to update the signer. On a server this works only when Claude runs as root there and both the server's Fewzhun and the signer are updated; otherwise no allow-once is offered: do it the skills' way.
 - A bot calling over the web follows `${CLAUDE_PLUGIN_ROOT}/references/agent-wiring.md` instead.
 
 ## 1. Search (hybrid, on this machine, no tokens)
@@ -102,7 +102,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
 2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.3 --skill fewzhun-use --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.4 --skill fewzhun-use --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

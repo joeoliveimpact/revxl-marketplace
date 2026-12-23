@@ -47,6 +47,7 @@ description: >
 | `approvals: signed only (install ...; ... key(s): <fingerprint>)` | Approvals on this server are signed off the box. | none (the installer's team can compare the fingerprint) |
 | `approvals: not signed (normal for a local install)` | Approvals on this computer are answered in the chat, which is how a local install works. | none |
 | `approvals: not signed` on a server | The signer is not connected yet, so nothing on this server can be approved. | Tell the owner the installer's team still has to connect it; offer the failure report. |
+| `approvals: nobody may approve here yet: ...` | This brain was set up before version 0.2.3 and names nobody who may approve, so every approval is refused. | Local: ask the owner in plain words who should approve (usually them), run the `config propose approvals.approvers` command the line gives with their name in place of THEIR NAME, and ask the question it prints with AskUserQuestion; the owner's own Approve fixes it. Never write an approver yourself. Server: the installer's team sets it. |
 | `loop: FAILED ...` | The 15-minute job that applies approvals failed (the reason follows). | Explain the reason; a signer that can't be reached keeps the last good rule files. |
 | `search engine: missing` | Search isn't installed on this computer. | On a yes: `<fz> engine install` (about 520 MB on disk once, then offline). |
 | `index: not built yet for <spokes>` | Search has not read those spokes yet. Normal for a spoke with no notes. | On a yes: `<fz> engine reindex`, once. |
@@ -90,7 +91,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    the command shape and the error output. Never a key or the client's own content (notes, contacts, messages, file text).
 2. Draft it with a short summary. Put the summary, step and error line in single quotes, with no apostrophes or script names:
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.3 --skill fewzhun-check --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin fewzhun-superengine --plugin-version 0.2.4 --skill fewzhun-check --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file .fewzhun-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

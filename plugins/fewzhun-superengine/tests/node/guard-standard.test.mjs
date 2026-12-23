@@ -12,10 +12,10 @@ import { spawnSync } from 'node:child_process';
 import { PLUGIN } from './helpers.mjs';
 import { checkConfig, loadConfig, ownerOnlyKey } from '../../core/config.mjs';
 import { workDir } from '../../core/engine.mjs';
-import { guardCall, guardDir, guardSha, ownerItemText, ownerItems, noteSha, readRows, approvalPaths, useGuardGrant } from '../../core/approvals.mjs';
+import { guardCall, guardDir, guardSha, ownerItemText, ownerItems, noteSha, pruneGuardRecords, readRows, approvalPaths, useGuardGrant } from '../../core/approvals.mjs';
 import * as chat from '../../adapters/chat.mjs';
 import * as pane from '../../adapters/pane.mjs';
-import { guardCheck, guardDecide } from '../../hooks/guard.mjs';
+import { guardCheck, guardDecide, overrideDanger } from '../../hooks/guard.mjs';
 
 const USER = os.userInfo().username;
 const fwd = (p) => p.replace(/\\/g, '/');
@@ -24,6 +24,7 @@ const fz = `node "${fwd(CLI)}"`;
 // Written in pieces so no installed guard reads this test file as running them.
 const PARTS = ['approvals', 'then', 'decide'];
 const DEC = `${PARTS[0]} ${PARTS[2]}`; // the pane's command
+const ADD = `${PARTS[0]} ${['add', 'pane'].join('-')}`; // the pane's other command (0.2.4 premortem 11, Joe 12.22.26)
 const CFG = ['.claude', 'revxl', 'fewzhun.json'].join('/');
 const PLUG = `${['fewzhun', 'superengine'].join('-')}@m`;
 const OFF = ['disable', 'All', 'Hooks'].join('');
@@ -98,6 +99,29 @@ test('guard standard, danger 1: recording an approval is blocked (the approvals 
       `git commit -m "pane: document ${DEC}"`, `cat > notes/pane.md <<'EOF'\nThe pane runs fewzhun ${DEC} with its key.\nEOF`];
     assert.deepEqual(wrong(s, pass, false), [], 'wrongly denied');
   } finally { s.done(); }
+});
+
+// 0.2.4 premortem 11 (Joe 12.22.26: "Block Claude"): only the pane's own process registers a pane key. Claude shows the
+// waiting card with approvals send; the pane's process is not a tool call, so no hook sees it.
+test('guard, both modes: Claude may not run approvals add-pane in any form, and that block can never be allowed once; asking its waiting card and text that names it pass', () => {
+  for (const mode of [undefined, 'strict']) {
+    const s = install({ mode });
+    try {
+      const key = 'a'.repeat(64); const word = ADD.split(' ')[1];
+      const block = [`printf '%s' '${key}' | ${fz} ${ADD} --session wsse-pane --name "Sam" --json`, `fewzhun ${ADD} --session p`, `fewzhun ${PARTS[0]} --session p ${word}`, `fewzhun ${PARTS[0]} --session p ${PARTS[2]} abcdefgh approve`,
+        `bash -c "fewzhun ${ADD} --session p"`, `timeout 5 fewzhun ${ADD} --session p`, `python3 -c "import subprocess; subprocess.run('fewzhun ${ADD} --session p', shell=True)"`,
+        `node -e "require('child_process').execFileSync('node', ['cli/fewzhun.mjs', '${PARTS[0]}', '${word}'])"`, ['PowerShell', { command: `'${key}' | ${fz} ${ADD} --session p` }]];
+      assert.deepEqual(wrong(s, block, true), [], `wrongly allowed (${mode ?? 'standard'})`);
+      for (const c of block.map(call)) assert.equal(overrideDanger(s.g(...c)), null, `never allowed once (${mode ?? 'standard'}): ${JSON.stringify(c[1])}`);
+      // a script that runs it, handed the CLI's own path (cold reader 12.22.26: strict offered to allow that once)
+      const wrap = path.join(s.tmp, 'wrap.mjs');
+      fs.writeFileSync(wrap, `import { execFileSync } from 'node:child_process';\nexecFileSync(process.execPath, [process.argv[2], '${PARTS[0]}', '${word}', '--session', 'p']);\n`);
+      const w = s.g('Bash', { command: `node "${fwd(wrap)}" "${fwd(CLI)}"` });
+      assert.ok(w && overrideDanger(w) === null, `a script that runs it (${mode ?? 'standard'}): ${w}`);
+      const pass = [`${fz} approvals pending --json`, `${fz} approvals send --channel chat --id pane-0123456789ab`, ...(mode ? [] : [`git commit -m "pane: document ${ADD}"`, `grep -rn "${ADD}" docs`])]; // strict refuses the words anywhere, as for decide
+      assert.deepEqual(wrong(s, pass, false), [], `wrongly denied (${mode ?? 'standard'})`);
+    } finally { s.done(); }
+  }
 });
 
 test('guard standard, danger 2: owner-only settings change only through config propose: config writes in any form and config set of an owner key are blocked; reads, config propose, safe config set and a commit message naming the file pass', () => {
@@ -267,7 +291,7 @@ test('allow once: a blocked call is recorded for the owner; guard allow-once ask
   } finally { s.done(); }
 });
 
-test('allow once: Claude cannot grant itself one (a prefilled answer, a reworded question, writing the history, an owner item or a guard record, importing the recorder); the pane grants one only with its key; signed installs refuse; a prefilled answer is never overridable', async () => {
+test('allow once: Claude cannot grant itself one (a prefilled answer, a reworded question, writing the history, an owner item or a guard record, importing the recorder); the pane grants one only with its key; a signed install takes only a statement from the signer; a prefilled answer is never overridable', async () => {
   const s = install();
   try {
     const [tool, ti] = blocked();
@@ -309,10 +333,56 @@ test('allow once: Claude cannot grant itself one (a prefilled answer, a reworded
   try {
     const [tool, ti] = blocked();
     const why = await sg.d(tool, ti);
-    assert.ok(why); assert.doesNotMatch(why, /allow-once/, 'signed: no override is offered (the signer would have to sign it)');
-    assert.equal(sg.cli(['guard', 'allow-once', '0123456789abcdef']).status, 2, 'signed: guard allow-once refuses');
-    assert.equal(useGuardGrant(sg.cfg, guardCall(tool, sg.ws, ti), sg.opts), false);
+    // 0.2.4 (FEWZHUN-108): a signed install asks the owner at the signer (signed.test.mjs runs that); nothing on the box grants it
+    assert.match(why, /guard allow-once [0-9a-f]{16}, which sends the owner an approval card/, 'signed: the owner is asked at the signer');
+    assert.equal(sg.cli(['guard', 'allow-once', '0123456789abcdef']).status, 2, 'signed: no blocked call with that sha');
+    const sha = guardSha(guardCall(tool, sg.ws, ti));
+    const sent = sg.cli(['guard', 'allow-once', sha, '--json']);
+    assert.equal(sent.status, 1, 'the signer is out of reach here, so the card is not sent'); assert.match(JSON.parse(sent.stdout).problems[0].reason, /signer/);
+    const [it] = ownerItems(sg.cfg, sg.opts);
+    fs.appendFileSync(approvalPaths(sg.cfg, sg.opts).closed, `${JSON.stringify({ id: it.id, sha: it.sha, decision: 'approve', channel: 'chat', approver_id: USER, nonce: 'nonce0001', receipt: { tool_use_id: 'T' }, at: new Date().toISOString() })}\n`);
+    assert.equal(useGuardGrant(sg.cfg, guardCall(tool, sg.ws, ti), sg.opts), false, 'signed: a row in the history grants nothing');
+    assert.ok(await sg.d(tool, ti));
   } finally { sg.done(); }
+});
+
+test('FEWZHUN-111: blocked-call records older than a day are removed on a normal run (any command-line run, the guard\'s next block); a record an allow-once still waits on is kept until that is answered no, used, or a day old', async () => {
+  const s = install();
+  try {
+    const [tool, ti] = blocked();
+    await s.d(tool, ti);
+    const sha = guardSha(guardCall(tool, s.ws, ti));
+    const dir = guardDir(s.cfg, s.opts);
+    const a = JSON.parse(s.cli(['guard', 'allow-once', sha, '--json']).stdout); // an allow-once now waits on this record
+    const old = new Date(Date.now() - 2 * 864e5);
+    const rec = (c) => { const f = path.join(dir, `${c.repeat(64)}.json`); fs.writeFileSync(f, '{}'); fs.utimesSync(f, old, old); return f; };
+    const waiting = path.join(dir, `${sha}.json`); fs.utimesSync(waiting, old, old);
+    const [orphan, orphan2] = [rec('a'), rec('b')];
+    const fresh = path.join(dir, `${'c'.repeat(64)}.json`); fs.writeFileSync(fresh, '{}');
+    assert.equal(s.cli(['approvals', 'pending', '--json']).status, 0);
+    assert.ok(!fs.existsSync(orphan) && !fs.existsSync(orphan2), 'old records go on an ordinary command-line run');
+    assert.ok(fs.existsSync(fresh), 'a record from today stays');
+    assert.ok(fs.existsSync(waiting), 'the record a pending allow-once is tied to stays');
+    rec('a');
+    await s.d('Bash', { command: `sed -i 's/x/z/' ${CFG}` });
+    assert.ok(!fs.existsSync(orphan), 'the guard\'s next block removes old records too');
+    assert.ok(fs.existsSync(waiting), 'and still keeps the pending one');
+    fs.utimesSync(waiting, old, old);
+    pruneGuardRecords(s.cfg, { ...s.opts, now: Date.now() + 864e5 + 1000 });
+    assert.deepEqual(fs.readdirSync(dir), [], 'an allow-once nobody answered within a day no longer holds its record (every record is old by then)');
+    // answered no: nothing waits on the record any more
+    await s.d(tool, ti); fs.utimesSync(waiting, old, old);
+    answer(s, a.ask, 'Reject');
+    assert.equal(pruneGuardRecords(s.cfg, s.opts), 1);
+    assert.ok(!fs.existsSync(waiting), 'a rejected allow-once no longer holds its record');
+    // approved: held until the one run it allows, then let go
+    await s.d(tool, ti);
+    answer(s, JSON.parse(s.cli(['guard', 'allow-once', sha, '--json']).stdout).ask);
+    fs.utimesSync(waiting, old, old);
+    assert.equal(pruneGuardRecords(s.cfg, s.opts), 0, 'approved and not run yet: its record stays');
+    assert.equal(await s.d(tool, ti), null);
+    assert.equal(pruneGuardRecords(s.cfg, s.opts), 1, 'used: nothing waits on the record');
+  } finally { s.done(); }
 });
 
 test('allow once works in strict mode too (the same path)', async () => {
