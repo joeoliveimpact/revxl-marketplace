@@ -14,6 +14,8 @@ import { BUG_REPORT_MODES, BUG_REPORTS_HELP, BUG_REPORTS_NOT_SAVED, NO_REPORTS, 
 import { APPEARANCE_HELP, APPEARANCE_KEY, CUSTOM_BAD, HOW_IT_WORKS, LOCK_HELP, lockPreselected, LOCK_UNRECOGNISED, SAVE_BUSY, STYLES, chip, customOf, lockPick, lockToSend, parseRoutes, routesFound, storedLock, styleOf } from './lib'
 import type { Lock, Style } from './lib'
 import { fullOf, settleFor, usageFor, usageWords, USAGE_LINE, GROUP_HELP } from './lib'
+import { COMBO_HINT, MORE_ASK, MORE_HINT, NO_POST_STATS, PHONE_HINT, SENT, fieldsOf } from './lib'
+import type { Field } from './lib'
 import { API_HOST, BAND_MODE_KEY, BAND_MODES, DETAILS_LABEL, UNKNOWN, WAKE_RE, bandColumns, columnText, detailStrip, isBudget } from './lib'
 
 // socialcrawl-superengine mod (0.4.0, slices 5a–5d, 6a and 3g): the band above the prompt is this session's spending (from the
@@ -162,7 +164,7 @@ function openPane($: Api, tab?: Tab) {
 /** A tab press clears its note and redraws; Suggested alone starts its refresh. */
 function switchTab($: Api, tab: Tab) {
   ui.tab = tab
-  tabs.note[tab] = ''
+  tabs.note = NO_NOTE
   if (tab === 'Settings') askRoutes($)
   if (tab === 'Suggested') {
     suggest.opened = true
@@ -250,9 +252,10 @@ async function afterSave($: Api, revxl: string, field: SaveField, sent: Record<s
 
 // ---- The Endpoints and Combos tabs (5b, D42/D43). A press submits the user's priced pick, one in flight at a time.
 
-// ponytail: module variables, not host state (that needs a types contract); a hot reload empties the box and drops a
-// queued label.
-const tabs = { target: '', queued: null as string | null, note: {} as Record<string, string>, json: {} as Record<string, unknown> }
+// ponytail: module variables, not host state (that needs a types contract); a hot reload empties the boxes and drops a
+// queued label. `note` belongs to one launcher and is drawn beside it, so a scrolled list never hides it.
+const NO_NOTE = { key: '', text: '' }
+const tabs = { typed: {} as Record<string, string>, open: null as string | null, queued: null as string | null, note: NO_NOTE, json: {} as Record<string, unknown> }
 
 /** A plugin JSON file, parsed; kept after the first good read. */
 async function jsonOf($: Api, rel: string): Promise<unknown> {
@@ -265,63 +268,112 @@ async function jsonOf($: Api, rel: string): Promise<unknown> {
   return tabs.json[rel] ?? null
 }
 
-function noteOn($: Api, pane: string, text: string) {
-  tabs.note[pane] = text
+function noteOn($: Api, key: string, text: string) {
+  tabs.note = { key, text }
   invalidatePane($)
 }
 
+/** What a call's row opens to: its plain line, its boxes, and a last line. A `blocked` call can't run whatever is typed,
+ *  so its Run says why at once instead of opening. */
+type Drawer = { what: string; fields: Field[]; hint?: string; blocked?: boolean }
+
+const typedIn = (f: Field) => tabs.typed[f.id] ?? ''
+
 /** A launcher Button. Its press, and only its press, submits: `make()` at press time gives the prompt, a note, or
- *  null (no price: nothing sent). There is no `disabled`, so the one-at-a-time rule is checked here. */
-function launcher($: Api, Button: ElementConstructor<ButtonProps>, pane: string, key: string, name: string, label: string, make: () => string | { note: string } | null, e: PaneInput, price = '', style: Style = 'Lantern rows', capped = false) {
-  const card = style === 'Cards' && key !== 'sc-roundup-summarize'
-  const row = style === 'Lantern rows' && e.surface === 'desktop' && key !== 'sc-roundup-summarize'
-  const action = tabs.queued === key ? (row || card ? 'Queued' : `Queued · ${name}`) : row ? 'Run' : card && !capped ? 'Run  →' : label
-  const button = paneControl($, e, key, action, face => Button({ key, label: action, ...face,
-    onPress: async () => {
-    if (tabs.queued !== null) return noteOn($, pane, BUSY)
+ *  null (no price: nothing sent). There is no `disabled`, so the one-at-a-time rule is checked here. With a `drawer`,
+ *  the row's name opens it, and Run opens it first when the call has a box; the Run inside submits. */
+function launcher($: Api, Button: ElementConstructor<ButtonProps>, key: string, name: string, label: string, make: () => string | { note: string } | null, e: PaneInput, price = '', style: Style = 'Lantern rows', drawer?: Drawer) {
+  const { Box, Svg, Text } = $.ui.resolve(e)
+  // Only Round-up's Summarize has no drawer: a plain Button in every style.
+  const card = !!drawer && style === 'Cards'
+  const row = !!drawer && style === 'Lantern rows' && e.surface === 'desktop'
+  const open = !!drawer && tabs.open === key
+  const send = async () => {
+    if (tabs.queued !== null) return noteOn($, key, BUSY)
     const made = make()
-    if (made === null) return noteOn($, pane, NO_PRICE)
-    if (typeof made !== 'string') return noteOn($, pane, made.note)
+    if (made === null) return noteOn($, key, NO_PRICE)
+    if (typeof made !== 'string') return noteOn($, key, made.note)
     tabs.queued = key
-    noteOn($, pane, '')
+    noteOn($, key, '')
     try {
       const r = await $.prompt.submit({ text: made, asUser: true })
-      if (r.drop !== undefined) tabs.note[pane] = `Not sent: ${r.drop}`
+      tabs.note = { key, text: r.drop === undefined ? SENT : `Not sent: ${r.drop}` }
     } catch {
-      tabs.note[pane] = 'Not sent.'
+      tabs.note = { key, text: 'Not sent.' }
     } finally {
       tabs.queued = null
       invalidatePane($)
     }
-  } }))
-  const { Box, Svg, Text } = $.ui.resolve(e)
-  if (card) return Box({ key: `card-${key}`, flexDirection: 'column', borderStyle: 'round', borderColor: 'subtle', paddingX: 1, minWidth: 20, children: [
-    Text({ bold: true, wrap: 'wrap', children: [name] }), Text({ color: 'claude', children: [price] }), button,
-  ] })
-  if (!row) return button
+  }
+  const show = (opened: boolean) => {
+    tabs.open = opened ? key : null
+    noteOn($, key, '')
+  }
+  const action = tabs.queued === key ? (drawer ? 'Queued' : `Queued · ${name}`) : card ? 'Run  →' : drawer ? 'Run' : label
+  const button = paneControl($, e, key, action, face => Button({ key, label: action, ...face,
+    onPress: () => drawer?.fields.length && !drawer.blocked && tabs.open !== key ? show(true) : send() }))
+  const note = tabs.note.key === key && tabs.note.text ? [Text({ color: tabs.note.text === SENT ? 'success' : 'warning', wrap: 'wrap', children: [tabs.note.text] })] : []
   const available = listWidth(e)
   const beside = available - controlWidth('Queued', available) - 7
   const stacked = beside < 168
-  return Box({ key: `row-${key}`, flexDirection: stacked ? 'column' : 'row', gap: 1, alignItems: stacked ? 'flex-start' : 'center',
-    children: [steadySvg(Box, Svg, { key, ...rowCard(name, price, stacked ? available : beside) }), button] })
+  const mark = open ? '▾' : '▸'
+  const face = row ? rowCard(name, price, stacked ? available : beside, open) : null
+  // The name opens and closes the drawer. Desktop rows press the drawn card itself.
+  const head = !drawer ? null :
+    face ? pillOrPlain(true, `open-${key}`, drawn => Button({ key: `open-${key}`, label: drawn ? face.alt : `${mark} ${label}`, onPress: () => show(tabs.open !== key),
+      ...(drawn ? { plain: true, children: [steadySvg(Box, Svg, { key: `open-${key}-pill`, ...face })] } : {}) })) :
+    toggle($, e, `open-${key}`, `${mark} ${card ? name : label}`, () => show(tabs.open !== key))
+  // An open row that asks for something has its Run in the drawer, below what it asks for.
+  const inside = open && drawer.fields.length > 0
+  // Mobile has no field, so a needed box that is empty says once that Claude asks for it.
+  const hint = drawer?.hint ?? (e.surface === 'mobile' && drawer?.fields.some(f => !f.optional && !typedIn(f).trim()) ? PHONE_HINT : undefined)
+  const opened = !open ? [] : [Box({ key: `drawer-${key}`, flexDirection: 'row', gap: 1, paddingLeft: 1, children: [
+    ...(e.surface === 'desktop' ? [Box({ key: `edge-${key}`, width: 0.3, backgroundColor: 'claude', flexShrink: 0, children: [] })] : []),
+    Box({ key: `inside-${key}`, flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: [
+      ...(drawer.what ? [Text({ wrap: 'wrap', children: [drawer.what] })] : []),
+      ...drawer.fields.flatMap(f => entry($, e, f, send)),
+      ...(hint ? [Text({ dimColor: true, wrap: 'wrap', children: [hint] })] : []),
+      ...(inside ? [Box({ key: `run-${key}`, flexDirection: 'row', gap: 1, alignItems: 'center', children: [button, Text({ dimColor: true, children: [price] })] })] : []),
+      ...note,
+    ] }),
+  ] })]
+  const below = open ? opened : note
+  if (card) return Box({ key: `card-${key}`, flexDirection: 'column', borderStyle: 'round', borderColor: 'subtle', paddingX: 1, minWidth: 20, children: [
+    head, Text({ color: 'claude', children: [price] }), ...(inside ? [] : [button]), ...below,
+  ] })
+  const line = head ? Box({ key: `row-${key}`, flexDirection: row && stacked ? 'column' : 'row', gap: 1, alignItems: row && stacked ? 'flex-start' : 'center',
+    flexWrap: 'wrap', children: [head, ...(inside ? [] : [button])] }) : button
+  return below.length ? Box({ key: `with-${key}`, flexDirection: 'column', children: [line, ...below] }) : line
+}
+
+/** One box in a drawer. It names no submit label: Desktop would draw a second Run beside it, and Enter still runs the
+ *  call. Mobile has no field (an Input there draws an empty box: R §5), so it shows what was typed on
+ *  the computer. */
+function entry($: Api, e: PaneInput, f: Field, send: () => unknown) {
+  const { Text, Input } = $.ui.resolve(e)
+  const typed = typedIn(f)
+  if (e.surface === 'mobile') return [Text({ wrap: 'wrap', children: [`${f.ask}: ${typed ? shown(typed) : 'empty'}`] })]
+  const keep = (v: string) => { tabs.typed[f.id] = v }
+  return [Text({ bold: true, wrap: 'wrap', children: [f.ask] }), Input({ key: `in-${f.id}`, placeholder: f.eg && `e.g. ${f.eg}`, value: typed,
+    onInput: keep, onSubmit: v => { keep(v); void send() } })]
 }
 
 /** An Endpoints row's launcher: the same key, label and text wherever it is drawn (Endpoints, and Suggested in 5c). */
-function endpointLauncher($: Api, Button: ElementConstructor<ButtonProps>, pane: string, costs: unknown, x: Endpoint, e: PaneInput, style: Style, limit: number | null, spent: number | null) {
+function endpointLauncher($: Api, Button: ElementConstructor<ButtonProps>, costs: unknown, x: Endpoint, e: PaneInput, style: Style, limit: number | null, spent: number | null) {
   const cap = capOf(x.call, limit, spent)
   const price = cap === undefined ? rowPrice(costs, x.call) : cap?.price ?? null
   const label = cap === null ? 'limit reached' : cap?.label ?? price ?? 'no price'
-  return launcher($, Button, pane, slugOf(x.call), x.name, `${x.name} · ${label}`, () => {
+  const fields = fieldsOf(x)
+  return launcher($, Button, slugOf(x.call), x.name, `${x.name} · ${label}`, () => {
     if (cap === null) return { note: LIMIT_REACHED }
     if (price === null) return null
-    const req = requestOf(x, tabs.target, e.surface === 'mobile')
-    if ('note' in req) return req
-    if ('url' in req) {
-      if (cap) req.url += `&max_credits=${cap.n}`
-      return endpointText(x, price, req)
-    }
-    return moreText({ call: x.call, price, key: slugOf(x.call) }, tabs.target)
-  }, e, label, style, cap !== undefined)
+    const typed = fields.map(typedIn)
+    const req = requestOf(x, typed[0] ?? '', typed[1])
+    // A phone can't fill a box, so Claude asks for what is missing. A link Post stats can't take stays refused there too.
+    if ('note' in req) return e.surface === 'mobile' && req.note !== NO_POST_STATS ? moreText({ call: x.call, price, key: slugOf(x.call) }, typed.filter(t => t.trim()).join(', '), cap?.n) : req
+    if (cap) req.url += `&max_credits=${cap.n}`
+    return endpointText(x, price, req, !!cap)
+  }, e, label, style, { what: x.what, fields, blocked: price === null })
 }
 
 /** Priced and free calls use the existing launcher; request-dependent prices are text only. */
@@ -330,8 +382,9 @@ function moreRows($: Api, e: PaneInput, rows: MoreRow[], locked: boolean, style:
   const launch = (row: MoreRow) => {
     const name = `${row.transcript && locked ? '🔒 ' : ''}${row.name}`
     const price = row.price!
-    return launcher($, Button, 'Lookups', row.key, name, `${name} · ${price}`, () =>
-      row.transcript && locked ? { note: TRANSCRIPT_LOCKED } : moreText({ ...row, price }, tabs.target), e, price, style)
+    const field = { id: `more:${row.platform}`, ask: MORE_ASK, eg: '', optional: true }
+    return launcher($, Button, row.key, name, `${name} · ${price}`, () =>
+      row.transcript && locked ? { note: TRANSCRIPT_LOCKED } : moreText({ ...row, price }, typedIn(field)), e, price, style, { what: '', fields: [field], hint: MORE_HINT, blocked: row.transcript && locked })
   }
   const free = rows.filter(r => r.kind === 'free')
   const depends = rows.filter(r => r.kind === 'unpriced')
@@ -345,8 +398,11 @@ function moreRows($: Api, e: PaneInput, rows: MoreRow[], locked: boolean, style:
 }
 
 /** A Combos option's launcher, the same wherever it is drawn. */
-function comboLauncher($: Api, Button: ElementConstructor<ButtonProps>, pane: string, o: Combo, e: PaneInput, style: Style) {
-  return launcher($, Button, pane, o.key, o.label, `Run · ${o.price ?? 'no price'}`, () => (o.price === null ? null : comboText({ ...o, price: o.price })), e, o.price ?? 'no price', style)
+function comboLauncher($: Api, Button: ElementConstructor<ButtonProps>, o: Combo, e: PaneInput, style: Style) {
+  const price = o.price
+  const label = price ?? 'no price'
+  return launcher($, Button, o.key, o.name, `${o.name} · ${label}`, () => price === null ? null : comboText({ ...o, price }, o.fields.map(typedIn).join(' ')),
+    e, label, style, { what: o.what, fields: o.fields, hint: COMBO_HINT, blocked: price === null })
 }
 
 /** The rows the Combos tab draws (and the Suggested allowlist reads). */
@@ -405,21 +461,10 @@ function invalidatePane($: Api) {
   return $.ui.invalidate('ui.render')
 }
 
-/** The one target box: an Input writing tabs.target; mobile has no field (an Input there draws an empty box: R §5), so
- *  it says where to type. */
+/** The chosen group's one-line help, above its rows. */
 function groupHelp($: Api, e: PaneInput) {
   const section = SECTIONS.find(s => s.label === ui.section)!
   return $.ui.resolve(e).Text({ dimColor: true, wrap: 'wrap', children: [GROUP_HELP[section.key]] })
-}
-
-function targetBox($: Api, e: PaneInput) {
-  const { Text, Input } = $.ui.resolve(e)
-  return e.surface === 'mobile'
-    ? [Text({ dimColor: true, children: [tabs.target ? `Target: ${shown(tabs.target)}` : 'No target yet. Fill the Target box on your computer.'] }), groupHelp($, e)]
-    : [Input({ key: 'target', label: 'Target', placeholder: '@handle, keyword or URL',
-      onInput: v => { tabs.target = v }, onSubmit: v => { tabs.target = v } }),
-      groupHelp($, e),
-    ]
 }
 
 // ---- The Suggested tab (5c, D45/D46). Activating it starts the suggestions: a refresh at open, then after a main-loop turn or a call-record change, only when what it would send
@@ -644,7 +689,6 @@ export const register: Register = on => {
       let body: ReturnType<typeof Box> | undefined
       if (tab === 'Lookups') {
         const { Select } = $.ui.resolve(e)
-        const pane = 'Lookups'
         const section = ui.section
         const submenu = Box({ key: 'submenu', flexDirection: 'column', children: [0, 4].map((start, i) =>
           Box({ key: `submenu-${i + 1}`, flexDirection: 'row', gap: 1, children: SECTIONS.slice(start, start + 4).map(s =>
@@ -658,10 +702,7 @@ export const register: Register = on => {
             ...(rows.length ? [] : [Text({ color: 'warning', children: ["The research packages couldn't be read."] })]),
             ...rows.filter(r => r.options.length).map(r => Box({ key: r.row, flexDirection: 'column', ...card, children: [
               heading($, e, r.header),
-              ...(style === 'Cards' ? [Box({ key: `flow-${r.row}`, flexDirection: 'row', flexWrap: 'wrap', gap: 1, children: r.options.map(o => comboLauncher($, Button, pane, o, e, style)) })] : r.options.flatMap(o => [
-                ...(style === 'Lantern rows' && e.surface === 'desktop' ? [] : [Text({ dimColor: true, wrap: 'wrap', children: [o.label] })]),
-                comboLauncher($, Button, pane, o, e, style),
-              ])),
+              ...(style === 'Cards' ? [Box({ key: `flow-${r.row}`, flexDirection: 'row', flexWrap: 'wrap', gap: 1, children: r.options.map(o => comboLauncher($, Button, o, e, style)) })] : r.options.map(o => comboLauncher($, Button, o, e, style))),
             ] })),
           ]
         } else {
@@ -685,7 +726,7 @@ export const register: Register = on => {
           } else {
             const groups = section === 'Social' ? Object.keys(GROUP_PLATFORMS).slice(0, 6) : [section]
             cards = groups.map(g => {
-              const launchers = ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, pane, costs, x, e, style, capLimit, spent))
+              const launchers = ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, costs, x, e, style, capLimit, spent))
               const rows = moreOf(costs, GROUP_PLATFORMS[g] ?? [])
               return Box({ key: g, flexDirection: 'column', ...card, children: [
                 heading($, e, g),
@@ -700,12 +741,11 @@ export const register: Register = on => {
             })
           }
         }
-        body = Box({ flexDirection: 'column', gap: 1, children: [submenu, ...(section === 'Combos' ? [groupHelp($, e)] : targetBox($, e)), ...cards] })
+        body = Box({ flexDirection: 'column', gap: 1, children: [submenu, groupHelp($, e), ...cards] })
       }
       else if (tab === 'Suggested') {
         const { Box, Text, Button } = $.ui.resolve(e)
         const combos = rows.flatMap(r => r.options)
-        const pane = 'Suggested'
         const card = { borderStyle: 'round', borderColor: 'subtle', paddingX: 1 } as const
         const shown = suggest.items.flatMap(p => {
           const x = ENDPOINTS.find(y => slugOf(y.call) === p.id)
@@ -714,11 +754,10 @@ export const register: Register = on => {
         })
         const status = suggest.inFlight ? LOADING : suggest.note
         body = Box({ flexDirection: 'column', gap: 1, children: [
-          ...(shown.some(s => s.x && s.x.kind !== 'none') ? targetBox($, e) : []),
           ...shown.map(({ p, x, o }) => Box({ key: `s-${p.id}`, flexDirection: 'column', ...card, children: [
-            Text({ bold: true, children: [x ? `${x.group} · ${x.name}` : o!.label] }),
+            Text({ bold: true, children: [x ? `${x.group} · ${x.name}` : o!.name] }),
             Text({ dimColor: true, children: [p.why] }),
-            x ? endpointLauncher($, Button, pane, costs, x, e, style, capLimit, spent) : comboLauncher($, Button, pane, o!, e, style),
+            x ? endpointLauncher($, Button, costs, x, e, style, capLimit, spent) : comboLauncher($, Button, o!, e, style),
           ] })),
           ...(status ? [Text({ dimColor: true, children: [status] })] : []),
           Text({ dimColor: true, children: [tokensLine(suggest.tokens)] }),
@@ -728,7 +767,6 @@ export const register: Register = on => {
         const { Box, Text, Button, Link } = $.ui.resolve(e)
         const rows = calls
         const text = summaryOf(rows.paid, files.map(f => f.path), spent, limit, usage)
-        const pane = 'Round-up'
         const card = { borderStyle: 'round', borderColor: 'subtle', paddingX: 1 } as const
         body = Box({ flexDirection: 'column', gap: 1, children: [
           Box({ key: 'calls', flexDirection: 'column', ...card, children: [
@@ -752,7 +790,7 @@ export const register: Register = on => {
             heading($, e, 'Last routine'),
             ...(routine ? routineLines(routine) : [NO_ROUTINE]).map(l => Text({ children: [shown(l)] })),
           ] }),
-          launcher($, Button, pane, 'sc-roundup-summarize', 'Summarize', 'Summarize  →', () => text, e),
+          launcher($, Button, 'sc-roundup-summarize', 'Summarize', 'Summarize  →', () => text, e),
         ] })
       }
       else if (tab === 'Settings') {
@@ -918,7 +956,6 @@ export const register: Register = on => {
       return Box({ flexDirection: 'column', gap: 1, children: [...top,
         e.surface === 'desktop' ? Box({ flexDirection: 'column', children: [tabRow,
           Box({ key: 'tab-rule', height: 1 / 20, backgroundColor: 'subtle', flexShrink: 0, children: [] })] }) : tabRow,
-        ...(tabs.note[tab] ? [Text({ color: 'warning', children: [tabs.note[tab]] })] : []),
         body!,
       ] })
     } catch { return Text({ children: [PANE_FAILED] }) }
@@ -936,6 +973,7 @@ export const register: Register = on => {
   // 5c: the main loop's turn end asks for a refresh (a subagent's never does).
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined) {
+      if (tabs.note.text === SENT) tabs.note = NO_NOTE
       invalidatePane($)
       kick($)
     }

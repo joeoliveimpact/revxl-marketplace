@@ -4,6 +4,7 @@ import { HOW_IT_WORKS, STYLES } from '../hooks/mod/lib'
 import { register } from '../hooks/mod/register'
 import * as m6lib from '../hooks/mod/lib'
 import M6_REAL from './costs-real'
+import { fillRow, isOpen, openRow, rowName } from './rows'
 
 const m6Key = (call: string) => `more-${call.split(' ')[0]!.toLowerCase()}-${slug(call)}`
 const m6Calls = (platforms: string[]) => Object.keys(M6_REAL).filter(call => !call.startsWith('_') && platforms.includes(call.split(' ')[1]!.split('/')[0]!) && !m6lib.ENDPOINTS.some(e => e.call === call))
@@ -39,13 +40,14 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
 
   test(`M6 D2: priced and empty-target More presses submit one exact prompt, free runs, depends rows have no Button on ${surface}`, async ($, on) => {
     const { w, clock } = world(on, { plugin: PLUGIN_FILES(M6_REAL) })
-    // The phone reads the same module target; its pane intentionally has no Input.
+    const call = 'GET instagram/basic-profile'
+    // The phone reads what was typed on the computer; its pane intentionally has no Input.
     const computer = await tab($, 'sc-endpoints', 'terminal')
-    await computer.input({ key: 'target', text: 'Nike "sample"' })
+    await m6Open(computer, 'Instagram')
+    await fillRow(computer, m6Key(call), 'Nike "sample"')
     await computer.unmount()
     const ui = await tab($, 'sc-endpoints', surface)
     await m6Open(ui, 'Instagram')
-    const call = 'GET instagram/basic-profile'
     const row = (m6lib as any).moreOf?.(M6_REAL, ['instagram'])?.find((r: any) => r.call === call)
     expect(row).toBeDefined()
     await pick(ui, clock, m6Key(call))
@@ -57,12 +59,12 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     for (const part of [call, row.price, "Nike 'sample'"]) expect(w.submits[0].text).toContain(part)
     expect(w.submits[0].text).not.toMatch(/http|:\/\/|socialcrawl[.]dev|curl -/)
     const seed = surface === 'terminal' ? ui : await tab($, 'sc-endpoints', 'terminal')
-    await seed.input({ key: 'target', text: '   ' })
+    await fillRow(seed, m6Key(call), '   ')
     if (seed !== ui) await seed.unmount()
     await pick(ui, clock, m6Key(call))
     expect(w.submits.length).toBe(2)
     expect(w.submits[1].text).toBe((m6lib as any).moreText?.(row, '   '))
-    expect(w.submits[1].text).toContain('The Target box is empty.')
+    expect(w.submits[1].text).toContain('I typed nothing for it.')
     await ui.press({ key: 'sub-web' })
     await m6Open(ui, 'Web scraping')
     const free = m6Calls(['web']).find(c => {
@@ -95,11 +97,12 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     const ui = await tab($, 'sc-endpoints', surface)
     const tree = JSON.stringify(await ui.drawn())
     expect(tree).toContain('1–41 cr · varies')
-    const flatDraw = surface === 'desktop' ? await ui.find({ key: 'row-tiktok-user-audience' }) : await ui.find({ key: 'tiktok-user-audience' })
+    const flatDraw = surface === 'desktop' ? await ui.find({ key: 'row-tiktok-user-audience' }) : await ui.find({ key: 'open-tiktok-user-audience' })
     expect(JSON.stringify(flatDraw)).toContain('5 cr')
     expect(JSON.stringify(flatDraw)).not.toContain(' · varies')
     const computer = surface === 'mobile' ? await tab($, 'sc-endpoints', 'terminal') : ui
-    await computer.input({ key: 'target', text: '@nike' })
+    await fillRow(computer, 'instagram-profile-posts', '@nike')
+    await fillRow(computer, 'tiktok-user-audience', '@nike')
     if (computer !== ui) await computer.unmount()
     for (const [key, price] of [['instagram-profile-posts', '1–41 cr · varies'], ['tiktok-user-audience', '5 cr']]) {
       await pick(ui, clock, key!)
@@ -111,7 +114,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     await pick(ui, clock, m6Key('GET instagram/comment'))
     expect(w.submits.at(-1)?.text).toContain('priced 5–15 cr · varies:')
     await ui.press({ key: 'sub-web' })
-    await pick(ui, clock, 'web-extract')
+    await pick(ui, clock, 'web-extract', 'https://a.co/p', 'prices')
     expect(w.submits.at(-1)?.text).toContain('priced 5 cr:')
     expect(w.submits.at(-1)?.text).not.toContain(' · varies')
     await ui.press({ key: 'sub-search' })
@@ -1136,7 +1139,7 @@ const TABLE: [string, string, string, string, number | null, number | null][] = 
   ['Web scraping', 'GET web/search', 'Search the web', 'query', 2, 120],
   ['Mentions', 'GET content_analysis/summary', 'Mention summary', 'keyword', 20, 20],
   ['Mentions', 'GET content_analysis/sentiment', 'Sentiment breakdown', 'keyword', 20, 20],
-  ['Mentions', 'GET content_analysis/phrase-trends', 'Mentions over time', 'ask', 20, 20],
+  ['Mentions', 'GET content_analysis/phrase-trends', 'Mentions over time', 'keyword', 20, 20],
   ['Tools', 'GET utility/plan', 'Find the right call', 'query', 0, 0],
   ['Tools', 'GET utility/estimate', 'Estimate a cost', 'endpoint', 0, 0],
   ['Tools', 'GET utility/resolve', 'Identify a link', 'input', 0, 0],
@@ -1165,7 +1168,7 @@ const COMBO = (price: string, label: string, row: string, id: string, curated?: 
   `[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced ${price}: run the research-plays option "${label}" (packages.json row ${row}, option ${id}${curated ? `, curated ${curated}` : ''}). ` +
   `Ask me only for what it can't run without, show the price gate, then run it.`
 const FORBIDDEN = ['budget-write', 'revxl', 'socialcrawl-budget', 'socialcrawl-day', 'socialcrawl-calls', 'credit-guard-unattended', 'sessions/', 'x-api-key', 'api_key', 'SOCIALCRAWL_API_KEY']
-const NEED = 'This call needs a handle, like @name in the Target box.'
+const NEED = 'Fill in: Instagram handle.'
 const BUSY = 'One click at a time: wait for the queued one.'
 const REFUSED = "Post stats can't take that URL from here. Ask Claude in the chat."
 const USED = { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(120), [`${RX}/socialcrawl-calls.jsonl`]: line({ committed: 120 }) }
@@ -1187,9 +1190,9 @@ async function tab($: any, id: 'sc-endpoints' | 'sc-combos', surface: 'terminal'
 }
 const textOf = (el: any) => (el.children ?? []).filter((c: unknown) => typeof c === 'string').join('')
 const label = async (ui: any, key: string) => (await ui.find({ type: 'Button', key }))?.props.label
-/** Type a target into the box and press a row; the submit beneath settles. */
-async function pick(ui: any, clock: any, key: string, target?: string) {
-  if (target !== undefined) await ui.input({ key: 'target', text: target })
+/** Open a row, type into its boxes and press Run; the submit beneath settles. */
+async function pick(ui: any, clock: any, key: string, ...texts: (string | undefined)[]) {
+  await fillRow(ui, key, ...texts)
   await ui.press({ key })
   await clock.settle()
 }
@@ -1203,8 +1206,8 @@ describe('5b: the Lookups tab', () => {
       await ui.press({ key: section })
       const body = (await ui.drawn()).children.at(-1)
       const cards = body.children.filter((el: any) => el.type === 'Box' && el.props.key !== 'submenu')
-      expect(cards.map((b: any) => [b.props.key, textOf(b.children[0]), b.children.slice(1).map((x: any) => [x.type, x.props.key, x.props.label])]))
-        .toEqual(groups.map(g => [g, g, TABLE.filter(r => r[0] === g).map(([, call, name, , lo, hi]) => ['Button', slug(call), `${name} · ${lo === null ? 'up to 500 cr · default cap' : cr(lo, hi)}`])]))
+      expect(cards.map((b: any) => [b.props.key, textOf(b.children[0]), b.children.slice(1).map((x: any) => x.children.flatMap((c: any) => [c.props.key, c.props.label]))]))
+        .toEqual(groups.map(g => [g, g, TABLE.filter(r => r[0] === g).map(([, call, name, , lo, hi]) => [`open-${slug(call)}`, `▸ ${name} · ${lo === null ? 'up to 500 cr · default cap' : cr(lo, hi)}`, slug(call), 'Run'])]))
     }
     await ui.unmount()
   })
@@ -1240,17 +1243,17 @@ describe('5b: the Lookups tab', () => {
       expect(w.submits.at(-1).text).toBe(FRAME(price, body ? 'POST' : 'GET', url, key, body))
     }
     w.submits.length = 0
-    for (const [, call, , kind, lo, hi] of TABLE) {
+    for (const [, call, , , lo, hi] of TABLE) {
       const key = slug(call)
       await showFeatured(ui, key)
       const before = w.submits.length
-      await pick(ui, clock, key, 'https://a.co/p/1')
+      await pick(ui, clock, key, 'https://a.co/p/1', '2026-01-01')
       if (lo === null) {
         expect(['GET prism/creators', 'GET prism/discover']).toContain(call)
         expect(w.submits.length).toBe(before + 1)
         const capped = w.submits.at(-1)
         expect(capped.origin?.asUser).toBe(true)
-        expect(capped.text).toBe(FRAME('up to 500 cr', 'GET', API + call.slice(4) + '?query=https%3A%2F%2Fa.co%2Fp%2F1&max_credits=500', key))
+        expect(capped.text).toBe(FRAME('up to 500 cr', 'GET', API + call.slice(4) + '?query=https%3A%2F%2Fa.co%2Fp%2F1&max_credits=500', key) + m6lib.RUN_WAIT)
         for (const bad of FORBIDDEN) expect(capped.text).not.toContain(bad)
         continue
       }
@@ -1258,21 +1261,17 @@ describe('5b: the Lookups tab', () => {
       const s = w.submits.at(-1)
       expect(s.origin?.asUser).toBe(true)
       const start = `[SocialCrawl launcher] My pick from the Lookups tab, priced ${cr(lo, hi)}: make exactly one SocialCrawl call`
-      expect(s.text.startsWith(kind === 'ask' ? `${start} to ${call}. ` : `${start}, ${call.split(' ')[0]} ${API}${call.split(' ')[1]}`)).toBe(true)
-      if (kind === 'ask') {
-        expect(s.text).toContain('ask me for anything missing')
-        expect(s.text).toContain('-o /tmp/sc-contentanalysis-phrase-trends.json')
-      }
+      expect(s.text.startsWith(`${start}, ${call.split(' ')[0]} ${API}${call.split(' ')[1]}`)).toBe(true)
       for (const bad of FORBIDDEN) expect(s.text).not.toContain(bad)
     }
     expect(w.submits.length).toBe(44)
   })
 
-  test('an empty target on a row that needs one says "This call needs a handle, like @name in the Target box."; post-stats refuses a URL with @, \' or ", and anything not a URL', async ($, on) => {
+  test('an empty box says what to fill in; post-stats refuses a URL with @, \' or ", and anything not a URL', async ($, on) => {
     const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
     const ui = await tab($, 'sc-endpoints')
-    const note = async () => (await ui.find({ type: 'Text', text: /^(This call needs|Post stats can't)/ }))?.text
-    for (const [target, key, want] of [['', 'instagram-profile', NEED], ['   ', 'search-news', 'This call needs a search phrase in the Target box.'], ['@', 'prism-creator-card', NEED], ['', 'prism-post-stats', 'This call needs one or more post links in the Target box.'],
+    const note = async () => (await ui.find({ type: 'Text', text: /^(Fill in|Post stats can't)/ }))?.text
+    for (const [target, key, want] of [['', 'instagram-profile', NEED], ['   ', 'search-news', 'Fill in: News topic.'], ['@', 'prism-creator-card', 'Fill in: Handle.'], ['', 'prism-post-stats', 'Fill in: Post links, with a space between each.'],
       ['https://www.tiktok.com/@a/video/1', 'prism-post-stats', REFUSED], ["https://a.co/it's", 'prism-post-stats', REFUSED], ['https://a.co/"x"', 'prism-post-stats', REFUSED],
       ['nike', 'prism-post-stats', REFUSED], ['https://www.' + 'social' + 'crawl.dev/blog/x', 'prism-post-stats', REFUSED]] as const) {
       await showFeatured(ui, key)
@@ -1287,30 +1286,46 @@ describe('5b: the Lookups tab', () => {
     delete costs['GET tiktok/ads/top']
     const { w, clock } = world(on, { plugin: PLUGIN_FILES(costs) })
     const ui = await tab($, 'sc-endpoints')
-    expect([await label(ui, 'tiktok-ads-top'), await label(ui, 'youtube-shorts-trending')]).toEqual(['Top ads · no price', 'Trending Shorts · no price'])
+    expect([await rowName(ui, 'tiktok-ads-top'), await rowName(ui, 'youtube-shorts-trending')]).toEqual(['Top ads · no price', 'Trending Shorts · no price'])
     await pick(ui, clock, 'tiktok-ads-top')
     await pick(ui, clock, 'youtube-shorts-trending')
     expect(w.submits).toEqual([])
-    expect(await label(ui, 'tiktok-user-audience')).toBe('Audience · 5 cr')
+    expect(await rowName(ui, 'tiktok-user-audience')).toBe('Audience · 5 cr')
   })
 
-  test('A5: the target box on desktop, terminal and vscode; mobile draws a Text in its place, and its target-less rows still submit', async ($, on) => {
+  test('A5: each row has its own box on desktop, terminal and vscode; a phone has none, and its Run asks Claude to ask', async ($, on) => {
     const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
     for (const s of ['desktop', 'terminal', 'vscode'] as const) {
       const ui = await tab($, 'sc-endpoints', s)
-      const box = await ui.find({ type: 'Input', key: 'target' })
-      expect([box?.props.label, box?.props.placeholder]).toEqual(['Target', '@handle, keyword or URL'])
-      expect(await ui.find({ type: 'Text', text: 'No target yet. Fill the Target box on your computer.' })).toBeUndefined()
+      expect(await ui.findAll({ type: 'Input' })).toEqual([])
+      await openRow(ui, 'instagram-profile')
+      const boxes = await ui.findAll({ type: 'Input' })
+      expect(boxes.map((b: any) => [b.props.key, b.props.placeholder])).toEqual([['in-Instagram:handle', 'e.g. @nike']])
+      expect(await ui.find({ type: 'Text', text: 'Instagram handle' })).toBeDefined()
+      await ui.press({ key: 'open-instagram-profile' })
+      expect(await isOpen(ui, 'instagram-profile')).toBe(false)
       await ui.unmount()
     }
     const ui = await tab($, 'sc-endpoints', 'mobile')
+    await openRow(ui, 'instagram-profile')
     expect(JSON.stringify(await ui.drawn())).not.toContain('"Input"')
-    expect(await ui.find({ type: 'Text', text: 'No target yet. Fill the Target box on your computer.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Press Run and Claude asks you for it in the chat.' })).toBeDefined()
     await pick(ui, clock, 'instagram-profile')
-    expect(w.submits).toEqual([])
-    expect((await ui.find({ type: 'Text', text: 'This call needs a handle, like @name in the Target box. Fill it on your computer first.' }))?.text).toBe('This call needs a handle, like @name in the Target box. Fill it on your computer first.')
+    expect(w.submits.length).toBe(1)
+    expect(w.submits[0].text).toBe(m6lib.moreText({ call: 'GET instagram/profile', key: 'instagram-profile', price: '1–2 cr · varies' }, ''))
+    expect(w.submits[0].text).toContain('ask me for anything missing')
+    w.submits.length = 0
     for (const k of ['tiktok-ads-top', 'youtube-shorts-trending', 'tiktok-trending']) await pick(ui, clock, k)
     expect(w.submits.map(s => s.text.match(/, GET (\S+)\. Use/)?.[1])).toEqual([`${API}tiktok/ads/top`, `${API}youtube/shorts/trending`, `${API}tiktok/trending?region=US`])
+    // A country may stay empty (it runs as US), so the phone doesn't say Claude will ask for it.
+    await openRow(ui, 'tiktok-trending')
+    expect(await ui.find({ type: 'Text', text: 'Country code (US if left empty): empty' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Press Run and Claude asks you for it in the chat.' })).toBeUndefined()
+    // A capped Prism run keeps its cap when Claude has to ask.
+    w.submits.length = 0
+    await ui.press({ key: 'sub-prism' })
+    await pick(ui, clock, 'prism-creators')
+    expect(w.submits[0].text).toContain('Send max_credits=500.')
   })
 
   test('A6: one click at a time: Queued while the submit is pending, other presses (either section) send nothing, both clear on resolve; a drop and a rejection say Not sent', async ($, on) => {
@@ -1326,12 +1341,13 @@ describe('5b: the Lookups tab', () => {
     const ui = await tab($, 'sc-endpoints')
     const first = ui.press({ key: 'tiktok-ads-top' })   // its onPress waits on the sleeping submit
     await clock.settle()
-    expect(await label(ui, 'tiktok-ads-top')).toBe('Queued · Top ads')
+    expect(await label(ui, 'tiktok-ads-top')).toBe('Queued')
     const combos = ui
     // Not awaited: a press that wrongly submits would wait on its own sleeping submit, so the count below names it.
     const extra = [ui.press({ key: 'youtube-shorts-trending' }), ui.press({ key: 'tiktok-ads-top' })]
     await ui.press({ key: 'tab-Lookups' })
     await ui.press({ key: 'sub-combos' })
+    await openRow(ui, 'people_saying:voice-of-customer')
     extra.push(ui.press({ key: 'people_saying:voice-of-customer' }))
     await clock.settle()
     expect(w.submits.length).toBe(1)
@@ -1341,15 +1357,17 @@ describe('5b: the Lookups tab', () => {
     extra.push(ui.press({ key: 'youtube-shorts-trending' }))
     await clock.settle()
     expect((await combos.find({ type: 'Text', text: BUSY }))?.text).toBe(BUSY)
-    expect(await label(ui, 'youtube-shorts-trending')).toBe('Trending Shorts · 5–15 cr · varies')
+    expect([await label(ui, 'youtube-shorts-trending'), await rowName(ui, 'youtube-shorts-trending')]).toEqual(['Run', 'Trending Shorts · 5–15 cr · varies'])
     await clock.advance(5000)
     await first
     await Promise.all(extra)
-    expect(await label(ui, 'tiktok-ads-top')).toBe('Top ads · 10–400 cr · varies')
+    expect([await label(ui, 'tiktok-ads-top'), await rowName(ui, 'tiktok-ads-top')]).toEqual(['Run', 'Top ads · 10–400 cr · varies'])
+    expect(await ui.find({ type: 'Text', text: 'Sent to the chat.' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: BUSY })).toBeUndefined()
     mode = 'drop'
     await pick(ui, clock, 'youtube-shorts-trending')
     expect((await ui.find({ type: 'Text', text: /^Not sent/ }))?.text).toBe('Not sent: busy')
-    expect(await label(ui, 'youtube-shorts-trending')).toBe('Trending Shorts · 5–15 cr · varies')
+    expect([await label(ui, 'youtube-shorts-trending'), await rowName(ui, 'youtube-shorts-trending')]).toEqual(['Run', 'Trending Shorts · 5–15 cr · varies'])
     mode = 'throw'
     await pick(ui, clock, 'tiktok-ads-top')
     expect((await ui.find({ type: 'Text', text: /^Not sent/ }))?.text).toBe('Not sent.')
@@ -1364,17 +1382,17 @@ describe('5b: the Lookups tab', () => {
 })
 
 describe('5b: the Combos section', () => {
-  test('A7: every row with options in file order, a header from its id, each option a dim wrapping label and one Run Button keyed row:id at quote.low–ceiling; free_web draws nothing', async ($, on) => {
+  test('A7: every row with options in file order, a header from its id, each option a row with its short name, quote.low–ceiling and one Run keyed row:id; free_web draws nothing', async ($, on) => {
     world(on, { plugin: PLUGIN_FILES() })
     const t: any = await (await tab($, 'sc-combos')).drawn()
     const rows = t.children.at(-1).children.filter((c: any) => c.type === 'Box' && c.props.key !== 'submenu').map((b: any) => [b.props.key, textOf(b.children[0]),
-      b.children.slice(1).map((x: any) => (x.type === 'Text' ? ['Text', x.props.dimColor, x.props.wrap, textOf(x)] : [x.type, x.props.key, x.props.label]))])
-    const opt = (lab: string, key: string, price: string) => [['Text', true, 'wrap', lab], ['Button', key, `Run · ${price}`]]
+      b.children.slice(1).map((x: any) => x.children.flatMap((c: any) => [c.props.key, c.props.label]))])
+    const opt = (name: string, key: string, price: string) => [[`open-${key}`, `▸ ${name} · ${price}`, key, 'Run']]
     expect(rows).toEqual([
-      ['website', 'Website', [...opt('One web page, scraped', 'website:web-scrape', '1–5 cr'), ...opt('Site teardown (Tavily)', 'website:site-teardown', '2–5 cr')]],
-      ['competitor_offer', 'Competitor offer', opt('Site teardown (Tavily)', 'competitor_offer:site-teardown', '2–5 cr')],
-      ['people_saying', 'People saying', opt('Voice-of-Customer mining', 'people_saying:voice-of-customer', '25–120 cr')],
-      ['own_account_health', 'Own account health', opt('Current engagement for your post URLs', 'own_account_health:prism-post-stats', '1–500 cr')],
+      ['website', 'Website', [...opt('Read one web page', 'website:web-scrape', '1–5 cr'), ...opt('Whole website teardown', 'website:site-teardown', '2–5 cr')]],
+      ['competitor_offer', 'Competitor offer', opt('Competitor website teardown', 'competitor_offer:site-teardown', '2–5 cr')],
+      ['people_saying', 'People saying', opt('Voice of customer quotes', 'people_saying:voice-of-customer', '25–120 cr')],
+      ['own_account_health', 'Own account health', opt('Stats for your posts', 'own_account_health:prism-post-stats', '1–500 cr')],
     ])
     expect(JSON.stringify(t)).not.toContain('free_web')
   })
@@ -1391,14 +1409,35 @@ describe('5b: the Combos section', () => {
       [true, COMBO('2–5 cr', 'Site teardown (Tavily)', 'competitor_offer', 'site-teardown', 'site-teardown')],
     ])
     for (const s of w.submits) for (const bad of FORBIDDEN) expect(s.text).not.toContain(bad)
+    // What is typed goes along, so Claude doesn't ask for it again.
+    await pick(ui, clock, 'people_saying:voice-of-customer', 'online fitness coaching')
+    expect(w.submits.at(-1).text).toBe(COMBO('25–120 cr', 'Voice-of-Customer mining', 'people_saying', 'voice-of-customer', 'voice-of-customer').replace('). Ask me', '). Niche or product: "online fitness coaching". Ask me'))
   })
 
-  test('a curated option whose workflow is missing reads "Run · no price" and sends nothing', async ($, on) => {
+  for (const surface of ['desktop', 'terminal', 'mobile'] as const) test(`0.5.1: a combo opens the same drawer, says what it does, and an empty box still runs on ${surface}`, async ($, on) => {
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
+    const ui = await tab($, 'sc-combos', surface)
+    await ui.press({ key: 'people_saying:voice-of-customer' })
+    expect(w.submits).toEqual([])
+    const words = m3Nodes(await ui.find({ key: 'drawer-people_saying:voice-of-customer' })).filter(n => n.type === 'Text').map(textOf)
+    expect(words).toEqual(["Real quotes about a niche's problems, wants and objections, from Reddit threads and the comments under popular social posts.",
+      surface === 'mobile' ? 'Niche or product: empty' : 'Niche or product', 'Claude asks for anything missing and shows the price before it runs.', '25–120 cr'])
+    expect((await ui.findAll({ type: 'Button', key: 'people_saying:voice-of-customer' })).length).toBe(1)
+    await ui.press({ key: 'people_saying:voice-of-customer' })
+    await clock.settle()
+    expect(w.submits.length).toBe(1)
+    await ui.unmount()
+  })
+
+  test('a curated option whose workflow is missing reads "no price", says so on the first press and sends nothing', async ($, on) => {
     const { w, clock } = world(on, { plugin: PLUGIN_FILES(COSTS, { workflows: [CW.workflows[0]] }) })
     const ui = await tab($, 'sc-combos')
-    expect(await label(ui, 'people_saying:voice-of-customer')).toBe('Run · no price')
-    await pick(ui, clock, 'people_saying:voice-of-customer')
+    expect(await rowName(ui, 'people_saying:voice-of-customer')).toBe('Voice of customer quotes · no price')
+    await ui.press({ key: 'people_saying:voice-of-customer' })
+    await clock.settle()
     expect(w.submits).toEqual([])
+    expect(await isOpen(ui, 'people_saying:voice-of-customer')).toBe(false)
+    expect(await ui.find({ type: 'Text', text: "This call has no listed price, so it can't be run from here." })).toBeDefined()
   })
 })
 
@@ -1469,7 +1508,7 @@ async function openSug($: any, clock: any) {
 }
 const composer = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } } as any)
 const turnEnd = ($: any, agentId?: string) => $.turn.complete({ answer: '', durationMs: 1, isAborted: false, turnId: 't1', reason: 'answer', ...(agentId ? { agentId } : {}) } as any)
-const keysOf = async (ui: any) => (await ui.findAll({ type: 'Button' })).filter((b: any) => !b.key.startsWith('tab-')).map((b: any) => b.key)
+const keysOf = async (ui: any) => (await ui.findAll({ type: 'Button' })).filter((b: any) => !/^(tab|open)-/.test(b.key)).map((b: any) => b.key)
 
 describe('5c: the Suggested tab', () => {
   test('A1: only exact button keys survive, in reply order, no repeat, at most 6; a line that is not JSON is skipped', async ($, on) => {
@@ -1490,12 +1529,11 @@ describe('5c: the Suggested tab', () => {
     const { w, clock } = world(on, { plugin: PLUGIN_FILES(), model: () => V(ANSWER([{ id: 'instagram-profile', why: WHY }, { id: 'people_saying:voice-of-customer', why: WHY }])) })
     await openSug($, clock)
     const ui = await sug($)
-    await ui.input({ key: 'target', text: '@nike' })
-    await pick(ui, clock, 'instagram-profile')
+    await pick(ui, clock, 'instagram-profile', '@nike')
     await pick(ui, clock, 'people_saying:voice-of-customer')
     expect(w.submits.map(s => s.text)).toEqual([FRAME('1–2 cr · varies', 'GET', `${API}instagram/profile?handle=nike`, 'instagram-profile'),
       COMBO('25–120 cr', 'Voice-of-Customer mining', 'people_saying', 'voice-of-customer', 'voice-of-customer')])
-    // The same presses on the real tabs send the same texts (the target box is the same one).
+    // The same presses on the real tabs send the same texts (what was typed is still in the box).
     await ui.press({ key: 'tab-Lookups' })
     await pick(ui, clock, 'instagram-profile')
     await ui.press({ key: 'tab-Lookups' })
@@ -2681,7 +2719,7 @@ for (const appearance of ['Chips', 'chips', 7, {}, 'Cards ']) test(`M5 persisted
   const ui = await pane($)
   expect((await ui.find({ key: appearance === 'Chips' ? 'style-chips' : 'style-lantern' }))?.props.variant).toBe('primary')
   await ui.press({ key: 'tab-Lookups' })
-  expect((await ui.find({ key: 'instagram-profile' }))?.props.label).toBe('Profile · 1–2 cr · varies')
+  expect(await rowName(ui, 'instagram-profile')).toBe('Profile · 1–2 cr · varies')
   expect(!!(await ui.find({ key: 'flow-Instagram' }))).toBe(appearance === 'Chips')
   expect(w.storeSets).toEqual([])
   await ui.unmount()
@@ -2694,12 +2732,13 @@ for (const style of STYLES) for (const surface of ALL) test(`M5 ${style} launche
   const check = async (key: string, name: string, price: string, label: string) => {
     const button = await ui.find({ key })
     expect(button?.type).toBe('Button')
-    expect(button?.props.label).toBe(style === 'Cards' ? 'Run  →' : style === 'Lantern rows' && surface === 'desktop' ? 'Run' : label)
+    expect(button?.props.label).toBe(style === 'Cards' ? 'Run  →' : 'Run')
+    expect(await rowName(ui, key)).toBe(style === 'Cards' ? name : style === 'Lantern rows' && surface === 'desktop' ? `${name}, ${price}` : label)
     if (style === 'Cards') {
       const card = await ui.find({ key: `card-${key}` })
       expect(card?.props).toMatchObject({ flexDirection: 'column', borderStyle: 'round', borderColor: 'subtle', paddingX: 1, minWidth: 20 })
-      expect(card?.children.map((x: any) => x.type)).toEqual(['Text', 'Text', 'Button'])
-      expect(card?.children.slice(0, 2).map((x: any) => textOf(x))).toEqual([name, price])
+      expect(card?.children.map((x: any) => x.type)).toEqual(['Button', 'Text', 'Button'])
+      expect(textOf(card?.children[1])).toBe(price)
     }
     const scan = (x: any) => { expect(x.props ?? {}).not.toHaveProperty('hover'); for (const c of x.children ?? []) if (typeof c === 'object') scan(c) }
     scan(await ui.drawn())
@@ -2710,15 +2749,15 @@ for (const style of STYLES) for (const surface of ALL) test(`M5 ${style} launche
   expect(w.submits.at(-1).text).toBe(FRAME('10–400 cr · varies', 'GET', `${API}tiktok/ads/top`, 'tiktok-ads-top'))
   await ui.press({ key: 'tab-Lookups' })
   await ui.press({ key: 'sub-combos' })
-  await check('website:web-scrape', 'One web page, scraped', '1–5 cr', 'Run · 1–5 cr')
+  await check('website:web-scrape', 'Read one web page', '1–5 cr', 'Read one web page · 1–5 cr')
   if (style === 'Cards') expect(await ui.find({ key: 'flow-website' })).toBeDefined()
-  if (style === 'Chips') expect((await ui.find({ type: 'Text', text: 'One web page, scraped' }))?.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
   await pick(ui, clock, 'website:web-scrape')
   const comboPrompt = w.submits.at(-1).text
   expect(comboPrompt).toBe('[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced 1–5 cr: run the research-plays option "One web page, scraped" (packages.json row website, option web-scrape). Ask me only for what it can\'t run without, show the price gate, then run it.')
+  await ui.press({ key: 'open-website:web-scrape' })   // an open drawer stays open on the next tab
   await ui.press({ key: 'tab-Suggested' })
   await clock.settle()
-  await check('website:web-scrape', 'One web page, scraped', '1–5 cr', 'Run · 1–5 cr')
+  await check('website:web-scrape', 'Read one web page', '1–5 cr', 'Read one web page · 1–5 cr')
   await pick(ui, clock, 'website:web-scrape')
   expect(w.submits.at(-1).text).toBe(comboPrompt)
   await ui.press({ key: 'tab-Round-up' })
@@ -3042,7 +3081,7 @@ for (const surface of SURFACES) {
   test(`Mfix U5: no-price endpoint gives a note without submitting on ${surface}`, async ($, on) => {
     const { w } = world(on, { plugin: PLUGIN_FILES({}) })
     const ui = await mountTab($, 'Lookups', surface)
-    await ui.input({ key: 'target', text: '@nike' })
+    await fillRow(ui, 'instagram-profile', '@nike')
     await ui.press({ key: 'instagram-profile' })
     expect(w.submits).toEqual([])
     expect(await texts(ui)).toContain("This call has no listed price, so it can't be run from here.")
@@ -3149,36 +3188,210 @@ for (const surface of SURFACES) {
     expect(await ui.find({ key: 'card-instagram-profile' })).toBeDefined()
   })
 
-  test(`Mfix U1: missing desktop target sentence on ${surface}`, async ($, on) => {
-    const { w } = world(on, { plugin: PLUGIN_FILES() })
+  // The 0.5.0 walk: Run on a call with an empty box sent nothing, and its note sat under the tabs, out of view.
+  test(`0.5.1: Run on a closed row opens its drawer, and an empty box is named right under Run on ${surface}`, async ($, on) => {
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
     const ui = await mountTab($, 'Lookups', surface)
+    await ui.press({ key: 'instagram-post-comments' })
+    expect(w.submits).toEqual([])
+    const drawer: any = await ui.find({ key: 'drawer-instagram-post-comments' })
+    expect(drawer).toBeDefined()
+    const words = m3Nodes(drawer).filter(n => n.type === 'Text').map(textOf)
+    expect(words).toEqual(["The first page of comments on one Instagram post or reel, most liked first, with who wrote them.", 'Instagram post or reel link', '5–19 cr · varies'])
+    await ui.press({ key: 'instagram-post-comments' })
+    expect(w.submits).toEqual([])
+    const nodes = m3Nodes(await ui.find({ key: 'inside-instagram-post-comments' }))
+    const run = nodes.findIndex(n => n.type === 'Button' && n.props.key === 'instagram-post-comments')
+    const note = nodes.findIndex(n => n.type === 'Text' && textOf(n) === 'Fill in: Instagram post or reel link.')
+    expect(run).toBeGreaterThan(-1)
+    expect(note).toBeGreaterThan(run)
+    expect(nodes[note].props.color).toBe('warning')
+    await pick(ui, clock, 'instagram-post-comments', 'https://www.instagram.com/p/x/')
+    expect(w.submits.length).toBe(1)
+    const sent = await ui.find({ type: 'Text', text: 'Sent to the chat.' })
+    expect(sent?.props.color).toBe('success')
+    expect((await texts(ui)).some(t => t.startsWith('Fill in:'))).toBe(false)
+    await turnEnd($)
+    expect(await ui.find({ type: 'Text', text: 'Sent to the chat.' })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  // Desktop draws a button of its own beside an Input that names a submit label, which made two Runs in one drawer.
+  for (const where of surface === 'desktop' ? ['desktop', 'vscode'] as const : ['terminal'] as const) test(`0.5.1: an open drawer has exactly one Run on ${where}`, async ($, on) => {
+    world(on, { plugin: PLUGIN_FILES(M6_REAL) })
+    const ui = await mountTab($, 'Lookups', where)
+    const one = async (key: string, boxes: number) => {
+      await openRow(ui, key)
+      const nodes = m3Nodes(await ui.find({ key: `with-${key}` }))
+      expect(nodes.filter(n => n.type === 'Button' && !n.props.key.startsWith('open-')).map(n => [n.props.key, n.props.label])).toEqual([[key, 'Run']])
+      const inputs = nodes.filter(n => n.type === 'Input')
+      expect(inputs.length).toBe(boxes)
+      for (const n of inputs) expect(n.props.submitLabel).toBeUndefined()
+    }
+    await one('instagram-profile', 1)
+    await m6Open(ui, 'Instagram')
+    await one(m6Key('GET instagram/basic-profile'), 1)
+    await ui.press({ key: 'sub-web' })
+    await one('web-extract', 2)
+    await ui.press({ key: 'sub-combos' })
+    await one('people_saying:voice-of-customer', 1)
+    await ui.unmount()
+  })
+
+  test(`0.5.1: Enter in the box runs the call, and only one drawer is open on ${surface}`, async ($, on) => {
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
+    const ui = await mountTab($, 'Lookups', surface)
+    await openRow(ui, 'instagram-profile')
+    await ui.input({ key: 'in-Instagram:handle', text: '@nike', kind: 'submit' })
+    await clock.settle()
+    expect(w.submits.map(s => s.text)).toEqual([FRAME('1–2 cr · varies', 'GET', `${API}instagram/profile?handle=nike`, 'instagram-profile')])
+    // The next Instagram call that takes a handle already has it; a TikTok one doesn't.
+    await openRow(ui, 'instagram-profile-posts')
+    expect([await isOpen(ui, 'instagram-profile'), await isOpen(ui, 'instagram-profile-posts')]).toEqual([false, true])
+    expect((await ui.find({ key: 'in-Instagram:handle' }))?.props.value).toBe('@nike')
+    await openRow(ui, 'tiktok-user-audience')
+    expect((await ui.find({ key: 'in-TikTok:handle' }))?.props.value).toBe('')
+    expect(w.submits.length).toBe(1)
+    await ui.unmount()
+  })
+
+  test(`0.5.1: a call that needs nothing runs in one press, and its name still explains it on ${surface}`, async ($, on) => {
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
+    const ui = await mountTab($, 'Lookups', surface)
+    await ui.press({ key: 'tiktok-ads-top' })
+    await clock.settle()
+    expect(w.submits.length).toBe(1)
+    expect(await isOpen(ui, 'tiktok-ads-top')).toBe(false)
+    expect(await ui.find({ type: 'Text', text: 'Sent to the chat.' })).toBeDefined()
+    await ui.press({ key: 'open-tiktok-ads-top' })
+    expect(w.submits.length).toBe(1)
+    expect(await ui.find({ type: 'Text', text: "TikTok's best-performing ads in the US over the last 30 days, with click rates. Up to 20 ads, at 1 credit per ad, 10 at least." })).toBeDefined()
+    expect((await ui.findAll({ type: 'Button', key: 'tiktok-ads-top' })).length).toBe(1)
+    await ui.unmount()
+  })
+
+  test(`0.5.1: a call that can't run says why on the first press of Run, on its own row, on ${surface}`, async ($, on) => {
+    const costs = { ...M6_REAL, 'GET instagram/profile': { credits: 1, range: null } }
+    const { w } = world(on, { files: { [BF]: '{"sessionBudget":500,"transcripts":"block"}', [SF5]: state(500) }, plugin: PLUGIN_FILES(costs) })
+    const ui = await mountTab($, 'Lookups', surface)
+    const says = async (key: string, text: string) => {
+      await ui.press({ key })
+      expect(await isOpen(ui, key)).toBe(false)
+      expect(m3Nodes(await ui.find({ key: `with-${key}` })).filter(n => n.type === 'Text').map(textOf)).toEqual([text])
+    }
+    await says('instagram-profile', "This call has no listed price, so it can't be run from here.")
+    await m6Open(ui, 'Instagram')
+    await says(m6Key('GET instagram/media/transcript'), "Transcript calls are blocked right now (see Settings), so this call can't run from here.")
+    await ui.press({ key: 'sub-prism' })
+    await says('prism-creators', "This session's credit limit is used up, so this can't run from here. Raise the limit in Settings.")
+    expect(w.submits).toEqual([])
+    await ui.unmount()
+  })
+
+  test(`0.5.1: a note goes when its drawer is closed or another is opened on ${surface}`, async ($, on) => {
+    world(on, { plugin: PLUGIN_FILES() })
+    const ui = await mountTab($, 'Lookups', surface)
+    const said = async () => (await texts(ui)).filter(t => t.startsWith('Fill in:'))
+    for (const leave of ['open-instagram-profile', 'open-tiktok-user-audience']) {
+      await openRow(ui, 'instagram-profile')
+      await ui.press({ key: 'instagram-profile' })
+      expect(await said()).toEqual(['Fill in: Instagram handle.'])
+      await ui.press({ key: leave })
+      expect(await said()).toEqual([])
+      await openRow(ui, 'instagram-profile')
+      expect(await said()).toEqual([])
+    }
+    await ui.unmount()
+  })
+
+  test(`0.5.1: a More row says Claude asks for the rest, and keeps what was typed to its own platform on ${surface}`, async ($, on) => {
+    world(on, { plugin: PLUGIN_FILES(M6_REAL) })
+    const ui = await mountTab($, 'Lookups', surface)
+    await m6Open(ui, 'Instagram')
+    const first = m6Key('GET instagram/basic-profile')
+    await fillRow(ui, first, '@nike')
+    const words = m3Nodes(await ui.find({ key: `drawer-${first}` })).filter(n => n.type === 'Text').map(textOf)
+    expect(words.slice(0, 2)).toEqual(['Handle, link or phrase (optional)', 'Claude asks you for anything else this call needs.'])
+    await m6Open(ui, 'TikTok')
+    await openRow(ui, m6lib.moreOf(M6_REAL, ['tiktok']).find(r => r.kind === 'priced')!.key)
+    expect((await ui.findAll({ type: 'Input' })).map((b: any) => b.props.value)).toEqual([''])
+    await openRow(ui, m6Key('GET instagram/comment'))
+    expect((await ui.findAll({ type: 'Input' })).map((b: any) => b.props.value)).toEqual(['@nike'])
+    await ui.unmount()
+  })
+
+  test(`0.5.1: a suggested combo is headed by its short name on ${surface}`, async ($, on) => {
+    const { clock } = world(on, { plugin: PLUGIN_FILES(), model: () => V(ANSWER([{ id: 'people_saying:voice-of-customer', why: 'a' }])) })
+    await openSug($, clock)
+    const ui = await sug($, surface)
+    expect(m3Nodes(await ui.find({ key: 's-people_saying:voice-of-customer' })).filter(n => n.type === 'Text').map(textOf)[0]).toBe('Voice of customer quotes')
+    await ui.unmount()
+  })
+
+  test(`0.5.1: a suggestion opens the same drawer and runs from it on ${surface}`, async ($, on) => {
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES(), model: () => V(ANSWER([{ id: 'instagram-profile', why: 'a' }])) })
+    await openSug($, clock)
+    const ui = await sug($, surface)
     await ui.press({ key: 'instagram-profile' })
     expect(w.submits).toEqual([])
-    expect(await texts(ui)).toContain('This call needs a handle, like @name in the Target box.')
+    expect((await ui.findAll({ type: 'Input' })).map((b: any) => b.props.placeholder)).toEqual(['e.g. @nike'])
+    await pick(ui, clock, 'instagram-profile', '@nike')
+    expect(w.submits.map(s => s.text)).toEqual([FRAME('1–2 cr · varies', 'GET', `${API}instagram/profile?handle=nike`, 'instagram-profile')])
+    await ui.unmount()
+  })
+
+  test(`0.5.1: Extract and Mentions over time ask for both things they need on ${surface}`, async ($, on) => {
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
+    const ui = await mountTab($, 'Lookups', surface)
+    await ui.press({ key: 'sub-web' })
+    await pick(ui, clock, 'web-extract', 'https://a.co/p')
+    expect(await texts(ui)).toContain('Fill in: What to pull out.')
+    await pick(ui, clock, 'web-extract', undefined, 'plan names')
+    await ui.press({ key: 'sub-mentions' })
+    await pick(ui, clock, 'content_analysis-phrase-trends', 'Nike', 'January')
+    expect(await texts(ui)).toContain('Write the start date as year-month-day, like 2026-01-01.')
+    await pick(ui, clock, 'content_analysis-phrase-trends', undefined, '2026-01-01')
+    expect(w.submits.map(s => s.text)).toEqual([FRAME('5 cr', 'GET', `${API}web/extract?url=https%3A%2F%2Fa.co%2Fp&prompt=plan%20names`, 'web-extract'),
+      FRAME('20 cr', 'GET', `${API}content_analysis/phrase-trends?keyword=Nike&date_from=2026-01-01`, 'content_analysis-phrase-trends')])
+    await ui.unmount()
   })
 }
 
-test('Mfix U1: mobile draws a target held from another surface', async ($, on) => {
-  world(on, { plugin: PLUGIN_FILES() })
+test('0.5.1: a phone keeps refusing a link Post stats cannot take, and has Claude ask about a bad start date', async ($, on) => {
+  const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
   const desktop = await mountTab($, 'Lookups', 'desktop')
-  await desktop.input({ key: 'target', text: '@nike\u202e' })
+  await desktop.press({ key: 'sub-prism' })
+  await fillRow(desktop, 'prism-post-stats', 'https://www.tiktok.com/@a/video/1')
+  await desktop.press({ key: 'sub-mentions' })
+  await fillRow(desktop, 'content_analysis-phrase-trends', 'Nike', 'January')
   await desktop.unmount()
   const phone = await mountTab($, 'Lookups', 'mobile')
-  expect(await texts(phone)).toContain('Target: @nike ')
-  expect(await phone.find({ key: 'target' })).toBeUndefined()
+  await phone.press({ key: 'sub-prism' })
+  await pick(phone, clock, 'prism-post-stats')
+  expect(w.submits).toEqual([])
+  expect(await texts(phone)).toContain(REFUSED)
+  await phone.press({ key: 'sub-mentions' })
+  await pick(phone, clock, 'content_analysis-phrase-trends')
+  expect(w.submits.map(s => s.text)).toEqual([m6lib.moreText({ call: 'GET content_analysis/phrase-trends', key: 'content_analysis-phrase-trends', price: '20 cr' }, 'Nike, January')])
+  // Two empty boxes say once that Claude asks.
+  await phone.press({ key: 'sub-web' })
+  await openRow(phone, 'web-extract')
+  expect((await texts(phone)).filter(t => t === m6lib.PHONE_HINT).length).toBe(1)
 })
 
-test('Mfix U1: mobile empty target and missing-target press explain the computer box', async ($, on) => {
-  const { w } = world(on, { plugin: PLUGIN_FILES() })
+test('0.5.1: a phone shows what was typed on the computer, control characters removed, and runs it', async ($, on) => {
+  const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
+  const desktop = await mountTab($, 'Lookups', 'desktop')
+  await fillRow(desktop, 'instagram-profile', '@nike\u202e')
   const phone = await mountTab($, 'Lookups', 'mobile')
-  expect(await texts(phone)).toContain('No target yet. Fill the Target box on your computer.')
-  await phone.press({ key: 'instagram-profile' })
-  expect(w.submits).toEqual([])
-  expect(await texts(phone)).toContain('This call needs a handle, like @name in the Target box. Fill it on your computer first.')
+  expect(await texts(phone)).toContain('Instagram handle: @nike ')
+  await fillRow(desktop, 'instagram-profile', '@nike')
+  await desktop.unmount()
+  await pick(phone, clock, 'instagram-profile')
+  expect(w.submits.map(s => s.text)).toEqual([FRAME('1–2 cr · varies', 'GET', `${API}instagram/profile?handle=nike`, 'instagram-profile')])
 })
 
 // M3: Usage and wording, with amendment 1's ledger-known rule and exact texts.
-const M3_HINT = 'What goes here depends on the call: a handle, a link, a search phrase or a company name. A call that wants a region code reads this box as one and uses US when it is empty.'
 const M3_QUOTES = "Each row shows what the guard counted before the call ran. Usage is what the guard has read back from SocialCrawl's ledger."
 const M3_FOOT = "Automatic cap: a quarter of your account balance as the guard first read it this session, up to 500; 500 while the guard has no balance it can use"
 
@@ -3331,42 +3544,29 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`M3 T: Target hint sits under the Input and handle refusal is specific on ${surface}`, async ($, on) => {
-    const { w } = world(on, { plugin: PLUGIN_FILES() })
+  test(`M3 T: the group's help line sits under the group menu on ${surface}`, async ($, on) => {
+    world(on, { plugin: PLUGIN_FILES() })
     const ui = await mountTab($, 'Lookups', surface)
-    const checkHint = async (expected: string) => {
-      const nodes = m3Nodes(await ui.drawn())
-      const targetAt = nodes.findIndex(n => n.type === 'Input' && n.props?.key === 'target')
-      expect(targetAt).toBeGreaterThan(-1)
-      const hint = nodes[targetAt + 1]
-      expect(hint?.type).toBe('Text')
-      expect(textOf(hint)).toBe(expected)
-      expect(hint.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
+    for (const [key, text] of Object.entries(m6lib.GROUP_HELP)) {
+      await ui.press({ key })
+      const body = (await ui.drawn()).children.at(-1)
+      expect(body.children[0].props.key).toBe('submenu')
+      expect(textOf(body.children[1])).toBe(text)
+      expect(body.children[1].props).toMatchObject({ dimColor: true, wrap: 'wrap' })
     }
-    await checkHint(m6lib.GROUP_HELP['sub-social'])
-    await ui.press({ key: 'instagram-profile' })
-    expect(await texts(ui)).toContain('This call needs a handle, like @name in the Target box.')
-    expect(w.submits).toEqual([])
-    await ui.press({ key: 'sub-search' })
-    await checkHint('Type a search phrase, the same words you would type into a search engine.')
     await ui.unmount()
   })
 
-  test(`M3 N: endpoint note is directly below tabs and before the first launcher on ${surface}`, async ($, on) => {
-    world(on, { plugin: PLUGIN_FILES() })
+  test(`0.5.1: a combo's note is drawn right after its own Run, not under the tabs, on ${surface}`, async ($, on) => {
+    const { clock } = world(on, { plugin: PLUGIN_FILES(), submit: async () => ({ drop: 'busy' }) })
     const ui = await mountTab($, 'Lookups', surface)
-    await ui.press({ key: 'instagram-profile' })
-    const tree = await ui.drawn()
-    const nodes = m3Nodes(tree)
-    const noteAt = nodes.findIndex(n => n.type === 'Text' && /^(This call needs|Fill the Target box)/.test(textOf(n)))
-    const launcherAt = nodes.findIndex(n => n.type === 'Button' && m6lib.ENDPOINTS.some(x => m6lib.slugOf(x.call) === n.props.key))
-    expect(noteAt).toBeGreaterThan(-1)
-    expect(noteAt).toBeLessThan(launcherAt)
-    const tabsAt = tree.children.findIndex((block: any) => m3Nodes(block).some(n => n.props?.key === 'tabs'))
-    expect(tabsAt).toBeGreaterThan(-1)
-    expect(tree.children[tabsAt + 1]).toBe(nodes[noteAt])
-    expect(textOf(nodes[noteAt])).toBe('This call needs a handle, like @name in the Target box.')
-    expect(nodes[noteAt].props.color).toBe('warning')
+    await ui.press({ key: 'sub-combos' })
+    await pick(ui, clock, 'people_saying:voice-of-customer')
+    const nodes = m3Nodes(await ui.drawn())
+    const run = nodes.findIndex(n => n.type === 'Button' && n.props.key === 'people_saying:voice-of-customer')
+    const note = nodes.findIndex(n => n.type === 'Text' && textOf(n) === 'Not sent: busy')
+    expect(nodes.slice(run + 1, note).filter(n => n.type === 'Button' || n.type === 'Text').map(textOf)).toEqual(['25–120 cr'])
+    expect(note).toBeGreaterThan(run)
     await ui.unmount()
   })
 
@@ -3395,17 +3595,6 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 }
-
-test('M3 T: mobile omits Target hint and names the handle plus computer instruction', async ($, on) => {
-  const { w } = world(on, { plugin: PLUGIN_FILES() })
-  const ui = await mountTab($, 'Lookups', 'mobile')
-  expect(await ui.find({ key: 'target' })).toBeUndefined()
-  expect(await texts(ui)).not.toContain(M3_HINT)
-  await ui.press({ key: 'instagram-profile' })
-  expect(await texts(ui)).toContain('This call needs a handle, like @name in the Target box. Fill it on your computer first.')
-  expect(w.submits).toEqual([])
-  await ui.unmount()
-})
 
 test('M3 U6: Bash toasts added calls and newest own settlement once each, never another sid', async ($, on) => {
   let add = ''
@@ -3565,11 +3754,11 @@ async function expectCreatorCap(ui: any, surface: typeof SURFACES[number], price
   if (surface === 'desktop') {
     expect(await label(ui, key)).toBe('Run')
     const row = await ui.find({ key: `row-${key}` })
-    const svg = row?.children[0].children[0]
+    const svg = m3Nodes(row).find(n => n.type === 'Svg')
     expect(svg?.type).toBe('Svg')
     expect(svg.props.source).toContain(`>${price}</text>`)
     expect(svg.props.alt).toBe(`Find creators, ${price}`)
-  } else expect(await label(ui, key)).toBe(`Find creators · ${price}`)
+  } else expect(await rowName(ui, key)).toBe(`Find creators · ${price}`)
 }
 
 for (const surface of SURFACES) {

@@ -291,14 +291,14 @@ export const HOW_IT_WORKS: readonly { title: string; text: string }[] = [
   { title: 'The band', text: "The band above the prompt shows the credits left of your session limit, or the credits counted so far when no limit is known yet. Usage sits beside it once the guard has read some. The Open SocialCrawl button opens this pane." },
   { title: 'What the limit counts', text: "Before a call runs the guard holds its counted price against the session total, and a call the guard refuses holds nothing. Usage is what SocialCrawl's ledger shows charged on the endpoints this session called while those calls were open, so it can include other spending on the account." },
   { title: 'When credits come back', text: "No sooner than about two minutes after a call returns, and only once the ledger shows a charge on that endpoint this session, the guard can swap a finished call's hold for what was charged; until then the band can read high, a call with no charge there keeps its hold until one appears, and a ledger read can also push the total up. A call that fails, is interrupted, runs in the background, or is piped or chained keeps its hold and can count its hold and its charge together for the rest of the session; nothing comes back without a key, or after three failed ledger reads in a row. A charge the vendor records more than about 2 minutes after its call returns can be counted late, or not at all, so the band can also read low." },
-  { title: 'Lookups', text: 'Fill the Target box with the handle, link or search phrase the call needs, then press a call. Your priced pick goes into the chat as your own message.' },
-  { title: 'Combos', text: 'Research packages on the Lookups tab, of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.' },
+  { title: 'Lookups', text: 'Press a call to see what it does and what it needs. Fill in its box, then press Run: your priced pick goes into the chat as your own message. A call that needs nothing runs as soon as you press Run.' },
+  { title: 'Combos', text: "Research packages on the Lookups tab, of one or more calls. Press one to see what it does and say what it's about, then press Run: Claude asks for anything missing and shows the price before it runs." },
   { title: 'Suggested', text: "A few picks based on your brand notes, your last few prompts and this session's calls. After you first open this tab it refreshes as the session goes on, and each refresh is one small model call that reads them." },
   { title: 'Round-up', text: "This session's calls and the files they saved. Summarize asks Claude to write up what was pulled and to make no new calls." },
   { title: 'Session credit limit', text: "The most a new call may take the session's total to: the holds still counted plus Usage. A call whose counted price would take the total past it is refused before it runs, and if a ledger read lifts the total past it, every call the guard counts above 0 is refused." },
   { title: 'Transcript endpoints', text: "Blocked refuses transcript calls before they run, and the guard refuses any call whose address is written in an odd encoding. Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling." },
   { title: 'Appearance', text: 'How the buttons on Lookups and Suggested are drawn. It changes nothing about what they do or cost.' },
-  { title: 'More options', text: "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." },
+  { title: 'More options', text: "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. Press one, add a handle, link or phrase if you have one, then press Run: Claude makes that one call and asks you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." },
 ]
 
 /** The budget file's object, or null when its text is garbled JSON, an array, a string or null. */
@@ -368,69 +368,121 @@ export function warningsOf(p: Choice, balance: number | null, spent: number | nu
 // sent as their prompt. Prices come from costs.json `range`, never `credits` (price.mjs:8-12); register.tsx reads the
 // JSON files with $.fs.read and hands the parsed objects here.
 
-/** What the one target box becomes for a call. */
-export type Kind = 'handle' | 'url' | 'query' | 'region' | 'none' | 'channel' | 'company' | 'ad' | 'urls' | 'keyword' | 'input' | 'text' | 'endpoint' | 'ask'
-export type Endpoint = { group: string; call: string; name: string; kind: Kind }
+/** What the first box of a call holds, and so which parameter it fills. */
+export type Kind = 'handle' | 'url' | 'query' | 'region' | 'none' | 'channel' | 'company' | 'ad' | 'urls' | 'keyword' | 'input' | 'text' | 'endpoint'
+/** `what` is the drawer's plain line; `ask` and `eg` are its box's label and example; `also` is a second required box. */
+export type Endpoint = { group: string; call: string; name: string; kind: Kind; what: string; ask: string; eg: string; also?: { param: string; ask: string; eg: string } }
 
-const ep = (group: string, call: string, name: string, kind: Kind): Endpoint => ({ group, call, name, kind })
-/** The 29 calls (D22), in group order. */
+const ep = (group: string, call: string, name: string, kind: Kind, what: string, ask = '', eg = '', also?: Endpoint['also']): Endpoint =>
+  ({ group, call, name, kind, what, ask, eg, ...(also ? { also } : {}) })
+/** The 44 featured calls, in group order. The wording was reviewed by the owner (0.5.1). */
 export const ENDPOINTS: readonly Endpoint[] = [
-  ep('Instagram', 'GET instagram/profile/posts', 'Profile posts', 'handle'),
-  ep('Instagram', 'GET instagram/profile', 'Profile', 'handle'),
-  ep('Instagram', 'GET instagram/post/comments', 'Post comments', 'url'),
-  ep('Instagram', 'GET instagram/search/profiles', 'Search profiles', 'query'),
-  ep('TikTok', 'GET tiktok/user/audience', 'Audience', 'handle'),
-  ep('TikTok', 'GET tiktok/post/comments', 'Post comments', 'url'),
-  ep('TikTok', 'GET tiktok/search/users', 'Search users', 'query'),
-  ep('TikTok', 'GET tiktok/trending', 'Trending feed', 'region'),
-  ep('TikTok', 'GET tiktok/ads/top', 'Top ads', 'none'),
-  ep('YouTube', 'GET youtube/video/comments', 'Video comments', 'url'),
-  ep('YouTube', 'GET youtube/shorts/trending', 'Trending Shorts', 'none'),
-  ep('YouTube', 'GET youtube/channel', 'Channel', 'channel'),
-  ep('YouTube', 'GET youtube/channel/videos', 'Channel videos', 'handle'),
-  ep('LinkedIn', 'GET linkedin/profile', 'Profile', 'url'),
-  ep('LinkedIn', 'GET linkedin/profile/complete', 'Full profile', 'url'),
-  ep('Facebook ads', 'GET facebook/adlibrary/search/companies', 'Find advertisers', 'query'),
-  ep('Facebook ads', 'GET facebook/adlibrary/company/ads', "Advertiser's ads", 'company'),
-  ep('Facebook ads', 'GET facebook/adlibrary/ad', 'One ad', 'ad'),
-  ep('Reddit', 'GET reddit/omni-search', 'Search threads', 'query'),
-  ep('Search', 'GET google/search', 'Google search', 'query'),
-  ep('Search', 'GET bing/search', 'Bing search', 'query'),
-  ep('Search', 'GET duckduckgo/search', 'DuckDuckGo search', 'query'),
-  ep('Search', 'GET tavily/search', 'Web search (Tavily)', 'query'),
-  ep('Search', 'GET perplexity/research', 'Research (Perplexity)', 'query'),
-  ep('Search', 'GET search/news', 'Search news', 'query'),
-  ep('Search', 'GET search/forums', 'Search forums', 'query'),
-  ep('Search', 'GET search/everywhere', 'Search everywhere', 'query'),
-  ep('Prism', 'GET prism/creators', 'Find creators', 'query'),
-  ep('Prism', 'GET prism/discover', 'Discover across platforms', 'query'),
-  ep('Prism', 'GET prism/creator-card', 'Creator card', 'handle'),
-  ep('Prism', 'GET prism/comments', 'All comments on a post', 'url'),
-  ep('Prism', 'GET prism/lookup', 'Look up a post URL', 'url'),
-  ep('Prism', 'POST prism/post-stats', 'Post stats (URL list)', 'urls'),
-  ep('Web scraping', 'GET web/scrape', 'Scrape a page', 'url'),
-  ep('Web scraping', 'GET web/map', "Map a site's pages", 'url'),
-  ep('Web scraping', 'GET web/extract', 'Extract data from a page', 'url'),
-  ep('Web scraping', 'GET web/search', 'Search the web', 'query'),
-  ep('Mentions', 'GET content_analysis/summary', 'Mention summary', 'keyword'),
-  ep('Mentions', 'GET content_analysis/sentiment', 'Sentiment breakdown', 'keyword'),
-  ep('Mentions', 'GET content_analysis/phrase-trends', 'Mentions over time', 'ask'),
-  ep('Tools', 'GET utility/plan', 'Find the right call', 'query'),
-  ep('Tools', 'GET utility/estimate', 'Estimate a cost', 'endpoint'),
-  ep('Tools', 'GET utility/resolve', 'Identify a link', 'input'),
-  ep('Tools', 'GET utility/ai-detection', 'AI-written text check', 'text'),
+  ep('Instagram', 'GET instagram/profile/posts', 'Profile posts', 'handle', 'The latest public posts from one Instagram account, about a dozen, with captions, dates, likes and comment counts.',
+    'Instagram handle', '@nike'),
+  ep('Instagram', 'GET instagram/profile', 'Profile', 'handle', "One Instagram account at a glance: followers, following, number of posts, bio, links and whether it's verified.",
+    'Instagram handle', '@nike'),
+  ep('Instagram', 'GET instagram/post/comments', 'Post comments', 'url', 'The first page of comments on one Instagram post or reel, most liked first, with who wrote them.',
+    'Instagram post or reel link', 'https://www.instagram.com/p/DXidPIVDU6M/'),
+  ep('Instagram', 'GET instagram/search/profiles', 'Search profiles', 'query', 'Finds up to 20 Instagram accounts whose name matches your words. You get names and links, not follower counts.',
+    'Word or phrase', 'yoga'),
+  ep('TikTok', 'GET tiktok/user/audience', 'Audience', 'handle', "Which countries a TikTok creator's followers are in, from a sample of them. Adds age and gender when TikTok publishes them.",
+    'TikTok handle', '@charlidamelio'),
+  ep('TikTok', 'GET tiktok/post/comments', 'Post comments', 'url', "The first page of comments on one TikTok video, with likes and reply counts. The replies themselves aren't included.",
+    'TikTok video link', 'https://www.tiktok.com/@nike/video/…'),
+  ep('TikTok', 'GET tiktok/search/users', 'Search users', 'query', 'Finds up to 30 TikTok accounts that match your words, with follower, video and like counts.',
+    'Word or phrase', 'cooking'),
+  ep('TikTok', 'GET tiktok/trending', 'Trending feed', 'region', 'About 13 videos popular on TikTok right now, with views and likes. The country only nudges the feed; most of it is worldwide.',
+    'Country code (US if left empty)', 'GB'),
+  ep('TikTok', 'GET tiktok/ads/top', 'Top ads', 'none', "TikTok's best-performing ads in the US over the last 30 days, with click rates. Up to 20 ads, at 1 credit per ad, 10 at least."),
+  ep('YouTube', 'GET youtube/video/comments', 'Video comments', 'url', 'The first page of comments on one YouTube video, with likes, reply counts and dates.',
+    'YouTube video link', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+  ep('YouTube', 'GET youtube/shorts/trending', 'Trending Shorts', 'none', 'The Shorts trending on YouTube right now, about 70, with views, likes and the channel behind each.'),
+  ep('YouTube', 'GET youtube/channel', 'Channel', 'channel', 'One YouTube channel at a glance: subscribers, total views, number of videos and description.',
+    'Channel handle or link', '@MrBeast'),
+  ep('YouTube', 'GET youtube/channel/videos', 'Channel videos', 'handle', "The latest full-length videos on one YouTube channel, about 50, with views and likes. Shorts aren't included.",
+    'Channel handle', '@MrBeast'),
+  ep('LinkedIn', 'GET linkedin/profile', 'Profile', 'url', 'One person on LinkedIn: headline, location, followers, About text and current job.',
+    'LinkedIn profile link', 'https://www.linkedin.com/in/williamhgates/'),
+  ep('LinkedIn', 'GET linkedin/profile/complete', 'Full profile', 'url', "One person's full LinkedIn background: work history, education, skills and recommendations. No follower count.",
+    'LinkedIn profile link', 'https://www.linkedin.com/in/williamhgates/'),
+  ep('Facebook ads', 'GET facebook/adlibrary/search/companies', 'Find advertisers', 'query', "Finds companies by name in Facebook's public ad library, with each page's ID, followers and verified badge. Use it to pick the right company, then see its ads.",
+    'Company or brand name', 'Nike'),
+  ep('Facebook ads', 'GET facebook/adlibrary/company/ads', "Advertiser's ads", 'company', 'The ads one company is running now, up to 30, from the public library of Facebook and Instagram ads: picture or video, headline, button and link.',
+    'Company name or page ID', 'Nike'),
+  ep('Facebook ads', 'GET facebook/adlibrary/ad', 'One ad', 'ad', "One ad from Facebook's public ad library: its video, headline, button, link and dates.",
+    'Ad library link or ad ID', '1702938977100376'),
+  ep('Reddit', 'GET reddit/omni-search', 'Search threads', 'query', 'Searches all of Reddit for threads about a topic, with their top comments and which subreddits talk about it.',
+    'Topic', 'best mechanical keyboard'),
+  ep('Search', 'GET google/search', 'Google search', 'query', 'The first ten Google results for a search: title, link and snippet.',
+    'Search phrase', 'best restaurants in London'),
+  ep('Search', 'GET bing/search', 'Bing search', 'query', "Bing's first page of results, as seen in the US, plus related searches and People Also Ask questions.",
+    'Search phrase', 'best running shoes'),
+  ep('Search', 'GET duckduckgo/search', 'DuckDuckGo search', 'query', "DuckDuckGo's first page of results, as seen in the US: title, link and snippet. A second view beside Google's.",
+    'Search phrase', 'best running shoes'),
+  ep('Search', 'GET tavily/search', 'Web search (Tavily)', 'query', 'A web search by Tavily, which understands full sentences. You get ranked web pages, not a written answer.',
+    'Search phrase or question', 'how do coaches use AI with clients'),
+  ep('Search', 'GET perplexity/research', 'Research (Perplexity)', 'query', 'A written answer to your question, researched on the live web by Perplexity, with its sources.',
+    'Your question', "What were this week's biggest AI releases?"),
+  ep('Search', 'GET search/news', 'Search news', 'query', 'News from the last day on a topic, from Google News, US edition: headline, publisher, link and time.',
+    'News topic', 'samsung galaxy launch'),
+  ep('Search', 'GET search/forums', 'Search forums', 'query', 'What people say about a topic on Reddit and Hacker News together, with top comments.',
+    'Topic', 'airpods pro 3 battery'),
+  ep('Search', 'GET search/everywhere', 'Search everywhere', 'query', 'One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.',
+    'Topic', 'AI for small business'),
+  ep('Prism', 'GET prism/creators', 'Find creators', 'query', 'Searches TikTok, Instagram and YouTube for creators who post about a topic. You get up to 20, scored, with why each one fits. Spends up to the cap shown.',
+    'Topic', 'home espresso'),
+  ep('Prism', 'GET prism/discover', 'Discover across platforms', 'query', 'Searches several platforms at once for posts about a topic and keeps up to 50 that fit. You get posts, not creators. Spends up to the cap shown.',
+    'Topic', 'electric cars'),
+  ep('Prism', 'GET prism/creator-card', 'Creator card', 'handle', 'Looks up one handle on TikTok, Instagram, YouTube and X: followers, bio and verified badge on each.',
+    'Handle', '@mrbeast'),
+  ep('Prism', 'GET prism/comments', 'All comments on a post', 'url', 'Up to about 1,000 comments on one post on TikTok, YouTube, Instagram, Facebook, Reddit, X, Threads, LinkedIn or Hacker News. Not every site includes replies.',
+    'Post or video link', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+  ep('Prism', 'GET prism/lookup', 'Look up a post URL', 'url', 'Paste a link to one post, video or product and get its details. Works on 15 sites, including TikTok, Instagram, YouTube, X, LinkedIn, Reddit and Amazon. Not for profile links.',
+    'Post, video or product link', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+  ep('Prism', 'POST prism/post-stats', 'Post stats (URL list)', 'urls', 'Views, likes, comments and shares for up to 100 posts at once, from different platforms together. You pay per link.',
+    'Post links, with a space between each', 'https://… https://…'),
+  ep('Web scraping', 'GET web/scrape', 'Scrape a page', 'url', 'The clean text of one web page, without the menus and clutter.',
+    'Page link', 'https://example.com/about'),
+  ep('Web scraping', 'GET web/map', "Map a site's pages", 'url', "A list of the pages on one website: addresses and titles, not what's on them.",
+    'Website link', 'https://example.com'),
+  ep('Web scraping', 'GET web/extract', 'Extract data from a page', 'url', 'Pulls the facts you name out of one web page.',
+    'Page link', 'https://example.com/pricing', { param: 'prompt', ask: 'What to pull out', eg: 'plan names and prices' }),
+  ep('Web scraping', 'GET web/search', 'Search the web', 'query', "Searches the web from the US and gives you each page's title, link and description.",
+    'Search phrase', 'best CRM for coaches'),
+  ep('Mentions', 'GET content_analysis/summary', 'Mention summary', 'keyword', 'How often a brand is mentioned on web pages (news, blogs, forums, shops), which sites mention it most, and how positive or negative it is.',
+    'Brand or term', 'Nike'),
+  ep('Mentions', 'GET content_analysis/sentiment', 'Sentiment breakdown', 'keyword', 'How mentions of a brand on web pages feel: positive, negative or neutral, plus emotions like anger and happiness. An estimate.',
+    'Brand or term', 'Nike'),
+  ep('Mentions', 'GET content_analysis/phrase-trends', 'Mentions over time', 'keyword', 'How many times web pages mention a brand, and how positive they are, month by month from a date you pick.',
+    'Brand or term', 'Nike', { param: 'date_from', ask: 'Start date (year-month-day)', eg: '2026-01-01' }),
+  ep('Tools', 'GET utility/plan', 'Find the right call', 'query', 'Say what you want to do and get the SocialCrawl calls to make, in order, with prices. It only plans; nothing is run.',
+    'The job, in your own words', 'Track mentions of Acme on TikTok and Reddit'),
+  ep('Tools', 'GET utility/estimate', 'Estimate a cost', 'endpoint', 'What one SocialCrawl call would cost, before you make it.',
+    "The call's name", 'youtube/shorts/trending'),
+  ep('Tools', 'GET utility/resolve', 'Identify a link', 'input', 'What a link is, and which SocialCrawl calls work with it. For a handle, put the site first, like tiktok:nike.',
+    'Link, or site and handle', 'https://www.tiktok.com/@charlidamelio'),
+  ep('Tools', 'GET utility/ai-detection', 'AI-written text check', 'text', 'How likely it is that AI wrote a passage, judged from about its first 1,000 characters. An estimate, not proof. Needs at least 8 words.',
+    'Text to check', 'Paste a post, comment or paragraph'),
 ]
+
+/** One drawer box: where its text is kept, its label and its example. An `optional` one may stay empty. */
+export type Field = { id: string; ask: string; eg: string; optional?: boolean }
+/** A call's boxes. The id names the group and the kind, so a handle typed for one Instagram call is there for the next. */
+export const fieldsOf = (e: Endpoint): Field[] => e.kind === 'none' ? [] : [{ id: `${e.group}:${e.kind}`, ask: e.ask, eg: e.eg, optional: e.kind === 'region' },
+  ...(e.also ? [{ id: `${e.group}:${e.also.param}`, ask: e.also.ask, eg: e.also.eg }] : [])]
+export const MORE_ASK = 'Handle, link or phrase (optional)'
+export const MORE_HINT = 'Claude asks you for anything else this call needs.'
+export const COMBO_HINT = 'Claude asks for anything missing and shows the price before it runs.'
+export const PHONE_HINT = 'Press Run and Claude asks you for it in the chat.'
+export const SENT = 'Sent to the chat.'
 
 /** The API host, from pieces: in a post-stats body the guard reads it as a call outside the URL word (G:1000-1001). */
 export const API_HOST = 'social' + 'crawl.dev'
 const BASE = `https://www.${API_HOST}/v1/`
-export const TARGET_HINT = 'What goes here depends on the call: a handle, a link, a search phrase or a company name. A call that wants a region code reads this box as one and uses US when it is empty.'
-export function needOf(kind: string, mobile: boolean): string {
-  const what: Record<string, string> = { handle: 'a handle, like @name', channel: 'a channel link or handle', company: 'a company name or page id',
-    ad: 'an ad link or ad id', urls: 'one or more post links', query: 'a search phrase', url: 'a link',
-    keyword: 'a brand or term', input: 'a link or @handle', text: 'the text to check', endpoint: 'a call, like tiktok/post/comments' }
-  return `This call needs ${Object.prototype.hasOwnProperty.call(what, kind) ? what[kind] : 'a target'} in the Target box.${mobile ? ' Fill it on your computer first.' : ''}`
-}
+export const fillIn = (asks: readonly string[]) => `Fill in: ${asks.join(' and ')}.`
+export const BAD_DATE = 'Write the start date as year-month-day, like 2026-01-01.'
+/** Added to a capped Prism prompt: a long run answers with its id first, and reading it afterwards is free. */
+export const RUN_WAIT = ' A long search can answer with a run that is still going: then read its status_url until it finishes, which is free.'
 export const LIMIT_REACHED = "This session's credit limit is used up, so this can't run from here. Raise the limit in Settings."
 /** Undefined uses the catalogue price. Null means this capped lookup has no credits left. */
 export function capOf(call: string, limit: number | null, spent: number | null) {
@@ -494,14 +546,14 @@ export const SECTIONS = [
 ] as const
 
 export const GROUP_HELP: Record<(typeof SECTIONS)[number]['key'], string> = {
-  'sub-social': 'Pick a platform, then type a handle (@name) or a post link. These calls read public profiles, posts and comments. A call that asks for a region reads the box as a region code and uses US when it is empty.',
-  'sub-search': 'Type a search phrase, the same words you would type into a search engine.',
-  'sub-prism': 'Type a handle, a topic or a post link. Prism finds and sizes up creators across platforms; Find creators and Discover stop at the cap shown on their row.',
-  'sub-web': 'Type the full link of one page (https://…). The call reads that page.',
-  'sub-mentions': 'Type a brand, product or category name to see who talks about it and how that changes over time.',
-  'sub-tools': "Helper calls: type what the row's name asks for, such as a link, a handle or a company name.",
-  'sub-combos': 'A combo is a research package of one or more calls. Press Run; Claude asks for what it needs and shows the price first.',
-  'sub-more': "Pick a platform, then type a handle or a link from it. Calls the pane can't price are listed for Claude to run.",
+  'sub-social': 'Public profiles, posts and comments, by platform. Press a call to see what it does and what it needs.',
+  'sub-search': 'Search engines, news and forums. Press a call, type your search, then press Run.',
+  'sub-prism': 'Finds and sizes up creators and posts across platforms. Find creators and Discover stop at the cap shown on their row.',
+  'sub-web': 'Reads web pages and searches the web. Press a call, fill in what it asks for, then press Run.',
+  'sub-mentions': 'Who talks about a brand, product or category online, and how that changes over time.',
+  'sub-tools': 'Helper calls. The first three are free.',
+  'sub-combos': 'A combo is a research package of one or more calls. Press one to see what it does; Claude asks for anything missing and shows the price first.',
+  'sub-more': 'Pick a platform, then press a call. Claude asks you for anything it still needs.',
 }
 
 export const GROUP_PLATFORMS: Record<string, readonly string[]> = {
@@ -976,30 +1028,33 @@ export function sitesFor(value: string, costs: unknown): string[] {
   return family ? family.ids.filter(p => ids.includes(p)) : value && ids.includes(value) ? [value] : []
 }
 
-/** One prompt for both More lists; Claude reads the platform reference before building the call. */
-export function moreText(row: { call: string; key: string; price: string }, target: string): string {
-  const t = shown(target.trim()).replace(/"/g, "'")
+/** The prompt for a call whose needs Claude looks up: every More row, and a featured call run from a phone with an empty
+ *  box. `cap` is the most a capped Prism call may spend. */
+export function moreText(row: { call: string; key: string; price: string }, typed: string, cap?: number): string {
+  const t = shown(typed.trim()).replace(/"/g, "'")
   const file = row.key.replace(/[^a-z0-9-]/g, '')
   return `[SocialCrawl launcher] My pick from the Lookups tab, priced ${row.price}: make exactly one SocialCrawl call to ${row.call}. ` +
-    (t ? `The Target box holds "${t}".` : 'The Target box is empty.') +
-    ` Read what this call needs in the socialcrawl skill's reference for that platform, ask me for anything missing, then use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${file}.json, then summarise it.`
+    (t ? `I typed "${t}" for it.` : 'I typed nothing for it.') + (cap === undefined ? '' : ` Send max_credits=${cap}.`) +
+    ` Read what this call needs in the socialcrawl skill's reference for that platform, ask me for anything missing, then use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${file}.json, then summarise it.` + (cap === undefined ? '' : RUN_WAIT)
 }
 
 /** URL-encoded, with ' as %27 too (the guard's plain URL holds no '). */
 const enc = (s: string) => encodeURIComponent(s).replace(/'/g, '%27')
 
-/** What a press asks for: the call's full URL (and post-stats' JSON body), or the note saying why nothing is sent. */
-export function requestOf(e: Endpoint, target: string, mobile = false): { url: string; body?: string } | { note: string } | { ask: true } {
-  if (e.kind === 'ask') return { ask: true }
-  const t = target.trim()
-  const missing = needOf(e.kind, mobile)
+/** A real calendar day, written year-month-day. */
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
+
+/** What a press asks for: the call's full URL (and post-stats' JSON body), or the note saying what to fill in. */
+export function requestOf(e: Endpoint, first: string, second = ''): { url: string; body?: string } | { note: string } {
   const url = BASE + pathOf(e.call)
-  const one = (param: string, v: string) => (v ? { url: `${url}?${param}=${enc(v)}` } : { note: missing })
   if (e.kind === 'none') return { url }
-  if (e.kind === 'region') return one('region', t || 'US')
-  if (!t) return { note: missing }
-  if (e.kind === 'handle') return one('handle', t.replace(/^@/, ''))
-  if (e.kind === 'channel') return /^http/i.test(t) ? one('url', t) : one('handle', t.replace(/^@/, ''))
+  const link = /^http/i.test(first.trim()), also = second.trim()
+  const t = e.kind === 'handle' || (e.kind === 'channel' && !link) ? first.trim().replace(/^@/, '') : first.trim() || (e.kind === 'region' ? 'US' : '')
+  const missing = [...(t ? [] : [e.ask]), ...(e.also && !also ? [e.also.ask] : [])]
+  if (missing.length) return { note: fillIn(missing) }
+  if (e.also?.param === 'date_from' && !isDay(also)) return { note: BAD_DATE }
+  const one = (param: string, v: string) => ({ url: `${url}?${param}=${enc(v)}${e.also ? `&${e.also.param}=${enc(also)}` : ''}` })
+  if (e.kind === 'channel') return one(link ? 'url' : 'handle', t)
   if (e.kind === 'company') return /^\d+$/.test(t) ? one('pageId', t) : one('companyName', t)
   if (e.kind === 'ad') return /^\d+$/.test(t) ? one('id', t) : one('url', t)
   if (e.kind === 'urls') {
@@ -1011,15 +1066,114 @@ export function requestOf(e: Endpoint, target: string, mobile = false): { url: s
 }
 
 /** The Endpoints pick, as the prompt it submits (one line). */
-export function endpointText(e: Endpoint, price: string, req: { url: string; body?: string }): string {
+export function endpointText(e: Endpoint, price: string, req: { url: string; body?: string }, capped = false): string {
   return `[SocialCrawl launcher] My pick from the Lookups tab, priced ${price}: make exactly one SocialCrawl call, ` +
     `${e.call.slice(0, e.call.indexOf(' '))} ${req.url}${req.body ? ` with body ${req.body}` : ''}. Use one plain curl in the Bash tool ` +
-    `with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${slugOf(e.call)}.json, then summarise it.`
+    `with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${slugOf(e.call)}.json, then summarise it.` + (capped ? RUN_WAIT : '')
+}
+
+/** The pane's own words for each packages.json option, by `row:id`: a short name, what it does, and its box's label and
+ *  example (none when it needs nothing). packages.json's longer label still goes in the prompt. */
+export const COMBO_WORDS: Record<string, readonly [name: string, what: string, ask?: string, eg?: string]> = {
+  'website:web-scrape': ['Read one web page', 'Gets the text of one web page, for sites that block a normal free read.',
+    'Page link', 'https://example.com/pricing'],
+  'website:site-teardown': ['Whole website teardown', 'Reads up to about 60 pages of a website (services, pricing, about) and lists every offer, price and claim, with the page each came from.',
+    'Website link', 'https://example.com'],
+  'competitor_offer:link-in-bio-recon': ['Offers behind a bio link', "Follows the link in someone's Instagram bio, such as a Linktree page, and maps what they sell, from free items up to the main offer.",
+    'Instagram handle', '@nike'],
+  'competitor_offer:site-teardown': ['Competitor website teardown', "Reads up to about 60 pages of a competitor's website and lists every offer, price and claim, with the page each came from.",
+    "Competitor's website link", 'https://example.com'],
+  'answer_with_sources:cited-answer': ['Answer with sources', "A written answer to your question from the live web, by Perplexity, with its sources. Tavily's web results can be added as a second opinion.",
+    'Your question', 'What do business coaches charge per month?'],
+  'answer_with_sources:news-pulse': ['Recent news catch-up', "What news sites published lately about a brand, product or topic, newest first, with each outlet and link. Uses Tavily's news search.",
+    'Brand, product or topic', 'electric cars'],
+  'answer_with_sources:search-news': ['News from several countries', 'News articles on a topic from Google News and Bing News, in the countries you name. Covers the last day unless you ask for longer.',
+    'News topic and countries', 'electric cars, in the US and UK'],
+  'answer_with_sources:prism-answers': ['Three AI answers compared', 'Asks Perplexity, Grok and Tavily the same question and shows their answers side by side, where they agree and the sources they used.',
+    'Your question', 'What do business coaches charge per month?'],
+  'people_saying:search-forums': ['Reddit and Hacker News threads', 'What people say about a topic on Reddit and Hacker News, with top comments. Korean topics also search Naver.',
+    'Topic', 'airpods pro 3 battery'],
+  'people_saying:search-everywhere': ['Search everywhere', 'One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.',
+    'Topic', 'AI for small business'],
+  'people_saying:voice-of-customer': ['Voice of customer quotes', "Real quotes about a niche's problems, wants and objections, from Reddit threads and the comments under popular social posts.",
+    'Niche or product', 'online fitness coaching'],
+  'people_saying:share-of-voice': ['Share of voice, 2 to 5 brands', 'Compares how much 2 to 5 brands are talked about on web pages and social platforms, and how people feel about each.',
+    '2 to 5 brands, with commas', 'Nike, Adidas, Puma'],
+  'people_saying:campaign-tracker': ['Launch or campaign results', 'Web mentions of a launch before, during and after it, likes and views on social platforms, and who spread it most.',
+    'Hashtag or campaign phrase', '#ShareACoke'],
+  'people_saying:crisis-radar': ['Crisis check', 'Whether web mentions of a brand jumped on the last full day, and how negative they were. One check, not ongoing monitoring.',
+    'Brand name', 'Nike'],
+  'who_is:prism-creator-card': ['One handle across platforms', 'Looks up one handle on TikTok, Instagram, YouTube and X, and on Threads, Bluesky or Truth Social if you ask: followers, bio and verified badge on each.',
+    'Handle', '@mrbeast'],
+  'who_is:audience-demographics': ['TikTok audience makeup', "Which countries a TikTok creator's followers are in, from a sample, plus age and gender when TikTok publishes them. TikTok only.",
+    'TikTok handle', '@charlidamelio'],
+  'who_is:earned-media': ['Press coverage', 'Where a brand or person has been covered: news sites, Hacker News and other web pages, with the outlets that mention them most.',
+    'Brand or person', 'Patagonia'],
+  'who_is:creator-vetting': ['Creator background check', 'Checks one TikTok, YouTube or Instagram creator before a deal: engagement, low-quality commenters, posting rhythm, and controversy in news, Reddit and Hacker News.',
+    "Creator's handle and platform", '@mrbeast on YouTube'],
+  'who_is:audience-overlap': ['Shared TikTok audience', 'How many of the same people comment on two TikTok creators, from a sample. TikTok only.',
+    'Two TikTok handles', '@nike @adidas'],
+  'person_background:linkedin-profile': ['LinkedIn profile', 'One person on LinkedIn: headline, location, followers, About text and current job.',
+    'LinkedIn profile link', 'https://www.linkedin.com/in/williamhgates/'],
+  'person_background:linkedin-profile-complete': ['Full LinkedIn profile', "One person's full LinkedIn background: work history, education, skills and recommendations. No follower count.",
+    'LinkedIn profile link', 'https://www.linkedin.com/in/williamhgates/'],
+  'person_background:prism-adverse-screen': ['Risky-post screen', "Reads a person's recent public posts on LinkedIn, X, Facebook, Instagram, Threads or TikTok and flags risky ones, each with its link, for you to review.",
+    'Profile link', 'https://www.instagram.com/yourname/'],
+  'find_creators:search-creators': ['Find creators in a niche', 'Searches account names on TikTok, Threads and Instagram for your niche words. Ranked by how well they match, followers and verified badge.',
+    'Niche', 'home espresso'],
+  'find_creators:instagram-search-profiles': ['Instagram accounts by keyword', 'Finds Instagram accounts whose name matches your words.',
+    'Word or phrase', 'yoga'],
+  'find_creators:tiktok-search-users': ['TikTok accounts by keyword', 'Finds TikTok accounts that match your words, with follower, video and like counts.',
+    'Word or phrase', 'cooking'],
+  'find_creators:search-then-size': ['Find creators, then size them', 'Searches account names on TikTok, Threads and Instagram for your niche words, then checks 3 to 5 of them on TikTok, Instagram, YouTube and X for size.',
+    'Niche', 'home espresso'],
+  'buyers_leads:lead-discovery': ['People leaving a competitor', 'Public posts from people looking for an alternative to a competitor, on Reddit, Hacker News and other web pages, best leads first.',
+    "Competitor's name", 'Kajabi'],
+  'buyers_leads:prism-comment-leads': ['Buyers in TikTok comments', 'Searches TikTok for a keyword, opens the busiest posts and lists the commenters who sound ready to buy. TikTok only.',
+    'Keyword', 'meal prep'],
+  'reviews_reputation:trustpilot-reviews': ['Trustpilot reviews', "One company's newest reviews on Trustpilot, 20 at a time, each marked with how it feels and the problem it raises.",
+    "Company's website", 'www.nike.com'],
+  'reviews_reputation:g2-reviews': ['G2 software reviews', "One software product's reviews on G2, each marked with how it feels and the problem it raises.",
+    'G2 product name or link', 'postman'],
+  'reviews_reputation:prism-product-reviews': ['Product reviews from shops', 'Reviews of one product on Amazon and Google Shopping, with ratings and the main pros and cons. Trustpilot, which rates the company, can be added.',
+    'Product name', 'airpods pro 3'],
+  'reviews_reputation:reputation-report': ['Reputation report', 'What Trustpilot, the app stores and web pages say about a brand, blended into one score with the main praise and complaints. Adds Google Business for a local business.',
+    'Brand name', 'Nike'],
+  'trending:tiktok-trending': ['Trending on TikTok', 'About 13 videos popular on TikTok right now, with views and likes. The country only nudges the feed; most of it is worldwide.',
+    'Country code', 'GB'],
+  'trending:tiktok-hashtags-popular': ['Trending TikTok hashtags', "The top 3 hashtags on TikTok's own trending list, overall or in one industry, over the last 7, 30 or 90 days. All industries together gives about 45.",
+    'Industry', 'beauty'],
+  'trending:instagram-reels-trending': ['Trending Instagram reels', "A small batch of reels from Instagram's public trending page, with like and comment counts."],
+  'trending:youtube-shorts-trending': ['Trending YouTube Shorts', 'The Shorts trending on YouTube right now, about 70, with views, likes and the channel behind each.'],
+  'trending:google-trends-trending-rising': ['Google Trends, now and rising', 'What people in one country are searching for on Google right now, plus the searches rising fastest around your topic.',
+    'Topic', 'matcha'],
+  'competitor_ads:ad-library-recon': ["Competitor's Facebook ads", "Finds a company in Facebook's public ad library, pulls the ads it's running now and breaks down up to five: hook, offer, button and link.",
+    'Company or brand name', 'Nike'],
+  'competitor_ads:tiktok-ads-top': ["TikTok's top ads", "TikTok's best-performing ads in one country, with click rates. Every advertiser, not one brand.",
+    'Country code', 'GB'],
+  'own_account_health:prism-creator-card': ['Your profile across platforms', 'Looks up your own handle on TikTok, Instagram, YouTube and X, and on Threads, Bluesky or Truth Social if you ask: followers, bio and verified badge on each.',
+    'Your handle', '@yourname'],
+  'own_account_health:instagram-profile-posts': ['Your best Instagram posts', 'Your recent Instagram posts, ranked by likes and comments.',
+    'Your Instagram handle', '@yourname'],
+  'own_account_health:prism-post-stats': ['Stats for your posts', 'Views, likes, comments and shares for up to 100 of your posts at once, from different platforms together. You pay per link.',
+    'Post links, with a space between each', 'https://… https://…'],
+  'audience_questions:quora-search-answers': ['Quora questions and answers', 'Questions people ask about a topic on Quora, and a separate search for answers written about it. Up to 10 of each per search.',
+    'Topic', 'starting a coaching business'],
+  'audience_questions:search-forums': ['Reddit and forum questions', 'Threads about a topic on Reddit and Hacker News, with top comments, to see what people ask. Korean topics also search Naver.',
+    'Topic', 'starting a coaching business'],
+  'audience_questions:audience-questions': ['Questions your audience asks', 'Collects real questions about a topic from Reddit and YouTube and groups them by what people want to know.',
+    'Topic', 'starting a coaching business'],
+  'carousel_text:instagram-profile-posts-then-media-screen-text': ['Words on Instagram carousels', "Finds the best-performing carousels among one Instagram account's latest 12 to 24 posts and reads the words on their slides.",
+    'Instagram handle', '@nike'],
+  'ai_visibility:ai-visibility-audit': ['Do AI tools mention you?', "Asks Perplexity and Grok the questions your buyers would ask, and shows how often they name you and any rivals you list. It doesn't check ChatGPT.",
+    'Your brand name', 'Acme Coaching'],
+  'dev_radar:dev-radar': ['Software tool radar', "What's new, what's broken and what people complain about in a software tool, from Hacker News and GitHub.",
+    'Tool or topic', 'n8n'],
 }
 
 /** One Combos option: its Button key `row:id` (an id can sit in two rows), its packages.json row and id, its curated
- *  id (or null) and its `quote.low–ceiling` price (or null). */
-export type Combo = { key: string; row: string; id: string; label: string; curated: string | null; price: string | null }
+ *  id (or null), its `quote.low–ceiling` price (or null), and the pane's words for it. */
+export type Combo = { key: string; row: string; id: string; label: string; curated: string | null; price: string | null; name: string; what: string; fields: Field[] }
 
 /** packages.json's rows in file order, each with its header and options; a curated option is priced from its workflow. */
 export function combosOf(packages: unknown, curated: unknown): { row: string; header: string; options: Combo[] }[] {
@@ -1034,17 +1188,21 @@ export function combosOf(packages: unknown, curated: unknown): { row: string; he
     const row = String(r.id)
     const options = (Array.isArray(r.options) ? r.options : []).map((o: Record<string, unknown>) => {
       const cur = typeof o.curated === 'string' ? o.curated : null
-      return { key: `${row}:${String(o.id)}`, row, id: String(o.id), label: String(o.label), curated: cur, price: price(cur ? flow(cur) : o) }
+      const key = `${row}:${String(o.id)}`, label = String(o.label)
+      const [name = label, what = '', ask, eg = ''] = Object.prototype.hasOwnProperty.call(COMBO_WORDS, key) ? COMBO_WORDS[key]! : []
+      return { key, row, id: String(o.id), label, curated: cur, price: price(cur ? flow(cur) : o), name, what,
+        fields: ask ? [{ id: `combo:${ask}`, ask, eg, optional: true }] : [] }
     })
     return { row, header: row.charAt(0).toUpperCase() + row.slice(1).replace(/_/g, ' '), options }
   })
 }
 
-/** The Combos pick, as the prompt it submits (one line). */
-export function comboText(c: Combo & { price: string }): string {
+/** The Combos pick, as the prompt it submits (one line), with what was typed for it. */
+export function comboText(c: Pick<Combo, 'label' | 'row' | 'id' | 'curated' | 'fields'> & { price: string }, typed = ''): string {
+  const t = shown(typed.trim()).replace(/"/g, "'")
   return `[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced ${c.price}: run the research-plays option "${c.label}" ` +
-    `(packages.json row ${c.row}, option ${c.id}${c.curated ? `, curated ${c.curated}` : ''}). Ask me only for what it can't run ` +
-    `without, show the price gate, then run it.`
+    `(packages.json row ${c.row}, option ${c.id}${c.curated ? `, curated ${c.curated}` : ''}). ` + (t && c.fields[0] ? `${c.fields[0].ask}: "${t}". ` : '') +
+    `Ask me only for what it can't run without, show the price gate, then run it.`
 }
 
 // ---- The Suggested tab (5c, D45/D46). Haiku reads the brand's business-config.md, the person's last prompts and this
@@ -1591,13 +1749,17 @@ export function chip(words: string, found: boolean): PaneDrawing {
   }
 }
 
-/** Keep the full name. Move the price below it when the two cannot share a line. */
-export function rowCard(name: string, price: string, width = 300): PaneDrawing {
+/** Keep the full name. Move the price below it when the two cannot share a line. Its marker points down
+ *  while its drawer is open. */
+export function rowCard(name: string, price: string, width = 300, open = false): PaneDrawing {
   const w = Math.min(340, width)
   const pw = Math.min(w - 16, Math.ceil(price.length * 6.8) + 16)
-  const stacked = !!price && w - pw - 28 < 96
-  const nameWidth = w - 24 - (price && !stacked ? pw + 8 : 0)
-  const lines = wrapLabel(name, Math.max(1, Math.floor(nameWidth / 12)))
+  // The price drops below when the name's longest word would have to break beside it.
+  const longest = Math.max(...name.split(/\s+/).map(word => word.length)) * 8
+  const stacked = !!price && (w - pw - 28 < 96 || w - pw - 44 < longest)
+  const nameWidth = w - 36 - (price && !stacked ? pw + 8 : 0)
+  // 8px a character is above this font's average (about 6.6); a name of capitals alone could still run wider.
+  const lines = wrapLabel(name, Math.max(1, Math.floor(nameWidth / 8)))
   const h = 28 + 15 * (lines.length - 1) + (stacked ? 22 : 0)
   const mid = stacked ? h - 14 : h / 2
   const px = stacked ? 10 : w - pw - 6
@@ -1606,8 +1768,9 @@ export function rowCard(name: string, price: string, width = 300): PaneDrawing {
     ? Math.max(...numbers.map(n => Number(n.replace(/,/g, '')))) : Infinity
   const [stroke, ink] = max <= 20 ? [L.muted, L.ink] : max <= 200 ? [L.warn, L.amberInk] : [L.acc, L.acc2]
   return { width: w, height: h, alt: price ? `${name}, ${price}` : name,
-    source: svg(w, h, `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="13" fill="${L.card2}" stroke="${L.line}"/>` +
-      lines.map((line, i) => text(12, 18 + 15 * i, 12, L.ink, esc(line), 'font-weight="500"')).join('') +
+    source: svg(w, h, `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="13" fill="${L.card2}" stroke="${open ? L.acc : L.line}"/>` +
+      `<path d="${open ? 'M10 12h8l-4 5z' : 'M12 10v8l5-4z'}" fill="${L.muted}"/>` +
+      lines.map((line, i) => text(24, 18 + 15 * i, 12, L.ink, esc(line), 'font-weight="500"')).join('') +
       (price ? `<rect x="${px}" y="${mid - 9}" width="${pw}" height="18" rx="9" fill="${L.card}" stroke="${stroke}"/>` +
         text(px + pw / 2, mid + 4, 10.5, ink, esc(price), 'text-anchor="middle" font-weight="600"') : '')) }
 }

@@ -19,7 +19,7 @@ import { isDeepStrictEqual } from "node:util";
 import { BALANCE, COSTS, FAKE_FETCH, GUARD, ROUTINE, V1, assert, session } from "../lib.mjs";
 import { ledgerUrl } from "../../ledger.mjs";
 import { ask } from "../lib-suggest.mjs";
-import lookupFixtures from "../../../tests/lookups.mjs";
+import lookupFixtures, { openAndFill } from "../../../tests/lookups.mjs";
 import bandFixtures, { button, world } from "../../../tests/band.mjs";
 
 const HOOKS = dirname(GUARD);
@@ -133,12 +133,11 @@ async function pressPrism(s, path, target) {
   } });
   const draw = () => w.run("Pane", { surface: "terminal", props: { bodyColumns: 100 } });
   await button(await draw(), "sub-prism").onPress();
-  const pane = await draw();
-  pane.children.at(-1).children.find(n => n.props.key === "target").props.onInput(target);
+  const pane = await openAndFill(draw, "prism-" + path, target);
   const pick = button(pane, "prism-" + path);
   await pick.onPress();
   assert(w.submits.length === 1 && w.submits[0].asUser, "one user prompt from prism/" + path);
-  return { label: pick.label, prompt: w.submits[0].text };
+  return { label: button(pane, "open-prism-" + path).label.replace(/^▾ /, ""), prompt: w.submits[0].text };
 }
 
 /** 5b: words a launcher's prompt never holds (the guard's own files and its key, R §4). */
@@ -421,10 +420,10 @@ export default [
   },
   {
     id: "M6 FX: 5-shared-toggle-six-buttons",
-    desc: "5a-iii-A5 addition (M1: six became eight with the band's Limit and Details): eight Button calls, no more; one is a top-level toggle with a string label, shared by help, sites and More options",
+    desc: "5a-iii-A5 addition (M1: six became eight with the band's Limit and Details): nine Button calls since 0.5.1's row name, no more; one is a top-level toggle with a string label, shared by help, sites and More options",
     fn() {
       const reg = readFileSync(REG, "utf8");
-      assert((reg.match(/\bButton\(/g) ?? []).length === 8, "eight Button calls stay eight");
+      assert((reg.match(/\bButton\(/g) ?? []).length === 9, "nine Button calls stay nine");
       assert(/function toggle\(\$: [^,]+, e: [^,]+, key: string, label: string, onPress:/.test(reg), "M6 FX: top-level toggle($, e, key, label, onPress) declares a string label");
       const at = reg.indexOf("function toggle(");
       const body = reg.slice(at, reg.indexOf("\n}", at) + 2);
@@ -443,8 +442,10 @@ export default [
       const src = readFileSync(LIB, "utf8");
       assert((src.match(/export (?:function|const) moreText\b/g) ?? []).length === 1, "one More prompt builder");
       assert((src.match(/My pick from the Lookups tab, priced \$\{row.price\}/g) ?? []).length === 1 && !/My pick from the Lookups tab/.test(reg), "only moreText owns the More prompt frame");
-      const contexts = reg.split("moreText(").slice(1).map(s => s.slice(0, s.indexOf("\n}")));
-      assert(contexts.every(s => !/requestOf\(|endpointText\(|https:\/\//.test(s)), "More launch path builds no URL");
+      // 0.5.1: endpointLauncher uses moreText too (a phone with an empty box), so the More path is read as moreRows' own body.
+      const at = reg.indexOf("function moreRows("), body = reg.slice(at, reg.indexOf("\n}", at));
+      assert(at > 0 && body.split("moreText(").length === 2 && !/requestOf\(|endpointText\(|https:\/\//.test(body), "More launch path builds no URL");
+      assert(reg.split("moreText(").length === 3, "moreText is called by moreRows and endpointLauncher only");
     },
   },
   {
@@ -863,17 +864,27 @@ export default [
       const commands = [...reg.matchAll(/on\('command\.run', \{ command: '([^']+)' \}/g)].map((m) => m[1]);
       assert(JSON.stringify(commands) === '["socialcrawl-budget","socialcrawl-band"]' && (reg.match(/on\('command\.run'/g) || []).length === 2,
         `only budget and band command hooks, read ${commands}`);
-      // 5b A13: one submit, inside the onPress of the launcher's one Button call (never a start, timer or render path).
-      // 5c: the only other prompt.submit is the hook that records the person's prompts and passes each on unchanged.
+      // 5b A13: one submit, inside the launcher's `send`, which only a person's press of its Button or Enter in one of its
+      // drawer's boxes (0.5.1) can reach: never a start, timer or render path.
       const HOOK = "on('prompt.submit', async ($, e, next) => {";
       assert(reg.split(HOOK).length === 2 && (reg.match(/prompt\.submit/g) || []).length === 2, `register.tsx names prompt.submit twice: the launcher's call and the one recording hook`);
       const submits = [...reg.matchAll(/\$\.prompt\.submit\b/g)].map((m) => m.index);
       const launcherAt = reg.indexOf("function launcher(");
-      const btn = reg.indexOf("face => Button({ key, label: action, ...face,", launcherAt);
-      const press = reg.indexOf("onPress: async () => {", btn);
-      const btnEnd = reg.indexOf("\n  } }))", btn);
-      assert(submits.length === 1 && launcherAt > 0 && btn > launcherAt && press > btn && submits[0] > press && btnEnd > submits[0] && reg.slice(btn, btnEnd).split("Button(").length === 2,
-        `register.tsx's one prompt.submit sits inside the launcher Button's onPress (submits ${submits}, launcher ${launcherAt}, Button ${btn}, onPress ${press}, end ${btnEnd})`);
+      const sendAt = reg.indexOf("\n  const send = async () => {\n", launcherAt);
+      const sendEnd = reg.indexOf("\n  }\n", sendAt);
+      const launcherEnd = reg.indexOf("\n}\n", launcherAt);
+      assert(submits.length === 1 && launcherAt > 0 && sendAt > launcherAt && submits[0] > sendAt && submits[0] < sendEnd && sendEnd < launcherEnd,
+        `register.tsx's one prompt.submit sits inside the launcher's send (submits ${submits}, launcher ${launcherAt}, send ${sendAt} to ${sendEnd})`);
+      const entryAt = reg.indexOf("function entry("), entryEnd = reg.indexOf("\n}\n", entryAt);
+      const uses = [
+        "face => Button({ key, label: action, ...face,\n    onPress: () => drawer?.fields.length && !drawer.blocked && tabs.open !== key ? show(true) : send() }))",
+        "...drawer.fields.flatMap(f => entry($, e, f, send)),",
+        "function entry($: Api, e: PaneInput, f: Field, send: () => unknown) {",
+        "onInput: keep, onSubmit: v => { keep(v); void send() } })]",
+      ];
+      const code = reg.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+      assert(uses.every(u => reg.split(u).length === 2) && (code.match(/\bsend\b/g) || []).length === uses.length + 1 && reg.split("entry($").length === 3 && entryEnd > entryAt,
+        "send is reached only from the launcher Button's onPress and a drawer box's Enter");
       const paneAt = reg.indexOf("on('ui.render', { component: 'Pane', requestId: 'sc-pane' }");
       const paneEnd = reg.indexOf("\n  on(", paneAt + 1);
       const draw = reg.indexOf("const drawSave = (field: SaveField) => {", paneAt);
@@ -919,7 +930,7 @@ export default [
   },
   {
     id: "5a-iii-A5-look-source",
-    desc: "A5/B3/B7/B8: eight reviewed Button calls with plain-text labels, exact band keys, and an explicit Lantern export list; no hex outside the palette section, hover, Image, opacity or zIndex",
+    desc: "A5/B3/B7/B8: nine reviewed Button calls with plain-text labels, exact band keys, and an explicit Lantern export list; no hex outside the palette section, hover, Image, opacity or zIndex",
     fn() {
       // 5b: no new module file (the source fixtures cover the hooks module whole; B10).
       assert(JSON.stringify(MOD.map((f) => f.slice(join(HOOKS, "mod").length + 1))) === '["lib.ts","register.tsx"]',
@@ -945,24 +956,27 @@ export default [
         for (; j < reg.length; j++) { if (reg[j] === "(") depth++; else if (reg[j] === ")" && --depth === 0) break; }
         calls.push(reg.slice(i, j + 1));
       }
-      assert(calls.length === 8, `eight reviewed Button calls, read ${calls.length}`);
+      assert(calls.length === 9, `nine reviewed Button calls, read ${calls.length}`);
       const band = reg.slice(reg.indexOf("on('ui.render', { component: 'AbovePrompt' }"), reg.indexOf("on('command.run'"));
       const keys = [...band.matchAll(/Button\(\{ key: '([^']+)'/g)].map(m => m[1]);
       assert(JSON.stringify(keys) === '["sc-limit","sc-open","sc-details"]', `the three band buttons in order, read ${keys}`);
       assert(calls.filter((c) => c.startsWith("Button({ key: 'sc-open', label: 'Open SocialCrawl', hotkey: 'd',")).length === 1, "the band's Open Button, hotkey d");
       for (const key of ["sc-suggested-open", "sc-roundup-open", "sc-endpoints-open", "sc-budget-open"]) assert(!reg.includes(key), `no old opener ${key}`);
-      assert(reg.split("launcher($, Button, pane, 'sc-roundup-summarize', 'Summarize', 'Summarize  →', () => text, e)").length === 2, "Summarize is drawn by launcher(), once");
+      assert(reg.split("launcher($, Button, 'sc-roundup-summarize', 'Summarize', 'Summarize  →', () => text, e)").length === 2, "Summarize is drawn by launcher(), once");
       // The launcher's label is its string parameter, or "Queued · <name>" while its press is in flight (5b).
       const LAUNCHER_LABEL = "Button({ key, label: action, ...face,";
-      assert(reg.includes("const action = tabs.queued === key ? (row || card ? 'Queued' : `Queued · ${name}`) : row ? 'Run' : card && !capped ? 'Run  →' : label"), "the action label stays plain text");
+      assert(reg.includes("const action = tabs.queued === key ? (drawer ? 'Queued' : `Queued · ${name}`) : card ? 'Run  →' : drawer ? 'Run' : label"), "the action label stays plain text");
       assert(reg.includes("return build({ plain: true, children: [steadySvg(Box, Svg, { key: `${key}-pill`, ...controlFace(label, width, selected) })] })"), "control children are a single stable drawing");
+      // 0.5.1: a call's name opens its drawer; its label is the card's own words, or the marker and the label as text.
+      const ROW_BUTTON = "Button({ key: `open-${key}`, label: drawn ? face.alt : `${mark} ${label}`, onPress: () => show(tabs.open !== key),\n      ...(drawn ? { plain: true, children: [steadySvg(Box, Svg, { key: `open-${key}-pill`, ...face })] } : {}) })";
+      assert(calls.filter(c => c === ROW_BUTTON).length === 1, "one reviewed row Button");
       const TOGGLE_LABEL = "Button({ key, label, onPress, ...face })";
       const PILL_BUTTON = "Button({ key, label, onPress, ...(drawn\n          ? { plain: true, children: [steadySvg(Box, Svg, { key: `${key}-pill`, ...(tone === 'coral' ? flatTab(label, selected, widthPx, fontPx) : pill(label, tone, selected, widthPx, fontPx)) })] }\n          : { variant: selected ? 'primary' : 'secondary' }) })";
       assert(calls.filter(c => c === PILL_BUTTON).length === 1, "one reviewed drawn pill Button");
       assert(calls.filter(c => c.startsWith("Button({ key, label: 'Save  →', variant: 'primary', ...face, onPress:")).length === 1 &&
         ["session", "transcripts"].every(field => reg.split("drawSave('" + field + "')").length === 2), "one labelled Save Button shared by both sections");
       for (const c of calls) {
-        if (c === PILL_BUTTON) continue;
+        if (c === PILL_BUTTON || c === ROW_BUTTON) continue;
         const label = c.match(/\blabel\b(\s*:\s*(.))?/);
         const detailsLabel = c.startsWith("Button({ key: 'sc-details', label: DETAILS_LABEL[details ? 'open' : 'closed'],");
         assert(label && (!label[1] || label[2] === "'" || label[2] === '"' || detailsLabel || c.includes(LAUNCHER_LABEL) || c.includes(TOGGLE_LABEL)) && !/\bchildren\b/.test(c) && !/\bText\(/.test(c),
@@ -1002,15 +1016,14 @@ export default [
       const TARGETS = ["mom's café #1 @x/y?z&w", "@nike", "nike", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"];
       const cases = libJson(`const costs = JSON.parse(readFileSync(process.env.COSTS_FILE, "utf8")); const res = [];` +
         `for (const e of lib.ENDPOINTS) for (const t of e.kind === "none" ? [""] : JSON.parse(process.env.TARGETS)) {` +
-        ` const q = lib.requestOf(e, t); const price = lib.rowPrice(costs, e.call);` +
-        ` res.push({ call: e.call, kind: e.kind, target: t, note: "note" in q ? q.note : null, text: price === null || "note" in q ? null : "ask" in q ? lib.moreText({ ...e, key: lib.slugOf(e.call), price }, t) : lib.endpointText(e, price, q) }); }` +
+        ` const q = lib.requestOf(e, t, e.also?.param === "date_from" ? "2026-01-01" : "the plan's name & price"); const price = lib.rowPrice(costs, e.call);` +
+        ` res.push({ call: e.call, kind: e.kind, target: t, note: "note" in q ? q.note : null, text: price === null || "note" in q ? null : lib.endpointText(e, price, q) }); }` +
         `out(res);`, { COSTS_FILE: COSTS, TARGETS: JSON.stringify(TARGETS) });
       const costs = JSON.parse(readFileSync(COSTS, "utf8"));
       const HEADER = '-H "x-api-key: $SOCIALCRAWL_API_KEY"';   // the socialcrawl skill's API Key table, env form
       let ran = 0;
       for (const c of cases) {
         const label = `${c.call} target ${JSON.stringify(c.target)}`;
-        if (c.kind === "ask") { assert(c.text.includes("make exactly one SocialCrawl call to " + c.call + ".") && !c.text.includes(V1), label + ": ask for missing parameters"); continue; }
         if (c.kind === "urls" && c.target !== TARGETS[3]) {
           assert(c.note === "Post stats can't take that URL from here. Ask Claude in the chat." && c.text === null, `${label}: refused with the note, read ${JSON.stringify(c)}`);
           continue;
@@ -1040,7 +1053,7 @@ export default [
           ran++;
         } finally { s.cleanup(); }
       }
-      assert(ran === 40 * 4 + 1 + 2, `163 guard runs (40 target calls x 4, post-stats' URL, 2 target-less), read ${ran}`);
+      assert(ran === 41 * 4 + 1 + 2, `167 guard runs (41 target calls x 4, post-stats' URL, 2 target-less), read ${ran}`);
     },
   },
   ...["save", "tr-save"].flatMap(first => [false, true].map(garbled => ({
@@ -1141,6 +1154,16 @@ export default [
     },
   },
   {
+    id: "0.5.1-combo-words",
+    desc: "Every option in the real packages.json has its own short name and plain line in COMBO_WORDS, and COMBO_WORDS names no option that isn't there",
+    fn() {
+      const PK = JSON.parse(readFileSync(join(HOOKS, "..", "skills", "research-plays", "references", "packages.json"), "utf8"));
+      const keys = PK.rows.flatMap((r) => (r.options || []).map((o) => `${r.id}:${o.id}`));
+      const words = libJson("out(lib.COMBO_WORDS);");
+      assert(keys.length === 48 && JSON.stringify(Object.keys(words)) === JSON.stringify(keys), `the 48 options, in file order, read ${Object.keys(words).filter((k) => !keys.includes(k))} extra and ${keys.filter((k) => !words[k])} missing`);
+    },
+  },
+  {
     id: "5c-A1-allowlist-source",
     desc: "A1/B2: the Suggested allowlist is built from the same arrays Lookups draws: lib.ts allowOf is ENDPOINTS keyed by slugOf(call) plus the Combos rows' row:id keys; the Lookups tab keys ENDPOINTS through endpointLauncher (slugOf), the Combos section and the refresh both take their rows from combosNow, and the refresh's ok is allowOf of them",
     fn() {
@@ -1148,11 +1171,11 @@ export default [
       const pins = [
         [lib, "lib.ts allowOf", "export function allowOf(combos: readonly { options: readonly Combo[] }[]): Set<string> {\n  return new Set([...ENDPOINTS.map(x => slugOf(x.call)), ...combos.flatMap(r => r.options.map(o => o.key))])\n}"],
         [lib, "lib.ts picksOf's exact match", "if (typeof id === 'string' && ok.has(id) && !out.some(p => p.id === id)) out.push({ id, why: whyOf(o?.why) })"],
-        [reg, "the Lookups tab's rows", "ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, pane, costs, x, e, style, capLimit, spent))"],
-        [reg, "endpointLauncher's key", "return launcher($, Button, pane, slugOf(x.call), x.name,"],
+        [reg, "the Lookups tab's rows", "ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, costs, x, e, style, capLimit, spent))"],
+        [reg, "endpointLauncher's key", "return launcher($, Button, slugOf(x.call), x.name,"],
         [reg, "the Combos section's rows", "const combos = tab === 'Lookups' || tab === 'Suggested' ? await combosNow($) : undefined\n"],
         [reg, "the Combos section's rows, drawn", "rows: combos?.rows ?? [],"],
-        [reg, "comboLauncher's key", "return launcher($, Button, pane, o.key, o.label,"],
+        [reg, "comboLauncher's key", "return launcher($, Button, o.key, o.name,"],
         [reg, "the refresh's rows", "const { rows: combos } = await combosNow($)\n    const ok = allowOf(combos)\n"],
         [reg, "the refresh's filter", "picksOf(r.text, ok)"],
       ];
