@@ -1,4 +1,5 @@
 import { drawsPills } from './pill-probe'
+import { fillRow, openRow, rowName } from './rows'
 import { register } from '../hooks/mod/register'
 import { expect, mock, test } from 'claude-code/testing'
 import * as lib from '../hooks/mod/lib'
@@ -104,7 +105,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
       await ui.press({ key: 'tab-Lookups' })
       await capture()
       await ui.press({ key: 'sub-prism' })
-      const lookup = await ui.find({ key: style === 'Cards' ? 'card-prism-lookup' : surface === 'desktop' && style === 'Lantern rows' ? 'row-prism-lookup' : 'prism-lookup' })
+      const lookup = await ui.find({ key: style === 'Cards' ? 'card-prism-lookup' : 'row-prism-lookup' })
       expect(JSON.stringify(lookup)).toContain('1–5 cr · varies')
       await ui.press({ key: 'sub-social' })
       expect((await ui.find({ key: 'more-Instagram' }))?.props.label).toBe('More options · 42')
@@ -133,16 +134,16 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
           expect(button?.type).toBe('Button')
           if (style === 'Cards') {
             const card = await ui.find({ key: `card-${row.key}` })
-            expect(card?.children.map((c: any) => c.type)).toEqual(['Text', 'Text', 'Button'])
-            expect(textOf(card.children[0])).toBe(name)
+            expect(card?.children.map((c: any) => c.type)).toEqual(['Button', 'Text', 'Button'])
+            expect(await rowName(ui, row.key)).toBe(name)
             expect(textOf(card.children[1])).toBe(price)
             expect(button.props.label).toBe('Run  →')
           } else if (style === 'Lantern rows' && surface === 'desktop') {
             const card = await ui.find({ key: `row-${row.key}` })
-            expect(card?.children.map((c: any) => c.type)).toEqual(['Box', 'Button'])
-            expect(card.children[0].children[0].props.alt).toBe(`${name}, ${price}`)
+            expect(card?.children.map((c: any) => [c.type, c.props.key])).toEqual([['Button', `open-${row.key}`], ['Button', row.key]])
+            expect(await rowName(ui, row.key)).toBe(drawnPills ? `${name}, ${price}` : `${name} · ${price}`)
             expect(button.props.label).toBe('Run')
-          } else expect(button.props.label).toBe(`${name} · ${price}`)
+          } else expect([button.props.label, await rowName(ui, row.key)]).toEqual(['Run', `${name} · ${price}`])
         }
       }
       // Check Select bounds after a locked/unlocked press and a free press.
@@ -150,6 +151,8 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
         await ui.press({ key: section })
         const row = lib.moreOf(M6_REAL, [call.split(' ')[1]!.split('/')[0]!]).find(r => r.call === call)
         expect(row).toBeDefined()
+        await openRow(ui, row!.key)
+        await capture()
         await ui.press({ key: row!.key })
         await clock.settle()
         await capture()
@@ -431,7 +434,7 @@ test('A6: Lantern markup escapes hostile labels and ages, and its numbers never 
 
 // ---- 5b A10: the Lookups sections keep the kit's rules on every surface and in every state: each draws with no
 // refusal (drawn() rejects with one), each Button labelled and only desktop pills holding a drawing, every card a round subtle
-// Box, desktop Lantern rows and headings, and the target an Input except on mobile. The JSON files are synthetic; the world is in memory.
+// Box, desktop Lantern rows and headings, and an open row's box an Input except on mobile. The JSON files are synthetic; the world is in memory.
 const TAB_COSTS: Record<string, unknown> = Object.fromEntries(ENDPOINTS.map(x => [x.call, { credits: 0, range: [1, 5], metered: (M6_REAL as any)[x.call].metered === true }]))
 const TAB_PK = { rows: [
   { id: 'website', options: [{ id: 'web-scrape', label: 'One web page', quote: { low: 1, high: 5 }, ceiling: 5 }, { id: 'site-teardown', label: 'Site teardown', curated: 'site-teardown' }] },
@@ -443,22 +446,22 @@ const CARD_KEYS = new Set(['c1', 'c2', 'c3', 'session', 'calls', 'refused', 'fil
   ...ENDPOINTS.map(x => x.group), ...TAB_PK.rows.map(r => r.id)])
 const tabFiles = (costs: unknown = TAB_COSTS, cw: unknown = TAB_CW) => ({ 'hooks/costs.json': JSON.stringify(costs),
   'skills/research-plays/references/packages.json': JSON.stringify(TAB_PK), 'skills/research-plays/curated-workflows.json': JSON.stringify(cw) })
-type TabCase = { name: string; costs?: unknown; cw?: unknown; type?: string; press?: string; submit?: 'sleep' | 'drop'; shows: { text: string | RegExp } | { key: string; label: string } }
+type TabCase = { name: string; costs?: unknown; cw?: unknown; type?: string; press?: string; submit?: 'sleep' | 'drop'; shows: { text: string | RegExp } | { key: string; label: string } | { row: string; name: string } }
 const TABS: Record<'sc-endpoints' | 'sc-combos', TabCase[]> = {
   'sc-endpoints': [
-    { name: 'idle', shows: { key: 'instagram-profile', label: 'Profile · 1–5 cr · varies' } },
-    { name: 'typed', type: 'nike', shows: { key: 'tiktok-ads-top', label: 'Top ads · 1–5 cr · varies' } },
-    { name: 'queued', type: 'nike', press: 'instagram-profile', submit: 'sleep', shows: { key: 'instagram-profile', label: 'Queued · Profile' } },
+    { name: 'idle', shows: { row: 'instagram-profile', name: 'Profile · 1–5 cr · varies' } },
+    { name: 'typed', type: 'nike', shows: { row: 'tiktok-ads-top', name: 'Top ads · 1–5 cr · varies' } },
+    { name: 'queued', type: 'nike', press: 'instagram-profile', submit: 'sleep', shows: { key: 'instagram-profile', label: 'Queued' } },
     { name: 'dropped', type: 'nike', press: 'instagram-profile', submit: 'drop', shows: { text: 'Not sent: busy' } },
-    { name: 'no-price', costs: { ...TAB_COSTS, 'GET tiktok/ads/top': { credits: 1, range: null } }, shows: { key: 'tiktok-ads-top', label: 'Top ads · no price' } },
-    { name: 'empty-target', press: 'instagram-profile', shows: { text: 'This call needs a handle, like @name in the Target box.' } },
+    { name: 'no-price', costs: { ...TAB_COSTS, 'GET tiktok/ads/top': { credits: 1, range: null } }, shows: { row: 'tiktok-ads-top', name: 'Top ads · no price' } },
+    { name: 'empty-box', press: 'instagram-profile', shows: { text: 'Fill in: Instagram handle.' } },
     { name: 'post-stats-refused', type: 'https://www.tiktok.com/@a/video/1', press: 'prism-post-stats', shows: { text: "Post stats can't take that URL from here. Ask Claude in the chat." } },
   ],
   'sc-combos': [
-    { name: 'idle', shows: { key: 'people_saying:voice-of-customer', label: 'Run · 25–120 cr' } },
-    { name: 'queued', press: 'website:web-scrape', submit: 'sleep', shows: { key: 'website:web-scrape', label: 'Queued · One web page' } },
+    { name: 'idle', shows: { row: 'people_saying:voice-of-customer', name: 'Voice of customer quotes · 25–120 cr' } },
+    { name: 'queued', press: 'website:web-scrape', submit: 'sleep', shows: { key: 'website:web-scrape', label: 'Queued' } },
     { name: 'dropped', press: 'website:web-scrape', submit: 'drop', shows: { text: 'Not sent: busy' } },
-    { name: 'no-price', cw: { workflows: [TAB_CW.workflows[0]] }, shows: { key: 'people_saying:voice-of-customer', label: 'Run · no price' } },
+    { name: 'no-price', cw: { workflows: [TAB_CW.workflows[0]] }, shows: { row: 'people_saying:voice-of-customer', name: 'Voice of customer quotes · no price' } },
   ],
 }
 function buttonShape(el: any, drawnPills: boolean) {
@@ -555,7 +558,7 @@ test('L25: every desktop Pane Svg has its own fixed-height row holder', async ($
       const extra = lib.moreOf(M6_REAL, ['instagram']).find(r => r.kind === 'priced' && !r.transcript)!
       expect(labels).toContain(`${extra.name}, ${extra.price}`)
     }
-    if (tab === 'Combos') expect(labels.some(label => label.startsWith('One web page,'))).toBe(true)
+    if (tab === 'Combos') expect(labels.some(label => label.startsWith('Read one web page,'))).toBe(true)
     if (tab === 'Settings') expect(labels).toContain(lib.routesFound(['yt-dlp', 'whisper', 'groq']))
   }
   await ui.unmount()
@@ -664,23 +667,19 @@ for (const c of retryCases) {
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`Combos labels appear once on ${surface}, with dim wrapping Text on terminal`, async ($, on) => {
+  test(`0.5.1: each combo's short name appears once on ${surface}, and its long label nowhere`, async ($, on) => {
     world(on, { plugin: tabFiles() })
     const ui = await $.ui.mount({ plugin: PLUGIN, surface, component: 'Pane', requestId: 'sc-pane', props: PANE as any })
     await ui.press({ key: 'tab-Lookups' })
     await ui.press({ key: 'sub-combos' })
     const t: any = await ui.drawn()
     selectsOk(t)
-    for (const o of TAB_PK.rows.flatMap(r => r.options)) {
+    for (const r of TAB_PK.rows) for (const o of r.options) {
+      const name = lib.COMBO_WORDS[`${r.id}:${o.id}`]![0]
       const labels: string[] = []
-      walk(t, el => {
-        if (el.type === 'Text') labels.push(textOf(el))
-        if (el.type === 'Svg') labels.push(el.props.alt)
-      })
-      expect(labels.reduce((n, text) => n + text.split(o.label).length - 1, 0)).toBe(1)
-      const label = await ui.find({ type: 'Text', text: o.label })
-      if (surface === 'terminal') expect(label?.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
-      else expect(label).toBeUndefined()
+      walk(t, el => { if (el.type === 'Button') labels.push(el.props.label) })
+      expect(labels.filter(l => l.includes(name)).length).toBe(1)
+      expect(JSON.stringify(t)).not.toContain(o.label)
     }
     await ui.unmount()
   })
@@ -703,18 +702,19 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
           await ui.press({ key: id === 'sc-combos' ? 'sub-combos' : c.press === 'prism-post-stats' ? 'sub-prism' : 'sub-social' })
           return ui
         }
-        if (c.type !== undefined) {   // typed where there is a box; the target is the module's, so mobile draws with it too
+        if (c.type !== undefined) {   // typed where there is a box; what was typed is the module's, so mobile draws with it too
           const desk = await mount('desktop')
-          await desk.input({ key: 'target', text: c.type })
+          await fillRow(desk, c.press ?? 'instagram-profile', c.type)
           await desk.unmount()
         }
         const ui = await mount(surface)
+        if (c.press) await openRow(ui, c.press)
         const pressed = c.press ? ui.press({ key: c.press }) : null
         await at.clock.settle()
         const t: any = await ui.drawn()   // rejects with the refusal
       selectsOk(t)
         expect(JSON.stringify(t).includes('"Svg"')).toBe(surface === 'desktop')
-        expect(JSON.stringify(t).includes('"Input"')).toBe(id === 'sc-endpoints' && surface !== 'mobile')
+        expect(JSON.stringify(t).includes('"Input"')).toBe(surface !== 'mobile' && (c.type ?? c.press) !== undefined)
         const labels = ['Lookups', 'Suggested', 'Round-up', 'Settings']
         expect((await ui.find({ key: 'tabs' }))?.children.map((b: any) => [b.type, b.props.key, b.props.label])).toEqual(
           labels.map(label => ['Button', `tab-${label}`, label]))
@@ -722,7 +722,10 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
           if (el.type === 'Button') buttonShape(el, drawnPills)
           if (el.type === 'Box' && (CARD_KEYS.has(el.props?.key) || el.props?.key?.startsWith('s-'))) expect([el.props.borderStyle, el.props.borderColor, el.props.paddingX]).toEqual(['round', 'subtle', 1])
         })
-        if ('text' in c.shows) expect(await ui.find({ type: 'Text', text: surface === 'mobile' && c.name === 'empty-target' ? 'This call needs a handle, like @name in the Target box. Fill it on your computer first.' : c.shows.text })).toBeDefined()
+        // A phone has no box, so its Run goes to Claude to ask instead of ending in a note.
+        if (surface === 'mobile' && c.name === 'empty-box') expect((await ui.find({ type: 'Button', key: c.press! }))?.props.label).toBe('Queued')
+        else if ('text' in c.shows) expect(await ui.find({ type: 'Text', text: c.shows.text })).toBeDefined()
+        else if ('row' in c.shows) expect(await rowName(ui, c.shows.row)).toBe(drawnPills ? c.shows.name.replace(' · ', ', ') : c.shows.name)
         else expect((await ui.find({ type: 'Button', key: c.shows.key }))?.props.label).toBe(surface === 'desktop' ? (c.shows.label.startsWith('Queued') ? 'Queued' : 'Run') : c.shows.label)
         await at.clock.advance(5000)
         await pressed
@@ -734,21 +737,21 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
 
 // ---- 5c A11: the Suggested tab on every surface and in every state draws with no refusal; every Button is a plain
 // string label (a suggestion's Button is the real tab's own), every card a round subtle Box, the reason a Text
-// with no line break, the target box only where a shown Lookups suggestion takes a target (never on mobile), and the
+// with no line break, no box until a row is opened, and the
 // token footer always. Every model call is faked beneath the plugin.
 const SUG_USE = { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
 const SUG_ANSWER = (ids: string[]) => ({ isAnswered: true, text: ids.map(id => JSON.stringify({ id, why: `why ${id}\nsecond line` })).join('\n'), usage: SUG_USE })
 const THREE = ['instagram-profile', 'website:web-scrape', 'tiktok-ads-top']
 const SIX = [...THREE, 'people_saying:voice-of-customer', 'tiktok-trending', 'youtube-shorts-trending']
-type SugCase = { name: string; outs?: unknown[]; sleep?: boolean; again?: boolean; keys: string[]; shows?: string; input: boolean }
+type SugCase = { name: string; outs?: unknown[]; sleep?: boolean; again?: boolean; keys: string[]; shows?: string }
 const SUG_CASES: SugCase[] = [
-  { name: 'loading', outs: [SUG_ANSWER(['instagram-profile'])], sleep: true, keys: [], shows: 'Finding suggestions…', input: false },
-  { name: '1 item', outs: [SUG_ANSWER(['instagram-profile'])], keys: ['instagram-profile'], input: true },
-  { name: '3 items', outs: [SUG_ANSWER(THREE)], keys: THREE, input: true },
-  { name: '6 items', outs: [SUG_ANSWER([...SIX, 'reddit-omni-search'])], keys: SIX, input: true },
+  { name: 'loading', outs: [SUG_ANSWER(['instagram-profile'])], sleep: true, keys: [], shows: 'Finding suggestions…' },
+  { name: '1 item', outs: [SUG_ANSWER(['instagram-profile'])], keys: ['instagram-profile'] },
+  { name: '3 items', outs: [SUG_ANSWER(THREE)], keys: THREE },
+  { name: '6 items', outs: [SUG_ANSWER([...SIX, 'reddit-omni-search'])], keys: SIX },
   { name: 'an error, the last set kept', outs: [SUG_ANSWER(THREE), { isAnswered: false, reason: 'api-error', status: 429, error: 'rate_limit', usage: { ...SUG_USE, input_tokens: 0, output_tokens: 0 } }],
-    again: true, keys: THREE, shows: "Couldn't refresh: rate_limit", input: true },
-  { name: 'no new suggestions', outs: [SUG_ANSWER(['not-a-button'])], keys: [], shows: 'No new suggestions', input: false },
+    again: true, keys: THREE, shows: "Couldn't refresh: rate_limit" },
+  { name: 'no new suggestions', outs: [SUG_ANSWER(['not-a-button'])], keys: [], shows: 'No new suggestions' },
 ]
 
 for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
@@ -776,13 +779,13 @@ for (const surface of ['desktop', 'terminal', 'vscode', 'mobile'] as const) {
       const t: any = await ui.drawn()   // rejects with the refusal
       selectsOk(t)
       expect(JSON.stringify(t).includes('"Svg"')).toBe(surface === 'desktop')
-      expect(JSON.stringify(t).includes('"Input"')).toBe((c.outs ? c.input : true) && surface !== 'mobile')
+      expect(JSON.stringify(t).includes('"Input"')).toBe(false)
       walk(t, el => {
         if (el.type === 'Button') buttonShape(el, drawnPills)
         if (el.type === 'Box' && (CARD_KEYS.has(el.props?.key) || el.props?.key?.startsWith('s-'))) expect([el.props.borderStyle, el.props.borderColor, el.props.paddingX]).toEqual(['round', 'subtle', 1])
         if (el.type === 'Text') expect(textOf(el)).not.toMatch(/[\n\r]/)
       })
-      expect((await ui.findAll({ type: 'Button' })).filter((b: any) => !/^(tab|sub)-/.test(b.key)).map((b: any) => b.key)).toEqual(c.outs ? c.keys : ENDPOINTS.slice(0, 19).map(x => x.call.split(' ')[1]!.replaceAll('/', '-')))
+      expect((await ui.findAll({ type: 'Button' })).filter((b: any) => !/^(tab|sub|open)-/.test(b.key)).map((b: any) => b.key)).toEqual(c.outs ? c.keys : ENDPOINTS.slice(0, 19).map(x => x.call.split(' ')[1]!.replaceAll('/', '-')))
       expect((await ui.findAll({ type: 'Text', text: /^why / })).map((x: any) => x.text)).toEqual(c.keys.map(k => `why ${k} second line`))
       if (c.shows) expect(await ui.find({ type: 'Text', text: c.shows })).toBeDefined()
       if (c.outs) expect(await ui.find({ type: 'Text', text: /^Suggestions used \d+ model tokens this session \(not credits\)$/ })).toBeDefined()
@@ -899,7 +902,7 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
       expect(el.props ?? {}).not.toHaveProperty('hover')
       if (el.type === 'Button') {
         buttonShape(el, drawnPills)
-        if (!/^(tab|sub)-/.test(el.props.key)) buttons.push(el)
+        if (!/^(tab|sub|open)-/.test(el.props.key)) buttons.push(el)
       }
       if (el.type === 'Box' && el.props?.key?.startsWith('card-')) cards.push(el)
     })
@@ -907,18 +910,16 @@ for (const surface of ['desktop', 'terminal', 'mobile'] as const) {
     expect(cards.length).toBe(style === 'Cards' ? buttons.length : 0)
     if (style === 'Cards') for (const card of cards) {
       expect(card.props).toMatchObject({ flexDirection: 'column', borderStyle: 'round', borderColor: 'subtle', paddingX: 1, minWidth: 20 })
-      expect(card.children.map((x: any) => x.type)).toEqual(['Text', 'Text', 'Button'])
-      expect(card.children[0].props).toMatchObject({ bold: true, wrap: 'wrap' })
+      expect(card.children.map((x: any) => x.type)).toEqual(['Button', 'Text', 'Button'])
       expect(card.children[1].props.color).toBe('claude')
-      expect(textOf(card.children[0]).length).toBeGreaterThan(0)
+      expect(card.children[0].props.label.length).toBeGreaterThan(0)
       expect(textOf(card.children[1])).toMatch(/cr( · varies)?$/)
     }
     if (style === 'Chips' && tab === 'Lookups') {
       const flow = await ui.find({ key: 'flow-Instagram' })
       expect(flow?.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', gap: 1 })
-      expect(flow?.children.every((x: any) => x.type === 'Button')).toBe(true)
+      expect(flow?.children.every((x: any) => x.props.key.startsWith('row-') && x.children.length === 2 && x.children.every((b: any) => b.type === 'Button'))).toBe(true)
     }
-    if (style === 'Chips' && tab === 'Combos') expect((await ui.find({ type: 'Text', text: TAB_PK.rows[0]!.options[0]!.label }))?.props).toMatchObject({ dimColor: true, wrap: 'wrap' })
     await ui.unmount()
   })
 }
@@ -1026,6 +1027,13 @@ test('M3 U8: mounted desktop band without a limit draws short counted spent', as
   await ui.unmount()
 })
 
+/** A row's drawn card: alone for a combo, inside the name's Button for a call. Undefined when the host draws none. */
+const cardOf = (head: any) => {
+  let card: any
+  walk(head, el => { if (el.type === 'Svg') card ??= el.props })
+  return card
+}
+
 test('M5-H90: desktop lookup, combo, platform, suggestion and round-up rows fit their containers', { timeoutMs: 60000 }, async ($, on) => {
   const clock = world(on, { plugin: tabFiles(M6_REAL), model: () => ({ value: SUG_ANSWER(THREE) }) })
   const drawn = await drawsPills($, on, PANE, 'desktop')
@@ -1037,8 +1045,11 @@ test('M5-H90: desktop lookup, combo, platform, suggestion and round-up rows fit 
       walk(await ui.drawn(), el => { if (el.type === 'Box' && el.props.key?.startsWith('row-')) rows.push(el) })
       expect(rows.length).toBeGreaterThan(0)
       for (const row of rows) {
-        const [holder, button] = row.children
-        const card = holder.children[0].props
+        const [head, button] = row.children
+        const card = cardOf(head)
+        if (head.type === 'Button') buttonShape(head, drawn)
+        expect(row.props.flexWrap).toBe('wrap')   // a host that refuses drawn Buttons gets plain ones: Run wraps below a wide name
+        if (!card) continue
         expect(button.props.label).toBe('Run')
         buttonShape(button, drawn)
         if (['prism-creators', 'prism-discover'].includes(button.props.key)) {
@@ -1103,12 +1114,21 @@ for (const bodyColumns of [36, 37, 38, 48, 60, 63, 100]) {
       }
     }
     const geometry = (row: any) => {
-      const holder = row.children[0]
-      const card = holder.children[0].props
-      return [row.props.flexDirection, card.width, card.height, holder.props.key]
+      const card = cardOf(row.children[0])
+      return [row.props.flexDirection, card?.width, card?.height, row.children[0].props.key]
     }
     const checkRow = async (key: string) => {
       const query = { key: 'row-' + key }
+      // An open row has its Run in the drawer; everything else about it stays put.
+      await fillRow(ui, key, 'https://example.org/post', '2026-01-01')
+      if (await ui.find({ key: 'run-' + key })) {
+        const before = geometry(await ui.find(query))
+        await whileQueued(key, async () => {
+          expect((await ui.find({ key }))?.props.label).toBe('Queued')
+          expect(geometry(await ui.find(query))).toEqual(before)
+        })
+        return
+      }
       const row: any = await ui.find(query)
       expect(row.children[1].props.label).toBe('Run')
       const idle = geometry(row)
@@ -1122,7 +1142,7 @@ for (const bodyColumns of [36, 37, 38, 48, 60, 63, 100]) {
       const rows: { key: string; name: string; price: string; toggle?: string }[] = []
       walk(await ui.drawn(), el => {
         if (el.type !== 'Box' || !el.props.key?.startsWith('row-')) return
-        const alt: string = el.children[0].children[0].props.alt
+        const alt: string = cardOf(el.children[0])?.alt ?? el.children[0].props.label.replace(/^[▸▾] /, '').replace(' · ', ', ')
         const split = alt.lastIndexOf(', ')
         expect(split).toBeGreaterThan(0)
         rows.push({ key: el.children[1].props.key, name: alt.slice(0, split), price: alt.slice(split + 2) })
@@ -1130,7 +1150,6 @@ for (const bodyColumns of [36, 37, 38, 48, 60, 63, 100]) {
       return rows
     }
     await ui.press({ key: 'tab-Lookups' })
-    await ui.input({ key: 'target', text: 'https://example.org/post' })
     for (const section of lib.SECTIONS) {
       await ui.press({ key: section.key })
       if (section.key === 'sub-more') {

@@ -48,6 +48,13 @@ function lookupFiles() {
   return data
 }
 
+/** Opens a call's drawer, types into its boxes (`second` into the second), and gives the drawn pane back. */
+export async function openAndFill(draw, key, first, second = '2026-01-01') {
+  if (!byKey(await draw(), 'drawer-' + key)) await button(await draw(), 'open-' + key).onPress()
+  nodes(byKey(await draw(), 'drawer-' + key)).filter(n => n.type === 'Input').forEach((n, i) => n.props.onInput(i ? second : first))
+  return draw()
+}
+
 const rows = pane => nodes(pane).filter(n => n.type === 'Box' && n.props.key?.startsWith('row-'))
 
 // Include expanded groups, every available platform and the shipped combo options.
@@ -179,18 +186,28 @@ export default [
     for (const cols of [37, 38, 60, 36, 48, 63, 100]) {
       const draw = () => host.draw(cols)
       const check = async row => {
-        const action = row.children[1].props
+        let action = row.children[1].props
         assert.equal(action.label, 'Run')
+        const key = action.key
+        if (row.children[0].type === 'Button') {
+          // Opening moves Run into the drawer and leaves the row's own card where it was.
+          // This runs for every row at seven widths, so it draws once per state and presses the handlers it already has.
+          await row.children[0].props.onPress()
+          const open = await draw()
+          nodes(byKey(open, 'drawer-' + key)).filter(n => n.type === 'Input').forEach((n, i) => n.props.onInput(i ? '2026-01-01' : 'https://example.org/post'))
+          assert.deepEqual(rowGeometry(byKey(open, row.props.key)), rowGeometry(row), cols + ' columns, open: ' + key)
+          action = button(open, key)
+        }
         await host.whileQueued(action, async () => {
-          const queued = byKey(await draw(), row.props.key)
-          assert.equal(queued.children[1].props.label, 'Queued', action.key)
-          assert.deepEqual(rowGeometry(queued), rowGeometry(row), cols + ' columns: ' + action.key)
+          const pane = await draw()
+          assert.equal(button(pane, key).label, 'Queued', key)
+          assert.deepEqual(rowGeometry(byKey(pane, row.props.key)), rowGeometry(row), cols + ' columns: ' + key)
         })
+        if (row.children[0].type === 'Button') await row.children[0].props.onPress()
       }
       await button(await draw(), 'tab-Lookups').onPress()
       await button(await draw(), 'sub-social').onPress()
       const social = await draw()
-      byKey(social, 'target').props.onInput('https://example.org/post')
       await check(byKey(social, 'row-instagram-profile'))
       for await (const pane of lookupPanes(draw)) for (const row of rows(pane)) await check(row)
       await button(await draw(), 'tab-Suggested').onPress()
@@ -257,7 +274,8 @@ export default [
           assert.ok(shape.includes('stroke="var(--amberEdge,'))
           for (const vars of colours(source).filter(v => v.card)) assert.ok(contrast(vars.amberEdge, vars.card) >= 1.5)
         } else {
-          assert.ok(shape.includes('stroke="var(--acc,'))
+          // A closed row keeps the card's own outline; it takes the accent when open.
+          assert.ok(shape.includes(n.props.key.startsWith('open-') ? 'stroke="var(--line,' : 'stroke="var(--acc,'))
           const fill = shape.match(/fill="var\(--(\w+),/)[1]
           assert.ok(source.match(/<text[^>]+>/)[0].includes('fill="var(--ink,'))
           for (const vars of colours(source)) assert.ok(contrast(vars.ink, vars[fill]) >= 4.5)
@@ -267,14 +285,14 @@ export default [
   } },
   { id: 'M5-mod-help', desc: 'Group selection shows the exact help on desktop and terminal', async fn() {
     const expected = [
-      'Pick a platform, then type a handle (@name) or a post link. These calls read public profiles, posts and comments. A call that asks for a region reads the box as a region code and uses US when it is empty.',
-      'Type a search phrase, the same words you would type into a search engine.',
-      'Type a handle, a topic or a post link. Prism finds and sizes up creators across platforms; Find creators and Discover stop at the cap shown on their row.',
-      'Type the full link of one page (https://…). The call reads that page.',
-      'Type a brand, product or category name to see who talks about it and how that changes over time.',
-      "Helper calls: type what the row's name asks for, such as a link, a handle or a company name.",
-      'A combo is a research package of one or more calls. Press Run; Claude asks for what it needs and shows the price first.',
-      "Pick a platform, then type a handle or a link from it. Calls the pane can't price are listed for Claude to run.",
+      'Public profiles, posts and comments, by platform. Press a call to see what it does and what it needs.',
+      'Search engines, news and forums. Press a call, type your search, then press Run.',
+      'Finds and sizes up creators and posts across platforms. Find creators and Discover stop at the cap shown on their row.',
+      'Reads web pages and searches the web. Press a call, fill in what it asks for, then press Run.',
+      'Who talks about a brand, product or category online, and how that changes over time.',
+      'Helper calls. The first three are free.',
+      'A combo is a research package of one or more calls. Press one to see what it does; Claude asks for anything missing and shows the price first.',
+      'Pick a platform, then press a call. Claude asks you for anything it still needs.',
     ]
     for (const surface of ['desktop', 'terminal']) {
       const w = await world({ files })
@@ -282,8 +300,8 @@ export default [
       for (const [i, [key]] of sections.entries()) {
         await button(await draw(), key).onPress()
         const body = (await draw()).children.at(-1).children
-        const at = body.findIndex(n => n.props.key === 'target')
-        assert.deepEqual(body[at < 0 ? 1 : at + 1].children, [expected[i]], key)
+        assert.equal(nodes(await draw()).some(n => n.type === 'Input'), false, 'no shared box')
+        assert.deepEqual(body[1].children, [expected[i]], key)
       }
     }
   } },
@@ -407,11 +425,19 @@ export default [
           } else assert.equal(item.props.variant, selected ? 'primary' : 'secondary')
         }
         if (key === 'sub-prism') {
+          // Run opens the drawer; an empty box is then named beside Run (a phone has none, so Claude is asked to ask).
           await button(pane, 'prism-creators').onPress()
+          assert.equal(w.submits.length, 0)
+          await button(await draw(), 'prism-creators').onPress()
           pane = await draw()
-          assert.equal(pane.children[surface === 'desktop' ? 2 : 4].type, 'Text')
-          assert.deepEqual(pane.children[surface === 'desktop' ? 2 : 4].children, [lib.needOf('query', surface === 'mobile')])
-          assert.equal(pane.children[surface === 'desktop' ? 2 : 4].props.color, 'warning')
+          inspect(pane)
+          const last = byKey(pane, 'inside-prism-creators').children.at(-1)
+          assert.equal(last.type, 'Text')
+          assert.deepEqual(last.children, [surface === 'mobile' ? lib.SENT : 'Fill in: Topic.'])
+          assert.equal(last.props.color, surface === 'mobile' ? 'success' : 'warning')
+          assert.equal(w.submits.length, surface === 'mobile' ? 1 : 0)
+          await button(pane, 'open-prism-creators').onPress()
+          pane = await draw()
         }
       }
       await button(pane, 'sub-prism').onPress()
@@ -441,8 +467,8 @@ export default [
       const draw = () => w.run('Pane', { surface: 'desktop', props: { bodyColumns: 100 } })
       await button(await draw(), 'sub-prism').onPress()
       let pane = await draw()
-      pane.children.at(-1).children.find(n => n.props.key === 'target').props.onInput('two words')
       for (const [key, name] of [['prism-creators', 'Find creators'], ['prism-discover', 'Discover across platforms']]) {
+        pane = await openAndFill(draw, key, 'two words')
         const pick = button(pane, key)
         assert.equal(pick.label, 'Run')
         assert.equal(drawing(byKey(pane, 'row-' + key)).alt, name + ', ' + price)
@@ -451,7 +477,7 @@ export default [
         pane = await draw()
         if (price === 'limit reached') {
           assert.equal(w.submits.length, before)
-          assert.deepEqual(pane.children[2].children, ["This session's credit limit is used up, so this can't run from here. Raise the limit in Settings."])
+          assert.deepEqual(byKey(pane, 'inside-' + key).children.at(-1).children, ["This session's credit limit is used up, so this can't run from here. Raise the limit in Settings."])
         } else {
           const n = spent === null ? 500 : 2998
           assert.equal(w.submits.length, before + 1)
@@ -460,8 +486,8 @@ export default [
         }
       }
       const before = w.submits.length
-      await button(pane, 'prism-creator-card').onPress()
-      assert.deepEqual((await draw()).children[2].children, [lib.NO_PRICE])
+      await button(await openAndFill(draw, 'prism-creator-card', '@nike'), 'prism-creator-card').onPress()
+      assert.deepEqual(byKey(await draw(), 'inside-prism-creator-card').children.at(-1).children, [lib.NO_PRICE])
       assert.equal(w.submits.length, before)
     }
     assert.equal(lib.capOf('GET prism/creators', 3, 0.5).n, 2)
@@ -472,7 +498,7 @@ export default [
     await button(await draw(0), 'sub-combos').onPress()
     assert.ok(JSON.stringify(await draw(0)).includes("The research packages couldn't be read."))
     w.files[packages] = JSON.stringify({ rows: [{ id: 'sample', options: [{ id: 'one', label: 'One call', quote: { low: 1 }, ceiling: 1 }] }] })
-    assert.equal(button(await draw(1), 'sample:one').label, 'Run · 1 cr')
+    assert.equal(button(await draw(1), 'open-sample:one').label, '▸ One call · 1 cr')
   } },
   { id: 'M2a-mod-gated-prices', desc: 'Social More rows and every gated ceiling use the live ranges', async fn() {
     const w = await world({ files })
@@ -483,7 +509,7 @@ export default [
       ['Facebook ads', 'more-get-facebook-post-transcript', '10–64 cr · varies'],
     ]) {
       await button(await draw(), 'more-' + group).onPress()
-      assert.ok(button(await draw(), key).label.endsWith(' · ' + price))
+      assert.ok(button(await draw(), 'open-' + key).label.endsWith(' · ' + price))
     }
     for (const call of Object.keys(costs._gated)) {
       const row = lib.moreOf(costs, [call.split(' ')[1].split('/')[0]]).find(r => r.call === call)

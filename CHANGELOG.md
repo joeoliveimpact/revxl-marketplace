@@ -4,6 +4,18 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.130] ... 2026-12-23
+
+### Changed
+- **socialcrawl-superengine v0.5.1** ... in the SocialCrawl pane, pressing any call or combo opens a drawer that says in
+plain words where it looks and what you get, asks for what it needs with an example, and shows the price beside one Run.
+All 44 featured calls and 48 combos are explained, and the shared Target box is gone.
+
+### Fixed
+- **socialcrawl-superengine v0.5.1** ... Run no longer seems dead when nothing was typed: messages show beside the button
+that was pressed instead of at the top of the list. Extract data from a page sends what to pull out, which SocialCrawl
+requires, and Claude waits for a long creator search to finish instead of stopping early.
+
 ## [0.1.129] ... 2026-12-22
 
 ### Added

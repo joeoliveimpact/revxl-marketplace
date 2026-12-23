@@ -486,7 +486,7 @@ export default [
       expectDeny(`cat ~/.claude/revxl/bug-rep"orts.js"on`, { extra: { tool_name: "Bash" } }, mBug("command", SETTING), "split file name");
       expectDeny("node helper.mjs bugreport-write r auto", { extra: { tool_name: undefined } }, mBug("command", STEP), "no tool_name");
       // The sent list is edit-only: report_to_joe.py (the Send path, after the person's preview) runs and appends.
-      const report = `python "\${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" --plugin socialcrawl-superengine --plugin-version 0.5.0 --skill socialcrawl --step x --error-line y`;
+      const report = `python "\${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" --plugin socialcrawl-superengine --plugin-version 0.5.1 --skill socialcrawl --step x --error-line y`;
       for (const cmd of [report, "python scripts/report_to_joe.py --selftest", "tail -3 ~/.claude/revxl/bug-reports-sent.jsonl",
         "echo bugreport-writer", "npm run bugreport-write-test", "cat my_bugreport-write", "cat ./bug-reports.json", "node helper.mjs balance",
         "ls ~/.claude/revxl > /dev/null"])   // the placeholder rows never match an ordinary revxl command

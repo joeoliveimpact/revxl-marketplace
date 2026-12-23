@@ -1,5 +1,14 @@
 # Changelog — socialcrawl-superengine
 
+## 0.5.1 - 2026-12-23
+
+- **Run always does something.** On Lookups and Suggested, pressing a call or a combo now opens a drawer under it: a plain line on what it does, a box that asks for what it needs with an example, the price, and **Run**. Before, a call with an empty Target box sent nothing, and its only message could be scrolled out of view. TikTok Top ads and YouTube Trending Shorts need nothing, so they still run on one press.
+- **Everything explained.** All 44 featured calls and all 48 combos say in plain words where they look and what you get, and combos have short names. The shared Target box is gone; what you type is kept for the next call of the same kind on the same platform.
+- **Messages where you pressed.** "Fill in", "Sent to the chat", "Not sent" and the limit message now show beside the button you pressed, on Combos and Round-up too.
+- **Extract data from a page works from the pane.** It now asks what to pull out, which SocialCrawl requires. Mentions over time asks for its start date the same way.
+- **Long searches are waited for.** Find creators and Discover can take a while; Claude now waits for the finished list instead of stopping at "still running". Waiting is free.
+- **On your phone,** where the pane has no box to type in, Run has Claude ask you for what's missing in the chat.
+
 ## 0.5.0 - 2026-12-21
 
 - **The full catalogue.** 837 endpoints across 95 platform namespaces, with prices regenerated from the vendor's own list.
