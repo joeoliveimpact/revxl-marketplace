@@ -63,6 +63,12 @@ re-write a cold cache of 50,000 tokens or more, it asks first; that question com
 - hooks/session-start: a short brief when a session starts: up to 5 open items from handoff.md's generated part, a
 line when handoff.md is missing or out of date, or one line in an older-layout workspace. At most 2,000 characters,
 and nothing at all in another plugin's workspace.
+- skill-inspector: inspects a finished skill and hands back a punch list, changing nothing until the user picks. A quick
+check with no model call (`scripts/skill_check.py`) covers headers, links, contents lists, misspelled settings, and
+wording newer models can refuse; a checklist covers what needs judgment, including habits of the 5.6 models. It starts by
+itself (`hooks/skill_inspector.py`) once, at the end of the turn in which a new skill was built. An edited skill gets only
+the quick check, and the user hears about it only if the skill could stop working. The file
+`~/.claude/workspace-superengine/skill-inspector/off` turns the automatic part off.
 - `scripts/run-py.sh`: every script now runs through it. It finds a working Python 3 and skips the Microsoft Store
 stub; with no Python it says so in one plain line.
 
