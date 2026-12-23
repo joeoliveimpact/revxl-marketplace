@@ -55,7 +55,7 @@ a yes in chat. New workspaces start in beginner mode.
 - Crockpot keep-warm (`hooks/mod/crockpot.ts`, ported from cache-tax 2.4.2 under the MIT License; see
 `THIRD-PARTY-NOTICES`). While you are away it pings a session about every 50 minutes, so your next message reads the
 prompt cache instead of paying to write it again. It is off until you turn it on in Settings; while it is on, the band
-shows its lamp. Each session stays warm for 8, 12, 24 or 48 hours (24 to start) after your last message in it, and
+shows its lamp and the status line tracks this session (time left, next ping, last read, sessions warm). Each session stays warm for 8, 12, 24 or 48 hours (24 to start) after your last message in it, and
 every message restarts the clock. Smart Mode, on to start with, stops finished sessions early: ones you closed out and
 side sessions that only report back. No limit on how many sessions stay warm. Warming stops once plan usage reaches
 80%, in a session billed per use (an API key or a cloud account), and when a ping finds the cache already cold. It

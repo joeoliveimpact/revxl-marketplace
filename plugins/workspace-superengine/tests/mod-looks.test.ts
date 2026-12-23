@@ -505,7 +505,7 @@ for (const verbosity of ['standard', 'beginner'] as const)
         const ui = await band($, surface)
         expect(await ui.drawn()).toBeTruthy()
         const row: any = await ui.find({ key: 'wse-band' })
-        expect(row.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', gap: 2, alignItems: 'center' })
+        expect(row.props).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap', columnGap: 2, rowGap: 0, alignItems: 'center' })
         expect(row.children.map(keyOf)).toEqual([lead, 'buttons'])          // no spacer
         const box: any = await ui.find({ key: lead })
         expect(box.props.flexShrink).toBe(1)

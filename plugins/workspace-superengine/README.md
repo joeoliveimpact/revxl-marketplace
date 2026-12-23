@@ -146,12 +146,12 @@ When you type a message that asks about earlier work, the mod reminds Claude to 
 
 Claude keeps a recent copy of your conversation (the prompt cache) for about an hour. After that the session goes "cold", and your next message pays to load the whole conversation again. Turned on, Crockpot keeps the sessions you are working in warm while you are away, even overnight.
 
-It is off until you turn it on in the pane's Settings. While it is on, the band shows a Crockpot lamp. About 50 minutes into a break, it sends a session one short ping, and another every 50 minutes after that.
+It is off until you turn it on in the pane's Settings. While it is on, the band shows a Crockpot lamp, and the status line under the message box shows a tracker for this session: time left, the next ping, what the last ping read, and how many sessions are warm. About 50 minutes into a break, it sends a session one short ping, and another every 50 minutes after that.
 
 - **Keep warm for:** 8, 12, 24 or 48 hours after your last message in that session. Every message you send restarts the clock. It starts at 24.
 - **Smart Mode** (on to start with) stops finished sessions early: ones you closed out, and side sessions that only report back. Turn it off to give every session the full time.
 
-There is no limit on how many sessions stay warm. Crockpot stops in a session billed per use (an API key or a cloud account), when your plan usage reaches 80%, and when a ping finds the session already cold. A session it is warming also gets a **Stop warming** button on the band. If the cache-tax plugin is already warming a session, Crockpot leaves that one alone.
+There is no limit on how many sessions stay warm. Crockpot stops in a session billed per use (an API key or a cloud account), when your plan usage reaches 80%, and when a ping finds the session already cold. To stop just one session, press **Stop warming this session** in its Settings. If the cache-tax plugin is already warming a session, Crockpot leaves that one alone.
 
 Separately, before a message would reload a large cold session (50,000 tokens or more), Crockpot asks you first, with the estimated cost when it can read one. That question comes even with Crockpot off.
 

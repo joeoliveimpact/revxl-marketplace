@@ -112,7 +112,7 @@ const STANDARD: CrockWords = {
     unread: 'plan usage could not be read',
     you: 'you stopped it; it starts again when you type here',
   },
-  stopButton: 'Stop warming',
+  stopButton: 'Stop warming this session',
   settingsOn: 'About 50 minutes into a break, Crockpot pings a session so your next message reads the cache instead of re-writing it.',
   settingsOff: 'Off: a session left for an hour goes cold. Crockpot still asks before a message that would re-write a cold session.',
   smart: 'Smart Mode',

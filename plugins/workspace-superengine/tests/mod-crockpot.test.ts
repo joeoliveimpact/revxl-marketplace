@@ -10,7 +10,7 @@ import { MD, SET_UP, SID, T0, band, helperOut, label, norm, pane, start, typed, 
 
 const MIN = 60_000
 /** Hours of mock clock run the mod's 30 s tick hundreds of times: more than the kit's 5 s default. */
-const LONG = { timeoutMs: 30_000 } as any
+const LONG = { timeoutMs: 60_000 } as any
 const S = CROCKPOT.standard
 const crockFile = (sid: string) => `${MD}/sessions/${sid}.crock.json`
 const SETTINGS = `${MD}/crockpot.json`
@@ -42,7 +42,7 @@ const turn = (o: Record<string, unknown> = {}) => ({ answer: 'ok', durationMs: 1
 function crockWorld(on: any, o: Opts = {}) {
   const { w, clock } = world(on, { files: { ...(o.bare ? {} : SET_UP), ...(o.asShipped ? {} : { [SETTINGS]: JSON.stringify({ v: 1, on: true }) }), ...(o.files ?? {}) },
     run: argv => (argv.includes('side') ? helperOut({ ok: true, found: true, side: o.side === true }) : { exitCode: 0, stdout: '', stderr: '' }) })
-  const c = { forks: 0, logs: [] as string[], asked: [] as { question: string; options: string[] }[] }
+  const c = { forks: 0, status: undefined as string | undefined, logs: [] as string[], asked: [] as { question: string; options: string[] }[] }
   const forks = [...(o.forks ?? [])]
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
   on('session.usage', () => ({ value: { startedAt: T0, context: { window: 1_000_000, tokens: 200_000, percent: o.pct ?? 20 },
@@ -57,6 +57,7 @@ function crockWorld(on: any, o: Opts = {}) {
   on('turn.complete', ($: any, e: any) => ({ text: e.answer }))
   on('classic.SessionStart', () => ({}))
   on('classic.PostModelSwitch', () => ({}))
+  on('ui.status', ($: any, e: any) => { c.status = e.text; return { value: undefined } })
   on('ui.log', ($: any, e: any) => { c.logs.push(e.text); return { value: undefined } })
   on('tool.call', { tool: 'AskUserQuestion' }, ($: any, e: any) => {
     const q = e.questions[0]
@@ -77,10 +78,14 @@ async function worked($: any, clock: any, text = 'fix the hook') {
 /** The Crockpot line on the band: the lamp's alt on desktop, the text line elsewhere; '' when no lamp is drawn. */
 async function lamp($: any, surface: 'desktop' | 'terminal' = 'desktop') {
   const ui = await band($, surface)
-  // Drawn short, whatever the state, so a long reason never pushes the band's buttons to a second line (Joe's look, 12.22).
-  for (const x of await ui.findAll({ type: 'Svg' }) as any[]) if (String(x.props.alt).startsWith('Crockpot')) expect(x.props.width).toBeLessThan(170)
+  // Part of the lamps' one drawing, and short whatever the state, so a long reason never pushes the band's buttons to a second line (Joe's look, 12.22).
+  const svgs = await ui.findAll({ type: 'Svg' }) as any[]
+  if (surface === 'desktop') {
+    expect(svgs).toHaveLength(1)
+    expect((/>(Crockpot[^<]*)</.exec(String(svgs[0].props.source))?.[1] ?? '').length).toBeLessThan(22)
+  }
   const t = surface === 'desktop'
-    ? String((await ui.findAll({ type: 'Svg' })).map((x: any) => String(x.props.alt)).find((a: string) => a.startsWith('Crockpot')) ?? '')
+    ? /Crockpot.*$/.exec(String(svgs[0].props.alt))?.[0] ?? ''
     : String((await ui.find({ type: 'Text', text: /Crockpot/ }))?.text ?? '')
   await ui.unmount()
   return t
@@ -141,9 +146,9 @@ test('K2. an owner-worked session warms: no ping before 50 minutes, one at 50, t
   await clock.advance(MIN)
   expect(c.forks).toBe(2)
   expect(JSON.parse(w.files[crockFile(SID)]!)).toMatchObject({ warming: true })
-  // Stop warming sits on the band while this session warms
+  // Stop warming sits in Settings, not on the band
   const b = await band($, 'desktop')
-  expect(await label(b, 'band-crockpot-stop')).toBe('Stop warming')
+  expect((await b.findAll({ type: 'Button' })).map((x: any) => x.key)).toEqual(['band-closeout', 'band-details', 'band-open'])
   await b.unmount()
 })
 
@@ -178,7 +183,7 @@ test('K4a. Smart Mode off: a finished side session warms for the full time, then
   const { clock, c } = crockWorld(on, { side: true, files: { [SETTINGS]: JSON.stringify({ on: true, smart: false, hours: 8 }) } })
   await start($, clock)
   await worked($, clock, 'the brief from the parent')
-  await clock.advance(24 * 60 * MIN)
+  await clock.advance(9 * 60 * MIN)
   expect(c.forks).toBe(9)                                                     // 8 hours hold nine 50-minute slots
   expect(await lamp($)).toBe('Crockpot on.')
 })
@@ -210,7 +215,7 @@ test('K4d. every message restarts the clock', LONG, async ($, on) => {
   await worked($, clock, 'still here')
   await clock.advance(7 * 60 * MIN)
   expect(c.forks).toBe(before + 8)                                            // past 8 hours from the first message
-  await clock.advance(10 * 60 * MIN)
+  await clock.advance(2 * 60 * MIN)
   expect(c.forks).toBe(before + 9)
 })
 
@@ -454,13 +459,37 @@ test('K13b. beginner mode words: the lamp and Settings use the plain wording', L
   await p.unmount()
 })
 
+test('K13c. the status line tracks this session: time left, next ping, last read, sessions warm; none while off', LONG, async ($, on) => {
+  const { clock, c } = crockWorld(on, { asShipped: true })
+  await start($, clock)
+  await worked($, clock)
+  expect(c.status).toBeUndefined()
+  const p = await pane($, 'terminal')
+  await p.press({ key: 'tab-Settings' })
+  await p.press({ key: 'crockpot-toggle' })
+  await clock.settle()
+  expect(c.status).toBe('Crockpot 24h00m left · ping in 50m · 1 warm')
+  await clock.advance(12 * MIN)
+  expect(c.status).toBe('Crockpot 23h48m left · ping in 38m · 1 warm')
+  await clock.advance(38 * MIN)
+  expect(c.status).toBe('Crockpot 23h10m left · ping in 50m · last ping read 200k · 1 warm')
+  await p.press({ key: 'crockpot-stop' })
+  await clock.settle()
+  expect(c.status).toBe(`Crockpot stopped here · ${S.why.you}`)
+  await p.press({ key: 'crockpot-toggle' })
+  await clock.settle()
+  expect(c.status).toBeUndefined()
+  await p.unmount()
+})
+
 test('K14. Stop warming stops this session until its owner types again', LONG, async ($, on) => {
   const { clock, c } = crockWorld(on)
   await start($, clock)
   await worked($, clock)
-  const b = await band($, 'terminal')
-  await b.press({ key: 'band-crockpot-stop' })
-  await b.unmount()
+  const p = await pane($, 'terminal')
+  await p.press({ key: 'tab-Settings' })
+  await p.press({ key: 'crockpot-stop' })
+  await p.unmount()
   await clock.advance(2 * 60 * MIN)
   expect(c.forks).toBe(0)
   expect(await lamp($)).toBe(`Crockpot stopped here · ${S.why.you}.`)

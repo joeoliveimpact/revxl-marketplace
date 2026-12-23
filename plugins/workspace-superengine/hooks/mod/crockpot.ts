@@ -119,12 +119,12 @@ export function fleetOf(files: { name: string; mtimeMs: number }[], read: Record
 type S = {
   sid: string; lastRequestAt: number; turnAt: number; ctx: number; model: string | null; compacted: boolean
   pending: Timer | null; inFlight: boolean; tick: number; gen: number; retries: number; waitForTurn: boolean
-  warming: boolean; until: number; stopped: Why | null; idleFor: 'cache-tax' | null
+  warming: boolean; until: number; lastRead: number; stopped: Why | null; idleFor: 'cache-tax' | null
   rate: number | null; rateModel: string | null; ackedAt: number
   side: boolean | null; loaded: boolean
 }
 const fresh = (sid = ''): S => ({ sid, lastRequestAt: 0, turnAt: 0, ctx: 0, model: null, compacted: false, pending: null, inFlight: false,
-  tick: 0, gen: 0, retries: 0, waitForTurn: false, warming: false, until: 0, stopped: null, idleFor: null,
+  tick: 0, gen: 0, retries: 0, waitForTurn: false, warming: false, until: 0, lastRead: 0, stopped: null, idleFor: null,
   rate: null, rateModel: null, ackedAt: 0, side: null, loaded: false })
 let s: S = fresh()
 export const settings: CrockSettings = settingsOf(null)
@@ -135,9 +135,10 @@ let fleet: Fleet = { n: 0, rates: {} }
  *  with nothing typed since, beginner mode. */
 export type Here = { md: string; home: string | null; sid: string; prompts: number; lastOwnerAt: number; closed: boolean; beginner: boolean }
 let host: { here: () => Here | null } = { here: () => null }
-/** Asks for a redraw of the band and pane; never throws. */
+/** Asks for a redraw of the band and pane, and updates the status line; never throws. */
 function redraw($: Api) {
   try { void $.ui.invalidate('ui.render') } catch { /* the next refresh draws it */ }
+  void track($)
 }
 
 const W = (h: Here | null) => (h?.beginner ? CROCKPOT.beginner : CROCKPOT.standard)
@@ -296,6 +297,7 @@ export async function arm($: Api): Promise<void> {
   const due = Math.max(1000, s.lastRequestAt + PING_AFTER_MS - now)
   s.pending = $.clock.after(Math.min(s.until - now, untilCold, due), () => { void ping($).catch(() => {}) })
   await setWarming($, true, now)
+  void track($)
 }
 
 async function ping($: Api) {
@@ -344,6 +346,7 @@ async function ping($: Api) {
     return stop($, 'failed')
   }
   if (!warmReceipt(reply.usage)) return stop($, 'cold')
+  s.lastRead = reply.usage.cache_read_input_tokens
   s.retries = 0
   s.lastRequestAt = now
   await arm($)
@@ -361,12 +364,30 @@ export function view(beginner: boolean): View {
   const reason = s.stopped ? w.why[s.stopped] : null
   const base = { show: settings.on, warmingHere: s.warming, n, reason }
   if (s.idleFor) return { ...base, tone: 'idle', lead: w.idle, rest: ` · ${w.idleWhy}`, short: w.idle }
-  if (n > 0) return { ...base, tone: 'on', lead: w.on, rest: ` · ${w.warming(n)}`, short: `${w.name} · ${n} warm` }
+  if (n > 0) return { ...base, tone: 'on', lead: w.on, rest: ` · ${w.warming(n)}`, short: w.name }
   if (reason) return { ...base, tone: 'stopped', lead: w.stopped, rest: ` · ${reason}`, short: w.stopped }
   return { ...base, tone: 'on', lead: w.on, rest: '', short: w.on }
 }
 
-/** The band's Stop warming button: stops this session until its owner types again. */
+/** This session's tracker for the status line under the prompt (Joe 12.23, as cache-tax has): the time left, the next
+ *  ping, what the last one read and how many sessions are warm; undefined, and no line, while Crockpot is off. */
+export function trackerLine(beginner: boolean, now: number): string | undefined {
+  const v = view(beginner)
+  if (!v.show) return undefined
+  if (!s.warming) return v.tone === 'on' ? `${CROCKPOT.name} on · not warming this session${v.n ? ` · ${v.n} warm` : ''}` : `${v.lead}${v.rest}`
+  return [`${CROCKPOT.name} ${fmtDuration(s.until - now)} left`, `ping in ${fmtDuration(s.lastRequestAt + PING_AFTER_MS - now)}`,
+    ...(s.lastRead ? [`last ping read ${Math.round(s.lastRead / 1000)}k`] : []), `${v.n} warm`].join(' · ')
+}
+
+/** Sets the status line; the 30 s tick calls it too, so its times count down. Never throws. */
+export async function track($: Api): Promise<void> {
+  try {
+    const h = host.here()
+    $.ui.status(h ? trackerLine(h.beginner, await $.clock.now()) : undefined)
+  } catch { /* the next tick sets it */ }
+}
+
+/** Settings' Stop warming button: stops this session until its owner types again. */
 export function stopHere($: Api) {
   return stop($, 'you')
 }

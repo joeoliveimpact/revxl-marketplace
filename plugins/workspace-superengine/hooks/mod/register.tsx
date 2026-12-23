@@ -1,7 +1,7 @@
 import type { Register, EngineInterface } from 'claude-code'
 
-import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksSub, plural, crockLamp, TOGGLE, toggleArt } from './lib'
-import { HOURS, guard as crockGuard, readFleet, registerCrockpot, saveSettings, settings as crockSettings, stopHere, view as crockView } from './crockpot'
+import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksSub, plural, TOGGLE, toggleArt } from './lib'
+import { HOURS, guard as crockGuard, readFleet, registerCrockpot, saveSettings, settings as crockSettings, stopHere, track as crockTrack, view as crockView } from './crockpot'
 import type { Here } from './crockpot'
 import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
   isWork, mergeSeen, modeIn, nextHint, notClosedOut, openItems, promptPlan, seenOf, tasksLine, unsafeSetupRoot, versionAtLeast, vocabTerms, HANDOFF_START, HANDOFF_END } from './logic'
@@ -112,6 +112,7 @@ async function refresh($: Api, scan = false) {
     seen: snap && snap.c.root === c.root ? mergeSeen(snap.seen, seen) : seen }
   // Crockpot's settings and the other sessions' warming and spend, for the band (only where Crockpot works).
   if (crockHere() && c.md) await readFleet($, c.md, c.sid, now).catch(() => {})
+  void crockTrack($)
   // R8: typed work prompts that beat the first read are counted now (never in a foreign workspace, D4).
   if (early.n) {
     const n = early.n
@@ -311,7 +312,7 @@ export const register: Register = on => {
     // always wrapped). The lamps Box gets the drawing's own width in cells, so lamps and buttons share one line.
     // ponytail: COL_PX is a guess at Desktop's cell width; measure on screen if the lamps look cut or padded.
     const COL_PX = 8
-    const bandRow = (lead: unknown, leadKey: string, buttons: unknown[], leadPx = 0) => Box({ key: 'wse-band', flexDirection: 'row', flexWrap: 'wrap', gap: 2, alignItems: 'center', children: [
+    const bandRow = (lead: unknown, leadKey: string, buttons: unknown[], leadPx = 0) => Box({ key: 'wse-band', flexDirection: 'row', flexWrap: 'wrap', columnGap: 2, rowGap: 0, alignItems: 'center', children: [
       Box({ key: leadKey, flexShrink: 1, ...(desk && leadPx ? { width: Math.ceil(leadPx / COL_PX), minWidth: Math.min(Math.ceil(leadPx / COL_PX), Math.ceil(180 / COL_PX)) } : {}), children: [lead] as never }),
       Box({ key: 'buttons', flexDirection: 'row', flexGrow: 1, flexShrink: 0, justifyContent: 'flex-end', alignItems: 'center', gap: 2, children: buttons as never }),
     ] })
@@ -328,7 +329,9 @@ export const register: Register = on => {
     // Beginner mode draws the same lamps with plain labels, plus ?, a Next row and its help lines.
     const beg = s.mode === 'beginner', B = BEGINNER
     // B3: no approve lamp while its count is unknown; D2: the same for the tasks lamp.
-    const lamps = desk ? lampsSlim(k, beg ? B.lamps : undefined) : null
+    // Crockpot: its lamp comes after the others the whole time it is on (Joe 12.22); off, the band is as before.
+    const cv = crockView(beg)
+    const lamps = desk ? lampsSlim(k, beg ? B.lamps : undefined, cv.show ? { tone: cv.tone, short: cv.short, alt: `${cv.lead}${cv.rest}.` } : undefined) : null
     const lead = desk && lamps
       ? $.ui.resolve(e).Svg(lamps)
       : Text({ children: [
@@ -337,11 +340,7 @@ export const register: Register = on => {
             beg ? ` ${plural(k.tasks, B.lamps.task, B.lamps.tasks)} · ` : ` ${plural(k.tasks, 'task', 'tasks')} · `]),
           Text({ color: k.close ? 'warning' : 'success', children: ['●'] }), beg ? ` ${k.close} ${B.lamps.close} ` : ` ${k.close} to close out `,
         ] })
-    // Crockpot: its lamp sits after the others the whole time it is on (Joe 12.22); off, the band is as before.
-    const cv = crockView(beg)
-    const crock = cv.show && desk ? crockLamp(cv.tone, cv.short, `${cv.lead}${cv.rest}.`) : null
-    const leadAll = !cv.show ? lead : crock && desk
-      ? Box({ key: 'lamps-crock', flexDirection: 'row', gap: 2, alignItems: 'center', children: [lead, $.ui.resolve(e).Svg(crock)] as never })
+    const leadAll = !cv.show || desk ? lead
       : Box({ key: 'lamps-crock', flexDirection: 'row', children: [lead, Text({ children: [
           Text({ ...(cv.tone === 'on' ? { color: 'claude' } : cv.tone === 'stopped' ? { color: 'warning' } : { dimColor: true }), children: ['●'] }),
           ` ${cv.lead}${cv.rest} `] })] as never })
@@ -352,8 +351,6 @@ export const register: Register = on => {
     const toggleClose = (open: boolean) => { view.closeOpen = open; void $.ui.invalidate('ui.render') }
     const row = bandRow(leadAll, 'lamps', [
       Button({ key: 'band-closeout', plain: true, label: view.closeOpen ? 'Closeout ▴' : 'Closeout', hotkey: 'c', onPress: () => toggleClose(!view.closeOpen) }),
-      ...(cv.warmingHere ? [Button({ key: 'band-crockpot-stop', plain: true, label: (beg ? CROCKPOT.beginner : CROCKPOT.standard).stopButton,
-        onPress: () => void stopHere($).catch(() => {}) })] : []),
       ...(beg ? [Button({ key: 'band-help', plain: true, label: view.bandHelp ? B.helpClose : B.helpOpen, onPress: () => {
         view.bandHelp = !view.bandHelp
         void $.ui.invalidate('ui.render')
@@ -362,7 +359,7 @@ export const register: Register = on => {
       // Far right and set apart (Joe 12.22): the others open something in the band, this one opens the pane.
       Box({ key: 'band-gap', width: 1 }),
       Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
-    ], (lamps?.width ?? 0) + (crock ? crock.width + 16 : 0))
+    ], lamps?.width ?? 0)
     // The hairline above the columns, as the Details strip draws its own (desktop only; a Box has no one-sided border).
     const hair = desk ? [$.ui.resolve(e).Svg({ source: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="2" viewBox="0 0 720 2" preserveAspectRatio="none"><line x1="0" y1="1" x2="720" y2="1" stroke="#F3F2EF" stroke-opacity=".14"/></svg>', alt: '' })] : []
     const choices = view.closeOpen ? [Box({ key: 'band-close-row', flexDirection: 'column', children: [...hair,
@@ -572,6 +569,8 @@ export const register: Register = on => {
               dim(c.smart ? cw.smartOn : cw.smartOff),
               row(HOURS.map(h => Button({ key: `crockpot-hours-${h}`, label: cw.hour(h), variant: c.hours === h ? 'primary' : 'secondary', onPress: () => void saveSettings($, { hours: h }) }))),
               dim(cw.hours(c.hours)),
+              // Here and not on the band, whose buttons must fit beside the lamps (Joe's look, 12.23).
+              ...(cv.warmingHere ? [row([Button({ key: 'crockpot-stop', label: cw.stopButton, onPress: () => void stopHere($).catch(() => {}) })])] : []),
               ...(cv.reason ? [dim(cw.stoppedHere(cv.reason))] : cv.tone === 'idle' ? [dim(`${cv.lead}${cv.rest}.`)] : []),
               dim(cw.note),
             ]),
