@@ -6,7 +6,7 @@ import { SESSIONS } from '../hooks/mod/words'
 import type { Counts } from '../hooks/mod/lib'
 
 // The 49 locked look tests (wse-looks-locked-12.12.26/tests/looks.test.ts), carried over to real data: each state is
-// seeded as files the mod reads (the hand-off, the snapshot, session records) instead of the preview's sample buttons.
+// seeded as files the mod reads (the handoff, the snapshot, session records) instead of the preview's sample buttons.
 // Every tab in every state must draw on every surface: one refused element blanks the whole pane.
 // `ui.drawn()` rejects with the refusal when the surface could not draw the tree, so every step awaits it.
 
@@ -81,7 +81,8 @@ for (const surface of SURFACES) {
         await ui.press({ key: `tab-${tab}` })
         await seed($, 'busy')
         await drawn(ui, surface)
-        const svgs = await ui.findAll({ type: 'Svg' })
+        // the drawn switches in Settings have their own size and Box: mod-crockpot K13a
+        const svgs = (await ui.findAll({ type: 'Svg' })).filter((x: any) => !/^(on|off)$/.test(x.props.alt))
         const holds = (await ui.findAll({ type: 'Box' })).filter((b: any) => String(b.key).endsWith('-hold'))
         expect(svgs.length).toBeGreaterThan(0)
         expect(holds.length).toBe(svgs.length)
@@ -121,7 +122,7 @@ for (const surface of SURFACES) {
     // C5: true with two lamps or three
     expect(await ui.find({ type: 'Text', text: 'The lamps count what needs you: items to approve (when Fewzhun is connected), open tasks and work to close out. A lamp turns green at zero.' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /three lamps/ })).toBeFalsy()
-    for (const t of [/A lamp turns green at zero/, /short hand-off/, /Continue starts the next session/])
+    for (const t of [/A lamp turns green at zero/, /short handoff/, /Continue starts the next session/])
       expect(await ui.find({ type: 'Text', text: t })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /^Graph look/ })).toBeFalsy()
     for (const gone of [/one-press sweep/, /until you press Approve/]) expect(await ui.find({ type: 'Text', text: gone })).toBeFalsy()
@@ -130,11 +131,10 @@ for (const surface of SURFACES) {
     await drawn(ui, surface)
     expect(await ui.find({ type: 'Text', text: /A lamp turns green at zero/ })).toBeFalsy()
     expect(await ui.find({ type: 'Button', key: 'style-rows' })).toBeFalsy()
-    for (const [key, other] of [['details-open', 'details-compact'], ['details-compact', 'details-open']]) {
-      await ui.press({ key })
+    for (const want of ['Details: on', 'Details: off']) {
+      await ui.press({ key: 'details-toggle' })
       await drawn(ui, surface)
-      expect((await ui.find({ type: 'Button', key }))?.props.variant).toBe('primary')
-      expect((await ui.find({ type: 'Button', key: other }))?.props.variant).toBe('secondary')
+      expect(await label(ui, 'details-toggle')).toBe(want)
     }
     await ui.unmount()
   })
@@ -154,13 +154,13 @@ for (const surface of SURFACES) {
       expect(await ui.find({ type: 'Text', text: 'BAND DETAILS' })).toBeTruthy()
       expect(await ui.find({ type: 'Text', text: 'GRAPH LOOK' })).toBeFalsy()
     }
-    for (const key of ['details-compact', 'details-open']) expect(await ui.find({ type: 'Button', key })).toBeTruthy()
+    expect(await ui.find({ type: 'Button', key: 'details-toggle' })).toBeTruthy()
     expect((await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('graph-'))).toHaveLength(0)
     expect(await ui.find({ type: 'Text', text: /graph/i })).toBeFalsy()
     await ui.unmount()
   })
 
-  test(`${surface} pane: the Sessions card (Close out, Close out and continue, Catch up), hand-off, Tasks and Approve`, async ($, on) => {
+  test(`${surface} pane: the Sessions card (Close out, Close out and continue, Catch up), handoff, Tasks and Approve`, async ($, on) => {
     const { w, seed } = await engine($, on)
     const ui = await pane($, surface)
     await seed($, 'mid')
@@ -183,7 +183,7 @@ for (const surface of SURFACES) {
     expect(w.ran.at(-1)).toBe('workspace-superengine:session-continue')
     await ui.press({ key: 'handoff' })
     await drawn(ui, surface)
-    expect(await label(ui, 'handoff')).toBe('Hide hand-off')
+    expect(await label(ui, 'handoff')).toBe('Hide handoff')
     expect(await ui.find({ type: 'Markdown', text: /OI-a1b2c3d4-1 \(P0\) Task 1/ })).toBeTruthy()
     await ui.press({ key: 'handoff' })
     expect(await ui.find({ type: 'Markdown' })).toBeFalsy()
@@ -200,7 +200,7 @@ for (const surface of SURFACES) {
 
     await ui.press({ key: 'tab-Approve' })
     expect(await label(ui, 'tab-Approve')).toBe('Approve 3')
-    expect(await ui.find({ type: 'Text', text: 'Approving here arrives with a Fewzhun update. 3 waiting.' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: 'For now, you approve Fewzhun notes in the chat. 3 waiting.' })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'approve-0' })).toBeFalsy()
 
     await ui.press({ key: 'tab-Tasks' })
@@ -209,7 +209,7 @@ for (const surface of SURFACES) {
     expect(await ui.find({ type: 'Text', text: 'P0 · new today' })).toBeTruthy()
     expect(await ui.findAll({ type: 'Button', text: /^Done$/ })).toHaveLength(0)
     for (const key of ['board', 'add-task']) expect(await ui.find({ type: 'Button', key })).toBeFalsy()
-    expect(await ui.find({ type: 'Text', text: /more in the hand-off/ })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: /more in the handoff/ })).toBeFalsy()
     await ui.unmount()
   })
 
@@ -275,7 +275,7 @@ for (const surface of SURFACES) {
     const choices = await ui.find({ key: 'band-choices' })
     expect(choices.props.flexWrap).toBe('nowrap')
     expect(choices.children.map((n: any) => [n.key ?? n.props?.key, n.children.map((c: any) => c.type)])).toEqual(
-      ['band-save', 'band-cont', 'band-catchup'].map(k => [k, ['Button', 'Text']]))
+      ['band-save', 'band-cont', 'band-catchup'].map(k => [k, ['Button', 'Box']]))
     // even columns: each grows from zero width, so all three take the same share
     for (const c of choices.children) expect(c.props).toMatchObject({ flexGrow: 1, flexShrink: 1, width: 0 })
     for (const [k, c] of [['save', SESSIONS.save], ['cont', SESSIONS.cont], ['catchup', SESSIONS.catchup]] as const) {
@@ -363,7 +363,7 @@ test('12.12 Details strip: a 720 x 64 frame, a hairline, four columns of label, 
   expect(d.source).toContain('<line x1="0" y1="0.5" x2="720" y2="0.5" stroke="#F3F2EF" stroke-opacity=".14"/>')
   // three faint dividers between the four even columns
   expect([...d.source.matchAll(/<line x1="(\d+)" y1="14" x2="\1" y2="62" /g)].map(m => m[1])).toEqual(['180', '360', '540'])
-  expect(texts(d.source)).toEqual(['session', 'Working', '2 side · saved 4 min ago', 'close out', '1 note', 'quitting will not save th…',
+  expect(texts(d.source)).toEqual(['session', 'Working', '2 side · saved 4 min ago', 'close out', '1 note', 'not saved if you quit',
     'to approve', '3 waiting', 'waiting on you', 'tasks', '5 open', '1 to do first'])
   expect(d.source.match(/font-size="16" fill="#F3F2EF" font-weight="600"/g)).toHaveLength(4)
   // the step bar: done green, now coral, to come faint
@@ -386,7 +386,7 @@ test('Details strip: an unknown approve count draws "?", never "0 waiting"; its 
 })
 
 test('Details strip: an unknown tasks count draws "?", never "0 open"; its sub line says why; the alt says not known yet', () => {
-  for (const [why, sub] of [['old-layout', 'after the upgrade'], ['no-handoff', 'no hand-off yet'], ['damaged', 'hand-off needs repair']] as const) {
+  for (const [why, sub] of [['old-layout', 'after the upgrade'], ['no-handoff', 'no handoff yet'], ['damaged', 'handoff needs repair']] as const) {
     const d = detailStrip(K({ tasks: null, tasksWhy: why }), 0, 'not yet')
     expect(texts(d.source).slice(9, 12)).toEqual(['tasks', '?', sub])
     expect(d.source).not.toMatch(/\d open/)
@@ -518,10 +518,10 @@ for (const verbosity of ['standard', 'beginner'] as const)
         const group: any = await ui.find({ key: 'buttons' })
         expect(group.props).toMatchObject({ flexDirection: 'row', flexGrow: 1, flexShrink: 0, justifyContent: 'flex-end', alignItems: 'center', gap: 2 })
         expect(group.children.map(keyOf)).toEqual(buttons)
-        expect((await ui.findAll({ type: 'Button' })).length).toBe(buttons.length)
+        expect((await ui.findAll({ type: 'Button' })).length).toBe(buttons.filter(k => k !== 'band-gap').length)
         await ui.unmount()
       }
-      await check('lamps', verbosity === 'beginner' ? ['band-closeout', 'band-open', 'band-help', 'band-details'] : ['band-closeout', 'band-open', 'band-details'])
+      await check('lamps', verbosity === 'beginner' ? ['band-closeout', 'band-help', 'band-details', 'band-gap', 'band-open'] : ['band-closeout', 'band-details', 'band-gap', 'band-open'])
       w.files[yml] = `layout: 1\nverbosity: ${verbosity}\n`
       await clock.advance(30_000)
       await check('message', ['band-setup', 'band-open'])

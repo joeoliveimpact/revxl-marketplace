@@ -56,16 +56,21 @@ export function lampsSlim(k: Counts, labels: typeof LAMPS = LAMPS): Drawing & { 
     : `${[...said.slice(0, -1), ...(k.tasks === null ? ['tasks not known yet'] : []), ...said.slice(-1)].join(', ')}.`, width: w }
 }
 
-/** Crockpot's lamp, drawn like one of lampsSlim's (12.15): a dot, a bold lead and muted words. Coral while warming (heat),
- *  amber once stopped, faint while off or resting. */
-export const CROCK_TONES = { on: L.acc, stopped: L.warn, off: L.faint, idle: L.faint } as const
-export function crockLamp(tone: keyof typeof CROCK_TONES, lead: string, rest: string): Drawing & { width: number } {
+/** Crockpot's lamp, drawn like one of lampsSlim's (12.15): a dot and a few bold words; the whole line is the alt text. Coral while warming (heat),
+ *  amber once stopped, faint while resting. */
+export const CROCK_TONES = { on: L.acc, stopped: L.warn, idle: L.faint } as const
+export function crockLamp(tone: keyof typeof CROCK_TONES, short: string, alt: string): Drawing & { width: number } {
   const col = CROCK_TONES[tone]
-  const w = Math.ceil(4 + 16 + (lead.length + rest.length) * 6.4 + 8)
+  const w = Math.ceil(4 + 16 + short.length * 6.4 + 8)
   const body = `<circle cx="9" cy="11" r="7" fill="${mix(col, 0.25)}"/><circle cx="9" cy="11" r="4" fill="${col}"/>` +
-    text(20, 15, 12, L.ink, `${esc(lead)}<tspan fill="${L.muted}">${esc(rest)}</tspan>`, 'font-weight="600"')
-  return { source: svg(w, 22, body), alt: `${lead}${rest}.`, width: w }
+    text(20, 15, 12, L.ink, esc(short), 'font-weight="600"')
+  return { source: svg(w, 22, body), alt, width: w }
 }
+
+/** An on/off switch (Joe 12.22: "a toggle is better"): green with the knob right when on, grey with it left when off. */
+export const TOGGLE = { width: 36, height: 20 }
+export const toggleArt = (isOn: boolean): Drawing => ({ alt: isOn ? 'on' : 'off',
+  source: svg(TOGGLE.width, TOGGLE.height, `<rect x="1" y="1" width="34" height="18" rx="9" fill="${isOn ? L.good : L.faint}"/><circle cx="${isOn ? 26 : 10}" cy="10" r="7" fill="${L.ink}"/>`) })
 
 /** The band's Details strip (12.12, ponytail pattern): a hairline, then four even columns of label, bold value and sub line.
  *  Same 720 x 64 frame and type sizes as ponytail's metrics strip, so both bands scale alike. */
@@ -75,7 +80,7 @@ export function detailStrip(k: Counts, side: number, saved: string): Drawing {
   const W = 720, H = 64
   const cols: { label: string; value: string; sub: string; tone?: string }[] = [
     { label: 'session', value: steps[k.step] ?? '', sub: `${side} side · saved ${saved}` },
-    { label: 'close out', value: plural(k.close, 'note', 'notes'), sub: k.closed ? 'written' : k.close ? 'quitting will not save these' : 'nothing yet', tone: k.close ? L.warn : undefined },
+    { label: 'close out', value: plural(k.close, 'note', 'notes'), sub: k.closed ? 'written' : k.close ? 'not saved if you quit' : 'nothing yet', tone: k.close ? L.warn : undefined },
     { label: 'to approve', value: k.approve === null ? '?' : `${k.approve} waiting`, sub: approveSub(k) },
     { label: 'tasks', value: k.tasks === null ? '?' : `${k.tasks} open`, sub: tasksSub(k) },
   ]
@@ -142,7 +147,7 @@ export const approveSub = (k: Counts) =>
     : k.approve === null ? (k.fewzhun ? (k.approveChecked ? 'Fewzhun gave no count here' : 'checking...') : 'Fewzhun not detected yet')
     : k.approve ? 'waiting on you' : 'nothing waiting')
 export const tasksSub = (k: Counts) =>
-  (k.tasks === null ? (k.tasksWhy === 'old-layout' ? 'after the upgrade' : k.tasksWhy === 'damaged' ? 'hand-off needs repair' : 'no hand-off yet')
+  (k.tasks === null ? (k.tasksWhy === 'old-layout' ? 'after the upgrade' : k.tasksWhy === 'damaged' ? 'handoff needs repair' : 'no handoff yet')
     : k.waits ? `${k.waits} to do first` : 'nothing urgent')
 
 /** A section's heading: a coral dot and letter-spaced capitals (M1's eyebrow). */

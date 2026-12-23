@@ -180,7 +180,7 @@ export const modeIn = (asked: Mode, setup: Setup, root: string, home: string | n
 /** The band and top-card counts. `approve` is null when Fewzhun is not detected or its count is not known yet (B3).
  *  Closed only while no typed prompt came after the record's `updated` time (B4); an unreadable `updated` leaves the
  *  record's status as it is. D2: `tasks` is null (not known) exactly when tasksLine shows its one line in place of the
- *  list (an old layout, no generated hand-off, a damaged one; `setup` absent = ok). D3: `approveChecked` = the runner
+ *  list (an old layout, no generated handoff, a damaged one; `setup` absent = ok). D3: `approveChecked` = the runner
  *  asked for the pending count (the snapshot's `approve_checked`). */
 export function countsOf(x: { approveN: number | null; approveChecked?: boolean; fewzhun: boolean; fewzhunOld?: boolean; setup?: Setup; handoff: Handoff;
   record: SessionRecord; session: Pick<Session, 'prompts' | 'closeout_pressed' | 'last_prompt_ts'> }): Counts {
@@ -470,16 +470,16 @@ export const notClosedOut = (list: PastSummary[] | null, liveIds: string[], nowM
   (list ?? []).find(p => p.status === 'in-progress' && nowMs - Date.parse(p.updated ?? '') > 24 * 3_600_000
     && !liveIds.some(id => id.slice(0, 8) === p.id8)) ?? null
 
-/** Open items, P0 first, otherwise in the hand-off's own order. */
+/** Open items, P0 first, otherwise in the handoff's own order. */
 export const openItems = (h: Handoff) => [...h.items.filter(i => i.pri === 'P0'), ...h.items.filter(i => i.pri !== 'P0')]
 
 export const AFTER_UPGRADE = 'Tasks show here after the upgrade.'
-export const DAMAGED = 'The hand-off file is damaged. Ask Claude to repair it.'
-export const NO_HANDOFF = 'No hand-off yet.'
+export const DAMAGED = 'The handoff file is damaged. Ask Claude to repair it.'
+export const NO_HANDOFF = 'No handoff yet.'
 
 /** B1: the one line Next up and the Tasks tab show in place of the list, or null to show the list (and its own "none"
- *  line). An old layout shows the upgrade line; a damaged file its repair line; no generated hand-off (no file, or one
- *  with no generated part) "No hand-off yet.", so neither ever says there is nothing open. */
+ *  line). An old layout shows the upgrade line; a damaged file its repair line; no generated handoff (no file, or one
+ *  with no generated part) "No handoff yet.", so neither ever says there is nothing open. */
 export function tasksLine(setup: Setup, h: Handoff): string | null {
   if (setup === 'old-layout') return AFTER_UPGRADE
   if (h.state === 'damaged') return DAMAGED
@@ -493,14 +493,14 @@ export type HealthRow = { what: string; word: string; tone: 'success' | 'warning
 export function healthRows(x: { handoff: Handoff; summaries: number; runner: boolean; lease: Lease | null; sid: string; nowMs: number;
   sweep: Snapshot['sweep']; fewzhun: { version: string } | null; vocab: boolean; setup?: Setup }): HealthRow[] {
   const h = x.handoff
-  const hand: HealthRow = h.state === 'missing' ? { what: 'Hand-off', word: 'Missing', tone: 'plain', more: 'the next closeout writes it' }
-    : h.state === 'damaged' ? { what: 'Hand-off', word: 'Needs repair', tone: 'warning', more: 'ask Claude to repair it' }
-    : h.state === 'empty' && h.builtFrom === null ? { what: 'Hand-off', word: 'Nothing generated yet', tone: 'plain', more: '' }
-    : h.state === 'by-hand' ? { what: 'Hand-off', word: 'Written by hand', tone: 'plain', more: '' }
+  const hand: HealthRow = h.state === 'missing' ? { what: 'Handoff', word: 'Missing', tone: 'plain', more: 'the next closeout writes it' }
+    : h.state === 'damaged' ? { what: 'Handoff', word: 'Needs repair', tone: 'warning', more: 'ask Claude to repair it' }
+    : h.state === 'empty' && h.builtFrom === null ? { what: 'Handoff', word: 'Nothing generated yet', tone: 'plain', more: '' }
+    : h.state === 'by-hand' ? { what: 'Handoff', word: 'Written by hand', tone: 'plain', more: '' }
     : h.builtFrom !== null && h.builtFrom !== x.summaries
-      ? { what: 'Hand-off', word: 'Out of date', tone: 'warning', more: `built from ${plural(h.builtFrom, 'summary', 'summaries')}, ${x.summaries} now` }
-      : h.builtFrom !== null ? { what: 'Hand-off', word: 'Fresh', tone: 'success', more: '' }
-      : { what: 'Hand-off', word: 'Generated', tone: 'plain', more: '' }
+      ? { what: 'Handoff', word: 'Out of date', tone: 'warning', more: `built from ${plural(h.builtFrom, 'summary', 'summaries')}, ${x.summaries} now` }
+      : h.builtFrom !== null ? { what: 'Handoff', word: 'Fresh', tone: 'success', more: '' }
+      : { what: 'Handoff', word: 'Generated', tone: 'plain', more: '' }
   const other = !!x.lease && x.lease.owner !== x.sid && x.lease.expires > x.nowMs
   // R2: the runner's work is off in a foreign folder or one not set up, so the row never says it runs there.
   const checks: HealthRow = x.setup === 'foreign' || x.setup === 'not-set-up' ? { what: 'Background checks', word: 'Off in this folder', tone: 'plain', more: '' }

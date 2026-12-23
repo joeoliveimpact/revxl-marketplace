@@ -28,12 +28,12 @@ workspaces, never another plugin's; any error is silent and costs the session no
 - session-closeout: closes the summary the session already has, reading only the transcript after its `curated_to:`
 mark (`references/in-progress-summary.md`, and `extract-transcript.py --from-byte`). Lines the curator marked
 `unsure:` are checked before the summary closes.
-- session-closeout: feeds Fewzhun, only when Fewzhun 0.2.3 or newer is installed and set up for the folder
-(`references/fewzhun-feed.md`). It asks once per workspace whether Fewzhun may learn from sessions closed from then on,
+- session-closeout: feeds Fewzhun, only when Fewzhun 0.2.5 or newer is installed and set up for the folder
+(`references/fewzhun-feed.md`): an older harvest can drop lessons without saying so. It asks once per workspace whether Fewzhun may learn from sessions closed from then on,
 and the change goes through Fewzhun's own approval card. With feeding on, each closeout runs Fewzhun's harvest once,
 and every note it drafts waits for the owner's OK. "No, don't ask again" writes `feed_fewzhun: false` under
-`privacy:` in `.claude/workspace.yml`. After an upgrade it also offers to draft the import's long-term notes in
-Fewzhun on one approval. Without Fewzhun, closeout says nothing about it.
+`privacy:` in `.claude/workspace.yml`. After an upgrade it also offers, from Fewzhun 0.2.3 on, to draft the
+import's long-term notes in Fewzhun on one approval. Without Fewzhun, closeout says nothing about it.
 - session-closeout: Jev sorting in shadow mode, when Jev is set up (`references/jev-sort.md`). Claude's sort stays in
 the summary; Jev's is only logged. New references also cover the goals pass (`goals-check.md`), a resumed session
 keeping its first summary (`desktop-record.md`), a hand-written handoff when there is no Python
@@ -44,7 +44,7 @@ three choices (Close out, Close out and continue, Catch up past sessions), a Wor
 An older-layout workspace gets one line with an Upgrade button instead, and there is no band in a folder that is not
 set up, another plugin's folder, the home folder or a drive root. The Workspace pane (the band's button, or
 `/workspace`) has six tabs: Workspace (the Sessions card, this session, side sessions, last saved, setup, the
-hand-off and the next five open items), Tasks, Approve, Fewzhun (an "Open the full graph" button; its other parts wait
+handoff and the next five open items), Tasks, Approve, Fewzhun (an "Open the full graph" button; its other parts wait
 on a Fewzhun update), Health and Settings. On a typed prompt the mod adds the records-check line when the prompt asks
 about earlier work, and a short pointer to Fewzhun for a term Fewzhun knows, the first time a session names it.
 - Beginner mode in the mod, read from `verbosity` in `.claude/workspace.yml`: plain lamp labels, a ? button with help
@@ -53,12 +53,13 @@ presses, a "What the words mean" list in Settings, and the Approve, Fewzhun and 
 needed (Show more brings the last two back). Settings switches modes through workspace-set-verbosity, which asks for
 a yes in chat. New workspaces start in beginner mode.
 - Crockpot keep-warm (`hooks/mod/crockpot.ts`, ported from cache-tax 2.4.2 under the MIT License; see
-`THIRD-PARTY-NOTICES`). About 50 minutes into a break it sends one short ping to each session you typed in during the
-last 16 hours, so your next message reads the prompt cache instead of paying to write it again. At most 3 sessions
-warm at once on the computer. Warming stops at the nightly budget ($1 unless changed to $0.50, $2 or $5 in Settings),
-once plan usage reaches 80%, in a session billed per use (an API key or a cloud account), and once pings in one break
-reach half the cost of a rewrite. It steps aside where cache-tax already warms a session. It is off until you turn it on
-in Settings; while it works, the band shows a lamp and a Stop warming button. Separately, before a message would
+`THIRD-PARTY-NOTICES`). While you are away it pings a session about every 50 minutes, so your next message reads the
+prompt cache instead of paying to write it again. It is off until you turn it on in Settings; while it is on, the band
+shows its lamp. Each session stays warm for 8, 12, 24 or 48 hours (24 to start) after your last message in it, and
+every message restarts the clock. Smart Mode, on to start with, stops finished sessions early: ones you closed out and
+side sessions that only report back. No limit on how many sessions stay warm. Warming stops once plan usage reaches
+80%, in a session billed per use (an API key or a cloud account), and when a ping finds the cache already cold. It
+steps aside where cache-tax already warms a session. Separately, before a message would
 re-write a cold cache of 50,000 tokens or more, it asks first; that question comes with keep-warm off too.
 - hooks/session-start: a short brief when a session starts: up to 5 open items from handoff.md's generated part, a
 line when handoff.md is missing or out of date, or one line in an older-layout workspace. At most 2,000 characters,
@@ -96,9 +97,10 @@ upgrade archives them in older ones.
 `kickoff-prompt-template.md` moved under session-continue.
 
 ### Not finished in this draft
-- Crockpot has no modes yet: only on or off and a nightly budget. It has not had a live test of a 70-minute idle
-break, which is why it ships off.
-- The pane's Approve tab lists nothing you can press yet. It waits on Fewzhun's `approvals add-pane` (Fewzhun 0.2.4).
+- Crockpot passed a scripted 70-minute idle test, not yet one in a Desktop window. Smart Mode cannot see archived
+sessions, open PRs or background jobs yet.
+- The pane's Approve tab lists nothing you can press yet. The build that uses
+Fewzhun 0.2.4's `approvals add-pane` comes in a later release.
 - There is no "Work on this" button.
 - The Tasks tab reads only handoff.md.
 

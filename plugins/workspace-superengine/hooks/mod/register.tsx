@@ -1,7 +1,7 @@
 import type { Register, EngineInterface } from 'claude-code'
 
-import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksSub, plural, crockLamp } from './lib'
-import { BUDGETS, fmtUsd, guard as crockGuard, readFleet, registerCrockpot, saveSettings, settings as crockSettings, stopHere, view as crockView } from './crockpot'
+import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksSub, plural, crockLamp, TOGGLE, toggleArt } from './lib'
+import { HOURS, guard as crockGuard, readFleet, registerCrockpot, saveSettings, settings as crockSettings, stopHere, view as crockView } from './crockpot'
 import type { Here } from './crockpot'
 import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
   isWork, mergeSeen, modeIn, nextHint, notClosedOut, openItems, promptPlan, seenOf, tasksLine, unsafeSetupRoot, versionAtLeast, vocabTerms, HANDOFF_START, HANDOFF_END } from './logic'
@@ -35,8 +35,8 @@ const steadySvg = (Box: any, Svg: any, key: string, d: { source: string; alt: st
 
 const HELP = [
   'The lamps count what needs you: items to approve (when Fewzhun is connected), open tasks and work to close out. A lamp turns green at zero.',
-  'Closeout saves a summary of this session and a short hand-off.',
-  'Continue starts the next session with the summary and hand-off loaded.',
+  'Closeout saves a summary of this session and a short handoff.',
+  'Continue starts the next session with the summary and handoff loaded.',
 ]
 const NO_FEWZHUN = 'Fewzhun not detected yet (open a new session after installing it)'
 const DID_NOT_START = 'That did not start. Try again.'
@@ -122,11 +122,11 @@ async function refresh($: Api, scan = false) {
 }
 
 /** What Crockpot works from: null while the mod is off here or where no band draws (a foreign folder, one not set up,
- *  the home folder or a drive root), so it never warms where its spend would not show. */
+ *  the home folder or a drive root), so it never warms where nothing would show it. */
 function crockHere(): Here | null {
   const s = snap
   if (!active || !s || !s.c.md || s.setup === 'foreign' || s.setup === 'not-set-up' || unsafeSetupRoot(s.c.root, s.c.home)) return null
-  return { md: s.c.md, home: s.c.home, sid: s.c.sid, prompts: s.session.prompts, lastOwnerAt: s.session.last_prompt_ts, beginner: s.mode === 'beginner' }
+  return { md: s.c.md, home: s.c.home, sid: s.c.sid, prompts: s.session.prompts, lastOwnerAt: s.session.last_prompt_ts, closed: facts(s).k.closed, beginner: s.mode === 'beginner' }
 }
 
 /** Changes this session's file (whole) and redraws. */
@@ -224,11 +224,14 @@ function sessionChoices($: Api, ui: { Box: any; Text: any; Button: any }, at: 'b
   // 12.14 (Joe, "even columns"): in the band, three equal columns of plain buttons like the band's own, as the Details
   // strip lays out its columns; a missed session shows as Catch up's line in the warning colour. The pane keeps buttons.
   const band = at === 'band'
-  const one = (key: string, label: string, sub: string, press: () => unknown, primary = false) =>
-    Box({ key: `${at}-${key}`, flexDirection: 'column', ...(band ? { flexGrow: 1, flexShrink: 1, width: 0 } : {}), children: [
+  const one = (key: string, label: string, sub: string, press: () => unknown, primary = false) => {
+    const line = Text({ ...(band && primary ? { color: 'warning' } : { dimColor: true }), wrap: 'wrap', children: [sub] })
+    return Box({ key: `${at}-${key}`, flexDirection: 'column', ...(band ? { flexGrow: 1, flexShrink: 1, width: 0 } : {}), children: [
       Button({ key: `${at}-${key}-btn`, label, ...(band ? { plain: true } : primary ? { variant: 'primary' } : {}), onPress: () => { after(); void press() } }),
-      Text({ ...(band && primary ? { color: 'warning' } : { dimColor: true }), wrap: 'wrap', children: [sub] }),
+      // One cell in on the band, so the line starts under the plain button's words and not under its padding.
+      band ? Box({ paddingLeft: 1, children: [line] }) : line,
     ] })
+  }
   return Box({ key: `${at}-choices`, flexDirection: 'row', flexWrap: band ? 'nowrap' : 'wrap', gap: 2, children: [
     one('save', W.save.label, W.save.sub, () => closeoutOrContinue($, false)),
     one('cont', W.cont.label, W.cont.sub, () => closeoutOrContinue($, true)),
@@ -334,10 +337,9 @@ export const register: Register = on => {
             beg ? ` ${plural(k.tasks, B.lamps.task, B.lamps.tasks)} · ` : ` ${plural(k.tasks, 'task', 'tasks')} · `]),
           Text({ color: k.close ? 'warning' : 'success', children: ['●'] }), beg ? ` ${k.close} ${B.lamps.close} ` : ` ${k.close} to close out `,
         ] })
-    // 12.15 Crockpot: its lamp sits after the others while it has something to say (sessions warming, spend tonight, a
-    // stop here, cache-tax warming this one, or off); otherwise the band is as before.
-    const cv = crockView(beg, s.now)
-    const crock = cv.show && desk ? crockLamp(cv.tone, cv.lead, cv.rest) : null
+    // Crockpot: its lamp sits after the others the whole time it is on (Joe 12.22); off, the band is as before.
+    const cv = crockView(beg)
+    const crock = cv.show && desk ? crockLamp(cv.tone, cv.short, `${cv.lead}${cv.rest}.`) : null
     const leadAll = !cv.show ? lead : crock && desk
       ? Box({ key: 'lamps-crock', flexDirection: 'row', gap: 2, alignItems: 'center', children: [lead, $.ui.resolve(e).Svg(crock)] as never })
       : Box({ key: 'lamps-crock', flexDirection: 'row', children: [lead, Text({ children: [
@@ -350,7 +352,6 @@ export const register: Register = on => {
     const toggleClose = (open: boolean) => { view.closeOpen = open; void $.ui.invalidate('ui.render') }
     const row = bandRow(leadAll, 'lamps', [
       Button({ key: 'band-closeout', plain: true, label: view.closeOpen ? 'Closeout ▴' : 'Closeout', hotkey: 'c', onPress: () => toggleClose(!view.closeOpen) }),
-      Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
       ...(cv.warmingHere ? [Button({ key: 'band-crockpot-stop', plain: true, label: (beg ? CROCKPOT.beginner : CROCKPOT.standard).stopButton,
         onPress: () => void stopHere($).catch(() => {}) })] : []),
       ...(beg ? [Button({ key: 'band-help', plain: true, label: view.bandHelp ? B.helpClose : B.helpOpen, onPress: () => {
@@ -358,6 +359,9 @@ export const register: Register = on => {
         void $.ui.invalidate('ui.render')
       } })] : []),
       Button({ key: 'band-details', plain: true, label: details ? 'Compact' : 'Details', onPress: () => void saveSession($, { details: !details }) }),
+      // Far right and set apart (Joe 12.22): the others open something in the band, this one opens the pane.
+      Box({ key: 'band-gap', width: 1 }),
+      Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
     ], (lamps?.width ?? 0) + (crock ? crock.width + 16 : 0))
     // The hairline above the columns, as the Details strip draws its own (desktop only; a Box has no one-sided border).
     const hair = desk ? [$.ui.resolve(e).Svg({ source: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="2" viewBox="0 0 720 2" preserveAspectRatio="none"><line x1="0" y1="1" x2="720" y2="1" stroke="#F3F2EF" stroke-opacity=".14"/></svg>', alt: '' })] : []
@@ -391,6 +395,11 @@ export const register: Register = on => {
     const section = (key: string, label: string, children: unknown[]) => Box({ key, flexDirection: 'column', ...card, children: [head(label), ...children] as never })
     const row = (children: unknown[]) => Box({ flexDirection: 'row', flexWrap: 'wrap', gap: 1, children: children as never })
     const pair = (label: string, value: string) => Box({ flexDirection: 'row', justifyContent: 'space-between', children: [Text({ dimColor: true, children: [label] }), Text({ children: [value] })] })
+    // An on/off setting: a drawn switch on desktop, "Name: on" elsewhere. The label names it either way.
+    const toggle = (key: string, name: string, isOn: boolean, press: () => unknown) => Button({ key, label: `${name}: ${isOn ? 'on' : 'off'}`, plain: true, onPress: () => void press(),
+      ...(Svg ? { children: [Box({ flexDirection: 'row', alignItems: 'center', gap: 1, children: [
+        Box({ height: TOGGLE.height / ROW_PX, width: 5, overflow: 'hidden', flexShrink: 0, children: [Svg({ ...toggleArt(isOn), ...TOGGLE })] }),
+        Text({ bold: true, children: [name] })] })] as never } : {}) })
     const dim = (t: string) => Text({ dimColor: true, wrap: 'wrap', children: [t] })
     const foot = footOf(k)
     const fz = s.fewzhun
@@ -449,7 +458,7 @@ export const register: Register = on => {
         redraw()
       } })) })
 
-    // B1: an old layout or no generated hand-off shows one line in place of the list, never "nothing open".
+    // B1: an old layout or no generated handoff shows one line in place of the list, never "nothing open".
     const listLine = tasksLine(s.setup, s.handoff)
     const body = (): unknown[] => {
       if (view.tab === 'Workspace') {
@@ -475,9 +484,9 @@ export const register: Register = on => {
             ...(s.setup === 'ok' || s.setup === 'foreign' || unsafe ? [] : [row([setupButton()])]),
           ]),
           row([
-            Button({ key: 'handoff', label: view.handoffOpen ? 'Hide hand-off' : 'Open hand-off', onPress: () => { view.handoffOpen = !view.handoffOpen; redraw() } }),
+            Button({ key: 'handoff', label: view.handoffOpen ? 'Hide handoff' : 'Open handoff', onPress: () => { view.handoffOpen = !view.handoffOpen; redraw() } }),
           ]),
-          ...(view.handoffOpen ? [shown === null ? dim('No hand-off yet.') : Markdown ? Markdown({ key: 'handoff-text', text: shown }) : Text({ wrap: 'wrap', children: [shown] })] : []),
+          ...(view.handoffOpen ? [shown === null ? dim('No handoff yet.') : Markdown ? Markdown({ key: 'handoff-text', text: shown }) : Text({ wrap: 'wrap', children: [shown] })] : []),
           ...firstUse('handoff'),
           section('next', 'Next up', listLine ? [dim(listLine)]
             : items.length ? items.slice(0, 5).map((x, i) => Text({ wrap: 'wrap', children: [`${i + 1}. ${x.text}`] })) : [dim('Nothing open.')]),
@@ -491,7 +500,7 @@ export const register: Register = on => {
               Text({ bold: true, wrap: 'wrap', children: [t.text] }),
               Text({ dimColor: true, wrap: 'wrap', children: [t.age ? `${t.pri} · ${t.age}` : t.pri] }),
             ] })) : [dim('No open tasks.')]),
-            ...(!listLine && more > 0 ? [dim(`${more} more in the hand-off`)] : []),
+            ...(!listLine && more > 0 ? [dim(`${more} more in the handoff`)] : []),
           ]),
         ]
       }
@@ -504,7 +513,7 @@ export const register: Register = on => {
         // R1: the cards only when this Fewzhun has the pane part AND the listing command is known; an unknown count says
         // nothing about waiting.
         if (!fewzhunCan(fz, 'pane') || !PANE_LISTING.args) {
-          return [section('approve', 'To approve', [dim(`Approving here arrives with a Fewzhun update.${n === null ? '' : n > 0 ? ` ${n} waiting.` : ' Nothing waiting.'}`), ...ownerLine])]
+          return [section('approve', 'To approve', [dim(`For now, you approve Fewzhun notes in the chat.${n === null ? '' : n > 0 ? ` ${n} waiting.` : ' Nothing waiting.'}`), ...ownerLine])]
         }
         // Built but hidden until Fewzhun 0.2.3 and its listing command: the cards, drawn from io.listPending.
         return [section('approve', `To approve · ${s.pending.length}`, [...(s.pending.length ? [
@@ -552,24 +561,24 @@ export const register: Register = on => {
               Text({ bold: true, wrap: 'wrap', children: [g.term] }), Text({ wrap: 'wrap', children: [g.plain] }), dim(g.picture)] }))),
           ]),
         ]),
-        // 12.15 Crockpot: on or off for every session on this computer, and the nightly budget. Only where it works.
+        // Crockpot, for every session on this computer (Joe 12.22 and 12.23). Only where it works.
         ...(!crockHere() ? [] : [(() => {
-          const cw = beg ? CROCKPOT.beginner : CROCKPOT.standard, cv = crockView(beg, s.now)
+          const cw = beg ? CROCKPOT.beginner : CROCKPOT.standard, cv = crockView(beg), c = crockSettings
           return section('crockpot', CROCKPOT.settingsTitle, [
-            Text({ wrap: 'wrap', children: [crockSettings.on ? cw.settingsOn : cw.settingsOff] }),
-            row([Button({ key: 'crockpot-toggle', label: crockSettings.on ? cw.turnOff : cw.turnOn, onPress: () => void saveSettings($, { on: !crockSettings.on }) })]),
-            dim(cw.budget(fmtUsd(crockSettings.budget), fmtUsd(cv.spent))),
-            row(BUDGETS.map(b => Button({ key: `crockpot-budget-${b}`, label: fmtUsd(b), variant: crockSettings.budget === b ? 'primary' : 'secondary',
-              onPress: () => void saveSettings($, { budget: b }) }))),
-            ...(cv.reason ? [dim(cw.stoppedHere(cv.reason))] : []),
-            dim(cw.note),
+            row([toggle('crockpot-toggle', CROCKPOT.name, c.on, () => saveSettings($, { on: !c.on }))]),
+            Text({ wrap: 'wrap', children: [c.on ? cw.settingsOn : cw.settingsOff] }),
+            ...(!c.on ? [] : [
+              row([toggle('crockpot-smart', cw.smart, c.smart, () => saveSettings($, { smart: !c.smart }))]),
+              dim(c.smart ? cw.smartOn : cw.smartOff),
+              row(HOURS.map(h => Button({ key: `crockpot-hours-${h}`, label: cw.hour(h), variant: c.hours === h ? 'primary' : 'secondary', onPress: () => void saveSettings($, { hours: h }) }))),
+              dim(cw.hours(c.hours)),
+              ...(cv.reason ? [dim(cw.stoppedHere(cv.reason))] : cv.tone === 'idle' ? [dim(`${cv.lead}${cv.rest}.`)] : []),
+              dim(cw.note),
+            ]),
           ])
         })()]),
         section('band-details', 'Band details', [
-          row([
-            Button({ key: 'details-compact', label: 'Compact', variant: s.session.details ? 'secondary' : 'primary', onPress: () => void saveSession($, { details: false }) }),
-            Button({ key: 'details-open', label: 'Details', variant: s.session.details ? 'primary' : 'secondary', onPress: () => void saveSession($, { details: true }) }),
-          ]),
+          row([toggle('details-toggle', 'Details', s.session.details, () => saveSession($, { details: !s.session.details }))]),
         ]),
         section('help', 'How it works', [
           Button({ key: 'help-toggle', label: view.help ? 'Hide' : 'Show', onPress: () => { view.help = !view.help; redraw() } }),

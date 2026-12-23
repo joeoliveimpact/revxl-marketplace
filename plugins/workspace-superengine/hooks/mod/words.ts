@@ -77,19 +77,19 @@ export const SESSIONS = {
   missed: 'A past session was not closed out. Nothing was lost.',
   save: { label: 'Close out', sub: "Save this session's notes." },
   cont: { label: 'Close out and continue', sub: 'Save, then set up the next session for one click.' },
-  catchup: { label: 'Catch up past sessions', subMissed: 'A past session was left open. Read it in.',
-    sub: 'Read in past sessions that were never closed out.' },
+  catchup: { label: 'Catch up past sessions', subMissed: 'A past session was left open. Take it over here, without waking it.',
+    sub: 'Collect past sessions and take them over here, without waking them.' },
 }
 
 /** Crockpot (keep-warm, crockpot.ts): the band lamp, its Stop warming button, the Settings section and the cold-send
  *  question, each in a standard and a beginner wording. The guard's sentences follow cache-tax 2.4.2's
  *  (Copyright (c) 2026 Karan Bansal, MIT; see THIRD-PARTY-NOTICES). */
 type CrockWords = {
-  name: string; on: string; off: string; stopped: string; idle: string; idleWhy: string
-  warming: (n: number) => string; money: (spent: string, budget: string) => string; spent: (spent: string, budget: string) => string
-  why: Record<'auth' | 'cold' | 'plan' | 'budget' | 'fleet' | 'ttl' | 'floor' | 'failed' | 'busy' | 'cost' | 'you', (cap: number) => string>
+  name: string; on: string; stopped: string; idle: string; idleWhy: string
+  warming: (n: number) => string
+  why: Record<'auth' | 'cold' | 'plan' | 'ttl' | 'failed' | 'busy' | 'unread' | 'you', string>
   stopButton: string
-  settingsOn: string; settingsOff: string; turnOff: string; turnOn: string; budget: (budget: string, spent: string) => string; note: string; stoppedHere: (why: string) => string
+  settingsOn: string; settingsOff: string; smart: string; smartOn: string; smartOff: string; hours: (h: number) => string; hour: (h: number) => string; note: string; stoppedHere: (why: string) => string
   send: (price: string | null) => string; keep: string; moved: string
   guardAsk: (ago: string, tokens: string, price: string | null) => string
   guardPassed: (ago: string, tokens: string, price: string | null, kind: string) => string
@@ -99,30 +99,28 @@ type CrockWords = {
 const about = (price: string | null) => (price ? ` (about ${price})` : '')
 const sessions = (n: number) => (n === 1 ? '1 session' : `${n} sessions`)
 const STANDARD: CrockWords = {
-  name: 'Crockpot', on: 'Crockpot on', off: 'Crockpot off', stopped: 'Crockpot stopped here', idle: 'Crockpot idle',
+  name: 'Crockpot', on: 'Crockpot on', stopped: 'Crockpot stopped here', idle: 'Crockpot idle',
   idleWhy: 'cache-tax is warming this session',
   warming: n => `warming ${sessions(n)}`,
-  money: (spent, budget) => `${spent} of ${budget} tonight`,
-  spent: (spent, budget) => `spent ${spent} of ${budget} tonight`,
   why: {
-    auth: () => 'this session signs in with an API key or a cloud account, which bills each ping',
-    cold: () => 'a ping found the cache already cold',
-    plan: () => 'plan usage is over 80%',
-    budget: () => "tonight's budget is spent",
-    fleet: cap => `${cap} other sessions are already warming`,
-    ttl: () => 'this session caches for 5 minutes, too short to warm',
-    floor: () => 'pings this break reached half the cost of a rewrite',
-    failed: () => 'a ping failed',
-    busy: () => 'the API stayed busy',
-    cost: () => 'the cost of a ping could not be read',
-    you: () => 'you stopped it; it starts again when you type here',
+    auth: 'this session signs in with an API key or a cloud account, which bills each ping',
+    cold: 'a ping found the cache already cold',
+    plan: 'plan usage reached 80%',
+    ttl: 'this session caches for 5 minutes, too short to warm',
+    failed: 'a ping failed',
+    busy: 'the API stayed busy',
+    unread: 'plan usage could not be read',
+    you: 'you stopped it; it starts again when you type here',
   },
   stopButton: 'Stop warming',
-  settingsOn: 'Crockpot is on. About 50 minutes into a break it pings each session you typed in today, through the night, so your next message reads the cache instead of re-writing it.',
-  settingsOff: 'Crockpot is off. A session left for an hour goes cold. It still asks before a message that would re-write a cold session.',
-  turnOff: 'Turn Crockpot off', turnOn: 'Turn Crockpot on',
-  budget: (budget, spent) => `Nightly budget ${budget}, spent ${spent} tonight. Warming stops when it is reached.`,
-  note: "Dollar figures are Claude Code's estimates. On a subscription they are not billed, but pings count toward your plan's usage.",
+  settingsOn: 'About 50 minutes into a break, Crockpot pings a session so your next message reads the cache instead of re-writing it.',
+  settingsOff: 'Off: a session left for an hour goes cold. Crockpot still asks before a message that would re-write a cold session.',
+  smart: 'Smart Mode',
+  smartOn: 'Finished sessions stop early: ones you closed out, and side sessions that only report back.',
+  smartOff: 'Off: every session gets the full time, finished or not.',
+  hours: h => `Each session stays warm for ${h} hours after your last message in it. Every message restarts the clock.`,
+  hour: h => `${h} hours`,
+  note: "Pings count toward your plan's usage. Warming stops once your plan usage reaches 80%.",
   stoppedHere: why => `Stopped in this session: ${why}.`,
   send: price => (price ? `Send anyway (${price})` : 'Send anyway'), keep: "Don't send",
   moved: 'Crockpot: the conversation changed while the question was open, so this was not sent. Send it again.',
@@ -135,25 +133,22 @@ const PLAIN: CrockWords = {
   ...STANDARD,
   stopped: 'Crockpot stopped', idle: 'Crockpot resting', idleWhy: 'cache-tax is keeping this session warm',
   warming: n => `keeping ${sessions(n)} warm`,
-  money: (spent, budget) => `${spent} of ${budget} used tonight`,
-  spent: (spent, budget) => `used ${spent} of ${budget} tonight`,
   why: {
-    auth: () => 'this session is billed per use, so warming would cost money',
-    cold: () => 'this session had already gone cold',
-    plan: () => 'your plan is nearly used up',
-    budget: () => "tonight's spending limit is reached",
-    fleet: cap => `it is already keeping ${cap} sessions warm`,
-    ttl: () => "this session's memory only lasts 5 minutes",
-    floor: () => 'warming was costing more than it saves',
-    failed: () => 'a warming ping did not go through',
-    busy: () => 'Claude was too busy to answer',
-    cost: () => 'it could not tell what warming costs',
-    you: () => 'you stopped it; it starts again when you type here',
+    auth: 'this session is billed per use, so warming would cost money',
+    cold: 'this session had already gone cold',
+    plan: 'your plan is nearly used up',
+    ttl: "this session's memory only lasts 5 minutes",
+    failed: 'a warming ping did not go through',
+    busy: 'Claude was too busy to answer',
+    unread: 'it could not read your plan usage',
+    you: 'you stopped it; it starts again when you type here',
   },
-  settingsOn: 'Crockpot is on. While you are away, even overnight, it keeps the sessions you worked in today ready, so coming back costs less.',
-  settingsOff: 'Crockpot is off. A session you leave for over an hour goes cold, and your next message there costs more.',
-  budget: (budget, spent) => `Spending limit per night: ${budget}. Used tonight: ${spent}.`,
-  note: 'These are estimates. On a subscription you are not charged them, but warming uses some of your plan.',
+  settingsOn: 'While you are away, Crockpot keeps your sessions ready, so coming back uses less of your plan.',
+  settingsOff: 'Off: a session you leave for over an hour goes cold. Your next message there costs more.',
+  smartOn: 'Finished sessions stop early, so you do not pay to keep them ready.',
+  smartOff: 'Off: every session stays ready for the full time, even finished ones.',
+  hours: h => `Each session stays ready for ${h} hours after your last message. Every message restarts the clock.`,
+  note: 'Warming uses a little of your plan. It stops when your plan is 80% used.',
   guardAsk: (ago, tokens, price) => `Crockpot: this session sat idle too long (cold ${ago}), so Claude has to read all of it again: ${tokens} tokens${about(price)}. Send anyway?`,
   refused: (ago, tokens, price) => `Crockpot: this session went cold ${ago} ago, so this message makes Claude read all ${tokens} tokens again${about(price)}. Send it again to go ahead, or press Closeout and start fresh.`,
 }

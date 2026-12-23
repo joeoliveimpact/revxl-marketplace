@@ -146,11 +146,16 @@ When you type a message that asks about earlier work, the mod reminds Claude to 
 
 Claude keeps a recent copy of your conversation (the prompt cache) for about an hour. After that the session goes "cold", and your next message pays to load the whole conversation again. Turned on, Crockpot keeps the sessions you are working in warm while you are away, even overnight.
 
-About 50 minutes into a break, it sends one short ping to each session you typed in during the last 16 hours. Today it is simply **on or off, plus a nightly budget**: $1 a night unless you pick $0.50, $2 or $5 in Settings. It is off until you turn it on in the pane's Settings. It also stops on its own when plan usage reaches 80%, when 3 sessions are already warming on this computer, in a session billed per use (an API key or a cloud account), and when pings in one break would cost more than they save. The band shows a Crockpot lamp while it has something to say, and a **Stop warming** button in a session it is warming. If the cache-tax plugin is already warming a session, Crockpot leaves that one alone.
+It is off until you turn it on in the pane's Settings. While it is on, the band shows a Crockpot lamp. About 50 minutes into a break, it sends a session one short ping, and another every 50 minutes after that.
 
-Separately, before a message would reload a large cold session (50,000 tokens or more), Crockpot asks you first, with the estimated cost when it can read one. That question comes even with warming off.
+- **Keep warm for:** 8, 12, 24 or 48 hours after your last message in that session. Every message you send restarts the clock. It starts at 24.
+- **Smart Mode** (on to start with) stops finished sessions early: ones you closed out, and side sessions that only report back. Turn it off to give every session the full time.
 
-Dollar figures are Claude Code's own estimates. On a subscription they are not billed, but pings count toward your plan's usage. Choosing between modes (for example, warming only the sessions you pick) is coming; it is not in this version. Crockpot's engine is adapted from cache-tax 2.4.2 under the MIT License (see `THIRD-PARTY-NOTICES`).
+There is no limit on how many sessions stay warm. Crockpot stops in a session billed per use (an API key or a cloud account), when your plan usage reaches 80%, and when a ping finds the session already cold. A session it is warming also gets a **Stop warming** button on the band. If the cache-tax plugin is already warming a session, Crockpot leaves that one alone.
+
+Separately, before a message would reload a large cold session (50,000 tokens or more), Crockpot asks you first, with the estimated cost when it can read one. That question comes even with Crockpot off.
+
+Pings count toward your plan's usage. In a test on 12.22.26, coming back to a session after 70 minutes cost about 19 times less with Crockpot than without. Crockpot's engine is adapted from cache-tax 2.4.2 under the MIT License (see `THIRD-PARTY-NOTICES`).
 
 ---
 
@@ -166,9 +171,9 @@ After a long stretch (the transcript grows about 500 KB since the last save), a 
 
 ## Feeding Fewzhun at closeout (optional)
 
-Fewzhun is a separate plugin that keeps lasting notes. This only happens when Fewzhun 0.2.3 or newer is installed and set up for this folder; without it, closeout never mentions it.
+Fewzhun is a separate plugin that keeps lasting notes. Learning from your sessions needs Fewzhun 0.2.5 or newer, set up for this folder. With an older Fewzhun, or none, closeout never mentions it.
 
-The first closeout asks once whether Fewzhun may learn from your work sessions from that day on. A yes goes through Fewzhun's own approval card. After that, each closeout runs Fewzhun's harvest once, and every note it drafts waits for your OK. "No, don't ask again" writes `feed_fewzhun: false` under `privacy:` in `.claude/workspace.yml`, and you can ask Claude to turn it on later. After a workspace upgrade, it also offers to draft the carried-over long-term notes in Fewzhun on one approval.
+The first closeout asks once whether Fewzhun may learn from your work sessions from that day on. A yes goes through Fewzhun's own approval card. After that, each closeout runs Fewzhun's harvest once, and every note it drafts waits for your OK. "No, don't ask again" writes `feed_fewzhun: false` under `privacy:` in `.claude/workspace.yml`, and you can ask Claude to turn it on later. After a workspace upgrade, with Fewzhun 0.2.3 or newer, it also offers to draft the carried-over long-term notes in Fewzhun on one approval.
 
 ---
 

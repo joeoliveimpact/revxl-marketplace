@@ -39,7 +39,7 @@ test('1. Fewzhun absent: every tab draws on every surface, Approve and Fewzhun s
     expect(await ui.find({ type: 'Text', text: /^Fewzhun terms  Not detected yet/ })).toBeTruthy()
     await ui.unmount()
     const b = await band($, surface)
-    // D2: no hand-off here either, so no tasks lamp: close alone still draws
+    // D2: no handoff here either, so no tasks lamp: close alone still draws
     if (surface === 'desktop') expect(String((await b.find({ type: 'Svg' }))?.props.alt)).toBe('tasks not known yet, 0 to close out.')
     else {
       const t = JSON.stringify(await b.drawn())
@@ -155,7 +155,7 @@ test("6a. Details writes to THIS session's file only", async ($, on) => {
   await b.unmount()
   const p = await pane($, 'desktop')
   await p.press({ key: 'tab-Settings' })
-  expect((await p.find({ type: 'Button', key: 'details-open' }))?.props.variant).toBe('primary')
+  expect(await label(p, 'details-toggle')).toBe('Details: on')
   await p.unmount()
   await clock.settle()
   expect(w.session()).toMatchObject({ session_id: SID, workspace: ROOT, details: true })
@@ -178,7 +178,7 @@ for (const [sid, details] of [[SID, true], [SID2, false]] as const)
       const p = await pane($, surface)
       await p.press({ key: 'tab-Settings' })
       expect(await p.drawn()).toBeTruthy()
-      expect((await p.find({ type: 'Button', key: details ? 'details-open' : 'details-compact' }))?.props.variant).toBe('primary')
+      expect(await label(p, 'details-toggle')).toBe(`Details: ${details ? 'on' : 'off'}`)
       await p.unmount()
     }
   })
@@ -382,7 +382,7 @@ test('15. R1: built but hidden: at 0.2.2, and at 0.2.3 while the listing command
     const ui = await pane($, surface)
     await ui.press({ key: 'tab-Approve' })
     expect(await label(ui, 'tab-Approve')).toBe('Approve 4')
-    expect(await ui.find({ type: 'Text', text: 'Approving here arrives with a Fewzhun update. 4 waiting.' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: 'For now, you approve Fewzhun notes in the chat. 4 waiting.' })).toBeTruthy()
     await ui.unmount()
   }
   // R1: a 0.2.3 Fewzhun alone never opens the cards: the listing command is not known, so the tab keeps its one line
@@ -393,7 +393,7 @@ test('15. R1: built but hidden: at 0.2.2, and at 0.2.3 while the listing command
     await ui.press({ key: 'tab-Approve' })
     expect(await ui.drawn()).toBeTruthy()
     expect(await label(ui, 'tab-Approve')).toBe('Approve 4')
-    expect(await ui.find({ type: 'Text', text: 'Approving here arrives with a Fewzhun update. 4 waiting.' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: 'For now, you approve Fewzhun notes in the chat. 4 waiting.' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: 'Nothing waiting.' })).toBeFalsy()
     await ui.unmount()
   }
@@ -413,10 +413,10 @@ test('15c. R1: the Approve tab says nothing about waiting while the count is unk
       await ui.unmount()
     }
   }
-  await line('Approving here arrives with a Fewzhun update.')              // no snapshot: not known, so no "waiting" words
+  await line('For now, you approve Fewzhun notes in the chat.')              // no snapshot: not known, so no "waiting" words
   Object.assign(w.files, snapshot(0))
   await clock.advance(30_000)
-  await line('Approving here arrives with a Fewzhun update. Nothing waiting.')
+  await line('For now, you approve Fewzhun notes in the chat. Nothing waiting.')
 })
 
 test('15b. C3 and C4: the Approve tab shows a number only from a Fewzhun that reports pending counts and a count above zero; an old Fewzhun reads "Needs a Fewzhun update"', async ($, on) => {
@@ -452,7 +452,7 @@ test('16. cli.json is found in the next folder when LOCALAPPDATA has none (A11)'
   const ui = await pane($, 'terminal')
   await ui.press({ key: 'tab-Approve' })
   expect(await ui.find({ type: 'Text', text: NO_FEWZHUN })).toBeFalsy()
-  expect(await ui.find({ type: 'Text', text: /^Approving here arrives with a Fewzhun update\./ })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: /^For now, you approve Fewzhun notes in the chat\./ })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -647,7 +647,7 @@ test('28. B7: /workspace says it opened the pane only when it did', async ($, on
   expect(r).not.toContain('Opened')
 })
 
-test('29. B1: an old layout says tasks show after the upgrade; with no hand-off nothing claims there is nothing open', async ($, on) => {
+test('29. B1: an old layout says tasks show after the upgrade; with no handoff nothing claims there is nothing open', async ($, on) => {
   const { w, clock } = world(on, { files: { [`${ROOT}/CLAUDE.md`]: '#', [`${ROOT}/.claude/rules/overrides.md`]: '#', [`${ROOT}/.claude/workspace.yml`]: 'layout: 1\n' } })
   await start($, clock)
   const check = async (line: string, health: RegExp) => {
@@ -660,17 +660,17 @@ test('29. B1: an old layout says tasks show after the upgrade; with no hand-off 
       }
       await ui.press({ key: 'tab-Health' })
       expect(await ui.find({ type: 'Text', text: health })).toBeTruthy()
-      expect(await ui.find({ type: 'Text', text: /^Hand-off  Fresh/ })).toBeFalsy()
+      expect(await ui.find({ type: 'Text', text: /^Handoff  Fresh/ })).toBeFalsy()
       await ui.unmount()
     }
   }
-  await check('Tasks show here after the upgrade.', /^Hand-off  Missing/)
+  await check('Tasks show here after the upgrade.', /^Handoff  Missing/)
   Object.assign(w.files, SET_UP)
   await clock.advance(30_000)
-  await check('No hand-off yet.', /^Hand-off  Missing/)
+  await check('No handoff yet.', /^Handoff  Missing/)
   w.files[`${ROOT}/handoff.md`] = '<!-- wsse:handoff:start -->\nEmpty for now.\n<!-- wsse:handoff:end -->\n'
   await clock.advance(30_000)
-  await check('No hand-off yet.', /^Hand-off  Nothing generated yet$/)
+  await check('No handoff yet.', /^Handoff  Nothing generated yet$/)
 })
 
 test('30. B8: an in-progress record updated under 24 hours ago is not missed; one over 24 hours old is: the warning line, Catch up primary', async ($, on) => {
@@ -757,13 +757,13 @@ test('32. D2: an unknown task count is never drawn as zero: no tasks lamp, "?" o
       await b.unmount()
     }
   }
-  await check(null)                                                       // a generated hand-off: the count is known
+  await check(null)                                                       // a generated handoff: the count is known
   w.files[`${ROOT}/handoff.md`] = '<!-- wsse:handoff:end -->\n<!-- wsse:handoff:start -->\n'
   await clock.advance(30_000)
-  await check('hand-off needs repair')
+  await check('handoff needs repair')
   delete w.files[`${ROOT}/handoff.md`]
   await clock.advance(30_000)
-  await check('no hand-off yet')
+  await check('no handoff yet')
   w.files[`${ROOT}/handoff.md`] = handoff([item(1, 'P0'), item(2)])
   w.files[`${ROOT}/.claude/workspace.yml`] = 'layout: 1\n'
   await clock.advance(30_000)
@@ -929,7 +929,7 @@ test('41b. the Fewzhun terms row reads "Ready" only when the vocabulary holds a 
   await row('Ready', 'No vocabulary yet')
 })
 
-test('42. R1: Fewzhun detected and the approve count unknown: the Approve body is exactly "Approving here arrives with a Fewzhun update." and says nothing about waiting', async ($, on) => {
+test('42. R1: Fewzhun detected and the approve count unknown: the Approve body is exactly "For now, you approve Fewzhun notes in the chat." and says nothing about waiting', async ($, on) => {
   const { w, clock } = world(on, { files: { ...SET_UP, ...fewzhun('0.2.2'), [LEASE_PATH]: JSON.stringify({ owner: SID2, expires: T0 + 864e6 }) } })
   await start($, clock)
   await clock.advance(30_000)
@@ -940,9 +940,9 @@ test('42. R1: Fewzhun detected and the approve count unknown: the Approve body i
     expect(await label(ui, 'tab-Approve')).toBe('Approve')
     const body = await ui.find({ key: 'approve' })
     expect(body).toBeTruthy()
-    const lines = (await ui.findAll({ type: 'Text', text: /Approving here/ })).map((t: any) => t.text)
-    expect(lines).toEqual(['Approving here arrives with a Fewzhun update.'])
-    expect(JSON.stringify(body)).toContain('Approving here arrives with a Fewzhun update.')
+    const lines = (await ui.findAll({ type: 'Text', text: /you approve/ })).map((t: any) => t.text)
+    expect(lines).toEqual(['For now, you approve Fewzhun notes in the chat.'])
+    expect(JSON.stringify(body)).toContain('For now, you approve Fewzhun notes in the chat.')
     expect(JSON.stringify(body)).not.toMatch(/waiting/i)
     await ui.unmount()
   }
@@ -962,7 +962,7 @@ for (const [pending, owner, line] of [[2, 1, `1 of these is${OWNER_TAIL}`], [1, 
       const ui = await pane($, surface)
       await ui.press({ key: 'tab-Approve' })
       expect(await label(ui, 'tab-Approve')).toBe('Approve 3')
-      expect(await ui.find({ type: 'Text', text: 'Approving here arrives with a Fewzhun update. 3 waiting.' })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: 'For now, you approve Fewzhun notes in the chat. 3 waiting.' })).toBeTruthy()
       const lines = (await ui.findAll({ type: 'Text', text: /answered in chat/ })).map((t: any) => [t.text, t.props.dimColor])
       expect(lines).toEqual(line ? [[line, true]] : [])
       if (line) expect(JSON.stringify(await ui.find({ key: 'approve' }))).toContain(line)
@@ -983,7 +983,7 @@ test('44. C: with the count unknown there is never an owner line: no snapshot, a
       const ui = await pane($, surface)
       await ui.press({ key: 'tab-Approve' })
       expect(await label(ui, 'tab-Approve')).toBe('Approve')
-      expect(await ui.find({ type: 'Text', text: 'Approving here arrives with a Fewzhun update.' })).toBeTruthy()
+      expect(await ui.find({ type: 'Text', text: 'For now, you approve Fewzhun notes in the chat.' })).toBeTruthy()
       expect(await ui.find({ type: 'Text', text: /answered in chat/ })).toBeFalsy()
       await ui.unmount()
     }

@@ -86,8 +86,8 @@ for (const surface of SURFACES)
     await start($, clock)
     const ui = await band($, surface)
     expect(await ui.drawn()).toBeTruthy()
-    expect((await ui.findAll({ type: 'Button' })).map((b: any) => [b.key, b.props.label])).toEqual([['band-closeout', 'Closeout'], ['band-open', 'Workspace'],
-      ['band-help', '?'], ['band-details', 'Details']])
+    expect((await ui.findAll({ type: 'Button' })).map((b: any) => [b.key, b.props.label])).toEqual([['band-closeout', 'Closeout'], ['band-help', '?'],
+      ['band-details', 'Details'], ['band-open', 'Workspace']])
     if (surface === 'desktop') {
       const svg = await ui.find({ type: 'Svg' })
       expect(svg?.props.alt).toBe('3 waiting for your OK, 5 tasks to do, 0 to save.')

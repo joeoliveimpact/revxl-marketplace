@@ -194,14 +194,14 @@ test('countsOf: approve, tasks, waits, close and step', () => {
     .toEqual({ ...no, approve: 2, fewzhun: true, fewzhunOld: false, tasks: 3, waits: 1, close: 0, closed: false, step: 0 })
   expect(countsOf({ approveN: null, fewzhun: true, handoff: H3, record: NOREC, session: { ...s0, prompts: 1 } }))
     .toEqual({ ...no, approve: null, fewzhun: true, fewzhunOld: false, tasks: 3, waits: 1, close: 1, closed: false, step: 1 })
-  // D2: no hand-off file = the task count is not known
+  // D2: no handoff file = the task count is not known
   expect(countsOf({ approveN: 0, fewzhun: true, handoff: parseHandoff(null), record: { ...NOREC, status: 'in-progress' }, session: { ...s0, prompts: 4, closeout_pressed: true } }))
     .toEqual({ ...no, approve: 0, fewzhun: true, fewzhunOld: false, tasks: null, tasksWhy: 'no-handoff', waits: 0, close: 1, closed: false, step: 2 })
   expect(countsOf({ approveN: 1, fewzhun: true, handoff: H3, record: { ...NOREC, status: 'closed' }, session: { ...s0, prompts: 4, closeout_pressed: true } }))
     .toEqual({ ...no, approve: 1, fewzhun: true, fewzhunOld: false, tasks: 3, waits: 1, close: 0, closed: true, step: 3 })
 })
 
-test('D2: the task count is null (no lamp, "?" on the card) for an old layout, no generated hand-off or a damaged one', () => {
+test('D2: the task count is null (no lamp, "?" on the card) for an old layout, no generated handoff or a damaged one', () => {
   const s0 = { prompts: 1, closeout_pressed: false, last_prompt_ts: 0 }
   const c = (setup: 'ok' | 'old-layout' | undefined, handoff: ReturnType<typeof parseHandoff>) =>
     countsOf({ approveN: null, fewzhun: false, setup, handoff, record: NOREC, session: s0 })
@@ -211,7 +211,7 @@ test('D2: the task count is null (no lamp, "?" on the card) for an old layout, n
   expect(c('ok', parseHandoff(null))).toMatchObject({ tasks: null, tasksWhy: 'no-handoff' })
   expect(c('ok', parseHandoff('<!-- wsse:handoff:start -->\nEmpty for now.\n<!-- wsse:handoff:end -->'))).toMatchObject({ tasks: null, tasksWhy: 'no-handoff' })
   expect(c('ok', damaged)).toMatchObject({ tasks: null, tasksWhy: 'damaged' })
-  // known counts: a generated hand-off, even one with no open items (green at zero), and setup absent = ok
+  // known counts: a generated handoff, even one with no open items (green at zero), and setup absent = ok
   expect(c('ok', H3)).toMatchObject({ tasks: 3, tasksWhy: null })
   expect(c(undefined, H3)).toMatchObject({ tasks: 3, tasksWhy: null })
   expect(c('ok', generatedNone)).toMatchObject({ tasks: 0, tasksWhy: null })
@@ -220,7 +220,7 @@ test('D2: the task count is null (no lamp, "?" on the card) for an old layout, n
   expect(lampColors(k)).not.toHaveProperty('tasks')
   expect(lampsAlt(k)).toBe('tasks not known yet, 1 to close out.')
   expect(lampsSlim(k).source).not.toContain('task')
-  for (const [setup, h, why] of [['old-layout', H3, 'after the upgrade'], ['ok', parseHandoff(null), 'no hand-off yet'], ['ok', damaged, 'hand-off needs repair']] as const) {
+  for (const [setup, h, why] of [['old-layout', H3, 'after the upgrade'], ['ok', parseHandoff(null), 'no handoff yet'], ['ok', damaged, 'handoff needs repair']] as const) {
     const kk = c(setup, h)
     expect(tasksSub(kk)).toBe(why)
     const card = pairCards(kk)
@@ -627,25 +627,25 @@ test('R6 notClosedOut (B8: in progress, updated over 24 hours ago, not live): th
   expect(openItems(h).map(i => i.text)).toEqual(['b', 'd', 'a', 'c'])
 })
 
-test('B1: Next up and Tasks show one line for an old layout or no generated hand-off, never "nothing open"', () => {
+test('B1: Next up and Tasks show one line for an old layout or no generated handoff, never "nothing open"', () => {
   expect(tasksLine('old-layout', H3)).toBe('Tasks show here after the upgrade.')
   expect(tasksLine('old-layout', parseHandoff(null))).toBe('Tasks show here after the upgrade.')
-  expect(tasksLine('ok', parseHandoff('<!-- wsse:handoff:end -->\n<!-- wsse:handoff:start -->'))).toBe('The hand-off file is damaged. Ask Claude to repair it.')
-  expect(tasksLine('ok', parseHandoff(null))).toBe('No hand-off yet.')
-  expect(tasksLine('ok', parseHandoff('<!-- wsse:handoff:start -->\nEmpty for now.\n<!-- wsse:handoff:end -->'))).toBe('No hand-off yet.')
-  expect(tasksLine('ok', parseHandoff('# no markers\n'))).toBe('No hand-off yet.')
-  // a generated hand-off: the list (or its own "none" line when it really has none)
+  expect(tasksLine('ok', parseHandoff('<!-- wsse:handoff:end -->\n<!-- wsse:handoff:start -->'))).toBe('The handoff file is damaged. Ask Claude to repair it.')
+  expect(tasksLine('ok', parseHandoff(null))).toBe('No handoff yet.')
+  expect(tasksLine('ok', parseHandoff('<!-- wsse:handoff:start -->\nEmpty for now.\n<!-- wsse:handoff:end -->'))).toBe('No handoff yet.')
+  expect(tasksLine('ok', parseHandoff('# no markers\n'))).toBe('No handoff yet.')
+  // a generated handoff: the list (or its own "none" line when it really has none)
   expect(tasksLine('ok', H3)).toBe(null)
   expect(tasksLine('ok', parseHandoff('<!-- wsse:handoff:start -->\nBuilt by build_handoff.py on 2026-12-12 from 2 summaries (x).\nNo open items.\n<!-- wsse:handoff:end -->'))).toBe(null)
 })
 
-test('healthRows: hand-off, background checks, background processes, Fewzhun terms', () => {
+test('healthRows: handoff, background checks, background processes, Fewzhun terms', () => {
   const base = { handoff: parseHandoff(REAL), summaries: 3, runner: false, lease: null, sid: 'me', nowMs: 1000, sweep: null, fewzhun: null, vocab: true }
   const rows = (o: Record<string, unknown>) => healthRows({ ...base, ...o } as never)
   const words = (o: Record<string, unknown>) => rows(o).map(r => r.word)
   expect(words({})).toEqual(['Fresh', 'Starting', 'Not checked yet', 'Not detected yet'])
-  expect(rows({}).map(r => r.what)).toEqual(['Hand-off', 'Background checks', 'Background processes', 'Fewzhun terms'])
-  // B1: the hand-off row by state; green Fresh only for a generated hand-off whose count matches
+  expect(rows({}).map(r => r.what)).toEqual(['Handoff', 'Background checks', 'Background processes', 'Fewzhun terms'])
+  // B1: the handoff row by state; green Fresh only for a generated handoff whose count matches
   const hand = (o: Record<string, unknown>) => { const r = rows(o)[0]!; return [r.word, r.tone] }
   expect(hand({})).toEqual(['Fresh', 'success'])
   expect(hand({ summaries: 4 })).toEqual(['Out of date', 'warning'])
@@ -655,7 +655,7 @@ test('healthRows: hand-off, background checks, background processes, Fewzhun ter
   expect(hand({ handoff: parseHandoff('# no markers\n') })).toEqual(['Nothing generated yet', 'plain'])
   expect(hand({ handoff: parseHandoff('<!-- wsse:handoff:start -->\nGenerated by hand by Claude.\n- [ ] OI-x-1 (P1) a\n<!-- wsse:handoff:end -->') }))
     .toEqual(['Written by hand', 'plain'])
-  // R9: a generated hand-off whose build count is not known is "Generated", never a green "Fresh"
+  // R9: a generated handoff whose build count is not known is "Generated", never a green "Fresh"
   expect(hand({ handoff: parseHandoff('<!-- wsse:handoff:start -->\n- [ ] OI-x-1 (P1) a\n<!-- wsse:handoff:end -->') })).toEqual(['Generated', 'plain'])
   expect(words({ runner: true })[1]).toBe('Running in this window')
   expect(words({ lease: { owner: 'other', expires: 2000 } })[1]).toBe('Running in another session')
@@ -675,7 +675,7 @@ test('healthRows: hand-off, background checks, background processes, Fewzhun ter
     expect(rows({ fewzhun: { version }, vocab: true })[3]).toEqual({ what: 'Fewzhun terms', word: 'Ready', tone: 'success', more: 'Claude is pointed to Fewzhun when you type one' })
 })
 
-test('healthRows E1: a generated hand-off with no open items is Fresh or Out of date, never Nothing generated yet', () => {
+test('healthRows E1: a generated handoff with no open items is Fresh or Out of date, never Nothing generated yet', () => {
   const none = parseHandoff('<!-- wsse:handoff:start -->\nBuilt by build_handoff.py on 2026-12-12 from 2 summaries (x).\nNo open items.\n<!-- wsse:handoff:end -->')
   const base = { summaries: 2, runner: false, lease: null, sid: 'me', nowMs: 1000, sweep: null, fewzhun: null, vocab: true }
   const hand = (o: Record<string, unknown>) => { const r = healthRows({ ...base, ...o } as never)[0]!; return [r.word, r.tone] }

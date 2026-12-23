@@ -7,7 +7,7 @@ Open this from session-closeout Step 4 (part A) or from the upgrade's last step 
 Stop at the first check that fails, and say nothing:
 1. `.claude/workspace.yml` has `layout: 2` or higher, and its `privacy:` block has no `feed_fewzhun`, or `feed_fewzhun: true`. Any other value means the owner kept this workspace out.
 2. A Fewzhun config exists: Glob `.claude/revxl/fewzhun.json` in this folder and each folder above it.
-3. Fewzhun's pointer file exists: Read `<home>/AppData/Local/revxl/fewzhun-superengine/cli.json` on Windows (Mac: `<home>/Library/Application Support/`, Linux: `$XDG_DATA_HOME/` or `<home>/.local/share/`, then the same `revxl/...` tail). Use the Read tool, never Bash: Fewzhun's guard blocks shell reads of its folders. Its `cli` value is `<cli>` below; its `version` must be 0.2.3 or later.
+3. Fewzhun's pointer file exists: Read `<home>/AppData/Local/revxl/fewzhun-superengine/cli.json` on Windows (Mac: `<home>/Library/Application Support/`, Linux: `$XDG_DATA_HOME/` or `<home>/.local/share/`, then the same `revxl/...` tail). Use the Read tool, never Bash: Fewzhun's guard blocks shell reads of its folders. Its `cli` value is `<cli>` below; its `version` must be 0.2.5 or later for part A and 0.2.3 or later for part B: before 0.2.5 a harvest can merge unrelated lessons and drop them without saying so, so it is neither offered nor run.
 
 Run every Fewzhun command as `node "<cli>" ...` from the workspace folder.
 
@@ -20,7 +20,7 @@ Run every Fewzhun command as `node "<cli>" ...` from the workspace folder.
 
 ## 2a. Run the harvest (part A, feeding already on)
 
-Fewzhun 0.2.3 and 0.2.4 have no schedule for the harvest (the probe that would unlock one is parked on FEWZHUN-96), so closeout runs it, once, after this session's summary is closed.
+Fewzhun has no schedule for the harvest yet (FEWZHUN-96), so closeout runs it, once, after this session's summary is closed.
 1. `node "<cli>" harvest local --json`. Read its JSON whatever the exit code.
 2. If it prints an approval card with an AskUserQuestion input, show the card and ask with exactly that input. Never answer it yourself.
 3. Say one plain line from its counts, e.g. "Fewzhun drafted 3 notes from your sessions; each waits for your OK." Nothing drafted: say nothing.
