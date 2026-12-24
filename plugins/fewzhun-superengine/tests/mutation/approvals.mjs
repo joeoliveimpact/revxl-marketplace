@@ -2,6 +2,7 @@
 // scratch folder, reverts one guard at a time, runs the approval tests, and checks that the failed
 // set EQUALS the expected set (no more, no fewer). The unmutated copy must fail nothing.
 //   node plugins/fewzhun-superengine/tests/mutation/approvals.mjs
+// A mutation with `files: NEW` runs the 0.2.5 files only (their guards are not touched by the older ones).
 // Exit 0 when every set matches, 1 otherwise. Node 20+, standard library only.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -11,6 +12,8 @@ import { fileURLToPath } from 'node:url';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FILES = ['tests/node/guard-forge.test.mjs', 'tests/node/guard-standard.test.mjs', 'tests/node/core-approvals.test.mjs', 'tests/node/adapters.test.mjs', 'tests/node/guard.test.mjs', 'tests/node/core-label.test.mjs', 'tests/node/core-config.test.mjs', 'tests/node/signed.test.mjs', 'tests/node/content-build.test.mjs', 'tests/node/wsse-contract.test.mjs'];
+
+const NEW = ['owner-cards', 'who-approves', 'pane-approver', 'signed-cards'].map((f) => `tests/node/${f}.test.mjs`);
 
 const T = {
   wsse91: "WSSE 91: a program that never runs the CLI may name its path (git grep, grep, rg, ls, cat, type, Get-Content, findstr); a real run outside the skills' shapes is still denied",
@@ -122,7 +125,7 @@ const T = {
   scanLater: 'harvest 107: after the scan the cap and newest-first hold, and with no harvest.cutoff set later runs read from 30 days before the first run (no backfill; a long gap between runs loses nothing); a cutoff that is set wins',
   scanReport: 'harvest 107: the first run reports the strong lessons it left out, in the status and in the CLI line',
   addPane: 'WSSE 112: approvals add-pane registers the pane through ONE owner card and returns what decide needs; decide keeps its 0.2.3 command line and output',
-  unlockNarrow: 'FEWZHUN-105: on an install that already names an approver, another chat user cannot answer an approvers card (refused, config unchanged)',
+  unlockNarrow: 'FEWZHUN-105: on an install whose approver can answer in Telegram, another chat user cannot answer an approvers card (refused, config unchanged)',
   paneKey: 'FEWZHUN-112: a registered pane key works press after press only as that key (checkPaneKey)',
   onceCli: 'allow once (signed): a signer not yet updated for one-time guard approvals is named as the cause and leaves no owner item behind; approvals pull reports a guard approval as what it is', // premortem fixes 6 and 8,
   jsonShapes: 'WSSE 112: the --json shapes WSSE reads are locked: approvals open --channel pane, approvals pending, check (harvest) and spoke list',
@@ -254,8 +257,8 @@ const MUTATIONS = [
       ['core/approvals.mjs', 'if (req.channel !== d.channel || req.id !== d.id || req.sha !== d.sha || req.spoke !== d.spoke) return', 'if (false) return']],
     expect: [T.nonce] },
   { name: 'telegram private text (cards sent as written)',
-    edits: [['adapters/telegram.mjs', 'const parts = splitText(stripPrivate(cardText(c)));', 'const parts = splitText(cardText(c));'],
-      ['adapters/telegram.mjs', 'title: stripPrivate(c.title), text: stripPrivate(cardText(c)), approve:', 'title: c.title, text: cardText(c), approve:']],
+    edits: [['adapters/telegram.mjs', ': stripPrivate(cardText(c)));', ': cardText(c));'],
+      ['adapters/telegram.mjs', ": stripPrivate(c.title), text: body(c), approve:", ': c.title, text: body(c), approve:']],
     expect: [T.tgPrivate] },
   { name: 'chat private text (card and question shown as written)',
     edits: [['adapters/chat.mjs', 'const title = stripPrivate(c.title).replace(', 'const title = String(c.title).replace('],
@@ -542,7 +545,7 @@ const MUTATIONS = [
     edits: [['core/spoke.mjs', 'if (configSha(found.file) !== item.base_sha) throw', 'if (false) throw']],
     expect: [T.cfgset] },
   { name: 'vouch or build statement counts for an item that no longer renders to the signed text',
-    edits: [['core/approvals.mjs', 'if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha)', 'if (item?.kind === s.stmt.kind)']],
+    edits: [['core/approvals.mjs', 'if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha && ', 'if (item?.kind === s.stmt.kind && ']],
     expect: [T.vouch, T.buildSigned] },
   { name: 'vouched import opens no list to approve (nothing to sign)',
     edits: [['core/importer.mjs', 'if (vouchedRows.length) vouchItem =', 'if (false) vouchItem =']],
@@ -609,7 +612,7 @@ const MUTATIONS = [
     edits: [['cli/fewzhun.mjs', "if (String(env.NODE_PATH || '').trim()) return", 'if (false) return']],
     expect: [T.preload] },
   { name: 'loop: a gone or edited owner item is not closed (it fails every run)',
-    edits: [['lib/loop.mjs', 'const shut = (reason) => { closeOwnerItem(cfg, { ...row, applied: false, reason }, opts); out.push(', 'const shut = (reason) => { out.push(']],
+    edits: [['lib/loop.mjs', 'const shut = (reason, extra = {}) => { closeOwnerItem(cfg, { ...row, applied: false, reason, ...extra }, opts); out.push(', 'const shut = (reason) => { out.push(']],
     expect: [T.ownerClose] },
   { name: 'signer: a retire card carries the plain Note heading (local signer)',
     edits: [['signer/sign.mjs', "const retire = kind === 'note' && b.retire === true;", 'const retire = false;']],
@@ -968,16 +971,16 @@ const MUTATIONS = [
     edits: [['core/approvals.mjs', 'if (signingRequired(cfg)) return useSignedGrant(cfg, call, opts);', 'if (false) return useSignedGrant(cfg, call, opts);']],
     expect: [T.onceSigned] },
   { name: 'allow once (signed): a signed grant is not used up (a replayed statement grants again)',
-    edits: [['core/approvals.mjs', ' || spent.has(id)) continue;', ') continue;']],
+    edits: [['core/approvals.mjs', ' || spent.has(id) || cardHides(it, rows)) continue;', ' || cardHides(it, rows)) continue;']],
     expect: [T.onceSigned] },
   { name: 'allow once (signed): no 10-minute expiry',
-    edits: [['core/approvals.mjs', '      if (age < -GRANT_SKEW_MS || age > GRANT_MS) continue;\n', '      if (age < -GRANT_SKEW_MS) continue;\n']],
+    edits: [['core/approvals.mjs', ' && x.age >= -GRANT_SKEW_MS && x.age <= GRANT_MS);', ' && x.age >= -GRANT_SKEW_MS);']],
     expect: [T.onceSigned] },
   { name: 'allow once (signed): no 60-second allowance for a signer clock ahead of the box',
-    edits: [['core/approvals.mjs', 'if (age < -GRANT_SKEW_MS || age > GRANT_MS) continue;', 'if (age < 0 || age > GRANT_MS) continue;']],
+    edits: [['core/approvals.mjs', ' && x.age >= -GRANT_SKEW_MS && x.age <= GRANT_MS);', ' && x.age >= 0 && x.age <= GRANT_MS);']],
     expect: [T.onceSigned] },
   { name: 'allow once (signed): any call is covered (no sha or folder match)',
-    edits: [['core/approvals.mjs', " || guardSha(it) !== sha || it.command_sha !== sha || spent.has(id)) continue;", ' || spent.has(id)) continue;']],
+    edits: [['core/approvals.mjs', '.find((x) => x.sha === sha && x.age', '.find((x) => x.age']],
     expect: [T.onceSigned] },
   { name: 'allow once (signed): a signed reject grants',
     edits: [['core/approvals.mjs', "if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;", 'if (stmt.note_sha !== noteSha(ownerItemText(it))) continue;']],
@@ -986,7 +989,7 @@ const MUTATIONS = [
     edits: [['core/approvals.mjs', "if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;", "if (stmt.decision !== 'approve') continue;"]],
     expect: [T.onceSigned] },
   { name: 'allow once (signed): a statement that answers no card this box sent grants',
-    edits: [['core/approvals.mjs', "      if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;\n", '']],
+    edits: [['core/approvals.mjs', "    if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;\n", '']],
     expect: [T.onceSigned] },
   { name: 'allow once (signed): the box and the local signer do not know the guard_override kind',
     edits: [['core/signed.mjs', "'build', 'guard_override'];", "'build'];"]],
@@ -1015,20 +1018,20 @@ const MUTATIONS = [
     edits: [['hooks/cli-pointer.mjs', 'fs.writeFileSync(noticeFile, `${JSON.stringify({ ...notice, installs: left })}\\n`); // kept even when empty', 'if (left.length) fs.writeFileSync(noticeFile, `${JSON.stringify({ ...notice, installs: left })}\\n`); else fs.rmSync(noticeFile, { force: true }); // kept even when empty']],
     expect: [T.notice] },
   { name: 'premortem 10: the guard notice promises the switch-back card to an install with no approver',
-    edits: [['hooks/cli-pointer.mjs', 'const how = noApprover(cfg)', 'const how = false']],
+    edits: [['hooks/cli-pointer.mjs', 'const open = whoAnswers(cfg).open;', 'const open = null;']],
     expect: [T.notice] },
   { name: 'guard notice: shown to a signed install and one set to strict',
     edits: [['hooks/cli-pointer.mjs', "if (cfg.approvals?.signing?.required !== true && cfg.guard?.mode !== 'strict') {", 'if (true) {']],
     expect: [T.notice] },
   { name: 'guard notice: shown after any update (from 0.2.3 too)',
-    edits: [['hooks/cli-pointer.mjs', "if (/^0\\.2\\.[0-2]$/.test(String(from)) && ", 'if (from && ']],
+    edits: [['hooks/cli-pointer.mjs', "if ((from === null || /^0\\.2\\.[0-2]$/.test(String(from))) && ", 'if (']],
     expect: [T.notice] },
   // ---- 0.2.4 premortem fixes 1 and 4 (FEWZHUN-105, FEWZHUN-112) ----
-  { name: 'premortem 4: the no-approver unlock also opens on an install that names approvers (any chat user answers an approvers card)',
-    edits: [['adapters/chat.mjs', "if (!who.ok && channel === 'chat' && noApprover(cfg) && firstApproverItem(item))", "if (!who.ok && channel === 'chat' && firstApproverItem(item))"]],
+  { name: 'premortem 4: the unlock also opens while someone on the list can answer (any chat user answers an approvers card)',
+    edits: [['adapters/chat.mjs', "if (!who.ok && channel === 'chat' && mayAnswerFirst(cfg, item, opts))", "if (!who.ok && channel === 'chat' && (item?.key === 'approvals.approvers' || mayAnswerFirst(cfg, item, opts)))"]],
     expect: [T.unlockNarrow] },
-  { name: 'premortem 4: the no-approver unlock opens every owner card, not only the one that names who approves',
-    edits: [['adapters/chat.mjs', 'noApprover(cfg) && firstApproverItem(item)) {', 'noApprover(cfg)) {']],
+  { name: 'premortem 4: the unlock opens every owner card, not only the one that adds the person here',
+    edits: [['adapters/chat.mjs', 'mayAnswerFirst(cfg, item, opts)) who =', '(whoAnswers(cfg, opts).open || mayAnswerFirst(cfg, item, opts))) who =']],
     expect: [T.addPaneErr] },
   { name: 'premortem 4: a registered pane key passes without the key check',
     edits: [['adapters/pane.mjs', "    const got = sha256(String(paneKey));\n", "    if (!once) return { ok: true, pane: { session: sid, key_fp: sha256(want).slice(0, 16) } };\n    const got = sha256(String(paneKey));\n"]],
@@ -1082,7 +1085,7 @@ const MUTATIONS = [
   { name: 'round 2 (S-G2): the options shown are not compared with the ones asked',
     edits: [['adapters/chat.mjs', 'if (Array.isArray(req.options) && Array.isArray(input?.tool_input?.questions)', 'if (false && Array.isArray(input?.tool_input?.questions)']], expect: [T.forgeGrant] },
   { name: 'round 2 (S-G8): an owner item can be decided twice (chat, then the pane)',
-    edits: [['adapters/chat.mjs', 'if (closedOwnerItems(cfg, opts).some((r) => r.id === req.id && r.decision)) {', 'if (false) {']], expect: [T.forgeGrant] },
+    edits: [['adapters/chat.mjs', 'if (rows.some((r) => r.id === req.id && r.decision)) {', 'if (false) {']], expect: [T.forgeGrant] },
   { name: "round 2 (F6): the installed CLI's path stays a protected name in another plain form (timeout 120 node <cli>)",
     edits: [['hooks/guard.mjs', '      tv = tv.map((t) => stripCli(t, ctx));\n', '']], expect: [T.forgePass, T.short83] },
   { name: 'round 2: a script made and run in one command passes',
@@ -1091,6 +1094,30 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', 'if (/^(?:base64|xxd|openssl', 'if (false && /^(?:base64|xxd|openssl']], expect: [T.forgePass] },
   { name: 'round 2 (S-G3): the heredoc commit form is judged as commands',
     edits: [['hooks/guard.mjs', "return MSG_PROGS.test(before) && !/\\s(?:-c|--config-env)(?:\\s|=)/.test(before) ? 'message' : m;", 'return m;']], expect: [T.forgePass] },
+  // ---- 0.2.5 (M3, P1, S1, S6, S18, D11) ----
+  { name: '0.2.5 M3: the box does not escape < on an owner card (a signer of an older version hides the rest)', files: NEW,
+    edits: [['core/approvals.mjs', "const noLt = (v) => String(v).replace(/</g, '\\\\u003c');", 'const noLt = String;']], expect: ["owner cards: no kind can hide text, on a signer of any age, in the n8n workflow, in the pane or in the chat"] },
+  { name: '0.2.5 M3: the signer hides private text on owner cards again', files: NEW,
+    edits: [['signer/sign.mjs', "(kind === 'note' ? showText : normalizeText)(b.text)", 'showText(b.text)']], expect: ["a signer from 0.2.5 shows an owner card whole even when the box sends the tag as it is (a box still on 0.2.4); a note card still hides its private parts"] },
+  { name: '0.2.5 M3: an open older card that hides text can still be approved', files: NEW,
+    edits: [['core/approvals.mjs', 'export const cardHides = (it, rows) => ', 'export const cardHides = (it, rows) => false && ']], expect: ["an older open card that holds the tag is closed: not listed, not answered, not applied, and the owner is told to have it proposed again; one without the tag stays open", "an older open card that holds the tag cannot be answered in the chat either"] },
+  { name: '0.2.5 D11: the card the person here may answer can take someone off the list', files: NEW,
+    edits: [['core/approvals.mjs', 'return w.listed.every((l) => next.some((a) => sameApprover(a, l))) && added', 'return added']], expect: ["D11: a card made any other way that takes someone off, or adds someone else, is not one the person here may answer"] },
+  { name: '0.2.5 D11: it can add someone else next to the people already named', files: NEW,
+    edits: [['core/approvals.mjs', " && (w.open === 'none' || added.length === 1);", ';']], expect: ["D11: a card made any other way that takes someone off, or adds someone else, is not one the person here may answer"] },
+  { name: '0.2.5 D11: the unlock opens although someone can answer in Telegram', files: NEW,
+    edits: [['core/approvals.mjs', ' && !here && !elsewhere.length;', ' && !here;']], expect: ["D11: it does not open while someone on the list can answer in Telegram: the card goes to them, and their yes adds this computer"] },
+  { name: '0.2.5 D11: who is here comes from an environment variable', files: NEW,
+    edits: [['core/approvals.mjs', 'const hereUser = (opts) => opts.user ?? os.userInfo().username;', 'const hereUser = (opts) => opts.user ?? process.env.USERNAME ?? os.userInfo().username;'],
+      ['adapters/chat.mjs', "  const user = opts.user ?? os.userInfo().username;\n  let who", "  const user = opts.user ?? process.env.USERNAME ?? os.userInfo().username;\n  let who"]], expect: ["D11: Claude cannot open it: an environment variable does not change who is here, and only a person's own answer counts"] },
+  { name: '0.2.5 D11: a no is not remembered', files: NEW,
+    edits: [['core/approvals.mjs', "refused: w.open === 'here' && ", 'refused: false && ']], expect: ["D11: a no is remembered: session start does not ask again, check keeps saying nobody here can approve, and nothing was changed"] },
+  { name: '0.2.5 S1: the chat stays off for the person the first card names', files: NEW,
+    edits: [['core/spoke.mjs', 'if (item.first?.chat) return', 'if (false) return']], expect: ["S1: naming the first approver leaves that person able to answer the next card: approvals.channels without chat", "S1: naming the first approver leaves that person able to answer the next card: both"] },
+  { name: '0.2.5 S18: an older pane card approved last replaces the newer key', files: NEW,
+    edits: [['core/approvals.mjs', '  if (!newer) writeFileAtomic(', '  writeFileAtomic(']], expect: ["two pane cards waiting at once, approved new then old: the newest key works"] },
+  { name: '0.2.5 S6: the request is not on record while the card is on its way', files: NEW,
+    edits: [['adapters/telegram.mjs', '    onRecord(null, st.epoch);\n', '']], expect: ["S6: the signer's reply is lost, the owner approves the card, and the approval counts", "S6 and nit 4: asking again after a lost reply is the same card and the same item, and its approval counts; after a signer that was down, one item, not one more per try"] },
 ];
 
 function copyPlugin() {
@@ -1100,9 +1127,9 @@ function copyPlugin() {
   return dir;
 }
 
-async function failed(dir) {
+async function failed(dir, files = FILES) {
   const out = new Set();
-  for await (const ev of run({ files: FILES.map((f) => path.join(dir, f)), concurrency: true })) {
+  for await (const ev of run({ files: files.map((f) => path.join(dir, f)), concurrency: true })) {
     if (ev.type === 'test:fail' && ev.data.nesting === 0) out.add(ev.data.name);
   }
   return out;
@@ -1123,7 +1150,7 @@ const report = (name, want, got) => {
 // baseline always runs). A mutation whose expect is 'measure' prints the set it turned red instead of checking it.
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const base = copyPlugin();
-try { report('baseline (no mutation)', [], await failed(base)); } finally { fs.rmSync(base, { recursive: true, force: true }); }
+try { report('baseline (no mutation)', [], await failed(base, [...FILES, ...NEW])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
 for (const m of MUTATIONS.filter((x) => !only || new RegExp(only).test(x.name))) {
   const dir = copyPlugin();
   try {
@@ -1137,7 +1164,7 @@ for (const m of MUTATIONS.filter((x) => !only || new RegExp(only).test(x.name)))
       if (n !== 1) throw new Error(`${m.name}: "${from}" occurs ${n} times in ${file} (expected once); update this script`);
       fs.writeFileSync(f, text.replace(from, () => to));
     }
-    const got = await failed(dir);
+    const got = await failed(dir, m.files);
     if (m.expect === 'measure') console.log(`MEASURED ${m.name}: ${got.size} red${[...got].map((t) => `\n       red: ${t}`).join('')}`); else report(m.name, m.expect, got);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
