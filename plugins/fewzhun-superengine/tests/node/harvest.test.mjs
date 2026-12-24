@@ -621,8 +621,10 @@ test('real engine: thirty made-up lessons from sixty sessions are thirty drafts,
   const day = (n) => new Date(Date.UTC(2026, 10, 1 + (n % 28))).toISOString().slice(0, 10);
   const from = new Map(); // "[[date-id]]" -> which lesson that session holds
   LESSONS.pairs.forEach((two, i) => two.forEach((text, k) => { const d = day(i + 9 * k); from.set(ref(d, w.session(d, { Findings: [text] })), i); }));
-  const r = await go();
-  assert.deepEqual([r.ok, r.created, r.held, r.left], [true, 30, 0, 0], JSON.stringify(r));
+  // A real call can fail (seen once in WSL, 3 of 30, with everything running at once): its two lessons wait, and the next run takes them.
+  let r = await go(); let created = r.created;
+  for (let i = 0; i < 2 && r.model_errors; i++) { assert.equal(r.lines.left, 2 * r.model_errors, JSON.stringify(r)); r = await go(); created += r.created; }
+  assert.deepEqual([r.ok, created, r.held, r.left], [true, 30, 0, 0], JSON.stringify(r));
   for (const n of notes(w)) {
     assert.equal(n.fm.related.length, 2, n.fm.id);
     assert.equal(new Set(n.fm.related.map((x) => from.get(x))).size, 1, `${n.fm.id} joins two different lessons: ${n.fm.related}`);
