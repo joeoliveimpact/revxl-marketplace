@@ -2,6 +2,8 @@
 
 The contract shared by the session skills, the curator, cold takeover and `scripts/build_handoff.py`: format, script interface, rules. Procedure lives in each skill. If a skill disagrees, this file wins.
 
+**To people, a summary is called "session notes". In code and in this file it stays "summary".**
+
 **Each session has one summary file of its own. `build_handoff.py` reads all of them and generates `handoff.md` and `sessions/lasting.md`.** It replaces one shared handoff.md that every closeout rewrote (plus Checkpoint.md and MEMORY.md), where side and parallel sessions overwrote each other's open items.
 
 ## Terms
@@ -73,7 +75,7 @@ Fields marked Optional are left out when they do not apply; every other field is
 
 ### Sections
 
-All seven, always in this order. An empty section holds `- none`. One item per line, as a top-level `- ` bullet; indented lines are not read by the script. Writers keep every existing line when they update a file; items are closed, never deleted.
+All seven, always in this order; an optional eighth, Suggestions, comes last (below). An empty section holds `- none`. One item per line, as a top-level `- ` bullet; indented lines are not read by the script. Writers keep every existing line when they update a file; items are closed, never deleted.
 
 ```markdown
 ## Decisions
@@ -102,6 +104,32 @@ All seven, always in this order. An empty section holds `- none`. One item per l
 - `[lasting]` marks an item that stays true beyond this session. Only those feed `sessions/lasting.md` (P10-26).
 - `[rule]` marks an item the person explicitly asked to make a rule. Never add it otherwise. Fewzhun's harvest proposes a `[rule]` item as a rule without waiting for a second session.
 
+### End marks
+
+Two marks can end a Decisions, Findings, Fixes or Troubleshooting line, after any tag. When a line has both, `(unconfirmed)` comes first.
+
+- `(unconfirmed)`: neither the log nor the person could say whether it is right. Fewzhun's harvest waits with it, and takes the line once the mark is gone, however old the session is.
+- `(suggested)`: the same thing was offered to the person as a suggestion. The harvest leaves the line alone for good, whatever they answered (Joe, 12.24.26: "Ask once"). Readers here drop the mark when they show the line.
+
+### Suggestions (optional, 0.17.0)
+
+"Should this be a memory, a rule or a skill?" Written by the curator and closeout, read by `scripts/suggestions.py`; no other reader needs it, and Fewzhun never reads it. The section is left out when it is empty.
+
+```markdown
+## Suggestions
+- SG-02402379-1 rule (said): Never put prices in the first email
+- SG-02402379-2 skill (seen): Weekly sales note: read the export, total it per account, draft the email
+- again: SG-7da365c2-1
+- settled: SG-02402379-1: yes, rule, everywhere
+```
+
+- **An item** is `SG-<id8>-<n> <memory|rule|skill> (<said|seen>): <one line>`. `n` counts from 1 inside the file. `said`: the person asked for it outright. `seen`: it was only noticed.
+- **`again:`** in another session's file counts that session too. The same words written twice count as one suggestion.
+- **Shown** when said, or once 2 separate top sessions have it (P10-35, the same gate as the harvest's), and not answered yet, and not already a line of the CLAUDE.md it would go in.
+- **`settled:`** is the answer: `yes, <kind>, <workspace|everywhere>`, `no`, or `no, undone`. `suggestions.py settle` and `undo` write it in the file of the session where the person answered, also when that file is closed: the one thing added to a closed file. Any `settled:` line ends the suggestion for good.
+- **A yes** on a memory or a rule adds the item's line to CLAUDE.md under `## Things to remember` or `## My rules`, in this workspace or in `~/.claude/CLAUDE.md`. The file is copied first to `~/.claude/workspace-superengine/claude-md-copies/` (the newest 20 stay). A yes on a skill runs `build-suggested-skill`.
+- With `redact_client_names: true`, only this workspace is offered.
+
 ### Retracting
 
 A Decisions line `- retracts: <text>` removes a lasting fact from `sessions/lasting.md`; no summary file is edited. It applies to every other session that started on or before its own date (the file-name date). A session that started later can mark the fact `[lasting]` again. `<text>` may be copied whole from lasting.md: the `Decision:`/`Finding:` label, the trailing link, tags, case and spacing are ignored when matching. To retract an item from your own session, remove its `[lasting]` tag instead.
@@ -123,12 +151,13 @@ A session with nothing to record in any section still gets a summary: `status: c
 So that closeout reads the file plus the last stretch of the session instead of the whole session, three layers keep the in-progress file current. All of them are `hooks/session_capture.py` (through the `hooks/session-capture` launcher) or the curator; none runs below layout 2, in Cowork, in another plugin's workspace, or on a closed file.
 
 1. **Code capture** (PostToolUse, async, no model). An AskUserQuestion answer becomes a Decisions line, `- Asked: <question> Answer: <answer> (<UTC time>)`, verbatim on one line. A Write or Edit becomes `- <path>: new`, `edited` or `rewritten` under Changes (workspace-relative; `~/` outside it; never file contents; scratch, temp and this summary itself are skipped; one line per path). A `git commit`, `git push`, `gh pr create` or `gh pr merge` that succeeded becomes `- commit <hash> (<branch>): <subject>`, `- pushed <refs> to <remote>`, `- PR opened: <url>` or `- PR merged: <ref>`. Credentials are redacted. The first capture creates the file by the find-or-create rules above (earlier ids from the Desktop record included), with `title: "In progress: <the first prompt>"` and `curated_to: 0`. With `privacy: {redact_client_names: true}` nothing is captured (code cannot tell a client's name from any other word) and a file the Stop hook creates gets a plain title.
-2. **The trigger** (Stop). When the transcript has grown `curate_bytes` past `curated_to:` (default 500,000 bytes, standing in for about 20% of a 200,000-token context: the log measured a median 12.6 bytes per context token; `session_capture: {curate_bytes: N}` in `.claude/workspace.yml` changes it, 0 turns it off), a rule decides. **Yes** when the stretch holds an edit, an answered question, or a to-do or waiting line in Claude's text (`TODO`, `- [ ]`, waits on, blocked on, next step, follow-up, open item) that the file does not already record. Then the hook writes the stretch (what was said, one line per tool call, errors) to a file in the session's scratchpad and returns Stop `additionalContext` asking Claude to say one line and start the curator in delta mode in the background; the CLI shows it as `Stop hook says: ...`. **No**: the hook moves `curated_to:` to the end of the stretch. Per-session state (next check, pending curate, the last 40 decisions) lives outside the workspace in `~/.claude/workspace-superengine/session-capture/`.
-3. **The curator, delta mode** (Haiku). It reads the summary and the stretch file only, adds Findings, Fixes and Open items the file lacks, marks what it is not sure of with `unsure:` (right after the bullet; after the priority on an Open item), and sets `curated_to:` to the mark it was given.
+2. **The trigger** (Stop). When the transcript has grown `curate_bytes` past `curated_to:` (default 500,000 bytes, standing in for about 20% of a 200,000-token context: the log measured a median 12.6 bytes per context token; `session_capture: {curate_bytes: N}` in `.claude/workspace.yml` changes it, 0 turns it off), a rule decides. **Yes** when the stretch holds anything the person typed (also a message sent while Claude was working, which the log holds as a `queued_command` attachment), an edit, an answered question, or a to-do or waiting line in Claude's text (`TODO`, `- [ ]`, waits on, blocked on, next step, follow-up, open item) that the file does not already record. Then the hook writes the suggestions so far and the stretch (what was said, one line per tool call, errors) to a file in the session's scratchpad, or without one in `.claude/wsse-tmp/` (ignored by git, removed once the save is done), and returns Stop `additionalContext` asking Claude to say one line and start the curator in delta mode in the background; the CLI shows it as `Stop hook says: ...`. **No**: the hook moves `curated_to:` to the end of the stretch. Per-session state (next check, pending curate, the last 40 decisions) lives outside the workspace in `~/.claude/workspace-superengine/session-capture/`.
+   Too long a stretch is shortened from Claude's side first; what the person typed stays whole. The mark never moves past words nobody read.
+3. **The curator, delta mode** (Haiku). It reads the summary and the stretch file only, adds Decisions, Findings, Fixes, Open items and Suggestions the file lacks, marks what it is not sure of with `unsure:` (right after the bullet; after the priority on an Open item), and sets `curated_to:` to the mark it was given.
 
 **Jev, shadow mode.** When Jev is set up (as in `skills/session-closeout/references/jev-sort.md`) and client names are not redacted, each decision is also put to Jev as one question (`skills/session-closeout/references/curate-check.json`, pinned model, `zdr` and `data_collection: deny`), in a detached process the Stop hook starts after printing: one call, a 3-second timeout, no retries, nothing printed. Its answer is logged beside the rule's in `~/.claude/workspace-superengine/jev-shadow/curate-check.out.jsonl` (inputs in `curate-check.items.jsonl`); a failure is logged as an error, never as a no. The rule decides until real stretches are labelled and `jev.py tune --question curate` sets a threshold.
 
-**`unsure:` lines** are drafts, not items: closeout checks each one, removes the marker or deletes the line (an Open item with an id is closed instead), and a closed file holds none. The harvest never sees them, since it reads closed files only.
+**`unsure:` lines** are drafts, not items. Closeout settles each one: from the stretch, then the session's log, then one question to the person. It removes the marker, corrects or deletes the line (an Open item with an id is closed instead), or ends it with `(unconfirmed)`. A closed file holds none. The harvest never sees them, since it reads closed files only.
 
 **Closeout** reads the file plus only the transcript after `curated_to:` (`scripts/extract-transcript.py <transcript> --from-byte <N>`), checks the `unsure:` lines, and closes the file with `curated_to:` set to the transcript's size. It reads the whole session only when no file exists. Detail: `skills/session-closeout/references/in-progress-summary.md`.
 
@@ -140,13 +169,14 @@ Every writer replaces credentials (keys, tokens, passwords, cookie values) with 
 
 ### The harvest
 
-It reads only `status: closed`, `format: 1` summaries (including takeover and import ones) in `sessions/` and `sessions/archive/` dated on or after its `harvest.cutoff` (unset: all of them), takes items only from Decisions, Findings, Fixes and Troubleshooting (P10-2), and skips `closes:`, `retracts:` and `- none` lines.
+It reads only `status: closed`, `format: 1` summaries (including takeover and import ones) in `sessions/` and `sessions/archive/` dated on or after its `harvest.cutoff` (unset: all of them), takes items only from Decisions, Findings, Fixes and Troubleshooting (P10-2), and skips `closes:`, `retracts:` and `- none` lines and the two end marks above. WSSE sets no cutoff (Joe, 12.23.26: "Go back once"): the first run reads every summary once, later runs from 30 days before it.
 
 ---
 
 ## Who writes and reads what
 
 - **Session capture hooks** (no model): add Decisions and Changes lines to this session's in-progress summary, create it when missing, move `curated_to:`, and ask for the curator (Written as the session runs).
+- **Suggestions script** (`scripts/suggestions.py`, for the pane and closeout): adds `settled:` lines to this session's summary, and lines to CLAUDE.md after a yes.
 - **Curator** (mid-session save): writes or updates this session's summary with `status: in-progress`; in delta mode, from the stretch file only.
 - **Closeout:** writes this session's summary with `status: closed` (or a closed stub), redacted, and runs `build_handoff.py`. Its commit stages and commits only this session's files, by path (`scripts/session_files.py`); files written by scripts this session ran count as this session's. It writes no Checkpoint.md or MEMORY.md, and writes handoff.md by hand only in the no-Python fallback below.
 - **No Python** (`bash scripts/run-py.sh` exits 127): closeout still writes the summary, then writes between the handoff markers only the line "Generated by hand by Claude: Python could not run. The next closeout with Python rebuilds it." and a flat list of open items by the open rule, P0 first (no groups, no ages). It skips lasting.md, never overwrites a handoff.md without a start marker, and the next `build_handoff.py` run regenerates that part.
@@ -154,7 +184,7 @@ It reads only `status: closed`, `format: 1` summaries (including takeover and im
 - **session-start:** reads the newest summaries, `sessions/lasting.md` (newest first, up to about 3,000 tokens), `handoff.md` and the tracker.
 - **Takeover:** writes each idle session's own summary from its log on disk, or closes its in-progress one (`written_by: takeover`, `status: closed`), lists open items by the open rule, then runs `build_handoff.py`.
 
-**Where this format is repeated** (change them together; paths from the plugin root). Writers: `skills/session-closeout/SKILL.md`, `skills/session-closeout/references/in-progress-summary.md`, `skills/session-closeout/references/no-python-handoff.md`, `agents/session-curator.md`, `hooks/session_capture.py`, `skills/session-cold-takeover/scripts/plan.py` (summaries), `scripts/build_handoff.py` (import). Readers: `skills/session-start/SKILL.md`, `skills/session-continue/SKILL.md`, `skills/session-closeout/references/desktop-record.md`, `skills/session-cold-takeover/references/notes-format.md` §1, `skills/session-cold-takeover/references/step-7-act.md` (exit codes), `skills/session-cold-takeover/SKILL.md` (open-items grep).
+**Where this format is repeated** (change them together; paths from the plugin root). Writers: `skills/session-closeout/SKILL.md`, `skills/session-closeout/references/in-progress-summary.md`, `skills/session-closeout/references/no-python-handoff.md`, `skills/session-closeout/references/suggestions.md`, `agents/session-curator.md`, `hooks/session_capture.py`, `scripts/suggestions.py` (Suggestions), `skills/session-cold-takeover/scripts/plan.py` (summaries), `scripts/build_handoff.py` (import). Readers: `skills/session-start/SKILL.md`, `skills/session-continue/SKILL.md`, `skills/session-closeout/references/desktop-record.md`, `skills/session-cold-takeover/references/notes-format.md` §1, `skills/session-cold-takeover/references/step-7-act.md` (exit codes), `skills/session-cold-takeover/SKILL.md` (open-items grep).
 
 ---
 

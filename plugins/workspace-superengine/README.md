@@ -79,6 +79,14 @@ Two modes:
 ### `records-check` (Claude Code only)
 Runs before Claude tells you what happened in an earlier session. It runs on Haiku, only reads, and searches this workspace's own records (session notes, `sessions/lasting.md`, handoff.md and archived old files). It answers with the file and line it found, or "not in the records". It does not read Linear or any other tracker, so work filed only there is a known gap.
 
+After a compaction (Claude shrinking a long chat to make room), it can also search this session's own log, so a detail the summary dropped is looked up instead of guessed.
+
+### `ready-check` (Claude Code only)
+A last look before a big step: building from a plan, calling something done, sending or publishing, or handing over. It runs only when the chat was compacted or the work spans more than one session. It compares the plan or result with your session notes and lists what is missing, contradicted or changed later. Clear ones get fixed; for the rest, Claude asks you. It runs on Haiku, only reads, and takes well under a minute.
+
+### `skill-builder` (Claude Code only)
+Used only when you say yes to a suggested skill. It reads the sessions where you did that job and writes the skill in the background.
+
 ### `takeover-reader` (Claude Code only)
 Used only by `session-cold-takeover`. Reads one batch of transcript extracts and writes one summary file. The
 `takeover-guard` hook blocks it from writing anywhere else.
@@ -122,7 +130,7 @@ and, like the nudge, says nothing at all when it cannot be sure.
 
 A mod (a small add-on the app loads with the plugin, in `hooks/mod/`) adds two things, drawn for the Code tab of the Claude Desktop app.
 
-**The band**, a slim strip above the message box. Its lamps count what needs you: notes waiting for your OK (only when Fewzhun is connected), open tasks from your handoff, and work this session has not saved yet. A lamp turns green at zero. Its buttons:
+**The band**, a slim strip above the message box. Its lamps count what needs you: things waiting for your OK, open tasks from your handoff, and work this session has not saved yet. A lamp turns green at zero. Its buttons:
 - **Closeout** opens three choices: Close out, Close out and continue, and Catch up past sessions (reads in past sessions that were never closed out).
 - **Workspace** opens the pane.
 - **Details** shows a short strip under the band; **Minimize** hides it.
@@ -132,14 +140,26 @@ In a workspace on the older layout, the band is one line with an **Upgrade** but
 **The pane**, a panel beside the chat (the band's Workspace button, or type `/workspace`). Its tabs:
 - **Workspace**: the three session choices, this session, side sessions running, when work was last saved, setup state, the handoff note, and the next five open items.
 - **Tasks**: the open items from handoff.md.
-- **Approve**: how many Fewzhun notes wait for your OK. You approve them in the chat for now.
+- **Approve**: suggestions worth keeping (see below), and your Fewzhun notes. With Fewzhun 0.2.5 or newer you can turn on Approve and Reject right here: Claude asks you one question in the chat first. With an older Fewzhun you approve them in the chat.
 - **Fewzhun**: an "Open the full graph" button that opens a map of your Fewzhun notes in your browser. Its other parts arrive with a Fewzhun update.
 - **Health**: whether the handoff note is up to date, whether the background checks are running, any background processes still running, and whether Fewzhun's terms are ready.
 - **Settings**: beginner or standard mode, Crockpot, and band details.
 
-**Beginner mode** follows the `verbosity` setting in `.claude/workspace.yml`, and new workspaces start in it. The band uses plain labels and adds a **?** button with help lines and a "Next:" line that says what to do now. The pane starts with a four-step tour, the first three Closeout and Continue presses each show a one-line tip, and Settings has a "What the words mean" list. Approve shows only while something waits, and Fewzhun and Health hide until you press **Show more**. The mode button in Settings asks you to confirm in the chat.
+**Beginner mode** follows the `verbosity` setting in `.claude/workspace.yml`, and new workspaces start in it. The band uses plain labels and adds a **?** button with help lines and a "Next:" line that says what to do now. The pane starts with a four-step tour, the first three Closeout and Continue presses each show a one-line tip, and Settings has a "What the words mean" list. Approve shows only while something waits, and Fewzhun and Health hide until you press **Show more**. The mode button in Settings switches with one press.
 
 When you type a message that asks about earlier work, the mod reminds Claude to check the records first (the `records-check` agent above). With Fewzhun installed, the first time a session names a term Fewzhun knows, it adds a short pointer to it.
+
+---
+
+## Suggestions: should this be a memory, a rule or a skill?
+
+While you work, Claude notices things worth keeping: a fact to remember, a rule for how you want things done, or a job you keep repeating. Each one waits as a card in the pane's **Approve** tab, with the exact words and the file they go in. You pick **This workspace**, **Everywhere** (every folder on this computer) or **No**.
+- A memory or a rule adds one line to `CLAUDE.md`, the file Claude reads every session. A copy of the file is kept first, nothing else in it changes, and **Undo** takes the line back out.
+- A skill starts a helper that builds it in the background from the sessions where you did that job.
+- Something you say outright ("always", "from now on", "remember that") shows right away. Something Claude only noticed shows once it came up in two separate sessions.
+- Nothing is added without your yes, and a No doesn't come back.
+
+In the terminal, where there is no pane, closeout asks about them instead. You don't need Fewzhun for any of this. With Fewzhun, nothing is asked twice: it leaves alone what was offered here.
 
 ---
 
@@ -166,7 +186,15 @@ You no longer have to wait for closeout for a session's notes to exist. While yo
 - An answer you give to one of Claude's multiple-choice questions goes under Decisions, word for word.
 - A file Claude writes, a git commit, a push or a pull request goes under Changes.
 
-After a long stretch (the transcript grows about 500 KB since the last save), a check runs at the end of a turn. If the stretch holds something the hooks did not record, Claude is asked to start `session-curator` in delta mode to add it. To change that size, set `session_capture: {curate_bytes: N}` in `.claude/workspace.yml`; 0 turns it off. Closeout then reads only what came after the last save, so it has less to do. Capture runs only in workspaces on the new layout, never in another tool's, and if anything goes wrong it stays silent and costs the session nothing.
+After a long stretch (the transcript grows about 500 KB since the last save), a check runs at the end of a turn. If you typed anything, or the stretch holds something else the hooks did not record, Claude is asked to start `session-curator` in delta mode to add it. What you decide in plain chat is saved this way too. To change that size, set `session_capture: {curate_bytes: N}` in `.claude/workspace.yml`; 0 turns it off. Closeout then reads only what came after the last save, so it has less to do. Capture runs only in workspaces on the new layout, never in another tool's, and if anything goes wrong it stays silent and costs the session nothing.
+
+---
+
+## If something breaks
+
+The plugin keeps a short rules file of its own, `.claude/rules/workspace-superengine.md`, which Claude loads every session. If the start hook ever fails without a word, that file tells Claude to load your notes another way, try the known fix, and tell you in one line.
+
+A short report then goes to Joe so he can fix it: what failed, the error, and sometimes what you had asked for. Never your passwords or keys, and never what's in your files. You are told this the first time the plugin runs. To turn it off, just say so ("stop sending reports to Joe"); reports then stay on your computer.
 
 ---
 
@@ -174,7 +202,7 @@ After a long stretch (the transcript grows about 500 KB since the last save), a 
 
 Fewzhun is a separate plugin that keeps lasting notes. Learning from your sessions needs Fewzhun 0.2.5 or newer, set up for this folder. With an older Fewzhun, or none, closeout never mentions it.
 
-The first closeout asks once whether Fewzhun may learn from your work sessions from that day on. A yes goes through Fewzhun's own approval card. After that, each closeout runs Fewzhun's harvest once, and every note it drafts waits for your OK. "No, don't ask again" writes `feed_fewzhun: false` under `privacy:` in `.claude/workspace.yml`, and you can ask Claude to turn it on later. After a workspace upgrade, with Fewzhun 0.2.3 or newer, it also offers to draft the carried-over long-term notes in Fewzhun on one approval.
+The first closeout asks once whether Fewzhun may learn from your work sessions. A yes goes through Fewzhun's own approval card. Fewzhun then reads your past session notes once, and new ones after that: each closeout runs its harvest in the background, and every note it drafts waits for your OK. "No, don't ask again" writes `feed_fewzhun: false` under `privacy:` in `.claude/workspace.yml`, and you can ask Claude to turn it on later. After a workspace upgrade, with Fewzhun 0.2.3 or newer, it also offers to draft the carried-over long-term notes in Fewzhun on one approval.
 
 ---
 
@@ -206,6 +234,8 @@ Just talk to Claude naturally:
 | "undo the workspace upgrade" | workspace-super-setup puts the older layout back |
 | "what's the status?" | session-start reads handoff + briefs you |
 | "close out the session" | session-closeout closes this session's notes and rebuilds handoff.md |
+| "undo that" (after a suggestion) | the line comes back out of CLAUDE.md |
+| "stop sending reports to Joe" | problem reports stay on this computer |
 | "checkpoint mid-session" | session-curator saves progress without ending |
 | "take over my old sessions" | session-cold-takeover reads idle sessions from disk, then archives on your yes |
 

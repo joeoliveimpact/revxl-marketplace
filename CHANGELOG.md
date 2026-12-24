@@ -9,7 +9,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - **workspace-superengine v0.17.0** ... the workspace overhaul (plan 10). A new setup skill, `workspace-super-setup`,
 with an upgrade and an undo for older workspaces. A Claude Desktop mod: a band above the chat and a side pane, with a
-beginner mode. Closeout can feed lessons to Fewzhun when Fewzhun 0.2.5 or newer is installed. A live session summary
+beginner mode. Suggestions of memories, rules and skills worth keeping, approved with one press. A last look before big
+steps (`ready-check`), a backup for a start hook that fails, and problem reports that go to Joe by themselves unless
+you turn them off. Closeout can feed lessons to Fewzhun when Fewzhun 0.2.5 or newer is installed. A live session summary
 kept by a hook. Crockpot, which keeps a session's prompt cache warm while you are away (off until you turn it
 on; 8 to 48 hours, and a Smart Mode that stops finished sessions early). Full list in the plugin's own CHANGELOG.
 

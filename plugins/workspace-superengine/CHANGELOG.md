@@ -17,19 +17,38 @@ fold into CLAUDE.md's `## Goals` and `## Workspace`; instruction files that name
 stopped part way can be finished or undone. Another plugin's workspace (Clawyer, GoHighLevel) is left alone.
 - records-check agent (Haiku, read-only): before Claude says what happened in an earlier session, it searches the
 workspace's own records and answers with file and line, or "not in the records". It does not read Linear or another
-tracker. New CLAUDE.md files carry a `## Records check` section that asks for it.
+tracker. After a compaction it can search this session's own log too.
+- Suggestions (P10-35), for everyone, with or without Fewzhun. The session-curator and closeout write "should this be a
+memory, a rule or a skill?" lines in an optional eighth section of the session notes; `scripts/suggestions.py` lists the
+ones to show: what the person said outright at once, anything else after two separate sessions. In the pane's Approve
+tab one press puts a memory or a rule in CLAUDE.md, this workspace's or the person's own, as one line; a copy of the
+file is kept and Undo takes it back. A yes on a skill starts the new `build-suggested-skill` skill and its
+`skill-builder` agent. Without the pane, closeout asks. A line offered this way ends in `(suggested)`, which Fewzhun
+0.2.5 leaves alone, so nothing is asked twice.
+- ready-check agent (Haiku, read-only): before a build from a plan, a deliverable called done, anything that goes out,
+or a handover, it compares the plan or result with the session notes and lists what is missing, contradicted or changed
+later. Only when the chat was compacted or the work spans more than one session.
+- `.claude/rules/workspace-superengine.md`: the plugin's own standing lines, which Claude Code loads every session. The
+start hook writes it and keeps it current. The person's rules stay in CLAUDE.md.
+- start-backup skill: when the start hook did not run, Claude loads the notes another way, tries the known fix, says so
+in one line and reports it.
+- Problem reports go to Joe by themselves (`scripts/auto_report.py`), for a failed hook and for closeout and takeover
+failures. The person is told once, on the first run, and can turn it off. The same problem is sent once per computer.
 - Live session capture (`hooks/session_capture.py`, started by `hooks/session-capture`). While a session runs, hooks
 keep its summary up to date: an AskUserQuestion answer goes under Decisions word for word, and a written file, a git
 commit, a push or a PR goes under Changes. Once the transcript has grown about 500 KB since the last save, the Stop
-hook checks whether the new stretch holds anything the hooks did not record; if it does, it asks Claude to start the
+hook checks whether the new stretch holds anything the hooks did not record, which includes anything the person typed,
+also while Claude was still working; if it does, it asks Claude to start the
 session-curator in delta mode. `session_capture: {curate_bytes: N}` in `.claude/workspace.yml` changes that size, and
 0 turns it off. Jev, when set up, answers the same check in shadow mode; its answer is only logged. Only layout 2
 workspaces, never another plugin's; any error is silent and costs the session nothing.
 - session-closeout: closes the summary the session already has, reading only the transcript after its `curated_to:`
 mark (`references/in-progress-summary.md`, and `extract-transcript.py --from-byte`). Lines the curator marked
-`unsure:` are checked before the summary closes.
+`unsure:` are settled before the summary closes: from the session's log first, then with one question to the person. A
+line neither can settle ends in `(unconfirmed)`, and Fewzhun waits with it.
 - session-closeout: feeds Fewzhun, only when Fewzhun 0.2.5 or newer is installed and set up for the folder
-(`references/fewzhun-feed.md`): an older harvest can drop lessons without saying so. It asks once per workspace whether Fewzhun may learn from sessions closed from then on,
+(`references/fewzhun-feed.md`): an older harvest can drop lessons without saying so. It asks once per workspace whether
+Fewzhun may learn from its sessions: the past ones are read once, then new ones as they close,
 and the change goes through Fewzhun's own approval card. With feeding on, each closeout runs Fewzhun's harvest once,
 and every note it drafts waits for the owner's OK. "No, don't ask again" writes `feed_fewzhun: false` under
 `privacy:` in `.claude/workspace.yml`. After an upgrade it also offers, from Fewzhun 0.2.3 on, to draft the
@@ -38,9 +57,9 @@ import's long-term notes in Fewzhun on one approval. Without Fewzhun, closeout s
 the summary; Jev's is only logged. New references also cover the goals pass (`goals-check.md`), a resumed session
 keeping its first summary (`desktop-record.md`), a hand-written handoff when there is no Python
 (`no-python-handoff.md`) and the failure report (`failure-report.md`).
-- The Workspace mod (`hooks/mod/`, Claude Code 2.1.341 or newer). A band above the message box shows lamps for notes
-waiting for your OK (when Fewzhun is connected), open tasks and work not yet saved, plus a Closeout button that opens
-three choices (Close out, Close out and continue, Catch up past sessions), a Workspace button and Details or Compact.
+- The Workspace mod (`hooks/mod/`, Claude Code 2.1.341 or newer). A band above the message box shows lamps for things
+waiting for your OK, open tasks and work not yet saved, plus a Closeout button that opens
+three choices (Close out, Close out and continue, Catch up past sessions), a Workspace button and Details or Minimize.
 An older-layout workspace gets one line with an Upgrade button instead, and there is no band in a folder that is not
 set up, another plugin's folder, the home folder or a drive root. The Workspace pane (the band's button, or
 `/workspace`) has six tabs: Workspace (the Sessions card, this session, side sessions, last saved, setup, the
@@ -50,8 +69,10 @@ about earlier work, and a short pointer to Fewzhun for a term Fewzhun knows, the
 - Beginner mode in the mod, read from `verbosity` in `.claude/workspace.yml`: plain lamp labels, a ? button with help
 lines and a Next line on the band, a four-step tour in the pane, a short tip on the first three Closeout and Continue
 presses, a "What the words mean" list in Settings, and the Approve, Fewzhun and Health tabs kept out of the way until
-needed (Show more brings the last two back). Settings switches modes through workspace-set-verbosity, which asks for
-a yes in chat. New workspaces start in beginner mode.
+needed (Show more brings the last two back). Settings switches modes with one press. New workspaces start in beginner
+mode.
+- The Approve tab's cards for Fewzhun 0.2.5 or newer: each note's whole text, with Approve and Reject once the owner has
+allowed this pane (one question in the chat). The pane keeps its own key and Claude never sees or uses it.
 - Crockpot keep-warm (`hooks/mod/crockpot.ts`, ported from cache-tax 2.4.2 under the MIT License; see
 `THIRD-PARTY-NOTICES`). While you are away it pings a session about every 50 minutes, so your next message reads the
 prompt cache instead of paying to write it again. It is off until you turn it on in Settings; while it is on, the band
@@ -62,15 +83,16 @@ side sessions that only report back. No limit on how many sessions stay warm. Wa
 steps aside where cache-tax already warms a session. Separately, before a message would
 re-write a cold cache of 50,000 tokens or more, it asks first; that question comes with keep-warm off too.
 - hooks/session-start: a short brief when a session starts: up to 5 open items from handoff.md's generated part, a
-line when handoff.md is missing or out of date, or one line in an older-layout workspace. At most 2,000 characters,
-and nothing at all in another plugin's workspace.
+line when handoff.md is missing or out of date, or one line in an older-layout workspace. It also shows the workspace's
+lasting facts, newest first (about 1,500 characters), and after a compaction it names this session's notes and log. At
+most 4,500 characters, and nothing at all in another plugin's workspace.
 - `scripts/run-py.sh`: every script now runs through it. It finds a working Python 3 and skips the Microsoft Store
 stub; with no Python it says so in one plain line.
 
 ### Changed
 - `super-setup` is renamed `workspace-super-setup` (`/workspace-super-setup`). A fresh setup writes `CLAUDE.md` (with
-`## Goals`, `## Workspace` and `## Records check`), `handoff.md`, `.claude/workspace.yml` and
-`.claude/rules/overrides.md`, plus empty `sessions/`, `output/drafts/`, `output/final/` and `.claude/rules/` folders,
+`## Goals` and `## Workspace`), `handoff.md`, `.claude/workspace.yml`, `.claude/rules/overrides.md` and
+`.claude/rules/workspace-superengine.md`, plus empty `sessions/`, `output/drafts/`, `output/final/` and `.claude/rules/` folders,
 and checks every one before it reports done. It never overwrites a file: an existing CLAUDE.md is backed up first and
 gets only its missing sections, on a yes. It needs Claude Code and says so where it can't run. Run on a workspace that
 is already up to date, it changes nothing.
@@ -88,6 +110,8 @@ rebuilds handoff.md, instead of appending to files. It needs layout 2 workspaces
 - workspace-cleanup: writes no Checkpoint.md entry; the session's summary records the moves. workspace-add-module,
 workspace-set-verbosity, the process ledger and the docs point at `/workspace-super-setup`.
 
+- The records are called session notes wherever people see them.
+
 ### Removed
 - The old scaffold templates: `ARCHITECTURE.md`, `GOALS.md`, `PLANNING.md`, `MEMORY.md`, `Checkpoint.md`,
 `tasks/STATUS.md`, `tasks/findings.md` and `troubleshooting/known-issues.md`. New workspaces don't get them, and the
@@ -99,15 +123,13 @@ upgrade archives them in older ones.
 ### Not finished in this draft
 - Crockpot passed a scripted 70-minute idle test, not yet one in a Desktop window. Smart Mode cannot see archived
 sessions, open PRs or background jobs yet.
-- The pane's Approve tab lists nothing you can press yet. The build that uses
-Fewzhun 0.2.4's `approvals add-pane` comes in a later release.
 - There is no "Work on this" button.
 - The Tasks tab reads only handoff.md.
 
-### Deferred (12.14.26)
-- Plan 10 Step 5, suggestions (P10-35): not built. They need Fewzhun's `suggestion` kind, `suggestions ack`
-and `lessons check`, which Fewzhun 0.2.3 does not have (its shared-format.md lists them as not built yet).
-Build them once Fewzhun ships them.
+### Deferred
+- One closeout script under a minute, notes that finish themselves for sessions nobody closed, a harvest that needs no
+closeout, and a memory tidy-up: the next release. Until then closeout still matters.
+- Jev helping to sort suggestions: later, in shadow mode first.
 - Plan 10 Step 5, the offer to run Fewzhun's harvest on a schedule: not built. Fewzhun 0.2.3 does not schedule
 `harvest local` itself, and its contract keeps that offer hidden until a probe shows a Claude scheduled task
 runs the command without a permission box.

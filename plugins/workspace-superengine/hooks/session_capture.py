@@ -1067,7 +1067,9 @@ def stop_message(ws, sid, summary, extract, end, grew, reasons):
             "2. Start the agent workspace-superengine:session-curator, in the background, with this prompt "
             "word for word:\n"
             "mode: delta\nworkspace: %s\nsession id: %s\nsummary: %s\nstretch file: %s\nmark: %d\ntime: %s\n"
-            "3. Then end your turn. Don't read the stretch file yourself and don't wait for the agent."
+            "3. Then end your turn, adding nothing. Don't read the stretch file yourself and don't wait for the agent.\n"
+            "When its report arrives, your whole reply is \"Notes saved.\" The person was told already, so don't repeat "
+            "what was saved, what is open or what you said before. Only if it failed: one short line saying so."
             % (os.path.basename(summary), max(1, grew // 1024), cap("; ".join(reasons), 400, 1.0), fwd(ws), sid, fwd(summary),
                fwd(extract), end, now_iso()))
 

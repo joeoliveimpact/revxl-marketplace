@@ -211,11 +211,4 @@ Re-read the summary's frontmatter first (Glob it, don't assume): it must say `st
 
 After any failure you can't fix in two tries, report it to Joe: [references/failure-report.md](references/failure-report.md).
 
-## Resources
-
-- Step 2: [references/in-progress-summary.md](references/in-progress-summary.md) (a file written as the session ran), [references/desktop-record.md](references/desktop-record.md) (earlier ids, `top_session_id`).
-- Steps 3 and 9: [references/suggestions.md](references/suggestions.md).
-- Step 3: [references/jev-sort.md](references/jev-sort.md), only when Jev is set up; its preset [references/summary-sort.json](references/summary-sort.json) runs through jev.py, unread.
-- Step 4: [references/fewzhun-feed.md](references/fewzhun-feed.md) (also the upgrade import's Fewzhun drafts), [references/no-python-handoff.md](references/no-python-handoff.md).
-- Step 6: [references/goals-check.md](references/goals-check.md). After a failure: [references/failure-report.md](references/failure-report.md).
-- For maintainers (plugin root): `docs/session-summary-format.md`, `docs/process-ledger.md`.
+For maintainers (plugin root): `docs/session-summary-format.md`, `docs/process-ledger.md`. [references/jev-sort.md](references/jev-sort.md)'s preset is [references/summary-sort.json](references/summary-sort.json), run through jev.py, unread.
