@@ -492,7 +492,15 @@ export function ownerItemText(it) {
   // 0.2.4 (FEWZHUN-112, approvals add-pane): the pane as an approver. The key's sha256 is in the text, so the approval
   // binds this person, this pane session and this key.
   if (it.kind === 'pane_approver') {
-    return [`Fewzhun pane approver ${it.id}`, `install: ${e(it.install)}`, `person: ${e(it.name)} (this computer's user ${e(it.user)})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`,
+    const head = [`Fewzhun pane approver ${it.id}`, `install: ${e(it.install)}`, `person: ${e(it.name)} (this computer's user ${e(it.user)})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`];
+    // 0.2.5 (EGM S3, S18): whose clicks it counts, that it does not run out, and what Reject leaves as it was.
+    if (it.card >= CARD) {
+      return [...head, `Approving lets the Approve and Reject buttons in the Fewzhun pane record decisions on notes, builds and one-time guard permissions as ${e(it.name)}, for whoever uses this computer's login.`,
+        'It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver. It also turns the pane on if this install limits its approval channels.',
+        'Rejecting adds nothing. A pane that was approved here before keeps working.',
+        ...(it.first ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []), ''].join('\n');
+    }
+    return [...head,
       'Approving lets the Approve and Reject buttons in the Fewzhun pane record this person\'s decisions on notes, builds and one-time guard permissions. It adds the person as a pane approver, and turns the pane on if this install limits its approval channels.',
       // premortem fix 1: asked on an install with no approver at all (it.first), the same answer names the first chat approver (ruling 4).
       ...(it.first ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []), ''].join('\n');
@@ -545,8 +553,12 @@ export function closeOutdated(cfg, opts = {}) {
   return out;
 }
 // An approved pane_approver item's key (its sha256; the key itself stays with the pane): what `approvals decide
-// --session <session>` checks from then on, press after press, until another approved item replaces it.
-export const registerPaneKey = (cfg, item, opts = {}) => writeFileAtomic(path.join(approvalPaths(cfg, opts).paneRegistered, `${item.session}.sha256`), `${item.key_sha}\n`);
+// --session <session>` checks from then on, press after press, until a newer approved item replaces it. Two cards of one
+// session can wait at once: approved in either order, the key of the one asked last stays (0.2.5, EGM S18).
+export function registerPaneKey(cfg, item, opts = {}) {
+  const newer = closedOwnerItems(cfg, opts).some((r) => { const x = r.decision === 'approve' && r.id !== item.id ? readOwnerItem(cfg, r.id, opts) : null; return x?.kind === 'pane_approver' && x.session === item.session && x.created > item.created; });
+  if (!newer) writeFileAtomic(path.join(approvalPaths(cfg, opts).paneRegistered, `${item.session}.sha256`), `${item.key_sha}\n`);
+}
 export const closeOwnerItem = (cfg, row, opts = {}) => withLock(approvalPaths(cfg, opts).closed, () => appendRow(approvalPaths(cfg, opts).closed, { ...row, at: new Date().toISOString() }));
 export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).closed);
 

@@ -28,7 +28,7 @@ const ASK = {
   config_change: opt2('Apply the change shown above', 'Leave the setting as it is'),
   guard_override: opt2('Allow exactly this call, once', 'Keep it blocked'),
   vouch: opt2('These versions were approved before Fewzhun', 'They wait for approval one by one'),
-  pane_approver: opt2('The pane\'s buttons record this person\'s decisions', 'The pane stays view only'),
+  pane_approver: opt2('The pane\'s buttons record decisions as this person, until it is taken back', 'Nothing is added; a pane approved here before keeps working'),
   build: opt2('These versions count as approved; promote then publishes them', 'Each note waits to be asked one by one'),
   retire: opt2('Keep the rule in force', 'Retire it: agents stop getting it at the next rules run'),
   note: opt2('Approve the version shown above', 'Set it aside'),
@@ -58,7 +58,7 @@ export function send(cards, cfg, opts = {}) {
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Allow once', multiSelect: false, options: ASK.guard_override }] } };
     }
     if (c.kind === 'pane_approver') {
-      const question = `Let the Approve and Reject buttons in the Fewzhun pane record decisions as ${c.name} (this computer's user ${c.user}; ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
+      const question = `Let the Approve and Reject buttons in the Fewzhun pane record decisions as ${c.name}, for whoever uses this computer's login (${c.user}; ${c.id}, version ${c.sha.slice(0, 12)})? It does not run out. [fz:${nonce}]`;
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'pane_approver', options: ASK.pane_approver } }, opts);
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Pane', multiSelect: false, options: ASK.pane_approver }] } };
     }

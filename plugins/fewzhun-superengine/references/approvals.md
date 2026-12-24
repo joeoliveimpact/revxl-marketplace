@@ -53,7 +53,7 @@ The rules generator is the second control. An active rule note is in force (in t
 
 ## From the CLI
 
-The `fewzhun approvals` commands (pending, send, pull, verify, decide, legacy, retire) and the vouched import: `references/promotion.md` ("Approvals from the CLI").
+The `fewzhun approvals` commands (pending, send, open, pull, verify, decide, add-pane, legacy, retire), `fewzhun guard allow-once` and the vouched import: `references/promotion.md` ("Approvals from the CLI").
 
 ## Unnamed rows
 

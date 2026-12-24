@@ -1,9 +1,9 @@
 // pane.mjs: approve from the Desktop pane. No UI here (the pane's buttons belong to the Desktop mod);
-// this is the key check behind each press, the same contract as the desktop plugin's approve.mjs:
-// before each press the pane picks a fresh key K, writes sha256(K) to
-// <approvals>/pane-keys/<session>.sha256 and passes K with that press. A key works once: its hash
-// goes on the used list and the session's key file is removed. K itself is never written anywhere;
-// the log keeps the session and a fingerprint of the key hash as the receipt.
+// this is the key check behind each press. The pane makes one key K per session and keeps it; `approvals add-pane`
+// (addPane) gets sha256(K) approved through one owner card, and K then works press after press. The older way still
+// works: before a press the pane writes sha256(K) to <approvals>/pane-keys/<session>.sha256, and that K works once
+// (its hash goes on the used list and the file is removed). K itself is never written anywhere; the log keeps the
+// session and a fingerprint of the key hash as the receipt.
 // The desktop plugin's autopilot keys are not ported (no autopilot here).
 import fs from 'node:fs';
 import os from 'node:os';
@@ -32,14 +32,16 @@ export function checkPaneKey(cfg, { session, paneKey } = {}, opts = {}) {
   if (!SESSION_RX.test(sid)) return no('the session id is not valid');
   const keyFile = paneKeyFile(cfg, sid, opts);
   return withLock(keyFile.replace(/\.sha256$/, ''), () => {
-    let want; let once = true;
-    try { want = fs.readFileSync(keyFile, 'utf8').trim().toLowerCase(); } catch {
-      // 0.2.4: no single-use key file, so the key the owner approved for this session (approvals add-pane), if any.
-      try { want = fs.readFileSync(registeredFile(cfg, sid, opts), 'utf8').trim().toLowerCase(); once = false; } catch { return no('no pane key is on record for this session'); }
-    }
+    const read = (f) => { try { return fs.readFileSync(f, 'utf8').trim().toLowerCase(); } catch { return null; } };
     const got = sha256(String(paneKey));
-    if (!/^[0-9a-f]{64}$/.test(want) || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want))) return no('the pane key does not match');
-    if (!once) return { ok: true, pane: { session: sid, key_fp: sha256(want).slice(0, 16) } }; // a registered key works press after press
+    const same = (h) => /^[0-9a-f]{64}$/.test(h ?? '') && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(h));
+    // The key the owner approved for this session (approvals add-pane) first: a single-use file left over from 0.2.3
+    // must not stand in its way (0.2.5, EGM S18). It works press after press.
+    const kept = read(registeredFile(cfg, sid, opts));
+    if (same(kept)) return { ok: true, pane: { session: sid, key_fp: sha256(kept).slice(0, 16) } };
+    const want = read(keyFile);
+    if (want === null && kept === null) return no('no pane key is on record for this session');
+    if (!same(want)) return no('the pane key does not match');
     let used = '';
     try { used = fs.readFileSync(usedFile(cfg, opts), 'utf8'); } catch { /* none used yet */ }
     if (used.split(/\r?\n/).map((l) => l.trim().toLowerCase()).includes(want)) return no('this pane key was already used once');
@@ -73,7 +75,7 @@ export function send(cards, cfg, opts = {}) {
 export const PANE_KINDS = ['note', 'build', 'guard_override'];
 const list1 = (v) => [].concat(v ?? []).map(String).map((x) => x.trim()).filter(Boolean);
 const OWNER_TITLE = { pane_approver: (it) => `Pane approvals for ${it.name}`, build: (it) => `Build of spoke ${it.spoke}: ${it.notes.length} note(s) on one approval`, vouch: (it) => `Vouched import: ${it.notes.length} note(s)`, config_change: (it) => `Owner setting change: ${it.key}` };
-const OWNER_WHY = { pane_approver: () => 'asked with fewzhun approvals add-pane', build: (it) => it.plan, vouch: (it) => `vouched for by ${it.by}`, config_change: () => 'proposed with fewzhun config propose' };
+const OWNER_WHY = { pane_approver: () => 'the pane asked to be allowed to approve', build: (it) => it.plan, vouch: (it) => `vouched for by ${it.by}`, config_change: () => 'a setting change waiting for the owner' };
 export function list(cfg, opts = {}) {
   const p = approvalPaths(cfg, opts);
   const drafts = pending(cfg, opts).map((d) => {
@@ -116,7 +118,7 @@ export function addPane(cfg, { session, keySha, name } = {}, opts = {}) {
   if (!who.ok && !noApprover(cfg)) return { ok: false, reason: `Nobody at this computer can answer the question that adds the pane: ${who.reason}` };
   return withLock(listLock(cfg, opts), () => {
     const item = ownerItems(cfg, opts).find((it) => it.kind === 'pane_approver' && it.user === user && it.session === session && it.key_sha === keySha)
-      || openOwnerItem(cfg, { kind: 'pane_approver', user, name: String(name ?? '').replace(/[\u0000-\u001f"]+/g, ' ').trim().slice(0, 60) || user, session, key_sha: keySha, ...(noApprover(cfg) ? { first: true } : {}) }, opts);
+      || openOwnerItem(cfg, { kind: 'pane_approver', user, name: String(name ?? '').replace(/[\u0000-\u001f"]+/g, ' ').trim().slice(0, 60) || (cfg.approvals?.approvers || []).find((a) => String(a.id) === user)?.name || user, session, key_sha: keySha, ...(noApprover(cfg) ? { first: true } : {}) }, opts);
     const req = openRequests(cfg, opts).find((r) => r.channel === 'chat' && r.id === item.id && r.sha === item.sha);
     const a = req ? { nonce: req.nonce, show: item.text, ask: { questions: [{ question: req.question, header: 'Pane', multiSelect: false, options: req.options }] } } : askInChat([item], cfg, opts)[0];
     return { ok: true, registered: false, ...base, change: item.id, sha: item.sha, nonce: a.nonce, show: a.show, ask: a.ask };
