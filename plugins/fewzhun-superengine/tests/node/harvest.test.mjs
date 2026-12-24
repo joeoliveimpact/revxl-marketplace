@@ -161,6 +161,7 @@ test('M2: Claude can\'t be reached: nothing is merged, the lessons wait, the ask
     const off = down();
     const r = await run(w, sc, off);
     assert.deepEqual([r.ok, r.created, r.held, r.left, r.model_errors], [true, 0, 1, 16, off.n], JSON.stringify(r));
+    assert.match(r.reason, /^Claude could not be reached for \d+ of \d+ same-lesson check\(s\), so 16 line\(s\) wait for the next run$/);
     assert.ok(off.n >= 3 && off.n <= 6, `it stopped asking after ${off.n} failures`);
     assert.equal(ledger(w).scan, undefined, 'the look back is not used up');
     const again = await run(w, sc, sonnet((a, b) => word(a) === word(b)));
@@ -350,7 +351,7 @@ test('S13: a run that reads no usable summary does not use up the one-time look 
     const rx = [/zinc/i]; const sc = near(rx);
     const empty = await run(w, sc, says(...rx));
     assert.deepEqual([empty.ok, empty.created, empty.skipped, ledger(w).scan], [true, 0, 0, undefined]);
-    assert.match(empty.reason, /no session summary could be read yet; the one-time look back over past sessions waits/);
+    assert.match(empty.reason, /no session summary with a lesson in it could be read yet; the one-time look back over past sessions waits/);
     w.put('sessions/session-summary-12-01-26.md', '# An old style summary\n- Zinc primer goes on first.\n');
     w.put('sessions/archive/session-summary-11-30-26-2.md', '# Another\n');
     w.put('sessions/2026-11-29-notes.md', '# Named by hand\n');
@@ -491,5 +492,74 @@ test('N1: lines that wait to be confirmed never turn check into a warning: the h
     assert.equal(after.json.lines.filter((l) => /^harvest:/.test(l)).length, 1);
     assert.match(after.json.lines.find((l) => /^harvest:/.test(l)), /^harvest: ok at \S+$/);
     assert.ok(!after.json.lines.some((l) => /unconfirmed|WARN.*harvest/i.test(l)), after.json.lines.join('\n'));
+  } finally { w.done(); }
+});
+
+// ---------- nothing is lost quietly ----------
+test('nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up', async () => {
+  const w = shop({ max_items: 5 });
+  try {
+    const rx = [/zinc/i, /oven/i, /shutter/i, /flaky/i]; const said = new Map(); // "<date>-<id>" -> its lines, counted from the test's own side
+    const put = (date, xs) => { const id = w.session(date, { Findings: xs }); said.set(`${date}-${id}`, xs); };
+    for (let i = 1; i <= 5; i++) put(`2026-12-0${i}`, [`Zinc primer goes on metal gates before paint (day ${i}).`, `A one-off remark, number ${i}.`]); // drafted once, joined four times; held
+    for (let i = 1; i <= 2; i++) put(`2026-12-1${i}`, [`Clean the oven fan (${CMD}), week ${i}.`]);                                 // blocked
+    for (let i = 1; i <= 2; i++) put(`2026-02-1${i}`, [`Oil the shutter rails, round ${i}.`]);                                       // drafted once, joined once
+    put('2026-12-15', ['Newest marked line. [lasting]', 'Next marked line. [lasting]', 'Third marked line. [lasting]']);             // drafted
+    put('2026-01-15', ['Old marked line. [lasting]', 'Older marked line. [lasting]']);                                               // over the cap: left
+    for (let i = 1; i <= 2; i++) put(`2026-11-0${i}`, [`A flaky line about the till, take ${i}.`]);                                  // its check fails: left
+    const claude = async (p, o) => { if (/flaky/i.test(p)) throw new Error('timed out'); return says(...rx)(p, o); };
+    const total = [...said.values()].flat().length;
+    const check = (r, extra = 0) => {
+      const { read, ...ways } = r.lines;
+      assert.equal(Object.values(ways).reduce((a, b) => a + b, 0), read, JSON.stringify(r.lines));
+      assert.deepEqual([ways.drafted, ways.left, Object.values(r.joined).reduce((a, b) => a + b, 0)], [r.created, r.left, ways.joined]);
+      assert.equal(r.blocked_items.filter((b) => b.reason).length, ways.blocked, 'every blocked line has a reason');
+      for (const id of Object.keys(r.joined)) assert.ok(notes(w).some((n) => n.fm.id === id), `joined to a note that is there: ${id}`);
+      return read + extra;
+    };
+    const r = await run(w, near(rx), claude);
+    assert.equal(check(r), total, 'every line on disk is accounted for');
+    // The flaky pair keeps the look back open, so nothing is too old yet: what did not fit is left for the next run.
+    assert.deepEqual([r.lines, r.over], [{ read: 21, drafted: 5, joined: 5, held: 5, blocked: 2, left: 4, old: 0 }, { next: 2, old: 0 }], JSON.stringify(r));
+    // Each line's own way, from the files: a line is in a note, or in the ledger waiting or blocked, or a later run brings it.
+    const kept = new Set(notes(w).flatMap((n) => n.fm.related));
+    for (const [name, xs] of said) if (xs.some((x) => /zinc|shutter/i.test(x))) assert.ok(kept.has(`[[${name}]]`), `${name} is linked from its draft`);
+    const led = ledger(w);
+    assert.equal(Object.values(led.items).filter((x) => x.state === 'blocked' && x.reason).length, 2);
+    assert.equal(Object.values(led.lessons).filter((l) => l.state === 'waiting' && l.tops.length === 1).length >= 5, true);
+    // Claude answers again: the pair joins, the rest of the cap is used, and nothing is left over in silence.
+    const second = await run(w, near(rx), says(...rx));
+    check(second);
+    assert.deepEqual(second.lines, { read: 4, drafted: 3, joined: 1, held: 0, blocked: 0, left: 0, old: 0 }, JSON.stringify(second));
+    assert.ok(ledger(w).scan?.at);
+    assert.equal(new Set(notes(w).map((n) => n.fm.harvest_key)).size, 8, 'eight lessons, eight notes');
+    const last = await run(w, near(rx), says(...rx));
+    assert.deepEqual([last.created, last.lines.read], [0, 0], JSON.stringify(last));
+  } finally { w.done(); }
+});
+
+test('nothing is lost quietly: a strong old lesson that did not fit is counted as old, and stays in the ledger for the session that says it again', async () => {
+  const w = shop({ max_items: 1 });
+  try {
+    w.session('2026-01-15', { Decisions: ['Old marked line. [lasting]', 'Older marked line. [lasting]'] });
+    const r = await run(w, scorerOf(() => 0.2), down());
+    assert.deepEqual(r.lines, { read: 2, drafted: 1, joined: 0, held: 0, blocked: 0, left: 0, old: 1 });
+    assert.deepEqual([r.left, r.over, r.scan.dropped], [0, { next: 0, old: 1 }, 1]);
+  } finally { w.done(); }
+});
+
+test('S12: a [rule] line is still proposed as a rule when a note that is no rule says the same; a rule already proposed takes its copies in', async () => {
+  const w = shop();
+  try {
+    const rx = [/site visit/i]; const sc = near(rx);
+    w.session('2026-12-01', { Findings: ['Quoting a price before the site visit went wrong.'] });
+    w.session('2026-12-02', { Findings: ['We quoted before the site visit and lost money.'] });
+    assert.equal((await run(w, sc, says(...rx))).created, 1);
+    w.session('2026-12-03', { Findings: ['[rule] Never quote a price before the site visit.'] });
+    const r = await run(w, sc, says(...rx));
+    assert.deepEqual([r.created, notes(w).map((n) => n.fm.type).sort()], [1, ['lesson', 'rule']], JSON.stringify(r));
+    w.session('2026-12-04', { Findings: ['[rule] No quotes before a site visit.'] });
+    const again = await run(w, sc, says(...rx));
+    assert.deepEqual([again.created, again.lines.joined], [0, 1], JSON.stringify(again));
   } finally { w.done(); }
 });
