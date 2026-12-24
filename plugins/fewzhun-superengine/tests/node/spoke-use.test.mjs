@@ -187,3 +187,34 @@ test('a spoke never asked: the estimate and the import\'s dry run say to ask the
     assert.equal(ownerItems(s.cfg, s.opts).length, 1);
   } finally { s.done(); }
 });
+
+test('cli: spoke create and spoke set take --use and spoke list shows it; draft and import take --people (or none); the estimate prints the question for a spoke never asked', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { PLUGIN } = await import('./helpers.mjs');
+  const s = install();
+  try {
+    s.put('.claude/revxl/fewzhun.json', JSON.stringify({ install_id: 'cliuse0001', spokes: { tips: { folders: ['70-Tips'], policy: 'curated' } }, approvals: { approvers: [OWNER] } }));
+    const cli = (args, input = '') => { const r = spawnSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), ...args], { cwd: s.ws, env: s.env, input, encoding: 'utf8', timeout: 60000, windowsHide: true }); return { code: r.status, out: r.stdout + r.stderr }; };
+    assert.equal(cli(['spoke', 'create', 'calls', '--folders', 'calls', '--policy', 'curated', '--use', 'reference']).code, 0);
+    const uses = () => Object.fromEntries(JSON.parse(cli(['spoke', 'list', '--json']).out).map((x) => [x.spoke, x.use]));
+    assert.deepEqual(uses(), { tips: null, calls: 'reference' });
+    assert.match(cli(['spoke', 'list']).out, /^calls: curated, folders calls, use: reference$/m);
+    const bad = cli(['spoke', 'set', 'tips', '--use', 'external']);
+    assert.deepEqual([bad.code, /use must be "internal" or "reference"/.test(bad.out)], [2, true]);
+    s.put('.fewzhun-superengine/material/a.txt', 'Dana Reyes called.');
+    const est = () => cli(['draft', '--material', '.fewzhun-superengine/material/a.txt', '--spoke', 'tips']).out;
+    assert.match(est(), QUESTION);
+    assert.equal(cli(['spoke', 'set', 'tips', '--use', 'internal']).code, 0);
+    assert.deepEqual(uses(), { tips: 'internal', calls: 'reference' });
+    assert.doesNotMatch(est(), QUESTION);
+    const draft = (title, body, ...more) => cli(['draft', '--spoke', 'calls', '--type', 'fact', '--title', title, ...more], body);
+    assert.match(draft('Refund days', 'Dana gets a refund within 10 days.', '--people', 'Dana Reyes,Omar Haddad').out, /advice: people's names still in this note.*: Dana \(reword/);
+    assert.doesNotMatch(draft('Opening hours', 'Open 9 to 5.', '--people', 'none').out, /advice/);
+    assert.match(draft('Late fee', 'A late fee of 5% applies.').out, /advice: .*nobody listed the people/);
+    assert.match(cli(['draft', '--build', '--spoke', 'calls']).out, /plan: initial build of spoke calls: .*these people's names are still in its notes: Dana \(refund-days\)\. .* 1 of these notes was not checked for people's names\./);
+    s.put('calls/old.md', '# Wheel size\n\nOmar Haddad picks 17 inch wheels.\n');
+    const imp = (...more) => cli(['import', 'calls', '--spoke', 'calls', '--policy', 'curated', ...more]).out;
+    assert.match(imp(), /^advice: spoke calls is a reference guide, and an import takes notes in word for word/m);
+    assert.match(imp('--people', 'Omar Haddad', '--apply'), /people's names are still in its notes: Omar Haddad \(wheel-size\)/);
+  } finally { s.done(); }
+});
