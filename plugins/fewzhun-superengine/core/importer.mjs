@@ -50,13 +50,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { POLICIES, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, noteDate, parseDate, parseNote, removeField, renderFrontmatter, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
-import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, folderFor, keepsContacts, refRx, typesOf } from './schema.mjs';
+import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, contactsIn, folderFor, noteRules, refRx, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
 import { canonicalTags } from './terms.mjs';
 import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems } from './approvals.mjs';
 import { ARCHIVE_DIR, todayIn, undoPromote } from './promote.mjs';
-import { APPLIES_TO, SAMPLE, askUse, buildSplit, planWithNames, rememberPeople } from './draft.mjs';
+import { APPLIES_TO, SAMPLE, askUse, buildSplit, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { outListFile, readOutList, workDir } from './engine.mjs';
 import { claudeRun, priceOf } from './claude.mjs';
@@ -285,8 +285,17 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   const taken = new Set(where.keys());
   const report = []; const changes = []; const vouchedRows = []; const shadowWork = []; const queued = [];
   const sotFor = (t) => cfg.harvest?.schema?.sot_policy?.[t] || (STRICT.includes(t) ? 'strict' : 'blended');
-  // The status a note gets, and why. fm = its frontmatter now; ids = the ids it may be vouched under.
-  const statusFor = (fm, text, id, ids) => {
+  // Why a note may not go straight into a reference guide (0.2.5 review): a contact in it, or a person --people names. Such
+  // a note waits as a draft; the notes that pass the approval cards are looked at there.
+  const reference = sp.use === 'reference'; let unasked = 0;
+  const personIn = (text) => {
+    if (!reference) return null;
+    if (!Array.isArray(people)) unasked++;
+    const contact = contactsIn(text)[0]; const found = contact ? [] : namesInNote(text, people || []);
+    return contact ? `note check: ${contact}` : found.length ? `people's names in it: ${found.join(', ')}` : null;
+  };
+  // The status a note gets, and why. fm = its frontmatter now; ids = the ids it may be vouched under; all = what personIn reads.
+  const statusFor = (fm, text, id, ids, all = text) => {
     const st = low(fm.status);
     if (st === 'superseded' || st === 'conflict' || !['', 'null', '~'].includes(low(fm.superseded_by))) return { status: st === 'conflict' ? 'conflict' : 'superseded', approval: 'not shown' };
     if (fm.enforce === false || low(fm.enforce) === 'false') return { status: 'draft', approval: 'queue (enforce: false)' };
@@ -294,13 +303,17 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       if (st === 'draft') return { status: 'draft', approval: 'queue' };
       // A scan flag is asked one by one, as in a curated spoke: a draft is hidden in a log spoke too.
       const hit = threats(text, gates)[0];
-      return hit ? { status: 'draft', approval: 'queue (scan flag)', asked: `scan: ${hit}` } : { status: 'active', approval: 'not needed (log spoke)' };
+      if (hit) return { status: 'draft', approval: 'queue (scan flag)', asked: `scan: ${hit}` };
+      const who = personIn(all);
+      return who ? { status: 'draft', approval: 'queue (personal information, in a reference guide)', asked: who } : { status: 'active', approval: 'not needed (log spoke)' };
     }
     if (st === 'active' && latestDecision(id, noteSha(text), cfg, opts)?.decision === 'approve') return { status: 'active', approval: 'already approved' };
     if (ids.some((x) => vouch.ids.has(x))) {
       // A vouch covers the approval, not the scan: a flagged note is asked one by one like any other.
       const hit = threats(text, gates)[0];
-      return hit ? { status: 'draft', approval: 'queue (vouched, but scan-flagged)', asked: `scan: ${hit}` } : { status: 'active', approval: 'vouched' };
+      if (hit) return { status: 'draft', approval: 'queue (vouched, but scan-flagged)', asked: `scan: ${hit}` };
+      const who = personIn(all);
+      return who ? { status: 'draft', approval: 'queue (vouched, but personal information, in a reference guide)', asked: who } : { status: 'active', approval: 'vouched' };
     }
     return { status: 'draft', approval: 'queue' };
   };
@@ -451,7 +464,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       // A vouched note is marked, so search leaves it out until a person approves the vouch.
       if (s.approval === 'vouched' && String(fm.vouched_by ?? '') !== vouchedBy.trim()) out = setField(out, 'vouched_by', vouchedBy.trim());
       if (s.status === 'draft') out = fillForPromote(out, parseNote(out).fm, id, type);
-      const blocks = s.status === 'draft' ? checkNote(out, id, { refs: refRx(null), status: 'draft', schema, contacts: keepsContacts(sp) }) : [];
+      const blocks = s.status === 'draft' ? checkNote(out, id, { refs: refRx(null), status: 'draft', schema, ...noteRules(sp) }) : [];
       const entry = { path: rel, action: out === text ? 'unchanged' : 'adopt', group: 'in', why_in: place.reason, id, id_kept: kept, type, type_from: from, status_before: fm.status ?? null, status: s.status,
         approval: s.approval, mapped, tag_candidates: tt.candidates, scan: threats(out, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) };
       report.push(entry);
@@ -480,7 +493,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const id = idFromTitle(isValidId(base) ? base : title, taken);
       taken.add(id);
       const keep = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null));
-      const s = statusFor({}, '', id, [id, k]);
+      const s = statusFor({}, '', id, [id, k], `---\n${Object.entries(keep).map(([f, v]) => `${f}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')}\n---\n`);
       const fmFields = { id, type: 'rule', title, status: s.status, [key]: k, ...keep, ...(s.approval === 'vouched' ? { vouched_by: vouchedBy.trim() } : {}) };
       if (s.status === 'draft') Object.assign(fmFields, { aliases: [], sot_policy: 'strict', applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: day, last_verified: day, confidence: 'medium', tags: [], ...keep });
       const bodyText = ['text', 'rule', 'description', 'statement', 'summary', 'verbatim_quote'].map((f) => fields[f]).find((v) => typeof v === 'string' && v.trim()) || title;
@@ -489,7 +502,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');
       const rel = inFolders(byType, sp.folders) ? byType : [first, `${id}.md`].filter(Boolean).join('/');
       if (fs.existsSync(path.join(vault, rel))) { report.push({ path: label, action: 'skip', id, reason: `${rel} already exists; never overwritten` }); continue; }
-      const blocks = s.status === 'draft' ? checkNote(text, id, { refs: refRx(null), status: 'draft', schema, contacts: keepsContacts(sp) }) : [];
+      const blocks = s.status === 'draft' ? checkNote(text, id, { refs: refRx(null), status: 'draft', schema, ...noteRules(sp) }) : [];
       report.push({ path: label, action: 'create', group: 'in', why_in: 'an entry of a rule registry', file: rel, id, id_kept: false, type: 'rule', type_from: 'registry', status_before: null, status: s.status, approval: s.approval,
         mapped: { [key]: k }, tag_candidates: [], lossy: lossyOf(fields), scan: threats(text, gates), would_block_at_promote: blocks });
       changes.push({ rel, before: null, after: text });
@@ -527,6 +540,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   if (split) { counts.build = split.build.length; for (const a of split.asked) { const e = queued.find((q) => q.id === a.id)?.entry; if (e) e.asked = a.why; } }
   const advice = !counts.in || content ? [] : !sp.use ? [askUse(spoke)]
     : sp.use === 'reference' && !Array.isArray(people) ? [`spoke ${spoke} is a reference guide, and an import takes notes in word for word, names included. Leave the files about people out (--out) and make notes from them with draft --material, or list the people these notes name with --people "<name>,<name>" so the approval card shows where a name is left`] : [];
+  if (apply && unasked) return refused(`spoke ${spoke} is a reference guide, and ${unasked} of these notes would go in with no card that shows the names in them. List the people they name with --people "<name>,<name>" (or --people none when they name nobody); nothing was changed`);
   if (!apply) return { ok: true, mode: 'dry run', report, counts, ...(sortEst ? { sort_estimate: sortEst } : {}), suggested_outputs: suggested, advice };
 
   // ---------- apply: snapshot first, then the files ----------
@@ -579,7 +593,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     for (const a of s2.asked) { const e = queued.find((q) => q.id === a.id)?.entry; if (e) e.asked = a.why; }
     const plan = `import of ${folders.length + registries.length} path(s) into spoke ${spoke} (curated): ${s2.build.length} note(s) on this one approval; ${s2.asked.length} asked one by one (rules, conflicts, scan or Jev flags, note check problems)`
       + `; In ${counts.in}, Out (by rule) ${counts.out}, Needs your call ${counts.needs} (each file and its reason in the last sample)`;
-    if (sp.use === 'reference' && Array.isArray(people)) rememberPeople(cfg, spoke, Object.fromEntries(s2.build.map((n) => [n.id, people.map(String)])), opts);
+    if (sp.use === 'reference' && Array.isArray(people)) rememberPeople(cfg, spoke, Object.fromEntries(queued.map((n) => [n.id, people.map(String)])), opts);
     // openBuild's item, plus the groups as the last sample entry (ownerItemText renders it like a note's).
     if (s2.build.length) {
       buildItem = openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, s2.build, opts), notes: s2.build.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke })),

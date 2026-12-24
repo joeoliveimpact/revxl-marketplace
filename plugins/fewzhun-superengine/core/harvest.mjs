@@ -302,6 +302,8 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
   if (!spoke) return finish({ reason: 'no harvest spoke is set (harvest.spoke, an owner setting), so nothing was harvested' });
   if (!cfg.spokes[spoke]) return finish({ ok: false, reason: `harvest.spoke names "${spoke}", which is not a spoke here` });
   if (cfg.spokes[spoke].policy !== 'curated') return finish({ ok: false, reason: `harvest.spoke ${spoke} is a ${cfg.spokes[spoke].policy} spoke; the harvest needs a curated one, so nothing was created` });
+  // Session lines are drafted word for word, names included, and nobody lists the people in them (0.2.5 review).
+  if (cfg.spokes[spoke].use === 'reference') return finish({ ok: false, reason: `harvest.spoke ${spoke} is a reference guide, and session notes hold people's names word for word, so nothing was created; the harvest needs a spoke for internal use` });
   const why = fence(cfg.workspace);
   if (why) return finish({ reason: `${why}; nothing was harvested` });
   const unlock = lock(ledgerFile(cfg, opts));

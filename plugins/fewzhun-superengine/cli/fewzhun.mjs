@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
-import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
+import { buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
 import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
@@ -308,8 +308,13 @@ function cmdSpoke({ pos, flags }) {
     } catch (e) { throw refuse(e.message); }
   }
   try {
+    const was = tryConfig()?.spokes?.[name]?.use;
     const r = setSpoke(found, name, spokeFields(flags), { create: sub === 'create' });
-    return { code: EXIT.ok, data: r, text: `spoke ${name} ${sub === 'create' ? 'created' : 'changed'} in ${r.file}: ${r.spoke.policy}, folders ${r.spoke.folders.map((x) => x || '(whole workspace)').join(', ')}` };
+    // The answer is for new notes: the ones already there were never checked, and the owner should hear it (0.2.5 review).
+    const held = r.spoke.use === 'reference' && was !== 'reference' ? heldBefore(loadConfig({ env }), name, opts) : { notes: 0 };
+    const more = held.notes ? `\n${held.notes} note(s) already in it were not checked for people's names or contact details${held.contacts.length ? `; ${held.contacts.length} of them hold a phone number or an email: ${held.contacts.slice(0, 20).join(', ')}${held.contacts.length > 20 ? ', ...' : ''}` : ''}. Tell the owner, and offer to go through them.` : '';
+    if (held.notes) r.held_before = held;
+    return { code: EXIT.ok, data: r, text: `spoke ${name} ${sub === 'create' ? 'created' : 'changed'} in ${r.file}: ${r.spoke.policy}, folders ${r.spoke.folders.map((x) => x || '(whole workspace)').join(', ')}${more}` };
   } catch (e) { throw refuse(e.message); }
 }
 
@@ -543,7 +548,9 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
       return { code: EXIT.ok, data: sent, text: sent.map((s) => `${asIs(s.show)}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${asIs(JSON.stringify(s.ask))}`).join('\n\n---\n\n') };
     }
     if (signer) {
-      const lines = [`sent ${sent.length} card(s) to the signer (it posts them to Telegram with its own bot)`, ...sent.skipped.map((s) => `not sent: ${s.id}: ${s.reason}`), ...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
+      // The signer shows only the note's own text, so what the other channels print on the card is said here.
+      const names = drafts.filter((d) => sent.some((x) => x.id === d.id)).map((d) => [d.id, namesLine(cfg, d, opts)]).filter(([, n]) => n);
+      const lines = [`sent ${sent.length} card(s) to the signer (it posts them to Telegram with its own bot)`, ...names.map(([id, n]) => `tell the owner about ${id}, the card can't show it: ${n}`), ...sent.skipped.map((s) => `not sent: ${s.id}: ${s.reason}`), ...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
       return { code: sent.problems.length ? EXIT.blocked : EXIT.ok, data: { sent: [...sent], skipped: sent.skipped, problems: sent.problems }, text: lines.join('\n') };
     }
     return { code: EXIT.ok, data: sent, text: flags.channel === 'github' ? `${sent.text}\n${sent.files.join('\n')}` : `sent ${sent.length} card(s) through ${flags.channel}` };

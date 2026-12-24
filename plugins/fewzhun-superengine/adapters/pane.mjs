@@ -11,6 +11,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { approvalPaths, checkApprover, closeOwnerItem, closeRequest, firstFor, latestDecision, mayAnswerFirst, openOwnerItem, openRequest, openRequests, ownerItems, pending, readRequest, record,
   recordBuild, signingRequired, whoAnswers, withLock } from '../core/approvals.mjs';
+import { namesLine } from '../core/draft.mjs';
 import { parseNote, stripPrivate } from '../core/notes.mjs';
 import { answerChange, send as askInChat } from './chat.mjs';
 
@@ -81,7 +82,7 @@ export function list(cfg, opts = {}) {
   const drafts = pending(cfg, opts).map((d) => {
     const { fm, body } = parseNote(d.text);
     const sup = String(fm.supersedes ?? '').trim();
-    return { kind: 'note', id: d.id, sha: d.sha, spoke: d.spoke, title: stripPrivate(d.title), what: stripPrivate(body).trim(), why: list1(fm.sources).join(', ') || null,
+    return { kind: 'note', id: d.id, sha: d.sha, spoke: d.spoke, title: stripPrivate(d.title), what: stripPrivate(body).trim(), why: [list1(fm.sources).join(', '), namesLine(cfg, d, opts)].filter(Boolean).join('. ') || null,
       replaces: /^(|null|~)$/i.test(sup) ? null : sup, path: d.path };
   });
   const owner = ownerItems(cfg, opts).map((it) => ({ kind: it.kind, id: it.id, sha: it.sha, spoke: it.spoke ?? null, title: (OWNER_TITLE[it.kind] || (() => `Owner item ${it.id}`))(it),

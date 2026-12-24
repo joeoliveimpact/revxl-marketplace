@@ -1,6 +1,6 @@
 // schema.mjs: note types (a per-install list), the default folder per type, and the note check
 // ported from the server's py/notecheck.py `check`. Node 20+, standard library only.
-import { BODY_RULES, CONTACT_RULES, DIGITS_RULE, PHONE_RUN, mask } from './scan.mjs';
+import { BODY_RULES, CONTACT_RULES, DIGITS_RULE, PHONE_LOCAL, PHONE_RUN, mask, withoutContacts } from './scan.mjs';
 import { STATUSES } from './notes.mjs';
 
 // The union of the server's and the desktop plugin's lists. An install overrides it with config `types`.
@@ -23,6 +23,8 @@ export const CONTENT_TYPES = ['distill', 'source'];
 // names, phone numbers and emails; reference holds no personal information. Absent: never asked, customers' names stay out.
 export const USES = ['internal', 'reference'];
 export const keepsContacts = (sp) => sp?.use === 'internal';
+// What checkNote and mask do with contact details in this spoke's notes.
+export const noteRules = (sp) => ({ contacts: keepsContacts(sp), personal: sp?.use === 'reference' });
 export const CONTENT_SECTIONS = ['Hook', 'Subject', 'Claims', 'Tactics', 'Steps', 'Numbers & benchmarks', 'Examples', 'Relations'];
 // Inline [term-id] labels go only on lines under these sections in a content spoke (spoke setting
 // label.sections changes the list for any spoke). Headings and these blocks are never labelled.
@@ -75,10 +77,25 @@ export function listItems(v) {
 }
 const pyRepr = (v) => (v === undefined ? 'None' : `'${v}'`);
 
+// Emails and phone numbers anywhere in a note, every frontmatter field included (its id, sources and whatever an import
+// kept), as "<where>: <rule>: ...<what>...". Fields Fewzhun fills with codes are not read for a bare run of digits.
+const CODES = ['id', 'sources', 'harvest_key', 'related', 'supersedes', 'superseded_by'];
+const RUN = new RegExp(PHONE_RUN.source); // without the g flag, which would remember its place
+export function contactsIn(note) {
+  const t = String(note).replace(/\r\n/g, '\n');
+  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(t);
+  const out = []; let key = 'frontmatter';
+  const look = (where, line, run) => { for (const [rname, rx] of [...BODY_RULES.filter(([r]) => CONTACT_RULES.includes(r)), ['phone', PHONE_LOCAL], ...(run ? [['phone', RUN]] : [])]) { const mm = rx.exec(line); if (mm) { out.push(`${where}: ${rname}: ...${mask(mm[0], { personal: true }).slice(0, 30)}...`); return; } } };
+  for (const line of (m ? m[1] : '').split('\n')) { key = /^([^\s:][^:]*):/.exec(line)?.[1] ?? key; look(key, line, !CODES.includes(key)); }
+  (m ? m[2] : t).split('\n').forEach((line, i) => look(`body:${i + 1}`, line, false));
+  return out;
+}
+
 // Every reason the note fails; [] = OK. name = the id the file is saved under. refs = refRx(...).
 // schema = { types, applies_to } (the server's harvest.schema). contacts: true lets emails and phone numbers through,
-// and nothing else (a note of an internal-use spoke: keepsContacts).
-export function checkNote(note, name, { refs = refRx(), status = 'draft', schema = null, contacts = false } = {}) {
+// and nothing else (a note of an internal-use spoke). personal: true looks for them in every field too (a reference guide:
+// contactsIn). Both come from noteRules(spoke).
+export function checkNote(note, name, { refs = refRx(), status = 'draft', schema = null, contacts = false, personal = false } = {}) {
   const [fm, body] = splitNote(note);
   if (fm === null) return ['frontmatter: missing or malformed'];
   const fails = REQUIRED.filter((k) => !(k in fm)).map((k) => `missing field: ${k}`);
@@ -113,12 +130,12 @@ export function checkNote(note, name, { refs = refRx(), status = 'draft', schema
   for (const [where, text0, numbers] of scan) {
     const text = text0.replace(new RegExp(refs.source, 'g'), ''); // exact source refs are allowed anywhere
     for (const [rname, rx] of BODY_RULES) {
-      if ((numbers && rname === DIGITS_RULE) || (contacts && CONTACT_RULES.includes(rname))) continue;
-      const mm = rx.exec(contacts && rname === DIGITS_RULE ? text.replace(PHONE_RUN, '') : text);
+      if ((numbers && rname === DIGITS_RULE) || ((contacts || personal) && CONTACT_RULES.includes(rname))) continue;
+      const mm = rx.exec(contacts && rname === DIGITS_RULE ? withoutContacts(text) : text);
       if (mm) fails.push(`${where}: ${rname}: ...${mask(mm[0]).slice(0, 30)}...`);
     }
   }
-  return fails;
+  return personal ? [...fails, ...contactsIn(note)] : fails;
 }
 
 // The fields every note Fewzhun writes must carry, status explicitly. fm = parseNote(...).fm. [] = OK.

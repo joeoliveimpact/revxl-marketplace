@@ -13,12 +13,17 @@ const CRED2_RX = /\b(password|passwd|passcode|token|secret|api[_ -]?key|cookie)(
 const LONG_ID_RX = /\b(?=[A-Za-z0-9_]*\d)(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{24,}\b/;
 const EMAIL_RX = /[\w.+-]+@[\w-]+\.[\w.]+/;
 const PHONE_RX = /(?<!\d)(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)/;
+// A number from another country: a + and 8 to 15 digits, in groups or not (0.2.5 review; the server's py/collect.py has
+// its own). And one written the local way, without the +: only a reference guide's notes are checked for these, because
+// a price or a product code can look like one (PHONE_LOCAL: 07700 900123, 030 1234 5678, 06 12 34 56 78, 612 34 56 78).
+const PHONE_ABROAD = /(?<![\w+])\+\d(?:[ .()/-]{0,2}\d){7,14}(?!\d)/;
+export const PHONE_LOCAL = /(?<![\d+.,-])(?:0\d([ .-])\d{2}(?:\1\d{2}){3}|(?=0(?:[ .-]?\d){8,10}(?!\d))0\d{1,4}[ -]\d{3,8}(?:[ -]\d{3,4}){0,2}|[6-9]\d{2}([ .-])\d{2}\2\d{2}\2\d{2})(?!\d)/;
 // A phone number written as one run of digits: with a + and a country code, or ten US digits. The digit rule blocks it
 // like any long number, except where contacts may stay (checkNote contacts).
 export const PHONE_RUN = /(?<![\d+])(?:\+\d{8,13}|1?[2-9]\d{2}[2-9]\d{6})(?!\d)/g;
 // A card number, in groups or as one run (0.2.5 D9: "card numbers stay blocked everywhere"; the grouped form passed
-// until then). The first digit is 3 to 6, so a row of years is not one.
-const CARD_RX = /(?<!\d)[3-6]\d{3}([ -])\d{4}\1\d{4}\1\d{4}(?!\d)|(?<!\d)3[47]\d{2}[ -]\d{6}[ -]\d{5}(?!\d)|(?<!\d)[3-6]\d{12,18}(?!\d)/;
+// until then). The first digit is 3 to 6, so a row of years is not one. A run after a + is a phone number.
+const CARD_RX = /(?<!\d)[3-6]\d{3}([ -])\d{4}\1\d{4}\1\d{4}(?!\d)|(?<!\d)3[47]\d{2}[ -]\d{6}[ -]\d{5}(?!\d)|(?<![\d+])[3-6]\d{12,18}(?!\d)/;
 export const STREET = /\b\d+\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Ln|Lane|Pl|Place|Ct|Court|Blvd|Way|Ter|Terrace|Pkwy)\b/;
 
 const g = (rx) => new RegExp(rx.source, `${rx.flags}g`);
@@ -29,8 +34,10 @@ export const MASKS = [
   [LONG_ID_RX, '[LONG-ID]'],
   [CARD_RX, '[CARD]'],
   [EMAIL_RX, '[EMAIL]'],
+  [PHONE_ABROAD, '[PHONE]'],
   [PHONE_RX, '[PHONE]'],
 ];
+const CONTACT_MASKS = [EMAIL_RX, PHONE_ABROAD, PHONE_RX];
 // The digit rule: a 6+ digit run with no separator. The note check allows it in a Numbers & benchmarks
 // section (schema.mjs); "1,700,000" never matches.
 export const DIGITS_RULE = '6+ digit number';
@@ -42,19 +49,23 @@ export const BODY_RULES = [
   ['opaque token', LONG_ID_RX],
   ['card number', CARD_RX],
   ['email', EMAIL_RX],
+  ['phone', PHONE_ABROAD],
   ['phone', PHONE_RX],
   [DIGITS_RULE, /(?<!\d)\d{6,}(?!\d)/],
   ['street address', STREET],
 ];
 // The two rules an internal-use spoke lifts (its `use` setting, D9): people's emails and phone numbers. Never the others.
 export const CONTACT_RULES = ['email', 'phone'];
+// Emails and phone numbers taken out of a line, for the digit rule in a spoke that may hold them.
+export const withoutContacts = (text) => String(text).replace(g(EMAIL_RX), '').replace(PHONE_RUN, '');
 
 // Secrets, keys, long opaque ids, card numbers, emails, phone numbers -> [KEY] [MASKED] [LONG-ID] [CARD] [EMAIL] [PHONE].
-// contacts: true leaves emails and phone numbers as they are (the source of an internal-use spoke's notes).
-export function mask(text, { contacts = false } = {}) {
+// contacts: true leaves emails and phone numbers as they are (the source of an internal-use spoke's notes); personal: true
+// also takes out phone numbers written the local way (a reference guide's).
+export function mask(text, { contacts = false, personal = false } = {}) {
   let t = String(text);
-  for (const [rx, rep] of MASKS) if (!(contacts && (rx === EMAIL_RX || rx === PHONE_RX))) t = t.replace(g(rx), rep);
-  return t;
+  for (const [rx, rep] of MASKS) if (!(contacts && CONTACT_MASKS.includes(rx))) t = t.replace(g(rx), rep);
+  return personal ? t.replace(g(PHONE_LOCAL), '[PHONE]') : t;
 }
 
 // ---------- threat scan (scan.py) ----------

@@ -120,6 +120,11 @@ function checkCommon(raw, c, mode, errs) {
     const folders = Array.isArray(v?.folders) ? v.folders.filter((f) => typeof f === 'string') : [];
     c.spokes[s] = { ...v, folders, policy: v?.policy ?? defaultPolicy(folders, raw, { mode, outputs: v?.outputs }), readers: v?.readers ?? [], outputs: v?.outputs ?? [] };
   }
+  // An internal spoke and a reference guide never share a folder: the guide would show the internal notes (0.2.5 review).
+  const key = (f) => toPosix(f).replace(/^\.(\/|$)/, '').replace(/\/+$/, '').toLowerCase();
+  const within = (a, b) => !b || a === b || a.startsWith(`${b}/`);
+  const by = (use) => Object.entries(c.spokes).filter(([, v]) => v.use === use).flatMap(([s, v]) => v.folders.map((f) => [s, f]));
+  for (const [s, f] of by('internal')) for (const [r, h] of by('reference')) if (within(key(f), key(h)) || within(key(h), key(f))) errs.push(`spoke ${s} is for internal use and shares a folder ("${f}", "${h}") with spoke ${r}, a reference guide, which would show its notes; give each a folder of its own`);
   if (raw.readers !== undefined && !isObj(raw.readers)) errs.push('readers must be an object of reader name -> settings');
   if (mode === 'server' && (!isObj(raw.readers) || !Object.keys(raw.readers).length)) errs.push('readers needs at least one reader');
   for (const [r, v] of Object.entries(isObj(raw.readers) ? raw.readers : {})) {

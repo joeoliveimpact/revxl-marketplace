@@ -1,0 +1,223 @@
+// 0.2.5 review of 12.24.26, group A: people's details that reached a reference guide, or were lost from an internal spoke.
+// Every person and number here is made up.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { PLUGIN, approvalsInstall, cliWs } from './helpers.mjs';
+import { checkConfig } from '../../core/config.mjs';
+import { mask } from '../../core/scan.mjs';
+import { buildSplit, draftFromMaterials, namesInNote, openBuild, writeDraft } from '../../core/draft.mjs';
+import { importBrain } from '../../core/importer.mjs';
+import { harvestLocal } from '../../core/harvest.mjs';
+import { buildCard, cardText, ownerItems, pending } from '../../core/approvals.mjs';
+import * as pane from '../../adapters/pane.mjs';
+
+const TODAY = '2026-12-01';
+const OWNER = { channel: 'chat', id: 'owner', name: 'Owner' };
+const SPOKES = { inside: { folders: ['inside'], policy: 'curated', use: 'internal' }, guide: { folders: ['guide'], policy: 'curated', use: 'reference' },
+  book: { folders: ['book'], policy: 'log', use: 'reference' }, plain: { folders: ['plain'], policy: 'curated' } };
+const install = (spokes = SPOKES, extra = {}) => approvalsInstall({ approvers: [OWNER] }, { spokes, ...extra });
+const draft = (s, spoke, d) => writeDraft(s.cfg, { type: 'fact', spoke, ...d }, { today: TODAY, ...s.opts });
+const waiting = (s, spoke) => pending(s.cfg, { ...s.opts, staging: null }).filter((d) => d.spoke === spoke);
+const text = (fm, body) => `---\n${Object.entries(fm).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n${body}\n`;
+const reply = (o) => async () => ({ text: JSON.stringify(o), cost: 0 });
+
+// ---------- A1 ----------
+function server() {
+  const s = approvalsInstall();
+  s.cfg = checkConfig({ root: s.home, bind: '127.0.0.1', port: 1, readers: { workers: { spokes: ['guidance'] } }, spokes: { guidance: { folders: ['Guidance'], policy: 'curated', use: 'reference' }, log: { folders: ['Calls'], policy: 'curated', use: 'internal' } },
+    harvest: { schema: { folders: { fact: 'Guidance', summary: 'Calls' } } } }, { mode: 'server' });
+  s.staging = path.join(s.home, 'staging-test');
+  s.go = (d) => writeDraft(s.cfg, { title: 'Refund asked', body: 'Dana Reyes asked for a refund.', ...d }, { today: TODAY, ...s.opts, staging: s.staging });
+  return s;
+}
+test('A1: on a server a note for one spoke is refused when its type is filed in another spoke, and nothing is staged', async () => {
+  const s = server();
+  try {
+    const r = await s.go({ spoke: 'log', type: 'fact' });
+    assert.equal(r.ok, false);
+    assert.match(r.refused, /type fact .*spoke guidance, not in log/);
+    assert.equal(fs.existsSync(s.staging), false);
+    assert.equal((await s.go({ spoke: 'log', type: 'summary' })).written, true, 'a type of its own still goes in');
+    let asked = null;
+    await draftFromMaterials(s.cfg, [{ name: 'call', text: 'x' }], { spoke: 'log', yes: true, today: TODAY, ...s.opts, staging: s.staging, claude: async (p) => { asked = p; return { text: '{"notes":[]}' }; } });
+    assert.match(asked, /type is one of: summary\./, 'the model is offered only the types that stay in this spoke');
+  } finally { s.done(); }
+});
+
+// ---------- A2 ----------
+test('A2: a note that would go active in a reference guide without a card for it is held back when it names a listed person or holds a contact', async () => {
+  const s = install();
+  try {
+    s.put('book/a.md', text({ title: 'Call one' }, 'Dana Reyes wants the 6 inch cake.'));
+    s.put('book/b.md', text({ title: 'Call two' }, 'Call back on 914-555-0142.'));
+    s.put('book/c.md', text({ title: 'Call three', email: 'dana@example.com' }, 'Wants a cake.'));
+    s.put('book/d.md', text({ title: 'Oven' }, 'The oven runs hot.'));
+    const r = await importBrain(s.cfg, { paths: ['book'], spoke: 'book', policy: 'log', apply: true, people: ['Dana Reyes'], today: TODAY, ...s.opts });
+    const by = Object.fromEntries(r.report.map((x) => [x.path, x]));
+    assert.deepEqual(['a', 'b', 'c', 'd'].map((k) => by[`book/${k}.md`].status), ['draft', 'draft', 'draft', 'active']);
+    assert.match(by['book/a.md'].asked, /Dana Reyes/);
+    assert.match(by['book/b.md'].asked, /phone/);
+    assert.match(by['book/c.md'].asked, /email/);
+    s.put('guide/v.md', text({ title: 'Vouched', id: 'v-1' }, 'Dana Reyes likes it hot.'));
+    s.put('list.txt', 'v-1\n');
+    const v = await importBrain(s.cfg, { paths: ['guide'], spoke: 'guide', policy: 'curated', vouched: path.join(s.ws, 'list.txt'), vouchedBy: 'Joe', apply: true, build: true, people: ['Dana Reyes'], today: TODAY, ...s.opts });
+    assert.equal(v.report[0].status, 'draft', JSON.stringify(v));
+    assert.match(v.report[0].asked, /Dana Reyes/);
+    assert.equal(v.vouch, null);
+  } finally { s.done(); }
+});
+test('A2: with nobody saying who the notes name, such an import into a reference guide changes nothing and says what to add; an internal spoke is as before', async () => {
+  const s = install();
+  try {
+    s.put('book/a.md', text({ title: 'Call one' }, 'Dana Reyes wants the 6 inch cake.'));
+    const before = fs.readFileSync(path.join(s.ws, 'book/a.md'), 'utf8');
+    const go = (o = {}) => importBrain(s.cfg, { paths: ['book'], spoke: 'book', policy: 'log', today: TODAY, ...s.opts, ...o });
+    assert.equal((await go()).ok, true, 'the dry run still shows the plan');
+    const r = await go({ apply: true });
+    assert.equal(r.ok, false);
+    assert.match(r.refused, /reference guide.*--people/);
+    assert.equal(fs.readFileSync(path.join(s.ws, 'book/a.md'), 'utf8'), before);
+    assert.equal((await go({ apply: true, people: [] })).report[0].status, 'active', '--people none is an answer');
+  } finally { s.done(); }
+});
+
+// ---------- A3 ----------
+test('A3: the harvest does not run into a reference guide: session lines hold names, and it says so', async () => {
+  const s = install(SPOKES, { harvest: { spoke: 'guide' } });
+  try {
+    s.put('.claude/workspace.yml', 'layout: 2\n');
+    s.put('sessions/2026-11-20-aaaaaaaa.md', '---\nformat: 1\nsession_id: a\nstatus: closed\n---\n## Findings\n- Dana Reyes wants invoices on the 1st. [lasting]\n');
+    const r = await harvestLocal(s.cfg, { today: TODAY, ...s.opts, scorer: { add() {}, reindex() {}, search: () => [], text: () => '' }, claude: reply({ same: false }) });
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /guide is a reference guide/);
+    assert.equal(fs.existsSync(path.join(s.ws, 'guide')), false);
+  } finally { s.done(); }
+});
+
+// ---------- A4 ----------
+test('A4: an internal spoke and a reference guide never share a folder: the same one, one inside the other or the whole workspace is refused', () => {
+  const cfg = (a, b, use = 'internal') => checkConfig({ spokes: { calls: { folders: [a], use }, guide: { folders: [b], use: 'reference' } } }, { mode: 'local', workspace: '.' });
+  for (const [a, b] of [['Shared/Calls', 'Shared'], ['Shared', 'Shared/Guide'], ['Shared', 'shared/'], ['', 'Guide'], ['.\\Shared\\Calls', 'Shared']]) assert.throws(() => cfg(a, b), /spoke calls .*internal.*guide.*reference/, `${a} | ${b}`);
+  cfg('Shared-Calls', 'Shared'); cfg('Calls', 'Guide'); cfg('Shared/Calls', 'Shared', 'reference');
+});
+
+// ---------- A5 ----------
+test('A5: in a reference guide a contact in any field is blocked: a tag that is no term, a source, or a field an import kept', async () => {
+  const s = install();
+  try {
+    for (const d of [{ tags: ['alex@example.com'] }, { source: 'manual:alex@example.com@2026-12-24' }, { fields: { phone: '914-555-0142' } }, { fields: { phone: '9145550142' } }, { fields: { 'e-mail': 'dana@example.com' } }]) {
+      const r = await draft(s, 'guide', { title: 'Clean title', body: 'A clean body.', people: [], ...d });
+      assert.equal(r.written, false, JSON.stringify(d));
+      assert.match(r.problems.join(' '), /email|phone/, JSON.stringify(d));
+    }
+    assert.equal((await draft(s, 'inside', { title: 'In', body: 'x y', tags: ['alex@example.com'], source: 'manual:alex@example.com@2026-12-24' })).written, true, 'an internal spoke keeps them');
+    assert.equal((await draft(s, 'guide', { title: 'Plain', body: 'A clean body.', people: [], source: 'material:0a1b2c3d4e5f@2026-12-24', fields: { related: ['[[2026-12-01-12345678]]'] } })).written, true, 'codes and dates are no phone number');
+  } finally { s.done(); }
+});
+test('A5: a listed name in the id, the file name or another field is found, and the advice says a new title is needed', async () => {
+  const fm = (o) => text({ title: 'Refund', id: 'refund', type: 'fact', status: 'draft', ...o }, 'It was paid back.');
+  assert.deepEqual(namesInNote(fm({ id: 'dana-reyes-refund' }), ['Dana Reyes']), ['Dana Reyes']);
+  assert.deepEqual(namesInNote(fm({ client: 'Dana Reyes' }), ['Dana Reyes']), ['Dana Reyes']);
+  assert.deepEqual(namesInNote(fm({ id: 'refund-for-dana' }), ['Dana Reyes']), ['Dana']);
+  assert.deepEqual(namesInNote(fm({ id: 'how-orders-will-ship' }), ['Will Reyes']), [], 'an everyday word in an id is no name');
+  const s = install();
+  try {
+    const r = await draft(s, 'guide', { title: 'Dana Reyes refund', body: 'Paid back.', people: ['Dana Reyes'] });
+    assert.match(r.advice.join(' '), /Dana Reyes.*new title/);
+  } finally { s.done(); }
+});
+
+// ---------- A6 ----------
+test('A6: names listed in lower case or with a curly apostrophe are looked for, and everyday words still are not', () => {
+  const note = (body) => text({ title: 'Refund', id: 'refund' }, body);
+  assert.deepEqual(namesInNote(note('Dana gets a refund.'), ['dana']), ['Dana']);
+  assert.deepEqual(namesInNote(note('We told dana to wait.'), ['dana reyes']), ['Dana']);
+  assert.deepEqual(namesInNote(note("Ask O'Brien first."), ['O’Brien']), ["O'Brien"]);
+  assert.deepEqual(namesInNote(note('The delivery van will wait.'), ['Kim van Dorn', 'will']), []);
+});
+test('A6: phone numbers from other countries: with a country code they are blocked and masked in every spoke but an internal one; written the local way, in a reference guide', async () => {
+  const s = install();
+  try {
+    const go = async (spoke, n) => (await draft(s, spoke, { title: 'The plumber', body: `The plumber answers on ${n} until six.`, people: [] })).ok;
+    for (const n of ['+44 20 7946 0958', '+91 98765 43210', '+49 (0)30 1234 5678', '+33 1 23 45 67 89', '+4915123456789']) {
+      assert.deepEqual([await go('guide', n), await go('plain', n), await go('inside', n)], [false, false, true], n);
+      assert.equal(mask(`x ${n} y`), 'x [PHONE] y', n);
+      assert.equal(mask(`x ${n} y`, { contacts: true }), `x ${n} y`, n);
+    }
+    for (const n of ['07700 900123', '030 1234 5678', '06 12 34 56 78', '0412 345 678', '612 34 56 78']) {
+      assert.equal(await go('guide', n), false, n);
+      assert.equal(mask(`x ${n} y`, { personal: true }), 'x [PHONE] y', n);
+    }
+    for (const n of ['01-12-2026 09.30', '2021 2022 2023 2024', '+10 to +20 degrees', '1 700 000 cakes', '0.5 to 0.75 of 100']) assert.equal(await go('guide', n), true, n);
+  } finally { s.done(); }
+});
+test('A6: the card says it looked only at its own notes, and turning a spoke into a reference guide names the notes already there that hold a contact', async () => {
+  const w = cliWs({ approvers: [OWNER] });
+  try {
+    w.put('70-Tips/old.md', text({ id: 'old', title: 'Old', status: 'active', type: 'tip' }, 'Dana Reyes, 914-555-0142.'));
+    w.put('70-Tips/fine.md', text({ id: 'fine', title: 'Fine', status: 'active', type: 'tip' }, 'The oven runs hot.'));
+    const r = w.cli(['spoke', 'set', 'tips', '--use', 'reference']);
+    assert.match(r.out, /2 note\(s\) already in it were not checked for people's names/);
+    assert.match(r.out, /1 of them hold(s)? a phone number or an email: old/);
+    assert.doesNotMatch(w.cli(['spoke', 'set', 'tips', '--description', 'x']).out, /already in it/, 'said when it becomes one, not on every change');
+  } finally { w.done(); }
+  const s = install();
+  try {
+    await draft(s, 'guide', { title: 'Hours', body: 'Open at nine.', people: ['Dana Reyes'] });
+    const b = buildSplit(s.cfg, waiting(s, 'guide')).build;
+    assert.match(openBuild(s.cfg, { spoke: 'guide', plan: 'p', notes: b }, s.opts).plan, /no name of anyone in the source material was found in these notes\. Notes already in the spoke were not looked at\./);
+  } finally { s.done(); }
+});
+
+// ---------- A7 ----------
+test('A7: many note writers at once lose no list of names and none of them crashes', async () => {
+  const s = install();
+  try {
+    const N = 16;
+    const js = path.join(s.home, 'writer.mjs');
+    fs.writeFileSync(js, `import { rememberPeople } from ${JSON.stringify(pathToFileURL(path.join(PLUGIN, 'core', 'draft.mjs')).href)};
+const cfg = JSON.parse(process.argv[2]); const i = process.argv[3]; const at = Number(process.argv[4]);
+while (Date.now() < at) { /* all at once */ }
+for (let k = 0; k < 5; k++) rememberPeople(cfg, 'guide', { ['n' + i + '-' + k]: ['P' + i] }, { env: process.env, home: ${JSON.stringify(s.home)} });`);
+    const at = Date.now() + 2500;
+    const codes = await Promise.all(Array.from({ length: N }, (_, i) => new Promise((ok) => { let err = ''; const c = spawn(process.execPath, [js, JSON.stringify(s.cfg), String(i), String(at)], { env: s.env, windowsHide: true }); c.stderr.on('data', (d) => { err += d; }); c.on('exit', (code) => ok(code ? err.slice(0, 300) : 0)); })));
+    assert.deepEqual(codes.filter(Boolean), []);
+    const { workDir } = await import('../../core/engine.mjs');
+    const kept = JSON.parse(fs.readFileSync(path.join(workDir(s.cfg, s.opts), 'people', 'guide.json'), 'utf8'));
+    assert.equal(Object.keys(kept).length, N * 5);
+  } finally { s.done(); }
+});
+
+// ---------- A8 ----------
+test('A8: a note of a reference guide asked on its own shows the names still in it, or that nobody listed them: in the chat, the pane and Telegram text', async () => {
+  const s = install();
+  try {
+    await draft(s, 'guide', { title: 'Hot oven', body: 'Dana likes it hot.', people: ['Dana Reyes'], type: 'rule' });
+    await draft(s, 'guide', { title: 'Cold oven', body: 'Keep it shut.', type: 'rule' });
+    await draft(s, 'inside', { title: 'Inside', body: 'Dana likes it hot.', type: 'rule' });
+    const card = async (id) => cardText({ ...(await buildCard(s.cfg, pending(s.cfg, { ...s.opts, staging: null }).find((d) => d.id === id), { jev: s.opts })), plain: true });
+    assert.match(await card('hot-oven'), /reference guide.*names? (is|are) still in it: Dana/);
+    assert.match(await card('cold-oven'), /not checked for people's names/);
+    assert.doesNotMatch(await card('inside'), /reference guide|people's names/);
+    const why = Object.fromEntries(pane.list(s.cfg, { ...s.opts, staging: null, user: 'owner' }).items.map((x) => [x.id, x.why]));
+    assert.match(why['hot-oven'], /still in it: Dana/);
+    assert.equal(ownerItems(s.cfg, s.opts).length, 0);
+  } finally { s.done(); }
+});
+
+// ---------- A9 ----------
+test('A9: an internal spoke keeps a foreign mobile number written as one run, and an email with a long number in it', async () => {
+  const s = install();
+  try {
+    for (const n of ['+4915123456789', '+5511912345678']) {
+      assert.equal(mask(`Mobile ${n}.`, { contacts: true }), `Mobile ${n}.`);
+      assert.equal((await draft(s, 'inside', { title: 'Mobile', body: `Mobile ${n}.` })).written, true, n);
+    }
+    assert.equal((await draft(s, 'inside', { title: 'Mail', body: 'Write to joe19851204@example.com.' })).written, true);
+    assert.equal(mask('4915123456789', { contacts: true }), '[CARD]', 'without the + it is still a card number');
+  } finally { s.done(); }
+});

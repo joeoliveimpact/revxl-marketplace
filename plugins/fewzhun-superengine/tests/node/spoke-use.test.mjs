@@ -161,9 +161,9 @@ test('reference spoke: the card says so when no name was found, and when a note 
     assert.deepEqual((await w('Parking', 'Park behind the shop.', { people: [] })).advice, []);
     const notes = () => fs.readdirSync(path.join(s.ws, 'guide')).map((f) => ({ id: f.slice(0, -3), sha: 'x', spoke: 'guide', text: fs.readFileSync(path.join(s.ws, 'guide', f), 'utf8') }));
     const planOf = () => openBuild(s.cfg, { spoke: 'guide', plan: 'p.', notes: notes() }, s.opts).plan;
-    assert.equal(planOf(), 'p. This spoke is a reference guide: its source material was read as naming nobody.', 'an empty list is not "no name found"');
+    assert.equal(planOf(), 'p. This spoke is a reference guide: the source material of these notes was read as naming nobody. Notes already in the spoke were not looked at.', 'an empty list is not "no name found"');
     assert.deepEqual((await w('Opening hours', 'Open 9 to 5.', { people: ['Dana Reyes'] })).advice, []);
-    assert.equal(planOf(), 'p. This spoke is a reference guide: no name of anyone in the source material was found in its notes.');
+    assert.equal(planOf(), 'p. This spoke is a reference guide: no name of anyone in the source material was found in these notes. Notes already in the spoke were not looked at.');
     assert.match((await w('Refunds', 'Dana gets a refund within 10 days.')).advice.join(' '), /nobody listed the people this note's source names/);
     assert.equal(planOf(), "p. This spoke is a reference guide, and these people's names are still in its notes: Dana (refunds). Reject this if they should not be there. 1 of these notes was not checked for people's names.");
     // the model left the list out: its notes count as not checked, never as clean

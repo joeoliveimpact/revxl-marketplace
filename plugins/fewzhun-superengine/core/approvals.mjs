@@ -39,6 +39,7 @@ import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { verifyStatement } from './signed.mjs';
 import { configSha } from './spoke.mjs';
+import { namesLine } from './draft.mjs'; // draft.mjs imports this file too; neither uses the other while loading
 
 export const DECISIONS = ['approve', 'reject'];
 export const UNNAMED = 'unnamed, needs a named re-approval';
@@ -781,7 +782,7 @@ export function legacyUnnamed(cfg, opts = {}) {
 export async function buildCard(cfg, draft, { searcher, jev = {} } = {}) {
   const { fm, body } = parseNote(draft.text);
   const title = String(draft.title || fm.title || draft.id);
-  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, title, text: draft.text, closest: null, suggestion: null, shadow: [] };
+  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, title, text: draft.text, names: namesLine(cfg, draft, jev), closest: null, suggestion: null, shadow: [] };
   if (!searcher) return card;
   const q = `${title} ${body}`.replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_QUERY);
   let res = null;
@@ -808,5 +809,5 @@ export const cardText = (card) => {
   const sup = String(fm.supersedes ?? '').trim();
   return [...(card.plain ? [`${card.title}`, `spoke ${card.spoke}`, '', body.trim(), '', `Replaces: ${/^(|null|~)$/i.test(sup) ? 'nothing, it is a new note' : sup}`]
     : [`${card.title}`, `spoke ${card.spoke} | id ${card.id} | version ${card.sha.slice(0, 12)}`, '', card.text.replace(/\s+$/, '')]),
-  ...(card.closest ? ['', `Closest existing note: ${card.closest.title} (${card.closest.id})`] : []), ...(card.suggestion ? ['', card.suggestion] : [])].join('\n');
+  ...(card.names ? ['', card.names] : []), ...(card.closest ? ['', `Closest existing note: ${card.closest.title} (${card.closest.id})`] : []), ...(card.suggestion ? ['', card.suggestion] : [])].join('\n');
 };

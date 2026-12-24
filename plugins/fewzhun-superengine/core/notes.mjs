@@ -236,7 +236,16 @@ export function writeFileAtomic(file, text) {
     fs.writeSync(fd, text);
     fs.fsyncSync(fd);
   } finally { fs.closeSync(fd); }
-  try { refuse(); fs.renameSync(tmp, file); } finally { fs.rmSync(tmp, { force: true }); }
+  try { refuse(); renameOver(tmp, file); } finally { fs.rmSync(tmp, { force: true }); }
+}
+// Windows refuses to replace a file while another process has it open (a reader, a virus scan): tried again for up to half a second.
+function renameOver(tmp, file) {
+  for (let i = 0; ; i++) {
+    try { fs.renameSync(tmp, file); return; } catch (e) {
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(e.code) || i >= 20) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
 }
 
 // A spoke folder as a vault-relative posix prefix; "" or "." is the whole vault.
