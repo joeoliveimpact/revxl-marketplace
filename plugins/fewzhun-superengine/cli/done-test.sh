@@ -73,7 +73,9 @@ if [ -n "$Q" ]; then
   awk "BEGIN { exit !($t < 5) }" && ok "warm query took ${t}s (< 5)" || bad "warm query took ${t}s (want < 5)"
 else bad "done_test.query is not set in brain.json, so this install is not proven"; fi
 
-# 5. meaning search: a question sharing no words with the note must still find it
+# 5. meaning search: a question sharing no word longer than 3 letters with the note must still find it. It has to
+# share a word stem, the same word in another form (ship / shipment): search drops a note that shares none with the
+# question, however close the meaning (core/search.mjs relatedWords).
 if [ -n "$DT_SEM_Q" ] && [ -n "$DT_SEM_EXPECT" ]; then
   sp=${DT_SEM_EXPECT%%/*}; rel=${DT_SEM_EXPECT#*/}
   note=$(authed "$TOK" --get --data-urlencode "spoke=$sp" --data-urlencode "path=$rel" "$URL/read")
@@ -85,7 +87,7 @@ if [ -n "$DT_SEM_Q" ] && [ -n "$DT_SEM_EXPECT" ]; then
     const i = (r.results || []).findIndex((h) => `${h.spoke}/${h.path}` === E.DT_SEM_EXPECT);
     if (!n.text) console.log(`FAIL expected note ${E.DT_SEM_EXPECT} is not readable (missing, not active, or not a spoke this reader may read)`);
     else if (shared.length) console.log(`FAIL the meaning query shares words with the note (${shared.join(", ")}), so it proves nothing; reword it`);
-    else if (i < 0) console.log(`FAIL meaning search: "${E.DT_SEM_Q}" did not find ${E.DT_SEM_EXPECT} in the top 10 (${(r.results || []).map((h) => h.path).join(", ")})`);
+    else if (i < 0) console.log(`FAIL meaning search: "${E.DT_SEM_Q}" did not find ${E.DT_SEM_EXPECT} in the top 10 (${(r.results || []).map((h) => h.path).join(", ")}). The question has to share a word stem with the note, such as ship / shipment: search drops a note that shares none, so check the question first`);
     else console.log(`PASS meaning search: "${E.DT_SEM_Q}" found ${E.DT_SEM_EXPECT} at rank ${i + 1} with no shared words`);')"
 else bad "done_test.semantic {q, expect_path} is not set in brain.json, so this install is not proven"; fi
 

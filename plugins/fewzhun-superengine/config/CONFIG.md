@@ -325,7 +325,7 @@ What every model run looks like: `claude -p --model <model> [--effort <effort>] 
 |-----|--------------|
 | `done_test.reader` | The reader whose token the test uses (default: the first reader). It must be able to read every spoke named below. |
 | `done_test.query` | A word that appears in at least one active note. It must return results with no failed spoke, in under 5 seconds. |
-| `done_test.semantic` | `{ "q": ..., "expect_path": ... }`: a question that shares no words with the note at `expect_path`, which must still come back in the top 10. This proves meaning search works. The test fails if the question shares a word with the note. |
+| `done_test.semantic` | `{ "q": ..., "expect_path": ... }`: a question that shares no word longer than 3 letters with the note at `expect_path`, but does share a word stem with it (the same word in another form, such as ship and shipment). The note must still come back in the top 10, which proves meaning search works. The test fails if the question shares a longer word with the note, and also, on a healthy server, if they share no word stem: search drops such a note however close the meaning (see `search.floor`). |
 | `done_test.superseded` | `{ "q": ..., "path": ... }`: a note marked superseded in the repo. It must not come back, must not be readable, and must have no copy on disk. |
 | `done_test.decay` | `{ "q": ..., "decays": ..., "keeps": ... }`: an old dated note in a decay spoke (must have weight under 1) and an old dated note in a `"never"` spoke (must keep weight 1). The query must return both. |
 | `done_test.container` | The bot's Docker container name: the test runs `/health` and one search from inside it. `null` skips this check. |

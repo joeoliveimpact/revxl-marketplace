@@ -119,3 +119,35 @@ test('real engine: the blind set finds 48 of 48 with two rephrasings and at leas
       if (!process.env.FEWZHUN_REAL_ENGINE_DATA) fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
+
+// ---------- S20: the server's meaning question ----------
+// The rule the install test and its docs give: no word longer than 3 letters in common with the note, but a shared
+// word stem. Checked on search itself, so the words and the code can't drift.
+test('S20: search drops a note that shares no word stem with the question, however close the meaning; a word in another form is enough above the floor, two are enough below it', async () => {
+  const notes = { 'shipment-times': ['Shipment times', 'Shipments leave the shop on Tuesdays and arrive in 3 days.'] };
+  const s = shop(notes);
+  try {
+    const found = async (q, semantic) => ids(await createSearch(s.cfg, { engine: engineOf(notes, semantic) }).search(q)).length === 1;
+    assert.equal(await found('how soon will my parcel get here', 0.99), false, 'no shared stem');
+    assert.equal(await found('how soon does it ship', 0.86), true, 'ship ~ shipment, above the 0.85 floor');
+    assert.equal(await found('how soon does it ship', 0.8), false, 'one shared stem, below the floor');
+    assert.equal(await found('when does it ship and which day does it leave', 0.8), true, 'ship and leave, below the floor');
+  } finally { s.done(); }
+});
+
+test('S20: the install test, its guide and the settings page all give that rule, and a miss says it too', () => {
+  const text = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8').replace(/\r\n/g, '\n');
+  const sh = text('cli/done-test.sh');
+  const line = (t, rx) => t.split('\n').find((l) => rx.test(l)) || '';
+  for (const [where, t] of [['done-test.sh', sh.slice(sh.indexOf('# 5. meaning search'), sh.indexOf('# 6.'))], ['server-check.md', line(text('references/server-check.md'), /^- `semantic`:/)],
+    ['CONFIG.md', line(text('config/CONFIG.md'), /^\| `done_test\.semantic`/)], ['brain.example.json', line(text('config/brain.example.json'), /"semantic"/)]]) {
+    assert.match(t, /longer than 3 letters/, where); assert.match(t, /word stem/, where); assert.match(t, /ship/, `${where}: an example`);
+  }
+  assert.match(line(text('references/server-check.md'), /"did not find"/), /word stem/, 'the failure table names it first');
+  // The check's own code, run on three answers from the server.
+  const code = /NOTE="\$note" js '\n([\s\S]*?)'\)"\nelse bad "done_test\.semantic/.exec(sh)[1];
+  const run = (q, results) => { let out = ''; new Function('r', 'E', 'console', code)({ results }, { DT_SEM_Q: q, DT_SEM_EXPECT: 'shop/a.md', NOTE: JSON.stringify({ text: '---\nid: a\n---\nShipments leave on Tuesdays.' }) }, { log: (l) => { out += l; } }); return out; };
+  assert.match(run('how soon does it ship', [{ spoke: 'shop', path: 'a.md' }]), /^PASS /);
+  assert.match(run('what leaves on tuesdays', [{ spoke: 'shop', path: 'a.md' }]), /^FAIL .*shares words with the note \(tuesdays\)/);
+  assert.match(run('how soon will my parcel get here', []), /^FAIL .*did not find shop\/a\.md.*word stem/);
+});

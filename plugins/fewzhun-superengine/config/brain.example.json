@@ -74,7 +74,7 @@
   "done_test": {
     "reader": "bot",
     "query": "<a word that appears in at least one active note>",
-    "semantic": { "q": "<a question that shares no words with the note below>", "expect_path": "guidance/Guidance/<note>.md" },
+    "semantic": { "q": "<a question that shares no word longer than 3 letters with the note below, but does share a word stem, such as ship / shipment>", "expect_path": "guidance/Guidance/<note>.md" },
     "superseded": { "q": "<a query that would match the superseded note>", "path": "guidance/Guidance/<superseded note>.md" },
     "decay": { "q": "<a query matching both notes below>", "decays": "log/Calls/<an old dated note>.md", "keeps": "guidance/Guidance/<an old dated note>.md" },
     "container": null

@@ -27,7 +27,7 @@ Each line is PASS, FAIL or SKIP; the last line counts failures.
 A FAIL saying a `done_test` setting is not set means the test notes are not picked yet. Pick them by reading the active notes in `<root>/vault`:
 
 - `query`: one word that appears in an active note.
-- `semantic`: a question that shares no word longer than 3 letters with one active note, plus that note as `expect_path` (`<spoke>/<path in the spoke>`). Write a real rewording, the way a person would ask.
+- `semantic`: a question that shares no word longer than 3 letters with one active note, but does share a word stem with it: the same word in another form, such as "ship" in the question and "shipment" in the note. Search drops a note that shares no word stem with the question, however close the meaning, so a question made only of other words fails on a healthy server. With one shared stem the note must also reach the meaning score in `search.floor`; with two it need not. Give that note as `expect_path` (`<spoke>/<path in the spoke>`). Write a real rewording, the way a person would ask.
 - `superseded`: a note marked `status: superseded` (or with `superseded_by`) and a query that would match it.
 - `decay`: one old dated note in a `decay: true` spoke and one in a `"never"` spoke, plus a query that returns both.
 
@@ -47,8 +47,8 @@ Only when the graph or harvest reason mentions the login guard: `sudo -n python3
 | `bind ... resolves to no address` | The Docker network the bot uses isn't there. | Check Docker runs (`systemctl is-active docker`). The service retries by itself once it exists. |
 | no token / 401 | The token is missing or not recognised. | Worker: re-save the token (server-install section 5). Bot: its builder re-copies it. |
 | wrong spoke / 403 | That token may not read that spoke (or it doesn't exist). | Working as designed. To widen access, change `readers` with the fewzhun-setup skill. |
-| meaning search FAIL "did not find" | Search by meaning missed the test note. | Re-run once (the first search after a restart is slower). Still failing: pick a closer rewording. Every search fails: the embedding model did not load; report it. |
-| meaning search FAIL "shares words" | The test question proves nothing. | Claude rewords `done_test.semantic` so it shares no words with the note. |
+| meaning search FAIL "did not find" | Search left out the test note. | Claude first checks that the question shares a word stem with the note (section 3). It shares none: the server is fine, reword `done_test.semantic`. It shares one: re-run once (the first search after a restart is slower), then reword it to share two. Every search fails: the embedding model did not load; report it. |
+| meaning search FAIL "shares words" | The test question proves nothing. | Claude rewords `done_test.semantic` so it shares no word longer than 3 letters with the note, only a word stem (section 3). |
 | superseded FAIL | A replaced note still shows up. | Run the sync once (`sudo -n systemctl start fewzhun-sync`), then check again. Still there: report it. |
 | ageing FAIL | Older notes aren't ranked as set up. | Check the spoke's `decay` and that both test notes are old and dated. |
 | `... is not set in brain.json` | The done-test has no test notes yet. | Claude picks them (section 3 above). |
