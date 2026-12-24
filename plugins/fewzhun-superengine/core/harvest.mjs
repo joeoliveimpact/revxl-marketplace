@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { engineRun, engineSearch, mirrorDir, workDir } from './engine.mjs';
+import { engineRun, engineSession, mirrorDir, run, workDir } from './engine.mjs';
 import { listNotes, normalize, parseNote, writeFileAtomic } from './notes.mjs';
 import { pending } from './approvals.mjs';
 import { buildSplit, openBuild, writeDraft } from './draft.mjs';
@@ -121,18 +121,23 @@ export function readSummaries(workspace) {
   return out;
 }
 
-// The gate's scorer over the engine: each lesson is a note in its own mirror folder, indexed once per run.
-// -> { add(key, text), reindex(), search(text) -> [{ key, semantic }], text(key) }.
+// The gate's scorer over the engine: each lesson is a note in its own mirror folder, indexed once per run, and every
+// search of the run goes to ONE engine session (S16: a CLI start per search took 1.7 s each, a session about 0.02 s).
+// -> { add(key, text), reindex(), search(text) -> [{ key, semantic }], text(key), close() }.
 export function engineScorer(cfg, opts = {}) {
   const c = { ...cfg, spokes: { ...cfg.spokes, [LESSONS]: { folders: [''], policy: 'log' } } };
   const dir = mirrorDir(c, LESSONS, opts);
   const file = (key) => path.join(dir, `${key}.md`);
+  let session = null;
   return {
     add: (key, text) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file(key), `${text}\n`); },
     reindex: () => engineRun(c, LESSONS, ['reindex'], opts),
-    search: (text) => engineSearch(c, LESSONS, text.replace(/^-+\s*/, '').slice(0, MAX_QUERY), { limit: 10, ...opts })
-      .map((h) => ({ key: path.posix.basename(h.path, '.md'), semantic: h.scores?.semantic })),
+    search: async (text) => {
+      session ??= engineSession(c, LESSONS, { ...opts, timeoutMs: 120000 });
+      return (await session.search(text.replace(/^-+\s*/, '').slice(0, MAX_QUERY), { limit: 10 })).map((h) => ({ key: path.posix.basename(h.path, '.md'), semantic: h.scores?.semantic }));
+    },
     text: (key) => { try { return fs.readFileSync(file(key), 'utf8').trim(); } catch { return ''; } },
+    close: () => session?.close(),
   };
 }
 
@@ -188,13 +193,52 @@ export function rankByStrength(items, cap = Infinity) {
   return { items: [...batch, ...rest].map((r) => r.it), take: batch.length, lessons: strong.size, dropped: [...strong].filter((u) => !units.has(u)).length };
 }
 
-// ponytail: one lock file, stale after an hour (a crashed run); a second run meanwhile stops with a reason.
+// When a running process started (ms since 1970), from the system itself; null when it can't say.
+export function processStart(pid) {
+  try {
+    if (process.platform === 'linux') { // /proc/<pid>/stat field 22: 100ths of a second since the machine started
+      const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+      return Date.now() - Number(fs.readFileSync('/proc/uptime', 'utf8').split(' ')[0]) * 1000 + Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[19]) * 10;
+    }
+    const r = process.platform === 'win32'
+      ? run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-Command', `[DateTimeOffset]::new((Get-Process -Id ${pid}).StartTime).ToUnixTimeMilliseconds()`], { timeout: 30000 })
+      : run('ps', ['-o', 'lstart=', '-p', String(pid)], { timeout: 30000, env: { ...process.env, LC_ALL: 'C' } });
+    const out = r.stdout.trim();
+    const ms = process.platform === 'win32' ? Number(out) : Date.parse(out);
+    return out && Number.isFinite(ms) ? ms : null;
+  } catch { return null; }
+}
+// One run at a time (S16). The lock names its process; it is dead when that process is gone, or when the process with
+// that number started after the lock was written (the number was used again). A lock that names no process (0.2.4's),
+// or whose process the system can't date, counts for an hour, as before.
+function lockIsDead(l, text) {
+  let j = null;
+  try { j = JSON.parse(text); } catch { /* 0.2.4's empty lock */ }
+  if (Number.isInteger(j?.pid) && j.pid > 0) {
+    try { process.kill(j.pid, 0); } catch (e) { if (e.code === 'ESRCH') return true; }
+    const start = processStart(j.pid);
+    if (start !== null) return start > j.at + 1000;
+  }
+  try { return Date.now() - fs.statSync(l).mtimeMs > 3600000; } catch { return true; }
+}
 function lock(file) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const l = `${file}.lock`;
-  try { if (Date.now() - fs.statSync(l).mtimeMs > 3600000) fs.rmSync(l, { force: true }); } catch { /* no lock */ }
-  try { fs.closeSync(fs.openSync(l, 'wx')); } catch { return null; }
-  return () => fs.rmSync(l, { force: true });
+  const l = `${file}.lock`; const mine = JSON.stringify({ pid: process.pid, at: Date.now() });
+  const take = () => { try { fs.writeFileSync(l, mine, { flag: 'wx' }); return true; } catch { return false; } };
+  const read = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
+  if (!take()) {
+    const seen = read(l);
+    if (seen !== null) {
+      if (!lockIsDead(l, seen)) return null;
+      // Moved aside first: of two runs that both see the dead lock, only the one that moved that very lock goes on.
+      const aside = `${l}.${process.pid}`;
+      try { fs.renameSync(l, aside); } catch { return null; }
+      if (read(aside) !== seen) { try { fs.renameSync(aside, l); } catch { /* a third run has it */ } return null; }
+      fs.rmSync(aside, { force: true });
+    }
+    if (!take()) return null;
+  }
+  return () => { if (read(l) === mine) fs.rmSync(l, { force: true }); };
 }
 
 const titleOf = (text) => { const t = text.replace(/^(decision|finding|fix)\s*:\s*/i, ''); return t.length <= 80 ? t : `${t.slice(0, 80).replace(/\s+\S*$/, '')}...`; };
@@ -215,6 +259,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
   if (why) return finish({ reason: `${why}; nothing was harvested` });
   const unlock = lock(ledgerFile(cfg, opts));
   if (!unlock) return { ...res, ok: false, reason: 'another harvest is running here; nothing was done' };
+  let sc = null;
   try {
     const led = readLedger(cfg, opts);
     const summaries = readSummaries(cfg.workspace);
@@ -257,12 +302,12 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     // The gate, for the items without a hand mark: every new lesson is indexed first, so two summaries in one run match too.
     const gated = batch.filter((it) => !it.rule && !it.lasting);
     const floor = SAME_LESSON;
-    const sc = gated.length ? scorer || engineScorer(cfg, opts) : null;
-    if (sc) { for (const it of gated) sc.add(it.key, it.text); sc.reindex(); }
+    sc = gated.length ? scorer || engineScorer(cfg, opts) : null;
+    if (sc) { for (const it of gated) sc.add(it.key, it.text); await sc.reindex(); }
     const lessonOf = (key) => led.items[key]?.lesson;
     const propose = [];
     for (const it of gated) {
-      const hits = sc.search(it.text).filter((h) => h.key !== it.key && lessonOf(h.key) && typeof h.semantic === 'number');
+      const hits = (await sc.search(it.text)).filter((h) => h.key !== it.key && lessonOf(h.key) && typeof h.semantic === 'number');
       let lesson = hits.filter((h) => h.semantic >= floor).sort((a, b) => b.semantic - a.semantic).map((h) => lessonOf(h.key))[0];
       if (!lesson && askModel) {
         for (const h of hits.filter((x) => x.semantic >= NEAR && x.semantic < floor).sort((a, b) => b.semantic - a.semantic).slice(0, 3)) {
@@ -307,5 +352,5 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     return finish();
   } catch (e) {
     return finish({ ok: false, reason: `${e.code === 'ENGINE_MISSING' ? `${e.message}: run fewzhun engine install` : e.message}; nothing was recorded as taken, so the next run tries again` });
-  } finally { unlock(); }
+  } finally { sc?.close?.(); unlock(); }
 }

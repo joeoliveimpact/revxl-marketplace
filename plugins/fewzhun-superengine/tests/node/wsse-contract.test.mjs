@@ -639,8 +639,7 @@ test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s sco
   try {
     const cfg = w.cfg();
     const dst = path.join(engineDir(cfg, { env: w.env }), 'node_modules', 'obsidian-hybrid-search');
-    fs.mkdirSync(dst, { recursive: true });
-    fs.cpSync(path.dirname(path.dirname(FAKE_ENGINE)), path.join(dst, 'dist'), { recursive: true });
+    fs.cpSync(path.dirname(path.dirname(path.dirname(FAKE_ENGINE))), dst, { recursive: true }); // package.json too: the search session checks the version (0.2.5)
     // The fake engine matches a lesson that contains the query and reads its meaning score from the text.
     w.put(`sessions/2026-12-06-${D.slice(0, 8)}.md`, summary(D, D, { Fixes: ['- Clear the cache fake_semantic: 0.95'] }));
     w.put('sessions/2026-12-07-99999999.md', summary('99999999-x', '99999999-x', { Fixes: ['- Clear the cache fake_semantic: 0.95'] }));
@@ -689,8 +688,7 @@ test('harvest 107: the first run reports the strong lessons it left out, in the 
     w.put('.claude/workspace.yml', 'layout: 2\n');
     const cfg = w.cfg();
     const dst = path.join(engineDir(cfg, { env: w.env }), 'node_modules', 'obsidian-hybrid-search');
-    fs.mkdirSync(dst, { recursive: true });
-    fs.cpSync(path.dirname(path.dirname(FAKE_ENGINE)), path.join(dst, 'dist'), { recursive: true });
+    fs.cpSync(path.dirname(path.dirname(path.dirname(FAKE_ENGINE))), dst, { recursive: true }); // package.json too: the search session checks the version (0.2.5)
     ['Clear the cache', 'Grease the hinge', 'Label the tins'].forEach((x, i) => { for (let j = 1; j <= 3; j++) w.put(`sessions/2025-0${i + 1}-0${j}-rep${i}000${j}.md`, summary(`rep${i}000${j}-x`, `rep${i}000${j}-x`, { Fixes: [`- ${x} fake_semantic: 0.95`] })); });
     const r = w.cli(['harvest', 'local']);
     assert.equal(r.code, 0, r.out + r.err);
