@@ -23,7 +23,10 @@ if (input?.tool_name) {
   try {
     const { guardDecide } = await import('./guard.mjs');
     const why = await guardDecide(input);
-    if (why) deny(why);
+    if (why) {
+      const { onServer, runnable } = await import('../core/runnable.mjs');
+      deny(runnable(why, !onServer()));
+    }
   } catch (e) {
     if (anyConfig(input.cwd || process.cwd())) deny(`Blocked by Fewzhun's guard: the guard could not run (${e?.message || e}), so the call was blocked to be safe. Reinstall the Fewzhun plugin, or ask the owner.`);
   }

@@ -2,9 +2,9 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { checkConfig } from '../../core/config.mjs';
+import { checkConfig, loadConfig } from '../../core/config.mjs';
 import { approvalPaths, openRequest, record } from '../../core/approvals.mjs';
 
 // Records a Telegram decision the way a real tap lands: a card sent (request + sent-card row with the
@@ -116,4 +116,26 @@ export function approvalsInstall(approvals = {}, extra = {}) {
   const put = (rel, text) => { const f = path.join(ws, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return text; };
   const done = () => { for (const d of [ws, data, home]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }); };
   return { ws, data, home, cfg, env, opts, put, done };
+}
+
+// A local workspace used through its own processes, as a session does: the command line, the hook that reads the
+// person's answer and the session-start hook. The approvals settings are the ones given; data and home are in tmp.
+export function cliWs(approvals, extra = {}) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-cli-ws-'));
+  const ws = path.join(tmp, 'ws'); const data = path.join(tmp, 'data'); const home = path.join(tmp, 'home');
+  fs.mkdirSync(home, { recursive: true });
+  const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LOCALAPPDATA: data, XDG_DATA_HOME: data, HOME: home, USERPROFILE: home, TEMP: process.env.TEMP, TMP: process.env.TMP };
+  for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+  const put = (rel, text) => { const f = path.join(ws, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return f; };
+  const file = put('.claude/revxl/fewzhun.json', JSON.stringify({ install_id: 'cli-ws-0123456789', spokes: { tips: { folders: ['70-Tips'], policy: 'curated' } }, ...(approvals ? { approvals } : {}), ...extra }));
+  const node = (script, input, more = {}) => spawnSync(process.execPath, script, { cwd: ws, env: { ...env, ...more }, input, encoding: 'utf8', timeout: 120000, windowsHide: true });
+  const context = (r) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return r.stdout; } };
+  const w = { tmp, ws, env, data, put, file, opts: { env },
+    raw: () => JSON.parse(fs.readFileSync(file, 'utf8')), cfg: () => loadConfig({ dir: ws, env }),
+    cli: (args, input = '', more = {}) => { const r = node([path.join(PLUGIN, 'cli', 'fewzhun.mjs'), ...args], input, more); let json = null; try { json = JSON.parse(r.stdout); } catch { /* text */ } return { code: r.status, json, out: r.stdout, err: r.stderr }; },
+    answer: (ask, pick = 'Approve', more = {}) => context(node([path.join(PLUGIN, 'hooks', 'approval-answer.mjs')], JSON.stringify({ session_id: 's', cwd: ws, hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_use_id: 't1', tool_input: ask, tool_response: { answers: { [ask.questions[0].question]: pick } } }), more)),
+    start: (more = {}) => context(node([path.join(PLUGIN, 'hooks', 'brain-context.mjs')], JSON.stringify({ hook_event_name: 'SessionStart', cwd: ws }), more)),
+    draft: (id, body = 'Check the wear indicator first.') => put(`70-Tips/${id}.md`, `---\nid: ${id}\ntype: tip\ntitle: ${id}\nstatus: draft\n---\n${body}\n`),
+    done: () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
+  return w;
 }

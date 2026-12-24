@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { approvalPaths, buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -45,6 +45,7 @@ import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEst
 import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
 import { graphPage } from '../viewer/view.mjs';
 import { harvestLocal } from '../core/harvest.mjs';
+import { asIs, runnable, runnableJson } from '../core/runnable.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(HERE, '..');
@@ -338,19 +339,27 @@ async function cmdConfig({ pos, flags }) {
     }
   }
   const cfg = cfgOrSetup();
+  // Nobody can answer yet: the card adds the person at this computer and keeps everyone on the list (approvals firstApprovers).
+  const first = key === 'approvals.approvers' && value !== null ? firstApprovers(cfg, value, opts) : null;
   let fields;
-  try { fields = proposeChange(found, key, value); } catch (e) { throw refuse(e.message); }
+  try { fields = { ...proposeChange(found, key, first ? first.value : value), ...(first ? { first: first.first } : {}) }; } catch (e) { throw refuse(e.message); }
   if (!signingRequired(cfg) && chat.offHere(cfg)) throw refuse('this server has no signer yet, so a setting change has no one to approve it; the installer\'s team sets approvals.signing in the install config (references/server-install.md)');
   const item = openOwnerItem(cfg, fields, opts);
   if (signingRequired(cfg)) {
     const sent = await telegram.send([item], cfg, opts);
-    const bad = [...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
-    return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { change: item.id, sha: item.sha, sent, problems: sent.problems },
-      text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')} (fewzhun approvals send --channel telegram sends it later)` : `sent to the signer as change ${item.id}; it applies once the owner approves it there (fewzhun approvals pull, or the loop within 15 minutes)`}` };
+    const bad = sent.problems.length > 0;
+    return { code: bad ? EXIT.blocked : EXIT.ok, data: { change: item.id, sha: item.sha, sent, problems: sent.problems },
+      text: `${asIs(item.text)}\n${bad ? notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later') : `sent to the signer as change ${item.id}; ask the owner to say when they have tapped. It applies once they approve it there (fewzhun approvals pull, or the loop within 15 minutes)`}` };
+  }
+  // 0.2.5 (D11): nobody at this computer can answer, but someone can in Telegram: the card goes to them.
+  const w = whoAnswers(cfg, opts);
+  if (!w.here && w.elsewhere.length) {
+    const sent = await telegram.send([item], cfg, opts);
+    return { code: EXIT.ok, data: { change: item.id, sha: item.sha, sent }, text: `${asIs(item.text)}\nNobody at this computer can answer this, so the card went to ${w.elsewhere.map((x) => x.name || x.id).join(', ')} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram: an Approve applies it.` };
   }
   const [a] = chat.send([item], cfg, opts);
   return { code: EXIT.ok, data: { change: item.id, sha: item.sha, ...a },
-    text: `${a.show}\nAsk with the question box (AskUserQuestion), exactly this input; the answer applies it:\n${JSON.stringify(a.ask)}` };
+    text: `${asIs(a.show)}\nAsk with the question box (AskUserQuestion), exactly this input; the answer applies it:\n${asIs(JSON.stringify(a.ask))}` };
 }
 function cmdSetup({ flags }) {
   if (!flags.init || flags.approvals === undefined || flags.approvals === true) throw refuse("setup --init --approvals '<json>' (a local workspace's first config, from the person's own answers)");
@@ -430,11 +439,11 @@ async function cmdDraft({ flags }) {
 async function askOnce(cfg, item, what) {
   if (signingRequired(cfg)) {
     const sent = await telegram.send([item], cfg, opts);
-    return { blocked: sent.problems.length > 0, lines: [`${what} on one card (${item.id}); they count once the owner approves it at the signer${sent.problems.length ? `; not sent yet (${sent.problems.map((p) => p.reason).join('; ')}): fewzhun approvals send --channel telegram` : ''}`] };
+    return { blocked: sent.problems.length > 0, lines: [`${what} on one card (${item.id}); they count once the owner approves it at the signer${sent.problems.length ? `; ${notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later')}` : ''}`] };
   }
   if (!chat.offHere(cfg)) {
     const [a] = chat.send([item], cfg, opts);
-    return { blocked: false, lines: [`${what} on one approval (${item.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, a.show, JSON.stringify(a.ask)] };
+    return { blocked: false, lines: [`${what} on one approval (${item.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, asIs(a.show), asIs(JSON.stringify(a.ask))] };
   }
   return { blocked: true, lines: [`${what} on one approval (${item.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`] };
 }
@@ -461,24 +470,43 @@ function ownerLines(cfg) {
 // What a signed owner decision is called in the pull lines (0.2.4 premortem fix 8: a guard approval, a build and a
 // vouched import were all reported as "setting change ...: applied (null)").
 const CHANGE_NAME = { guard_override: 'one-time guard permission', build: 'build approval', vouch: 'vouched import' };
-const changeLine = (c) => {
+// 0.2.5 (EGM S5): how long a signed permission still lasts, or that it ran out. g = one of approvals signedGrants().
+const mins = (ms) => { const n = Math.max(1, Math.round(ms / 60000)); return `${n} minute${n === 1 ? '' : 's'}`; };
+const live = (g) => g.age <= GRANT_MS;
+const grantLine = (g) => (live(g) ? `approved. Run the blocked call again now, unchanged: it runs once, within 10 minutes of the approval (about ${mins(GRANT_MS - g.age)} left)`
+  : `approved, but too late to use: the owner approved it ${mins(g.age)} ago and it lasts 10 minutes, so the call stays blocked. If it is still needed, run fewzhun guard allow-once ${g.sha.slice(0, 16)} again, and ask the owner to say when they have tapped`);
+const changeLine = (c, grants = []) => {
   const what = `${CHANGE_NAME[c.kind] || 'setting change'} ${c.id}`;
   if (!c.ok) return `${what}: not applied: ${c.reason}`;
-  if (c.kind === 'guard_override') return `${what}: ${c.decision === 'approve' ? 'approved. Run the blocked call again now, unchanged: it runs once, within 10 minutes of the approval' : 'rejected; the call stays blocked'}`;
+  if (c.kind === 'guard_override') { const g = grants.find((x) => x.id === c.id); return `${what}: ${c.decision !== 'approve' ? 'rejected; the call stays blocked' : g ? grantLine(g) : 'approved, but it does not match a card this install sent, so the call stays blocked'}`; }
   if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}`;
   return `${what}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}`;
 };
-const pullLines = (lines, got, changes) => {
+// Cards the signer did not take, or did not confirm: one line, with what to do next. again = how to send them later.
+const notSent = (problems, again) => {
+  const why = problems.map((p) => p.reason).join('; ');
+  if (problems.some((p) => p.outdated)) return `not sent: ${why}`;
+  return problems.some((p) => p.unsure) ? `not confirmed: ${why}. Ask the owner whether the card is there: if so, their answer counts (fewzhun approvals pull brings it); if not, ${again}` : `not sent yet (${why}): ${again}`;
+};
+const pullLines = (lines, got, changes, grants = []) => {
   const s = got.signed;
   lines.push(...s.added.map((x) => `signed: ${x.decision} ${x.kind === 'note' ? '' : `${x.kind} `}${x.note_id} (version ${x.note_sha.slice(0, 12)}) by ${x.approver_name || x.approver_id}`),
     ...got.problems.map((p) => `${p.what}: ${p.reason}`),
-    ...changes.map(changeLine));
+    ...changes.map((c) => changeLine(c, grants)),
+    // Permissions an earlier pull (the server's 15-minute loop) already brought: the live ones, and those that ran out within the hour.
+    ...grants.filter((g) => !changes.some((c) => c.id === g.id) && g.age <= 36e5).map((g) => `${CHANGE_NAME.guard_override} ${g.id}: ${grantLine(g)}`));
   if (s.duplicate) lines.push(`${s.duplicate} statement(s) already pulled`);
   return lines;
 };
 async function cmdApprovals({ pos, flags }) {
   const sub = pos[0];
   const cfg = cfgOrSetup();
+  // 0.2.5: an open card from an older version that could hide text is closed; said once, on the next of these commands.
+  const gone = ['pending', 'send', 'pull'].includes(sub) ? closeOutdated(cfg, opts).map((id) => `closed: ${id}: ${OUTDATED}`) : [];
+  const r = await cmdApprovalsSub(sub, cfg, { pos, flags });
+  return gone.length ? { ...r, text: [...gone, r.text].join('\n') } : r;
+}
+async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
   if (sub === 'pending') {
     const p = pending(cfg, opts);
     const items = ownerItems(cfg, opts);
@@ -502,21 +530,23 @@ async function cmdApprovals({ pos, flags }) {
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
     // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer gets one only
     // from guard allow-once itself (0.2.4), never from a bulk send.
-    const items = (signer || ['chat', 'pane'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
-      && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')) : [];
+    // Telegram without a signer takes only a setting change named by its id (nobody at this computer can answer it).
+    const items = (signer || ['chat', 'pane', 'telegram'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
+      && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')
+      && (signer || flags.channel !== 'telegram' || (it.kind === 'config_change' && ids.length > 0))) : [];
     if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
     const searcher = signer ? null : createSearch(cfg, { env });
     const cards = [];
     for (const d of drafts) cards.push(signer ? d : await buildCard(cfg, d, { searcher, jev: opts }));
     const sent = await ch.send([...cards, ...items], cfg, { ...opts, force: ids.length > 0, details: !!flags.details });
     if (flags.channel === 'chat') {
-      return { code: EXIT.ok, data: sent, text: sent.map((s) => `${s.show}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${JSON.stringify(s.ask)}`).join('\n\n---\n\n') };
+      return { code: EXIT.ok, data: sent, text: sent.map((s) => `${asIs(s.show)}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${asIs(JSON.stringify(s.ask))}`).join('\n\n---\n\n') };
     }
     if (signer) {
       const lines = [`sent ${sent.length} card(s) to the signer (it posts them to Telegram with its own bot)`, ...sent.skipped.map((s) => `not sent: ${s.id}: ${s.reason}`), ...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
       return { code: sent.problems.length ? EXIT.blocked : EXIT.ok, data: { sent: [...sent], skipped: sent.skipped, problems: sent.problems }, text: lines.join('\n') };
     }
-    return { code: EXIT.ok, data: sent, text: flags.channel === 'github' ? `${sent.text}\n${sent.files.join('\n')}` : `sent ${cards.length} card(s) through ${flags.channel}` };
+    return { code: EXIT.ok, data: sent, text: flags.channel === 'github' ? `${sent.text}\n${sent.files.join('\n')}` : `sent ${sent.length} card(s) through ${flags.channel}` };
   }
   if (sub === 'pull') {
     const name = flags.channel || (flags.pr ? 'github' : 'telegram');
@@ -531,12 +561,19 @@ async function cmdApprovals({ pos, flags }) {
       }
       const got = await telegram.collect(cfg, opts);
       const changes = applySignedChanges(cfg, opts);
-      pullLines(lines, got, changes);
+      const grants = signedGrants(cfg, opts);
+      pullLines(lines, got, changes, grants);
       const bad = got.problems.length || changes.some((c) => !c.ok);
-      return { code: bad ? EXIT.blocked : EXIT.ok, data: { signed: got.signed.added, refused: got.signed.refused, duplicate: got.signed.duplicate, problems: got.problems, changes }, text: lines.join('\n') || 'no new decisions' };
+      return { code: bad ? EXIT.blocked : EXIT.ok, data: { signed: got.signed.added, refused: got.signed.refused, duplicate: got.signed.duplicate, problems: got.problems, changes, permissions: grants.filter(live).map((g) => ({ id: g.id, seconds_left: Math.round((GRANT_MS - g.age) / 1000) })) }, text: lines.join('\n') || 'no new decisions' };
     }
     const got = name === 'github' ? await ch.collect(cfg, { prs: list(flags.pr) }) : await ch.collect(cfg, opts);
-    const res = got.map((d) => ({ id: d.id, ...record(cfg, d, opts) }));
+    const res = got.map((d) => {
+      // A setting change answered in Telegram (sent there because nobody at this computer can answer) is applied, not logged as a note.
+      const req = name === 'telegram' ? readRequest(cfg, d.nonce, opts) : null;
+      if (req?.kind !== 'config_change') return { id: d.id, ...record(cfg, d, opts) };
+      if (req.channel !== 'telegram' || req.id !== d.id || req.sha !== d.sha) return { id: d.id, ok: false, reason: 'the answer does not match the change that card was sent for' };
+      return { id: d.id, ...chat.answerChange(cfg, req, d.decision, d.nonce, d.receipt, { ...opts, user: String(d.approver_id) }, 'telegram') };
+    });
     const lines = res.map((r) => (r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}` : `refused: ${r.id}: ${r.reason}`));
     for (const p of got.problems || []) lines.push(p.pr !== undefined ? `skipped PR ${p.pr}: ${p.reason}` : `${p.what}: ${p.reason}`);
     const ok = res.every((r) => r.ok) && !(name === 'telegram' && (got.problems || []).length); // a refused tap is a block; an open PR is not
@@ -557,7 +594,7 @@ async function cmdApprovals({ pos, flags }) {
     const r = pane.addPane(cfg, { session: flags.session === true ? '' : flags.session, keySha: readStdin().trim().toLowerCase(), name: flags.name === true ? '' : flags.name }, opts);
     if (r.refused) throw refuse(r.refused);
     return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: !r.ok ? r.reason : r.registered ? `the pane session ${r.session} is registered: its Approve and Reject buttons count as ${r.user}`
-      : `${r.show}\nAsk with the question box (AskUserQuestion), exactly this input; the owner's answer registers the pane:\n${JSON.stringify(r.ask)}` };
+      : `${asIs(r.show)}\nAsk with the question box (AskUserQuestion), exactly this input; the owner's answer registers the pane:\n${asIs(JSON.stringify(r.ask))}` };
   }
   if (sub === 'decide') {
     const [, nonce, decision] = pos;
@@ -576,7 +613,7 @@ async function cmdApprovals({ pos, flags }) {
     const card = { ...rule, retire: true, title: flags.channel === 'chat' ? rule.title : `RETIRE? ${rule.title} (Reject retires this rule; Approve keeps it)` };
     if (flags.channel === 'chat') {
       const [a] = ch.send([card], cfg, { ...opts, details: !!flags.details });
-      return { code: EXIT.ok, data: a, text: `${a.show}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${JSON.stringify(a.ask)}` };
+      return { code: EXIT.ok, data: a, text: `${asIs(a.show)}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${asIs(JSON.stringify(a.ask))}` };
     }
     const sent = await ch.send([card], cfg, { ...opts, force: true });
     const bad = sent.problems || [];
@@ -662,12 +699,12 @@ async function cmdImport({ pos, flags }) {
   if (r.vouch && signingRequired(cfg)) {
     // Signed install: the vouched notes count only once the owner approves this one list at the signer.
     const sent = await telegram.send([r.vouch], cfg, opts);
-    lines.push(`vouched notes: ${r.vouch.notes.length} on one card (${r.vouch.id}); they count once the owner approves it at the signer${sent.problems.length ? `; not sent yet (${sent.problems.map((p) => p.reason).join('; ')}): fewzhun approvals send --channel telegram` : ''}`);
+    lines.push(`vouched notes: ${r.vouch.notes.length} on one card (${r.vouch.id}); they count once the owner approves it at the signer${sent.problems.length ? `; ${notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later')}` : ''}`);
     if (sent.problems.length) code = EXIT.blocked;
   } else if (r.vouch && !chat.offHere(cfg)) {
     // Local: the person approves the one list in the chat's question box; the hook records it.
     const [a] = chat.send([r.vouch], cfg, opts);
-    lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, a.show, JSON.stringify(a.ask));
+    lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, asIs(a.show), asIs(JSON.stringify(a.ask)));
   } else if (r.vouch) {
     lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`);
     code = EXIT.blocked;
@@ -787,7 +824,7 @@ function cmdEngine({ pos, flags }) {
 }
 async function cmdCheck({ flags }) {
   const cfg = cfgOrSetup();
-  const lines = [`config: ${cfg.file} (${cfg.mode}${cfg.readOnly ? ', 0.1.0 file, read-only' : ''})`];
+  const lines = [`version: Fewzhun ${JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version}`, `config: ${cfg.file} (${cfg.mode}${cfg.readOnly ? ', 0.1.0 file, read-only' : ''})`];
   const sg = cfg.approvals.signing;
   lines.push(signingRequired(cfg) ? `approvals: signed only (install ${sg.install}; ${sg.public_keys.length} public key(s): ${sg.public_keys.map((k) => keyFingerprint(k.ed25519_public_key_b64)).join(', ')})`
     : `approvals: not signed${cfg.mode === 'server' ? ' (anything running as root on this box could forge one; see references/signed-approvals.md)' : ' (normal for a local install)'}`);
@@ -795,12 +832,20 @@ async function cmdCheck({ flags }) {
   let code = EXIT.ok;
   const worse = (c) => { code = Math.max(code, c); };
   // 0.2.4 (FEWZHUN-105): an install from before 0.2.3 with no approver: every approval is refused until one is named.
+  const ask = firstAsk(cfg, opts);
+  const cliHere = path.join(PLUGIN, 'cli', 'fewzhun.mjs');
   if (noApprover(cfg)) {
     lines.push(`approvals: nobody may approve here yet: this install was set up before 0.2.3 and names no approver, so every approval is refused. The one step: ${cfg.mode === 'local'
-      ? `ask the owner who approves, then node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs').replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' (in the Bash tool: PowerShell strips its quotes) and the owner answers the question it prints`
+      ? `ask the owner who approves (whoever uses this computer's login, ${ask.user}, then approves under that name), then ${approverCommand(ask, cliHere)} (in the Bash tool: PowerShell strips its quotes) and the owner answers the question it prints`
       : 'the installer\'s team sets approvals.approvers, or the signer (approvals.signing), in the install config (references/server-install.md)'}`);
     worse(EXIT.blocked);
   }
+  // 0.2.5 (EGM S4, D11): people are named, and none of them can answer at this computer.
+  const names = (l) => l.map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`).join(', ');
+  if (ask.open === 'here') {
+    lines.push(`approvals: nobody at this computer can approve: ${names(ask.listed)} may, and none of them can answer from this computer (its login is ${ask.user}), so every approval here is refused.${ask.refused ? ' The person here was asked and said no.' : ''} If this is the owner's new computer, the one step: ${approverCommand(ask, cliHere)} (in the Bash tool, with the owner's name in place of THEIR NAME), and the owner answers the question it prints. It adds this computer and takes nobody off`);
+    worse(EXIT.blocked);
+  } else if (cfg.mode === 'local' && !signingRequired(cfg) && !ask.here && ask.elsewhere.length) lines.push(`approvals: nobody at this computer can answer; ${names(ask.elsewhere)} answers in Telegram (approvals send --channel telegram)`);
   if (cfg.mode === 'server' && !signingRequired(cfg)) worse(EXIT.blocked); // a server without its signer is not finished
   const engine = enginePath(cfg, opts);
   if (fs.existsSync(engine)) lines.push(`search engine: ${engine}`); else { lines.push(`search engine: missing (${engine}); run fewzhun engine install`); worse(EXIT.setup); }
@@ -1075,28 +1120,31 @@ async function cmdGuard({ pos }) {
   // Only blocks the owner may allow once carry what they would do (the guard never records one that records an approval
   // or turns the guard off).
   if (typeof rec.danger !== 'string' || !rec.danger) throw refuse('that block cannot be allowed once (it records an approval or turns the guard off), or it was recorded by an older guard; nothing was opened');
-  const item = openOwnerItem(cfg, { kind: 'guard_override', ...call, command_sha: guardSha(call), danger: rec.danger.slice(0, 120), reason: String(rec.reason ?? '').slice(0, 500) }, opts);
+  const fields = { kind: 'guard_override', ...call, command_sha: guardSha(call), danger: rec.danger.slice(0, 120), reason: String(rec.reason ?? '').slice(0, 500) };
+  // A try the signer never confirmed left its item waiting: the same item is sent again, not one more (0.2.5, EGM nit 4).
+  const unsent = !signingRequired(cfg) ? null : ownerItems(cfg, opts).find((it) => Object.keys(fields).every((k) => it[k] === fields[k]) && !openRequests(cfg, opts).some((r) => r.id === it.id && r.card_id));
+  const item = unsent || openOwnerItem(cfg, fields, opts);
   if (signingRequired(cfg)) {
     const sent = await telegram.send([item], cfg, opts);
-    const bad = sent.problems.map((p) => `${p.what}: ${p.reason}`);
-    // 0.2.4 premortem fix 6: HTTP 400 is the signer refusing the card itself, which is what a signer set up before 0.2.4
-    // does with this kind. Nothing reached the owner, so the item is taken back (no orphan per try) and the cause is said.
-    if (sent.problems.some((p) => /HTTP 400/.test(p.reason))) {
+    const bad = sent.problems.length > 0;
+    // 0.2.4 premortem fix 6: the signer refused the card itself, which is what one set up before 0.2.4 does with this
+    // kind. Nothing reached the owner, so the item is taken back (no orphan per try) and the cause is said.
+    if (sent.problems.some((p) => p.outdated)) {
       fs.rmSync(path.join(approvalPaths(cfg, opts).owner, `${item.id}.json`), { force: true });
       return { code: EXIT.blocked, data: { override: null, signer_outdated: true, problems: sent.problems },
-        text: `The owner could not be asked: the signer refused the card (${bad.join('; ')}). That means the signer for this install has not been updated for one-time guard approvals yet (they are new in 0.2.4). Nothing was sent and nothing is waiting. Running this again will not help. Tell the owner in plain words, and ask whoever set up Fewzhun here to update the signer (signer/README.md, "Updating a live signer"). Until then, do it the skills' way.` };
+        text: `The owner could not be asked: ${sent.problems.map((p) => p.reason).join('; ')}. Nothing is waiting. Until then, do it the skills' way.` };
     }
-    return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { override: item.id, sha: item.sha, sent, problems: sent.problems },
-      text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')}. Run fewzhun guard allow-once ${sha} again once the signer answers.` : `sent to the owner as an approval card (${item.id}). Once the owner approves it there, run fewzhun approvals pull, then the same call again, unchanged, within 10 minutes of the approval.`}` };
+    return { code: bad ? EXIT.blocked : EXIT.ok, data: { override: item.id, sha: item.sha, sent, problems: sent.problems },
+      text: `${asIs(item.text)}\n${bad ? notSent(sent.problems, `run fewzhun guard allow-once ${sha} again once the signer answers`) : `sent to the owner as an approval card (${item.id}). Ask the owner to say when they have tapped: the permission lasts 10 minutes from the tap. Then run fewzhun approvals pull, and the same call again, unchanged.`}` };
   }
   // Too long for the question box (premortem F14): the pane shows the item's whole text and decides it.
   if (showText(call.command).length > 1500) {
     return { code: EXIT.ok, data: { override: item.id, sha: item.sha, pane_only: true },
-      text: `${item.text}\nThis call is too long to show in the question box (${showText(call.command).length} characters), so the owner decides it in the Fewzhun pane (the pane lists it). If the owner approves there, run the same call again, unchanged, within 10 minutes.` };
+      text: `${asIs(item.text)}\nThis call is too long to show in the question box (${showText(call.command).length} characters), so the owner decides it in the Fewzhun pane (the pane lists it). If the owner approves there, run the same call again, unchanged, within 10 minutes.` };
   }
   const [a] = chat.send([item], cfg, opts);
   return { code: EXIT.ok, data: { override: item.id, sha: item.sha, ...a },
-    text: `${a.show}\nAsk with the question box (AskUserQuestion), exactly this input; if the owner approves, run the same call again, unchanged, within 10 minutes:\n${JSON.stringify(a.ask)}` };
+    text: `${asIs(a.show)}\nAsk with the question box (AskUserQuestion), exactly this input; if the owner approves, run the same call again, unchanged, within 10 minutes:\n${asIs(JSON.stringify(a.ask))}` };
 }
 function cmdSync() {
   const res = sync(cfgOrSetup(), { log: (s) => process.stdout.write(`${s}\n`) });
@@ -1188,8 +1236,12 @@ async function main() {
     if (!(e instanceof Exit)) throw e;
     res = { code: e.code, text: `fewzhun ${cmd}: ${e.message}`, data: { ok: false, error: e.message, exit: e.code }, stderr: true };
   }
-  if ((json || res.json) && res.data !== undefined) process.stdout.write(`${JSON.stringify(res.data, null, 2)}\n`);
-  else if (res.text) (res.stderr ? process.stderr : process.stdout).write(`${res.text}\n`);
+  // 0.2.5 (EGM S19): on a local install a message names this command line by its path (core/runnable.mjs). What these three
+  // print is the notes' own text, left alone unless it is an error.
+  const c = tryConfig();
+  const local = (c ? c.mode === 'local' : !clientUrl()) && (!['search', 'read', 'graph'].includes(cmd) || !!res.stderr);
+  if ((json || res.json) && res.data !== undefined) process.stdout.write(`${JSON.stringify(local ? runnableJson(res.data) : res.data, null, 2)}\n`);
+  else if (res.text) (res.stderr ? process.stderr : process.stdout).write(`${runnable(res.text, local)}\n`);
   return res.code;
 }
 

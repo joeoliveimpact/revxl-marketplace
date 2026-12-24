@@ -6,7 +6,7 @@
 // sessions; this session's workspace, when it has a local config, is added or updated. Written to a
 // temporary file and renamed over the old one, so a reader never sees half a file.
 // 0.2.4 (FEWZHUN-110): this hook is also the one place that sees the version an update came from (the old
-// cli.json). Coming from 0.2.2, it lists the local installs that were there (guard-notice.json); the first session
+// cli.json; 0.2.0 and 0.2.1 wrote none, so installs with no cli.json beside them came from there). Coming from 0.2.2 or before, it lists the local installs that were there (guard-notice.json); the first session
 // in each such install without signed approvals and not set to strict prints one plain notice that the guard moved
 // from the 0.2.2 rules to standard mode, and takes it off the list. A fresh install is never on the list.
 // Otherwise quiet. Fail-silent: exit 0, never blocks the session.
@@ -42,7 +42,7 @@ try {
   fs.renameSync(tmp, file);
   try {
     const noticeFile = path.join(dir, 'guard-notice.json');
-    if (/^0\.2\.[0-2]$/.test(String(from)) && !fs.existsSync(noticeFile)) {
+    if ((from === null || /^0\.2\.[0-2]$/.test(String(from))) && !fs.existsSync(noticeFile)) {
       let installs = [];
       try { installs = fs.readdirSync(path.join(dir, 'workspaces')); } catch { /* no local install yet */ }
       if (installs.length) fs.writeFileSync(noticeFile, `${JSON.stringify({ from, installs })}\n`);
@@ -58,12 +58,14 @@ try {
       if (cfg.approvals?.signing?.required !== true && cfg.guard?.mode !== 'strict') {
         const text = 'Fewzhun was updated, and its safety guard now works in a lighter way. It still stops the four things that matter: recording an approval for you, changing owner-only settings, turning the guard off, and deleting Fewzhun\'s data. It no longer stops ordinary work the way the older, stricter guard did. If you would rather keep the stricter guard, ask Claude to switch it back; you will get a card to approve. This note shows only once.';
         // 0.2.4 premortem fix 10: with nobody named to approve (a config from before 0.2.3) the guard.mode card would be refused.
-        const { noApprover } = await import('../core/approvals.mjs');
-        const how = noApprover(cfg)
-          ? 'If the owner asks to switch back: nobody is named to approve here yet, so first ask the owner who approves and propose the setting approvals.approvers with fewzhun config propose (the other session-start note gives the exact command). Only after the owner has approved that card, propose the setting guard.mode strict the same way and let the owner approve it.'
+        const { whoAnswers } = await import('../core/approvals.mjs');
+        const open = whoAnswers(cfg).open;
+        const how = open
+          ? `If the owner asks to switch back: ${open === 'none' ? 'nobody is named to approve here yet' : 'nobody at this computer can approve yet'}, so first ask the owner who approves and propose the setting approvals.approvers with fewzhun config propose (the other session-start note gives the exact command). Only after the owner has approved that card, propose the setting guard.mode strict the same way and let the owner approve it.`
           : 'If the owner asks to switch back: propose the setting guard.mode strict with fewzhun config propose, and let the owner approve the card.';
+        const { runnable } = await import('../core/runnable.mjs');
         process.stdout.write(JSON.stringify({ systemMessage: text, hookSpecificOutput: { hookEventName: 'SessionStart',
-          additionalContext: `Tell the owner this once, in plain words: ${text} (${how})` } }));
+          additionalContext: `Tell the owner this once, in plain words: ${text} (${runnable(how)})` } }));
       }
     }
   } catch { /* no notice waiting, no local install here, or a config that does not load: nothing to say */ }

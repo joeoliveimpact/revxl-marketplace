@@ -55,7 +55,7 @@ test('build card: the sample count never exceeds the note count (an import\'s gr
   assert.equal(noteSha(ownerItemText({ ...ITEMS.build, card: 2 })), PINNED.build, 'a card whose sample holds notes only reads the same with the marker');
 });
 
-test('build card: an import build stored by 0.2.3 and signed over its 0.2.3 text still counts after the update (open or approved); a build made now carries the marker', () => {
+test('build card: an import build stored by 0.2.3 and signed over its 0.2.3 text still counts after the update (open or approved); a build made now carries the current marker', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-b106-'));
   try {
     const ws = path.join(tmp, 'ws'); const data = path.join(tmp, 'data'); fs.mkdirSync(ws); fs.mkdirSync(data);
@@ -80,7 +80,7 @@ test('build card: an import build stored by 0.2.3 and signed over its 0.2.3 text
     // a build made now carries the marker, and reads back with the corrected count
     const { id, install, ...fresh } = IMPORT_ITEM;
     const made = openOwnerItem(cfg, fresh, opts);
-    assert.equal(readOwnerItem(cfg, made.id, opts).card, 2);
+    assert.equal(readOwnerItem(cfg, made.id, opts).card, 3);
     assert.ok(made.text.split('\n').includes('Sample (3 of 3):'), made.text);
   } finally { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); }
 });

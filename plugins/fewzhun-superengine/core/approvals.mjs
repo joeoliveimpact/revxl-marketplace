@@ -20,12 +20,14 @@
 // import list (kind vouch) or a build (kind build: ONE approval for an initial build or an import, the
 // plan and a sample shown, every note id and version bound by the manifest sha in its text). Each has
 // one canonical text (ownerItemText) whose sha a person approves; the box re-renders the text from the
-// stored item, so an edited item no longer matches. A build's notes stay drafts until promote; a note
+// stored item, so an edited item no longer matches. The text shows every value whole: no "<" from a value is on
+// it, so nothing that hides <private> text can hide a part of it (0.2.5). A build's notes stay drafts until promote; a note
 // changed after the approval is a new version, not covered, and waits on its own.
 // verifyApprovals re-checks each decision against a source off this box where one exists and keeps
 // the result in state/verify.json; unverifiedApprovals reads it back for the rules generator's warnings.
 // Node 20+, standard library only.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { CHANNELS } from './config.mjs';
@@ -36,6 +38,7 @@ import { folderFor } from './schema.mjs';
 import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { verifyStatement } from './signed.mjs';
+import { configSha } from './spoke.mjs';
 
 export const DECISIONS = ['approve', 'reject'];
 export const UNNAMED = 'unnamed, needs a named re-approval';
@@ -118,21 +121,84 @@ export function checkApprover(cfg, channel, id, name) {
   const listed = (cfg.approvals?.approvers || []).find((a) => a.channel === channel && same(String(a.id).trim()));
   if (listed) return { ok: true, approver: { channel, id: who, name: listed.name } };
   if (cfg.approvals?.allow_any === true) return { ok: true, approver: { channel, id: who, name: named(name) ? String(name) : who } };
-  return refuse(`${channel} user ${who}${named(name) ? ` (${name})` : ''} is not an approver for this install: add { "channel": "${channel}", "id": "${who}", "name": "..." } to approvals.approvers, or set approvals.allow_any to true`);
+  return refuse(`${channel} user ${who}${named(name) ? ` (${name})` : ''} is not an approver for this install (${(cfg.approvals?.approvers || []).map((a) => `${a.name || a.id} on ${a.channel}`).join(', ') || 'nobody is named yet'}): someone who may approve here has to approve adding them to approvals.approvers`);
 }
 
-// 0.2.4 (FEWZHUN-105): an unsigned install with no listed approver and allow_any off (a config from before 0.2.3):
-// nobody can approve anything. The one way out is the first-approver card (firstApproverItem), answered in the chat
-// question box by the person at this computer; every other approval stays refused until then.
+// ---------- nobody here can answer ----------
+// Two ways a local install without signed approvals gets stuck. 'none' (0.2.4, FEWZHUN-105): nobody is named to approve,
+// a config from before 0.2.3. 'here' (0.2.5, D11): people are named, but an approver is known by the computer's user
+// name, so after a move to a computer with another one none of them can answer, not even the card that would fix it.
+// The one way out of both is ONE card that adds the person at this computer (mayAnswerFirst), answered by them in the
+// chat question box; every other approval stays refused until then.
 export const noApprover = (cfg) => !signingRequired(cfg) && !(cfg.approvals?.approvers || []).length && cfg.approvals?.allow_any !== true;
 export const firstApproverItem = (it) => it?.kind === 'pane_approver' || (it?.kind === 'config_change' && it.key === 'approvals.approvers');
-// Whether the owner was already asked who approves: a first-approver card exists, open or decided.
-export function firstApproverAsked(cfg, opts = {}) {
-  const dir = approvalPaths(cfg, opts).owner;
-  let names = [];
-  try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return false; }
-  return names.some((f) => firstApproverItem(readOwnerItem(cfg, f.slice(0, -5), opts)));
+// This computer's user: from the system, never from an environment variable (which a command could set).
+const hereUser = (opts) => opts.user ?? os.userInfo().username;
+const sameApprover = (a, b) => a?.channel === b?.channel && String(a?.id).trim() === String(b?.id).trim();
+// Telegram as an install without signed approvals has it set up: its own bot (the token readable here, the chat known)
+// or a bridge to the client's bot.
+export function telegramReady(cfg) {
+  const t = cfg.approvals?.telegram || {};
+  if (t.mode === 'bridge') return [t.taps_file, t.sent_file].every((f) => typeof f === 'string' && !!f);
+  if (t.mode !== 'bot' || t.chat_id == null || !t.token_file) return false;
+  try { fs.accessSync(t.token_file, fs.constants.R_OK); return true; } catch { return false; }
 }
+// Who can answer an approval, seen from this computer -> { user, listed, here, elsewhere, open }.
+// here: this user, in the chat or in a pane whose key is on record on this computer. elsewhere: the listed people who
+// can answer in Telegram (a GitHub approver cannot: a merge approves notes, never a card). open: 'none' or 'here' (above)
+// when nobody can, else null.
+export function whoAnswers(cfg, opts = {}) {
+  const user = hereUser(opts);
+  const listed = cfg.approvals?.approvers || [];
+  const on = cfg.approvals?.channels || [];
+  const p = approvalPaths(cfg, opts);
+  const keys = (d) => { try { return fs.readdirSync(d).some((f) => f.endsWith('.sha256') || f === 'used.txt'); } catch { return false; } };
+  const here = checkApprover(cfg, 'chat', user).ok || (checkApprover(cfg, 'pane', user).ok && (keys(p.paneKeys) || keys(p.paneRegistered)));
+  const elsewhere = (!on.length || on.includes('telegram')) && telegramReady(cfg) ? listed.filter((a) => a.channel === 'telegram') : [];
+  const stuck = cfg.mode === 'local' && !signingRequired(cfg) && cfg.approvals?.allow_any !== true && !here && !elsewhere.length;
+  return { user, listed, here, elsewhere, open: !stuck ? null : listed.length ? 'here' : 'none' };
+}
+// The card that adds the person at this computer while nobody can answer: its approvers (everyone listed stays, this user
+// is added for the chat, whatever was asked for) and what the card says about it. null when someone can answer.
+export function firstApprovers(cfg, value, opts = {}) {
+  const w = whoAnswers(cfg, opts);
+  if (!w.open) return null;
+  const want = [value].flat().filter((a) => a && typeof a === 'object');
+  const me = { channel: 'chat', id: w.user };
+  const name = String(want.find((a) => sameApprover(a, me))?.name || want.find((a) => a.name && !w.listed.some((l) => sameApprover(a, l)))?.name || w.user);
+  return { value: [...(w.open === 'here' ? w.listed : want.filter((a) => !sameApprover(a, me))), { ...me, name }], first: firstFacts(cfg, w, name) };
+}
+const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name, now: w.listed.map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`),
+  ...((cfg.approvals?.channels || []).length && !cfg.approvals.channels.includes('chat') ? { chat: true } : {}) });
+export const firstFor = (cfg, name, opts = {}) => { const w = whoAnswers(cfg, opts); return w.open ? firstFacts(cfg, w, name) : null; };
+// Whether the person at this computer may answer this card although they are not an approver: nobody can answer now, the
+// card was made for exactly that, it adds this user, and it takes nobody off (an approval stops counting when its
+// approver is taken off the list) nor adds anyone else next to people already named.
+export function mayAnswerFirst(cfg, item, opts = {}) {
+  const w = whoAnswers(cfg, opts);
+  if (!w.open || !firstApproverItem(item) || (item.first === true ? 'none' : item.first?.open) !== w.open) return false;
+  if (item.kind === 'pane_approver') return item.user === w.user;
+  const next = Array.isArray(item.value) ? item.value : [];
+  const added = next.filter((a) => !w.listed.some((l) => sameApprover(a, l)));
+  return w.listed.every((l) => next.some((a) => sameApprover(a, l))) && added.some((a) => sameApprover(a, { channel: 'chat', id: w.user })) && (w.open === 'none' || added.length === 1);
+}
+// What session start and check say about it: whoAnswers() plus asked (such a card was made here before), refused (the
+// person said no: remembered on this computer), waiting (the open card that can still be answered and applied) and
+// stale (open ones that cannot: another setting changed since, or an older version made them).
+export function firstAsk(cfg, opts = {}) {
+  const w = whoAnswers(cfg, opts);
+  const out = { ...w, asked: false, refused: false, waiting: null, stale: [] };
+  if (!w.open) return out;
+  let names = [];
+  try { names = fs.readdirSync(approvalPaths(cfg, opts).owner).filter((f) => f.endsWith('.json')); } catch { return out; }
+  const ids = new Set(names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => firstApproverItem(it) && (w.open === 'none' || it.first?.open === 'here')).map((it) => it.id));
+  const usable = (it) => mayAnswerFirst(cfg, it, opts) && (it.kind !== 'config_change' || it.base_sha === configSha(cfg.file));
+  const live = ownerItems(cfg, opts).filter((it) => ids.has(it.id));
+  return { ...out, asked: ids.size > 0, refused: w.open === 'here' && closedOwnerItems(cfg, opts).some((r) => r.decision === 'reject' && ids.has(r.id)),
+    waiting: live.find(usable) ?? null, stale: live.filter((it) => it.kind === 'config_change' && !usable(it)) };
+}
+// The command that makes that card, with the whole list in it, for the Bash tool. cli = this install's cli/fewzhun.mjs.
+export const approverCommand = (w, cli, name = 'THEIR NAME') => `node "${cli.replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([...w.listed, { channel: 'chat', id: w.user, name }]).replace(/'/g, "'\\''")}'`;
 
 // ---------- requests (one per card sent) ----------
 const requestFile = (p, nonce) => path.join(p.requests, `${nonce}.json`);
@@ -146,7 +212,7 @@ export function openRequest(cfg, card, channel, { nonce = newNonce(), extra = {}
   // for the answer to one of them (useGuardGrant).
   if (card.kind === 'guard_override') {
     const f = path.join(approvalPaths(cfg, opts).owner, `${card.id}.json`);
-    try { const it = JSON.parse(fs.readFileSync(f, 'utf8')); if (it?.id === card.id) writeFileAtomic(f, `${JSON.stringify({ ...it, asked: [...(it.asked || []), { nonce, channel }] })}\n`); } catch { /* no such item */ }
+    try { const it = JSON.parse(fs.readFileSync(f, 'utf8')); if (it?.id === card.id && !(it.asked || []).some((a) => a.nonce === nonce)) writeFileAtomic(f, `${JSON.stringify({ ...it, asked: [...(it.asked || []), { nonce, channel }] })}\n`); } catch { /* no such item */ }
   }
   return req;
 }
@@ -297,11 +363,12 @@ export function decisionIndex(cfg, opts = {}) {
   let all;
   if (signingRequired(cfg)) {
     all = [];
+    const closed = closedOwnerItems(cfg, opts);
     for (const s of inOrder(signedStatements(cfg, opts))) {
       if (s.stmt.kind === 'note') all.push(fromStatement(s));
       else if (s.stmt.kind === 'vouch' || s.stmt.kind === 'build') {
         const item = readOwnerItem(cfg, s.stmt.note_id, opts);
-        if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha) for (const n of item.notes) all.push({ ...fromStatement(s), id: n.id, sha: n.sha, [s.stmt.kind === 'vouch' ? 'vouched' : 'build']: s.stmt.note_id });
+        if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha && !cardHides(item, closed)) for (const n of item.notes) all.push({ ...fromStatement(s), id: n.id, sha: n.sha, [s.stmt.kind === 'vouch' ? 'vouched' : 'build']: s.stmt.note_id });
       }
     }
   } else {
@@ -465,20 +532,47 @@ const OWNER_PREFIX = { vouch: 'vouch', build: 'build', guard_override: 'guard', 
 // The manifest sha a build binds: every note id and version on it, one "<id> <sha>" line each.
 export const buildManifestSha = (notes) => sha256(notes.map((n) => `${n.id} ${n.sha}\n`).join(''));
 const J = (v) => JSON.stringify(v === undefined ? null : v);
+// Card text version 3 (0.2.5, EGM M3 and plan P1). Signers up to 0.2.4 hide <private> text on every card, so a value with
+// that tag in it hid the rest of what the owner approved. From card: 3 each "<" in a value is written \u003c (in a JSON
+// value it still reads as "<"); a build's sample notes keep theirs, except a tag. Items stored without it, or with
+// card: 2, render byte for byte as before, so an approval already signed over them still counts.
+export const CARD = 3;
+const noLt = (v) => String(v).replace(/</g, '\\u003c');
+const noTag = (v) => String(v).replace(/<(?=\/?private>)/gi, '\\u003c');
+// Whether an item nobody decided yet was made by an older version with a card that could hide text: it is closed (not
+// listed, asked, applied or counted) and has to be proposed again. rows = closedOwnerItems().
+export const cardHides = (it, rows) => !(it.card >= CARD) && /<private>/i.test(ownerItemText(it)) && !rows.some((r) => r.id === it.id && r.decision && !r.outdated);
+export const OUTDATED = 'it was made by an older Fewzhun and its card could hide part of its text, so it was closed and nothing was applied; propose it again';
+// What a card says when nobody can answer yet (firstApprovers): whose clicks it lets count, and who is on the list.
+const firstLines = (f, e) => [...(f.open === 'here'
+  ? [`Who may approve now: ${e(f.now.join('; '))}. None of them can answer from this computer.`,
+    `Approving adds whoever uses this computer's login (${e(f.user)}) as ${e(f.name)}, next to them. Nobody is taken off. Only the owner of this brain should approve this.`]
+  : [`Nobody is named to approve here yet. Approving lets whoever uses this computer's login (${e(f.user)}) approve here, recorded as ${e(f.name)}.`]),
+...(f.chat ? ['It also turns on answering in the chat, which this install had left out.'] : [])];
 // The one text a person reads and approves for an item; its noteSha is what gets signed.
 export function ownerItemText(it) {
+  const e = it.card >= CARD ? noLt : String;
   if (it.kind === 'config_change') {
-    return [`Fewzhun owner setting change ${it.id}`, `install: ${it.install}`, `setting: ${it.key}`, `new value: ${J(it.value)}`, `old value: ${J(it.before)}`,
-      `config file before the change: sha256 ${it.base_sha}`, ''].join('\n');
+    return [`Fewzhun owner setting change ${it.id}`, `install: ${e(it.install)}`, `setting: ${it.key}`, `new value: ${e(J(it.value))}`, `old value: ${e(J(it.before))}`,
+      `config file before the change: sha256 ${it.base_sha}`, ...(it.first ? firstLines(it.first, e) : []), ''].join('\n');
   }
   if (it.kind === 'guard_override') {
-    return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${it.install}`, ...(it.danger ? [`what it would do: ${it.danger}`] : []), `tool: ${it.tool}`, `folder: ${showText(it.cwd)}`, `call: ${showText(it.command)}`,
-      `call sha256: ${it.command_sha}`, `why the guard blocked it: ${it.reason}`, `Approving lets exactly this call run once, within ${GRANT_MS / 60000} minutes of the approval.`, ''].join('\n');
+    return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${e(it.install)}`, ...(it.danger ? [`what it would do: ${e(it.danger)}`] : []), `tool: ${e(it.tool)}`, `folder: ${e(showText(it.cwd))}`, `call: ${e(showText(it.command))}`,
+      `call sha256: ${it.command_sha}`, `why the guard blocked it: ${e(it.reason)}`, `Approving lets exactly this call run once, within ${GRANT_MS / 60000} minutes of the approval.`, ''].join('\n');
   }
   // 0.2.4 (FEWZHUN-112, approvals add-pane): the pane as an approver. The key's sha256 is in the text, so the approval
   // binds this person, this pane session and this key.
   if (it.kind === 'pane_approver') {
-    return [`Fewzhun pane approver ${it.id}`, `install: ${it.install}`, `person: ${it.name} (this computer's user ${it.user})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`,
+    const head = [`Fewzhun pane approver ${it.id}`, `install: ${e(it.install)}`, `person: ${e(it.name)} (this computer's user ${e(it.user)})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`];
+    // 0.2.5 (EGM S3, S18): whose clicks it counts, that it does not run out, and what Reject leaves as it was.
+    if (it.card >= CARD) {
+      return [...head, `Approving lets the Approve and Reject buttons in the Fewzhun pane record decisions on notes, builds and one-time guard permissions as ${e(it.name)}, for whoever uses this computer's login.`,
+        'It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver, and then what they approved in the pane stops counting too. It also turns the pane on if this install limits its approval channels.',
+        'Rejecting adds nothing. A pane that was approved here before keeps working.',
+        ...(it.first?.open === 'none' ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []),
+        ...(it.first ? firstLines(it.first, e) : []), ''].join('\n');
+    }
+    return [...head,
       'Approving lets the Approve and Reject buttons in the Fewzhun pane record this person\'s decisions on notes, builds and one-time guard permissions. It adds the person as a pane approver, and turns the pane on if this install limits its approval channels.',
       // premortem fix 1: asked on an install with no approver at all (it.first), the same answer names the first chat approver (ruling 4).
       ...(it.first ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []), ''].join('\n');
@@ -487,12 +581,12 @@ export function ownerItemText(it) {
     // Card text version (0.2.4 premortem fix 2): an item made by 0.2.4 carries card: 2 and counts only the sample entries
     // that are notes (FEWZHUN-106). One without it was stored, and maybe signed, by 0.2.3: it renders byte for byte as then.
     const shown = it.card >= 2 ? it.sample.filter((s) => it.notes.some((n) => n.id === s.id)).length : it.sample.length;
-    return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
+    return [`Fewzhun initial build ${it.id}`, `install: ${e(it.install)}`, `spoke: ${it.spoke}`, `plan: ${e(it.plan)}`,
       `notes: ${it.notes.length}; manifest sha256: ${buildManifestSha(it.notes)}`,
       'Approving makes exactly these note versions count as approved (a note changed later is not covered; rules, conflicts and flagged notes are asked one by one):',
-      it.notes.map((n) => n.id).join(', '), '', `Sample (${shown} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
+      it.notes.map((n) => n.id).join(', '), '', `Sample (${shown} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, (it.card >= CARD ? noTag(s.text) : s.text).replace(/\s+$/, '')]), ''].join('\n');
   }
-  return [`Fewzhun vouched import ${it.id}`, `install: ${it.install}`, `vouched for by: ${it.by}`, `list file sha256: ${it.list_sha}`,
+  return [`Fewzhun vouched import ${it.id}`, `install: ${e(it.install)}`, `vouched for by: ${e(it.by)}`, `list file sha256: ${it.list_sha}`,
     'These notes were approved before Fewzhun. Approving makes exactly these versions count as approved:', ...it.notes.map((n) => `${n.id} ${n.sha}`), ''].join('\n');
 }
 export const installName = (cfg) => cfg.approvals?.signing?.install || (cfg.mode === 'local' ? path.basename(cfg.workspace) : 'server');
@@ -500,7 +594,7 @@ export const installName = (cfg) => cfg.approvals?.signing?.install || (cfg.mode
 // [{ id, sha, spoke }] } or { kind: 'build', spoke, plan, notes: [{ id, sha, spoke }], sample: [{ id, text }] }
 // -> the stored item with id, install, created, text and sha.
 export function openOwnerItem(cfg, item, opts = {}) {
-  const it = { ...item, ...(item.kind === 'build' ? { card: 2 } : {}), id: `${OWNER_PREFIX[item.kind] || 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
+  const it = { ...item, card: CARD, id: `${OWNER_PREFIX[item.kind] || 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
   writeFileAtomic(path.join(approvalPaths(cfg, opts).owner, `${it.id}.json`), `${JSON.stringify(it)}\n`);
   const text = ownerItemText(it);
   return { ...it, text, sha: noteSha(text) };
@@ -512,16 +606,31 @@ export function readOwnerItem(cfg, id, opts = {}) {
 // Items not decided yet (no row in owner/closed.jsonl), each with its text and sha.
 export function ownerItems(cfg, opts = {}) {
   const p = approvalPaths(cfg, opts);
-  const closed = new Set(readRows(p.closed).map((r) => r.id));
+  const rows = readRows(p.closed);
+  const closed = new Set(rows.map((r) => r.id));
   let names = [];
   try { names = fs.readdirSync(p.owner).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
   // A guard override nobody answered within a day is stale (premortem F14): it is no longer listed or asked.
   const stale = (it) => it.kind === 'guard_override' && !(Date.now() - Date.parse(it.created) < 864e5);
-  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id) && !stale(it)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
+  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id) && !stale(it) && !cardHides(it, rows)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
+}
+// Writes the closing row for each open item cardHides() took out, so the owner is told about it once. -> their ids.
+export function closeOutdated(cfg, opts = {}) {
+  const p = approvalPaths(cfg, opts);
+  const rows = readRows(p.closed);
+  let names = [];
+  try { names = fs.readdirSync(p.owner).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
+  const out = names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && cardHides(it, rows) && !rows.some((r) => r.id === it.id)).map((it) => it.id);
+  for (const id of out) closeOwnerItem(cfg, { id, outdated: true }, opts);
+  return out;
 }
 // An approved pane_approver item's key (its sha256; the key itself stays with the pane): what `approvals decide
-// --session <session>` checks from then on, press after press, until another approved item replaces it.
-export const registerPaneKey = (cfg, item, opts = {}) => writeFileAtomic(path.join(approvalPaths(cfg, opts).paneRegistered, `${item.session}.sha256`), `${item.key_sha}\n`);
+// --session <session>` checks from then on, press after press, until a newer approved item replaces it. Two cards of one
+// session can wait at once: approved in either order, the key of the one asked last stays (0.2.5, EGM S18).
+export function registerPaneKey(cfg, item, opts = {}) {
+  const newer = closedOwnerItems(cfg, opts).some((r) => { const x = r.decision === 'approve' && r.id !== item.id ? readOwnerItem(cfg, r.id, opts) : null; return x?.kind === 'pane_approver' && x.session === item.session && x.created > item.created; });
+  if (!newer) writeFileAtomic(path.join(approvalPaths(cfg, opts).paneRegistered, `${item.session}.sha256`), `${item.key_sha}\n`);
+}
 export const closeOwnerItem = (cfg, row, opts = {}) => withLock(approvalPaths(cfg, opts).closed, () => appendRow(approvalPaths(cfg, opts).closed, { ...row, at: new Date().toISOString() }));
 export const closedOwnerItems = (cfg, opts = {}) => readRows(approvalPaths(cfg, opts).closed);
 
@@ -581,21 +690,29 @@ function useSignedGrant(cfg, call, opts = {}) {
   const sha = guardSha(call);
   const now = opts.now ?? Date.now();
   return withLock(p.closed, () => {
-    const spent = new Set(readRows(p.closed).filter((r) => r.used).map((r) => r.id));
-    const last = new Map();
-    for (const s of inOrder(signedStatements(cfg, opts))) if (s.stmt.kind === 'guard_override') last.set(s.stmt.note_id, s.stmt);
-    for (const [id, stmt] of last) {
-      const it = readOwnerItem(cfg, id, opts);
-      if (!it || it.kind !== 'guard_override' || guardSha(it) !== sha || it.command_sha !== sha || spent.has(id)) continue;
-      if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;
-      if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;
-      const age = now - Date.parse(stmt.issued_at);
-      if (age < -GRANT_SKEW_MS || age > GRANT_MS) continue;
-      appendRow(p.closed, { id, used: true, command_sha: sha, at: new Date(now).toISOString(), epoch: stmt.epoch, seq: stmt.seq });
-      return true;
-    }
-    return false;
+    const g = signedGrants(cfg, { ...opts, now }).find((x) => x.sha === sha && x.age >= -GRANT_SKEW_MS && x.age <= GRANT_MS);
+    if (!g) return false;
+    appendRow(p.closed, { id: g.id, used: true, command_sha: sha, at: new Date(now).toISOString(), epoch: g.stmt.epoch, seq: g.stmt.seq });
+    return true;
   });
+}
+// Every signed permission not used yet, run out or not: [{ id, sha (the call's), stmt, age (ms since the signer signed) }].
+export function signedGrants(cfg, opts = {}) {
+  if (!signingRequired(cfg)) return [];
+  const now = opts.now ?? Date.now();
+  const rows = readRows(approvalPaths(cfg, opts).closed);
+  const spent = new Set(rows.filter((r) => r.used).map((r) => r.id));
+  const last = new Map();
+  for (const s of inOrder(signedStatements(cfg, opts))) if (s.stmt.kind === 'guard_override') last.set(s.stmt.note_id, s.stmt);
+  const out = [];
+  for (const [id, stmt] of last) {
+    const it = readOwnerItem(cfg, id, opts);
+    if (!it || it.kind !== 'guard_override' || guardSha(it) !== it.command_sha || spent.has(id) || cardHides(it, rows)) continue;
+    if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;
+    if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;
+    out.push({ id, sha: it.command_sha, stmt, age: now - Date.parse(stmt.issued_at) });
+  }
+  return out;
 }
 // 0.2.4 (FEWZHUN-111): the guard's blocked-call records (approvals/guard/<sha>.json) older than GUARD_KEEP_MS are
 // removed on a normal run (the guard's next block, any command-line run). A record whose call an allow-once still

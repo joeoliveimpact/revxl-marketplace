@@ -150,7 +150,10 @@ test('FEWZHUN-110: the first session after an update from 0.2.2 tells the owner 
     fs.rmSync(path.join(data, 'guard-notice.json')); // a box that never saw the update from 0.2.2
     was('0.2.3'); assert.equal(said(plain), '');
     assert.ok(!fs.existsSync(path.join(data, 'guard-notice.json')), 'an update from 0.2.3 makes no list');
-    fs.rmSync(cliJson); assert.equal(said(plain), '');
+    // no cli.json: with installs there already it is an update from 0.2.0 or 0.2.1, which wrote none (0.2.5, EGM nit 11); with none, a first install
+    fs.rmSync(cliJson); assert.match(JSON.parse(said(plain)).systemMessage, /lighter way/);
+    for (const f of [cliJson, path.join(data, 'guard-notice.json')]) fs.rmSync(f);
+    fs.rmSync(path.join(data, 'workspaces'), { recursive: true }); assert.equal(said(plain), '');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
@@ -292,7 +295,8 @@ test('WSSE 112: after the pane\'s process ran add-pane, Claude asks the waiting 
 });
 
 test('WSSE 112: add-pane error cases: nobody here can answer the card (exit 1), signed approvals (exit 2); on an install with no approver at all the person at this computer answers it (FEWZHUN-105)', () => {
-  const other = localWs({ approvals: { approvers: [{ channel: 'telegram', id: '1001', name: 'Owner' }] } });
+  // someone on the list can answer in Telegram, so the person here may not (0.2.5, D11: with nobody able to answer they may, who-approves.test.mjs)
+  const other = localWs({ approvals: { approvers: [{ channel: 'telegram', id: '1001', name: 'Owner' }], telegram: { mode: 'bridge', outbox_file: 'o.jsonl', sent_file: 's.jsonl', taps_file: 't.jsonl' } } });
   try {
     const r = other.cli(ADD, sha('K'));
     assert.deepEqual([r.code, keys(r.json), r.json.ok], [1, ['ok', 'reason'], false], r.out);
@@ -334,16 +338,18 @@ test('WSSE 112: add-pane error cases: nobody here can answer the card (exit 1), 
   } finally { named.done(); }
 });
 
-// premortem fix 4: the FEWZHUN-105 unlock is only for an install with NO approver. With approver A listed, this
-// computer's user (not listed) answering a card that names approvers records nothing and changes nothing.
-test('FEWZHUN-105: on an install that already names an approver, another chat user cannot answer an approvers card (refused, config unchanged)', () => {
-  const w = localWs({ approvals: { approvers: [{ channel: 'chat', id: `${ME}-not-me`, name: 'A' }] } });
+// premortem fix 4: the FEWZHUN-105 unlock is only for an install where nobody can answer. With approver A reachable in
+// Telegram, this computer's user (not listed) answering a card that names approvers records nothing and changes nothing.
+// (With A only at another computer, the person here may add themselves: D11, who-approves.test.mjs.)
+test('FEWZHUN-105: on an install whose approver can answer in Telegram, another chat user cannot answer an approvers card (refused, config unchanged)', () => {
+  const w = localWs({ approvals: { approvers: [{ channel: 'telegram', id: '1001', name: 'A' }], telegram: { mode: 'bridge', outbox_file: 'o.jsonl', sent_file: 's.jsonl', taps_file: 't.jsonl' } } });
   try {
     const file = path.join(w.ws, '.claude', 'revxl', 'fewzhun.json');
     const before = fs.readFileSync(file, 'utf8');
     const r = w.cli(['config', 'propose', 'approvals.approvers', JSON.stringify([{ channel: 'chat', id: ME, name: 'B' }]), '--json']);
     assert.equal(r.code, 0, r.out + r.err);
-    assert.match(answer(w, r.json.ask), /did not record an answer: chat user .* is not an approver/);
+    const asked = w.cli(['approvals', 'send', '--channel', 'chat', '--id', r.json.change, '--json']); // asked here anyway
+    assert.match(answer(w, asked.json[0].ask), /did not record an answer: chat user .* is not an approver/);
     assert.equal(fs.readFileSync(file, 'utf8'), before);
     assert.equal(w.cli(['approvals', 'pending', '--json']).json.owner.length, 1, 'the card is still open, undecided');
   } finally { w.done(); }
@@ -382,8 +388,8 @@ test('WSSE 112: the --json shapes WSSE reads are locked: approvals open --channe
     assert.equal(pend.code, 0, pend.err);
     assert.deepEqual(keys(pend.json), ['no_id', 'no_spoke', 'owner', 'pending']);
     assert.deepEqual(pend.json.pending.map(keys), [['id', 'path', 'sha', 'spoke', 'title']]);
-    assert.deepEqual(pend.json.owner.map(keys), [['card', 'created', 'id', 'install', 'kind', 'notes', 'plan', 'sample', 'sha', 'spoke']]); // card: 2 from 0.2.4 (premortem fix 2)
-    assert.equal(pend.json.owner[0].card, 2);
+    assert.deepEqual(pend.json.owner.map(keys), [['card', 'created', 'id', 'install', 'kind', 'notes', 'plan', 'sample', 'sha', 'spoke']]); // card: 2 from 0.2.4 (premortem fix 2), 3 from 0.2.5
+    assert.equal(pend.json.owner[0].card, 3);
     assert.deepEqual([pend.json.no_id, pend.json.no_spoke], [[], []]);
     const chk = w.cli(['check', '--json']);
     assert.deepEqual(keys(chk.json), ['harvest', 'lines', 'ok']);

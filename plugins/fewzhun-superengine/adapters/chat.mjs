@@ -16,7 +16,7 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, firstApproverItem, newNonce, noApprover, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired } from '../core/approvals.mjs';
+import { OUTDATED, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
 import { stripPrivate } from '../core/notes.mjs';
 
@@ -26,9 +26,12 @@ export const OPTIONS = { approve: 'Approve', reject: 'Reject' };
 const opt2 = (yes, no) => [{ label: OPTIONS.approve, description: yes }, { label: OPTIONS.reject, description: no }];
 const ASK = {
   config_change: opt2('Apply the change shown above', 'Leave the setting as it is'),
+  // the change that adds the person at this computer while nobody can answer (approvals firstApprovers)
+  first_none: opt2('Yes: this login may approve here from now on', 'No: nobody can approve here yet'),
+  first_here: opt2('Yes, I am the owner: add this computer', 'No: change nothing, and do not ask again here'),
   guard_override: opt2('Allow exactly this call, once', 'Keep it blocked'),
   vouch: opt2('These versions were approved before Fewzhun', 'They wait for approval one by one'),
-  pane_approver: opt2('The pane\'s buttons record this person\'s decisions', 'The pane stays view only'),
+  pane_approver: opt2('The pane\'s buttons record decisions as this person, until it is taken back', 'Nothing is added; a pane approved here before keeps working'),
   build: opt2('These versions count as approved; promote then publishes them', 'Each note waits to be asked one by one'),
   retire: opt2('Keep the rule in force', 'Retire it: agents stop getting it at the next rules run'),
   note: opt2('Approve the version shown above', 'Set it aside'),
@@ -47,9 +50,13 @@ export function send(cards, cfg, opts = {}) {
   return cards.map((c) => {
     const nonce = newNonce();
     if (c.kind === 'config_change') {
-      const question = `Apply this owner setting change exactly as shown: ${c.key} (change ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
-      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'config_change', options: ASK.config_change } }, opts);
-      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Setting', multiSelect: false, options: ASK.config_change }] } };
+      const ver = `change ${c.id}, version ${c.sha.slice(0, 12)}`; const f = c.first;
+      const question = f?.open === 'here' ? `Are you ${f.name}, the owner of this brain? A yes lets whoever uses this computer's login (${f.user}) approve here, next to ${f.now.join('; ')}; nobody is taken off (${ver}). [fz:${nonce}]`
+        : f ? `Let whoever uses this computer's login (${f.user}) approve notes and settings here, recorded as ${f.name} (${ver})? [fz:${nonce}]`
+          : `Apply this owner setting change exactly as shown: ${c.key} (${ver})? [fz:${nonce}]`;
+      const options = f ? ASK[`first_${f.open}`] : ASK.config_change;
+      openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'config_change', options } }, opts);
+      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: f ? 'Approver' : 'Setting', multiSelect: false, options }] } };
     }
     if (c.kind === 'guard_override') {
       // The call itself, and what it would do, is in the question, so the person answers about exactly what runs.
@@ -58,7 +65,7 @@ export function send(cards, cfg, opts = {}) {
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Allow once', multiSelect: false, options: ASK.guard_override }] } };
     }
     if (c.kind === 'pane_approver') {
-      const question = `Let the Approve and Reject buttons in the Fewzhun pane record decisions as ${c.name} (this computer's user ${c.user}; ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
+      const question = `${c.first?.open === 'here' ? 'Are you the owner of this brain? ' : ''}Let the Approve and Reject buttons in the Fewzhun pane record decisions as ${c.name}, for whoever uses this computer's login (${c.user}; ${c.id}, version ${c.sha.slice(0, 12)})? It does not run out. [fz:${nonce}]`;
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'pane_approver', options: ASK.pane_approver } }, opts);
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Pane', multiSelect: false, options: ASK.pane_approver }] } };
     }
@@ -70,7 +77,7 @@ export function send(cards, cfg, opts = {}) {
     if (c.kind === 'build') {
       const question = `Approve these ${c.notes.length} note(s) in spoke ${String(c.spoke).slice(0, 60)} with this one approval, exactly the versions listed (plan and sample shown; ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'build', options: ASK.build } }, opts);
-      return { id: c.id, nonce, show: stripPrivate(c.text), ask: { questions: [{ question, header: 'Build', multiSelect: false, options: ASK.build }] } };
+      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Build', multiSelect: false, options: ASK.build }] } };
     }
     if (!opts.details) c = { ...c, plain: true }; // the plain card (title, spoke, note text, what it replaces) unless --details
     const title = stripPrivate(c.title).replace(/["\r\n]+/g, ' ').slice(0, 120);
@@ -106,6 +113,8 @@ export function answersFrom(input) {
 // request; an answer that is neither Approve nor Reject records nothing. -> [{ nonce, ok, reason?, row? }].
 export function fromHook(cfg, input, opts = {}) {
   const res = [];
+  // Nobody on the list can answer here (a new computer, or nobody named): the refusal says what opens it.
+  const why = (r) => (!r.ok && /is not an approver/.test(r.reason) && whoAnswers(cfg, opts).open ? { ...r, reason: `${r.reason}. Nobody can answer that at this computer yet: first the owner answers the card that adds them (fewzhun check gives the command)` } : r);
   for (const { question, answer } of answersFrom(input)) {
     const m = TAG_RX.exec(question);
     if (!m) continue;
@@ -122,10 +131,10 @@ export function fromHook(cfg, input, opts = {}) {
       && JSON.stringify((shown?.options || []).map((o) => [o?.label, o?.description])) !== JSON.stringify(req.options.map((o) => [o.label, o.description]))) {
       res.push({ nonce: m[1], ok: false, reason: 'the options shown were not the ones this install asked with, so the answer records nothing' }); continue;
     }
-    if (['config_change', 'vouch', 'build', 'guard_override', 'pane_approver'].includes(req.kind)) { res.push({ nonce: m[1], ...answerChange(cfg, req, decision, m[1], { session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null }, opts) }); continue; }
+    if (['config_change', 'vouch', 'build', 'guard_override', 'pane_approver'].includes(req.kind)) { res.push({ nonce: m[1], ...why(answerChange(cfg, req, decision, m[1], { session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null }, opts)) }); continue; }
     const r = record(cfg, { id: req.id, sha: req.sha, spoke: req.spoke, decision, channel: 'chat', approver_id: opts.user ?? os.userInfo().username,
       nonce: m[1], receipt: { nonce: m[1], session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null } }, opts);
-    res.push({ nonce: m[1], ...r });
+    res.push({ nonce: m[1], ...why(r) });
   }
   return res;
 }
@@ -134,20 +143,20 @@ export function fromHook(cfg, input, opts = {}) {
 // to the version asked about. Approve applies it (only to the config version it was proposed against),
 // Reject leaves the setting. Either way the request and the change are closed with the answer on record. A guard
 // override applies nothing: its closed approve row is the one-time grant the guard reads (core/approvals useGuardGrant).
-// channel: chat, or pane for a guard override pressed in the pane (adapters/pane.mjs, after its key check).
+// channel: chat, pane for a guard override pressed in the pane (adapters/pane.mjs, after its key check), or telegram for
+// a setting change answered there because nobody at this computer can (opts.user: the tapper's id).
 export function answerChange(cfg, req, decision, nonce, receipt, opts, channel = 'chat') {
   const user = opts.user ?? os.userInfo().username;
   let who = checkApprover(cfg, channel, user);
   const item = readOwnerItem(cfg, req.id, opts);
-  // 0.2.4 (FEWZHUN-105): with nobody able to approve, the person at this computer answers the one card that names who may.
-  if (!who.ok && channel === 'chat' && noApprover(cfg) && firstApproverItem(item)) {
-    const named = item.kind === 'pane_approver' ? item.name : [item.value].flat().find((a) => String(a?.id) === user)?.name;
-    who = { ok: true, approver: { channel, id: user, name: String(named || user) } };
-  }
+  // 0.2.4 (FEWZHUN-105), 0.2.5 (D11): with nobody able to answer, the person at this computer answers the one card that adds them.
+  if (!who.ok && channel === 'chat' && mayAnswerFirst(cfg, item, opts)) who = { ok: true, approver: { channel, id: user, name: String((item.kind === 'pane_approver' ? item.name : item.first?.name) || user) } };
   if (!who.ok) return who;
   if (!item || item.kind !== req.kind || noteSha(ownerItemText(item)) !== req.sha) return { ok: false, reason: `the change ${req.id} is missing or no longer the version asked about; nothing was applied` };
   // 0.2.3 round 2 (EGM S-G8): an item is decided once; an answer on another of its requests (chat, then the pane) records nothing.
-  if (closedOwnerItems(cfg, opts).some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
+  const rows = closedOwnerItems(cfg, opts);
+  if (cardHides(item, rows)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id}: ${OUTDATED}` }; }
+  if (rows.some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
   if (decision === 'approve') {
     try {
       if (item.kind === 'vouch') recordVouched(cfg, item.notes, { by: item.by, listFile: null, listSha: item.list_sha }, opts);
