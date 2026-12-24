@@ -88,7 +88,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   graph stats <spoke>            (local: nodes, links, links between notes, link types)
   graph view [spoke] [--out <file>] [--open]   (one offline page of the graph in <data>/viewer; --open opens it in the default browser)
   check [--details]             (--details: the owner settings and their sha too)
-  harvest local [--ask-model]   (workspace-superengine's session summaries -> drafts on one approval; --ask-model: Haiku judges near-miss lessons)
+  harvest local                 (workspace-superengine's session summaries -> drafts on one approval; Sonnet checks which lessons are the same)
   guard allow-once <sha>        (a call the guard blocked: asks the owner to allow it once, within 10 minutes; signed installs through the signer)
 server: sync | status | graph query|explain "<text>" <spoke> | graph path "<from>" "<to>" <spoke> | harvest <args...> | graph-build [args...]
 exit codes: 0 ok, 1 something blocked, 2 input refused, 3 needs setup, 4 the search ran and found nothing`;
@@ -1119,13 +1119,15 @@ async function cmdStatus() {
 // FEWZHUN_PYTHON (FEWZHUN_BOX_PYTHON) overrides python3 (tests); a .mjs/.js value runs under this Node.
 // harvest local (FEWZHUN-96): the local harvest of workspace-superengine's session summaries (core/harvest.mjs). No
 // config, no harvest spoke or a fenced workspace: exit 0 with one line, nothing created.
-async function cmdHarvestLocal({ pos, flags }) {
-  if (pos.length > 1) throw refuse('harvest local [--ask-model] [--json]');
+async function cmdHarvestLocal({ pos }) {
+  if (pos.length > 1) throw refuse('harvest local [--json]'); // --ask-model (0.2.3, 0.2.4) is still taken and changes nothing: the check always runs
   let cfg;
   try { cfg = cfgOrSetup(); } catch (e) { if (e.code === EXIT.setup) return { code: EXIT.ok, data: { ok: true, created: 0, reason: e.message }, text: `nothing harvested: ${e.message}` }; throw e; }
   if (cfg.mode !== 'local') throw refuse('harvest local is for a local install; a server runs: harvest run');
-  const r = await harvestLocal(cfg, { terms: termsOf(cfg), askModel: !!flags['ask-model'], ...opts });
-  const lines = [r.reason || `harvest: ${r.created} draft(s)${r.build ? ` (the plain ones on one approval, ${r.build})` : ''}; ${r.held} lesson(s) held until a second session; ${r.blocked} blocked${r.left ? `; ${r.left} item(s) left for the next run` : ''}${r.scan ? `; first run: ${r.scan.summaries} summaries read, ${r.scan.lessons - (r.scan.dropped || 0)} strong lesson(s) taken first${r.scan.dropped ? `; ${r.scan.dropped} more strong lesson(s) did not fit and were left out (an earlier harvest.cutoff brings them in on a later run)` : ''}` : ''}`,
+  const r = await harvestLocal(cfg, { terms: termsOf(cfg), ...opts });
+  const over = r.over.next + r.over.old;
+  const lines = [...(r.lines.read || !r.reason ? [`harvest: ${r.created} draft(s)${r.build ? ` (the plain ones on one approval, ${r.build})` : ''}; ${r.held} lesson(s) held until a second session; ${r.blocked} blocked${r.lines.joined ? `; ${r.lines.joined} line(s) joined to a note already drafted` : ''}${r.left ? `; ${r.left} line(s) left for the next run` : ''}${r.unconfirmed ? `; ${r.unconfirmed} line(s) wait to be confirmed` : ''}${r.checks ? `; ${r.checks} same-lesson check(s) made with Claude` : ''}${r.scan ? `; first run: ${r.scan.summaries} summaries read, ${r.scan.lessons} strong lesson(s) found` : ''}${over ? `; ${over} strong lesson(s) did not fit: ${[...(r.over.next ? [`the next run takes ${r.over.next}`] : []), ...(r.over.old ? [`${r.over.old} from older sessions come back when a new session says them again`] : [])].join(', ')}` : ''}`] : []),
+    ...(r.reason ? [r.reason] : []),
     ...r.blocked_items.map((b) => `blocked: ${b.key}: ${b.reason}`), ...(r.asked || []).map((a) => `asked one by one: ${a.id} (${a.why})`)];
   return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
 }
