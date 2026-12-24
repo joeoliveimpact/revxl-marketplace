@@ -417,19 +417,19 @@ test('N1: a line ending in (unconfirmed) is not drafted, not taken and counted; 
     const none = () => scorerOf(() => 0.2);
     const old = (a, b, status) => w.session('2025-02-03', { Decisions: [a, b, 'Rent is due on the first. [lasting]'] }, { id: 'oldrec01', status });
     old('Gift boxes cost 2.35 each. (unconfirmed) [lasting]', 'The van holds 40 crates [lasting] (Unconfirmed).');
-    w.session('2026-12-10', { Findings: ['[rule] Never ship on a Sunday (unconfirmed)', 'An (unconfirmed) rumour is still a line. [lasting]'] });
+    w.session('2026-12-10', { Findings: ['[rule] Never ship on a Sunday (unconfirmed)', 'An (unconfirmed) rumour is still a line. [lasting]'], Fixes: ['Reboot the till twice (unconfirmed) [lasting]'] });
     const r = await run(w, none(), down());
-    assert.deepEqual([r.ok, r.created, r.unconfirmed, r.held, r.left], [true, 2, 3, 0, 0], JSON.stringify(r));
+    assert.deepEqual([r.ok, r.created, r.unconfirmed, r.held, r.left], [true, 2, 4, 0, 0], JSON.stringify(r));
     assert.ok(!notes(w).some((n) => /2\.35|40 crates|Sunday/.test(n.body)));
     // It waits run after run, long after the 30 days, and never reads as a problem.
     const wait = await run(w, none(), down(), { today: '2027-06-01' });
-    assert.deepEqual([wait.ok, wait.created, wait.unconfirmed, wait.reason], [true, 0, 3, null], JSON.stringify(wait));
+    assert.deepEqual([wait.ok, wait.created, wait.unconfirmed, wait.reason], [true, 0, 4, null], JSON.stringify(wait));
     // The record is reopened to settle the lines, then closed: one confirmed as it was, one corrected.
     old('Gift boxes cost 2.35 each. [lasting]', 'The van holds 36 crates. [lasting]', 'in-progress');
     assert.equal((await run(w, none(), down(), { today: '2027-06-02' })).created, 0);
     old('Gift boxes cost 2.35 each. [lasting]', 'The van holds 36 crates. [lasting]', 'closed');
     const done = await run(w, none(), down(), { today: '2027-06-03' });
-    assert.deepEqual([done.created, done.unconfirmed], [2, 1], JSON.stringify(done));
+    assert.deepEqual([done.created, done.unconfirmed], [2, 2], JSON.stringify(done));
     assert.deepEqual(notes(w).filter((n) => /2\.35|36 crates/.test(n.body)).map((n) => n.fm.source_date), ['2025-02-03', '2025-02-03']);
     assert.equal((await run(w, none(), down(), { today: '2027-06-04' })).created, 0, 'and nothing twice');
   } finally { w.done(); }

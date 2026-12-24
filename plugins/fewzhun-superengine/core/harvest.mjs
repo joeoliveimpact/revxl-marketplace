@@ -99,15 +99,15 @@ export function itemsOf(body) {
     const tags = tagged ? [...text.matchAll(TAG_RX)].map((m) => m[1].toLowerCase()) : [];
     if (tagged) text = text.replace(TAG_RX, ' ');
     text = text.replace(/\s+/g, ' ').trim();
-    if (text) items.push({ section, text, rule: tags.includes('rule'), lasting: tags.includes('lasting'), unconfirmed: UNCONFIRMED_RX.test(text) });
+    if (text) items.push({ section, text, rule: tags.includes('rule'), lasting: tags.includes('lasting'), unconfirmed: UNCONFIRMED_RX.test(text.replace(TAG_RX, '')) });
   }
   return items;
 }
 
 // Closed format-1 summaries, oldest first: [{ name, date, id8, source, top, items, unconfirmed (how many lines still
-// wait to be confirmed; they are not in items) }]; .skipped = files that look like
-// session summaries but can't be read as one: another name shape, no format: 1, no known status, or a file that does not
-// open. A name in both folders counts once, from sessions/.
+// wait to be confirmed; they are not in items) }]; .skipped = files that look like session summaries but can't be read as
+// one: another name shape, no format: 1, no known status, or a file that does not open. A name in both folders counts
+// once, from sessions/.
 export function readSummaries(workspace) {
   const seen = new Map(); const skipped = [];
   for (const dir of [path.join(workspace, 'sessions'), path.join(workspace, 'sessions', 'archive')]) {
