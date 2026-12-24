@@ -15,7 +15,7 @@ import { LOCAL_REL, SERVER_FILE, checkConfig, ownerView } from './config.mjs';
 import { writeFileAtomic } from './notes.mjs';
 import { dataDir, workspaceSlug } from './engine.mjs';
 
-export const SPOKE_FIELDS = ['folders', 'policy', 'readers', 'description', 'decay', 'outputs'];
+export const SPOKE_FIELDS = ['folders', 'policy', 'readers', 'description', 'decay', 'outputs', 'use'];
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 
 // found = config.mjs findConfig(...) result. The file must exist: a new install's first config is written only
