@@ -8,5 +8,12 @@ plugins/shortform-superengine/skills/*/references/legit-*.md text eol=lf
 plugins/editor-superengine/** text=auto eol=lf
 # socialcrawl-superengine's mod tests and guard fixtures expect LF; keep it LF on every checkout.
 plugins/socialcrawl-superengine/** text=auto eol=lf
-# workspace-superengine's takeover-guard is an extensionless bash hook; keep it LF on every checkout.
+# These hooks are bash files without a .sh name; keep them LF on every checkout.
 plugins/workspace-superengine/hooks/takeover-guard text eol=lf
+plugins/workspace-superengine/hooks/run-hook.cmd text eol=lf
+plugins/workspace-superengine/hooks/session-start text eol=lf
+plugins/workspace-superengine/hooks/process-ledger text eol=lf
+plugins/workspace-superengine/hooks/brain-nudge text eol=lf
+plugins/notebooklm-superengine/hooks/run-hook.cmd text eol=lf
+plugins/notebooklm-superengine/hooks/session-start text eol=lf
+plugins/notebooklm-superengine/hooks/notebook-suggest text eol=lf

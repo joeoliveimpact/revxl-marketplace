@@ -1,8 +1,8 @@
 : << 'CMDBLOCK'
 @echo off
 REM Cross-platform polyglot wrapper for hook scripts.
-REM On Windows: cmd.exe runs the batch portion, which finds and calls bash.
-REM On Unix: the shell interprets this as a script (: is a no-op in bash).
+REM hooks.json starts this file with bash on every system, which skips to the part after CMDBLOCK.
+REM If cmd.exe runs it instead, the batch part below finds bash and calls the script.
 REM
 REM Hook scripts use extensionless filenames (e.g. "session-start" not
 REM "session-start.sh") so Claude Code's Windows auto-detection -- which
@@ -39,8 +39,11 @@ REM (plugin still works, just without SessionStart context injection)
 exit /b 0
 CMDBLOCK
 
-# Unix: run the named script directly
+# Mac, Linux and Git Bash: run the named script. hooks.json starts this file with `bash`,
+# because it is stored without permission to run and a Mac refuses to start it directly.
+# Always exit 0, as the Windows half does: exit code 2 from a hook would block the tool call.
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SCRIPT_NAME="$1"
 shift
-exec bash "${SCRIPT_DIR}/${SCRIPT_NAME}" "$@"
+bash "${SCRIPT_DIR}/${SCRIPT_NAME}" "$@"
+exit 0

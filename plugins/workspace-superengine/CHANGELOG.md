@@ -2,6 +2,16 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.6 ... 2026-12-24
+
+### Fixed
+- Hooks failed on Mac and Linux with "Permission denied" (exit 126): `hooks/run-hook.cmd` is stored without permission to
+run (git mode 100644) and `hooks.json` started it directly, since the first release with hooks. All six calls now go
+through `bash`, as `takeover-guard` already did. session-start and session-closeout start the background-process list
+the same way, and now treat an error like no answer. The launcher always exits 0 on every system, as it already did on Windows.
+- The hook scripts are kept with Unix line endings on every checkout.
+- Known limit: on Windows without Git Bash, these hooks can now show an error where they used to fail silently.
+
 ## 0.16.5 ... 2026-12-14
 
 ### Fixed
