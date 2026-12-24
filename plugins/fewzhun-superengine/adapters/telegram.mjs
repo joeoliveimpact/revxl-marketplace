@@ -225,11 +225,17 @@ const sameMsg = (a, b) => a != null && b != null && String(a) === String(b);
 // for an hour: nobody counts as able to answer there (approvals telegramReady), or a new computer would stay locked out
 // (0.2.5 review). It opens the card that adds the person at this computer, so it is forgotten as soon as Telegram works
 // again: a card sent, a listed person's tap, or recheck(), which asks Telegram again before that card is made or answered.
+// recheck -> opts for the caller's next step: {} when Telegram answered (works: forgotten; refuses: remembered anew, so an
+// answer given hours later still counts), or { telegramUnsure } when it could not be asked. Then no yes may add anyone: the
+// listed person may have let the bot in again meanwhile.
 const refusedFor = (e) => [401, 403, 404].includes(e.code) || (e.code === 400 && /chat not found/.test(e.message)) || /does not hold a bot token/.test(e.message);
 export async function recheck(cfg, opts = {}) {
   const off = approvalPaths(cfg, opts).telegramOff;
-  if (signingRequired(cfg) || tg(cfg).mode !== 'bot' || !fs.existsSync(off)) return;
-  try { await (opts.transport || botTransport(readToken(cfg), 4000))('sendChatAction', { chat_id: tg(cfg).chat_id, action: 'typing' }); fs.rmSync(off, { force: true }); } catch { /* still refused, or not reachable: it stays as it was */ }
+  if (signingRequired(cfg) || tg(cfg).mode !== 'bot' || !fs.existsSync(off)) return {};
+  try { await (opts.transport || botTransport(readToken(cfg), 4000))('sendChatAction', { chat_id: tg(cfg).chat_id, action: 'typing' }); fs.rmSync(off, { force: true }); return {}; } catch (e) {
+    if (!refusedFor(e)) return { telegramUnsure: e.message };
+    writeFileAtomic(off, telegramSetup(cfg)); return {};
+  }
 }
 export async function send(cards, cfg, opts = {}) {
   if (signingRequired(cfg)) return signerSend(cards, cfg, opts);

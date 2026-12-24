@@ -114,7 +114,7 @@ export function answersFrom(input) {
 export function fromHook(cfg, input, opts = {}) {
   const res = [];
   // Nobody on the list can answer here (a new computer, or nobody named): the refusal says what opens it.
-  const why = (r) => (!r.ok && /is not an approver/.test(r.reason) && whoAnswers(cfg, opts).open ? { ...r, reason: `${r.reason}. Nobody can answer that at this computer yet: first the owner answers the card that adds them (fewzhun check gives the command)` } : r);
+  const why = (r) => (!r.ok && opts.telegramUnsure && /is not an approver/.test(r.reason) ? { ...r, reason: `${r.reason}. Telegram could not be asked just now whether it still refuses the bot (${opts.telegramUnsure}), so nobody was added. Once this computer is online, ask the same question again` } : !r.ok && /is not an approver/.test(r.reason) && whoAnswers(cfg, opts).open ? { ...r, reason: `${r.reason}. Nobody can answer that at this computer yet: first the owner answers the card that adds them (fewzhun check gives the command)` } : r);
   for (const { question, answer } of answersFrom(input)) {
     const m = TAG_RX.exec(question);
     if (!m) continue;

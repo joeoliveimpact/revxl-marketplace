@@ -435,6 +435,7 @@ async function cmdDraft({ flags }) {
     if (!flags.spoke) throw refuse('draft --material needs --spoke');
     // The estimate leaves out a file whose drafts are still waiting for approval (premortem F8: a re-run after a failed call).
     const pre = await draftFromMaterials(cfg, items, { spoke: flags.spoke, yes: false, terms, ...opts });
+    if (pre.refused) throw refuse(pre.refused);
     const est = pre.estimate;
     const skips = pre.skipped.map((x) => `skipped, its drafts are waiting for approval: ${x.name} (${x.waiting.join(', ')})`);
     const todo = items.length - pre.skipped.length;

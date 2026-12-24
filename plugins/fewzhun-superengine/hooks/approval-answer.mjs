@@ -28,8 +28,8 @@ async function answer(input) {
   }
   // An answer that would add the person at this computer because Telegram refused: Telegram is asked once more first.
   const { recheck } = await import('../adapters/telegram.mjs');
-  await recheck(cfg);
-  return fromHook(cfg, input).map((r) => (r.ok ? `Fewzhun recorded: ${r.row.decision} ${r.row.id} (version ${r.row.sha.slice(0, 12)}) by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}.` : `Fewzhun did not record an answer: ${r.reason}`));
+  const asked = await recheck(cfg);
+  return fromHook(cfg, input, asked).map((r) => (r.ok ? `Fewzhun recorded: ${r.row.decision} ${r.row.id} (version ${r.row.sha.slice(0, 12)}) by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}.` : `Fewzhun did not record an answer: ${r.reason}`));
 }
 
 async function main() {

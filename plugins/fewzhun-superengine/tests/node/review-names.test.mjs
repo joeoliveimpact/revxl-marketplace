@@ -312,3 +312,46 @@ test('A6 re-check: config set of a spoke\'s use says the same about the notes al
     assert.match(w.cli(['config', 'set', 'spokes.tips.use', 'reference']).out, /1 note\(s\) already in it were not checked/);
   } finally { w.done(); }
 });
+
+// ---------- the second re-check of 12.24.26 ----------
+test('A6 second re-check: "no.", "nr." or "order" before a phone number does not make it a code', async () => {
+  const s = install();
+  try {
+    for (const n of ['Phone no. 020 7946 0958', 'Mobile no. 98765 43210', 'Contact no: 0412 345 678', 'Tel nr. 612 34 56 78', 'To order: 020 7946 0958', '01 02 34 56 78', '+299 123 456', '+48 600 123 456', '+7 912 345 67 89', '98765 43210 98765 43211']) {
+      const r = await draft(s, 'guide', { title: 'The plumber', body: `${n} is the plumber.`, people: [] });
+      assert.equal(r.ok, false, n);
+      assert.match(mask(n, noteRules(s.cfg.spokes.guide)), /\[PHONE\]/, n);
+    }
+  } finally { s.done(); }
+});
+test('A6 second re-check: codes, zip codes, sizes, counting rows and dates pass', async () => {
+  const s = install();
+  try {
+    for (const n of ['ZIP codes 90210 94105', 'Case 007 2026-12-24', 'Case 007 24.12.2026', '08 09 10 11 12', '640 480 320', 'Sizes 800 600 400', 'Batch 0123 456 789', '001 002 003 004', '+20 24.12.2026', '+20 12/24/2026', '+12 345 678', '+5 10 15 20 25', 'Order no. 612 345 678', 'Part number 0123 456 789']) {
+      for (const spoke of ['guide', 'plain']) { const r = await draft(s, spoke, { title: 'Sizes', body: `It says ${n} here.`, people: [] }); assert.equal(r.ok, true, `${spoke}: ${n}: ${r.problems}`); }
+    }
+  } finally { s.done(); }
+});
+test('A6 second re-check: a name in another alphabet is found in the text, never guessed from an id that says nothing', () => {
+  const note = (id, body) => text({ id, title: 'Как печь' }, body);
+  for (const id of ['note', 'note-2']) assert.deepEqual(namesInNote(note(id, 'Печь горячая.'), ['Иван Петров', '田中']), [], id);
+  assert.deepEqual(namesInNote(note('note', 'Спросите Иван Петров.'), ['Иван Петров']), ['Иван Петров']);
+  assert.deepEqual(namesInNote(note('dana-reyes-refund', 'x'), ['Dana Reyes']), ['Dana Reyes'], 'a Latin name in an id still is');
+});
+test('A5 second re-check: a spoke that is not there, or whose every note would land in a reference guide, is refused before anything is paid for', async () => {
+  const s = install({ sub: { folders: ['guide/sub'], policy: 'curated' }, guide: { folders: ['guide'], policy: 'curated', use: 'reference' } });
+  try {
+    let calls = 0; const claude = async () => { calls++; return { text: '{"notes":[]}' }; };
+    for (const [spoke, why] of [['nope', /no spoke called "nope"/], ['sub', /reference guide guide/]]) for (const yes of [false, true]) {
+      const r = await draftFromMaterials(s.cfg, [{ name: 'x', text: 'x' }], { spoke, yes, claude, today: TODAY, ...s.opts });
+      assert.equal(r.ok, false); assert.match(r.refused ?? '', why, `${spoke} ${yes}`);
+    }
+    assert.equal(calls, 0);
+  } finally { s.done(); }
+  const w = cliWs({ approvers: [OWNER] });
+  try {
+    const m = w.put('m.txt', 'The oven runs hot.');
+    const r = w.cli(['draft', '--spoke', 'nope', '--material', m, '--yes']);
+    assert.match(r.out + r.err, /no spoke called "nope"/); assert.doesNotMatch(r.err, /\bat .*:\d+/);
+  } finally { w.done(); }
+});

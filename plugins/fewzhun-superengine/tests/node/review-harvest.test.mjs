@@ -484,3 +484,29 @@ test('re-check: over many made-up histories no lesson is drafted twice, every li
     } finally { w.done(); }
   }
 });
+
+// ---------- the second re-check of 12.24.26 ----------
+test('B14 second re-check: a line that only names <private> does not swallow the lines, or the heading, before the next private block', () => {
+  const got = itemsOf('## Decisions\n- Wrap names in <private> tags.\n- Second.\n## Findings\n- Third.\n- The gate <private>4471</private> is new.\n- Fifth.\n');
+  assert.deepEqual(got.map((x) => `${x.section}: ${x.text}`).filter((x) => !/<private>/.test(x)), ['Decisions: Second.', 'Findings: Third.', 'Findings: Fifth.']);
+  assert.equal(got.length, 5);
+});
+test('B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block', () => {
+  const of = (b) => itemsOf(`## Findings\n${b}\n`).map((x) => x.text);
+  for (const open of ['- <private> Dana owes money:', '- **<private>**', '* <private>', '<private> Dana owes money:', '- <private>']) {
+    assert.deepEqual(of(`- Before.\n${open}\n- Four hundred, hidden.`), ['Before.'], open);
+    assert.deepEqual(of(`- Before.\n- <private>4471</private> is the code.\n- Between.\n${open}\n- Four hundred, hidden.`).filter((x) => !/4471/.test(x)), ['Before.', 'Between.'], `${open}, after a closed one`);
+  }
+  assert.deepEqual(of('- Before.\n<private>\n- Hidden <private>4471</private> too.\n- And this.\n</private>'), ['Before.'], 'one block inside another');
+});
+test('B6 second re-check: pairs that never get a clear answer do not keep the others from being checked', async () => {
+  const w = shop();
+  try {
+    for (const d of ['1', '2']) w.session(`2026-12-0${d}`, { Findings: Array.from({ length: 10 }, (_, i) => `${d === '1' ? 'This is' : 'So goes'} ${i < 6 ? 'murky' : 'plain'} lesson number ${i}.`) });
+    const no = (x) => /number (\d+)/.exec(x)[1];
+    const sc = scorerOf((a, b) => (no(a) !== no(b) ? 0.3 : /murky/.test(a) ? 0.97 : 0.9));
+    const claude = async (p) => ({ text: /murky/.test(p) ? 'Hard to say.' : '{"same": true}' });
+    const a = await w.run(sc, claude); const b = await w.run(sc, claude);
+    assert.equal(a.created + b.created, 4, JSON.stringify([a, b]));
+  } finally { w.done(); }
+});

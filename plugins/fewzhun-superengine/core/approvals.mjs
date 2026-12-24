@@ -139,19 +139,28 @@ const hereUser = (opts) => opts.user ?? os.userInfo().username;
 const sameApprover = (a, b) => a?.channel === b?.channel && String(a?.id).trim() === String(b?.id).trim();
 // Telegram as an install without signed approvals has it set up: its own bot (the token readable here, the chat known, and
 // Telegram did not refuse the last card sent with that token to that chat within the hour) or a bridge to the client's bot,
-// whose folders are here and which posted the last card it had a day for (the settings travel with the workspace; a bot that
-// runs on the old computer does not).
+// whose folders are here and which is not silent (the settings travel with the workspace; a bot that runs on the old
+// computer does not).
+// opts.telegramUnsure (telegram.recheck): Telegram could not be asked just now, so an earlier refusal opens nothing.
 const HOUR = 36e5;
 export function telegramReady(cfg, opts = {}) {
   const t = cfg.approvals?.telegram || {};
   if (t.mode === 'bridge') return [t.taps_file, t.sent_file, t.outbox_file].every((f) => typeof f === 'string' && !!f && fs.existsSync(path.dirname(f))) && !bridgeSilent(cfg, t, opts);
   if (t.mode !== 'bot' || t.chat_id == null || !t.token_file) return false;
   try { fs.accessSync(t.token_file, fs.constants.R_OK); } catch { return false; }
+  if (opts.telegramUnsure) return true;
   try { const off = approvalPaths(cfg, opts).telegramOff; return fs.readFileSync(off, 'utf8') !== telegramSetup(cfg) || Date.now() - fs.statSync(off).mtimeMs > HOUR; } catch { return true; }
 }
+// Silent: since the last sign of life (a card it posted), two cards asked for a day or more apart were not posted, the later
+// one for over an hour. One lost card is not enough (it stays open for good, while the bot may post every later one), nor
+// is a weekend with the computer shut: the bot gets an hour with the next card first (0.2.5 review).
 function bridgeSilent(cfg, t, opts) {
-  const last = openRequests(cfg, opts).filter((r) => r.channel === 'telegram' && !r.via && Date.now() - Date.parse(r.created) > 24 * HOUR).sort((a, b) => a.created.localeCompare(b.created)).at(-1);
-  return !!last && !sentCards(cfg, opts).has(last.nonce) && !readRows(t.sent_file).some((r) => r.nonce === last.nonce);
+  const at = (s) => Date.parse(s) || 0;
+  const sent = sentCards(cfg, opts); const posted = new Set([...sent.keys(), ...readRows(t.sent_file).map((r) => r.nonce)]);
+  const cards = openRequests(cfg, opts).filter((r) => r.channel === 'telegram' && !r.via);
+  const alive = [...[...sent.values()].map((r) => at(r.at)), ...cards.filter((r) => posted.has(r.nonce)).map((r) => at(r.created))].reduce((a, b) => Math.max(a, b), 0);
+  const waiting = cards.filter((r) => !posted.has(r.nonce)).map((r) => at(r.created)).filter((x) => x > alive && Date.now() - x > HOUR).sort((a, b) => a - b);
+  return waiting.length > 1 && waiting.at(-1) - waiting[0] >= 24 * HOUR;
 }
 // Which bot token (by its file's time) and chat a refusal was about: a new one of either is tried again.
 export const telegramSetup = (cfg) => { const t = cfg.approvals?.telegram || {}; let at = 0; try { at = fs.statSync(t.token_file).mtimeMs; } catch { /* no file */ } return JSON.stringify([t.token_file, at, String(t.chat_id)]); };

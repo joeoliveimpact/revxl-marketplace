@@ -101,7 +101,18 @@ export async function get(base, p, token) {
   return { status: r.status, json, text, headers: r.headers };
 }
 
-export const cleanup = (box) => fs.rmSync(box.tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+// Deletes a throwaway folder, trying again for up to 10 s. When the server is killed, Windows ends its engine workers
+// a moment later, and until then their folder can't be deleted (EPERM). rmSync's own maxRetries does not cover that
+// on Node 24: it gives up at once. More likely on a busy PC (12.24.26: 4 of 21 runs before the review fixes, 5 of 18 after them).
+export function rmTree(dir) {
+  for (const end = Date.now() + 10000; ;) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch (e) {
+      if (!['EPERM', 'EBUSY', 'ENOTEMPTY', 'EACCES'].includes(e.code) || Date.now() > end) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+}
+export const cleanup = (box) => rmTree(box.tmp);
 
 // A local workspace with a tips spoke, its own data folder, and the approvals settings given.
 export function approvalsInstall(approvals = {}, extra = {}) {
@@ -114,7 +125,7 @@ export function approvalsInstall(approvals = {}, extra = {}) {
   for (const k of ['OPENROUTER_API_KEY', 'JEV_API_BASE', 'FEWZHUN_CONFIG', 'FEWZHUN_BOX_CONFIG']) delete env[k];
   const opts = { env, home };
   const put = (rel, text) => { const f = path.join(ws, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); return text; };
-  const done = () => { for (const d of [ws, data, home]) fs.rmSync(d, { recursive: true, force: true, maxRetries: 5 }); };
+  const done = () => { for (const d of [ws, data, home]) rmTree(d); };
   return { ws, data, home, cfg, env, opts, put, done };
 }
 
@@ -136,6 +147,6 @@ export function cliWs(approvals, extra = {}) {
     answer: (ask, pick = 'Approve', more = {}) => context(node([path.join(PLUGIN, 'hooks', 'approval-answer.mjs')], JSON.stringify({ session_id: 's', cwd: ws, hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_use_id: 't1', tool_input: ask, tool_response: { answers: { [ask.questions[0].question]: pick } } }), more)),
     start: (more = {}) => context(node([path.join(PLUGIN, 'hooks', 'brain-context.mjs')], JSON.stringify({ hook_event_name: 'SessionStart', cwd: ws }), more)),
     draft: (id, body = 'Check the wear indicator first.') => put(`70-Tips/${id}.md`, `---\nid: ${id}\ntype: tip\ntitle: ${id}\nstatus: draft\n---\n${body}\n`),
-    done: () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) };
+    done: () => rmTree(tmp) };
   return w;
 }

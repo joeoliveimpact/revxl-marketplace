@@ -275,9 +275,10 @@ test('C5: the check for "still fits" reads the same words the owner approved, ne
 test('C2 re-check: a bridge bot that has not picked a card up for a day does not count as working', () => {
   const w = bridged([PHONE]);
   try {
-    const old = new Date(Date.now() - 25 * 36e5).toISOString();
+    const ago = (h) => new Date(Date.now() - h * 36e5).toISOString();
     const it = { id: 'one', sha: 'a'.repeat(64), spoke: 'tips' };
-    const { nonce } = approvals.openRequest(w.cfg(), it, 'telegram', { extra: { created: old } }, w.opts);
+    approvals.openRequest(w.cfg(), it, 'telegram', { extra: { created: ago(27) } }, w.opts);
+    const { nonce } = approvals.openRequest(w.cfg(), it, 'telegram', { extra: { created: ago(2) } }, w.opts);
     const who = () => approvals.whoAnswers(w.cfg(), w.opts);
     assert.equal(who().open, 'here');
     fs.appendFileSync(w.raw().approvals.telegram.sent_file, `${JSON.stringify({ nonce, message_id: 1 })}\n`);
@@ -329,4 +330,69 @@ test('C4 re-check: a build in Telegram counts only for the listed person\'s own 
     for (let i = 0; i < 2; i++) { fs.appendFileSync(t.taps_file, `${JSON.stringify(base)}\n`); w.cli(['approvals', 'pull', '--channel', 'telegram']); }
     assert.equal(approvals.readLog(w.cfg(), w.opts).length, 1);
   } finally { w.done(); }
+});
+
+// ---------- the second re-check of 12.24.26 ----------
+test('C2 second re-check: a bridge bot that lost one card and posted later ones works: nobody can add themselves while the listed person answers', () => {
+  const w = bridged([PHONE]);
+  try {
+    const ask = (id, hours) => approvals.openRequest(w.cfg(), { id, sha: 'a'.repeat(64), spoke: 'tips' }, 'telegram', { extra: { created: new Date(Date.now() - hours * 36e5).toISOString() } }, w.opts);
+    const who = () => approvals.whoAnswers(w.cfg(), w.opts);
+    ask('lost', 72); ask('lost-too', 40);
+    assert.equal(who().open, 'here', 'two cards a day apart, neither posted');
+    w.draft('refund-rule');
+    w.cli(['approvals', 'send', '--channel', 'telegram', '--id', 'refund-rule']);
+    assert.equal(w.tap(w.outbox().at(-1)).code, 0);
+    assert.deepEqual([who().open, who().elsewhere.length], [null, 1]);
+    const r = propose(w, 'approvals.approvers', [{ ...HERE, name: 'Clerk' }]);
+    assert.equal(r.json?.ask, undefined, 'the card goes to the listed person, not to this computer');
+    assert.deepEqual(w.raw().approvals.approvers, [PHONE]);
+  } finally { w.done(); }
+});
+test('C2 second re-check: one card, or two sent together, that waited over a weekend with the laptop shut does not open it; one asked a day later and still not posted after an hour does', () => {
+  const w = bridged([PHONE]);
+  try {
+    const ask = (id, hours) => approvals.openRequest(w.cfg(), { id, sha: 'a'.repeat(64), spoke: 'tips' }, 'telegram', { extra: { created: new Date(Date.now() - hours * 36e5).toISOString() } }, w.opts);
+    const who = () => approvals.whoAnswers(w.cfg(), w.opts);
+    ask('one', 64); ask('two', 63); assert.equal(who().elsewhere.length, 1, 'Monday morning');
+    ask('three', 0.2); assert.equal(who().elsewhere.length, 1, 'asked just now: the bot gets an hour');
+    const { nonce } = ask('four', 1.5); assert.equal(who().open, 'here');
+    fs.appendFileSync(w.raw().approvals.telegram.sent_file, `${JSON.stringify({ nonce, message_id: 1 })}\n`);
+    assert.equal(who().elsewhere.length, 1, 'it did post it');
+  } finally { w.done(); }
+});
+// The person at this computer answers the card that adds them, after Telegram refused: what the answer hook does.
+async function refusedThenYes(atTheYes, minutes = 0) {
+  const w = cliWs({ approvers: [PHONE] }); const real = globalThis.fetch;
+  const net = { refused: async () => new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403 }),
+    works: async () => new Response(JSON.stringify({ ok: true, result: true })), offline: async () => { throw new Error('fetch failed'); }, filter: async () => new Response('<html>Blocked</html>', { status: 403 }) };
+  try {
+    const tok = path.join(w.tmp, 'tok'); fs.writeFileSync(tok, `123456:${'A'.repeat(30)}\n`);
+    setApprovals(w, { telegram: { mode: 'bot', token_file: tok, chat_id: '-1' } });
+    globalThis.fetch = net.refused;
+    const item = approvals.openOwnerItem(w.cfg(), { kind: 'config_change', key: 'guard.mode', value: 'strict', before: null, base_sha: 'a'.repeat(64) }, w.opts);
+    await assert.rejects(telegram.send([item], w.cfg(), w.opts));
+    const first = approvals.firstApprovers(w.cfg(), [HERE], w.opts);
+    const card = approvals.openOwnerItem(w.cfg(), { ...proposeChange({ file: w.file, mode: 'local', workspace: w.ws }, 'approvals.approvers', first.value), first: first.first }, w.opts);
+    const { ask } = chat.send([card], w.cfg(), w.opts)[0];
+    const at = new Date(Date.now() - minutes * 6e4); fs.utimesSync(approvals.approvalPaths(w.cfg(), w.opts).telegramOff, at, at);
+    const yes = async (now) => { globalThis.fetch = net[now]; const opts = { ...w.opts, ...await telegram.recheck(w.cfg(), w.opts) };
+      return chat.fromHook(w.cfg(), { tool_use_id: 't', tool_input: ask, tool_response: { answers: { [ask.questions[0].question]: 'Approve' } } }, opts)[0]; };
+    const r = await yes(atTheYes); const added = w.raw().approvals.approvers.length === 2;
+    return { ...r, added, later: added ? null : await yes('refused') };
+  } finally { globalThis.fetch = real; w.done(); }
+}
+test('C2 second re-check: the yes counts only when Telegram itself refuses again; offline or behind a web filter it says so, and the same card can be answered later', async () => {
+  for (const at of ['offline', 'filter']) {
+    const r = await refusedThenYes(at);
+    assert.deepEqual([r.ok, r.added], [false, false], at);
+    assert.match(r.reason, /Telegram could not be asked.*online/s);
+    assert.equal(r.later.ok, true, `${at}: answered again once Telegram answers`);
+  }
+  assert.equal((await refusedThenYes('refused')).added, true);
+  assert.equal((await refusedThenYes('works')).added, false);
+});
+test('C2 second re-check: a yes given more than an hour after the refusal counts when Telegram still refuses', async () => {
+  assert.equal((await refusedThenYes('refused', 70)).added, true);
+  assert.equal((await refusedThenYes('works', 70)).added, false);
 });

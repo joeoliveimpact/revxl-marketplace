@@ -109,9 +109,10 @@ const key024 = (s, text) => { const plain = text.toLowerCase().replace(LABEL_RX,
 // but its label or <private> text, and Fewzhun's own approval questions, which a session record keeps as decisions.
 export function itemsOf(body) {
   const items = []; items.retracts = []; let section = null;
-  // A <private> block over several lines: every line it touches is left out. One that is never closed runs to the end when
-  // the tag stands on a line of its own; a line that only names the tag hides nothing but its own rest (shown).
-  const text0 = normalize(body).replace(/<private>[\s\S]*?<\/private>/gi, (m) => (m.includes('\n') ? '\u0000' + '\n'.repeat(m.split('\n').length - 1) + '\u0000' : m)).replace(/^[ \t]*(?:- )?<private>[ \t]*$[\s\S]*/im, (m) => (/<\/private>/i.test(m) ? m : ''));
+  // A <private> block over several lines: every line it touches is left out. It starts at the last tag before its end, so a
+  // line that only names the tag does not take the lines up to the next block with it. One that is never closed runs to the
+  // end when a line starts with the tag; a line that only names the tag hides nothing but its own rest (shown).
+  const text0 = normalize(body).replace(/<private>(?:(?!<private>)[\s\S])*?<\/private>/gi, (m) => (m.includes('\n') ? '\u0000' + '\n'.repeat(m.split('\n').length - 1) + '\u0000' : m)).replace(/^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?<private>(?!.*<\/private>)[\s\S]*/im, '');
   for (const line of text0.split('\n')) {
     if (line.includes('\u0000')) continue;
     const h = /^##\s+(.+?)\s*$/.exec(line);
@@ -221,7 +222,8 @@ async function joinLessons({ fresh, of, lineOf, strong, apart, sc, ask, answers,
       if (!(pairs.get(id)?.score >= h.semantic)) pairs.set(id, { id, a: it.key, b: h.key, score: h.semantic });
     }
   }
-  const list = [...pairs.values()].sort((x, y) => y.score - x.score);
+  // The likeliest first, but a pair that got no answer in an earlier run last: six of those would stop every run before the others.
+  const list = [...pairs.values()].sort((x, y) => (answers[x.id] === null) - (answers[y.id] === null) || y.score - x.score);
   const two = (p) => [of.get(p.a), of.get(p.b)];
   const noes = new Map();
   const settle = (p, same) => {
