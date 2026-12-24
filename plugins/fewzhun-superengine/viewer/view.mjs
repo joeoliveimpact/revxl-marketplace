@@ -15,7 +15,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { listNotes, parseNote } from '../core/notes.mjs';
-import { STOP, sameStem, sharesStem, tagsOf, tokens } from '../core/search.mjs';
+import { STOP, bases, relatedWords, sameStem, sharesStem, tagsOf, tokens } from '../core/search.mjs';
 import { CAP, MAX_LINKS, SATURATION, cmp, graphFile, norm, readGraph, walk } from '../core/walk.mjs';
 
 const VIEWER = path.dirname(fileURLToPath(import.meta.url));
@@ -116,7 +116,7 @@ export function shownGraph(cfg, spoke, { read, env } = {}) {
 }
 
 // ---------- the page's logic: these run in the browser (by their source text) and in the tests ----------
-// Only STOP, tokens, sameStem, sharesStem, walk and cmp may be named inside them (the logic script defines those).
+// Only STOP, tokens, relatedWords, sharesStem, walk and cmp may be named inside them (the logic script defines those).
 
 // search.mjs's stem rule over the embedded notes, then search.mjs's walk merge: a note is a hit when it shares a
 // word stem with the question (its title, aliases, tags or body); best first by where the stems match (title 3,
@@ -133,7 +133,7 @@ export function pageSearch(data, query, show = () => true, limit = 6) {
     const m = { title: [], tags: [], body: [] };
     let score = 0;
     for (const q of qt) {
-      const where = ['title', 'tags', 'body'].find((x) => f[x].some((w) => sameStem(q, w)));
+      const where = ['title', 'tags', 'body'].find((x) => f[x].some((w) => relatedWords(q, w)));
       if (where) { score += { title: 3, tags: 2, body: 1 }[where]; m[where].push(q); }
     }
     scored.push({ k, score, why: `Matched ${Object.entries(m).filter(([, v]) => v.length).map(([x, v]) => `${x}: ${v.join(', ')}`).join('; ')}` });
@@ -482,7 +482,7 @@ export function from3d(ev) {
 // The logic script: the functions above and the ones they use, by their own source text.
 export function logicScript() {
   return ['"use strict";', 'var FZ = (() => {',
-    `const STOP = new Set(${JSON.stringify([...STOP])});`, String(tokens), `const sameStem = ${sameStem};`, String(sharesStem),
+    `const STOP = new Set(${JSON.stringify([...STOP])});`, String(tokens), `const bases = ${bases};`, `const sameStem = ${sameStem};`, `const relatedWords = ${relatedWords};`, String(sharesStem),
     `const MAX_LINKS = ${MAX_LINKS}; const CAP = ${CAP}; const SATURATION = ${SATURATION};`, `const norm = ${norm};`, `const cmp = ${cmp};`, `const ZOOM = ${JSON.stringify(ZOOM)};`,
     String(walk), String(pageSearch), String(bridges), String(buildGraph), String(findPath), String(walkVia), String(historyStep),
     String(cutBody), String(resolveLink), String(mdHtml), String(filtersHiding), String(filterCount), String(viewPrefs), String(spokeSel), String(spokeStep), String(labelShown), String(zoomLabels), String(topGroups), String(spacePans), String(clampBox), String(fallbackOnce), String(from3d),

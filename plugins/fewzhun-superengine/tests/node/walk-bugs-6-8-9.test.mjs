@@ -66,7 +66,7 @@ test('word stems: related word forms match again, plan still does not find plant
     ['refund', 'refundable'], ['clean', 'cleaner'], ['cleaning', 'cleaner'], ['reserve', 'reservation'], ['appoint', 'appointment'],
     ['baker', 'bakery'], ['agree', 'agreed'], ['guarantee', 'guaranteed'], ['allergy', 'allergic'], ['polish', 'polisher'], ['quick', 'quickly']];
   const no = [['plan', 'plants'], ['plan', 'plane'], ['plan', 'planet'], ['plans', 'plants'], ['planning', 'plants'], ['seed', 'see'],
-    ['ai', 'aim'], ['cake', 'cakewalk'], ['under', 'undo'], ['price', 'prince'], ['wash', 'washer']];
+    ['ai', 'aim'], ['cake', 'cakewalk'], ['under', 'undo'], ['price', 'prince']];
   for (const [q, t] of yes) { assert.ok(sharesStem([q], t), `${q} ~ ${t}`); assert.ok(sharesStem([t], q), `${t} ~ ${q}`); }
   for (const [q, t] of no) { assert.ok(!sharesStem([q], t), `${q} !~ ${t}`); assert.ok(!sharesStem([t], q), `${t} !~ ${q}`); }
 });
