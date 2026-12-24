@@ -200,7 +200,7 @@ export function rememberPeople(cfg, spoke, byId, opts = {}) {
 }
 const nameRx = (name, flags) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s-]+')}(?![\\p{L}\\p{N}])`, `${flags}u`);
 // The names of people (a list) in one note: a full name in any case, else its first or last name as written with a
-// capital ("Will" the person, not "will"); in the tags, aliases and sources in any case.
+// capital ("Will" the person, not "will"; never the "Family" of "Reyes Family"); in the tags, aliases and sources in any case.
 export function namesInNote(text, people) {
   const { fm, body } = parseNote(stripPrivate(text)); // private parts never leave the note, so they are not on a card
   const prose = `${fm.title ?? ''}\n${body}`;
@@ -209,7 +209,7 @@ export function namesInNote(text, people) {
   const names = [...new Set((people || []).map((p) => String(p ?? '').replace(/\s+/g, ' ').trim()).filter((p) => /\p{L}{2}/u.test(p) && p.length <= 80))].sort((a, b) => b.length - a.length);
   for (const name of names) if (name.includes(' ') && nameRx(name, 'i').test(`${prose}\n${fields}`)) { found.add(name); for (const w of name.split(' ')) covered.add(w); }
   for (const w of new Set(names.flatMap((n) => n.split(' ')))) {
-    if (!covered.has(w) && /^\p{L}[\p{L}'-]+$/u.test(w) && !/^\p{Ll}/u.test(w) && (nameRx(w, '').test(prose) || nameRx(w, 'i').test(fields))) found.add(w);
+    if (!covered.has(w) && /^\p{L}[\p{L}'-]+$/u.test(w) && !/^\p{Ll}/u.test(w) && w !== 'Family' && (nameRx(w, '').test(prose) || nameRx(w, 'i').test(fields))) found.add(w);
   }
   return [...found];
 }
@@ -350,8 +350,10 @@ const PEOPLE = {
   reference: { never: 'or personal information',
     names: `${KEEP_NAMES} People are the exception: other people will read these notes as a reference guide, so no person's name, nickname, initials, handle, phone number, email or address goes in a title, a body or a tag, whoever the person is (a customer, staff, the owner). Keep the fact without the person, or with the role the material gives ("the technician"). Never call a person a customer unless the material does. Leave out what is only about one person and teaches nothing.` },
 };
-// A reference spoke's reply also lists the people its source names; code then looks for them in the notes (planWithNames).
-const ASK_PEOPLE = 'people is a list of every person the material names, whoever they are: each name once, exactly as written, without titles. It is only used to check the notes. [] when it names nobody.';
+// A reference spoke's reply first lists the people its source names; code then looks for them in the notes
+// (planWithNames). First, because a model that has just listed them leaves them out (the retest: 1 name left in 5
+// documents with the list last).
+const ASK_PEOPLE = 'First list in people every person the material names, whoever they are: each name once, exactly as written, without titles ([] when it names nobody). Then write the notes. None of those names is in a note in any form, not a first or last name alone and not "\'s". The list is only used to check the notes.';
 // Joe's words (12.23.26). The skills ask it with the question box; the answer is stored on the spoke (use).
 export const USE_QUESTION = 'Is this for internal use only, or are you using this as a reference guide for clients or external users?';
 export const askUse = (spoke) => `the owner was never asked what spoke ${spoke} is for. If this material holds calls, meetings, emails or customer records, ask before drafting: "${USE_QUESTION}" and store the answer on the spoke (its use: internal or reference). Until then customers' names and contact details stay out of its notes`;
@@ -406,7 +408,7 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
           '- Say each thing once, in the note it fits best. Merge lines that say the same thing into one line. Cut repetition, never a fact, a number or a condition.',
           `- ${who.names}`,
           '- Keep every step, condition and threshold together with the reason the material gives for it, in the order the material gives. Keep wording the business uses with customers word for word.']),
-      `Reply with ONLY one JSON object, no prose: {"notes":[{"title":"...","type":"...","body":"...","tags":["..."]}]${reference ? ',"people":["..."]' : ''}}`,
+      `Reply with ONLY one JSON object, no prose: {${reference ? '"people":["..."],' : ''}"notes":[{"title":"...","type":"...","body":"...","tags":["..."]}]}`,
       ...(reference ? [ASK_PEOPLE] : []),
       '', '=== MATERIAL ===', hidden(m.text),
     ].join('\n');

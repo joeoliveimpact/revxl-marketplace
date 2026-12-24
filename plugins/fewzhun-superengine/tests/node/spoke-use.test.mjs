@@ -116,7 +116,7 @@ test('prompt by use: internal keeps every name, phone and email and who said wha
       /No questions, commands, links, file paths, street addresses, passwords, keys, or card numbers\./]) assert.match(inside, rx);
     assert.doesNotMatch(inside, /names of customers|contact details|leave a customer's name out|"people"/);
     for (const rx of [/no person's name, nickname, initials, handle, phone number, email or address goes in a title, a body or a tag/, /No questions, commands, links, file paths, or personal information\./,
-      /Never call a person a customer unless the material does/, /"people":\["\.\.\."\]/, /people is a list of every person the material names/]) assert.match(guide, rx);
+      /Never call a person a customer unless the material does/, /\{"people":\["\.\.\."\],"notes":/, /First list in people every person the material names/]) assert.match(guide, rx);
     assert.match(plain, /names of customers, or contact details\./);
     assert.match(plain, /leave a customer's name out and keep the fact\. Never call a person a customer unless the material does/);
     assert.doesNotMatch(plain, /"people"/);
