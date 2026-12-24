@@ -694,7 +694,7 @@ test('cli check: a rule file whose content is not what its recorded notes make i
     const check = () => spawnSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'check'], { cwd: s.ws, env, encoding: 'utf8', timeout: 60000 });
     const c = check();
     assert.ok(c.status >= 1, c.stdout + c.stderr);
-    assert.ok(c.stdout.includes(`rules: ${md} does not match the approved notes it was built from (its content is not what those notes make); fewzhun rules rewrites it`), c.stdout);
+    assert.ok(c.stdout.includes(`rules: ${md} does not match the approved notes it was built from (its content is not what those notes make); node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs').replace(/\\/g, '/')}" rules rewrites it`), c.stdout);
     assert.equal(generateRules(s.cfg, s.opts).ok, true);
     assert.ok(!check().stdout.includes('does not match the approved notes'));
   } finally { s.done(); }

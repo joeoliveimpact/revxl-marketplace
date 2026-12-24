@@ -37,7 +37,8 @@ async function main() {
   if (input?.tool_name !== 'AskUserQuestion' || !/\[fz:/.test(raw)) return;
   let lines;
   try { lines = await answer(input); } catch (e) { lines = [`Fewzhun did not record an answer: ${e.message}`]; }
-  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: lines.join('\n') } }));
+  const { runnable } = await import('../core/runnable.mjs'); // the question box answers on local installs only
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: runnable(lines.join('\n')) } }));
 }
 
 main().catch(() => {}).finally(() => { process.exitCode = 0; });

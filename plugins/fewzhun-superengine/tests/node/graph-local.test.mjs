@@ -432,10 +432,10 @@ test('0.2.3 task 4: check lists each unsent report (date, skill, step): newest 1
     assert.equal(rows.length, 10, r.out);
     assert.equal(rows[0], 'failure report: 2026-12-12 09:30, skill skill-12, step step 12');
     assert.equal(rows[9], 'failure report: 2026-12-03 09:30, skill skill-3, step step 3');
-    assert.match(r.out, /^failure reports: 2 more \(fewzhun check --details lists them all\)$/m);
+    assert.match(r.out, /^failure reports: 2 more \(node "[^"]+fewzhun\.mjs" check --details lists them all\)$/m);
     r = await fz(['check', '--details']);
     assert.equal(r.out.split(/\r?\n/).filter((l) => l.startsWith('failure report: ')).length, 12, r.out);
     assert.match(r.out, /^failure report: 2026-12-01 09:30, skill skill-1, step step 1$/m);
-    assert.doesNotMatch(r.out, /more \(fewzhun check --details/);
+    assert.doesNotMatch(r.out, /more \(.* check --details/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

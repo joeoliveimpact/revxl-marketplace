@@ -63,8 +63,9 @@ try {
         const how = open
           ? `If the owner asks to switch back: ${open === 'none' ? 'nobody is named to approve here yet' : 'nobody at this computer can approve yet'}, so first ask the owner who approves and propose the setting approvals.approvers with fewzhun config propose (the other session-start note gives the exact command). Only after the owner has approved that card, propose the setting guard.mode strict the same way and let the owner approve it.`
           : 'If the owner asks to switch back: propose the setting guard.mode strict with fewzhun config propose, and let the owner approve the card.';
+        const { runnable } = await import('../core/runnable.mjs');
         process.stdout.write(JSON.stringify({ systemMessage: text, hookSpecificOutput: { hookEventName: 'SessionStart',
-          additionalContext: `Tell the owner this once, in plain words: ${text} (${how})` } }));
+          additionalContext: `Tell the owner this once, in plain words: ${text} (${runnable(how)})` } }));
       }
     }
   } catch { /* no notice waiting, no local install here, or a config that does not load: nothing to say */ }

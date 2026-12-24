@@ -45,6 +45,7 @@ import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEst
 import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
 import { graphPage } from '../viewer/view.mjs';
 import { harvestLocal } from '../core/harvest.mjs';
+import { asIs, runnable, runnableJson } from '../core/runnable.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PLUGIN = path.resolve(HERE, '..');
@@ -344,17 +345,17 @@ async function cmdConfig({ pos, flags }) {
     const sent = await telegram.send([item], cfg, opts);
     const bad = sent.problems.length > 0;
     return { code: bad ? EXIT.blocked : EXIT.ok, data: { change: item.id, sha: item.sha, sent, problems: sent.problems },
-      text: `${item.text}\n${bad ? notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later') : `sent to the signer as change ${item.id}; ask the owner to say when they have tapped. It applies once they approve it there (fewzhun approvals pull, or the loop within 15 minutes)`}` };
+      text: `${asIs(item.text)}\n${bad ? notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later') : `sent to the signer as change ${item.id}; ask the owner to say when they have tapped. It applies once they approve it there (fewzhun approvals pull, or the loop within 15 minutes)`}` };
   }
   // 0.2.5 (D11): nobody at this computer can answer, but someone can in Telegram: the card goes to them.
   const w = whoAnswers(cfg, opts);
   if (!w.here && w.elsewhere.length) {
     const sent = await telegram.send([item], cfg, opts);
-    return { code: EXIT.ok, data: { change: item.id, sha: item.sha, sent }, text: `${item.text}\nNobody at this computer can answer this, so the card went to ${w.elsewhere.map((x) => x.name || x.id).join(', ')} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram: an Approve applies it.` };
+    return { code: EXIT.ok, data: { change: item.id, sha: item.sha, sent }, text: `${asIs(item.text)}\nNobody at this computer can answer this, so the card went to ${w.elsewhere.map((x) => x.name || x.id).join(', ')} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram: an Approve applies it.` };
   }
   const [a] = chat.send([item], cfg, opts);
   return { code: EXIT.ok, data: { change: item.id, sha: item.sha, ...a },
-    text: `${a.show}\nAsk with the question box (AskUserQuestion), exactly this input; the answer applies it:\n${JSON.stringify(a.ask)}` };
+    text: `${asIs(a.show)}\nAsk with the question box (AskUserQuestion), exactly this input; the answer applies it:\n${asIs(JSON.stringify(a.ask))}` };
 }
 function cmdSetup({ flags }) {
   if (!flags.init || flags.approvals === undefined || flags.approvals === true) throw refuse("setup --init --approvals '<json>' (a local workspace's first config, from the person's own answers)");
@@ -438,7 +439,7 @@ async function askOnce(cfg, item, what) {
   }
   if (!chat.offHere(cfg)) {
     const [a] = chat.send([item], cfg, opts);
-    return { blocked: false, lines: [`${what} on one approval (${item.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, a.show, JSON.stringify(a.ask)] };
+    return { blocked: false, lines: [`${what} on one approval (${item.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, asIs(a.show), asIs(JSON.stringify(a.ask))] };
   }
   return { blocked: true, lines: [`${what} on one approval (${item.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`] };
 }
@@ -535,7 +536,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     for (const d of drafts) cards.push(signer ? d : await buildCard(cfg, d, { searcher, jev: opts }));
     const sent = await ch.send([...cards, ...items], cfg, { ...opts, force: ids.length > 0, details: !!flags.details });
     if (flags.channel === 'chat') {
-      return { code: EXIT.ok, data: sent, text: sent.map((s) => `${s.show}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${JSON.stringify(s.ask)}`).join('\n\n---\n\n') };
+      return { code: EXIT.ok, data: sent, text: sent.map((s) => `${asIs(s.show)}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${asIs(JSON.stringify(s.ask))}`).join('\n\n---\n\n') };
     }
     if (signer) {
       const lines = [`sent ${sent.length} card(s) to the signer (it posts them to Telegram with its own bot)`, ...sent.skipped.map((s) => `not sent: ${s.id}: ${s.reason}`), ...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
@@ -589,7 +590,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     const r = pane.addPane(cfg, { session: flags.session === true ? '' : flags.session, keySha: readStdin().trim().toLowerCase(), name: flags.name === true ? '' : flags.name }, opts);
     if (r.refused) throw refuse(r.refused);
     return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: !r.ok ? r.reason : r.registered ? `the pane session ${r.session} is registered: its Approve and Reject buttons count as ${r.user}`
-      : `${r.show}\nAsk with the question box (AskUserQuestion), exactly this input; the owner's answer registers the pane:\n${JSON.stringify(r.ask)}` };
+      : `${asIs(r.show)}\nAsk with the question box (AskUserQuestion), exactly this input; the owner's answer registers the pane:\n${asIs(JSON.stringify(r.ask))}` };
   }
   if (sub === 'decide') {
     const [, nonce, decision] = pos;
@@ -608,7 +609,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     const card = { ...rule, retire: true, title: flags.channel === 'chat' ? rule.title : `RETIRE? ${rule.title} (Reject retires this rule; Approve keeps it)` };
     if (flags.channel === 'chat') {
       const [a] = ch.send([card], cfg, { ...opts, details: !!flags.details });
-      return { code: EXIT.ok, data: a, text: `${a.show}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${JSON.stringify(a.ask)}` };
+      return { code: EXIT.ok, data: a, text: `${asIs(a.show)}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${asIs(JSON.stringify(a.ask))}` };
     }
     const sent = await ch.send([card], cfg, { ...opts, force: true });
     const bad = sent.problems || [];
@@ -698,7 +699,7 @@ async function cmdImport({ pos, flags }) {
   } else if (r.vouch && !chat.offHere(cfg)) {
     // Local: the person approves the one list in the chat's question box; the hook records it.
     const [a] = chat.send([r.vouch], cfg, opts);
-    lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, a.show, JSON.stringify(a.ask));
+    lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, asIs(a.show), asIs(JSON.stringify(a.ask)));
   } else if (r.vouch) {
     lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`);
     code = EXIT.blocked;
@@ -1129,16 +1130,16 @@ async function cmdGuard({ pos }) {
         text: `The owner could not be asked: ${sent.problems.map((p) => p.reason).join('; ')}. Nothing is waiting. Until then, do it the skills' way.` };
     }
     return { code: bad ? EXIT.blocked : EXIT.ok, data: { override: item.id, sha: item.sha, sent, problems: sent.problems },
-      text: `${item.text}\n${bad ? notSent(sent.problems, `run fewzhun guard allow-once ${sha} again once the signer answers`) : `sent to the owner as an approval card (${item.id}). Ask the owner to say when they have tapped: the permission lasts 10 minutes from the tap. Then run fewzhun approvals pull, and the same call again, unchanged.`}` };
+      text: `${asIs(item.text)}\n${bad ? notSent(sent.problems, `run fewzhun guard allow-once ${sha} again once the signer answers`) : `sent to the owner as an approval card (${item.id}). Ask the owner to say when they have tapped: the permission lasts 10 minutes from the tap. Then run fewzhun approvals pull, and the same call again, unchanged.`}` };
   }
   // Too long for the question box (premortem F14): the pane shows the item's whole text and decides it.
   if (showText(call.command).length > 1500) {
     return { code: EXIT.ok, data: { override: item.id, sha: item.sha, pane_only: true },
-      text: `${item.text}\nThis call is too long to show in the question box (${showText(call.command).length} characters), so the owner decides it in the Fewzhun pane (the pane lists it). If the owner approves there, run the same call again, unchanged, within 10 minutes.` };
+      text: `${asIs(item.text)}\nThis call is too long to show in the question box (${showText(call.command).length} characters), so the owner decides it in the Fewzhun pane (the pane lists it). If the owner approves there, run the same call again, unchanged, within 10 minutes.` };
   }
   const [a] = chat.send([item], cfg, opts);
   return { code: EXIT.ok, data: { override: item.id, sha: item.sha, ...a },
-    text: `${a.show}\nAsk with the question box (AskUserQuestion), exactly this input; if the owner approves, run the same call again, unchanged, within 10 minutes:\n${JSON.stringify(a.ask)}` };
+    text: `${asIs(a.show)}\nAsk with the question box (AskUserQuestion), exactly this input; if the owner approves, run the same call again, unchanged, within 10 minutes:\n${asIs(JSON.stringify(a.ask))}` };
 }
 function cmdSync() {
   const res = sync(cfgOrSetup(), { log: (s) => process.stdout.write(`${s}\n`) });
@@ -1228,8 +1229,12 @@ async function main() {
     if (!(e instanceof Exit)) throw e;
     res = { code: e.code, text: `fewzhun ${cmd}: ${e.message}`, data: { ok: false, error: e.message, exit: e.code }, stderr: true };
   }
-  if ((json || res.json) && res.data !== undefined) process.stdout.write(`${JSON.stringify(res.data, null, 2)}\n`);
-  else if (res.text) (res.stderr ? process.stderr : process.stdout).write(`${res.text}\n`);
+  // 0.2.5 (EGM S19): on a local install a message names this command line by its path (core/runnable.mjs). What these three
+  // print is the notes' own text, left alone unless it is an error.
+  const c = tryConfig();
+  const local = (c ? c.mode === 'local' : !clientUrl()) && (!['search', 'read', 'graph'].includes(cmd) || !!res.stderr);
+  if ((json || res.json) && res.data !== undefined) process.stdout.write(`${JSON.stringify(local ? runnableJson(res.data) : res.data, null, 2)}\n`);
+  else if (res.text) (res.stderr ? process.stderr : process.stdout).write(`${runnable(res.text, local)}\n`);
   return res.code;
 }
 
