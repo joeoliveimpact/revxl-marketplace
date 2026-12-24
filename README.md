@@ -21,13 +21,13 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 
 ## The catalog
 
-24 plugins. Versions are current as of catalog `0.1.130`.
+24 plugins. Versions are current as of catalog `0.1.131`.
 
 ### 📣 Marketing & Content
 
 | Plugin | Version | What it does |
 |---|---|---|
-| [email-sequence-superengine](plugins/email-sequence-superengine/) | 0.3.0 | Email nurture engine for high-ticket coaches. 8 sequence generators (pre-call, launch, warm, no-show, follow-up, winback, onboarding) in your voice, with story banks and GHL push. 13 skills. |
+| [email-sequence-superengine](plugins/email-sequence-superengine/) | 0.3.1 | Email nurture engine for high-ticket coaches. 8 sequence generators (pre-call, launch, warm, no-show, follow-up, winback, onboarding) in your voice, with story banks and GHL push. 13 skills. |
 | [meta-ads-superengine](plugins/meta-ads-superengine/) | 0.4.0 | Full Meta-ads coaching journey: strategy, breakeven math, creative, launch runbook, daily ops, competitor pulse. 27 skills. **Proprietary license.** |
 | [carousel-superengine](plugins/carousel-superengine/) | 0.6.0 | Voice-matched IG/LinkedIn carousel engine: create, render to finished slides, review, save looks or build a kit of reusable layouts, teardown competitor decks. 10 skills. |
 | [stories-superengine](plugins/stories-superengine/) | 0.1.0 | Instagram + Facebook Stories: lead-magnet story sets that end on a reply keyword, your own words split into frames, quote cards. Frames in Instagram's native text look with a render check that blocks clipped text; scheduled through Metricool (or Instagram directly) only after your go. 6 skills. |

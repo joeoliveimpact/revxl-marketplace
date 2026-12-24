@@ -2,6 +2,13 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] ... 2026-12-23
+
+### Fixed
+- **Claude can see all of `email-show-up-sequence`'s description again.** It saw only the first part of the
+  skill's description, because everything after the `#` in "#1 objection" was dropped. That hid its trigger phrases
+  ("precall sequence", "show-up emails", "get prospects to show for the call", "pre-call nurture").
+
 ## [0.3.0] ... 2026-09-05
 
 ### Added

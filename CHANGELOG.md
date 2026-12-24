@@ -4,6 +4,12 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.131] ... 2026-12-23
+
+### Fixed
+- **email-sequence-superengine v0.3.1** ... Claude can see the whole description of `email-show-up-sequence` again,
+so it can match requests for show-up or pre-call emails. Its trigger phrases had been cut off.
+
 ## [0.1.130] ... 2026-12-23
 
 ### Changed
