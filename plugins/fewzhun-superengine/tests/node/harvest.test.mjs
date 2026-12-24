@@ -563,3 +563,52 @@ test('S12: a [rule] line is still proposed as a rule when a note that is no rule
     assert.deepEqual([again.created, again.lines.joined], [0, 1], JSON.stringify(again));
   } finally { w.done(); }
 });
+
+// ---------- need N2: safe as a background program ----------
+// A stand-in claude for the CLI: answers every same-lesson check with yes, or never answers while HANG is set.
+const fakeClaude = (w) => w.put('../fake-claude.mjs', `import fs from 'node:fs';
+let input = ''; for await (const c of process.stdin) input += c;
+fs.appendFileSync(new URL('./claude.log', import.meta.url), process.pid + '\\n');
+if (fs.existsSync(new URL('./HANG', import.meta.url))) await new Promise((r) => setTimeout(r, 60000));
+const model = process.argv[process.argv.indexOf('--model') + 1];
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+out({ type: 'system', subtype: 'init', tools: [], mcp_servers: [], model: 'claude-' + model + '-test', apiKeySource: 'none' });
+out({ type: 'result', is_error: false, result: '{"same": true}', total_cost_usd: 0.004, modelUsage: { ['claude-' + model + '-test']: {} } });
+`);
+const until = async (ok, ms = 20000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (ok()) return true; await new Promise((r) => setTimeout(r, 50)); } return false; };
+
+test('N2: `harvest local --json` as a background program asks nothing, reads no input and ends by itself; a run stopped half way does not block the next', async () => {
+  const w = shop();
+  const pids = () => { try { return fs.readFileSync(path.join(w.tmp, 'claude.log'), 'utf8').trim().split('\n').map(Number); } catch { return []; } };
+  try {
+    w.fakeEngine(); fakeClaude(w);
+    w.session('2026-03-01', { Fixes: ['Clear the cache fake_semantic: 0.95'] });
+    w.session('2026-04-01', { Fixes: ['Clear the cache fake_semantic: 0.95 after every update'] });
+    // Started the way a hook would: on its own, its input left open and never written to.
+    const start = () => {
+      const c = spawn(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'harvest', 'local', '--json'], { cwd: w.ws, env: { ...w.env, FEWZHUN_CLAUDE: path.join(w.tmp, 'fake-claude.mjs') }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, detached: process.platform !== 'win32' });
+      const r = { c, out: '', err: '' };
+      c.stdout.on('data', (d) => { r.out += d; }); c.stderr.on('data', (d) => { r.err += d; });
+      r.exit = new Promise((ok) => c.on('close', ok));
+      return r;
+    };
+    fs.writeFileSync(path.join(w.tmp, 'HANG'), '');
+    const first = start();
+    assert.ok(await until(() => pids().length === 1), `the first run is waiting for Claude: ${first.out}${first.err}`);
+    assert.ok(fs.existsSync(lockOf(w)));
+    first.c.kill('SIGKILL');
+    for (const pid of pids()) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+    await first.exit;
+    assert.ok(fs.existsSync(lockOf(w)), 'the stopped run left its lock behind');
+    fs.rmSync(path.join(w.tmp, 'HANG'));
+    const next = start();
+    const code = await Promise.race([next.exit, new Promise((r) => setTimeout(() => r('still running'), 45000).unref())]);
+    if (code === 'still running') next.c.kill('SIGKILL');
+    assert.equal(code, 0, next.out + next.err);
+    const j = JSON.parse(next.out);
+    assert.deepEqual([j.ok, j.created, j.checks, j.reason], [true, 1, 1, null], next.out);
+    assert.ok(!('ask' in j) && !('show' in j), 'no question comes with it');
+    assert.equal(next.err, '');
+    assert.equal(fs.existsSync(lockOf(w)), false);
+  } finally { w.done(); }
+});
