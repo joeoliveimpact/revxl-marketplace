@@ -92,6 +92,23 @@ def strip_machine(text):
     return text.strip()
 
 
+def queued_text(rec):
+    """A message typed while Claude was still working. The log holds it as a queued_command
+    attachment, not as a user turn. Returns its text, or '' for machine traffic."""
+    a = rec.get("attachment")
+    if not isinstance(a, dict) or a.get("type") != "queued_command" or a.get("isMeta"):
+        return ""
+    if a.get("commandMode") not in (None, "prompt"):
+        return ""
+    origin = a.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") != "human":
+        return ""
+    p = a.get("prompt")
+    if isinstance(p, list):
+        p = "\n".join(b.get("text") or "" for b in p if isinstance(b, dict) and b.get("type") == "text")
+    return strip_machine(p) if isinstance(p, str) else ""
+
+
 def resolve(arg):
     """Accept a full path or a bare session id."""
     p = Path(arg)
@@ -139,6 +156,12 @@ def main():
             except ValueError:
                 continue
             if rec.get("isMeta"):
+                continue
+            if rec.get("type") == "attachment":
+                text = queued_text(rec)
+                if text:
+                    kept += 1
+                    print("USER: %s" % text)
                 continue
             msg = rec.get("message") or {}
             role = msg.get("role")

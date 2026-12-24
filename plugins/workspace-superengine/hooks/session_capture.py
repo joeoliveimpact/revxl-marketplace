@@ -185,6 +185,14 @@ def strip_machine():
         return lambda s: s.strip()
 
 
+def queued_text():
+    """extract-transcript.py's reader for a message typed while Claude was working."""
+    try:
+        return load_module("wsse_extract_transcript", EXTRACT_PY).queued_text
+    except Exception:
+        return lambda rec: ""
+
+
 def plugin_version():
     try:
         v = json.loads(read_text(os.path.join(PLUGIN, ".claude-plugin", "plugin.json"))).get("version")
@@ -737,9 +745,10 @@ def on_post(inp):
 # --- the trigger (Stop) ------------------------------------------------------------------
 
 def read_stretch(tpath, start, size):
-    """Records between byte start and the last complete line; (records, end, start)."""
-    if size - start > MAX_STRETCH_READ:
-        start = size - MAX_STRETCH_READ
+    """Records between byte start and the last complete line; (records, end, start). A
+    stretch too long for one read is taken oldest part first; the next check takes the rest,
+    so the mark never passes words nobody read."""
+    size = min(size, start + MAX_STRETCH_READ)
     with open(tpath, "rb") as fh:
         prev = b"\n"
         if start > 0:
@@ -775,10 +784,32 @@ def blocks_of(rec):
     return msg.get("role"), [b for b in c if isinstance(b, dict)] if isinstance(c, list) else []
 
 
+def typed_text(rec, strip, queued):
+    """What the person typed in this record, or ''. Not theirs: tool results, skill bodies
+    and other injected text (isMeta), a subagent's prompt, a compaction's summary, another
+    session's message, and the interrupt marker. `queued` reads a message typed while Claude
+    was working, which the log holds as an attachment."""
+    if rec.get("isMeta") or rec.get("isSidechain") or rec.get("isCompactSummary"):
+        return ""
+    if rec.get("type") == "attachment":
+        return queued(rec)
+    origin = rec.get("origin")
+    if isinstance(origin, dict) and origin.get("kind") not in (None, "human"):
+        return ""
+    role, blocks = blocks_of(rec)
+    if role != "user":
+        return ""
+    txt = "\n".join(strip(b.get("text") or "") for b in blocks if b.get("type") == "text").strip()
+    return "" if txt.startswith("[Request interrupted") else txt
+
+
 def rule(recs, sections, ws, summary, inp):
-    """The curate rule, which decides: yes when the stretch holds an edit, an answered
-    question, or a to-do or waiting line in Claude's own text that code capture did not
-    record. Returns (yes, reasons)."""
+    """The curate rule, which decides: yes when the stretch holds anything the person typed,
+    an edit, an answered question, or a to-do or waiting line in Claude's own text that code
+    capture did not record. Code can't tell whether typed words hold a decision ("yes, use
+    the blue one"), so any typed message counts. Returns (yes, reasons)."""
+    strip, queued = strip_machine(), queued_text()
+    typed = sum(1 for rec in recs if typed_text(rec, strip, queued))
     changes = "\n".join(sections.get("changes", []))
     decisions = "\n".join(sections.get("decisions", []))
     opens = " ".join(sections.get("open items", [])).lower()
@@ -811,6 +842,8 @@ def rule(recs, sections, ws, summary, inp):
                 if decision_line(q, a, "")[1].split(" Answer: ")[0] not in decisions:
                     asks.append(q)
     reasons = []
+    if typed:
+        reasons.append("%d typed message%s" % (typed, "" if typed == 1 else "s"))
     if edits:
         reasons.append("%d edited file%s not in Changes (%s)" % (len(edits), "" if len(edits) == 1 else "s",
                                                                  ", ".join(edits[:3]) + (", ..." if len(edits) > 3 else "")))
@@ -837,8 +870,14 @@ def stretch_lines(recs, strip):
     """The stretch as the curator and Jev read it: what was said, one line per tool call,
     tool errors and answered questions. Credentials redacted."""
     out = []
+    queued = queued_text()
     for rec in recs:
-        if rec.get("isMeta"):
+        if rec.get("isMeta") or rec.get("isCompactSummary"):
+            continue
+        if rec.get("type") == "attachment":
+            txt = queued(rec)
+            if txt:
+                out.append("USER: %s" % txt)
             continue
         side = "SUBAGENT " if rec.get("isSidechain") else ""
         role, blocks = blocks_of(rec)
@@ -871,15 +910,51 @@ def cap(text, limit, head_share=0.25):
     return "%s\n[... %d characters cut ...]\n%s" % (text[:h], len(text) - limit, tail)
 
 
-def write_extract(inp, sid, summary, start, end, lines):
-    d = inp.get("scratchpad_dir")
-    d = d if isinstance(d, str) and os.path.isdir(d) else state_dir()
+def fit(lines, limit):
+    """The stretch in at most `limit` characters. What the person typed and answered is kept
+    whole; Claude's own lines and tool lines are shortened first. Only typed text longer than
+    the limit by itself is cut."""
+    for most in (None, 4000, 1200, 400, 120):
+        out = [x if most is None or x.startswith(("USER:", "ANSWER:")) or len(x) <= most
+               else x[:most] + " [...]" for x in lines]
+        text = "\n".join(out)
+        if len(text) <= limit:
+            return text
+    return cap("\n".join(x for x in lines if x.startswith(("USER:", "ANSWER:"))), limit)
+
+
+def fallback_dir(ws):
+    """Where the stretch file goes when the session has no scratch folder (API-key logins).
+    The curator may read inside the workspace without a permission question, and nowhere
+    else. Its own .gitignore keeps the folder out of every commit."""
+    d = os.path.join(ws, ".claude", "wsse-tmp")
     os.makedirs(d, exist_ok=True)
+    for old in glob.glob(os.path.join(glob.escape(d), "wsse-stretch-*.txt")):   # a session that ended mid-save
+        with contextlib.suppress(OSError):
+            if time.time() - os.path.getmtime(old) > 86400:
+                os.remove(old)
+    ig = os.path.join(d, ".gitignore")
+    if not os.path.exists(ig):
+        write_atomic(ig, b"*\n")
+    return d
+
+
+def drop_extract(st):
+    """Remove the stretch file of a save that is over (done, or given up on)."""
+    p = st["pending"].get("extract") if isinstance(st.get("pending"), dict) else None
+    if isinstance(p, str) and re.match(r"^wsse-stretch-[A-Za-z0-9]{8}\.txt$", os.path.basename(p)):
+        with contextlib.suppress(OSError):
+            os.remove(p)
+
+
+def write_extract(inp, ws, sid, summary, start, end, lines):
+    d = inp.get("scratchpad_dir")
+    d = d if isinstance(d, str) and os.path.isdir(d) else fallback_dir(ws)
     path = os.path.join(d, "wsse-stretch-%s.txt" % sid[:8])
     head = ("# Session stretch for session-curator (delta mode)\n"
             "# session %s, transcript bytes %d to %d, written %s\n# summary: %s\n\n"
             % (sid, start, end, now_iso(), fwd(summary)))
-    write_atomic(path, (head + cap("\n".join(lines), MAX_EXTRACT_CHARS) + "\n").encode("utf-8"))
+    write_atomic(path, (head + fit(lines, MAX_EXTRACT_CHARS) + "\n").encode("utf-8"))
     return path
 
 
@@ -1019,12 +1094,14 @@ def on_stop(inp):
         pend = st.get("pending")
         if isinstance(pend, dict):
             if mark >= int(pend.get("to") or 0):
+                drop_extract(st)
                 st["pending"] = None
             elif time.time() - float(pend.get("at_s") or 0) < PENDING_STALE_S:
                 save_state(sid, st)
                 write_next(sid, size + max(1, every // 4))
                 return None
             else:
+                drop_extract(st)
                 st["pending"] = None
         if size - mark < every:
             save_state(sid, st)
@@ -1046,7 +1123,7 @@ def on_stop(inp):
             edit_summary(path, lambda ls: (set_field(ls, "curated_to", end), set_field(ls, "transcript", fwd(tpath)), True)[-1])
             extract = None
         else:
-            extract = write_extract(inp, sid, path, start, end, lines)
+            extract = write_extract(inp, ws, sid, path, start, end, lines)
             st["pending"] = {"from": start, "to": end, "extract": extract, "at": now_iso(), "at_s": time.time()}
         save_state(sid, st)
         write_next(sid, end + every)
@@ -1330,7 +1407,7 @@ def selftest():
         # 21-27. The Stop trigger.
         w8 = mkws("stop", "set_up_by: workspace-superengine\nlayout: 2\nsession_capture:\n  curate_bytes: 1500\n")
         sid8 = sid_new()
-        tp8 = mktr("stop", [user("Start the work")])
+        tp8 = mktr("stop", [asst({"type": "text", "text": "Start the work"})])
         post(w8, sid8, "Write", {"file_path": os.path.join(w8, "a.md"), "content": "x"}, {"type": "create"}, tp8)
         nxt = os.path.join(state_dir(), sid8 + ".next")
         out = stop(w8, sid8, tp8)
@@ -1363,6 +1440,49 @@ def selftest():
         out = stop(w8, sid8, tp8)
         check("stop after the curator moved the mark: an uncaptured notebook edit asks again",
               out and "n.ipynb" in out and load_state(sid8)["pending"]["from"] == to)
+
+        # F1: typed messages count, however the log holds them, and the mark never passes them unsaved.
+        wt = mkws("typed", "set_up_by: workspace-superengine\nlayout: 2\nsession_capture:\n  curate_bytes: 900\n")
+        filler = asst({"type": "text", "text": "Okay. " + "Plain words. " * 90})
+        queued_rec = {"type": "attachment", "timestamp": "2026-12-14T10:00:00Z", "attachment": {
+            "type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"}, "prompt": "Actually make it green"}}
+        sidt = sid_new()
+        tpt = mktr("typed", [user("Use the blue one, and never call it cheap"), filler])
+        post(wt, sidt, "Write", {"file_path": os.path.join(wt, "a.md"), "content": "x"}, {"type": "create"}, tpt)
+        out = stop(wt, sidt, tpt)
+        extt = os.path.join(wt, ".claude", "wsse-tmp", "wsse-stretch-%s.txt" % sidt[:8])
+        check("typed: a decision typed in chat asks for the curator, and the mark stays put",
+              "1 typed message" in out and frontmatter_of(text_of(wt)).get("curated_to") == "0")
+        check("typed: with no scratch folder the stretch file sits in the workspace, ignored by git",
+              os.path.isfile(extt) and "never call it cheap" in read_text(extt)
+              and read_text(os.path.join(wt, ".claude", "wsse-tmp", ".gitignore")).strip() == "*")
+        to = load_state(sidt)["pending"]["to"]
+        edit_summary(summary_files(wt)[0], lambda ls: (set_field(ls, "curated_to", to), True)[-1])
+        mktr("typed", [queued_rec, filler])
+        out = stop(wt, sidt, tpt)
+        check("typed while Claude was working (a queued message): counted and in the stretch file",
+              "1 typed message" in out and "USER: Actually make it green" in read_text(extt))
+        to = load_state(sidt)["pending"]["to"]
+        edit_summary(summary_files(wt)[0], lambda ls: (set_field(ls, "curated_to", to), True)[-1])
+        notmine = [dict(user("Skill body text"), isMeta=True), dict(user("Summary of before"), isCompactSummary=True),
+                   dict(user("Subagent prompt"), isSidechain=True), dict(user("From a peer"), origin={"kind": "peer"}),
+                   user("[Request interrupted by user]"), user("<task-notification>done</task-notification>"),
+                   dict(queued_rec, attachment=dict(queued_rec["attachment"], commandMode="task-notification"))]
+        mktr("typed", notmine + [filler])
+        out = stop(wt, sidt, tpt)
+        check("not typed (skill text, compaction summary, subagent, peer, interrupt, notices): silent, mark moves",
+              out == "" and frontmatter_of(text_of(wt)).get("curated_to") == str(os.path.getsize(tpt)))
+        check("the stretch file goes once its save is done", not os.path.exists(extt))
+        longs = ["USER: keep me whole " + "k" * 500] + ["ASSISTANT: " + "a" * 5000] * 60 + ["USER: and me"]
+        fitted = fit(longs, 40_000)
+        check("fit: typed words stay whole when the stretch is shortened",
+              len(fitted) <= 40_000 and longs[0] in fitted and fitted.endswith("USER: and me"))
+        global MAX_STRETCH_READ
+        was, MAX_STRETCH_READ = MAX_STRETCH_READ, 1200
+        recs, end, start = read_stretch(tpt, 0, os.path.getsize(tpt))
+        MAX_STRETCH_READ = was
+        check("a stretch too long for one read: the oldest part first, and the mark stops where the reading stopped",
+              start == 0 and 0 < end <= 1200 and typed_text(recs[0], strip_machine(), queued_text()).startswith("Use the blue one"))
 
         # 28-30. Jev shadow mode: logged beside the rule, flags sent, failures are errors.
         fake = os.path.join(tmp, "fakejev.py")
