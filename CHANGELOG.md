@@ -4,6 +4,17 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.133] ... 2026-12-24
+
+### Changed
+- **socialcrawl-superengine v0.5.2** ... a plain search now opens on a short priced menu: search everywhere, a combo that
+fits, or one platform you pick, with its lowest and highest price a page. Name a platform and it goes straight there.
+Search news covers the last week, and on the desktop app the boxes for questions and links grow as you type.
+
+### Fixed
+- **socialcrawl-superengine v0.5.2** ... Post stats takes TikTok links, and the AI-visibility check says it asks Perplexity
+and Grok, not ChatGPT. "Search everywhere" no longer starts with a price check that counted as a full search.
+
 ## [0.1.132] ... 2026-12-24
 
 ### Fixed

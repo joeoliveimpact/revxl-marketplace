@@ -41,6 +41,8 @@ _What each endpoint returns and when to reach for it._
 
 One query, searched on every platform at once, returns one ranked list with clusters and top comments. It searches up to 23 sources across 18 platforms: Reddit (`reddit`), X posts (`twitter`), a written summary of X posts (`twitter-ai-search`), YouTube (`youtube`), TikTok (`tiktok`), Instagram (`instagram`), Hacker News (`hackernews`), Polymarket (`polymarket`), GitHub (`github`), Threads (`threads`), Pinterest (`pinterest`), a cited web answer (`perplexity`), web search results (`web`), LinkedIn (`linkedin`), Rumble (`rumble`), Naver (`naver`), Facebook (`facebook`), Bluesky (`bluesky`), news articles (`news`) and Quora (`quora`), plus TikTok hashtags (`tiktok-hashtag`), Instagram hashtags (`instagram-hashtag`) and YouTube hashtags (`youtube-hashtag`) in hashtag mode. `naver` (Naver blog, cafe and KnowledgeiN) joins when the query contains Hangul, and on any query when you name it in `sources`; Naver rows carry the corpus in `metadata.corpus`. `facebook` runs only when you ask for it: `include=facebook` adds it to the default sources, and `sources=facebook` runs only the sources you name; it returns about 5 public posts, newest first inside your date window. The hashtag lanes run only in hashtag mode: an explicit `#tag` or a single word. A source you name in `sources` is always searched. What ranks and what filters: `lookback_days` is a ranking signal that sets the freshness curve, so an older row can still rank when nothing recent matches; `since`, `until`, `from_date` and `to_date` are hard bounds that drop rows outside the window (rows with no date are kept and counted in `data.since`); `relevance=filter` drops the rows judged off topic; `limit` (1 to 100, default 40) trims the answer. For an agent, send `format=compact`, `limit=20` and `deadline_s=25` (20 rows in about 10 to 20 KB, where the default classic answer is hundreds of KB), price it first with `dry_run=1`, and read more rows free at `GET /v1/search/everywhere/runs/{run_id}?cursor=...&format=compact` (`data.next.results_url` streams them all). `since_watermark` returns only rows you have not seen. Every result carries `computed.relevance` and `computed.stance`, and `data.judgments` says whether each judgment ran. Top comments ride the results on the six lanes that have them (Reddit, Hacker News, YouTube, TikTok, Instagram and GitHub) at `items[i].source_items[0].metadata.top_comments[]`: up to 15 on each of the top 10 results and 5 after, each `{ score, excerpt, truncated, author, url, date }`. X posts (`twitter`, also `x`) are ranked rows. The X summary (`twitter-ai-search`, which takes 15 to 45 seconds) runs only with `include=synthesis` and arrives in `data.synthesis.x` beside the cited web answer (`data.synthesis.web`), never as ranked rows. On the JSON path the X summary is included only when it is ready with the rest of the answer, and otherwise `sources_failed` says so; the stream waits for it. Every source is a call to its own public endpoint, with that endpoint's fallbacks, inside the flat price: a source whose endpoint keeps failing is skipped (`sources_failed` says `skipped: breaker_open`), and `data.platforms` reports each platform's status, rows, latency and outcome code. Each source has 12 seconds (25 seconds when you search one platform, 20 seconds for `facebook`, 12 seconds for `twitter` beside other sources), and a full search usually takes 20 to 30 seconds: allow a 120-second client timeout. Answers are cached for 120 seconds, and a cache hit is free. Each row's `date_confidence` and `date_source` say how far to trust `published_at`. Streams over SSE with `Accept: text/event-stream` (the terminal `done` chunk carries the page blocks of the JSON answer except `platforms` and `synthesis`; on the stream the web answer and the X summary arrive as `items` chunks), or answers JSON with `Accept: application/json`. 20 credits per search, and each entry of `keywords` is its own search: an answer with no row anywhere costs 0 credits, and when fewer than half the planned sources answer, half is refunded. A parameter this endpoint does not know is ignored with a `data._warnings` line. A field of a release that is not built yet is a free 400 with `details.reason` `not_released`. Every search made with an API key is stored as a run for 30 days and read free at `data.next`.
 
+> ⚠️ **Skip the `dry_run=1` named above: work the price out from the heading.** The catalogue lists no dry run for this call, and the guard counts one at the full price.
+
 **Parameters**
 
 - `lookback_days` *(optional)*: Recency window in days (minimum 1, default 30). This is a ranking signal, not a hard filter: it sets the freshness curve (a row loses half its freshness across this many days), so a much older item can still rank when nothing recent matches, `data.plan` names it, and it sets the date window sent to `facebook`. When `from_date` is sent too, `from_date` applies, and with any window field the curve stays at 30 days. Over 90 days, a `data._warnings` line says it filters nothing and names `period`; the stream also adds a `warning` chunk. For hard bounds use `since`, `until`, `from_date` and `to_date`. Check each row's `date_confidence` and `date_source` before filtering on its date: `low` means the date is an estimate (a rounded YouTube label, a KnowledgeiN estimate).
@@ -269,11 +271,10 @@ curl "https://www.socialcrawl.dev/v1/search/news?query=<query>" \
 
 <!-- end generated endpoint reference -->
 
-## Choosing a search endpoint — climb, don't jump
+## Choosing a search endpoint
 
-This platform holds the three cross-source search endpoints. **They are the top of a ladder,
-not the starting point.** Most search requests are answered a rung or two below, on a
-platform-native endpoint, usually for 1 credit a page.
+**No platform named? The person picks the place first**, from the menu in this skill's SKILL.md
+("A search ask: places first"). A named platform goes to its own search, usually for 1 credit a page.
 
 | Scope of the question | Endpoint | Credits |
 |----------------------|----------|---------|
@@ -286,15 +287,15 @@ platform-native endpoint, usually for 1 credit a page.
 `/news` (2–62cr, metered: 2 + 1 per leg that returns articles, up to 14 on the default engine)
 plans one query across several Google News editions in a single call — dearer than
 `google_news/search` (1cr) but multi-market, so prefer it for anything not explicitly
-single-country.
+single-country. It covers **one day** unless you send `time_range`: send `week` unless they named a period.
 
-`/forums` (10cr) is the middle rung and the one most often skipped. Reach for it when the
-question spans discussion sites but does not need Instagram, TikTok or YouTube in the mix —
+`/forums` (10cr) fits when the question spans discussion sites but does not need Instagram, TikTok or YouTube in the mix —
 it returns a fused ranked list with top comments inline on hero threads by default.
 
-`/everywhere` (20 per keyword per language, up to 480) earns its price only when you genuinely want the planned, fused, reranked
-cross-platform result. "What are people saying about X on Reddit" is one `reddit/search` page:
-**1 credit**, up to 73 credits per page with `limit`, `include_body` and `include=media` (walk default: 50 pages). Do not escalate because a request merely *sounds* broad.
+`/everywhere` (20 per keyword per language, up to 480) is the planned, fused, reranked
+cross-platform result, and the first choice when no platform was named. When one was, its own
+search answers for less, even if the ask *sounds* broad: "what are people saying about X on
+TikTok" is one `tiktok/search` page, 1–52 credits.
 
 ## Endpoint
 
@@ -303,7 +304,7 @@ cross-platform result. "What are people saying about X on Reddit" is one `reddit
 |----------|--------|------|-------------|
 | everywhere | `query` | **20 per keyword per language, up to 480** | Cross-platform meta-search covering up to 23 sources across 18 platforms |
 
-> **20 per keyword per language, up to 480 — confirm with the user before executing.** This is a tier override (`endpoint.cost: 20`), not the standard 1/5/10 ladder. Cache hits are still free; zero-floor (every source fails) auto-refunds.
+> **20 per keyword per language, up to 480 — confirm with the user before executing; picking it from the places menu is that yes.** This is a tier override (`endpoint.cost: 20`), not the standard 1/5/10 ladder. Cache hits are still free; zero-floor (every source fails) auto-refunds.
 
 ## Up to 23 sources across 18 platforms
 

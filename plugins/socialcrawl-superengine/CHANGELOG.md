@@ -1,5 +1,14 @@
 # Changelog — socialcrawl-superengine
 
+## 0.5.2 - 2026-12-24
+
+- **A plain search offers you places first.** Say "just use SocialCrawl to search" without naming a platform, and Claude now shows a short menu with prices: search everywhere (up to 23 sources across 18 platforms in one call), a combo that fits what you're after, or one platform you pick. Before, it often went straight to Reddit and never mentioned the combos. Name a platform and it still goes straight there.
+- **Post stats takes TikTok links.** Links with an "@" in them, which is every ordinary TikTok link, were refused, both from the pane and in chat. A Post stats call is still counted at 500, so it needs a session limit with 500 left.
+- **Search news covers the last week** unless you name another period. Before, it covered one day.
+- **The AI-visibility check says who it asks:** Perplexity and Grok, not ChatGPT.
+- **Roomier boxes.** On the desktop app, the boxes that take a question, a phrase or links now use the pane's full width and grow as you type, up to eight lines. Handles, dates and country codes stay one line.
+- **Small fixes in the pane.** A combo's name no longer shows twice on Suggested, a "Fill in" message goes away once you start typing, and Mentions over time refuses a start date in the future.
+
 ## 0.5.1 - 2026-12-23
 
 - **Run always does something.** On Lookups and Suggested, pressing a call or a combo now opens a drawer under it: a plain line on what it does, a box that asks for what it needs with an example, the price, and **Run**. Before, a call with an empty Target box sent nothing, and its only message could be scrolled out of view. TikTok Top ads and YouTube Trending Shorts need nothing, so they still run on one press.

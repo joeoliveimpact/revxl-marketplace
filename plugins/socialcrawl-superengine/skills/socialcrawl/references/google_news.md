@@ -60,7 +60,7 @@ One endpoint, `/search` (1cr): news results for a query.
 
 At 1 credit this is one of the cheapest rungs on the search ladder. Use it when the question
 is "what is being reported about X" rather than "what are people saying about X" — for the
-latter, `reddit/omni-search` (5–9cr) is the better call.
+latter, with no platform named, offer the places menu in the skill body.
 
 ### Prefer `/v1/search/news` for anything multi-market
 

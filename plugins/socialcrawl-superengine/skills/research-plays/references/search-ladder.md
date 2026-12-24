@@ -1,7 +1,11 @@
-# The search ladder — climb it cheap-first, never open at the top
+# The search ladder — cheap-first, once the platform is named
 
-6. **Search cheap-first — climb the ladder, never open at the top.** Any play that searches
-   starts on the cheapest rung that answers the question: `/v1/{platform}/search` (**1–218cr a page (walk default: 50 pages): 1cr a page on many
+**No platform named? This ladder does not apply yet.** The places menu comes first: search everywhere, a
+fitting combo, or one platform they pick ([socialcrawl skill](../../socialcrawl/SKILL.md#a-search-ask-places-first)).
+Reddit is one platform on that menu, never the default.
+
+6. **Search cheap-first — climb the ladder once they named a platform.** A play's own searches
+   start on the cheapest rung that answers the question: `/v1/{platform}/search` (**1–218cr a page (walk default: 50 pages): 1cr a page on many
    social platforms, 5cr on 12 including Weibo and Quora** — `ebay`, `home_depot`, `walmart`, `wayfair`; and
    metered on others: `threads/search` **1–218cr a page**, `tiktok/search` **1–52cr**, `douyin/search` up to **125cr**) when the platform is known. ⚠️ **Four platforms have no
    `{platform}/search` at all, so check which search each one has:** LinkedIn's cheapest content
@@ -15,13 +19,13 @@
    `/v1/search/news` (**2–62cr**, metered: base fee + 1cr per leg that returns articles) for
    news · `/v1/search/forums` (**10cr flat**) for Reddit + Hacker News + Naver together ·
    `/v1/search/everywhere` (**20 per keyword per language, up to 480**) only for a true cross-platform sweep (up to 23 sources across 18 platforms). A request that
-   merely *sounds* broad is not a reason to escalate — "what are people saying about X on
+   names a platform stays there even when it *sounds* broad — "what are people saying about X on
    Reddit" is a single-platform question, and the per-platform `search` (here `reddit/search`, 1cr a page, up to 73cr a page with
    `limit`, `include=media`, `include_body=`, `relevant_to=` and a paid `label=`) is the rung that answers it.
 
-> **Before booking the sweep (20 per keyword per language, up to 480), climb the search ladder.** Most voice-of-customer questions
-> are answered a rung or two lower — but the bottom rung's price varies by platform and the two
-> middle rungs are metered, so quote the range. The forums rung is flat:
+> **They named a platform? Climb before booking the sweep (20 per keyword per language, up to 480).** The bottom
+> rung's price varies by platform and the Reddit and news rungs are metered, so quote the range. The
+> forums rung is flat:
 >
 > | Scope of the question | Endpoint | Credits | What drives it |
 > |----------------------|----------|---------|----------------|
@@ -31,9 +35,8 @@
 > | Discussion sites together (Reddit + Hacker News + Naver) | `/v1/search/forums` | **10** | flat |
 > | A true cross-platform sweep (up to 23 sources across 18 platforms) | `/v1/search/everywhere` | **20 per keyword per language, up to 480** | auto-refunds if every source fails |
 >
-> `search/forums` is the missing middle rung — reach for it when the question spans discussion
-> sites but does not need Instagram/TikTok/YouTube in the mix. Only pay 20 per keyword per language, up to 480 when you actually
-> want the planned, fused, reranked cross-platform result.
+> `search/forums` fits when the question spans discussion sites but does not need
+> Instagram/TikTok/YouTube in the mix.
 
 **The ladder inside a package row.** Each row in [packages.json](packages.json) is this ladder
 for one kind of ask: its `free` path, when it has one, is the bottom rung and its paid `options`

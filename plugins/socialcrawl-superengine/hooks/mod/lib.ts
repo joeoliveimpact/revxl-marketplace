@@ -423,7 +423,7 @@ export const ENDPOINTS: readonly Endpoint[] = [
     'Search phrase or question', 'how do coaches use AI with clients'),
   ep('Search', 'GET perplexity/research', 'Research (Perplexity)', 'query', 'A written answer to your question, researched on the live web by Perplexity, with its sources.',
     'Your question', "What were this week's biggest AI releases?"),
-  ep('Search', 'GET search/news', 'Search news', 'query', 'News from the last day on a topic, from Google News, US edition: headline, publisher, link and time.',
+  ep('Search', 'GET search/news', 'Search news', 'query', 'News from the last week on a topic, from Google News, US edition: headline, publisher, link and time.',
     'News topic', 'samsung galaxy launch'),
   ep('Search', 'GET search/forums', 'Search forums', 'query', 'What people say about a topic on Reddit and Hacker News together, with top comments.',
     'Topic', 'airpods pro 3 battery'),
@@ -470,6 +470,17 @@ export type Field = { id: string; ask: string; eg: string; optional?: boolean }
 /** A call's boxes. The id names the group and the kind, so a handle typed for one Instagram call is there for the next. */
 export const fieldsOf = (e: Endpoint): Field[] => e.kind === 'none' ? [] : [{ id: `${e.group}:${e.kind}`, ask: e.ask, eg: e.eg, optional: e.kind === 'region' },
   ...(e.also ? [{ id: `${e.group}:${e.also.param}`, ask: e.also.ask, eg: e.also.eg }] : [])]
+/** Boxes that only ever hold a handle, a date or a country code stay one line; every other box can take a long prompt. */
+const ONE_LINE = /^(?:@\S+|\d{4}-\d\d-\d\d|[A-Z]{2})$/
+/** How many lines tall a desktop box is for what it holds: 2 when empty, one more as the text wraps, 8 at most (then it
+ *  scrolls). `width` is the list's, in px. Undefined for a one-line box. */
+export function boxRows(f: Field, text: string, width: number): number | undefined {
+  if (ONE_LINE.test(f.eg)) return undefined
+  // shortcut: 8 px a character is an estimate, not a measurement; too few rows only means the box scrolls.
+  const perLine = Math.max(16, Math.floor((width - 48) / 8))
+  const lines = text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0)
+  return Math.min(8, Math.max(2, lines))
+}
 export const MORE_ASK = 'Handle, link or phrase (optional)'
 export const MORE_HINT = 'Claude asks you for anything else this call needs.'
 export const COMBO_HINT = 'Claude asks for anything missing and shows the price before it runs.'
@@ -481,6 +492,7 @@ export const API_HOST = 'social' + 'crawl.dev'
 const BASE = `https://www.${API_HOST}/v1/`
 export const fillIn = (asks: readonly string[]) => `Fill in: ${asks.join(' and ')}.`
 export const BAD_DATE = 'Write the start date as year-month-day, like 2026-01-01.'
+export const FUTURE_DATE = "The start date can't be in the future."
 /** Added to a capped Prism prompt: a long run answers with its id first, and reading it afterwards is free. */
 export const RUN_WAIT = ' A long search can answer with a run that is still going: then read its status_url until it finishes, which is free.'
 export const LIMIT_REACHED = "This session's credit limit is used up, so this can't run from here. Raise the limit in Settings."
@@ -1035,6 +1047,7 @@ export function moreText(row: { call: string; key: string; price: string }, type
   const file = row.key.replace(/[^a-z0-9-]/g, '')
   return `[SocialCrawl launcher] My pick from the Lookups tab, priced ${row.price}: make exactly one SocialCrawl call to ${row.call}. ` +
     (t ? `I typed "${t}" for it.` : 'I typed nothing for it.') + (cap === undefined ? '' : ` Send max_credits=${cap}.`) +
+    (row.call === 'GET search/news' ? ' Send time_range=week unless I named another period.' : '') +
     ` Read what this call needs in the socialcrawl skill's reference for that platform, ask me for anything missing, then use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${file}.json, then summarise it.` + (cap === undefined ? '' : RUN_WAIT)
 }
 
@@ -1045,7 +1058,7 @@ const enc = (s: string) => encodeURIComponent(s).replace(/'/g, '%27')
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
 
 /** What a press asks for: the call's full URL (and post-stats' JSON body), or the note saying what to fill in. */
-export function requestOf(e: Endpoint, first: string, second = ''): { url: string; body?: string } | { note: string } {
+export function requestOf(e: Endpoint, first: string, second = '', now?: number): { url: string; body?: string } | { note: string } {
   const url = BASE + pathOf(e.call)
   if (e.kind === 'none') return { url }
   const link = /^http/i.test(first.trim()), also = second.trim()
@@ -1053,14 +1066,18 @@ export function requestOf(e: Endpoint, first: string, second = ''): { url: strin
   const missing = [...(t ? [] : [e.ask]), ...(e.also && !also ? [e.also.ask] : [])]
   if (missing.length) return { note: fillIn(missing) }
   if (e.also?.param === 'date_from' && !isDay(also)) return { note: BAD_DATE }
-  const one = (param: string, v: string) => ({ url: `${url}?${param}=${enc(v)}${e.also ? `&${e.also.param}=${enc(also)}` : ''}` })
+  if (e.also?.param === 'date_from' && now !== undefined && also > dayOf(new Date(now))) return { note: FUTURE_DATE }
+  const flat = (v: string) => v.replace(/\s*\n\s*/g, ' ')   // a tall box can hold line breaks; a search is one line
+  // The vendor's own default is one day, which finds little on most topics.
+  if (e.call === 'GET search/news') return { url: `${url}?query=${enc(flat(t))}&time_range=week` }
+  const one = (param: string, v: string) => ({ url: `${url}?${param}=${enc(flat(v))}${e.also ? `&${e.also.param}=${enc(flat(also))}` : ''}` })
   if (e.kind === 'channel') return one(link ? 'url' : 'handle', t)
   if (e.kind === 'company') return /^\d+$/.test(t) ? one('pageId', t) : one('companyName', t)
   if (e.kind === 'ad') return /^\d+$/.test(t) ? one('id', t) : one('url', t)
   if (e.kind === 'urls') {
-    // A -d body holding @ isn't a plain curl (G:958); ' or " can't sit in it either, nor the API host (G:1000-1001).
+    // The guard's plain -d body can't hold ' or ", nor the API host. An @ is fine in it: every TikTok link has one.
     const urls = t.split(/[\s,]+/).filter(Boolean)
-    return urls.length <= 100 && urls.every(u => /^https?:\/\//i.test(u) && !/[@'"]/.test(u) && !u.toLowerCase().includes(API_HOST)) ? { url, body: JSON.stringify({ urls }) } : { note: NO_POST_STATS }
+    return urls.length <= 100 && urls.every(u => /^https?:\/\//i.test(u) && !/['"]/.test(u) && !u.toLowerCase().includes(API_HOST)) ? { url, body: JSON.stringify({ urls }) } : { note: NO_POST_STATS }
   }
   return one(e.kind === 'endpoint' ? 'id' : e.kind, t)
 }
@@ -1087,7 +1104,7 @@ export const COMBO_WORDS: Record<string, readonly [name: string, what: string, a
     'Your question', 'What do business coaches charge per month?'],
   'answer_with_sources:news-pulse': ['Recent news catch-up', "What news sites published lately about a brand, product or topic, newest first, with each outlet and link. Uses Tavily's news search.",
     'Brand, product or topic', 'electric cars'],
-  'answer_with_sources:search-news': ['News from several countries', 'News articles on a topic from Google News and Bing News, in the countries you name. Covers the last day unless you ask for longer.',
+  'answer_with_sources:search-news': ['News from several countries', 'News articles on a topic from Google News and Bing News, in the countries you name. Covers the last week unless you ask for another period.',
     'News topic and countries', 'electric cars, in the US and UK'],
   'answer_with_sources:prism-answers': ['Three AI answers compared', 'Asks Perplexity, Grok and Tavily the same question and shows their answers side by side, where they agree and the sources they used.',
     'Your question', 'What do business coaches charge per month?'],
@@ -1323,10 +1340,12 @@ function hhmm(ts: unknown): string {
   const d = new Date(String(ts))
   return Number.isNaN(d.getTime()) ? '--:--' : `${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
+/** A day on this computer's own calendar, as `YYYY-MM-DD`. */
+const dayOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 /** A record `ts` as local `YYYY-MM-DD HH:MM`. */
 const whenOf = (ts: unknown) => {
   const d = new Date(String(ts))
-  return Number.isNaN(d.getTime()) ? 'an unknown time' : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hhmm(ts)}`
+  return Number.isNaN(d.getTime()) ? 'an unknown time' : `${dayOf(d)} ${hhmm(ts)}`
 }
 const counted = (r: Rec) => isCall(r) && r.decision !== 'deny'
 

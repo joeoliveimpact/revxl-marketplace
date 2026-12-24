@@ -878,8 +878,8 @@ export default [
       const entryAt = reg.indexOf("function entry("), entryEnd = reg.indexOf("\n}\n", entryAt);
       const uses = [
         "face => Button({ key, label: action, ...face,\n    onPress: () => drawer?.fields.length && !drawer.blocked && tabs.open !== key ? show(true) : send() }))",
-        "...drawer.fields.flatMap(f => entry($, e, f, send)),",
-        "function entry($: Api, e: PaneInput, f: Field, send: () => unknown) {",
+        "...drawer.fields.flatMap(f => entry($, e, f, key, send)),",
+        "function entry($: Api, e: PaneInput, f: Field, key: string, send: () => unknown) {",
         "onInput: keep, onSubmit: v => { keep(v); void send() } })]",
       ];
       const code = reg.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
@@ -1013,7 +1013,7 @@ export default [
     id: "5b-A4-guard-prices-the-click",
     desc: "A4/B2/B3/B11: for the targets `mom's café #1 @x/y?z&w`, `@nike`, `nike` and a YouTube URL on every call with a target (and once on each target-less call), the URL (and post-stats' body) taken out of the submitted text, sent as one plain curl with the skill's header through the real credit-guard.mjs in a scratch session: a silent pass counted at that call's range[1] or its Prism cap; post-stats refuses the three that aren't URLs; no text names the guard's own words",
     async fn() {
-      const TARGETS = ["mom's café #1 @x/y?z&w", "@nike", "nike", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"];
+      const TARGETS = ["mom's café #1 @x/y?z&w", "@nike", "nike", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.tiktok.com/@nike/video/7"];
       const cases = libJson(`const costs = JSON.parse(readFileSync(process.env.COSTS_FILE, "utf8")); const res = [];` +
         `for (const e of lib.ENDPOINTS) for (const t of e.kind === "none" ? [""] : JSON.parse(process.env.TARGETS)) {` +
         ` const q = lib.requestOf(e, t, e.also?.param === "date_from" ? "2026-01-01" : "the plan's name & price"); const price = lib.rowPrice(costs, e.call);` +
@@ -1024,7 +1024,7 @@ export default [
       let ran = 0;
       for (const c of cases) {
         const label = `${c.call} target ${JSON.stringify(c.target)}`;
-        if (c.kind === "urls" && c.target !== TARGETS[3]) {
+        if (c.kind === "urls" && !c.target.startsWith("https:")) {
           assert(c.note === "Post stats can't take that URL from here. Ask Claude in the chat." && c.text === null, `${label}: refused with the note, read ${JSON.stringify(c)}`);
           continue;
         }
@@ -1053,7 +1053,7 @@ export default [
           ran++;
         } finally { s.cleanup(); }
       }
-      assert(ran === 41 * 4 + 1 + 2, `167 guard runs (41 target calls x 4, post-stats' URL, 2 target-less), read ${ran}`);
+      assert(ran === 41 * 5 + 2 + 2, `209 guard runs (41 target calls x 5, post-stats' 2 URLs, 2 target-less), read ${ran}`);
     },
   },
   ...["save", "tr-save"].flatMap(first => [false, true].map(garbled => ({
@@ -1171,7 +1171,7 @@ export default [
       const pins = [
         [lib, "lib.ts allowOf", "export function allowOf(combos: readonly { options: readonly Combo[] }[]): Set<string> {\n  return new Set([...ENDPOINTS.map(x => slugOf(x.call)), ...combos.flatMap(r => r.options.map(o => o.key))])\n}"],
         [lib, "lib.ts picksOf's exact match", "if (typeof id === 'string' && ok.has(id) && !out.some(p => p.id === id)) out.push({ id, why: whyOf(o?.why) })"],
-        [reg, "the Lookups tab's rows", "ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, costs, x, e, style, capLimit, spent))"],
+        [reg, "the Lookups tab's rows", "ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, costs, x, e, style, capLimit, spent, now))"],
         [reg, "endpointLauncher's key", "return launcher($, Button, slugOf(x.call), x.name,"],
         [reg, "the Combos section's rows", "const combos = tab === 'Lookups' || tab === 'Suggested' ? await combosNow($) : undefined\n"],
         [reg, "the Combos section's rows, drawn", "rows: combos?.rows ?? [],"],

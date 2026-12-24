@@ -239,7 +239,8 @@ function suggest(trigger, detail) {
     `[socialcrawl-superengine] Research signal in this prompt (trigger: ${trigger} — ${detail}).\n` +
     `Before hand-rolling API calls or picking endpoints, offer the FRONT DOOR: the ` +
     `\`${FRONT_DOOR}\` skill. It scopes the goal, prices the options, and never spends ` +
-    `without an explicit go.\n` +
+    `without an explicit go. A plain search goes to the platform they named; with none named it ` +
+    `opens on the places menu in the \`socialcrawl\` skill ("A search ask: places first").\n` +
     `This is a SUGGESTION ONLY — this hook ran no query, called no API, and spent no credits. ` +
     `If the prompt is not about social research, ignore it.\n` +
     (u && u.note ? `${u.note}\n` : "") +               // before the jev line, which stays last
