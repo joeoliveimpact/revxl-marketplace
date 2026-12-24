@@ -20,7 +20,8 @@
 // import list (kind vouch) or a build (kind build: ONE approval for an initial build or an import, the
 // plan and a sample shown, every note id and version bound by the manifest sha in its text). Each has
 // one canonical text (ownerItemText) whose sha a person approves; the box re-renders the text from the
-// stored item, so an edited item no longer matches. A build's notes stay drafts until promote; a note
+// stored item, so an edited item no longer matches. The text shows every value whole: no "<" from a value is on
+// it, so nothing that hides <private> text can hide a part of it (0.2.5). A build's notes stay drafts until promote; a note
 // changed after the approval is a new version, not covered, and waits on its own.
 // verifyApprovals re-checks each decision against a source off this box where one exists and keeps
 // the result in state/verify.json; unverifiedApprovals reads it back for the rules generator's warnings.
@@ -297,11 +298,12 @@ export function decisionIndex(cfg, opts = {}) {
   let all;
   if (signingRequired(cfg)) {
     all = [];
+    const closed = closedOwnerItems(cfg, opts);
     for (const s of inOrder(signedStatements(cfg, opts))) {
       if (s.stmt.kind === 'note') all.push(fromStatement(s));
       else if (s.stmt.kind === 'vouch' || s.stmt.kind === 'build') {
         const item = readOwnerItem(cfg, s.stmt.note_id, opts);
-        if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha) for (const n of item.notes) all.push({ ...fromStatement(s), id: n.id, sha: n.sha, [s.stmt.kind === 'vouch' ? 'vouched' : 'build']: s.stmt.note_id });
+        if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha && !cardHides(item, closed)) for (const n of item.notes) all.push({ ...fromStatement(s), id: n.id, sha: n.sha, [s.stmt.kind === 'vouch' ? 'vouched' : 'build']: s.stmt.note_id });
       }
     }
   } else {
@@ -465,20 +467,32 @@ const OWNER_PREFIX = { vouch: 'vouch', build: 'build', guard_override: 'guard', 
 // The manifest sha a build binds: every note id and version on it, one "<id> <sha>" line each.
 export const buildManifestSha = (notes) => sha256(notes.map((n) => `${n.id} ${n.sha}\n`).join(''));
 const J = (v) => JSON.stringify(v === undefined ? null : v);
+// Card text version 3 (0.2.5, EGM M3 and plan P1). Signers up to 0.2.4 hide <private> text on every card, so a value with
+// that tag in it hid the rest of what the owner approved. From card: 3 each "<" in a value is written \u003c (in a JSON
+// value it still reads as "<"); a build's sample notes keep theirs, except a tag. Items stored without it, or with
+// card: 2, render byte for byte as before, so an approval already signed over them still counts.
+export const CARD = 3;
+const noLt = (v) => String(v).replace(/</g, '\\u003c');
+const noTag = (v) => String(v).replace(/<(?=\/?private>)/gi, '\\u003c');
+// Whether an item nobody decided yet was made by an older version with a card that could hide text: it is closed (not
+// listed, asked, applied or counted) and has to be proposed again. rows = closedOwnerItems().
+export const cardHides = (it, rows) => !(it.card >= CARD) && /<private>/i.test(ownerItemText(it)) && !rows.some((r) => r.id === it.id && r.decision && !r.outdated);
+export const OUTDATED = 'it was made by an older Fewzhun and its card could hide part of its text, so it was closed and nothing was applied; propose it again';
 // The one text a person reads and approves for an item; its noteSha is what gets signed.
 export function ownerItemText(it) {
+  const e = it.card >= CARD ? noLt : String;
   if (it.kind === 'config_change') {
-    return [`Fewzhun owner setting change ${it.id}`, `install: ${it.install}`, `setting: ${it.key}`, `new value: ${J(it.value)}`, `old value: ${J(it.before)}`,
+    return [`Fewzhun owner setting change ${it.id}`, `install: ${e(it.install)}`, `setting: ${it.key}`, `new value: ${e(J(it.value))}`, `old value: ${e(J(it.before))}`,
       `config file before the change: sha256 ${it.base_sha}`, ''].join('\n');
   }
   if (it.kind === 'guard_override') {
-    return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${it.install}`, ...(it.danger ? [`what it would do: ${it.danger}`] : []), `tool: ${it.tool}`, `folder: ${showText(it.cwd)}`, `call: ${showText(it.command)}`,
-      `call sha256: ${it.command_sha}`, `why the guard blocked it: ${it.reason}`, `Approving lets exactly this call run once, within ${GRANT_MS / 60000} minutes of the approval.`, ''].join('\n');
+    return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${e(it.install)}`, ...(it.danger ? [`what it would do: ${e(it.danger)}`] : []), `tool: ${e(it.tool)}`, `folder: ${e(showText(it.cwd))}`, `call: ${e(showText(it.command))}`,
+      `call sha256: ${it.command_sha}`, `why the guard blocked it: ${e(it.reason)}`, `Approving lets exactly this call run once, within ${GRANT_MS / 60000} minutes of the approval.`, ''].join('\n');
   }
   // 0.2.4 (FEWZHUN-112, approvals add-pane): the pane as an approver. The key's sha256 is in the text, so the approval
   // binds this person, this pane session and this key.
   if (it.kind === 'pane_approver') {
-    return [`Fewzhun pane approver ${it.id}`, `install: ${it.install}`, `person: ${it.name} (this computer's user ${it.user})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`,
+    return [`Fewzhun pane approver ${it.id}`, `install: ${e(it.install)}`, `person: ${e(it.name)} (this computer's user ${e(it.user)})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`,
       'Approving lets the Approve and Reject buttons in the Fewzhun pane record this person\'s decisions on notes, builds and one-time guard permissions. It adds the person as a pane approver, and turns the pane on if this install limits its approval channels.',
       // premortem fix 1: asked on an install with no approver at all (it.first), the same answer names the first chat approver (ruling 4).
       ...(it.first ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []), ''].join('\n');
@@ -487,12 +501,12 @@ export function ownerItemText(it) {
     // Card text version (0.2.4 premortem fix 2): an item made by 0.2.4 carries card: 2 and counts only the sample entries
     // that are notes (FEWZHUN-106). One without it was stored, and maybe signed, by 0.2.3: it renders byte for byte as then.
     const shown = it.card >= 2 ? it.sample.filter((s) => it.notes.some((n) => n.id === s.id)).length : it.sample.length;
-    return [`Fewzhun initial build ${it.id}`, `install: ${it.install}`, `spoke: ${it.spoke}`, `plan: ${it.plan}`,
+    return [`Fewzhun initial build ${it.id}`, `install: ${e(it.install)}`, `spoke: ${it.spoke}`, `plan: ${e(it.plan)}`,
       `notes: ${it.notes.length}; manifest sha256: ${buildManifestSha(it.notes)}`,
       'Approving makes exactly these note versions count as approved (a note changed later is not covered; rules, conflicts and flagged notes are asked one by one):',
-      it.notes.map((n) => n.id).join(', '), '', `Sample (${shown} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, s.text.replace(/\s+$/, '')]), ''].join('\n');
+      it.notes.map((n) => n.id).join(', '), '', `Sample (${shown} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, (it.card >= CARD ? noTag(s.text) : s.text).replace(/\s+$/, '')]), ''].join('\n');
   }
-  return [`Fewzhun vouched import ${it.id}`, `install: ${it.install}`, `vouched for by: ${it.by}`, `list file sha256: ${it.list_sha}`,
+  return [`Fewzhun vouched import ${it.id}`, `install: ${e(it.install)}`, `vouched for by: ${e(it.by)}`, `list file sha256: ${it.list_sha}`,
     'These notes were approved before Fewzhun. Approving makes exactly these versions count as approved:', ...it.notes.map((n) => `${n.id} ${n.sha}`), ''].join('\n');
 }
 export const installName = (cfg) => cfg.approvals?.signing?.install || (cfg.mode === 'local' ? path.basename(cfg.workspace) : 'server');
@@ -500,7 +514,7 @@ export const installName = (cfg) => cfg.approvals?.signing?.install || (cfg.mode
 // [{ id, sha, spoke }] } or { kind: 'build', spoke, plan, notes: [{ id, sha, spoke }], sample: [{ id, text }] }
 // -> the stored item with id, install, created, text and sha.
 export function openOwnerItem(cfg, item, opts = {}) {
-  const it = { ...item, ...(item.kind === 'build' ? { card: 2 } : {}), id: `${OWNER_PREFIX[item.kind] || 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
+  const it = { ...item, card: CARD, id: `${OWNER_PREFIX[item.kind] || 'cfg'}-${crypto.randomBytes(6).toString('hex')}`, install: installName(cfg), created: new Date().toISOString() };
   writeFileAtomic(path.join(approvalPaths(cfg, opts).owner, `${it.id}.json`), `${JSON.stringify(it)}\n`);
   const text = ownerItemText(it);
   return { ...it, text, sha: noteSha(text) };
@@ -512,12 +526,23 @@ export function readOwnerItem(cfg, id, opts = {}) {
 // Items not decided yet (no row in owner/closed.jsonl), each with its text and sha.
 export function ownerItems(cfg, opts = {}) {
   const p = approvalPaths(cfg, opts);
-  const closed = new Set(readRows(p.closed).map((r) => r.id));
+  const rows = readRows(p.closed);
+  const closed = new Set(rows.map((r) => r.id));
   let names = [];
   try { names = fs.readdirSync(p.owner).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
   // A guard override nobody answered within a day is stale (premortem F14): it is no longer listed or asked.
   const stale = (it) => it.kind === 'guard_override' && !(Date.now() - Date.parse(it.created) < 864e5);
-  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id) && !stale(it)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
+  return names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && !closed.has(it.id) && !stale(it) && !cardHides(it, rows)).map((it) => { const text = ownerItemText(it); return { ...it, text, sha: noteSha(text) }; });
+}
+// Writes the closing row for each open item cardHides() took out, so the owner is told about it once. -> their ids.
+export function closeOutdated(cfg, opts = {}) {
+  const p = approvalPaths(cfg, opts);
+  const rows = readRows(p.closed);
+  let names = [];
+  try { names = fs.readdirSync(p.owner).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
+  const out = names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && cardHides(it, rows) && !rows.some((r) => r.id === it.id)).map((it) => it.id);
+  for (const id of out) closeOwnerItem(cfg, { id, outdated: true }, opts);
+  return out;
 }
 // An approved pane_approver item's key (its sha256; the key itself stays with the pane): what `approvals decide
 // --session <session>` checks from then on, press after press, until another approved item replaces it.
@@ -581,12 +606,13 @@ function useSignedGrant(cfg, call, opts = {}) {
   const sha = guardSha(call);
   const now = opts.now ?? Date.now();
   return withLock(p.closed, () => {
-    const spent = new Set(readRows(p.closed).filter((r) => r.used).map((r) => r.id));
+    const rows = readRows(p.closed);
+    const spent = new Set(rows.filter((r) => r.used).map((r) => r.id));
     const last = new Map();
     for (const s of inOrder(signedStatements(cfg, opts))) if (s.stmt.kind === 'guard_override') last.set(s.stmt.note_id, s.stmt);
     for (const [id, stmt] of last) {
       const it = readOwnerItem(cfg, id, opts);
-      if (!it || it.kind !== 'guard_override' || guardSha(it) !== sha || it.command_sha !== sha || spent.has(id)) continue;
+      if (!it || it.kind !== 'guard_override' || guardSha(it) !== sha || it.command_sha !== sha || spent.has(id) || cardHides(it, rows)) continue;
       if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;
       if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;
       const age = now - Date.parse(stmt.issued_at);

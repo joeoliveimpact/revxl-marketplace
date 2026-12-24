@@ -6,7 +6,9 @@ import { KINDS, canonical, statementProblems } from '../core/signed.mjs';
 
 // What the person reads is made HERE, from the full text the box sent, never from text the box wrote
 // for display. The signer computes the version (sha256 of the text with line endings LF and no BOM)
-// itself and signs that; a note_sha the box sent must equal it. <private> parts show as a marker.
+// itself and signs that; a note_sha the box sent must equal it. A note's <private> parts show as a marker; an
+// owner card (a setting change, a vouched list, a build, a blocked call) is shown whole (0.2.5): the hidden part
+// would still take effect.
 export const PRIVATE_SHOWN = '[private part hidden]';
 export const normalizeText = (t) => { const s = String(t); return (s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s).replace(/\r\n/g, '\n'); };
 export const shaOfText = (t) => crypto.createHash('sha256').update(normalizeText(t)).digest('hex');
@@ -31,7 +33,7 @@ export function bindCard(b) {
   }
   const retire = kind === 'note' && b.retire === true;
   const head = retire ? `${RETIRE(b.note_id)} (version ${sha.slice(0, 12)})` : `${LABEL[kind]}: ${b.note_id} (version ${sha.slice(0, 12)})`;
-  return { ok: true, kind, note_id: b.note_id, sha, retire, view: `${head}\n\n${showText(b.text).replace(/\s+$/, '')}` };
+  return { ok: true, kind, note_id: b.note_id, sha, retire, view: `${head}\n\n${(kind === 'note' ? showText : normalizeText)(b.text).replace(/\s+$/, '')}` };
 }
 
 // A private key: a KeyObject, or the base64 PKCS8 DER that keygen.mjs prints.

@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { approvalPaths, buildCard, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { OUTDATED, approvalPaths, buildCard, closeOutdated, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -475,6 +475,12 @@ const pullLines = (lines, got, changes) => {
 async function cmdApprovals({ pos, flags }) {
   const sub = pos[0];
   const cfg = cfgOrSetup();
+  // 0.2.5: an open card from an older version that could hide text is closed; said once, on the next of these commands.
+  const gone = ['pending', 'send', 'pull'].includes(sub) ? closeOutdated(cfg, opts).map((id) => `closed: ${id}: ${OUTDATED}`) : [];
+  const r = await cmdApprovalsSub(sub, cfg, { pos, flags });
+  return gone.length ? { ...r, text: [...gone, r.text].join('\n') } : r;
+}
+async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
   if (sub === 'pending') {
     const p = pending(cfg, opts);
     const items = ownerItems(cfg, opts);

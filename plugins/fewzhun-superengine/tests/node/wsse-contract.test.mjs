@@ -382,8 +382,8 @@ test('WSSE 112: the --json shapes WSSE reads are locked: approvals open --channe
     assert.equal(pend.code, 0, pend.err);
     assert.deepEqual(keys(pend.json), ['no_id', 'no_spoke', 'owner', 'pending']);
     assert.deepEqual(pend.json.pending.map(keys), [['id', 'path', 'sha', 'spoke', 'title']]);
-    assert.deepEqual(pend.json.owner.map(keys), [['card', 'created', 'id', 'install', 'kind', 'notes', 'plan', 'sample', 'sha', 'spoke']]); // card: 2 from 0.2.4 (premortem fix 2)
-    assert.equal(pend.json.owner[0].card, 2);
+    assert.deepEqual(pend.json.owner.map(keys), [['card', 'created', 'id', 'install', 'kind', 'notes', 'plan', 'sample', 'sha', 'spoke']]); // card: 2 from 0.2.4 (premortem fix 2), 3 from 0.2.5
+    assert.equal(pend.json.owner[0].card, 3);
     assert.deepEqual([pend.json.no_id, pend.json.no_spoke], [[], []]);
     const chk = w.cli(['check', '--json']);
     assert.deepEqual(keys(chk.json), ['harvest', 'lines', 'ok']);

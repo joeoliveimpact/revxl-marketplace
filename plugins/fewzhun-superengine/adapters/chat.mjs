@@ -16,7 +16,7 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, firstApproverItem, newNonce, noApprover, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired } from '../core/approvals.mjs';
+import { OUTDATED, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, firstApproverItem, newNonce, noApprover, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
 import { stripPrivate } from '../core/notes.mjs';
 
@@ -70,7 +70,7 @@ export function send(cards, cfg, opts = {}) {
     if (c.kind === 'build') {
       const question = `Approve these ${c.notes.length} note(s) in spoke ${String(c.spoke).slice(0, 60)} with this one approval, exactly the versions listed (plan and sample shown; ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'build', options: ASK.build } }, opts);
-      return { id: c.id, nonce, show: stripPrivate(c.text), ask: { questions: [{ question, header: 'Build', multiSelect: false, options: ASK.build }] } };
+      return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Build', multiSelect: false, options: ASK.build }] } };
     }
     if (!opts.details) c = { ...c, plain: true }; // the plain card (title, spoke, note text, what it replaces) unless --details
     const title = stripPrivate(c.title).replace(/["\r\n]+/g, ' ').slice(0, 120);
@@ -147,7 +147,9 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
   if (!who.ok) return who;
   if (!item || item.kind !== req.kind || noteSha(ownerItemText(item)) !== req.sha) return { ok: false, reason: `the change ${req.id} is missing or no longer the version asked about; nothing was applied` };
   // 0.2.3 round 2 (EGM S-G8): an item is decided once; an answer on another of its requests (chat, then the pane) records nothing.
-  if (closedOwnerItems(cfg, opts).some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
+  const rows = closedOwnerItems(cfg, opts);
+  if (cardHides(item, rows)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id}: ${OUTDATED}` }; }
+  if (rows.some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
   if (decision === 'approve') {
     try {
       if (item.kind === 'vouch') recordVouched(cfg, item.notes, { by: item.by, listFile: null, listSha: item.list_sha }, opts);

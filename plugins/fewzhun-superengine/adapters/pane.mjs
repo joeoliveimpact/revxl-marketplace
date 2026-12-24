@@ -83,7 +83,7 @@ export function list(cfg, opts = {}) {
       replaces: /^(|null|~)$/i.test(sup) ? null : sup, path: d.path };
   });
   const owner = ownerItems(cfg, opts).map((it) => ({ kind: it.kind, id: it.id, sha: it.sha, spoke: it.spoke ?? null, title: (OWNER_TITLE[it.kind] || (() => `Owner item ${it.id}`))(it),
-    what: stripPrivate(it.text), why: (OWNER_WHY[it.kind] || (() => null))(it), ...(Array.isArray(it.notes) ? { notes: it.notes.length } : {}) }));
+    what: it.text, why: (OWNER_WHY[it.kind] || (() => null))(it), ...(Array.isArray(it.notes) ? { notes: it.notes.length } : {}) }));
   const items = withLock(listLock(cfg, opts), () => {
     const live = new Set();
     const out = [...drafts, ...owner].map((c) => {

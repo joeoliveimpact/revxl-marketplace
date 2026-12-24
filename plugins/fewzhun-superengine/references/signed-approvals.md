@@ -5,7 +5,7 @@ On a server the agent often runs as root with a shell. Anything that runs as roo
 ## How it works
 
 1. The box sends each draft as a card, with the note's full text, to the **signer**, a small service that runs OFF the box: the n8n workflow in `${CLAUDE_PLUGIN_ROOT}/signer/n8n-signer.workflow.json`, or the reference local signer on the owner's own computer (`signer/local-signer.mjs`). Setup for both: `${CLAUDE_PLUGIN_ROOT}/signer/README.md`.
-2. The signer computes the note's version (sha) from that text itself, refuses a card whose sha or id does not match the text, and posts what it derives from the text (private parts shown as `[private part hidden]`) to Telegram with ITS OWN bot. The bot token lives only in the signer, never on the box.
+2. The signer computes the note's version (sha) from that text itself, refuses a card whose sha or id does not match the text, and posts what it derives from the text (a note's private parts shown as `[private part hidden]`; every other card whole) to Telegram with ITS OWN bot. The bot token lives only in the signer, never on the box.
 3. A person taps Approve or Reject. The signer checks the tapper's Telegram user id against ITS OWN approver list for that install, then signs a statement with the install's Ed25519 private key. The private key lives only in the signer.
 4. The box pulls the signed statements (`fewzhun approvals pull`, and the 15-minute loop) and verifies each with the public key in its config. It keeps them in `approvals/signed.jsonl`, which is only a cache: every statement is verified again each time it is read, and a statement missing from it (a gap in the signer's `seq`) is read again from the signer.
 
