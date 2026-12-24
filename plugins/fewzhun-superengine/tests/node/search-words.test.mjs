@@ -70,3 +70,10 @@ test('M1: the viewer\'s search follows the same word rule as search, on every pa
     }
   }
 });
+
+test('P2: two titles that differ by a derived word stay two subjects, so neither note replaces the other', () => {
+  for (const [a, b] of [['Store policy', 'Storage policy'], ['Sign rules', 'Signature rules'], ['Pay dates', 'Payment dates'], ['Week plan', 'Weekly plan'], ['Form checklist', 'Former checklist']]) {
+    assert.ok(!sameSubject(a, b), `${a} / ${b}`); assert.ok(!sameSubject(b, a), `${b} / ${a}`);
+  }
+  assert.ok(sameSubject('Store policy', 'Stores policy'), 'a plural is still the same subject');
+});
