@@ -157,9 +157,11 @@ test('reference spoke: the card says so when no name was found, and when a note 
   const s = install();
   try {
     const w = (title, body, o = {}) => writeDraft(s.cfg, { title, type: 'fact', spoke: 'guide', body, ...o }, { today: TODAY, ...s.opts });
-    assert.deepEqual((await w('Opening hours', 'Open 9 to 5.', { people: ['Dana Reyes'] })).advice, []);
+    assert.deepEqual((await w('Parking', 'Park behind the shop.', { people: [] })).advice, []);
     const notes = () => fs.readdirSync(path.join(s.ws, 'guide')).map((f) => ({ id: f.slice(0, -3), sha: 'x', spoke: 'guide', text: fs.readFileSync(path.join(s.ws, 'guide', f), 'utf8') }));
     const planOf = () => openBuild(s.cfg, { spoke: 'guide', plan: 'p.', notes: notes() }, s.opts).plan;
+    assert.equal(planOf(), 'p. This spoke is a reference guide: its source material was read as naming nobody.', 'an empty list is not "no name found"');
+    assert.deepEqual((await w('Opening hours', 'Open 9 to 5.', { people: ['Dana Reyes'] })).advice, []);
     assert.equal(planOf(), 'p. This spoke is a reference guide: no name of anyone in the source material was found in its notes.');
     assert.match((await w('Refunds', 'Dana gets a refund within 10 days.')).advice.join(' '), /nobody listed the people this note's source names/);
     assert.equal(planOf(), "p. This spoke is a reference guide, and these people's names are still in its notes: Dana (refunds). Reject this if they should not be there. 1 of these notes was not checked for people's names.");

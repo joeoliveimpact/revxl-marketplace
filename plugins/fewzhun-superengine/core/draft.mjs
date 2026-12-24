@@ -113,12 +113,12 @@ function activeIn(cfg, sp, id, opts) {
 // fields? (more frontmatter) }. opts = { terms, today, apply (default true; false =
 // check only), staging, env, home, jev, shadow, ... }. shadow: the Jev questions to log ('draftType',
 // 'draftSpoke'), only those whose answer the caller did not fix; default none (a type and spoke given
-// by flags send no note text to Jev). repeats: the drafting call's notes also get the repeated-lines advice. tags = canonical term ids only; a tag that is not a term
-// goes to tag_candidates. The body gets its [term-id] labels (label.mjs labelBody, in the spoke's label
-// sections). confidence: low, medium, high or a number from 0 to 1. A content spoke (profile content)
+// by flags send no note text to Jev). repeats: true (the drafting call's notes) adds the repeated-lines advice.
+// tags = canonical term ids only; a tag that is not a term goes to tag_candidates. The body gets its [term-id] labels
+// (label.mjs labelBody, in the spoke's label sections). confidence: low, medium, high or a number from 0 to 1. A content spoke (profile content)
 // takes only its types (distill, source) and returns the distill profile's advice (never a gate).
 // people (a spoke with use: reference): everyone the note's source names, [] for nobody; kept outside the note, and
-// looked for in it (peopleIn). Left out, the build card says the note was not checked for names.
+// looked for in it (namesInNote). Left out, the build card says the note was not checked for names.
 // -> { ok, id, path, text, problems, threats, written, jev: [shadow ids], advice } or { ok: false, refused }.
 export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true, jev = {}, shadow: ask = [], repeats = false, ...opts } = {}) {
   const refused = (why) => ({ ok: false, refused: why });
@@ -231,11 +231,11 @@ export function planWithNames(cfg, spoke, plan, notes, opts = {}) {
   const known = readPeople(cfg, spoke, opts);
   const everyone = Object.values(known).flat();
   const where = new Map();
-  for (const n of notes) for (const p of namesInNote(n.text, everyone)) where.set(p, [...(where.get(p) || []), n.id]);
+  for (const n of notes) for (const name of namesInNote(n.text, everyone)) where.set(name, [...(where.get(name) || []), n.id]);
   const unread = notes.filter((n) => !Object.hasOwn(known, n.id)).length;
-  const rows = [...where].map(([p, ids]) => `${p} (${ids.slice(0, 3).join(', ')}${ids.length > 3 ? ` and ${ids.length - 3} more` : ''})`);
+  const rows = [...where].map(([name, ids]) => `${name} (${ids.slice(0, 3).join(', ')}${ids.length > 3 ? ` and ${ids.length - 3} more` : ''})`);
   return [/[.!?]$/.test(p) ? p : `${p}.`, rows.length ? `This spoke is a reference guide, and these people's names are still in its notes: ${rows.slice(0, 20).join('; ')}${rows.length > 20 ? `; and ${rows.length - 20} more` : ''}. Reject this if they should not be there.`
-    : unread < notes.length ? 'This spoke is a reference guide: no name of anyone in the source material was found in its notes.' : '',
+    : unread === notes.length ? '' : `This spoke is a reference guide: ${everyone.length ? 'no name of anyone in the source material was found in its notes' : 'its source material was read as naming nobody'}.`,
   unread ? `${unread} of these notes ${unread === 1 ? 'was' : 'were'} not checked for people's names.` : ''].filter(Boolean).join(' ');
 }
 
@@ -354,12 +354,12 @@ const PEOPLE = {
     names: `${KEEP_NAMES} People are the exception: other people will read these notes as a reference guide, so no person's name, nickname, initials, handle, phone number, email or address goes in a title, a body or a tag, whoever the person is (a customer, staff, the owner). Keep the fact without the person, or with the role the material gives ("the technician"). Never call a person a customer unless the material does. Leave out what is only about one person and teaches nothing.` },
 };
 // A reference spoke's reply first lists the people its source names; code then looks for them in the notes
-// (planWithNames). First, because a model that has just listed them leaves them out (the retest: 1 name left in 5
-// documents with the list last).
+// (planWithNames). The list comes first because a model that has just written it leaves the names out: in the retest
+// 2 of 5 documents kept a name with the list last, 1 of 10 with it first.
 const ASK_PEOPLE = 'First list in people every person the material names, whoever they are: each name once, exactly as written, without titles ([] when it names nobody). Then write the notes. None of those names is in a note in any form, not a first or last name alone and not "\'s". The list is only used to check the notes.';
 // Joe's words (12.23.26). The skills ask it with the question box; the answer is stored on the spoke (use).
 export const USE_QUESTION = 'Is this for internal use only, or are you using this as a reference guide for clients or external users?';
-export const askUse = (spoke) => `the owner was never asked what spoke ${spoke} is for. If this material holds calls, meetings, emails or customer records, ask before drafting: "${USE_QUESTION}" and store the answer on the spoke (its use: internal or reference). Until then customers' names and contact details stay out of its notes`;
+export const askUse = (spoke) => `the owner was never asked what spoke ${spoke} is for. If this material holds calls, meetings, emails or customer records, ask before drafting: "${USE_QUESTION}" and store the answer (spoke set ${spoke} --use internal, or --use reference). Until then customers' names and contact details stay out of its notes`;
 // materials = [{ name, text, source }]. Each material (untrusted) is masked and stripped of <private> text, and
 // one model call proposes its notes. Then, over the whole run: notes with same-subject titles merge into one
 // (sameSubject); a note on the same subject as an active note of the spoke is written with supersedes: <that id>
@@ -448,8 +448,8 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
   }
   // Every fact against its source, as advice on the run (never a gate): numbers in the material no draft keeps,
   // and numbers in a draft's text the material does not hold. A content spoke also gets the length line.
-  const read0 = materials.filter((m) => !failed.some((f) => f.name === m.name));
-  const read = read0.map((m) => hidden(m.text));
+  const drafted = materials.filter((m) => !failed.some((f) => f.name === m.name));
+  const read = drafted.map((m) => hidden(m.text));
   const kept = new Set(results.flatMap((x) => (x.text ? numbersIn(x.text) : [])));
   const given = new Set(read.flatMap((t) => numbersIn(t)));
   // On a content spoke the prompt leaves the material's own metadata out, so its numbers and names are not lost.
@@ -467,7 +467,7 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
     ...proposed.filter((x) => x.m && x.count > MAX_NOTES_PER_FILE).map((x) => `more than ${MAX_NOTES_PER_FILE} notes from one file (${x.m.name}: ${x.count}); check that no subject was split`),
     ...(namesLost.length ? [`names in the material that no draft keeps (right for a customer, who is left out; a brand, tool or public name swapped for a description hurts search): ${list(namesLost)}`] : []),
     ...results.flatMap((x) => (x.advice || []).map((a) => `${x.id}: ${a}`)),
-    ...(reference && read0.some((m) => m.source) ? [`the notes name each source by a code, because a file name can hold a person's name: ${list(read0.filter((m) => m.source).map((m) => `${m.source} = ${m.name}`))}`] : []),
+    ...(reference && drafted.some((m) => m.source) ? [`the notes name each source by a code, because a file name can hold a person's name: ${list(drafted.filter((m) => m.source).map((m) => `${m.source} = ${m.name}`))}`] : []),
     ...(content ? [`length: ${chars} characters of notes from ${read.reduce((a, t) => a + t.length, 0)} of material (advice only)`] : []),
   ];
   const mergedCount = merged.reduce((a, n) => a + ((n?.merged || 1) - 1), 0);
