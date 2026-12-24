@@ -46,7 +46,7 @@ All clean: "This workspace is already up to date; nothing to do." Stop, so a sec
 
 If the prompt is borderline (it could fit this skill or could just want a quick answer), ask before anything else: "Looks like this might be a new workspace. Want me to set up the core files, or are you set up already and just want to talk?" If the user invoked `/workspace-super-setup` directly, skip this.
 
-Before a fresh setup, say once: "I'm about to set up your workspace files: a rules file (so Claude follows the same ground rules every session), a sessions folder that keeps one short record per session, and a handoff note built from those records."
+Before a fresh setup, say once: "I'm about to set up your workspace files: a rules file (so Claude follows the same ground rules every session), a sessions folder that keeps short session notes, one file per session, and a handoff note built from those notes."
 
 ## Step 1: Gather context
 
@@ -109,7 +109,7 @@ Run every check. On a failure, fix only what this run wrote, then run the checks
 
 ## Step 13: Report
 
-Only after Step 12 passes, in plain words: "Your workspace is ready. I set up a rules file, a sessions folder where each work session leaves a short record, and a handoff note that fills itself in. Goals: <the goals, or "parked until the end of your first work session">. Want me to start your first work session now?"
+Only after Step 12 passes, in plain words: "Your workspace is ready. I set up a rules file, a sessions folder where each work session leaves its session notes, and a handoff note that fills itself in. Goals: <the goals, or "parked until the end of your first work session">. Want me to start your first work session now?"
 
 ## Step 14: Linear tracking (conditional)
 

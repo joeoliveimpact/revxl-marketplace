@@ -20,6 +20,6 @@ Open this only from Step 3, and only when Jev is set up. Jev is optional: withou
 
    Keep both files. With the preset they make every answer rerunnable.
 
-3. **A failure is an error, never a label.** A non-zero exit, or any row with `_error`: say one line ("Jev's shadow sort didn't run: <the error line>. Your summary is unaffected.") and go on. HTTP 402 means the shared OpenRouter balance is empty: say so and do not retry.
+3. **A failure is an error, never a label.** A non-zero exit, or any row with `_error`: say one line ("Jev's shadow sort didn't run: <the error line>. Your session notes are unaffected.") and go on. HTTP 402 means the shared OpenRouter balance is empty: say so and do not retry.
 
 4. **Disagreements change nothing.** Where Jev's pick differs from `_claude`, leave the summary as written. The log is the record.

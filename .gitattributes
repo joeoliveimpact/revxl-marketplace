@@ -22,3 +22,4 @@ plugins/notebooklm-superengine/hooks/run-hook.cmd text eol=lf
 plugins/notebooklm-superengine/hooks/session-start text eol=lf
 plugins/notebooklm-superengine/hooks/notebook-suggest text eol=lf
 plugins/workspace-superengine/hooks/session-capture text eol=lf
+plugins/workspace-superengine/hooks/suggestions text eol=lf

@@ -2,7 +2,7 @@ import { test, expect } from 'claude-code/testing'
 import { LOOP_APPROVED, MIN_VERSION, PARTS, RECORDS_LINE, agoText, asksAboutEarlierWork, clip, countsOf, fallbackLine,
   fewzhunCan, graphResultOf, isRunner, leaseAction, matchTerms, newTerms, parseHandoff, parseRecord, promptPlan,
   sessionFile, setupState, validSid, versionAtLeast, wsKey, healthRows, leaseOf, notClosedOut, openItems,
-  paneItemsOf, pendingOf, sessionOf, snapshotOf, sweepOf, cliJsonCandidates, fitBlocks, isWork, modRoot,
+  paneListOf, pendingOf, pressOf, sessionOf, settledOf, suggestionsOf, withVerbosity, snapshotOf, sweepOf, cliJsonCandidates, fitBlocks, isWork, modRoot,
   tasksLine, validName, unsafeSetupRoot, usableTerm, vocabTerms } from '../hooks/mod/logic'
 import type { SetupInput } from '../hooks/mod/logic'
 import { approveSub, footOf, lampColors, lampsAlt, lampsSlim, pairCards, tasksSub } from '../hooks/mod/lib'
@@ -187,6 +187,12 @@ const H3 = parseHandoff(['<!-- wsse:handoff:start -->', '- [ ] OI-aaaaaaaa-1 (P0
   '- [ ] OI-aaaaaaaa-3 (P2) c (new today)', '<!-- wsse:handoff:end -->'].join('\n'))
 const NOREC = { status: null, title: null, updated: null } as const
 
+test('countsOf: suggestions count for everyone, on top of the notes; null only while neither is known', () => {
+  const of = (fewzhun: boolean, approveN: number | null, suggestN: number | null) => countsOf({ fewzhun, approveN, suggestN, handoff: H3, record: NOREC, session: sessionOf(null, 's', 'w') }).approve
+  expect([of(false, null, null), of(false, null, 0), of(false, null, 2), of(true, null, 0), of(true, null, 2), of(true, 3, null), of(true, 3, 2), of(true, 0, 0)])
+    .toEqual([null, 0, 2, null, 2, 3, 5, 0])
+})
+
 test('countsOf: approve, tasks, waits, close and step', () => {
   const s0 = { prompts: 0, closeout_pressed: false, last_prompt_ts: 0 }
   const no = { approveChecked: false, tasksWhy: null }
@@ -353,7 +359,7 @@ test('lease table: take, renew, wait; runner only on its own unexpired lease', (
 })
 
 test('fewzhunCan: parts by version; loop stays off', () => {
-  expect(PARTS).toEqual({ pointer: '0.2.2', pending: '0.2.2', pane: '0.2.3', labels: '0.2.3', graph: '0.2.2' })
+  expect(PARTS).toEqual({ pointer: '0.2.2', pending: '0.2.2', pane: '0.2.5', labels: '0.2.3', graph: '0.2.2' })
   expect(LOOP_APPROVED).toBe(false)
   expect(fewzhunCan(null, 'graph')).toBe(false)
   expect(fewzhunCan({ version: '0.2.1' }, 'graph')).toBe(false)
@@ -364,7 +370,8 @@ test('fewzhunCan: parts by version; loop stays off', () => {
   expect(fewzhunCan({ version: '0.2.2' }, 'pointer')).toBe(true)
   expect(fewzhunCan({ version: '0.2.2' }, 'pending')).toBe(true)
   expect(fewzhunCan({ version: '0.2.2' }, 'pane')).toBe(false)
-  expect(fewzhunCan({ version: '0.2.3' }, 'pane')).toBe(true)
+  expect(fewzhunCan({ version: '0.2.4' }, 'pane')).toBe(false)
+  expect(fewzhunCan({ version: '0.2.5' }, 'pane')).toBe(true)
   expect(fewzhunCan({ version: '0.2.3' }, 'labels')).toBe(true)
   expect(fewzhunCan({ version: 'x' }, 'pointer')).toBe(false)
 })
@@ -568,9 +575,9 @@ test("sessionOf: every field typed, else its default; id and workspace are the c
 })
 
 test('snapshotOf and leaseOf', () => {
-  expect(snapshotOf({ v: 1, ts: 9, approve_n: 2, approve_owner: 1, approve_checked: true, sweep: { live: 1, degraded: true } }))
-    .toEqual({ v: 1, ts: 9, approve_n: 2, approve_owner: 1, approve_checked: true, sweep: { live: 1, degraded: true } })
-  expect(snapshotOf({ v: 1, approve_n: -1, sweep: 'x' })).toEqual({ v: 1, ts: 0, approve_n: null, approve_owner: 0, approve_checked: false, sweep: null })
+  expect(snapshotOf({ v: 1, ts: 9, approve_n: 2, approve_owner: 1, approve_checked: true, suggest_n: 2, sweep: { live: 1, degraded: true } }))
+    .toEqual({ v: 1, ts: 9, approve_n: 2, approve_owner: 1, approve_checked: true, suggest_n: 2, sweep: { live: 1, degraded: true } })
+  expect(snapshotOf({ v: 1, approve_n: -1, sweep: 'x' })).toEqual({ v: 1, ts: 0, approve_n: null, approve_owner: 0, approve_checked: false, suggest_n: null, sweep: null })
   // a file written before approve_owner existed reads it as 0
   expect(snapshotOf({ v: 1, ts: 9, approve_n: 4, approve_checked: true, sweep: null })!.approve_owner).toBe(0)
   // clamped: never negative, never above approve_n, 0 with no count; an unreadable value is 0
@@ -582,7 +589,7 @@ test('snapshotOf and leaseOf', () => {
   expect(leaseOf({ owner: 'a' })).toBe(null)
 })
 
-test('pendingOf, sweepOf and paneItemsOf', () => {
+test('pendingOf and sweepOf', () => {
   expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }, { id: 2 }], owner: [] }, null, 2))).toEqual({ n: 2, owner: 0 })
   // both lists count; owner absent or not a list is 0
   expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }, { id: 2 }], owner: [{ id: 3 }], no_id: 0, no_spoke: 0 }))).toEqual({ n: 3, owner: 1 })
@@ -600,10 +607,36 @@ test('pendingOf, sweepOf and paneItemsOf', () => {
   expect(sweepOf(2, 'PROCESS LEDGER UNAVAILABLE\nreason\n')).toBe(null)
   expect(sweepOf(0, 'PROCESS LEDGER UNAVAILABLE\nSTOPPABLE: 0\n')).toBe(null)
   expect(sweepOf(0, 'BACKGROUND PROCESS LEDGER\nno count\n')).toBe(null)
-  expect(paneItemsOf(0, JSON.stringify({ items: [{ nonce: 'n1', title: 'A', preview: 'p' }, { nonce: 'n2', title: 'B' }, { title: 'no nonce' }] })))
-    .toEqual([{ nonce: 'n1', title: 'A', preview: 'p' }, { nonce: 'n2', title: 'B', preview: '' }])
-  expect(paneItemsOf(1, '{"items":[{"nonce":"n","title":"t"}]}')).toEqual([])
-  expect(paneItemsOf(0, 'x')).toEqual([])
+})
+
+test('paneListOf (Fewzhun 0.2.5 open --channel pane) and pressOf: the text whole, null nonces kept, exit 2 = signed, anything else unreadable = null', () => {
+  const long = 'x'.repeat(5000)
+  expect(paneListOf(0, JSON.stringify({ items: [{ id: 'a', kind: 'note', nonce: 'n1', title: 'A', what: long, why: 'wsse:1', sha: 's', path: 'p' },
+    { id: 'pane-1', kind: 'pane_approver', nonce: null, title: 'P', what: 'w', why: null }, { title: 'no id' }], pane_can_approve: true, approved_suggestions: [], pane_keys_dir: 'k', card: 1 })))
+    .toEqual({ signed: false, canApprove: true, items: [{ id: 'a', kind: 'note', nonce: 'n1', title: 'A', what: long, why: 'wsse:1' },
+      { id: 'pane-1', kind: 'pane_approver', nonce: null, title: 'P', what: 'w', why: null }] })
+  expect(paneListOf(2, '{"ok":false}')).toEqual({ items: [], canApprove: false, signed: true })
+  for (const [c, out] of [[1, '{"items":[]}'], [3, ''], [0, 'x'], [0, '{"items":{}}']] as const) expect(paneListOf(c, out)).toBe(null)
+  expect(pressOf('{"ok":true,"kind":"note","id":"a","decision":"approve","row":{}}')).toEqual({ ok: true, reason: '' })
+  expect(pressOf('{"ok":false,"reason":"already decided"}')).toEqual({ ok: false, reason: 'already decided' })
+  expect(pressOf('boom')).toEqual({ ok: false, reason: '' })
+})
+
+test('suggestionsOf and settledOf: only whole items; a broken answer is no list', () => {
+  const good = { id: 'SG-a1b2c3d4-1', kind: 'rule', how: 'said', line: 'No prices', sha: '0123456789abcdef', sessions: 1, first: '2026-12-01', everywhere: true }
+  expect(suggestionsOf(0, JSON.stringify({ ok: true, items: [good, { ...good, sha: 'x' }, { ...good, id: 'SG-1' }, { ...good, kind: 'poem' }, { ...good, line: '' }], long: { workspace: true } })))
+    .toEqual({ items: [{ id: good.id, kind: 'rule', how: 'said', line: 'No prices', sha: good.sha, sessions: 1, everywhere: true }], long: { workspace: true, everywhere: false } })
+  for (const [c, out] of [[0, ''], [0, '{"ok":false,"reason":"r"}'], [1, '{"ok":true,"items":[]}'], [0, 'null']] as const) expect(suggestionsOf(c, out)).toBe(null)
+  expect(settledOf('note\r\n{"ok": true, "answer": "yes"}\r\n')).toEqual({ ok: true, reason: '' })
+  expect(settledOf('{"ok": false, "reason": "changed"}')).toEqual({ ok: false, reason: 'changed' })
+  expect(settledOf('')).toEqual({ ok: false, reason: '' })
+})
+
+test('withVerbosity: only the top-level verbosity value changes; comments, quotes, CRLF and nested keys stay', () => {
+  expect(withVerbosity('layout: 2\nverbosity: standard   # how chatty\nx:\n  verbosity: 1\n', 'beginner')).toBe('layout: 2\nverbosity: beginner   # how chatty\nx:\n  verbosity: 1\n')
+  expect(withVerbosity('verbosity: "standard"\r\nlayout: 2\r\n', 'beginner')).toBe('verbosity: beginner\r\nlayout: 2\r\n')
+  expect(withVerbosity('verbosity:\nlayout: 2\n', 'beginner')).toBe('verbosity: beginner\nlayout: 2\n')
+  expect(withVerbosity('layout: 2\r\nx:\r\n  verbosity: 1', 'standard')).toBe('layout: 2\r\nx:\r\n  verbosity: 1\r\nverbosity: standard\r\n')
 })
 
 test('R6 notClosedOut (B8: in progress, updated over 24 hours ago, not live): the first such summary in the list, and openItems', () => {

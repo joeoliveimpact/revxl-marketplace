@@ -177,18 +177,19 @@ export const modeIn = (asked: Mode, setup: Setup, root: string, home: string | n
 
 // ---- The lamps ----
 
-/** The band and top-card counts. `approve` is null when Fewzhun is not detected or its count is not known yet (B3).
+/** The band and top-card counts. `approve`: the suggestions waiting (`suggestN`, for everyone) plus Fewzhun's notes; null
+ *  while neither count is known (B3).
  *  Closed only while no typed prompt came after the record's `updated` time (B4); an unreadable `updated` leaves the
  *  record's status as it is. D2: `tasks` is null (not known) exactly when tasksLine shows its one line in place of the
  *  list (an old layout, no generated handoff, a damaged one; `setup` absent = ok). D3: `approveChecked` = the runner
  *  asked for the pending count (the snapshot's `approve_checked`). */
-export function countsOf(x: { approveN: number | null; approveChecked?: boolean; fewzhun: boolean; fewzhunOld?: boolean; setup?: Setup; handoff: Handoff;
+export function countsOf(x: { approveN: number | null; suggestN?: number | null; approveChecked?: boolean; fewzhun: boolean; fewzhunOld?: boolean; setup?: Setup; handoff: Handoff;
   record: SessionRecord; session: Pick<Session, 'prompts' | 'closeout_pressed' | 'last_prompt_ts'> }): Counts {
   const saved = Date.parse(x.record.updated ?? '')
   const closed = x.record.status === 'closed' && !(Number.isFinite(saved) && x.session.last_prompt_ts > saved)
   const line = tasksLine(x.setup ?? 'ok', x.handoff)
   return {
-    approve: x.fewzhun ? x.approveN : null,
+    approve: x.fewzhun ? (x.approveN === null ? x.suggestN || null : x.approveN + (x.suggestN ?? 0)) : x.suggestN ?? null,
     approveChecked: x.fewzhun && x.approveChecked === true,
     fewzhun: x.fewzhun,
     fewzhunOld: x.fewzhun && x.fewzhunOld === true,
@@ -241,7 +242,7 @@ export const isRunner = (lease: unknown, sid: string, nowMs: number) => leaseOk(
 
 // ---- Fewzhun gate (references/shared-format.md "WSSE contract") ----
 
-export const PARTS = { pointer: '0.2.2', pending: '0.2.2', pane: '0.2.3', labels: '0.2.3', graph: '0.2.2' } as const
+export const PARTS = { pointer: '0.2.2', pending: '0.2.2', pane: '0.2.5', labels: '0.2.3', graph: '0.2.2' } as const
 /** waits on the owner's P29 re-run; flip only on the owner's go */
 export const LOOP_APPROVED = false
 
@@ -384,7 +385,7 @@ export function sessionOf(raw: unknown, sid: string, workspace: string): Session
 
 /** `approve_checked` (D3): the runner asked Fewzhun for the pending count; an older file without it = not asked yet.
  *  `approve_owner`: how many of `approve_n` only the owner can decide, in chat; an older file without it = 0. */
-export type Snapshot = { v: 1; ts: number; approve_n: number | null; approve_owner: number; approve_checked: boolean;
+export type Snapshot = { v: 1; ts: number; approve_n: number | null; approve_owner: number; approve_checked: boolean; suggest_n: number | null;
   sweep: { live: number; degraded: boolean } | null }
 
 export function snapshotOf(raw: unknown): Snapshot | null {
@@ -393,7 +394,7 @@ export function snapshotOf(raw: unknown): Snapshot | null {
   const s = obj(o.sweep)
   const n = typeof o.approve_n === 'number' && o.approve_n >= 0 ? o.approve_n : null
   return { v: 1, ts: num(o.ts, 0), approve_n: n, approve_owner: n === null ? 0 : Math.min(n, Math.max(0, num(o.approve_owner, 0))),
-    approve_checked: o.approve_checked === true,
+    approve_checked: o.approve_checked === true, suggest_n: typeof o.suggest_n === 'number' && o.suggest_n >= 0 ? o.suggest_n : null,
     sweep: typeof s.live === 'number' && s.live >= 0 ? { live: s.live, degraded: s.degraded === true } : null }
 }
 
@@ -447,16 +448,66 @@ export type GraphResult = 'opened' | 'none' | 'failed'
  *  (2 refused, not a local install; 3 not set up here, or the page could not be written). */
 export const graphResultOf = (exitCode: number): GraphResult => exitCode === 0 ? 'opened' : exitCode === 1 ? 'none' : 'failed'
 
-/** One card on the Approve tab. Field names wait on Fewzhun 0.2.3 (contract item 3): `items[]` with `nonce` and `title`. */
-export type PaneItem = { nonce: string; title: string; preview: string }
+/** `approvals open --channel pane --json` (shared-format.md 93): every open item with Fewzhun's own card text (`what`),
+ *  kept whole. A `nonce` of null = answered in the chat, never here. `signed`: exit 2, the pane is off for this brain. */
+export type PaneItem = { id: string; kind: string; nonce: string | null; title: string; what: string; why: string | null }
+export type PaneList = { items: PaneItem[]; canApprove: boolean; signed: boolean }
 
-export function paneItemsOf(exitCode: number, stdout: string): PaneItem[] {
-  if (exitCode !== 0) return []
+export function paneListOf(exitCode: number, stdout: string): PaneList | null {
+  if (exitCode === 2) return { items: [], canApprove: false, signed: true }
+  if (exitCode !== 0) return null
   try {
-    const items = obj(JSON.parse(stdout)).items
-    return (Array.isArray(items) ? items : []).map(obj).filter(i => typeof i.nonce === 'string' && typeof i.title === 'string')
-      .map(i => ({ nonce: i.nonce as string, title: i.title as string, preview: typeof i.preview === 'string' ? i.preview : '' }))
-  } catch { return [] }
+    const o = obj(JSON.parse(stdout))
+    if (!Array.isArray(o.items)) return null
+    return { signed: false, canApprove: o.pane_can_approve === true,
+      items: o.items.map(obj).filter(i => typeof i.id === 'string' && typeof i.title === 'string').map(i => ({ id: i.id as string,
+        kind: typeof i.kind === 'string' ? i.kind : 'note', nonce: typeof i.nonce === 'string' ? i.nonce : null, title: i.title as string,
+        what: typeof i.what === 'string' ? i.what : '', why: typeof i.why === 'string' ? i.why : null })) }
+  } catch { return null }
+}
+
+/** One `approvals decide` press: `{ ok: true, ... }`, else its reason in Fewzhun's words. */
+export function pressOf(stdout: string): { ok: boolean; reason: string } {
+  try {
+    const o = obj(JSON.parse(stdout))
+    return { ok: o.ok === true, reason: String(o.reason ?? o.error ?? '') }
+  } catch { return { ok: false, reason: '' } }
+}
+
+// ---- Suggestions (scripts/suggestions.py) ----
+
+export type Kind = 'memory' | 'rule' | 'skill'
+/** One card. `line` is exactly what a yes writes; `sha` names it. */
+export type Suggestion = { id: string; kind: Kind; how: 'said' | 'seen'; line: string; sha: string; sessions: number; everywhere: boolean }
+export type Suggestions = { items: Suggestion[]; long: { workspace: boolean; everywhere: boolean } }
+
+/** `suggestions.py list --json`; null when it gave no list. An item with a missing part is left out, never guessed. */
+export function suggestionsOf(exitCode: number, stdout: string): Suggestions | null {
+  if (exitCode !== 0) return null
+  try {
+    const o = obj(JSON.parse(stdout)), long = obj(o.long)
+    if (o.ok !== true || !Array.isArray(o.items)) return null
+    return { long: { workspace: long.workspace === true, everywhere: long.everywhere === true },
+      items: o.items.map(obj).filter(i => /^SG-[A-Za-z0-9]{8}-\d+$/.test(String(i.id)) && ['memory', 'rule', 'skill'].includes(String(i.kind))
+        && typeof i.line === 'string' && i.line && /^[0-9a-f]{16}$/.test(String(i.sha)))
+        .map(i => ({ id: i.id as string, kind: i.kind as Kind, how: i.how === 'said' ? 'said' : 'seen', line: i.line as string, sha: i.sha as string,
+          sessions: num(i.sessions, 1), everywhere: i.everywhere === true })) }
+  } catch { return null }
+}
+
+/** `settle` and `undo`: `{ ok, reason }`. The last line is read: a launcher may print before it. */
+export function settledOf(stdout: string): { ok: boolean; reason: string } {
+  try {
+    const o = obj(JSON.parse(stdout.trim().split('\n').pop() ?? ''))
+    return { ok: o.ok === true, reason: typeof o.reason === 'string' ? o.reason : '' }
+  } catch { return { ok: false, reason: '' } }
+}
+
+/** workspace.yml with its top-level `verbosity:` set to `to`; every other character stays. */
+export function withVerbosity(yml: string, to: Mode): string {
+  const nl = yml.includes('\r\n') ? '\r\n' : '\n'
+  if (/^verbosity:/m.test(yml)) return yml.replace(/^verbosity:[ \t]*("[^"\r\n]*"|'[^'\r\n]*'|[^\s#]*)/m, `verbosity: ${to}`)
+  return `${yml}${yml === '' || yml.endsWith('\n') ? '' : nl}verbosity: ${to}${nl}`
 }
 
 // ---- What the pane shows ----
@@ -498,7 +549,7 @@ export function healthRows(x: { handoff: Handoff; summaries: number; runner: boo
     : h.state === 'empty' && h.builtFrom === null ? { what: 'Handoff', word: 'Nothing generated yet', tone: 'plain', more: '' }
     : h.state === 'by-hand' ? { what: 'Handoff', word: 'Written by hand', tone: 'plain', more: '' }
     : h.builtFrom !== null && h.builtFrom !== x.summaries
-      ? { what: 'Handoff', word: 'Out of date', tone: 'warning', more: `built from ${plural(h.builtFrom, 'summary', 'summaries')}, ${x.summaries} now` }
+      ? { what: 'Handoff', word: 'Out of date', tone: 'warning', more: `built from the notes of ${plural(h.builtFrom, 'session', 'sessions')}, ${x.summaries} now` }
       : h.builtFrom !== null ? { what: 'Handoff', word: 'Fresh', tone: 'success', more: '' }
       : { what: 'Handoff', word: 'Generated', tone: 'plain', more: '' }
   const other = !!x.lease && x.lease.owner !== x.sid && x.lease.expires > x.nowMs

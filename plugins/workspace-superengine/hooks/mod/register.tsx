@@ -5,9 +5,10 @@ import { HOURS, guard as crockGuard, readFleet, registerCrockpot, saveSettings, 
 import type { Here } from './crockpot'
 import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
   isWork, mergeSeen, modeIn, nextHint, notClosedOut, openItems, promptPlan, seenOf, tasksLine, unsafeSetupRoot, versionAtLeast, vocabTerms, HANDOFF_START, HANDOFF_END } from './logic'
-import type { GraphResult, Handoff, Lease, Mode, PaneItem, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
-import { PANE_LISTING, ctxOf, detectFewzhun, listPending, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
-  readRecords, readSeen, readSession, readSetup, readSnapshot, readVocab, sweepStatus, tickLease, writeSeen, writeSession, writeSnapshot } from './io'
+import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
+import { ctxOf, detectFewzhun, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
+  readRecords, readSeen, readSession, readSetup, readSnapshot, readVocab, sweepStatus, tickLease, writeMode, writeSeen, writeSession, writeSnapshot } from './io'
+import { approveBody, lists, pullPane, pullSuggestions } from './approve'
 import type { Ctx } from './io'
 import { BEGINNER, CROCKPOT, GLOSSARY, MODE, SESSIONS } from './words'
 
@@ -34,7 +35,7 @@ const steadySvg = (Box: any, Svg: any, key: string, d: { source: string; alt: st
 }
 
 const HELP = [
-  'The lamps count what needs you: items to approve (when Fewzhun is connected), open tasks and work to close out. A lamp turns green at zero.',
+  'The lamps count what needs you: things to approve, open tasks and work to close out. A lamp turns green at zero.',
   'Closeout saves a summary of this session and a short handoff.',
   'Continue starts the next session with the summary and handoff loaded.',
 ]
@@ -55,13 +56,13 @@ type Snap = {
   name: string; c: Ctx; now: number; setup: Setup; asked: Mode; mode: Mode; hasYml: boolean; handoff: Handoff; handoffText: string | null; summaries: number
   record: SessionRecord; others: PastSummary[]; session: Session; snapshot: Snapshot | null
   fewzhun: { cli: string; version: string } | null; vocab: unknown; live: string[]
-  lease: Lease | null; runner: boolean; pending: PaneItem[]
+  lease: Lease | null; runner: boolean
   /** Beginner mode's first-time help for this workspace; read only in beginner mode, never lowered. */
   seen: Seen
 }
 let snap: Snap | null = null
 let active = false
-const timers = { started: false, runnerTicks: 0, ticking: false, working: false, ticks: 0 }
+const timers = { pulling: false, started: false, runnerTicks: 0, ticking: false, working: false, ticks: 0 }
 /** R8: typed work prompts that came before the first read landed, and the time of the last; refresh counts them. */
 const early = { n: 0, ts: 0 }
 /** `graph`: the Graph button's state; not saved, so it starts at idle on each module load. */
@@ -98,17 +99,16 @@ async function refresh($: Api, scan = false) {
   const c = await ctxOf($, name)
   const now = await $.clock.now()
   const fewzhun = await detectFewzhun($, c.home)
-  const [{ setup, mode: asked, hasYml }, hand, recs, snapshot, vocab, live, pending] = await Promise.all([
+  const [{ setup, mode: asked, hasYml }, hand, recs, snapshot, vocab, live] = await Promise.all([
     readSetup($, c.root), readHandoff($, c.root), readRecords($, c.root, c.sid, scan || !snap), readSnapshot($, c), readVocab($, c.root),
-    liveOthers($, c, now),
-    fewzhun && fewzhunCan(fewzhun, 'pane') ? listPending($, fewzhun.cli, c.root) : Promise.resolve([])])
+    liveOthers($, c, now)])
   const session = snap && snap.c.sid === c.sid ? snap.session : await readSession($, c)
   const mode = modeIn(asked, setup, c.root, c.home)
   const seen = mode === 'beginner' ? await readSeen($, c) : seenOf(null)
   // R8: a snapshot over 10 minutes old reads as unknown.
   snap = { name, c, now, setup, asked, mode, hasYml, handoff: hand.handoff, handoffText: hand.text, summaries: recs.summaries,
     record: recs.record, others: recs.others ?? snap?.others ?? [], session, snapshot: snapshot && now - snapshot.ts <= 600_000 ? snapshot : null,
-    fewzhun, vocab, live, lease: snap?.lease ?? null, runner: snap?.runner ?? false, pending,
+    fewzhun, vocab, live, lease: snap?.lease ?? null, runner: snap?.runner ?? false,
     seen: snap && snap.c.root === c.root ? mergeSeen(snap.seen, seen) : seen }
   // Crockpot's settings and the other sessions' warming and spend, for the band (only where Crockpot works).
   if (crockHere() && c.md) await readFleet($, c.md, c.sid, now).catch(() => {})
@@ -179,6 +179,8 @@ async function tickBody($: Api) {
     void runnerWork($, s, now, timers.runnerTicks === 1).then(done, done)
   }
   await step('refresh', () => refresh($, timers.ticks % 10 === 0))
+  // The open tab keeps itself current; while the pane's own question waits in the chat, every tick looks for the answer.
+  if (view.tab === 'Approve' && (lists.reg === 'asking' || timers.ticks % 2 === 0)) void pullLists($).catch(() => {})
 }
 
 /** The runner's work: prune on its first tick, then the pending count, the process status, the snapshot. */
@@ -196,8 +198,11 @@ async function runnerWork($: Api, s: Snap, now: number, firstTick: boolean) {
     approve_n = p?.n ?? null
     approve_owner = p?.owner ?? 0
   })
+  // The suggestions of this workspace's notes, counted once for every window (approve.ts lists them for its own tab).
+  let suggest_n: number | null = null
+  await step('suggest', async () => { if (at(s).setup === 'ok') suggest_n = (await pullSuggestions($, s.c.root, now))?.items.length ?? null })
   await step('sweep', async () => { sweep = await sweepStatus($, s.c.root) })
-  await step('snapshot', () => writeSnapshot($, s.c, { v: 1, ts: now, approve_n, approve_owner, approve_checked, sweep }))
+  await step('snapshot', () => writeSnapshot($, s.c, { v: 1, ts: now, approve_n, approve_owner, approve_checked, suggest_n, sweep }))
   // Unreachable until the owner's go flips LOOP_APPROVED.
   await step('loop', async () => { if (LOOP_APPROVED && fz) await $.process.run(['node', fz.cli, 'loop'], { cwd: s.c.root, timeoutMs: 60000 }) })
 }
@@ -258,9 +263,31 @@ function open($: Api) {
   return $.ui.open({ ...PANE, focus: true }).then(() => true, () => false)
 }
 
+/** Where the Approve tab works: this workspace, this session, the Fewzhun here. */
+/** The home folder and a drive root count as not set up here (R2), so nothing is listed or offered there. */
+const at = (s: Snap) => ({ root: s.c.root, sid: s.c.sid, setup: unsafeSetupRoot(s.c.root, s.c.home) ? 'not-set-up' as const : s.setup, fz: s.fewzhun, name: s.name, now: s.now })
+/** The Approve tab's lists, read when it opens and once a minute while it is open; one read at a time. */
+async function pullLists($: Api) {
+  const s = snap
+  if (!s || timers.pulling || lists.busy) return
+  timers.pulling = true
+  try {
+    if (at(s).setup === 'ok') await pullSuggestions($, s.c.root, s.now)
+    await pullPane($, at(s))
+  } finally { timers.pulling = false }
+  void $.ui.invalidate('ui.render')
+}
+/** What waits, each count from whichever is newer: this window's own list or the runner's snapshot. */
+const waitingOf = (s: Snap) => {
+  const ts = s.snapshot?.ts ?? 0
+  return { suggest: lists.suggest && lists.suggestAt >= ts ? lists.suggest.items.length : s.snapshot?.suggest_n ?? null,
+    notes: lists.pane && !lists.pane.signed && lists.paneAt >= ts ? lists.pane.items.length : s.snapshot?.approve_n ?? null }
+}
+
 /** The lamps and the facts beside them, from `snap`. */
 function facts(s: Snap) {
-  const k = countsOf({ approveN: s.snapshot?.approve_n ?? null, approveChecked: s.snapshot?.approve_checked === true, fewzhun: !!s.fewzhun,
+  const w = waitingOf(s)
+  const k = countsOf({ approveN: w.notes, suggestN: w.suggest, approveChecked: s.snapshot?.approve_checked === true, fewzhun: !!s.fewzhun,
     fewzhunOld: !!s.fewzhun && !fewzhunCan(s.fewzhun, 'pending'), setup: s.setup, handoff: s.handoff, record: s.record, session: s.session })
   return { k, side: s.live.length, saved: agoText(s.now, s.record.updated) }
 }
@@ -331,11 +358,13 @@ export const register: Register = on => {
     // B3: no approve lamp while its count is unknown; D2: the same for the tasks lamp.
     // Crockpot: its lamp comes after the others the whole time it is on (Joe 12.22); off, the band is as before.
     const cv = crockView(beg)
-    const lamps = desk ? lampsSlim(k, beg ? B.lamps : undefined, cv.show ? { tone: cv.tone, short: cv.short, alt: `${cv.lead}${cv.rest}.` } : undefined) : null
+    // No Fewzhun and nothing suggested: no approve lamp, so the band stays as slim as it was.
+    const kb = !s.fewzhun && k.approve === 0 ? { ...k, approve: null } : k
+    const lamps = desk ? lampsSlim(kb, beg ? B.lamps : undefined, cv.show ? { tone: cv.tone, short: cv.short, alt: `${cv.lead}${cv.rest}.` } : undefined) : null
     const lead = desk && lamps
       ? $.ui.resolve(e).Svg(lamps)
       : Text({ children: [
-          ...(k.approve === null ? [] : [Text({ color: k.approve ? 'claude' : 'success', children: ['●'] }), beg ? ` ${k.approve} ${B.lamps.approve} · ` : ` ${k.approve} to approve · `]),
+          ...(kb.approve === null ? [] : [Text({ color: kb.approve ? 'claude' : 'success', children: ['●'] }), beg ? ` ${kb.approve} ${B.lamps.approve} · ` : ` ${kb.approve} to approve · `]),
           ...(k.tasks === null ? [] : [Text({ ...(k.tasks ? {} : { color: 'success' }), children: ['●'] }),
             beg ? ` ${plural(k.tasks, B.lamps.task, B.lamps.tasks)} · ` : ` ${plural(k.tasks, 'task', 'tasks')} · `]),
           Text({ color: k.close ? 'warning' : 'success', children: ['●'] }), beg ? ` ${k.close} ${B.lamps.close} ` : ` ${k.close} to close out `,
@@ -344,7 +373,7 @@ export const register: Register = on => {
       : Box({ key: 'lamps-crock', flexDirection: 'row', children: [lead, Text({ children: [
           Text({ ...(cv.tone === 'on' ? { color: 'claude' } : cv.tone === 'stopped' ? { color: 'warning' } : { dimColor: true }), children: ['●'] }),
           ` ${cv.lead}${cv.rest} `] })] as never })
-    // One slim row of plain buttons; Details opens a short strip under it, Compact closes it.
+    // One slim row of plain buttons; Details opens a short strip under it, Minimize closes it.
     const details = s.session.details
     const missed = !!notClosedOut(s.others, s.live, s.now)
     // 12.14 (Joe, option A): Closeout opens the row of session choices under the band; a pick closes it again.
@@ -355,7 +384,7 @@ export const register: Register = on => {
         view.bandHelp = !view.bandHelp
         void $.ui.invalidate('ui.render')
       } })] : []),
-      Button({ key: 'band-details', plain: true, label: details ? 'Compact' : 'Details', onPress: () => void saveSession($, { details: !details }) }),
+      Button({ key: 'band-details', plain: true, label: details ? 'Minimize' : 'Details', onPress: () => void saveSession($, { details: !details }) }),
       // Far right and set apart (Joe 12.22): the others open something in the band, this one opens the pane.
       Box({ key: 'band-gap', width: 1 }),
       Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
@@ -400,7 +429,7 @@ export const register: Register = on => {
     const dim = (t: string) => Text({ dimColor: true, wrap: 'wrap', children: [t] })
     const foot = footOf(k)
     const fz = s.fewzhun
-    const approveN = s.snapshot?.approve_n ?? null
+    const approveN = waitingOf(s).notes
     const items = openItems(s.handoff)
     const unsafe = unsafeSetupRoot(s.c.root, s.c.home)
     const setupButton = () => Button({ key: 'ws-setup', label: s.setup === 'old-layout' ? 'Upgrade' : 'Set up', onPress: () => void run($, skill('workspace-super-setup')) })
@@ -422,8 +451,10 @@ export const register: Register = on => {
           Box({ key: 'c3', flexDirection: 'column', ...card, children: [Text({ children: [`Tasks open: ${k.tasks === null ? '? tasks' : plural(k.tasks, 'task', 'tasks')} · ${tasksSub(k)}`] })] }),
         ]
 
-    // ---- The tab row: Buttons, the active one primary. C4: a number on Approve only from a Fewzhun that reports pending counts.
-    const tabN = fz && fewzhunCan(fz, 'pending') && typeof approveN === 'number' && Number.isFinite(approveN) && approveN > 0 ? approveN : null
+    // ---- The tab row: Buttons, the active one primary. C4: the number on Approve is what waits: the suggestions,
+    // plus the notes of a Fewzhun that reports pending counts.
+    const notesN = fz && fewzhunCan(fz, 'pending') && typeof approveN === 'number' && Number.isFinite(approveN) ? approveN : 0
+    const tabN = notesN + (waitingOf(s).suggest ?? 0) || null
     // Beginner mode: Approve only while something waits, Fewzhun and Health only after Show more; a tab no longer
     // offered falls back to Workspace.
     const beg = s.mode === 'beginner', B = BEGINNER
@@ -452,6 +483,7 @@ export const register: Register = on => {
       Button({ key: `tab-${t}`, label: t === 'Approve' && tabN !== null ? `Approve ${tabN}` : t, variant: view.tab === t ? 'primary' : 'secondary', onPress: () => {
         view.tab = t
         graphBackToIdle()
+        if (t === 'Approve') { lists.done = null; void pullLists($).catch(() => {}) }
         redraw()
       } })) })
 
@@ -502,24 +534,15 @@ export const register: Register = on => {
         ]
       }
       if (view.tab === 'Approve') {
-        if (!fz) return [section('approve', 'To approve', [dim(NO_FEWZHUN)])]
         const n = typeof approveN === 'number' && Number.isFinite(approveN) ? approveN : null
         // Owner items (a setting, an import, a build) are in the count but answered in chat; said only with a known count.
         const owner = n === null ? 0 : s.snapshot?.approve_owner ?? 0
-        const ownerLine = owner > 0 ? [dim(`${owner === 1 ? '1 of these is' : `${owner} of these are`} answered in chat, not here: a setting, an import or a build. Ask Claude what is waiting for your approval.`)] : []
-        // R1: the cards only when this Fewzhun has the pane part AND the listing command is known; an unknown count says
+        const ownerLine = owner > 0 ? [`${owner === 1 ? '1 of these is' : `${owner} of these are`} answered in chat, not here: a setting, an import or a build. Ask Claude what is waiting for your approval.`] : []
+        // R1: Fewzhun's cards and buttons from 0.2.5 on (its S18 fixes); before that one line, and an unknown count says
         // nothing about waiting.
-        if (!fewzhunCan(fz, 'pane') || !PANE_LISTING.args) {
-          return [section('approve', 'To approve', [dim(`For now, you approve Fewzhun notes in the chat.${n === null ? '' : n > 0 ? ` ${n} waiting.` : ' Nothing waiting.'}`), ...ownerLine])]
-        }
-        // Built but hidden until Fewzhun 0.2.3 and its listing command: the cards, drawn from io.listPending.
-        return [section('approve', `To approve · ${s.pending.length}`, [...(s.pending.length ? [
-          ...s.pending.slice(0, 3).map(it => Box({ key: `item-${it.nonce}`, flexDirection: 'column', ...card, children: [
-            Text({ bold: true, wrap: 'wrap', children: [it.title] }),
-            ...(it.preview ? [dim(it.preview)] : []),
-          ] })),
-          ...(s.pending.length > 3 ? [dim(`${s.pending.length - 3} more waiting`)] : []),
-        ] : [dim('Nothing waiting.')]), ...ownerLine])]
+        const chatLines = fewzhunCan(fz, 'pane') ? null
+          : [`For now, you approve Fewzhun notes in the chat.${n === null ? '' : n > 0 ? ` ${n} waiting.` : ' Nothing waiting.'}`, ...ownerLine]
+        return approveBody($, { Box, Text, Button }, { section, row, dim, card, redraw, beginner: beg }, at(s), chatLines)
       }
       if (view.tab === 'Fewzhun') {
         if (!fz) return [section('fewzhun', 'Fewzhun', [dim(NO_FEWZHUN)])]
@@ -536,16 +559,18 @@ export const register: Register = on => {
         setup: s.setup })
         .map(h => Text({ wrap: 'wrap', children: [`${h.what}  `, Text({ ...(h.tone === 'plain' ? {} : { color: h.tone }), bold: true, children: [h.word] }),
           ...(h.more ? [Text({ dimColor: true, children: [` · ${h.more}`] })] : [])] })))]
-      // Settings. Mode, both modes: the button runs the skill that owns the setting; it asks for a yes in chat. Only where
-      // that skill can work and setup is offered: a set-up or old layout, not the home folder or a drive root.
+      // Settings. Mode, both modes: one press changes the setting (Joe, 12.22: it re-asked and needed a typed Y). Only where
+      // setup is offered: a set-up or old layout, not the home folder or a drive root.
       // Pass 12b: the line and button tell the setting (`asked`); an old layout with beginner set still draws standard.
       // Pass 12c: only with a workspace.yml; an old layout with Checkpoint.md alone has no setting for the skill to change.
       const setBeg = s.asked === 'beginner'
       return [
         ...((s.setup === 'ok' || s.setup === 'old-layout') && !unsafe && s.hasYml ? [section('mode', MODE.title, [
           Text({ wrap: 'wrap', children: [!setBeg ? MODE.standardOn : beg ? B.modeOn : B.modeOnOld] }),
-          row([Button({ key: 'mode-toggle', label: setBeg ? B.toStandard : MODE.toBeginner, onPress: () => void run($, skill('workspace-set-verbosity'))
-            .then(ok => { if (ok) $.ui.toast(MODE.asked) }) })]),
+          row([Button({ key: 'mode-toggle', label: setBeg ? B.toStandard : MODE.toBeginner, onPress: () => {
+            const to: Mode = setBeg ? 'standard' : 'beginner'
+            void writeMode($, s.c.root, to).then(ok => { $.ui.toast(ok ? MODE.now[to] : MODE.failed); return ok ? refresh($) : undefined }).catch(() => {})
+          } })]),
         ])] : []),
         ...(!beg ? [] : [
           section('more-tabs', B.moreTitle, [

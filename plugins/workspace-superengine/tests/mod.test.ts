@@ -1,6 +1,5 @@
 import { test, expect } from 'claude-code/testing'
 import { RECORDS_LINE } from '../hooks/mod/logic'
-import { PANE_LISTING } from '../hooks/mod/io'
 import { SESSIONS } from '../hooks/mod/words'
 import { CLI, CLI_JSON, HOME, LEASE_PATH, MD, ROOT, SET_UP, SID, SID2, SNAP_PATH, SURFACES, T0, VOCAB, VOCAB_PATH, band, fewzhun, handoff, helperOut,
   item, label, norm, pane, record, sessionJson, snapshot, start, typed, world } from './mod-world'
@@ -26,10 +25,13 @@ test('1. Fewzhun absent: every tab draws on every surface, Approve and Fewzhun s
       await ui.press({ key: `tab-${tab}` })
       expect(await ui.drawn()).toBeTruthy()
     }
-    for (const tab of ['Approve', 'Fewzhun']) {
-      await ui.press({ key: `tab-${tab}` })
-      expect(await ui.find({ type: 'Text', text: NO_FEWZHUN })).toBeTruthy()
-    }
+    await ui.press({ key: 'tab-Fewzhun' })
+    expect(await ui.find({ type: 'Text', text: NO_FEWZHUN })).toBeTruthy()
+    // Suggestions are for everyone (Joe 12.24.26): without Fewzhun the Approve tab holds them, and says nothing of Fewzhun.
+    await ui.press({ key: 'tab-Approve' })
+    await clock.settle()
+    expect(await ui.find({ type: 'Text', text: NO_FEWZHUN })).toBeFalsy()
+    expect(await ui.find({ type: 'Text', text: 'Checking...' })).toBeTruthy()
     expect(await ui.find({ type: 'Button', key: 'brain-Feed' })).toBeFalsy()
     expect(await label(ui, 'tab-Approve')).toBe('Approve')
     // B3 + R1: no count without Fewzhun: "?" (never 0) and why
@@ -51,7 +53,8 @@ test('1. Fewzhun absent: every tab draws on every surface, Approve and Fewzhun s
   }
   await typed($, 'fix the hook and the reel')
   expect(ctx(w)).toBeUndefined()
-  expect(w.runs).toEqual([])
+  // the only thing it ever starts: the plugin's own list of suggestions, when the tab is opened
+  expect([...new Set(w.runs.map(r => r.argv.slice(4).join(' ')))]).toEqual(['suggestions list - --json'])
 })
 
 test('2. below MIN_VERSION: no command, the band is next(e), the prompt untouched, nothing written', async ($, on) => {
@@ -151,7 +154,7 @@ test("6a. Details writes to THIS session's file only", async ($, on) => {
   // B18: the file holds the new value right after the press, before any other press could write it
   await clock.settle()
   expect(w.session()?.details).toBe(true)
-  expect(await label(b, 'band-details')).toBe('Compact')
+  expect(await label(b, 'band-details')).toBe('Minimize')
   await b.unmount()
   const p = await pane($, 'desktop')
   await p.press({ key: 'tab-Settings' })
@@ -173,7 +176,7 @@ for (const [sid, details] of [[SID, true], [SID2, false]] as const)
     await start($, clock)
     for (const surface of SURFACES) {
       const b = await band($, surface)
-      expect(await label(b, 'band-details')).toBe(details ? 'Compact' : 'Details')
+      expect(await label(b, 'band-details')).toBe(details ? 'Minimize' : 'Details')
       await b.unmount()
       const p = await pane($, surface)
       await p.press({ key: 'tab-Settings' })
@@ -339,7 +342,7 @@ test('14. lease: the other session holds it; when it expires this one takes it a
   await clock.advance(30_000)                  // read back as ours: the runner's first tick
   expect(snaps()).toBe(1)
   expect(JSON.parse(w.files[SNAP_PATH]!)).toMatchObject({ v: 1, approve_n: 2, sweep: { live: 1, degraded: false } })
-  const sweep = w.runs.find(r => r.argv.includes('list'))!
+  const sweep = w.runs.find(r => r.argv.includes('process-ledger'))!
   expect(sweep.argv.slice(0, 3)).toEqual(['cmd.exe', '/d', '/c'])
   expect(sweep.argv[3]!.endsWith('\\hooks\\run-hook.cmd')).toBe(true)
   expect(sweep.argv.slice(4)).toEqual(['process-ledger', 'list'])
@@ -359,7 +362,7 @@ test('14. lease: the other session holds it; when it expires this one takes it a
   expect(w.runs.filter(r => norm(r.argv[1] ?? '').endsWith('/hooks/mod/helper.mjs')).map(r => r.argv[2])).toEqual(['prune'])
 })
 
-test('14b. two full runner passes with Fewzhun 0.2.2 and a usable vocabulary start exactly: prune, pending, process list; then pending, process list; nothing else', async ($, on) => {
+test('14b. two full runner passes with Fewzhun 0.2.2 and a usable vocabulary start exactly: prune, pending, suggestions, process list; then pending, suggestions, process list; nothing else', async ($, on) => {
   const { w, clock } = world(on, { files: { ...SET_UP, ...fewzhun('0.2.2'), [VOCAB_PATH]: VOCAB } })
   await start($, clock)
   await clock.advance(60_000)                  // the runner's first tick: the first pass
@@ -371,11 +374,12 @@ test('14b. two full runner passes with Fewzhun 0.2.2 and a usable vocabulary sta
   const prune = ['node', helper, 'prune', '--dir', `${MD}/sessions`, '--days', '7', '--keep', SID]
   const pending = ['node', CLI, 'approvals', 'pending', '--json']
   const list = ['cmd.exe', '/d', '/c', runHook, 'process-ledger', 'list']
-  expect(w.runs.map(r => r.argv)).toEqual([prune, pending, list, pending, list])
+  const suggest = ['cmd.exe', '/d', '/c', runHook, 'suggestions', 'list', '-', '--json']
+  expect(w.runs.map(r => r.argv)).toEqual([prune, pending, suggest, list, pending, suggest, list])
   for (const r of w.runs.slice(1)) expect(r.init).toMatchObject({ cwd: ROOT })
 })
 
-test('15. R1: built but hidden: at 0.2.2, and at 0.2.3 while the listing command is not known, the Approve tab is one line; no decision ever runs', async ($, on) => {
+test('15. R1: below Fewzhun 0.2.5 the Approve tab has one line about its notes; nothing of Fewzhun is listed or decided', async ($, on) => {
   const { w, clock } = world(on, { files: { ...SET_UP, ...fewzhun('0.2.2'), ...snapshot(4) } })
   await start($, clock)
   for (const surface of SURFACES) {
@@ -385,8 +389,8 @@ test('15. R1: built but hidden: at 0.2.2, and at 0.2.3 while the listing command
     expect(await ui.find({ type: 'Text', text: 'For now, you approve Fewzhun notes in the chat. 4 waiting.' })).toBeTruthy()
     await ui.unmount()
   }
-  // R1: a 0.2.3 Fewzhun alone never opens the cards: the listing command is not known, so the tab keeps its one line
-  w.files[CLI_JSON] = fewzhun('0.2.3')[CLI_JSON]!
+  // the pane part starts at 0.2.5 (its S18 fixes): 0.2.4 keeps the one line
+  w.files[CLI_JSON] = fewzhun('0.2.4')[CLI_JSON]!
   await clock.advance(30_000)
   for (const surface of SURFACES) {
     const ui = await pane($, surface)
@@ -397,7 +401,6 @@ test('15. R1: built but hidden: at 0.2.2, and at 0.2.3 while the listing command
     expect(await ui.find({ type: 'Text', text: 'Nothing waiting.' })).toBeFalsy()
     await ui.unmount()
   }
-  expect(PANE_LISTING.args).toBe(null)   // the listing command waits on Fewzhun 0.2.3, so nothing is listed or run
   expect(w.runs.filter(r => r.argv.includes('approvals'))).toEqual([])
   expect(w.runs.some(r => r.argv.includes('decide'))).toBe(false)
 })
@@ -561,7 +564,7 @@ test('23. B13: a cli.json naming a CLI file that is gone is not Fewzhun', async 
   const { w, clock } = world(on, { files: { ...SET_UP, [CLI_JSON]: fewzhun('0.2.2')[CLI_JSON]!, [VOCAB_PATH]: VOCAB } })
   await start($, clock)
   const ui = await pane($, 'terminal')
-  await ui.press({ key: 'tab-Approve' })
+  await ui.press({ key: 'tab-Fewzhun' })
   expect(await ui.find({ type: 'Text', text: NO_FEWZHUN })).toBeTruthy()
   await ui.unmount()
   await typed($, 'the hook')
@@ -573,7 +576,7 @@ test('24. R3: a long runner pass never delays the heartbeat or the lease, and a 
   const { w, clock } = world(on, { files: { ...SET_UP },
     run: async argv => { if (argv.includes('prune')) await clock.sleep(320_000); return helperOut({ ok: true, removed: 0 }) } })
   const beats = () => w.writes.filter(p => p === `${MD}/sessions/${SID}.json`).length
-  const sweeps = () => w.runs.filter(r => r.argv.includes('list')).length
+  const sweeps = () => w.runs.filter(r => r.argv.includes('process-ledger')).length
   await start($, clock)
   await clock.advance(60_000)                  // the runner's first tick: its prune takes 320 s (until 380 s)
   const before = beats()

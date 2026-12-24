@@ -120,7 +120,7 @@ for (const surface of SURFACES) {
     await ui.press({ key: 'help-toggle' })
     await drawn(ui, surface)
     // C5: true with two lamps or three
-    expect(await ui.find({ type: 'Text', text: 'The lamps count what needs you: items to approve (when Fewzhun is connected), open tasks and work to close out. A lamp turns green at zero.' })).toBeTruthy()
+    expect(await ui.find({ type: 'Text', text: 'The lamps count what needs you: things to approve, open tasks and work to close out. A lamp turns green at zero.' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: /three lamps/ })).toBeFalsy()
     for (const t of [/A lamp turns green at zero/, /short handoff/, /Continue starts the next session/])
       expect(await ui.find({ type: 'Text', text: t })).toBeTruthy()
@@ -335,7 +335,7 @@ test('desktop: All clear turns every lamp green; Busy keeps coral and amber, ope
   await ui.unmount()
 })
 
-test('desktop band: Details opens the strip, Compact closes it, the band stays one 22 px line', async ($, on) => {
+test('desktop band: Details opens the strip, Minimize closes it, the band stays one 22 px line', async ($, on) => {
   await engine($, on)
   const ui = await band($, 'desktop')
   const svgs = async () => (await ui.findAll({ type: 'Svg' })).map((s: any) => String(s.props.source))
@@ -345,7 +345,7 @@ test('desktop band: Details opens the strip, Compact closes it, the band stays o
   await ui.press({ key: 'band-details' })
   expect(await svgs()).toHaveLength(2)
   expect((await svgs())[1]).toContain('height="64"')
-  expect(await label(ui, 'band-details')).toBe('Compact')
+  expect(await label(ui, 'band-details')).toBe('Minimize')
   await ui.press({ key: 'band-details' })
   expect(await svgs()).toHaveLength(1)
   await ui.unmount()

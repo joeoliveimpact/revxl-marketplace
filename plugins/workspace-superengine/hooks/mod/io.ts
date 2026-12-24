@@ -4,9 +4,9 @@
 import type { EngineInterface } from 'claude-code'
 
 import { LEASE_MS, LIVE_MS, cliJsonCandidates, graphResultOf, leaseAction, leaseOf, isRunner, mergeSeen, modRoot,
-  paneItemsOf, parseHandoff, parseRecord, pendingOf, seenOf, sessionFile, sessionOf, setupState, snapshotOf, sweepOf, validSid,
-  verbosityOf, wsKey } from './logic'
-import type { GraphResult, Handoff, Lease, Mode, PaneItem, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
+  parseHandoff, parseRecord, pendingOf, seenOf, sessionFile, sessionOf, setupState, snapshotOf, sweepOf, validSid,
+  verbosityOf, withVerbosity, wsKey } from './logic'
+import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
 
 type Api = EngineInterface
 
@@ -190,29 +190,28 @@ export async function openGraph($: Api, cli: string, root: string): Promise<Grap
   } catch { return 'failed' }
 }
 
-/** The pane's approvals listing. waits on Fewzhun 0.2.3 (contract item 3): the listing command is not named yet, so
- *  `args` stays null and the list is empty. */
-export const PANE_LISTING: { args: string[] | null } = { args: null }
-
-export async function listPending($: Api, cli: string, root: string): Promise<PaneItem[]> {
-  if (!PANE_LISTING.args) return []
-  try {
-    const r = await $.process.run(['node', cli, ...PANE_LISTING.args], { cwd: root, timeoutMs: 15000 })
-    return paneItemsOf(r.exitCode, r.stdout)
-  } catch { return [] }
+/** One of the plugin's launchers in hooks/, started as the hooks start it (run-hook.cmd on Windows, which runs bash on the
+ *  extensionless script elsewhere), with CLAUDE_PROJECT_DIR set as a hook has it. The arguments are plain words: no path
+ *  goes through cmd.exe. */
+export async function hookRun($: Api, root: string, args: string[]): Promise<{ exitCode: number; stdout: string }> {
+  const hooks = `${$.plugin.root.replace(/\\/g, '/')}/hooks`
+  const win = (await $.env.get('OS')) === 'Windows_NT'
+  const argv = win ? ['cmd.exe', '/d', '/c', `${hooks}/run-hook.cmd`.replace(/\//g, '\\'), ...args] : ['bash', `${hooks}/${args[0]}`, ...args.slice(1)]
+  return $.process.run(argv, { cwd: root, env: { CLAUDE_PROJECT_DIR: root }, timeoutMs: 30000 })
 }
 
-// NOT BUILT: the card press (contract item 3's decide call). Fewzhun's write guard refused this file while it held that
-// call's text; see the step-6 build report. The cards draw with no Approve or Reject button until it is built.
-
-/** process-ledger `list`, launched as the hooks launch it (hooks.json: run-hook.cmd on Windows, which runs bash on the
- *  extensionless script elsewhere), with CLAUDE_PROJECT_DIR set as a hook has it (process-ledger.pl:164-175). */
+/** process-ledger `list` (process-ledger.pl:164-175). */
 export async function sweepStatus($: Api, root: string): Promise<{ live: number; degraded: boolean } | null> {
   try {
-    const hooks = `${$.plugin.root.replace(/\\/g, '/')}/hooks`
-    const win = (await $.env.get('OS')) === 'Windows_NT'
-    const argv = win ? ['cmd.exe', '/d', '/c', `${hooks}/run-hook.cmd`.replace(/\//g, '\\'), 'process-ledger', 'list'] : ['bash', `${hooks}/process-ledger`, 'list']
-    const r = await $.process.run(argv, { cwd: root, env: { CLAUDE_PROJECT_DIR: root }, timeoutMs: 30000 })
+    const r = await hookRun($, root, ['process-ledger', 'list'])
     return sweepOf(r.exitCode, r.stdout)
   } catch { return null }
+}
+
+/** The Mode button: one press changes the `verbosity:` line of workspace.yml, read again just before the write. */
+export async function writeMode($: Api, root: string, to: Mode): Promise<boolean> {
+  const path = `${root}/.claude/workspace.yml`
+  const yml = await readText($, path)
+  if (yml === null) return false
+  try { await $.fs.write(path, withVerbosity(yml, to)); return true } catch { return false }
 }

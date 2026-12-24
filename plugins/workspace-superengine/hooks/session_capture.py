@@ -947,6 +947,19 @@ def drop_extract(st):
             os.remove(p)
 
 
+def known_suggestions(ws):
+    """The suggestions the notes hold already, so the curator marks one that comes up again
+    instead of writing it twice. Nothing when they can't be read."""
+    try:
+        got = load_module("wsse_suggestions", os.path.join(PLUGIN, "scripts", "suggestions.py")).known_lines(ws)
+    except Exception:
+        return ""
+    if not got:
+        return ""
+    return ("# Suggestions already in the notes, newest first. One that comes up again in this stretch gets\n"
+            "# `- again: <id>`; never write it a second time:\n" + "".join("#   %s\n" % x for x in got) + "\n")
+
+
 def write_extract(inp, ws, sid, summary, start, end, lines):
     d = inp.get("scratchpad_dir")
     d = d if isinstance(d, str) and os.path.isdir(d) else fallback_dir(ws)
@@ -954,7 +967,7 @@ def write_extract(inp, ws, sid, summary, start, end, lines):
     head = ("# Session stretch for session-curator (delta mode)\n"
             "# session %s, transcript bytes %d to %d, written %s\n# summary: %s\n\n"
             % (sid, start, end, now_iso(), fwd(summary)))
-    write_atomic(path, (head + fit(lines, MAX_EXTRACT_CHARS) + "\n").encode("utf-8"))
+    write_atomic(path, (head + known_suggestions(ws) + fit(lines, MAX_EXTRACT_CHARS) + "\n").encode("utf-8"))
     return path
 
 

@@ -68,7 +68,9 @@ export function world(on: any, o: Opts = {}) {
     files,
     /** Each file's modified time; a seeded file was written at T0, a write sets the clock's time. */
     mtimes: {} as Record<string, number>,
-    runs: [] as { argv: string[]; init: any }[], commands: [] as string[], ran: [] as string[], opens: [] as unknown[], toasts: [] as string[],
+    runs: [] as { argv: string[]; init: any }[], commands: [] as string[], ran: [] as string[], ranArgs: [] as string[],
+    /** `$.store`, the plugin's own key-value store. */
+    store: {} as Record<string, any>, opens: [] as unknown[], toasts: [] as string[],
     /** Each toast's options, in order with `toasts`: `timeoutMs`, `place`, `key`, `priority` as given. */
     toastOpts: [] as Record<string, unknown>[],
     writes: [] as string[], reads: [] as string[], submits: [] as any[], writeFails: o.writeFails ?? false, dropPrompts: false, openFails: false,
@@ -109,7 +111,9 @@ export function world(on: any, o: Opts = {}) {
     return { value: r }
   })
   on('command.register', ($: any, e: any) => { w.commands.push(e.name); return { value: { command: e.name } } })
-  on('command.run', ($: any, e: any) => { w.ran.push(e.command); return { text: '' } })
+  on('store.get', ($: any, e: any) => ({ value: w.store[e.key] }))
+  on('store.set', ($: any, e: any) => { w.store[e.key] = JSON.parse(JSON.stringify(e.value)); return { value: undefined } })
+  on('command.run', ($: any, e: any) => { w.ran.push(e.command); w.ranArgs.push(e.args ?? ''); return { text: '' } })
   on('ui.open', ($: any, e: any) => { w.opens.push(e); return w.openFails ? { deny: 'no pane here' } : { value: { isPlaced: true } } })
   on('ui.toast', ($: any, e: any) => {
     w.toasts.push(e.text)

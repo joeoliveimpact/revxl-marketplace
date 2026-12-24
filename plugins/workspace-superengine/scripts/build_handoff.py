@@ -48,6 +48,7 @@ RX_ID = re.compile(r"^[*_`]*(OI-[A-Za-z0-9]{8}-(\d+))\b[*_`]*\s*:?\s*")  # bold 
 RX_ANY_ID = re.compile(r"OI-[A-Za-z0-9]{8}-\d+")
 RX_CLOSES = re.compile(r"^closes:\s*((?:[*_`]*OI-[A-Za-z0-9]{8}-\d+\b[*_`]*[\s,;]*(?:and\s+)?)+)", re.I)
 RX_LASTING = re.compile(r"\[lasting\]", re.I)
+RX_SUGGESTED = re.compile(r"\s*\(suggested\)[\s.!]*$", re.I)  # offered as a suggestion (docs, "Suggestions"); never shown
 RX_TAGS = re.compile(r"\s*\[(?:lasting|rule)\]\s*", re.I)
 SECTIONS = ("Decisions", "Findings", "Fixes", "Troubleshooting", "Changes", "Tools used", "Open items")
 KNOWN = {s.lower() for s in SECTIONS}
@@ -106,7 +107,7 @@ def norm_fact(t):
     [lasting]/[rule] tags, case and extra spacing."""
     t = re.sub(r"^\s*[-*]\s+", "", t)
     t = re.sub(r"\s*\(\[[^\]]*\]\([^)]*\)\)\s*$", "", t)
-    t = RX_TAGS.sub(" ", t)
+    t = RX_TAGS.sub(" ", RX_SUGGESTED.sub("", t))
     t = re.sub(r"^\s*(?:decision|finding):\s*", "", t, flags=re.I)
     return " ".join(t.split()).casefold()
 
@@ -581,7 +582,7 @@ def build(ws, require_layout=False):
                 for ln in listed(s, sec):
                     if not RX_LASTING.search(ln):
                         continue
-                    t = " ".join(RX_TAGS.sub(" ", ln).split())
+                    t = " ".join(RX_TAGS.sub(" ", RX_SUGGESTED.sub("", ln)).split())
                     k = norm_fact(t)
                     if k in keys or any(rk == k and rd >= s["date"] and rn != s["name"] for rd, rn, rk in retracts):
                         continue
@@ -797,7 +798,7 @@ def selftest():
 
     def c6():
         d = ws("lasting")
-        summary(d, "11111111", 3, "Old", decisions=["Use one file per session [lasting]", "Short-lived call"],
+        summary(d, "11111111", 3, "Old", decisions=["Use one file per session [lasting] (suggested)", "Short-lived call"],
                 findings=["[lasting] The guard blocks revxl paths"], fixes=["Patched x [lasting]"])
         summary(d, "22222222", 0, "New", decisions=["use  one file per SESSION [lasting]"],
                 findings=["Newest finding [lasting] [rule]", "Rule only [rule]"])

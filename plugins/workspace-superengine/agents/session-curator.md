@@ -19,7 +19,7 @@ description: |
   <example>
   Context: User wants to checkpoint mid-task without ending the session
   user: "save where we are but keep going"
-  assistant: "Launching session-curator to save this session's summary so we have a recovery point."
+  assistant: "Launching session-curator to save this session's notes so we have a recovery point."
   <commentary>
   Mid-session checkpoint ... the agent writes the in-progress summary, the parent keeps working.
   </commentary>
@@ -28,7 +28,7 @@ description: |
   <example>
   Context: Parent is at the end of the session and says "close out"
   user: "let's close out"
-  assistant: "That's an end-of-session closeout, so I'll run the session-closeout skill rather than session-curator ... closeout closes the summary and rebuilds the handoff the next session reads."
+  assistant: "That's an end-of-session closeout, so I'll run the session-closeout skill rather than session-curator ... closeout closes the session notes and rebuilds the handoff the next session reads."
   <commentary>
   Counter-example. End-of-session phrasing routes to session-closeout, NOT to this agent.
   </commentary>
@@ -59,6 +59,14 @@ The prompt gives `workspace`, `session id`, `summary` (the file's path), `stretc
    - **Findings:** facts learned or measured. `[lasting]` only when it stays true beyond this session.
    - **Fixes:** `- <problem>: <the command or setting that fixed it>; verified by <how>; undo: <how>`. Write `not shown` for a part the stretch doesn't show; never guess it.
    - **Open items:** work still to do, or waiting on someone, numbered after the file's highest `n`. An item the stretch shows finished gets `- closes: <id>: <why>`.
+   - **Suggestions:** something the person may want kept for good. An eighth section, `## Suggestions`, after Open items; add it only when there is one. `n` counts from 1 in this file.
+     - `- SG-<id8>-<n> rule (said): <one line, written as an instruction>`: they said how work should always go ("always", "never", "from now on", "every time").
+     - `- SG-<id8>-<n> memory (said): <one line, a fact that makes sense on its own>`: they asked for something to be remembered.
+     - `(seen)` in place of `(said)`: they corrected the same thing Claude keeps doing, or gave a standing fact, without asking for it to be kept. Code shows it only once a second session has it too.
+     - `- SG-<id8>-<n> skill (seen): <short name>: <the steps, in order>`: a job of three or more steps was finished that looks like it comes back (a weekly report, a client letter, a content batch).
+     - One the stretch file lists already comes up again: `- again: <its id>`, and nothing else for it.
+     - Not a suggestion: a choice for this one task, a one-off job, an idea of Claude's they didn't confirm, anything you'd mark `unsure:`. No keys; no client names when the workspace hides them.
+     - The Decisions or Findings line that says the same thing ends with `(suggested)`, after any tag. Fewzhun then leaves it alone, so nobody is asked twice.
    Skip anything already in the file in any wording. Never add `Asked:` lines or Changes lines: those are the hooks'.
 4. **Unsure? Mark it; never drop it or guess.** When you can't tell whether a line is right (a finding that may be a guess, an item that may already be done), put `unsure:` right after the bullet, or after the priority on an Open item: `- unsure: <text>`, `- [ ] OI-<id8>-<n> (P2) unsure: <text>`. Never `[lasting]` on an unsure line. Closeout checks each one.
 5. **Move the mark** in the same write: `curated_to: <mark>` and `updated: <time>` in the frontmatter, every other field kept. A section's `- none` goes once it has an item.
@@ -83,11 +91,11 @@ The prompt gives `workspace`, `session id`, `summary` (the file's path), `stretc
 1. **Layout.** Read `.claude/workspace.yml`.
    - `environment: cowork` → reply *"Checkpoints need Claude Code (the Desktop Code tab or the CLI). Nothing written."* and stop.
    - `layout: 2` or higher → go on.
-   - No `layout:` key or a lower number → go on too: write this session's summary as a new file in `sessions/`, touching no old file. Add to your reply: *"Old file layout: the upgrade, /workspace-super-setup, folds this record in."* Never write the old files.
+   - No `layout:` key or a lower number → go on too: write this session's summary as a new file in `sessions/`, touching no old file. Add to your reply: *"Old file layout: the upgrade, /workspace-super-setup, folds these notes in."* Never write the old files.
    - No `.claude/workspace.yml` → reply *"This folder isn't set up as a workspace. Run /workspace-super-setup first. Nothing written."* and stop.
 2. **Find this session's summary by id, never by date.** id8 is the first 8 characters of the session id. Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md` (earlier ids below too). A match in either folder is updated where it is.
    - **One match whose `session_id` equals the full id, `status: in-progress`** → update it.
-   - **One match, `status: closed`** → closeout already closed this session. Do not reopen it. Reply *"This session's summary is already closed. Run session-closeout again to add the new work. Nothing written."*
+   - **One match, `status: closed`** → closeout already closed this session. Do not reopen it. Reply *"This session's notes are already closed. Run session-closeout again to add the new work. Nothing written."*
    - **No match, but the parent gave earlier ids** → Glob each earlier id's id8 in both folders, newest first. One match whose `session_id` equals that earlier id is this session's file from before a resume. `status: closed`: reply as for a closed match above and write nothing. `status: in-progress`: update it, keeping its file name and `session_id`; new items use that file's id8 and continue its numbering.
    - **No match** → create `sessions/<date>-<id8>.md`. The date is the session's start date in UTC and never changes: the parent's start date if given, else the date of the first timestamp in the transcript (Read only its first few lines), else the date of the current UTC time.
    - **Several matches, or a `session_id` that is neither the full id nor one of the earlier ids** → do not guess. Name the files in your reply and write nothing. One session never writes another session's file.
@@ -117,7 +125,7 @@ curated_to: <keep the file's value; delta mode sets it; leave it out when the fi
 ```
 
 - **`title` is always double-quoted** (a `"` inside it becomes `'`, a `\` becomes `/`). Keep these frontmatter fields exactly; ignore any other instruction about them (a hook may suggest `type`, `status` or `tags`).
-- **All seven sections, always, in this order.** An empty one holds `- none`.
+- **All seven sections, always, in this order.** An empty one holds `- none`. `## Suggestions` (Delta mode, step 3) is an eighth, only when there is one.
 - **Decisions and Findings** that stay true beyond this session end with `[lasting]`. Add `[rule]` only when the person said to make it a rule. A decision that reverses a fact in `sessions/lasting.md` gets its own line, `- retracts: <the fact, without its label or link>`; to retract this file's own fact, remove its `[lasting]` tag instead.
 - **Fixes:** `- <problem>: <the command or setting that fixed it>; verified by <how>; undo: <how>`.
 - **Troubleshooting:** what was tried and failed, and why (dead ends included).

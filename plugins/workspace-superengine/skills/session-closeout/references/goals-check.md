@@ -28,7 +28,7 @@ Goals live in CLAUDE.md under `## Goals`, 3 to 6 lines. GOALS.md is retired in l
    When a later session sees the same thing again, bump `source_count` and re-date the stamp. At 3, drop `provisional`.
 4. **Clear the marker only after a goal landed:** `goals.status: set` and `deferred_on: ""` in `.claude/workspace.yml`.
 
-Rules and lasting facts are not proposed here. A lasting fact is already a `[lasting]` item in the summary, and `.claude/rules/overrides.md` holds only the four behaviour rules.
+Rules and lasting facts are not proposed here: [suggestions.md](suggestions.md) does that. A lasting fact is already a `[lasting]` item in the summary, and `.claude/rules/overrides.md` holds only the four behaviour rules.
 
 ## When it doesn't go that way
 

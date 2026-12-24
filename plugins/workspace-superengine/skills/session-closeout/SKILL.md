@@ -5,7 +5,7 @@ description: Ends a working session in a layout 2 workspace. Writes this session
 
 # Session closeout
 
-You write this session's summary; a script builds handoff.md and `sessions/lasting.md` from all summaries.
+You write this session's summary; a script builds handoff.md and `sessions/lasting.md` from all summaries. To the person, a summary is always called **session notes**; "summary" is only this file's own word for it.
 
 ## Read this first
 
@@ -45,10 +45,10 @@ Closeout progress:
 ## Before you start
 
 - **Foreign workspace first.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade_layout.py" detect "<workspace>"`. `state: foreign` (a Clawyer or GoHighLevel workspace): say "This folder belongs to another plugin; workspace-superengine stays out of it." and stop, writing nothing.
-- **Environment.** Read `.claude/workspace.yml`. With `environment: cowork`, say "Closeout needs Claude Code (the Desktop Code tab or the CLI): Cowork can't read the session id that names this session's record. Nothing was saved." and stop.
+- **Environment.** Read `.claude/workspace.yml`. With `environment: cowork`, say "Closeout needs Claude Code (the Desktop Code tab or the CLI): Cowork can't read the session id that names this session's notes. Nothing was saved." and stop.
 - **Python.** `python` below means `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh"`: it finds a working Python 3 (never the Microsoft Store stub) and exits 127 when there is none.
 - **Beginner voice.** If `verbosity: beginner`, say this first (in standard mode, say nothing):
-  > Time to wrap up. I'll write a short record of what we did today, then update the handoff notes so the next session knows what's next. Takes about two minutes.
+  > Time to wrap up. I'll write short session notes on what we did today, then update the handoff notes so the next session knows what's next. Takes about two minutes.
 - **Borderline request?** If the user might only want a quick answer, ask first: "Sounds like you're wrapping up. Save state (closeout), also queue tomorrow's session as a one-click chip (session-continue), or just stop here?" Skip this when they asked for closeout directly.
 - **No quick mode.** Every step runs every time, and each is cheap when there is little to do. A thin session gets a short summary or a stub, never a skipped step.
 
@@ -56,15 +56,15 @@ Closeout progress:
 
 Read `layout:` in `.claude/workspace.yml`. Missing or below 2: still write this session's summary (a new file in `sessions/`; no old file is touched), skip Steps 4, 5 and 6 (handoff, tracker, goals; old workspaces keep GOALS.md), and say this one line:
 
-> This workspace still uses the older file layout, so I saved this session's record but didn't rebuild handoff.md or check goals. The upgrade, /workspace-super-setup, folds it in.
+> This workspace still uses the older file layout, so I saved this session's notes but didn't rebuild handoff.md or check goals. The upgrade, /workspace-super-setup, folds it in.
 
 Done when you know which path you're on.
 
 ## Step 2: Write this session's summary
 
-1. **Session id.** Run `echo $CLAUDE_CODE_SESSION_ID`. Empty: say "I can't save this session's record: Claude didn't give me a session id, and the record is named by it." and stop. id8 is its first 8 characters.
+1. **Session id.** Run `echo $CLAUDE_CODE_SESSION_ID`. Empty: say "I can't save this session's notes: Claude didn't give me a session id, and the file is named by it." and stop. id8 is its first 8 characters.
 2. **Transcript.** `ls ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl`. Write the path it finds with forward slashes, in the form your OS uses (Windows: `C:/...`, not `/c/...`). Nothing found: write `transcript: none` and mention it in the Step 9 table.
-3. **Find or create the file.** Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`. Found in either folder (an in-progress file written as the session ran, or an earlier closeout): update it where it is by [references/in-progress-summary.md](references/in-progress-summary.md), which reads only the transcript after its `curated_to:` mark and checks its `unsure:` lines. Keep every line already in it (close items, never delete them); if it has `written_by: takeover`, delete that line; if it lacks `format: 1`, add it. Not found: the app may have given this session a new id on resume, so look up its earlier ids in [references/desktop-record.md](references/desktop-record.md) and update the file one of them names. Still none: create `sessions/<date>-<id8>.md`, where the date is this session's start date in UTC (`grep -m1 -o '"timestamp":"[0-9-]*' "<transcript>"`; no transcript: `date -u +%F`). Create `sessions/` if needed. Never choose the file by today's date: a session that crosses midnight keeps its first file. Only with no file at all do you write from the whole session.
+3. **Find or create the file.** Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`. Found in either folder (an in-progress file written as the session ran, or an earlier closeout): update it where it is by [references/in-progress-summary.md](references/in-progress-summary.md), which reads only the transcript after its `curated_to:` mark and settles its `unsure:` lines (it checks the log, then asks once). Keep every line already in it (close items, never delete them); if it has `written_by: takeover`, delete that line; if it lacks `format: 1`, add it. Not found: the app may have given this session a new id on resume, so look up its earlier ids in [references/desktop-record.md](references/desktop-record.md) and update the file one of them names. Still none: create `sessions/<date>-<id8>.md`, where the date is this session's start date in UTC (`grep -m1 -o '"timestamp":"[0-9-]*' "<transcript>"`; no transcript: `date -u +%F`). Create `sessions/` if needed. Never choose the file by today's date: a session that crosses midnight keeps its first file. Only with no file at all do you write from the whole session.
 4. **Write it in exactly this shape.** Frontmatter:
 
 ```yaml
@@ -119,6 +119,7 @@ Done when the file exists at that path with `status: closed` and all seven headi
   `grep -nE '(sk-|vk_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{8,}|eyJ[A-Za-z0-9_-]{10,}\.|Bearer [A-Za-z0-9._-]{8,}|(password|passwd|api[_-]?key|secret|token)[[:space:]]*[:=][[:space:]]*[^[:space:][]{6,}' "<summary path>"`
 - **Client names, only on request.** When `.claude/workspace.yml` has `privacy:` with `redact_client_names: true`, replace each client's name with a stable label (Client 1, Client 2) throughout the file. Otherwise keep names: redaction is the owner's choice, never automatic.
 - **Sorting.** You sort each item into its section. When Jev is set up it also sorts them, in shadow mode only: [references/jev-sort.md](references/jev-sort.md). Its absence never blocks closeout.
+- **Suggestions.** Anything the person may want kept for good, as a memory, a rule or a skill, goes in an optional eighth section: [references/suggestions.md](references/suggestions.md) part 1.
 
 ## Step 4: Build the handoff
 
@@ -198,10 +199,11 @@ Re-read the summary's frontmatter first (Glob it, don't assume): it must say `st
 
 | Item | Result |
 |---|---|
-| Summary | `sessions/<file>`: closed, or closed stub |
+| Session notes | `sessions/<file>`: closed, or closed stub |
 | handoff.md and lasting.md | rebuilt, written by hand, the Step 4 failure line, or skipped (old layout) |
 | Tracker | issues commented or moved, skipped and why, or the line for another tracker |
 | Goals | only when Step 6 spoke or wrote something; skipped (old layout) |
+| Suggestions | only when some are waiting: how many, and where to answer them ([references/suggestions.md](references/suggestions.md) part 2) |
 | Background processes | the Step 7 result |
 | Commit | short hash and file count, nothing to commit, or not a repo; unpushed commits |
 
@@ -212,6 +214,7 @@ After any failure you can't fix in two tries, report it to Joe: [references/fail
 ## Resources
 
 - Step 2: [references/in-progress-summary.md](references/in-progress-summary.md) (a file written as the session ran), [references/desktop-record.md](references/desktop-record.md) (earlier ids, `top_session_id`).
+- Steps 3 and 9: [references/suggestions.md](references/suggestions.md).
 - Step 3: [references/jev-sort.md](references/jev-sort.md), only when Jev is set up; its preset [references/summary-sort.json](references/summary-sort.json) runs through jev.py, unread.
 - Step 4: [references/fewzhun-feed.md](references/fewzhun-feed.md) (also the upgrade import's Fewzhun drafts), [references/no-python-handoff.md](references/no-python-handoff.md).
 - Step 6: [references/goals-check.md](references/goals-check.md). After a failure: [references/failure-report.md](references/failure-report.md).

@@ -8,7 +8,7 @@ Phase 0, Phase 0.5, Phase 3.5 and the Phase 4 format run as written in SKILL.md.
 
 > This workspace uses the old file layout. Run `/workspace-super-setup` to upgrade it: one yes, nothing lost.
 
-Count the `<YYYY-MM-DD>-<id8>.md` files in `sessions/` (closeout writes them even on the old layout). When there are any, add to that line: *"N session records are waiting for the upgrade."*
+Count the `<YYYY-MM-DD>-<id8>.md` files in `sessions/` (closeout writes them even on the old layout). When there are any, add to that line: *"Notes from N sessions are waiting for the upgrade."*
 
 **Never fail on an old layout.** A missing old file is named in the brief and the run goes on.
 

@@ -101,7 +101,7 @@ for (const surface of SURFACES)
     const frame = JSON.stringify((await ui.find({ key: 'wse-frame' }))?.children)
     expect(frame).toContain('Next: 3 things are waiting for your OK. Ask Claude to show them.')
     expect((await ui.find({ type: 'Text', text: /^Next: / }))?.props.dimColor).toBe(true)
-    for (const h of ['Waiting for your OK: notes Claude wrote that need your yes before they are kept.',
+    for (const h of ['Waiting for your OK: things Claude thinks are worth keeping. They need your yes first.',
       'Tasks to do: open items from your handoff, the note your last session left.', 'To save: work from this session that Closeout has not saved yet.']) {
       expect(await ui.find({ type: 'Text', text: h })).toBeFalsy()
     }
@@ -111,7 +111,7 @@ for (const surface of SURFACES)
     // pass 12: every help line in full, in order, right after the Next row
     const open = (await ui.find({ key: 'wse-frame' }))?.children ?? []
     expect(open.slice(2).map((n: any) => [n.type, n.children?.[0]])).toEqual([
-      'Waiting for your OK: notes Claude wrote that need your yes before they are kept.',
+      'Waiting for your OK: things Claude thinks are worth keeping. They need your yes first.',
       'Tasks to do: open items from your handoff, the note your last session left.',
       'To save: work from this session that Closeout has not saved yet.',
       'Words like session and handoff are explained in Workspace, under Settings.'].map(t => ['Text', t]))
@@ -121,7 +121,7 @@ for (const surface of SURFACES)
     // Details still opens and closes, closed by default
     await ui.press({ key: 'band-details' })
     expect(await ui.drawn()).toBeTruthy()
-    expect(await label(ui, 'band-details')).toBe('Compact')
+    expect(await label(ui, 'band-details')).toBe('Minimize')
     await ui.press({ key: 'band-details' })
     expect(await ui.find({ type: 'Text', text: 'lower band' })).toBeTruthy()
     await ui.unmount()
@@ -250,16 +250,26 @@ for (const surface of SURFACES)
   })
 
 for (const yml of [BEGIN, 'layout: 2\nset_up_by: workspace-superengine\n'])
-  test(`the Mode button runs exactly <plugin name>:workspace-set-verbosity and toasts the chat line (${yml.includes('beginner') ? 'beginner' : 'standard'})`, async ($, on) => {
+  test(`the Mode button: one press changes the setting, no chat, no second yes (${yml.includes('beginner') ? 'beginner' : 'standard'})`, async ($, on) => {
     const { w, clock } = beginnerWorld(on, { yml, files: { [`${MD}/seen/c__ws-e8ff260f.json`]: JSON.stringify({ v: 1, tour: true }) } })
     await start($, clock)
     const ui = await pane($, 'desktop')
     await ui.press({ key: 'tab-Settings' })
     await ui.press({ key: 'mode-toggle' })
     await clock.settle()
-    expect(w.ran).toEqual(['workspace-superengine:workspace-set-verbosity'])
-    expect(w.toasts).toEqual(['Claude will ask you to confirm in the chat.'])
+    const was = yml.includes('beginner')
+    expect(w.ran).toEqual([])
     expect(w.runs).toEqual([])
+    expect(w.toasts).toEqual([was ? 'Standard mode is on.' : 'Beginner mode is on.'])
+    expect(w.files[YML]).toBe(was ? yml.replace('verbosity: beginner', 'verbosity: standard') : `${yml}verbosity: beginner\n`)
+    expect(await label(ui, 'mode-toggle')).toBe(was ? 'Switch to Beginner' : 'Switch to Standard')   // drawn at once, not at the next tick
+    await ui.press({ key: 'mode-toggle' })
+    await clock.settle()
+    expect(w.files[YML]).toBe(was ? yml : `${yml}verbosity: standard\n`)                               // and back
+    w.writeFails = true
+    await ui.press({ key: 'mode-toggle' })
+    await clock.settle()
+    expect(w.toasts.at(-1)).toBe('That could not be saved. Try again.')
     await ui.unmount()
   })
 

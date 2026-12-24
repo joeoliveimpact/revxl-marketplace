@@ -40,7 +40,7 @@ export const BEGINNER = {
   },
   /** The band's help lines, under the Next row while ? is open: the three lamps, then where the words are explained. */
   help: [
-    'Waiting for your OK: notes Claude wrote that need your yes before they are kept.',
+    'Waiting for your OK: things Claude thinks are worth keeping. They need your yes first.',
     'Tasks to do: open items from your handoff, the note your last session left.',
     'To save: work from this session that Closeout has not saved yet.',
     'Words like session and handoff are explained in Workspace, under Settings.',
@@ -159,5 +159,37 @@ export const MODE = {
   title: 'Mode',
   standardOn: 'Standard mode is on.',
   toBeginner: 'Switch to Beginner',
-  asked: 'Claude will ask you to confirm in the chat.',
+  now: { beginner: 'Beginner mode is on.', standard: 'Standard mode is on.' },
+  failed: 'That could not be saved. Try again.',
+}
+
+/** The Approve tab (approve.ts): suggestions, then Fewzhun's notes. */
+const KIND = { memory: 'memory', rule: 'rule', skill: 'skill' }
+const HEAD = { memory: 'Things to remember', rule: 'My rules' }
+const short = (t: string) => (t.length > 90 ? `${t.slice(0, 87).trimEnd()}...` : t)
+export const APPROVE = {
+  suggestTitle: 'Suggestions', checking: 'Checking...', failed: 'That did not work. Try again.',
+  none: 'Nothing waiting. When something you say or do looks worth keeping, it shows here.',
+  intro: 'Worth keeping? "This workspace" writes to the CLAUDE.md here; "Everywhere" to your own CLAUDE.md, which counts in every folder on this computer.',
+  introBeginner: 'Claude noticed these. A memory is a fact to remember, a rule is how you want things done, a skill is a job Claude learns to do for you. "Everywhere" counts in every folder on this computer.',
+  afterUpgrade: 'Suggestions start after the upgrade.',
+  kinds: KIND,
+  looks: (k: keyof typeof KIND) => `Looks like a ${KIND[k]}`,
+  said: 'You said it.', seen: (n: number) => `It came up in ${n} sessions.`,
+  goes: (k: keyof typeof KIND) => (k === 'skill' ? 'A yes starts a helper that builds it.' : `A yes adds this line to CLAUDE.md, under "${HEAD[k]}".`),
+  here: 'This workspace', everywhere: 'Everywhere', no: 'No', make: 'Make it a',
+  added: (line: string, where: 'workspace' | 'everywhere') => `Added ${where === 'workspace' ? 'to this workspace' : 'for every folder'}: "${short(line)}"`,
+  saidNo: (line: string) => `Not kept: "${short(line)}"`,
+  building: 'Claude is building that skill in the background. It tells you in the chat when it is ready to try.',
+  undo: 'Undo', undone: 'Taken back out.',
+  long: 'Your CLAUDE.md is over 200 lines. Shorter works better; ask Claude what to trim.',
+  notesTitle: 'Fewzhun notes', nothing: 'Nothing waiting.', from: 'From', approve: 'Approve', reject: 'Reject',
+  approved: 'Approved.', rejected: 'Rejected.', inChat: 'This one is answered in the chat.', askMe: 'Ask me in the chat',
+  signed: 'Notes for this brain are approved outside this pane, with signed approvals.',
+  onTitle: 'Approve notes right here?', onLine: 'Once turned on, Approve and Reject show under each note. Claude asks you one question in the chat first.',
+  onButton: 'Turn on', asking: 'Answer Claude\'s question in the chat. The buttons show here within half a minute.',
+  refused: 'Not turned on. You can still approve notes in the chat.',
+  fileThem: (n: number) => (n === 1 ? '1 note approved. It counts once Claude files it.' : `${n} notes approved. They count once Claude files them.`),
+  fileButton: 'File them now',
+  askArgs: (id: string) => `Show me the waiting card ${id} and ask its question with the question box (approvals send --channel chat --id ${id} --json). Only that card.`,
 }

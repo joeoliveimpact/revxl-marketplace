@@ -22,15 +22,16 @@ Open this from Step 2 when this session's file already exists: the in-progress f
 4. **No Python** (exit 127): use what you remember of the session after the file's `updated:` time.
 5. Add what the stretch holds to all seven sections, in Step 2's shape, skipping anything the file already has in any wording. What you remember of the latest turns counts too: the transcript can lag the last message.
 
-## 2. Check every `unsure:` line
+## 2. Settle every `unsure:` line
 
-Search the file for `unsure:`. Check each line against the stretch and what you know:
+An unsure line is never dropped quietly, and Fewzhun learns from it only once it is settled. Search the file for `unsure:`. Check each line first against the stretch and what you know, then against the session's log: Grep `transcript:` with output_mode content, -o true and a tight pattern such as `.{0,200}<key words>.{0,300}` (never Read it, its lines are huge). The newest words on a point win.
 
 - **Right:** delete the `unsure: ` marker and keep the line.
 - **Wrong, or already done:** delete the line. An `unsure:` line is the one kind of line closeout may delete: nothing has read it as final, because the harvest reads closed files only. An Open items line with an `OI-` id is the exception: handoff.md may already list it, so never delete it. Close it with `- closes: <its id>: not needed (checked at closeout)`.
-- **You can't tell:** keep the line, delete the marker, and end the line with `(unconfirmed)`.
+- **The log says something else:** correct the line to what the log says, and delete the marker.
+- **The log can't settle it:** ask the person, once. Put these lines in one AskUserQuestion box, up to 4, most useful first, each as one plain question: "On 12.09 I noted that gift boxes cost 2.35 each. Is that right?" Options: "Yes", "No" and "I don't know". Yes: delete the marker. No, with the right answer: correct the line and delete the marker. No, with nothing more: delete the line (an `OI-` item: close it, as above). "I don't know", no answer, nobody there to ask, or a line past the fourth: delete the marker and end the line with `(unconfirmed)`, after any tag.
 
-A closed file holds no `unsure:` line.
+`(unconfirmed)` means it was asked about or can't be: never ask about that line again. If the answer turns up later, take the mark off. A closed file holds no `unsure:` line.
 
 ## 3. Close it
 

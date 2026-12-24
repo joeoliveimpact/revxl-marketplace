@@ -23,7 +23,7 @@ Works for an attempt that stopped part way and for a finished one.
    - Exit 4: run it once more. Exit 4 again: "Undo couldn't finish because a file is in use. Close other programs using this folder, then ask me again." Stop.
    - Exit 2: "The undo record is damaged, so I can't undo safely. Nothing changed." Stop.
 2. For each `Reversed:` folder, move build_handoff.py's own import of the old handoff into it: the `written_by: import` summary whose Changes line names `sessions/archive/handoff-imported-*`, and that copy. A later update then imports nothing twice; build_handoff.py never reads subfolders.
-3. Append `undone` to each of those folders' `progress.md` and say: "Done: your workspace is back to how it was before the update. The new record files are kept in sessions/archive/."
+3. Append `undone` to each of those folders' `progress.md` and say: "Done: your workspace is back to how it was before the update. The new session notes are kept in sessions/archive/."
 
 ## Limits
 

@@ -19,12 +19,13 @@ Built on top of the four `agent-optimizer` override constraints (Intent Clarific
 ### `workspace-super-setup`
 **Triggers:** "set up my workspace", "scaffold this folder", "initialize a new project"
 
-Sets up a new workspace from the plugin's templates, so Claude knows where things live. It writes four files and four empty folders:
+Sets up a new workspace from the plugin's templates, so Claude knows where things live. It writes five files and four empty folders:
 - `.claude/rules/overrides.md`: the four ground rules, loaded every session
-- `CLAUDE.md`: what this workspace is for, with `## Goals`, `## Workspace` (outside systems and check commands) and `## Records check`
-- `handoff.md`: the next session's to-do list, built for you from the session records
+- `.claude/rules/workspace-superengine.md`: the plugin's own lines, which it keeps up to date by itself. Your rules go in `CLAUDE.md`
+- `CLAUDE.md`: what this workspace is for, with `## Goals`, `## Workspace` (outside systems and check commands)
+- `handoff.md`: the next session's to-do list, built for you from the session notes
 - `.claude/workspace.yml`: settings (beginner or standard mode, environment, layout, privacy). New workspaces start in beginner mode
-- `sessions/`: one summary per session (it replaces the old `MEMORY.md` and `Checkpoint.md`), plus `output/drafts/`, `output/final/` and `.claude/rules/`
+- `sessions/`: the session notes, one file per session (it replaces the old `MEMORY.md` and `Checkpoint.md`), plus `output/drafts/`, `output/final/` and `.claude/rules/`
 
 It never overwrites a file that is already there, and it checks every one before it says it is done. If you can't name goals yet, they are parked until your first closeout suggests some. Needs Claude Code (the Code tab in the Desktop app, or the terminal version). When Linear is connected, it offers to link the workspace to it.
 
@@ -33,12 +34,12 @@ It never overwrites a file that is already there, and it checks every one before
 ### `session-start`
 **Triggers:** "pick up where we left off", "what's the status?", "where are we?", session start
 
-Verifies the override constraints (migrating a legacy RULES.md into .claude/rules/overrides.md when found), then reads handoff.md, the newest session summaries, `sessions/lasting.md` and the task tracker, runs any verifications flagged in handoff.md, and presents a status brief. Conditional infrastructure-health phase for workspaces with live services.
+Verifies the override constraints (migrating a legacy RULES.md into .claude/rules/overrides.md when found), then reads handoff.md, the newest session notes, `sessions/lasting.md` and the task tracker, runs any verifications flagged in handoff.md, and presents a status brief. Conditional infrastructure-health phase for workspaces with live services.
 
 ### `session-closeout`
 **Triggers:** "let's wrap up", "closing out for the day", "session closeout", "save state", "I'm done for now"
 
-Writes this session's own summary in `sessions/` (decisions, findings, fixes, changes, open items), then rebuilds handoff.md from every session's summary, so nothing open gets lost. A session with no changes still gets a short closed summary.
+Writes this session's own notes in `sessions/` (decisions, findings, fixes, changes, open items), then rebuilds handoff.md from every session's notes, so nothing open gets lost. A session with no changes still gets a short closed file.
 
 ### `session-continue`
 **Triggers:** "close out and queue tomorrow", "wrap up and start the next session", "continue this tomorrow"
@@ -69,14 +70,14 @@ workspace before your answer.
 ### `session-curator` (Claude Code only)
 **Triggers:** "checkpoint", "save progress", "save where we are but keep going", proactive when context > 50%, also manually delegatable. **Mid-session only** — end-of-session phrases route to `session-closeout` or `session-continue`.
 
-Saves a recovery point without ending the session. It runs on Haiku in its own context window, writes only this session's summary in `sessions/` (marked in progress), and sends the parent a short reply of under 300 tokens. Closing out stays with `session-closeout`.
+Saves a recovery point without ending the session. It runs on Haiku in its own context window, writes only this session's notes in `sessions/` (marked in progress), and sends the parent a short reply of under 300 tokens. Closing out stays with `session-closeout`.
 
 Two modes:
 - **Checkpoint**: you or Claude ask for it; the parent keeps working while it saves
 - **Delta**: the live session capture below starts it when a long stretch of the session has gone unsaved, and it adds only what is new
 
 ### `records-check` (Claude Code only)
-Runs before Claude tells you what happened in an earlier session. It runs on Haiku, only reads, and searches this workspace's own records (session summaries, `sessions/lasting.md`, handoff.md and archived old files). It answers with the file and line it found, or "not in the records". It does not read Linear or any other tracker, so work filed only there is a known gap.
+Runs before Claude tells you what happened in an earlier session. It runs on Haiku, only reads, and searches this workspace's own records (session notes, `sessions/lasting.md`, handoff.md and archived old files). It answers with the file and line it found, or "not in the records". It does not read Linear or any other tracker, so work filed only there is a known gap.
 
 ### `takeover-reader` (Claude Code only)
 Used only by `session-cold-takeover`. Reads one batch of transcript extracts and writes one summary file. The
@@ -124,7 +125,7 @@ A mod (a small add-on the app loads with the plugin, in `hooks/mod/`) adds two t
 **The band**, a slim strip above the message box. Its lamps count what needs you: notes waiting for your OK (only when Fewzhun is connected), open tasks from your handoff, and work this session has not saved yet. A lamp turns green at zero. Its buttons:
 - **Closeout** opens three choices: Close out, Close out and continue, and Catch up past sessions (reads in past sessions that were never closed out).
 - **Workspace** opens the pane.
-- **Details** shows a short strip under the band; **Compact** hides it.
+- **Details** shows a short strip under the band; **Minimize** hides it.
 
 In a workspace on the older layout, the band is one line with an **Upgrade** button instead. There is no band in a folder that isn't set up, in another tool's workspace, in your home folder or at the top of a drive.
 
@@ -161,7 +162,7 @@ Pings count toward your plan's usage. In a test on 12.22.26, coming back to a se
 
 ## Live session capture
 
-You no longer have to wait for closeout for a session's record to exist. While you work, the plugin's hooks keep this session's summary in `sessions/` up to date:
+You no longer have to wait for closeout for a session's notes to exist. While you work, the plugin's hooks keep this session's notes in `sessions/` up to date:
 - An answer you give to one of Claude's multiple-choice questions goes under Decisions, word for word.
 - A file Claude writes, a git commit, a push or a pull request goes under Changes.
 
@@ -204,7 +205,7 @@ Just talk to Claude naturally:
 | "upgrade this workspace" | workspace-super-setup moves an older workspace to the new layout, on one yes |
 | "undo the workspace upgrade" | workspace-super-setup puts the older layout back |
 | "what's the status?" | session-start reads handoff + briefs you |
-| "close out the session" | session-closeout closes this session's summary and rebuilds handoff.md |
+| "close out the session" | session-closeout closes this session's notes and rebuilds handoff.md |
 | "checkpoint mid-session" | session-curator saves progress without ending |
 | "take over my old sessions" | session-cold-takeover reads idle sessions from disk, then archives on your yes |
 
@@ -215,7 +216,7 @@ You don't need command names. The triggers match how people actually talk.
 ## Design principles
 
 - **One source of truth per concern.** `.claude/rules/overrides.md` owns rules. CLAUDE.md owns the goals and the workspace notes. handoff.md owns next-session priorities. No file blurs roles.
-- **One record per session, a generated brief.** Each session writes its own summary in `sessions/` and never edits another's. handoff.md is built from all of them.
+- **One notes file per session, a generated brief.** Each session writes its own session notes in `sessions/` and never edits another's. handoff.md is built from all of them.
 - **Never edit `.claude/rules/overrides.md`** unless explicitly asked. Constraints are deliberate, not curatorial.
 - **Verifiable scaffolding.** Setup checks every file and folder it writes before it says it is done, and never overwrites one that is already there.
 

@@ -52,7 +52,7 @@ First run `up plan "<workspace>" --out "<tmp>/plan.json"` (nothing in the worksp
 
 Sources, each that exists: `handoff.md`, `Checkpoint.md`, `MEMORY.md`, `memory/`, `.claude/memory/`, `tasks/STATUS.md`, `tasks/findings.md`, `PLANNING.md`, `GOALS.md`, `ARCHITECTURE.md`, and old `session-summary-*.md` files in `sessions/` and the root.
 
-**Privacy first.** If the client-work module is installed (`.claude/rules/client-work.md` exists) and `.claude/workspace.yml` has no `privacy:` block, ask: "This workspace has client work in it. Should client names in these records be replaced with Client 1, Client 2?" A yes is planned as `privacy: {redact_client_names: true}` and applied in the drafts.
+**Privacy first.** If the client-work module is installed (`.claude/rules/client-work.md` exists) and `.claude/workspace.yml` has no `privacy:` block, ask: "This workspace has client work in it. Should client names in these session notes be replaced with Client 1, Client 2?" A yes is planned as `privacy: {redact_client_names: true}` and applied in the drafts.
 
 **One draft per source**, written to `<tmp>/import-drafts/<source name>.md` before the next source is read, so a large file never has to fit in one read. Count the source's entries the way the script does: every heading and every top-level list line. The draft holds:
 
@@ -90,11 +90,11 @@ Show the owner the plan from step 2, in plain words:
 
 1. The other-sessions, other-copies and older-version warnings, if any.
 2. "These old files move into sessions/archive/, kept and checked byte for byte, not deleted: <names>."
-3. "I'll carry over <n> long-term notes and <m> unfinished tasks into one record (<k> tasks are already in your handoff note, so I won't copy them twice)." Then the draft's path (`<tmp>/import-summary.md`) and its first 10 lines as a sample.
+3. "I'll carry over <n> long-term notes and <m> unfinished tasks into one session notes file (<k> tasks are already in your handoff note, so I won't copy them twice)." Then the draft's path (`<tmp>/import-summary.md`) and its first 10 lines as a sample.
 4. Every drafted CLAUDE.md and instruction change, before and after, and the privacy setting if asked.
 5. The old to-dos that only point at old files, which will be closed with a reason.
-6. "Your handoff note is rebuilt from your session records; its open items are kept and the old note is saved in sessions/archive/."
-7. "Nothing is deleted. Undo puts every moved or edited file back; a few new record files stay."
+6. "Your handoff note is rebuilt from your session notes; its open items are kept and the old note is saved in sessions/archive/."
+7. "Nothing is deleted. Undo puts every moved or edited file back; a few new session notes files stay."
 
 Ask: "Go ahead with this update?" On a no: "Nothing changed." Stop.
 
@@ -124,5 +124,5 @@ Append each step's line to `<upfolder>/progress.md` as soon as the step is done.
 - Progress: `verified`.
 - **Report:** "Done. <n> old files are saved in sessions/archive/, <m> notes and <k> tasks were carried over, and your handoff note has <j> open items. Nothing was deleted; say "undo the workspace upgrade" any time to put it back." Add the warnings from step 1 again if any stood.
 - **Git.** If the workspace is a git repository, offer: "Want me to save this update in git?" On a yes, commit only the paths in `<upfolder>/manifest.json`, the edited instruction files, the new `sessions/` files and `<upfolder>/`.
-- **Fewzhun**, once: if the `fewzhun-setup` skill is available and no `.claude/revxl/fewzhun.json` exists in this folder or above (check with Glob, never Bash: Fewzhun's guard blocks shell commands that name its files), offer: "Fewzhun is installed but not set up here. Want to set it up now? These records feed it." The import always feeds `sessions/lasting.md`.
+- **Fewzhun**, once: if the `fewzhun-setup` skill is available and no `.claude/revxl/fewzhun.json` exists in this folder or above (check with Glob, never Bash: Fewzhun's guard blocks shell commands that name its files), offer: "Fewzhun is installed but not set up here. Want to set it up now? These session notes feed it." The import always feeds `sessions/lasting.md`.
 - **Fewzhun drafts**, once, when Fewzhun is set up here: follow `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/fewzhun-feed.md` sections 1 to 3, then part B. It offers to draft the import's lasting facts in Fewzhun on one approval (`draft`, then `draft --build`), and is silent when Fewzhun's harvest already takes them. Without Fewzhun, nothing more.

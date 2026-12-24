@@ -21,12 +21,12 @@ Run every Fewzhun command as `node "<cli>" ...` from the workspace folder.
 ## 2a. Run the harvest (part A, feeding already on)
 
 Fewzhun has no schedule for the harvest yet (FEWZHUN-96), so closeout runs it, once, after this session's summary is closed.
-1. `node "<cli>" harvest local --json`. Read its JSON whatever the exit code.
+1. `node "<cli>" harvest local --json`, with `run_in_background: true`: the first run reads every past session once and checks lessons against each other with Claude, on the person's own plan, which can take some minutes. Go on with closeout. Read its JSON when it ends, whatever the exit code. `ok: false` is the only failure: a `reason` with `ok: true` is just news, and `unconfirmed` and `suggested` are plain counts.
 2. If it prints an approval card with an AskUserQuestion input, show the card and ask with exactly that input. Never answer it yourself.
-3. Say one plain line from its counts, e.g. "Fewzhun drafted 3 notes from your sessions; each waits for your OK." Nothing drafted: say nothing.
+3. Say one plain line from its counts, e.g. "Fewzhun drafted 3 notes from your sessions; each waits for your OK." When `left` or `over.next` is above 0, add "More come with the next closeout." Nothing drafted: say nothing.
 4. Failed: "Fewzhun's harvest didn't run: <its line in plain words>. Your closeout is still done." Not fixed in two tries: the closeout's Failure report ([failure-report.md](failure-report.md)).
 
-Add a row to the Step 9 table: `Fewzhun harvest` | drafted N, nothing new, or failed.
+Add a row to the Step 9 table: `Fewzhun harvest` | drafted N, nothing new, still reading, or failed.
 
 ## 3. Which notes group
 
@@ -35,16 +35,16 @@ Add a row to the Step 9 table: `Fewzhun harvest` | drafted N, nothing new, or fa
 ## 4. Part A, closeout: one question
 
 Ask with AskUserQuestion, one question:
-- Question: "Want Fewzhun, your notes brain, to learn from your work sessions? From today on it can draft notes from what you decided and learned. Each note waits for your OK, and older sessions stay out."
+- Question: "Want Fewzhun, your notes brain, to learn from your work sessions? It reads your past session notes once, then new ones as you finish them, and drafts notes from what you decided and learned. Nothing is kept until you approve it."
 - Options: "Yes, turn it on" (or "Yes, into <group>" per group) and "No, don't ask again".
 
 **Yes:**
-1. Read `.claude/revxl/fewzhun.json` with the Read tool. The value is its `harvest` object with every key kept (none: `{}`), plus `"spoke": "<group>"` and `"cutoff": "<date>"`. `<date>` is today in UTC (`date -u +%F`). If a summary in `sessions/` dated today has a `- Fewzhun: ... drafted` line under Tools used (part B), use tomorrow's date instead, so those notes are never drafted twice.
+1. Read `.claude/revxl/fewzhun.json` with the Read tool. The value is its `harvest` object with every key kept (none: `{}`), plus `"spoke": "<group>"`. Never add a `cutoff`: without one, Fewzhun reads the past sessions once and skips every line it already has a note for.
 2. `node "<cli>" config propose harvest '<the value as one line of JSON>'`. It opens Fewzhun's own approval card and changes nothing yet.
    - On this computer it prints the card and an AskUserQuestion input: show the card, then ask with exactly that input. Never answer it yourself and never edit Fewzhun's config: the owner's answer applies it.
    - With signed approvals it says the card went to the signer: tell the owner to approve it there.
    - Refused or failed: say "I couldn't turn on Fewzhun feeding: <its line in plain words>. Nothing changed." Not fixed in two tries: the closeout's Failure report ([failure-report.md](failure-report.md)).
-3. After the owner answers, run `check --json` again. `harvest.set_up: true`: say "Done. Fewzhun can now learn from sessions closed from today on." The card rejected: treat it as No.
+3. After the owner answers, run `check --json` again. `harvest.set_up: true`: say "Done. At the next closeout Fewzhun reads your past sessions once and shows you what it drafted." The card rejected: treat it as No.
 
 **No:** add `feed_fewzhun: false` to the `privacy:` block of `.claude/workspace.yml` with Edit (create the block if it is missing; keep its other lines). Say: "Okay, I won't ask again. If you change your mind, ask me to turn on Fewzhun feeding." That later request: remove the line, then run this file from section 2.
 
@@ -57,7 +57,7 @@ Only when section 2 found the harvest not set up and the import summary has `[la
 **Yes:**
 1. For each `[lasting]` line, Write its text (no tag, no `(from ...)` link) to `<tmp>/fewzhun/<n>.md`, then run `node "<cli>" draft --spoke <group> --type <decision for a Decisions line, lesson for a Findings line> --title "<its first 80 characters>" --source wsse:<import id>@<import file date> < "<tmp>/fewzhun/<n>.md"`. Exit 1 (a `blocked:` line) or exit 2 (refused) skips that note; count it.
 2. `node "<cli>" draft --build --spoke <group> --plan "Upgrade import: <n> long-term notes"`. It prints the card and an AskUserQuestion input: show the card, then ask with exactly that input.
-3. Add `- Fewzhun: <n> lasting facts drafted (build <build id>)` under the import summary's `## Tools used`. Part A reads it, so the harvest never drafts them again.
+3. Add `- Fewzhun: <n> lasting facts drafted (build <build id>)` under the import summary's `## Tools used`.
 4. Say: "<n> notes are drafted in Fewzhun (<k> were held back by its checks). They count once you OK them."
 
 A failure not fixed in two tries: say which notes were drafted and that the workspace update itself is fine, then follow [failure-report.md](failure-report.md) with `--skill workspace-super-setup`.

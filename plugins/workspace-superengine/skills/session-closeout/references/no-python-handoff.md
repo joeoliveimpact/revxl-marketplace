@@ -2,7 +2,7 @@
 
 Open this from Step 4 of session-closeout when `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh"` exits 127 (no working Python 3). Any other failure leaves handoff.md alone. This session's summary is already written. Never show this file to the user.
 
-1. **Marker check.** Leave handoff.md alone when it exists without `<!-- wsse:handoff:start -->`, or when its markers are damaged (a start without an end, a repeated marker, or an end before the start). Tell the user "handoff.md can't be rebuilt right now, so I left it alone. This session's record is saved." and go on to Step 5. No handoff.md at all: create one holding the two markers with step 3's content between them.
+1. **Marker check.** Leave handoff.md alone when it exists without `<!-- wsse:handoff:start -->`, or when its markers are damaged (a start without an end, a repeated marker, or an end before the start). Tell the user "handoff.md can't be rebuilt right now, so I left it alone. This session's notes are saved." and go on to Step 5. No handoff.md at all: create one holding the two markers with step 3's content between them.
 2. **Open items, by the open rule,** from every `<YYYY-MM-DD>-<id8>.md` in `sessions/` and `sessions/archive/`: every top-level `- ` line starting with an `OI-` item under `## Open items`, any checkbox, minus the ids named by a `- closes:` line under `## Open items`.
 3. **Write only between the markers**, keeping every byte outside them: the notice line, then the open items as one flat list, P0 first, then P1, then P2 and items with no priority.
 
@@ -16,4 +16,4 @@ Open this from Step 4 of session-closeout when `bash "${CLAUDE_PLUGIN_ROOT}/scri
    ```
 
    No open items: write `No open items.` under the notice line. Skip `sessions/lasting.md`.
-4. Tell the user: "I saved this session's record. This computer has no working Python, so I wrote handoff.md by hand; the next closeout with Python rebuilds it properly." Then go on to Step 5 of session-closeout.
+4. Tell the user: "I saved this session's notes. This computer has no working Python, so I wrote handoff.md by hand; the next closeout with Python rebuilds it properly." Then go on to Step 5 of session-closeout.
