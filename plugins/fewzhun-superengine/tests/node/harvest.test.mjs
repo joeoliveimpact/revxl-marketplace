@@ -545,6 +545,9 @@ test('nothing is lost quietly: a strong old lesson that did not fit is counted a
     const r = await run(w, scorerOf(() => 0.2), down());
     assert.deepEqual(r.lines, { read: 2, drafted: 1, joined: 0, held: 0, blocked: 0, left: 0, old: 1 });
     assert.deepEqual([r.left, r.over, r.scan.dropped], [0, { next: 0, old: 1 }, 1]);
+    assert.equal((await run(w, scorerOf(() => 0.2), down())).created, 0);
+    const back = await harvestLocal({ ...w.cfg(), harvest: { spoke: 'tips', cutoff: '2026-01-01' } }, { today: TODAY, env: w.env, scorer: scorerOf(() => 0.2), claude: down() });
+    assert.equal(back.created, 1, 'an earlier cutoff, set by the owner, brings it in too');
   } finally { w.done(); }
 });
 
