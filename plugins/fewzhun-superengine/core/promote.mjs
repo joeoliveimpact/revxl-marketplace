@@ -30,7 +30,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { inFolders, listNotes, normalize, parseNote, setField, writeFileAtomic } from './notes.mjs';
-import { checkNote, folderFor, refRx, typesOf } from './schema.mjs';
+import { checkNote, folderFor, keepsContacts, refRx, typesOf } from './schema.mjs';
 import { scan, secretReasons } from './scan.mjs';
 import { canonicalTags, tagsFor } from './terms.mjs';
 import { isValidId } from './ids.mjs';
@@ -147,7 +147,7 @@ function prepare(cfg, repo, notes, n, id, d, { day, terms, taken }) {
   const folder = folderFor(fm.type, cfg);
   // A type with no folder (a content spoke's distill and source): a repo draft is promoted where it is.
   if (!folder && n.staged) throw new Error(`no folder for type '${fm.type ?? ''}' (harvest.schema.folders or the default list)`);
-  const why = [...checkNote(text, id, { refs: refRx(null), status: String(on.status ?? 'active'),
+  const why = [...checkNote(text, id, { refs: refRx(null), status: String(on.status ?? 'active'), contacts: keepsContacts(sp),
     schema: { types: typesOf(cfg), applies_to: cfg.harvest?.schema?.applies_to || APPLIES_TO } }), ...lineThreats(text, cfg)];
   if (why.length) throw new Error(why.join('; '));
   let target = folder ? [posix(folder), `${id}.md`].filter(Boolean).join('/') : n.rel;

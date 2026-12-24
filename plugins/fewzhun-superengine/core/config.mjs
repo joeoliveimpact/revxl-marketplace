@@ -10,7 +10,7 @@ import net from 'node:net';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { POLICIES } from './notes.mjs';
-import { LOG_TYPES, PROFILES, folderFor, typesOf } from './schema.mjs';
+import { LOG_TYPES, PROFILES, USES, folderFor, typesOf } from './schema.mjs';
 
 export const LOCAL_REL = '.claude/revxl/fewzhun.json';
 export const SERVER_FILE = '/etc/fewzhun/brain.json';
@@ -112,6 +112,10 @@ function checkCommon(raw, c, mode, errs) {
     if (v && v.outputs !== undefined && !Array.isArray(v.outputs)) errs.push(`spoke ${s}: outputs must be a list`);
     // profile "content": notes that distill outside sources (schema.mjs); label.sections: where inline labels go.
     if (v && v.profile !== undefined && !PROFILES.includes(v.profile)) errs.push(`spoke ${s}: profile must be one of ${PROFILES.join(', ')}`);
+    // use: what the notes are for, the owner's answer when the spoke holds calls, meetings, emails or customer records
+    // (0.2.5 D8). Not on a content spoke: its notes come from published sources and keep their own rules.
+    if (v && v.use !== undefined && !USES.includes(v.use)) errs.push(`spoke ${s}: use must be "internal" or "reference" (leave it out until the owner was asked)`);
+    else if (v?.use !== undefined && v.profile === 'content') errs.push(`spoke ${s}: use does not go with profile content (a content spoke holds published sources and keeps its own rules)`);
     if (v && v.label !== undefined && !(isObj(v.label) && Object.keys(v.label).every((k) => k === 'sections') && Array.isArray(v.label.sections) && v.label.sections.every((x) => typeof x === 'string' && x.trim()))) errs.push(`spoke ${s}: label must be { "sections": ["<section heading>", ...] }`);
     const folders = Array.isArray(v?.folders) ? v.folders.filter((f) => typeof f === 'string') : [];
     c.spokes[s] = { ...v, folders, policy: v?.policy ?? defaultPolicy(folders, raw, { mode, outputs: v?.outputs }), readers: v?.readers ?? [], outputs: v?.outputs ?? [] };

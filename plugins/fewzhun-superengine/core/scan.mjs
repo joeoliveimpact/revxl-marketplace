@@ -1,6 +1,7 @@
 // scan.mjs: masking, the threat scan and the secret-path gate, ported rule for rule from the server's
 // py/notecheck.py (MASKS, BODY_RULES) and py/scan.py. Any hit blocks; nothing is redacted or forced.
 // Fails closed: a false positive costs one draft; a miss could reach an agent that reads the brain.
+// The card number rule is only here: on a server py/collect.py masks card numbers itself, before anything is drafted.
 // Known difference: Python's \w, \d and \b are Unicode-aware; these JS patterns are ASCII, as in the
 // desktop plugin. Hidden characters are flagged and removed before the patterns run, as in Python.
 
@@ -12,6 +13,12 @@ const CRED2_RX = /\b(password|passwd|passcode|token|secret|api[_ -]?key|cookie)(
 const LONG_ID_RX = /\b(?=[A-Za-z0-9_]*\d)(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{24,}\b/;
 const EMAIL_RX = /[\w.+-]+@[\w-]+\.[\w.]+/;
 const PHONE_RX = /(?<!\d)(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)/;
+// A phone number written as one run of digits: with a + and a country code, or ten US digits. The digit rule blocks it
+// like any long number, except where contacts may stay (checkNote contacts).
+export const PHONE_RUN = /(?<![\d+])(?:\+\d{8,13}|1?[2-9]\d{2}[2-9]\d{6})(?!\d)/g;
+// A card number, in groups or as one run (0.2.5 D9: "card numbers stay blocked everywhere"; the grouped form passed
+// until then). The first digit is 3 to 6, so a row of years is not one.
+const CARD_RX = /(?<!\d)[3-6]\d{3}([ -])\d{4}\1\d{4}\1\d{4}(?!\d)|(?<!\d)3[47]\d{2}[ -]\d{6}[ -]\d{5}(?!\d)|(?<!\d)[3-6]\d{12,18}(?!\d)/;
 export const STREET = /\b\d+\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Ln|Lane|Pl|Place|Ct|Court|Blvd|Way|Ter|Terrace|Pkwy)\b/;
 
 const g = (rx) => new RegExp(rx.source, `${rx.flags}g`);
@@ -20,6 +27,7 @@ export const MASKS = [
   [CRED1_RX, '$1 [MASKED]'],
   [CRED2_RX, '$1: [MASKED]'],
   [LONG_ID_RX, '[LONG-ID]'],
+  [CARD_RX, '[CARD]'],
   [EMAIL_RX, '[EMAIL]'],
   [PHONE_RX, '[PHONE]'],
 ];
@@ -32,16 +40,20 @@ export const BODY_RULES = [
   ['credential phrase', CRED1_RX],
   ['credential phrase', CRED2_RX],
   ['opaque token', LONG_ID_RX],
+  ['card number', CARD_RX],
   ['email', EMAIL_RX],
   ['phone', PHONE_RX],
   [DIGITS_RULE, /(?<!\d)\d{6,}(?!\d)/],
   ['street address', STREET],
 ];
+// The two rules an internal-use spoke lifts (its `use` setting, D9): people's emails and phone numbers. Never the others.
+export const CONTACT_RULES = ['email', 'phone'];
 
-// Secrets, keys, long opaque ids, emails, phone numbers -> [KEY] [MASKED] [LONG-ID] [EMAIL] [PHONE].
-export function mask(text) {
+// Secrets, keys, long opaque ids, card numbers, emails, phone numbers -> [KEY] [MASKED] [LONG-ID] [CARD] [EMAIL] [PHONE].
+// contacts: true leaves emails and phone numbers as they are (the source of an internal-use spoke's notes).
+export function mask(text, { contacts = false } = {}) {
   let t = String(text);
-  for (const [rx, rep] of MASKS) t = t.replace(g(rx), rep);
+  for (const [rx, rep] of MASKS) if (!(contacts && (rx === EMAIL_RX || rx === PHONE_RX))) t = t.replace(g(rx), rep);
   return t;
 }
 

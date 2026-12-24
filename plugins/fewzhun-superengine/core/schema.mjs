@@ -1,6 +1,6 @@
 // schema.mjs: note types (a per-install list), the default folder per type, and the note check
 // ported from the server's py/notecheck.py `check`. Node 20+, standard library only.
-import { BODY_RULES, DIGITS_RULE, mask } from './scan.mjs';
+import { BODY_RULES, CONTACT_RULES, DIGITS_RULE, PHONE_RUN, mask } from './scan.mjs';
 import { STATUSES } from './notes.mjs';
 
 // The union of the server's and the desktop plugin's lists. An install overrides it with config `types`.
@@ -19,6 +19,10 @@ export const LOG_TYPES = ['daily', 'summary'];
 // capture). Both are curated types, never summary; an install with a content spoke has them too.
 export const PROFILES = ['content'];
 export const CONTENT_TYPES = ['distill', 'source'];
+// What an ordinary spoke's notes are for (spoke setting `use`, the owner's answer; 0.2.5 D8): internal keeps people's
+// names, phone numbers and emails; reference holds no personal information. Absent: never asked, customers' names stay out.
+export const USES = ['internal', 'reference'];
+export const keepsContacts = (sp) => sp?.use === 'internal';
 export const CONTENT_SECTIONS = ['Hook', 'Subject', 'Claims', 'Tactics', 'Steps', 'Numbers & benchmarks', 'Examples', 'Relations'];
 // Inline [term-id] labels go only on lines under these sections in a content spoke (spoke setting
 // label.sections changes the list for any spoke). Headings and these blocks are never labelled.
@@ -72,8 +76,9 @@ export function listItems(v) {
 const pyRepr = (v) => (v === undefined ? 'None' : `'${v}'`);
 
 // Every reason the note fails; [] = OK. name = the id the file is saved under. refs = refRx(...).
-// schema = { types, applies_to } (the server's harvest.schema).
-export function checkNote(note, name, { refs = refRx(), status = 'draft', schema = null } = {}) {
+// schema = { types, applies_to } (the server's harvest.schema). contacts: true lets emails and phone numbers through,
+// and nothing else (a note of an internal-use spoke: keepsContacts).
+export function checkNote(note, name, { refs = refRx(), status = 'draft', schema = null, contacts = false } = {}) {
   const [fm, body] = splitNote(note);
   if (fm === null) return ['frontmatter: missing or malformed'];
   const fails = REQUIRED.filter((k) => !(k in fm)).map((k) => `missing field: ${k}`);
@@ -108,8 +113,8 @@ export function checkNote(note, name, { refs = refRx(), status = 'draft', schema
   for (const [where, text0, numbers] of scan) {
     const text = text0.replace(new RegExp(refs.source, 'g'), ''); // exact source refs are allowed anywhere
     for (const [rname, rx] of BODY_RULES) {
-      if (numbers && rname === DIGITS_RULE) continue;
-      const mm = rx.exec(text);
+      if ((numbers && rname === DIGITS_RULE) || (contacts && CONTACT_RULES.includes(rname))) continue;
+      const mm = rx.exec(contacts && rname === DIGITS_RULE ? text.replace(PHONE_RUN, '') : text);
       if (mm) fails.push(`${where}: ${rname}: ...${mask(mm[0]).slice(0, 30)}...`);
     }
   }
