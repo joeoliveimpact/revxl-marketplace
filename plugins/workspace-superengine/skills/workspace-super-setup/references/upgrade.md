@@ -81,7 +81,7 @@ Draft each change as a before and after line; write nothing yet.
   - Otherwise, from `GOALS.md`: the purpose and success criteria in the owner's words, 3 to 6 lines; plan `goals: {status: set, deferred_on: ""}`. More than 6: ask which to keep; the rest go to the import (step 2).
   - A `GOALS DEFERRED` banner, no `GOALS.md`, or no real goal in it: the line `- _Goals parked at the upgrade on YYYY-MM-DD; the next closeout proposes them from real work._` and `goals: {status: deferred, deferred_on: "<today>"}`.
 - **`## Workspace`, always:** CLAUDE.md leaves the upgrade with this heading. From `ARCHITECTURE.md` take only what Claude can't work out by reading the folder: outside systems, where things run, health checks, and exact check commands under `### Verify before building`. Folder maps and file tables stay out. If nothing qualifies, the heading gets one line: `- The old workspace map is archived at sessions/archive/ARCHITECTURE.md.` An existing `## Workspace` heading (exactly that, nothing after it) is kept.
-- **`## Records check`, always:** add the template's section if CLAUDE.md lacks it. If the section is there without it, add the template's line: "Before saying what happened in an earlier session, start the records-check agent (Haiku), tell the person you're checking the records, and answer when it reports."
+- **`.claude/rules/workspace-superengine.md`** is the plugin's own file. The start hook writes it and keeps it current, so it is no part of the plan. Missing: copy `templates/rules/workspace-superengine.md` word for word.
 - **Repoint** every old file name in the instruction files, using the table above. Change the name and only the words that stop being true. Delete any line that is only `@<old file>`, and add no replacement import. A hook in `.claude/settings*.json` that names an old file is shown as its own plan line; edit it only on that yes.
 
 ## 4. The plan and the one yes
@@ -120,7 +120,7 @@ Append each step's line to `<upfolder>/progress.md` as soon as the step is done.
 
 - **Old names.** Grep the instruction files, case-insensitively, for the bare old file names (table above), ignoring any match inside a `sessions/archive/` path. Expect 0. A hit: return to step 3 for that line (it is inside the yes). The same hit twice: show it and let the owner keep it.
 - **Records.** Grep the generated part of `handoff.md` and `sessions/lasting.md` the same way. Report the hits; don't loop on them.
-- **Checks.** SKILL.md Step 12 checks a (CLAUDE.md and overrides.md exist), c and d, and CLAUDE.md has `## Goals`, `## Workspace` and `## Records check`. A failure: name it in plain words and return to step 3 for it.
+- **Checks.** SKILL.md Step 12 checks a (CLAUDE.md and overrides.md exist), c and d, and CLAUDE.md has `## Goals` and `## Workspace`. A failure: name it in plain words and return to step 3 for it.
 - Progress: `verified`.
 - **Report:** "Done. <n> old files are saved in sessions/archive/, <m> notes and <k> tasks were carried over, and your handoff note has <j> open items. Nothing was deleted; say "undo the workspace upgrade" any time to put it back." Add the warnings from step 1 again if any stood.
 - **Git.** If the workspace is a git repository, offer: "Want me to save this update in git?" On a yes, commit only the paths in `<upfolder>/manifest.json`, the edited instruction files, the new `sessions/` files and `<upfolder>/`.

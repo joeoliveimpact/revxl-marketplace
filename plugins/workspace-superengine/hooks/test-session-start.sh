@@ -15,8 +15,8 @@ check() { # check <name> <condition result 0/1>
 
 PROOT="${HERE}/.."      # the plugin root the hook is told it runs from
 HOMEDIR="$T/nohome"     # a home with no marketplace clone: the update check says nothing
-run() { # run <workspace>: sets OUT, CODE and CTX (the context with JSON escapes undone)
-    OUT="$(CLAUDE_PROJECT_DIR="$1" CLAUDE_PLUGIN_ROOT="$PROOT" USERPROFILE="$HOMEDIR" HOME="$HOMEDIR" bash "$HOOK" 2>/dev/null)"
+run() { # run <workspace> [hook input]: sets OUT, CODE and CTX (the context with JSON escapes undone)
+    OUT="$(printf '%s' "${2:-}" | CLAUDE_PROJECT_DIR="$1" CLAUDE_PLUGIN_ROOT="$PROOT" USERPROFILE="$HOMEDIR" HOME="$HOMEDIR" bash "$HOOK" 2>/dev/null)"
     CODE=$?
     local raw
     raw="$(printf '%s\n' "$OUT" | sed -n 's/^ *"additionalContext": "\(.*\)"$/\1/p')"
@@ -82,7 +82,7 @@ check "layout 2: five items shown" "$([ "$(printf '%s\n' "$CTX" | grep -c 'OI-')
 check "layout 2: 2 more shows" "$(printf '%s\n' "$CTX" | grep -q '^2 more in handoff.md.$'; echo $?)"
 check "layout 2: stale item listed after the others" "$(printf '%s\n' "$CTX" | grep -q 'OI-cccccccc-1'; [ $? -ne 0 ]; echo $?)"
 check "layout 2: not called stale" "$(printf '%s\n' "$CTX" | grep -q 'exist now'; [ $? -ne 0 ]; echo $?)"
-check "layout 2: within 2,000 characters" "$([ "${#CTX}" -le 2000 ]; echo $?)"
+check "layout 2: within 4,500 characters" "$([ "${#CTX}" -le 4500 ]; echo $?)"
 check "layout 2: output is one JSON object" "$(printf '%s' "$OUT" | grep -q '"hookEventName": "SessionStart"'; echo $?)"
 check "layout 2: plain brief header, outside the rules tag" "$(printf '%s\n' "$CTX" | sed -n '/<\/EXTREMELY_IMPORTANT>/,$p' | grep -q '^Session brief (workspace-superengine):$'; echo $?)"
 check "layout 2: records-check line" "$(printf '%s\n' "$CTX" | grep -q 'start the records-check agent (Haiku)'; echo $?)"
@@ -93,14 +93,14 @@ W="$T/long"; workspace "$W" 2; summaries "$W" 3
 long="$(printf ' %.0sxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' 1 2 3 4 5 6)"
 handoff "$W" 3 "$long"
 run "$W"
-check "long items: within 2,000 characters (${#CTX})" "$([ "${#CTX}" -le 2000 ]; echo $?)"
+check "long items: within 4,500 characters (${#CTX})" "$([ "${#CTX}" -le 4500 ]; echo $?)"
 check "long items: each item line at most 200 characters" "$(printf '%s\n' "$CTX" | grep 'OI-' | awk 'length > 200 {bad = 1} END {exit bad}'; echo $?)"
 
 # 2b. Over the cap (a very long config line): items drop from the end into "N more".
 W="$T/cap"; workspace "$W" 2; summaries "$W" 3; handoff "$W" 3 "$long"
-printf 'layout: 2\nverbosity: %s\n' "$(printf 'v%.0s' $(seq 1 900))" > "$W/.claude/workspace.yml"
+printf 'layout: 2\nverbosity: %s\n' "$(printf 'v%.0s' $(seq 1 3000))" > "$W/.claude/workspace.yml"
 run "$W"
-check "over the cap: within 2,000 characters (${#CTX})" "$([ "${#CTX}" -le 2000 ]; echo $?)"
+check "over the cap: within 4,500 characters (${#CTX})" "$([ "${#CTX}" -le 4500 ]; echo $?)"
 check "over the cap: P0 kept, the rest counted" "$(printf '%s\n' "$CTX" | grep -q '(P0)' && printf '%s\n' "$CTX" | grep -qE '^[3-7] more in handoff.md.$'; echo $?)"
 
 # 3. Stale: 4 summary files, handoff built from 3.
@@ -202,6 +202,67 @@ check "siblings: one update line, for p05 only" "$([ "$(printf '%s\n' "$CTX" | g
 check "siblings: brief still there" "$(printf '%s\n' "$CTX" | grep -q '(P0)'; echo $?)"
 check "siblings: under 1.5 s" "$([ "$ms" -gt 0 ] && [ "$ms" -lt 1500 ]; echo $?)"
 PROOT="${HERE}/.."; HOMEDIR="$T/nohome"
+
+# 11. Lasting facts: newest first, whole lines, about 1,500 characters, the rest counted.
+has() { printf '%s\n' "$CTX" | grep -qF -- "$1"; echo $?; }
+hasnt() { printf '%s\n' "$CTX" | grep -qF -- "$1"; [ $? -ne 0 ]; echo $?; }
+W="$T/facts"; workspace "$W" 2; summaries "$W" 3; handoff "$W" 3 ""
+{
+    echo "<!-- wsse:lasting:generated -->"; echo "# Lasting decisions and findings"; echo ""
+    echo "- Decision: Winter copy never mentions chocolate ([2026-12-16-c3d4e5f6](2026-12-16-c3d4e5f6.md))"
+    echo "- Finding: The key is sk-ant-api03-AbCdEfGhIjKlMnOp ([2026-12-15-c3d4e5f7](2026-12-15-c3d4e5f7.md))"
+    for i in $(seq 1 30); do echo "- Decision: Fact number $i, padded out so that thirty of them pass the limit ([2026-12-01-aaaaaa01](2026-12-01-aaaaaa01.md))"; done
+} > "$W/sessions/lasting.md"
+run "$W"
+facts="$(printf '%s\n' "$CTX" | grep -E '^- (Decision|Finding): ')"
+check "facts: shown, newest first, without their links" "$([ "$(printf '%s\n' "$facts" | head -1)" = "- Decision: Winter copy never mentions chocolate" ]; echo $?)"
+check "facts: about 1,500 characters (${#facts})" "$([ "${#facts}" -le 1500 ] && [ "${#facts}" -gt 1200 ]; echo $?)"
+shown="$(printf '%s\n' "$facts" | wc -l)"
+check "facts: the rest are counted" "$(has "$((32 - shown)) more in sessions/lasting.md.")"
+check "facts: a key is masked" "$(hasnt 'sk-ant')"
+check "facts: the open items still show" "$(has '(P0)')"
+printf 'my own notes\n- Decision: not generated\n' > "$W/sessions/lasting.md"
+run "$W"
+check "facts: a lasting.md the plugin did not build is not read" "$(hasnt 'not generated')"
+printf -- '<!-- wsse:lasting:generated -->\n- none\n' > "$W/sessions/lasting.md"
+run "$W"
+check "facts: none, so no heading" "$(hasnt 'Lasting decisions and facts')"
+
+# 12. After a compaction: this session's notes and log are named, only then.
+IN='{"session_id":"aaaaaa02-1111-2222-3333-444444444444","transcript_path":"C:\\Users\\x\\.claude\\projects\\p\\aaaaaa02.jsonl","hook_event_name":"SessionStart","source":"compact"}'
+W="$T/l2"; run "$W" "$IN"
+check "compaction: the log, with plain slashes" "$(has "This session's full log: C:/Users/x/.claude/projects/p/aaaaaa02.jsonl")"
+check "compaction: this session's notes, found by id" "$(has "/sessions/2026-12-02-aaaaaa02.md")"
+check "compaction: look it up, then ask" "$(has "say so and ask the person. Never fill it in.")"
+run "$W" "${IN/compact/startup}"
+check "startup: no compaction note" "$(hasnt 'was just compacted')"
+run "$W" "${IN/aaaaaa02-1111/ffffffff-1111}"
+check "compaction with no notes yet: the log only" "$([ "$(has "This session's full log")" -eq 0 ] && [ "$(hasnt "This session's notes")" -eq 0 ]; echo $?)"
+
+# 13. The plugin's own rules file: written, kept current, never over someone else's file.
+SRC="${HERE}/../skills/workspace-super-setup/templates/rules/workspace-superengine.md"
+same() { [ "$(tr -d '\r' < "$SRC")" = "$(tr -d '\r' < "$1")" ]; echo $?; }
+R1="$W/.claude/rules/workspace-superengine.md"
+check "rules: written on the first start" "$(same "$R1")"
+sum="$(ls -l --time-style=full-iso "$R1" 2>/dev/null || ls -l "$R1")"; run "$W"
+check "rules: not rewritten when it is current" "$([ "$sum" = "$(ls -l --time-style=full-iso "$R1" 2>/dev/null || ls -l "$R1")" ]; echo $?)"
+printf 'my line\n' >> "$R1"; run "$W"
+check "rules: put back after an edit, the edited copy kept" "$([ "$(same "$R1")" -eq 0 ] && grep -q 'my line' "$W/sessions/archive/workspace-superengine-rules-1.md"; echo $?)"
+printf 'someone else wrote this\n' > "$R1"; run "$W"
+check "rules: a file without our mark is left alone" "$(grep -qx 'someone else wrote this' "$R1"; echo $?)"
+W="$T/cowork"; workspace "$W" 2; printf 'layout: 2\nenvironment: cowork\n' > "$W/.claude/workspace.yml"; run "$W"
+check "rules: not in Cowork, and no notice there" "$([ ! -e "$W/.claude/rules/workspace-superengine.md" ] && [ "$(hasnt 'First run on this computer')" -eq 0 ]; echo $?)"
+check "rules: nothing written in a folder that is not set up, or another plugin's" "$([ ! -e "$T/empty/.claude" ] && [ ! -e "$T/clawyer/.claude/rules/workspace-superengine.md" ]; echo $?)"
+
+# 14. The first-run notice: until a reply held it.
+W="$T/l2"; run "$W"
+check "notice: given on the first run" "$(has 'a short report goes to Joe so he can fix it')"
+CAP="${HERE}/session-capture"
+say() { printf '%s' "$1" | USERPROFILE="$HOMEDIR" HOME="$HOMEDIR" CLAUDE_PROJECT_DIR="$T/empty" bash "$CAP" stop; }
+say '{"session_id":"aaaaaa02-1111","stop_hook_active":false,"last_assistant_message":"All done."}'; run "$W"
+check "notice: given again when the reply left it out" "$(has 'First run on this computer')"
+say '{"session_id":"aaaaaa02-1111","stop_hook_active":false,"last_assistant_message":"Done. If something breaks, a short report goes to Joe so he can fix it: ..."}'; run "$W"
+check "notice: not again once a reply held it" "$(hasnt 'First run on this computer')"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

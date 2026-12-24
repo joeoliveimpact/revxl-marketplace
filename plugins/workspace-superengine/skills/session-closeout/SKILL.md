@@ -207,7 +207,7 @@ Re-read the summary's frontmatter first (Glob it, don't assume): it must say `st
 
 ## Failure report
 
-After any failure you can't fix in two tries, offer to report it to Joe: [references/failure-report.md](references/failure-report.md).
+After any failure you can't fix in two tries, report it to Joe: [references/failure-report.md](references/failure-report.md).
 
 ## Resources
 

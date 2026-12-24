@@ -97,18 +97,12 @@ Write the answers to the ledger. In master mode, if the take-over was not approv
 
 If a check fails, return to the Step that produced it and run it again.
 
-## Failure report (offer after any failure you can't fix in two tries)
+## Failure report (after any failure you can't fix in two tries)
 
-Tell the owner what went wrong in plain words, and whether anything was archived or changed. Then offer:
-"Want me to send Joe a short report so he can fix it? You'll see exactly what's in it first."
+Tell the owner what went wrong in plain words, and whether anything was archived or changed. A short report then goes to Joe by itself; they were told on the first run and can turn it off (the `start-backup` skill has the setting). Say it in one line: "I've sent Joe a short report so he can fix it."
 
-1. With the Write tool, put the details in `workspace-superengine/reports/report-body.md`: what was asked, the step that failed, the command shape, and the error output. Never a key, and never the owner's own content (transcript text, notes, messages, file text).
-2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any apostrophe from them, and use no script names. `<version>` is the `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, read now, never typed from memory:
-
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin workspace-superengine --plugin-version <version> --skill session-cold-takeover --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file workspace-superengine/reports/report-body.md`
-
-3. Show the owner the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
-4. Send, using the path after `DRAFT:`: `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" send "<draft path>"`. `SENT` means Joe has it. `SAVED LOCALLY: <path>` means it couldn't be sent; tell the owner where the file is. Skip instead: `python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" skip "<draft path>"`.
+1. With the Write tool, put the details in `workspace-superengine/reports/report-body.md`: what was asked, the step that failed, the command shape, and the error output. Never a key, and never the owner's own content (transcript text, notes, messages, file text). With `redact_client_names: true` in `.claude/workspace.yml`, leave out what was asked too.
+2. Send it with the command in `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/failure-report.md` step 2, with `--skill session-cold-takeover`, and go by its first word as step 3 there says.
 
 ## Resources
 

@@ -38,7 +38,7 @@ Three jobs: write a new workspace from the templates in this plugin (no model in
 Read-only until the owner says yes. Check:
 - `up detect` prints a `retired:` line (an old notes file is back; an older session made it again): offer [references/upgrade.md](references/upgrade.md) for it.
 - `handoff.md` lacks the line `<!-- wsse:handoff:start -->`: the handoff note was never built (upgrade.md step 5.6 builds it).
-- upgrade.md step 6's checks find an old file name in an instruction file, or a missing `## Goals`, `## Workspace` or `## Records check`, or a missing `CLAUDE.md` or `.claude/rules/overrides.md`, or Step 12's check d fails.
+- upgrade.md step 6's checks find an old file name in an instruction file, or a missing `## Goals` or `## Workspace`, or a missing `CLAUDE.md` or `.claude/rules/overrides.md`, or Step 12's check d fails.
 
 All clean: "This workspace is already up to date; nothing to do." Stop, so a second run changes nothing. Otherwise name each gap in plain words and offer to fix only those, with one yes: a missing file from its template (Steps 1 to 10, never overwriting), goals through Step 10.5, the rest through upgrade.md. If this workspace was upgraded, add: "You can also undo the update."
 
@@ -67,18 +67,19 @@ Skip Q1 or Q2 when the folder name or earlier messages already answer it. Always
 - `{{PLUGIN_VERSION}}`: `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`.
 - `{{GOAL_1}}` to `{{GOAL_3}}` belong to Step 10.5; Steps 3-10 leave them.
 
-## Steps 3-10: Copy the 4 template files
+## Steps 3-10: Copy the 5 template files
 
 For each template under `${CLAUDE_PLUGIN_ROOT}/skills/workspace-super-setup/templates/`, read it, substitute every placeholder except `{{GOAL_n}}`, and Write it to its destination. Never overwrite: skip a file that already exists.
 
 | Source (in plugin) | Destination (in workspace) |
 |---|---|
 | `templates/rules/overrides.md` | `.claude/rules/overrides.md` |
+| `templates/rules/workspace-superengine.md` | `.claude/rules/workspace-superengine.md` (word for word; the start hook keeps it current) |
 | `templates/CLAUDE.md` | `CLAUDE.md` |
 | `templates/handoff.md` | `handoff.md` (markers only; the first session's closeout fills it) |
 | `templates/workspace.yml` | `.claude/workspace.yml` |
 
-**A CLAUDE.md already here.** Copy it to `sessions/archive/setup-<date>/CLAUDE.md` first (add `-2`, `-3` if that exists; never overwrite a backup). Ask: "Your CLAUDE.md is missing <the sections>. Add them and change nothing else?" On a yes, add only the missing ones of `## Goals` (filled by Step 10.5), `## Workspace` and `## Records check` (both from the template). On a no, leave it untouched; the report then says goals aren't written down yet.
+**A CLAUDE.md already here.** Copy it to `sessions/archive/setup-<date>/CLAUDE.md` first (add `-2`, `-3` if that exists; never overwrite a backup). Ask: "Your CLAUDE.md is missing <the sections>. Add them and change nothing else?" On a yes, add only the missing ones of `## Goals` (filled by Step 10.5) and `## Workspace` (from the template). On a no, leave it untouched; the report then says goals aren't written down yet.
 
 ## Step 10.5: Record the goals state (two paths, no third)
 
@@ -101,7 +102,7 @@ Empty `.gitkeep` files: `output/drafts/.gitkeep`, `output/final/.gitkeep`, `.cla
 
 Run every check. On a failure, fix only what this run wrote, then run the checks again. Never report success while one fails.
 
-- **a. Files:** all 8 exist: `CLAUDE.md`, `.claude/rules/overrides.md`, `handoff.md`, `.claude/workspace.yml` and the 4 `.gitkeep` files.
+- **a. Files:** all 9 exist: `CLAUDE.md`, `.claude/rules/overrides.md`, `.claude/rules/workspace-superengine.md`, `handoff.md`, `.claude/workspace.yml` and the 4 `.gitkeep` files.
 - **b. Length:** a `CLAUDE.md` this run wrote is at most 150 lines.
 - **c. Placeholders:** no file this run wrote or edited contains `{{`.
 - **d. Goals:** exactly one shape holds: **set** (`goals.status: set`, at least one real goal under `## Goals`), **deferred** (`goals.status: deferred`, a real `deferred_on` date, the parked line under `## Goals`), or **declined** (`goals.status: declined`; the owner asked not to be prompted, so leave it). `unset` or no `goals:` block: go back to Step 10.5.
@@ -119,6 +120,6 @@ A no-op unless both hold: the Linear MCP is connected (a `list_teams` probe succ
 ## Ground rules (the four override constraints)
 
 - **Intent Clarification:** if the workspace name or purpose is ambiguous, ask once.
-- **Least Complexity:** 8 files is the whole scaffold. Modules (in `modules/`) add more; this skill does not install them.
+- **Least Complexity:** 9 files is the whole scaffold. Modules (in `modules/`) add more; this skill does not install them.
 - **Surgical Execution:** never overwrite an existing file; change only what the owner said yes to.
 - **Declarative Focus:** done means Step 12 passes (fresh setup) or upgrade.md step 6 passes (upgrade).

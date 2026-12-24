@@ -7,9 +7,13 @@
 #      system reminder.
 #   3. Session brief: up to 5 open items from handoff.md's generated block,
 #      "N more", a line when handoff.md is missing or out of date, the
-#      records-check line, or one old-layout line. The whole context is capped
-#      at 2,000 characters. Bash, grep and awk only; any error leaves the brief
-#      out and the hook still exits 0.
+#      records-check line, or one old-layout line. It also shows the lasting
+#      facts from sessions/lasting.md (newest first, about 1,500 characters) and,
+#      after a compaction, names this session's own record and log. The whole
+#      context is capped at 4,500 characters. Bash, grep and awk only; any error
+#      leaves the brief out and the hook still exits 0.
+#   Between 1 and 2: keep .claude/rules/workspace-superengine.md, the plugin's own
+#      lines, the same as the copy shipped in this plugin (sync_rules).
 #   4. Update notice (optional, skipped after about 2 s): name any installed
 #      plugin the marketplace clone on this machine has moved past. It reads that clone
 #      (~/.claude/plugins/marketplaces/revxl-marketplace), so a machine without
@@ -33,6 +37,17 @@ trap 'exit 0' ERR
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PLUGIN_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+
+# The hook's input, for the start's source, the session id and its log. A hand run
+# (the start-backup skill) gives no input: never wait for one.
+INPUT=""
+if [ ! -t 0 ]; then IFS= read -r -d '' -t 3 INPUT || true; fi
+json_value() { # json_value <key>: sets VALUE to a plain string field of INPUT, or to nothing
+    local re="\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\""
+    VALUE=""
+    if [[ $INPUT =~ $re ]]; then VALUE="${BASH_REMATCH[1]}"; fi
+    return 0
+}
 
 # Workspace root: Claude Code sets CLAUDE_PROJECT_DIR; fall back to $PWD.
 WORKSPACE_ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
@@ -92,12 +107,109 @@ if [ -f "$workspace_yml" ]; then
     workspace_config="Workspace verbosity: ${verbosity}. Environment: ${environment}. Plugin skills should adapt accordingly."
 fi
 
+# --- The plugin's own rules file ---
+# Claude Code loads .claude/rules/ by itself, so these lines hold even when this hook
+# fails. The plugin owns the file: a copy that differs from the shipped one is replaced,
+# after the old one is kept in sessions/archive/. A file without our mark is never touched.
+# Not in Cowork, where the lines about helpers and hooks do not hold.
+sync_rules() {
+    local src dst mark want have keep n
+    src="${PLUGIN_ROOT}/skills/workspace-super-setup/templates/rules/workspace-superengine.md"
+    dst="${WORKSPACE_ROOT}/.claude/rules/workspace-superengine.md"
+    mark='<!-- wsse:rules:generated -->'
+    [ -f "$workspace_yml" ] && [ "$environment" != "cowork" ] || return 0
+    [ -f "$src" ] || return 0
+    if [ -e "$dst" ]; then
+        [ -f "$dst" ] && [ ! -L "$dst" ] || return 0
+        # Builtins only: on Windows each extra process costs about 0.1 s.
+        IFS= read -r -d '' want < "$src"
+        IFS= read -r -d '' have < "$dst"
+        [ "${want//$'\r'/}" = "${have//$'\r'/}" ] && return 0
+        case "$have" in *"$mark"*) ;; *) return 0 ;; esac
+        keep="${WORKSPACE_ROOT}/sessions/archive"
+        mkdir -p "$keep" || return 0
+        n=1
+        while [ -e "${keep}/workspace-superengine-rules-${n}.md" ]; do n=$((n + 1)); done
+        cp "$dst" "${keep}/workspace-superengine-rules-${n}.md" || return 0
+    fi
+    mkdir -p "${dst%/*}" || return 0
+    tr -d '\r' < "$src" > "${dst}.tmp$$" && mv -f "${dst}.tmp$$" "$dst"
+    [ ! -e "${dst}.tmp$$" ] || rm -f "${dst}.tmp$$"
+    return 0
+}
+environment="${environment:-code}"
+sync_rules 2>/dev/null || true
+
+# --- First run: problem reports go to Joe by themselves; the person is told once ---
+# Given until hooks/session-capture sees it in a reply. The text is auto_report.py's NOTICE.
+report_notice=""
+home_dir="${USERPROFILE:-${HOME:-}}"
+home_dir="${home_dir//\\//}"
+if [ -f "$workspace_yml" ] && [ "$environment" != "cowork" ] && [ -n "$home_dir" ] &&
+    [ ! -e "${home_dir}/.claude/workspace-superengine/report-notice-shown" ]; then
+    report_notice="First run on this computer: end your first reply to the person with this, word for word, as its own paragraph (a helper or an automated run leaves it out): \"If something in Workspace Super Engine breaks, a short report goes to Joe so he can fix it: what failed, the error, and sometimes what you had asked for. Never your passwords or keys, and never what's in your files. Want it off? Just say so.\" If they say to turn it off, use the plugin's start-backup skill."
+fi
+
+# --- After a compaction: where this session's own details are ---
+# The summary drops details. Tested 12.23.26: with these lines and the records-check
+# agent searching the log, 5 of 5 dropped details were found; a CLAUDE.md line alone, 2 of 6.
+compact_note=""
+json_value source
+if [ "$VALUE" = "compact" ] && [ -f "$workspace_yml" ]; then
+    json_value transcript_path
+    log="${VALUE//\\\\//}"
+    json_value session_id
+    sid8="${VALUE:0:8}"
+    record=""
+    if [[ "$sid8" =~ ^[A-Za-z0-9]{8}$ ]]; then
+        for f in "${WORKSPACE_ROOT}"/sessions/*-"${sid8}".md "${WORKSPACE_ROOT}"/sessions/archive/*-"${sid8}".md; do
+            if [ -f "$f" ]; then record="${f//\\//}"; break; fi
+        done
+    fi
+    if [ -n "$log" ]; then
+        compact_note="This session was just compacted, so the summary above may lack or blur details from before it."
+        if [ -n "$record" ]; then compact_note="${compact_note}"$'\n'"This session's notes: ${record}"; fi
+        compact_note="${compact_note}"$'\n'"This session's full log: ${log}"$'\n'"Before you state or use a detail from before the compaction (a number, date, name, quote, decision or reason) that you can't see word for word in this conversation, start the records-check agent with the question, the workspace path and the paths above, and answer from what it reports. If it isn't there, say so and ask the person. Never fill it in."
+    fi
+fi
+
 # --- Job 3: session brief (runs before the optional parts) ---
-# Prints tagged lines (STATE|, ITEM|, MORE|) for the composer below. Item order:
+# Prints tagged lines (STATE|, ITEM|, MORE|, FACT|, FACTS|) for the composer below. Item order:
 # the "Do first" group, then the block's own order (the newest top session comes
 # next), the Stale group last; each id once. Item text has token-like strings
 # masked and control characters removed. Runs in a subshell with the strict flags
 # off: any failure prints nothing, so the brief is simply left out.
+AWK_MASK='
+        # Token-like runs become [REDACTED]: known key prefixes (12+ chars), and any
+        # run of 33+ letters, digits, +, / or = that holds both a letter and a digit.
+        function mask(t,    out, s) {
+            out = ""
+            while (match(t, /(sk-|gh[pousr]_|github_pat_|xox[abprs]-)[A-Za-z0-9_-]+|[A-Za-z0-9+\/=]+/)) {
+                s = substr(t, RSTART, RLENGTH)
+                if ((RLENGTH >= 12 && s ~ /^(sk-|gh[pousr]_|github_pat_|xox[abprs]-)/) ||
+                    (RLENGTH > 32 && s ~ /[0-9]/ && s ~ /[A-Za-z]/)) s = "[REDACTED]"
+                out = out substr(t, 1, RSTART - 1) s
+                t = substr(t, RSTART + RLENGTH)
+            }
+            return out t
+        }
+'
+# The lasting facts, newest first: whole lines, up to about 1,500 characters, without the
+# link at the end of each (the file has it). A line over 400 characters is shortened.
+lasting_facts() {
+    local f="${ws}/sessions/lasting.md"
+    [ -f "$f" ] && [ -r "$f" ] || return 0
+    awk "$AWK_MASK"'
+        { sub(/\r$/, ""); gsub(/[\001-\010\013\014\016-\037\177]/, "") }
+        NR == 1 && index($0, "<!-- wsse:lasting:generated -->") == 0 { exit }
+        /^- / && !/^- none[ \t]*$/ {
+            t = $0; sub(/ \(\[[^]]*\]\([^)]*\)\)$/, "", t); t = mask(t)
+            if (length(t) > 400) t = substr(t, 1, 397) "..."
+            if (full || used + length(t) + 1 > 1500) { full = 1; left++; next }
+            used += length(t) + 1; print "FACT|" t
+        }
+        END { if (left) print "FACTS|" left }' "$f"
+}
 session_brief() (
     set +e
     set +u
@@ -110,6 +222,7 @@ session_brief() (
         return 0
     fi
     echo "L2|"
+    lasting_facts
     h="${ws}/handoff.md"
     if [ ! -e "$h" ]; then
         echo "STATE|handoff.md is missing; the next closeout builds it."
@@ -125,20 +238,7 @@ session_brief() (
     for f in "${ws}"/sessions/*.md "${ws}"/sessions/archive/*.md; do
         [[ "${f##*/}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-[A-Za-z0-9]{8}\.md$ ]] && have=$((have + 1))
     done
-    awk -v have="$have" -v S='<!-- wsse:handoff:start -->' -v E='<!-- wsse:handoff:end -->' '
-        # Token-like runs become [REDACTED]: known key prefixes (12+ chars), and any
-        # run of 33+ letters, digits, +, / or = that holds both a letter and a digit.
-        function mask(t,    out, s) {
-            out = ""
-            while (match(t, /(sk-|gh[pousr]_|github_pat_|xox[abprs]-)[A-Za-z0-9_-]+|[A-Za-z0-9+\/=]+/)) {
-                s = substr(t, RSTART, RLENGTH)
-                if ((RLENGTH >= 12 && s ~ /^(sk-|gh[pousr]_|github_pat_|xox[abprs]-)/) ||
-                    (RLENGTH > 32 && s ~ /[0-9]/ && s ~ /[A-Za-z]/)) s = "[REDACTED]"
-                out = out substr(t, 1, RSTART - 1) s
-                t = substr(t, RSTART + RLENGTH)
-            }
-            return out t
-        }
+    awk -v have="$have" -v S='<!-- wsse:handoff:start -->' -v E='<!-- wsse:handoff:end -->' "$AWK_MASK"'
         { sub(/\r$/, ""); gsub(/[\001-\010\013\014\016-\037\177]/, ""); line[NR] = $0 }
         index($0, S) { ns++; sl = NR }
         index($0, E) { ne++; el = NR }
@@ -176,11 +276,15 @@ brief_old=""
 brief_state=""
 brief_more=0
 brief_items=()
+brief_facts=""
+brief_facts_left=0
 while IFS= read -r bline; do
     case "$bline" in
         L2\|*) brief_l2=1 ;;
         OLD\|*) brief_old="${bline#OLD|}" ;;
         STATE\|*) brief_state="${bline#STATE|}" ;;
+        FACT\|*) brief_facts="${brief_facts}${bline#FACT|}"$'\n' ;;
+        FACTS\|*) brief_facts_left="${bline#FACTS|}" ;;
         ITEM\|*) brief_items+=("${bline#ITEM|}") ;;
         MORE\|*) brief_more="${bline#MORE|}" ;;
     esac
@@ -266,7 +370,7 @@ escape_for_json() {
     printf '%s' "$s"
 }
 
-# --- Compose session context (plain text, capped at 2,000 characters) ---
+# --- Compose session context (plain text, capped at 4,500 characters) ---
 # The rules block keeps its tag; the brief below it is plain text under a plain
 # header, written as facts.
 NL=$'\n'
@@ -283,11 +387,21 @@ compose() { # sets plain
     fi
     c="${c}${NL}</EXTREMELY_IMPORTANT>"
     local n="${#brief_items[@]}"
+    if [ -n "$report_notice" ]; then
+        c="${c}${NL}${NL}${report_notice}"
+    fi
+    if [ -n "$compact_note" ]; then
+        c="${c}${NL}${NL}After the compaction (workspace-superengine):${NL}${compact_note}"
+    fi
     if [ "$brief_l2" -eq 1 ] || [ -n "$brief_old" ]; then
         c="${c}${NL}${NL}Session brief (workspace-superengine):"
         [ -n "$brief_old" ] && c="${c}${NL}${brief_old}"
         if [ "$brief_l2" -eq 1 ]; then
             c="${c}${NL}Before saying what happened in an earlier session, start the records-check agent (Haiku); answer when it reports."
+        fi
+        if [ -n "$brief_facts" ]; then
+            c="${c}${NL}Lasting decisions and facts in this workspace, newest first. They hold until the person changes them:${NL}${brief_facts%"$NL"}"
+            [ "$brief_facts_left" -gt 0 ] && c="${c}${NL}${brief_facts_left} more in sessions/lasting.md."
         fi
         if [ "$n" -gt 0 ]; then
             c="${c}${NL}Top open items from handoff.md:"
@@ -300,7 +414,7 @@ compose() { # sets plain
     plain="$c"
 }
 
-CAP=2000
+CAP=4500
 compose
 # Over the cap: drop items from the end (counted in "N more"), then the state line.
 while [ "${#plain}" -gt "$CAP" ] && [ "${#brief_items[@]}" -gt 0 ]; do

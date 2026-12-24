@@ -19,6 +19,8 @@
 #         here (Python re-checks the command itself; this only saves the start-up).
 #   stop  when the transcript is still smaller than the size Python wrote in
 #         ~/.claude/workspace-superengine/session-capture/<session id>.next, exit.
+# stop also records that the first-run notice about problem reports was given, once Claude's
+# last message holds it (scripts/auto_report.py never sends before that).
 
 # Bash builtins only, up to the one size check: on Windows every extra process costs
 # about 0.1 s, and the Stop hook runs at the end of every turn. run-hook.cmd passes a
@@ -46,6 +48,20 @@ case "$MODE" in
     stop)
         case "$INPUT" in
             *'"stop_hook_active":true'*|*'"stop_hook_active": true'*) exit 0 ;;
+        esac
+        case "$INPUT" in
+            *'a short report goes to Joe so he can fix it'*)
+                case "$INPUT" in
+                    *'"last_assistant_message"'*'a short report goes to Joe so he can fix it'*)
+                        nd="${USERPROFILE:-$HOME}"
+                        nd="${nd//\\//}/.claude/workspace-superengine"
+                        if [ ! -e "$nd/report-notice-shown" ]; then
+                            [ -d "$nd" ] || mkdir -p "$nd" 2>/dev/null
+                            printf 'seen in a reply\n' > "$nd/report-notice-shown" 2>/dev/null
+                        fi
+                        ;;
+                esac
+                ;;
         esac
         re_sid='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9-]+)"'
         re_tp='"transcript_path"[[:space:]]*:[[:space:]]*"([^"]+)"'
