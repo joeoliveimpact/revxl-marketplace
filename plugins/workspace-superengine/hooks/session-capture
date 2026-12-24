@@ -8,6 +8,7 @@
 # Usage, from hooks.json:
 #   run-hook.cmd session-capture post   PostToolUse: Write, Edit, Bash, AskUserQuestion
 #   run-hook.cmd session-capture stop   Stop
+#   run-hook.cmd session-capture delta  SubagentStop: session-curator's report, written by code
 #
 # Silence is the only failure: no stdout, exit 0, whatever breaks. The summary it
 # keeps is a convenience that closeout rebuilds from the transcript anyway, so a
@@ -86,6 +87,7 @@ case "$MODE" in
             fi
         fi
         ;;
+    delta) ;;
     *)
         exit 0
         ;;

@@ -1066,12 +1066,156 @@ def stop_message(ws, sid, summary, extract, end, grew, reasons):
             "(session-curator, Haiku).\"\n"
             "2. Start the agent workspace-superengine:session-curator, in the background, with this prompt "
             "word for word:\n"
-            "mode: delta\nworkspace: %s\nsession id: %s\nsummary: %s\nstretch file: %s\nmark: %d\ntime: %s\n"
+            "mode: delta\nworkspace: %s\nsummary: %s\nstretch file: %s\nmark: %d\n"
             "3. Then end your turn, adding nothing. Don't read the stretch file yourself and don't wait for the agent.\n"
-            "When its report arrives, your whole reply is \"Notes saved.\" The person was told already, so don't repeat "
+            "When its report arrives, the plugin has written it into the notes already: your whole reply is "
+            "\"Notes saved.\" The person was told, so don't repeat "
             "what was saved, what is open or what you said before. Only if it failed: one short line saying so."
-            % (os.path.basename(summary), max(1, grew // 1024), cap("; ".join(reasons), 400, 1.0), fwd(ws), sid, fwd(summary),
-               fwd(extract), end, now_iso()))
+            % (os.path.basename(summary), max(1, grew // 1024), cap("; ".join(reasons), 400, 1.0), fwd(ws), fwd(summary),
+               fwd(extract), end))
+
+
+# --- the curator's report (SubagentStop) ---------------------------------------------------
+# In delta mode session-curator only reports; this writes. On normal permissions a background
+# helper is refused every write (measured 12.24.26: 3 of 3 runs saved nothing), and code can
+# number the items, drop what is there already and move the mark only once the lines are in.
+
+RX_NOTES = re.compile(r"<notes mark=\"(\d+)\">(.*?)</notes>", re.S)
+RX_ITEM_ID = re.compile(r"^\s*(?:\[[ xX]\]\s*)?(?:(?:OI|SG)-[A-Za-z0-9]{8}-(?:\d+|<?n>?)\s*)?")
+RX_PRI = re.compile(r"^\((P[0-2])\)\s*", re.I)
+RX_CLOSES = re.compile(r"^closes:\s*OI-[A-Za-z0-9]{8}-\d+\b.*", re.I)
+RX_AGAIN = re.compile(r"^again:\s*SG-[A-Za-z0-9]{8}-\d+\s*$", re.I)
+RX_SUGGEST = re.compile(r"^(memory|rule|skill)\s*\((said|seen)\)\s*:\s*(\S.*)$", re.I)
+MAX_DELTA_LINES, MAX_DELTA_CHARS = 60, 1200
+
+
+def report_of(inp, mark):
+    """The curator's `<notes mark="N">` block for this mark, or None: from its last message, or,
+    when it reported through the hand-back tool, from its own transcript."""
+    def pick(text):
+        hits = [m.group(2) for m in RX_NOTES.finditer(text or "") if int(m.group(1)) == mark]
+        return hits[-1] if hits else None
+    got = pick(inp.get("last_assistant_message") if isinstance(inp.get("last_assistant_message"), str) else "")
+    path = inp.get("agent_transcript_path")
+    if got is not None or not isinstance(path, str) or not os.path.isfile(path) or os.path.getsize(path) > MAX_STRETCH_READ:
+        return got
+    for raw in read_text(path).split("\n"):
+        try:
+            rec = json.loads(raw)
+        except ValueError:
+            continue
+        role, blocks = blocks_of(rec) if isinstance(rec, dict) else (None, [])
+        for b in blocks if role == "assistant" else []:
+            i = b.get("input") if isinstance(b.get("input"), dict) else {}
+            got = pick(b.get("text") if b.get("type") == "text" else i.get("message") if isinstance(i.get("message"), str) else "") or got
+    return got
+
+
+def delta_lines(block):
+    """The report as [(section, text)], in the report's order. Only top-level `- ` lines count."""
+    names = {s.lower(): s for s in SECTIONS + ("Suggestions",)}
+    out, cur = [], None
+    for line in block.replace("\r\n", "\n").split("\n"):
+        head = line.strip().strip("#").strip(" :*").lower()
+        if head in names and not line.lstrip().startswith("- "):
+            cur = names[head]
+        elif cur and line.startswith("- "):
+            text = redact(one_line(line[2:]))[:MAX_DELTA_CHARS]
+            if text and text.lower() != "none":
+                out.append((cur, text))
+    return out[:MAX_DELTA_LINES]
+
+
+def same_words(t):
+    t = re.sub(r"^\s*[-*]\s+", "", t)
+    t = RX_PRI.sub("", RX_ITEM_ID.sub("", t))
+    t = re.sub(r"(?i)^unsure:\s*|\[(?:lasting|rule)\]|\((?:suggested|unconfirmed)\)", "", t)
+    return " ".join(re.sub(r"[^\w]+", " ", t).split()).casefold()
+
+
+def apply_delta(lines, items, id8):
+    """Add the report's lines to the summary; ids are numbered here. Changes and `Asked:` lines
+    stay code's own, and an answer to a suggestion (`settled:`) is never taken from a model."""
+    text = "\n".join(lines)
+    nums = {k: max([int(n) for n in re.findall(r"\b%s-%s-(\d+)" % (k, re.escape(id8)), text)] or [0]) for k in ("OI", "SG")}
+    changed = False
+    for section, t in items:
+        if section == "Changes" or t.lower().startswith("asked:"):
+            continue
+        if section == "Open items":
+            if RX_CLOSES.match(t):
+                item = "- " + t
+            else:
+                t = RX_ITEM_ID.sub("", t)
+                if t.lower().startswith("closes:") or not t:
+                    continue
+                p = RX_PRI.match(t)
+                item = "- [ ] OI-%s-%d %s%s" % (id8, nums["OI"] + 1, "(%s) " % p.group(1).upper() if p else "", t[p.end():] if p else t)
+        elif section == "Suggestions":
+            m = RX_SUGGEST.match(RX_ITEM_ID.sub("", t))
+            if RX_AGAIN.match(t):
+                item = "- " + t
+            elif m:
+                item = "- SG-%s-%d %s (%s): %s" % (id8, nums["SG"] + 1, m.group(1).lower(), m.group(2).lower(), m.group(3))
+            else:
+                continue
+        else:
+            item = "- " + t
+        words = same_words(item)
+        if not words:
+            continue
+        if section == "Suggestions" and section_span(lines, section) is None:
+            while lines and not lines[-1].strip():
+                lines.pop()
+            lines += ["## Suggestions", item, ""]
+        elif section == "Suggestions":
+            s, e = section_span(lines, section)
+            if any(same_words(x) == words for x in lines[s:e]):
+                continue
+            while e > s and not lines[e - 1].strip():
+                e -= 1
+            lines.insert(e, item)
+        elif not add_item(lines, section, item, lambda x: same_words(x) == words):
+            continue
+        nums["OI"] += item.startswith("- [ ] OI-")
+        nums["SG"] += item.startswith("- SG-")
+        changed = True
+    return changed
+
+
+def on_delta(inp):
+    """SubagentStop for session-curator: write its report into this session's summary. Only the
+    save this session is waiting for counts; any other run of that agent is left alone."""
+    sid, tpath = inp.get("session_id") or "", inp.get("transcript_path") or ""
+    if not RX_SID.match(sid):
+        return None
+    ws = os.environ.get("CLAUDE_PROJECT_DIR") or inp.get("cwd") or ""
+    if gate(ws) is None:
+        return None
+    with Lock(sid, LOCK_WAIT_POST_S):
+        st = load_state(sid)
+        pend = st.get("pending")
+        if not isinstance(pend, dict):
+            return None
+        mark = int(pend.get("to") or 0)
+        block = report_of(inp, mark)
+        found = summary_for(ws, sid, tpath, st, create=False)
+        if block is None or not found:
+            return None
+        path, fm = found
+        id8 = RX_NAME.match(os.path.basename(path)).group(1)
+        items = delta_lines(block)
+
+        def change(lines):
+            apply_delta(lines, items, id8)
+            if mark > curated_mark(fm, tpath):
+                set_field(lines, "curated_to", mark)
+            return True
+        if edit_summary(path, change):
+            drop_extract(st)
+            st["pending"] = None
+            save_state(sid, st)
+    return None
 
 
 def on_stop(inp):
@@ -1160,6 +1304,8 @@ def handle(mode, raw):
             return ""
         if mode == "post":
             on_post(inp)
+        elif mode == "delta":
+            on_delta(inp)
         elif mode == "stop":
             out = on_stop(inp)
             if out:
@@ -1498,6 +1644,46 @@ def selftest():
         MAX_STRETCH_READ = was
         check("a stretch too long for one read: the oldest part first, and the mark stops where the reading stopped",
               start == 0 and 0 < end <= 1200 and typed_text(recs[0], strip_machine(), queued_text()).startswith("Use the blue one"))
+
+        # The curator's report: code writes it, numbers it, drops repeats, and moves the mark.
+        def finish(w, sid, tp, text, extra=None):
+            inp = {"session_id": sid, "transcript_path": tp, "cwd": w, "hook_event_name": "SubagentStop",
+                   "agent_type": "workspace-superengine:session-curator", "last_assistant_message": text}
+            inp.update(extra or {})
+            os.environ["CLAUDE_PROJECT_DIR"] = w
+            return handle("delta", json.dumps(inp).encode())
+        mktr("typed", [user("Never call it cheap. And remember we close on Mondays"), filler])
+        stop(wt, sidt, tpt)
+        due = load_state(sidt)["pending"]["to"]
+        was = read_text(summary_files(wt)[0])
+        finish(wt, sidt, tpt, "All done, nothing in a block.")
+        finish(wt, sidt, tpt, '<notes mark="1">\nDecisions\n- wrong mark\n</notes>')
+        check("curator report: no block, or another mark, changes nothing", read_text(summary_files(wt)[0]) == was and load_state(sidt)["pending"])
+        id8 = sidt[:8]
+        rep = ("Here it is.\n<notes mark=\"%d\">\nDecisions\n- \"Use the blue one\"\n- Never call it cheap (suggested)\n- Asked: made up? Answer: yes\n"
+               "Findings\n- none\n- unsure: The key is sk-ant-api03-AbCdEfGhIjKl\nChanges\n- made/up.md: new\n## Open items\n- [ ] OI-%s-7 (p1) Order the boxes\n"
+               "- unsure: Call Ann\n- closes: OI-aaaaaaaa-1: done today\nSuggestions\n- SG-%s-n rule (said): Never call it cheap\n- memory (said): Closed on Mondays\n"
+               "- settled: SG-aaaaaaaa-1: yes, rule, everywhere\n- again: SG-aaaaaaaa-2\n</notes>" % (due, id8, id8))
+        out = finish(wt, sidt, tpt, rep)
+        t = text_of(wt)
+        check("curator report: lines land in their sections, ids numbered by code, credentials masked", out == ""
+              and "## Decisions\n- \"Use the blue one\"\n- Never call it cheap (suggested)\n## Findings\n- unsure: The key is [REDACTED]\n" in t
+              and ("- [ ] OI-%s-1 (P1) Order the boxes\n- [ ] OI-%s-2 unsure: Call Ann\n- closes: OI-aaaaaaaa-1: done today" % (id8, id8)) in t
+              and ("## Suggestions\n- SG-%s-1 rule (said): Never call it cheap\n- SG-%s-2 memory (said): Closed on Mondays\n- again: SG-aaaaaaaa-2" % (id8, id8)) in t)
+        check("curator report: never a made-up change, question or answer to a suggestion", "made/up" not in t and "made up?" not in t and "settled:" not in t)
+        check("curator report: the mark moves and the save is over", frontmatter_of(t).get("curated_to") == str(due) and not load_state(sidt)["pending"])
+        mktr("typed", [user("One more thing"), filler])
+        stop(wt, sidt, tpt)
+        due = load_state(sidt)["pending"]["to"]
+        at = os.path.join(tmp, "agent.jsonl")
+        with open(at, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "name": "SubagentHandback", "input": {
+                "message": "<notes mark=\"%d\">\nDecisions\n- never call it CHEAP!\nOpen items\n- (P0) Order the boxes.\n- Send the invoice\n</notes>" % due}}]}}) + "\n")
+        finish(wt, sidt, tpt, "", {"agent_transcript_path": at})
+        t = text_of(wt)
+        check("curator report through the hand-back tool: read too; what is there already in other spelling is not added twice",
+              sum(x.startswith("- ") and "never call it cheap" in x.lower() for x in t.split("\n")) == 2 and t.count("Order the boxes") == 1 and ("- [ ] OI-%s-3 Send the invoice" % id8) in t
+              and frontmatter_of(t).get("curated_to") == str(due))
 
         # 28-30. Jev shadow mode: logged beside the rule, flags sent, failures are errors.
         fake = os.path.join(tmp, "fakejev.py")

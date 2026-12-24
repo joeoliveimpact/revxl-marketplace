@@ -39,7 +39,8 @@ keep its summary up to date: an AskUserQuestion answer goes under Decisions word
 commit, a push or a PR goes under Changes. Once the transcript has grown about 500 KB since the last save, the Stop
 hook checks whether the new stretch holds anything the hooks did not record, which includes anything the person typed,
 also while Claude was still working; if it does, it asks Claude to start the
-session-curator in delta mode. `session_capture: {curate_bytes: N}` in `.claude/workspace.yml` changes that size, and
+session-curator in delta mode. The curator only reports; a SubagentStop hook writes its lines, so a save never needs a
+permission. `session_capture: {curate_bytes: N}` in `.claude/workspace.yml` changes that size, and
 0 turns it off. Jev, when set up, answers the same check in shadow mode; its answer is only logged. Only layout 2
 workspaces, never another plugin's; any error is silent and costs the session nothing.
 - session-closeout: closes the summary the session already has, reading only the transcript after its `curated_to:`

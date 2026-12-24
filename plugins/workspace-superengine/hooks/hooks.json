@@ -100,6 +100,19 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "(^|:)session-curator$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture delta",
+            "async": false,
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
