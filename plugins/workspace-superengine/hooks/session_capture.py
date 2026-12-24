@@ -203,8 +203,26 @@ def plugin_version():
 
 # --- the workspace -----------------------------------------------------------------------
 
+def uncomment(yml):
+    """workspace.yml without its comments. The setup template explains each setting in a comment
+    that names it (`# ... redact_client_names: true replaces ...`), and that is not the setting."""
+    out = []
+    for line in yml.split("\n"):
+        cut, quote = None, ""
+        for i, ch in enumerate(line):
+            if quote:
+                quote = "" if ch == quote else quote
+            elif ch in "\"'":
+                quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1] in " \t"):
+                cut = i
+                break
+        out.append(line if cut is None else line[:cut].rstrip())
+    return "\n".join(out)
+
+
 def gate(ws):
-    """The text of .claude/workspace.yml when code capture may write here, else None:
+    """The text of .claude/workspace.yml, without comments, when code capture may write here, else None:
     not another plugin's workspace (same marks as session-start), set up, not Cowork,
     layout 2 or higher."""
     if not ws or not os.path.isdir(ws):
@@ -212,7 +230,7 @@ def gate(ws):
     if os.path.isfile(os.path.join(ws, "firm.config.json")):
         return None
     try:
-        text = read_text(os.path.join(ws, ".claude", "workspace.yml")).replace("\r\n", "\n")
+        text = uncomment(read_text(os.path.join(ws, ".claude", "workspace.yml")).replace("\r\n", "\n"))
     except OSError:
         text = None
     ours = bool(text and re.search(r"(?m)^(set_up_by|scaffolded_by):[ \t]*workspace-superengine", text))
@@ -1422,6 +1440,17 @@ def selftest():
                     open(os.path.join(w, f), "w").close()
             out = post(w, sid_new(), "Write", {"file_path": os.path.join(w, "a.md"), "content": "x"}, {"type": "create"})
             check("gate %s: nothing written, no output" % name, not os.path.exists(os.path.join(w, "sessions")) and out == "")
+
+        # 6a. The real setup template, whose comments name the settings they explain: names are not hidden there.
+        tpl = read_text(os.path.join(PLUGIN, "skills", "workspace-super-setup", "templates", "workspace.yml"))
+        wt = mkws("template", tpl.replace("\r\n", "\n").replace("\n", "\r\n"))
+        post(wt, sid_new(), "Write", {"file_path": os.path.join(wt, "a.md"), "content": "x"}, {"type": "create"})
+        check("a workspace from the setup template: captured, client names not taken as hidden",
+              "- a.md: new" in text_of(wt) and not redact_names(gate(wt)) and curate_bytes(gate(wt)) == DEFAULT_CURATE_BYTES)
+        check("the setting itself still counts, with a comment beside it",
+              redact_names(uncomment("privacy:\n  redact_client_names: true   # client work\n"))
+              and not redact_names(uncomment("privacy:\n  redact_client_names: false # not true: true\n# redact_client_names: true\n"))
+              and curate_bytes(uncomment("# curate_bytes: 5\nsession_capture: {curate_bytes: 7}\n")) == 7)
 
         # 6b. Client-name privacy: the Stop trigger still runs, but the file it creates
         # carries no verbatim title.
