@@ -248,7 +248,8 @@ test('B14: <private> text goes into neither the local search folder, the questio
     const claude = says(/gate/i);
     const r = await w.run(near(/gate/i), claude);
     assert.deepEqual([r.ok, r.created], [true, 1], JSON.stringify(r));
-    assert.doesNotMatch(JSON.stringify(claude.asked) + w.notes()[0].fm.title, /4471/);
+    assert.doesNotMatch(JSON.stringify(claude.asked) + w.notes()[0].fm.title + r.drafts, /4471|private/);
+    assert.equal(r.lines.read, 2, 'a line that is all private is no lesson');
   } finally { w.done(); }
 });
 test('B12: Fewzhun\'s own approval questions, "None." and an empty label are no lessons', () => {

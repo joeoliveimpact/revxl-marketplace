@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { engineRun, engineSession, mirrorDir, run, workDir } from './engine.mjs';
-import { listNotes, normalize, parseNote, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { PRIVATE_REMOVED, listNotes, normalize, onlineOnly, parseNote, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { keepsContacts, typesOf } from './schema.mjs';
 import { pending } from './approvals.mjs';
 import { buildSplit, openBuild, writeDraft } from './draft.mjs';
@@ -93,6 +93,9 @@ export function fence(workspace) {
 // what a line says ("balance < 40", "balance > 40", "-5", "$5", "5%"). ponytail: a reworded item is a new item (the gate
 // still counts its top session once); upgrade to a fuzzy key if rewordings show up.
 const LABEL_RX = /^(decision|finding|fix)\s*:\s*/i;
+// A line without its <private> text, and without the mark that stands for it elsewhere: two lines with nothing else in
+// common but that mark are not alike.
+const shown = (t) => stripPrivate(t).split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim();
 const keyText = (t) => t.toLowerCase().replace(LABEL_RX, '').replace(/!=/g, '\u2260').replace(/>=/g, '\u2265').replace(/<=/g, '\u2264').replace(/(?<![^\s(])-(?=[\d.])/g, '\u2212')
   .replace(/[^\p{L}\p{N}<>=\u2264\u2265\u2260\u2248~%+\u2212$\u20ac\u00a3\u00a5]+/gu, ' ').replace(/ ?([<>=\u2264\u2265\u2260\u2248~%+\u2212$\u20ac\u00a3\u00a5]) ?/g, '$1').trim();
 const keyFor = (s, plain) => `${s.id8}-${s.date}-${sha(plain).slice(0, 12)}`;
@@ -165,10 +168,10 @@ export function engineScorer(cfg, opts = {}) {
   const file = (key) => path.join(dir, `${key}.md`);
   let session = opts.session ?? null;
   return {
-    add: (key, text) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file(key), `${stripPrivate(text)}\n`); },
+    add: (key, text) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file(key), `${shown(text)}\n`); },
     reindex: () => engineRun(c, LESSONS, ['reindex'], opts),
     search: async (text) => {
-      const q = stripPrivate(text).replace(/^[-\s]+/, '').slice(0, MAX_QUERY); // the engine refuses a question that starts with a dash
+      const q = shown(text).replace(/^[-\s]+/, '').slice(0, MAX_QUERY); // the engine refuses a question that starts with a dash
       if (!q.trim()) return [];
       session ??= engineSession(c, LESSONS, { ...opts, timeoutMs: 120000 });
       return (await session.search(q, { mode: 'semantic', limit: 50 })).map((h) => ({ key: path.posix.basename(h.path, '.md'), semantic: h.scores?.semantic }));
@@ -317,7 +320,7 @@ function lock(file) {
 const asNoted = (t) => keyText(String(t ?? '').replace(/\[[^\]]*\]/g, ' ').replace(/\(from .*\)\s*$/i, ' '));
 // The same line written down again: only case, spacing and the end mark may differ. Symbols count ("over 5%", "< 40").
 const wordForWord = (t) => t.toLowerCase().replace(/\s+/g, ' ').replace(/[\s.!]+$/, '');
-const titleOf = (text) => { const t = stripPrivate(text).replace(LABEL_RX, '').replace(/\s+/g, ' ').trim(); return t.length <= 80 ? t : `${t.slice(0, 80).replace(/\s+\S*$/, '')}...`; };
+const titleOf = (text) => { const t = shown(text).replace(LABEL_RX, '').trim(); return t.length <= 80 ? t : `${t.slice(0, 80).replace(/\s+\S*$/, '')}...`; };
 
 // One run. opts: { terms, today, scorer (default engineScorer), claude, env, home }. -> the status written to
 // <work folder>/status/harvest.json: { ok, ts, last_run, created, blocked, denied, skipped, held, left, build, drafts,
@@ -372,7 +375,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     const written = new Map(); const noted = new Map(); const mine = new Map();
     const onDisk = listNotes(cfg.vault, [...new Set([...Object.values(cfg.spokes).flatMap((x) => x.folders), ARCHIVE_DIR])], opts);
     // A first look back can't see which lessons the online-only notes hold (a new computer), so it would draft them all again.
-    if (scanRun && onDisk.cloudOnly.length) return finish({ ok: false, reason: `${onDisk.cloudOnly.length} note(s) are online-only, not on this computer (${onDisk.cloudOnly.slice(0, 3).join(', ')}${onDisk.cloudOnly.length > 3 ? ', ...' : ''}), so the harvest can't see which lessons they already hold; make them available offline (OneDrive: Always keep on this device), then it runs` });
+    if (scanRun && onDisk.cloudOnly.length) return finish({ ok: false, reason: `${onlineOnly(onDisk.cloudOnly)}, so the harvest can't see which lessons they already hold; it runs once they are available offline (OneDrive: right-click the folder, Always keep on this device)` });
     for (const rel of onDisk) {
       let text;
       try { text = fs.readFileSync(path.join(cfg.vault, rel), 'utf8'); } catch { continue; } // vanished
@@ -380,7 +383,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
       const { fm, body } = parseNote(normalize(text));
       if (!fm.id) continue;
       if (fm.harvest_key) { written.set(String(fm.harvest_key), String(fm.id)); mine.set(String(fm.id), { body: asNoted(body), rule: String(fm.type) === 'rule' }); continue; }
-      for (const src of [fm.sources].flat().map(String)) if (src.startsWith('wsse:')) noted.set(src, [...(noted.get(src) || []), { id: String(fm.id), body: asNoted(body), title: asNoted(fm.title), text: stripPrivate(body).trim() }]);
+      for (const src of [fm.sources].flat().map(String)) if (src.startsWith('wsse:')) noted.set(src, [...(noted.get(src) || []), { id: String(fm.id), body: asNoted(body), title: asNoted(fm.title), text: shown(body) }]);
     }
     // The note 0.2.4 made from this line, by its key then. Two lines of one record could share that key: the note's own text decides.
     const from024 = (it) => {
@@ -454,7 +457,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
       // A known line missing from the index (0.2.4 left the hand-marked ones out, or the index was deleted) goes in too.
       for (const [k, it] of lines) if (led.items[k] && !sc.text(k)) sc.add(k, it.text);
       await sc.reindex(); // all new lines first, so two summaries of one run match too
-      const text = (k) => stripPrivate(lines.get(k)?.text ?? sc.text(k));
+      const text = (k) => shown(lines.get(k)?.text ?? sc.text(k));
       const answers = led.answers ??= {}; const held = new Set();
       for (const it of fresh) {
         const l = of.get(it.key); const n = l.draft ? null : maybeNoteOf(it);

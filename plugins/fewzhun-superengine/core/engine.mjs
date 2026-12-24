@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
-import { isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, syncedFolder } from './notes.mjs';
+import { isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, syncedFolder, writeFileAtomic } from './notes.mjs';
 import { slug } from './ids.mjs';
 
 export const ENGINE_PKG = 'obsidian-hybrid-search';
@@ -193,11 +193,15 @@ export const outListFile = (cfg, spoke, opts = {}) => path.join(workDir(cfg, opt
 export function readOutList(cfg, spoke, opts = {}) {
   try { const j = JSON.parse(fs.readFileSync(outListFile(cfg, spoke, opts), 'utf8')); return j?.out && typeof j.out === 'object' ? j.out : {}; } catch { return {}; }
 }
+const onlineFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'status', 'online-only.json');
+// The spoke's notes that were online-only at the last reindex.
+export const readOnline = (cfg, spoke, opts = {}) => { const l = cfg.mode === 'local' ? (readJson(onlineFile(cfg, opts)) || {})[spoke] : null; return Array.isArray(l) ? l : []; };
 // The spoke's notes that its show rule lets through, as LF text without a BOM (the server sync's
 // copies). Content compare, so no edit is missed; the engine's database files are never touched.
 // Never in the mirror: notes under a private/ folder or marked pii/private/sensitive (the flags the
-// import skips), files an import left out of the spoke (its out list), <private> text, and cloud-only
-// files (never opened).
+// import skips), files an import left out of the spoke (its out list) and <private> text. A cloud-only file is never
+// opened; one that was here before keeps its last copy, so it is still found (0.2.5 review: search said "nothing" for it).
+// Which ones are cloud-only is kept in status/online-only.json for search (readOnline).
 export function syncMirror(cfg, spoke, opts = {}) {
   const dir = mirrorDir(cfg, spoke, opts);
   const sp = cfg.spokes[spoke];
@@ -225,12 +229,19 @@ export function syncMirror(cfg, spoke, opts = {}) {
     fs.renameSync(`${dst}.fz-tmp`, dst);
     copied++;
   }
+  const online = new Set(notes.cloudOnly.filter((rel) => !isPrivatePath(rel) && !Object.hasOwn(left, rel)));
+  const kept = new Set();
   for (const rel of listNotes(dir, [''], { cloudOnly: () => [] })) { // the mirror is local data, never cloud-only
     if (want.has(rel)) continue;
+    if (online.has(rel)) { kept.add(rel); continue; }
     fs.unlinkSync(path.join(dir, rel));
     removed++;
   }
-  return { dir, files: want.size, copied, removed, private: priv, left_out: leftOut, cloud_only: notes.cloudOnly.length, ...(notes.cloudError ? { cloud_error: notes.cloudError } : {}) };
+  if (cfg.mode === 'local') {
+    const all = readJson(onlineFile(cfg, opts)) || {};
+    if (JSON.stringify(all[spoke] ?? []) !== JSON.stringify([...online])) writeFileAtomic(onlineFile(cfg, opts), `${JSON.stringify({ ...all, [spoke]: [...online] })}\n`);
+  }
+  return { dir, files: want.size, copied, removed, private: priv, left_out: leftOut, cloud_only: notes.cloudOnly.length, not_searchable: online.size - kept.size, ...(notes.cloudError ? { cloud_error: notes.cloudError } : {}) };
 }
 
 // Mirror first, then an incremental reindex (never --force).

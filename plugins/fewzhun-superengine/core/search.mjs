@@ -19,8 +19,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { inFolders, isPrivateNote, isPrivatePath, isVisible, normalize, notANote, noteDate, parseNote, recency, stripPrivate } from './notes.mjs';
-import { engineSearch, engineSession, readOutList, workDir } from './engine.mjs';
+import { KEEP_OFFLINE, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, notANote, noteDate, onlineOnly, parseNote, recency, stripPrivate } from './notes.mjs';
+import { engineSearch, engineSession, mirrorDir, readOnline, readOutList, workDir } from './engine.mjs';
 import { TERM_ID_RX } from './terms.mjs';
 import { graphFile, readGraph, walk } from './walk.mjs';
 import { decisionIndex } from './approvals.mjs';
@@ -162,7 +162,8 @@ function safeRel(rel) {
 // ---------- the pipeline ----------
 // engine(spoke, query, { limit, mode }) -> hits [{ path, score, ... }] (or a promise of them).
 // Default: the pinned engine's CLI over the spoke's mirror. The server passes its long-lived workers.
-export function createSearch(cfg, { engine, today, env } = {}) {
+// cloudOnly: listNotes' placeholder check (a test seam).
+export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
   const ask = engine || ((spoke, q, o) => engineSearch(cfg, spoke, q, { ...o, env })); // engine: the server's workers, or a test's fake
   const day = () => today || new Date().toISOString().slice(0, 10);
   const floor = cfg.search?.floor === undefined ? DEFAULT_FLOOR : cfg.search.floor; // null = no floor
@@ -195,7 +196,13 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     try { real = fs.realpathSync(path.join(cfg.vault, r)); root = fs.realpathSync(cfg.vault); } catch { return null; }
     if (!real.startsWith(root + path.sep)) return null;
     let raw;
-    try { if (!fs.statSync(real).isFile()) return null; raw = fs.readFileSync(real, 'utf8'); } catch { return null; }
+    try {
+      const st = fs.statSync(real);
+      if (!st.isFile()) return null;
+      // Online-only at the last reindex, and still nothing of it on the disk: its copy is read, the file is never opened.
+      const away = readOnline(cfg, spoke, { env }).includes(r) && (cloudOnly ? cloudOnly(cfg.vault, [r]).length > 0 : st.size > 0 && st.blocks === 0);
+      raw = fs.readFileSync(away ? path.join(mirrorDir(cfg, spoke, { env }), r) : real, 'utf8');
+    } catch { return null; }
     const text = stripPrivate(raw);
     const note = parseNote(text);
     // pii / private / sensitive in frontmatter: the flags the import skips, hidden here too.
@@ -325,6 +332,15 @@ export function createSearch(cfg, { engine, today, env } = {}) {
       if (extra.length) hits = [...hits.slice(0, n - 2), ...extra, ...hits.slice(n - 2)].slice(0, n);
     }
     const res = { ok: Object.keys(failed).length < want.length, hits, spokes: want, ...(walkWhy ? { walk: walkWhy } : {}), text: render(hits) };
+    // Notes this search could not see. With hits: as the last reindex found them; with none it is looked up now, because
+    // "nothing in the brain" would be wrong (0.2.5 review: a new computer whose notes OneDrive had not brought yet).
+    const unseen = engine || cfg.mode !== 'local' ? [] : [...new Set(want.flatMap((s) => (hits.length ? readOnline(cfg, s, { env }) : listNotes(cfg.vault, cfg.spokes[s].folders, { ...(cloudOnly ? { cloudOnly } : {}), ...(env ? { env } : {}) }).cloudOnly)
+      .filter((rel) => !isPrivatePath(rel) && !fs.existsSync(path.join(mirrorDir(cfg, s, { env }), rel)))))];
+    if (unseen.length) {
+      res.cloud_only = unseen.length;
+      res.text = hits.length ? `${res.text}\n\n(${onlineOnly(unseen)}, so they were not searched)`
+        : `No note this computer can read matches that, but ${onlineOnly(unseen)}, so they were not searched and the answer may be in them. ${KEEP_OFFLINE}.`;
+    }
     return Object.keys(failed).length ? { ...res, failed } : res;
   }
 

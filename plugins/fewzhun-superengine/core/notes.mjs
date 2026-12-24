@@ -297,6 +297,10 @@ export function placeholders(vault, rels, { env = process.env, platform = proces
   } finally { try { fs.unlinkSync(list); } catch { /* gone */ } }
 }
 
+// The words for notes that are online-only, and what makes them readable, for every message about them (0.2.5 review).
+export const onlineOnly = (rels) => `${rels.length} note(s) are online-only, not on this computer (${rels.slice(0, 3).join(', ')}${rels.length > 3 ? ', ...' : ''})`;
+export const KEEP_OFFLINE = 'Make them available offline (OneDrive: right-click the folder, Always keep on this device), then run fewzhun engine reindex';
+
 // The notes under a spoke's folders: vault-relative posix .md paths, sorted. Dot entries,
 // node_modules and symlinks are skipped; AGENTS.md and README.md are not notes. Cloud-only files are
 // left out (never opened) and named in .cloudOnly; a failed check is fail-open but visible in .cloudError.

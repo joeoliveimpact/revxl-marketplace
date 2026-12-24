@@ -25,7 +25,7 @@ import { DECLINE_WARNING, jevStatus, recordDecline } from '../core/jev.mjs';
 import { decide, exportForTune, lintQuestions, logNormal, shadowFile } from '../core/decide.mjs';
 import { DB_FILE, dataDir, engineReindex, enginePath, installEngine, mirrorDir, workDir } from '../core/engine.mjs';
 import { canonTerms, readTerms, termsPath, writeTerms } from '../core/terms.mjs';
-import { parseNote } from '../core/notes.mjs';
+import { KEEP_OFFLINE, onlineOnly, parseNote } from '../core/notes.mjs';
 import { keyFingerprint } from '../core/signed.mjs';
 import { slug } from '../core/ids.mjs';
 import { todayIn } from '../core/promote.mjs';
@@ -44,7 +44,7 @@ import { claudeEnv, padOf, priceOf } from '../core/claude.mjs';
 import { BIG_BUILD_CALLS, MINUTES_PER_CALL, activeGraphify, findClaude, graphEstimate, graphFile, graphStats, graphifyHome, graphifyPaths, installGraphify, readGraph } from '../core/walk.mjs';
 import { switchBack, updateGraphify, updateText } from '../core/graphify-update.mjs';
 import { graphPage } from '../viewer/view.mjs';
-import { harvestLocal } from '../core/harvest.mjs';
+import { harvestLocal, readSummaries } from '../core/harvest.mjs';
 import { asIs, runnable, runnableJson } from '../core/runnable.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -248,7 +248,7 @@ async function cmdSearch({ pos, flags }) {
   if (!r.ok && r.code) return { code: r.code === 'bad_query' ? EXIT.refused : EXIT.blocked, text: r.error, data: r };
   const failed = Object.values(r.failed || {});
   if (!r.ok && failed.length && failed.every((m) => /search engine not found/.test(m))) throw setup('the search engine is not installed here: run fewzhun engine install, then fewzhun engine reindex');
-  const text = [flags.brief ? (r.hits.map(briefLine).join('\n') || 'not in the brain') : render(r.hits), ...(r.failed ? [`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`] : []), `Brain: ${r.hits.length} notes from ${r.spokes.join(', ')}`].join('\n');
+  const text = [flags.brief ? (r.hits.map(briefLine).join('\n') || (r.cloud_only ? r.text : 'not in the brain')) : r.text, ...(r.failed ? [`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`] : []), `Brain: ${r.hits.length} notes from ${r.spokes.join(', ')}`].join('\n');
   return done({ code: !r.ok ? EXIT.blocked : r.hits.length || r.failed ? EXIT.ok : EXIT.none, text, data: r.hits.length ? r : { ...r, no_hits: true } }, cfg, r.hits.map((h) => h.id));
 }
 async function cmdRead({ pos, flags }) {
@@ -517,6 +517,9 @@ const pullLines = (lines, got, changes, grants = []) => {
   if (s.duplicate) lines.push(`${s.duplicate} statement(s) already pulled`);
   return lines;
 };
+// Approved is not yet in: promote makes the note active, reindex puts it in search, rules in the agents' files. Nobody runs
+// them after a pane press, so whoever looks hears it (0.2.5 review: check said 0 waiting while 6 were).
+const notMovedIn = (cfg, n) => `${n} note(s) are approved but not moved in yet, so search does not find them and the rule files do not have them: ${cfg.mode === 'local' ? 'run fewzhun promote --apply, then fewzhun engine reindex, then fewzhun rules' : 'the loop does it within 15 minutes'}`;
 async function cmdApprovals({ pos, flags }) {
   const sub = pos[0];
   const cfg = cfgOrSetup();
@@ -535,9 +538,11 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     const items = ownerItems(cfg, opts);
     const lines = p.map((d) => `${d.id} (${d.spoke}) ${d.title} | ${d.path} | version ${d.sha.slice(0, 12)}`);
     lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : it.kind === 'guard_override' ? `allow once: ${it.tool} call ${it.command_sha.slice(0, 12)}` : it.kind === 'pane_approver' ? `pane approvals for ${it.name}` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
+    if (p.approved.length) lines.push(notMovedIn(cfg, p.approved.length));
+    if (p.cloudOnly.length) lines.push(`${onlineOnly(p.cloudOnly)}, so a draft among them is not listed. ${KEEP_OFFLINE}`);
     if (p.noId.length) lines.push(`without a valid id (cannot be approved until they have one): ${p.noId.join(', ')}`);
     if (p.noSpoke.length) lines.push(`staged with no spoke for their type folder: ${p.noSpoke.join(', ')}`);
-    return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke }, text: lines.join('\n') || 'nothing waits for approval' };
+    return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke, ...(p.approved.length ? { approved_waiting: p.approved.length } : {}), ...(p.cloudOnly.length ? { cloud_only: p.cloudOnly.length } : {}) }, text: lines.join('\n') || 'nothing waits for approval' };
   }
   if (sub === 'send') {
     const ids = list(flags.id);
@@ -854,10 +859,11 @@ function cmdEngine({ pos, flags }) {
       try { out[s] = engineReindex(cfg, s, opts); } catch (e) { if (e.code === 'ENGINE_MISSING') throw setup(`${e.message}: run fewzhun engine install`); out[s] = { error: e.message }; }
     }
     const bad = Object.values(out).some((x) => x.error);
-    return { code: bad ? EXIT.blocked : EXIT.ok, data: out, text: Object.entries(out).map(([s, x]) => (x.error ? `${s}: ${x.error}` : `${s}: ${x.files} note(s) shown, ${x.copied} copied, ${x.removed} removed, reindexed`)).join('\n') };
+    return { code: bad ? EXIT.blocked : EXIT.ok, data: out, text: Object.entries(out).map(([s, x]) => (x.error ? `${s}: ${x.error}` : `${s}: ${x.files} note(s) shown, ${x.copied} copied, ${x.removed} removed, reindexed${x.cloud_only ? `; ${x.cloud_only} online-only, not on this computer${x.not_searchable ? `: ${x.not_searchable} of them can't be searched. ${KEEP_OFFLINE}` : ' (searched from their last copy)'}` : ''}`)).join('\n') };
   }
   throw refuse('engine install | reindex [--spoke s]');
 }
+const HARVEST_IDLE_DAYS = 14;
 async function cmdCheck({ flags }) {
   const cfg = cfgOrSetup();
   const lines = [`version: Fewzhun ${JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version}`, `config: ${cfg.file} (${cfg.mode}${cfg.readOnly ? ', 0.1.0 file, read-only' : ''})`];
@@ -894,6 +900,8 @@ async function cmdCheck({ flags }) {
   const onBuilds = builds.reduce((n, it) => n + it.notes.length, 0);
   const waiting = p.length + onBuilds;
   lines.push(`approvals: ${waiting} note${waiting === 1 ? '' : 's'} waiting${builds.length ? `, ${onBuilds} of them in ${builds.length} build${builds.length === 1 ? '' : 's'}` : ''}${p.noId.length ? `, ${p.noId.length} draft(s) without a valid id` : ''}`);
+  if (p.approved.length) lines.push(`approvals: ${notMovedIn(cfg, p.approved.length)}`);
+  if (p.cloudOnly.length) { lines.push(`notes: ${onlineOnly(p.cloudOnly)}: search finds only the ones it had copied before, and a draft among them is not listed. ${KEEP_OFFLINE}`); worse(EXIT.blocked); }
   const jobs = readJobs(workDir(cfg, opts));
   if (jobs.loop) { lines.push(`loop: ${jobs.loop.ok ? 'ok' : 'FAILED'} at ${jobs.loop.ts}${jobs.loop.ok ? '' : ` (${String(jobs.loop.reason || '').slice(0, 300)})`}`); if (!jobs.loop.ok) worse(EXIT.blocked); }
   const legacy = legacyUnnamed(cfg, opts);
@@ -935,8 +943,15 @@ async function cmdCheck({ flags }) {
   const hv = jobs.harvest;
   const harvest = { set_up: cfg.mode === 'local' ? !!cfg.harvest?.spoke : !!cfg.harvest?.enabled, spoke: cfg.harvest?.spoke ?? null, last_run: hv?.last_run ?? hv?.ts ?? null, ok: hv ? !!hv.ok : null };
   if (hv) lines.push(`harvest: ${hv.ok ? 'ok' : 'FAILED'} at ${harvest.last_run}${hv.reason ? ` (${String(hv.reason).slice(0, 200)})` : ''}`);
+  if (hv && !hv.ok) worse(EXIT.blocked);
+  // Nobody watches the local harvest: one that stopped running is said once sessions have closed that it never read.
+  const idle = cfg.mode === 'local' && harvest.set_up && hv?.ok ? Math.floor((Date.now() - Date.parse(harvest.last_run)) / 864e5) : 0;
+  if (idle >= HARVEST_IDLE_DAYS) {
+    const missed = readSummaries(cfg.workspace).filter((s) => s.date > String(harvest.last_run).slice(0, 10)).length;
+    if (missed) { lines.push(`harvest: last ran ${idle} days ago, and ${missed} session(s) closed since are not read (fewzhun harvest local)`); worse(EXIT.blocked); }
+  }
   const shown = flags.details ? lines : lines.filter((l) => !l.startsWith('owner settings')); // the owner settings' sha and JSON only with --details
-  return { code, data: { ok: code === EXIT.ok, lines: shown, harvest }, text: shown.join('\n') };
+  return { code, data: { ok: code === EXIT.ok, lines: shown, harvest, ...(p.approved.length ? { approved_waiting: p.approved.length } : {}) }, text: shown.join('\n') };
 }
 
 // ---------- loop (the server timer, every 15 minutes) ----------

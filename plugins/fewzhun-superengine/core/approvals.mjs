@@ -481,17 +481,20 @@ export function stagedSpoke(cfg, fm, id) {
 // Draft notes with no decision that counts on their current version: the vault's, then a server's staged
 // ones (opts.staging moves that folder; null = none). A staged draft's spoke is the spoke whose
 // folders hold <folder for its type>/<id>.md; one with no such spoke is listed in .noSpoke. A draft
-// without a valid id cannot be approved; those are listed in .noId. opts also reaches listNotes
-// (cloudOnly, env, platform).
+// without a valid id cannot be approved; those are listed in .noId. .approved: the ids of drafts whose current version was
+// approved, which promote has not moved in yet. .cloudOnly: the notes that are online-only, so nobody knows whether they
+// wait. opts also reaches listNotes (cloudOnly, env, platform).
 export function pending(cfg, opts = {}) {
   const idx = opts.decisions || decisionIndex(cfg, opts);
   // A draft on an open build item at that version waits on the build's one approval instead.
   const onBuild = new Set(ownerItems(cfg, opts).filter((it) => it.kind === 'build').flatMap((it) => it.notes.map((n) => `${n.id}\u0000${n.sha}`)));
-  const decided = (id, sha) => idx.has(`${id}\u0000${sha}`) || onBuild.has(`${id}\u0000${sha}`);
-  const out = []; const seen = new Set(); out.noId = []; out.noSpoke = [];
+  const decided = (id, sha) => { const d = idx.get(`${id}\u0000${sha}`); if (d?.decision === 'approve') out.approved.push(id); return !!d || onBuild.has(`${id}\u0000${sha}`); };
+  const out = []; const seen = new Set(); out.noId = []; out.noSpoke = []; out.approved = []; const online = new Set();
   const root = notesRoot(cfg);
   for (const [spoke, sp] of Object.entries(cfg.spokes || {})) {
-    for (const rel of listNotes(root, sp.folders, opts)) {
+    const rels = listNotes(root, sp.folders, opts);
+    for (const rel of rels.cloudOnly) online.add(rel);
+    for (const rel of rels) {
       if (seen.has(rel)) continue;
       seen.add(rel);
       let text;
@@ -513,6 +516,7 @@ export function pending(cfg, opts = {}) {
     const sha = noteSha(n.text);
     if (!decided(id, sha)) out.push({ id, sha, spoke, path: n.rel, title: String(n.fm.title || id), text: n.text, staged: true });
   }
+  out.cloudOnly = [...online];
   return out;
 }
 
