@@ -42,11 +42,11 @@ export const numbersIn = (text) => [...String(text).matchAll(/\d+(?:[.,]\d+)*/g)
 // FEWZHUN-104, advice only: how many lines of a note mostly repeat an earlier line (70% of the shorter line's
 // words; lines of 6+ words, so a number with a short label is not counted). On the 0.2.3 paired test's notes the
 // restating layer had 2.4 times the count of the distilling one.
-const lineWords = (l) => new Set(String(l).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP.has(w)));
+const wordsOf = (t) => String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP.has(w));
 export function repeatedLines(body) {
   const seen = []; let n = 0;
   for (const line of String(body).split('\n')) {
-    const w = /^#/.test(line) ? new Set() : lineWords(line);
+    const w = /^#/.test(line) ? new Set() : new Set(wordsOf(line));
     if (w.size < 6) continue;
     if (seen.some((s) => [...w].filter((x) => s.has(x)).length / Math.min(w.size, s.size) >= 0.7)) n++;
     seen.push(w);
@@ -57,14 +57,18 @@ export function repeatedLines(body) {
 // "Flappy Bird"). shortcut: misses a name that opens a sentence and also catches weekdays and the like; it
 // feeds advice only, upgrade to a real name finder if the advice is noisy.
 export const namesIn = (text) => new Set([...String(text).matchAll(/(?<=[a-z,;:] )[A-Z][A-Za-z0-9]+(?: [A-Z][A-Za-z0-9]+)*/g)].map((m) => m[0]));
+// A material's own metadata: its frontmatter, and lines that only count views, likes and the like ("views: 1204332").
+const withoutMeta = (t) => t.replace(/^\s*---\r?\n[\s\S]*?\r?\n---\r?\n/, '').replace(/^[ \t>*_-]*(?:view|like|comment|share|save|play|repost|follower|subscriber|impression)s?(?:[ _-]?count)?[ \t]*[*_]*[ \t]*[:=][^\n]*$/gim, '');
 // The distill profile's advice on a content spoke's draft (never a gate): sections it lacks, inline
-// labels that are not terms (they become tag candidates), and lines that repeat an earlier line.
-export function distillAdvice(body, terms) {
+// labels that are not terms (they become tag candidates), and, with repeats: true, lines that repeat an earlier line.
+// Only the drafting call was told to say each thing once; the careful build's writer and a hand-written note were not
+// (ruling 15), so they are not told off for it.
+export function distillAdvice(body, terms, { repeats = false } = {}) {
   const have = body.split('\n').map(sectionName).filter(Boolean);
   const missing = CONTENT_SECTIONS.filter((s) => !have.some((h) => inSections(h, [s])));
   const ids = new Set(terms.map((t) => t.id));
   const unknown = [...new Set(body.split('\n').flatMap(lineLabels).filter((id) => !ids.has(id)))];
-  const rep = repeatedLines(body);
+  const rep = repeats ? repeatedLines(body) : 0;
   return { missing, unknown, advice: [...(missing.length ? [`sections missing: ${missing.join(', ')}`] : []), ...(unknown.length ? [`inline labels that are not terms (kept, listed as tag candidates): ${unknown.join(', ')}`] : []),
     ...(rep ? [`${rep} line${rep === 1 ? ' repeats' : 's repeat'} an earlier line (say each thing once)`] : [])] };
 }
@@ -109,14 +113,14 @@ function activeIn(cfg, sp, id, opts) {
 // fields? (more frontmatter) }. opts = { terms, today, apply (default true; false =
 // check only), staging, env, home, jev, shadow, ... }. shadow: the Jev questions to log ('draftType',
 // 'draftSpoke'), only those whose answer the caller did not fix; default none (a type and spoke given
-// by flags send no note text to Jev). tags = canonical term ids only; a tag that is not a term
+// by flags send no note text to Jev). repeats: the drafting call's notes also get the repeated-lines advice. tags = canonical term ids only; a tag that is not a term
 // goes to tag_candidates. The body gets its [term-id] labels (label.mjs labelBody, in the spoke's label
 // sections). confidence: low, medium, high or a number from 0 to 1. A content spoke (profile content)
 // takes only its types (distill, source) and returns the distill profile's advice (never a gate).
 // people (a spoke with use: reference): everyone the note's source names, [] for nobody; kept outside the note, and
 // looked for in it (peopleIn). Left out, the build card says the note was not checked for names.
 // -> { ok, id, path, text, problems, threats, written, jev: [shadow ids], advice } or { ok: false, refused }.
-export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true, jev = {}, shadow: ask = [], ...opts } = {}) {
+export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true, jev = {}, shadow: ask = [], repeats = false, ...opts } = {}) {
   const refused = (why) => ({ ok: false, refused: why });
   const title = String(d.title ?? '').replace(/\s+/g, ' ').trim();
   if (!title) return refused('a draft needs a title');
@@ -152,7 +156,7 @@ export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true,
   };
   const note = { fm: { ...fields, tags: asList(d.tags) }, body };
   fields.tags = tagsFor(note, terms);
-  const dist = content ? distillAdvice(body, terms) : { unknown: [], advice: [] };
+  const dist = content ? distillAdvice(body, terms, { repeats }) : { unknown: [], advice: [] };
   const cands = [...new Set([...canonicalTags(asList(d.tags), terms).unknown, ...dist.unknown])];
   if (cands.length) fields.tag_candidates = cands;
   const text = `${renderFrontmatter(fields)}${body}\n`;
@@ -291,9 +295,8 @@ export const MAX_NOTES_PER_FILE = 12;
 // the other. Numbers stay words here (search's tokens drop them), so "Cake price 6 inch" and "Cake price 8 inch"
 // stay two subjects. ponytail: word-form stems, not meaning ("Deposit refund" and "Refund of deposits" match,
 // "Store hours" and "Opening times" do not).
-const titleWords = (t) => String(t ?? '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w && !STOP.has(w));
 export function sameSubject(a, b) {
-  const x = titleWords(a); const y = titleWords(b);
+  const x = wordsOf(a); const y = wordsOf(b);
   return x.length > 0 && y.length > 0 && x.every((p) => y.some((q) => sameStem(p, q))) && y.every((q) => x.some((p) => sameStem(p, q)));
 }
 // The run's notes with same-subject titles merged into the first one: bodies joined in order, tags and sources
@@ -441,7 +444,7 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
     const like = seen.waiting.find((w) => same(w, d, sources));
     if (like) { held.push({ title: String(d.title ?? ''), like: like.id }); continue; }
     const old = seen.active.find((a) => same(a, d, sources))?.id;
-    results.push(await writeDraft(cfg, { ...d, spoke, source: sources, ...(old ? { supersedes: old } : {}) }, { ...opts, shadow: content ? [] : ['draftType'] }));
+    results.push(await writeDraft(cfg, { ...d, spoke, source: sources, ...(old ? { supersedes: old } : {}) }, { ...opts, shadow: content ? [] : ['draftType'], repeats: true }));
   }
   // Every fact against its source, as advice on the run (never a gate): numbers in the material no draft keeps,
   // and numbers in a draft's text the material does not hold. A content spoke also gets the length line.
@@ -449,18 +452,20 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
   const read = read0.map((m) => hidden(m.text));
   const kept = new Set(results.flatMap((x) => (x.text ? numbersIn(x.text) : [])));
   const given = new Set(read.flatMap((t) => numbersIn(t)));
-  const lost = [...given].filter((x) => !kept.has(x));
+  // On a content spoke the prompt leaves the material's own metadata out, so its numbers and names are not lost.
+  const asked = content ? read.map(withoutMeta) : read;
+  const lost = [...new Set(asked.flatMap((t) => numbersIn(t)))].filter((x) => !kept.has(x));
   const added = [...new Set(results.flatMap((x) => (x.text ? numbersIn(`${parseNote(x.text).fm.title ?? ''}\n${parseNote(x.text).body}`) : [])))].filter((x) => !given.has(x));
   const list = (xs) => `${xs.slice(0, 40).join(', ')}${xs.length > 40 ? ' ...' : ''}`;
   const chars = results.reduce((a, x) => a + (x.text ? parseNote(x.text).body.length : 0), 0);
   // FEWZHUN-104: names in the material no draft keeps (a content spoke only; advice, like the numbers).
   const all = results.map((x) => x.text || '').join('\n').toLowerCase();
-  const namesLost = content ? [...new Set(read.flatMap((t) => [...namesIn(t)]))].filter((n) => !all.includes(n.toLowerCase())) : [];
+  const namesLost = content ? [...new Set(asked.flatMap((t) => [...namesIn(t)]))].filter((n) => !all.includes(n.toLowerCase())) : [];
   const advice = [
     ...(lost.length ? [`numbers in the material that no draft keeps: ${list(lost)}`] : []),
     ...(added.length ? [`numbers in a draft that the material does not hold (check them against the source): ${list(added)}`] : []),
     ...proposed.filter((x) => x.m && x.count > MAX_NOTES_PER_FILE).map((x) => `more than ${MAX_NOTES_PER_FILE} notes from one file (${x.m.name}: ${x.count}); check that no subject was split`),
-    ...(namesLost.length ? [`names in the material that no draft keeps (a name swapped for a description hurts search): ${list(namesLost)}`] : []),
+    ...(namesLost.length ? [`names in the material that no draft keeps (right for a customer, who is left out; a brand, tool or public name swapped for a description hurts search): ${list(namesLost)}`] : []),
     ...results.flatMap((x) => (x.advice || []).map((a) => `${x.id}: ${a}`)),
     ...(reference && read0.some((m) => m.source) ? [`the notes name each source by a code, because a file name can hold a person's name: ${list(read0.filter((m) => m.source).map((m) => `${m.source} = ${m.name}`))}`] : []),
     ...(content ? [`length: ${chars} characters of notes from ${read.reduce((a, t) => a + t.length, 0)} of material (advice only)`] : []),
