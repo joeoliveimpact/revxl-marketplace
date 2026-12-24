@@ -282,7 +282,7 @@ function cmdSpoke({ pos, flags }) {
   const [sub, name] = pos;
   if (sub === 'list') {
     const cfg = cfgOrSetup();
-    const rows = Object.entries(cfg.spokes).map(([s, v]) => ({ spoke: s, policy: v.policy, folders: v.folders, readers: v.readers, decay: v.decay ?? null, use: v.use ?? null, outputs: (v.outputs || []).length, description: v.description || '' }));
+    const rows = Object.entries(cfg.spokes).map(([s, v]) => ({ spoke: s, policy: v.policy, folders: v.folders, readers: v.readers, decay: v.decay ?? null, outputs: (v.outputs || []).length, description: v.description || '', ...(v.use ? { use: v.use } : {}) }));
     return { code: EXIT.ok, data: rows, text: rows.map((r) => `${r.spoke}: ${r.policy}, folders ${r.folders.map((x) => x || '(whole workspace)').join(', ')}${r.readers.length ? `, readers ${r.readers.join(', ')}` : ''}${r.use ? `, use: ${r.use}` : ''}${r.outputs ? `, ${r.outputs} rule output(s)` : ''}${r.description ? ` (${r.description})` : ''}`).join('\n') || 'no spokes yet' };
   }
   if (!['create', 'set'].includes(sub) || !name) throw refuse('spoke list | create <name> --folders a,b | set <name> ...');
