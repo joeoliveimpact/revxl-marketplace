@@ -6,7 +6,7 @@
 // a draft, a superseded note or a note with no status. Spokes merge by reciprocal rank (k=60),
 // never by raw score. Several queries (a question and its rephrasings) are each asked on their own and
 // merged per note (best meaning score, best engine score). Relevance floor: a hit with a meaning score (the engine's
-// semantic cosine) is kept only when it shares a word stem with the question(s) and is at or above
+// semantic cosine) is kept only when it shares a word stem with the question(s) (relatedWords) and is at or above
 // cfg.search.floor or shares two of the question's words, so an unrelated question finds nothing; a hit
 // with no meaning score (keyword or title only) needs the shared stem too, or, for a question of numbers
 // only, one of its numbers as a whole word of the note; floor null turns every check off. A rule
@@ -48,33 +48,55 @@ export function tokens(s) {
 // A query word and a note word share a stem when they share a base after taking off one inflection: -s
 // (not after s), -es after s/x/z/ch/sh, -ies/-ied (back to y), -ed (not after e) or -ing, then putting back
 // a dropped e or undoing a doubled last letter; a base keeps at least 3 letters (plan ~ plans, planned,
-// planning; study ~ studies; rinse ~ rinsing; plan !~ plants, seed !~ see). Self-contained: viewer/view.mjs
-// copies this source into the page. Related forms (0.2.4 premortem 3): two bases also match when the
+// planning; study ~ studies; rinse ~ rinsing; plan !~ plants, seed !~ see). viewer/view.mjs copies these
+// three functions' source into the page, so they name only each other. Related forms (0.2.4 premortem 3): two bases also match when the
 // shorter has 5+ letters and the longer starts with it, or the shorter has 6+ letters, ends in e or y and
 // the longer starts with it less that letter (deliver ~ delivery, cancel ~ cancellation, clean ~ cleaner,
 // reserve ~ reservation, allergy ~ allergic). A 4-letter word never joins this way, so plan !~ plants.
+// sameStem alone decides whether two titles are one subject (draft.mjs sameSubject), where a wrong match
+// replaces a note, so it stays this narrow (0.2.5, P2: "Store policy" and "Storage policy" are two subjects).
 // ponytail: not a stemmer; every pair this joins the 0.2.3 4-letter prefix rule joined too, but unrelated
 // words that begin alike still match (custom ~ customer, count ~ county, under ~ understand, police ~
-// policy, news ~ new, evening ~ even), short derived words do not (wash !~ washer, pay !~ payment), and a
-// note that answers only in synonyms ("noise" vs "squeal") is dropped. Upgrade path: a real stemmer, or a
-// second, higher meaning bar measured on labelled questions.
+// policy, news ~ new, evening ~ even). Upgrade path: a real stemmer, or a second, higher meaning bar
+// measured on labelled questions.
+export const bases = (w) => {
+  const out = [w];
+  const add = (r) => { if (r.length >= 3) out.push(r); };
+  if (/ie[sd]$/.test(w)) add(w.slice(0, -3) + 'y');
+  if (/(s|x|z|ch|sh)es$/.test(w)) add(w.slice(0, -2));
+  if (/[^s]s$/.test(w)) add(w.slice(0, -1));
+  const r = (/^(.*[^e])ed$/.exec(w) || /^(.+)ing$/.exec(w) || [])[1];
+  if (r) { add(r); add(r + 'e'); if (/([^aeiou])\1$/.test(r)) add(r.slice(0, -1)); }
+  return out;
+};
 export const sameStem = (a, b) => {
-  const bases = (w) => {
-    const out = [w];
-    const add = (r) => { if (r.length >= 3) out.push(r); };
-    if (/ie[sd]$/.test(w)) add(w.slice(0, -3) + 'y');
-    if (/(s|x|z|ch|sh)es$/.test(w)) add(w.slice(0, -2));
-    if (/[^s]s$/.test(w)) add(w.slice(0, -1));
-    const r = (/^(.*[^e])ed$/.exec(w) || /^(.+)ing$/.exec(w) || [])[1];
-    if (r) { add(r); add(r + 'e'); if (/([^aeiou])\1$/.test(r)) add(r.slice(0, -1)); }
-    return out;
-  };
   const near = (p, q) => {
     const [s, l] = p.length <= q.length ? [p, q] : [q, p];
     return (s.length >= 5 && l.startsWith(s)) || (s.length >= 6 && /[ey]$/.test(s) && l.startsWith(s.slice(0, -1)));
   };
   const x = bases(a);
   return bases(b).some((q) => x.some((p) => p === q || near(p, q)));
+};
+// The match search and the viewer's search use (0.2.5, M1): sameStem, or the two words share a base once a
+// common ending is taken off as well (pay ~ payment, store ~ storage, apply ~ application, plan ~ planner).
+// The ending is swapped for -ing, so bases() puts back a dropped e and undoes a doubled letter. A base keeps 3
+// letters (4 before -al; "us" for user, usage) and must be equal, never a prefix. LOOKALIKES are words that
+// only look like a short word plus an ending (corn !~ corner, sign !~ signal): the ones where both words are
+// everyday English, read off every pair the endings join in a 19,000-word list.
+// ponytail: rarer look-alikes still match (poke ~ poker, sew ~ sewer; one more word in the list fixes one),
+// other endings do not (bake !~ bakery, fit !~ fitness), and a note that answers only in synonyms ("noise" vs
+// "squeal") is dropped. One wrong match rarely shows a note: its meaning score still has to reach the floor (a
+// hit found by keyword alone has none).
+export const relatedWords = (a, b) => {
+  if (a.slice(0, 2) !== b.slice(0, 2)) return false; // no base changes a word's first two letters
+  if (sameStem(a, b)) return true;
+  const LOOKALIKES = /^(apply|comply|early|reply|supply|basement|comment|donation|cottage|damage|garage|manage|message|dental|general|portal|sandal|signal|banner|batter|better|bitter|bother|bunker|butter|career|cater|center|copper|corner|easter|flower|former|gutter|hammer|hunger|inner|ladder|letter|litter|liver|manner|master|matter|meter|mother|muster|number|offer|ponder|proper|ranger|rubber|shower|sober|solder|summer|super|supper|temper|tender|tower|wander)s?$/;
+  const all = (w) => (LOOKALIKES.test(w) ? bases(w) : [...bases(w), ...bases(w
+    .replace(/^(.{2,})(ications?|ily|iers?)$/, '$1ying')
+    .replace(/^(.{3,}|us)(ments?|ings|ages?|ations?|atures?|ly|ers?)$/, '$1ing')
+    .replace(/^(.{3,}[^e])als?$/, '$1ing'))]);
+  const x = all(a);
+  return all(b).some((q) => x.includes(q));
 };
 // The numbers of a text as whole words ("499", "20431"; "4.99" is "4" and "99").
 export const numberWords = (s) => new Set(String(s || '').split(/[^\p{L}\p{N}]+/u).filter((t) => /^\d+$/.test(t)));
@@ -96,7 +118,7 @@ export async function settleAll(items, fn, n) {
 }
 export function sharesStem(queryTokens, text) {
   const nt = tokens(text);
-  return queryTokens.some((a) => nt.some((b) => sameStem(a, b)));
+  return queryTokens.some((a) => nt.some((b) => relatedWords(a, b)));
 }
 
 // The lines that hold the most query words (at most 6, about 1000 characters, never a cut line),
@@ -156,7 +178,7 @@ export function createSearch(cfg, { engine, today, env } = {}) {
     if (floor === null) return true;
     const all = [n.title, parseNote(n.text).body, ...tagsOf(n.fm), ...[].concat(n.fm.aliases ?? [])].join(' ');
     const words = tokens(all);
-    const shared = qt.filter((a) => words.some((b) => sameStem(a, b))).length;
+    const shared = qt.filter((a) => words.some((b) => relatedWords(a, b))).length;
     if (typeof h.scores?.semantic !== 'number') return shared > 0 || (qd.length > 0 && qd.some((d) => numberWords(all).has(d)));
     return shared > 0 && (h.scores.semantic >= floor || shared >= 2);
   };
