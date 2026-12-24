@@ -133,7 +133,8 @@ export function engineSearch(cfg, spoke, query, { mode = 'hybrid', limit = 24, t
 // One engine process for one spoke, for the length of one search: server/engine-worker.mjs loads the
 // embedding model once, then answers every rephrasing (and any wider retry) of that search; close() ends it.
 // Started the way engineRun starts the CLI (the installing Node, the mirror as cwd, the scrubbed env), never
-// the way the server starts its long-lived workers. -> { search(q, { limit, mode }) -> hits, close() }.
+// the way the server starts its long-lived workers. -> { search(q, { limit, mode }) -> hits, close() (settles once
+// the process is gone, for a caller that wants its folder back) }.
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server', 'engine-worker.mjs');
 export function engineSession(cfg, spoke, { timeoutMs = 20000, ...opts } = {}) {
   let cli;
@@ -181,7 +182,7 @@ export function engineSession(cfg, spoke, { timeoutMs = 20000, ...opts } = {}) {
       child.stdin.write(`${JSON.stringify({ id, q: String(q), limit, mode: String(mode) })}\n`);
     });
   }
-  return { search, close: () => { if (!dead) { child.stdin.end(); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); } } };
+  return { search, close: () => new Promise((gone) => { if (dead) { gone(); return; } child.once('exit', gone); child.once('error', gone); child.stdin.end(); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); }) };
 }
 
 // ---------- the mirror ----------
