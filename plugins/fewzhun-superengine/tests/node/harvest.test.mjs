@@ -7,11 +7,12 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { FAKE_ENGINE, PLUGIN } from './helpers.mjs';
+import { FAKE_ENGINE, PLUGIN, tgRecord } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { engineDir, workDir } from '../../core/engine.mjs';
 import * as harvest from '../../core/harvest.mjs';
-import { ownerItems } from '../../core/approvals.mjs';
+import { ownerItems, pending } from '../../core/approvals.mjs';
+import { writeDraft } from '../../core/draft.mjs';
 import { parseNote } from '../../core/notes.mjs';
 
 const { CHECKS_AT_ONCE, MAX_CHECKS, SAME_LESSON, harvestLocal, readLedger } = harvest;
@@ -383,5 +384,71 @@ test('C1: with no cutoff the first run reads the whole history once, at most max
     const later = await run(w, none, down(), { today: '2027-02-01' });
     assert.deepEqual([later.created, later.scan], [1, null], JSON.stringify(later));
     assert.match(later.drafts[0], /thirty-days-before/);
+  } finally { w.done(); }
+});
+
+// ---------- C2, N3: nothing is drafted twice ----------
+test('C2: a line that already has a note from the same session record is skipped, rejected ones included, and another session\'s copy joins that note', async () => {
+  const w = shop({}, { spokes: { tips: { folders: ['70-Tips'], policy: 'curated' }, facts: { folders: ['20-Facts'], policy: 'curated' } }, approvals: { approvers: [{ channel: 'telegram', id: '7', name: 'Owner' }] } });
+  try {
+    // What workspace-superengine's upgrade does: one import summary, its [lasting] lines drafted with `draft --source`.
+    const long = 'The studio opens at nine on weekdays and at ten on Saturdays, and the back door stays locked until the first class of the day.';
+    w.session('2026-12-20', { Decisions: ['Invoices go out on Fridays. [lasting]'], Findings: [`${long} (from sessions/archive/handoff-old.md) [lasting]`, 'The spare key is with the neighbour. [lasting] (from sessions/archive/GOALS.md)', 'The van needs oil every spring. [lasting]'] }, { id: 'import00' });
+    const draft = (title, body, spoke) => writeDraft(w.cfg(), { title, body, type: 'decision', spoke, source: 'wsse:import00@2026-12-20' }, { env: w.env });
+    const kept = await draft('Invoices go out on Fridays.', 'Invoices go out on Fridays.', 'facts'); // another spoke than the harvest's
+    const cut = await draft(long.slice(0, 80), `Edited by the owner since. ${long}`, 'tips'); // its title is still the line's first 80 characters
+    const no = await draft('The spare key is with the neighbour.', 'The spare key is with the neighbour.', 'tips');
+    assert.ok(kept.written && cut.written && no.written);
+    // The owner rejects one; the file stays, with the decision in the approvals log.
+    const d = pending(w.cfg(), { env: w.env }).find((x) => x.id === no.id);
+    assert.equal(tgRecord(w.cfg(), { id: d.id, sha: d.sha, spoke: d.spoke, decision: 'reject', channel: 'telegram', approver_id: '7', approver_name: 'Owner', receipt: { message_id: 1 } }, { env: w.env }).ok, true);
+    w.session('2026-12-21', { Decisions: ['On Fridays the invoices go out.'] });
+    const r = await run(w, near([/invoices/i]), says(/invoices/i));
+    assert.deepEqual([r.ok, r.created, r.held, r.left], [true, 1, 0, 0], JSON.stringify(r));
+    assert.match(r.drafts[0], /van-needs-oil/, 'only the line with no note yet');
+    assert.deepEqual(cards(w).flatMap((c) => c.notes.map((n) => n.id)), r.drafts, 'notes made another way are not put on the harvest\'s card');
+    assert.equal(Object.values(ledger(w).items).filter((x) => x.id === kept.id).length, 1);
+    assert.equal((await run(w, near([/invoices/i]), says(/invoices/i))).created, 0);
+  } finally { w.done(); }
+});
+
+test('C2: on a new computer (no ledger) the notes of earlier harvests keep their lessons from being drafted again', async () => {
+  const w = shop();
+  try {
+    const rx = [/zinc/i];
+    w.session('2026-11-01', { Findings: ['Zinc primer goes on before paint.'] });
+    w.session('2026-11-02', { Findings: ['Before paint, zinc primer.'] });
+    w.session('2026-11-03', { Findings: ['Paint goes over zinc primer, never under it.'] });
+    assert.equal((await run(w, near(rx), says(...rx))).created, 1);
+    fs.rmSync(path.join(w.work(), 'harvest'), { recursive: true });
+    const again = await run(w, near(rx), says(...rx));
+    assert.deepEqual([again.ok, again.created, notes(w).length], [true, 0, 1], JSON.stringify(again));
+  } finally { w.done(); }
+});
+
+test('N3: a session record closed, reopened and closed again drafts nothing twice; only its new line comes in', async () => {
+  const w = shop();
+  try {
+    const none = () => scorerOf(() => 0.2); const rec = (o, status) => w.session('2026-12-10', o, { id: 'again001', status });
+    const lines = { Decisions: ['Gift boxes cost 2.35 each. [lasting]'], Findings: ['[rule] Never ship on a Sunday.'] };
+    rec(lines, 'closed');
+    assert.equal((await run(w, none(), down())).created, 2);
+    rec(lines, 'in-progress');
+    assert.equal((await run(w, none(), down())).created, 0, 'an open record is left alone');
+    rec({ ...lines, Fixes: ['Reboot the till when it freezes.'], Decisions: [...lines.Decisions, 'The shop closes at six. [lasting]'] }, 'closed');
+    const r = await run(w, none(), down());
+    assert.deepEqual([r.created, r.held], [1, 1], JSON.stringify(r));
+    assert.match(r.drafts[0], /shop-closes-at-six/);
+    assert.equal((await run(w, none(), down())).created, 0);
+    assert.equal(notes(w).length, 3);
+  } finally { w.done(); }
+});
+
+test('two lines in an alphabet without a to z are two lines, not one', async () => {
+  const w = shop();
+  try {
+    w.session('2026-12-10', { Decisions: ['Κλείνουμε την Κυριακή. [lasting]', 'Ανοίγουμε στις εννιά. [lasting]'] });
+    const r = await run(w, scorerOf(() => 0.2), down());
+    assert.equal(r.created, 2, JSON.stringify(r));
   } finally { w.done(); }
 });

@@ -19,7 +19,7 @@ import { pending } from './approvals.mjs';
 import { buildSplit, openBuild, writeDraft } from './draft.mjs';
 import { claudeRun } from './claude.mjs';
 import { MAX_QUERY } from './search.mjs';
-import { todayIn } from './promote.mjs';
+import { ARCHIVE_DIR, todayIn } from './promote.mjs';
 
 export const CANDIDATES = ['Decisions', 'Findings', 'Fixes', 'Troubleshooting'];
 const TYPE = { Decisions: 'decision', Findings: 'lesson', Fixes: 'lesson', Troubleshooting: 'lesson' };
@@ -78,9 +78,10 @@ export function fence(workspace) {
 }
 
 // An item's key: the summary's id8 and date, and its own text (case, spacing, a leading Decision:/Finding:
-// label and tags ignored), so it survives appends and edits to other items. ponytail: a reworded item is a
+// label and tags ignored), so it survives appends and edits to other items. Letters of any alphabet count (0.2.5:
+// two Greek or Chinese lines of one summary had the same empty text, so one was lost). ponytail: a reworded item is a
 // new item (the gate still counts its top session once); upgrade to a fuzzy key if rewordings show up.
-const keyText = (t) => t.toLowerCase().replace(/^(decision|finding|fix)\s*:\s*/, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const keyText = (t) => t.toLowerCase().replace(/^(decision|finding|fix)\s*:\s*/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const itemKey = (s, text) => `${s.id8}-${s.date}-${sha(keyText(text)).slice(0, 12)}`;
 
 // One summary's candidate bullets: [{ section, text, rule, lasting }]. Top-level "- " lines only.
@@ -269,6 +270,9 @@ function lock(file) {
   return () => { if (read(l) === mine) fs.rmSync(l, { force: true }); };
 }
 
+// A line as a note made from it by hand holds it (C2): without the [labels] a note's body gets, and without the
+// "(from <old file>)" an upgrade's import summary ends its lines with.
+const asNoted = (t) => keyText(String(t ?? '').replace(/\[[^\]]*\]/g, ' ').replace(/\(from .*\)\s*$/i, ' '));
 // The same line written down again: only case, spacing and the end mark may differ. Symbols count ("over 5%", "< 40").
 const wordForWord = (t) => t.toLowerCase().replace(/\s+/g, ' ').replace(/[\s.!]+$/, '');
 const titleOf = (text) => { const t = text.replace(/^(decision|finding|fix)\s*:\s*/i, ''); return t.length <= 80 ? t : `${t.slice(0, 80).replace(/\s+\S*$/, '')}...`; };
@@ -307,19 +311,28 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     const day = today || todayIn(cfg);
     const later = cutoff !== '' ? cutoff : daysBefore(led.scan?.day || day, DEFAULT_CUTOFF_DAYS);
     const from = scanRun ? cutoff : later;
-    // Drafts this harvest already wrote (their harvest_key is in the vault): a run that stopped before it saved its
-    // ledger, or a new computer. Their lines are never drafted again.
-    const written = new Map();
-    for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, opts)) {
-      try { const fm = parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm; if (fm.harvest_key) written.set(String(fm.harvest_key), String(fm.id)); } catch { /* vanished */ }
+    // The notes that already hold a line, whatever became of them (waiting, approved, rejected, archived): their lines are
+    // never drafted again. written: by harvest_key, this harvest's own drafts, for a run that stopped before it saved its
+    // ledger, or a new computer. noted: by session summary, notes made another way, such as the long-term facts an
+    // upgrade drafts with `draft --source wsse:<id8>@<date>` (C2): the same text, or a title that is the line's start.
+    const written = new Map(); const noted = new Map();
+    for (const rel of listNotes(cfg.vault, [...new Set([...Object.values(cfg.spokes).flatMap((x) => x.folders), ARCHIVE_DIR])], opts)) {
+      let text;
+      try { text = fs.readFileSync(path.join(cfg.vault, rel), 'utf8'); } catch { continue; } // vanished
+      if (!/harvest_key|wsse:/.test(text)) continue;
+      const { fm, body } = parseNote(normalize(text));
+      if (!fm.id) continue;
+      if (fm.harvest_key) { written.set(String(fm.harvest_key), String(fm.id)); continue; }
+      for (const src of [fm.sources].flat().map(String)) if (src.startsWith('wsse:')) noted.set(src, [...(noted.get(src) || []), { id: String(fm.id), body: asNoted(body), title: asNoted(fm.title) }]);
     }
+    const noteOf = (it) => written.get(it.key) || (noted.get(it.source) || []).find((n, _, all, line = asNoted(it.text)) => n.body === line || n.title === line || (n.title.length >= 40 && line.startsWith(n.title)))?.id || null;
     // Every line on disk, newest session first (Joe 12.13.26), and the ones new to the ledger that this run takes in.
     const lines = new Map(); const fresh = [];
     for (const s of [...summaries].reverse()) {
       for (const it of s.items) {
         const key = itemKey(s, it.text);
         if (lines.has(key)) continue;
-        const line = { ...it, key, n: lines.size, top: s.top, date: s.date };
+        const line = { ...it, key, n: lines.size, top: s.top, date: s.date, source: s.source };
         lines.set(key, line);
         if (!led.items[key] && (s.date >= from || written.has(key))) fresh.push(line);
       }
@@ -335,7 +348,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
       if (it.state === 'drafted' && it.id) byId.get(id).draft = it.id;
     }
     for (const it of fresh) {
-      const twin = byText.get(wordForWord(it.text)); const draft = written.get(it.key) || null;
+      const twin = byText.get(wordForWord(it.text)); const draft = it.note = noteOf(it);
       const l = twin && !(twin.draft && draft) ? twin : { id: `lesson-${it.key}`, keys: new Set(), draft: null };
       l.draft ??= draft;
       put(l, it.key);
@@ -387,8 +400,8 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     for (const l of new Set(of.values())) {
       if (wait.has(l)) continue;
       for (const k of l.keys) {
-        const known = written.get(k) ? { state: 'drafted', id: written.get(k) } : {};
-        led.items[k] = { ...(led.items[k] || { state: 'seen', top: lineOf(k).top, at: ts, ...known }), lesson: l.id, ...state.get(k) };
+        const note = lines.get(k)?.note;
+        led.items[k] = { ...(led.items[k] || { state: 'seen', top: lineOf(k).top, at: ts, ...(note ? { state: 'drafted', id: note } : {}) }), lesson: l.id, ...state.get(k) };
       }
       led.lessons[l.id] = { tops: topsOf(l), state: l.draft ? 'proposed' : 'waiting' };
     }
