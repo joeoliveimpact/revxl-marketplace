@@ -228,7 +228,7 @@ const sameMsg = (a, b) => a != null && b != null && String(a) === String(b);
 // recheck -> opts for the caller's next step: {} when Telegram answered (works: forgotten; refuses: remembered anew, so an
 // answer given hours later still counts), or { telegramUnsure } when it could not be asked. Then no yes may add anyone: the
 // listed person may have let the bot in again meanwhile.
-const refusedFor = (e) => [401, 403, 404].includes(e.code) || (e.code === 400 && /chat not found|upgraded to a supergroup|not enough rights/.test(e.message)) || /does not hold a bot token/.test(e.message);
+const refusedFor = (e) => [401, 403, 404].includes(e.code) || (e.code === 400 && /chat not found|upgraded to a supergroup|\brights\b/.test(e.message)) || /does not hold a bot token/.test(e.message);
 export async function recheck(cfg, opts = {}) {
   const off = approvalPaths(cfg, opts).telegramOff;
   if (signingRequired(cfg) || tg(cfg).mode !== 'bot' || !fs.existsSync(off)) return {};

@@ -93,7 +93,7 @@ test('C2: Telegram refuses the card: said in plain words with no raw error, noth
       answers(429, { ok: false, error_code: 429, description: 'Too Many Requests' });
       await assert.rejects(send()); assert.equal(who().elsewhere.length, 1);
       for (const [code, description] of [[401, 'Unauthorized'], [400, 'Bad Request: chat not found'], [403, 'Forbidden: bot was blocked by the user'],
-        [400, 'Bad Request: group chat was upgraded to a supergroup chat'], [400, 'Bad Request: not enough rights to send text messages to the chat']]) {
+        [400, 'Bad Request: group chat was upgraded to a supergroup chat'], [400, 'Bad Request: not enough rights to send text messages to the chat'], [400, 'Bad Request: have no rights to send a message']]) {
         answers(code, { ok: false, error_code: code, description });
         await assert.rejects(send()); assert.deepEqual([who().elsewhere.length, who().open], [0, 'here'], description);
         await telegram.recheck(s.cfg, s.opts); assert.equal(who().open, 'here', 'still refused when asked again');

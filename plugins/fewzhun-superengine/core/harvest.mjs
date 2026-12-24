@@ -104,17 +104,32 @@ export const itemKey = (s, text) => keyFor(s, keyText(text));
 // 0.2.4's key for the same line: it counted a to z and 0 to 9 only. null: nothing of the line counted, so its key says nothing.
 const key024 = (s, text) => { const plain = text.toLowerCase().replace(LABEL_RX, '').replace(/[^a-z0-9]+/g, ' ').trim(); return plain ? keyFor(s, plain) : null; };
 
+// A summary without its <private> blocks: every line that a block over several lines, or one with a block inside it, touches is
+// marked (NUL), and one that is never closed runs to the end, as everywhere in Fewzhun (stripPrivate), wherever in a line it
+// opens. A block on one line stays (shown takes it out). A tag in quotes or backticks, or one followed by the word "tag" and
+// not closed next, only names the tag: that hides nothing but the rest of its own line (shown).
+function withoutBlocks(text) {
+  const tags = [...text.matchAll(/(["'`])<\/?private>\1|<(\/?)private>(?=([ \t]+tags?\b)?)/gi)].filter((m) => !m[1]);
+  let out = ''; let at = 0; let depth = 0; let start = 0; let inner = false;
+  tags.forEach((m, i) => {
+    if (!m[2]) {
+      if (m[3] && tags[i + 1]?.[2] !== '/') return;
+      if (depth++) inner = true; else { start = m.index; inner = false; }
+    } else if (depth && --depth === 0) {
+      const end = m.index + m[0].length; const block = text.slice(start, end); const breaks = block.split('\n').length - 1;
+      out += text.slice(at, start) + (breaks || inner ? `\u0000${'\n'.repeat(breaks)}\u0000` : block); at = end;
+    }
+  });
+  const eol = depth ? text.indexOf('\n', start) : -1;
+  return out + text.slice(at, eol < 0 ? undefined : eol);
+}
+
 // One summary's candidate bullets: [{ section, text, rule, lasting, unconfirmed, suggested, was (the text without those two
 // marks) }]; .retracts = the texts of its "retracts:" lines. Top-level "- " lines only. Left out: a line with no words
 // but its label or <private> text, and Fewzhun's own approval questions, which a session record keeps as decisions.
 export function itemsOf(body) {
   const items = []; items.retracts = []; let section = null;
-  // A <private> block over several lines: every line it touches is left out, and one that is never closed runs to the end, as
-  // everywhere in Fewzhun (stripPrivate), wherever in a line it opens. Only a tag in quotes or backticks, or followed by the
-  // word "tag", is a line that names it: that hides nothing but its own rest (shown).
-  const text0 = normalize(body).replace(/(["'`])<private>\1|<private>(?=[ \t]+tags?\b)/gi, (m) => m.replace(/<private>/i, '\u0001'))
-    .replace(/<private>[\s\S]*?<\/private>(?:(?:(?!<private>)[\s\S])*?<\/private>)*/gi, (m) => (m.includes('\n') ? '\u0000' + '\n'.repeat(m.split('\n').length - 1) + '\u0000' : m))
-    .replace(/(<private>(?!.*<\/private>).*)\n[\s\S]*/i, '$1').replaceAll('\u0001', '<private>');
+  const text0 = withoutBlocks(normalize(body));
   for (const line of text0.split('\n')) {
     if (line.includes('\u0000')) continue;
     const h = /^##\s+(.+?)\s*$/.exec(line);
@@ -593,8 +608,9 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     }
     res.asked = split.asked;
     if (res.model_errors) {
+      const left = [...isFresh].filter((k) => wait.has(of.get(k))).length;
       const off = res.model_errors - unclear; const of1 = `of ${res.checks} same-lesson check(s)`;
-      res.reason = `${[...(off ? [`Claude could not be reached for ${off} ${of1}`] : []), ...(unclear ? [`Claude gave no clear answer to ${unclear} ${of1}`] : [])].join(' and ')}, so ${[...isFresh].filter((k) => wait.has(of.get(k))).length} line(s) wait for the next run`;
+      res.reason = `${[...(off ? [`Claude could not be reached for ${off} ${of1}`] : []), ...(unclear ? [`Claude gave no clear answer to ${unclear} ${of1}`] : [])].join(' and ')}${left ? `, so ${left} line(s) wait for the next run` : ''}`;
     }
     save();
     return finish();

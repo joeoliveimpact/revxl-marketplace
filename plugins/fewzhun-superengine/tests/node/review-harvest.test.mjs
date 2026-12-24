@@ -500,6 +500,18 @@ test('B14 second re-check: a <private> that opens anywhere in a line and is not 
     assert.doesNotMatch(of(`${open}\n- She pays before her surgery.\n- The gate <private>4471</private> is new.`), /surgery/, `${open}, with a closed block later`);
   }
   assert.match(of('- <private>a</private> stays, <private>b</private> too.\n- After.'), /After\./);
+  assert.match(of('- <private>a</private> stays.\n- Middle.\n- Close it with `</private>`.\n- A stray </private> too.\n- After.'), /Middle\..*After\./);
+});
+test('B14 second re-check: every line between an outer <private> and its own end tag is hidden, however many blocks are inside or whatever word follows it', () => {
+  assert.deepEqual(itemsOf('## Findings\n- <private> tags: Dana, debt\n- secret\n</private>\n- After.\n').map((x) => x.text), ['After.']);
+  assert.deepEqual(itemsOf('## Findings\n- One <private>a <private>b</private> secret</private> line.\n- After.\n').map((x) => x.text), ['After.']);
+  let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 65536) % n; };
+  for (let run = 0; run < 3000; run++) {
+    let depth = 0; const lines = [];
+    for (let i = 0; i < 9; i++) { const x = rnd(4); if (x === 0) { depth++; lines.push('<private>'); } else if (x === 1 && depth) { depth--; lines.push('</private>'); } else lines.push(`- ${depth ? 'secret' : 'open'} ${i}`); }
+    const got = itemsOf(`## Findings\n${lines.join('\n')}\n`).map((x) => x.text);
+    assert.deepEqual(got, lines.filter((l) => l.startsWith('- open')).map((l) => l.slice(2)), lines.join('\n'));
+  }
 });
 test('B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block', () => {
   const of = (b) => itemsOf(`## Findings\n${b}\n`).map((x) => x.text);
