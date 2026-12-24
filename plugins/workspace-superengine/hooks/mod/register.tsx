@@ -8,7 +8,7 @@ import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlo
 import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
 import { ctxOf, detectFewzhun, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
   readRecords, readSeen, readSession, readSetup, readSnapshot, readVocab, sweepStatus, tickLease, writeMode, writeSeen, writeSession, writeSnapshot } from './io'
-import { approveBody, lists, pullPane, pullSuggestions } from './approve'
+import { approveBody, lists, pullPane, pullSuggestions, toFile } from './approve'
 import type { Ctx } from './io'
 import { BEGINNER, CROCKPOT, GLOSSARY, MODE, SESSIONS } from './words'
 
@@ -189,6 +189,7 @@ async function runnerWork($: Api, s: Snap, now: number, firstTick: boolean) {
   const fz = s.fewzhun
   let approve_n: number | null = null
   let approve_owner = 0         // how many of approve_n are owner items, answered in chat
+  let approve_file = 0          // approved, not moved in yet
   let approve_checked = false   // D3: asked; with approve_n null, Fewzhun gave no usable count
   let sweep: Snapshot['sweep'] = null
   await step('pending', async () => {
@@ -197,12 +198,13 @@ async function runnerWork($: Api, s: Snap, now: number, firstTick: boolean) {
     const p = await pendingCount($, fz.cli, s.c.root)
     approve_n = p?.n ?? null
     approve_owner = p?.owner ?? 0
+    approve_file = p?.file ?? 0
   })
   // The suggestions of this workspace's notes, counted once for every window (approve.ts lists them for its own tab).
   let suggest_n: number | null = null
   await step('suggest', async () => { if (at(s).setup === 'ok') suggest_n = (await pullSuggestions($, s.c.root, now))?.items.length ?? null })
   await step('sweep', async () => { sweep = await sweepStatus($, s.c.root) })
-  await step('snapshot', () => writeSnapshot($, s.c, { v: 1, ts: now, approve_n, approve_owner, approve_checked, suggest_n, sweep }))
+  await step('snapshot', () => writeSnapshot($, s.c, { v: 1, ts: now, approve_n, approve_owner, approve_file, approve_checked, suggest_n, sweep }))
   // Unreachable until the owner's go flips LOOP_APPROVED.
   await step('loop', async () => { if (LOOP_APPROVED && fz) await $.process.run(['node', fz.cli, 'loop'], { cwd: s.c.root, timeoutMs: 60000 }) })
 }
@@ -265,7 +267,7 @@ function open($: Api) {
 
 /** Where the Approve tab works: this workspace, this session, the Fewzhun here. */
 /** The home folder and a drive root count as not set up here (R2), so nothing is listed or offered there. */
-const at = (s: Snap) => ({ root: s.c.root, sid: s.c.sid, setup: unsafeSetupRoot(s.c.root, s.c.home) ? 'not-set-up' as const : s.setup, fz: s.fewzhun, name: s.name, now: s.now })
+const at = (s: Snap) => ({ root: s.c.root, sid: s.c.sid, setup: unsafeSetupRoot(s.c.root, s.c.home) ? 'not-set-up' as const : s.setup, fz: s.fewzhun, name: s.name, now: s.now, file: toFile(s.snapshot) })
 /** The Approve tab's lists, read when it opens and once a minute while it is open; one read at a time. */
 async function pullLists($: Api) {
   const s = snap
@@ -458,7 +460,7 @@ export const register: Register = on => {
     // Beginner mode: Approve only while something waits, Fewzhun and Health only after Show more; a tab no longer
     // offered falls back to Workspace.
     const beg = s.mode === 'beginner', B = BEGINNER
-    const tabs = !beg ? TABS : TABS.filter(t => (t === 'Approve' ? tabN !== null : t === 'Fewzhun' || t === 'Health' ? s.session.more : true))
+    const tabs = !beg ? TABS : TABS.filter(t => (t === 'Approve' ? tabN !== null || at(s).file > 0 : t === 'Fewzhun' || t === 'Health' ? s.session.more : true))
     if (!tabs.includes(view.tab)) view.tab = 'Workspace'
     // E4: a session counts once, at its first beginner pane draw; the glossary lines show in a workspace's first three.
     if (beg && view.intro.sid !== s.c.sid) {

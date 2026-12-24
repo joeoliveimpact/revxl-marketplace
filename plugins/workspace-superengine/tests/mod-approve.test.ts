@@ -184,6 +184,20 @@ test('Turn on: only the key\'s fingerprint goes to add-pane, Claude is sent the 
   await ui.unmount()
 })
 
+for (const mode of ['standard', 'beginner'])
+  test(`${mode}: notes approved before this window opened still show File them now; pressing it starts Fewzhun's skill and the old count is not shown again`, async ($, on) => {
+    const { w, clock } = desk(on, { version: '0.2.5', files: { [`${ROOT}/.claude/workspace.yml`]: `layout: 2\nverbosity: ${mode}\n` } })
+    w.files[SNAP_PATH] = JSON.stringify({ v: 1, ts: clock.now(), approve_n: 0, approve_file: 6, approve_checked: true, suggest_n: 0, sweep: null })
+    await start($, clock)
+    const ui = await openTab($, clock, 'desktop')
+    expect(await has(ui, '6 notes approved. They count once Claude files them.')).toBe(true)
+    await ui.press({ key: 'fz-file-btn' })
+    await clock.settle()
+    expect(w.ran.at(-1)).toBe('fewzhun-superengine:fewzhun-approve')
+    expect(await label(ui, 'fz-file-btn')).toBeUndefined()
+    await ui.unmount()
+  })
+
 test('the owner says no to the pane: it says so and offers again; a later refused press turns the buttons off with Fewzhun\'s reason', async ($, on) => {
   const { w, clock, st } = desk(on, { version: '0.2.5', notes: [NOTE(1)], decide: () => out({ ok: false, reason: 'this pane key is not registered' }, 1) })
   await start($, clock)

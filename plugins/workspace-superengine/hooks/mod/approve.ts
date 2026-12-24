@@ -6,7 +6,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { plural } from './lib'
 import { fewzhunCan, paneListOf, pressOf, settledOf, suggestionsOf, wsKey } from './logic'
-import type { Kind, PaneItem, PaneList, Setup, Suggestions } from './logic'
+import type { Kind, PaneItem, PaneList, Setup, Snapshot, Suggestions } from './logic'
 import { hookRun } from './io'
 import { APPROVE as W } from './words'
 
@@ -20,10 +20,15 @@ export const lists = {
   suggest: null as Suggestions | null, suggestAt: 0,
   pane: null as PaneList | null, paneAt: 0,
   reg: 'unknown' as 'unknown' | 'off' | 'asking' | 'on', change: '', askedAt: 0, regWhy: '',
-  busy: false, kinds: {} as Record<string, Kind>, done: null as { id: string; text: string; undo: boolean } | null, approved: 0,
+  filedAt: 0, busy: false, kinds: {} as Record<string, Kind>, done: null as { id: string; text: string; undo: boolean } | null, approved: 0,
 }
 
-type At = { root: string; sid: string; setup: Setup; fz: { cli: string; version: string } | null; name: string; now: number }
+/** Notes approved but not moved in yet, so search does not find them: this window's own presses, or Fewzhun's count from
+ *  the runner's snapshot, which also knows the ones approved before this window opened. A count older than the last press
+ *  on File them now is not used. */
+export const toFile = (snap: Snapshot | null) => Math.max(lists.approved, snap && snap.ts > lists.filedAt ? snap.approve_file : 0)
+
+type At = { file: number; root: string; sid: string; setup: Setup; fz: { cli: string; version: string } | null; name: string; now: number }
 
 /** The suggestions, listed by scripts/suggestions.py. A failure keeps what was there. */
 export async function pullSuggestions($: Api, root: string, now: number): Promise<Suggestions | null> {
@@ -191,11 +196,12 @@ export function approveBody($: Api, ui: Ui, kit: Kit, at: At, chatLines: string[
   if (!at.fz) return out
   if (chatLines) return [...out, section('approve', W.notesTitle, chatLines.map(dim))]
   const p = lists.pane, waiting = p?.items ?? []
-  const file = lists.approved ? [Box({ key: 'fz-file', flexDirection: 'column', children: [
-    dim(W.fileThem(lists.approved)),
+  const file = at.file ? [Box({ key: 'fz-file', flexDirection: 'column', children: [
+    dim(W.fileThem(at.file)),
     row([Button({ key: 'fz-file-btn', label: W.fileButton, onPress: act(async () => {
       await $.command.run({ command: 'fewzhun-superengine:fewzhun-approve' })
       lists.approved = 0
+      lists.filedAt = at.now
     }) })]),
   ] })] : []
   const pressable = waiting.some(i => i.nonce !== null)

@@ -653,12 +653,14 @@ def write_next(sid, n):
 # --- code capture (PostToolUse) ----------------------------------------------------------
 
 def qa_pairs(questions, answers):
-    """(question, answer) for each answered question; a multi-select answer is joined."""
+    """(question, answer) for each answered question; a multi-select answer is joined. A
+    question holding `[fz:` is Fewzhun's own approval card: Fewzhun records the answer, and it
+    is no decision of this session's."""
     out = []
     answers = answers if isinstance(answers, dict) else {}
     for q in questions if isinstance(questions, list) else []:
         text = q.get("question") if isinstance(q, dict) else None
-        if not isinstance(text, str) or text not in answers:
+        if not isinstance(text, str) or text not in answers or "[fz:" in text:
             continue
         a = answers[text]
         a = ", ".join(str(x) for x in a) if isinstance(a, list) else str(a)
@@ -1527,6 +1529,11 @@ def selftest():
         check("decision: multi-select joined; unanswered skipped; asked twice, listed once",
               "Answer: A, B (" in t and "Skipped one" not in t and t.count("Which store?") == 1)
         check("decision: a credential in an answer is redacted", "ghp_" not in t and "Answer: use [REDACTED]" in t)
+        fz = "Approve these 12 note(s) in spoke tips with this one approval? [fz:build-1a2b3c4d]"
+        post(w, sid, "AskUserQuestion", {"questions": [{"question": fz}]}, {"questions": [{"question": fz}], "answers": {fz: "Approve"}}, tp)
+        rec = [{"type": "user", "message": {"role": "user", "content": []}, "toolUseResult": {"questions": [{"question": fz}], "answers": {fz: "Approve"}}}]
+        check("decision: Fewzhun's own approval question is not one, nor a reason to run the note keeper",
+              "[fz:" not in text_of(w) and not any("answered question" in r for r in rule(rec, {}, w, "", {})[1]) and not stretch_lines(rec, strip_machine()))
 
         # 13-15. Bash: commit, push, PR; other commands ignored.
         post(w, sid, "Bash", {"command": "ls -la"}, {"stdout": "[main 1a2b3c4] fake", "stderr": ""}, tp)

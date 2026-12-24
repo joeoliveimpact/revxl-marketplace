@@ -173,8 +173,8 @@ export async function readVocab($: Api, root: string): Promise<unknown> {
   return readJson($, `${root}/.claude/revxl/fewzhun-terms.json`)
 }
 
-/** Both lists' count and how many of it are owner items (logic.ts pendingOf); null when Fewzhun gave no count. */
-export async function pendingCount($: Api, cli: string, root: string): Promise<{ n: number; owner: number } | null> {
+/** Both lists' count and how many of it are owner items, and the approved notes not moved in yet (logic.ts pendingOf); null when Fewzhun gave no count. */
+export async function pendingCount($: Api, cli: string, root: string): Promise<{ n: number; owner: number; file: number } | null> {
   try {
     const r = await $.process.run(['node', cli, 'approvals', 'pending', '--json'], { cwd: root, timeoutMs: 15000 })
     return pendingOf(r.exitCode, r.stdout)

@@ -575,9 +575,9 @@ test("sessionOf: every field typed, else its default; id and workspace are the c
 })
 
 test('snapshotOf and leaseOf', () => {
-  expect(snapshotOf({ v: 1, ts: 9, approve_n: 2, approve_owner: 1, approve_checked: true, suggest_n: 2, sweep: { live: 1, degraded: true } }))
-    .toEqual({ v: 1, ts: 9, approve_n: 2, approve_owner: 1, approve_checked: true, suggest_n: 2, sweep: { live: 1, degraded: true } })
-  expect(snapshotOf({ v: 1, approve_n: -1, sweep: 'x' })).toEqual({ v: 1, ts: 0, approve_n: null, approve_owner: 0, approve_checked: false, suggest_n: null, sweep: null })
+  expect(snapshotOf({ v: 1, ts: 9, approve_n: 2, approve_owner: 1, approve_file: 3, approve_checked: true, suggest_n: 2, sweep: { live: 1, degraded: true } }))
+    .toEqual({ v: 1, ts: 9, approve_n: 2, approve_owner: 1, approve_file: 3, approve_checked: true, suggest_n: 2, sweep: { live: 1, degraded: true } })
+  expect(snapshotOf({ v: 1, approve_n: -1, sweep: 'x' })).toEqual({ v: 1, ts: 0, approve_n: null, approve_owner: 0, approve_file: 0, approve_checked: false, suggest_n: null, sweep: null })
   // a file written before approve_owner existed reads it as 0
   expect(snapshotOf({ v: 1, ts: 9, approve_n: 4, approve_checked: true, sweep: null })!.approve_owner).toBe(0)
   // clamped: never negative, never above approve_n, 0 with no count; an unreadable value is 0
@@ -590,13 +590,15 @@ test('snapshotOf and leaseOf', () => {
 })
 
 test('pendingOf and sweepOf', () => {
-  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }, { id: 2 }], owner: [] }, null, 2))).toEqual({ n: 2, owner: 0 })
+  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }, { id: 2 }], owner: [] }, null, 2))).toEqual({ n: 2, owner: 0, file: 0 })
   // both lists count; owner absent or not a list is 0
-  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }, { id: 2 }], owner: [{ id: 3 }], no_id: 0, no_spoke: 0 }))).toEqual({ n: 3, owner: 1 })
-  expect(pendingOf(0, JSON.stringify({ pending: [], owner: [{ id: 1 }, { id: 2 }] }))).toEqual({ n: 2, owner: 2 })
-  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }] }))).toEqual({ n: 1, owner: 0 })
-  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }], owner: 'x' }))).toEqual({ n: 1, owner: 0 })
-  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }], owner: { a: 1 } }))).toEqual({ n: 1, owner: 0 })
+  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }, { id: 2 }], owner: [{ id: 3 }], no_id: 0, no_spoke: 0 }))).toEqual({ n: 3, owner: 1, file: 0 })
+  expect(pendingOf(0, JSON.stringify({ pending: [], owner: [], approved_waiting: 4 }))).toEqual({ n: 0, owner: 0, file: 4 })   // 0.2.5: approved, not moved in
+  expect(pendingOf(0, JSON.stringify({ pending: [], owner: [], approved_waiting: 'x' }))).toEqual({ n: 0, owner: 0, file: 0 })
+  expect(pendingOf(0, JSON.stringify({ pending: [], owner: [{ id: 1 }, { id: 2 }] }))).toEqual({ n: 2, owner: 2, file: 0 })
+  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }] }))).toEqual({ n: 1, owner: 0, file: 0 })
+  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }], owner: 'x' }))).toEqual({ n: 1, owner: 0, file: 0 })
+  expect(pendingOf(0, JSON.stringify({ pending: [{ id: 1 }], owner: { a: 1 } }))).toEqual({ n: 1, owner: 0, file: 0 })
   // pending not a list, a non-zero exit (even with good output), not JSON: no count
   for (const [c, out] of [[1, '{"pending":[]}'], [2, '{"pending":[],"owner":[1]}'], [0, '{"ok":false,"error":"x","exit":3}'], [0, '{"pending":3,"owner":[1]}'],
     [0, '{"pending":null,"owner":[]}'], [0, 'nope'], [0, '']] as const) expect(pendingOf(c, out)).toBe(null)

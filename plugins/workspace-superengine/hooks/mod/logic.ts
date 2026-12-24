@@ -384,8 +384,9 @@ export function sessionOf(raw: unknown, sid: string, workspace: string): Session
 }
 
 /** `approve_checked` (D3): the runner asked Fewzhun for the pending count; an older file without it = not asked yet.
- *  `approve_owner`: how many of `approve_n` only the owner can decide, in chat; an older file without it = 0. */
-export type Snapshot = { v: 1; ts: number; approve_n: number | null; approve_owner: number; approve_checked: boolean; suggest_n: number | null;
+ *  `approve_owner`: how many of `approve_n` only the owner can decide, in chat; an older file without it = 0.
+ *  `approve_file`: notes approved but not moved in yet, the same way. */
+export type Snapshot = { v: 1; ts: number; approve_n: number | null; approve_owner: number; approve_file: number; approve_checked: boolean; suggest_n: number | null;
   sweep: { live: number; degraded: boolean } | null }
 
 export function snapshotOf(raw: unknown): Snapshot | null {
@@ -394,7 +395,7 @@ export function snapshotOf(raw: unknown): Snapshot | null {
   const s = obj(o.sweep)
   const n = typeof o.approve_n === 'number' && o.approve_n >= 0 ? o.approve_n : null
   return { v: 1, ts: num(o.ts, 0), approve_n: n, approve_owner: n === null ? 0 : Math.min(n, Math.max(0, num(o.approve_owner, 0))),
-    approve_checked: o.approve_checked === true, suggest_n: typeof o.suggest_n === 'number' && o.suggest_n >= 0 ? o.suggest_n : null,
+    approve_file: Math.max(0, num(o.approve_file, 0)), approve_checked: o.approve_checked === true, suggest_n: typeof o.suggest_n === 'number' && o.suggest_n >= 0 ? o.suggest_n : null,
     sweep: typeof s.live === 'number' && s.live >= 0 ? { live: s.live, degraded: s.degraded === true } : null }
 }
 
@@ -421,15 +422,16 @@ export function leaseOf(raw: unknown): Lease | null {
 
 /** `approvals pending --json` (shared-format.md "--json fields WSSE reads"): `n` counts both lists, `pending` and
  *  `owner` (decisions only the owner makes, each one; notes inside an open build are already left out of `pending`, so
- *  nothing counts twice); `owner` alone is 0 when absent or not a list. Null when the exit is not 0, the output is not
+ *  nothing counts twice); `owner` alone is 0 when absent or not a list. `file`: notes approved but not moved in yet
+ *  (`approved_waiting`, from 0.2.5), which search does not find; they are not in `n`. Null when the exit is not 0, the output is not
  *  JSON or `pending` is not a list. */
-export function pendingOf(exitCode: number, stdout: string): { n: number; owner: number } | null {
+export function pendingOf(exitCode: number, stdout: string): { n: number; owner: number; file: number } | null {
   if (exitCode !== 0) return null
   try {
     const o = obj(JSON.parse(stdout))
     if (!Array.isArray(o.pending)) return null
     const owner = Array.isArray(o.owner) ? o.owner.length : 0
-    return { n: o.pending.length + owner, owner }
+    return { n: o.pending.length + owner, owner, file: Math.max(0, num(o.approved_waiting, 0)) }
   } catch { return null }
 }
 

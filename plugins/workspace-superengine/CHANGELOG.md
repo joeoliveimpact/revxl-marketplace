@@ -53,7 +53,8 @@ line neither can settle ends in `(unconfirmed)`, and Fewzhun waits with it.
 (`references/fewzhun-feed.md`): an older harvest can drop lessons without saying so. It asks once per workspace whether
 Fewzhun may learn from its sessions: the past ones are read once, then new ones as they close,
 and the change goes through Fewzhun's own approval card. With feeding on, each closeout runs Fewzhun's harvest once,
-and every note it drafts waits for the owner's OK. "No, don't ask again" writes `feed_fewzhun: false` under
+and asks for the owner's OK on what it drafted. Content groups and reference guides are never offered for this.
+Fewzhun's own approval questions are not recorded as decisions. "No, don't ask again" writes `feed_fewzhun: false` under
 `privacy:` in `.claude/workspace.yml`. After an upgrade it also offers, from Fewzhun 0.2.3 on, to draft the
 import's long-term notes in Fewzhun on one approval. Without Fewzhun, closeout says nothing about it.
 - session-closeout: Jev sorting in shadow mode, when Jev is set up (`references/jev-sort.md`). Claude's sort stays in
@@ -75,7 +76,8 @@ presses, a "What the words mean" list in Settings, and the Approve, Fewzhun and 
 needed (Show more brings the last two back). Settings switches modes with one press. New workspaces start in beginner
 mode.
 - The Approve tab's cards for Fewzhun 0.2.5 or newer: each note's whole text, with Approve and Reject once the owner has
-allowed this pane (one question in the chat). The pane keeps its own key and Claude never sees or uses it.
+allowed this pane (one question in the chat). The pane keeps its own key and Claude never sees or uses it. Notes
+approved but not moved in yet keep a File them now button, also after the window was closed.
 - Crockpot keep-warm (`hooks/mod/crockpot.ts`, ported from cache-tax 2.4.2 under the MIT License; see
 `THIRD-PARTY-NOTICES`). While you are away it pings a session about every 50 minutes, so your next message reads the
 prompt cache instead of paying to write it again. It is off until you turn it on in Settings; while it is on, the band
