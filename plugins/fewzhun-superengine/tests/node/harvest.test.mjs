@@ -195,7 +195,7 @@ test('M2: one run makes at most 300 checks; the lines it did not get to wait, an
 test('S15: one lesson worded 40 ways in 40 sessions is one draft linked to all 40, though a search shows only its 10 nearest', async () => {
   const w = shop();
   try {
-    const at = (x) => Number(/way (\d+)/.exec(x)[1]);
+    const at = (x) => (Number(/way (\d+)/.exec(x)[1]) * 17) % 40; // near in wording is not near in time
     for (let i = 0; i < 40; i++) w.session(`2026-${i < 20 ? '10' : '11'}-${10 + (i % 20)}`, { Findings: [`Zinc primer goes on the gate before paint, way ${i}.`] });
     const claude = sonnet(() => true);
     const r = await run(w, scorerOf((a, b) => 0.95 - Math.abs(at(a) - at(b)) / 1000, 10), claude);
@@ -270,50 +270,6 @@ test('S14: when the two newest copies do not match, the older ones that do are s
     assert.match(notes(w)[0].body, /old wording B/);
   } finally { w.done(); }
 });
-
-// ---------- the real engine and the real Sonnet (FEWZHUN_REAL_ENGINE=1) ----------
-// Skipped by default. They install the pinned engine (see core-search.test.mjs; FEWZHUN_REAL_ENGINE_DATA keeps it between
-// runs) and make real yes/no checks on the signed-in Claude plan, about $0.004 each. Only made-up lessons are sent.
-const REAL = { skip: process.env.FEWZHUN_REAL_ENGINE !== '1' && 'set FEWZHUN_REAL_ENGINE=1 to run', timeout: 1800000 };
-const LESSONS = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'tests', 'fixtures', 'harvest-lessons.json'), 'utf8'));
-async function real(fn) {
-  const { installEngine } = await import('../../core/engine.mjs');
-  const keep = process.env.FEWZHUN_REAL_ENGINE_DATA; const data = keep || fs.mkdtempSync(path.join(os.tmpdir(), 'fz-real-data-'));
-  const w = shop({}, { install_id: `real-${process.pid}-${Date.now()}` });
-  w.env = { ...process.env, LOCALAPPDATA: data, XDG_DATA_HOME: data }; delete w.env.FEWZHUN_CONFIG; // the person's own login, a throwaway data folder
-  try {
-    const cfg = loadConfig({ dir: w.ws, env: w.env });
-    installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), env: w.env });
-    await fn(w, async () => {
-      const t = Date.now(); const r = await harvestLocal(cfg, { today: TODAY, env: w.env });
-      console.log(JSON.stringify({ seconds: (Date.now() - t) / 1000, created: r.created, held: r.held, left: r.left, checks: r.checks, model_errors: r.model_errors, reason: r.reason }));
-      return r;
-    });
-  } finally {
-    w.done();
-    if (keep) fs.rmSync(path.join(data, 'revxl', 'fewzhun-superengine', 'workspaces'), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-    else fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
-  }
-}
-
-test('real engine: thirty made-up lessons from sixty sessions are thirty drafts, none mixed (M2)', REAL, () => real(async (w, go) => {
-  const day = (n) => new Date(Date.UTC(2026, 10, 1 + (n % 28))).toISOString().slice(0, 10);
-  const from = new Map(); // "[[date-id]]" -> which lesson that session holds
-  LESSONS.pairs.forEach((two, i) => two.forEach((text, k) => { const d = day(i + 9 * k); from.set(ref(d, w.session(d, { Findings: [text] })), i); }));
-  const r = await go();
-  assert.deepEqual([r.ok, r.created, r.held, r.left], [true, 30, 0, 0], JSON.stringify(r));
-  for (const n of notes(w)) {
-    assert.equal(n.fm.related.length, 2, n.fm.id);
-    assert.equal(new Set(n.fm.related.map((x) => from.get(x))).size, 1, `${n.fm.id} joins two different lessons: ${n.fm.related}`);
-  }
-}));
-
-test('real engine: one made-up lesson in forty wordings from forty sessions is one draft (S15)', REAL, () => real(async (w, go) => {
-  LESSONS.forty.forEach((text, i) => w.session(`2026-${i < 20 ? '10' : '11'}-${10 + (i % 20)}`, { Findings: [text] }));
-  const r = await go();
-  assert.deepEqual([r.ok, r.created], [true, 1], JSON.stringify(r));
-  console.log(`linked to ${notes(w)[0].fm.related.length} of 40 sessions`);
-}));
 
 // ---------- S11: the card ----------
 test('S11: the card lists the strongest lessons first, shows those in full, and says how many strong ones did not fit and what becomes of them', async () => {
@@ -634,3 +590,47 @@ test('nit 1: the harvest line never says a lesson was left out when the next run
     assert.match(w.cli(['harvest', 'local'], env).out, /^harvest: 0 draft\(s\); 0 lesson\(s\) held until a second session; 0 blocked; 1 line\(s\) wait to be confirmed$/m);
   } finally { w.done(); }
 });
+
+// ---------- the real engine and the real Sonnet (FEWZHUN_REAL_ENGINE=1) ----------
+// Skipped by default. They install the pinned engine (see core-search.test.mjs; FEWZHUN_REAL_ENGINE_DATA keeps it between
+// runs) and make real yes/no checks on the signed-in Claude plan, about $0.004 each. Only made-up lessons are sent.
+const REAL = { skip: process.env.FEWZHUN_REAL_ENGINE !== '1' && 'set FEWZHUN_REAL_ENGINE=1 to run', timeout: 1800000 };
+const LESSONS = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'tests', 'fixtures', 'harvest-lessons.json'), 'utf8'));
+async function real(fn) {
+  const { installEngine } = await import('../../core/engine.mjs');
+  const keep = process.env.FEWZHUN_REAL_ENGINE_DATA; const data = keep || fs.mkdtempSync(path.join(os.tmpdir(), 'fz-real-data-'));
+  const w = shop({}, { install_id: `real-${process.pid}-${Date.now()}` });
+  w.env = { ...process.env, LOCALAPPDATA: data, XDG_DATA_HOME: data }; delete w.env.FEWZHUN_CONFIG; // the person's own login, a throwaway data folder
+  try {
+    const cfg = loadConfig({ dir: w.ws, env: w.env });
+    installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), env: w.env });
+    await fn(w, async () => {
+      const t = Date.now(); const r = await harvestLocal(cfg, { today: TODAY, env: w.env });
+      console.log(JSON.stringify({ seconds: (Date.now() - t) / 1000, created: r.created, held: r.held, left: r.left, checks: r.checks, model_errors: r.model_errors, reason: r.reason }));
+      return r;
+    });
+  } finally {
+    w.done();
+    if (keep) fs.rmSync(path.join(data, 'revxl', 'fewzhun-superengine', 'workspaces'), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    else fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+test('real engine: thirty made-up lessons from sixty sessions are thirty drafts, none mixed (M2)', REAL, () => real(async (w, go) => {
+  const day = (n) => new Date(Date.UTC(2026, 10, 1 + (n % 28))).toISOString().slice(0, 10);
+  const from = new Map(); // "[[date-id]]" -> which lesson that session holds
+  LESSONS.pairs.forEach((two, i) => two.forEach((text, k) => { const d = day(i + 9 * k); from.set(ref(d, w.session(d, { Findings: [text] })), i); }));
+  const r = await go();
+  assert.deepEqual([r.ok, r.created, r.held, r.left], [true, 30, 0, 0], JSON.stringify(r));
+  for (const n of notes(w)) {
+    assert.equal(n.fm.related.length, 2, n.fm.id);
+    assert.equal(new Set(n.fm.related.map((x) => from.get(x))).size, 1, `${n.fm.id} joins two different lessons: ${n.fm.related}`);
+  }
+}));
+
+test('real engine: one made-up lesson in forty wordings from forty sessions is one draft (S15)', REAL, () => real(async (w, go) => {
+  LESSONS.forty.forEach((text, i) => w.session(`2026-${i < 20 ? '10' : '11'}-${10 + (i % 20)}`, { Findings: [text] }));
+  const r = await go();
+  assert.deepEqual([r.ok, r.created], [true, 1], JSON.stringify(r));
+  console.log(`linked to ${notes(w)[0].fm.related.length} of 40 sessions`);
+}));
