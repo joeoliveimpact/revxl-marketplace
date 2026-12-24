@@ -341,3 +341,47 @@ test('S11: the card lists the strongest lessons first, shows those in full, and 
     assert.equal(notes(w).find((n) => /Empty the van/.test(n.body)).fm.related.length, 2);
   } finally { w.done(); }
 });
+
+// ---------- S13, C1: the one-time look back ----------
+test('S13: a run that reads no usable summary does not use up the one-time look back, and says why; files that look like session summaries but can\'t be read are counted', async () => {
+  const w = shop();
+  try {
+    const rx = [/zinc/i]; const sc = near(rx);
+    const empty = await run(w, sc, says(...rx));
+    assert.deepEqual([empty.ok, empty.created, empty.skipped, ledger(w).scan], [true, 0, 0, undefined]);
+    assert.match(empty.reason, /no session summary could be read yet; the one-time look back over past sessions waits/);
+    w.put('sessions/session-summary-12-01-26.md', '# An old style summary\n- Zinc primer goes on first.\n');
+    w.put('sessions/archive/session-summary-11-30-26-2.md', '# Another\n');
+    w.put('sessions/2026-11-29-notes.md', '# Named by hand\n');
+    w.session('2026-11-28', { Findings: ['No format line.'] }, { format: null });
+    w.session('2026-11-27', { Findings: ['No status that means anything.'] }, { status: 'done' });
+    w.session('2026-11-26', { Findings: ['Still open.'] }, { status: 'in-progress' });
+    w.put('sessions/kickoff-2026-12-04.md', '# not a summary\n'); w.put('sessions/lasting.md', '# not a summary\n');
+    const old = await run(w, sc, says(...rx));
+    assert.deepEqual([old.ok, old.skipped, ledger(w).scan], [true, 5, undefined], JSON.stringify(old));
+    assert.match(old.reason, /5 file\(s\) look like one but are in another format/);
+    // The history becomes readable later: it is still read whole, however old it is.
+    w.session('2026-03-01', { Findings: ['Zinc primer goes on before paint on gates.'] });
+    w.session('2026-04-01', { Findings: ['Before paint, gates get zinc primer.'] });
+    const r = await run(w, sc, says(...rx));
+    assert.deepEqual([r.created, r.reason], [1, null], JSON.stringify(r));
+    assert.equal(ledger(w).scan.day, TODAY);
+  } finally { w.done(); }
+});
+
+test('C1: with no cutoff the first run reads the whole history once, at most max_items lessons on one card; later runs read from 30 days before that first run', async () => {
+  const w = shop();
+  try {
+    const months = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10'];
+    for (let i = 0; i < 60; i++) w.session(`2025-${months[i % 10]}-${10 + (i % 6)}`, { Decisions: [`Standing decision number ${i} about the shop. [lasting]`] });
+    const none = scorerOf(() => 0.2);
+    const first = await run(w, none, down());
+    assert.deepEqual([first.created, first.scan.summaries, first.over], [50, 60, { next: 0, old: 10 }], JSON.stringify(first.scan));
+    assert.deepEqual(cards(w).map((c) => c.notes.length), [50], 'one card, at most 50');
+    w.session('2026-11-21', { Decisions: ['Too old by one day. [lasting]'] });
+    w.session('2026-11-22', { Decisions: ['Thirty days before the first run. [lasting]'] });
+    const later = await run(w, none, down(), { today: '2027-02-01' });
+    assert.deepEqual([later.created, later.scan], [1, null], JSON.stringify(later));
+    assert.match(later.drafts[0], /thirty-days-before/);
+  } finally { w.done(); }
+});

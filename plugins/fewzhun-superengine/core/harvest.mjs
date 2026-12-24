@@ -38,6 +38,9 @@ const MAX_NO = 3;                 // a pair is not asked about once both its lin
 export const DEFAULT_CUTOFF_DAYS = 30;
 const daysBefore = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
 const FILE_RX = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]{8})\.md$/;
+// Named like a session record, in a shape the harvest can't read: workspace-superengine 0.16's session-summary-<date>.md,
+// or a date with something else after it. Counted, so a history in another format is never skipped in silence (S13).
+const LOOKS_RX = /^(session-summary-|\d{4}-\d{2}-\d{2}-).*\.md$/i;
 const KEY_RX = /^([A-Za-z0-9]{8})-(\d{4}-\d{2}-\d{2})-/; // an item key's summary: <id8>-<date>-...
 const TAG_RX = /\[(lasting|rule)\]/gi;
 const LESSONS = '.lessons'; // the gate's own index: a mirror folder no spoke can be called (spoke names have no dot)
@@ -98,8 +101,9 @@ export function itemsOf(body) {
   return items;
 }
 
-// Closed format-1 summaries, oldest first: [{ name, date, id8, source, top, items }]; .skipped = files with
-// the summary name but not format: 1. A name in both folders counts once, from sessions/.
+// Closed format-1 summaries, oldest first: [{ name, date, id8, source, top, items }]; .skipped = files that look like
+// session summaries but can't be read as one: another name shape, no format: 1, no known status, or a file that does not
+// open. A name in both folders counts once, from sessions/.
 export function readSummaries(workspace) {
   const seen = new Map(); const skipped = [];
   for (const dir of [path.join(workspace, 'sessions'), path.join(workspace, 'sessions', 'archive')]) {
@@ -107,13 +111,15 @@ export function readSummaries(workspace) {
     try { names = fs.readdirSync(dir).sort(); } catch { continue; }
     for (const name of names) {
       const m = FILE_RX.exec(name);
-      if (!m || seen.has(name)) continue;
-      let text;
-      try { text = fs.readFileSync(path.join(dir, name), 'utf8'); } catch { continue; }
-      const { fm, body } = parseNote(normalize(text));
+      if (!(m || LOOKS_RX.test(name)) || seen.has(name)) continue;
       seen.set(name, null);
-      if (String(fm.format ?? '').trim() !== '1') { skipped.push(name); continue; }
-      if (String(fm.status ?? '').trim() !== 'closed') continue; // in-progress: a later run takes it
+      let text = null;
+      try { if (m) text = fs.readFileSync(path.join(dir, name), 'utf8'); } catch { /* counted below */ }
+      if (text === null) { skipped.push(name); continue; }
+      const { fm, body } = parseNote(normalize(text));
+      const status = String(fm.status ?? '').trim();
+      if (String(fm.format ?? '').trim() !== '1' || !['closed', 'in-progress'].includes(status)) { skipped.push(name); continue; }
+      if (status !== 'closed') continue; // in-progress: a later run takes it
       const top = String(fm.top_session_id || fm.session_id || m[2]).trim(); // a side session counts as its top
       seen.set(name, { name, date: m[1], id8: m[2], source: `wsse:${m[2]}@${m[1]}`, top, items: itemsOf(body) });
     }
@@ -392,7 +398,10 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     if (scanRun) {
       const read = summaries.filter((s) => s.date >= from).length;
       res.scan = { summaries: read, items: fresh.length, lessons: ready.length, dropped: over.length };
-      if (!wait.size) led.scan = { at: ts, day, ...res.scan };
+      // The one-time look back is used up only by a run that read something and left nothing open (S13, M2).
+      const any = [...lines.values()].some((it) => it.date >= from);
+      if (any && !wait.size) led.scan = { at: ts, day, ...res.scan };
+      if (!any) res.reason = `no session summary could be read yet${res.skipped ? ` (${res.skipped} file(s) look like one but are in another format)` : ''}; the one-time look back over past sessions waits for the first one`;
     }
     const next = led.scan ? later : from; // where the next run starts reading
     // Strong lessons with no room: next = the next run drafts them; old = every session they are in is older than later
