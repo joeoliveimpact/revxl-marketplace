@@ -56,7 +56,7 @@ import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
 import { canonicalTags } from './terms.mjs';
 import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems } from './approvals.mjs';
 import { ARCHIVE_DIR, todayIn, undoPromote } from './promote.mjs';
-import { APPLIES_TO, SAMPLE, askUse, buildSplit, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
+import { APPLIES_TO, SAMPLE, askUse, buildSplit, cardTitle, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { outListFile, readOutList, workDir } from './engine.mjs';
 import { claudeRun, priceOf } from './claude.mjs';
@@ -469,7 +469,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
         approval: s.approval, mapped, tag_candidates: tt.candidates, scan: threats(out, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) };
       report.push(entry);
       if (out !== text) changes.push({ rel, before: Buffer.from(text, 'utf8'), after: out });
-      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(out), spoke });
+      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(out), spoke, ...cardTitle(out) });
       if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(out), spoke, path: rel, text: out, entry });
       // Jev sees the note only when its type is a guess (no field, folder or content mapping fixed it).
       if (out !== text && from === 'default') shadowWork.push({ id, title: titleOf(parseNote(out).fm, note.body, rel), body: note.body, type });
@@ -506,7 +506,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       report.push({ path: label, action: 'create', group: 'in', why_in: 'an entry of a rule registry', file: rel, id, id_kept: false, type: 'rule', type_from: 'registry', status_before: null, status: s.status, approval: s.approval,
         mapped: { [key]: k }, tag_candidates: [], lossy: lossyOf(fields), scan: threats(text, gates), would_block_at_promote: blocks });
       changes.push({ rel, before: null, after: text });
-      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(text), spoke });
+      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(text), spoke, ...cardTitle(text) });
       if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(text), spoke, path: rel, text, entry: report[report.length - 1] });
     }
     const inWs = relOf(cfg.workspace || vault, reg.file);
@@ -596,7 +596,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     if (sp.use === 'reference' && Array.isArray(people)) rememberPeople(cfg, spoke, Object.fromEntries(queued.map((n) => [n.id, people.map(String)])), opts);
     // openBuild's item, plus the groups as the last sample entry (ownerItemText renders it like a note's).
     if (s2.build.length) {
-      buildItem = openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, s2.build, opts), notes: s2.build.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke })),
+      buildItem = openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, s2.build, opts), notes: s2.build.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke, ...cardTitle(n.text) })),
         sample: [...s2.build.slice(0, SAMPLE).map((n) => ({ id: n.id, text: cutSample(stripPrivate(normalize(n.text)), 1500) })), { id: GROUPS_TITLE, text: cutSample(groupsText(report), 3000) }] }, opts);
     }
   }

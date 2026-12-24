@@ -58,7 +58,7 @@ Local hits print `[<id>] <title> (<spoke>: <path>)` with the matching lines as `
 
 When a search exits 4 or prints `Nothing in the brain matches that.`, `not in the brain` or `nothing found in the spokes that answered`, or nothing returned answers the question:
 1. Try **at most one** reworded search (other words, the same meaning).
-2. Still nothing: say "That isn't in the brain." If some spokes failed, say the search covered only the spokes that answered. Never fill the gap from memory as if the brain said it; a general answer the owner asks for is labelled as not from the brain.
+2. Still nothing: say "That isn't in the brain." But when the search says `N note(s) are online-only`, never say that: say the answer may be in notes that are not on this computer yet, and offer to make them available (OneDrive: right-click the notes' folder, Always keep on this device; then `<fz> engine reindex`). If some spokes failed, say the search covered only the spokes that answered. Never fill the gap from memory as if the brain said it; a general answer the owner asks for is labelled as not from the brain.
 3. End with the evidence line of the last search.
 
 ## 4. Which notes win (precedence)

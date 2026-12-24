@@ -564,7 +564,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     // S11: the strongest first, in the list and in the sample shown in full, and the plan says how many strong ones did not fit.
     const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === spoke && ids.includes(d.id)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)));
     if (split.build.length) {
-      const what = res.scan ? `first harvest (${res.scan.summaries} session notes read, the strongest lessons first)` : 'harvest of workspace-superengine session notes';
+      const what = res.scan ? `first harvest (${res.scan.summaries} session note${res.scan.summaries === 1 ? '' : 's'} read, the strongest lessons first)` : 'harvest of workspace-superengine session notes';
       const more = over.length ? `; ${over.length} more strong lesson(s) did not fit on this card: ${[...(res.over.next ? [`${res.over.next} come with the next run`] : []),
         ...(res.over.old ? [`${res.over.old} from older sessions come back when a new session says them again`] : [])].join(', ')}` : '';
       const item = openBuild(cfg, { spoke, plan: `${what}: ${split.build.length} note(s) on this one approval; ${split.asked.length} asked one by one${more}`, notes: split.build }, opts);

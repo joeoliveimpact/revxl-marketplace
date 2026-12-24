@@ -45,7 +45,7 @@ test('skill text for the approval fixes: who approves at this computer, a new co
   const [approve, setup, use, check] = ['approve', 'setup', 'use', 'check'].map(skill);
   for (const [name, t] of [['approve', approve], ['setup', setup], ['check', check]]) assert.match(t, /the person who uses this computer/, name);
   for (const rx of [/nobody at this computer can/, /only the brain's owner should say yes/, /takes nobody off/, /A no is remembered/, /Nobody can answer that at this computer yet/, /approvals pull --channel telegram` applies it/,
-    /10 minutes from the tap/, /not confirmed: \.\.\. the card may have reached the owner all the same/, /The permission does not run out/, /then need a new yes/]) assert.match(approve, rx);
+    /10 minutes from the tap/, /not confirmed: \.\.\. the card may have reached the owner all the same/, /The permission does not run out/, /that was not moved in yet then stops counting, and that notes and rules already moved in stay/]) assert.match(approve, rx);
   assert.match(setup, /adds this computer and takes nobody off, and a no is remembered/);
   assert.match(use, /ask them to say when they have tapped: the permission lasts 10 minutes from the tap/);
   assert.doesNotMatch(use, /names `fewzhun guard/, 'a local install\'s message names the command by its path');

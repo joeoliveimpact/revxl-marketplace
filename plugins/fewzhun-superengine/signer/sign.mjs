@@ -19,11 +19,13 @@ export const RETIRE = (id) => `Retire rule ${id}? Reject retires this rule; Appr
 // A note card's text must be that note (its frontmatter id is note_id). retire: true (a rule already in
 // force) heads the view with "Retire rule <id>?": Reject retires that version, Approve keeps it. The
 // statement is the same approve or reject of that version either way.
+const MAX_CARD = 200000;
 export function bindCard(b) {
   const bad = (error) => ({ ok: false, status: 400, error });
   const kind = b?.kind ?? 'note';
   if (!KINDS.includes(kind)) return bad(`kind must be one of ${KINDS.join(', ')}`);
   if (!/^[a-z0-9][a-z0-9-]{0,79}$/.test(String(b?.note_id)) || !/^[A-Za-z0-9_-]{8,64}$/.test(String(b?.nonce)) || typeof b?.text !== 'string' || !b.text.trim()) return bad('a card needs note_id, nonce and the full text');
+  if (b.text.length > MAX_CARD) return { ok: false, status: 413, error: `this card is too long (${b.text.length} characters, at most ${MAX_CARD}); nothing was shown` };
   const sha = shaOfText(b.text);
   if (b.note_sha != null && b.note_sha !== sha) return bad('note_sha does not match the text sent; nothing was shown');
   if (kind === 'note') {

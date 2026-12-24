@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { inFolders, listNotes, normalize, parseNote, renderFrontmatter, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { PRIVATE_REMOVED, inFolders, listNotes, normalize, parseNote, renderFrontmatter, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { CONTENT_SECTIONS, CONTENT_TYPES, checkNote, contactsIn, folderFor, inSections, labelSections, noteRules, refRx, sectionName, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId } from './ids.mjs';
@@ -307,6 +307,12 @@ export function buildSplit(cfg, drafts, jevFlags = new Map()) {
   }
   return out;
 }
+// What a card adds to a note's id: its title, when the id could not take it in (another alphabet gives "note", "note-2":
+// 0.2.5 review, an owner approved a list they could not read). -> { title } or {}.
+export function cardTitle(text) {
+  const t = stripPrivate(String(parseNote(text).fm.title ?? '')).split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim();
+  return /[^\x00-\x7f]/.test(t.normalize('NFKD').replace(/[^\p{L}]/gu, '')) ? { title: t.length > 80 ? `${t.slice(0, 80)}...` : t } : {};
+}
 // Opens the build item: the plan, every id and version, and a sample of SAMPLE notes (private parts
 // removed; cut at 1500 characters each). A reference spoke's plan also names the people still in its
 // notes (planWithNames). -> the owner item (approvals.mjs openOwnerItem).
@@ -314,7 +320,7 @@ export const SAMPLE = 3;
 export function openBuild(cfg, { spoke, plan, notes }, opts = {}) {
   if (!notes.length) throw new Error('a build needs at least one note');
   const sample = notes.slice(0, SAMPLE).map((n) => { const t = stripPrivate(normalize(n.text)); return { id: n.id, text: t.length > 1500 ? `${t.slice(0, 1500)}\n[... cut for the sample]` : t }; });
-  return openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, notes, opts).replace(/\s+/g, ' '), notes: notes.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke })), sample }, opts);
+  return openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, notes, opts).replace(/\s+/g, ' '), notes: notes.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke, ...cardTitle(n.text) })), sample }, opts);
 }
 
 // ---------- drafts from material (the one model call here) ----------

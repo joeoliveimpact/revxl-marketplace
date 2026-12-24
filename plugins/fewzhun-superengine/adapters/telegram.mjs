@@ -116,6 +116,9 @@ const saveSignerState = (cfg, opts, s) => writeFileAtomic(approvalPaths(cfg, opt
 // next try sends the same card under the same nonce (the signer answers with the one it has). outdated (EGM S9): the
 // signer refused the card itself (HTTP 400), which for an owner card means it does not know that kind yet.
 const KIND_NAME = { config_change: 'an owner setting change', vouch: 'a vouched import', build: 'a build', guard_override: 'a one-time guard permission' };
+// 0.2.5 review: a card named again (force) goes out again as the same request, and the signer posts the card it has once
+// more (it had been stored, and maybe never delivered). decided: the owner had answered that request already.
+const MAX_CARD = 200000; // characters; the signer refuses more
 async function signerSend(cards, cfg, opts) {
   const sg = cfg.approvals.signing;
   const out = []; out.skipped = []; out.problems = [];
@@ -125,22 +128,25 @@ async function signerSend(cards, cfg, opts) {
   for (const c of cards) {
     const kind = c.kind || 'note';
     const mine = open.filter((r) => (r.kind || 'note') === kind && r.id === c.id && r.sha === c.sha && (!st.epoch || r.epoch === st.epoch)).sort((a, b) => (a.offer || 1) - (b.offer || 1));
-    const lost = mine.find((r) => !r.card_id); // posted, never confirmed
     const last = mine.at(-1);
+    const fresh = !!last && now - Date.parse(last.created) < (sg.card_days || 7) * DAY;
+    // The request to send again: one that was posted and never confirmed, or an open card named again.
+    const lost = mine.find((r) => !r.card_id) || (fresh && opts.force ? last : undefined);
+    const text = normalize(String(c.text));
+    if (text.length > MAX_CARD) { out.problems.push({ what: `card ${c.id}`, reason: `the card is too long to send (${text.length} characters; a card holds at most 200,000), so nothing reached the owner. Approve these notes in smaller parts: a smaller import, or a build of fewer notes` }); continue; }
     let offer = lost?.offer || 1;
     if (last && !lost) {
-      const fresh = now - Date.parse(last.created) < (sg.card_days || 7) * DAY;
       if (fresh) { out.skipped.push({ id: c.id, reason: `a card for this version is already open (sent ${last.created})` }); continue; }
       if ((last.offer || 1) >= 2 && !opts.force) { out.skipped.push({ id: c.id, reason: 'its card expired twice; send it again by naming it (--id)' }); continue; }
       offer = opts.force ? 1 : (last.offer || 1) + 1;
       for (const r of mine) closeRequest(cfg, r.nonce, opts);
     }
     const nonce = lost?.nonce || newNonce();
-    const onRecord = (card_id, epoch) => openRequest(cfg, c, 'telegram', { nonce, extra: { card_id, via: 'signer', kind, epoch: epoch ?? null, offer, created: new Date(now).toISOString() } }, opts);
-    onRecord(null, st.epoch);
+    const onRecord = (card_id, epoch) => openRequest(cfg, c, 'telegram', { nonce, extra: { card_id, via: 'signer', kind, epoch: epoch ?? null, offer, created: lost?.created ?? new Date(now).toISOString() } }, opts);
+    onRecord(lost?.card_id ?? null, st.epoch);
     const maybe = (reason) => out.problems.push({ what: `card ${c.id}`, reason: `${reason}; the card may have reached the owner all the same`, unsure: true });
     let r;
-    try { r = await signerCall(cfg, 'POST', '/card', { install: sg.install, kind, note_id: c.id, note_sha: c.sha, text: normalize(String(c.text)), nonce, ...(c.retire ? { retire: true } : {}) }, opts); } catch (e) {
+    try { r = await signerCall(cfg, 'POST', '/card', { install: sg.install, kind, note_id: c.id, note_sha: c.sha, text, nonce, ...(c.retire ? { retire: true } : {}) }, opts); } catch (e) {
       if (e.sent) { maybe(e.message); continue; }
       if (!lost) closeRequest(cfg, nonce, opts); // it never arrived, or was refused: nothing to match later
       if (e.status === 400 && kind !== 'note') out.problems.push({ what: `card ${c.id}`, outdated: true, reason: `the signer refused the card (${e.message}). That means the signer for this install has not been updated yet and does not know this kind of card (${KIND_NAME[kind]}). Nothing reached the owner, and sending it again will not help. Tell the owner in plain words, and ask whoever set up Fewzhun here to update the signer (signer/README.md, "Updating a live signer")` });
@@ -150,7 +156,7 @@ async function signerSend(cards, cfg, opts) {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(r.card_id ?? ''))) { maybe('the signer did not return a card id'); continue; }
     if (typeof r.epoch === 'string' && r.epoch && r.epoch !== st.epoch) { st.epoch = r.epoch; st.since = 0; saveSignerState(cfg, opts, st); }
     onRecord(String(r.card_id), r.epoch);
-    out.push({ id: c.id, nonce, card_id: String(r.card_id), ...(r.existing ? { existing: true } : {}) });
+    out.push({ id: c.id, nonce, card_id: String(r.card_id), ...(r.existing ? { existing: true } : {}), ...(r.decided ? { decided: true } : {}) });
   }
   return out;
 }

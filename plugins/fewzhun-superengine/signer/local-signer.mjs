@@ -125,7 +125,11 @@ export function createSigner({ install, privateKey, token, approver, maxPending 
         if (!c.ok) return send(res, c.status, { error: c.error });
         prune();
         const open = [...cards.values()].find((x) => x.kind === c.kind && x.note_id === c.note_id && x.sha === c.sha);
+        // The same request again: the card is shown once more (it was stored, and maybe never seen), or its answer is there.
+        if (open && open.nonce === b.nonce) { onCard(open); return send(res, 200, { card_id: open.card_id, epoch: ep }); }
         if (open) return send(res, 200, { card_id: open.card_id, epoch: ep, existing: true });
+        const done = statements.find(({ stmt }) => stmt.nonce === b.nonce && stmt.kind === c.kind && stmt.note_id === c.note_id && stmt.note_sha === c.sha);
+        if (done) return send(res, 200, { card_id: done.stmt.card_id, epoch: ep, existing: true, decided: true });
         // ponytail: one cap on open cards, no per-minute rate; a box flooding cards is refused once the cap is hit.
         if (cards.size >= maxPending) return send(res, 429, { error: `${maxPending} cards already wait for a decision` });
         const card = { card_id: crypto.randomBytes(8).toString('hex'), kind: c.kind, note_id: c.note_id, sha: c.sha, nonce: b.nonce, view: c.view, created: new Date(now()).toISOString() };

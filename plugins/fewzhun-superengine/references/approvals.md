@@ -16,7 +16,7 @@ One append-only log per install, `<work folder>/approvals/approvals.jsonl` (loca
 
 An approval counts only for that id **and** that sha. Edit the note and it needs a new approval.
 
-A row is re-checked every time it is read, not only when it is written: its approver must still be on the list, a channel that sends a card (Telegram, chat, pane) must carry that card's nonce, and a Telegram row must match a card this install sent. Take someone off the list and their rows stop counting.
+A row is re-checked every time it is read, not only when it is written: its approver must still be on the list, a channel that sends a card (Telegram, chat, pane) must carry that card's nonce, and a Telegram row must match a card this install sent. Take someone off the list and their rows stop counting (what promote already moved in stays; "Who may approve" below).
 
 On a server, turn on **signed approvals** (`references/signed-approvals.md`): then only statements signed off the box count (merges too, signed by the signer), and this log is only a cache.
 
@@ -49,10 +49,12 @@ The rules generator is the second control. An active rule note is in force (in t
 - Ids: Telegram user id, the GitHub login, or the computer's user name for `chat` and `pane` (local only).
 - `allow_any: true` lets anyone the channel reaches approve. They are still recorded by id.
 - Anyone else is refused, with the reason.
-- Taking an approver off the list also takes back what they approved on that channel: their rows stop counting, so those notes and rules need a new yes.
+- Taking an approver off the list takes back only what was not moved in yet: such a yes of theirs stops counting, and the note waits again. Notes and rules already moved in stay (promote's own record keeps them in force) until the owner retires or replaces them: to undo someone's rules, retire each one.
 - An approver on `chat` or `pane` is known by the computer's user name, so whoever uses that login approves under that name.
-- When nobody on the list can answer (none is named, or the workspace moved to a computer with another user name and nobody answers in Telegram), the person at this computer may answer ONE card: the one that adds them for the chat (local installs without signed approvals). It takes nobody off, because an approval stops counting when its approver leaves the list. Session start asks once, `fewzhun check` keeps saying it, and a no is remembered on that computer. A copy of the workspace on a helper's computer gets the same question; only the owner should say yes. The login comes from the system, never from an environment variable.
-- When someone on the list can answer in Telegram, a setting change goes to them there (`fewzhun config propose` sends it, `approvals pull --channel telegram` applies it).
+- When nobody on the list can answer (none is named, or the workspace moved to a computer with another user name and nobody answers in Telegram; an approver for the pane only counts as nobody here, because the pane can't answer a setting), the person at this computer may answer ONE card: the one that adds them for the chat (local installs without signed approvals). It takes nobody off, because an approval stops counting when its approver leaves the list. Session start asks once, `fewzhun check` keeps saying it, and a no is remembered on that computer. A copy of the workspace on a helper's computer gets the same question; only the owner should say yes. The login comes from the system, never from an environment variable.
+- When nobody at this computer can answer and someone on the list can in Telegram, setting changes, builds and vouched lists go to them there (`approvals send --channel telegram` for one that already waits; `approvals pull --channel telegram` applies the answer). Telegram counts only while it works from here: a bridge whose folders are not on this computer, or a bot Telegram refused, does not.
+- A setting change applies as long as that setting still has the old value the card shows; other settings may have changed since. A change to `approvals` needs the config file exactly as it was. A card that no longer fits is closed, and has to be proposed again.
+- A build that ends in a No takes back every approval written for it, also what an earlier yes had recorded before it was cut off.
 - An empty `channels` list allows every channel.
 
 ## From the CLI

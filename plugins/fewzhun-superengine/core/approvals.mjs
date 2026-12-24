@@ -572,6 +572,7 @@ const firstLines = (f, e, also = []) => [...(f.open === 'here'
 // The one text a person reads and approves for an item; its noteSha is what gets signed.
 export function ownerItemText(it) {
   const e = it.card >= CARD ? noLt : String;
+  const named = (n) => (it.card >= CARD && n.title ? ` (${e(n.title)})` : ''); // core/draft.mjs cardTitle
   if (it.kind === 'config_change') {
     return [`Fewzhun owner setting change ${it.id}`, `install: ${e(it.install)}`, `setting: ${it.key}`, `new value: ${e(J(it.value))}`, `old value: ${e(J(it.before))}`,
       `config file before the change: sha256 ${it.base_sha}`, ...(it.first ? firstLines(it.first, e, alsoAdded(it)) : []), ''].join('\n');
@@ -587,7 +588,7 @@ export function ownerItemText(it) {
     // 0.2.5 (EGM S3, S18): whose clicks it counts, that it does not run out, and what Reject leaves as it was.
     if (it.card >= CARD) {
       return [...head, `Approving lets the Approve and Reject buttons in the Fewzhun pane record decisions on notes, builds and one-time guard permissions as ${e(it.name)}, for whoever uses this computer's login.`,
-        'It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver, and then what they approved in the pane stops counting too. It also turns the pane on if this install limits its approval channels.',
+        'It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver. Then a yes given in the pane that was not moved in yet stops counting; notes and rules already moved in stay until they are retired or replaced. It also turns the pane on if this install limits its approval channels.',
         'Rejecting adds nothing. A pane that was approved here before keeps working.',
         ...(it.first?.open === 'none' ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []),
         ...(it.first ? firstLines(it.first, e) : []), ''].join('\n');
@@ -604,10 +605,10 @@ export function ownerItemText(it) {
     return [`Fewzhun initial build ${it.id}`, `install: ${e(it.install)}`, `spoke: ${it.spoke}`, `plan: ${e(it.plan)}`,
       `notes: ${it.notes.length}; manifest sha256: ${buildManifestSha(it.notes)}`,
       'Approving makes exactly these note versions count as approved (a note changed later is not covered; rules, conflicts and flagged notes are asked one by one):',
-      it.notes.map((n) => n.id).join(', '), '', `Sample (${shown} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, (it.card >= CARD ? noTag(s.text) : s.text).replace(/\s+$/, '')]), ''].join('\n');
+      it.notes.map((n) => `${n.id}${named(n)}`).join(', '), '', `Sample (${shown} of ${it.notes.length}):`, ...it.sample.flatMap((s) => [`=== ${s.id} ===`, (it.card >= CARD ? noTag(s.text) : s.text).replace(/\s+$/, '')]), ''].join('\n');
   }
   return [`Fewzhun vouched import ${it.id}`, `install: ${e(it.install)}`, `vouched for by: ${e(it.by)}`, `list file sha256: ${it.list_sha}`,
-    'These notes were approved before Fewzhun. Approving makes exactly these versions count as approved:', ...it.notes.map((n) => `${n.id} ${n.sha}`), ''].join('\n');
+    'These notes were approved before Fewzhun. Approving makes exactly these versions count as approved:', ...it.notes.map((n) => `${n.id} ${n.sha}${named(n)}`), ''].join('\n');
 }
 export const installName = (cfg) => cfg.approvals?.signing?.install || (cfg.mode === 'local' ? path.basename(cfg.workspace) : 'server');
 // item = { kind: 'config_change', key, value, before, base_sha }, { kind: 'vouch', by, list_sha, notes:
