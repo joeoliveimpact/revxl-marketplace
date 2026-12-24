@@ -211,7 +211,7 @@ test('FEWZHUN-98: the place next to node still comes first; then Homebrew\'s fol
       (e) => /npm was not found for .*Looked in: /.test(e.message) && miss.tried.every((p) => e.message.includes(p)) && /brew reinstall node/.test(e.message));
     // An npm on the PATH: Homebrew and most installers link bin/npm to npm-cli.js. Making a link needs a right Windows may not give.
     try { fs.mkdirSync(m.at('links')); fs.symlinkSync(m.at(`other/${CLI_JS}`), m.at('links/npm')); } catch (e) { if (process.platform !== 'win32') throw e; return; }
-    assert.equal(findNpm(m.at('bare/bin/node'), { ...mac, env: { PATH: ['/usr/bin', m.at('links')].join(path.delimiter) } }).npm, m.at(`other/${CLI_JS}`));
+    assert.equal(findNpm(m.at('bare/bin/node'), { ...mac, env: { PATH: [m.at('nowhere'), m.at('links')].join(path.delimiter) } }).npm, m.at(`other/${CLI_JS}`));
   } finally { m.done(); }
 });
 
