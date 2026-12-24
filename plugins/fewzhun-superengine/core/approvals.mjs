@@ -138,14 +138,20 @@ export const firstApproverItem = (it) => it?.kind === 'pane_approver' || (it?.ki
 const hereUser = (opts) => opts.user ?? os.userInfo().username;
 const sameApprover = (a, b) => a?.channel === b?.channel && String(a?.id).trim() === String(b?.id).trim();
 // Telegram as an install without signed approvals has it set up: its own bot (the token readable here, the chat known, and
-// Telegram did not refuse the last card sent with that token to that chat) or a bridge to the client's bot, whose folders
-// are here (the settings travel with the workspace; a bot that runs on the old computer does not).
+// Telegram did not refuse the last card sent with that token to that chat within the hour) or a bridge to the client's bot,
+// whose folders are here and which posted the last card it had a day for (the settings travel with the workspace; a bot that
+// runs on the old computer does not).
+const HOUR = 36e5;
 export function telegramReady(cfg, opts = {}) {
   const t = cfg.approvals?.telegram || {};
-  if (t.mode === 'bridge') return [t.taps_file, t.sent_file, t.outbox_file].every((f) => typeof f === 'string' && !!f && fs.existsSync(path.dirname(f)));
+  if (t.mode === 'bridge') return [t.taps_file, t.sent_file, t.outbox_file].every((f) => typeof f === 'string' && !!f && fs.existsSync(path.dirname(f))) && !bridgeSilent(cfg, t, opts);
   if (t.mode !== 'bot' || t.chat_id == null || !t.token_file) return false;
   try { fs.accessSync(t.token_file, fs.constants.R_OK); } catch { return false; }
-  try { return fs.readFileSync(approvalPaths(cfg, opts).telegramOff, 'utf8') !== telegramSetup(cfg); } catch { return true; }
+  try { const off = approvalPaths(cfg, opts).telegramOff; return fs.readFileSync(off, 'utf8') !== telegramSetup(cfg) || Date.now() - fs.statSync(off).mtimeMs > HOUR; } catch { return true; }
+}
+function bridgeSilent(cfg, t, opts) {
+  const last = openRequests(cfg, opts).filter((r) => r.channel === 'telegram' && !r.via && Date.now() - Date.parse(r.created) > 24 * HOUR).sort((a, b) => a.created.localeCompare(b.created)).at(-1);
+  return !!last && !sentCards(cfg, opts).has(last.nonce) && !readRows(t.sent_file).some((r) => r.nonce === last.nonce);
 }
 // Which bot token (by its file's time) and chat a refusal was about: a new one of either is tried again.
 export const telegramSetup = (cfg) => { const t = cfg.approvals?.telegram || {}; let at = 0; try { at = fs.statSync(t.token_file).mtimeMs; } catch { /* no file */ } return JSON.stringify([t.token_file, at, String(t.chat_id)]); };
@@ -179,8 +185,10 @@ export function firstApprovers(cfg, value, opts = {}) {
   return { value: [...(w.open === 'here' ? w.listed : want).filter((a) => !sameApprover(a, me)), { ...me, name }], first: firstFacts(cfg, w, name) };
 }
 // The other people a first-approver card adds: read from its value, so what the card says is what the yes does.
-export const alsoAdded = (it) => (it.first?.open === 'none' && Array.isArray(it.value) ? it.value.filter((a) => !sameApprover(a, { channel: 'chat', id: it.first.user })).map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`) : []);
-const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name, now: w.listed.map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`), ...(w.pane ? { pane: true } : {}),
+// A name as a card and a question can hold it: one line, none of the marks the answer is found by.
+const plainName = (s) => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\[fz:/gi, '(fz:').replace(/"/g, "'").trim().slice(0, 80);
+export const alsoAdded = (it) => (it.first?.open === 'none' && Array.isArray(it.value) ? it.value.filter((a) => !sameApprover(a, { channel: 'chat', id: it.first.user })).map((a) => `${plainName(a.name || a.id)} (${a.channel}, ${plainName(a.id)})`) : []);
+const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name: plainName(name), now: w.listed.map((a) => `${plainName(a.name || a.id)} (${a.channel}, ${plainName(a.id)})`), ...(w.pane ? { pane: true } : {}),
   ...((cfg.approvals?.channels || []).length && !cfg.approvals.channels.includes('chat') ? { chat: true } : {}) });
 export const firstFor = (cfg, name, opts = {}) => { const w = whoAnswers(cfg, opts); return w.open ? firstFacts(cfg, w, name) : null; };
 // Whether the person at this computer may answer this card although they are not an approver: nobody can answer now, the
@@ -488,7 +496,14 @@ export function pending(cfg, opts = {}) {
   const idx = opts.decisions || decisionIndex(cfg, opts);
   // A draft on an open build item at that version waits on the build's one approval instead.
   const onBuild = new Set(ownerItems(cfg, opts).filter((it) => it.kind === 'build').flatMap((it) => it.notes.map((n) => `${n.id}\u0000${n.sha}`)));
-  const decided = (id, sha) => { const d = idx.get(`${id}\u0000${sha}`); if (d?.decision === 'approve') out.approved.push(id); return !!d || onBuild.has(`${id}\u0000${sha}`); };
+  // Not approved yet: a note on a build that is still open (rows of a yes that was cut off), or a staged draft promote has
+  // moved in (it stays in staging for the record).
+  const inAlready = new Set(readRows(path.join(workDir(cfg, opts), 'status', 'promoted.jsonl')).map((r) => `${r.id}\u0000${r.sha}`));
+  const decided = (id, sha) => {
+    const k = `${id}\u0000${sha}`; const d = idx.get(`${id}\u0000${sha}`);
+    if (d?.decision === 'approve' && !onBuild.has(k) && !inAlready.has(k)) out.approved.push(id);
+    return !!d || onBuild.has(k);
+  };
   const out = []; const seen = new Set(); out.noId = []; out.noSpoke = []; out.approved = []; const online = new Set();
   const root = notesRoot(cfg);
   for (const [spoke, sp] of Object.entries(cfg.spokes || {})) {

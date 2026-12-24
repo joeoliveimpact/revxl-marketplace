@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { KEEP_OFFLINE, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, notANote, noteDate, onlineOnly, parseNote, recency, stripPrivate } from './notes.mjs';
+import { KEEP_OFFLINE, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, notANote, noteDate, onlineOnly, placeholders, parseNote, recency, stripPrivate } from './notes.mjs';
 import { engineSearch, engineSession, mirrorDir, readOnline, readOutList, workDir } from './engine.mjs';
 import { TERM_ID_RX } from './terms.mjs';
 import { graphFile, readGraph, walk } from './walk.mjs';
@@ -184,6 +184,14 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     return shared > 0 && (h.scores.semantic >= floor || shared >= 2);
   };
   let retired = new Set(); // read again at each search and read
+  // Whether a note is online-only now. Only one the last reindex found so, with nothing of it on the disk, is worth asking
+  // about: the check starts a program on Windows, so it is made once, for all of them (a small file here has no blocks either).
+  let gone = null;
+  const isAway = (rel, spoke, st) => {
+    if (!(st.size > 0 && (cloudOnly || st.blocks === 0)) || !readOnline(cfg, spoke, { env }).includes(rel)) return false;
+    gone ??= new Set((cloudOnly || placeholders)(cfg.vault, Object.keys(cfg.spokes).flatMap((s) => readOnline(cfg, s, { env })), env ? { env } : {}));
+    return gone.has(rel);
+  };
 
   // The note behind rel, if it is in this spoke, inside the vault (symlinks resolved) and shown.
   function load(rel, spoke) {
@@ -195,12 +203,12 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     let real; let root;
     try { real = fs.realpathSync(path.join(cfg.vault, r)); root = fs.realpathSync(cfg.vault); } catch { return null; }
     if (!real.startsWith(root + path.sep)) return null;
-    let raw;
+    let raw; let away = false;
     try {
       const st = fs.statSync(real);
       if (!st.isFile()) return null;
-      // Online-only at the last reindex, and still nothing of it on the disk: its copy is read, the file is never opened.
-      const away = readOnline(cfg, spoke, { env }).includes(r) && (cloudOnly ? cloudOnly(cfg.vault, [r]).length > 0 : st.size > 0 && st.blocks === 0);
+      // Online-only: its last copy is read and said to be one; the file is never opened.
+      away = isAway(r, spoke, st);
       raw = fs.readFileSync(away ? path.join(mirrorDir(cfg, spoke, { env }), r) : real, 'utf8');
     } catch { return null; }
     const text = stripPrivate(raw);
@@ -214,7 +222,7 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     // version of the note has an approval in force. Rejected or still waiting: hidden.
     // ponytail: builds the decision index per vouched hit; cache it per search if vouched hits get common.
     if (str(fm.vouched_by) && ![...decisionIndex(cfg, { env }).values()].some((d) => d.id === str(fm.id) && d.decision === 'approve')) return null;
-    return { rel: r, text, fm, id: str(fm.id) || path.posix.basename(r).replace(/\.md$/i, ''), title: str(fm.title), type: str(fm.type), status: str(fm.status) };
+    return { rel: r, text, fm, id: str(fm.id) || path.posix.basename(r).replace(/\.md$/i, ''), title: str(fm.title), type: str(fm.type), status: str(fm.status), ...(away ? { last_copy: true } : {}) };
   }
 
   // One spoke: engine hits -> shown notes -> faded score -> best first (ties: path order).
@@ -276,7 +284,7 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     const sp = cfg.spokes[spoke];
     const rc = recency(n.fm, { spokeDecay: sp.decay, spokePolicy: sp.policy, today: day() });
     return { spoke, id: n.id, path: n.rel, title: n.title || (typeof engineTitle === 'string' && engineTitle) || n.id, type: n.type, status: n.status,
-      date: noteDate(n.fm), score, weight: rc.weight, final_score: score * rc.weight, stale: rc.stale, lines: citeLines(n.text, qt) };
+      date: noteDate(n.fm), score, weight: rc.weight, final_score: score * rc.weight, stale: rc.stale, lines: citeLines(n.text, qt), ...(n.last_copy ? { last_copy: true } : {}) };
   }
 
   // The walk's notes for these hits, best first, each re-checked through load() (and the tags):
@@ -334,8 +342,8 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     const res = { ok: Object.keys(failed).length < want.length, hits, spokes: want, ...(walkWhy ? { walk: walkWhy } : {}), text: render(hits) };
     // Notes this search could not see. With hits: as the last reindex found them; with none it is looked up now, because
     // "nothing in the brain" would be wrong (0.2.5 review: a new computer whose notes OneDrive had not brought yet).
-    const unseen = engine || cfg.mode !== 'local' ? [] : [...new Set(want.flatMap((s) => (hits.length ? readOnline(cfg, s, { env }) : listNotes(cfg.vault, cfg.spokes[s].folders, { ...(cloudOnly ? { cloudOnly } : {}), ...(env ? { env } : {}) }).cloudOnly)
-      .filter((rel) => !isPrivatePath(rel) && !fs.existsSync(path.join(mirrorDir(cfg, s, { env }), rel)))))];
+    const unseen = engine || cfg.mode !== 'local' ? [] : (hits.length ? [...new Set(want.flatMap((s) => readOnline(cfg, s, { env })))] : listNotes(cfg.vault, [...new Set(want.flatMap((s) => cfg.spokes[s].folders))], { ...(cloudOnly ? { cloudOnly } : {}), ...(env ? { env } : {}) }).cloudOnly)
+      .filter((rel) => !isPrivatePath(rel) && !want.some((s) => fs.existsSync(path.join(mirrorDir(cfg, s, { env }), rel))));
     if (unseen.length) {
       res.cloud_only = unseen.length;
       res.text = hits.length ? `${res.text}\n\n(${onlineOnly(unseen)}, so they were not searched)`
@@ -352,7 +360,7 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     retired = readRetired(cfg, env);
     for (const s of spoke ? allowed.filter((x) => x === spoke) : allowed) {
       const n = load(rel, s);
-      if (n) return { ok: true, spoke: s, id: n.id, path: n.rel, title: n.title || n.id, type: n.type, status: n.status, date: noteDate(n.fm), text: n.text };
+      if (n) return { ok: true, spoke: s, id: n.id, path: n.rel, title: n.title || n.id, type: n.type, status: n.status, date: noteDate(n.fm), text: n.text, ...(n.last_copy ? { last_copy: true } : {}) };
     }
     return { ok: false, error: 'no such note' };
   }
@@ -361,5 +369,5 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
 }
 
 export const render = (hits) => (hits.length
-  ? hits.map((h) => [`[${h.id}] ${h.title} (${h.spoke}: ${h.path})`, ...h.lines.map((l) => `  L${l.line} ${l.text}`)].join('\n')).join('\n\n')
+  ? hits.map((h) => [`[${h.id}] ${h.title} (${h.spoke}: ${h.path})${h.last_copy ? ' [the last copy on this computer; the note itself is online-only and may have changed]' : ''}`, ...h.lines.map((l) => `  L${l.line} ${l.text}`)].join('\n')).join('\n\n')
   : 'Nothing in the brain matches that.');

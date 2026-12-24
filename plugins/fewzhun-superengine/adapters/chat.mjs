@@ -158,6 +158,7 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
   const rows = closedOwnerItems(cfg, opts);
   if (cardHides(item, rows)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id}: ${OUTDATED}` }; }
   if (rows.some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
+  if (rows.some((r) => r.id === req.id && (r.stale || r.unsent))) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was closed before this answer, so nothing was recorded; propose it again` }; }
   if (decision === 'approve') {
     try {
       if (item.kind === 'vouch') recordVouched(cfg, item.notes, { by: item.by, listFile: null, listSha: item.list_sha }, opts);

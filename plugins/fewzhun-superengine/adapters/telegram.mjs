@@ -32,7 +32,7 @@
 // version (sha) stays the whole note's.
 import fs from 'node:fs';
 import path from 'node:path';
-import { NONCE_RX, approvalPaths, cacheSigned, cardText, closeRequest, newNonce, openRequest, openRequests, readRequest, readRows, sentCards, signedStatements, signingRequired, telegramReady, telegramSetup } from '../core/approvals.mjs';
+import { NONCE_RX, approvalPaths, cacheSigned, cardText, checkApprover, closeOwnerItem, closeRequest, newNonce, openRequest, openRequests, readRequest, readRows, sentCards, signedStatements, signingRequired, telegramReady, telegramSetup } from '../core/approvals.mjs';
 import { normalize, stripPrivate, writeFileAtomic } from '../core/notes.mjs';
 
 export { sentCards };
@@ -56,14 +56,15 @@ function readToken(cfg) {
 }
 
 // The real Bot API call: the only place a request leaves. The token never leaves in an error.
-export function botTransport(tok) {
+export function botTransport(tok, timeoutMs = 20000) {
   return async (method, params) => {
     let res; let j = null;
     try {
-      res = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(params), signal: AbortSignal.timeout(20000) });
+      res = await fetch(`https://api.telegram.org/bot${tok}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(params), signal: AbortSignal.timeout(timeoutMs) });
       j = await res.json().catch(() => null);
     } catch (e) { throw new Error(`Telegram ${method} unreachable: ${String(e?.message || e).split(tok).join('<token>')}`); }
-    if (!j?.ok) throw new Error(`Telegram ${method} failed (HTTP ${res.status}${j?.description ? `: ${String(j.description).split(tok).join('<token>')}` : ''})`);
+    // code: only from Telegram's own answer, never from a page something in between sent (a web filter's 403).
+    if (!j?.ok) throw Object.assign(new Error(`Telegram ${method} failed (HTTP ${res.status}${j?.description ? `: ${String(j.description).split(tok).join('<token>')}` : ''})`), { code: j?.ok === false ? j.error_code : undefined });
     return j.result;
   };
 }
@@ -133,7 +134,7 @@ async function signerSend(cards, cfg, opts) {
     // The request to send again: one that was posted and never confirmed, or an open card named again.
     const lost = mine.find((r) => !r.card_id) || (fresh && opts.force ? last : undefined);
     const text = normalize(String(c.text));
-    if (text.length > MAX_CARD) { out.problems.push({ what: `card ${c.id}`, reason: `the card is too long to send (${text.length} characters; a card holds at most 200,000), so nothing reached the owner. Approve these notes in smaller parts: a smaller import, or a build of fewer notes` }); continue; }
+    if (text.length > MAX_CARD) { out.problems.push({ what: `card ${c.id}`, reason: `the card is too long to send (${text.length} characters; a card holds at most 200,000), so nothing reached the owner. ${c.kind === 'build' ? 'The card was taken back and its notes wait again: build them in smaller parts' : c.kind === 'vouch' ? 'Undo this import and bring the notes in in smaller parts' : 'Shorten it and ask again'}` }); if (c.kind === 'build') closeOwnerItem(cfg, { id: c.id, too_long: true }, opts); continue; }
     let offer = lost?.offer || 1;
     if (last && !lost) {
       if (fresh) { out.skipped.push({ id: c.id, reason: `a card for this version is already open (sent ${last.created})` }); continue; }
@@ -220,13 +221,21 @@ const sameMsg = (a, b) => a != null && b != null && String(a) === String(b);
 // cards: core buildCard results (or drafts with id, sha, spoke, title, text).
 // opts: { transport (tests), env, platform, home } -> [{ id, nonce, message_id? }]
 // An owner item (a setting change, a build, a vouched list) goes too, whole, when nobody at this computer can answer it.
-// Telegram refusing the bot or the chat (not a lost connection) is remembered: until the token or the chat changes nobody
-// counts as able to answer there (approvals telegramReady), or a new computer would stay locked out (0.2.5 review).
+// Telegram itself refusing the bot or the chat (not a lost connection, not a page from something in between) is remembered
+// for an hour: nobody counts as able to answer there (approvals telegramReady), or a new computer would stay locked out
+// (0.2.5 review). It opens the card that adds the person at this computer, so it is forgotten as soon as Telegram works
+// again: a card sent, a listed person's tap, or recheck(), which asks Telegram again before that card is made or answered.
+const refusedFor = (e) => [401, 403, 404].includes(e.code) || (e.code === 400 && /chat not found/.test(e.message)) || /does not hold a bot token/.test(e.message);
+export async function recheck(cfg, opts = {}) {
+  const off = approvalPaths(cfg, opts).telegramOff;
+  if (signingRequired(cfg) || tg(cfg).mode !== 'bot' || !fs.existsSync(off)) return;
+  try { await (opts.transport || botTransport(readToken(cfg), 4000))('sendChatAction', { chat_id: tg(cfg).chat_id, action: 'typing' }); fs.rmSync(off, { force: true }); } catch { /* still refused, or not reachable: it stays as it was */ }
+}
 export async function send(cards, cfg, opts = {}) {
   if (signingRequired(cfg)) return signerSend(cards, cfg, opts);
   const off = approvalPaths(cfg, opts).telegramOff;
   try { const out = await sendOwn(cards, cfg, opts); fs.rmSync(off, { force: true }); return out; } catch (e) {
-    const refused = /HTTP (401|403|404)\b|chat not found|does not hold a bot token/.test(e.message);
+    const refused = refusedFor(e);
     if (refused) writeFileAtomic(off, telegramSetup(cfg));
     throw Object.assign(new Error(e.message), { telegram: true, refused });
   }
@@ -336,6 +345,7 @@ export async function collect(cfg, opts = {}) {
       nonce: m[1], receipt: { chat_id: String(t.chat_id), message_id: req.message_id, update_id: u.update_id } });
   }
   writeFileAtomic(stateFile, `${JSON.stringify({ offset })}\n`);
+  if (out.some((d) => checkApprover(cfg, 'telegram', d.approver_id).ok)) fs.rmSync(approvalPaths(cfg, opts).telegramOff, { force: true });
   return out;
 }
 

@@ -56,7 +56,7 @@ import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
 import { canonicalTags } from './terms.mjs';
 import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems } from './approvals.mjs';
 import { ARCHIVE_DIR, todayIn, undoPromote } from './promote.mjs';
-import { APPLIES_TO, SAMPLE, askUse, buildSplit, cardTitle, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
+import { APPLIES_TO, SAMPLE, askUse, batchOf, buildSplit, cardTitle, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { outListFile, readOutList, workDir } from './engine.mjs';
 import { claudeRun, priceOf } from './claude.mjs';
@@ -287,10 +287,9 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   const sotFor = (t) => cfg.harvest?.schema?.sot_policy?.[t] || (STRICT.includes(t) ? 'strict' : 'blended');
   // Why a note may not go straight into a reference guide (0.2.5 review): a contact in it, or a person --people names. Such
   // a note waits as a draft; the notes that pass the approval cards are looked at there.
-  const reference = sp.use === 'reference'; let unasked = 0;
+  const reference = sp.use === 'reference'; let unasked = 0; const held = [];
   const personIn = (text) => {
     if (!reference) return null;
-    if (!Array.isArray(people)) unasked++;
     const contact = contactsIn(text)[0]; const found = contact ? [] : namesInNote(text, people || []);
     return contact ? `note check: ${contact}` : found.length ? `people's names in it: ${found.join(', ')}` : null;
   };
@@ -468,6 +467,8 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const entry = { path: rel, action: out === text ? 'unchanged' : 'adopt', group: 'in', why_in: place.reason, id, id_kept: kept, type, type_from: from, status_before: fm.status ?? null, status: s.status,
         approval: s.approval, mapped, tag_candidates: tt.candidates, scan: threats(out, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) };
       report.push(entry);
+      if (reference && !Array.isArray(people) && s.status === 'active' && (s.approval === 'vouched' || (policy === 'log' && out !== text))) unasked++; // one already in stays as it is
+      if (s.status === 'draft') held.push(id);
       if (out !== text) changes.push({ rel, before: Buffer.from(text, 'utf8'), after: out });
       if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(out), spoke, ...cardTitle(out) });
       if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(out), spoke, path: rel, text: out, entry });
@@ -505,6 +506,8 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const blocks = s.status === 'draft' ? checkNote(text, id, { refs: refRx(null), status: 'draft', schema, ...noteRules(sp) }) : [];
       report.push({ path: label, action: 'create', group: 'in', why_in: 'an entry of a rule registry', file: rel, id, id_kept: false, type: 'rule', type_from: 'registry', status_before: null, status: s.status, approval: s.approval,
         mapped: { [key]: k }, tag_candidates: [], lossy: lossyOf(fields), scan: threats(text, gates), would_block_at_promote: blocks });
+      if (reference && !Array.isArray(people) && s.status === 'active') unasked++;
+      if (s.status === 'draft') held.push(id);
       changes.push({ rel, before: null, after: text });
       if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(text), spoke, ...cardTitle(text) });
       if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(text), spoke, path: rel, text, entry: report[report.length - 1] });
@@ -573,6 +576,8 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       return { ok: false, mode: 'applied', report, counts, refused: `${e.message}; every file is back as it was` };
     }
   }
+  // Every note that waits is looked through for these names on its own card, whatever card that is.
+  if (reference && Array.isArray(people) && held.length) rememberPeople(cfg, spoke, Object.fromEntries(held.map((id) => [id, people.map(String)])), opts);
   const outList = outListFile(cfg, spoke, opts);
   if (outChanged) writeFileAtomic(outList, `${JSON.stringify({ v: 1, spoke, out: nextOut }, null, 2)}\n`);
   // The vouched notes count only once a person approves the one list: at the signer (signed), or in the
@@ -589,11 +594,11 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   let buildItem = null;
   if (build) {
     const s2 = buildSplit(cfg, queued.map(({ entry, ...q }) => q), jevFlags);
+    const more = s2.build.length; s2.build = batchOf(cfg, s2.build); // the rest wait in the queue for `draft --build`
     counts.build = s2.build.length;
     for (const a of s2.asked) { const e = queued.find((q) => q.id === a.id)?.entry; if (e) e.asked = a.why; }
     const plan = `import of ${folders.length + registries.length} path(s) into spoke ${spoke} (curated): ${s2.build.length} note(s) on this one approval; ${s2.asked.length} asked one by one (rules, conflicts, scan or Jev flags, note check problems)`
-      + `; In ${counts.in}, Out (by rule) ${counts.out}, Needs your call ${counts.needs} (each file and its reason in the last sample)`;
-    if (sp.use === 'reference' && Array.isArray(people)) rememberPeople(cfg, spoke, Object.fromEntries(queued.map((n) => [n.id, people.map(String)])), opts);
+      + `; In ${counts.in}, Out (by rule) ${counts.out}, Needs your call ${counts.needs} (each file and its reason in the last sample)${more > s2.build.length ? `; ${more - s2.build.length} more wait for the next card` : ''}`;
     // openBuild's item, plus the groups as the last sample entry (ownerItemText renders it like a note's).
     if (s2.build.length) {
       buildItem = openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, s2.build, opts), notes: s2.build.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke, ...cardTitle(n.text) })),

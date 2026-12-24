@@ -340,3 +340,147 @@ test('B13: a yes or no with a sentence around it is read; two different answers 
     } finally { w.done(); }
   }
 });
+
+// ---------- the independent re-check of 12.24.26 ----------
+test('B2 re-check: a hand-marked lesson 0.2.4 drafted is not drafted again in Greek, when its session is gone or open, or once it is confirmed', async () => {
+  for (const [what, was, now, then] of [['Greek', 'Το κατάστημα ανοίγει στις εννέα.', 'Το κατάστημα ανοίγει στις εννέα.', 'closed'],
+    ['session gone', 'Deposits are never refunded.', 'Deposits are never refunded.', null], ['session open', 'Deposits are never refunded.', 'Deposits are never refunded.', 'in-progress'],
+    ['confirmed since', 'Deposits are never refunded. (unconfirmed)', 'Deposits are never refunded.', null]]) {
+    const w = shop();
+    try {
+      const id = 'oldsess1'; const k = oldKey(id, '2026-12-10', was);
+      if (then) w.session('2026-12-10', { Findings: [`${was} [lasting]`] }, { id, status: then });
+      note024(w, 'old-note', k, was); from024(w, { [k]: { state: 'drafted', id: 'old-note', at: 'x' } });
+      w.session('2026-12-21', { Findings: [`${now} [lasting]`] });
+      const r = await w.run(none(), async () => { throw new Error('off'); });
+      assert.deepEqual([r.ok, r.created, w.notes().length], [true, 0, 1], `${what}: ${JSON.stringify(r)}`);
+    } finally { w.done(); }
+  }
+});
+test('B2 re-check: a reworded copy is compared with the note of a session that is gone', async () => {
+  const w = shop();
+  try {
+    const was = 'Deposits are never refunded.'; const k = oldKey('oldsess1', '2026-12-10', was);
+    note024(w, 'deposits', k, was); from024(w, { [k]: { state: 'drafted', id: 'deposits', at: 'x' } });
+    w.session('2026-12-21', { Findings: ['A deposit is not paid back. [lasting]'] });
+    const claude = says(/deposit/i); const r = await w.run(near(/deposit/i), claude);
+    assert.deepEqual([r.created, claude.asked.length, r.joined], [0, 1, { deposits: 1 }], JSON.stringify(r));
+  } finally { w.done(); }
+});
+test('B14 re-check: lines inside a <private> block that spans lines are no lessons; the lines around it still are', () => {
+  const of = (b) => itemsOf(`## Findings\n${b}\n`).map((x) => x.text);
+  assert.deepEqual(of('- Before.\n<private>\n- Dana owes four hundred.\n</private>\n- After.'), ['Before.', 'After.']);
+  assert.deepEqual(of('- Partly <private>hidden\n- hidden too</private> tail\n- After.'), ['After.']);
+  assert.deepEqual(of('- Before.\n<private>\n- Never closed.'), ['Before.']);
+  assert.deepEqual(of('- The <private> tag hides text.\n- After.').at(-1), 'After.', 'a line that only names the tag does not swallow the rest');
+});
+test('B14 re-check: the index files an older version left, <private> text included, are cleared once', async () => {
+  const w = shop();
+  try {
+    const dir = path.join(workDir(w.cfg(), { env: w.env }), 'mirror', '.lessons'); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'old.md'), 'The gate <private>with 4471</private>\n');
+    from024(w, {}); w.session('2026-12-21', { Findings: ['The van needs oil.'] });
+    await w.run(none(), says());
+    assert.deepEqual(fs.readdirSync(dir), []);
+    fs.writeFileSync(path.join(dir, 'new.md'), 'x\n');
+    w.session('2026-12-21', { Findings: ['The till freezes.'] });
+    await w.run(none(), says());
+    assert.deepEqual(fs.readdirSync(dir), ['new.md'], 'only at the upgrade');
+  } finally { w.done(); }
+});
+test('B1 re-check: a line that stays blocked in an internal spoke is tried there once, not in every run', async () => {
+  const w = shop({}, { use: 'internal' });
+  try {
+    w.session('2026-12-01', { Findings: ['Supplier account 12345678 is closed. [lasting]'] });
+    assert.equal((await w.run(none(), says())).blocked, 1);
+    assert.deepEqual([(await w.run(none(), says())).blocked, (await w.run(none(), says())).lines.read], [0, 0]);
+  } finally { w.done(); }
+});
+test('B6 re-check: a pair whose check failed waits also when both its lines were told "no" ten times by others', async () => {
+  const w = shop({ max_items: 100 });
+  try {
+    w.session('2026-12-01', { Findings: ['Twin one says grease the hinge. [lasting]'] }); w.session('2026-12-02', { Findings: ['Twin two says grease the hinge. [lasting]'] });
+    for (let i = 0; i < 24; i += 4) w.session(`2026-11-${10 + i / 4}`, { Findings: Array.from({ length: 4 }, (_, j) => `Decoy ${i + j < 12 ? 'one' : 'two'} ${i + j} is close.`) });
+    const who = (x) => /(one|two)/.exec(x)[1]; const twin = (x) => /Twin/.test(x);
+    const sc = scorerOf((a, b) => (twin(a) && twin(b) ? 0.99 : twin(a) !== twin(b) && who(a) === who(b) ? 0.95 : 0.3));
+    let off = true; const claude = async (p) => { const both2 = (p.match(/Twin/g) || []).length === 2; if (both2 && off) throw new Error('timed out'); return { text: JSON.stringify({ same: both2 }) }; };
+    const a = await w.run(sc, claude);
+    assert.deepEqual([a.created, a.left], [0, 2], JSON.stringify(a));
+    off = false;
+    assert.equal((await w.run(sc, claude)).created, 1);
+    assert.equal(w.notes().length, 1);
+  } finally { w.done(); }
+});
+test('B7 re-check: a rule note is a rule also after its line lost the [rule] tag: the next [rule] line that says it joins', async () => {
+  const w = shop();
+  try {
+    const id = w.session('2026-12-10', { Findings: ['[rule] Never ship on a Sunday.'] });
+    const sc = near(/sunday/i);
+    assert.equal((await w.run(sc, says(/sunday/i))).created, 1);
+    w.session('2026-12-10', { Findings: ['Never ship on a Sunday.'] }, { id });
+    w.session('2026-12-11', { Findings: ['[rule] Never ship on a Sunday.'] });
+    assert.equal((await w.run(sc, says(/sunday/i))).created, 0);
+  } finally { w.done(); }
+});
+test('B10 re-check: the owner\'s cutoff also holds for sessions that were open at the first run', async () => {
+  const w = shop({ cutoff: '2026-11-01' });
+  try {
+    w.session('2026-11-05', { Findings: ['The van needs oil in spring. [lasting]'] });
+    const id = w.session('2026-03-02', { Findings: ['Invoices go out on Fridays. [lasting]'] }, { status: 'in-progress' });
+    await w.run(none(), says());
+    w.session('2026-03-02', { Findings: ['Invoices go out on Fridays. [lasting]'] }, { id });
+    assert.equal((await w.run(none(), says())).created, 0);
+  } finally { w.done(); }
+});
+test('B3 re-check: an old line marked (unconfirmed) after a harvest is counted, and comes back once it is confirmed', async () => {
+  const w = shop();
+  try {
+    const sc = near(/boxed filters/i); const go = () => w.run(sc, says(/boxed filters/i));
+    const id = w.session('2026-03-01', { Findings: ['Stock boxed filters.'] });
+    await go();
+    w.session('2026-03-01', { Findings: ['Stock boxed filters. (unconfirmed)'] }, { id });
+    assert.equal((await go()).unconfirmed, 1);
+    w.session('2026-03-01', { Findings: ['Stock boxed filters.'] }, { id });
+    w.session('2026-12-21', { Findings: ['Keep boxed filters in stock.'] });
+    assert.equal((await go()).created, 1);
+  } finally { w.done(); }
+});
+test('B4, B11 re-check: more signs that change a value; a retraction with a tag or in bold; a damaged ledger is started again', async () => {
+  for (const [a, b] of [['Wait 3-5 days.', 'Wait 3.5 days.'], ['Write it in C#.', 'Write it in C.'], ['Set x=-5 here.', 'Set x=5 here.'], ['Use x / 2 here.', 'Use x * 2 here.']]) {
+    const w = shop();
+    try { w.session('2026-12-01', { Findings: [`${a} [lasting]`, `${b} [lasting]`] }); assert.equal((await w.run(none(), says())).created, 2, a); } finally { w.done(); }
+  }
+  const x = itemsOf('## Decisions\n- [lasting] retracts: Use port 8080\n- **retracts:** Use port 9090\n');
+  assert.deepEqual([x.length, x.retracts], [0, ['Use port 8080', 'Use port 9090']]);
+  const w = shop();
+  try {
+    fs.mkdirSync(path.dirname(w.ledgerFile()), { recursive: true }); fs.writeFileSync(w.ledgerFile(), 'null');
+    w.session('2026-12-01', { Findings: ['The van needs oil. [lasting]'] });
+    assert.equal((await w.run(none(), says())).created, 1);
+  } finally { w.done(); }
+});
+// Made-up histories over several runs: sessions open, close, get reworded, marked or deleted, and Claude fails now and then.
+test('re-check: over many made-up histories no lesson is drafted twice, every line is counted, and an idle run does nothing', async () => {
+  let seed = 1; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * n); };
+  const SAY = [(k) => `Lesson ${k} goes like this.`, (k) => `This is how lesson ${k} goes.`, (k) => `So goes lesson ${k}, as ever.`]; const no = (x) => /lesson (\d+)/i.exec(x)[1];
+  for (let h = 0; h < 14; h++) {
+    const w = shop({ max_items: 2 + rnd(6) });
+    try {
+      const sc = scorerOf((a, b) => (no(a) === no(b) ? 0.95 : rnd(5) === 0 ? 0.89 : 0.4)); const recs = [];
+      let flaky = true; const claude = async (p) => { if (flaky && rnd(5) === 0) throw new Error('off'); const [, a, b] = /=== A ===\n([\s\S]*)\n\n=== B ===\n([\s\S]*)\n$/.exec(p); return { text: JSON.stringify({ same: no(a) === no(b) }) }; };
+      const line = () => { const k = rnd(9); const m = k % 3 === 0 ? (rnd(2) ? ' [lasting]' : ' [rule]') : ''; return `${SAY[rnd(3)](k)}${rnd(9) === 0 ? ' (unconfirmed)' : ''}${m}`; };
+      const save = (r) => w.session(r.date, { Findings: [...new Set(r.lines)] }, { id: r.id, status: r.open ? 'in-progress' : 'closed' });
+      for (let run = 0; run < 7; run++) {
+        for (let i = 0; i < 3; i++) { const r = { id: `h${String(recs.length).padStart(7, '0')}`, date: `2026-${rnd(2) ? '12' : '04'}-${10 + rnd(12)}`, open: rnd(6) === 0, lines: [line(), line()] }; recs.push(r); save(r); }
+        const r = recs[rnd(recs.length)]; if (rnd(2)) { r.lines[rnd(2)] = line(); r.open = false; } else r.open = !r.open; save(r);
+        if (run > 4) flaky = false;
+        const out = await w.run(sc, claude); const { read, ...ways } = out.lines;
+        assert.equal(out.ok, true, out.reason); assert.equal(Object.values(ways).reduce((a, b) => a + b, 0), read);
+      }
+      for (let i = 0; i < 12; i++) { const out = await w.run(sc, claude); if (!out.created && !out.left) break; }
+      const idle = await w.run(sc, claude); assert.deepEqual([idle.created, idle.lines.read], [0, 0], `history ${h}`);
+      const by = {}; for (const n of w.notes()) { const k = `${no(n.body)} ${n.fm.type === 'rule' ? 'rule' : 'note'}`; by[k] = (by[k] || 0) + 1; }
+      assert.deepEqual(Object.entries(by).filter(([, n]) => n > 1), [], `history ${h}`);
+    } finally { w.done(); }
+  }
+});

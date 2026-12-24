@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
-import { buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
+import { batchOf, buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
 import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
@@ -189,7 +189,7 @@ function searchArgs({ pos, flags }) {
   return { queries: legacy ? [pos[0]] : pos, spokes: list(flags.spokes ?? (legacy ? pos[1] : undefined)) };
 }
 // --brief: one line per hit: id | title | the first cited line.
-const briefLine = (h) => `${h.id} | ${h.title} | ${h.lines?.[0] ? `L${h.lines[0].line} ${h.lines[0].text}` : ''}`;
+const briefLine = (h) => `${h.id} | ${h.title}${h.last_copy ? ' (last copy on this computer)' : ''} | ${h.lines?.[0] ? `L${h.lines[0].line} ${h.lines[0].text}` : ''}`;
 // The lookup log, for a hook that checks an agent looked something up in this run: with --run <id> or
 // FEWZHUN_RUN_ID, each search appends { ts, run, tags, query, ids } to <work>/lookups/<id>.jsonl (no
 // readable config: ~/.config/revxl/fewzhun/lookups/). references/agent-wiring.md "Lookup log".
@@ -310,12 +310,18 @@ function cmdSpoke({ pos, flags }) {
   try {
     const was = tryConfig()?.spokes?.[name]?.use;
     const r = setSpoke(found, name, spokeFields(flags), { create: sub === 'create' });
-    // The answer is for new notes: the ones already there were never checked, and the owner should hear it (0.2.5 review).
-    const held = r.spoke.use === 'reference' && was !== 'reference' ? heldBefore(loadConfig({ env }), name, opts) : { notes: 0 };
-    const more = held.notes ? `\n${held.notes} note(s) already in it were not checked for people's names or contact details${held.contacts.length ? `; ${held.contacts.length} of them hold a phone number or an email: ${held.contacts.slice(0, 20).join(', ')}${held.contacts.length > 20 ? ', ...' : ''}` : ''}. Tell the owner, and offer to go through them.` : '';
+    const { held, more } = alreadyThere(name, was);
     if (held.notes) r.held_before = held;
     return { code: EXIT.ok, data: r, text: `spoke ${name} ${sub === 'create' ? 'created' : 'changed'} in ${r.file}: ${r.spoke.policy}, folders ${r.spoke.folders.map((x) => x || '(whole workspace)').join(', ')}${more}` };
   } catch (e) { throw refuse(e.message); }
+}
+
+// A spoke that just became a reference guide: the answer is for new notes, the ones already there were never checked, and
+// the owner should hear it (0.2.5 review). was = its use before.
+function alreadyThere(name, was) {
+  const cfg = tryConfig();
+  const held = cfg?.spokes[name]?.use === 'reference' && was !== 'reference' ? heldBefore(cfg, name, opts) : { notes: 0, contacts: [] };
+  return { held, more: held.notes ? `\n${held.notes} note(s) already in it were not checked for people's names or contact details${held.contacts.length ? `; ${held.contacts.length} of them hold a phone number or an email: ${held.contacts.slice(0, 20).join(', ')}${held.contacts.length > 20 ? ', ...' : ''}` : ''}. Tell the owner, and offer to go through them.` : '' };
 }
 
 // ---------- config set, setup --init ----------
@@ -336,14 +342,17 @@ async function cmdConfig({ pos, flags }) {
   const value = jsonValue(raw);
   if (sub === 'set') {
     try {
+      const spoke = /^spokes\.([^.]+)(?:\.use)?$/.exec(key)?.[1];
+      const was = spoke && tryConfig()?.spokes[spoke]?.use;
       const r = setConfig(found, key, value);
-      return { code: EXIT.ok, data: r, text: `${key} set in ${r.file}: ${JSON.stringify(r.value)} (was ${JSON.stringify(r.before)})` };
+      return { code: EXIT.ok, data: r, text: `${key} set in ${r.file}: ${JSON.stringify(r.value)} (was ${JSON.stringify(r.before)})${spoke ? alreadyThere(spoke, was).more : ''}` };
     } catch (e) {
       if (!(e instanceof OwnerOnly)) throw refuse(e.message);
       return { code: EXIT.blocked, data: { ok: false, owner_only: true, key, value }, text: `${e.message}. Nothing was changed.` };
     }
   }
   const cfg = cfgOrSetup();
+  await telegram.recheck(cfg, opts); // whether Telegram still refuses decides who is asked
   // Nobody can answer yet: the card adds the person at this computer and keeps everyone on the list (approvals firstApprovers).
   const first = key === 'approvals.approvers' && value !== null ? firstApprovers(cfg, value, opts) : null;
   let fields;
@@ -401,10 +410,11 @@ async function cmdDraft({ flags }) {
     // An initial build: the drafts waiting in the spoke go on ONE approval (plan + sample shown).
     if (!cfg.spokes[flags.spoke]) throw refuse(`draft --build needs --spoke <one of ${Object.keys(cfg.spokes).join(', ')}>`);
     const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === flags.spoke));
+    const all = split.build.length; split.build = batchOf(cfg, split.build);
     const lines = split.asked.map((a) => `asked one by one: ${a.id} (${a.why})`);
     if (!split.build.length) return { code: EXIT.ok, data: { build: null, asked: split.asked }, text: [...lines, 'no drafts for a build approval'].join('\n') };
     // Joe 12.09.26: no cap on notes per file, but the card warns above MAX_NOTES_PER_FILE from one file.
-    const plan = [flags.plan || `initial build of spoke ${flags.spoke}: ${split.build.length} draft(s) on this one approval; ${split.asked.length} asked one by one`, perFileWarning(split.build)].filter(Boolean).join(' ');
+    const plan = [flags.plan || `initial build of spoke ${flags.spoke}: ${split.build.length} draft(s) on this one approval; ${split.asked.length} asked one by one`, all > split.build.length ? `${all - split.build.length} more wait for the next build.` : '', perFileWarning(split.build)].filter(Boolean).join(' ');
     const item = openBuild(cfg, { spoke: flags.spoke, plan, notes: split.build }, opts);
     const ask = await askOnce(cfg, item, `build: ${item.notes.length} draft(s)`);
     return { code: ask.blocked ? EXIT.blocked : EXIT.ok, data: { build: item, asked: split.asked }, text: [...lines, ...ask.lines].join('\n') };
@@ -458,7 +468,7 @@ async function askOnce(cfg, item, what) {
   if (cfg.mode === 'local' && !w.here && w.elsewhere.length) {
     const to = w.elsewhere.map((x) => x.name || x.id).join(', ');
     try { await telegram.send([item], cfg, opts); } catch (e) { return { blocked: true, lines: [`${what} on one approval (${item.id}), which could not be sent to Telegram (${e.message}); it waits. Send it again: fewzhun approvals send --channel telegram --id ${item.id}`] }; }
-    return { blocked: false, lines: [`${what} on one approval (${item.id}); nobody at this computer can answer it, so the card is on its way to ${to} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram`] };
+    return { blocked: false, lines: [`${what} on one approval (${item.id}); nobody at this computer can answer it${w.pane && item.kind === 'build' ? ' in the chat (the pane\'s buttons can)' : ''}, so the card is on its way to ${to} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram`] };
   }
   if (!chat.offHere(cfg)) {
     const [a] = chat.send([item], cfg, opts);
@@ -609,7 +619,11 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
       const bad = got.problems.length || changes.some((c) => !c.ok);
       return { code: bad ? EXIT.blocked : EXIT.ok, data: { signed: got.signed.added, refused: got.signed.refused, duplicate: got.signed.duplicate, problems: got.problems, changes, permissions: grants.filter(live).map((g) => ({ id: g.id, seconds_left: Math.round((GRANT_MS - g.age) / 1000) })) }, text: lines.join('\n') || 'no new decisions' };
     }
-    const got = name === 'github' ? await ch.collect(cfg, { prs: list(flags.pr) }) : await ch.collect(cfg, opts);
+    let got;
+    try { got = name === 'github' ? await ch.collect(cfg, { prs: list(flags.pr) }) : await ch.collect(cfg, opts); } catch (e) {
+      if (name !== 'telegram') throw e;
+      return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: `the answers in Telegram could not be read (${e.message}); nothing was recorded, and a tap is not lost: try again` };
+    }
     const res = got.map((d) => {
       // An owner card answered in Telegram (sent there because nobody at this computer can answer) is applied, not logged as a note.
       const req = name === 'telegram' ? readRequest(cfg, d.nonce, opts) : null;
@@ -634,6 +648,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
   if (sub === 'add-pane') {
     // FEWZHUN-112: the pane registers itself through one owner card (adapters/pane.mjs addPane); sha256 of its key on stdin.
     if (signingRequired(cfg) || chat.offHere(cfg)) throw refuse('the pane approves on a local install without signed approvals only (use Telegram through the signer, or a GitHub pull request)');
+    await telegram.recheck(cfg, opts);
     const r = pane.addPane(cfg, { session: flags.session === true ? '' : flags.session, keySha: readStdin().trim().toLowerCase(), name: flags.name === true ? '' : flags.name }, opts);
     if (r.refused) throw refuse(r.refused);
     return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: !r.ok ? r.reason : r.registered ? `the pane session ${r.session} is registered: its Approve and Reject buttons count as ${r.user}`
@@ -658,7 +673,11 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
       const [a] = ch.send([card], cfg, { ...opts, details: !!flags.details });
       return { code: EXIT.ok, data: a, text: `${asIs(a.show)}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${asIs(JSON.stringify(a.ask))}` };
     }
-    const sent = await ch.send([card], cfg, { ...opts, force: true });
+    let sent;
+    try { sent = await ch.send([card], cfg, { ...opts, force: true }); } catch (e) {
+      if (!e.telegram) throw e;
+      return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: `the card could not be sent to Telegram (${e.message}); the rule stays as it is` };
+    }
     const bad = sent.problems || [];
     return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { sent: [...sent], problems: bad },
       text: bad.length ? `not sent: ${bad.map((p) => p.reason).join('; ')}` : `sent a retire card for ${id} (version ${rule.sha.slice(0, 12)}): Reject retires it, Approve keeps it; then fewzhun approvals pull and fewzhun rules (the loop does both on a server)` };
@@ -947,6 +966,7 @@ async function cmdCheck({ flags }) {
   const harvest = { set_up: cfg.mode === 'local' ? !!cfg.harvest?.spoke : !!cfg.harvest?.enabled, spoke: cfg.harvest?.spoke ?? null, last_run: hv?.last_run ?? hv?.ts ?? null, ok: hv ? !!hv.ok : null };
   if (hv) lines.push(`harvest: ${hv.ok ? 'ok' : 'FAILED'} at ${harvest.last_run}${hv.reason ? ` (${String(hv.reason).slice(0, 200)})` : ''}`);
   if (hv && !hv.ok) worse(EXIT.blocked);
+  if (!hv && cfg.mode === 'local' && harvest.set_up) lines.push('harvest: switched on, never ran yet (fewzhun harvest local)');
   // Nobody watches the local harvest: one that stopped running is said once sessions have closed that it never read.
   const idle = cfg.mode === 'local' && harvest.set_up && hv?.ok ? Math.floor((Date.now() - Date.parse(harvest.last_run)) / 864e5) : 0;
   if (idle >= HARVEST_IDLE_DAYS) {

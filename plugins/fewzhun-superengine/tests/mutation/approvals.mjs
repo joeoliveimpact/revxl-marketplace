@@ -695,7 +695,7 @@ const MUTATIONS = [
     edits: [['core/draft.mjs', ': jevFlags.get(d.id) ?', ': false ?']],
     expect: [T.buildLocal] },
   { name: 'build: its notes are also sent one by one',
-    edits: [['core/approvals.mjs', '|| onBuild.has(`${id}\\u0000${sha}`)', '|| false']],
+    edits: [['core/approvals.mjs', 'return !!d || onBuild.has(k);', 'return !!d;']],
     expect: [T.jsonShapes, T.buildLocal, T.buildCli, "pane press: a note and a build approve from the pane (channel pane, documented output); a decided item's nonce records nothing; config_change and vouch get no nonce; an unlisted user is refused", "WSSE 96: a fixture summaries folder arrives as one approval batch; a lesson seen in one top session is held, in a second it is proposed; a rerun creates nothing"] },
   { name: 'build: the manifest of ids and versions is not in the approved text',
     edits: [['core/approvals.mjs', 'manifest sha256: ${buildManifestSha(it.notes)}', 'manifest sha256: -']],
@@ -1130,6 +1130,8 @@ MUTATIONS.push(
     edits: [['core/approvals.mjs', 'const stuck = cfg.mode === \'local\' && !signingRequired(cfg) && cfg.approvals?.allow_any !== true && !here', 'const stuck = cfg.mode === \'local\' && !signingRequired(cfg) && cfg.approvals?.allow_any !== true && !here && !pane']], expect: ["C3: an approver for the pane only (wsse-pane.sha256 on record) can't answer a setting there, so the card that adds them to the chat is offered"] },
   { name: 'review C6: a build that ended in a No keeps the rows a cut-off yes had written', files: REVIEW,
     edits: [['core/approvals.mjs', ' && !no.has(r.receipt?.build)', '']], expect: ["C6: a big build is approved in one write, and a later No takes back what an approval that was cut off had already written"] },
+  { name: 'review C2: any failed send, also a page that is not from Telegram, opens the card that adds the person here', files: REVIEW,
+    edits: [['adapters/telegram.mjs', '{ code: j?.ok === false ? j.error_code : undefined }', '{ code: res.status }']], expect: ['C2: Telegram refuses the card: said in plain words with no raw error, nothing is left open, and the person at this computer can then add themselves'] },
   { name: 'review G2: a request that was answered is asked again', files: REVIEW,
     edits: [['signer/n8n-signer.workflow.json', 'if (done) return [', 'if (false) return ['], ['signer/local-signer.mjs', 'if (done) return send(', 'if (false) return send(']], expect: ["G2: a request that was already answered gets its card id back and is not posted again","G1, G2: from the box: a card named again is shown again as the same card; a lost reply to a card answered meanwhile is not a second card"] },
 );

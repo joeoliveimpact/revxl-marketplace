@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import { PRIVATE_REMOVED, inFolders, listNotes, normalize, parseNote, renderFrontmatter, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { CONTENT_SECTIONS, CONTENT_TYPES, checkNote, contactsIn, folderFor, inSections, labelSections, noteRules, refRx, sectionName, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
-import { idFromTitle, isValidId } from './ids.mjs';
+import { idFromTitle, isValidId, slug } from './ids.mjs';
 import { canonicalTags, lineLabels, tagsFor } from './terms.mjs';
 import { STOP, sameStem } from './search.mjs';
 import { openOwnerItem, stagedDrafts, stagedSpoke, stagingDir, withLock } from './approvals.mjs';
@@ -111,6 +111,21 @@ function activeIn(cfg, sp, id, opts) {
   return false;
 }
 
+// Where a local note goes: the folder for its type when that is inside the spoke, else the spoke's first folder.
+function placeIn(cfg, sp, type, id) {
+  const byType = [folderFor(type, cfg), `${id}.md`].filter(Boolean).join('/');
+  const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');
+  return inFolders(byType, sp.folders) ? byType : [first, `${id}.md`].filter(Boolean).join('/');
+}
+// The other spoke a note of this type would end up in, or null: on a server the one that owns the type's folder; locally a
+// reference guide whose folder the note's place is in (a spoke nobody was asked about may hold the guide's folder).
+export function elsewhere(cfg, spoke, type) {
+  if (cfg.mode === 'server') { const s = stagedSpoke(cfg, { type }, 'x'); return s === undefined || s === spoke ? null : s; }
+  if (cfg.spokes[spoke].use === 'reference') return null;
+  const rel = placeIn(cfg, cfg.spokes[spoke], type, 'x');
+  return Object.keys(cfg.spokes).find((s) => s !== spoke && cfg.spokes[s].use === 'reference' && inFolders(rel, cfg.spokes[s].folders)) ?? null;
+}
+
 // d = { title, body, type, spoke, id?, source?, aliases?, tags?, sot_policy?, applies_to?, confidence?,
 // source_date?, supersedes? (the id of an active note in the same spoke this one replaces at promote),
 // fields? (more frontmatter) }. opts = { terms, today, apply (default true; false =
@@ -145,18 +160,15 @@ export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true,
   if (id !== null && taken.has(id)) return refused(`id ${id} is already used in this install (ids are never reused); leave it out for a new one`);
   // Where a local note goes. Another file can have that name already (the owner's own, an import whose name is not its id):
   // it is never written over, and the note gets the next free id.
-  const placeOf = (x) => {
-    const byType = [folderFor(d.type, cfg), `${x}.md`].filter(Boolean).join('/');
-    const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');
-    return inFolders(byType, sp.folders) ? byType : [first, `${x}.md`].filter(Boolean).join('/');
-  };
+  const placeOf = (x) => placeIn(cfg, sp, d.type, x);
   const there = (x) => cfg.mode === 'local' && fs.existsSync(path.join(cfg.vault, placeOf(x)));
   if (id !== null && there(id)) return refused(`${placeOf(id)} is already there, and a draft never replaces a file; leave the id out for a free one`);
   if (id === null) for (id = idFromTitle(title, taken); there(id); id = idFromTitle(title, taken)) taken.add(id);
   // On a server the type decides where a note is filed, so it must be a type of this spoke's own (0.2.5 review: a note
   // drafted by an internal spoke's rules went into the reference guide that owns its type folder).
-  const filed = cfg.mode === 'server' ? stagedSpoke(cfg, { type: d.type }, id) : d.spoke;
-  if (filed !== undefined && filed !== d.spoke) return refused(`on this server a note of type ${d.type} is filed in spoke ${filed}, not in ${d.spoke}; use a type whose folder is in ${d.spoke}, or draft it for ${filed}`);
+  const filed = elsewhere(cfg, d.spoke, d.type);
+  if (filed) return refused(cfg.mode === 'server' ? `on this server a note of type ${d.type} is filed in spoke ${filed}, not in ${d.spoke}; use a type whose folder is in ${d.spoke}, or draft it for ${filed}`
+    : `a note of type ${d.type} from spoke ${d.spoke} would be saved in a folder the reference guide ${filed} shows; give the two spokes folders of their own, or draft it for ${filed}`);
   const sup = d.supersedes == null || d.supersedes === '' ? null : String(d.supersedes).trim();
   if (sup !== null) {
     if (!isValidId(sup)) return refused(`supersedes "${sup}" is not a note id; name the old note's id exactly`);
@@ -217,29 +229,48 @@ const peopleFile = (cfg, spoke, opts) => path.join(workDir(cfg, opts), 'people',
 const readPeople = (cfg, spoke, opts) => { try { return JSON.parse(fs.readFileSync(peopleFile(cfg, spoke, opts), 'utf8')) || {}; } catch { return {}; } };
 export function rememberPeople(cfg, spoke, byId, opts = {}) {
   const file = peopleFile(cfg, spoke, opts);
-  withLock(file, () => writeFileAtomic(file, `${JSON.stringify({ ...readPeople(cfg, spoke, opts), ...byId })}\n`), { waitMs: 20000 }); // several note writers run at once
+  // Several note writers run at once. Two of one title can pick the same id: both lists are kept, so no name goes unlooked for.
+  withLock(file, () => {
+    const all = readPeople(cfg, spoke, opts);
+    for (const [id, people] of Object.entries(byId)) all[id] = [...new Set([...(all[id] || []), ...people])];
+    writeFileAtomic(file, `${JSON.stringify(all)}\n`);
+  }, { waitMs: 20000, staleMs: 10000 });
 }
 const nameRx = (name, flags) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s-]+')}(?![\\p{L}\\p{N}])`, `${flags}u`);
 // The names of people (a list) in one note: a full name in any case, else its first or last name as written with a
-// capital ("Will" the person, not "will"; never the "Family" of "Reyes Family"); in the id and the other fields in any
-// case. A name listed in lower case (a chat log) is looked for in any case, but for everyday words and the small words of a
-// name; the small words of a name written with capitals ("van Dorn") are never looked for alone.
+// capital ("Will" the person, not "will"; never the "Family" of "Reyes Family"); in the tags, aliases and sources in any
+// case, and in the id when the title no longer says why it is there. A name, or a word of a short one, listed all in
+// capitals or in lower case (a transcript, a chat log) is looked for in any case, but for everyday words; the small words
+// of a name ("van Dorn") are never looked for alone. Accents and the kind of apostrophe do not matter. Every frontmatter
+// line is read, nested ones too.
 const SMALL = new Set('van von de der den del della di da du la le el al bin ibn dos das y e'.split(' '));
 const FIXED = ['type', 'status', 'sot_policy', 'applies_to', 'confidence', 'title'];
 export function namesInNote(text, people) {
-  const plain = (s) => String(s ?? '').replace(/[\u2018\u2019]/g, "'");
-  const { fm, body } = parseNote(stripPrivate(plain(text))); // private parts never leave the note, so they are not on a card
-  const prose = `${fm.title ?? ''}\n${body}`;
-  const fields = Object.entries(fm).filter(([k]) => !FIXED.includes(k)).flatMap(([, v]) => asList(typeof v === 'object' && v && !Array.isArray(v) ? JSON.stringify(v) : v)).join('\n');
-  const found = new Set(); const covered = new Set(); const anyCase = new Set();
-  // Listed all in lower case: each word gets its capital back, and is looked for in any case.
-  const upper = (name) => (/\p{Lu}/u.test(name) ? name : name.split(' ').map((w) => { if (SMALL.has(w) || STOP.has(w)) return w; const c = w.replace(/^\p{Ll}/u, (x) => x.toUpperCase()); anyCase.add(c); return c; }).join(' '));
+  const plain = (s) => String(s ?? '').replace(/[\u2018\u2019]/g, "'").normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  const shown = plain(stripPrivate(text)); // private parts never leave the note, so they are not on a card
+  const { fm, body } = parseNote(shown);
+  let key = ''; const lines = (/^---\n([\s\S]*?)\n---/.exec(normalize(shown))?.[1] ?? '').split('\n').map((l) => { key = /^([^\s:-][^:]*):/.exec(l)?.[1] ?? key; return [key, l]; });
+  const take = (keys, on) => lines.filter(([k]) => keys.includes(k) === on).map(([, l]) => l).join('\n');
+  const anywhere = ['tags', 'tag_candidates', 'aliases', 'sources'];
+  const fields = take(anywhere, true);
+  const prose = `${fm.title ?? ''}\n${take([...anywhere, ...FIXED, 'id'], false)}\n${body}`;
+  const id = `-${fm.id ?? ''}-`; const title = `-${slug(fm.title)}-`;
+  const inId = (w) => id.includes(`-${slug(w)}-`) && !title.includes(`-${slug(w)}-`);
+  const found = new Set(); const covered = new Set(); const anyCase = new Set(); const asListed = new Map();
+  const upper = (name) => name.split(' ').map((w, _, all) => {
+    const flat = !/\p{Ll}/u.test(name) || !/\p{Lu}/u.test(name) || (all.length <= 3 && /^\p{Ll}/u.test(w));
+    if (!flat || SMALL.has(w.toLowerCase())) return flat ? w.toLowerCase() : w;
+    const c = w.toLowerCase().replace(/^\p{Ll}/u, (x) => x.toUpperCase());
+    if (!STOP.has(c.toLowerCase())) anyCase.add(c);
+    return c;
+  }).join(' ');
+  for (const p of people || []) { const own = String(p ?? '').replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, ' ').trim(); const name = upper(plain(own)); const o = own.split(' '); name.split(' ').forEach((w, i) => { if (plain(o[i]) === w) asListed.set(w, o[i]); }); if (plain(own) === name) asListed.set(name, own); }
   const names = [...new Set((people || []).map((p) => upper(plain(p).replace(/\s+/g, ' ').trim())).filter((p) => /\p{L}{2}/u.test(p) && p.length <= 80))].sort((a, b) => b.length - a.length);
-  for (const name of names) if (name.includes(' ') && nameRx(name, 'i').test(`${prose}\n${fields}`)) { found.add(name); for (const w of name.split(' ')) covered.add(w); }
+  for (const name of names) if (name.includes(' ') && (nameRx(name, 'i').test(`${prose}\n${fields}`) || id.includes(`-${slug(name)}-`))) { found.add(name); for (const w of name.split(' ')) covered.add(w); }
   for (const w of new Set(names.flatMap((n) => n.split(' ')))) {
-    if (!covered.has(w) && /^\p{L}[\p{L}'-]+$/u.test(w) && !/^\p{Ll}/u.test(w) && w !== 'Family' && (nameRx(w, anyCase.has(w) ? 'i' : '').test(prose) || (!STOP.has(w.toLowerCase()) && nameRx(w, 'i').test(fields)))) found.add(w);
+    if (!covered.has(w) && /^\p{L}[\p{L}'-]+$/u.test(w) && !/^\p{Ll}/u.test(w) && w !== 'Family' && (nameRx(w, anyCase.has(w) ? 'i' : '').test(prose) || (!STOP.has(w.toLowerCase()) && (nameRx(w, 'i').test(fields) || inId(w))))) found.add(w);
   }
-  return [...found];
+  return [...found].map((n) => asListed.get(n) ?? n);
 }
 // people null: nobody said who the source names. -> advice lines for the caller, never a gate.
 function namesAdvice(text, people) {
@@ -307,11 +338,15 @@ export function buildSplit(cfg, drafts, jevFlags = new Map()) {
   }
   return out;
 }
+// How many notes one card takes: with signed approvals the whole text travels to the signer, which refuses a card over
+// 200,000 characters, and a build stuck there kept its notes with it. The rest wait for the next build.
+export const batchOf = (cfg, notes) => (cfg.approvals?.signing?.required === true ? notes.slice(0, 1000) : notes);
 // What a card adds to a note's id: its title, when the id could not take it in (another alphabet gives "note", "note-2":
 // 0.2.5 review, an owner approved a list they could not read). -> { title } or {}.
 export function cardTitle(text) {
   const t = stripPrivate(String(parseNote(text).fm.title ?? '')).split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim();
-  return /[^\x00-\x7f]/.test(t.normalize('NFKD').replace(/[^\p{L}]/gu, '')) ? { title: t.length > 80 ? `${t.slice(0, 80)}...` : t } : {};
+  const plain = t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  return /[^\x00-\x7f]/.test(plain.replace(/[^\p{L}]/gu, '')) || (t && !/[a-z0-9]/i.test(plain)) ? { title: t.length > 80 ? `${t.slice(0, 80)}...` : t } : {};
 }
 // Opens the build item: the plan, every id and version, and a sample of SAMPLE notes (private parts
 // removed; cut at 1500 characters each). A reference spoke's plan also names the people still in its
@@ -441,8 +476,8 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
   materials = materials.filter((m) => !waitingFrom(m).length);
   const est = materialEstimate(cfg, materials.map((m) => m.text));
   if (!yes) return { ok: false, estimate_only: true, estimate: est, skipped, advice: sp && !content && !sp.use ? [askUse(spoke)] : [] };
-  // On a server only the types filed in this spoke (writeDraft refuses the others, and the call is paid for by then).
-  const own = cfg.mode === 'server' ? typesOf(cfg).filter((t) => stagedSpoke(cfg, { type: t }, 'x') === spoke) : [];
+  // Only the types that stay in this spoke (writeDraft refuses the others, and the call is paid for by then).
+  const own = typesOf(cfg).filter((t) => (cfg.mode === 'server' ? stagedSpoke(cfg, { type: t }, 'x') === spoke : !elsewhere(cfg, spoke, t)));
   const types = own.length ? own : typesOf(cfg);
   const { model, effort } = settings(cfg);
   const who = PEOPLE[sp?.use ?? 'asked_never'];

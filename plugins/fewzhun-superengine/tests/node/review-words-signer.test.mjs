@@ -9,7 +9,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { PLUGIN, approvalsInstall, cliWs } from './helpers.mjs';
 import { checkConfig } from '../../core/config.mjs';
-import { noteSha, openOwnerItem, ownerItemText, pending } from '../../core/approvals.mjs';
+import { noteSha, openOwnerItem, ownerItemText, ownerItems, pending } from '../../core/approvals.mjs';
 import { openBuild, writeDraft } from '../../core/draft.mjs';
 import { importBrain } from '../../core/importer.mjs';
 import { harvestLocal } from '../../core/harvest.mjs';
@@ -151,6 +151,17 @@ test('G1, G2: from the box: a card named again is shown again as the same card; 
     assert.equal(got.signed.added.length, 1);
   } finally { b.close(); }
 });
+test('A8 at the signer: the card there shows only the note, so the command says which names to tell the owner about', async () => {
+  const b = await box();
+  try {
+    const dir = path.join(b.s.ws, '.claude', 'revxl'); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'fewzhun.json'), JSON.stringify({ install_id: 'names-0123456789', spokes: { tips: { folders: ['70-Tips'], policy: 'curated', use: 'reference' } }, approvals: { signing: b.s.cfg.approvals.signing } }));
+    b.s.put('70-Tips/a.md', '---\nid: hot-oven\ntype: tip\ntitle: Hot oven\nstatus: draft\n---\nDana likes it hot.\n');
+    const { execFile } = await import('node:child_process');
+    const out = await new Promise((ok) => execFile(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'approvals', 'send', '--channel', 'telegram'], { cwd: b.s.ws, env: b.s.env, encoding: 'utf8' }, (_, o) => ok(o)));
+    assert.match(out, /tell the owner about hot-oven, the card can't show it: .*not checked for people's names/);
+  } finally { b.close(); }
+});
 test('G3: from the box: a card that is too long is never sent, and nobody is told to update the signer', async () => {
   const b = await box();
   try {
@@ -159,6 +170,17 @@ test('G3: from the box: a card that is too long is never sent, and nobody is tol
     assert.deepEqual([b.calls.length, r.problems.length, r.problems[0].outdated], [0, 1, undefined]);
     assert.match(r.problems[0].reason, /too long.*200,000/);
     assert.doesNotMatch(r.problems[0].reason, /update/);
+  } finally { b.close(); }
+});
+test('G3 re-check: a build too long for a card gives its notes back, and a signed install puts at most 1,000 on one', async () => {
+  const b = await box();
+  try {
+    const long = openOwnerItem(b.s.cfg, { kind: 'build', spoke: 'tips', plan: 'p', sample: [], notes: Array.from({ length: 6000 }, (_, i) => ({ id: `a-rather-long-note-name-number-${i}`, sha: 'b'.repeat(64), spoke: 'tips' })) }, b.s.opts);
+    await b.send(long);
+    assert.equal(ownerItems(b.s.cfg, b.s.opts).length, 0);
+    const { batchOf } = await import('../../core/draft.mjs');
+    const notes = Array.from({ length: 1001 }, (_, i) => ({ id: `n${i}` }));
+    assert.deepEqual([batchOf(b.s.cfg, notes).length, batchOf({ approvals: {} }, notes).length], [1000, 1001]);
   } finally { b.close(); }
 });
 test('G: the steps for a live signer bring all of it: the whole Store card code is replaced, printed by one command', () => {

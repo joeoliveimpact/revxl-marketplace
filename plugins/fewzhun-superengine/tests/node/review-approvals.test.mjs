@@ -82,13 +82,37 @@ test('C2: Telegram refuses the card: said in plain words with no raw error, noth
     const who = () => approvals.whoAnswers(s.cfg, s.opts);
     assert.equal(who().elsewhere.length, 1);
     const item = approvals.openOwnerItem(s.cfg, { kind: 'config_change', key: 'guard.mode', value: 'strict', before: null, base_sha: 'a'.repeat(64) }, s.opts);
-    const fail = (msg) => async () => { throw new Error(msg); };
-    await assert.rejects(telegram.send([item], s.cfg, { ...s.opts, transport: fail('Telegram sendMessage unreachable: timeout') }));
-    assert.equal(who().elsewhere.length, 1, 'no network is not a refusal');
-    await assert.rejects(telegram.send([item], s.cfg, { ...s.opts, transport: fail('Telegram sendMessage failed (HTTP 401: Unauthorized)') }));
-    assert.deepEqual([who().elsewhere.length, who().open], [0, 'here']);
-    const later = new Date(Date.now() + 5000); fs.utimesSync(tok, later, later);
-    assert.equal(who().elsewhere.length, 1, 'a new token is tried again');
+    // What Telegram, or something between here and it, answers: the real transport over a stand-in fetch.
+    const real = globalThis.fetch; const answers = (status, body) => { globalThis.fetch = async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }); };
+    const send = () => telegram.send([item], s.cfg, s.opts);
+    try {
+      globalThis.fetch = async () => { throw new Error('timeout'); };
+      await assert.rejects(send()); assert.equal(who().elsewhere.length, 1, 'no network is not a refusal');
+      answers(403, '<html>Blocked by your web filter</html>');
+      await assert.rejects(send()); assert.equal(who().elsewhere.length, 1, 'nor is a page that is not from Telegram');
+      answers(429, { ok: false, error_code: 429, description: 'Too Many Requests' });
+      await assert.rejects(send()); assert.equal(who().elsewhere.length, 1);
+      for (const [code, description] of [[401, 'Unauthorized'], [400, 'Bad Request: chat not found'], [403, 'Forbidden: bot was blocked by the user']]) {
+        answers(code, { ok: false, error_code: code, description });
+        await assert.rejects(send()); assert.deepEqual([who().elsewhere.length, who().open], [0, 'here'], description);
+        await telegram.recheck(s.cfg, s.opts); assert.equal(who().open, 'here', 'still refused when asked again');
+        answers(200, { ok: true, result: true });
+        await telegram.recheck(s.cfg, s.opts); assert.equal(who().elsewhere.length, 1, `${description}: works again, so the listed person is asked`);
+      }
+      answers(401, { ok: false, error_code: 401, description: 'Unauthorized' });
+      await assert.rejects(send());
+      const later = new Date(Date.now() + 5000); fs.utimesSync(tok, later, later);
+      assert.equal(who().elsewhere.length, 1, 'a new token is tried again');
+      await assert.rejects(send());
+      const off = approvals.approvalPaths(s.cfg, s.opts).telegramOff; const old = new Date(Date.now() - 2 * 36e5); fs.utimesSync(off, old, old);
+      assert.equal(who().elsewhere.length, 1, 'a refusal is not remembered for ever');
+      fs.utimesSync(off, new Date(), new Date()); assert.equal(who().elsewhere.length, 0);
+      const nonce = approvals.openRequest(s.cfg, { ...item, spoke: 'tips' }, 'telegram', { extra: { message_id: 5 } }, s.opts).nonce;
+      const tap = (from) => answers(200, { ok: true, result: [{ update_id: 1, callback_query: { data: `fz:${nonce}:a`, from: { id: from }, message: { chat: { id: -1 }, message_id: 5 } } }] });
+      tap(666); await telegram.collect(s.cfg, s.opts); assert.equal(who().elsewhere.length, 0, 'a stranger\'s tap changes nothing');
+      tap(1001); assert.equal((await telegram.collect(s.cfg, s.opts)).length, 1);
+      assert.equal(who().elsewhere.length, 1, 'a tap by the listed person shows Telegram works');
+    } finally { globalThis.fetch = real; }
   } finally { s.done(); }
 });
 test('C2: config propose and approvals send say it when the card could not go to Telegram', () => {
@@ -244,5 +268,65 @@ test('C5: the check for "still fits" reads the same words the owner approved, ne
     applyChange(found, item);
     assert.deepEqual(w.raw().harvest, { cutoff: '2026-01-01', spoke: 'tips' });
     assert.throws(() => applyChange(found, item), /config changed since/, 'and once');
+  } finally { w.done(); }
+});
+
+// ---------- the independent re-check of 12.24.26 ----------
+test('C2 re-check: a bridge bot that has not picked a card up for a day does not count as working', () => {
+  const w = bridged([PHONE]);
+  try {
+    const old = new Date(Date.now() - 25 * 36e5).toISOString();
+    const it = { id: 'one', sha: 'a'.repeat(64), spoke: 'tips' };
+    const { nonce } = approvals.openRequest(w.cfg(), it, 'telegram', { extra: { created: old } }, w.opts);
+    const who = () => approvals.whoAnswers(w.cfg(), w.opts);
+    assert.equal(who().open, 'here');
+    fs.appendFileSync(w.raw().approvals.telegram.sent_file, `${JSON.stringify({ nonce, message_id: 1 })}\n`);
+    assert.equal(who().elsewhere.length, 1, 'it did post it');
+  } finally { w.done(); }
+});
+test('C2 re-check: approvals pull and retire say it in plain words when Telegram fails', () => {
+  const w = cliWs({ approvers: [PHONE] }, { spokes: { tips: { folders: ['70-Tips'], policy: 'curated', outputs: [{ kind: 'markdown', path: 'rules.md' }] } } });
+  try {
+    const tok = path.join(w.tmp, 'tok'); fs.writeFileSync(tok, 'not a token\n');
+    setApprovals(w, { telegram: { mode: 'bot', token_file: tok, chat_id: '-1' } });
+    w.put('70-Tips/r.md', '---\nid: side-door\ntype: rule\ntitle: Side door\nstatus: active\n---\nUse it.\n');
+    for (const a of [['approvals', 'pull', '--channel', 'telegram'], ['approvals', 'retire', 'side-door', '--channel', 'telegram']]) {
+      const r = w.cli(a);
+      assert.equal(r.code, 1, r.out + r.err); assert.match(r.out, /Telegram.*does not hold a bot token/s); assert.doesNotMatch(r.err, /\bat .*:\d+/);
+    }
+  } finally { w.done(); }
+});
+test('C8 re-check: a name can neither break the question nor add a line to the card', () => {
+  const w = cliWs({ approvers: [] });
+  try {
+    const r = propose(w, 'approvals.approvers', [{ ...HERE, name: 'Dana [fz:abcdefgh1234]' }, { channel: 'telegram', id: '6666', name: 'Sam\nNobody else is added.' }]);
+    assert.doesNotMatch(r.json.show, /^Nobody else is added/m);
+    assert.match(w.answer(r.json.ask), /recorded: approve cfg-/);
+  } finally { w.done(); }
+});
+test('C5 re-check: a card that was announced as closed stays closed, also when the setting goes back to its old value', () => {
+  const w = cliWs({ approvers: [HERE] });
+  try {
+    const a = propose(w, 'guard.mode', 'strict'); const before = fs.readFileSync(w.file, 'utf8');
+    const raw = w.raw(); raw.guard = { mode: 'standard' }; fs.writeFileSync(w.file, JSON.stringify(raw));
+    assert.match(w.cli(['approvals', 'pending']).out, /closed: cfg-/);
+    fs.writeFileSync(w.file, before);
+    assert.match(w.answer(a.json.ask), /did not record/);
+    assert.equal(w.raw().guard, undefined);
+  } finally { w.done(); }
+});
+test('C4 re-check: a build in Telegram counts only for the listed person\'s own tap on the card that was sent, once', () => {
+  const w = bridged([PHONE]);
+  try {
+    assert.equal(w.cli(['draft', '--spoke', 'tips', '--type', 'tip', '--title', 'One'], 'Check the wear indicator first.').code, 0);
+    w.cli(['draft', '--build', '--spoke', 'tips']);
+    const card = w.outbox().at(-1); const t = w.raw().approvals.telegram;
+    fs.appendFileSync(t.sent_file, `${JSON.stringify({ nonce: card.nonce, message_id: 7, chat_id: '-1' })}\n`);
+    const base = { id: card.id, sha: card.sha, spoke: card.spoke, decision: 'approve', tapper_id: '1001', message_id: 7, chat_id: '-1', nonce: card.nonce };
+    for (const bad of [{ tapper_id: '666' }, { message_id: 8 }, { nonce: 'x'.repeat(16) }, { sha: 'b'.repeat(64) }, { chat_id: '-2' }]) fs.appendFileSync(t.taps_file, `${JSON.stringify({ ...base, ...bad })}\n`);
+    w.cli(['approvals', 'pull', '--channel', 'telegram']);
+    assert.equal(approvals.decisionIndex(w.cfg(), w.opts).size, 0);
+    for (let i = 0; i < 2; i++) { fs.appendFileSync(t.taps_file, `${JSON.stringify(base)}\n`); w.cli(['approvals', 'pull', '--channel', 'telegram']); }
+    assert.equal(approvals.readLog(w.cfg(), w.opts).length, 1);
   } finally { w.done(); }
 });

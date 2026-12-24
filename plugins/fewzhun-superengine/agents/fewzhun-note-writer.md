@@ -23,7 +23,7 @@ Write the body to `<temp>/<slug>.md`, then run:
 `<fz> draft --spoke <spoke> --type <type> --title "<title>" --file "<temp>/<slug>.md" --source "<kind>:<id>@<YYYY-MM-DD>"`
 Exit 0 = saved, at the path it prints. Exit 1 or 2 = not saved: read the reason, fix the note once, try again; still not saved = list it as blocked.
 
-**The checker says `revise`:** correct the saved draft with Edit, at the path the save printed. Leave the lines between the two `---` as they are, but for a wrong title. Never run `<fz> draft` again for that note: it would save a second one, and the owner would get both.
+**The checker says `revise`:** correct the saved draft with Edit, at the path the save printed. Leave the lines between the two `---` as they are, but for a wrong title. Never run `<fz> draft` again for that note: it would save a second one, and the owner would get both. The one exception: a person's name in the title of a reference guide's note, which stays in the note's id and file name. Save that note again under a new title, and list the old id under `blocked` as "replaced by <new id>: reject it".
 
 ## Return (always this shape)
 - `status`: done | blocked (blocked = you need an answer; put the question in `question`)

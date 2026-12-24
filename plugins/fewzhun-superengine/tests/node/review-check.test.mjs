@@ -122,3 +122,56 @@ test('E2: a harvest that failed, or that has not run since newer sessions closed
     assert.match(c.out, /harvest: last ran 84 days ago, and 1 session\(s\) closed since are not read/);
   } finally { w.done(); }
 });
+
+// ---------- the independent re-check of 12.24.26 ----------
+test('D1 re-check: a note that is on this computer again is read from its own file, however small, before any reindex', async () => {
+  const w = shop();
+  try {
+    w.put('70-Tips/zinc.md', NOTE('zinc', 'Zinc primer costs 10.')); engineReindex(w.cfg(), 'tips', w.opts);
+    engineReindex(w.cfg(), 'tips', { ...w.opts, cloudOnly: away('zinc') });
+    w.put('70-Tips/zinc.md', NOTE('zinc', 'Zinc primer costs 99.'));
+    const read = (o = {}) => createSearch(w.cfg(), { env: w.env, ...o }).read('70-Tips/zinc.md', { spoke: 'tips' });
+    assert.match(read().text, /costs 99/, 'no seam: what the disk really says');
+    w.put('70-Tips/zinc.md', NOTE('zinc', 'Zinc primer costs 99.', 'superseded'));
+    assert.equal(read().ok, false);
+    const r = read({ cloudOnly: away('zinc') });
+    assert.deepEqual([/costs 10/.test(r.text), r.last_copy], [true, true], 'online-only: the copy, and it says it is one');
+    const s = await ask(w, 'zinc primer', away('zinc'));
+    assert.equal(s.hits[0].last_copy, true); assert.match(s.text, /last copy on this computer/);
+  } finally { await gone(w); }
+});
+test('D1 re-check: an empty search looks for online-only notes once, not once per spoke', async () => {
+  const spokes = Object.fromEntries(['a', 'b', 'c', 'd'].map((x) => [x, { folders: [x], policy: 'curated' }]));
+  const w = shop({ spokes });
+  try {
+    for (const x of 'abcd') w.put(`${x}/n${x}.md`, NOTE(`n${x}`, 'Text.'));
+    for (const x of 'abcd') engineReindex(w.cfg(), x, w.opts);
+    let calls = 0; const none = await ask(w, 'parking', (_v, rels) => { calls++; return rels.filter((r) => r.startsWith('c/')); });
+    assert.deepEqual([calls, none.hits.length], [1, 0]);
+  } finally { await gone(w); }
+});
+test('E1 re-check: notes of a build that is still open are not called approved, and on a server a promoted staged draft is not either', async () => {
+  const w = shop();
+  try {
+    assert.equal(w.cli(['draft', '--spoke', 'tips', '--type', 'tip', '--title', 'One'], 'Check the wear indicator first.').code, 0);
+    w.cli(['draft', '--build', '--spoke', 'tips']);
+    const { ownerItems, recordBuild } = await import('../../core/approvals.mjs');
+    recordBuild(w.cfg(), ownerItems(w.cfg(), w.opts)[0], { id: os.userInfo().username, name: 'O' }, { nonce: 'n'.repeat(16) }, w.opts); // cut off before the build closed
+    assert.deepEqual(pending(w.cfg(), w.opts).approved, []);
+  } finally { w.done(); }
+  const { approvalsInstall, tgRecord } = await import('./helpers.mjs'); const { checkConfig } = await import('../../core/config.mjs'); const { writeDraft } = await import('../../core/draft.mjs'); const { promote } = await import('../../core/promote.mjs');
+  const s = approvalsInstall();
+  try {
+    const repo = path.join(s.home, 'clone'); fs.mkdirSync(repo);
+    const g = (...a) => spawnSync('git', ['-C', repo, ...a], { encoding: 'utf8' }); g('init', '-q'); g('config', 'user.name', 'x'); g('config', 'user.email', 'x@example.com');
+    s.cfg = checkConfig({ root: s.home, bind: '127.0.0.1', port: 1, readers: { r: { spokes: ['tips'] } }, spokes: { tips: { folders: ['70-Tips'], policy: 'curated' } }, harvest: { promote: { repo } }, approvals: { approvers: [{ channel: 'telegram', id: '7', name: 'Joe' }] } }, { mode: 'server' });
+    const o = { ...s.opts, today: '2026-12-01' };
+    const d = await writeDraft(s.cfg, { title: 'One', body: 'Check it.', type: 'tip', spoke: 'tips' }, o);
+    const p = pending(s.cfg, o)[0];
+    assert.equal(tgRecord(s.cfg, { id: d.id, sha: p.sha, spoke: 'tips', decision: 'approve', channel: 'telegram', approver_id: '7', receipt: { message_id: 1 } }, o).ok, true);
+    assert.deepEqual(pending(s.cfg, o).approved, [d.id]);
+    const r = promote(s.cfg, { apply: true, ...o });
+    assert.equal(r.report.filter((x) => x.kind === 'promoted').length, 1, JSON.stringify(r));
+    assert.deepEqual(pending(s.cfg, o).approved, []);
+  } finally { s.done(); }
+});

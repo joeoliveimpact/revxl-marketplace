@@ -2,7 +2,7 @@
 
 The shapes `core/` reads and writes: the format contract for anything that reads or writes Fewzhun's notes, approvals, rule files or logs. Fewzhun is its own plugin; workspace-superengine's skills call Fewzhun (its command line) when it is installed, and never carry a copy of `core/`.
 
-core sha256: `369e440275df247201ac2794f930ac1cf50b4f1144658316b6904a071cb507df`
+core sha256: `2b50be4bac1635c96080c614136da0c0070d5da55d9000d295e7ab9018c8c3da`
 
 `node scripts/core-sha.mjs` computes it: every file under `core/`, sorted by its posix path, hashed as `path NUL content NUL`, with CRLF turned into LF first. `--write` puts the value above; `--check` (and a test) fails when `core/` changed and this line did not, so a change to the code behind these shapes always shows here.
 
@@ -170,12 +170,13 @@ A press: the pane writes sha256 of a fresh single-use key to `<pane_keys_dir>/<s
 | field | meaning |
 |---|---|
 | `ok` | `false` only when every spoke failed |
-| `hits` | best first; each `{ spoke, id, path, title, type, status, date, score, weight, final_score, stale, lines: [{ line, text }] }`, plus `walk: { score, depth }` on a hit the walk added |
+| `hits` | best first; each `{ spoke, id, path, title, type, status, date, score, weight, final_score, stale, lines: [{ line, text }] }`, plus `walk: { score, depth }` on a hit the walk added, and `last_copy: true` on a note that is online-only now, answered from its last copy on this computer (0.2.5) |
 | `spokes` | the spokes searched |
 | `failed` | only when a spoke failed: `{ <spoke>: <message> }` |
 | `walk` | only when the walk ran: `{ <spoke>: "ok" \| "isolated" \| "saturated" }` |
 | `text` | the plain answer |
 | `no_hits` | `true` when nothing matched (exit 4; from 0.2.3); absent when there are hits |
+| `cloud_only` | only when some notes could not be searched because they are online-only (0.2.5): how many. With `no_hits` the answer may be in them, and `text` says so |
 | `code`, `error`, `allowed` | a refused search instead: `code` `bad_query` (exit 2) or `not_allowed` (exit 1) |
 
 `approvals pending --json`:
@@ -186,5 +187,9 @@ A press: the pane writes sha256 of a fresh single-use key to `<pane_keys_dir>/<s
 | `owner` | open owner items: `{ id, kind, sha, ... }`; `kind` `config_change` (`key`, `value`, `before`, `base_sha`), `vouch` (`by`, `list_sha`, `notes`) or `build` (`spoke`, `plan`, `notes`, `sample`); also `guard_override` (`tool`, `cwd`, `command`, `danger`) and `pane_approver` (`user`, `name`, `session`, `key_sha`); `notes` = `[{ id, sha, spoke }]`. `card` = the card text version: 3 from 0.2.5 on every item, 2 on a build from 0.2.4, none before; an item keeps the text of its own version, so an approval signed over it still counts. An open item older than 3 whose card holds a `<private>` tag is closed and has to be proposed again |
 | `no_id` | draft paths without a valid id |
 | `no_spoke` | staged drafts whose type folder is in no spoke |
+| `approved_waiting` | only when there are any (0.2.5): how many notes a person approved that promote has not moved in yet. After a yes in the pane nobody runs promote by itself: whoever shows the pane reads this and offers it (workspace-superengine: "File them now", which starts the fewzhun-approve skill), then `promote --apply`, `engine reindex`, `rules` |
+| `cloud_only` | only when there are any (0.2.5): notes that are online-only, so a draft among them is not listed |
 
-`check --json`: `{ "ok": <true when the exit code is 0>, "lines": [<the check's lines, as in the text output>], "harvest": { "set_up", "spoke", "last_run", "ok" } }` (`harvest` from 0.2.3); the owner settings lines only with `--details`.
+`approvals pending --json` closes no outdated card and says nothing about one (0.2.5): the next command a person sees does.
+
+`check --json`: `{ "ok": <true when the exit code is 0>, "lines": [<the check's lines, as in the text output>], "harvest": { "set_up", "spoke", "last_run", "ok" } }` (`harvest` from 0.2.3; plus `approved_waiting` as above, from 0.2.5); the owner settings lines only with `--details`.

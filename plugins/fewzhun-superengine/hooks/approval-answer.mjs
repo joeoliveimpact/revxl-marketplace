@@ -26,6 +26,9 @@ async function answer(input) {
       throw new Error(why || `no open question with the tag [fz:${nonce}] in any Fewzhun workspace on this computer (it was already decided, or never sent), and this folder has no Fewzhun config (${e.message})`);
     }
   }
+  // An answer that would add the person at this computer because Telegram refused: Telegram is asked once more first.
+  const { recheck } = await import('../adapters/telegram.mjs');
+  await recheck(cfg);
   return fromHook(cfg, input).map((r) => (r.ok ? `Fewzhun recorded: ${r.row.decision} ${r.row.id} (version ${r.row.sha.slice(0, 12)}) by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}.` : `Fewzhun did not record an answer: ${r.reason}`));
 }
 

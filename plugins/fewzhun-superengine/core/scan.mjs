@@ -12,12 +12,15 @@ const CRED2_RX = /\b(password|passwd|passcode|token|secret|api[_ -]?key|cookie)(
 // Opaque tokens: 24+ chars, no hyphen, with a digit and a letter. Kebab names and UUIDs survive.
 const LONG_ID_RX = /\b(?=[A-Za-z0-9_]*\d)(?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{24,}\b/;
 const EMAIL_RX = /[\w.+-]+@[\w-]+\.[\w.]+/;
-const PHONE_RX = /(?<!\d)(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?!\d)/;
+const PHONE_RX = /(?<!\d)(\+?1[\s.-]?)?(?:\(\d{3}\)[\s.-]?|\d{3}[\s.-])\d{3}[\s.-]\d{4}(?!\d)/;
 // A number from another country: a + and 8 to 15 digits, in groups or not (0.2.5 review; the server's py/collect.py has
 // its own). And one written the local way, without the +: only a reference guide's notes are checked for these, because
-// a price or a product code can look like one (PHONE_LOCAL: 07700 900123, 030 1234 5678, 06 12 34 56 78, 612 34 56 78).
-const PHONE_ABROAD = /(?<![\w+])\+\d(?:[ .()/-]{0,2}\d){7,14}(?!\d)/;
-export const PHONE_LOCAL = /(?<![\d+.,-])(?:0\d([ .-])\d{2}(?:\1\d{2}){3}|(?=0(?:[ .-]?\d){8,10}(?!\d))0\d{1,4}[ -]\d{3,8}(?:[ -]\d{3,4}){0,2}|[6-9]\d{2}([ .-])\d{2}\2\d{2}\2\d{2})(?!\d)/;
+// a price or a product code can look like one (PHONE_LOCAL).
+// Not one: thousands ("+10 000 000"), a date after a + ("+20 2026-12-24"), a place on a map ("+51.5074 -0.1278").
+const PHONE_ABROAD = /(?<![\w+])\+(?!\d{1,3}(?:[ .,\u00a0\u202f]\d{3})*[ .,\u00a0\u202f]000(?!\d))(?!\d{1,3} +(?:19|20)\d{2}-\d{2}-\d{2})(?!\d{1,3}\.\d+[, ]+-?\d{1,3}\.)\d(?:[ \t\u00a0\u2009\u202f.()/\-\u2010-\u2015]{0,2}\d){7,14}(?!\d)/;
+// In order: 06 12 34 56 78 (not a row that counts up), 0044 20 7946 0958, (020) 7946 0958, 030 1234 5678 or 0151 23456789,
+// 612 34 56 78, 612 345 678, 98765 43210. Never after a word that says it is a code (SKU, part no., item, ref ...).
+export const PHONE_LOCAL = /(?<![\d+.,-]|\b(?:sku|ref|no|nr|part|model|code|item|order|invoice)\b[ .:#]{0,3})(?:(?!0(?:1[ .-]02|2[ .-]03|3[ .-]04|4[ .-]05|5[ .-]06|6[ .-]07))0\d([ .-])\d{2}(?:\1\d{2}){3}|00[1-9](?:[ \t\u00a0\u2009\u202f.()/\-\u2010-\u2015]{0,2}\d){8,13}|\(0\d{1,4}\)[ \u00a0\u202f-]?\d{3,4}[ \u00a0\u202f-]?\d{3,4}|(?=0(?:[ .\u00a0\u202f-]?\d){8,11}(?!\d))0\d{1,4}[ \u00a0\u202f-]\d{3,8}(?:[ \u00a0\u202f-]\d{3,4}){0,2}|[6-9]\d{2}([ .-])\d{2}\2\d{2}\2\d{2}|[6-9]\d{2}[ \u00a0\u202f]\d{3}[ \u00a0\u202f](?!000)\d{3}(?![ \u00a0\u202f]\d)|[6-9]\d{4}[ \u00a0\u202f]\d{5})(?!\d)/i;
 // A phone number written as one run of digits: with a + and a country code, or ten US digits. The digit rule blocks it
 // like any long number, except where contacts may stay (checkNote contacts).
 export const PHONE_RUN = /(?<![\d+])(?:\+\d{8,13}|1?[2-9]\d{2}[2-9]\d{6})(?!\d)/g;
@@ -57,7 +60,7 @@ export const BODY_RULES = [
 // The two rules an internal-use spoke lifts (its `use` setting, D9): people's emails and phone numbers. Never the others.
 export const CONTACT_RULES = ['email', 'phone'];
 // Emails and phone numbers taken out of a line, for the digit rule in a spoke that may hold them.
-export const withoutContacts = (text) => String(text).replace(g(EMAIL_RX), '').replace(PHONE_RUN, '');
+export const withoutContacts = (text) => [EMAIL_RX, PHONE_ABROAD, PHONE_RX, PHONE_LOCAL].reduce((t, rx) => t.replace(g(rx), ''), String(text)).replace(PHONE_RUN, '');
 
 // Secrets, keys, long opaque ids, card numbers, emails, phone numbers -> [KEY] [MASKED] [LONG-ID] [CARD] [EMAIL] [PHONE].
 // contacts: true leaves emails and phone numbers as they are (the source of an internal-use spoke's notes); personal: true

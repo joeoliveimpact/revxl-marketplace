@@ -9,7 +9,8 @@ import { pathToFileURL } from 'node:url';
 import { PLUGIN, approvalsInstall, cliWs } from './helpers.mjs';
 import { checkConfig } from '../../core/config.mjs';
 import { mask } from '../../core/scan.mjs';
-import { buildSplit, draftFromMaterials, namesInNote, openBuild, writeDraft } from '../../core/draft.mjs';
+import { noteRules } from '../../core/schema.mjs';
+import { buildSplit, draftFromMaterials, namesInNote, openBuild, rememberPeople, writeDraft } from '../../core/draft.mjs';
 import { importBrain } from '../../core/importer.mjs';
 import { harvestLocal } from '../../core/harvest.mjs';
 import { buildCard, cardText, ownerItems, pending } from '../../core/approvals.mjs';
@@ -220,4 +221,94 @@ test('A9: an internal spoke keeps a foreign mobile number written as one run, an
     assert.equal((await draft(s, 'inside', { title: 'Mail', body: 'Write to joe19851204@example.com.' })).written, true);
     assert.equal(mask('4915123456789', { contacts: true }), '[CARD]', 'without the + it is still a card number');
   } finally { s.done(); }
+});
+
+// ---------- the independent re-check of 12.24.26 ----------
+test('A6 re-check: the other ways a number is written are blocked and masked in a reference guide', async () => {
+  const s = install();
+  try {
+    for (const n of ['(914)555-0142', '+44\u00a020\u00a07946\u00a00958', '+44\u201020\u20107946\u20100958', '0044 20 7946 0958', '(020) 7946 0958', '612 345 678', '98765 43210', '0151 23456789', '+34 612 345 678']) {
+      const r = await draft(s, 'guide', { title: 'The plumber', body: `The plumber answers on ${n} until six.`, people: [] });
+      assert.equal(r.ok, false, n);
+      assert.equal(mask(`x ${n} y`, noteRules(s.cfg.spokes.guide)), 'x [PHONE] y', n);
+    }
+    assert.equal((await draft(s, 'plain', { title: 'P', body: 'Call (914)555-0142.' })).ok, false, 'the US form in every spoke but an internal one');
+  } finally { s.done(); }
+});
+test('A6 re-check: numbers that are no phone numbers pass', async () => {
+  const s = install();
+  try {
+    for (const n of ['+10 000 000', '+12.500.000 views', '+20 2026-12-24', '+02 2026-12-01 10:30', '+51.5074 -0.1278', '01 02 03 04 05', '01.02.03.04.05', 'SKU 0123 456 789', 'part no. 612 345 678', '09.30 10.30 11.30', '$1,250,000', '2026-12-24 09:30']) {
+      for (const spoke of ['guide', 'plain']) { const r = await draft(s, spoke, { title: 'Sizes', body: `It says ${n} here.`, people: [] }); assert.equal(r.ok, true, `${spoke}: ${n}: ${r.problems}`); }
+    }
+    for (const src of ['material:notes@12.24.26', 'tool:graphify@0.9.2']) assert.equal((await draft(s, 'guide', { title: 'Tool', body: 'x y', source: src, people: [] })).ok, true, src);
+  } finally { s.done(); }
+});
+test('A9 re-check: an internal spoke takes a mobile number in any of these forms', async () => {
+  const s = install();
+  try {
+    for (const n of ['+44 7700 900123', '07700 900123', '+49 151 23456789', '0151 23456789', '0044 7700 900123']) assert.equal((await draft(s, 'inside', { title: 'Mobile', body: `Dana: ${n}.` })).ok, true, n);
+    assert.equal((await draft(s, 'inside', { title: 'Account', body: 'Account 60123456.' })).ok, false, 'a long number that is no phone number is still blocked');
+  } finally { s.done(); }
+});
+test('A6 re-check: a list in capitals or with one small letter, accents, nested fields and ids are found; everyday words in an id are not', () => {
+  const note = (body, fm = {}) => text({ title: 'Refund', id: 'refund', ...fm }, body);
+  assert.deepEqual(namesInNote(note('We promised it to Dana.'), ['DANA REYES']), ['Dana']);
+  assert.deepEqual(namesInNote(note('We promised it to Dana.'), ['dana Reyes']), ['Dana']);
+  assert.deepEqual(namesInNote(note('Will gets it.'), ['WILL REYES']), ['Will']);
+  assert.deepEqual(namesInNote(note('Ask Jose first.'), ['José Pérez']), ['José']);
+  assert.deepEqual(namesInNote('---\ntitle: Refund\nid: refund\ncontact:\n  name: Dana Reyes\n---\nx\n', ['Dana Reyes']), ['Dana Reyes']);
+  assert.deepEqual(namesInNote(note('x', { id: 'jose-o-brien-refund' }), ["José O'Brien"]), ["José O'Brien"]);
+  assert.deepEqual(namesInNote(note('Send it on Mondays.', { title: 'How to bill clients', id: 'how-to-bill-clients' }), ['Bill Reyes']), []);
+});
+test('A7 re-check: two writers of one title keep both lists; an import keeps its list for every note that waits, however it is asked', async () => {
+  const s = install();
+  try {
+    rememberPeople(s.cfg, 'guide', { hours: ['Dana Reyes'] }, s.opts); rememberPeople(s.cfg, 'guide', { hours: ['Omar Haddad'] }, s.opts);
+    s.put('guide/hours.md', text({ id: 'hours', title: 'Hours', status: 'draft', type: 'fact' }, 'Dana opens at nine, Omar closes.'));
+    const card = async (id) => cardText({ ...(await buildCard(s.cfg, pending(s.cfg, { ...s.opts, staging: null }).find((d) => d.id === id), { jev: s.opts })), plain: true });
+    assert.match(await card('hours'), /still in it: (Dana, Omar|Omar, Dana)\./);
+    s.put('book/a.md', text({ title: 'Call one', id: 'call-one' }, 'Dana Reyes wants a cake.'));
+    await importBrain(s.cfg, { paths: ['book'], spoke: 'book', policy: 'log', apply: true, people: ['Dana Reyes'], today: TODAY, ...s.opts });
+    assert.match(await card('call-one'), /still in it: Dana Reyes/);
+    s.put('guide/b.md', text({ title: 'Tread', id: 'tread' }, 'Omar measures it.'));
+    await importBrain(s.cfg, { paths: ['guide'], spoke: 'guide', policy: 'curated', apply: true, build: false, people: ['Omar Haddad'], today: TODAY, ...s.opts });
+    assert.match(await card('tread'), /still in it: Omar/);
+    const again = await importBrain(s.cfg, { paths: ['book'], spoke: 'book', policy: 'log', apply: true, today: TODAY, ...s.opts });
+    assert.equal(again.ok, true, 'nothing new goes in, so nothing is asked');
+  } finally { s.done(); }
+});
+test('A7 re-check: processes that replace one file at the same moment all succeed', async () => {
+  const s = install();
+  try {
+    const js = path.join(s.home, 'w.mjs'); const file = path.join(s.home, 'one.json');
+    fs.writeFileSync(js, `import { writeFileAtomic } from ${JSON.stringify(pathToFileURL(path.join(PLUGIN, 'core', 'notes.mjs')).href)};
+const at = Number(process.argv[2]); while (Date.now() < at) { /* all at once */ }
+for (let k = 0; k < 20; k++) writeFileAtomic(${JSON.stringify(file)}, String(k));`);
+    const at = Date.now() + 1500;
+    const codes = await Promise.all(Array.from({ length: 8 }, () => new Promise((ok) => { const c = spawn(process.execPath, [js, String(at)], { windowsHide: true }); c.on('exit', ok); })));
+    assert.deepEqual(codes.filter(Boolean), []);
+  } finally { s.done(); }
+});
+test('A4 re-check: other spellings of one folder are the same folder', () => {
+  const cfg = (a) => checkConfig({ spokes: { calls: { folders: [a], use: 'internal' }, guide: { folders: ['Shared/é'], use: 'reference' } } }, { mode: 'local', workspace: '.' });
+  for (const a of ['Shared//é/x', 'Shared/./é', 'Shared./é ', 'Shared/e\u0301']) assert.throws(() => cfg(a), /shares a folder/, a);
+});
+test('A3, A5 re-check: a spoke nobody was asked about does not file notes in a reference guide\'s folder', async () => {
+  const s = install({ all: { folders: [''], policy: 'curated' }, guide: { folders: ['20-Facts'], policy: 'curated', use: 'reference' } }, { harvest: { spoke: 'all' } });
+  try {
+    const r = await draft(s, 'all', { title: 'Late', body: 'Dana pays late.' });
+    assert.match(r.refused, /reference guide guide/);
+    assert.equal((await draft(s, 'all', { title: 'Late', body: 'Dana pays late.', type: 'lesson' })).written, true);
+    let asked = null;
+    await draftFromMaterials(s.cfg, [{ name: 'x', text: 'x' }], { spoke: 'all', yes: true, today: TODAY, ...s.opts, claude: async (p) => { asked = p; return { text: '{"notes":[]}' }; } });
+    assert.doesNotMatch(/type is one of: ([^.]*)/.exec(asked)[1], /\bfact\b/);
+  } finally { s.done(); }
+});
+test('A6 re-check: config set of a spoke\'s use says the same about the notes already there as spoke set', () => {
+  const w = cliWs({ approvers: [OWNER] });
+  try {
+    w.put('70-Tips/old.md', text({ id: 'old', title: 'Old', status: 'active', type: 'tip' }, 'Dana Reyes, 914-555-0142.'));
+    assert.match(w.cli(['config', 'set', 'spokes.tips.use', 'reference']).out, /1 note\(s\) already in it were not checked/);
+  } finally { w.done(); }
 });
