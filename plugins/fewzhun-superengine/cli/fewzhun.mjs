@@ -59,12 +59,13 @@ const USAGE = `usage: fewzhun <command> [--json]
   search "<question>" ["<rephrasing>"...] [--spokes a,b] [--reader r] [--limit n] [--tags a,b] [--brief] [--run <id>]   (0.1.0 form: search "<question>" spoke1,spoke2)
          (--tags: term ids, all on the note; --brief: one line per hit; --run or FEWZHUN_RUN_ID: log the lookup)
   read <spoke> <path> [--reader r]
-  spoke list | create <name> --folders a,b [--policy curated|log] [--readers r1,r2] [--description "..."] [--decay true|false|never] [--init --approvals '<json>']
+  spoke list | create <name> --folders a,b [--policy curated|log] [--readers r1,r2] [--description "..."] [--use internal|reference] [--decay true|false|never] [--init --approvals '<json>']
         | set <name> [the same settings]
   config set <key> <value>     (the value as JSON, or plain text; null removes the key; safe keys only)
   config propose <key> <value> (any key: a card the owner approves; signed installs through the signer, local ones in the chat)
   setup --init --approvals '<json>'   (a local workspace's first config, once, before any config exists)
-  draft --spoke s --type t --title "..." [--file note.md | body on stdin] [--id id] [--source kind:id@date] [--tags a,b] [--supersedes <active id>] [--dry-run]
+  draft --spoke s --type t --title "..." [--file note.md | body on stdin] [--id id] [--source kind:id@date] [--tags a,b] [--supersedes <active id>] [--people "<name>,<name>"] [--dry-run]
+         (--people: a spoke with use reference: everyone the source names, or none; looked for in the note, never written into it)
   draft --material <file|folder> --spoke s [--yes] (calls a model, a folder's files several at once: estimate first, runs only with --yes)
   draft --check                                    (a JSON request on stdin; the gate alone, for the harvest)
   draft --build --spoke s [--plan "..."]           (an initial build: every draft waiting in the spoke on ONE approval; rules and flagged notes are asked one by one)
@@ -75,7 +76,7 @@ const USAGE = `usage: fewzhun <command> [--json]
   promote [--apply] [--repo <clone>] [--staging <dir>]
   rules [--dry-run]             (a generated file changed by hand is rewritten to the rules in force, keeping a backup)
   loop                          (server timer: pull signed decisions, promote, rules, reindex; alerts on failure)
-  import <folder|registry.json>... --spoke <name> --policy curated|log [--vouched <file> --vouched-by <name>] [--key rule_id] [--repo <clone>] [--one-by-one] [--apply]
+  import <folder|registry.json>... --spoke <name> --policy curated|log [--vouched <file> --vouched-by <name>] [--key rule_id] [--repo <clone>] [--one-by-one] [--people "<name>,<name>"] [--apply]
         [--in <file|out|needs>,...] [--out <file|in|needs>,...] [--yes]   (flip files or a whole group; --yes: the sorter reads the unclear files)
   import --undo <snapshot> [--force]
   label inventory --spoke s | run --spoke s [--yes] [--max-batches n] [--budget usd] | terms --spoke s [--apply] [--merge "<term>,..."] | candidates --spoke s | apply --spoke s | apply --batch <file> --apply | undo <snapshot> [--force]
@@ -114,6 +115,8 @@ function parse(argv) {
   return { pos, flags };
 }
 const list = (v) => (v == null || v === true ? [] : String(v).split(',').map((x) => x.trim()).filter(Boolean));
+// --people "Dana Reyes,Omar Haddad" or --people none (a reference spoke's name check, core/draft.mjs); left out = nobody looked.
+const peopleOf = (flags) => (flags.people === undefined ? undefined : list(flags.people).filter((x) => x.toLowerCase() !== 'none'));
 const readStdin = () => { try { return fs.readFileSync(0, 'utf8'); } catch { return ''; } };
 function cfgOrSetup() {
   try {
@@ -267,6 +270,7 @@ function spokeFields(flags) {
   if (flags.policy !== undefined) f.policy = flags.policy;
   if (flags.readers !== undefined) f.readers = list(flags.readers);
   if (flags.description !== undefined) f.description = String(flags.description);
+  if (flags.use !== undefined) f.use = flags.use;
   if (flags.decay !== undefined) f.decay = flags.decay === 'true' ? true : flags.decay === 'false' ? false : flags.decay;
   return f;
 }
@@ -278,8 +282,8 @@ function cmdSpoke({ pos, flags }) {
   const [sub, name] = pos;
   if (sub === 'list') {
     const cfg = cfgOrSetup();
-    const rows = Object.entries(cfg.spokes).map(([s, v]) => ({ spoke: s, policy: v.policy, folders: v.folders, readers: v.readers, decay: v.decay ?? null, outputs: (v.outputs || []).length, description: v.description || '' }));
-    return { code: EXIT.ok, data: rows, text: rows.map((r) => `${r.spoke}: ${r.policy}, folders ${r.folders.map((x) => x || '(whole workspace)').join(', ')}${r.readers.length ? `, readers ${r.readers.join(', ')}` : ''}${r.outputs ? `, ${r.outputs} rule output(s)` : ''}${r.description ? ` (${r.description})` : ''}`).join('\n') || 'no spokes yet' };
+    const rows = Object.entries(cfg.spokes).map(([s, v]) => ({ spoke: s, policy: v.policy, folders: v.folders, readers: v.readers, decay: v.decay ?? null, use: v.use ?? null, outputs: (v.outputs || []).length, description: v.description || '' }));
+    return { code: EXIT.ok, data: rows, text: rows.map((r) => `${r.spoke}: ${r.policy}, folders ${r.folders.map((x) => x || '(whole workspace)').join(', ')}${r.readers.length ? `, readers ${r.readers.join(', ')}` : ''}${r.use ? `, use: ${r.use}` : ''}${r.outputs ? `, ${r.outputs} rule output(s)` : ''}${r.description ? ` (${r.description})` : ''}`).join('\n') || 'no spokes yet' };
   }
   if (!['create', 'set'].includes(sub) || !name) throw refuse('spoke list | create <name> --folders a,b | set <name> ...');
   const found = findConfig({ env });
@@ -407,7 +411,7 @@ async function cmdDraft({ flags }) {
     const at = Math.min(cfg.draft?.parallel ?? 4, todo);
     const what = items.length === 1 ? path.basename(files[0]) : `${todo} files in ${path.basename(path.resolve(flags.material))} (one model call each, ${at} at a time)`;
     const estText = `Drafting from ${what} (${est.chars} characters) with the ${est.model} model${est.effort ? ` at ${est.effort} effort` : ''} costs about $${est.calibrated_usd} (padded ${est.calibration}x).`;
-    if (!flags.yes) return { code: EXIT.ok, data: { ok: true, estimate_only: true, estimate: est, skipped: pre.skipped }, text: [...skips, `${estText} Estimate only, add --yes once the owner agrees; nothing was run.`].join('\n') };
+    if (!flags.yes) return { code: EXIT.ok, data: { ok: true, estimate_only: true, estimate: est, skipped: pre.skipped, advice: pre.advice }, text: [...skips, `${estText} Estimate only, add --yes once the owner agrees; nothing was run.`, ...pre.advice.map((a) => `advice: ${a}`)].join('\n') };
     const r = await draftFromMaterials(cfg, items, { spoke: flags.spoke, yes: true, terms, ...opts });
     const lines = [...skips, estText, ...r.failed.map((f) => `failed, nothing written from it: ${f.name}: ${f.error}`), ...r.results.map(draftLine),
       ...r.held.map((h) => `not written: "${h.title}" is on the same subject as the waiting draft ${h.like}; approve or reject that one first`),
@@ -417,7 +421,7 @@ async function cmdDraft({ flags }) {
   const raw = flags.file ? (() => { try { return fs.readFileSync(flags.file, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.file} (${e.code || e.message})`); } })() : readStdin();
   const { fm, body, hasFrontmatter } = parseNote(raw);
   const d = { title: flags.title ?? fm.title, type: flags.type ?? fm.type, spoke: flags.spoke, id: flags.id ?? fm.id, source: flags.source ?? fm.sources, tags: flags.tags ?? fm.tags,
-    supersedes: flags.supersedes ?? fm.supersedes, aliases: fm.aliases, sot_policy: fm.sot_policy, applies_to: fm.applies_to, confidence: fm.confidence, body: hasFrontmatter ? body : raw };
+    supersedes: flags.supersedes ?? fm.supersedes, aliases: fm.aliases, sot_policy: fm.sot_policy, applies_to: fm.applies_to, confidence: fm.confidence, body: hasFrontmatter ? body : raw, people: peopleOf(flags) };
   const r = await writeDraft(cfg, d, { terms, apply: !flags['dry-run'], ...opts });
   if (r.refused) throw refuse(r.refused);
   return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [draftLine(r), ...(r.advice || []).map((a) => `advice: ${a}`)].join('\n') };
@@ -637,7 +641,7 @@ async function cmdImport({ pos, flags }) {
   }
   const cfg = cfgOrSetup();
   const r = await importBrain(cfg, { paths: pos, spoke: flags.spoke, policy: flags.policy, vouched: flags.vouched, vouchedBy: flags['vouched-by'], key: flags.key || 'rule_id', repo: flags.repo, apply: !!flags.apply, terms: termsOf(cfg), build: !flags['one-by-one'],
-    sort: !!flags.yes, flipIn: flags.in || [], flipOut: flags.out || [], ...opts });
+    sort: !!flags.yes, flipIn: flags.in || [], flipOut: flags.out || [], people: peopleOf(flags), ...opts });
   if (r.refused && !r.report) throw refuse(r.refused);
   const ACT = { skip: 'skip', distill: 'distill', needs: 'needs your call' };
   const lines = r.report.map((x) => (ACT[x.action] ? `${ACT[x.action]}: ${x.path}: ${x.reason}${x.search ? ` [${x.search}]` : ''}`
@@ -651,6 +655,7 @@ async function cmdImport({ pos, flags }) {
   for (const o of r.suggested_outputs || []) lines.push(`to rebuild the registry from the notes, add to spoke ${flags.spoke}'s outputs: ${JSON.stringify(o)}`);
   if (r.out_list?.files) lines.push(`kept out of search: ${r.out_list.files} file(s) left out of spoke ${flags.spoke} (${r.out_list.file}); take one in with --in`);
   if (r.snapshot) lines.push(`undo: node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs')}" import --undo "${r.snapshot}"`);
+  lines.push(...(r.advice || []).map((a) => `advice: ${a}`));
   if (r.mode === 'dry run') lines.push('Nothing was changed. Run again with --apply.');
   if (r.refused) lines.push(`failed: ${r.refused}`);
   let code = r.ok ? EXIT.ok : EXIT.blocked;
