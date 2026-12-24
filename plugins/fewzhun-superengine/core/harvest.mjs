@@ -1,14 +1,14 @@
 // harvest.mjs: the local harvest (FEWZHUN-96, WSSE contract item 6). Reads workspace-superengine's session
 // summaries (<workspace>/sessions/ and sessions/archive/, the shape in references/shared-format.md "WSSE
 // contract") from disk itself, so no summary text ever rides in a command. Candidates: the Decisions,
-// Findings, Fixes and Troubleshooting bullets. The 2-session gate: a lesson is drafted only once it shows up
-// in 2 or more distinct top sessions, "the same lesson" being a meaning score (scores.semantic) at or above
-// SAME_LESSON against the lessons seen before (and, with askModel, a Haiku yes/no for a near miss); an
-// item tagged [rule] or [lasting] skips the gate. The first run is a scan pass (FEWZHUN-107): it reads the whole
-// history and takes the strongest lessons first; every draft links to the summaries it came from (frontmatter
-// related: [[<summary file name>]], no index note). One run's plain drafts go on ONE build owner item (rules
+// Findings, Fixes and Troubleshooting bullets, one line each. Every line joins a lesson: the same line word for word,
+// or a meaning score of SAME_LESSON or more AND a yes from Sonnet (0.2.5, joinLessons). The 2-session gate: a lesson is
+// drafted only once it shows up in 2 or more distinct top sessions; one tagged [rule] or [lasting] skips the gate. What
+// is drafted is the lesson's newest wording, with its own date and links to every summary it came from (frontmatter
+// related: [[<summary file name>]], no index note). The first run is a scan pass (FEWZHUN-107): it reads the whole
+// history once and takes the strongest lessons first. One run's plain drafts go on ONE build owner item (rules
 // and flagged notes are asked one by one, core/draft.mjs buildSplit); nothing is decided here and nothing is
-// asked in a chat. A ledger in the work folder remembers every item it took, so a rerun creates nothing.
+// asked in a chat. A ledger in the work folder remembers every line and its lesson, so a rerun creates nothing.
 // The server's py/harvest.py (model-drafted notes from its own sources) is unchanged. Node 20+, standard library only.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,17 +18,19 @@ import { listNotes, normalize, parseNote, writeFileAtomic } from './notes.mjs';
 import { pending } from './approvals.mjs';
 import { buildSplit, openBuild, writeDraft } from './draft.mjs';
 import { claudeRun } from './claude.mjs';
-import { MAX_QUERY, tokens } from './search.mjs';
+import { MAX_QUERY } from './search.mjs';
 import { todayIn } from './promote.mjs';
 
 export const CANDIDATES = ['Decisions', 'Findings', 'Fixes', 'Troubleshooting'];
 const TYPE = { Decisions: 'decision', Findings: 'lesson', Fixes: 'lesson', Troubleshooting: 'lesson' };
-export const MAX_ITEMS = 50;  // new items per run (harvest.max_items), on the scan pass lessons; the rest wait for the next run
-// Two lessons are the same at this meaning score or above. Its own number, not the search floor (premortem F9: the
-// floor is set for a question against a note, with rephrasings; this compares one lesson with another). 0.82, the
-// floor it was built on, until it is measured on labelled lesson pairs.
-export const SAME_LESSON = 0.82;
-export const NEAR = 0.6;      // with askModel, a hit from here up to SAME_LESSON is asked about
+export const MAX_ITEMS = 50;  // lessons drafted per run, so at most this many on one card (harvest.max_items); the rest wait for a later run
+// Two lessons are the same at this meaning score or above AND a yes from Sonnet; no score is a yes on its own (M2, Joe
+// 12.23.26). Measured on 192 labelled pairs of real session lines: from 0.88 up the score alone was right on 56 of 112,
+// Sonnet's yes on 42 of 42. Below it a yes is too often wrong. Not the search floor (premortem F9).
+export const SAME_LESSON = 0.88;
+export const MAX_CHECKS = 300;    // yes/no checks in one run, about $0.004 and 4 seconds each on the client's own plan
+export const CHECKS_AT_ONCE = 6;
+const MAX_NO = 3;                 // a pair is not asked about once both its lines were told "not the same" this often: at most 3 checks a line
 // With no harvest.cutoff set, a run after the scan pass reads summaries from this many days before the scan's day
 // on (FEWZHUN-107, Joe 12.15.26: unset used to mean every summary, so old history came in 50 items a run). The
 // margin is for a session that began before the scan and closed after it; counted from the scan's day, not from
@@ -123,6 +125,8 @@ export function readSummaries(workspace) {
 
 // The gate's scorer over the engine: each lesson is a note in its own mirror folder, indexed once per run, and every
 // search of the run goes to ONE engine session (S16: a CLI start per search took 1.7 s each, a session about 0.02 s).
+// Searched by meaning only, 50 deep (S15): the same scores as a hybrid search, but no keyword hit pushes a near
+// neighbour off the list, and a lesson written in 40 sessions finds all its copies.
 // -> { add(key, text), reindex(), search(text) -> [{ key, semantic }], text(key), close() }.
 export function engineScorer(cfg, opts = {}) {
   const c = { ...cfg, spokes: { ...cfg.spokes, [LESSONS]: { folders: [''], policy: 'log' } } };
@@ -134,63 +138,81 @@ export function engineScorer(cfg, opts = {}) {
     reindex: () => engineRun(c, LESSONS, ['reindex'], opts),
     search: async (text) => {
       session ??= engineSession(c, LESSONS, { ...opts, timeoutMs: 120000 });
-      return (await session.search(text.replace(/^-+\s*/, '').slice(0, MAX_QUERY), { limit: 10 })).map((h) => ({ key: path.posix.basename(h.path, '.md'), semantic: h.scores?.semantic }));
+      return (await session.search(text.replace(/^-+\s*/, '').slice(0, MAX_QUERY), { mode: 'semantic', limit: 50 })).map((h) => ({ key: path.posix.basename(h.path, '.md'), semantic: h.scores?.semantic }));
     },
     text: (key) => { try { return fs.readFileSync(file(key), 'utf8').trim(); } catch { return ''; } },
     close: () => session?.close(),
   };
 }
 
-// A Haiku yes/no: are a and b the same lesson? A failed or unclear answer is never a yes (it is counted).
-export async function sameLesson(a, b, claude = claudeRun) {
+// A yes/no from Sonnet (Joe 12.23.26; Haiku's yes was right only 3 times in 4): are a and b the same lesson? A failed or
+// unclear answer throws: it is never a yes and never a no. The prompt is the one that was measured; keep it as it is.
+export async function sameLesson(a, b, claude = claudeRun, { env } = {}) {
   const prompt = 'Two lessons written down after two different work sessions. Are they the same lesson: the same advice, rule or fact, '
     + 'possibly worded differently? Reply with only {"same": true} or {"same": false}.\n\n=== A ===\n' + a + '\n\n=== B ===\n' + b + '\n';
-  const r = await claude(prompt, { model: 'haiku', timeoutMs: 120000 });
+  const r = await claude(prompt, { model: 'sonnet', timeoutMs: 120000, env });
   const same = JSON.parse(String(r.text).trim().replace(/^```(?:json)?\s*|\s*```$/g, '')).same;
   if (typeof same !== 'boolean') throw new Error('the model answered something other than true or false');
   return same;
 }
 
+// Joins lessons that say the same thing (M2, S15). A lesson = { id, keys (its lines), draft (its note's id, or null) };
+// of = Map(line key -> its lesson). Every new line is searched; each pair at SAME_LESSON or more goes to ask(a, b), the
+// likeliest first, a few at a time, and a yes makes the two lessons one. Two lessons that are being asked about sit out
+// the rest of that round, so 40 copies take 39 checks, not 780. Two lines of one summary are asked about only when
+// both are hand-marked: together they are still one session. answers: "<key>|<key>" -> true or false, kept in the
+// ledger until both lines are settled, so a stopped or unfinished run pays for no check twice.
+// -> { checks, errors, wait }. wait = the lessons that stay for a later run: a check about them failed, or the run's
+// checks ran out before a lesson not yet strong enough was settled. Nothing is merged on a missing answer.
+async function joinLessons({ fresh, of, lineOf, strong, sc, ask, answers, save }) {
+  const pairs = new Map();
+  for (const it of fresh) {
+    for (const h of await sc.search(it.text)) {
+      const other = lineOf(h.key);
+      if (h.key === it.key || !of.has(h.key) || !(h.semantic >= SAME_LESSON)) continue;
+      if (KEY_RX.exec(h.key)?.[0] === KEY_RX.exec(it.key)[0] && !((it.rule || it.lasting) && (other.rule || other.lasting))) continue;
+      const id = [it.key, h.key].sort().join('|');
+      if (!(pairs.get(id)?.score >= h.semantic)) pairs.set(id, { id, a: it.key, b: h.key, score: h.semantic });
+    }
+  }
+  const list = [...pairs.values()].sort((x, y) => y.score - x.score);
+  const two = (p) => [of.get(p.a), of.get(p.b)];
+  const noes = new Map();
+  const settle = (p, same) => {
+    const [x, y] = two(p);
+    p.done = true;
+    if (!same) { for (const k of [p.a, p.b]) noes.set(k, (noes.get(k) || 0) + 1); return; }
+    if (x === y || (x.draft && y.draft)) return;
+    const [to, gone] = y.draft ? [y, x] : [x, y];
+    for (const k of gone.keys) { to.keys.add(k); of.set(k, to); }
+  };
+  const open = (p) => { const [x, y] = two(p); return !p.done && x !== y && !(x.draft && y.draft) && [p.a, p.b].some((k) => (noes.get(k) || 0) < MAX_NO); };
+  for (const p of list) if (typeof answers[p.id] === 'boolean') settle(p, answers[p.id]);
+  let checks = 0; let errors = 0; let streak = 0;
+  while (streak < 3) { // three failures and no answer: Claude can't be reached, so stop asking
+    const busy = new Set(); const round = [];
+    for (const p of list) {
+      if (round.length >= Math.min(CHECKS_AT_ONCE, MAX_CHECKS - checks)) break;
+      if (p.failed || !open(p) || two(p).some((l) => busy.has(l))) continue;
+      for (const l of two(p)) busy.add(l);
+      round.push(p);
+    }
+    if (!round.length) break;
+    const got = await Promise.all(round.map((p) => ask(p.a, p.b).catch(() => null)));
+    checks += round.length;
+    round.forEach((p, i) => { if (got[i] === null) { errors++; p.failed = true; } else { answers[p.id] = got[i]; settle(p, got[i]); } });
+    streak = got.some((x) => x !== null) ? 0 : streak + round.length;
+    save();
+  }
+  const wait = new Set();
+  for (const p of list) if (open(p)) for (const l of two(p)) if (!l.draft && (p.failed || streak >= 3 || !strong(l))) wait.add(l);
+  return { checks, errors, wait };
+}
+
 export const statusFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'status', 'harvest.json');
 const ledgerFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'harvest', 'ledger.json');
 export function readLedger(cfg, opts = {}) {
-  try { const l = JSON.parse(fs.readFileSync(ledgerFile(cfg, opts), 'utf8')); return { v: 1, items: l.items || {}, lessons: l.lessons || {}, ...(l.scan ? { scan: l.scan } : {}) }; } catch { return { v: 1, items: {}, lessons: {} }; }
-}
-
-// The scan pass's ranking (FEWZHUN-107): items (newest first) -> the same items, strongest lesson first, and how
-// many lessons are strong. A lesson's strength is the number of distinct top sessions it shows up in; a hand-marked
-// item counts as 2. Equal strength keeps newest first. Only the order comes from here: the 2-session gate still
-// decides what is drafted. shortcut: "the same lesson" here is shared words (3 or more, at least half of the
-// shorter item), not the engine's meaning score, because the engine is one process per search and a history can
-// hold thousands of items; a lesson reworded with no shared words ranks as new. Upgrade: score with one engine session.
-// 0.2.4 premortem 7: two items of each strong lesson, from two different top sessions (what the gate needs), go
-// ahead of everything else, so the cap is not spent on copies of the most repeated lesson.
-// Joe 12.22.26: the cap counts lessons, not items (50 = 50 lessons). take: how many items, from the front, the scan
-// reads: those of the first `cap` lessons, at most 2 * cap items. A hand-marked item is drafted on its own, so it
-// counts as a lesson of its own (in lessons and dropped too). dropped: the strong lessons with no item among them.
-export function rankByStrength(items, cap = Infinity) {
-  const groups = [];
-  const rows = items.map((it, i) => {
-    const w = new Set(tokens(it.text));
-    let g = groups.find((x) => { const k = [...w].filter((y) => x.words.has(y)).length; return k >= 3 && k / Math.min(w.size, x.words.size) >= 0.5; });
-    if (!g) groups.push(g = { n: groups.length, words: w, tops: new Set(), took: new Set() });
-    g.tops.add(it.top);
-    return { it, i, g };
-  });
-  const strength = (r) => Math.max(r.g.tops.size, r.it.rule || r.it.lasting ? 2 : 1);
-  rows.sort((a, b) => strength(b) - strength(a) || a.g.n - b.g.n || a.i - b.i);
-  const head = []; const tail = [];
-  for (const r of rows) {
-    if (strength(r) >= 2 && r.g.took.size < 2 && !r.g.took.has(r.it.top)) { r.g.took.add(r.it.top); head.push(r); } else tail.push(r);
-  }
-  const batch = []; const rest = []; const units = new Set();
-  const unitOf = (r) => (r.it.rule || r.it.lasting ? `item-${r.i}` : r.g.n);
-  for (const r of [...head, ...tail]) {
-    const unit = unitOf(r);
-    if (batch.length < 2 * cap && (units.has(unit) || units.size < cap)) { units.add(unit); batch.push(r); } else rest.push(r);
-  }
-  const strong = new Set(rows.filter((r) => strength(r) >= 2).map(unitOf));
-  return { items: [...batch, ...rest].map((r) => r.it), take: batch.length, lessons: strong.size, dropped: [...strong].filter((u) => !units.has(u)).length };
+  try { const l = JSON.parse(fs.readFileSync(ledgerFile(cfg, opts), 'utf8')); return { v: 1, items: l.items || {}, lessons: l.lessons || {}, ...(l.scan ? { scan: l.scan } : {}), ...(l.answers ? { answers: l.answers } : {}) }; } catch { return { v: 1, items: {}, lessons: {} }; }
 }
 
 // When a running process started (ms since 1970), from the system itself; null when it can't say.
@@ -241,14 +263,16 @@ function lock(file) {
   return () => { if (read(l) === mine) fs.rmSync(l, { force: true }); };
 }
 
+// The same line written down again: only case, spacing and the end mark may differ. Symbols count ("over 5%", "< 40").
+const wordForWord = (t) => t.toLowerCase().replace(/\s+/g, ' ').replace(/[\s.!]+$/, '');
 const titleOf = (text) => { const t = text.replace(/^(decision|finding|fix)\s*:\s*/i, ''); return t.length <= 80 ? t : `${t.slice(0, 80).replace(/\s+\S*$/, '')}...`; };
 
-// One run. opts: { terms, today, scorer (default engineScorer), askModel, claude, env, home }. -> the status
-// written to <work folder>/status/harvest.json: { ok, ts, last_run, created, blocked, denied, skipped, held,
-// left, build, drafts, scan, reason }. scan: null, or on the scan pass { summaries, items, lessons, dropped }.
-export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = false, claude = claudeRun, ...opts } = {}) {
+// One run. opts: { terms, today, scorer (default engineScorer), claude, env, home }. -> the status written to
+// <work folder>/status/harvest.json: { ok, ts, last_run, created, blocked, denied, skipped, held, left, build, drafts,
+// scan, reason, ... }. scan: null, or on the scan pass { summaries, items, lessons, dropped }.
+export async function harvestLocal(cfg, { terms = [], today, scorer, claude = claudeRun, ...opts } = {}) {
   const ts = new Date().toISOString();
-  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, scan: null, reason: null };
+  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, checks: 0, scan: null, reason: null };
   const finish = (extra = {}) => { const out = { ...res, ...extra }; writeFileAtomic(statusFile(cfg, opts), `${JSON.stringify(out, null, 1)}\n`); return out; };
   const spoke = cfg.harvest?.spoke;
   if (cfg.mode !== 'local') return { ...res, ok: false, reason: 'the local harvest is for a local install; a server runs py/harvest.py' };
@@ -262,6 +286,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
   let sc = null;
   try {
     const led = readLedger(cfg, opts);
+    const save = () => writeFileAtomic(ledgerFile(cfg, opts), `${JSON.stringify(led, null, 1)}\n`);
     const summaries = readSummaries(cfg.workspace);
     res.skipped = summaries.skipped.length;
     // harvest.cutoff is a day, YYYY-MM-DD, compared with the summaries' file dates; anything else stops the run
@@ -276,71 +301,105 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     const day = today || todayIn(cfg);
     const later = cutoff !== '' ? cutoff : daysBefore(led.scan?.day || day, DEFAULT_CUTOFF_DAYS);
     const from = scanRun ? cutoff : later;
-    let fresh = []; let take = cap; // how many of fresh this run reads
-    // Newest first (Joe 12.13.26): on a long history the per-run cap takes the most recent lessons; older ones come in on later runs.
-    for (const s of [...summaries].reverse()) {
-      if (s.date < from) continue;
-      for (const it of s.items) { const key = itemKey(s, it.text); if (!led.items[key] && !fresh.some((f) => f.key === key)) fresh.push({ ...it, key, top: s.top, source: s.source, date: s.date }); }
-    }
-    if (scanRun) {
-      const ranked = rankByStrength(fresh, cap);
-      fresh = ranked.items; take = ranked.take;
-      res.scan = { summaries: summaries.filter((s) => s.date >= from).length, items: fresh.length, lessons: ranked.lessons, dropped: ranked.dropped };
-      led.scan = { at: ts, day, ...res.scan };
-    }
-    res.left = fresh.slice(take).filter((f) => f.date >= later).length; // what a later run will take
-    // The gate then runs in date order, so a lesson's newest wording is the one drafted.
-    const batch = fresh.slice(0, take).sort((a, b) => a.date.localeCompare(b.date));
-    // A draft this harvest wrote before a crash (its harvest_key is in the vault): taken, not written again.
+    // Drafts this harvest already wrote (their harvest_key is in the vault): a run that stopped before it saved its
+    // ledger, or a new computer. Their lines are never drafted again.
     const written = new Map();
     for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, opts)) {
       try { const fm = parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm; if (fm.harvest_key) written.set(String(fm.harvest_key), String(fm.id)); } catch { /* vanished */ }
     }
-    // Those drafts rejoin the run even when newer summaries pushed them out of the newest-first window (review 12.13.26).
-    for (const f of fresh.slice(take)) if (written.has(f.key)) { batch.push(f); if (f.date >= later) res.left--; }
-    batch.sort((a, b) => a.date.localeCompare(b.date));
-    // The gate, for the items without a hand mark: every new lesson is indexed first, so two summaries in one run match too.
-    const gated = batch.filter((it) => !it.rule && !it.lasting);
-    const floor = SAME_LESSON;
-    sc = gated.length ? scorer || engineScorer(cfg, opts) : null;
-    if (sc) { for (const it of gated) sc.add(it.key, it.text); await sc.reindex(); }
-    const lessonOf = (key) => led.items[key]?.lesson;
-    const propose = [];
-    for (const it of gated) {
-      const hits = (await sc.search(it.text)).filter((h) => h.key !== it.key && lessonOf(h.key) && typeof h.semantic === 'number');
-      let lesson = hits.filter((h) => h.semantic >= floor).sort((a, b) => b.semantic - a.semantic).map((h) => lessonOf(h.key))[0];
-      if (!lesson && askModel) {
-        for (const h of hits.filter((x) => x.semantic >= NEAR && x.semantic < floor).sort((a, b) => b.semantic - a.semantic).slice(0, 3)) {
-          let same = false;
-          try { same = await sameLesson(it.text, sc.text ? sc.text(h.key) : '', claude); } catch { res.model_errors++; }
-          if (same) { lesson = lessonOf(h.key); break; }
-        }
+    // Every line on disk, newest session first (Joe 12.13.26), and the ones new to the ledger that this run takes in.
+    const lines = new Map(); const fresh = [];
+    for (const s of [...summaries].reverse()) {
+      for (const it of s.items) {
+        const key = itemKey(s, it.text);
+        if (lines.has(key)) continue;
+        const line = { ...it, key, n: lines.size, top: s.top, date: s.date };
+        lines.set(key, line);
+        if (!led.items[key] && (s.date >= from || written.has(key))) fresh.push(line);
       }
-      if (!lesson) { lesson = `lesson-${it.key}`; led.lessons[lesson] = { tops: [], state: 'waiting' }; }
-      const L = led.lessons[lesson];
-      if (!L.tops.includes(it.top)) L.tops.push(it.top);
-      led.items[it.key] = { state: 'seen', lesson, top: it.top, at: ts };
-      if (L.state === 'waiting' && L.tops.length >= 2) { L.state = 'proposed'; propose.push(it); } // proposed once, never again
     }
-    // Drafts: hand-marked items and the lessons the gate just proposed.
-    const ids = [];
-    for (const it of [...batch.filter((x) => x.rule || x.lasting), ...propose]) {
-      const prev = led.items[it.key] || {};
-      if (written.has(it.key)) { ids.push(written.get(it.key)); led.items[it.key] = { ...prev, state: 'drafted', id: written.get(it.key), at: ts }; continue; }
-      // FEWZHUN-107: the summaries this lesson came from (every item the gate joined to it; a hand-marked item has
-      // its own), oldest first, as sources and as wikilinks to the summary files. In frontmatter, not the body: a
-      // summary's id can hold a 6+ digit run, which the note check blocks in a body.
-      const from = [...new Set([...Object.keys(led.items).filter((k) => prev.lesson && led.items[k].lesson === prev.lesson), it.key].map((k) => KEY_RX.exec(k)).filter(Boolean).map((m) => `${m[2]}-${m[1]}`))].sort();
-      const r = await writeDraft(cfg, { title: titleOf(it.text), body: it.text, type: it.rule ? 'rule' : TYPE[it.section], spoke, source: from.map((n) => `wsse:${n.slice(11)}@${n.slice(0, 10)}`),
-        fields: { harvest_key: it.key, related: from.map((n) => `[[${n}]]`) } }, { terms, today, ...opts });
-      if (r.ok && r.written) { ids.push(r.id); res.drafts.push(r.id); led.items[it.key] = { ...prev, state: 'drafted', id: r.id, at: ts }; continue; }
-      const reason = r.refused || [...(r.threats || []), ...(r.problems || [])].join('; ') || 'not written';
-      res.blocked_items.push({ key: it.key, reason });
-      led.items[it.key] = { ...prev, state: 'blocked', reason, at: ts };
+    const isFresh = new Set(fresh.map((it) => it.key));
+    // The lessons the ledger knows, then the new lines: each its own lesson, unless the same line, word for word, is there already.
+    const of = new Map(); const byId = new Map(); const byText = new Map();
+    const put = (l, key) => { l.keys.add(key); of.set(key, l); if (lines.has(key)) byText.set(wordForWord(lines.get(key).text), l); };
+    for (const [key, it] of Object.entries(led.items)) {
+      const id = it.lesson || `lesson-${key}`;
+      if (!byId.has(id)) byId.set(id, { id, keys: new Set(), draft: null });
+      put(byId.get(id), key);
+      if (it.state === 'drafted' && it.id) byId.get(id).draft = it.id;
     }
-    res.held = new Set(gated.map((it) => led.items[it.key].lesson).filter((l) => led.lessons[l].state === 'waiting')).size; // lessons waiting for a second top session
+    for (const it of fresh) {
+      const twin = byText.get(wordForWord(it.text)); const draft = written.get(it.key) || null;
+      const l = twin && !(twin.draft && draft) ? twin : { id: `lesson-${it.key}`, keys: new Set(), draft: null };
+      l.draft ??= draft;
+      put(l, it.key);
+    }
+    const lineOf = (k) => lines.get(k) || led.items[k] || {};
+    const topsOf = (l) => [...new Set([...l.keys].map((k) => lineOf(k).top))];
+    // How strong a lesson is: the number of top sessions it shows up in; a hand-marked one counts as 2 or more.
+    const strength = (l) => Math.max(topsOf(l).length, [...l.keys].some((k) => lines.get(k)?.rule || lines.get(k)?.lasting) ? 2 : 1);
+    let wait = new Set();
+    if (fresh.length) {
+      sc = scorer || engineScorer(cfg, opts);
+      for (const it of fresh) sc.add(it.key, it.text);
+      await sc.reindex(); // all new lines first, so two summaries of one run match too
+      const text = (k) => lines.get(k)?.text ?? sc.text(k);
+      const r = await joinLessons({ fresh, of, lineOf, strong: (l) => strength(l) >= 2, sc, ask: (a, b) => sameLesson(text(a), text(b), claude, { env: opts.env }), answers: led.answers ??= {}, save });
+      wait = r.wait; res.checks = r.checks; res.model_errors = r.errors;
+    }
+    // What this run drafts: lessons with no note yet, in 2 or more top sessions or hand-marked, with a line in this
+    // run's range. The scan takes the strongest first, later runs the newest first, at most cap in all.
+    const wordings = (l) => [...l.keys].map((k) => lines.get(k)).filter((x) => x && led.items[x.key]?.state !== 'blocked').sort((a, b) => a.n - b.n); // newest first
+    const inRange = (l, first) => [...l.keys].some((k) => KEY_RX.exec(k)?.[2] >= first);
+    const newest = (x, y) => wordings(x)[0].n - wordings(y)[0].n;
+    const strongest = (x, y) => strength(y) - strength(x) || newest(x, y);
+    const ready = [...new Set(of.values())].filter((l) => !l.draft && !wait.has(l) && strength(l) >= 2 && wordings(l).length && (inRange(l, from) || [...l.keys].some((k) => isFresh.has(k))))
+      .sort(scanRun ? strongest : newest);
+    // Drafts of a stopped run that still wait for an answer go on this card too, and count under the cap.
+    const waiting = new Set(pending(cfg, opts).map((d) => d.id));
+    const card = [...new Set(fresh.map((it) => of.get(it.key)))].filter((l) => l.draft && waiting.has(l.draft) && [...l.keys].some((k) => written.get(k) === l.draft && isFresh.has(k)));
+    const state = new Map(); // line key -> what became of it
+    const over = [];         // strong lessons with no room on this card
+    for (const l of ready) {
+      if (card.length >= cap) { over.push(l); continue; }
+      const type = [...l.keys].some((k) => lines.get(k)?.rule) ? 'rule' : null;
+      // FEWZHUN-107: the summaries this lesson came from, oldest first, as sources and as wikilinks to the summary files.
+      // In frontmatter, not the body: a summary's id can hold a 6+ digit run, which the note check blocks in a body.
+      const refs = [...new Set([...l.keys].map((k) => KEY_RX.exec(k)).filter(Boolean).map((m) => `${m[2]}-${m[1]}`))].sort();
+      const tried = [];
+      // The newest wording with its own date (S10); when the note check blocks it, the next newest (S14).
+      for (const it of wordings(l)) {
+        const r = await writeDraft(cfg, { title: titleOf(it.text), body: it.text, type: type || TYPE[it.section], spoke, source: refs.map((n) => `wsse:${n.slice(11)}@${n.slice(0, 10)}`), source_date: it.date,
+          fields: { harvest_key: it.key, related: refs.map((n) => `[[${n}]]`) } }, { terms, today, ...opts });
+        if (r.ok && r.written) { l.draft = r.id; res.drafts.push(r.id); card.push(l); state.set(it.key, { state: 'drafted', id: r.id, at: ts }); break; }
+        const reason = r.refused || [...(r.threats || []), ...(r.problems || [])].join('; ') || 'not written';
+        tried.push({ key: it.key, reason }); state.set(it.key, { state: 'blocked', reason, at: ts });
+      }
+      if (!l.draft) res.blocked_items.push(...tried);
+    }
+    // The ledger: every line this run settled, with its lesson. A line that waits for a check stays out of it, so a later run takes it again.
+    for (const l of new Set(of.values())) {
+      if (wait.has(l)) continue;
+      for (const k of l.keys) {
+        const known = written.get(k) ? { state: 'drafted', id: written.get(k) } : {};
+        led.items[k] = { ...(led.items[k] || { state: 'seen', top: lineOf(k).top, at: ts, ...known }), lesson: l.id, ...state.get(k) };
+      }
+      led.lessons[l.id] = { tops: topsOf(l), state: l.draft ? 'proposed' : 'waiting' };
+    }
+    const used = new Set(Object.values(led.items).map((it) => it.lesson));
+    for (const id of Object.keys(led.lessons)) if (!used.has(id)) delete led.lessons[id];
+    for (const id of Object.keys(led.answers || {})) if (id.split('|').every((k) => led.items[k])) delete led.answers[id];
+    if (scanRun) {
+      const read = summaries.filter((s) => s.date >= from).length;
+      res.scan = { summaries: read, items: fresh.length, lessons: ready.length, dropped: over.length };
+      if (!wait.size) led.scan = { at: ts, day, ...res.scan };
+    }
+    const next = led.scan ? later : from; // where the next run starts reading
+    res.left = fresh.filter((it) => wait.has(of.get(it.key))).length + over.filter((l) => inRange(l, next)).reduce((a, l) => a + l.keys.size, 0);
+    res.held = new Set(fresh.map((it) => of.get(it.key)).filter((l) => !l.draft && !wait.has(l) && strength(l) < 2)).size; // lessons waiting for a second top session
     res.created = res.drafts.length; res.blocked = res.blocked_items.length;
-    // ONE approval for this run's plain drafts (a crashed run's drafts come back above, by key), never other drafts waiting in the spoke.
+    // ONE approval for this run's plain drafts (a stopped run's come back above, by key), never other drafts waiting in the spoke.
+    const ids = card.sort(strongest).map((l) => l.draft);
     const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === spoke && ids.includes(d.id)));
     if (split.build.length) {
       const what = res.scan ? `first harvest (${res.scan.summaries} session summaries read, the strongest lessons first)` : 'harvest of workspace-superengine session summaries';
@@ -348,7 +407,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
       res.build = item.id;
     }
     res.asked = split.asked;
-    writeFileAtomic(ledgerFile(cfg, opts), `${JSON.stringify(led, null, 1)}\n`);
+    save();
     return finish();
   } catch (e) {
     return finish({ ok: false, reason: `${e.code === 'ENGINE_MISSING' ? `${e.message}: run fewzhun engine install` : e.message}; nothing was recorded as taken, so the next run tries again` });
