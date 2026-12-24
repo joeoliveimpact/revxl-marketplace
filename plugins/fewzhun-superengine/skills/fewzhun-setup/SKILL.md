@@ -101,7 +101,7 @@ Locally, **in chat** (`chat`: Claude shows the note and asks in the question box
 ## 5. Who may approve (named people only, by default)
 
 Ask: "Who may approve notes? Only the people you name can; anyone else is refused." Locally, always list this computer's user as a `chat` approver and keep `chat` in `channels`: setting changes, first-build approvals and vouched imports are always asked here in the chat. For each person and channel:
-- In chat: this computer's user name, exactly as Node sees it: `node -e "console.log(require('os').userInfo().username)"`. Whoever signs in as that user approves.
+- In chat: this computer's user name, exactly as Node sees it: `node -e "console.log(require('os').userInfo().username)"`. Whoever uses that login approves under the name you give it, so name the person who uses this computer.
 - Telegram: their Telegram user id. If nobody knows it, leave that person off `approvers` for now: the first tap is refused with the tapper's id and name, and the fewzhun-approve skill proposes adding them.
 
 Ask each name and id in the question box, so the person types them. Build the approvals JSON (one line, no comments; write every path with forward slashes):
@@ -113,7 +113,7 @@ Ask each name and id in the question box, so the person types them. Build the ap
 
 A channel left out of `channels` is refused. `telegram` only when chosen (a bridge's shape: step 4). Show it, and on a yes:
 - **New setup** (no config yet): it goes into `<fz> setup --init --approvals '<json>'` (step 2).
-- **Existing setup:** `approvals` is owner-only. Say "Who may approve is yours to decide, so you approve this change like a note," then propose only what changes, one key at a time, each after the last is approved: `<fz> config propose approvals.approvers '<the whole new list>'` or `<fz> config propose approvals.channels '<the whole new list>'`. Show the change it prints and ask with AskUserQuestion exactly as printed; on Approve the hook applies it. A token-file channel (own-bot Telegram, GitHub) on an existing install is added by Joe's team.
+- **Existing setup:** `approvals` is owner-only. Say "Who may approve is yours to decide, so you approve this change like a note," then propose only what changes, one key at a time, each after the last is approved: `<fz> config propose approvals.approvers '<the whole new list>'` or `<fz> config propose approvals.channels '<the whole new list>'`. Show the change it prints and ask with AskUserQuestion exactly as printed; on Approve the hook applies it. When session start or `check` says nobody at this computer can approve (normal on a new computer), run the command it gives instead: only the brain's owner should say yes, it adds this computer and takes nobody off, and a no is remembered. When only someone in Telegram can answer, `config propose` sends the card there itself and `<fz> approvals pull --channel telegram` applies the answer. A token-file channel (own-bot Telegram, GitHub) on an existing install is added by Joe's team.
 
 Then `<fz> check` must load the config without an error.
 

@@ -37,3 +37,15 @@ test('nit 7: the setup skill covers switching the stricter guard back on, throug
   assert.match(ref, /`## Relations`: a few plain sentences, only relations the source states/);
   assert.doesNotMatch(ref, /ONE line shape/);
 });
+
+// Skill text for lane C's fixes (S3, S4, S5, S18, S19, D11). The messages themselves are tested with that code.
+test('skill text for the approval fixes: who approves at this computer, a new computer, the tap that starts the 10 minutes, a pane permission that does not run out, and no message quoted with a bare fewzhun', () => {
+  const [approve, setup, use, check] = ['approve', 'setup', 'use', 'check'].map(skill);
+  for (const [name, t] of [['approve', approve], ['setup', setup], ['check', check]]) assert.match(t, /the person who uses this computer/, name);
+  for (const rx of [/nobody at this computer can/, /only the brain's owner should say yes/, /takes nobody off/, /A no is remembered/, /Nobody can answer that at this computer yet/, /approvals pull --channel telegram` applies it/,
+    /10 minutes from the tap/, /not confirmed: \.\.\. the card may have reached the owner all the same/, /The permission does not run out/, /then need a new yes/]) assert.match(approve, rx);
+  assert.match(setup, /adds this computer and takes nobody off, and a no is remembered/);
+  assert.match(use, /ask them to say when they have tapped: the permission lasts 10 minutes from the tap/);
+  assert.doesNotMatch(use, /names `fewzhun guard/, 'a local install\'s message names the command by its path');
+  for (const row of ['version: Fewzhun <x>', 'approvals: nobody at this computer can approve: <names> may, ...', 'approvals: nobody at this computer can answer; <name> answers in Telegram', '... the signer for this install has not been updated yet and does not know this kind of card']) assert.ok(check.includes(`| \`${row}\` |`), row);
+});
