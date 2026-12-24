@@ -727,6 +727,7 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
     [lib.fillIn(['Instagram handle']), 'Fill in: Instagram handle.'],
     [lib.fillIn(['Page link', 'What to pull out']), 'Fill in: Page link and What to pull out.'],
     [lib.BAD_DATE, 'Write the start date as year-month-day, like 2026-01-01.'],
+    [lib.FUTURE_DATE, "The start date can't be in the future."],
     [lib.MORE_ASK, 'Handle, link or phrase (optional)'],
     [lib.MORE_HINT, 'Claude asks you for anything else this call needs.'],
     [lib.PHONE_HINT, 'Press Run and Claude asks you for it in the chat.'],
@@ -938,7 +939,7 @@ const APPROVED: string[][] = [
   ["GET duckduckgo/search", "DuckDuckGo's first page of results, as seen in the US: title, link and snippet. A second view beside Google's.", "Search phrase", "best running shoes"],
   ["GET tavily/search", "A web search by Tavily, which understands full sentences. You get ranked web pages, not a written answer.", "Search phrase or question", "how do coaches use AI with clients"],
   ["GET perplexity/research", "A written answer to your question, researched on the live web by Perplexity, with its sources.", "Your question", "What were this week's biggest AI releases?"],
-  ["GET search/news", "News from the last day on a topic, from Google News, US edition: headline, publisher, link and time.", "News topic", "samsung galaxy launch"],
+  ["GET search/news", "News from the last week on a topic, from Google News, US edition: headline, publisher, link and time.", "News topic", "samsung galaxy launch"],
   ["GET search/forums", "What people say about a topic on Reddit and Hacker News together, with top comments.", "Topic", "airpods pro 3 battery"],
   ["GET search/everywhere", "One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.", "Topic", "AI for small business"],
   ["GET prism/creators", "Searches TikTok, Instagram and YouTube for creators who post about a topic. You get up to 20, scored, with why each one fits. Spends up to the cap shown.", "Topic", "home espresso"],
@@ -967,7 +968,7 @@ const APPROVED_COMBOS: string[][] = [
   ["competitor_offer:site-teardown", "Competitor website teardown", "Reads up to about 60 pages of a competitor's website and lists every offer, price and claim, with the page each came from.", "Competitor's website link", "https://example.com"],
   ["answer_with_sources:cited-answer", "Answer with sources", "A written answer to your question from the live web, by Perplexity, with its sources. Tavily's web results can be added as a second opinion.", "Your question", "What do business coaches charge per month?"],
   ["answer_with_sources:news-pulse", "Recent news catch-up", "What news sites published lately about a brand, product or topic, newest first, with each outlet and link. Uses Tavily's news search.", "Brand, product or topic", "electric cars"],
-  ["answer_with_sources:search-news", "News from several countries", "News articles on a topic from Google News and Bing News, in the countries you name. Covers the last day unless you ask for longer.", "News topic and countries", "electric cars, in the US and UK"],
+  ["answer_with_sources:search-news", "News from several countries", "News articles on a topic from Google News and Bing News, in the countries you name. Covers the last week unless you ask for another period.", "News topic and countries", "electric cars, in the US and UK"],
   ["answer_with_sources:prism-answers", "Three AI answers compared", "Asks Perplexity, Grok and Tavily the same question and shows their answers side by side, where they agree and the sources they used.", "Your question", "What do business coaches charge per month?"],
   ["people_saying:search-forums", "Reddit and Hacker News threads", "What people say about a topic on Reddit and Hacker News, with top comments. Korean topics also search Naver.", "Topic", "airpods pro 3 battery"],
   ["people_saying:search-everywhere", "Search everywhere", "One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.", "Topic", "AI for small business"],
@@ -1057,6 +1058,27 @@ test('0.5.1: an empty box is named, a second box is required too, and a start da
   expect(lib.requestOf(trends, 'Nike', '')).toEqual({ note: 'Fill in: Start date (year-month-day).' })
   expect(lib.requestOf(trends, 'Nike', ' 2026-01-01 ')).toEqual({ url: `${base}content_analysis/phrase-trends?keyword=Nike&date_from=2026-01-01` })
   expect(lib.requestOf(of('GET tiktok/trending'), '')).toEqual({ url: `${base}tiktok/trending?region=US` })
+  // 0.5.2: a start date after today, on this computer's own calendar, is refused: at its first minute and its last.
+  for (const at of [new Date(2026, 9, 15, 0, 1).getTime(), new Date(2026, 9, 15, 23, 59).getTime()])
+  for (const [day, ok] of [['2026-10-14', true], ['2026-10-15', true], ['2026-10-16', false], ['2027-01-01', false]] as const)
+    expect(lib.requestOf(trends, 'Nike', day, at)).toEqual(ok ? { url: `${base}content_analysis/phrase-trends?keyword=Nike&date_from=${day}` } : { note: lib.FUTURE_DATE })
+  expect(lib.requestOf(of('GET search/news'), 'electric cars')).toEqual({ url: `${base}search/news?query=electric%20cars&time_range=week` })
+  // A phone, and the More platforms row, ask in words: the week goes with them.
+  expect(lib.moreText({ call: 'GET search/news', key: 'search-news', price: '2–62 cr' }, '')).toContain(' Send time_range=week unless I named another period.')
+  expect(lib.moreText({ call: 'GET search/forums', key: 'search-forums', price: '10–20 cr' }, '')).not.toContain('time_range')
+})
+
+test('0.5.2: a box starts at 2 lines and grows with its text to 8; a handle, a date and a country code stay one line', () => {
+  const box = (eg: string) => ({ id: 'x', ask: 'x', eg })
+  for (const eg of ['@nike', '@MrBeast', '2026-01-01', 'GB']) expect(lib.boxRows(box(eg), 'y'.repeat(900), 448)).toBe(undefined)
+  const rows = (n: number, width = 448) => lib.boxRows(box('how do coaches use AI'), 'y'.repeat(n), width)
+  // 448 px of list holds 50 characters a line.
+  expect([0, 1, 50, 100, 101, 150, 151, 400, 5000].map(n => rows(n))).toEqual([2, 2, 2, 2, 3, 3, 4, 8, 8])
+  expect(rows(150, 248)).toBe(6)
+  expect(rows(150, 1)).toBe(8)
+  expect(lib.boxRows(box(''), 'a\nb\nc\nd', 448)).toBe(4)
+  // Line breaks typed in a tall box don't reach the call.
+  expect(lib.requestOf(lib.ENDPOINTS.find(e => e.call === 'GET google/search')!, 'best shoes\n for  \nflat feet')).toEqual({ url: 'https://www.' + 'social' + 'crawl.dev/v1/google/search?query=best%20shoes%20for%20flat%20feet' })
 })
 
 test('0.5.1: the row marker turns down and the outline changes when open', () => {

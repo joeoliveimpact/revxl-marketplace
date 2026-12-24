@@ -74,8 +74,8 @@ will this launch, will this regulation land, who wins — where sentiment analys
 tell you the current mood.
 
 At 5cr it is not a browsing tool. Frame the question once. For present-tense sentiment rather
-than future odds, the search ladder (`google_news/search` 1cr, `reddit/omni-search` 5–9cr) is the right
-instrument instead.
+than future odds, a news or social search is the right instrument instead: the places menu in the
+skill body when they named no platform.
 
 ## How `/research` works
 

@@ -455,7 +455,7 @@ const TABS: Record<'sc-endpoints' | 'sc-combos', TabCase[]> = {
     { name: 'dropped', type: 'nike', press: 'instagram-profile', submit: 'drop', shows: { text: 'Not sent: busy' } },
     { name: 'no-price', costs: { ...TAB_COSTS, 'GET tiktok/ads/top': { credits: 1, range: null } }, shows: { row: 'tiktok-ads-top', name: 'Top ads · no price' } },
     { name: 'empty-box', press: 'instagram-profile', shows: { text: 'Fill in: Instagram handle.' } },
-    { name: 'post-stats-refused', type: 'https://www.tiktok.com/@a/video/1', press: 'prism-post-stats', shows: { text: "Post stats can't take that URL from here. Ask Claude in the chat." } },
+    { name: 'post-stats-refused', type: "https://a.co/it's", press: 'prism-post-stats', shows: { text: "Post stats can't take that URL from here. Ask Claude in the chat." } },
   ],
   'sc-combos': [
     { name: 'idle', shows: { row: 'people_saying:voice-of-customer', name: 'Voice of customer quotes · 25–120 cr' } },

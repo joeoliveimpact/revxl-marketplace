@@ -1229,7 +1229,7 @@ try {
   //     plain curl call;
   //   - a plain curl call: the first word is exactly `curl` (no prefix, no path, not curl.exe),
   //     then only -s -S -sS -N -f/--fail, --max-time <digits>, -X GET|POST|PUT|PATCH|DELETE,
-  //     -H <quoted header>, -d '<single-quoted literal>' (@ allowed inside inline profiles JSON and request-priced POST bodies), -o <literal path>,
+  //     -H <quoted header>, -d '<single-quoted literal>' (@ allowed inside inline profiles or post-stats JSON and request-priced POST bodies), -o <literal path>,
   //     -w '<single-quoted format>' and exactly one URL word. Every other flag is not plain;
   //   - the URL word is one whole quoted string naming socialcrawl.dev or a subdomain over
   //     https://…/v1/, with no $, backtick, backslash, whitespace, { } [ ] or #, and a path
@@ -1375,7 +1375,7 @@ try {
       const path = stripMatrix(new URL(url.q.v).pathname).replace(/^\/v1\//i, "").replace(/\/+/g, "/").replace(/^\/|\/$/g, "").toLowerCase();
       const method = verb || (getData || !data.length ? "GET" : "POST");
       if (getData && !(method === "GET" && ["prism/creators", "prism/discover"].includes(path))) return -1;
-      if (data.some(v => v.includes("@")) && !requestStated(method, path) && !(method === "POST" && path === "prism/profiles" && data.join("&").trimStart().startsWith("{"))) return -1;
+      if (data.some(v => v.includes("@")) && !requestStated(method, path) && !(method === "POST" && ["prism/profiles", "prism/post-stats"].includes(path) && data.join("&").trimStart().startsWith("{"))) return -1;
       if (ASYNC_START.has(method + " " + path)) neverClose = true;
       if (headers.some(({ v }) => {
         const colon = v.indexOf(":");

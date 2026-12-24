@@ -382,11 +382,11 @@ curl "https://www.socialcrawl.dev/v1/reddit/users/search?query=<query>" \
 | That post's comments | `/post/comments` | 5–9 (5 a page; spam/toxic labels add up to 4) |
 | Transcript | ⚠️ `/post/transcript` — gated: **10cr per post**, run only on an explicit yes. Cheaper: pull the media URL (1–5cr) and transcribe it yourself | **10** |
 
-### `/omni-search` is the best value in the API for voice-of-customer — but it is metered
+### `/omni-search` is the best value on Reddit for voice-of-customer — but it is metered
 
 It returns threads from across all of Reddit with subreddit attribution **and top comments
 inline** — the comments are the part that usually costs extra elsewhere. For "what do people
-actually complain about / ask about / recommend", start here and stop here.
+on Reddit actually complain about / ask about / recommend", start here and stop here.
 
 ⚠️ **It is not a 1-credit call.** Billing is **1cr per search page + 1cr per successfully
 expanded thread, with a floor of 5**; failed threads are refunded. Measured live: **8cr** on a

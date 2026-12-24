@@ -228,7 +228,7 @@
       "audience": "[CJ]",
       "when": "\"Does ChatGPT or AI search mention me, or my client, when someone asks about my topic?\" — the AI-era SEO check.",
       "endpoints": [
-        { "call": "GET prism/ai-visibility", "countLow": 1, "countHigh": 1, "role": "Run the buyer prompts across the AI engines and report who gets named." }
+        { "call": "GET prism/ai-visibility", "countLow": 1, "countHigh": 1, "role": "Run the buyer prompts on Perplexity and Grok (not ChatGPT) and report who gets named." }
       ],
       "params": {
         "preset": "REQUIRED. Pass an explicit preset so the budget is flat. preset=quick billed 20 credits live. A bigger preset needs a fresh, higher ceiling agreed first.",
@@ -581,7 +581,7 @@
       "artifact": "Platform map — which 2-3 platforms own this topic. Then leave this endpoint alone and search those platforms at their own page prices.",
       "source": "plugins/socialcrawl-superengine/skills/research-plays/references/big-guns.md",
       "notes": [
-        "Climb the ladder before booking this: one platform search is 1 credit a page on 34 platforms, flat 5 on 12 and up to 218 a page on others (walk default: 50 pages), reddit/omni-search is 5-9, search/news is 2-62, search/forums is 10 flat. Use universal search (20 per keyword per language, up to 480) when you actually want the fused cross-platform result."
+        "They named a platform? Search that one instead: one platform search is 1 credit a page on 34 platforms, flat 5 on 12 and up to 218 a page on others (walk default: 50 pages), reddit/omni-search is 5-9, search/news is 2-62, search/forums is 10 flat. Use universal search (20 per keyword per language, up to 480) when you actually want the fused cross-platform result."
       ]
     },
 
