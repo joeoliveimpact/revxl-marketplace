@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FILES = ['tests/node/guard-forge.test.mjs', 'tests/node/guard-standard.test.mjs', 'tests/node/core-approvals.test.mjs', 'tests/node/adapters.test.mjs', 'tests/node/guard.test.mjs', 'tests/node/core-label.test.mjs', 'tests/node/core-config.test.mjs', 'tests/node/signed.test.mjs', 'tests/node/content-build.test.mjs', 'tests/node/wsse-contract.test.mjs'];
 
+const HARVEST = ['tests/node/harvest.test.mjs', 'tests/node/wsse-contract.test.mjs'];
 const NEW = ['owner-cards', 'who-approves', 'pane-approver', 'signed-cards'].map((f) => `tests/node/${f}.test.mjs`);
 
 const T = {
@@ -121,9 +122,6 @@ const T = {
   addPaneErr: 'WSSE 112: add-pane error cases: nobody here can answer the card (exit 1), signed approvals (exit 2); on an install with no approver at all the person at this computer answers it (FEWZHUN-105)',
   // ---- Joe 12.22.26: add-pane is the pane's own (premortem 11); the first harvest's cap counts lessons ----
   paneOnly: 'guard, both modes: Claude may not run approvals add-pane in any form, and that block can never be allowed once; asking its waiting card and text that names it pass',
-  capLessons: "harvest 107: the scan's cap counts lessons (two items each first, at most two items per lesson of the cap), and the strong lessons that did not fit are counted",
-  scanLater: 'harvest 107: after the scan the cap and newest-first hold, and with no harvest.cutoff set later runs read from 30 days before the first run (no backfill; a long gap between runs loses nothing); a cutoff that is set wins',
-  scanReport: 'harvest 107: the first run reports the strong lessons it left out, in the status and in the CLI line',
   addPane: 'WSSE 112: approvals add-pane registers the pane through ONE owner card and returns what decide needs; decide keeps its 0.2.3 command line and output',
   unlockNarrow: 'FEWZHUN-105: on an install whose approver can answer in Telegram, another chat user cannot answer an approvers card (refused, config unchanged)',
   paneKey: 'FEWZHUN-112: a registered pane key works press after press only as that key (checkPaneKey)',
@@ -878,12 +876,12 @@ const MUTATIONS = [
     edits: [['hooks/guard.mjs', "const PANE_ONLY = { sub: 'approvals', next: ['decide', 'add-pane'] };", "const PANE_ONLY = { sub: 'approvals', next: ['decide'] };"],
       ['hooks/guard.mjs', 'const DECIDE = /approvals\\W{0,8}(?:decide|add-pane)/;', 'const DECIDE = /approvals\\W{0,8}decide/;']],
     expect: [T.addPane, T.paneOnly] },
-  { name: 'harvest scan: the cap counts items, not lessons',
-    edits: [['core/harvest.mjs', 'if (batch.length < 2 * cap && ', 'if (batch.length < cap && ']],
-    expect: [T.capLessons, T.scanLater, T.scanReport] },
-  { name: 'harvest scan: the cap on lessons is not applied (only the item ceiling)',
-    edits: [['core/harvest.mjs', '(units.has(unit) || units.size < cap)', '(true)']],
-    expect: [T.capLessons, T.scanLater] },
+  { name: 'harvest: the cap on lessons is not applied', files: HARVEST,
+    edits: [['core/harvest.mjs', '      if (card.length >= cap) { over.push(l); continue; }\n', '']], expect: ["S11: the card lists the strongest lessons first, shows those in full, and says how many strong ones did not fit and what becomes of them", "C1: with no cutoff the first run reads the whole history once, at most max_items lessons on one card; later runs read from 30 days before that first run", "nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up", "nothing is lost quietly: a strong old lesson that did not fit is counted as old, and stays in the ledger for the session that says it again", "nit 1: the harvest line never says a lesson was left out when the next run takes it, names no owner setting, and says how many lines wait and how many checks were made", "harvest: newest sessions first (Joe 12.13.26): the per-run cap takes the most recent lesson, older ones wait", "harvest 107: after the scan the cap and newest-first hold, and with no harvest.cutoff set later runs read from 30 days before the first run (no backfill; a long gap between runs loses nothing); a cutoff that is set wins", "harvest 107: the scan's cap counts lessons, however many copies each has: the strongest first, and the strong lessons that did not fit are counted", "harvest 107: the first run reports the strong lessons it left out, in the status and in the CLI line"] },
+  { name: 'harvest: a score of 0.88 joins two lessons without the yes from Sonnet', files: HARVEST,
+    edits: [['core/harvest.mjs', 'ask(p.a, p.b).catch(() => null)', 'Promise.resolve(true)']], expect: ["M2: two lessons are the same only at 0.88 or more AND a yes from Sonnet: no score is a yes on its own, and a lower score is not even asked", "M2: thirty lessons in two sessions each, every one of them near all the others: thirty drafts, none mixed, checked a few at a time", "M2: Claude can't be reached: nothing is merged, the lessons wait, the asking stops, and the one-time look back is still there for the next run", "M2: one run makes at most 300 checks; the lines it did not get to wait, and the next run pays for no check twice", "nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up", "N2: `harvest local --json` as a background program asks nothing, reads no input and ends by itself; a run stopped half way does not block the next", "WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; a near miss is never asked about, and a failed check is never a yes", "harvest: its own sameness threshold (premortem F9), a comment line never hides feed_fewzhun: false (EGM S-S6), a cutoff that is not YYYY-MM-DD stops the run (S-S7)"] },
+  { name: 'harvest: a check that failed counts as a yes', files: HARVEST,
+    edits: [['core/harvest.mjs', 'ask(p.a, p.b).catch(() => null)', 'ask(p.a, p.b).catch(() => true)']], expect: ["M2: Claude can't be reached: nothing is merged, the lessons wait, the asking stops, and the one-time look back is still there for the next run", "nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up", "WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; a near miss is never asked about, and a failed check is never a yes"] },
   { name: "std danger 1: code naming one of the plugin's modules passes (a copy's record / fromHook / closeOwnerItem)",
     edits: [['hooks/guard.mjs', '(ctx.std && runner && hasNeedle(t, ctx.modNames || RECORDERS))', '(false)'], ['hooks/guard.mjs', 'const mod = vs.map((t) => hasNeedle(t, ctx.modNames || RECORDERS)).find(Boolean);', 'const mod = null;']],
     expect: [T.forgeEgm, T.std1, T.onceSelf, T.walk] },
@@ -1150,7 +1148,7 @@ const report = (name, want, got) => {
 // baseline always runs). A mutation whose expect is 'measure' prints the set it turned red instead of checking it.
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const base = copyPlugin();
-try { report('baseline (no mutation)', [], await failed(base, [...FILES, ...NEW])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
+try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
 for (const m of MUTATIONS.filter((x) => !only || new RegExp(only).test(x.name))) {
   const dir = copyPlugin();
   try {
