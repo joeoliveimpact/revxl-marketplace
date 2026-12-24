@@ -87,12 +87,15 @@ export function checkDraft(req = {}) {
 export function takenIds(cfg, opts = {}) {
   const ids = new Set();
   const folders = [...new Set([...Object.values(cfg.spokes || {}).flatMap((s) => s.folders), ARCHIVE_DIR])];
-  for (const rel of listNotes(cfg.vault, folders, opts)) {
+  const rels = listNotes(cfg.vault, folders, opts);
+  for (const rel of rels) {
     let text;
     try { text = fs.readFileSync(path.join(cfg.vault, rel), 'utf8'); } catch { continue; }
     const id = String(parseNote(text).fm.id ?? '').trim();
     if (id) ids.add(id);
   }
+  // An online-only note is never opened, so its file name stands for its id.
+  for (const rel of rels.cloudOnly) ids.add(path.posix.basename(rel).replace(/\.md$/i, ''));
   for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) { const id = String(n.fm.id ?? '').trim(); if (id) ids.add(id); }
   return ids;
 }
@@ -140,7 +143,16 @@ export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true,
   let id = d.id == null || d.id === '' ? null : String(d.id).trim();
   if (id !== null && !isValidId(id)) return refused(`id "${id}" must be lowercase letters, digits and single hyphens, at most 60`);
   if (id !== null && taken.has(id)) return refused(`id ${id} is already used in this install (ids are never reused); leave it out for a new one`);
-  if (id === null) id = idFromTitle(title, taken);
+  // Where a local note goes. Another file can have that name already (the owner's own, an import whose name is not its id):
+  // it is never written over, and the note gets the next free id.
+  const placeOf = (x) => {
+    const byType = [folderFor(d.type, cfg), `${x}.md`].filter(Boolean).join('/');
+    const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');
+    return inFolders(byType, sp.folders) ? byType : [first, `${x}.md`].filter(Boolean).join('/');
+  };
+  const there = (x) => cfg.mode === 'local' && fs.existsSync(path.join(cfg.vault, placeOf(x)));
+  if (id !== null && there(id)) return refused(`${placeOf(id)} is already there, and a draft never replaces a file; leave the id out for a free one`);
+  if (id === null) for (id = idFromTitle(title, taken); there(id); id = idFromTitle(title, taken)) taken.add(id);
   // On a server the type decides where a note is filed, so it must be a type of this spoke's own (0.2.5 review: a note
   // drafted by an internal spoke's rules went into the reference guide that owns its type folder).
   const filed = cfg.mode === 'server' ? stagedSpoke(cfg, { type: d.type }, id) : d.spoke;
@@ -174,11 +186,8 @@ export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true,
     if (r.id) { logNormal(r.id, normal, { cfg, jev: { ...opts, ...jev } }); shadow.push(r.id); }
   }
   let rel;
-  if (cfg.mode === 'local') {
-    const byType = [folderFor(d.type, cfg), `${id}.md`].filter(Boolean).join('/');
-    const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');
-    rel = inFolders(byType, sp.folders) ? byType : [first, `${id}.md`].filter(Boolean).join('/');
-  } else {
+  if (cfg.mode === 'local') rel = placeOf(id);
+  else {
     const dir = path.join(opts.staging === undefined ? stagingDir(cfg) : opts.staging, day);
     let n = STAGED_FROM - 1;
     try { for (const f of fs.readdirSync(dir)) { const m = /^(\d{2,})-/.exec(f); if (m) n = Math.max(n, Number(m[1])); } } catch { /* a new night */ }
@@ -191,7 +200,10 @@ export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true,
   if (sp.use === 'reference' && people) rememberPeople(cfg, d.spoke, { [id]: people }, opts); // before the note, so no note waits without its list
   const abs = cfg.mode === 'local' ? path.join(cfg.vault, rel) : rel;
   fs.mkdirSync(path.dirname(abs), { recursive: true, ...(cfg.mode === 'server' ? { mode: 0o700 } : {}) });
-  fs.writeFileSync(abs, text, { flag: 'wx', ...(cfg.mode === 'server' ? { mode: 0o600 } : {}) }); // never over another file
+  try { fs.writeFileSync(abs, text, { flag: 'wx', ...(cfg.mode === 'server' ? { mode: 0o600 } : {}) }); } catch (e) { // never over another file
+    if (e.code !== 'EEXIST' || (d.id != null && d.id !== '')) throw e;
+    return writeDraft(cfg, d, { terms, today, apply, jev, repeats, ...opts }); // another writer took the name just now: the next free one
+  }
   return { ...out, written: true };
 }
 

@@ -144,14 +144,14 @@ test('M2: thirty lessons in two sessions each, every one of them near all the ot
     const claude = sonnet((a, b) => word(a) === word(b), { ms: 5 });
     const r = await run(w, scorerOf((a, b) => (word(a) === word(b) ? 0.93 : 0.89)), claude);
     assert.deepEqual([r.created, r.held, r.left, r.blocked], [30, 0, 0, 0], JSON.stringify({ ...r, drafts: r.drafts.length }));
-    assert.ok(r.checks >= 30 && r.checks === claude.asked.length && r.checks <= 30 + 3 * 60, `at most three wrong guesses a line: ${r.checks} checks`);
+    assert.ok(r.checks >= 30 && r.checks === claude.asked.length && r.checks <= MAX_CHECKS, `${r.checks} checks`);
     assert.ok(claude.most > 1 && claude.most <= CHECKS_AT_ONCE, `${claude.most} checks at once`);
     for (const n of notes(w)) assert.equal(n.fm.sources.length, 2, `${n.fm.id} is linked to its own two sessions`);
     assert.equal(new Set(notes(w).map((n) => word(n.body))).size, 30);
   } finally { w.done(); }
 });
 
-test('M2: Claude can\'t be reached: nothing is merged, the lessons wait, the asking stops, and the one-time look back is still there for the next run', async () => {
+test('M2: Claude can\'t be reached: nothing is merged, the lessons wait, the asking stops, and the next run still reaches their old sessions', async () => {
   const w = shop();
   try {
     // Old sessions: only the one-time look back reaches them.
@@ -163,10 +163,11 @@ test('M2: Claude can\'t be reached: nothing is merged, the lessons wait, the ask
     assert.deepEqual([r.ok, r.created, r.held, r.left, r.model_errors], [true, 0, 1, 16, off.n], JSON.stringify(r));
     assert.match(r.reason, /^Claude could not be reached for \d+ of \d+ same-lesson check\(s\), so 16 line\(s\) wait for the next run$/);
     assert.ok(off.n >= 3 && off.n <= 6, `it stopped asking after ${off.n} failures`);
-    assert.equal(ledger(w).scan, undefined, 'the look back is not used up');
+    assert.equal(ledger(w).scan.left, true, 'the look back is made, and the sessions with a waiting line stay on the list to read');
+    assert.equal(ledger(w).unconfirmed.length, 16);
     const again = await run(w, sc, sonnet((a, b) => word(a) === word(b)));
     assert.deepEqual([again.created, again.left, again.model_errors], [8, 0, 0], JSON.stringify(again));
-    assert.ok(ledger(w).scan?.at);
+    assert.equal(ledger(w).scan.left, undefined);
     assert.equal((await run(w, sc, down())).created, 0, 'and nothing twice');
   } finally { w.done(); }
 });
@@ -183,9 +184,9 @@ test('M2: one run makes at most 300 checks; the lines it did not get to wait, an
     assert.equal(a.checks, 300);
     assert.ok(a.left > 0 && a.held + a.left === 240, JSON.stringify(a));
     let left = a.left;
-    for (let i = 0; left && i < 5; i++) { const b = await run(w, sc, claude); assert.ok(b.ok && b.checks > 0 && b.checks <= 300, 'every run gets further'); left = b.left; }
+    for (let i = 0; left && i < 12; i++) { const b = await run(w, sc, claude); assert.ok(b.ok && b.checks > 0 && b.checks <= 300, 'every run gets further'); left = b.left; }
     assert.equal(left, 0);
-    assert.ok(claude.asked.length <= 3 * 240, 'at most 3 checks a line');
+    assert.ok(claude.asked.length <= 10 * 240, 'at most 10 checks a line (0.2.5 review: at 3, a real twin behind three nearer lines was never found)');
     assert.equal(new Set(claude.asked.map((p) => [...p].sort().join('|'))).size, claude.asked.length, 'no pair is asked twice');
     assert.equal(Object.keys(ledger(w).answers ?? {}).length, 0, 'settled answers are not kept');
   } finally { w.done(); }
@@ -519,7 +520,7 @@ test('nothing is lost quietly: every line read ends as drafted, joined to a name
     for (let i = 1; i <= 2; i++) put(`2026-12-1${i}`, [`Clean the oven fan (${CMD}), week ${i}.`]);                                 // blocked
     for (let i = 1; i <= 2; i++) put(`2026-02-1${i}`, [`Oil the shutter rails, round ${i}.`]);                                       // drafted once, joined once
     put('2026-12-15', ['Newest marked line. [lasting]', 'Next marked line. [lasting]', 'Third marked line. [lasting]']);             // drafted
-    put('2026-01-15', ['Old marked line. [lasting]', 'Older marked line. [lasting]']);                                               // over the cap: left
+    put('2026-01-15', ['Old marked line. [lasting]', 'Older marked line. [lasting]']);                                               // over the cap: old
     for (let i = 1; i <= 2; i++) put(`2026-11-0${i}`, [`A flaky line about the till, take ${i}.`]);                                  // its check fails: left
     const claude = async (p, o) => { if (/flaky/i.test(p)) throw new Error('timed out'); return says(...rx)(p, o); };
     const total = [...said.values()].flat().length;
@@ -533,20 +534,21 @@ test('nothing is lost quietly: every line read ends as drafted, joined to a name
     };
     const r = await run(w, near(rx), claude);
     assert.equal(check(r), total, 'every line on disk is accounted for');
-    // The flaky pair keeps the look back open, so nothing is too old yet: what did not fit is left for the next run.
-    assert.deepEqual([r.lines, r.over], [{ read: 21, drafted: 5, joined: 5, held: 5, blocked: 2, left: 4, old: 0 }, { next: 2, old: 0 }], JSON.stringify(r));
+    // The flaky pair waits by itself; it does not make the next run read the whole history again (0.2.5 review), so what did
+    // not fit from the old sessions is counted as old.
+    assert.deepEqual([r.lines, r.over], [{ read: 21, drafted: 5, joined: 5, held: 5, blocked: 2, left: 2, old: 2 }, { next: 0, old: 2 }], JSON.stringify(r));
     // Each line's own way, from the files: a line is in a note, or in the ledger waiting or blocked, or a later run brings it.
     const kept = new Set(notes(w).flatMap((n) => n.fm.related));
     for (const [name, xs] of said) if (xs.some((x) => /zinc|shutter/i.test(x))) assert.ok(kept.has(`[[${name}]]`), `${name} is linked from its draft`);
     const led = ledger(w);
     assert.equal(Object.values(led.items).filter((x) => x.state === 'blocked' && x.reason).length, 2);
     assert.equal(Object.values(led.lessons).filter((l) => l.state === 'waiting' && l.tops.length === 1).length >= 5, true);
-    // Claude answers again: the pair joins, the rest of the cap is used, and nothing is left over in silence.
+    // Claude answers again: the pair joins, and nothing is left over in silence.
     const second = await run(w, near(rx), says(...rx));
     check(second);
-    assert.deepEqual(second.lines, { read: 4, drafted: 3, joined: 1, held: 0, blocked: 0, left: 0, old: 0 }, JSON.stringify(second));
+    assert.deepEqual(second.lines, { read: 2, drafted: 1, joined: 1, held: 0, blocked: 0, left: 0, old: 0 }, JSON.stringify(second));
     assert.ok(ledger(w).scan?.at);
-    assert.equal(new Set(notes(w).map((n) => n.fm.harvest_key)).size, 8, 'eight lessons, eight notes');
+    assert.equal(new Set(notes(w).map((n) => n.fm.harvest_key)).size, 6, 'six lessons, six notes');
     const last = await run(w, near(rx), says(...rx));
     assert.deepEqual([last.created, last.lines.read], [0, 0], JSON.stringify(last));
   } finally { w.done(); }
