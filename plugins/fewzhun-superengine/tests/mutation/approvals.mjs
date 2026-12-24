@@ -14,6 +14,7 @@ const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 
 const FILES = ['tests/node/guard-forge.test.mjs', 'tests/node/guard-standard.test.mjs', 'tests/node/core-approvals.test.mjs', 'tests/node/adapters.test.mjs', 'tests/node/guard.test.mjs', 'tests/node/core-label.test.mjs', 'tests/node/core-config.test.mjs', 'tests/node/signed.test.mjs', 'tests/node/content-build.test.mjs', 'tests/node/wsse-contract.test.mjs'];
 
 const HARVEST = ['tests/node/harvest.test.mjs', 'tests/node/wsse-contract.test.mjs'];
+const REVIEW = ['review-approvals', 'review-words-signer'].map((f) => `tests/node/${f}.test.mjs`); // the review of 12.24.26
 const NEW = ['owner-cards', 'who-approves', 'pane-approver', 'signed-cards'].map((f) => `tests/node/${f}.test.mjs`);
 
 const T = {
@@ -245,7 +246,7 @@ const MUTATIONS = [
   { name: 'sha binding (any version of the id counts)',
     edits: [['core/approvals.mjs', 'for (const r of all) m.set(`${r.id}\\u0000${r.sha}`, r);', 'for (const r of all) m.set(r.id, r);'],
       ['core/approvals.mjs', 'return (opts.decisions || decisionIndex(cfg, opts)).get(`${id}\\u0000${sha}`) ?? null;', 'return (opts.decisions || decisionIndex(cfg, opts)).get(id) ?? null;'],
-      ['core/approvals.mjs', 'const decided = (id, sha) => idx.has(`${id}\\u0000${sha}`)', 'const decided = (id, sha) => idx.has(id)']],
+      ['core/approvals.mjs', 'const d = idx.get(`${id}\\u0000${sha}`);', 'const d = idx.get(id);']],
     expect: [T.sha, T.sigValid, T.sigPromote, T.buildLocal] },
   { name: 'legacy unnamed rows not reported',
     edits: [['core/approvals.mjs', 'if (named(r.approver_id) || named(r.tapper_id) || !DECISIONS.includes(r.decision)) continue;', 'continue;']],
@@ -504,7 +505,7 @@ const MUTATIONS = [
     edits: [['signer/n8n-signer.workflow.json', 'if (b.note_sha != null && b.note_sha !== sha) return refuse(400,', 'if (false) return refuse(400,']],
     expect: [T.n8n] },
   { name: 'n8n: an open card is posted again',
-    edits: [['signer/n8n-signer.workflow.json', 'if (open) return [{ json: { status: 200, post: false,', 'if (false) return [{ json: { status: 200, post: false,']],
+    edits: [['signer/n8n-signer.workflow.json', 'if (open && !again) return [{ json: { status: 200, post: false,', 'if (false) return [{ json: { status: 200, post: false,']],
     expect: [T.n8n] },
   { name: 'n8n: an expired card is still signed',
     edits: [['signer/n8n-signer.workflow.json', 'if (expired(card, inst)) {', 'if (false) {']],
@@ -540,7 +541,7 @@ const MUTATIONS = [
     edits: [['lib/loop.mjs', 'if (noteSha(ownerItemText(item)) !== stmt.note_sha) {', 'if (false) {']],
     expect: [T.ownerSigned, T.ownerClose] },
   { name: 'setting change applied to another config version',
-    edits: [['core/spoke.mjs', 'if (configSha(found.file) !== item.base_sha) throw', 'if (false) throw']],
+    edits: [['core/spoke.mjs', 'if (!changeFits(found.file, item)) throw', 'if (false) throw']],
     expect: [T.cfgset] },
   { name: 'vouch or build statement counts for an item that no longer renders to the signed text',
     edits: [['core/approvals.mjs', 'if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha && ', 'if (item?.kind === s.stmt.kind && ']],
@@ -879,9 +880,9 @@ const MUTATIONS = [
   { name: 'harvest: the cap on lessons is not applied', files: HARVEST,
     edits: [['core/harvest.mjs', '      if (card.length >= cap) { over.push(l); continue; }\n', '']], expect: ["S11: the card lists the strongest lessons first, shows those in full, and says how many strong ones did not fit and what becomes of them", "C1: with no cutoff the first run reads the whole history once, at most max_items lessons on one card; later runs read from 30 days before that first run", "nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up", "nothing is lost quietly: a strong old lesson that did not fit is counted as old, and stays in the ledger for the session that says it again", "nit 1: the harvest line never says a lesson was left out when the next run takes it, names no owner setting, and says how many lines wait and how many checks were made", "harvest: newest sessions first (Joe 12.13.26): the per-run cap takes the most recent lesson, older ones wait", "harvest 107: after the scan the cap and newest-first hold, and with no harvest.cutoff set later runs read from 30 days before the first run (no backfill; a long gap between runs loses nothing); a cutoff that is set wins", "harvest 107: the scan's cap counts lessons, however many copies each has: the strongest first, and the strong lessons that did not fit are counted", "harvest 107: the first run reports the strong lessons it left out, in the status and in the CLI line"] },
   { name: 'harvest: a score of 0.88 joins two lessons without the yes from Sonnet', files: HARVEST,
-    edits: [['core/harvest.mjs', 'ask(p.a, p.b).catch(() => null)', 'Promise.resolve(true)']], expect: ["M2: two lessons are the same only at 0.88 or more AND a yes from Sonnet: no score is a yes on its own, and a lower score is not even asked", "M2: thirty lessons in two sessions each, every one of them near all the others: thirty drafts, none mixed, checked a few at a time", "M2: Claude can't be reached: nothing is merged, the lessons wait, the asking stops, and the one-time look back is still there for the next run", "M2: one run makes at most 300 checks; the lines it did not get to wait, and the next run pays for no check twice", "nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up", "N2: `harvest local --json` as a background program asks nothing, reads no input and ends by itself; a run stopped half way does not block the next", "WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; a near miss is never asked about, and a failed check is never a yes", "harvest: its own sameness threshold (premortem F9), a comment line never hides feed_fewzhun: false (EGM S-S6), a cutoff that is not YYYY-MM-DD stops the run (S-S7)"] },
+    edits: [['core/harvest.mjs', 'ask(p.a, p.b).catch((e) => { if (e.unclear) unclear++; return null; })', 'Promise.resolve(true)']], expect: ["M2: two lessons are the same only at 0.88 or more AND a yes from Sonnet: no score is a yes on its own, and a lower score is not even asked", "M2: thirty lessons in two sessions each, every one of them near all the others: thirty drafts, none mixed, checked a few at a time", "M2: Claude can't be reached: nothing is merged, the lessons wait, the asking stops, and the next run still reaches their old sessions", "M2: one run makes at most 300 checks; the lines it did not get to wait, and the next run pays for no check twice", "nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up", "N2: `harvest local --json` as a background program asks nothing, reads no input and ends by itself; a run stopped half way does not block the next", "WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; a near miss is never asked about, and a failed check is never a yes", "harvest: its own sameness threshold (premortem F9), a comment line never hides feed_fewzhun: false (EGM S-S6), a cutoff that is not YYYY-MM-DD stops the run (S-S7)"] },
   { name: 'harvest: a check that failed counts as a yes', files: HARVEST,
-    edits: [['core/harvest.mjs', 'ask(p.a, p.b).catch(() => null)', 'ask(p.a, p.b).catch(() => true)']], expect: ["M2: Claude can't be reached: nothing is merged, the lessons wait, the asking stops, and the one-time look back is still there for the next run", "nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up", "WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; a near miss is never asked about, and a failed check is never a yes"] },
+    edits: [['core/harvest.mjs', 'ask(p.a, p.b).catch((e) => { if (e.unclear) unclear++; return null; })', 'ask(p.a, p.b).catch(() => true)']], expect: ["M2: Claude can't be reached: nothing is merged, the lessons wait, the asking stops, and the next run still reaches their old sessions", "nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up", "WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; a near miss is never asked about, and a failed check is never a yes"] },
   { name: "std danger 1: code naming one of the plugin's modules passes (a copy's record / fromHook / closeOwnerItem)",
     edits: [['hooks/guard.mjs', '(ctx.std && runner && hasNeedle(t, ctx.modNames || RECORDERS))', '(false)'], ['hooks/guard.mjs', 'const mod = vs.map((t) => hasNeedle(t, ctx.modNames || RECORDERS)).find(Boolean);', 'const mod = null;']],
     expect: [T.forgeEgm, T.std1, T.onceSelf, T.walk] },
@@ -1100,9 +1101,9 @@ const MUTATIONS = [
   { name: '0.2.5 M3: an open older card that hides text can still be approved', files: NEW,
     edits: [['core/approvals.mjs', 'export const cardHides = (it, rows) => ', 'export const cardHides = (it, rows) => false && ']], expect: ["an older open card that holds the tag is closed: not listed, not answered, not applied, and the owner is told to have it proposed again; one without the tag stays open", "an older open card that holds the tag cannot be answered in the chat either"] },
   { name: '0.2.5 D11: the card the person here may answer can take someone off the list', files: NEW,
-    edits: [['core/approvals.mjs', 'return w.listed.every((l) => next.some((a) => sameApprover(a, l))) && added', 'return added']], expect: ["D11: a card made any other way that takes someone off, or adds someone else, is not one the person here may answer"] },
+    edits: [['core/approvals.mjs', 'return w.listed.every((l) => next.some((a) => sameApprover(a, l))) && next.some(isMe)', 'return next.some(isMe)']], expect: ["D11: a card made any other way that takes someone off, or adds someone else, is not one the person here may answer"] },
   { name: '0.2.5 D11: it can add someone else next to the people already named', files: NEW,
-    edits: [['core/approvals.mjs', " && (w.open === 'none' || added.length === 1);", ';']], expect: ["D11: a card made any other way that takes someone off, or adds someone else, is not one the person here may answer"] },
+    edits: [['core/approvals.mjs', " && (w.open === 'none' || next.every((a) => isMe(a) || w.listed.some((l) => sameApprover(a, l))));", ';']], expect: ["D11: a card made any other way that takes someone off, or adds someone else, is not one the person here may answer"] },
   { name: '0.2.5 D11: the unlock opens although someone can answer in Telegram', files: NEW,
     edits: [['core/approvals.mjs', ' && !here && !elsewhere.length;', ' && !here;']], expect: ["D11: it does not open while someone on the list can answer in Telegram: the card goes to them, and their yes adds this computer"] },
   { name: '0.2.5 D11: who is here comes from an environment variable', files: NEW,
@@ -1115,13 +1116,28 @@ const MUTATIONS = [
   { name: '0.2.5 S18: an older pane card approved last replaces the newer key', files: NEW,
     edits: [['core/approvals.mjs', '  if (!newer) writeFileAtomic(', '  writeFileAtomic(']], expect: ["two pane cards waiting at once, approved new then old: the newest key works"] },
   { name: '0.2.5 S6: the request is not on record while the card is on its way', files: NEW,
-    edits: [['adapters/telegram.mjs', '    onRecord(null, st.epoch);\n', '']], expect: ["S6: the signer's reply is lost, the owner approves the card, and the approval counts", "S6 and nit 4: asking again after a lost reply is the same card and the same item, and its approval counts; after a signer that was down, one item, not one more per try"] },
+    edits: [['adapters/telegram.mjs', '    onRecord(lost?.card_id ?? null, st.epoch);\n', '']], expect: ["S6: the signer's reply is lost, the owner approves the card, and the approval counts", "S6 and nit 4: asking again after a lost reply is the same card and the same item, and its approval counts; after a signer that was down, one item, not one more per try"] },
 ];
+MUTATIONS.push(
+  // ---- the review of 12.24.26 ----
+  { name: 'review C5: a change to who may approve applies although the config changed since', files: REVIEW,
+    edits: [['core/spoke.mjs', "if (segs[0] === 'approvals') return false;", '']], expect: ["C5: when that very setting changed, or who may approve did, the yes applies nothing, the dead card is closed and the reason names the way on"] },
+  { name: 'review C5: a change applies although that very setting has another value now', files: REVIEW,
+    edits: [['core/spoke.mjs', 'return JSON.stringify(now ?? null) === JSON.stringify(item.before ?? null);', 'return true;']], expect: ["C5: when that very setting changed, or who may approve did, the yes applies nothing, the dead card is closed and the reason names the way on","C5: the check for \"still fits\" reads the same words the owner approved, never more"] },
+  { name: 'review C1: any card can be asked in a chat that is off', files: REVIEW,
+    edits: [['cli/fewzhun.mjs', 'ids.every((id) => mayAnswerFirst(cfg, readOwnerItem(cfg, id, opts), opts))', 'ids.length > 0']], expect: ["C1: with the chat left out, nothing but the card that adds this person can be asked there"] },
+  { name: 'review C3: a pane key counts as someone who can answer a setting', files: REVIEW,
+    edits: [['core/approvals.mjs', 'const stuck = cfg.mode === \'local\' && !signingRequired(cfg) && cfg.approvals?.allow_any !== true && !here', 'const stuck = cfg.mode === \'local\' && !signingRequired(cfg) && cfg.approvals?.allow_any !== true && !here && !pane']], expect: ["C3: an approver for the pane only (wsse-pane.sha256 on record) can't answer a setting there, so the card that adds them to the chat is offered"] },
+  { name: 'review C6: a build that ended in a No keeps the rows a cut-off yes had written', files: REVIEW,
+    edits: [['core/approvals.mjs', ' && !no.has(r.receipt?.build)', '']], expect: ["C6: a big build is approved in one write, and a later No takes back what an approval that was cut off had already written"] },
+  { name: 'review G2: a request that was answered is asked again', files: REVIEW,
+    edits: [['signer/n8n-signer.workflow.json', 'if (done) return [', 'if (false) return ['], ['signer/local-signer.mjs', 'if (done) return send(', 'if (false) return send(']], expect: ["G2: a request that was already answered gets its card id back and is not posted again","G1, G2: from the box: a card named again is shown again as the same card; a lost reply to a card answered meanwhile is not a second card"] },
+);
 
 function copyPlugin() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-mutation-'));
   // tests/fixtures (the fake engine) and server/ (the local engine worker) too: without them the baseline is red (premortem F3).
-  for (const d of ['core', 'adapters', 'hooks', 'lib', 'cli', 'signer', 'viewer', 'server', 'py', 'config', 'references', 'tests/node', 'tests/fixtures', '.claude-plugin']) if (fs.existsSync(path.join(PLUGIN, d))) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
+  for (const d of ['core', 'adapters', 'hooks', 'lib', 'cli', 'signer', 'viewer', 'server', 'py', 'config', 'references', 'skills', 'agents', 'tests/node', 'tests/fixtures', '.claude-plugin']) if (fs.existsSync(path.join(PLUGIN, d))) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
   return dir;
 }
 
@@ -1148,7 +1164,7 @@ const report = (name, want, got) => {
 // baseline always runs). A mutation whose expect is 'measure' prints the set it turned red instead of checking it.
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const base = copyPlugin();
-try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
+try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
 for (const m of MUTATIONS.filter((x) => !only || new RegExp(only).test(x.name))) {
   const dir = copyPlugin();
   try {
