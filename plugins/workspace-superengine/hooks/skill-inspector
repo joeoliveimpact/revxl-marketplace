@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Skill inspector ... thin launcher for skill_inspector.py.
+#
+# All the logic lives in skill_inspector.py. This file exists because hook scripts here
+# are extensionless bash invoked through run-hook.cmd (see the comment block there).
+#
+# Usage, from hooks.json:
+#   run-hook.cmd skill-inspector post   PostToolUse: Write, Edit, Bash
+#   run-hook.cmd skill-inspector stop   Stop
+#
+# Silence is the only failure: no stdout, exit 0, whatever breaks.
+#
+# These hooks fire on every matching tool call and every turn, so bash drops the calls
+# that cannot matter before Python starts: a tool call that names no skill, and a stop
+# in a session that has noted none. Bash builtins only, because every extra process
+# costs about 0.1 s on Windows.
+SRC="${BASH_SOURCE[0]//\\//}"
+SCRIPT_DIR="${SRC%/*}"
+[ "$SCRIPT_DIR" = "$SRC" ] && SCRIPT_DIR="."
+[ -f "${SCRIPT_DIR}/skill_inspector.py" ] || exit 0
+MODE="${1:-}"
+INPUT=""
+IFS= read -r -d '' INPUT
+[ -n "$INPUT" ] || exit 0
+
+case "$MODE" in
+    post)
+        case "$INPUT" in
+            *'"tool_name":"Bash"'*|*'"tool_name": "Bash"'*)
+                case "$INPUT" in *SKILL.md*) ;; *) exit 0 ;; esac ;;
+            *SKILL.md*|*skill*) ;;
+            *) exit 0 ;;
+        esac
+        ;;
+    stop)
+        re_sid='"session_id"[[:space:]]*:[[:space:]]*"([A-Za-z0-9-]+)"'
+        [[ $INPUT =~ $re_sid ]] || exit 0
+        home="${USERPROFILE:-$HOME}"
+        [ -f "${home//\\//}/.claude/workspace-superengine/skill-inspector/${BASH_REMATCH[1]}.log" ] || exit 0
+        ;;
+    *)
+        exit 0
+        ;;
+esac
+
+printf '%s' "$INPUT" | bash "${SCRIPT_DIR}/../scripts/run-py.sh" "${SCRIPT_DIR}/skill_inspector.py" "$MODE" 2>/dev/null
+exit 0

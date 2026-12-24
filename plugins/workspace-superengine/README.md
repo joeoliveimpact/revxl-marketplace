@@ -53,6 +53,13 @@ The one way a RevXL plugin talks to the RevXL Vault (Joe's live content-strategy
 plugin can steer the search by ending its question with `angles: <a>; <b>; <c>`;
 those angles become the search variants instead of rewrites the skill invents.
 
+### `skill-inspector`
+**Triggers:** "inspect this skill", "audit my skills", "why does this skill keep missing a rule?"
+
+A building inspector for skills. It reads a finished skill, tries its safe scripts on made-up data, and hands back a short punch list: what to fix before you use it, what to fix soon, and where the skill clashes with your other instructions. It changes nothing until you pick.
+
+It also starts by itself. When Claude builds a new skill, the inspection runs once at the end of that turn. When you edit an existing skill, you only hear from it if the change could stop the skill from working. Say "turn off the skill inspector" to stop the automatic part. The automatic part needs Claude Code.
+
 ### `session-cold-takeover` (Claude Code Desktop)
 **Triggers:** "take over my old sessions", "archive my old sessions and carry the work forward", "cold takeover"
 

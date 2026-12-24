@@ -87,6 +87,17 @@
             "timeout": 30
           }
         ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" skill-inspector post",
+            "async": true,
+            "timeout": 30
+          }
+        ]
       }
     ],
     "Stop": [
@@ -97,6 +108,12 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture stop",
             "async": false,
             "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" skill-inspector stop",
+            "async": false,
+            "timeout": 15
           }
         ]
       }
