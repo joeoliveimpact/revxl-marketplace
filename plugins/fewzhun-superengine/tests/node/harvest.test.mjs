@@ -307,7 +307,7 @@ test('S13: a run that reads no usable summary does not use up the one-time look 
     const rx = [/zinc/i]; const sc = near(rx);
     const empty = await run(w, sc, says(...rx));
     assert.deepEqual([empty.ok, empty.created, empty.skipped, ledger(w).scan], [true, 0, 0, undefined]);
-    assert.match(empty.reason, /no session summary with a lesson in it could be read yet; the one-time look back over past sessions waits/);
+    assert.match(empty.reason, /no session notes with a lesson in them could be read yet; the one-time look back over past sessions waits/);
     w.put('sessions/session-summary-12-01-26.md', '# An old style summary\n- Zinc primer goes on first.\n');
     w.put('sessions/archive/session-summary-11-30-26-2.md', '# Another\n');
     w.put('sessions/2026-11-29-notes.md', '# Named by hand\n');
@@ -317,7 +317,7 @@ test('S13: a run that reads no usable summary does not use up the one-time look 
     w.put('sessions/kickoff-2026-12-04.md', '# not a summary\n'); w.put('sessions/lasting.md', '# not a summary\n');
     const old = await run(w, sc, says(...rx));
     assert.deepEqual([old.ok, old.skipped, ledger(w).scan], [true, 5, undefined], JSON.stringify(old));
-    assert.match(old.reason, /5 file\(s\) look like one but are in another format/);
+    assert.match(old.reason, /5 file\(s\) look like session notes but are in another format/);
     // The history becomes readable later: it is still read whole, however old it is.
     w.session('2026-03-01', { Findings: ['Zinc primer goes on before paint on gates.'] });
     w.session('2026-04-01', { Findings: ['Before paint, gates get zinc primer.'] });
@@ -641,7 +641,7 @@ test('nit 1: the harvest line never says a lesson was left out when the next run
     w.session('2026-06-02', { Decisions: ['Rent is due on the first. [lasting]', 'The shop closes at six. [lasting]'] });
     const r = w.cli(['harvest', 'local'], env);
     assert.equal(r.code, 0, r.out + r.err);
-    assert.match(r.out, /^harvest: 1 draft\(s\).*; 3 line\(s\) left for the next run; 1 line\(s\) wait to be confirmed; 1 same-lesson check\(s\) made with Claude; first run: 3 summaries read, 3 strong lesson\(s\) found; 2 strong lesson\(s\) did not fit: the next run takes 2$/m);
+    assert.match(r.out, /^harvest: 1 draft\(s\).*; 3 line\(s\) left for the next run; 1 line\(s\) wait to be confirmed; 1 same-lesson check\(s\) made with Claude; first run: 3 session notes read, 3 strong lesson\(s\) found; 2 strong lesson\(s\) did not fit: the next run takes 2$/m);
     assert.ok(!/left out|cutoff|taken first/.test(r.out), r.out);
     assert.match(w.cli(['harvest', 'local'], env).out, /^harvest: 1 draft/);
     assert.match(w.cli(['harvest', 'local', '--ask-model'], env).out, /^harvest: 1 draft/, 'the old flag is still taken');

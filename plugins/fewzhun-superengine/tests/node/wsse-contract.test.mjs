@@ -589,7 +589,7 @@ test('harvest 107: before the first run a scan reads the whole history and takes
     assert.deepEqual(notes.map((n) => n.fm.status), ['draft', 'draft'], 'nothing is approved by the harvest');
     const owner = ownerItems(cfg, o);
     assert.deepEqual([owner.length, owner[0].kind, owner[0].notes.length], [1, 'build', 2], 'both drafts wait on ONE approval');
-    assert.match(owner[0].plan, /^first harvest \(12 session summaries read, the strongest lessons first\): 2 note\(s\) on this one approval/);
+    assert.match(owner[0].plan, /^first harvest \(12 session notes read, the strongest lessons first\): 2 note\(s\) on this one approval/);
     assert.equal(fs.existsSync(path.join(w.ws, 'sessions', '2025-03-01-old00001.md')), true, 'the links point at files that exist');
   } finally { w.done(); }
 });
@@ -689,7 +689,7 @@ test('harvest 107: the first run reports the strong lessons it left out, in the 
     ['Clear the cache', 'Grease the hinge', 'Label the tins'].forEach((x, i) => { for (let j = 1; j <= 3; j++) w.put(`sessions/2025-0${i + 1}-0${j}-rep${i}000${j}.md`, summary(`rep${i}000${j}-x`, `rep${i}000${j}-x`, { Fixes: [`- ${x} fake_semantic: 0.95`] })); });
     const r = w.cli(['harvest', 'local']);
     assert.equal(r.code, 0, r.out + r.err);
-    assert.match(r.out, /^harvest: 2 draft\(s\).*; first run: 9 summaries read, 3 strong lesson\(s\) found; 1 strong lesson\(s\) did not fit: 1 from older sessions come back when a new session says them again$/m);
+    assert.match(r.out, /^harvest: 2 draft\(s\).*; first run: 9 session notes read, 3 strong lesson\(s\) found; 1 strong lesson\(s\) did not fit: 1 from older sessions come back when a new session says them again$/m);
     const st = JSON.parse(fs.readFileSync(statusFile(cfg, { env: w.env }), 'utf8'));
     assert.deepEqual([st.created, st.scan], [2, { summaries: 9, items: 9, lessons: 3, dropped: 1 }], JSON.stringify(st));
   } finally { w.done(); }

@@ -98,7 +98,7 @@ const inDir = (names) => (rel) => rel.split('/').slice(0, -1).some((s) => names.
 export const OUT_RULES = [
   { rule: 'plumbing', group: 'out', reason: 'workspace plumbing (agent instructions, settings or scaffold), not knowledge',
     test: (b) => inDir(['.claude'])(b) || /^claude\.md$/i.test(fileOf(b)) || ['GOALS.md', 'ARCHITECTURE.md', 'MEMORY.md', 'PLANNING.md', 'SKILL.md'].includes(fileOf(b)) },
-  { rule: 'session log', group: 'out', reason: 'a session log (handoff, checkpoint, status or findings at the workspace root, a session summary, a sessions folder)',
+  { rule: 'session log', group: 'out', reason: 'a session log (handoff, checkpoint, status or findings at the workspace root, session notes, a sessions folder)',
     test: (b, rel = b) => (!rel.includes('/') && /^(handoff|checkpoint|status|findings)\.md$/i.test(rel)) || /^session-summary-/i.test(fileOf(b)) || inDir(['sessions'])(b) },
   { rule: 'archive', group: 'out', reason: 'in an archive or recycle-bin folder', test: inDir(['_archive', '_recycle-bin', 'archive', 'old']) },
   { rule: 'output', group: 'needs', reason: 'in an output or build folder: generated output, or a deliverable someone wrote', test: inDir(['output', 'build', 'dist', 'out']) },
