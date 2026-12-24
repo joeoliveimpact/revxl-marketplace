@@ -5,13 +5,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PLUGIN } from './helpers.mjs';
-import { USE_QUESTION } from '../../core/draft.mjs';
+import * as draft from '../../core/draft.mjs'; // whole, so the other tests also run against 0.2.4, which has no USE_QUESTION
+
+const USE_QUESTION = 'Is this for internal use only, or are you using this as a reference guide for clients or external users?';
 
 const read = (rel) => fs.readFileSync(path.join(PLUGIN, rel), 'utf8').replace(/\r\n/g, '\n');
 const skill = (name) => read(`skills/fewzhun-${name}/SKILL.md`);
 
 test('D8: every skill that creates or fills a spoke asks the owner, in Joe\'s words and in the question box, and stores the answer; the worker agents are told the answer', () => {
-  assert.equal(USE_QUESTION, 'Is this for internal use only, or are you using this as a reference guide for clients or external users?');
+  assert.equal(draft.USE_QUESTION, USE_QUESTION);
   for (const name of ['build-spoke', 'setup', 'import']) {
     const line = skill(name).split('\n').find((l) => l.includes(USE_QUESTION));
     assert.ok(line, `fewzhun-${name} asks it`);

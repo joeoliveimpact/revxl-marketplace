@@ -12,7 +12,8 @@ import vm from 'node:vm';
 import crypto from 'node:crypto';
 import { PLUGIN, approvalsInstall } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
-import { approvalPaths, cacheSigned, closeOutdated, closedOwnerItems, decisionIndex, noteSha, openOwnerItem, openRequest, ownerItemText, ownerItems, readOwnerItem } from '../../core/approvals.mjs';
+import * as approvals from '../../core/approvals.mjs'; // closeOutdated is new in 0.2.5: read from here, so the rest also runs against 0.2.4
+import { approvalPaths, cacheSigned, closedOwnerItems, decisionIndex, noteSha, openOwnerItem, openRequest, ownerItemText, ownerItems, readOwnerItem } from '../../core/approvals.mjs';
 import { proposeChange } from '../../core/spoke.mjs';
 import { applySignedChanges } from '../../lib/loop.mjs';
 import { bindCard, newKeyPair, signStatement } from '../../signer/sign.mjs';
@@ -144,7 +145,7 @@ test('an older open card that holds the tag is closed: not listed, not answered,
     const badBuild = s.stored({ kind: 'build', card: 2, id: 'build-aaaaaaaaaaaa', spoke: 'tips', plan: 'first build <private> and 40 more', notes: N, sample: [] });
     const fine = s.stored({ ...proposeChange(s.found(), 'graph.model', 'sonnet'), id: 'cfg-bbbbbbbbbbbb' });
     assert.deepEqual(ownerItems(s.cfg, s.opts).map((x) => x.id), ['cfg-bbbbbbbbbbbb'], 'only the card that hides nothing is open');
-    assert.deepEqual([closeOutdated(s.cfg, s.opts), closeOutdated(s.cfg, s.opts)], [['build-aaaaaaaaaaaa', 'cfg-aaaaaaaaaaaa'], []], 'the command line says it once');
+    assert.deepEqual([approvals.closeOutdated(s.cfg, s.opts), approvals.closeOutdated(s.cfg, s.opts)], [['build-aaaaaaaaaaaa', 'cfg-aaaaaaaaaaaa'], []], 'the command line says it once');
     // the owner taps Approve on the old cards anyway
     assert.equal(cacheSigned(s.cfg, [s.statement(bad), s.statement(badBuild), s.statement(fine)], s.opts).refused.length, 0);
     assert.equal(decisionIndex(s.cfg, s.opts).size, 0, 'the old build counts nothing');
