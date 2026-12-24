@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { OUTDATED, approvalPaths, buildCard, closeOutdated, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, record, showText, signingRequired, takeOutOfBuild, verifyApprovals } from '../core/approvals.mjs';
+import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, readRequest, record, showText, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -334,8 +334,10 @@ async function cmdConfig({ pos, flags }) {
     }
   }
   const cfg = cfgOrSetup();
+  // Nobody can answer yet: the card adds the person at this computer and keeps everyone on the list (approvals firstApprovers).
+  const first = key === 'approvals.approvers' && value !== null ? firstApprovers(cfg, value, opts) : null;
   let fields;
-  try { fields = proposeChange(found, key, value); } catch (e) { throw refuse(e.message); }
+  try { fields = { ...proposeChange(found, key, first ? first.value : value), ...(first ? { first: first.first } : {}) }; } catch (e) { throw refuse(e.message); }
   if (!signingRequired(cfg) && chat.offHere(cfg)) throw refuse('this server has no signer yet, so a setting change has no one to approve it; the installer\'s team sets approvals.signing in the install config (references/server-install.md)');
   const item = openOwnerItem(cfg, fields, opts);
   if (signingRequired(cfg)) {
@@ -343,6 +345,12 @@ async function cmdConfig({ pos, flags }) {
     const bad = [...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
     return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { change: item.id, sha: item.sha, sent, problems: sent.problems },
       text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')} (fewzhun approvals send --channel telegram sends it later)` : `sent to the signer as change ${item.id}; it applies once the owner approves it there (fewzhun approvals pull, or the loop within 15 minutes)`}` };
+  }
+  // 0.2.5 (D11): nobody at this computer can answer, but someone can in Telegram: the card goes to them.
+  const w = whoAnswers(cfg, opts);
+  if (!w.here && w.elsewhere.length) {
+    const sent = await telegram.send([item], cfg, opts);
+    return { code: EXIT.ok, data: { change: item.id, sha: item.sha, sent }, text: `${item.text}\nNobody at this computer can answer this, so the card went to ${w.elsewhere.map((x) => x.name || x.id).join(', ')} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram: an Approve applies it.` };
   }
   const [a] = chat.send([item], cfg, opts);
   return { code: EXIT.ok, data: { change: item.id, sha: item.sha, ...a },
@@ -504,8 +512,10 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
     // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer gets one only
     // from guard allow-once itself (0.2.4), never from a bulk send.
-    const items = (signer || ['chat', 'pane'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
-      && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')) : [];
+    // Telegram without a signer takes only a setting change named by its id (nobody at this computer can answer it).
+    const items = (signer || ['chat', 'pane', 'telegram'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
+      && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')
+      && (signer || flags.channel !== 'telegram' || (it.kind === 'config_change' && ids.length > 0))) : [];
     if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
     const searcher = signer ? null : createSearch(cfg, { env });
     const cards = [];
@@ -518,7 +528,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
       const lines = [`sent ${sent.length} card(s) to the signer (it posts them to Telegram with its own bot)`, ...sent.skipped.map((s) => `not sent: ${s.id}: ${s.reason}`), ...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
       return { code: sent.problems.length ? EXIT.blocked : EXIT.ok, data: { sent: [...sent], skipped: sent.skipped, problems: sent.problems }, text: lines.join('\n') };
     }
-    return { code: EXIT.ok, data: sent, text: flags.channel === 'github' ? `${sent.text}\n${sent.files.join('\n')}` : `sent ${cards.length} card(s) through ${flags.channel}` };
+    return { code: EXIT.ok, data: sent, text: flags.channel === 'github' ? `${sent.text}\n${sent.files.join('\n')}` : `sent ${sent.length} card(s) through ${flags.channel}` };
   }
   if (sub === 'pull') {
     const name = flags.channel || (flags.pr ? 'github' : 'telegram');
@@ -538,7 +548,13 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
       return { code: bad ? EXIT.blocked : EXIT.ok, data: { signed: got.signed.added, refused: got.signed.refused, duplicate: got.signed.duplicate, problems: got.problems, changes }, text: lines.join('\n') || 'no new decisions' };
     }
     const got = name === 'github' ? await ch.collect(cfg, { prs: list(flags.pr) }) : await ch.collect(cfg, opts);
-    const res = got.map((d) => ({ id: d.id, ...record(cfg, d, opts) }));
+    const res = got.map((d) => {
+      // A setting change answered in Telegram (sent there because nobody at this computer can answer) is applied, not logged as a note.
+      const req = name === 'telegram' ? readRequest(cfg, d.nonce, opts) : null;
+      if (req?.kind !== 'config_change') return { id: d.id, ...record(cfg, d, opts) };
+      if (req.channel !== 'telegram' || req.id !== d.id || req.sha !== d.sha) return { id: d.id, ok: false, reason: 'the answer does not match the change that card was sent for' };
+      return { id: d.id, ...chat.answerChange(cfg, req, d.decision, d.nonce, d.receipt, { ...opts, user: String(d.approver_id) }, 'telegram') };
+    });
     const lines = res.map((r) => (r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}` : `refused: ${r.id}: ${r.reason}`));
     for (const p of got.problems || []) lines.push(p.pr !== undefined ? `skipped PR ${p.pr}: ${p.reason}` : `${p.what}: ${p.reason}`);
     const ok = res.every((r) => r.ok) && !(name === 'telegram' && (got.problems || []).length); // a refused tap is a block; an open PR is not
@@ -796,12 +812,20 @@ async function cmdCheck({ flags }) {
   let code = EXIT.ok;
   const worse = (c) => { code = Math.max(code, c); };
   // 0.2.4 (FEWZHUN-105): an install from before 0.2.3 with no approver: every approval is refused until one is named.
+  const ask = firstAsk(cfg, opts);
+  const cliHere = path.join(PLUGIN, 'cli', 'fewzhun.mjs');
   if (noApprover(cfg)) {
     lines.push(`approvals: nobody may approve here yet: this install was set up before 0.2.3 and names no approver, so every approval is refused. The one step: ${cfg.mode === 'local'
-      ? `ask the owner who approves, then node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs').replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([{ channel: 'chat', id: os.userInfo().username, name: 'THEIR NAME' }])}' (in the Bash tool: PowerShell strips its quotes) and the owner answers the question it prints`
+      ? `ask the owner who approves (whoever uses this computer's login, ${ask.user}, then approves under that name), then ${approverCommand(ask, cliHere)} (in the Bash tool: PowerShell strips its quotes) and the owner answers the question it prints`
       : 'the installer\'s team sets approvals.approvers, or the signer (approvals.signing), in the install config (references/server-install.md)'}`);
     worse(EXIT.blocked);
   }
+  // 0.2.5 (EGM S4, D11): people are named, and none of them can answer at this computer.
+  const names = (l) => l.map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`).join(', ');
+  if (ask.open === 'here') {
+    lines.push(`approvals: nobody at this computer can approve: ${names(ask.listed)} may, and none of them can answer from this computer (its login is ${ask.user}), so every approval here is refused.${ask.refused ? ' The person here was asked and said no.' : ''} If this is the owner's new computer, the one step: ${approverCommand(ask, cliHere)} (in the Bash tool, with the owner's name in place of THEIR NAME), and the owner answers the question it prints. It adds this computer and takes nobody off`);
+    worse(EXIT.blocked);
+  } else if (cfg.mode === 'local' && !signingRequired(cfg) && !ask.here && ask.elsewhere.length) lines.push(`approvals: nobody at this computer can answer; ${names(ask.elsewhere)} answers in Telegram (approvals send --channel telegram)`);
   if (cfg.mode === 'server' && !signingRequired(cfg)) worse(EXIT.blocked); // a server without its signer is not finished
   const engine = enginePath(cfg, opts);
   if (fs.existsSync(engine)) lines.push(`search engine: ${engine}`); else { lines.push(`search engine: missing (${engine}); run fewzhun engine install`); worse(EXIT.setup); }

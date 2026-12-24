@@ -100,19 +100,25 @@ export function proposeChange(found, key, value) {
 export function applyChange(found, item) {
   if (item?.kind !== 'config_change') throw new Error('not a setting change');
   if (configSha(found.file) !== item.base_sha) throw new Error(`the config changed since ${item.id} was proposed, so it was not applied; propose it again`);
+  // The card that adds the person at this computer (approvals firstApprovers): with the chat left out of the channels they
+  // could still not answer the next card (0.2.5, EGM S1), so it is turned on with them, as the card says.
+  if (item.first?.chat) return setConfig(found, 'approvals', withChannels(rawApprovals(found), item.value, ['chat']), { owner: true });
   return setConfig(found, item.key, item.value, { owner: true });
 }
+const rawApprovals = (found) => JSON.parse(fs.readFileSync(found.file, 'utf8').replace(/^\uFEFF/, '')).approvals ?? {};
+// approvals with these approvers, and these channels turned on when the install limits its channels.
+const withChannels = (a, approvers, need) => ({ ...a, approvers, ...(Array.isArray(a.channels) && a.channels.length && need.some((c) => !a.channels.includes(c)) ? { channels: [...new Set([...a.channels, ...need])] } : {}) });
 
 // An approved pane_approver item (approvals add-pane, 0.2.4): this computer's user becomes a pane approver, and the
 // pane channel is turned on when the install limits its channels. Applied to the config as it is now.
-// first (the card was asked on an install with no approver at all): the same person is named on the chat channel too,
-// or the owner could never answer another card (0.2.4 premortem fix 1).
+// first (the card was asked while nobody could answer, approvals whoAnswers): the same person is named on the chat
+// channel too, and the chat turned on, or the owner could never answer another card (0.2.4 premortem fix 1; 0.2.5 S1).
 export function addPaneApprover(found, { user, name, first }) {
-  const a = JSON.parse(fs.readFileSync(found.file, 'utf8').replace(/^\uFEFF/, '')).approvals ?? {};
+  const a = rawApprovals(found);
+  const need = [...(first ? ['chat'] : []), 'pane'];
   let approvers = Array.isArray(a.approvers) ? a.approvers : [];
-  for (const channel of [...(first ? ['chat'] : []), 'pane']) if (!approvers.some((p) => p?.channel === channel && p.id === user)) approvers = [...approvers, { channel, id: user, name }];
-  const next = { ...a, approvers,
-    ...(Array.isArray(a.channels) && a.channels.length && !a.channels.includes('pane') ? { channels: [...a.channels, 'pane'] } : {}) };
+  for (const channel of need) if (!approvers.some((p) => p?.channel === channel && p.id === user)) approvers = [...approvers, { channel, id: user, name }];
+  const next = withChannels(a, approvers, need);
   return JSON.stringify(next) === JSON.stringify(a) ? null : setConfig(found, 'approvals', next, { owner: true });
 }
 

@@ -9,8 +9,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { approvalPaths, checkApprover, closeOwnerItem, closeRequest, latestDecision, noApprover, openOwnerItem, openRequest, openRequests, ownerItems, pending, readRequest, record,
-  recordBuild, signingRequired, withLock } from '../core/approvals.mjs';
+import { approvalPaths, checkApprover, closeOwnerItem, closeRequest, firstFor, latestDecision, mayAnswerFirst, openOwnerItem, openRequest, openRequests, ownerItems, pending, readRequest, record,
+  recordBuild, signingRequired, whoAnswers, withLock } from '../core/approvals.mjs';
 import { parseNote, stripPrivate } from '../core/notes.mjs';
 import { answerChange, send as askInChat } from './chat.mjs';
 
@@ -115,10 +115,12 @@ export function addPane(cfg, { session, keySha, name } = {}, opts = {}) {
   try { have = fs.readFileSync(registeredFile(cfg, session, opts), 'utf8').trim(); } catch { /* not registered */ }
   if (have === keySha && checkApprover(cfg, 'pane', user).ok) return { ok: true, registered: true, ...base };
   const who = checkApprover(cfg, 'chat', user);
-  if (!who.ok && !noApprover(cfg)) return { ok: false, reason: `Nobody at this computer can answer the question that adds the pane: ${who.reason}` };
+  if (!who.ok && !whoAnswers(cfg, opts).open) return { ok: false, reason: `Nobody at this computer can answer the question that adds the pane: ${who.reason}` };
   return withLock(listLock(cfg, opts), () => {
-    const item = ownerItems(cfg, opts).find((it) => it.kind === 'pane_approver' && it.user === user && it.session === session && it.key_sha === keySha)
-      || openOwnerItem(cfg, { kind: 'pane_approver', user, name: String(name ?? '').replace(/[\u0000-\u001f"]+/g, ' ').trim().slice(0, 60) || (cfg.approvals?.approvers || []).find((a) => String(a.id) === user)?.name || user, session, key_sha: keySha, ...(noApprover(cfg) ? { first: true } : {}) }, opts);
+    const shown = String(name ?? '').replace(/[\u0000-\u001f"]+/g, ' ').trim().slice(0, 60) || (cfg.approvals?.approvers || []).find((a) => String(a.id) === user)?.name || user;
+    const first = firstFor(cfg, shown, opts); // nobody can answer: the same card also adds this person for the chat
+    const item = ownerItems(cfg, opts).find((it) => it.kind === 'pane_approver' && it.user === user && it.session === session && it.key_sha === keySha && (!first || mayAnswerFirst(cfg, it, opts)))
+      || openOwnerItem(cfg, { kind: 'pane_approver', user, name: shown, session, key_sha: keySha, ...(first ? { first } : {}) }, opts);
     const req = openRequests(cfg, opts).find((r) => r.channel === 'chat' && r.id === item.id && r.sha === item.sha);
     const a = req ? { nonce: req.nonce, show: item.text, ask: { questions: [{ question: req.question, header: 'Pane', multiSelect: false, options: req.options }] } } : askInChat([item], cfg, opts)[0];
     return { ok: true, registered: false, ...base, change: item.id, sha: item.sha, nonce: a.nonce, show: a.show, ask: a.ask };

@@ -32,7 +32,7 @@
 // version (sha) stays the whole note's.
 import fs from 'node:fs';
 import path from 'node:path';
-import { NONCE_RX, approvalPaths, cacheSigned, cardText, closeRequest, newNonce, openRequest, openRequests, readRequest, readRows, sentCards, signedStatements, signingRequired } from '../core/approvals.mjs';
+import { NONCE_RX, approvalPaths, cacheSigned, cardText, closeRequest, newNonce, openRequest, openRequests, readRequest, readRows, sentCards, signedStatements, signingRequired, telegramReady } from '../core/approvals.mjs';
 import { normalize, stripPrivate, writeFileAtomic } from '../core/notes.mjs';
 
 export { sentCards };
@@ -43,12 +43,9 @@ const TAP_RX = /^fz:([A-Za-z0-9_-]{8,64}):([ar])$/;
 const tg = (cfg) => cfg.approvals?.telegram || {};
 
 export function detect(cfg) {
-  const t = tg(cfg);
   const sg = cfg.approvals?.signing || {};
   if (signingRequired(cfg)) { try { fs.accessSync(sg.token_file, fs.constants.R_OK); return !!sg.signer_url; } catch { return false; } }
-  if (t.mode === 'bridge') return [t.taps_file, t.sent_file].every((f) => typeof f === 'string' && !!f);
-  if (t.mode !== 'bot' || t.chat_id == null || !t.token_file) return false;
-  try { fs.accessSync(t.token_file, fs.constants.R_OK); return true; } catch { return false; }
+  return telegramReady(cfg);
 }
 
 function readToken(cfg) {
@@ -198,17 +195,21 @@ const sameMsg = (a, b) => a != null && b != null && String(a) === String(b);
 
 // cards: core buildCard results (or drafts with id, sha, spoke, title, text).
 // opts: { transport (tests), env, platform, home } -> [{ id, nonce, message_id? }]
+// An owner setting change (kind config_change) goes too, whole, when nobody at this computer can answer it.
 export async function send(cards, cfg, opts = {}) {
   if (signingRequired(cfg)) return signerSend(cards, cfg, opts);
   const t = tg(cfg);
+  const owner = (c) => !!c.kind && c.kind !== 'note';
+  const body = (c) => (owner(c) ? c.text : stripPrivate(cardText(c)));
+  const kind = (c) => (owner(c) ? { kind: c.kind } : {});
   const out = [];
   if (t.mode === 'bridge') {
     if (!t.outbox_file) throw new Error('approvals.telegram.outbox_file is not set (where the bridge bot picks up cards)');
     for (const c of cards) {
       const nonce = newNonce();
-      openRequest(cfg, c, 'telegram', { nonce }, opts);
+      openRequest(cfg, c, 'telegram', { nonce, extra: kind(c) }, opts);
       fs.mkdirSync(path.dirname(t.outbox_file), { recursive: true });
-      fs.appendFileSync(t.outbox_file, `${JSON.stringify({ nonce, id: c.id, sha: c.sha, spoke: c.spoke, title: stripPrivate(c.title), text: stripPrivate(cardText(c)), approve: `fz:${nonce}:a`, reject: `fz:${nonce}:r` })}\n`);
+      fs.appendFileSync(t.outbox_file, `${JSON.stringify({ nonce, id: c.id, sha: c.sha, spoke: c.spoke ?? null, title: owner(c) ? 'Owner setting change' : stripPrivate(c.title), text: body(c), approve: `fz:${nonce}:a`, reject: `fz:${nonce}:r` })}\n`);
       out.push({ id: c.id, nonce });
     }
     return out;
@@ -217,14 +218,14 @@ export async function send(cards, cfg, opts = {}) {
   const call = opts.transport || botTransport(readToken(cfg));
   for (const c of cards) {
     const nonce = newNonce();
-    const parts = splitText(stripPrivate(cardText(c)));
+    const parts = splitText(body(c));
     let last = null;
     for (let i = 0; i < parts.length; i++) {
       const params = { chat_id: t.chat_id, text: parts[i], disable_web_page_preview: true };
       if (i === parts.length - 1) params.reply_markup = { inline_keyboard: [[{ text: 'Approve', callback_data: `fz:${nonce}:a` }, { text: 'Reject', callback_data: `fz:${nonce}:r` }]] };
       last = await call('sendMessage', params);
     }
-    openRequest(cfg, c, 'telegram', { nonce, extra: { chat_id: String(t.chat_id), message_id: last?.message_id } }, opts);
+    openRequest(cfg, c, 'telegram', { nonce, extra: { chat_id: String(t.chat_id), message_id: last?.message_id, ...kind(c) } }, opts);
     addSent(cfg, { nonce, chat_id: String(t.chat_id), message_id: last?.message_id, via: 'bot' }, opts);
     out.push({ id: c.id, nonce, message_id: last?.message_id });
   }

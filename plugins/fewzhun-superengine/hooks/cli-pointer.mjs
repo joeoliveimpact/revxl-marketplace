@@ -58,9 +58,10 @@ try {
       if (cfg.approvals?.signing?.required !== true && cfg.guard?.mode !== 'strict') {
         const text = 'Fewzhun was updated, and its safety guard now works in a lighter way. It still stops the four things that matter: recording an approval for you, changing owner-only settings, turning the guard off, and deleting Fewzhun\'s data. It no longer stops ordinary work the way the older, stricter guard did. If you would rather keep the stricter guard, ask Claude to switch it back; you will get a card to approve. This note shows only once.';
         // 0.2.4 premortem fix 10: with nobody named to approve (a config from before 0.2.3) the guard.mode card would be refused.
-        const { noApprover } = await import('../core/approvals.mjs');
-        const how = noApprover(cfg)
-          ? 'If the owner asks to switch back: nobody is named to approve here yet, so first ask the owner who approves and propose the setting approvals.approvers with fewzhun config propose (the other session-start note gives the exact command). Only after the owner has approved that card, propose the setting guard.mode strict the same way and let the owner approve it.'
+        const { whoAnswers } = await import('../core/approvals.mjs');
+        const open = whoAnswers(cfg).open;
+        const how = open
+          ? `If the owner asks to switch back: ${open === 'none' ? 'nobody is named to approve here yet' : 'nobody at this computer can approve yet'}, so first ask the owner who approves and propose the setting approvals.approvers with fewzhun config propose (the other session-start note gives the exact command). Only after the owner has approved that card, propose the setting guard.mode strict the same way and let the owner approve it.`
           : 'If the owner asks to switch back: propose the setting guard.mode strict with fewzhun config propose, and let the owner approve the card.';
         process.stdout.write(JSON.stringify({ systemMessage: text, hookSpecificOutput: { hookEventName: 'SessionStart',
           additionalContext: `Tell the owner this once, in plain words: ${text} (${how})` } }));

@@ -27,6 +27,7 @@
 // the result in state/verify.json; unverifiedApprovals reads it back for the rules generator's warnings.
 // Node 20+, standard library only.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { CHANNELS } from './config.mjs';
@@ -37,6 +38,7 @@ import { folderFor } from './schema.mjs';
 import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { verifyStatement } from './signed.mjs';
+import { configSha } from './spoke.mjs';
 
 export const DECISIONS = ['approve', 'reject'];
 export const UNNAMED = 'unnamed, needs a named re-approval';
@@ -119,21 +121,84 @@ export function checkApprover(cfg, channel, id, name) {
   const listed = (cfg.approvals?.approvers || []).find((a) => a.channel === channel && same(String(a.id).trim()));
   if (listed) return { ok: true, approver: { channel, id: who, name: listed.name } };
   if (cfg.approvals?.allow_any === true) return { ok: true, approver: { channel, id: who, name: named(name) ? String(name) : who } };
-  return refuse(`${channel} user ${who}${named(name) ? ` (${name})` : ''} is not an approver for this install: add { "channel": "${channel}", "id": "${who}", "name": "..." } to approvals.approvers, or set approvals.allow_any to true`);
+  return refuse(`${channel} user ${who}${named(name) ? ` (${name})` : ''} is not an approver for this install (${(cfg.approvals?.approvers || []).map((a) => `${a.name || a.id} on ${a.channel}`).join(', ') || 'nobody is named yet'}): someone who may approve here has to approve adding them to approvals.approvers`);
 }
 
-// 0.2.4 (FEWZHUN-105): an unsigned install with no listed approver and allow_any off (a config from before 0.2.3):
-// nobody can approve anything. The one way out is the first-approver card (firstApproverItem), answered in the chat
-// question box by the person at this computer; every other approval stays refused until then.
+// ---------- nobody here can answer ----------
+// Two ways a local install without signed approvals gets stuck. 'none' (0.2.4, FEWZHUN-105): nobody is named to approve,
+// a config from before 0.2.3. 'here' (0.2.5, D11): people are named, but an approver is known by the computer's user
+// name, so after a move to a computer with another one none of them can answer, not even the card that would fix it.
+// The one way out of both is ONE card that adds the person at this computer (mayAnswerFirst), answered by them in the
+// chat question box; every other approval stays refused until then.
 export const noApprover = (cfg) => !signingRequired(cfg) && !(cfg.approvals?.approvers || []).length && cfg.approvals?.allow_any !== true;
 export const firstApproverItem = (it) => it?.kind === 'pane_approver' || (it?.kind === 'config_change' && it.key === 'approvals.approvers');
-// Whether the owner was already asked who approves: a first-approver card exists, open or decided.
-export function firstApproverAsked(cfg, opts = {}) {
-  const dir = approvalPaths(cfg, opts).owner;
-  let names = [];
-  try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { return false; }
-  return names.some((f) => firstApproverItem(readOwnerItem(cfg, f.slice(0, -5), opts)));
+// This computer's user: from the system, never from an environment variable (which a command could set).
+const hereUser = (opts) => opts.user ?? os.userInfo().username;
+const sameApprover = (a, b) => a?.channel === b?.channel && String(a?.id).trim() === String(b?.id).trim();
+// Telegram as an install without signed approvals has it set up: its own bot (the token readable here, the chat known)
+// or a bridge to the client's bot.
+export function telegramReady(cfg) {
+  const t = cfg.approvals?.telegram || {};
+  if (t.mode === 'bridge') return [t.taps_file, t.sent_file].every((f) => typeof f === 'string' && !!f);
+  if (t.mode !== 'bot' || t.chat_id == null || !t.token_file) return false;
+  try { fs.accessSync(t.token_file, fs.constants.R_OK); return true; } catch { return false; }
 }
+// Who can answer an approval, seen from this computer -> { user, listed, here, elsewhere, open }.
+// here: this user, in the chat or in a pane whose key is on record on this computer. elsewhere: the listed people who
+// can answer in Telegram (a GitHub approver cannot: a merge approves notes, never a card). open: 'none' or 'here' (above)
+// when nobody can, else null.
+export function whoAnswers(cfg, opts = {}) {
+  const user = hereUser(opts);
+  const listed = cfg.approvals?.approvers || [];
+  const on = cfg.approvals?.channels || [];
+  const p = approvalPaths(cfg, opts);
+  const keys = (d) => { try { return fs.readdirSync(d).some((f) => f.endsWith('.sha256') || f === 'used.txt'); } catch { return false; } };
+  const here = checkApprover(cfg, 'chat', user).ok || (checkApprover(cfg, 'pane', user).ok && (keys(p.paneKeys) || keys(p.paneRegistered)));
+  const elsewhere = (!on.length || on.includes('telegram')) && telegramReady(cfg) ? listed.filter((a) => a.channel === 'telegram') : [];
+  const stuck = cfg.mode === 'local' && !signingRequired(cfg) && cfg.approvals?.allow_any !== true && !here && !elsewhere.length;
+  return { user, listed, here, elsewhere, open: !stuck ? null : listed.length ? 'here' : 'none' };
+}
+// The card that adds the person at this computer while nobody can answer: its approvers (everyone listed stays, this user
+// is added for the chat, whatever was asked for) and what the card says about it. null when someone can answer.
+export function firstApprovers(cfg, value, opts = {}) {
+  const w = whoAnswers(cfg, opts);
+  if (!w.open) return null;
+  const want = [value].flat().filter((a) => a && typeof a === 'object');
+  const me = { channel: 'chat', id: w.user };
+  const name = String(want.find((a) => sameApprover(a, me))?.name || want.find((a) => a.name && !w.listed.some((l) => sameApprover(a, l)))?.name || w.user);
+  return { value: [...(w.open === 'here' ? w.listed : want.filter((a) => !sameApprover(a, me))), { ...me, name }], first: firstFacts(cfg, w, name) };
+}
+const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name, now: w.listed.map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`),
+  ...((cfg.approvals?.channels || []).length && !cfg.approvals.channels.includes('chat') ? { chat: true } : {}) });
+export const firstFor = (cfg, name, opts = {}) => { const w = whoAnswers(cfg, opts); return w.open ? firstFacts(cfg, w, name) : null; };
+// Whether the person at this computer may answer this card although they are not an approver: nobody can answer now, the
+// card was made for exactly that, it adds this user, and it takes nobody off (an approval stops counting when its
+// approver is taken off the list) nor adds anyone else next to people already named.
+export function mayAnswerFirst(cfg, item, opts = {}) {
+  const w = whoAnswers(cfg, opts);
+  if (!w.open || !firstApproverItem(item) || (item.first === true ? 'none' : item.first?.open) !== w.open) return false;
+  if (item.kind === 'pane_approver') return item.user === w.user;
+  const next = Array.isArray(item.value) ? item.value : [];
+  const added = next.filter((a) => !w.listed.some((l) => sameApprover(a, l)));
+  return w.listed.every((l) => next.some((a) => sameApprover(a, l))) && added.some((a) => sameApprover(a, { channel: 'chat', id: w.user })) && (w.open === 'none' || added.length === 1);
+}
+// What session start and check say about it: whoAnswers() plus asked (such a card was made here before), refused (the
+// person said no: remembered on this computer), waiting (the open card that can still be answered and applied) and
+// stale (open ones that cannot: another setting changed since, or an older version made them).
+export function firstAsk(cfg, opts = {}) {
+  const w = whoAnswers(cfg, opts);
+  const out = { ...w, asked: false, refused: false, waiting: null, stale: [] };
+  if (!w.open) return out;
+  let names = [];
+  try { names = fs.readdirSync(approvalPaths(cfg, opts).owner).filter((f) => f.endsWith('.json')); } catch { return out; }
+  const ids = new Set(names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => firstApproverItem(it) && (w.open === 'none' || it.first?.open === 'here')).map((it) => it.id));
+  const usable = (it) => mayAnswerFirst(cfg, it, opts) && (it.kind !== 'config_change' || it.base_sha === configSha(cfg.file));
+  const live = ownerItems(cfg, opts).filter((it) => ids.has(it.id));
+  return { ...out, asked: ids.size > 0, refused: w.open === 'here' && closedOwnerItems(cfg, opts).some((r) => r.decision === 'reject' && ids.has(r.id)),
+    waiting: live.find(usable) ?? null, stale: live.filter((it) => it.kind === 'config_change' && !usable(it)) };
+}
+// The command that makes that card, with the whole list in it, for the Bash tool. cli = this install's cli/fewzhun.mjs.
+export const approverCommand = (w, cli, name = 'THEIR NAME') => `node "${cli.replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([...w.listed, { channel: 'chat', id: w.user, name }]).replace(/'/g, "'\\''")}'`;
 
 // ---------- requests (one per card sent) ----------
 const requestFile = (p, nonce) => path.join(p.requests, `${nonce}.json`);
@@ -478,12 +543,18 @@ const noTag = (v) => String(v).replace(/<(?=\/?private>)/gi, '\\u003c');
 // listed, asked, applied or counted) and has to be proposed again. rows = closedOwnerItems().
 export const cardHides = (it, rows) => !(it.card >= CARD) && /<private>/i.test(ownerItemText(it)) && !rows.some((r) => r.id === it.id && r.decision && !r.outdated);
 export const OUTDATED = 'it was made by an older Fewzhun and its card could hide part of its text, so it was closed and nothing was applied; propose it again';
+// What a card says when nobody can answer yet (firstApprovers): whose clicks it lets count, and who is on the list.
+const firstLines = (f, e) => [...(f.open === 'here'
+  ? [`Who may approve now: ${e(f.now.join('; '))}. None of them can answer from this computer.`,
+    `Approving adds whoever uses this computer's login (${e(f.user)}) as ${e(f.name)}, next to them. Nobody is taken off. Only the owner of this brain should approve this.`]
+  : [`Nobody is named to approve here yet. Approving lets whoever uses this computer's login (${e(f.user)}) approve here, recorded as ${e(f.name)}.`]),
+...(f.chat ? ['It also turns on answering in the chat, which this install had left out.'] : [])];
 // The one text a person reads and approves for an item; its noteSha is what gets signed.
 export function ownerItemText(it) {
   const e = it.card >= CARD ? noLt : String;
   if (it.kind === 'config_change') {
     return [`Fewzhun owner setting change ${it.id}`, `install: ${e(it.install)}`, `setting: ${it.key}`, `new value: ${e(J(it.value))}`, `old value: ${e(J(it.before))}`,
-      `config file before the change: sha256 ${it.base_sha}`, ''].join('\n');
+      `config file before the change: sha256 ${it.base_sha}`, ...(it.first ? firstLines(it.first, e) : []), ''].join('\n');
   }
   if (it.kind === 'guard_override') {
     return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${e(it.install)}`, ...(it.danger ? [`what it would do: ${e(it.danger)}`] : []), `tool: ${e(it.tool)}`, `folder: ${e(showText(it.cwd))}`, `call: ${e(showText(it.command))}`,
@@ -498,7 +569,8 @@ export function ownerItemText(it) {
       return [...head, `Approving lets the Approve and Reject buttons in the Fewzhun pane record decisions on notes, builds and one-time guard permissions as ${e(it.name)}, for whoever uses this computer's login.`,
         'It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver. It also turns the pane on if this install limits its approval channels.',
         'Rejecting adds nothing. A pane that was approved here before keeps working.',
-        ...(it.first ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []), ''].join('\n');
+        ...(it.first?.open === 'none' ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []),
+        ...(it.first ? firstLines(it.first, e) : []), ''].join('\n');
     }
     return [...head,
       'Approving lets the Approve and Reject buttons in the Fewzhun pane record this person\'s decisions on notes, builds and one-time guard permissions. It adds the person as a pane approver, and turns the pane on if this install limits its approval channels.',
