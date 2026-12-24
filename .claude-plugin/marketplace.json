@@ -7,7 +7,7 @@
     "email": "joe@engineforimpact.com"
   },
   "metadata": {
-    "version": "0.1.131"
+    "version": "0.1.132"
   },
   "plugins": [
     {
@@ -38,10 +38,10 @@
     },
     {
       "name": "workspace-superengine",
-      "description": "v0.16.5 · Stops Claude from forgetting what you were working on. Sets up your workspace so every session picks up where the last one left off, follows your rules, and explains itself in plain language. Add modules for coding, client work, or content as needed. Works in Claude Desktop and Claude Code.",
+      "description": "v0.16.6 · Stops Claude from forgetting what you were working on. Sets up your workspace so every session picks up where the last one left off, follows your rules, and explains itself in plain language. Add modules for coding, client work, or content as needed. Works in Claude Desktop and Claude Code.",
       "source": "./plugins/workspace-superengine",
       "category": "productivity",
-      "version": "0.16.5",
+      "version": "0.16.6",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"
@@ -103,10 +103,10 @@
     },
     {
       "name": "notebooklm-superengine",
-      "description": "v0.5.0 · Gets Google NotebookLM working on your computer and keeps it working. One guided setup handles the install and Google sign-in — the part that usually breaks — on Mac or Windows. Then build research notebooks, ask them questions, and turn them into podcasts and study guides just by talking to Claude. Local-only: no servers, tunnels, or extra accounts.",
+      "description": "v0.5.1 · Gets Google NotebookLM working on your computer and keeps it working. One guided setup handles the install and the Google sign-in — the part that usually breaks — on Mac or Windows. After that you build research notebooks, ask them questions, and turn them into podcasts and study guides just by talking to Claude. Local-only: no servers, tunnels, or extra accounts.",
       "source": "./plugins/notebooklm-superengine",
       "category": "productivity",
-      "version": "0.5.0",
+      "version": "0.5.1",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"

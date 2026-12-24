@@ -297,7 +297,7 @@ Closeout catches what the session it is closing started. It never runs at all wh
 
 **`environment: code`:**
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`. If it produces **no output at all**, fall back to the path stored in `~/.claude/workspace-superengine/process-ledger/cli-path.txt`. If neither works, say that the check could not run. **Do not treat silence as "nothing found."**
+1. Run `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`. If it prints **nothing, or an error instead of a report**, fall back to the path stored in `~/.claude/workspace-superengine/process-ledger/cli-path.txt`. If neither works, say that the check could not run. **Do not treat silence as "nothing found."**
 2. If the output starts with `PROCESS LEDGER UNAVAILABLE`, put that in `Blockers` as one line in the tool's own words. Never translate it into "nothing found". Also check the `Workspace:` line names this workspace before trusting anything under it; the `Resolved by:` line underneath says how that was worked out, and is what you quote when the workspace looks wrong.
 3. If it reports nothing recorded, emit nothing here and move on. That is the normal case and it should be quiet.
 4. If it lists entries, put **one line** in the Phase 4 brief's `Blockers` section:

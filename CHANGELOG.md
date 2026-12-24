@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.132] ... 2026-12-24
+
+### Fixed
+- **workspace-superengine v0.16.6** and **notebooklm-superengine v0.5.1** ... their hooks now start on Macs. The launcher
+file is stored without permission to run, and a Mac refuses to start such a file directly ("Permission denied"), so the
+session-start notes and other automatic steps could fail there. They now start through `bash`.
+
 ## [0.1.131] ... 2026-12-23
 
 ### Fixed

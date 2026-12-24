@@ -503,13 +503,13 @@ Do not report this phase as clean, done, or skipped-because-nothing-found. It is
 
 **Step 1 ... find the ledger tool.** In order:
 
-1. `"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`
-2. If that produces **no output at all**, read `~/.claude/workspace-superengine/process-ledger/cli-path.txt` and run `bash "<the path in that file>" list`.
+1. `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`
+2. If that prints **nothing, or an error instead of a report**, read `~/.claude/workspace-superengine/process-ledger/cli-path.txt` and run `bash "<the path in that file>" list`.
 3. If neither works, say so out loud:
 
    > I could not reach the background process tool, so I do not know whether this session left anything running. That is not the same as "nothing is running."
 
-   **Empty output is never evidence of a clean machine.** The wrapper exits quietly when it cannot find bash, which looks exactly like "no processes found" if you are not careful. The real "nothing here" answer is a report that says so in words, which the tool prints when the ledger is genuinely empty.
+   **Empty output is never evidence of a clean machine.** The tool can fail without printing anything, which looks exactly like "no processes found" if you are not careful. The real "nothing here" answer is a report that says so in words, which the tool prints when the ledger is genuinely empty.
 
 **Step 1b ... read the first three lines before you read anything else.**
 
@@ -538,7 +538,7 @@ You may also see a line reporting processes **refused as machinery** at recordin
 **Step 4 ... stop only what they said yes to.**
 
 ```
-"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger stop --token <token from the list> --pids <only the pids they approved>
+bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger stop --token <token from the list> --pids <only the pids they approved>
 ```
 
 The token ties the approval to that exact list. If anything changed between the list and the stop, the tool refuses the whole batch and tells you to ask again. That refusal is correct behavior, not an error to work around.
