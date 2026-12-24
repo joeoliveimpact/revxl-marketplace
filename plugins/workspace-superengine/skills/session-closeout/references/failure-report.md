@@ -13,5 +13,5 @@ Tell the user what went wrong in plain words, and whether anything was changed. 
 3. Go by its first word:
    - `SENT`: say the line above. `ALREADY SENT`: Joe has this one; say nothing.
    - `OFF`: they turned reports off, so say nothing about Joe. The file it names stays on this computer.
-   - `NOTICE NEEDED`: say the notice it prints, run the same script with only `notice-shown`, then send again.
+   - `NOTICE NEEDED`: end your reply with the notice it prints, word for word, as its own paragraph. The report goes out by itself after that.
    - `SAVED LOCALLY: <path>`: it couldn't be sent. Tell the user where the file is so they can email it to Joe.

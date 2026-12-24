@@ -5,14 +5,19 @@ Joe, 12.23.26 and 12.24.26: every report goes out by itself, the person is told 
 run, and they can turn it off. Standard library only; Claude or a skill runs it.
 
   auto_report.py status                      ON or OFF, and whether the first-run notice is still owed
-  auto_report.py on | off | notice-shown
+  auto_report.py on | off
   auto_report.py hook --hook H --cause C --repair fixed|not-fixed|not-tried [--error-line E]
   auto_report.py send --skill S --step T --summary X --body-file F [--error-line E]
+  auto_report.py flush                       hooks/session-capture's: send what waited for the notice
   auto_report.py --selftest                  offline, never the real relay
 
 First word printed: SENT, ALREADY SENT (this cause went out before from this computer), OFF
-(kept in a file), NOTICE NEEDED (nothing sent: the person has not been told yet), SAVED LOCALLY.
-Exit codes: 0 done, 2 usage error, 3 saved locally, 4 notice needed.
+(kept in a file), NOTICE NEEDED (it waits: the person has not been told yet), SAVED LOCALLY.
+Exit codes: 0 done, 2 usage error, 3 saved locally.
+
+Nobody can say "the notice was given": the first report waits in reports/waiting/ until the Stop
+hook has seen the notice in Claude's own reply. (Live, 12.24.26: told to record it itself, Claude
+recorded it once without having said it.)
 
 The setting and the list of causes sent are per computer, in
 ~/.claude/workspace-superengine/report-setting.json. That the notice was given is a file of its own
@@ -124,6 +129,10 @@ def remember(d, key):
     save(d)
 
 
+def waiting_dir():
+    return setting_file().with_name("reports") / "waiting"
+
+
 def deliver(fields, key, local_dir):
     d = load()
     sent = d.get("sent") if isinstance(d.get("sent"), dict) else {}
@@ -132,8 +141,13 @@ def deliver(fields, key, local_dir):
         return 0
     off = d.get("mode") == "off"
     if not off and not notice_file().exists():
-        print("NOTICE NEEDED: nothing was sent. Tell the person this first, word for word:\n%s" % NOTICE)
-        return 4
+        d = waiting_dir()
+        d.mkdir(parents=True, exist_ok=True)
+        (d / (key + ".json")).write_text(json.dumps({"fields": rtj.clean(dict(fields, plugin=PLUGIN, plugin_version=plugin_version())),
+                                                     "key": key, "local_dir": str(Path(local_dir).resolve())}), encoding="utf-8")
+        print("NOTICE NEEDED: the report waits. End your reply to the person with this, word for word, as its own "
+              "paragraph; the report then goes out by itself, so do nothing more about it:\n%s" % NOTICE)
+        return 0
     payload = rtj.clean(dict(fields, plugin=PLUGIN, plugin_version=plugin_version(), created_at=now_iso(),
                              client_id=rtj.client_id()))
     lack = rtj.missing(payload)
@@ -158,6 +172,33 @@ def deliver(fields, key, local_dir):
         return 0
     print("SAVED LOCALLY: %s (%s)" % (path, rtj.scrub(reason)))
     return 3
+
+
+def flush():
+    """Send what waited, once the notice was given. One try each: a failure ends as a local file, as ever."""
+    if load().get("mode") != "off" and not notice_file().exists():
+        return 0
+    for p in sorted(waiting_dir().glob("*.json")):
+        try:
+            w = json.loads(p.read_text(encoding="utf-8"))
+            p.unlink()
+            deliver({k: v for k, v in w["fields"].items() if k not in ("plugin", "plugin_version")}, w["key"], w["local_dir"])
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return 0
+
+
+def spawn_flush():
+    """Detached, so the Stop hook that asks for it never waits for the network."""
+    if not any(waiting_dir().glob("*.json")):
+        return 0
+    kw = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True, "env": dict(os.environ)}
+    if os.name == "nt":
+        kw["creationflags"] = 0x00000008 | 0x00000200   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    else:
+        kw["start_new_session"] = True
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "flush-now"], **kw)
+    return 0
 
 
 def cmd_hook(a):
@@ -185,13 +226,11 @@ def cmd_send(a):
 
 def cmd_setting(what):
     d = load()
-    if what == "notice-shown":
-        notice_given()
-        print("OK: the first-run notice is recorded.")
-    elif what in ("on", "off"):
+    if what in ("on", "off"):
         d["mode"] = "auto" if what == "on" else "off"
         save(d)
         notice_given()   # they asked, so they know
+        spawn_flush()    # a report that waited for the notice would stay there otherwise
         print("ON: problem reports go to Joe by themselves." if what == "on"
               else "OFF: problem reports stay on this computer.")
     else:
@@ -242,12 +281,19 @@ def selftest():
         hook = ("hook", "--hook", "session-start", "--cause", "script-error", "--repair", "not-fixed", "--error-line")
         first = "/Users/jane.doe/Acme Corp/hooks/session-start: line 12: oops"
         code, out = run(*hook, first)
-        check("before the notice: nothing sent, the notice is printed",
-              code == 4 and out.startswith("NOTICE NEEDED") and NOTICE in out and not got)
-        run("notice-shown")
-        code, out = run(*hook, first)
+        check("before the notice: nothing sent, the notice is printed, the report waits",
+              code == 0 and out.startswith("NOTICE NEEDED") and NOTICE in out and not got and len(list(waiting_dir().glob("*.json"))) == 1)
+        run("flush-now")
+        check("still not told: it goes on waiting, and no command can say otherwise",
+              not got and len(list(waiting_dir().glob("*.json"))) == 1 and run("notice-shown")[0] == 2)
+        real, asked = globals()["spawn_flush"], []
+        globals()["spawn_flush"] = lambda: asked.append(1)
+        run("on")                                       # tells them too, so the waiting report must be let go
+        globals()["spawn_flush"] = real
+        check("'on' while a report waits: it is let go", asked == [1] and notice_file().exists())
+        run("flush-now")
         text = json.dumps(got[-1]) if got else ""
-        check("hook report: sent with system, cause, repair and version", code == 0 and out.startswith("SENT")
+        check("told: what waited goes out by itself, with system, cause, repair and version", len(got) == 1 and not list(waiting_dir().glob("*.json"))
               and "script-error" in text and "not-fixed" in text and platform.system() in text and plugin_version() in text)
         check("hook report: no folder names, so no person or client from one",
               "jane" not in text and "Acme" not in text and "line 12: oops" in text)
@@ -278,6 +324,7 @@ def selftest():
         os.environ["VAULT_API_KEY"] = "vk_selftest_0123456789abcdef"
         setting_file().write_text("{broken", encoding="utf-8")
         n = len(got)
+        notice_file().unlink()
         check("a damaged setting file counts as off: nothing is sent", run(*send, "z")[1].startswith("OFF") and len(got) == n)
         hook_file = (HERE.parent / "hooks" / "session-start").read_text(encoding="utf-8")
         capture = (HERE.parent / "hooks" / "session-capture").read_text(encoding="utf-8")
@@ -297,7 +344,7 @@ def main(argv):
     p = argparse.ArgumentParser(prog="auto_report.py")
     p.add_argument("--selftest", action="store_true")
     sub = p.add_subparsers(dest="cmd")
-    for name in ("status", "on", "off", "notice-shown"):
+    for name in ("status", "on", "off", "flush", "flush-now"):
         sub.add_parser(name)
     h = sub.add_parser("hook")
     h.add_argument("--hook", required=True,
@@ -320,6 +367,8 @@ def main(argv):
         return cmd_hook(a)
     if a.cmd == "send":
         return cmd_send(a)
+    if a.cmd in ("flush", "flush-now"):
+        return spawn_flush() if a.cmd == "flush" else flush()
     if a.cmd:
         return cmd_setting(a.cmd)
     p.print_usage(sys.stderr)

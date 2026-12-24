@@ -85,7 +85,7 @@ After a compaction (Claude shrinking a long chat to make room), it can also sear
 A last look before a big step: building from a plan, calling something done, sending or publishing, or handing over. It runs only when the chat was compacted or the work spans more than one session. It compares the plan or result with your session notes and lists what is missing, contradicted or changed later. Clear ones get fixed; for the rest, Claude asks you. It runs on Haiku, only reads, and takes well under a minute.
 
 ### `skill-builder` (Claude Code only)
-Used only when you say yes to a suggested skill. It reads the sessions where you did that job and writes the skill in the background.
+Used only when you say yes to a suggested skill. It reads the sessions where you did that job and drafts the skill in the background. It saves nothing itself.
 
 ### `takeover-reader` (Claude Code only)
 Used only by `session-cold-takeover`. Reads one batch of transcript extracts and writes one summary file. The
@@ -155,7 +155,7 @@ When you type a message that asks about earlier work, the mod reminds Claude to 
 
 While you work, Claude notices things worth keeping: a fact to remember, a rule for how you want things done, or a job you keep repeating. Each one waits as a card in the pane's **Approve** tab, with the exact words and the file they go in. You pick **This workspace**, **Everywhere** (every folder on this computer) or **No**.
 - A memory or a rule adds one line to `CLAUDE.md`, the file Claude reads every session. A copy of the file is kept first, nothing else in it changes, and **Undo** takes the line back out.
-- A skill starts a helper that builds it in the background from the sessions where you did that job.
+- A skill starts a helper that drafts it in the background from the sessions where you did that job. Claude then shows you the skill and asks before saving it.
 - Something you say outright ("always", "from now on", "remember that") shows right away. Something Claude only noticed shows once it came up in two separate sessions.
 - Nothing is added without your yes, and a No doesn't come back.
 

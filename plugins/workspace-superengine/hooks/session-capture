@@ -59,6 +59,8 @@ case "$MODE" in
                         if [ ! -e "$nd/report-notice-shown" ]; then
                             [ -d "$nd" ] || mkdir -p "$nd" 2>/dev/null
                             printf 'seen in a reply\n' > "$nd/report-notice-shown" 2>/dev/null
+                            # A report that waited for the notice goes out now, on its own.
+                            bash "${SCRIPT_DIR}/../scripts/run-py.sh" "${SCRIPT_DIR}/../scripts/auto_report.py" flush >/dev/null 2>&1
                         fi
                         ;;
                 esac

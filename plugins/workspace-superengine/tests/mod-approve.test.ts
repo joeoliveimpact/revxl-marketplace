@@ -43,7 +43,7 @@ for (const surface of SURFACES)
     expect(await ui.drawn()).toBeTruthy()
     expect(await label(ui, 'tab-Approve')).toBe('Approve 5')
     for (const t of ['Looks like a rule', 'Line 1', 'You said it. A yes adds this line to CLAUDE.md, under "My rules".', 'Looks like a memory',
-      'It came up in 3 sessions. A yes adds this line to CLAUDE.md, under "Things to remember".', 'Looks like a skill', 'It came up in 2 sessions. A yes starts a helper that builds it.', '2 more waiting']) expect(await has(ui, t)).toBe(true)
+      'It came up in 3 sessions. A yes adds this line to CLAUDE.md, under "Things to remember".', 'Looks like a skill', 'It came up in 2 sessions. A yes starts a helper that drafts it for you.', '2 more waiting']) expect(await has(ui, t)).toBe(true)
     expect(await has(ui, 'Line 4')).toBe(false)
     expect(await label(ui, 'sg-here-SG-a1b2c3d4-1')).toBe('This workspace')
     expect(await label(ui, 'sg-all-SG-a1b2c3d4-1')).toBe('Everywhere')

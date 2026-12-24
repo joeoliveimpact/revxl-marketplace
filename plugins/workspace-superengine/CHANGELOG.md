@@ -23,7 +23,8 @@ memory, a rule or a skill?" lines in an optional eighth section of the session n
 ones to show: what the person said outright at once, anything else after two separate sessions. In the pane's Approve
 tab one press puts a memory or a rule in CLAUDE.md, this workspace's or the person's own, as one line; a copy of the
 file is kept and Undo takes it back. A yes on a skill starts the new `build-suggested-skill` skill and its
-`skill-builder` agent. Without the pane, closeout asks. A line offered this way ends in `(suggested)`, which Fewzhun
+`skill-builder` agent, which drafts it; the session then saves it with the normal permission question, so the person sees
+the skill first. Without the pane, closeout asks. A line offered this way ends in `(suggested)`, which Fewzhun
 0.2.5 leaves alone, so nothing is asked twice.
 - ready-check agent (Haiku, read-only): before a build from a plan, a deliverable called done, anything that goes out,
 or a handover, it compares the plan or result with the session notes and lists what is missing, contradicted or changed
@@ -33,7 +34,7 @@ start hook writes it and keeps it current. The person's rules stay in CLAUDE.md.
 - start-backup skill: when the start hook did not run, Claude loads the notes another way, tries the known fix, says so
 in one line and reports it.
 - Problem reports go to Joe by themselves (`scripts/auto_report.py`), for a failed hook and for closeout and takeover
-failures. The person is told once, on the first run, and can turn it off. The same problem is sent once per computer.
+failures. The person is told once, on the first run, and nothing goes out before that; they can turn it off. The same problem is sent once per computer.
 - Live session capture (`hooks/session_capture.py`, started by `hooks/session-capture`). While a session runs, hooks
 keep its summary up to date: an AskUserQuestion answer goes under Decisions word for word, and a written file, a git
 commit, a push or a PR goes under Changes. Once the transcript has grown about 500 KB since the last save, the Stop

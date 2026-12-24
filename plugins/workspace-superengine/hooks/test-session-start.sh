@@ -192,10 +192,13 @@ mkdir -p "$HM/.claude/plugins/marketplaces/revxl-marketplace/plugins/workspace-s
 printf '{\n  "name": "workspace-superengine",\n  "version": "0.17.0"\n}\n' > "$HM/.claude/plugins/marketplaces/revxl-marketplace/plugins/workspace-superengine/.claude-plugin/plugin.json"
 PROOT="$R/plugin_wsse"; HOMEDIR="$HM"
 W="$T/l2"
-s=$(date +%s%N 2>/dev/null || date +%s)
-run "$W"
-e=$(date +%s%N 2>/dev/null || date +%s)
-ms=0; [ "${#s}" -gt 12 ] && ms=$(( (e - s) / 1000000 ))
+ms=0     # the best of three tries: a busy computer slows one, a slow hook slows them all
+for _ in 1 2 3; do
+    s=$(date +%s%N 2>/dev/null || date +%s)
+    run "$W"
+    e=$(date +%s%N 2>/dev/null || date +%s)
+    [ "${#s}" -gt 12 ] && t=$(( (e - s) / 1000000 )) && { [ "$ms" -eq 0 ] || [ "$t" -lt "$ms" ]; } && ms=$t
+done
 echo "timing with 30 plugin_* siblings: ${ms} ms"
 check "siblings: exit 0" "$CODE"
 check "siblings: one update line, for p05 only" "$([ "$(printf '%s\n' "$CTX" | grep -c 'is available')" -eq 1 ] && printf '%s\n' "$CTX" | grep -qF '`p05 1.1.0` is available'; echo $?)"

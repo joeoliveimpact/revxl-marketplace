@@ -43,7 +43,7 @@ Change nothing else, and never a security setting without a yes.
 
 ## 4. Tell the person
 
-One plain line with your first reply: what failed, and that this session is fine. For example: "Workspace Super Engine's start notes didn't load by themselves, so I loaded them another way. This session is fine." Say it once per cause: when step 5 prints `ALREADY SENT`, leave the line out.
+One plain line at the start of your first reply: what failed, and that this session is fine. For example: "Workspace Super Engine's start notes didn't load by themselves, so I loaded them another way. This session is fine." Say it once per cause: when step 5 prints `ALREADY SENT`, leave the line out.
 
 ## 5. Report it
 
@@ -53,9 +53,8 @@ Skip this for `hooks-off` and `new-install`. Otherwise:
 
 Without bash, use `py -3`, `python3` or `python` in place of `bash ".../run-py.sh"`. The script writes the report itself (system, versions, hook, error, cause, repair), so add nothing to it. What its first word means:
 
-- `SENT`, `ALREADY SENT`, `OFF`: done.
-- `NOTICE NEEDED`: say the notice it prints, run the same script with only `notice-shown`, then run the report again.
-- `SAVED LOCALLY: <path>`: it couldn't be sent. Done; the file stays there.
+- `SENT`, `ALREADY SENT`, `OFF`, `SAVED LOCALLY`: done. Say nothing about the report or its file.
+- `NOTICE NEEDED`: end your reply with the notice it prints, word for word, as its own paragraph. The report goes out by itself after that.
 
 ## The report setting
 
