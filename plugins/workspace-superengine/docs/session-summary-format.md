@@ -109,7 +109,7 @@ All seven, always in this order; an optional eighth, Suggestions, comes last (be
 Two marks can end a Decisions, Findings, Fixes or Troubleshooting line, after any tag. When a line has both, `(unconfirmed)` comes first.
 
 - `(unconfirmed)`: neither the log nor the person could say whether it is right. Fewzhun's harvest waits with it, and takes the line once the mark is gone, however old the session is.
-- `(suggested)`: the same thing was offered to the person as a suggestion. The harvest leaves the line alone for good, whatever they answered (Joe, 12.24.26: "Ask once"). Readers here drop the mark when they show the line.
+- `(suggested)`: the same thing was offered to the person as a suggestion, in this session or an earlier one. Every line that says it again gets the mark too, because the harvest counts sessions line by line; when the writer forgets, code adds it: the save of the curator's report, and `suggestions.py mark` over the closed files in `sessions/`, which closeout runs before the harvest. The harvest leaves the line alone for good, whatever they answered (Joe, 12.24.26: "Ask once"). Readers here drop the mark when they show the line.
 
 ### Suggestions (optional, 0.17.0)
 
@@ -126,7 +126,7 @@ Two marks can end a Decisions, Findings, Fixes or Troubleshooting line, after an
 - **An item** is `SG-<id8>-<n> <memory|rule|skill> (<said|seen>): <one line>`. `n` counts from 1 inside the file. `said`: the person asked for it outright. `seen`: it was only noticed.
 - **`again:`** in another session's file counts that session too. The same words written twice count as one suggestion.
 - **Shown** when said, or once 2 separate top sessions have it (P10-35, the same gate as the harvest's), and not answered yet, and not already a line of the CLAUDE.md it would go in.
-- **`settled:`** is the answer: `yes, <kind>, <workspace|everywhere>`, `no`, or `no, undone`. `suggestions.py settle` and `undo` write it in the file of the session where the person answered, also when that file is closed: the one thing added to a closed file. Any `settled:` line ends the suggestion for good.
+- **`settled:`** is the answer: `yes, <kind>, <workspace|everywhere>`, `no`, or `no, undone`. `suggestions.py settle` and `undo` write it in the file of the session where the person answered, also when that file is closed: with a missing `(suggested)`, the only things added to a closed file. Any `settled:` line ends the suggestion for good.
 - **A yes** on a memory or a rule adds the item's line to CLAUDE.md under `## Things to remember` or `## My rules`, in this workspace or in `~/.claude/CLAUDE.md`. The file is copied first to `~/.claude/workspace-superengine/claude-md-copies/` (the newest 20 stay). A yes on a skill runs `build-suggested-skill`.
 - With `redact_client_names: true`, only this workspace is offered.
 

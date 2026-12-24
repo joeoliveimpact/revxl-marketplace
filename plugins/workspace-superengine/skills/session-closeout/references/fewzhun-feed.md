@@ -21,10 +21,11 @@ Run every Fewzhun command as `node "<cli>" ...` from the workspace folder.
 ## 2a. Run the harvest (part A, feeding already on)
 
 Fewzhun has no schedule for the harvest yet (FEWZHUN-96), so closeout runs it, once, after this session's summary is closed.
-1. `node "<cli>" harvest local --json`, with `run_in_background: true`: the first run reads every past session once and checks lessons against each other with Claude, on the person's own plan, which can take some minutes. Go on with closeout. Read its JSON when it ends, whatever the exit code. `ok: false` is the only failure: a `reason` with `ok: true` is just news, and `unconfirmed` and `suggested` are plain counts.
-2. If it prints an approval card with an AskUserQuestion input, show the card and ask with exactly that input. Never answer it yourself.
-3. Say one plain line from its counts, e.g. "Fewzhun drafted 3 notes from your sessions; each waits for your OK." When `left` or `over.next` is above 0, add "More come with the next closeout." Nothing drafted: say nothing.
-4. Failed: "Fewzhun's harvest didn't run: <its line in plain words>. Your closeout is still done." Not fixed in two tries: the closeout's Failure report ([failure-report.md](failure-report.md)).
+1. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" mark "<workspace>"`: it ends every line the person was already asked about with `(suggested)`, so Fewzhun doesn't ask again. The `files` it prints are this closeout's own changes: commit them in Step 8 too. It fails: go on.
+2. `node "<cli>" harvest local --json`, with `run_in_background: true`: the first run reads every past session once and checks lessons against each other with Claude, on the person's own plan, which can take some minutes. Go on with closeout. Read its JSON when it ends, whatever the exit code. `ok: false` is the only failure: a `reason` with `ok: true` is just news, and `unconfirmed` and `suggested` are plain counts.
+3. If it prints an approval card with an AskUserQuestion input, show the card and ask with exactly that input. Never answer it yourself.
+4. Say one plain line from its counts, e.g. "Fewzhun drafted 3 notes from your sessions; each waits for your OK." When `left` or `over.next` is above 0, add "More come with the next closeout." Nothing drafted: say nothing.
+5. Failed: "Fewzhun's harvest didn't run: <its line in plain words>. Your closeout is still done." Not fixed in two tries: the closeout's Failure report ([failure-report.md](failure-report.md)).
 
 Add a row to the Step 9 table: `Fewzhun harvest` | drafted N, nothing new, still reading, or failed.
 

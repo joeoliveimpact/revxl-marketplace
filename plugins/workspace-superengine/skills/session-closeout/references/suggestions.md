@@ -13,9 +13,9 @@ First run `python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" known "<workspa
   - `- SG-<id8>-<n> memory (said): <one line, a fact that makes sense on its own>`: they asked for something to be remembered.
   - `(seen)` in place of `(said)`: a correction or a fact that would hold next time too (units, order, tone, names, how a thing is done), without them asking for it to be kept. Write it the first time you see it, worded for any job of that kind: code shows it only once a second session has it too.
   - `- SG-<id8>-<n> skill (seen): <short name>: <the steps, in order>`: a job of three or more steps was finished that looks like it comes back (a weekly report, a client letter, a content batch).
-  - One the `known` list lists already comes up again: `- again: <its id>`, and nothing else for it.
+  - One the `known` list lists already comes up again: `- again: <its id>` and no new suggestion. Its Decisions or Findings line still gets the mark below.
   - Not a suggestion: a choice for this one task, a one-off job, an idea of Claude's they didn't confirm, anything you'd mark `unsure:`. No keys; no client names when the workspace hides them.
-  - The Decisions or Findings line that says the same thing ends with `(suggested)`, after any tag. Fewzhun then leaves it alone, so nobody is asked twice.
+  - Every Decisions or Findings line that says the same thing as a suggestion, new, listed or answered long ago, ends with `(suggested)`, after any tag. Fewzhun then leaves it alone, so nobody is asked twice.
 
 Most sessions have none. That is normal: a weak suggestion costs the person's trust in the next one.
 

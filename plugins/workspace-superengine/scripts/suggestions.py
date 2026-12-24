@@ -8,6 +8,7 @@ Python 3.9+, standard library only. The pane runs it through hooks/suggestions; 
 
   suggestions.py list <workspace> --json          what to show now
   suggestions.py known <workspace>                every suggestion so far, for whoever writes new ones
+  suggestions.py mark <workspace>                 `(suggested)` on every closed note's lines that say one again
   suggestions.py settle <workspace> <id> yes|no --session <id> --sha <sha>
                         [--kind memory|rule|skill] [--where workspace|everywhere]
   suggestions.py undo <workspace> <id> --session <id>
@@ -203,6 +204,38 @@ def known_lines(ws, limit=40, newest=None, budget=None):
         out.append("%s %s: %s [%s]" % (it["id"], it["kind"], it["line"],
                                       "answered: " + it["settled"] if it["settled"] else "%d session%s" % (len(it["tops"]), "" if len(it["tops"]) == 1 else "s")))
     return out[:limit]
+
+
+def mark_offered(lines, offered):
+    """End each Decisions, Findings, Fixes or Troubleshooting line that says an offered thing with
+    `(suggested)`, in every session that says it: Fewzhun counts sessions line by line, so two
+    unmarked repeats would bring the same question back. -> how many lines got it."""
+    def parts(ln):       # notes often add the person's own words in quotes: the line, the line without them, and each quote
+        return [cap.same_words(x) for x in [ln, re.sub(r'"[^"]*"', " ", ln)] + re.findall(r'"([^"]+)"', ln)]
+    offered = list(offered) + [m.group(4) for m in map(RX_ITEM.match, lines) if m]
+    n = 0
+    for name in ("Decisions", "Findings", "Fixes", "Troubleshooting") if offered else ():
+        for i in range(*(cap.section_span(lines, name) or (0, 0))):
+            if re.match(r"^[-*]\s", lines[i]) and "(suggested)" not in lines[i].lower() and any(there(x, offered) for x in parts(lines[i])):
+                lines[i] = lines[i].rstrip() + " (suggested)"
+                n += 1
+    return n
+
+
+def cmd_mark(ws):
+    """Before Fewzhun's harvest, which reads the closed notes of past sessions too. A session still
+    open gets its marks from the save hook; sessions/archive/ is never written to."""
+    gate(ws)
+    offered, files = [it["line"] for it in collect(ws)], []
+    for p in sorted((Path(ws) / "sessions").glob("*.md")) if offered else ():
+        fm = cap.frontmatter_of(cap.read_text(str(p))) if bh.RX_FILE.match(p.name) else {}
+        if fm.get("status", "").strip().lower() != "closed" or not cap.RX_SID.match(fm.get("session_id", "")):
+            continue
+        with contextlib.suppress(Refused, OSError, TimeoutError):      # one file that can't be changed stops no other
+            with cap.Lock(fm["session_id"], cap.LOCK_WAIT_POST_S):
+                if change_file(p, lambda lines: mark_offered(lines, offered)):
+                    files.append("sessions/" + p.name)
+    return {"ok": True, "files": files}
 
 
 def find(ws, sid):
@@ -495,6 +528,22 @@ def selftest():
               and not there("Never call us a roastery, a factory", has) and not there("The shop is closed on Sundays in March", has)
               and not there("Always put a price in the first email", ["Never put a price in the first email."])
               and not there("Use grams", ["Use grams in every recipe we publish on the blog"]))
+        yml.write_text("set_up_by: workspace-superengine\nlayout: 2\n", encoding="utf-8")
+        for i, st in (("eeeeeeee", "closed"), ("ffffffff", "in-progress")):
+            note("2026-12-20", i, ["- again: SG-aaaaaaaa-1"], st)
+        p, still = ws / "sessions" / "2026-12-20-eeeeeeee.md", ws / "sessions" / "2026-12-20-ffffffff.md"
+        still.write_bytes(still.read_bytes().replace(b"## Decisions\n- none", b"## Decisions\n- Tandem opens at six"))
+        said = ["- Never put prices in the first email: \"no prices in the first email, never\" [rule] [lasting]",
+                "- Tandem opens at six (unconfirmed)", "- Always put prices in the first email", "- The bake sheet comes out on Sundays",
+                "- Never put prices in the first email. (Suggested)"]
+        p.write_bytes(p.read_bytes().replace(b"## Decisions\n- none", ("## Decisions\n" + "\n".join(said)).encode("utf-8"))
+                      .replace(b"## Changes\n- none", b"## Changes\n- Tandem opens at six"))
+        was = still.read_bytes()
+        r, again = cmd_mark(str(ws)), cmd_mark(str(ws))
+        t = p.read_text(encoding="utf-8")
+        check("mark: a repeat in a later session gets (suggested), answered or not; the opposite and other lines don't; once is enough",
+              r["files"] == ["sessions/" + p.name] and again["files"] == [] and still.read_bytes() == was and (said[0] + " (suggested)\n" + said[1] + " (suggested)\n" + "\n".join(said[2:]) + "\n") in t
+              and "## Changes\n- Tandem opens at six\n" in t)
         md.write_bytes(b"\xff\xfe\x00bad")
         check("a file that is not plain text is left alone",
               "left it alone" in refused(cmd_settle, str(ws), x["id"], "yes", None, "workspace", x["sha"], now) and md.read_bytes() == b"\xff\xfe\x00bad")
@@ -511,7 +560,7 @@ def main(argv):
         return selftest()
     p = argparse.ArgumentParser(prog="suggestions.py")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("list", "known", "settle", "undo"):
+    for name in ("list", "known", "mark", "settle", "undo"):
         q = sub.add_parser(name)
         q.add_argument("workspace")
         q.add_argument("--json", action="store_true")
@@ -534,6 +583,8 @@ def main(argv):
         elif a.cmd == "known":
             gate(ws)
             res = {"ok": True, "known": known_lines(ws)}
+        elif a.cmd == "mark":
+            res = cmd_mark(ws)
         elif a.cmd == "settle":
             res = cmd_settle(ws, a.id, a.answer, a.kind, a.where, a.sha, a.session)
         else:

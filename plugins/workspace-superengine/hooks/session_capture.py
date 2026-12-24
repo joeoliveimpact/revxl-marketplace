@@ -978,6 +978,13 @@ def known_suggestions(ws):
             "# `- again: <id>`; never write it a second time:\n" + "".join("#   %s\n" % x for x in got) + "\n")
 
 
+def mark_offered(ws, lines):
+    """`(suggested)` on the lines that say what was offered already, when the curator forgot it."""
+    with contextlib.suppress(Exception):
+        m = load_module("wsse_suggestions", os.path.join(PLUGIN, "scripts", "suggestions.py"))
+        m.mark_offered(lines, [it["line"] for it in m.collect(ws, newest=80, budget=1.0)])
+
+
 def write_extract(inp, ws, sid, summary, start, end, lines):
     d = inp.get("scratchpad_dir")
     d = d if isinstance(d, str) and os.path.isdir(d) else fallback_dir(ws)
@@ -1225,6 +1232,7 @@ def on_delta(inp):
 
         def change(lines):
             apply_delta(lines, items, id8)
+            mark_offered(ws, lines)
             if mark > curated_mark(fm, tpath):
                 set_field(lines, "curated_to", mark)
             return True
@@ -1688,16 +1696,21 @@ def selftest():
         finish(wt, sidt, tpt, '<notes mark="1">\nDecisions\n- wrong mark\n</notes>')
         check("curator report: no block, or another mark, changes nothing", read_text(summary_files(wt)[0]) == was and load_state(sidt)["pending"])
         id8 = sidt[:8]
-        rep = ("Here it is.\n<notes mark=\"%d\">\nDecisions\n- \"Use the blue one\"\n- Never call it cheap (suggested)\n- Asked: made up? Answer: yes\n"
+        os.makedirs(os.path.join(wt, "sessions", "archive"), exist_ok=True)
+        with open(os.path.join(wt, "sessions", "archive", "2026-01-02-aaaaaaaa.md"), "w", encoding="utf-8") as fh:
+            fh.write("---\nformat: 1\nsession_id: aaaaaaaa-1111-4222-8333-444455556666\nstatus: closed\n---\n\n## Suggestions\n- SG-aaaaaaaa-2 rule (seen): Write weights in grams, never ounces\n- settled: SG-aaaaaaaa-2: no\n")
+        rep = ("Here it is.\n<notes mark=\"%d\">\nDecisions\n- \"Use the blue one\"\n- Never call it cheap\n- Weights in grams, never ounces [lasting]\n- Asked: made up? Answer: yes\n"
                "Findings\n- none\n- unsure: The key is sk-ant-api03-AbCdEfGhIjKl\nChanges\n- made/up.md: new\n## Open items\n- [ ] OI-%s-7 (p1) Order the boxes\n"
                "- unsure: Call Ann\n- closes: OI-aaaaaaaa-1: done today\nSuggestions\n- SG-%s-n rule (said): Never call it cheap\n- memory (said): Closed on Mondays\n"
                "- settled: SG-aaaaaaaa-1: yes, rule, everywhere\n- again: SG-aaaaaaaa-2\n</notes>" % (due, id8, id8))
         out = finish(wt, sidt, tpt, rep)
         t = text_of(wt)
         check("curator report: lines land in their sections, ids numbered by code, credentials masked", out == ""
-              and "## Decisions\n- \"Use the blue one\"\n- Never call it cheap (suggested)\n## Findings\n- unsure: The key is [REDACTED]\n" in t
+              and "## Decisions\n- \"Use the blue one\"\n- Never call it cheap" in t and "## Findings\n- unsure: The key is [REDACTED]\n" in t
               and ("- [ ] OI-%s-1 (P1) Order the boxes\n- [ ] OI-%s-2 unsure: Call Ann\n- closes: OI-aaaaaaaa-1: done today" % (id8, id8)) in t
               and ("## Suggestions\n- SG-%s-1 rule (said): Never call it cheap\n- SG-%s-2 memory (said): Closed on Mondays\n- again: SG-aaaaaaaa-2" % (id8, id8)) in t)
+        check("curator report: code marks what was offered, in this session or an earlier one, when the curator forgot",
+              "- Never call it cheap (suggested)\n- Weights in grams, never ounces [lasting] (suggested)\n" in t and "blue one\" (s" not in t)
         check("curator report: never a made-up change, question or answer to a suggestion", "made/up" not in t and "made up?" not in t and "settled:" not in t)
         check("curator report: the mark moves and the save is over", frontmatter_of(t).get("curated_to") == str(due) and not load_state(sidt)["pending"])
         mktr("typed", [user("One more thing"), filler])

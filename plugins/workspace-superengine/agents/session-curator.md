@@ -63,9 +63,9 @@ You save a working session's progress so far into ONE file: this session's summa
      - `- memory (said): <one line, a fact that makes sense on its own>`: they asked for something to be remembered.
      - `(seen)` in place of `(said)`: a correction or a fact that would hold next time too (units, order, tone, names, how a thing is done), without them asking for it to be kept. Write it the first time you see it, worded for any job of that kind: code shows it only once a second session has it too.
      - `- skill (seen): <short name>: <the steps, in order>`: a job of three or more steps was finished that looks like it comes back (a weekly report, a client letter, a content batch).
-     - One the stretch file lists already comes up again: `- again: <its id>`, and nothing else for it.
+     - One the stretch file lists already comes up again: `- again: <its id>` and no new suggestion. Its Decisions or Findings line still gets the mark below.
      - Not a suggestion: a choice for this one task, a one-off job, an idea of Claude's they didn't confirm, anything you'd mark `unsure:`. No keys; no client names when the workspace hides them.
-     - The Decisions or Findings line that says the same thing ends with `(suggested)`, after any tag. Fewzhun then leaves it alone, so nobody is asked twice.
+     - Every Decisions or Findings line that says the same thing as a suggestion, new, listed or answered long ago, ends with `(suggested)`, after any tag. Fewzhun then leaves it alone, so nobody is asked twice.
    Skip anything already in the file in any wording. Never report `Asked:` lines or changed files: those are the hooks'.
 3. **Unsure? Mark it; never drop it or guess.** When you can't tell whether a line is right (a finding that may be a guess, an item that may already be done), start it with `unsure:` (after the priority on an Open item). Never `[lasting]` on an unsure line, and never on something the person plainly said. Closeout settles each one.
 4. **Reply with this block and nothing else.** `mark` is the number you were given. Leave out a section with nothing to add; with nothing at all, send the empty block, so the mark still moves. No ids for new items: code numbers them.

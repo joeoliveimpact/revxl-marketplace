@@ -25,7 +25,8 @@ tab one press puts a memory or a rule in CLAUDE.md, this workspace's or the pers
 file is kept and Undo takes it back. A yes on a skill starts the new `build-suggested-skill` skill and its
 `skill-builder` agent, which drafts it; the session then saves it with the normal permission question, so the person sees
 the skill first. Without the pane, closeout asks. A line offered this way ends in `(suggested)`, which Fewzhun
-0.2.5 leaves alone, so nothing is asked twice.
+0.2.5 leaves alone, so nothing is asked twice. A later session that says it again gets the mark too; code adds the ones the model forgets
+(`suggestions.py mark`, run before the harvest).
 - ready-check agent (Haiku, read-only): before a build from a plan, a deliverable called done, anything that goes out,
 or a handover, it compares the plan or result with the session notes and lists what is missing, contradicted or changed
 later. Only when the chat was compacted or the work spans more than one session.
