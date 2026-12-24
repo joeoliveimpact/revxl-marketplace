@@ -597,12 +597,12 @@ test('nit 1: the harvest line never says a lesson was left out when the next run
 const REAL = { skip: process.env.FEWZHUN_REAL_ENGINE !== '1' && 'set FEWZHUN_REAL_ENGINE=1 to run', timeout: 1800000 };
 const LESSONS = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'tests', 'fixtures', 'harvest-lessons.json'), 'utf8'));
 async function real(fn) {
-  const { installEngine } = await import('../../core/engine.mjs');
+  const { installEngine, workDir } = await import('../../core/engine.mjs');
   const keep = process.env.FEWZHUN_REAL_ENGINE_DATA; const data = keep || fs.mkdtempSync(path.join(os.tmpdir(), 'fz-real-data-'));
   const w = shop({}, { install_id: `real-${process.pid}-${Date.now()}` });
   w.env = { ...process.env, LOCALAPPDATA: data, XDG_DATA_HOME: data }; delete w.env.FEWZHUN_CONFIG; // the person's own login, a throwaway data folder
+  const cfg = loadConfig({ dir: w.ws, env: w.env });
   try {
-    const cfg = loadConfig({ dir: w.ws, env: w.env });
     installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), env: w.env });
     await fn(w, async () => {
       const t = Date.now(); const r = await harvestLocal(cfg, { today: TODAY, env: w.env });
@@ -611,7 +611,8 @@ async function real(fn) {
     });
   } finally {
     w.done();
-    if (keep) fs.rmSync(path.join(data, 'revxl', 'fewzhun-superengine', 'workspaces'), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    // Kept folder: its own index only, because another test file may be searching beside it.
+    if (keep) fs.rmSync(workDir(cfg, { env: w.env }), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     else fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
