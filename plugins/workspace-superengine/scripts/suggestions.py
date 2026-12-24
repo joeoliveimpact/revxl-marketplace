@@ -92,13 +92,49 @@ def read(path):
 
 
 def bullets(path):
-    return {norm(m.group(1)) for m in (re.match(r"^\s*[-*]\s+(.*)$", x) for x in (read(path) or "").split("\n")) if m}
+    return [m.group(1) for m in (re.match(r"^\s*[-*]\s+(.*)$", x) for x in (read(path) or "").split("\n")) if m]
 
 
-def collect(ws):
+SMALL = set("a an the us we our ours you your they their it its this that to of in on for from with at by as is are be was and or so i my me".split())
+TURNS = set("never not no don dont always only without unless except".split())      # words that turn a rule around
+
+
+def there(line, have):
+    """Is this line in the file already, also in slightly other words? Claude often adds a rule to
+    CLAUDE.md itself when told "from now on", and then it must not be offered again. Close means:
+    four in five of the shorter line's own words, and the same turning words (always, never, not)."""
+    def words(t):
+        return set(norm(t).split()) - SMALL
+    a = words(line)
+    for t in have:
+        b = words(t)
+        if norm(t) == norm(line):
+            return True
+        if min(len(a), len(b)) >= 3 and a & TURNS == b & TURNS and len(a & b) >= 0.8 * min(len(a), len(b)) and len(a & b) >= 0.5 * max(len(a), len(b)):
+            return True
+    return False
+
+
+def notes_of(ws, newest=None, budget=None):
+    """The session notes, oldest first. `newest` and `budget` (seconds) are for the Stop hook, which has 5
+    seconds in all: a first read of 400 notes took 5.6 (12.24.26), so it reads the newest ones it can."""
+    sess = Path(ws) / "sessions"
+    if newest is None:
+        return sorted(bh.collect(sess), key=lambda s: (s["date"], s["name"]))
+    t0, out = time.time(), []
+    names = {p.name: p for d in (sess / "archive", sess) if d.is_dir() for p in d.iterdir() if bh.RX_FILE.match(p.name)}
+    for name in sorted(names, reverse=True)[:newest]:
+        if time.time() - t0 > budget:
+            break
+        with contextlib.suppress(OSError):
+            out.append(bh.parse_summary(names[name], name))
+    return out[::-1]
+
+
+def collect(ws, newest=None, budget=None):
     """Every suggestion in the workspace's notes, oldest first, the same words once:
     [{id, ids, kind, how, text, line, sha, sessions (separate top sessions), first, settled}]."""
-    sums = sorted(bh.collect(Path(ws) / "sessions"), key=lambda s: (s["date"], s["name"]))
+    sums = notes_of(ws, newest, budget)
     out, by_id, by_text = [], {}, {}
     later = []
     for s in sums:
@@ -141,12 +177,11 @@ def gate(ws):
 
 
 def visible(ws, yml):
-    ws_has, all_has = bullets(target(ws, "workspace")), bullets(target(ws, "everywhere"))
+    have = bullets(target(ws, "workspace")) + bullets(target(ws, "everywhere"))
     names = cap.redact_names(yml)
     out = []
     for it in collect(ws):
-        n = norm(it["line"])
-        if it["settled"] or not n or n in ws_has or n in all_has:
+        if it["settled"] or not norm(it["line"]) or there(it["line"], have):
             continue
         if it["how"] != "said" and len(it["tops"]) < GATE:
             continue
@@ -161,10 +196,10 @@ def cmd_list(ws):
     return {"ok": True, "items": items, "long": longs}
 
 
-def known_lines(ws, limit=40):
+def known_lines(ws, limit=40, newest=None, budget=None):
     """For whoever writes new ones: what is there already, newest first, with what became of it."""
     out = []
-    for it in reversed(collect(ws)):
+    for it in reversed(collect(ws, newest, budget)):
         out.append("%s %s: %s [%s]" % (it["id"], it["kind"], it["line"],
                                       "answered: " + it["settled"] if it["settled"] else "%d session%s" % (len(it["tops"]), "" if len(it["tops"]) == 1 else "s")))
     return out[:limit]
@@ -442,6 +477,8 @@ def selftest():
         x = item("SG-eeeeeeee-2")
         check("no: recorded, never shown again", cmd_settle(str(ws), x["id"], "no", None, None, x["sha"], now)["answer"] == "no" and ids() == [])
         check("known: every one, with what became of it", len(known_lines(str(ws))) == 7 and any("answered: no" in k for k in known_lines(str(ws))))
+        check("known, for the Stop hook: the newest notes only, and nothing at all once the time is up",
+              len(known_lines(str(ws), newest=2, budget=60)) == 3 and known_lines(str(ws), newest=2, budget=-1) == [])
         yml.write_text("set_up_by: workspace-superengine\nlayout: 2\nprivacy: {redact_client_names: true}\n", encoding="utf-8")
         note("2026-12-11", "ffffffff", ["- SG-ffffffff-1 rule (said): Bill Acme monthly"])
         x = item("SG-ffffffff-1")
@@ -452,6 +489,12 @@ def selftest():
         yml.write_text("set_up_by: workspace-superengine\nlayout: 2\n", encoding="utf-8")
         built = bh.build(ws)
         check("build_handoff still reads the notes with the extra section", (ws / "handoff.md").is_file())
+        has = ["Always call the business a roastery, never a factory.", "The shop is closed on Mondays in January 2027."]
+        check("already there in slightly other words: not offered; the opposite, or another rule, still is",
+              there("Always call us a roastery, never a factory", has) and there("The shop is closed on Mondays in January.", has)
+              and not there("Never call us a roastery, a factory", has) and not there("The shop is closed on Sundays in March", has)
+              and not there("Always put a price in the first email", ["Never put a price in the first email."])
+              and not there("Use grams", ["Use grams in every recipe we publish on the blog"]))
         md.write_bytes(b"\xff\xfe\x00bad")
         check("a file that is not plain text is left alone",
               "left it alone" in refused(cmd_settle, str(ws), x["id"], "yes", None, "workspace", x["sha"], now) and md.read_bytes() == b"\xff\xfe\x00bad")

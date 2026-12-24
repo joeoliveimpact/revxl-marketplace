@@ -969,7 +969,7 @@ def known_suggestions(ws):
     """The suggestions the notes hold already, so the curator marks one that comes up again
     instead of writing it twice. Nothing when they can't be read."""
     try:
-        got = load_module("wsse_suggestions", os.path.join(PLUGIN, "scripts", "suggestions.py")).known_lines(ws)
+        got = load_module("wsse_suggestions", os.path.join(PLUGIN, "scripts", "suggestions.py")).known_lines(ws, newest=80, budget=1.0)
     except Exception:
         return ""
     if not got:

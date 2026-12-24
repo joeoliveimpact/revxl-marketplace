@@ -11,7 +11,7 @@ First run `python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" known "<workspa
 - **Suggestions:** something the person may want kept for good. An eighth section, `## Suggestions`, after Open items; add it only when there is one. `n` counts from 1 in this file.
   - `- SG-<id8>-<n> rule (said): <one line, written as an instruction>`: they said how work should always go ("always", "never", "from now on", "every time").
   - `- SG-<id8>-<n> memory (said): <one line, a fact that makes sense on its own>`: they asked for something to be remembered.
-  - `(seen)` in place of `(said)`: they corrected the same thing Claude keeps doing, or gave a standing fact, without asking for it to be kept. Code shows it only once a second session has it too.
+  - `(seen)` in place of `(said)`: a correction or a fact that would hold next time too (units, order, tone, names, how a thing is done), without them asking for it to be kept. Write it the first time you see it, worded for any job of that kind: code shows it only once a second session has it too.
   - `- SG-<id8>-<n> skill (seen): <short name>: <the steps, in order>`: a job of three or more steps was finished that looks like it comes back (a weekly report, a client letter, a content batch).
   - One the `known` list lists already comes up again: `- again: <its id>`, and nothing else for it.
   - Not a suggestion: a choice for this one task, a one-off job, an idea of Claude's they didn't confirm, anything you'd mark `unsure:`. No keys; no client names when the workspace hides them.
