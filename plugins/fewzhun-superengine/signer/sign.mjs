@@ -11,7 +11,7 @@ export const PRIVATE_SHOWN = '[private part hidden]';
 export const normalizeText = (t) => { const s = String(t); return (s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s).replace(/\r\n/g, '\n'); };
 export const shaOfText = (t) => crypto.createHash('sha256').update(normalizeText(t)).digest('hex');
 export const showText = (t) => normalizeText(t).replace(/<private>[\s\S]*?(<\/private>|$)/gi, PRIVATE_SHOWN);
-const LABEL = { note: 'Note', config_change: 'Owner setting change', vouch: 'Imported notes vouched for', build: 'Initial build or import (one approval)' };
+const LABEL = { note: 'Note', config_change: 'Owner setting change', vouch: 'Imported notes vouched for', build: 'Initial build or import (one approval)', guard_override: 'Guard: allow one blocked call once' };
 export const RETIRE = (id) => `Retire rule ${id}? Reject retires this rule; Approve keeps it.`;
 // A card the box POSTed -> { ok: true, kind, note_id, sha, view, retire } or { ok: false, status: 400, error }.
 // A note card's text must be that note (its frontmatter id is note_id). retire: true (a rule already in

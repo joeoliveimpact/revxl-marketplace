@@ -18,7 +18,7 @@ denies a call past the session limit, or a command that isn't a plain `curl`.**
 
 Params below are the primary ones — full param lists live in
 [../../socialcrawl/references/prism.md](../../socialcrawl/references/prism.md) and
-[search.md](../../socialcrawl/references/search.md).
+[search.md](../../socialcrawl/references/search.md): grep it for `### /<resource>` with `-n` and Read only that section (offset and limit).
 
 | Play | Endpoint | Credits | Metered? |
 |------|----------|---------|----------|
@@ -32,7 +32,7 @@ Params below are the primary ones — full param lists live in
 | Crisis radar (mention-volume breach check) | `prism/crisis-radar` | **15–45** | held ceiling, refunds down — quote 45 |
 | TikTok audience overlap (2 creators) | `prism/audience-overlap` | **20** | flat |
 | AI-visibility audit | `prism/ai-visibility` | **20–1,605** | ⚠️ **2cr _per probe_** (`prompt × run × engine`); always pass `preset=` |
-| Universal search (up to 17 sources) | `search/everywhere` | **20** | flat |
+| Universal search (up to 23 sources across 18 platforms) | `search/everywhere` | **20 per keyword per language, up to 480** | keywords × languages |
 
 ---
 
@@ -137,11 +137,12 @@ creators actually share an audience?
 **Deliverable:** competitor-set validation note — keep/cut verdict per candidate pair.
 Pairs are chosen before calling; 3 pairs = 60cr = a conversation, not a default.
 
-## Universal search (up to 17 sources) — `search/everywhere` · 20cr · [CJ]
+## Universal search (up to 23 sources across 18 platforms) — `search/everywhere` · 20 per keyword per language, up to 480 · [CJ]
 
 **Worth it when:** scouting a NEW topic/niche once — "where does this conversation even
-live?" Fourteen platforms (up to 17 sources), one ranked + clustered result.
+live?" Up to 23 sources across 18 platforms, one ranked + clustered result.
 **Call:** `GET /v1/search/everywhere?query=<topic>` (sync JSON or SSE — see
 [search.md](../../socialcrawl/references/search.md); auto-refunds if every source fails).
+`lookback_days` ranks by freshness. Older rows can still rank. For a hard cutoff use `since`/`until` or `from_date`/`to_date`, or select a named window with `period`.
 **Deliverable:** platform map — which 2–3 platforms own this topic. Then leave this
-endpoint alone and search those platforms with their own `/v1/{platform}/search` (1–125cr a call, set by the platform and its options).
+endpoint alone and search those platforms with their own `/v1/{platform}/search` (1–218cr a page, 50 pages on a walk without `max_pages`, set by the platform and its options).

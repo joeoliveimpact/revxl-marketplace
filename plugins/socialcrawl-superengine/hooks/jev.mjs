@@ -5,14 +5,16 @@
  * the front door takes the no-key path (R13a, the owner 09.25.26). Jev is TypeSafe's
  * decision model on OpenRouter's Decisions API ("alpha"): typed questions in, probabilities out.
  *
- *   node "${CLAUDE_PLUGIN_ROOT}/hooks/jev.mjs" <intake|cuts|worth> <request.json>   # JSON on stdout
+ *   node "${CLAUDE_PLUGIN_ROOT}/hooks/jev.mjs" <intake|cuts|worth|suggest> <request.json>   # JSON on stdout
  *
- * The request file is written with the Write tool — never argv, never a heredoc:
+ * The request comes from a file, written by the helper for suggest and with the Write tool for the other modes:
  *   intake  {"ask": "..."}                    one call: is_research + missing + package
  *   cuts    {"ask": "..."}                    platform cuts (a platform the ask names always survives),
  *                                             then endpoint cuts (the none_fit path)
  *   worth   {"ask": "...", "row": "<id>"}     a packages.json row: its free path + its options
  *           {"ask": "...", "options": [...]}  the router's options (the none_fit path)
+ *
+ *   suggest {"called": [...], "planned": [...], "featured": [{"id":"...", "name":"..."}]}
  *
  * EXIT CODES, set on process.exitCode only — on Node 24 / Windows a script that fetched and then
  * calls the exit function directly dies with rc 127 (P2):
@@ -35,12 +37,13 @@
  * Step 0.5's (09.23.26), which copied T2 (09.22.26) byte for byte. The 16 package options and
  * none_fit's criterion are read from packages.json, whose 14 tested sentences check_packages.mjs
  * pins to T2. The cuts wording and its line ran live once, in R12's lane L (09.25.26).
+ * Suggest mode was added in 0.5.0 (EGM B9) and its wording has not been measured live yet (shadow only).
  *
  * Stdlib + hooks/price.mjs + hooks/platform-tokens.mjs (the suggest hook's platform names, one
  * source). packages.json, costs.json and curated-workflows.json are read relative to this file,
  * so it runs from any cwd.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -57,8 +60,8 @@ export const MODEL = "typesafe/jev-1.13-20260917";
 const DECISIONS = "https://openrouter.ai/api/alpha/decisions";
 const DECISIONS_PATH = "/api/alpha/decisions";
 const TIMEOUT_MS = 10000;
-const MODES = ["intake", "cuts", "worth"];
-const USAGE = "usage: node jev.mjs <intake|cuts|worth> <request.json>";
+const MODES = ["intake", "cuts", "worth", "suggest"];
+const USAGE = "usage: node jev.mjs <intake|cuts|worth|suggest> <request.json>";
 
 class JevError extends Error {
   constructor(code, message) {
@@ -184,12 +187,12 @@ export function resolveKey(env = process.env, home = homedir()) {
 }
 
 /* The real transport: the ONLY place a request leaves this process. Injected everywhere else. */
-async function httpsTransport(url, key, body) {
+async function httpsTransport(url, key, body, timeoutMs = TIMEOUT_MS) {
   const res = await fetch(url, {
     method: "POST",
     headers: key ? { Authorization: `Bearer ${key}`, "Content-Type": "application/json" } : { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   return { status: res.status, json: await res.json().catch(() => null) };
 }
@@ -212,12 +215,12 @@ export function assertNoPriceWords(body) {
   walk(body, "");
 }
 
-async function decide(body, key, transport, url = decisionsUrl()) { // the URL is built before any transport sees it
+async function decide(body, key, transport, url = decisionsUrl(), timeoutMs = TIMEOUT_MS) { // the URL is built before any transport sees it
   assertNoPriceWords(body);
   body = { ...body, provider: { zdr: true, data_collection: "deny" } };
   let res;
   try {
-    res = await transport(url, key, body);
+    res = await transport(url, key, body, timeoutMs);
   } catch (e) {
     // A transport error can quote the Authorization header; the key never leaves in an error.
     const msg = String((e && e.message) || e);
@@ -407,6 +410,44 @@ function priced(o, idx, { costs, curatedById }) {
 
 const jevId = (id) => String(id).replace(/[^A-Za-z0-9_]/g, "_");
 
+const SUGGEST_DESCRIPTION = "The calls a person already made in a social-media research tool this session, and the calls a planner proposed after them.";
+const SUGGEST_INSTRUCTIONS = "Which call is the most useful next step for the person, given the calls in `called` and the plan in `planned`?";
+const NONE_FIT_TEXT = "No listed call follows from the calls in `called`.";
+
+export function suggestRequest(called, planned, featured) {
+  const map = Object.create(null);
+  const criteria = Object.create(null);
+  const prices = new RegExp(PRICE_WORDS.source, "gi");
+  for (const [index, { id, name }] of featured.entries()) {
+    let key = jevId(id);
+    if (key === "none_fit" || hasPriceWord(key) || Object.hasOwn(map, key)) {
+      let n = index;
+      do { key = "option_" + n++; } while (Object.hasOwn(map, key));
+    }
+    map[key] = id;
+    let text = name.replace(/\s+/g, " ").trim();
+    while (hasPriceWord(text)) {
+      // Match with underscore word boundaries, preserving underscores outside the removed spans.
+      const matches = [...text.replace(/_/g, " ").matchAll(prices)];
+      for (const m of matches.reverse()) text = text.slice(0, m.index) + " " + text.slice(m.index + m[0].length);
+      text = text.replace(/\s+/g, " ").trim();
+    }
+    criteria[key] = text || key;
+  }
+  criteria.none_fit = NONE_FIT_TEXT;
+  return { map, body: { model: MODEL,
+    state: { description: SUGGEST_DESCRIPTION, called: called.filter(s => !hasPriceWord(s)), planned: planned.filter(s => !hasPriceWord(s)) },
+    questions: { suggest: { type: "choice", instructions: SUGGEST_INSTRUCTIONS, criteria } } } };
+}
+
+export function suggestVerdict(answers, map) {
+  const choice = answers?.suggest?.choice;
+  if (typeof choice !== "string" || (choice !== "none_fit" && !Object.hasOwn(map, choice))) {
+    throw new JevError(6, "Jev answered outside the options it was given");
+  }
+  return { pick: choice === "none_fit" ? null : map[choice], p: num(answers.suggest.probabilities?.[choice]) };
+}
+
 export function worthRequest(ask, list) {
   const options = {};
   const questions = {};
@@ -482,14 +523,19 @@ async function worth(req, data, call) {
 }
 
 /* -------------------------------------------------------------------------------------- CLI */
-function readRequest(file) {
+function readRequest(file, mode) {
   let req;
   try {
     req = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     throw new JevError(6, `could not read the request file ${JSON.stringify(file)}. ${USAGE}`);
   }
-  if (!req || typeof req.ask !== "string" || !req.ask.trim()) throw new JevError(6, 'the request file needs an "ask" string');
+  if (mode === "suggest") {
+    const strings = arr => Array.isArray(arr) && arr.every(s => typeof s === "string");
+    if (!strings(req?.called) || !req.called.length || !strings(req.planned) || Object.hasOwn(req, "ask") || !Array.isArray(req.featured) ||
+      !req.featured.length || !req.featured.every(item => typeof item?.id === "string" && typeof item.name === "string") ||
+      new Set(req.featured.map(item => item.id)).size !== req.featured.length) throw new JevError(6, USAGE);
+  } else if (!req || typeof req.ask !== "string" || !req.ask.trim()) throw new JevError(6, 'the request file needs an "ask" string');
   return req;
 }
 
@@ -509,14 +555,17 @@ export async function main(argv, io = {}) {
     if (!key && !base) throw new JevError(3, "no OpenRouter key (OPENROUTER_API_KEY or ~/.config/openrouter/api_key); nothing was sent");
     const url = base ? `${base}/alpha/decisions` : decisionsUrl();
     // A leading ~ is the home directory: SKILL.md's no-note ask file arrives quoted, so no shell expanded it.
-    const req = readRequest(file.replace(/^~(?=[\\/])/, () => home));
+    const req = readRequest(file.replace(/^~(?=[\\/])/, () => home), mode);
     const read = (p) => JSON.parse(readFileSync(p, "utf8"));
-    const call = (body) => decide(body, key, transport, url);
+    const call = (body) => decide(body, key, transport, url, mode === "suggest" ? 5000 : TIMEOUT_MS);
     let result;
     if (mode === "intake") {
       const pkg = read(PACKAGES);
       const body = intakeRequest(req.ask, pkg);
       result = { mode, ...intakeVerdict(await call(body), Object.keys(body.questions.package.criteria)), calls: 1 };
+    } else if (mode === "suggest") {
+      const { map, body } = suggestRequest(req.called, req.planned, req.featured);
+      result = { mode, ...suggestVerdict(await call(body), map), calls: 1 };
     } else if (mode === "cuts") {
       result = await cuts(req.ask, read(COSTS), call, { env, home, err });
     } else {
@@ -531,7 +580,11 @@ export async function main(argv, io = {}) {
   }
 }
 
-const isEntry = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+function entryPath(path) {
+  const absolute = resolve(path);
+  try { return realpathSync(absolute); } catch { return absolute; }
+}
+const isEntry = process.argv[1] && entryPath(process.argv[1]) === entryPath(fileURLToPath(import.meta.url));
 if (isEntry) {
   main(process.argv.slice(2)).then(
     (code) => {

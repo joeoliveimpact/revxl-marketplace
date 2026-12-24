@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkConfig } from '../../core/config.mjs';
-import { createSearch, sharesStem } from '../../core/search.mjs';
+import { createSearch, sharesStem, tokens } from '../../core/search.mjs';
 import { inventory } from '../../core/label.mjs';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -52,9 +52,28 @@ test('bug 6: a question that shares a word stem with a note above the floor stil
   } finally { b.done(); }
 });
 
-test('bug 6: word stems: 4 shared letters, a 3-letter word starts the other, a 2-letter word is equal', () => {
-  for (const [q, t] of [['polishing', 'polish'], ['stop', 'stopping'], ['car', 'cars'], ['tires', 'tire'], ['braking', 'brake']]) assert.ok(sharesStem([q], t), `${q} ~ ${t}`);
-  for (const [q, t] of [['reach', 're'], ['my', 'myths'], ['polishing', 'paint'], ['ai', 'aim']]) assert.ok(!sharesStem([q], t), `${q} !~ ${t}`);
+test('bug 6: word stems: words share a base after one inflection is taken off (FEWZHUN-109)', () => {
+  const yes = [['polishing', 'polish'], ['stop', 'stopping'], ['car', 'cars'], ['tires', 'tire'], ['braking', 'brake'],
+    ['plan', 'plans'], ['plan', 'planned'], ['plan', 'planning'], ['study', 'studies'], ['try', 'tried'], ['rinse', 'rinsing'],
+    ['use', 'using'], ['box', 'boxes'], ['wash', 'washes']];
+  const no = [['reach', 're'], ['my', 'myths'], ['polishing', 'paint'], ['ai', 'aim'], ['plan', 'plants'], ['plan', 'plane'], ['seed', 'see']];
+  for (const [q, t] of yes) { assert.ok(sharesStem([q], t), `${q} ~ ${t}`); assert.ok(sharesStem([t], q), `${t} ~ ${q}`); }
+  for (const [q, t] of no) { assert.ok(!sharesStem([q], t), `${q} !~ ${t}`); assert.ok(!sharesStem([t], q), `${t} !~ ${q}`); }
+});
+
+test('word stems: related word forms match again, plan still does not find plants (0.2.4 premortem 3)', () => {
+  const yes = [['deliver', 'delivery'], ['delivered', 'delivery'], ['cancel', 'cancellation'], ['cancelling', 'cancellation'],
+    ['refund', 'refundable'], ['clean', 'cleaner'], ['cleaning', 'cleaner'], ['reserve', 'reservation'], ['appoint', 'appointment'],
+    ['baker', 'bakery'], ['agree', 'agreed'], ['guarantee', 'guaranteed'], ['allergy', 'allergic'], ['polish', 'polisher'], ['quick', 'quickly']];
+  const no = [['plan', 'plants'], ['plan', 'plane'], ['plan', 'planet'], ['plans', 'plants'], ['planning', 'plants'], ['seed', 'see'],
+    ['ai', 'aim'], ['cake', 'cakewalk'], ['under', 'undo'], ['price', 'prince'], ['wash', 'washer']];
+  for (const [q, t] of yes) { assert.ok(sharesStem([q], t), `${q} ~ ${t}`); assert.ok(sharesStem([t], q), `${t} ~ ${q}`); }
+  for (const [q, t] of no) { assert.ok(!sharesStem([q], t), `${q} !~ ${t}`); assert.ok(!sharesStem([t], q), `${t} !~ ${q}`); }
+});
+
+test('floor set: every on-topic question, asked alone, shares a word stem with its note (0.2.4 premortem 3)', () => {
+  const f = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'tests', 'fixtures', 'floor-set.json'), 'utf8'));
+  for (const t of f.on_topic) for (const q of t.q) assert.ok(sharesStem(tokens(q), f.notes[t.note].join(' ')), `"${q}" shares no word stem with ${t.note}`);
 });
 
 test('bug 8: the label price shows only the final price', () => {

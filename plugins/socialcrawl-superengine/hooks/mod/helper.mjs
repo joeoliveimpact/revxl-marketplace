@@ -6,6 +6,9 @@
  *
  *   node helper.mjs balance          prints one JSON line: {"ok":true,"balance":<n>,"at":"<ISO UTC, whole seconds>"}
  *                                    or {"ok":false,"reason":"no-key"|"http"|"timeout"|"network"|"body"}
+ *   node helper.mjs plan <paths>     returns planner steps for a JSON array of called paths
+ *   node helper.mjs suggest <json>   records the shadow choice and returns its id or null
+ *                                    requires socialcrawl-suggest-shadow.optin and keeps the newest 500 shadow lines
  *   node helper.mjs heartbeat <sid>  writes the N6 heartbeat file and prints nothing; a failure is skipped silently
  *   node helper.mjs budget-write <revxl> <json>
  *                                    saves sessionBudget (integer 1..20000 or null to delete) and/or transcripts
@@ -14,17 +17,20 @@
  *                                    or non-object file defaults transcripts to "block" unless explicitly supplied, and
  *                                    prints one JSON line: {"ok":true,"budget":<the file as written>}
  *                                    or {"ok":false,"reason":"invalid"|"write"|"readback"|"busy"}
+ *   node helper.mjs bugreport-write <revxl> <mode>   saves ask, auto or off and verifies the file
  *   node helper.mjs routes           prints {"ok":true,"routes":[...]} with available labels only, in order:
  *                                    "yt-dlp", "whisper" (files in absolute non-UNC PATH folders), "groq"
  *                                    (nonblank GROQ_API_KEY); never prints a key or PATH folder
  *
- * The key and the URL come from ledger.mjs, the same resolution and the same /v1/credits/ invariant the guard's
- * own balance read uses (credit-guard.mjs readBalance). The key is never printed, logged or written. Always exits
+ * Both requests use ledger.mjs for the key and origin. The planner has its own exact path check.
+ * The key is never printed, logged or written. Always exits
  * 0, through process.exitCode: an explicit exit after a fetch aborts with rc 127 on Node 24/Windows.
  */
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ledgerUrl, resolveKey } from "../ledger.mjs";
 
@@ -38,14 +44,17 @@ const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /* G:326: FF FE is UTF-16LE, else UTF-8 with one EF BB BF dropped. */
 const decode = (b) => (b[0] === 0xff && b[1] === 0xfe ? b.toString("utf16le", 2) : b.toString("utf8", b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf ? 3 : 0));
 
+function apiKey() {
+  try {
+    return resolveKey(process.env, homedir());
+  } catch {
+    return null;
+  }
+}
+
 /* GET /v1/credits/balance (0 credits) with a 5 s timeout; a finite number at body.data.balance is a read. */
 async function balance() {
-  let key;
-  try {
-    key = resolveKey(process.env, homedir());
-  } catch {
-    return { ok: false, reason: "no-key" };   // a control character in the key: nothing is sent
-  }
+  const key = apiKey();
   if (!key) return { ok: false, reason: "no-key" };
   let res;
   try {
@@ -62,6 +71,134 @@ async function balance() {
     if (e && e.name === "TimeoutError") return { ok: false, reason: "timeout" };
   }
   return { ok: false, reason: "body" };
+}
+
+export const PLAN_PATH = "/v1/utility/plan";
+
+export function planUrl(path, query) {
+  if (path !== PLAN_PATH) throw new Error("invalid plan path");
+  if (typeof query !== "string" || !query || Array.from(query).length > 600) throw new Error("invalid plan query");
+  const origin = new URL(ledgerUrl("/v1/credits/balance")).origin;
+  const u = new URL(PLAN_PATH, origin);
+  u.search = new URLSearchParams({ query }).toString();
+  const keys = [...u.searchParams.keys()];
+  if (u.pathname !== PLAN_PATH || keys.length !== 1 || keys[0] !== "query") throw new Error("invalid plan URL");
+  return u.href;
+}
+
+function calledPaths(paths) {
+  return Array.isArray(paths) ? paths.filter(p => typeof p === "string" && /^\/v1\/[^\s?#&=%]{1,200}$/.test(p)).slice(0, 20) : [];
+}
+
+export function queryOf(paths) {
+  return Array.from(calledPaths(paths).join(", ")).slice(0, 600).join("") || null;
+}
+
+async function plan(paths) {
+  if (!Array.isArray(paths)) return { ok: false, reason: "invalid" };
+  const q = queryOf(paths);
+  if (!q) return { ok: false, reason: "no-paths" };
+  const key = apiKey();
+  if (!key) return { ok: false, reason: "no-key" };
+  let res;
+  try {
+    res = await fetch(planUrl(PLAN_PATH, q), { headers: { "x-api-key": key }, signal: AbortSignal.timeout(5000) });
+  } catch (e) {
+    return { ok: false, reason: e?.name === "TimeoutError" ? "timeout" : "network" };
+  }
+  if (!res.ok) return { ok: false, reason: "http" };
+  try {
+    const body = await res.json();
+    const rows = Array.isArray(body?.steps) ? body.steps : body?.data?.steps;
+    const steps = [];
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (!["GET", "POST", "PUT", "PATCH", "DELETE"].includes(row?.method) || typeof row.path !== "string") continue;
+      const path = row.path.replace(/^\/(?:v1\/)?/, "");
+      if (/^[A-Za-z0-9_\-\/.@:]{1,200}$/.test(path)) steps.push(row.method + " " + path);
+      if (steps.length === 10) break;
+    }
+    return { ok: true, steps };
+  } catch (e) {
+    return { ok: false, reason: e?.name === "TimeoutError" ? "timeout" : "body" };
+  }
+}
+
+function appendShadow(file, line) {
+  // Serialize appends with replacement so two completed picks cannot overwrite each other.
+  const lock = file + ".lock";
+  const deadline = performance.now() + 2000;
+  for (;;) {
+    try {
+      writeFileSync(lock, "", { flag: "wx" });
+      break;
+    } catch (e) {
+      if (e.code !== "EEXIST") {
+        // Compaction is unavailable. Preserve the pick in the append-only file.
+        appendFileSync(file, line);
+        return;
+      }
+      // The pane times out the entire helper after 20 s. Recover a lock left by a killed helper.
+      try { if (Date.now() - statSync(lock).mtimeMs > 60000) unlinkSync(lock); } catch {}
+      if (performance.now() >= deadline) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+    }
+  }
+  const tmp = file + "." + process.pid + ".tmp";
+  try {
+    let prior;
+    try { prior = readFileSync(file, "utf8"); } catch {}
+    // A hand-labelled final record may have no trailing newline.
+    appendFileSync(file, prior && !prior.endsWith("\n") ? "\n" + line : line);
+    try {
+      const lines = prior ? prior.replace(/\n$/, "").split("\n") : [];
+      if (lines.length >= 500) {
+        writeFileSync(tmp, lines.slice(-499).join("\n") + "\n" + line);
+        renameSync(tmp, file);
+      }
+    } catch {
+      try { unlinkSync(tmp); } catch {}
+    }
+  } finally {
+    try { unlinkSync(lock); } catch {}
+  }
+}
+
+async function suggest(req) {
+  const root = revxl();
+  if (!root || !existsSync(join(root, "socialcrawl-suggest-shadow.optin"))) return { ok: false, reason: "off" };
+  if (!isObj(req) || !Array.isArray(req.featured) || !req.featured.length || !req.featured.every(item =>
+    isObj(item) && typeof item.id === "string" && /^[A-Za-z0-9_:\-]{1,80}$/.test(item.id) &&
+    typeof item.name === "string" && item.name.length <= 120)) return { ok: false, reason: "invalid" };
+  const featured = req.featured.map(({ id, name }) => ({ id, name }));
+  const ids = new Set(featured.map(item => item.id));
+  const haiku = Array.isArray(req.haiku) ? req.haiku.filter(id => ids.has(id)) : [];
+  const sid = String(req.sid || "").replace(/[^a-z0-9_-]/gi, "") || "nosession";
+  const paths = calledPaths(req.paths);
+  if (!paths.length) return { ok: false, reason: "no-paths" };
+  const planner = await plan(paths);
+  let child;
+  const dir = mkdtempSync(join(tmpdir(), "sc-suggest-"));
+  try {
+    const file = join(dir, "request.json");
+    writeFileSync(file, JSON.stringify({ called: paths.map(p => p.slice(4)), planned: planner.steps ?? [], featured }));
+    child = spawnSync(process.execPath, [join(ROOT, "hooks", "jev.mjs"), "suggest", file],
+      { encoding: "utf8", timeout: 8000, env: process.env });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  if (child.signal || child.error?.code === "ETIMEDOUT") return { ok: false, reason: "jev-timeout" };
+  if (child.status !== 0) return { ok: false, reason: "jev-" + (child.status ?? 6) };
+  let verdict;
+  try { verdict = JSON.parse(child.stdout); } catch {}
+  if (!isObj(verdict) || !(verdict.pick === null || ids.has(verdict.pick)) || !Number.isFinite(verdict.p)) {
+    return { ok: false, reason: "jev-body" };
+  }
+  const line = { ts: isoSeconds(), sid, paths_sha256: createHash("sha256").update(JSON.stringify(paths)).digest("hex"),
+    plan_ok: planner.ok, jev: verdict.pick, jev_p: verdict.p, haiku, label: null };
+  try {
+    appendShadow(join(root, "socialcrawl-suggest-shadow.jsonl"), JSON.stringify(line) + "\n");
+  } catch { return { ok: false, reason: "write" }; }
+  return { ok: true, jev: verdict.pick };
 }
 
 /* The revxl folder, as the mod finds it: SC_REVXL_HOME as given when it holds more than spaces, else <home>/.claude/revxl. */
@@ -213,24 +350,57 @@ function routes() {
   return { ok: true, routes: ["yt-dlp", "whisper", "groq"].filter((label) => found.has(label)) };
 }
 
-const [cmd, arg, arg2] = process.argv.slice(2);
-process.exitCode = 0;
-if (cmd === "balance") {
-  balance()
-    .catch(() => ({ ok: false, reason: "network" }))
-    .then((o) => process.stdout.write(JSON.stringify(o) + "\n"));
-} else if (cmd === "budget-write") {
-  let o;
+function bugreportWrite(root, mode) {
+  if (!root?.trim() || !["ask", "auto", "off"].includes(mode)) return { ok: false, reason: "invalid" };
+  const file = join(root, "bug-reports.json");
+  const tmp = `${file}.${process.pid}.tmp`;
+  const text = JSON.stringify({ mode, updatedAt: isoSeconds(), updatedBy: OWNER }, null, 2) + "\n";
   try {
-    o = budgetWrite(arg, arg2);
+    mkdirSync(root, { recursive: true });
+    writeFileSync(tmp, text);
+    renameSync(tmp, file);
   } catch {
-    o = { ok: false, reason: "write" };
+    try { unlinkSync(tmp); } catch {}
+    return { ok: false, reason: "write" };
   }
-  process.stdout.write(JSON.stringify(o) + "\n");
-} else if (cmd === "routes") {
-  process.stdout.write(JSON.stringify(routes()) + "\n");
-} else if (cmd === "heartbeat") {
   try {
-    heartbeat(arg);
+    if (readFileSync(file, "utf8") === text) return { ok: true, mode };
   } catch {}
+  return { ok: false, reason: "readback" };
+}
+
+function entryPath(path) {
+  const absolute = resolve(path);
+  try { return realpathSync(absolute); } catch { return absolute; }
+}
+const isEntry = process.argv[1] && entryPath(process.argv[1]) === entryPath(fileURLToPath(import.meta.url));
+if (isEntry) {
+  const [cmd, arg, arg2] = process.argv.slice(2);
+  process.exitCode = 0;
+  if (cmd === "plan" || cmd === "suggest") {
+    let input;
+    try { input = JSON.parse(arg); } catch {}
+    const result = await (cmd === "plan" ? plan(input) : suggest(input)).catch(() => ({ ok: false, reason: "error" }));
+    process.stdout.write(JSON.stringify(result) + "\n");
+  } else if (cmd === "balance") {
+    balance()
+      .catch(() => ({ ok: false, reason: "network" }))
+      .then((o) => process.stdout.write(JSON.stringify(o) + "\n"));
+  } else if (cmd === "budget-write") {
+    let o;
+    try {
+      o = budgetWrite(arg, arg2);
+    } catch {
+      o = { ok: false, reason: "write" };
+    }
+    process.stdout.write(JSON.stringify(o) + "\n");
+  } else if (cmd === "bugreport-write") {
+    process.stdout.write(JSON.stringify(bugreportWrite(arg, arg2)) + "\n");
+  } else if (cmd === "routes") {
+    process.stdout.write(JSON.stringify(routes()) + "\n");
+  } else if (cmd === "heartbeat") {
+    try {
+      heartbeat(arg);
+    } catch {}
+  }
 }

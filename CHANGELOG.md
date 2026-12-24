@@ -4,7 +4,7 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.128] ... 2026-12-21 (draft, not released; set the date at the PR)
+## [0.1.133] ... 2026-12-21 (draft, not released; set the date at the PR)
 
 ### Added
 - **workspace-superengine v0.17.0** ... the workspace overhaul (plan 10). A new setup skill, `workspace-super-setup`,
@@ -14,9 +14,64 @@ kept by a hook. Crockpot, which keeps a session's prompt cache warm while you ar
 on; 8 to 48 hours, and a Smart Mode that stops finished sessions early). Full list in the plugin's own CHANGELOG.
 
 ### Changed
-- **offer-architect v0.3.1** and **notebooklm-superengine v0.5.1** ... their skills now name the new workspace layout
+- **offer-architect v0.3.1** and **notebooklm-superengine v0.5.2** ... their skills now name the new workspace layout
 (`/workspace-super-setup`, `.claude/rules/overrides.md`, per-session summary files) instead of the retired one. No
 change to what they do.
+
+## [0.1.132] ... 2026-12-24
+
+### Fixed
+- **workspace-superengine v0.16.6** and **notebooklm-superengine v0.5.1** ... their hooks now start on Macs. The launcher
+file is stored without permission to run, and a Mac refuses to start such a file directly ("Permission denied"), so the
+session-start notes and other automatic steps could fail there. They now start through `bash`.
+
+## [0.1.131] ... 2026-12-23
+
+### Fixed
+- **email-sequence-superengine v0.3.1** ... Claude can see the whole description of `email-show-up-sequence` again,
+so it can match requests for show-up or pre-call emails. Its trigger phrases had been cut off.
+
+## [0.1.130] ... 2026-12-23
+
+### Changed
+- **socialcrawl-superengine v0.5.1** ... in the SocialCrawl pane, pressing any call or combo opens a drawer that says in
+plain words where it looks and what you get, asks for what it needs with an example, and shows the price beside one Run.
+All 44 featured calls and 48 combos are explained, and the shared Target box is gone.
+
+### Fixed
+- **socialcrawl-superengine v0.5.1** ... Run no longer seems dead when nothing was typed: messages show beside the button
+that was pressed instead of at the top of the list. Extract data from a page sends what to pull out, which SocialCrawl
+requires, and Claude waits for a long creator search to finish instead of stopping early.
+
+## [0.1.129] ... 2026-12-22
+
+### Added
+- **fewzhun-superengine v0.2.4** ... with signed approvals, the owner can now let one blocked call run once through the
+signer (each n8n signer has to be updated in place first), and a pane can register itself as an approver through one
+owner card (`approvals add-pane`, which only the pane's own program can run, never Claude). After an update from 0.2.2
+the owner is told once that the guard moved to its lighter mode.
+
+### Changed
+- **fewzhun-superengine v0.2.4** ... on a content spoke the standard note build distills a source instead of restating
+it and keeps real names: in a 20-pair blind test its notes won 16, up from 2. The first harvest reads the whole session history once and
+drafts the strongest lessons first, up to 50, each linked to the sessions it came from.
+
+### Fixed
+- **fewzhun-superengine v0.2.4** ... an install from before 0.2.3 with nobody named to approve is asked once who approves
+instead of refusing everything, an import card counts its sample right, search no longer finds "plants" for "plan" while
+"deliver" still finds "delivery", and old records of blocked calls are cleaned up.
+
+## [0.1.128] ... 2026-12-21
+
+### Changed
+- **socialcrawl-superengine v0.5.0** ... the full SocialCrawl catalogue (837 endpoints across 95 platform namespaces,
+prices regenerated from the vendor's list) and a new pane with four tabs: Lookups, Suggested, Round-up and Settings.
+The band shows once a message names SocialCrawl or a SocialCrawl call runs, opens a Details strip, and
+`/socialcrawl-band` keeps it on or hides it. Once the session limit is reached, the guard now refuses the calls it
+can't price up front (web monitors, cohort lookups). Settings has a bug-report choice (Ask each time, Automatic or
+Off), and search research asks whether recency matters. Finished creator, discover and universal-search runs and
+bulk review jobs stay readable at a full limit. Setup checks for Node.js (and Git for Windows on Windows) and offers
+to install what's missing. The plugin also installs from its own repository.
 
 ## [0.1.127] ... 2026-12-14
 

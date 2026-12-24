@@ -2,11 +2,18 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 0.5.1 ... 2026-12-21 (draft, not released)
+## 0.5.2 ... 2026-12-21 (draft, not released)
 
 ### Changed
 
 - `notebooklm-suggest` no longer points at workspace-superengine's `super-setup` skill, which 0.17.0 renames to `workspace-super-setup`. No change to what it does.
+
+## 0.5.1 ... 2026-12-24
+
+### Fixed
+
+- **Hooks failed on Mac and Linux with "Permission denied".** `hooks/run-hook.cmd` is stored without permission to run and `hooks.json` started it directly. Both hooks now go through `bash`, and the launcher always exits 0, as it already did on Windows.
+- Known limit: on Windows without Git Bash, these hooks can now show an error where they used to fail silently.
 
 ## 0.5.0 ... 2026-09-25
 

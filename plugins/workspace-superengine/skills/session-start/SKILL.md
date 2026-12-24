@@ -130,7 +130,7 @@ Closeout stops what its own session started, but it never runs when a session cr
 
 **Code:**
 
-1. Run `"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`. **No output at all** → fall back to the path stored in `~/.claude/workspace-superengine/process-ledger/cli-path.txt`. If neither works, say the check could not run. **Silence is not "nothing found".**
+1. Run `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`. **Nothing printed, or an error instead of a report** → fall back to the path stored in `~/.claude/workspace-superengine/process-ledger/cli-path.txt`. If neither works, say the check could not run. **Silence is not "nothing found".**
 2. Output starting with `PROCESS LEDGER UNAVAILABLE` → one line in `Blockers`, in the tool's own words. Check the `Workspace:` line names this workspace before trusting anything under it; quote the `Resolved by:` line when it looks wrong.
 3. Nothing recorded → say nothing. That is the normal case.
 4. Entries listed → one line in `Blockers`, then stop: *"2 background processes from earlier sessions are still running (about 220 MB). Say the word and I will show you the list."* Never stop anything here on your own initiative. If the user asks, follow session-closeout's "Background processes" step exactly: same list, same explicit consent, same consent token, and a skipped process stays alive.

@@ -7,7 +7,7 @@
     "email": "joe@engineforimpact.com"
   },
   "metadata": {
-    "version": "0.1.128"
+    "version": "0.1.133"
   },
   "plugins": [
     {
@@ -103,10 +103,10 @@
     },
     {
       "name": "notebooklm-superengine",
-      "description": "v0.5.1 · Gets Google NotebookLM working on your computer and keeps it working. One guided setup handles the install and Google sign-in — the part that usually breaks — on Mac or Windows. Then build research notebooks, ask them questions, and turn them into podcasts and study guides just by talking to Claude. Local-only: no servers, tunnels, or extra accounts.",
+      "description": "v0.5.2 · Gets Google NotebookLM working on your computer and keeps it working. One guided setup handles the install and the Google sign-in — the part that usually breaks — on Mac or Windows. After that you build research notebooks, ask them questions, and turn them into podcasts and study guides just by talking to Claude. Local-only: no servers, tunnels, or extra accounts.",
       "source": "./plugins/notebooklm-superengine",
       "category": "productivity",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"
@@ -173,7 +173,7 @@
       "description": "v0.3.0 · Run one setup, then generate voice-matched broadcast email sequences for your high-ticket coaching program: pre-call show-up, launch, warm nurture, no-show recovery, post-call follow-up, win-back, onboarding, and a pre-sell VSL script. Built once, fires to everyone (personalization is merge tokens, never invented facts), with a storytelling engine, pitch-floor controls, a voice-edge dial, and ESP-agnostic output plus optional GoHighLevel push. Drafts only, it never sends. For coaches who want their list nurtured in their own voice.",
       "source": "./plugins/email-sequence-superengine",
       "category": "marketing",
-      "version": "0.3.0",
+      "version": "0.3.1",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"
@@ -249,10 +249,10 @@
     },
     {
       "name": "socialcrawl-superengine",
-      "description": "v0.4.4 · Deep social research superengine on the SocialCrawl API: the full canon — 645 endpoints across 68 platform namespaces — with exact per-call credits, plus guided research plays — voice-of-customer mining, competitor ad-library recon, AI-visibility (GEO) audits, link-in-bio offer mapping, audience demographics, dev/tool radar — and priced big-gun one-shots (creator vetting, lead discovery, share-of-voice). Bring-your-own key; paid calls are priced up front and counted against a silent session limit, as the guard counts them: a few it can't price (batch jobs, batch scrapes, web monitors, cohorts) are counted at 0, and the limit does not stop them. Pairs with the RevXL format engines (they detect it and unlock deep plays) or runs standalone.",
+      "description": "v0.5.1 · Deep social research superengine on the SocialCrawl API: the full canon — 837 endpoints across 95 platform namespaces — with exact per-call credits, plus guided research plays — voice-of-customer mining, competitor ad-library recon, AI-visibility (GEO) audits, link-in-bio offer mapping, audience demographics, dev/tool radar — and priced big-gun one-shots (creator vetting, lead discovery, share-of-voice). Bring-your-own key; paid calls are priced up front and counted against a silent session limit, as the guard counts them: the few it can't price up front (web monitors, cohort lookups) are counted at 0 and refused once the limit is reached, and each monitor then bills credits every time it checks. Pairs with the RevXL format engines (they detect it and unlock deep plays) or runs standalone.",
       "source": "./plugins/socialcrawl-superengine",
       "category": "marketing",
-      "version": "0.4.4",
+      "version": "0.5.1",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"
@@ -540,10 +540,10 @@
     },
     {
       "name": "fewzhun-superengine",
-      "description": "v0.2.3 · A notes brain for a business and its AI agents, on your own computer or your own server. Ask Claude to build a group of notes on any topic from what you give it (chat, files, links, transcripts), approve each note in the tools you already use (right in the chat, in Telegram, or by merging a GitHub pull request), and the approved notes become what your agents search and the rule files they follow. Search runs on your machine, by meaning and by keyword together, offline, with no API key and no token cost. If you want, Claude also maps how the notes connect (a graph, priced before it runs) and shows it as an offline page where you can search, filter, read each note and trace the path between two notes. An old note is replaced only when a new one names it, and it is kept in an archive. An existing notes folder or rule list can be folded in, with a dry run first and an undo. Nothing is pushed to git for you.",
+      "description": "v0.2.4 · A notes brain for a business and its AI agents, on your own computer or your own server. Ask Claude to build a group of notes on any topic from what you give it (chat, files, links, transcripts), approve each note in the tools you already use (right in the chat, in Telegram, or by merging a GitHub pull request), and the approved notes become what your agents search and the rule files they follow. Search runs on your machine, by meaning and by keyword together, offline, with no API key and no token cost. If you want, Claude also maps how the notes connect (a graph, priced before it runs) and shows it as an offline page where you can search, filter, read each note and trace the path between two notes. An old note is replaced only when a new one names it, and it is kept in an archive. An existing notes folder or rule list can be folded in, with a dry run first and an undo. Nothing is pushed to git for you.",
       "source": "./plugins/fewzhun-superengine",
       "category": "productivity",
-      "version": "0.2.3",
+      "version": "0.2.4",
       "author": {
         "name": "Joe Olive",
         "email": "joe@engineforimpact.com"

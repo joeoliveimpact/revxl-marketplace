@@ -4,7 +4,9 @@
 // Findings, Fixes and Troubleshooting bullets. The 2-session gate: a lesson is drafted only once it shows up
 // in 2 or more distinct top sessions, "the same lesson" being a meaning score (scores.semantic) at or above
 // SAME_LESSON against the lessons seen before (and, with askModel, a Haiku yes/no for a near miss); an
-// item tagged [rule] or [lasting] skips the gate. One run's plain drafts go on ONE build owner item (rules
+// item tagged [rule] or [lasting] skips the gate. The first run is a scan pass (FEWZHUN-107): it reads the whole
+// history and takes the strongest lessons first; every draft links to the summaries it came from (frontmatter
+// related: [[<summary file name>]], no index note). One run's plain drafts go on ONE build owner item (rules
 // and flagged notes are asked one by one, core/draft.mjs buildSplit); nothing is decided here and nothing is
 // asked in a chat. A ledger in the work folder remembers every item it took, so a rerun creates nothing.
 // The server's py/harvest.py (model-drafted notes from its own sources) is unchanged. Node 20+, standard library only.
@@ -16,17 +18,25 @@ import { listNotes, normalize, parseNote, writeFileAtomic } from './notes.mjs';
 import { pending } from './approvals.mjs';
 import { buildSplit, openBuild, writeDraft } from './draft.mjs';
 import { claudeRun } from './claude.mjs';
-import { MAX_QUERY } from './search.mjs';
+import { MAX_QUERY, tokens } from './search.mjs';
+import { todayIn } from './promote.mjs';
 
 export const CANDIDATES = ['Decisions', 'Findings', 'Fixes', 'Troubleshooting'];
 const TYPE = { Decisions: 'decision', Findings: 'lesson', Fixes: 'lesson', Troubleshooting: 'lesson' };
-export const MAX_ITEMS = 50;  // new items per run (harvest.max_items); the rest wait for the next run
+export const MAX_ITEMS = 50;  // new items per run (harvest.max_items), on the scan pass lessons; the rest wait for the next run
 // Two lessons are the same at this meaning score or above. Its own number, not the search floor (premortem F9: the
 // floor is set for a question against a note, with rephrasings; this compares one lesson with another). 0.82, the
 // floor it was built on, until it is measured on labelled lesson pairs.
 export const SAME_LESSON = 0.82;
 export const NEAR = 0.6;      // with askModel, a hit from here up to SAME_LESSON is asked about
+// With no harvest.cutoff set, a run after the scan pass reads summaries from this many days before the scan's day
+// on (FEWZHUN-107, Joe 12.15.26: unset used to mean every summary, so old history came in 50 items a run). The
+// margin is for a session that began before the scan and closed after it; counted from the scan's day, not from
+// today, so a long gap between runs loses nothing.
+export const DEFAULT_CUTOFF_DAYS = 30;
+const daysBefore = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
 const FILE_RX = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]{8})\.md$/;
+const KEY_RX = /^([A-Za-z0-9]{8})-(\d{4}-\d{2}-\d{2})-/; // an item key's summary: <id8>-<date>-...
 const TAG_RX = /\[(lasting|rule)\]/gi;
 const LESSONS = '.lessons'; // the gate's own index: a mirror folder no spoke can be called (spoke names have no dot)
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
@@ -139,7 +149,43 @@ export async function sameLesson(a, b, claude = claudeRun) {
 export const statusFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'status', 'harvest.json');
 const ledgerFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'harvest', 'ledger.json');
 export function readLedger(cfg, opts = {}) {
-  try { const l = JSON.parse(fs.readFileSync(ledgerFile(cfg, opts), 'utf8')); return { v: 1, items: l.items || {}, lessons: l.lessons || {} }; } catch { return { v: 1, items: {}, lessons: {} }; }
+  try { const l = JSON.parse(fs.readFileSync(ledgerFile(cfg, opts), 'utf8')); return { v: 1, items: l.items || {}, lessons: l.lessons || {}, ...(l.scan ? { scan: l.scan } : {}) }; } catch { return { v: 1, items: {}, lessons: {} }; }
+}
+
+// The scan pass's ranking (FEWZHUN-107): items (newest first) -> the same items, strongest lesson first, and how
+// many lessons are strong. A lesson's strength is the number of distinct top sessions it shows up in; a hand-marked
+// item counts as 2. Equal strength keeps newest first. Only the order comes from here: the 2-session gate still
+// decides what is drafted. shortcut: "the same lesson" here is shared words (3 or more, at least half of the
+// shorter item), not the engine's meaning score, because the engine is one process per search and a history can
+// hold thousands of items; a lesson reworded with no shared words ranks as new. Upgrade: score with one engine session.
+// 0.2.4 premortem 7: two items of each strong lesson, from two different top sessions (what the gate needs), go
+// ahead of everything else, so the cap is not spent on copies of the most repeated lesson.
+// Joe 12.22.26: the cap counts lessons, not items (50 = 50 lessons). take: how many items, from the front, the scan
+// reads: those of the first `cap` lessons, at most 2 * cap items. A hand-marked item is drafted on its own, so it
+// counts as a lesson of its own (in lessons and dropped too). dropped: the strong lessons with no item among them.
+export function rankByStrength(items, cap = Infinity) {
+  const groups = [];
+  const rows = items.map((it, i) => {
+    const w = new Set(tokens(it.text));
+    let g = groups.find((x) => { const k = [...w].filter((y) => x.words.has(y)).length; return k >= 3 && k / Math.min(w.size, x.words.size) >= 0.5; });
+    if (!g) groups.push(g = { n: groups.length, words: w, tops: new Set(), took: new Set() });
+    g.tops.add(it.top);
+    return { it, i, g };
+  });
+  const strength = (r) => Math.max(r.g.tops.size, r.it.rule || r.it.lasting ? 2 : 1);
+  rows.sort((a, b) => strength(b) - strength(a) || a.g.n - b.g.n || a.i - b.i);
+  const head = []; const tail = [];
+  for (const r of rows) {
+    if (strength(r) >= 2 && r.g.took.size < 2 && !r.g.took.has(r.it.top)) { r.g.took.add(r.it.top); head.push(r); } else tail.push(r);
+  }
+  const batch = []; const rest = []; const units = new Set();
+  const unitOf = (r) => (r.it.rule || r.it.lasting ? `item-${r.i}` : r.g.n);
+  for (const r of [...head, ...tail]) {
+    const unit = unitOf(r);
+    if (batch.length < 2 * cap && (units.has(unit) || units.size < cap)) { units.add(unit); batch.push(r); } else rest.push(r);
+  }
+  const strong = new Set(rows.filter((r) => strength(r) >= 2).map(unitOf));
+  return { items: [...batch, ...rest].map((r) => r.it), take: batch.length, lessons: strong.size, dropped: [...strong].filter((u) => !units.has(u)).length };
 }
 
 // ponytail: one lock file, stale after an hour (a crashed run); a second run meanwhile stops with a reason.
@@ -155,10 +201,10 @@ const titleOf = (text) => { const t = text.replace(/^(decision|finding|fix)\s*:\
 
 // One run. opts: { terms, today, scorer (default engineScorer), askModel, claude, env, home }. -> the status
 // written to <work folder>/status/harvest.json: { ok, ts, last_run, created, blocked, denied, skipped, held,
-// left, build, drafts, reason }.
+// left, build, drafts, scan, reason }. scan: null, or on the scan pass { summaries, items, lessons, dropped }.
 export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = false, claude = claudeRun, ...opts } = {}) {
   const ts = new Date().toISOString();
-  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, reason: null };
+  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, scan: null, reason: null };
   const finish = (extra = {}) => { const out = { ...res, ...extra }; writeFileAtomic(statusFile(cfg, opts), `${JSON.stringify(out, null, 1)}\n`); return out; };
   const spoke = cfg.harvest?.spoke;
   if (cfg.mode !== 'local') return { ...res, ok: false, reason: 'the local harvest is for a local install; a server runs py/harvest.py' };
@@ -178,22 +224,35 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     const cutoff = cfg.harvest.cutoff == null ? '' : cfg.harvest.cutoff;
     if (cutoff !== '' && !(typeof cutoff === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cutoff))) return finish({ ok: false, reason: `harvest.cutoff must be a day written YYYY-MM-DD (it is ${JSON.stringify(cutoff)}); nothing was harvested` });
     const cap = Number.isInteger(cfg.harvest.max_items) && cfg.harvest.max_items > 0 ? cfg.harvest.max_items : MAX_ITEMS;
-    const fresh = [];
+    // FEWZHUN-107. The scan pass is the first run (a ledger with no scan mark, so a 0.2.3 install gets one too): it
+    // reads the whole history (from harvest.cutoff when the owner set one) and takes the strongest lessons first.
+    // Every other run reads from harvest.cutoff, or with none set from DEFAULT_CUTOFF_DAYS before the scan's day, newest first.
+    const scanRun = !led.scan;
+    const day = today || todayIn(cfg);
+    const later = cutoff !== '' ? cutoff : daysBefore(led.scan?.day || day, DEFAULT_CUTOFF_DAYS);
+    const from = scanRun ? cutoff : later;
+    let fresh = []; let take = cap; // how many of fresh this run reads
     // Newest first (Joe 12.13.26): on a long history the per-run cap takes the most recent lessons; older ones come in on later runs.
     for (const s of [...summaries].reverse()) {
-      if (s.date < cutoff) continue;
+      if (s.date < from) continue;
       for (const it of s.items) { const key = itemKey(s, it.text); if (!led.items[key] && !fresh.some((f) => f.key === key)) fresh.push({ ...it, key, top: s.top, source: s.source, date: s.date }); }
     }
-    res.left = Math.max(0, fresh.length - cap);
+    if (scanRun) {
+      const ranked = rankByStrength(fresh, cap);
+      fresh = ranked.items; take = ranked.take;
+      res.scan = { summaries: summaries.filter((s) => s.date >= from).length, items: fresh.length, lessons: ranked.lessons, dropped: ranked.dropped };
+      led.scan = { at: ts, day, ...res.scan };
+    }
+    res.left = fresh.slice(take).filter((f) => f.date >= later).length; // what a later run will take
     // The gate then runs in date order, so a lesson's newest wording is the one drafted.
-    const batch = fresh.slice(0, cap).sort((a, b) => a.date.localeCompare(b.date));
+    const batch = fresh.slice(0, take).sort((a, b) => a.date.localeCompare(b.date));
     // A draft this harvest wrote before a crash (its harvest_key is in the vault): taken, not written again.
     const written = new Map();
     for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, opts)) {
       try { const fm = parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm; if (fm.harvest_key) written.set(String(fm.harvest_key), String(fm.id)); } catch { /* vanished */ }
     }
     // Those drafts rejoin the run even when newer summaries pushed them out of the newest-first window (review 12.13.26).
-    for (const f of fresh.slice(cap)) if (written.has(f.key)) { batch.push(f); res.left--; }
+    for (const f of fresh.slice(take)) if (written.has(f.key)) { batch.push(f); if (f.date >= later) res.left--; }
     batch.sort((a, b) => a.date.localeCompare(b.date));
     // The gate, for the items without a hand mark: every new lesson is indexed first, so two summaries in one run match too.
     const gated = batch.filter((it) => !it.rule && !it.lasting);
@@ -223,7 +282,12 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     for (const it of [...batch.filter((x) => x.rule || x.lasting), ...propose]) {
       const prev = led.items[it.key] || {};
       if (written.has(it.key)) { ids.push(written.get(it.key)); led.items[it.key] = { ...prev, state: 'drafted', id: written.get(it.key), at: ts }; continue; }
-      const r = await writeDraft(cfg, { title: titleOf(it.text), body: it.text, type: it.rule ? 'rule' : TYPE[it.section], spoke, source: it.source, fields: { harvest_key: it.key } }, { terms, today, ...opts });
+      // FEWZHUN-107: the summaries this lesson came from (every item the gate joined to it; a hand-marked item has
+      // its own), oldest first, as sources and as wikilinks to the summary files. In frontmatter, not the body: a
+      // summary's id can hold a 6+ digit run, which the note check blocks in a body.
+      const from = [...new Set([...Object.keys(led.items).filter((k) => prev.lesson && led.items[k].lesson === prev.lesson), it.key].map((k) => KEY_RX.exec(k)).filter(Boolean).map((m) => `${m[2]}-${m[1]}`))].sort();
+      const r = await writeDraft(cfg, { title: titleOf(it.text), body: it.text, type: it.rule ? 'rule' : TYPE[it.section], spoke, source: from.map((n) => `wsse:${n.slice(11)}@${n.slice(0, 10)}`),
+        fields: { harvest_key: it.key, related: from.map((n) => `[[${n}]]`) } }, { terms, today, ...opts });
       if (r.ok && r.written) { ids.push(r.id); res.drafts.push(r.id); led.items[it.key] = { ...prev, state: 'drafted', id: r.id, at: ts }; continue; }
       const reason = r.refused || [...(r.threats || []), ...(r.problems || [])].join('; ') || 'not written';
       res.blocked_items.push({ key: it.key, reason });
@@ -234,7 +298,8 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, askModel = 
     // ONE approval for this run's plain drafts (a crashed run's drafts come back above, by key), never other drafts waiting in the spoke.
     const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === spoke && ids.includes(d.id)));
     if (split.build.length) {
-      const item = openBuild(cfg, { spoke, plan: `harvest of workspace-superengine session summaries: ${split.build.length} note(s) on this one approval; ${split.asked.length} asked one by one`, notes: split.build }, opts);
+      const what = res.scan ? `first harvest (${res.scan.summaries} session summaries read, the strongest lessons first)` : 'harvest of workspace-superengine session summaries';
+      const item = openBuild(cfg, { spoke, plan: `${what}: ${split.build.length} note(s) on this one approval; ${split.asked.length} asked one by one`, notes: split.build }, opts);
       res.build = item.id;
     }
     res.asked = split.asked;

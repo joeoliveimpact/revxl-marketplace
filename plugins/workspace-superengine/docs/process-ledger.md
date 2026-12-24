@@ -176,7 +176,7 @@ Re-verification runs three times: when `list` classifies, when `stop` re-classif
 
 ## Failure behavior
 
-Hook subcommands always exit 0. A ledger problem must never break a session. `list`, `stop` and `paths` exit 2, and the launcher matches those codes when it cannot reach perl at all.
+Hook subcommands always exit 0. A ledger problem must never break a session. `list`, `stop` and `paths` exit 2, and the launcher matches those codes when it cannot reach perl at all. Through `run-hook.cmd` the caller always sees 0, so read the text, not the exit code.
 
 **The report that the ledger is broken must not live inside the ledger.** Writing `DEGRADED.txt` into an unwritable folder fails too, and a swallowing `eval` around it turns a broken install into a machine that looks perfectly clean. So `note_degraded()` also writes to the system temp directory, under a per-workspace filename, and to stderr, every time.
 

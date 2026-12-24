@@ -372,7 +372,7 @@ export default [
   },
   {
     id: "R14b-05-read-counts",
-    desc: "READ (J1/O3; D28): one read on a paid plain command, attended or not; none on a command that is not plain, attended or not (it is denied before any read), a free call, a 0cr call, a command with no /v1/ URL, a Post input or a cached balance; a not-plain command's deny is the same whatever the balance",
+    desc: "READ (J1/O3; D28): one read on a paid or no-ceiling plain command; zero reads on a free flat call, a non-plain command, a command with no /v1/ URL, a Post input or a cached balance",
     fn() {
       const P = `${V1}prism/leads?query=x`;
       const rows = [];
@@ -384,8 +384,9 @@ export default [
         ["not plain, a loop, attended", `for i in 1 2; do curl -s "${P}"; done`, {}, 0],
         ["plain free credits/balance, attended", `curl -s "${V1}credits/balance"`, {}, 0],
         ["plain free credits/balance, unattended", `curl -s "${V1}credits/balance"`, UN, 0],
-        ["plain unpriced cohorts (0cr)", `curl -s "${V1}cohorts?segment=a"`, {}, 0],
-        ["plain prism/jobs (0cr, no stated max)", `curl -X POST "${V1}prism/jobs" -d '{}'`, {}, 0],
+        // P2 deliberate: balance.mjs:387-388. R7 needs the limit for both unpriced and uncomputable calls.
+        ["plain unpriced cohorts (0cr)", `curl -s "${V1}cohorts?segment=a"`, {}, 1],
+        ["plain prism/jobs (one profile)", `curl -X POST "${V1}prism/jobs" -d '{"endpoint":"prism/profiles","items":[{"platform":"instagram","handle":"x"}]}'`, {}, 1],
         ["no /v1/ URL: echo a docs URL", `echo see ${DOCS}/quickstart`, {}, 0],
         ["no /v1/ URL: curl a docs URL", `curl -s "${DOCS}/api/credits"`, {}, 0],
         ["not plain, echo '<URL>', unattended", `echo '${P}'`, UN, 0],
@@ -611,9 +612,9 @@ export default [
   },
   {
     id: "R14b-09-exit-codes",
-    desc: "EXIT (O6): no process.exit( in credit-guard.mjs, ledger.mjs, jev.mjs, price.mjs or give-back.mjs; ledger.mjs exits 0 after a fetch (a loopback server) and 2 over a ceiling; the guard's decision reaches stdout with exit 0 after a balance read over a real loopback socket",
+    desc: "EXIT (O6): no process.exit( in credit-guard.mjs, ledger.mjs, jev.mjs, price.mjs, give-back.mjs or mod/helper.mjs; ledger.mjs exits 0 after a fetch (a loopback server) and 2 over a ceiling; the guard's decision reaches stdout with exit 0 after a balance read over a real loopback socket",
     fn() {
-      const hits = ["credit-guard.mjs", "ledger.mjs", "jev.mjs", "price.mjs", "give-back.mjs"].filter((f) => readFileSync(join(HOOKS, f), "utf8").includes("process.exit("));
+      const hits = ["credit-guard.mjs", "ledger.mjs", "jev.mjs", "price.mjs", "give-back.mjs", "mod/helper.mjs"].filter((f) => readFileSync(join(HOOKS, f), "utf8").includes("process.exit("));
       assert(!hits.length, `process.exit( found in ${hits.join(", ")}`);
       const d = mkdtempSync(join(tmpdir(), "sc-r14b-exit-"));
       const redirect = join(d, "redirect.mjs");
@@ -1251,7 +1252,7 @@ export default [
         ["a stated maximum, investigate budget=40", `curl -s "${V1}prism/investigate?goal=x&budget=40"`, {}, 40],
         ["a stated maximum, web/sessions (20)", `curl -X POST "${V1}web/sessions" -d '{}'`, {}, 20],
         ["unpriced cohorts (0)", `curl -s "${V1}cohorts?segment=a"`, {}, 0],
-        ["prism/jobs, no stated maximum (0)", `curl -X POST "${V1}prism/jobs" -d '{}'`, {}, 0],
+        ["prism/jobs, one profile (1)", `curl -X POST "${V1}prism/jobs" -d '{"endpoint":"prism/profiles","items":[{"platform":"instagram","handle":"x"}]}'`, {}, 1],
       ]) {
         const ok = session().seed({ spent: 0 });
         const r = ok.run(cmd, { ...NOLOCAL, env });

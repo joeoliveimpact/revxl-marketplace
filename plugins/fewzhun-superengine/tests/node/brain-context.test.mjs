@@ -32,7 +32,7 @@ test('brain-context: no config prints nothing and exits 0', () => {
 });
 
 test('brain-context: a local config, found from a folder below it, gives SessionStart context naming the spokes, fast', () => {
-  const ws = workspace(JSON.stringify({ spokes: { bakery: { folders: ['notes'], description: 'Cake prices\nand rules' }, staff: { folders: ['staff'] } } }));
+  const ws = workspace(JSON.stringify({ spokes: { bakery: { folders: ['notes'], description: 'Cake prices\nand rules' }, staff: { folders: ['staff'] } }, approvals: { allow_any: true } })); // an approver set: without one the 0.2.4 note about approvers is added (cli-local.test.mjs)
   try {
     const t = Date.now();
     const r = run(path.join(ws, 'notes', 'deep'));

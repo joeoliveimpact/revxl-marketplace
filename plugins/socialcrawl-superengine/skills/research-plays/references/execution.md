@@ -25,6 +25,10 @@ path keeps the call countable and its output readable. The guard is silent only 
 grammar; set-up (`d=…;`), a variable in the path, a loop, or a pipe into any other program than
 `jq` / `head` is outside it and is denied.
 
+After saving a search reply, run the [re-ranker](../scripts/rerank.mjs) with the selected
+half-life when the recency answer is other than general. Show its ranked table, Undated
+block, raw and weighted stance splits side by side, and off-topic count.
+
 ## 2. A ledger snapshot before, a diff after each step
 
 `hooks/ledger.mjs` reads the account's own transaction log, which is the only place the real
@@ -68,8 +72,8 @@ it prices nothing itself. The numbers behind a quote live in the option's quote 
 `credit-guard.mjs` adjudicates a command before it runs, from the command string, and never asks:
 it denies a call that would take the session past its limit, or a command that is not a plain `curl`.
 That is a **spending gate, not a
-reconciliation of the run**: it holds each call's highest price as it counts it (0 for a few it
-can't price up front), and after a clean return it can
+reconciliation of the run**: it holds each call's highest price as it counts it (0 for the few it
+can't price up front, which it refuses once the limit is reached), and after a clean return it can
 swap that hold for what the vendor's ledger shows was charged on that endpoint, but it never
 attributes a charge to a lane, nets a run against its quote or stops a run at its ceiling.
 **The plan and this ledger are the mechanism.** Mistaking the session cap for the check is the failure this contract exists to

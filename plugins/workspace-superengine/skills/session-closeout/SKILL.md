@@ -163,7 +163,7 @@ Read the `## Goals` section of CLAUDE.md and the `goals:` block in `.claude/work
 
 The process table cannot tell what is an orphan, so closeout stops only what the plugin recorded when a Bash command started it. Anything else is reported, never stopped.
 
-1. **List.** `"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`. No output at all: read `~/.claude/workspace-superengine/process-ledger/cli-path.txt` and run `bash "<that path>" list`. Still nothing: say "I couldn't reach the background process tool, so I don't know whether this session left anything running." Empty output is never a clean machine.
+1. **List.** `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`. Nothing printed, or an error instead of a report: read `~/.claude/workspace-superengine/process-ledger/cli-path.txt` and run `bash "<that path>" list`. Still nothing: say "I couldn't reach the background process tool, so I don't know whether this session left anything running." Empty output is never a clean machine.
 2. **Read the top lines first.** `PROCESS LEDGER UNAVAILABLE` is the whole answer: tell the user why, in the tool's words, and do not report it as clean. Check that the `Workspace:` line names this workspace; if not, quote the `Resolved by:` line under it.
 3. **Show the list itself**, not a summary. Each entry has one of five states:
 
@@ -176,7 +176,7 @@ The process table cannot tell what is an orphan, so closeout stops only what the
 | `GONE` | Already exited; closed automatically | Nothing |
 
 4. **Ask with the cost visible**, naming each STOPPABLE process: "These two are still running from this session: a dev server on port 3000 (180 MB) and a file watcher (40 MB). Stop them?" Never a blanket "clean up?".
-5. **Stop only what they approved:** `"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger stop --token <token from the list> --pids <approved pids only>`. If the list changed, the tool refuses the whole batch: ask again. A process it skips after re-verifying is a success; report the skip in the tool's words. Never use `Stop-Process`, `taskkill`, `kill` or `pkill` yourself: that is how the harness gets killed.
+5. **Stop only what they approved:** `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger stop --token <token from the list> --pids <approved pids only>`. If the list changed, the tool refuses the whole batch: ask again. A process it skips after re-verifying is a success; report the skip in the tool's words. Never use `Stop-Process`, `taskkill`, `kill` or `pkill` yourself: that is how the harness gets killed.
 6. **Say the outcome**, including "Nothing was left running this session." Silence reads as "skipped".
 
 If the user asks you to stop something not in the ledger, decline: the plugin can only prove ownership of what it recorded. Give them the command to run themselves.

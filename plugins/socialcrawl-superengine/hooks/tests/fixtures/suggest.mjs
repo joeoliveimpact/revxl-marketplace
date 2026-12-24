@@ -951,11 +951,11 @@ export default [
   // ---------------------------------------------------------------- S29-S30: the mod's launcher (5b A15)
   {
     id: "S29-launcher-prompt-is-silent",
-    desc: "5b A15: a prompt that starts `[SocialCrawl launcher]` (a press in the mod's Endpoints or Combos tab, the person's priced pick) gets no suggestion, though it names SocialCrawl and carries a URL",
+    desc: "5b A15: a prompt that starts `[SocialCrawl launcher]` (a press in the mod's Lookups tab, the person's priced pick) gets no suggestion, though it names SocialCrawl and carries a URL",
     fn() {
       const url = "https://www." + "social" + "crawl.dev/v1/instagram/profile?handle=nike";   // assembled, never one literal
-      const p = `[SocialCrawl launcher] My pick from the Endpoints tab, priced 1 cr: make exactly one SocialCrawl call, GET ${url}. Use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-instagram-profile.json, then summarise it.`;
-      const c = '[SocialCrawl launcher] My pick from the Combos tab, priced 25–120 cr: run the research-plays option "Voice-of-Customer mining" (packages.json row people_saying, option voice-of-customer, curated voice-of-customer). Ask me only for what it can\'t run without, show the price gate, then run it.';
+      const p = `[SocialCrawl launcher] My pick from the Lookups tab, priced 1 cr: make exactly one SocialCrawl call, GET ${url}. Use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-instagram-profile.json, then summarise it.`;
+      const c = '[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced 25–120 cr: run the research-plays option "Voice-of-Customer mining" (packages.json row people_saying, option voice-of-customer, curated voice-of-customer). Ask me only for what it can\'t run without, show the price gate, then run it.';
       for (const q of [p, c]) assertSilent(ask(q, { roster: [] }), "a launcher prompt");
       killedBy(
         '\nif (prompt.startsWith("[SocialCrawl launcher]")) silent();',

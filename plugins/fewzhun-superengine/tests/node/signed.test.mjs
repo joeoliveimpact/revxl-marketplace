@@ -11,14 +11,15 @@ import path from 'node:path';
 import http from 'node:http';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { PLUGIN, approvalsInstall } from './helpers.mjs';
 import { checkConfig, loadConfig, ownerOnlyKey, ownerView } from '../../core/config.mjs';
 import { canonical, keyFingerprint, verifyStatement } from '../../core/signed.mjs';
 import {
-  approvalPaths, cacheSigned, latestDecision, noteSha, openOwnerItem, openRequest, pending, readOwnerItem, record, signedStatements, verifyApprovals,
+  approvalPaths, cacheSigned, guardCall, guardDir, guardSha, latestDecision, noteSha, openOwnerItem, openRequest, ownerItemText, pending, readOwnerItem, readRows, record, signedStatements, verifyApprovals,
 } from '../../core/approvals.mjs';
+import { guardDecide } from '../../hooks/guard.mjs';
 import { promote, promotePaths } from '../../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../../core/rules.mjs';
 import { createSearch } from '../../core/search.mjs';
@@ -363,6 +364,141 @@ test('owner settings (signed): config propose goes to the signer as a card; only
     assert.equal(s.reload().archive, '_archive');
     assert.equal(readOwnerItem(s.cfg, '../x', s.opts), null, 'item ids are checked');
   } finally { sg.close(); s.done(); }
+});
+
+test('allow once (signed, FEWZHUN-108): a blocked call goes to the signer as one guard_override card; only its signed approve, pulled to the box, lets exactly that call run once within 10 minutes; an unsigned row, an unlisted key, a replayed statement, an altered one, one for a card the box never sent, a reject and an edited item stay blocked', async () => {
+  const s = signedInstall();
+  const sg = await startSigner();
+  try {
+    const cfg = withConfigFile(s, { install_id: 'shop-0123456789', spokes: { tips: { folders: ['70-Tips'] } }, approvals: { approvers: [TG], signing: signingRaw(s, sg.url) } });
+    const p = approvalPaths(cfg, s.opts);
+    const ti = { command: "sed -i 's/x/y/' .claude/revxl/fewzhun.json" };
+    const d = (x = ti, o = {}) => guardDecide({ tool_name: 'Bash', tool_input: x, cwd: s.ws }, { env: s.env, serverFiles: [], ...o });
+    const sha = guardSha(guardCall('Bash', s.ws, ti));
+    // the CLI in its own process, not blocking this one (the signer answers from here)
+    const ask = () => new Promise((res) => { execFile(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'guard', 'allow-once', sha.slice(0, 16), '--json'], { cwd: s.ws, env: s.env, encoding: 'utf8', timeout: 30000 }, (e, out, err) => res({ code: e ? e.code : 0, out, err })); });
+    const open = async () => { const r = await ask(); assert.equal(r.code, 0, r.err); const j = JSON.parse(r.out); return { ...j, card_id: j.sent[0].card_id, nonce: j.sent[0].nonce }; };
+    const add = (row) => fs.appendFileSync(p.signed, `${JSON.stringify(row)}\n`);
+    const pull = () => telegram.collect(cfg, s.opts);
+    const stmtFor = (it, over = {}) => ({ v: 1, kind: 'guard_override', install: 'shop', note_id: it.override, note_sha: it.sha, decision: 'approve', approver_id: 'joe', approver_name: 'Joe',
+      channel: 'local-signer', nonce: it.nonce, card_id: it.card_id, issued_at: new Date().toISOString(), epoch: 'e-forged', seq: 1, ...over });
+
+    const why = await d();
+    assert.match(why, new RegExp(`fewzhun guard allow-once ${sha.slice(0, 16)}, which sends the owner an approval card`), 'the block says how the owner is asked');
+    assert.ok(fs.existsSync(path.join(guardDir(cfg, s.opts), `${sha}.json`)), 'the guard recorded the call on the signed install');
+    const a = await open();
+    const card = sg.signer.cards.get(a.card_id);
+    assert.deepEqual([card.kind, card.note_id, card.sha], ['guard_override', a.override, a.sha]);
+    assert.ok(card.view.startsWith(`Guard: allow one blocked call once: ${a.override}`) && card.view.includes('sed -i') && card.view.includes(`call sha256: ${sha}`), 'the owner reads the call itself at the signer');
+    assert.ok(await d(), 'sent, not decided: blocked');
+    // unsigned: a history row like the chat writes, a statement with no signature, one signed by a key that is not listed
+    fs.appendFileSync(p.closed, `${JSON.stringify({ id: a.override, sha: a.sha, decision: 'approve', channel: 'chat', approver_id: '1001', nonce: a.nonce, receipt: { tool_use_id: 'T' }, at: new Date().toISOString() })}\n`);
+    add({ stmt: stmtFor(a), sig: '' });
+    add({ stmt: stmtFor(a), sig: signStatement(stmtFor(a), OTHER.privateKeyB64) });
+    // signed by the real key, but for another install
+    const away = stmtFor(a, { install: 'other-shop' }); add({ stmt: away, sig: signStatement(away, KEY.privateKeyB64) });
+    assert.ok(await d(), 'nothing unsigned, signed by an unlisted key or signed for another install grants it');
+    sg.signer.decide(a.card_id, 'approve');
+    assert.ok(await d(), 'approved at the signer but not pulled yet: blocked');
+    await pull();
+    assert.ok(await d({ command: `${ti.command} ` }), 'another call (one space more) is not covered');
+    assert.ok(await d(ti, { now: Date.now() + 11 * 60000 }), 'not after 10 minutes');
+    assert.equal(await d(), null, 'the signed approve lets exactly this call run');
+    const real = readRows(p.signed).find((r) => r.stmt?.note_id === a.override && r.stmt.epoch === sg.signer.epoch);
+    assert.ok(readRows(p.closed).some((r) => r.id === a.override && r.used && r.command_sha === sha && r.seq === real.stmt.seq), 'the use is in the history, with the statement it used');
+    assert.ok(await d(), 'once: the same statement does not grant a second run');
+    // replayed: the used statement again in the cache, and next to a new override for the same call
+    add({ stmt: real.stmt, sig: real.sig });
+    const b = await open();
+    add({ stmt: real.stmt, sig: real.sig });
+    assert.ok(await d(), 'a replayed statement grants nothing, for the old override or a new one');
+    // altered: the real statement pointed at the new override (its signature no longer matches)
+    add({ stmt: { ...real.stmt, note_id: b.override, note_sha: b.sha, nonce: b.nonce, card_id: b.card_id }, sig: real.sig });
+    assert.ok(await d(), 'an altered statement grants nothing');
+    // a reject grants nothing
+    sg.signer.decide(b.card_id, 'reject'); await pull();
+    assert.ok(await d(), 'a signed reject grants nothing');
+    // a validly signed approve that answers no card this box sent for the override
+    const c = await open();
+    const stray = stmtFor(c, { nonce: 'nonce-not-asked', epoch: sg.signer.epoch, seq: 99 }); add({ stmt: stray, sig: signStatement(stray, KEY.privateKeyB64) });
+    assert.ok(await d(), 'a statement for a card this box never sent grants nothing');
+    // the stored override edited after the owner approved it
+    const e = await open();
+    sg.signer.decide(e.card_id, 'approve'); await pull();
+    const f = path.join(p.owner, `${e.override}.json`);
+    const stored = fs.readFileSync(f, 'utf8');
+    fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(stored), reason: 'edited' }));
+    assert.ok(await d(), 'an override edited after the approval counts nothing');
+    fs.writeFileSync(f, stored);
+    assert.equal(await d(), null, 'put back as approved, it grants its one run');
+    assert.ok(await d());
+    // the signer's clock ahead of the box (0.2.4, 60-second allowance): an approval dated up to 60 s in the future is
+    // honoured now, one dated further ahead is not yet, and the window still ends 10 minutes after the signed time
+    const h = await open();
+    sg.signer.decide(h.card_id, 'approve'); await pull();
+    const signedAt = Date.parse(readRows(p.signed).find((r) => r.stmt?.note_id === h.override).stmt.issued_at);
+    assert.ok(await d(ti, { now: signedAt - 61000 }), 'an approval dated 61 s ahead of the box is not honoured yet');
+    assert.ok(await d(ti, { now: signedAt + 10 * 60000 + 1000 }), 'the allowance does not lengthen the window: still over 10 minutes after the signed time');
+    assert.equal(await d(ti, { now: signedAt - 30000 }), null, 'an approval dated 30 s ahead of the box is honoured now');
+    assert.ok(await d(), 'and only once');
+    // the n8n workflow's Code nodes take the same card: only a listed approver's tap signs it, and the box honours that statement
+    const g = await open();
+    const wf = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'signer', 'n8n-signer.workflow.json'), 'utf8'));
+    const run = await n8nSignerSetUp(wf, { shop: { token_sha256: tokenSha(TOKEN), chat_id: '-500', card_days: 7, approvers: [{ id: '1001', name: 'Owner' }], public_key_b64: KEY.publicKeyB64 } }, { staticData: {} });
+    const auth = { authorization: `Bearer ${TOKEN}` };
+    const parts = await run('Store card', { headers: auth, body: { install: 'shop', kind: 'guard_override', note_id: g.override, note_sha: g.sha, nonce: g.nonce, text: ownerItemText(readOwnerItem(cfg, g.override, s.opts)) } });
+    assert.ok(parts.every((x) => x.json.status === 200) && parts[0].json.text.startsWith(`Guard: allow one blocked call once: ${g.override}`), JSON.stringify(parts[0].json).slice(0, 300));
+    const tap = (from) => run('Sign decision', { callback_query: { id: 'q1', from: { id: from }, data: `fz:${parts[0].json.card_id}:a`, message: { chat: { id: -500 } } } });
+    assert.match((await tap(2002))[0].json.answer, /not an approver/, 'the signer checks its own approver list for this kind too');
+    assert.match((await tap(1001))[0].json.answer, /^Approved/);
+    const { statements } = (await run('List approvals', { headers: auth, query: { install: 'shop', since: '0' } }))[0].json.body;
+    assert.deepEqual(statements.map((x) => [x.stmt.kind, x.stmt.note_id, x.stmt.note_sha, x.stmt.nonce]), [['guard_override', g.override, g.sha, g.nonce]]);
+    assert.ok(await d(), 'signed at n8n, not on the box yet');
+    assert.deepEqual(cacheSigned(cfg, statements, s.opts).refused, []);
+    assert.equal(await d(), null, 'the n8n-signed approve grants the one run');
+    assert.ok(await d());
+  } finally { sg.close(); s.done(); }
+});
+
+// 0.2.4 premortem fixes 6 and 8: what the command line tells Claude around a signed allow-once.
+test('allow once (signed): a signer not yet updated for one-time guard approvals is named as the cause and leaves no owner item behind; approvals pull reports a guard approval as what it is', async () => {
+  const cliRun = (s, args) => new Promise((res) => { execFile(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), ...args], { cwd: s.ws, env: s.env, encoding: 'utf8', timeout: 30000 }, (e, out, err) => res({ code: e ? e.code : 0, out, err })); });
+  const ti = { command: "sed -i 's/x/y/' .claude/revxl/fewzhun.json" };
+  const block = async (s) => { await guardDecide({ tool_name: 'Bash', tool_input: ti, cwd: s.ws }, { env: s.env, serverFiles: [] }); return guardSha(guardCall('Bash', s.ws, ti)).slice(0, 16); };
+  // a live signer still on the 0.2.3 workflow: it answers 400 to a kind it does not know
+  const s = signedInstall();
+  const old = http.createServer((req, res) => { req.resume(); req.on('end', () => { res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: 'kind must be one of note, config_change, vouch, build' })); }); });
+  await new Promise((r) => old.listen(0, '127.0.0.1', r));
+  try {
+    const cfg = withConfigFile(s, { install_id: 'shop-0123456789', spokes: { tips: { folders: ['70-Tips'] } }, approvals: { approvers: [TG], signing: signingRaw(s, `http://127.0.0.1:${old.address().port}`) } });
+    const sha = await block(s);
+    for (let i = 0; i < 2; i++) {
+      const r = await cliRun(s, ['guard', 'allow-once', sha]);
+      assert.equal(r.code, 1, r.out + r.err);
+      assert.match(r.out, /the signer for this install has not been updated for one-time guard approvals yet/);
+      assert.match(r.out, /ask whoever set up Fewzhun here to update the signer/i);
+      assert.ok(!/again once the signer answers/.test(r.out), 'no advice to simply retry');
+    }
+    let left = [];
+    try { left = fs.readdirSync(approvalPaths(cfg, s.opts).owner); } catch { /* never made */ }
+    assert.deepEqual(left.filter((f) => f.startsWith('guard-')), [], 'no orphan owner item, however often it is tried');
+  } finally { old.closeAllConnections(); old.close(); s.done(); }
+  // an updated signer: the pull line says what was approved, not "setting change ...: applied (null)"
+  const s2 = signedInstall();
+  const sg = await startSigner();
+  try {
+    withConfigFile(s2, { install_id: 'shop-0123456789', spokes: { tips: { folders: ['70-Tips'] } }, approvals: { approvers: [TG], signing: signingRaw(s2, sg.url) } });
+    const sha = await block(s2);
+    const a = JSON.parse((await cliRun(s2, ['guard', 'allow-once', sha, '--json'])).out);
+    sg.signer.decide(a.sent[0].card_id, 'approve');
+    const pull = await cliRun(s2, ['approvals', 'pull']);
+    assert.equal(pull.code, 0, pull.out + pull.err);
+    assert.ok(!/setting change/.test(pull.out) && !/\(null\)/.test(pull.out), pull.out);
+    assert.match(pull.out, new RegExp(`one-time guard permission ${a.override}: approved\\. Run the blocked call again now, unchanged: it runs once, within 10 minutes of the approval`));
+    const b = JSON.parse((await cliRun(s2, ['guard', 'allow-once', sha, '--json'])).out);
+    sg.signer.decide(b.sent[0].card_id, 'reject');
+    assert.match((await cliRun(s2, ['approvals', 'pull'])).out, new RegExp(`one-time guard permission ${b.override}: rejected; the call stays blocked`));
+  } finally { sg.close(); s2.done(); }
 });
 
 test('vouched import (signed): one vouch card lists every id and version; the notes count only once it is signed; an edited list counts nothing', async () => {

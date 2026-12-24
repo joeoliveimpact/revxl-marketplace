@@ -45,7 +45,7 @@ export default [
     ["instagram", "instagram/comment?q=a&x=%zz&deep_scan=true", 15, true],
     ["tiktok", "tiktok/comment?q=a&x=%zz&deep_scan=true", 6, true],
     ["tiktok-plain", "tiktok/comment?q=a&deep_scan=true", 6],
-    ["tiktok-floor-kept", "tiktok/comment?q=a&deep_scan=true;a=1", 15],
+    ["tiktok-floor-kept", "tiktok/comment?q=a&deep_scan=true%3Ba=1", 15],   // H-79 (3), deliberate: a literal ; is refused, so it is encoded
     ["tiktok-floor-kept-glued", "tiktok/comment?q=a&deep_scan=trueX", 15],
     ["ads-true", "google/company/ads?q=a&x=%zz&get_ad_details=true", 25, true],
     ["ads-one", "google/company/ads?q=a&x=%zz&get_ad_details=1", 25, true],

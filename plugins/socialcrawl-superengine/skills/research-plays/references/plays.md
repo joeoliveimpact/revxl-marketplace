@@ -74,7 +74,8 @@ asked?" — the AI-era SEO check.
    defaults (`runs=8` × 2 engines = 16 probes per prompt) a **5-prompt audit is ~160cr, not
    10.** Measured live: `preset=quick` = **20cr**, 20 prompts × 20 runs = **1,600cr** (`include=web_baseline` adds 5, the 1,605cr ceiling).
    **Always pass an explicit `preset=` for a flat budget, state the number, and get an
-   explicit yes.** This is a big-gun gate (up to 1,605cr), not a 2cr call.
+   explicit yes.** This is a big-gun gate (up to 1,605cr), not a 2cr call. The guard counts it at 1,605
+   whatever the `preset`, so it needs a session limit of at least that: the 2,000 button in Settings.
 3. Read per-engine appearance-% + the cited-domain ranking.
 
 **Output:** AI-visibility report — per prompt: which engines mention the brand, who IS
@@ -87,15 +88,15 @@ are the story.
 
 **When:** map a competitor's (or prospect's) full offer ladder from their social bio.
 
-1. Get the bio URL from the profile you already have (or `instagram/profile` 1cr).
+1. Get the bio URL from the profile you already have (or `instagram/profile` 1–2cr).
 2. `GET /v1/prism/lookup?url=<bio url>` (**1–5cr**, worst case 5 — 1 for most social
    links, 5 for an advanced one such as Amazon or LinkedIn) — dispatches linktree/linkbio/linkme/
    komi/pillar automatically; direct page endpoints (`linktree/page` and its siblings) are 1cr if needed.
 3. For non-link-in-bio sites, note the URL for a web-scrape tool (outside this API).
 
 **Output:** offer-ladder map — every link, its offer, price point if visible, and funnel
-position (lead magnet → low ticket → core → high ticket). Cost: **2–7cr**. The
-`free-offer-sketch` play builds the same artifact for **0cr** from public pages; the 2–7cr
+position (lead magnet → low ticket → core → high ticket). Cost: **2–8cr**. The
+`free-offer-sketch` play builds the same artifact for **0cr** from public pages; the 2–8cr
 here buys the dispatcher resolving a hosted link page the free route cannot open cleanly.
 
 ## Audience demographics `[C]`

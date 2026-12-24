@@ -288,7 +288,7 @@ try {
 
 const prompt = input && typeof input.prompt === "string" ? input.prompt : "";
 if (!prompt.trim()) silent();
-// A press in the mod's Endpoints or Combos tab (5b): the person's priced pick, already routed. No suggestion.
+// A press in the mod's Lookups tab (5b): the person's priced pick, already routed. No suggestion.
 if (prompt.startsWith("[SocialCrawl launcher]")) silent();
 
 try {

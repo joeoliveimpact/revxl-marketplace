@@ -16,9 +16,9 @@ test('EGM B3b: real More rows classify charge-starting PATCH as unpriced and kee
   for (const call of ['DELETE web/jobs/{job_id}', 'DELETE web/monitors/{monitor_id}', 'DELETE web/sessions/{session_id}', 'POST web/sessions/{session_id}/execute']) {
     expect(rows.find(r => r.call === call)).toMatchObject({ kind: 'free', price: 'free' })
   }
-  expect(['priced', 'free', 'unpriced'].map(kind => rows.filter(r => r.kind === kind).length)).toEqual([584, 25, 7])
+  expect(['priced', 'free', 'unpriced'].map(kind => rows.filter(r => r.kind === kind).length)).toEqual([760, 23, 10])
   const search = lib.moreOf(REAL, ['prism', 'search', 'tavily', 'perplexity', 'web'])
-  expect(search.filter(r => r.kind === 'free').length).toBe(13)
+  expect(search.filter(r => r.kind === 'free').length).toBe(14)
   // Derive every row's expected kind independently from the real ranges and the frozen exception.
   for (const row of rows) {
     const range = (REAL as any)[row.call].range
@@ -50,7 +50,7 @@ test('EGM W: When credits come back pins ledger, failed-call and late-charge lim
 })
 
 test('EGM W: More options names the request-priced section verbatim', () => {
-  expect(HOW_IT_WORKS.find(e => e.title === 'More options')?.text).toBe("Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked.")
+  expect(HOW_IT_WORKS.find(e => e.title === 'More options')?.text).toBe("Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. Press one, add a handle, link or phrase if you have one, then press Run: Claude makes that one call and asks you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked.")
 })
 
 test('EGM W: DEPENDS_HELP explains zero guard counts and states the price-first instruction verbatim', () => {
@@ -58,7 +58,7 @@ test('EGM W: DEPENDS_HELP explains zero guard counts and states the price-first 
 })
 
 test('EGM W: unknown Usage has its colon while known Usage stays unchanged', () => {
-  expect([null, 0, 1, 1234.5].map(lib.usageWords)).toEqual(['Usage: none read yet', 'Usage 0 cr', 'Usage 1 cr', 'Usage 1,234.5 cr'])
+  expect([null, 0, 1, 1234.5].map(lib.usageWords)).toEqual(['Usage: not checked yet', 'Usage 0 cr', 'Usage 1 cr', 'Usage 1,234.5 cr'])
 })
 
 test('EGM W: LOCK_UNRECOGNISED explicitly says transcripts are blocked verbatim', () => {
@@ -75,7 +75,8 @@ test('EGM W: routineLines says later changes are not shown verbatim', () => {
 
 const M6_GROUPS = {
   Instagram: ['instagram'], TikTok: ['tiktok', 'tiktokshop'], YouTube: ['youtube'], LinkedIn: ['linkedin'],
-  'Facebook ads': ['facebook'], Reddit: ['reddit'], Search: ['prism', 'search', 'tavily', 'perplexity', 'web'],
+  'Facebook ads': ['facebook'], Reddit: ['reddit'], Search: ['google', 'bing', 'duckduckgo', 'tavily', 'perplexity', 'search'], Prism: ['prism'],
+  'Web scraping': ['web'], Mentions: ['content_analysis'], Tools: ['utility'],
 }
 
 test('M6 C2: moreOf preserves runtime order, kinds, prices and verb-bearing unique keys', () => {
@@ -124,25 +125,29 @@ test('M6 C2: transcript classification mirrors the guard including normalized br
 })
 
 test('M6 D3: shared rowPrice adds metering and option-raised ceilings while model choices stay unchanged', () => {
-  expect(m6.rowPrice?.(REAL, 'GET instagram/profile/posts')).toBe('1–17 cr · varies')
-  expect(m6.rowPrice?.(REAL, 'GET instagram/profile')).toBe('1 cr')
+  expect(m6.rowPrice?.(REAL, 'GET instagram/profile/posts')).toBe('1–41 cr · varies')
+  expect(m6.rowPrice?.(REAL, 'GET instagram/profile')).toBe('1–2 cr · varies')
   expect(m6.rowPrice?.(REAL, 'GET web/extract')).toBe('5 cr')
   expect(m6.rowPrice?.(REAL, 'GET prism/lookup')).toBe('1–5 cr · varies')
   expect(m6.rowPrice?.({ 'GET a/b': { range: [2, 5], metered: false } }, 'GET a/b')).toBe('2–5 cr · varies')
-  expect(m6.moreOf?.(REAL, ['web'])?.find((r: any) => r.call === 'GET web/extract')).toMatchObject({ price: '5 cr', metered: true })
+  expect(REAL['GET web/extract'].metered).toBe(true)
+  expect(m6.moreOf?.(REAL, ['web'])?.find((r: any) => r.call === 'GET web/extract')).toBeUndefined()
+  expect(lib.moreOf({ 'GET web/sample': { range: [5, 5], metered: true } }, ['web'])[0]).toMatchObject({ price: '5 cr', metered: true })
   for (const [call, want] of [['GET google/company/ads', '5–25 cr · varies'], ['GET instagram/comment', '5–15 cr · varies'], ['GET tiktok/comment', '2–6 cr · varies']]) {
     expect(m6.rowPrice?.(REAL, call)).toBe(want)
     expect(m6.moreOf?.(REAL, [call.split(' ')[1]!.split('/')[0]])?.find((r: any) => r.call === call)?.price).toBe(want)
   }
   expect(m6.rowPrice?.({ 'GET a/b': { range: [1, 2, 3] } }, 'GET a/b')).toBeNull()
-  expect(lib.choicesOf(REAL, []).find(x => x.id === 'instagram-profile-posts')?.price).toBe('1–17 cr')
-  expect(lib.allowOf([]).size).toBe(29)
+  expect(lib.choicesOf(REAL, []).find(x => x.id === 'instagram-profile-posts')?.price).toBe('1–41 cr')
+  expect(lib.allowOf([]).size).toBe(44)
 })
 
 test('M6 G1: glossary exactly covers real platform ids and the supplied verbatim sentences', () => {
   const sites = m6.SITES
   expect(Object.keys(sites ?? {}).sort()).toEqual(Object.keys(REAL._platforms).sort())
-  expect(sites).toEqual(M6_GLOSSARY)
+  expect(Object.keys(sites)).toHaveLength(95)
+  expect(Object.keys(M6_GLOSSARY)).toHaveLength(68)
+  for (const [id, entry] of Object.entries(M6_GLOSSARY)) expect(sites[id]).toEqual(entry)
   expect(Object.keys(sites)).toEqual(Object.keys(sites).sort())
   for (const [id, entry] of Object.entries(sites) as [string, any][]) {
     expect(entry.name.trim().length).toBeGreaterThan(0)
@@ -155,22 +160,62 @@ test('M6 G1: glossary exactly covers real platform ids and the supplied verbatim
   expect(m6.siteName?.('unknown')).toBe('unknown')
 })
 
-test('M6 G2: families fold exactly, sort by display label and select only present members', () => {
-  expect(m6.GROUP_PLATFORMS).toEqual(M6_GROUPS)
-  const options = m6.siteOptions?.(REAL)
-  expect(options?.slice(0, 2)).toEqual([{ value: '', label: 'Choose a site…' }, { value: '*', label: 'Full list' }])
-  expect(options.length).toBe(63)
-  expect(options.slice(2).map((o: any) => o.label)).toEqual(options.slice(2).map((o: any) => o.label).sort((a: string, b: string) => a.localeCompare(b)))
-  expect(options.find((o: any) => o.value === 'google')?.label).toBe('Google (search, news, trends, shopping)')
-  expect(options.find((o: any) => o.value === 'linktree')?.label).toBe('Link-in-bio pages')
+test('M6 G2: real groups partition the catalogue and label each Select with its live options', () => {
+  expect(lib.GROUP_PLATFORMS).toEqual(M6_GROUPS)
+  const more = lib.platformGroups(REAL)
+  const settings = lib.platformGroups(REAL, true)
+  const all = Object.keys(REAL._platforms)
+  const featured = Object.values(M6_GROUPS).flat()
+  const byName = (a: string, b: string) => lib.SITES[a]!.name.localeCompare(lib.SITES[b]!.name)
+  expect(Object.keys(more)).toEqual(['Social & video', 'Shopping', 'Property', 'Travel & places', 'Reviews & apps',
+    'Search & trends', 'Dev & tech', 'Music, games & books', 'Jobs & money', 'Links & pages'])
+  expect(Object.keys(settings)).toEqual(['Featured', ...Object.keys(more)])
+  expect(settings).toEqual({ Featured: [...featured].sort(byName), ...more })
+  expect(Object.values(more).flat().sort()).toEqual(all.filter(id => !featured.includes(id)).sort())
+  for (const groups of [more, settings]) {
+    const options = lib.groupOptions(groups)
+    expect(options).toEqual([{ value: '', label: 'Choose a group…' },
+      ...Object.entries(groups).map(([value, ids]) => ({ value, label: `${value} · ${ids.length}` }))])
+    expect(options.length).toBeLessThanOrEqual(64)
+  }
+
+  const calls = Object.keys(REAL).filter(call => !call.startsWith('_') && !lib.ENDPOINTS.some(e => e.call === call))
+  for (const ids of Object.values(more)) {
+    expect(ids.length).toBeGreaterThan(0)
+    expect(ids).toEqual([...ids].sort(byName))
+    const options = lib.platformOptions(REAL, ids)
+    expect(options).toEqual([{ value: '', label: 'Choose a platform…' },
+      ...ids.map(value => ({ value, label: `${lib.SITES[value]!.name} · ${calls.filter(call => call.split(' ')[1]!.startsWith(value + '/')).length}` }))])
+    expect(options.length).toBeLessThanOrEqual(64)
+  }
+
+  const familyLabels: Record<string, string> = { google: 'Google (search, news, trends, shopping)', linktree: 'Link-in-bio pages' }
+  for (const ids of Object.values(settings)) {
+    const options = lib.siteOptions(ids)
+    const entries = ids.map(value => ({ value, label: familyLabels[value] ?? lib.SITES[value]!.name }))
+    expect(options).toEqual([{ value: '', label: 'Choose a site…' }, { value: '*', label: 'Full list' },
+      ...entries.sort((a, b) => a.label.localeCompare(b.label))])
+    expect(options.length).toBeLessThanOrEqual(64)
+  }
+})
+
+test('M6 G2: full list, family and single-site picks resolve only present members', () => {
   expect(m6.sitesFor?.('google', REAL)).toEqual(['google', 'google_news', 'google_trends', 'google_shopping'])
   expect(m6.sitesFor?.('linktree', REAL)).toEqual(['linktree', 'linkbio', 'linkme', 'komi', 'pillar'])
   expect(m6.sitesFor?.('tavily', REAL)).toEqual(['tavily'])
   expect(m6.sitesFor?.('', REAL)).toEqual([])
-  expect(m6.sitesFor?.('*', REAL)).toEqual(Object.keys(REAL._platforms).sort((a, b) => M6_GLOSSARY[a]!.name.localeCompare(M6_GLOSSARY[b]!.name)))
+  expect(m6.sitesFor?.('*', REAL)).toEqual(Object.keys(REAL._platforms).sort((a, b) => lib.SITES[a]!.name.localeCompare(lib.SITES[b]!.name)))
   const sparse = { _platforms: { google_news: {}, amazon: {} } }
   expect(m6.sitesFor?.('google', sparse)).toEqual(['google_news'])
-  expect(m6.siteOptions?.(sparse)?.map((o: any) => o.value)).toEqual(['', '*', 'amazon', 'google'])
+  const groups = lib.platformGroups(sparse, true)
+  expect(groups).toEqual({ Shopping: ['amazon'], 'Search & trends': ['google_news'] })
+  expect(lib.siteOptions(groups.Shopping!).map(o => o.value)).toEqual(['', '*', 'amazon'])
+  expect(lib.siteOptions(groups['Search & trends']!).map(o => o.value)).toEqual(['', '*', 'google_news'])
+  const expanded = { _platforms: { ...sparse._platforms, future: {} }, 'GET future/new': {}, 'POST future/new': {} }
+  const more = lib.platformGroups(expanded)
+  expect(more).toEqual({ ...groups, Other: ['future'] })
+  expect(Object.keys(more).at(-1)).toBe('Other')
+  expect(lib.platformOptions(expanded, more.Other!)).toEqual([{ value: '', label: 'Choose a platform…' }, { value: 'future', label: 'future · 2' }])
 })
 
 test('M6 W: literal metering, lock, help and both More prompt frames are exact and safe', () => {
@@ -178,12 +223,13 @@ test('M6 W: literal metering, lock, help and both More prompt frames are exact a
   expect(m6.TRANSCRIPT_LOCKED).toBe("Transcript calls are blocked right now (see Settings), so this call can't run from here.")
   expect(m6.DEPENDS_HELP).toBe("Ask Claude for these; the pane can't price them, and the guard counts some of them at 0, so have Claude state the price first.")
   expect(HOW_IT_WORKS.length).toBe(11)
-  expect(HOW_IT_WORKS[10]).toEqual({ title: 'More options', text: "Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." })
+  expect(HOW_IT_WORKS[10]).toEqual({ title: 'More options', text: "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. Press one, add a handle, link or phrase if you have one, then press Run: Claude makes that one call and asks you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." })
   const row = { call: 'GET amazon/product', platform: 'amazon', name: 'Product', price: '5 cr', kind: 'priced', metered: false, transcript: false, key: 'more-get-amazon-product' }
-  const head = '[SocialCrawl launcher] My pick from the Endpoints tab, priced 5 cr: make exactly one SocialCrawl call to GET amazon/product. '
+  const head = '[SocialCrawl launcher] My pick from the Lookups tab, priced 5 cr: make exactly one SocialCrawl call to GET amazon/product. '
   const tail = " Read what this call needs in the socialcrawl skill's reference for that platform, ask me for anything missing, then use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-more-get-amazon-product.json, then summarise it."
-  expect(m6.moreText?.(row, '  ')).toBe(head + 'The Target box is empty.' + tail)
-  expect(m6.moreText?.(row, 'say "hi"\nnow')).toBe(head + 'The Target box holds "say \'hi\' now".' + tail)
+  expect(m6.moreText?.(row, '  ')).toBe(head + 'I typed nothing for it.' + tail)
+  expect(m6.moreText?.(row, 'say "hi"\nnow')).toBe(head + 'I typed "say \'hi\' now" for it.' + tail)
+  expect(m6.moreText?.(row, '', 100)).toBe(head + 'I typed nothing for it. Send max_credits=100.' + tail + lib.RUN_WAIT)
   expect(m6.moreText?.(row, 'target')).not.toMatch(/http|:\/\/|curl -|socialcrawl[.]dev|[\r\n]/)
   expect(m6.moreText?.({ ...row, call: 'GET web/jobs/{job_id}', key: 'more-get-web-jobs-{job_id}' }, '')).toContain('-o /tmp/sc-more-get-web-jobs-jobid.json')
 })
@@ -516,8 +562,8 @@ test('T3 session and detail card alt: spending, counted calls, refusals and bala
   expect(detailCards(12, 2, 4210, '2 min ago', 'not checked yet', null, null).alt).toBe("Usage: none read yet. 12 calls · 2 refused on record. Account balance: 4,210 cr, checked 2 min ago.")
 })
 
-test('T5 bandDial alt: 800 of 2,000 credits left this session; Usage: none read yet', () => {
-  expect(bandDial(1200, 2000, 'success', null).alt).toBe('800 of 2,000 credits left this session; Usage: none read yet')
+test('T5 bandDial alt: 800 of 2,000 credits left this session; Usage: not checked yet', () => {
+  expect(bandDial(1200, 2000, 'success', null).alt).toBe('800 of 2,000 credits left this session; Usage: not checked yet')
 })
 
 test('call readers pass over settle, unknown and missing decisions to the newest guard call', () => {
@@ -622,19 +668,19 @@ test('HOW_IT_WORKS: exact titles and wording in order', () => {
     ['The band', "The band above the prompt shows the credits left of your session limit, or the credits counted so far when no limit is known yet. Usage sits beside it once the guard has read some. The Open SocialCrawl button opens this pane."],
     ['What the limit counts', "Before a call runs the guard holds its counted price against the session total, and a call the guard refuses holds nothing. Usage is what SocialCrawl's ledger shows charged on the endpoints this session called while those calls were open, so it can include other spending on the account."],
     ['When credits come back', "No sooner than about two minutes after a call returns, and only once the ledger shows a charge on that endpoint this session, the guard can swap a finished call's hold for what was charged; until then the band can read high, a call with no charge there keeps its hold until one appears, and a ledger read can also push the total up. A call that fails, is interrupted, runs in the background, or is piped or chained keeps its hold and can count its hold and its charge together for the rest of the session; nothing comes back without a key, or after three failed ledger reads in a row. A charge the vendor records more than about 2 minutes after its call returns can be counted late, or not at all, so the band can also read low."],
-    ['Endpoints', 'Fill the Target box with the handle, link or search phrase the call needs, then press a call. Your priced pick goes into the chat as your own message.'],
-    ['Combos', 'Research packages of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.'],
+    ['Lookups', 'Press a call to see what it does and what it needs. Fill in its box, then press Run: your priced pick goes into the chat as your own message. A call that needs nothing runs as soon as you press Run.'],
+    ['Combos', "Research packages on the Lookups tab, of one or more calls. Press one to see what it does and say what it's about, then press Run: Claude asks for anything missing and shows the price before it runs."],
     ['Suggested', "A few picks based on your brand notes, your last few prompts and this session's calls. After you first open this tab it refreshes as the session goes on, and each refresh is one small model call that reads them."],
     ['Round-up', "This session's calls and the files they saved. Summarize asks Claude to write up what was pulled and to make no new calls."],
     ['Session credit limit', "The most a new call may take the session's total to: the holds still counted plus Usage. A call whose counted price would take the total past it is refused before it runs, and if a ledger read lifts the total past it, every call the guard counts above 0 is refused."],
     ['Transcript endpoints', "Blocked refuses transcript calls before they run, and the guard refuses any call whose address is written in an odd encoding. Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling."],
-    ['Appearance', 'How the buttons on Endpoints, Combos and Suggested are drawn. It changes nothing about what they do or cost.'],
-    ['More options', "Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked."],
+    ['Appearance', 'How the buttons on Lookups and Suggested are drawn. It changes nothing about what they do or cost.'],
+    ['More options', "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. Press one, add a handle, link or phrase if you have one, then press Run: Claude makes that one call and asks you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked."],
   ])
 })
 
 test('HOW_IT_WORKS: eleven entries with pinned sentence counts and no draft field', () => {
-  expect(HOW_IT_WORKS.map(x => x.title)).toEqual(['The band', 'What the limit counts', 'When credits come back', 'Endpoints', 'Combos', 'Suggested', 'Round-up', 'Session credit limit', 'Transcript endpoints', 'Appearance', 'More options'])
+  expect(HOW_IT_WORKS.map(x => x.title)).toEqual(['The band', 'What the limit counts', 'When credits come back', 'Lookups', 'Combos', 'Suggested', 'Round-up', 'Session credit limit', 'Transcript endpoints', 'Appearance', 'More options'])
   expect(HOW_IT_WORKS.every(x => !Object.prototype.hasOwnProperty.call(x, 'draft'))).toBe(true)
   for (const x of HOW_IT_WORKS) {
     expect([2, 3]).toContain(x.text.split('. ').length)
@@ -670,7 +716,7 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
     [lib.LOCK_HELP, "Paid transcripts cost far more than free captions. Blocked stops them before they run; Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling."],
     [lib.CUSTOM_BAD, 'A custom limit is a whole number from 1 to 20,000.'],
     [lib.LOCK_UNRECOGNISED, "The saved transcript setting is unrecognised, so transcripts are blocked. Save to fix it."],
-    [lib.APPEARANCE_HELP, 'How the Endpoints, Combos and Suggested buttons are drawn. Changes at once; no Save needed.'],
+    [lib.APPEARANCE_HELP, 'How the Lookups and Suggested buttons are drawn. Changes at once; no Save needed.'],
     [lib.routesFound(['yt-dlp', 'whisper']), 'Found on this computer: yt-dlp, whisper'],
     [lib.routesFound(['yt-dlp', 'whisper', 'groq']), 'Found on this computer: yt-dlp, whisper; a Groq key is set'],
     [lib.routesFound(['groq']), 'A Groq key is set'],
@@ -678,8 +724,14 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
     [future.lockPreselected?.(['yt-dlp']), 'Not saved yet, so paid transcripts still run until you press Save. Blocked is picked for you because a transcript tool was found on this computer.'],
     [future.lockPreselected?.(['groq']), 'Not saved yet, so paid transcripts still run until you press Save. Blocked is picked for you because a Groq key is set.'],
     [future.LOCK_PRESELECTED, undefined],
-    [lib.needOf('handle', false), 'This call needs a handle, like @name in the Target box.'],
-    [lib.needOf('handle', true), 'This call needs a handle, like @name in the Target box. Fill it on your computer first.'],
+    [lib.fillIn(['Instagram handle']), 'Fill in: Instagram handle.'],
+    [lib.fillIn(['Page link', 'What to pull out']), 'Fill in: Page link and What to pull out.'],
+    [lib.BAD_DATE, 'Write the start date as year-month-day, like 2026-01-01.'],
+    [lib.MORE_ASK, 'Handle, link or phrase (optional)'],
+    [lib.MORE_HINT, 'Claude asks you for anything else this call needs.'],
+    [lib.PHONE_HINT, 'Press Run and Claude asks you for it in the chat.'],
+    [lib.SENT, 'Sent to the chat.'],
+    ...['needOf', 'TARGET_HINT', 'NEED_TARGET', 'NEED_TARGET_MOBILE'].map((gone): [unknown, unknown] => [future[gone], undefined]),
     [future.TYPE_ON_DESKTOP, undefined],
     [future.NO_PRICE, "This call has no listed price, so it can't be run from here."],
     [future.NOT_OPENED, undefined],
@@ -687,7 +739,7 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
     [future.balanceState?.('no-key'), 'no usable SocialCrawl key found'],
     [future.balanceState?.('network'), 'last check failed'],
     [future.PANE_FAILED, "SocialCrawl couldn't draw this pane. Close and reopen it."],
-    [lib.HOW_IT_WORKS.find(x => x.title === 'Combos')?.text, 'Research packages of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.'],
+    [lib.HOW_IT_WORKS.find(x => x.title === 'Combos')?.text, "Research packages on the Lookups tab, of one or more calls. Press one to see what it does and say what it's about, then press Run: Claude asks for anything missing and shows the price before it runs."],
     [lib.HOW_IT_WORKS.find(x => x.title === 'Suggested')?.text, "A few picks based on your brand notes, your last few prompts and this session's calls. After you first open this tab it refreshes as the session goes on, and each refresh is one small model call that reads them."],
     [lib.HOW_IT_WORKS.find(x => x.title === 'Round-up')?.text, "This session's calls and the files they saved. Summarize asks Claude to write up what was pulled and to make no new calls."],
   ]
@@ -734,10 +786,12 @@ test('Mfix X4: every frozen wording literal and the three revised help entries',
   expect(await drawn(terminal)).toContain("Automatic cap: a quarter of your account balance as the guard first read it this session, up to 500; 500 while the guard has no balance it can use")
   expect(await drawn(terminal)).toContain('1 call · 1 refused on record')
   const mobile = await mount('mobile')
-  expect(await drawn(mobile)).toContain('No target yet. Fill the Target box on your computer.')
-  await terminal.input({ key: 'target', text: '@nike' })
-  await mobile.press({ key: 'tab-Endpoints' })
-  expect(await drawn(mobile)).toContain('Target: @nike')
+  await mobile.press({ key: 'open-instagram-profile' })
+  expect(await drawn(mobile)).toContain('Instagram handle: empty')
+  expect(await drawn(mobile)).toContain('Press Run and Claude asks you for it in the chat.')
+  await terminal.input({ key: 'in-Instagram:handle', text: '@nike', kind: 'change' })
+  await mobile.press({ key: 'tab-Lookups' })
+  expect(await drawn(mobile)).toContain('Instagram handle: @nike')
   await terminal.press({ key: 'tab-Round-up' })
   expect(await drawn(terminal)).toContain('Refused on record, not counted')
   await terminal.unmount()
@@ -804,21 +858,21 @@ test('M3 U1: fullOf accepts only a nonnegative whole state count', () => {
 })
 
 test('M3 U1: usageWords distinguishes unknown from zero and formats credits', () => {
-  expect([null, 0, 1, 1234.5].map(n => (lib as any).usageWords?.(n))).toEqual(['Usage: none read yet', 'Usage 0 cr', 'Usage 1 cr', 'Usage 1,234.5 cr'])
+  expect([null, 0, 1, 1234.5].map(n => (lib as any).usageWords?.(n))).toEqual(['Usage: not checked yet', 'Usage 0 cr', 'Usage 1 cr', 'Usage 1,234.5 cr'])
 })
 
 const M3_HELP = [
   { title: 'The band', text: "The band above the prompt shows the credits left of your session limit, or the credits counted so far when no limit is known yet. Usage sits beside it once the guard has read some. The Open SocialCrawl button opens this pane." },
   { title: 'What the limit counts', text: "Before a call runs the guard holds its counted price against the session total, and a call the guard refuses holds nothing. Usage is what SocialCrawl's ledger shows charged on the endpoints this session called while those calls were open, so it can include other spending on the account." },
   { title: 'When credits come back', text: "No sooner than about two minutes after a call returns, and only once the ledger shows a charge on that endpoint this session, the guard can swap a finished call's hold for what was charged; until then the band can read high, a call with no charge there keeps its hold until one appears, and a ledger read can also push the total up. A call that fails, is interrupted, runs in the background, or is piped or chained keeps its hold and can count its hold and its charge together for the rest of the session; nothing comes back without a key, or after three failed ledger reads in a row. A charge the vendor records more than about 2 minutes after its call returns can be counted late, or not at all, so the band can also read low." },
-  { title: 'Endpoints', text: 'Fill the Target box with the handle, link or search phrase the call needs, then press a call. Your priced pick goes into the chat as your own message.' },
-  { title: 'Combos', text: 'Research packages of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.' },
+  { title: 'Lookups', text: 'Press a call to see what it does and what it needs. Fill in its box, then press Run: your priced pick goes into the chat as your own message. A call that needs nothing runs as soon as you press Run.' },
+  { title: 'Combos', text: "Research packages on the Lookups tab, of one or more calls. Press one to see what it does and say what it's about, then press Run: Claude asks for anything missing and shows the price before it runs." },
   { title: 'Suggested', text: "A few picks based on your brand notes, your last few prompts and this session's calls. After you first open this tab it refreshes as the session goes on, and each refresh is one small model call that reads them." },
   { title: 'Round-up', text: "This session's calls and the files they saved. Summarize asks Claude to write up what was pulled and to make no new calls." },
   { title: 'Session credit limit', text: "The most a new call may take the session's total to: the holds still counted plus Usage. A call whose counted price would take the total past it is refused before it runs, and if a ledger read lifts the total past it, every call the guard counts above 0 is refused." },
   { title: 'Transcript endpoints', text: "Blocked refuses transcript calls before they run, and the guard refuses any call whose address is written in an odd encoding. Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling." },
-  { title: 'Appearance', text: 'How the buttons on Endpoints, Combos and Suggested are drawn. It changes nothing about what they do or cost.' },
-  { title: 'More options', text: "Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." },
+  { title: 'Appearance', text: 'How the buttons on Lookups and Suggested are drawn. It changes nothing about what they do or cost.' },
+  { title: 'More options', text: "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. Press one, add a handle, link or phrase if you have one, then press Run: Claude makes that one call and asks you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." },
 ]
 
 test('M3 W: all eleven How it works pairs are literal and have no draft field', () => {
@@ -858,18 +912,184 @@ test('M3 W: session help, refusals, save error, key, locked read, tokens and war
   expect(pins.map(([actual]) => actual)).toEqual(pins.map(([, literal]) => literal))
 })
 
-const M3_NEEDS: [string, string][] = [['handle', 'a handle, like @name'], ['channel', 'a channel link or handle'],
-  ['company', 'a company name or page id'], ['ad', 'an ad link or ad id'], ['urls', 'one or more post links'],
-  ['query', 'a search phrase'], ['url', 'a link'], ['none', 'a target'], ['other', 'a target']]
-for (const mobile of [false, true]) test(`M3 W: needOf names every target kind on ${mobile ? 'mobile' : 'desktop'}`, () => {
-  expect(M3_NEEDS.map(([kind]) => (lib as any).needOf?.(kind, mobile))).toEqual(
-    M3_NEEDS.map(([, what]) => `This call needs ${what} in the Target box.${mobile ? ' Fill it on your computer first.' : ''}`))
-  expect((lib as any).NEED_TARGET).toBeUndefined()
-  expect((lib as any).NEED_TARGET_MOBILE).toBeUndefined()
+// The owner approved these words (12.22.26): call, what it does, the box's label and example, then a second box's.
+const APPROVED: string[][] = [
+  ["GET instagram/profile/posts", "The latest public posts from one Instagram account, about a dozen, with captions, dates, likes and comment counts.", "Instagram handle", "@nike"],
+  ["GET instagram/profile", "One Instagram account at a glance: followers, following, number of posts, bio, links and whether it's verified.", "Instagram handle", "@nike"],
+  ["GET instagram/post/comments", "The first page of comments on one Instagram post or reel, most liked first, with who wrote them.", "Instagram post or reel link", "https://www.instagram.com/p/DXidPIVDU6M/"],
+  ["GET instagram/search/profiles", "Finds up to 20 Instagram accounts whose name matches your words. You get names and links, not follower counts.", "Word or phrase", "yoga"],
+  ["GET tiktok/user/audience", "Which countries a TikTok creator's followers are in, from a sample of them. Adds age and gender when TikTok publishes them.", "TikTok handle", "@charlidamelio"],
+  ["GET tiktok/post/comments", "The first page of comments on one TikTok video, with likes and reply counts. The replies themselves aren't included.", "TikTok video link", "https://www.tiktok.com/@nike/video/…"],
+  ["GET tiktok/search/users", "Finds up to 30 TikTok accounts that match your words, with follower, video and like counts.", "Word or phrase", "cooking"],
+  ["GET tiktok/trending", "About 13 videos popular on TikTok right now, with views and likes. The country only nudges the feed; most of it is worldwide.", "Country code (US if left empty)", "GB"],
+  ["GET tiktok/ads/top", "TikTok's best-performing ads in the US over the last 30 days, with click rates. Up to 20 ads, at 1 credit per ad, 10 at least.", "", ""],
+  ["GET youtube/video/comments", "The first page of comments on one YouTube video, with likes, reply counts and dates.", "YouTube video link", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
+  ["GET youtube/shorts/trending", "The Shorts trending on YouTube right now, about 70, with views, likes and the channel behind each.", "", ""],
+  ["GET youtube/channel", "One YouTube channel at a glance: subscribers, total views, number of videos and description.", "Channel handle or link", "@MrBeast"],
+  ["GET youtube/channel/videos", "The latest full-length videos on one YouTube channel, about 50, with views and likes. Shorts aren't included.", "Channel handle", "@MrBeast"],
+  ["GET linkedin/profile", "One person on LinkedIn: headline, location, followers, About text and current job.", "LinkedIn profile link", "https://www.linkedin.com/in/williamhgates/"],
+  ["GET linkedin/profile/complete", "One person's full LinkedIn background: work history, education, skills and recommendations. No follower count.", "LinkedIn profile link", "https://www.linkedin.com/in/williamhgates/"],
+  ["GET facebook/adlibrary/search/companies", "Finds companies by name in Facebook's public ad library, with each page's ID, followers and verified badge. Use it to pick the right company, then see its ads.", "Company or brand name", "Nike"],
+  ["GET facebook/adlibrary/company/ads", "The ads one company is running now, up to 30, from the public library of Facebook and Instagram ads: picture or video, headline, button and link.", "Company name or page ID", "Nike"],
+  ["GET facebook/adlibrary/ad", "One ad from Facebook's public ad library: its video, headline, button, link and dates.", "Ad library link or ad ID", "1702938977100376"],
+  ["GET reddit/omni-search", "Searches all of Reddit for threads about a topic, with their top comments and which subreddits talk about it.", "Topic", "best mechanical keyboard"],
+  ["GET google/search", "The first ten Google results for a search: title, link and snippet.", "Search phrase", "best restaurants in London"],
+  ["GET bing/search", "Bing's first page of results, as seen in the US, plus related searches and People Also Ask questions.", "Search phrase", "best running shoes"],
+  ["GET duckduckgo/search", "DuckDuckGo's first page of results, as seen in the US: title, link and snippet. A second view beside Google's.", "Search phrase", "best running shoes"],
+  ["GET tavily/search", "A web search by Tavily, which understands full sentences. You get ranked web pages, not a written answer.", "Search phrase or question", "how do coaches use AI with clients"],
+  ["GET perplexity/research", "A written answer to your question, researched on the live web by Perplexity, with its sources.", "Your question", "What were this week's biggest AI releases?"],
+  ["GET search/news", "News from the last day on a topic, from Google News, US edition: headline, publisher, link and time.", "News topic", "samsung galaxy launch"],
+  ["GET search/forums", "What people say about a topic on Reddit and Hacker News together, with top comments.", "Topic", "airpods pro 3 battery"],
+  ["GET search/everywhere", "One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.", "Topic", "AI for small business"],
+  ["GET prism/creators", "Searches TikTok, Instagram and YouTube for creators who post about a topic. You get up to 20, scored, with why each one fits. Spends up to the cap shown.", "Topic", "home espresso"],
+  ["GET prism/discover", "Searches several platforms at once for posts about a topic and keeps up to 50 that fit. You get posts, not creators. Spends up to the cap shown.", "Topic", "electric cars"],
+  ["GET prism/creator-card", "Looks up one handle on TikTok, Instagram, YouTube and X: followers, bio and verified badge on each.", "Handle", "@mrbeast"],
+  ["GET prism/comments", "Up to about 1,000 comments on one post on TikTok, YouTube, Instagram, Facebook, Reddit, X, Threads, LinkedIn or Hacker News. Not every site includes replies.", "Post or video link", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
+  ["GET prism/lookup", "Paste a link to one post, video or product and get its details. Works on 15 sites, including TikTok, Instagram, YouTube, X, LinkedIn, Reddit and Amazon. Not for profile links.", "Post, video or product link", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
+  ["POST prism/post-stats", "Views, likes, comments and shares for up to 100 posts at once, from different platforms together. You pay per link.", "Post links, with a space between each", "https://… https://…"],
+  ["GET web/scrape", "The clean text of one web page, without the menus and clutter.", "Page link", "https://example.com/about"],
+  ["GET web/map", "A list of the pages on one website: addresses and titles, not what's on them.", "Website link", "https://example.com"],
+  ["GET web/extract", "Pulls the facts you name out of one web page.", "Page link", "https://example.com/pricing", "What to pull out", "plan names and prices"],
+  ["GET web/search", "Searches the web from the US and gives you each page's title, link and description.", "Search phrase", "best CRM for coaches"],
+  ["GET content_analysis/summary", "How often a brand is mentioned on web pages (news, blogs, forums, shops), which sites mention it most, and how positive or negative it is.", "Brand or term", "Nike"],
+  ["GET content_analysis/sentiment", "How mentions of a brand on web pages feel: positive, negative or neutral, plus emotions like anger and happiness. An estimate.", "Brand or term", "Nike"],
+  ["GET content_analysis/phrase-trends", "How many times web pages mention a brand, and how positive they are, month by month from a date you pick.", "Brand or term", "Nike", "Start date (year-month-day)", "2026-01-01"],
+  ["GET utility/plan", "Say what you want to do and get the SocialCrawl calls to make, in order, with prices. It only plans; nothing is run.", "The job, in your own words", "Track mentions of Acme on TikTok and Reddit"],
+  ["GET utility/estimate", "What one SocialCrawl call would cost, before you make it.", "The call's name", "youtube/shorts/trending"],
+  ["GET utility/resolve", "What a link is, and which SocialCrawl calls work with it. For a handle, put the site first, like tiktok:nike.", "Link, or site and handle", "https://www.tiktok.com/@charlidamelio"],
+  ["GET utility/ai-detection", "How likely it is that AI wrote a passage, judged from about its first 1,000 characters. An estimate, not proof. Needs at least 8 words.", "Text to check", "Paste a post, comment or paragraph"],
+]
+// Each combo: its key, short name, what it does, then its box's label and example.
+const APPROVED_COMBOS: string[][] = [
+  ["website:web-scrape", "Read one web page", "Gets the text of one web page, for sites that block a normal free read.", "Page link", "https://example.com/pricing"],
+  ["website:site-teardown", "Whole website teardown", "Reads up to about 60 pages of a website (services, pricing, about) and lists every offer, price and claim, with the page each came from.", "Website link", "https://example.com"],
+  ["competitor_offer:link-in-bio-recon", "Offers behind a bio link", "Follows the link in someone's Instagram bio, such as a Linktree page, and maps what they sell, from free items up to the main offer.", "Instagram handle", "@nike"],
+  ["competitor_offer:site-teardown", "Competitor website teardown", "Reads up to about 60 pages of a competitor's website and lists every offer, price and claim, with the page each came from.", "Competitor's website link", "https://example.com"],
+  ["answer_with_sources:cited-answer", "Answer with sources", "A written answer to your question from the live web, by Perplexity, with its sources. Tavily's web results can be added as a second opinion.", "Your question", "What do business coaches charge per month?"],
+  ["answer_with_sources:news-pulse", "Recent news catch-up", "What news sites published lately about a brand, product or topic, newest first, with each outlet and link. Uses Tavily's news search.", "Brand, product or topic", "electric cars"],
+  ["answer_with_sources:search-news", "News from several countries", "News articles on a topic from Google News and Bing News, in the countries you name. Covers the last day unless you ask for longer.", "News topic and countries", "electric cars, in the US and UK"],
+  ["answer_with_sources:prism-answers", "Three AI answers compared", "Asks Perplexity, Grok and Tavily the same question and shows their answers side by side, where they agree and the sources they used.", "Your question", "What do business coaches charge per month?"],
+  ["people_saying:search-forums", "Reddit and Hacker News threads", "What people say about a topic on Reddit and Hacker News, with top comments. Korean topics also search Naver.", "Topic", "airpods pro 3 battery"],
+  ["people_saying:search-everywhere", "Search everywhere", "One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.", "Topic", "AI for small business"],
+  ["people_saying:voice-of-customer", "Voice of customer quotes", "Real quotes about a niche's problems, wants and objections, from Reddit threads and the comments under popular social posts.", "Niche or product", "online fitness coaching"],
+  ["people_saying:share-of-voice", "Share of voice, 2 to 5 brands", "Compares how much 2 to 5 brands are talked about on web pages and social platforms, and how people feel about each.", "2 to 5 brands, with commas", "Nike, Adidas, Puma"],
+  ["people_saying:campaign-tracker", "Launch or campaign results", "Web mentions of a launch before, during and after it, likes and views on social platforms, and who spread it most.", "Hashtag or campaign phrase", "#ShareACoke"],
+  ["people_saying:crisis-radar", "Crisis check", "Whether web mentions of a brand jumped on the last full day, and how negative they were. One check, not ongoing monitoring.", "Brand name", "Nike"],
+  ["who_is:prism-creator-card", "One handle across platforms", "Looks up one handle on TikTok, Instagram, YouTube and X, and on Threads, Bluesky or Truth Social if you ask: followers, bio and verified badge on each.", "Handle", "@mrbeast"],
+  ["who_is:audience-demographics", "TikTok audience makeup", "Which countries a TikTok creator's followers are in, from a sample, plus age and gender when TikTok publishes them. TikTok only.", "TikTok handle", "@charlidamelio"],
+  ["who_is:earned-media", "Press coverage", "Where a brand or person has been covered: news sites, Hacker News and other web pages, with the outlets that mention them most.", "Brand or person", "Patagonia"],
+  ["who_is:creator-vetting", "Creator background check", "Checks one TikTok, YouTube or Instagram creator before a deal: engagement, low-quality commenters, posting rhythm, and controversy in news, Reddit and Hacker News.", "Creator's handle and platform", "@mrbeast on YouTube"],
+  ["who_is:audience-overlap", "Shared TikTok audience", "How many of the same people comment on two TikTok creators, from a sample. TikTok only.", "Two TikTok handles", "@nike @adidas"],
+  ["person_background:linkedin-profile", "LinkedIn profile", "One person on LinkedIn: headline, location, followers, About text and current job.", "LinkedIn profile link", "https://www.linkedin.com/in/williamhgates/"],
+  ["person_background:linkedin-profile-complete", "Full LinkedIn profile", "One person's full LinkedIn background: work history, education, skills and recommendations. No follower count.", "LinkedIn profile link", "https://www.linkedin.com/in/williamhgates/"],
+  ["person_background:prism-adverse-screen", "Risky-post screen", "Reads a person's recent public posts on LinkedIn, X, Facebook, Instagram, Threads or TikTok and flags risky ones, each with its link, for you to review.", "Profile link", "https://www.instagram.com/yourname/"],
+  ["find_creators:search-creators", "Find creators in a niche", "Searches account names on TikTok, Threads and Instagram for your niche words. Ranked by how well they match, followers and verified badge.", "Niche", "home espresso"],
+  ["find_creators:instagram-search-profiles", "Instagram accounts by keyword", "Finds Instagram accounts whose name matches your words.", "Word or phrase", "yoga"],
+  ["find_creators:tiktok-search-users", "TikTok accounts by keyword", "Finds TikTok accounts that match your words, with follower, video and like counts.", "Word or phrase", "cooking"],
+  ["find_creators:search-then-size", "Find creators, then size them", "Searches account names on TikTok, Threads and Instagram for your niche words, then checks 3 to 5 of them on TikTok, Instagram, YouTube and X for size.", "Niche", "home espresso"],
+  ["buyers_leads:lead-discovery", "People leaving a competitor", "Public posts from people looking for an alternative to a competitor, on Reddit, Hacker News and other web pages, best leads first.", "Competitor's name", "Kajabi"],
+  ["buyers_leads:prism-comment-leads", "Buyers in TikTok comments", "Searches TikTok for a keyword, opens the busiest posts and lists the commenters who sound ready to buy. TikTok only.", "Keyword", "meal prep"],
+  ["reviews_reputation:trustpilot-reviews", "Trustpilot reviews", "One company's newest reviews on Trustpilot, 20 at a time, each marked with how it feels and the problem it raises.", "Company's website", "www.nike.com"],
+  ["reviews_reputation:g2-reviews", "G2 software reviews", "One software product's reviews on G2, each marked with how it feels and the problem it raises.", "G2 product name or link", "postman"],
+  ["reviews_reputation:prism-product-reviews", "Product reviews from shops", "Reviews of one product on Amazon and Google Shopping, with ratings and the main pros and cons. Trustpilot, which rates the company, can be added.", "Product name", "airpods pro 3"],
+  ["reviews_reputation:reputation-report", "Reputation report", "What Trustpilot, the app stores and web pages say about a brand, blended into one score with the main praise and complaints. Adds Google Business for a local business.", "Brand name", "Nike"],
+  ["trending:tiktok-trending", "Trending on TikTok", "About 13 videos popular on TikTok right now, with views and likes. The country only nudges the feed; most of it is worldwide.", "Country code", "GB"],
+  ["trending:tiktok-hashtags-popular", "Trending TikTok hashtags", "The top 3 hashtags on TikTok's own trending list, overall or in one industry, over the last 7, 30 or 90 days. All industries together gives about 45.", "Industry", "beauty"],
+  ["trending:instagram-reels-trending", "Trending Instagram reels", "A small batch of reels from Instagram's public trending page, with like and comment counts."],
+  ["trending:youtube-shorts-trending", "Trending YouTube Shorts", "The Shorts trending on YouTube right now, about 70, with views, likes and the channel behind each."],
+  ["trending:google-trends-trending-rising", "Google Trends, now and rising", "What people in one country are searching for on Google right now, plus the searches rising fastest around your topic.", "Topic", "matcha"],
+  ["competitor_ads:ad-library-recon", "Competitor's Facebook ads", "Finds a company in Facebook's public ad library, pulls the ads it's running now and breaks down up to five: hook, offer, button and link.", "Company or brand name", "Nike"],
+  ["competitor_ads:tiktok-ads-top", "TikTok's top ads", "TikTok's best-performing ads in one country, with click rates. Every advertiser, not one brand.", "Country code", "GB"],
+  ["own_account_health:prism-creator-card", "Your profile across platforms", "Looks up your own handle on TikTok, Instagram, YouTube and X, and on Threads, Bluesky or Truth Social if you ask: followers, bio and verified badge on each.", "Your handle", "@yourname"],
+  ["own_account_health:instagram-profile-posts", "Your best Instagram posts", "Your recent Instagram posts, ranked by likes and comments.", "Your Instagram handle", "@yourname"],
+  ["own_account_health:prism-post-stats", "Stats for your posts", "Views, likes, comments and shares for up to 100 of your posts at once, from different platforms together. You pay per link.", "Post links, with a space between each", "https://… https://…"],
+  ["audience_questions:quora-search-answers", "Quora questions and answers", "Questions people ask about a topic on Quora, and a separate search for answers written about it. Up to 10 of each per search.", "Topic", "starting a coaching business"],
+  ["audience_questions:search-forums", "Reddit and forum questions", "Threads about a topic on Reddit and Hacker News, with top comments, to see what people ask. Korean topics also search Naver.", "Topic", "starting a coaching business"],
+  ["audience_questions:audience-questions", "Questions your audience asks", "Collects real questions about a topic from Reddit and YouTube and groups them by what people want to know.", "Topic", "starting a coaching business"],
+  ["carousel_text:instagram-profile-posts-then-media-screen-text", "Words on Instagram carousels", "Finds the best-performing carousels among one Instagram account's latest 12 to 24 posts and reads the words on their slides.", "Instagram handle", "@nike"],
+  ["ai_visibility:ai-visibility-audit", "Do AI tools mention you?", "Asks Perplexity and Grok the questions your buyers would ask, and shows how often they name you and any rivals you list. It doesn't check ChatGPT.", "Your brand name", "Acme Coaching"],
+  ["dev_radar:dev-radar", "Software tool radar", "What's new, what's broken and what people complain about in a software tool, from Hacker News and GitHub.", "Tool or topic", "n8n"],
+]
+
+test('0.5.1: the 44 lines, labels and examples are the approved ones, word for word', () => {
+  expect(APPROVED.length).toBe(44)
+  expect(lib.ENDPOINTS.map(e => [e.call, e.what, e.ask, e.eg, ...(e.also ? [e.also.ask, e.also.eg] : [])])).toEqual(APPROVED)
 })
 
-test('M3 W: Target hint literal explains region-code fallback', () => {
-  expect((lib as any).TARGET_HINT).toBe('What goes here depends on the call: a handle, a link, a search phrase or a company name. A call that wants a region code reads this box as one and uses US when it is empty.')
+test('0.5.1: the 48 combos have their own name, line and example, word for word', () => {
+  expect(APPROVED_COMBOS.length).toBe(48)
+  expect(Object.entries(lib.COMBO_WORDS).map(([key, words]) => [key, ...words])).toEqual(APPROVED_COMBOS)
+  for (const [, name, what, ask, eg] of APPROVED_COMBOS) expect([name!.length <= 36, what!.endsWith('.'), what!.length <= 180, !!ask === !!eg]).toEqual([true, true, true, true])
+})
+
+test('0.5.1: a combo with no words of its own keeps its label, has no box, and what is typed goes into the prompt safely', () => {
+  const [row] = lib.combosOf({ rows: [{ id: 'new_row', options: [{ id: 'new-one', label: 'A new package', quote: { low: 1 }, ceiling: 2 }] }] }, { workflows: [] })
+  expect(row!.options[0]).toMatchObject({ key: 'new_row:new-one', name: 'A new package', what: '', fields: [], price: '1–2 cr' })
+  const [known] = lib.combosOf({ rows: [{ id: 'find_creators', options: [{ id: 'search-creators', label: 'Long label', quote: { low: 10 }, ceiling: 24 }] }] }, { workflows: [] })
+  const o = { ...known!.options[0]!, price: '10–24 cr' }
+  expect(o.name).toBe('Find creators in a niche')
+  expect(lib.comboText(o)).toBe('[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced 10–24 cr: run the research-plays option "Long label" (packages.json row find_creators, option search-creators). Ask me only for what it can\'t run without, show the price gate, then run it.')
+  expect(lib.comboText(o, ' home "espresso"\u202e\nbeans\n')).toContain('option search-creators). Niche: "home \'espresso\'  beans". Ask me only')
+  expect(lib.comboText(o, 'a\u0007b\u2028c')).not.toMatch(/[\u0000-\u001f\u2028\u202e]/)
+})
+
+test('0.5.1: every call says what it does, and asks for a box with an example exactly when it needs something', () => {
+  for (const e of lib.ENDPOINTS) {
+    expect(e.what.endsWith('.')).toBe(true)
+    expect(e.what.length).toBeLessThanOrEqual(180)
+    const fields = lib.fieldsOf(e)
+    expect(fields.length).toBe(e.kind === 'none' ? 0 : e.also ? 2 : 1)
+    for (const x of fields) expect([x.ask.length > 0, x.eg.length > 0]).toEqual([true, true])
+  }
+  expect(lib.ENDPOINTS.filter(e => e.kind === 'none').map(e => e.call)).toEqual(['GET tiktok/ads/top', 'GET youtube/shorts/trending'])
+  expect(lib.ENDPOINTS.filter(e => e.also).map(e => [e.call, e.also!.param])).toEqual([['GET web/extract', 'prompt'], ['GET content_analysis/phrase-trends', 'date_from']])
+})
+
+test('0.5.1: an empty box is named, a second box is required too, and a start date must be a date', () => {
+  const of = (call: string) => lib.ENDPOINTS.find(e => e.call === call)!
+  const base = 'https://www.' + lib.API_HOST + '/v1/'
+  expect(lib.requestOf(of('GET instagram/profile'), ' @ ')).toEqual({ note: 'Fill in: Instagram handle.' })
+  expect(lib.requestOf(of('GET web/extract'), '', '')).toEqual({ note: 'Fill in: Page link and What to pull out.' })
+  expect(lib.requestOf(of('GET web/extract'), 'https://a.co/p', ' ')).toEqual({ note: 'Fill in: What to pull out.' })
+  expect(lib.requestOf(of('GET web/extract'), 'https://a.co/p', "the plan's price & name")).toEqual({ url: `${base}web/extract?url=https%3A%2F%2Fa.co%2Fp&prompt=the%20plan%27s%20price%20%26%20name` })
+  const trends = of('GET content_analysis/phrase-trends')
+  for (const bad of ['January', '01/02/2026', '2026-13-01', '2026-1-1', '2026-02-31']) expect(lib.requestOf(trends, 'Nike', bad)).toEqual({ note: lib.BAD_DATE })
+  expect(lib.requestOf(trends, 'Nike', '')).toEqual({ note: 'Fill in: Start date (year-month-day).' })
+  expect(lib.requestOf(trends, 'Nike', ' 2026-01-01 ')).toEqual({ url: `${base}content_analysis/phrase-trends?keyword=Nike&date_from=2026-01-01` })
+  expect(lib.requestOf(of('GET tiktok/trending'), '')).toEqual({ url: `${base}tiktok/trending?region=US` })
+})
+
+test('0.5.1: the row marker turns down and the outline changes when open', () => {
+  const [shut, open] = [false, true].map(x => lib.rowCard('Profile', '5 cr', 300, x))
+  expect(shut!.source.match(/<path d="([^"]+)"/)?.[1]).not.toBe(open!.source.match(/<path d="([^"]+)"/)?.[1])
+  expect(shut!.source.match(/<rect[^>]*>/)?.[0]).not.toBe(open!.source.match(/<rect[^>]*>/)?.[0])
+  expect([shut, open].map(x => x!.alt)).toEqual(['Profile, 5 cr', 'Profile, 5 cr'])
+})
+
+test('0.5.1: at every width a name keeps clear of its marker and its price, and no word is broken when it could fit', () => {
+  const names = [...lib.ENDPOINTS.map(e => e.name), ...APPROVED_COMBOS.map(c => c[1]!)]
+  for (const price of ['5 cr', '25–120 cr', '1–41 cr · varies', 'up to 500 cr · default cap']) for (let width = 160; width <= 340; width += 6) for (const name of names) {
+    const { source } = lib.rowCard(name, price, width)
+    const texts = [...source.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]*)</g)].map(m => ({ x: Number(m[1]), y: Number(m[2]), text: m[3]! }))
+    const lines = texts.slice(0, -1)
+    const pill = source.match(/<rect x="([\d.]+)" y="([\d.]+)"/g)!.at(-1)!.match(/x="([\d.]+)" y="([\d.]+)"/)!
+    const beside = Number(pill[1]) > 24
+    const words = lines.map(l => l.text.replaceAll('&#39;', "'").replaceAll('&amp;', '&'))
+    if (words.join(' ') !== name) expect(Math.max(...name.split(' ').map(w => w.length)) * 8).toBeGreaterThan(width - 36)
+    for (const [i, l] of lines.entries()) {
+      expect(l.x).toBe(24)
+      if (beside) expect(24 + words[i]!.length * 8).toBeLessThanOrEqual(Number(pill[1]))
+      else expect(l.y).toBeLessThan(Number(pill[2]))
+    }
+  }
+})
+
+test('0.5.1: two combos share a box only when they ask for the same thing', () => {
+  const rows = lib.combosOf({ rows: APPROVED_COMBOS.map(c => ({ id: c[0]!.split(':')[0], options: [{ id: c[0]!.split(':')[1], label: 'x', quote: { low: 1 }, ceiling: 1 }] })) }, { workflows: [] })
+  const asks = new Map<string, Set<string>>()
+  for (const o of rows.flatMap(r => r.options)) for (const x of o.fields) asks.set(x.id, (asks.get(x.id) ?? new Set()).add(x.ask))
+  expect(asks.size).toBeGreaterThan(20)
+  for (const set of asks.values()) expect(set.size).toBe(1)
 })
 
 for (const usage of [null, 1]) test(`M3 U7: summaryOf exact total sentence with Usage ${usage}`, () => {
@@ -881,4 +1101,17 @@ for (const usage of [null, 1]) test(`M3 U7: summaryOf exact total sentence with 
     expect(lib.UNSAFE.some(re => re.test(text) || re.test(text.toLowerCase()))).toBe(false)
     expect(text).toContain('(1 more not listed here.)')
   }
+})
+
+test('H-68: pillOrPlain falls back to the plain Button only when a desktop Button refuses a Box', () => {
+  const refusal = (key: string) => new Error(`JSX element <Button key="${key}"> holds strings and Text, not <Box>`)
+  const calls: boolean[] = []
+  expect(lib.pillOrPlain(true, 'tab-Lookups', drawn => { calls.push(drawn); return drawn ? 'drawn' : 'plain' })).toBe('drawn')
+  expect(calls).toEqual([true])
+  expect(lib.pillOrPlain(true, 'tab-Lookups', drawn => { if (drawn) throw refusal('tab-Lookups'); return 'plain' })).toBe('plain')
+  expect(() => lib.pillOrPlain(true, 'tab-Lookups', drawn => { if (drawn) throw new Error('boom'); return 'plain' })).toThrow('boom')
+  expect(() => lib.pillOrPlain(true, 'tab-Lookups', drawn => { if (drawn) throw refusal('sub-social'); return 'plain' })).toThrow('sub-social')
+  calls.length = 0
+  expect(lib.pillOrPlain(false, 'tab-Lookups', drawn => { calls.push(drawn); return drawn ? 'drawn' : 'plain' })).toBe('plain')
+  expect(calls).toEqual([false])
 })

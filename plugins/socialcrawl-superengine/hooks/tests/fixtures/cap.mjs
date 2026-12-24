@@ -14,11 +14,11 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { session, run, visible, V1, HOST, TSCRIPT, GUARD, COSTS, BALANCE, LIMIT, M_NOTPLAIN, M_LOST, mLimit, srcAuto, assert, assertDecision, assertNoMatch, NOLOCAL } from "../lib.mjs";
+import { session, run, visible, V1, HOST, TSCRIPT, GUARD, COSTS, BALANCE, LIMIT, M_NOTPLAIN, M_NOTBASH, M_LOST, mLimit, srcAuto, assert, assertDecision, assertNoMatch, NOLOCAL } from "../lib.mjs";
 
 const UNATTENDED = { env: { CLAUDE_CODE_SESSION_ATTENDED: "0" } };
 const FLAT = `curl -s "${V1}prism/leads?query=x"`;             // flat 50
@@ -48,7 +48,98 @@ function once(command, seed, opts = {}) {
   return { r, st };
 }
 
-export default [
+import { both, curl, expect, suiteFilter } from "./lists.mjs";
+
+export default suiteFilter("cap", [
+  both("schedule", "recurring spend is refused before max_credits validation", guard => {
+    expect(guard, curl("prism/discover", "POST", '{"schedule":{"every":"1d","max_credits_per_run":700}}'), /700.*21000.*set it up yourself in your SocialCrawl account/i);
+    expect(guard, curl("prism/discover?schedule=" + encodeURIComponent('{"every":"6h","max_credits_per_run":250}'), "POST", '{"max_credits":300}'), /300.*36000.*set it up yourself in your SocialCrawl account/i);
+    expect(guard, curl("amazon/shop?schedule=unknown"), /1.*every time it runs.*set it up yourself in your SocialCrawl account/i);
+    expect(guard, curl("amazon/shop", "POST", '{"meta":{"schedule":"daily"}}'), 1);
+  }),
+  both("R6-patch-resume", "PATCH preserves the ordinary charge and takes L5 for any body", guard => {
+    const full = { seedState: { spent: 20000 } };
+    expect(guard, curl("monitors/x1", "PATCH", '{"status":"active","schedule":{"every":"1d"}}'), /set it up yourself in your SocialCrawl account/);
+    // A duplicate unrelated field is still outside the plain grammar, even on a PATCH.
+    expect(guard, curl("monitors/x1", "PATCH", '{"x":1,"x":2,"schedule":{"every":"1d"}}'), /plain/);
+    for (const [path, charge] of [["web/monitors/x1", 0], ["monitors/x1", 0], ["listening/streams/x1", 50]]) {
+      for (const body of ['{"status":"active"}', "status=pending", '{"status":null}', '{"status":false}',
+        '{"status":"active"', "unreadable body", "[]", "", "status=paused&status=active"]) {
+        expect(guard, curl(path, "PATCH", body), charge);
+        expect(guard, curl(path, "PATCH", body), /Settings.*give-back/i, full);
+      }
+      // P3 deliberate: cap.mjs:71. An update with no status still takes L5.
+      for (const body of [undefined, "{}", '{"status":"paused"}', "status=paused", '{"meta":{"status":"active"}}']) {
+        const command = curl(path + "?status=active", "PATCH", body);
+        expect(guard, command, charge);
+        expect(guard, command, /Settings.*give-back/i, full);
+      }
+    }
+  }),
+  both("H25a-monitor-update", "PATCH and PUT retain the ordinary charge and take L5 at equality", guard => {
+    const full = { seedState: { spent: 20000 } };
+    for (const verb of ["PATCH", "PUT"]) {
+      for (const [path, charge] of [["web/monitors/x1", 0], ["monitors/x1", 0], ["listening/streams/x1", 50]]) {
+        const command = curl(path, verb, '{"status":"paused"}');
+        expect(guard, command, charge);
+        // H-79 (6), deliberate: a paused-status stream PATCH stops spend, so it passes a full limit and is counted.
+        if (verb === "PATCH" && path === "listening/streams/x1") expect(guard, command, 20000 + charge, full);
+        else expect(guard, command, /Settings.*give-back/i, full);
+      }
+    }
+    expect(guard, curl("web/monitors", "PATCH", "{}"), 20000, full);
+  }),
+  both("H29-session-execute", "session execution has no ceiling", guard => {
+    const command = curl("web/sessions/x1/execute", "POST", "{}");
+    expect(guard, command, 0);
+    expect(guard, command, /Settings.*give-back/i, { seedState: { spent: 20000 } });
+  }),
+  both("recurring", "create and resume lack a ceiling and reads stay free", guard => {
+    for (const [path, count] of [["web/monitors", 0], ["monitors", 0], ["listening/streams", 50], ["listening/streams/x1/resume", 50]]) {
+      expect(guard, curl(path, "POST", "{}"), count);
+      expect(guard, curl(path, "POST", "{}"), /Settings.*give-back/i, { seedState: { spent: 20000 } });
+    }
+    for (const path of ["monitors", "monitors/x1", "monitors/x1/runs"])
+      expect(guard, curl(path), 20000, { seedState: { spent: 20000 } });
+  }),
+  both("no-ceiling", "read the automatic limit for zero-worst calls and enforce it at equality", guard => {
+    for (const attended of ["1", "0"]) {
+      const full = { seedState: { spent: 20000 }, env: { CLAUDE_CODE_SESSION_ATTENDED: attended } };
+      for (const path of ["prism/jobs", "web/monitors", "web/sessions"]) expect(guard, curl(path), 20000, full);
+      expect(guard, curl("web/monitors", "POST", "{}"), /Settings.*give-back/i, full);
+      expect(guard, curl("prism/jobs", "POST", '{"endpoint":"cohorts","items":[{}]}'), /Settings.*give-back/i, full);
+      for (const [path, body] of [["prism/jobs", '{"endpoint":"prism/profiles","items":[{"platform":"instagram","handle":"x"}]}'], ["web/batch-scrape", '{"urls":["https://example.org/"]}']])
+        expect(guard, curl(path, "POST", body), /this command's worst case: ~1 credits/, full);
+    }
+    expect(guard, curl("cohorts"), /Settings.*give-back/i, { balance: null, budget: {}, seedState: { spent: 200 }, fetch: [{ body: { data: { balance: 800 } } }] });
+    expect(guard, curl("cohorts"), /give-back/, { balance: null, budget: {}, seedState: { spent: 500, balanceFails: 3 } });
+    // A completed hold with a sufficiently old return can be settled on this very PreToolUse.
+    const s = session().budget({ sessionBudget: 20000 });
+    try {
+      const key = { fetch: [{ headers: { Date: new Date().toUTCString() }, body: { data: { items: [], next_cursor: null } } }], guard };
+      const command = `curl -H "x-api-key: $SOCIALCRAWL_API_KEY" "${V1}instagram/profile/posts"`;
+      const id = { tool_use_id: "settle" };
+      const opened = s.run(command, { ...key, extra: id });
+      assert(opened.raw === "" && s.state().holds.settle, "create a real hold", opened);
+      s.run(command, { ...key, event: "PostToolUse", extra: { ...id, tool_response: { interrupted: false } } });
+      const state = s.state(), hold = state.holds.settle;
+      for (const name of ["t", "u", "post", "pu"]) hold[name] -= 180000;
+      s.seed(state);
+      s.budget({ sessionBudget: state.spent });
+      key.fetch[0].body.data.items.push({
+        id: "ledger-row", request_id: "req-settle", type: "deduction", amount: -1, balance_after: 800,
+        endpoint: "/v1/instagram/profile/posts", platform: "instagram", credit_tier: "standard",
+        description: "fixture charge", created_at: new Date(hold.t).toISOString()
+      });
+      const settled = s.run(curl("cohorts"), key);
+      assert(settled.raw === "" && s.state().spent === 1 && s.fetches().some(f => new URL(f.url).pathname.endsWith("/transactions")),
+        "at equality L5 settles and re-reads before deciding", settled);
+    } finally { s.cleanup(); }
+    expect(guard, curl("cohorts"), 199, { budget: {}, seedState: { spent: 199 } });
+  }),
+  both("bulk-floor", "bulk reviews retain the measured shipped hold", guard => {
+    expect(guard, curl("prism/reviews/bulk", "POST", '{"items":[{}],"max_reviews_per_item":1}'), 50);
+  }),
   {
     id: "M1-main-grid",
     desc: "MATRIX (D28): {attended, unattended} x {within the limit, past it, further past it, balance 40 -> limit 10, balance 2000 -> limit 500 within it, balance 4000 -> limit 500 (not 1000) past it} x {flat, metered}: within, silent and committed; past, denied with exactly M_LIMIT and nothing counted, the same attended and unattended",
@@ -144,7 +235,7 @@ export default [
   },
   {
     id: "M4-cant-count-six",
-    desc: "CAN'T-COUNT (D28a): transcripts, cohorts, unreadable URLs and per-unit calls with no ceiling are counted at their known worst case (3, 0, the 50 floor, 0) and pass within the limit, attended and unattended; shell-variable URLs, split-quoted URLs and loops are not plain, so each is denied with M_NOTPLAIN and counts nothing (R14a.2)",
+    desc: "CAN'T-COUNT (D28a): transcripts, cohorts, unreadable URLs and per-URL calls are counted at their known worst case (3, 0, the 50 floor, 1) and pass within the limit, attended and unattended; shell-variable URLs, split-quoted URLs and loops are not plain, so each is denied with M_NOTPLAIN and counts nothing (R14a.2)",
     fn() {
       const six = [
         ["transcript", `curl -s "${V1}youtube/video/${TSCRIPT}?id=a"`, 3],
@@ -153,7 +244,7 @@ export default [
         ["split-quoted URL (not plain)", `curl -s "${V1}prism/creator-v""et?h=a"`, "deny"],
         ["unreadable plain URL", `curl -s "${V1}prism/no-such-endpoint?h=a"`, 50],
         ["loop (not plain)", `for i in 1 2 3; do curl -s "${V1}amazon/shop?q=$i"; done`, "deny"],
-        ["per-unit, no ceiling", `curl -X POST "${V1}web/batch-scrape" -d '{}'`, 0],
+        ["per URL", `curl -X POST "${V1}web/batch-scrape" -d '{"urls":["https://example.org/"]}'`, 1],
       ];
       const lines = [];
       for (const [label, cmd, want] of six) {
@@ -173,15 +264,15 @@ export default [
   },
   {
     id: "M5-stated-maximum",
-    desc: "CAN'T-COUNT, stated max (Joe 09.28.26; D28a): investigate commits its budget or 200, web/sessions 20, economy/imports 20 (R18 H1); jobs, batch-scrape and monitors commit 0; each passes silently within the limit, is counted again on every run, and is denied past it",
+    desc: "CAN'T-COUNT, stated max (Joe 09.28.26; D28a): investigate commits its budget or 200, web/sessions 20, the flat economy/imports call 20; the one-item job and batch-scrape commit 1 each, and monitors commit 0; each passes silently within the limit, is counted again on every run, and is denied past it",
     fn() {
       const cases = [
         [`curl -s "${V1}prism/investigate?goal=x&budget=120"`, 120, "investigate budget=120"],
         [`curl -s "${V1}prism/investigate?goal=x"`, 200, "investigate, no budget"],
         [`curl -X POST "${V1}web/sessions" -d '{}'`, 20, "web/sessions"],
         [`curl -s "${V1}economy/imports?company=x"`, 20, "economy/imports"],
-        [`curl -X POST "${V1}prism/jobs" -d '{}'`, 0, "prism/jobs"],
-        [`curl -X POST "${V1}web/batch-scrape" -d '{}'`, 0, "web/batch-scrape"],
+        [`curl -X POST "${V1}prism/jobs" -d '{"endpoint":"prism/profiles","items":[{"platform":"instagram","handle":"x"}]}'`, 1, "prism/jobs"],
+        [`curl -X POST "${V1}web/batch-scrape" -d '{"urls":["https://example.org/"]}'`, 1, "web/batch-scrape"],
         [`curl -X POST "${V1}web/monitors" -d '{}'`, 0, "web/monitors"],
       ];
       for (const [cmd, max, label] of cases) {
@@ -191,9 +282,15 @@ export default [
         // Counted again next time: within the limit it passes again; past it, it is denied.
         const again = s.run(cmd);
         if (2 * max <= LIMIT) assert(again.raw === "" && s.state().spent === 2 * max, `${label}: counted again, read ${s.stateRaw()}`, again);
+        // P2 deliberate: cap.mjs:176-182. At equality, no-ceiling rows take L5.
+        else if (max === LIMIT) assert(again.decision === "deny" && /Settings.*give-back/.test(again.message) && s.state().spent === max, label + ": L5 at equality", again);
         else assert(again.message === limitMsg(again, max, max) && s.state().spent === max, `${label}: past the limit the second time, M_LIMIT, read ${again.message}`, again);
         s.cleanup();
       }
+      // P3 deliberate: cap.mjs:245. G9 imports has a flat 20-credit price, including at a full limit.
+      const imports = run(`curl -s "${V1}economy/imports?company=x"`, { seedState: { spent: LIMIT } });
+      assert(imports.decision === "deny" && imports.message === limitMsg(imports, LIMIT, 20) && imports.state.spent === LIMIT,
+        "flat imports takes the ordinary limit refusal and commits nothing", imports);
       // Verb-exact: the free GET twin of web/sessions passes and commits nothing (D28a, A4).
       const twin = session().seed({ spent: 0 });
       const tr = twin.run(`curl -s "${V1}web/sessions"`);
@@ -529,7 +626,7 @@ export default [
   },
   {
     id: "M13-monitors-free-per-call",
-    desc: "MONITORS (R18-7, Q-h): every /v1/monitors call (list, get, create, update, delete, runs, timeseries, export) is priced 0 per call, so a plain one passes silently, counts nothing and is not logged, attended or unattended, even with no balance read; a mention is denied with M_NOTPLAIN (D28); cohorts and cohort-queries are unpriced: counted 0 and passed (D28a)",
+    desc: "MONITORS (R18-7, Q-h): list, get, delete, runs, timeseries and export are free in all three modes. PATCH pause and POST create have no computable ceiling and are denied at the limit. A mention is denied with M_NOTPLAIN (D28); cohorts and cohort-queries are counted at 0 and passed (D28a)",
     fn() {
       const M = `${V1}monitors`;
       const rows = [];
@@ -539,8 +636,7 @@ export default [
         ["GET runs", `curl -s "${M}/mon_1/runs"`],
         ["GET timeseries", `curl -s "${M}/mon_1/timeseries?metric=x"`],
         ["GET export", `curl -s "${M}/mon_1/export"`],
-        ["POST create", `curl -s -X POST "${M}" -H "content-type: application/json" -d '{"recipe":"x","cadence":"daily"}'`],
-        ["PATCH pause", `curl -s -X PATCH "${M}/mon_1" -d '{"paused":true}'`],
+        // P2 deliberate: cap.mjs:532. Creation is counted through the no-ceiling path below.
         ["DELETE", `curl -s -X DELETE "${M}/mon_1"`],
       ]) {
         for (const [who, opts] of [["attended", {}], ["unattended", UNATTENDED], ["attended, no balance", { balance: null }]]) {
@@ -554,6 +650,25 @@ export default [
           s.cleanup();
         }
       }
+      // A PATCH has no computable ceiling. Without a balance, the fallback limit is 500.
+      for (const [who, opts, limit] of [["attended", {}, LIMIT], ["unattended", UNATTENDED, LIMIT], ["no balance", { balance: null }, 500]]) {
+        for (const spent of [limit - 10, limit]) {
+          const pause = run(`curl -X PATCH "${M}/mon_1" -d '{"paused":true}'`, { ...opts, seedState: { spent } });
+          const atLimit = spent === limit;
+          assert(pause.exit === 0 && pause.state.spent === spent && (atLimit ? pause.decision === "deny" && /give-back/.test(pause.message) : pause.raw === ""),
+            `PATCH pause, ${who}: preserves count below the limit and takes L5 at equality`, pause);
+          if (who === "unattended") {
+            const [line] = pause.log;
+            assert(pause.log.length === 1 && line.decision === (atLimit ? "deny" : "pass") && line.cmdWorst === 0 && line.committed === spent && line.cap === limit,
+              "unattended pause logs its zero worst case and decision", pause);
+          } else assert(pause.log.length === 0, "attended pause writes no unattended log", pause);
+        }
+      }
+      for (const spent of [190, LIMIT]) {
+        const created = run(`curl -s -X POST "${M}" -d '{"recipe":"x","cadence":"daily"}'`, { seedState: { spent } });
+        assert(created.state.spent === spent && (spent === LIMIT ? created.decision === "deny" && /give-back/.test(created.message) : created.raw === ""),
+          "create holds zero below the limit and takes L5 at equality", created);
+      }
       const mention = run(`echo '${M}/mon_1/runs'`, { seedState: { spent: 0 } });
       assertDecision(mention, "deny", "a mention of a monitors URL is not a plain curl");
       assert(mention.message === M_NOTPLAIN && mention.state.spent === 0, `M_NOTPLAIN, nothing counted, read ${mention.message}`, mention);
@@ -564,4 +679,108 @@ export default [
       console.log(rows.join("\n"));
     },
   },
-];
+  {
+    id: "G2P-monitors-post-and-delete",
+    desc: "G2-P (P6 checker probe): any POST under /v1/monitors/{id} (a resume restarts billing) has no computable ceiling: counted 0 below the limit, refused at it; DELETE still passes at a full limit, counted 0",
+    fn() {
+      const M = `${V1}monitors`;
+      for (const tail of ["mon_1/resume", "mon_1/run", "mon_1"]) {
+        for (const spent of [190, LIMIT]) {
+          const r = run(`curl -s -X POST "${M}/${tail}"`, { seedState: { spent } });
+          assert(r.exit === 0 && r.state.spent === spent && (spent === LIMIT ? r.decision === "deny" && /no computable ceiling/.test(r.message) : r.raw === ""),
+            `POST monitors/${tail} at ${spent}: counted 0, refused only at a full limit, read ${r.decision} / ${r.message}`, r);
+        }
+      }
+      for (const spent of [190, LIMIT]) {
+        const r = run(`curl -s -X DELETE "${M}/mon_1"`, { seedState: { spent } });
+        assert(r.exit === 0 && r.raw === "" && r.state.spent === spent, `DELETE monitors/mon_1 at ${spent}: a silent pass counting nothing, read ${r.decision}`, r);
+      }
+    },
+  },
+  {
+    id: "G2F-B1-free-run-reads",
+    desc: "G2fix E-B1: a GET read of a stored run the vendor documents as free (creators, discover, search/everywhere: the run and its results.jsonl; prism/reviews/bulk/{id}; web/jobs/{id}/errors; status) passes at a full limit and counts 0; every neighbour shape (extra segment, POST, look-alike name, no id) keeps the 50 floor",
+    fn() {
+      const free = ["prism/creators/runs/run_1aB", "prism/creators/runs/run_1aB/results.jsonl",
+        "prism/discover/runs/run_1aB", "prism/discover/runs/run_1aB/results.jsonl",
+        "search/everywhere/runs/run_1aB", "search/everywhere/runs/run_1aB/results.jsonl", "prism/reviews/bulk/job_1aB", "web/jobs/job_1/errors", "status"];
+      for (const p of free) for (const q of ["", "?wait_s=25&cursor=a.b", "?offset=0&limit=100"]) {
+        const r = run(`curl -s "${V1}${p}${q}"`, { seedState: { spent: LIMIT } });
+        assert(r.exit === 0 && r.raw === "" && r.state.spent === LIMIT, `GET ${p}${q} at a full limit: a silent pass counting nothing, read ${r.decision} / ${r.message}`, r);
+      }
+      const get = (p) => `curl -s "${V1}${p}"`, post = (p) => `curl -s -X POST "${V1}${p}"`;
+      const priced = [
+        ...["resume", "more", "save", "results", "results.jsonl/x"].map((t) => get(`prism/creators/runs/run_1/${t}`)),
+        ...["resume", "results.jsonl/x"].flatMap((t) => [get(`prism/discover/runs/run_1/${t}`), get(`search/everywhere/runs/run_1/${t}`)]),
+        ...["prism/creators/runs/run_1", "prism/creators/runs/run_1/results.jsonl", "prism/creators/runs/run_1/resume", "prism/creators/runs/run_1/continue",
+          "prism/discover/runs/run_1", "search/everywhere/runs/run_1", "prism/reviews/bulk/job_1", "web/jobs/job_1/errors", "status"].map(post),
+        ...["prism/creators/runs", "prism/creators/runsx/run_1", "prism/creator/runs/run_1", "prism/leads/runs/run_1", "x/prism/creators/runs/run_1",
+          "prism/creators/runs/run_1~x", "search/multi/runs/run_1", "web/jobs/job_1/errors/x", "web/jobs/job_1/error", "web/job/job_1/errors",
+          ...["job_1/cancel", "job_1/results.jsonl", "job_1/", "job_1~x", ""].map((t) => `prism/reviews/bulk/${t}`),
+          "prism/reviews/bulkx/job_1", "prism/review/bulk/job_1", "x/prism/reviews/bulk/job_1", "tiktok/reviews/bulk/job_1",
+          "status/tiktok", "statuses", "status.json", "xstatus"].map(get),
+      ];
+      for (const cmd of priced) {
+        const under = run(cmd, { seedState: { spent: 10 } }), over = run(cmd, { seedState: { spent: LIMIT } });
+        assert(under.raw === "" && under.state.spent === 60 && over.decision === "deny" && over.state.spent === LIMIT,
+          `${cmd.replace(V1, "")}: counted 50, refused at a full limit, read ${under.state.spent} / ${over.decision}`, over);
+      }
+      // A chain still counts its paid leg, and a transcript bolt-on is still a transcript call.
+      const chain = run(`${get(free[0])} && ${SMALL}`, { seedState: { spent: 10 } });
+      assert(chain.raw === "" && chain.state.spent === 15, `a free read beside a 5-credit call counts 5, read ${chain.state.spent}`, chain);
+      for (const p of free) {
+        const bolt = run(get(`${p}?include=${TSCRIPT}`), { seedState: { spent: 10 } });
+        assert(bolt.raw === "" && bolt.state.spent === 60, `${p} with a transcript bolt-on is not a free read: still 50, read ${bolt.state.spent}`, bolt);
+      }
+    },
+  },
+  {
+    id: "G2F-F13-unresolved-max-credits",
+    desc: "G2fix E-F13: a call the price list does not know counts the larger of 50 and the max_credits it sends (body or query, the largest of several); one that sends a max_credits that can't be read is refused with the existing fix; without one it stays at 50",
+    fn() {
+      const R = `${V1}prism/creators/runs/run_1/resume`;
+      const post = (q, d) => `curl -s -X POST "${R}${q}"${d ? ` -H "Content-Type: application/json" -d '${d}'` : ""}`;
+      const roomy = { budget: { sessionBudget: 20000 }, seedState: { spent: 0 } };
+      for (const [cmd, want] of [[post("", '{"max_credits":5000}'), 5000], [post("", '{"max_credits":"5000"}'), 5000], [post("?max_credits=5000", ""), 5000],
+        [post("?max_credits=70", '{"max_credits":300}'), 300], [post("", '{"max_credits":10}'), 50], [post("", "{}"), 50], [post("", ""), 50],
+        [`curl -s "${V1}prism/no-such-endpoint?max_credits=900"`, 900]]) {
+        const r = run(cmd, roomy);
+        assert(r.raw === "" && r.state.spent === want, `${cmd.replace(V1, "")}: counted ${want}, read ${r.state.spent} / ${r.message}`, r);
+      }
+      const past = run(post("", '{"max_credits":5000}'), { seedState: { spent: 100 } });
+      assert(past.decision === "deny" && past.message.includes("worst case: ~5000 credits"), `a resume past the limit is refused at 5000, read ${past.message}`, past);
+      for (const cap of ['{"max_credits":5e3}', '{"max_credits":"lots"}']) {
+        const r = run(post("", cap), roomy);
+        assert(r.decision === "deny" && r.message === "SocialCrawl call not run: Send max_credits as a positive whole number in every occurrence. Nothing was sent and nothing was counted.",
+          `${cap}: refused with the fix, read ${r.message}`, r);
+      }
+    },
+  },
+  {
+    id: "G2F-F12-monitor-tool",
+    desc: "G2fix E-F12: hooks.json sends the Monitor tool to the guard; a SocialCrawl command from it is refused with the use-the-Bash-tool fix and counts nothing; the guard's own files are protected from it; any other Monitor command, or a web socket one, passes with nothing written",
+    fn() {
+      const cfg = JSON.parse(readFileSync(join(GUARD, "..", "hooks.json"), "utf8"));
+      const entry = cfg.hooks.PreToolUse.find((m) => m.hooks.some((h) => h.command.includes("credit-guard")));
+      assert(new RegExp(`^(?:${entry.matcher})$`).test("Monitor"), `the guard's matcher covers Monitor, read ${entry.matcher}`);
+      const go = (tool_input) => {
+        const s = session();
+        const before = s.stateRaw();
+        const r = s.run("", { extra: { tool_name: "Monitor", tool_input: { description: "d", timeout_ms: 1000, ...tool_input } } });
+        r.clean = s.stateRaw() === before && !s.callLines().length && !s.logLines().length && readdirSync(join(s.revxl, "sessions")).length === 1;
+        s.cleanup();
+        return r;
+      };
+      for (const command of [SMALL, `while true; do ${SMALL}; sleep 30; done`]) {
+        const r = go({ command });
+        assert(r.exit === 0 && r.decision === "deny" && r.message === M_NOTBASH && r.clean, `${command.slice(0, 20)}: exactly M_NOTBASH, nothing written, read ${r.message}`, r);
+      }
+      const own = go({ command: "rm -rf ~/.claude/revxl" });
+      assert(own.decision === "deny" && own.message.startsWith("SocialCrawl guard file left alone"), `Monitor can't remove the guard's folder, read ${own.message}`, own);
+      for (const input of [{ command: "tail -f app.log | grep --line-buffered ERROR" }, { command: undefined, ws: { url: "wss://example.org/x" } }]) {
+        const r = go(input);
+        assert(r.exit === 0 && r.raw === "" && r.clean, `an unrelated Monitor call is silent and writes nothing, read ${r.raw}`, r);
+      }
+    },
+  },
+]);

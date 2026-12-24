@@ -168,7 +168,7 @@
         },
         {
           "id": "search-everywhere",
-          "label": "Universal search (up to 17 sources)",
+          "label": "Universal search (up to 23 sources across 18 platforms)",
           "curated": "search-everywhere"
         },
         {
@@ -326,9 +326,9 @@
           ],
           "quote": {
             "low": 10,
-            "high": 12
+            "high": 24
           },
-          "ceiling": 12
+          "ceiling": 24
         },
         {
           "id": "instagram-search-profiles",
@@ -343,9 +343,9 @@
           ],
           "quote": {
             "low": 1,
-            "high": 50
+            "high": 74
           },
-          "ceiling": 50
+          "ceiling": 74
         },
         {
           "id": "tiktok-search-users",
@@ -383,9 +383,9 @@
           ],
           "quote": {
             "low": 25,
-            "high": 52
+            "high": 64
           },
-          "ceiling": 52
+          "ceiling": 64
         }
       ]
     },
@@ -461,9 +461,9 @@
           ],
           "quote": {
             "low": 5,
-            "high": 27
+            "high": 162
           },
-          "ceiling": 27
+          "ceiling": 162
         },
         {
           "id": "prism-product-reviews",
@@ -511,9 +511,9 @@
           ],
           "quote": {
             "low": 5,
-            "high": 5
+            "high": 15
           },
-          "ceiling": 5
+          "ceiling": 15
         },
         {
           "id": "tiktok-hashtags-popular",
@@ -616,9 +616,9 @@
           ],
           "quote": {
             "low": 10,
-            "high": 100
+            "high": 400
           },
-          "ceiling": 100
+          "ceiling": 400
         }
       ]
     },
@@ -659,9 +659,9 @@
           ],
           "quote": {
             "low": 1,
-            "high": 51
+            "high": 123
           },
-          "ceiling": 51
+          "ceiling": 123
         },
         {
           "id": "prism-post-stats",
@@ -765,9 +765,9 @@
           ],
           "quote": {
             "low": 16,
-            "high": 84
+            "high": 182
           },
-          "ceiling": 84
+          "ceiling": 182
         }
       ]
     },

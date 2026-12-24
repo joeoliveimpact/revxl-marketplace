@@ -14,7 +14,7 @@ export function revxlOf(override: string | undefined, home: string | undefined):
 }
 
 /** A call-record line (G:482-485): ts, sid, paths, worst, committed, decision, kind, limit, balance, balanceAt, routine. */
-export type Rec = { sid?: unknown; paths?: unknown; worst?: unknown; committed?: unknown; decision?: unknown; kind?: unknown; limit?: unknown; balance?: unknown; routine?: unknown }
+export type Rec = { sid?: unknown; ts?: unknown; paths?: unknown; worst?: unknown; committed?: unknown; decision?: unknown; kind?: unknown; limit?: unknown; balance?: unknown; routine?: unknown }
 
 /** Call decisions written by credit-guard.mjs logCall: pass and deny; 706f39d and earlier wrote allow for counted calls. */
 export const CALL_DECISIONS = ['pass', 'deny', 'allow'] as const
@@ -62,7 +62,8 @@ export function fullOf(stateText: string | null): number | null {
   return Number.isInteger(full) && (full as number) >= 0 ? full as number : null
 }
 
-export const usageWords = (usage: number | null): string => usage === null ? 'Usage: none read yet' : `Usage ${fmt(usage)} cr`
+export const UNKNOWN = 'not checked yet'
+export const usageWords = (usage: number | null): string => usage === null ? `Usage: ${UNKNOWN}` : `Usage ${fmt(usage)} cr`
 export const USAGE_LINE = (usage: number | null): string => usage === null ? 'Usage: none read yet' : `Usage: ${fmt(usage)} cr read from the ledger so far`
 
 /** The budget file's bytes as G:326 reads them: FF FE is UTF-16LE, else UTF-8 with one EF BB BF dropped. */
@@ -91,13 +92,11 @@ export function parseBudget(text: string | null): Record<string, unknown> {
 /** G:1207: a budget number counts only as a whole number from 1 to 20,000. */
 export const isBudget = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 20000
 
-/** The session state file's `spent`: a whole number of 0 or more, else 0. */
-export function spentOf(stateText: string | null): number {
-  try {
-    const s: unknown = (JSON.parse(stateText ?? '') as { spent?: unknown }).spent
-    if (Number.isInteger(s) && (s as number) >= 0) return s as number
-  } catch { /* 0 */ }
-  return 0
+/** A missing state file means no spending yet. An invalid total is unknown. */
+export function spentOf(stateText: string | null): number | null {
+  if (stateText === null) return 0
+  const spent = parseBudget(stateText).spent
+  return typeof spent === 'number' && Number.isInteger(spent) && spent >= 0 ? spent : null
 }
 
 /** The limit the guard applied, from this sid's newest line: a whole number of 1 or more, else null. */
@@ -118,14 +117,18 @@ export function limitOf(budget: unknown, last: Rec | null): number | null {
 
 export type Tone = 'success' | 'warning' | 'error'
 export type Band = { gauge: string; text: string; warn: string; tone: Tone }
+export const DETAILS_LABEL = { closed: 'Details', open: 'Compact' } as const
+export const BAND_MODE_KEY = 'band-mode'
+export const BAND_MODES = { auto: 'Auto', on: 'Always on', off: 'Off' } as const
+export const WAKE_RE = /\bsocial[\s-]?crawl\b/i
 
 /** The band's one row: a 10-cell gauge, this session's spending, and one spending warning. */
-export function bandOf(spent: number, limit: number | null, last: Rec | null): Band {
-  const filled = limit ? Math.min(10, Math.round((spent / limit) * 10)) : 0
+export function bandOf(spent: number | null, limit: number | null, last: Rec | null): Band {
+  const filled = limit && spent !== null ? Math.min(10, Math.round((spent / limit) * 10)) : 0
   const gauge = '█'.repeat(filled) + '░'.repeat(10 - filled)
-  const text = limit ? `${Math.max(0, limit - spent)} cr left of ${limit}` : `${spent} cr counted this session · automatic cap`
+  const text = spent === null ? UNKNOWN : limit ? `${Math.max(0, limit - spent)} cr left of ${limit}` : `${spent} cr counted this session · automatic cap`
   if (last && isCall(last) && last.decision === 'deny') return { gauge, text, warn: ` · ⚠ last call refused: ${refusalShort(last.kind)}`, tone: 'error' }
-  const left = limit ? limit - spent : 0
+  const left = limit && spent !== null ? limit - spent : 0
   if (limit && left > 0 && left <= Math.max(1, Math.floor(limit * 0.1))) return { gauge, text, warn: ` · ⚠ ${left} cr left`, tone: 'warning' }
   return { gauge, text, warn: '', tone: 'success' }
 }
@@ -203,6 +206,29 @@ export const PRESS_SET_FIRST = 'Press set beside the Custom box first, then Save
 export const SAVING = 'Saving…'
 export const PANE_FAILED = "SocialCrawl couldn't draw this pane. Close and reopen it."
 export const SAVED = 'Saved. Every open session uses it from its next paid call.'
+export const BUG_REPORTS_HELP = 'When something fails, this plugin can send a short report to Joe Olive at Engine For Impact, who built it (not to SocialCrawl). A report holds what you asked for, the command Claude ran and the error it gave, the skill and step that failed, a short summary, the time, the plugin and its version, and your name and RevXL client id if they are set. Keys in formats we recognize are removed before it is sent, but a name or folder path inside an error message is not. Your RevXL key is used to sign the report in, and is not part of the report. Claude is told to leave out your notes, contacts, private messages and file contents.'
+export const BUG_REPORTS_NOT_SAVED = 'Not saved. Press your choice again.'
+export const NO_REPORTS = 'No reports sent yet.'
+export const BUG_REPORT_MODES = {
+  ask: ['Ask each time', 'Ask each time: you see every report before it goes, and choose Send or Skip.'],
+  auto: ['Automatic', 'Automatic: reports go without asking, with the same scrub.'],
+  off: ['Off', 'Off: nothing is sent; a copy stays on this computer.'],
+} as const
+
+export function sentRows(jsonl: string): string[] {
+  const rows: string[] = []
+  for (const line of jsonl.split('\n').reverse()) {
+    const row = objOf(line)
+    if (!row || typeof row.ts !== 'string' || typeof row.plugin !== 'string' || typeof row.summary !== 'string') continue
+    const time = Date.parse(row.ts)
+    if (!Number.isFinite(time)) continue
+    const utc = new Date(time).toISOString().slice(0, 16).replace('T', ' ')
+    const text = shown(`${utc} UTC · ${row.plugin} · ${row.summary}`)
+    rows.push(Array.from(text).slice(0, 120).join(''))
+    if (rows.length === 5) break
+  }
+  return rows
+}
 export const OWNER = 'socialcrawl-budget-pane'
 export const CUSTOM_BAD = 'A custom limit is a whole number from 1 to 20,000.'
 export const LOCK_HELP = "Paid transcripts cost far more than free captions. Blocked stops them before they run; Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling."
@@ -258,21 +284,21 @@ export function lockToSend(pressed: Lock | undefined, stored: ReturnType<typeof 
 export const STYLES = ['Chips', 'Lantern rows', 'Cards'] as const
 export type Style = (typeof STYLES)[number]
 export const APPEARANCE_KEY = 'appearance'
-export const APPEARANCE_HELP = 'How the Endpoints, Combos and Suggested buttons are drawn. Changes at once; no Save needed.'
+export const APPEARANCE_HELP = 'How the Lookups and Suggested buttons are drawn. Changes at once; no Save needed.'
 export const styleOf = (v: unknown): Style => STYLES.find(x => x === v) ?? 'Lantern rows'
 
 export const HOW_IT_WORKS: readonly { title: string; text: string }[] = [
   { title: 'The band', text: "The band above the prompt shows the credits left of your session limit, or the credits counted so far when no limit is known yet. Usage sits beside it once the guard has read some. The Open SocialCrawl button opens this pane." },
   { title: 'What the limit counts', text: "Before a call runs the guard holds its counted price against the session total, and a call the guard refuses holds nothing. Usage is what SocialCrawl's ledger shows charged on the endpoints this session called while those calls were open, so it can include other spending on the account." },
   { title: 'When credits come back', text: "No sooner than about two minutes after a call returns, and only once the ledger shows a charge on that endpoint this session, the guard can swap a finished call's hold for what was charged; until then the band can read high, a call with no charge there keeps its hold until one appears, and a ledger read can also push the total up. A call that fails, is interrupted, runs in the background, or is piped or chained keeps its hold and can count its hold and its charge together for the rest of the session; nothing comes back without a key, or after three failed ledger reads in a row. A charge the vendor records more than about 2 minutes after its call returns can be counted late, or not at all, so the band can also read low." },
-  { title: 'Endpoints', text: 'Fill the Target box with the handle, link or search phrase the call needs, then press a call. Your priced pick goes into the chat as your own message.' },
-  { title: 'Combos', text: 'Research packages of one or more calls. A press asks Claude to ask you for what it needs and to show the price before it runs.' },
+  { title: 'Lookups', text: 'Press a call to see what it does and what it needs. Fill in its box, then press Run: your priced pick goes into the chat as your own message. A call that needs nothing runs as soon as you press Run.' },
+  { title: 'Combos', text: "Research packages on the Lookups tab, of one or more calls. Press one to see what it does and say what it's about, then press Run: Claude asks for anything missing and shows the price before it runs." },
   { title: 'Suggested', text: "A few picks based on your brand notes, your last few prompts and this session's calls. After you first open this tab it refreshes as the session goes on, and each refresh is one small model call that reads them." },
   { title: 'Round-up', text: "This session's calls and the files they saved. Summarize asks Claude to write up what was pulled and to make no new calls." },
   { title: 'Session credit limit', text: "The most a new call may take the session's total to: the holds still counted plus Usage. A call whose counted price would take the total past it is refused before it runs, and if a ledger read lifts the total past it, every call the guard counts above 0 is refused." },
   { title: 'Transcript endpoints', text: "Blocked refuses transcript calls before they run, and the guard refuses any call whose address is written in an odd encoding. Allowed lets them run and counts a single transcript at one unit's price, a floor, so one that bills many units is counted low; a batch is counted at its ceiling." },
-  { title: 'Appearance', text: 'How the buttons on Endpoints, Combos and Suggested are drawn. It changes nothing about what they do or cost.' },
-  { title: 'More options', text: "Each group's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. A press asks Claude to make that one call with what is in the Target box and to ask you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." },
+  { title: 'Appearance', text: 'How the buttons on Lookups and Suggested are drawn. It changes nothing about what they do or cost.' },
+  { title: 'More options', text: "Each section's More options lists the rest of its platforms' calls, and More platforms lists every other site's calls. Press one, add a handle, link or phrase if you have one, then press Run: Claude makes that one call and asks you for anything else it needs. Calls under \"Price depends on the request\" can't run from here, and neither can transcript calls while they're blocked." },
 ]
 
 /** The budget file's object, or null when its text is garbled JSON, an array, a string or null. */
@@ -331,10 +357,10 @@ export const aboveBalance = (balance: number) => `⚠ This is above your ${fmt(b
 export const belowSpent = (spent: number) => `⚠ This session has already counted ${fmt(spent)} cr; a limit this low stops further counted calls in this session.`
 
 /** The D10 and below-spent warnings for a pending choice, in the pane's order. */
-export function warningsOf(p: Choice, balance: number | null, spent: number): string[] {
+export function warningsOf(p: Choice, balance: number | null, spent: number | null): string[] {
   const out: string[] = []
   if (balance !== null && p.session !== null && p.session > balance) out.push(aboveBalance(balance))
-  if (p.session !== null && p.session <= spent) out.push(belowSpent(spent))
+  if (spent !== null && p.session !== null && p.session <= spent) out.push(belowSpent(spent))
   return out
 }
 
@@ -342,54 +368,132 @@ export function warningsOf(p: Choice, balance: number | null, spent: number): st
 // sent as their prompt. Prices come from costs.json `range`, never `credits` (price.mjs:8-12); register.tsx reads the
 // JSON files with $.fs.read and hands the parsed objects here.
 
-/** What the one target box becomes for a call. */
-export type Kind = 'handle' | 'url' | 'query' | 'region' | 'none' | 'channel' | 'company' | 'ad' | 'urls'
-export type Endpoint = { group: string; call: string; name: string; kind: Kind }
+/** What the first box of a call holds, and so which parameter it fills. */
+export type Kind = 'handle' | 'url' | 'query' | 'region' | 'none' | 'channel' | 'company' | 'ad' | 'urls' | 'keyword' | 'input' | 'text' | 'endpoint'
+/** `what` is the drawer's plain line; `ask` and `eg` are its box's label and example; `also` is a second required box. */
+export type Endpoint = { group: string; call: string; name: string; kind: Kind; what: string; ask: string; eg: string; also?: { param: string; ask: string; eg: string } }
 
-const ep = (group: string, call: string, name: string, kind: Kind): Endpoint => ({ group, call, name, kind })
-/** The 29 calls (D22), in group order. */
+const ep = (group: string, call: string, name: string, kind: Kind, what: string, ask = '', eg = '', also?: Endpoint['also']): Endpoint =>
+  ({ group, call, name, kind, what, ask, eg, ...(also ? { also } : {}) })
+/** The 44 featured calls, in group order. The wording was reviewed by the owner (0.5.1). */
 export const ENDPOINTS: readonly Endpoint[] = [
-  ep('Instagram', 'GET instagram/profile/posts', 'Profile posts', 'handle'),
-  ep('Instagram', 'GET instagram/profile', 'Profile', 'handle'),
-  ep('Instagram', 'GET instagram/post/comments', 'Post comments', 'url'),
-  ep('Instagram', 'GET instagram/search/profiles', 'Search profiles', 'query'),
-  ep('TikTok', 'GET tiktok/user/audience', 'Audience', 'handle'),
-  ep('TikTok', 'GET tiktok/post/comments', 'Post comments', 'url'),
-  ep('TikTok', 'GET tiktok/search/users', 'Search users', 'query'),
-  ep('TikTok', 'GET tiktok/trending', 'Trending feed', 'region'),
-  ep('TikTok', 'GET tiktok/ads/top', 'Top ads', 'none'),
-  ep('YouTube', 'GET youtube/video/comments', 'Video comments', 'url'),
-  ep('YouTube', 'GET youtube/shorts/trending', 'Trending Shorts', 'none'),
-  ep('YouTube', 'GET youtube/channel', 'Channel', 'channel'),
-  ep('YouTube', 'GET youtube/channel/videos', 'Channel videos', 'handle'),
-  ep('LinkedIn', 'GET linkedin/profile', 'Profile', 'url'),
-  ep('LinkedIn', 'GET linkedin/profile/complete', 'Full profile', 'url'),
-  ep('Facebook ads', 'GET facebook/adlibrary/search/companies', 'Find advertisers', 'query'),
-  ep('Facebook ads', 'GET facebook/adlibrary/company/ads', "Advertiser's ads", 'company'),
-  ep('Facebook ads', 'GET facebook/adlibrary/ad', 'One ad', 'ad'),
-  ep('Reddit', 'GET reddit/omni-search', 'Search threads', 'query'),
-  ep('Search', 'GET prism/creator-card', 'Creator card', 'handle'),
-  ep('Search', 'GET search/creators', 'Find creators', 'query'),
-  ep('Search', 'GET search/forums', 'Search forums', 'query'),
-  ep('Search', 'GET search/news', 'Search news', 'query'),
-  ep('Search', 'GET tavily/search', 'Web search (Tavily)', 'query'),
-  ep('Search', 'GET perplexity/research', 'Research (Perplexity)', 'query'),
-  ep('Search', 'GET web/scrape', 'Scrape a page', 'url'),
-  ep('Search', 'GET prism/comments', 'All comments on a post', 'url'),
-  ep('Search', 'GET prism/lookup', 'Look up a post URL', 'url'),
-  ep('Search', 'POST prism/post-stats', 'Post stats (URL list)', 'urls'),
+  ep('Instagram', 'GET instagram/profile/posts', 'Profile posts', 'handle', 'The latest public posts from one Instagram account, about a dozen, with captions, dates, likes and comment counts.',
+    'Instagram handle', '@nike'),
+  ep('Instagram', 'GET instagram/profile', 'Profile', 'handle', "One Instagram account at a glance: followers, following, number of posts, bio, links and whether it's verified.",
+    'Instagram handle', '@nike'),
+  ep('Instagram', 'GET instagram/post/comments', 'Post comments', 'url', 'The first page of comments on one Instagram post or reel, most liked first, with who wrote them.',
+    'Instagram post or reel link', 'https://www.instagram.com/p/DXidPIVDU6M/'),
+  ep('Instagram', 'GET instagram/search/profiles', 'Search profiles', 'query', 'Finds up to 20 Instagram accounts whose name matches your words. You get names and links, not follower counts.',
+    'Word or phrase', 'yoga'),
+  ep('TikTok', 'GET tiktok/user/audience', 'Audience', 'handle', "Which countries a TikTok creator's followers are in, from a sample of them. Adds age and gender when TikTok publishes them.",
+    'TikTok handle', '@charlidamelio'),
+  ep('TikTok', 'GET tiktok/post/comments', 'Post comments', 'url', "The first page of comments on one TikTok video, with likes and reply counts. The replies themselves aren't included.",
+    'TikTok video link', 'https://www.tiktok.com/@nike/video/…'),
+  ep('TikTok', 'GET tiktok/search/users', 'Search users', 'query', 'Finds up to 30 TikTok accounts that match your words, with follower, video and like counts.',
+    'Word or phrase', 'cooking'),
+  ep('TikTok', 'GET tiktok/trending', 'Trending feed', 'region', 'About 13 videos popular on TikTok right now, with views and likes. The country only nudges the feed; most of it is worldwide.',
+    'Country code (US if left empty)', 'GB'),
+  ep('TikTok', 'GET tiktok/ads/top', 'Top ads', 'none', "TikTok's best-performing ads in the US over the last 30 days, with click rates. Up to 20 ads, at 1 credit per ad, 10 at least."),
+  ep('YouTube', 'GET youtube/video/comments', 'Video comments', 'url', 'The first page of comments on one YouTube video, with likes, reply counts and dates.',
+    'YouTube video link', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+  ep('YouTube', 'GET youtube/shorts/trending', 'Trending Shorts', 'none', 'The Shorts trending on YouTube right now, about 70, with views, likes and the channel behind each.'),
+  ep('YouTube', 'GET youtube/channel', 'Channel', 'channel', 'One YouTube channel at a glance: subscribers, total views, number of videos and description.',
+    'Channel handle or link', '@MrBeast'),
+  ep('YouTube', 'GET youtube/channel/videos', 'Channel videos', 'handle', "The latest full-length videos on one YouTube channel, about 50, with views and likes. Shorts aren't included.",
+    'Channel handle', '@MrBeast'),
+  ep('LinkedIn', 'GET linkedin/profile', 'Profile', 'url', 'One person on LinkedIn: headline, location, followers, About text and current job.',
+    'LinkedIn profile link', 'https://www.linkedin.com/in/williamhgates/'),
+  ep('LinkedIn', 'GET linkedin/profile/complete', 'Full profile', 'url', "One person's full LinkedIn background: work history, education, skills and recommendations. No follower count.",
+    'LinkedIn profile link', 'https://www.linkedin.com/in/williamhgates/'),
+  ep('Facebook ads', 'GET facebook/adlibrary/search/companies', 'Find advertisers', 'query', "Finds companies by name in Facebook's public ad library, with each page's ID, followers and verified badge. Use it to pick the right company, then see its ads.",
+    'Company or brand name', 'Nike'),
+  ep('Facebook ads', 'GET facebook/adlibrary/company/ads', "Advertiser's ads", 'company', 'The ads one company is running now, up to 30, from the public library of Facebook and Instagram ads: picture or video, headline, button and link.',
+    'Company name or page ID', 'Nike'),
+  ep('Facebook ads', 'GET facebook/adlibrary/ad', 'One ad', 'ad', "One ad from Facebook's public ad library: its video, headline, button, link and dates.",
+    'Ad library link or ad ID', '1702938977100376'),
+  ep('Reddit', 'GET reddit/omni-search', 'Search threads', 'query', 'Searches all of Reddit for threads about a topic, with their top comments and which subreddits talk about it.',
+    'Topic', 'best mechanical keyboard'),
+  ep('Search', 'GET google/search', 'Google search', 'query', 'The first ten Google results for a search: title, link and snippet.',
+    'Search phrase', 'best restaurants in London'),
+  ep('Search', 'GET bing/search', 'Bing search', 'query', "Bing's first page of results, as seen in the US, plus related searches and People Also Ask questions.",
+    'Search phrase', 'best running shoes'),
+  ep('Search', 'GET duckduckgo/search', 'DuckDuckGo search', 'query', "DuckDuckGo's first page of results, as seen in the US: title, link and snippet. A second view beside Google's.",
+    'Search phrase', 'best running shoes'),
+  ep('Search', 'GET tavily/search', 'Web search (Tavily)', 'query', 'A web search by Tavily, which understands full sentences. You get ranked web pages, not a written answer.',
+    'Search phrase or question', 'how do coaches use AI with clients'),
+  ep('Search', 'GET perplexity/research', 'Research (Perplexity)', 'query', 'A written answer to your question, researched on the live web by Perplexity, with its sources.',
+    'Your question', "What were this week's biggest AI releases?"),
+  ep('Search', 'GET search/news', 'Search news', 'query', 'News from the last day on a topic, from Google News, US edition: headline, publisher, link and time.',
+    'News topic', 'samsung galaxy launch'),
+  ep('Search', 'GET search/forums', 'Search forums', 'query', 'What people say about a topic on Reddit and Hacker News together, with top comments.',
+    'Topic', 'airpods pro 3 battery'),
+  ep('Search', 'GET search/everywhere', 'Search everywhere', 'query', 'One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.',
+    'Topic', 'AI for small business'),
+  ep('Prism', 'GET prism/creators', 'Find creators', 'query', 'Searches TikTok, Instagram and YouTube for creators who post about a topic. You get up to 20, scored, with why each one fits. Spends up to the cap shown.',
+    'Topic', 'home espresso'),
+  ep('Prism', 'GET prism/discover', 'Discover across platforms', 'query', 'Searches several platforms at once for posts about a topic and keeps up to 50 that fit. You get posts, not creators. Spends up to the cap shown.',
+    'Topic', 'electric cars'),
+  ep('Prism', 'GET prism/creator-card', 'Creator card', 'handle', 'Looks up one handle on TikTok, Instagram, YouTube and X: followers, bio and verified badge on each.',
+    'Handle', '@mrbeast'),
+  ep('Prism', 'GET prism/comments', 'All comments on a post', 'url', 'Up to about 1,000 comments on one post on TikTok, YouTube, Instagram, Facebook, Reddit, X, Threads, LinkedIn or Hacker News. Not every site includes replies.',
+    'Post or video link', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+  ep('Prism', 'GET prism/lookup', 'Look up a post URL', 'url', 'Paste a link to one post, video or product and get its details. Works on 15 sites, including TikTok, Instagram, YouTube, X, LinkedIn, Reddit and Amazon. Not for profile links.',
+    'Post, video or product link', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+  ep('Prism', 'POST prism/post-stats', 'Post stats (URL list)', 'urls', 'Views, likes, comments and shares for up to 100 posts at once, from different platforms together. You pay per link.',
+    'Post links, with a space between each', 'https://… https://…'),
+  ep('Web scraping', 'GET web/scrape', 'Scrape a page', 'url', 'The clean text of one web page, without the menus and clutter.',
+    'Page link', 'https://example.com/about'),
+  ep('Web scraping', 'GET web/map', "Map a site's pages", 'url', "A list of the pages on one website: addresses and titles, not what's on them.",
+    'Website link', 'https://example.com'),
+  ep('Web scraping', 'GET web/extract', 'Extract data from a page', 'url', 'Pulls the facts you name out of one web page.',
+    'Page link', 'https://example.com/pricing', { param: 'prompt', ask: 'What to pull out', eg: 'plan names and prices' }),
+  ep('Web scraping', 'GET web/search', 'Search the web', 'query', "Searches the web from the US and gives you each page's title, link and description.",
+    'Search phrase', 'best CRM for coaches'),
+  ep('Mentions', 'GET content_analysis/summary', 'Mention summary', 'keyword', 'How often a brand is mentioned on web pages (news, blogs, forums, shops), which sites mention it most, and how positive or negative it is.',
+    'Brand or term', 'Nike'),
+  ep('Mentions', 'GET content_analysis/sentiment', 'Sentiment breakdown', 'keyword', 'How mentions of a brand on web pages feel: positive, negative or neutral, plus emotions like anger and happiness. An estimate.',
+    'Brand or term', 'Nike'),
+  ep('Mentions', 'GET content_analysis/phrase-trends', 'Mentions over time', 'keyword', 'How many times web pages mention a brand, and how positive they are, month by month from a date you pick.',
+    'Brand or term', 'Nike', { param: 'date_from', ask: 'Start date (year-month-day)', eg: '2026-01-01' }),
+  ep('Tools', 'GET utility/plan', 'Find the right call', 'query', 'Say what you want to do and get the SocialCrawl calls to make, in order, with prices. It only plans; nothing is run.',
+    'The job, in your own words', 'Track mentions of Acme on TikTok and Reddit'),
+  ep('Tools', 'GET utility/estimate', 'Estimate a cost', 'endpoint', 'What one SocialCrawl call would cost, before you make it.',
+    "The call's name", 'youtube/shorts/trending'),
+  ep('Tools', 'GET utility/resolve', 'Identify a link', 'input', 'What a link is, and which SocialCrawl calls work with it. For a handle, put the site first, like tiktok:nike.',
+    'Link, or site and handle', 'https://www.tiktok.com/@charlidamelio'),
+  ep('Tools', 'GET utility/ai-detection', 'AI-written text check', 'text', 'How likely it is that AI wrote a passage, judged from about its first 1,000 characters. An estimate, not proof. Needs at least 8 words.',
+    'Text to check', 'Paste a post, comment or paragraph'),
 ]
 
-/** The API base, as the socialcrawl skill gives it (SKILL.md "Making API Calls"). */
-const BASE = 'https://www.socialcrawl.dev/v1/'
+/** One drawer box: where its text is kept, its label and its example. An `optional` one may stay empty. */
+export type Field = { id: string; ask: string; eg: string; optional?: boolean }
+/** A call's boxes. The id names the group and the kind, so a handle typed for one Instagram call is there for the next. */
+export const fieldsOf = (e: Endpoint): Field[] => e.kind === 'none' ? [] : [{ id: `${e.group}:${e.kind}`, ask: e.ask, eg: e.eg, optional: e.kind === 'region' },
+  ...(e.also ? [{ id: `${e.group}:${e.also.param}`, ask: e.also.ask, eg: e.also.eg }] : [])]
+export const MORE_ASK = 'Handle, link or phrase (optional)'
+export const MORE_HINT = 'Claude asks you for anything else this call needs.'
+export const COMBO_HINT = 'Claude asks for anything missing and shows the price before it runs.'
+export const PHONE_HINT = 'Press Run and Claude asks you for it in the chat.'
+export const SENT = 'Sent to the chat.'
+
 /** The API host, from pieces: in a post-stats body the guard reads it as a call outside the URL word (G:1000-1001). */
-const API_HOST = 'social' + 'crawl.dev'
-export const TARGET_HINT = 'What goes here depends on the call: a handle, a link, a search phrase or a company name. A call that wants a region code reads this box as one and uses US when it is empty.'
-export function needOf(kind: string, mobile: boolean): string {
-  const what: Record<string, string> = { handle: 'a handle, like @name', channel: 'a channel link or handle', company: 'a company name or page id',
-    ad: 'an ad link or ad id', urls: 'one or more post links', query: 'a search phrase', url: 'a link' }
-  return `This call needs ${Object.prototype.hasOwnProperty.call(what, kind) ? what[kind] : 'a target'} in the Target box.${mobile ? ' Fill it on your computer first.' : ''}`
+export const API_HOST = 'social' + 'crawl.dev'
+const BASE = `https://www.${API_HOST}/v1/`
+export const fillIn = (asks: readonly string[]) => `Fill in: ${asks.join(' and ')}.`
+export const BAD_DATE = 'Write the start date as year-month-day, like 2026-01-01.'
+/** Added to a capped Prism prompt: a long run answers with its id first, and reading it afterwards is free. */
+export const RUN_WAIT = ' A long search can answer with a run that is still going: then read its status_url until it finishes, which is free.'
+export const LIMIT_REACHED = "This session's credit limit is used up, so this can't run from here. Raise the limit in Settings."
+/** Undefined uses the catalogue price. Null means this capped lookup has no credits left. */
+export function capOf(call: string, limit: number | null, spent: number | null) {
+  if (call !== 'GET prism/creators' && call !== 'GET prism/discover') return undefined
+  const fallback = limit === null || spent === null
+  const n = fallback ? 500 : Math.floor(limit - spent)
+  if (n < 1) return null
+  const price = `up to ${fmt(n)} cr`
+  return { n, price, label: fallback ? price + ' · default cap' : price }
 }
+
 export const NO_PRICE = "This call has no listed price, so it can't be run from here."
 export const NO_POST_STATS = "Post stats can't take that URL from here. Ask Claude in the chat."
 export const BUSY = 'One click at a time: wait for the queued one.'
@@ -426,12 +530,37 @@ export function rowPrice(costs: unknown, call: string): string | null {
   const options = costObject(c._conditional)[call]
   const raised = Array.isArray(options) ? options.map(o => costObject(o).credits).filter(isNum) : []
   const span: [number, number] = [r[0], Math.max(r[1], ...raised)]
+  if (span[0] === 0 && span[1] === 0) return 'free'
   return priceOf(span) + (span[0] !== span[1] ? METERED : '')
+}
+
+export const SECTIONS = [
+  { label: 'Social', short: 'Social', key: 'sub-social' },
+  { label: 'Search', short: 'Search', key: 'sub-search' },
+  { label: 'Prism', short: 'Prism', key: 'sub-prism' },
+  { label: 'Web scraping', short: 'Web', key: 'sub-web' },
+  { label: 'Mentions', short: 'Mentions', key: 'sub-mentions' },
+  { label: 'Tools', short: 'Tools', key: 'sub-tools' },
+  { label: 'Combos', short: 'Combos', key: 'sub-combos' },
+  { label: 'More platforms', short: 'More', key: 'sub-more' },
+] as const
+
+export const GROUP_HELP: Record<(typeof SECTIONS)[number]['key'], string> = {
+  'sub-social': 'Public profiles, posts and comments, by platform. Press a call to see what it does and what it needs.',
+  'sub-search': 'Search engines, news and forums. Press a call, type your search, then press Run.',
+  'sub-prism': 'Finds and sizes up creators and posts across platforms. Find creators and Discover stop at the cap shown on their row.',
+  'sub-web': 'Reads web pages and searches the web. Press a call, fill in what it asks for, then press Run.',
+  'sub-mentions': 'Who talks about a brand, product or category online, and how that changes over time.',
+  'sub-tools': 'Helper calls. The first three are free.',
+  'sub-combos': 'A combo is a research package of one or more calls. Press one to see what it does; Claude asks for anything missing and shows the price first.',
+  'sub-more': 'Pick a platform, then press a call. Claude asks you for anything it still needs.',
 }
 
 export const GROUP_PLATFORMS: Record<string, readonly string[]> = {
   Instagram: ['instagram'], TikTok: ['tiktok', 'tiktokshop'], YouTube: ['youtube'], LinkedIn: ['linkedin'],
-  'Facebook ads': ['facebook'], Reddit: ['reddit'], Search: ['prism', 'search', 'tavily', 'perplexity', 'web'],
+  'Facebook ads': ['facebook'], Reddit: ['reddit'],
+  Search: ['google', 'bing', 'duckduckgo', 'tavily', 'perplexity', 'search'], Prism: ['prism'],
+  'Web scraping': ['web'], Mentions: ['content_analysis'], Tools: ['utility'],
 }
 export type MoreRow = { call: string; platform: string; name: string; price: string | null; kind: 'priced' | 'free' | 'unpriced'; metered: boolean; transcript: boolean; key: string }
 
@@ -464,6 +593,10 @@ export function moreOf(costs: unknown, platforms: readonly string[]): MoreRow[] 
 }
 
 export const SITES: Record<string, { name: string; line: string }> = {
+  "airbnb": {
+    "name": "Airbnb",
+    "line": "Search vacation rentals by destination and read a listing, its availability calendar and guest reviews."
+  },
   "aliexpress": {
     "name": "AliExpress",
     "line": "AliExpress product listings: look up products with prices, customer reviews, shipping fees and delivery times, hot products and promotions."
@@ -472,17 +605,41 @@ export const SITES: Record<string, { name: string; line: string }> = {
     "name": "Amazon",
     "line": "Amazon products: look up a product's price and details, customer reviews, the sellers offering it, ranked category lists and current deals."
   },
+  "apartments": {
+    "name": "Apartments.com",
+    "line": "Search apartment rentals and look up an individual building."
+  },
   "app_store": {
     "name": "App Store",
     "line": "Apple's App Store: search apps, read an app's details and user reviews, and see the store's free, paid and grossing charts."
+  },
+  "apple_maps": {
+    "name": "Apple Maps",
+    "line": "Search for places within a map area or look up places by their map identifiers."
   },
   "apple_music": {
     "name": "Apple Music",
     "line": "Apple Music: search songs, albums and artists, look up an artist, album or track, and see a country's Apple Music charts."
   },
+  "baidu": {
+    "name": "Baidu",
+    "line": "Read web search results for a query on Baidu."
+  },
+  "bestbuy": {
+    "name": "Best Buy",
+    "line": "Look up an electronics retailer’s product details from a product link."
+  },
+  "bing": {
+    "name": "Bing",
+    "line": "Read web, image, video and shopping results, compare product offers, check domain rankings and get search suggestions."
+  },
   "bluesky": {
     "name": "Bluesky",
     "line": "Bluesky profiles and posts: look up a user's profile and follower count, their posts, one post with its replies, or search posts by keyword."
+  },
+  "booking": {
+    "name": "Booking.com",
+    "line": "Search for places to stay and read property details, room rates and guest reviews."
   },
   "content_analysis": {
     "name": "Mention tracking",
@@ -491,6 +648,10 @@ export const SITES: Record<string, { name: string; line: string }> = {
   "douyin": {
     "name": "Douyin",
     "line": "Douyin, short-form video in mainland China: search videos and creators, read video comments, and see the live hot-search board."
+  },
+  "duckduckgo": {
+    "name": "DuckDuckGo",
+    "line": "Read web, image, news and video results, look up instant answers and search suggestions, and check a domain’s ranking."
   },
   "ebay": {
     "name": "eBay",
@@ -516,9 +677,17 @@ export const SITES: Record<string, { name: string; line: string }> = {
     "name": "G2",
     "line": "G2 software listings: look up a software product, its written reviews, the products in a category, and the company that sells it."
   },
+  "gab": {
+    "name": "Gab",
+    "line": "Search social posts and read account profiles, posts and their comments."
+  },
   "github": {
     "name": "GitHub",
     "line": "GitHub users and repositories: look up a profile, a repository's README, releases and issues, or search issues and pull requests."
+  },
+  "goodreads": {
+    "name": "Goodreads",
+    "line": "Find books, authors, editions and series, browse reading lists and quotes, and read reviews and their comments."
   },
   "google": {
     "name": "Google",
@@ -556,6 +725,18 @@ export const SITES: Record<string, { name: string; line: string }> = {
     "name": "Home Depot",
     "line": "Home Depot products: search items, look up price, stock and details, read customer reviews, and find stores near a US ZIP code."
   },
+  "homes": {
+    "name": "Homes.com",
+    "line": "Look up a home and read its property listing."
+  },
+  "idealo": {
+    "name": "Idealo",
+    "line": "Search Italian price comparisons and read shops’ offers for a product."
+  },
+  "ikea": {
+    "name": "IKEA",
+    "line": "Search the home furnishings catalogue for matching products."
+  },
   "instagram": {
     "name": "Instagram",
     "line": "Instagram accounts and posts: look up profiles, posts and reels with likes and views, comments, followers, hashtags and trending reels."
@@ -580,6 +761,10 @@ export const SITES: Record<string, { name: string; line: string }> = {
     "name": "Komi",
     "line": "Komi bio-link pages: look up the links a creator lists on their Komi page, with titles, URLs and their bio."
   },
+  "kroger": {
+    "name": "Kroger",
+    "line": "Search the grocery catalogue for matching products."
+  },
   "kwai": {
     "name": "Kwai",
     "line": "Kwai users and posts: look up a user's follower and like counts, their posts, and a post's video, views and music."
@@ -603,6 +788,10 @@ export const SITES: Record<string, { name: string; line: string }> = {
   "naver": {
     "name": "Naver",
     "line": "Naver, Korean web search: look up its blogs, news, Q&A, community cafes, local places and Korean keyword search trends."
+  },
+  "npm": {
+    "name": "npm",
+    "line": "Search the JavaScript package registry and read details for a package version."
   },
   "on_page": {
     "name": "On-page SEO",
@@ -632,13 +821,25 @@ export const SITES: Record<string, { name: string; line: string }> = {
     "name": "Product Hunt",
     "line": "Product Hunt's current launches: see the products it is featuring now, each with name, tagline, link and maker, narrowed by topic."
   },
+  "pypi": {
+    "name": "PyPI",
+    "line": "Look up a project release in the Python package index."
+  },
   "quora": {
     "name": "Quora",
     "line": "Quora: search questions, answers, Spaces, topics and profiles by keyword."
   },
+  "realtor": {
+    "name": "Realtor.com",
+    "line": "Search real estate listings and look up a home’s property details."
+  },
   "reddit": {
     "name": "Reddit",
     "line": "Reddit communities (subreddits): search posts and comments, read a post's full comment thread, find communities on a topic, and look up users."
+  },
+  "redfin": {
+    "name": "Redfin",
+    "line": "Search real estate listings and read a home’s price and tax history."
   },
   "rumble": {
     "name": "Rumble",
@@ -656,9 +857,25 @@ export const SITES: Record<string, { name: string; line: string }> = {
     "name": "Snapchat",
     "line": "Snapchat profiles: check that a public account exists and see its display name, bio and subscriber count, plus comments on a Spotlight snap."
   },
+  "soundcloud": {
+    "name": "SoundCloud",
+    "line": "Look up a track on the audio sharing service and read its details."
+  },
   "spotify": {
     "name": "Spotify",
     "line": "Spotify music and podcasts: look up artists, tracks and albums, search playlists, and list a podcast's episodes."
+  },
+  "sprouts": {
+    "name": "Sprouts",
+    "line": "Search the grocery catalogue or look up a product by its link."
+  },
+  "stackoverflow": {
+    "name": "Stack Overflow",
+    "line": "Search programming questions and read a question with its answers and comments."
+  },
+  "steam": {
+    "name": "Steam",
+    "line": "Search the game store and look up an app by its store identifier."
   },
   "target": {
     "name": "Target",
@@ -724,9 +941,25 @@ export const SITES: Record<string, { name: string; line: string }> = {
     "name": "Web pages",
     "line": "Web pages: read a public page as clean content, search the web, list a site's pages, pull structured data from a page, or crawl a site."
   },
+  "weibo": {
+    "name": "Weibo",
+    "line": "Search accounts and posts, read profiles, posts, comments and replies, and see which searches are trending."
+  },
+  "wikipedia": {
+    "name": "Wikipedia",
+    "line": "Search the encyclopedia and read an article as plain text."
+  },
   "xiaohongshu": {
     "name": "Xiaohongshu (RedNote)",
     "line": "Xiaohongshu notes and creators: search notes, look up a creator and their notes, read note comments, and see the hot search board."
+  },
+  "yahoo": {
+    "name": "Yahoo",
+    "line": "Read web search results for a query on Yahoo."
+  },
+  "yandex": {
+    "name": "Yandex",
+    "line": "Read web and image search results for a query on Yandex."
   },
   "yelp": {
     "name": "Yelp",
@@ -735,25 +968,58 @@ export const SITES: Record<string, { name: string; line: string }> = {
   "youtube": {
     "name": "YouTube",
     "line": "YouTube channels and videos: look up a channel, its videos and Shorts, a video's views, comments and transcript, and trending videos."
+  },
+  "zillow": {
+    "name": "Zillow",
+    "line": "Search home listings, look up addresses and regions, and read a property’s price and tax history."
   }
+}
+
+export const MORE_GROUPS: Record<string, readonly string[]> = {
+  'Social & video': ['bluesky', 'douyin', 'gab', 'kick', 'kwai', 'pinterest', 'rumble', 'snapchat', 'telegram', 'threads', 'truthsocial', 'twitch', 'twitter', 'weibo', 'xiaohongshu'],
+  'Shopping': ['aliexpress', 'amazon', 'bestbuy', 'ebay', 'etsy', 'google_shopping', 'gumtree', 'hm', 'home_depot', 'idealo', 'ikea', 'klarna', 'kohls', 'kroger', 'sephora', 'sprouts', 'target', 'tiktokshop', 'walmart', 'wayfair'],
+  'Property': ['apartments', 'homes', 'realtor', 'redfin', 'zillow'],
+  'Travel & places': ['airbnb', 'apple_maps', 'booking', 'tripadvisor'],
+  'Reviews & apps': ['app_store', 'google_play', 'g2', 'trustpilot', 'yelp', 'producthunt'],
+  'Search & trends': ['baidu', 'yahoo', 'yandex', 'google_news', 'google_trends', 'naver', 'quora', 'wikipedia'],
+  'Dev & tech': ['github', 'hackernews', 'npm', 'pypi', 'stackoverflow'],
+  'Music, games & books': ['apple_music', 'spotify', 'soundcloud', 'steam', 'goodreads'],
+  'Jobs & money': ['jobs', 'economy', 'finance', 'polymarket', 'us_congress_trades'],
+  'Links & pages': ['linkbio', 'linktree', 'linkme', 'komi', 'pillar', 'on_page'],
 }
 
 const platformIds = (costs: unknown) => Object.keys(costObject(costObject(costs)._platforms))
 export const siteName = (id: string) => SITES[id]?.name ?? id
 export const otherPlatforms = (costs: unknown): string[] => platformIds(costs)
   .filter(p => !Object.values(GROUP_PLATFORMS).some(ps => ps.includes(p))).sort((a, b) => siteName(a).localeCompare(siteName(b)))
-export const platformOptions = (costs: unknown) => [{ value: '', label: 'Choose a platform…' },
-  ...otherPlatforms(costs).map(p => ({ value: p, label: `${siteName(p)} · ${moreOf(costs, [p]).length}` }))]
+export function platformGroups(costs: unknown, includeFeatured = false): Record<string, string[]> {
+  const others = otherPlatforms(costs)
+  const groups: Record<string, string[]> = {}
+  if (includeFeatured) {
+    const featured = platformIds(costs).filter(id => !others.includes(id)).sort((a, b) => siteName(a).localeCompare(siteName(b)))
+    if (featured.length) groups.Featured = featured
+  }
+  for (const [name, ids] of Object.entries(MORE_GROUPS)) {
+    const members = others.filter(id => ids.includes(id))
+    if (members.length) groups[name] = members
+  }
+  const assigned = new Set(Object.values(groups).flat())
+  const remaining = others.filter(id => !assigned.has(id))
+  if (remaining.length) groups.Other = remaining
+  return groups
+}
+export const groupOptions = (groups: Record<string, string[]>) => [{ value: '', label: 'Choose a group…' },
+  ...Object.entries(groups).map(([value, ids]) => ({ value, label: `${value} · ${ids.length}` }))]
+export const platformOptions = (costs: unknown, ids: readonly string[]) => [{ value: '', label: 'Choose a platform…' },
+  ...ids.map(p => ({ value: p, label: `${siteName(p)} · ${moreOf(costs, [p]).length}` }))]
 
 export const SITE_FAMILIES: Record<string, { name: string; ids: readonly string[] }> = {
   google: { name: 'Google (search, news, trends, shopping)', ids: ['google', 'google_news', 'google_trends', 'google_shopping'] },
   linktree: { name: 'Link-in-bio pages', ids: ['linktree', 'linkbio', 'linkme', 'komi', 'pillar'] },
 }
-export function siteOptions(costs: unknown) {
-  const ids = platformIds(costs)
-  const entries = ids.filter(p => !Object.values(SITE_FAMILIES).some(f => f.ids.includes(p))).map(p => ({ value: p, label: siteName(p) }))
-  for (const [value, family] of Object.entries(SITE_FAMILIES)) if (family.ids.some(p => ids.includes(p))) entries.push({ value, label: family.name })
-  return [{ value: '', label: 'Choose a site…' }, { value: '*', label: 'Full list' }, ...entries.sort((a, b) => a.label.localeCompare(b.label))]
+export function siteOptions(ids: readonly string[]) {
+  return [{ value: '', label: 'Choose a site…' }, { value: '*', label: 'Full list' },
+    ...ids.map(id => ({ value: id, label: SITE_FAMILIES[id]?.name ?? siteName(id) })).sort((a, b) => a.label.localeCompare(b.label))]
 }
 export function sitesFor(value: string, costs: unknown): string[] {
   const ids = platformIds(costs)
@@ -762,29 +1028,33 @@ export function sitesFor(value: string, costs: unknown): string[] {
   return family ? family.ids.filter(p => ids.includes(p)) : value && ids.includes(value) ? [value] : []
 }
 
-/** One prompt for both More lists; Claude reads the platform reference before building the call. */
-export function moreText(row: MoreRow & { price: string }, target: string): string {
-  const t = shown(target.trim()).replace(/"/g, "'")
+/** The prompt for a call whose needs Claude looks up: every More row, and a featured call run from a phone with an empty
+ *  box. `cap` is the most a capped Prism call may spend. */
+export function moreText(row: { call: string; key: string; price: string }, typed: string, cap?: number): string {
+  const t = shown(typed.trim()).replace(/"/g, "'")
   const file = row.key.replace(/[^a-z0-9-]/g, '')
-  return `[SocialCrawl launcher] My pick from the Endpoints tab, priced ${row.price}: make exactly one SocialCrawl call to ${row.call}. ` +
-    (t ? `The Target box holds "${t}".` : 'The Target box is empty.') +
-    ` Read what this call needs in the socialcrawl skill's reference for that platform, ask me for anything missing, then use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${file}.json, then summarise it.`
+  return `[SocialCrawl launcher] My pick from the Lookups tab, priced ${row.price}: make exactly one SocialCrawl call to ${row.call}. ` +
+    (t ? `I typed "${t}" for it.` : 'I typed nothing for it.') + (cap === undefined ? '' : ` Send max_credits=${cap}.`) +
+    ` Read what this call needs in the socialcrawl skill's reference for that platform, ask me for anything missing, then use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${file}.json, then summarise it.` + (cap === undefined ? '' : RUN_WAIT)
 }
 
 /** URL-encoded, with ' as %27 too (the guard's plain URL holds no '). */
 const enc = (s: string) => encodeURIComponent(s).replace(/'/g, '%27')
 
-/** What a press asks for: the call's full URL (and post-stats' JSON body), or the note saying why nothing is sent. */
-export function requestOf(e: Endpoint, target: string, mobile = false): { url: string; body?: string } | { note: string } {
-  const t = target.trim()
-  const missing = needOf(e.kind, mobile)
+/** A real calendar day, written year-month-day. */
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
+
+/** What a press asks for: the call's full URL (and post-stats' JSON body), or the note saying what to fill in. */
+export function requestOf(e: Endpoint, first: string, second = ''): { url: string; body?: string } | { note: string } {
   const url = BASE + pathOf(e.call)
-  const one = (param: string, v: string) => (v ? { url: `${url}?${param}=${enc(v)}` } : { note: missing })
   if (e.kind === 'none') return { url }
-  if (e.kind === 'region') return one('region', t || 'US')
-  if (!t) return { note: missing }
-  if (e.kind === 'handle') return one('handle', t.replace(/^@/, ''))
-  if (e.kind === 'channel') return /^http/i.test(t) ? one('url', t) : one('handle', t.replace(/^@/, ''))
+  const link = /^http/i.test(first.trim()), also = second.trim()
+  const t = e.kind === 'handle' || (e.kind === 'channel' && !link) ? first.trim().replace(/^@/, '') : first.trim() || (e.kind === 'region' ? 'US' : '')
+  const missing = [...(t ? [] : [e.ask]), ...(e.also && !also ? [e.also.ask] : [])]
+  if (missing.length) return { note: fillIn(missing) }
+  if (e.also?.param === 'date_from' && !isDay(also)) return { note: BAD_DATE }
+  const one = (param: string, v: string) => ({ url: `${url}?${param}=${enc(v)}${e.also ? `&${e.also.param}=${enc(also)}` : ''}` })
+  if (e.kind === 'channel') return one(link ? 'url' : 'handle', t)
   if (e.kind === 'company') return /^\d+$/.test(t) ? one('pageId', t) : one('companyName', t)
   if (e.kind === 'ad') return /^\d+$/.test(t) ? one('id', t) : one('url', t)
   if (e.kind === 'urls') {
@@ -792,19 +1062,118 @@ export function requestOf(e: Endpoint, target: string, mobile = false): { url: s
     const urls = t.split(/[\s,]+/).filter(Boolean)
     return urls.length <= 100 && urls.every(u => /^https?:\/\//i.test(u) && !/[@'"]/.test(u) && !u.toLowerCase().includes(API_HOST)) ? { url, body: JSON.stringify({ urls }) } : { note: NO_POST_STATS }
   }
-  return one(e.kind, t)
+  return one(e.kind === 'endpoint' ? 'id' : e.kind, t)
 }
 
 /** The Endpoints pick, as the prompt it submits (one line). */
-export function endpointText(e: Endpoint, price: string, req: { url: string; body?: string }): string {
-  return `[SocialCrawl launcher] My pick from the Endpoints tab, priced ${price}: make exactly one SocialCrawl call, ` +
+export function endpointText(e: Endpoint, price: string, req: { url: string; body?: string }, capped = false): string {
+  return `[SocialCrawl launcher] My pick from the Lookups tab, priced ${price}: make exactly one SocialCrawl call, ` +
     `${e.call.slice(0, e.call.indexOf(' '))} ${req.url}${req.body ? ` with body ${req.body}` : ''}. Use one plain curl in the Bash tool ` +
-    `with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${slugOf(e.call)}.json, then summarise it.`
+    `with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-${slugOf(e.call)}.json, then summarise it.` + (capped ? RUN_WAIT : '')
+}
+
+/** The pane's own words for each packages.json option, by `row:id`: a short name, what it does, and its box's label and
+ *  example (none when it needs nothing). packages.json's longer label still goes in the prompt. */
+export const COMBO_WORDS: Record<string, readonly [name: string, what: string, ask?: string, eg?: string]> = {
+  'website:web-scrape': ['Read one web page', 'Gets the text of one web page, for sites that block a normal free read.',
+    'Page link', 'https://example.com/pricing'],
+  'website:site-teardown': ['Whole website teardown', 'Reads up to about 60 pages of a website (services, pricing, about) and lists every offer, price and claim, with the page each came from.',
+    'Website link', 'https://example.com'],
+  'competitor_offer:link-in-bio-recon': ['Offers behind a bio link', "Follows the link in someone's Instagram bio, such as a Linktree page, and maps what they sell, from free items up to the main offer.",
+    'Instagram handle', '@nike'],
+  'competitor_offer:site-teardown': ['Competitor website teardown', "Reads up to about 60 pages of a competitor's website and lists every offer, price and claim, with the page each came from.",
+    "Competitor's website link", 'https://example.com'],
+  'answer_with_sources:cited-answer': ['Answer with sources', "A written answer to your question from the live web, by Perplexity, with its sources. Tavily's web results can be added as a second opinion.",
+    'Your question', 'What do business coaches charge per month?'],
+  'answer_with_sources:news-pulse': ['Recent news catch-up', "What news sites published lately about a brand, product or topic, newest first, with each outlet and link. Uses Tavily's news search.",
+    'Brand, product or topic', 'electric cars'],
+  'answer_with_sources:search-news': ['News from several countries', 'News articles on a topic from Google News and Bing News, in the countries you name. Covers the last day unless you ask for longer.',
+    'News topic and countries', 'electric cars, in the US and UK'],
+  'answer_with_sources:prism-answers': ['Three AI answers compared', 'Asks Perplexity, Grok and Tavily the same question and shows their answers side by side, where they agree and the sources they used.',
+    'Your question', 'What do business coaches charge per month?'],
+  'people_saying:search-forums': ['Reddit and Hacker News threads', 'What people say about a topic on Reddit and Hacker News, with top comments. Korean topics also search Naver.',
+    'Topic', 'airpods pro 3 battery'],
+  'people_saying:search-everywhere': ['Search everywhere', 'One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.',
+    'Topic', 'AI for small business'],
+  'people_saying:voice-of-customer': ['Voice of customer quotes', "Real quotes about a niche's problems, wants and objections, from Reddit threads and the comments under popular social posts.",
+    'Niche or product', 'online fitness coaching'],
+  'people_saying:share-of-voice': ['Share of voice, 2 to 5 brands', 'Compares how much 2 to 5 brands are talked about on web pages and social platforms, and how people feel about each.',
+    '2 to 5 brands, with commas', 'Nike, Adidas, Puma'],
+  'people_saying:campaign-tracker': ['Launch or campaign results', 'Web mentions of a launch before, during and after it, likes and views on social platforms, and who spread it most.',
+    'Hashtag or campaign phrase', '#ShareACoke'],
+  'people_saying:crisis-radar': ['Crisis check', 'Whether web mentions of a brand jumped on the last full day, and how negative they were. One check, not ongoing monitoring.',
+    'Brand name', 'Nike'],
+  'who_is:prism-creator-card': ['One handle across platforms', 'Looks up one handle on TikTok, Instagram, YouTube and X, and on Threads, Bluesky or Truth Social if you ask: followers, bio and verified badge on each.',
+    'Handle', '@mrbeast'],
+  'who_is:audience-demographics': ['TikTok audience makeup', "Which countries a TikTok creator's followers are in, from a sample, plus age and gender when TikTok publishes them. TikTok only.",
+    'TikTok handle', '@charlidamelio'],
+  'who_is:earned-media': ['Press coverage', 'Where a brand or person has been covered: news sites, Hacker News and other web pages, with the outlets that mention them most.',
+    'Brand or person', 'Patagonia'],
+  'who_is:creator-vetting': ['Creator background check', 'Checks one TikTok, YouTube or Instagram creator before a deal: engagement, low-quality commenters, posting rhythm, and controversy in news, Reddit and Hacker News.',
+    "Creator's handle and platform", '@mrbeast on YouTube'],
+  'who_is:audience-overlap': ['Shared TikTok audience', 'How many of the same people comment on two TikTok creators, from a sample. TikTok only.',
+    'Two TikTok handles', '@nike @adidas'],
+  'person_background:linkedin-profile': ['LinkedIn profile', 'One person on LinkedIn: headline, location, followers, About text and current job.',
+    'LinkedIn profile link', 'https://www.linkedin.com/in/williamhgates/'],
+  'person_background:linkedin-profile-complete': ['Full LinkedIn profile', "One person's full LinkedIn background: work history, education, skills and recommendations. No follower count.",
+    'LinkedIn profile link', 'https://www.linkedin.com/in/williamhgates/'],
+  'person_background:prism-adverse-screen': ['Risky-post screen', "Reads a person's recent public posts on LinkedIn, X, Facebook, Instagram, Threads or TikTok and flags risky ones, each with its link, for you to review.",
+    'Profile link', 'https://www.instagram.com/yourname/'],
+  'find_creators:search-creators': ['Find creators in a niche', 'Searches account names on TikTok, Threads and Instagram for your niche words. Ranked by how well they match, followers and verified badge.',
+    'Niche', 'home espresso'],
+  'find_creators:instagram-search-profiles': ['Instagram accounts by keyword', 'Finds Instagram accounts whose name matches your words.',
+    'Word or phrase', 'yoga'],
+  'find_creators:tiktok-search-users': ['TikTok accounts by keyword', 'Finds TikTok accounts that match your words, with follower, video and like counts.',
+    'Word or phrase', 'cooking'],
+  'find_creators:search-then-size': ['Find creators, then size them', 'Searches account names on TikTok, Threads and Instagram for your niche words, then checks 3 to 5 of them on TikTok, Instagram, YouTube and X for size.',
+    'Niche', 'home espresso'],
+  'buyers_leads:lead-discovery': ['People leaving a competitor', 'Public posts from people looking for an alternative to a competitor, on Reddit, Hacker News and other web pages, best leads first.',
+    "Competitor's name", 'Kajabi'],
+  'buyers_leads:prism-comment-leads': ['Buyers in TikTok comments', 'Searches TikTok for a keyword, opens the busiest posts and lists the commenters who sound ready to buy. TikTok only.',
+    'Keyword', 'meal prep'],
+  'reviews_reputation:trustpilot-reviews': ['Trustpilot reviews', "One company's newest reviews on Trustpilot, 20 at a time, each marked with how it feels and the problem it raises.",
+    "Company's website", 'www.nike.com'],
+  'reviews_reputation:g2-reviews': ['G2 software reviews', "One software product's reviews on G2, each marked with how it feels and the problem it raises.",
+    'G2 product name or link', 'postman'],
+  'reviews_reputation:prism-product-reviews': ['Product reviews from shops', 'Reviews of one product on Amazon and Google Shopping, with ratings and the main pros and cons. Trustpilot, which rates the company, can be added.',
+    'Product name', 'airpods pro 3'],
+  'reviews_reputation:reputation-report': ['Reputation report', 'What Trustpilot, the app stores and web pages say about a brand, blended into one score with the main praise and complaints. Adds Google Business for a local business.',
+    'Brand name', 'Nike'],
+  'trending:tiktok-trending': ['Trending on TikTok', 'About 13 videos popular on TikTok right now, with views and likes. The country only nudges the feed; most of it is worldwide.',
+    'Country code', 'GB'],
+  'trending:tiktok-hashtags-popular': ['Trending TikTok hashtags', "The top 3 hashtags on TikTok's own trending list, overall or in one industry, over the last 7, 30 or 90 days. All industries together gives about 45.",
+    'Industry', 'beauty'],
+  'trending:instagram-reels-trending': ['Trending Instagram reels', "A small batch of reels from Instagram's public trending page, with like and comment counts."],
+  'trending:youtube-shorts-trending': ['Trending YouTube Shorts', 'The Shorts trending on YouTube right now, about 70, with views, likes and the channel behind each.'],
+  'trending:google-trends-trending-rising': ['Google Trends, now and rising', 'What people in one country are searching for on Google right now, plus the searches rising fastest around your topic.',
+    'Topic', 'matcha'],
+  'competitor_ads:ad-library-recon': ["Competitor's Facebook ads", "Finds a company in Facebook's public ad library, pulls the ads it's running now and breaks down up to five: hook, offer, button and link.",
+    'Company or brand name', 'Nike'],
+  'competitor_ads:tiktok-ads-top': ["TikTok's top ads", "TikTok's best-performing ads in one country, with click rates. Every advertiser, not one brand.",
+    'Country code', 'GB'],
+  'own_account_health:prism-creator-card': ['Your profile across platforms', 'Looks up your own handle on TikTok, Instagram, YouTube and X, and on Threads, Bluesky or Truth Social if you ask: followers, bio and verified badge on each.',
+    'Your handle', '@yourname'],
+  'own_account_health:instagram-profile-posts': ['Your best Instagram posts', 'Your recent Instagram posts, ranked by likes and comments.',
+    'Your Instagram handle', '@yourname'],
+  'own_account_health:prism-post-stats': ['Stats for your posts', 'Views, likes, comments and shares for up to 100 of your posts at once, from different platforms together. You pay per link.',
+    'Post links, with a space between each', 'https://… https://…'],
+  'audience_questions:quora-search-answers': ['Quora questions and answers', 'Questions people ask about a topic on Quora, and a separate search for answers written about it. Up to 10 of each per search.',
+    'Topic', 'starting a coaching business'],
+  'audience_questions:search-forums': ['Reddit and forum questions', 'Threads about a topic on Reddit and Hacker News, with top comments, to see what people ask. Korean topics also search Naver.',
+    'Topic', 'starting a coaching business'],
+  'audience_questions:audience-questions': ['Questions your audience asks', 'Collects real questions about a topic from Reddit and YouTube and groups them by what people want to know.',
+    'Topic', 'starting a coaching business'],
+  'carousel_text:instagram-profile-posts-then-media-screen-text': ['Words on Instagram carousels', "Finds the best-performing carousels among one Instagram account's latest 12 to 24 posts and reads the words on their slides.",
+    'Instagram handle', '@nike'],
+  'ai_visibility:ai-visibility-audit': ['Do AI tools mention you?', "Asks Perplexity and Grok the questions your buyers would ask, and shows how often they name you and any rivals you list. It doesn't check ChatGPT.",
+    'Your brand name', 'Acme Coaching'],
+  'dev_radar:dev-radar': ['Software tool radar', "What's new, what's broken and what people complain about in a software tool, from Hacker News and GitHub.",
+    'Tool or topic', 'n8n'],
 }
 
 /** One Combos option: its Button key `row:id` (an id can sit in two rows), its packages.json row and id, its curated
- *  id (or null) and its `quote.low–ceiling` price (or null). */
-export type Combo = { key: string; row: string; id: string; label: string; curated: string | null; price: string | null }
+ *  id (or null), its `quote.low–ceiling` price (or null), and the pane's words for it. */
+export type Combo = { key: string; row: string; id: string; label: string; curated: string | null; price: string | null; name: string; what: string; fields: Field[] }
 
 /** packages.json's rows in file order, each with its header and options; a curated option is priced from its workflow. */
 export function combosOf(packages: unknown, curated: unknown): { row: string; header: string; options: Combo[] }[] {
@@ -819,17 +1188,21 @@ export function combosOf(packages: unknown, curated: unknown): { row: string; he
     const row = String(r.id)
     const options = (Array.isArray(r.options) ? r.options : []).map((o: Record<string, unknown>) => {
       const cur = typeof o.curated === 'string' ? o.curated : null
-      return { key: `${row}:${String(o.id)}`, row, id: String(o.id), label: String(o.label), curated: cur, price: price(cur ? flow(cur) : o) }
+      const key = `${row}:${String(o.id)}`, label = String(o.label)
+      const [name = label, what = '', ask, eg = ''] = Object.prototype.hasOwnProperty.call(COMBO_WORDS, key) ? COMBO_WORDS[key]! : []
+      return { key, row, id: String(o.id), label, curated: cur, price: price(cur ? flow(cur) : o), name, what,
+        fields: ask ? [{ id: `combo:${ask}`, ask, eg, optional: true }] : [] }
     })
     return { row, header: row.charAt(0).toUpperCase() + row.slice(1).replace(/_/g, ' '), options }
   })
 }
 
-/** The Combos pick, as the prompt it submits (one line). */
-export function comboText(c: Combo & { price: string }): string {
-  return `[SocialCrawl launcher] My pick from the Combos tab, priced ${c.price}: run the research-plays option "${c.label}" ` +
-    `(packages.json row ${c.row}, option ${c.id}${c.curated ? `, curated ${c.curated}` : ''}). Ask me only for what it can't run ` +
-    `without, show the price gate, then run it.`
+/** The Combos pick, as the prompt it submits (one line), with what was typed for it. */
+export function comboText(c: Pick<Combo, 'label' | 'row' | 'id' | 'curated' | 'fields'> & { price: string }, typed = ''): string {
+  const t = shown(typed.trim()).replace(/"/g, "'")
+  return `[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced ${c.price}: run the research-plays option "${c.label}" ` +
+    `(packages.json row ${c.row}, option ${c.id}${c.curated ? `, curated ${c.curated}` : ''}). ` + (t && c.fields[0] ? `${c.fields[0].ask}: "${t}". ` : '') +
+    `Ask me only for what it can't run without, show the price gate, then run it.`
 }
 
 // ---- The Suggested tab (5c, D45/D46). Haiku reads the brand's business-config.md, the person's last prompts and this
@@ -1077,15 +1450,16 @@ export const safeFact = (s: string) => s.length <= 300 && !UNSAFE.some(re => re.
 /** Summarize's prompt: the pane's paid rows, saved files (each in double quotes) and total, and an ask for the Read
  *  tool only. A row or path that isn't a safeFact (or a path holding a `"`) is left out; at most 20 of each are listed;
  *  the rest are counted, so the text wakes no suggester and names no guard file. */
-export function summaryOf(paid: readonly string[], files: readonly string[], spent: number, limit: number | null, usage: number | null): string {
+export function summaryOf(paid: readonly string[], files: readonly string[], spent: number | null, limit: number | null, usage: number | null): string {
   const list = (xs: readonly string[], quote: boolean) => {
     const kept = xs.filter(x => safeFact(x) && !(quote && x.includes('"'))).slice(0, 20)
     const left = xs.length - kept.length
     return (kept.map(x => (quote ? `"${x}"` : x)).join('; ') || 'none') + (left ? ` (${left} more not listed here.)` : '.')
   }
+  const counted = spent === null ? UNKNOWN : `${fmt(spent)} of ${limit ? fmt(limit) : 'automatic cap'} credits`
   return 'Summarize what this session pulled, using only the facts below and the Read tool for the saved files. ' +
     `Make no new calls and run no commands. Calls: ${list(paid, false)} Saved files: ${list(files, true)} ` +
-    `Counted: ${fmt(spent)} of ${limit ? fmt(limit) : 'automatic cap'} credits. ${usage === null ? 'No Usage read yet.' : `Usage read from the ledger: ${fmt(usage)} ${plural(usage, 'credit')}.`}`
+    `Counted: ${counted}. ${usage === null ? 'No Usage read yet.' : `Usage read from the ledger: ${fmt(usage)} ${plural(usage, 'credit')}.`}`
 }
 
 export const QUOTES_NOTE = "Each row shows what the guard counted before the call ran. Usage is what the guard has read back from SocialCrawl's ledger."
@@ -1110,15 +1484,47 @@ export function refusalOf(kind: unknown): string {
 }
 export const balanceState = (fail: string | null): string => fail === null ? 'not checked yet' : fail === 'no-key' ? 'no usable SocialCrawl key found' : 'last check failed'
 
+type Column = { label: string; value: string; sub: string; warn?: boolean }
+export const columnText = (c: Column) => `${c.label}: ${c.value}${c.sub ? ' · ' + c.sub : ''}`
+
+export function bandColumns(limit: number | null, limitUnknown: boolean, calls: ReturnType<typeof callRows>, recordFailed: boolean,
+  snap: Snap | null, fail: string | null, last: Rec | null, full: number | null, now: number): Column[] {
+  const path = Array.isArray(last?.paths) && typeof last.paths[0] === 'string' ? last.paths[0].replace(/^\/v1\//, '') : ''
+  const [site = '', call = ''] = path.split('/')
+  const name = shown([siteName(site), call.replace(/[-_]/g, ' ').toLowerCase()].filter(Boolean).join(' '))
+  const refused = last?.decision === 'deny'
+  const at = Date.parse(String(last?.ts))
+  const quote = isNum(last?.worst) ? `${fmt(last.worst)} cr` : UNKNOWN
+  return [
+    { label: 'Session limit', value: limitUnknown ? UNKNOWN : limit === null ? 'automatic cap' : `${fmt(limit)} cr`, sub: 'change: Limit button' },
+    { label: 'Calls', value: recordFailed ? UNKNOWN : String(calls.paid.length), sub: recordFailed ? '' : `${calls.refused.length} refused` },
+    { label: 'Account balance', value: snap ? `${fmt(snap.balance)} cr` : fail === null ? UNKNOWN : 'unavailable',
+      sub: snap ? `checked ${ageOf(now - snap.at)}` : fail === null ? '' : balanceState(fail) },
+    { label: 'Last call', value: recordFailed ? UNKNOWN : last ? name || UNKNOWN : 'none yet', warn: refused,
+      sub: !last ? '' : refused ? `refused: ${refusalShort(last.kind)}` : `${quote} · ${Number.isFinite(at) ? ageOf(now - at) : UNKNOWN}` },
+    { label: 'Counted in full', value: full === null ? UNKNOWN : String(full), sub: full === null ? '' : full ? 'still counted in full' : 'all settled' },
+  ]
+}
+
+// A desktop host whose Button refuses Box children gets the plain Button instead (H-68); any other error still throws.
+export function pillOrPlain<T>(desktop: boolean, key: string, build: (drawn: boolean) => T): T {
+  if (desktop) {
+    try { return build(true) } catch (error) {
+      if (!String(error).includes(`Button key="${key}"> holds strings and Text, not <Box>`)) throw error
+    }
+  }
+  return build(false)
+}
+
 // ---- The Lantern look (M2). Svg draws on desktop; register.tsx draws the same facts as Text elsewhere.
 // Hex lives only in the palettes below; markup colors are var(--name, dark fallback), other values numeric or esc()'d.
 
 // Two palettes, one per app mode. The markup names CSS variables; each drawing's <style> sets them, dark by
 // default and light under prefers-color-scheme: light. Each var() falls back to the dark value if the style is dropped.
 const DARK = { card: '#111113', card2: '#17171A', line: '#26262B', faint: '#34343A', ink: '#F3F2EF', muted: '#8C8C93', acc: '#FF5A3C', acc2: '#FF8A70',
-  good: '#62D69A', warn: '#F5B14C', lamp: '#45211C' }
+  amberInk: '#F5B14C', amberEdge: '#986B2B', good: '#62D69A', warn: '#F5B14C', lamp: '#45211C' }
 const LIGHT: typeof DARK = { card: '#FFFFFF', card2: '#F6F4F0', line: '#E2DED7', faint: '#DCD7CF', ink: '#1A1917', muted: '#66635E', acc: '#E5472C', acc2: '#B83A22',
-  good: '#1B7A48', warn: '#B3700F', lamp: '#FFE3D9' }
+  amberInk: '#855309', amberEdge: '#694008', good: '#1B7A48', warn: '#B3700F', lamp: '#FFE3D9' }
 const vars = (p: typeof DARK) => Object.entries(p).map(([k, v]) => `--${k}:${v}`).join(';')
 const MODES = `<style>svg{${vars(DARK)}}@media (prefers-color-scheme: light){svg{${vars(LIGHT)}}}</style>`
 const L = { ...Object.fromEntries((Object.keys(DARK) as (keyof typeof DARK)[]).map(k => [k, `var(--${k}, ${DARK[k]})`])) as Record<keyof typeof DARK, string>,
@@ -1130,6 +1536,12 @@ function short(n: number): string {
   return `${k >= 10 ? Math.round(k) : Math.round(k * 10) / 10}k`
 }
 export type Drawing = { source: string; alt: string }
+type PaneDrawing = Drawing & { width: number; height: number }
+const ROW_PX = 20
+/** Pane SVGs need a px width ≤ 340 and a px height, alone in a non-shrinking, overflow-hidden
+ * Box of ceil(height / 20) rows. Keep scroll renders free of file reads. */
+export const steadySvg = (Box: any, Svg: any, { key, ...drawing }: PaneDrawing & { key: string }) =>
+  Box({ key: `${key}-hold`, height: Math.ceil(drawing.height / ROW_PX), overflow: 'hidden', flexShrink: 0, children: [Svg(drawing)] })
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;').replace(/"/g, '&quot;')
 
 const svg = (w: number, h: number, body: string, defs = '') =>
@@ -1144,14 +1556,14 @@ const share = (spent: number, limit: number | null) => limit === null ? 0 : Math
 const arcFill = (tone: Tone) => tone === 'warning' ? L.warn : L.acc
 
 /** The band's slim pill: a small 270-degree ring for the spending share, then credits left, the limit and Usage on one line. */
-export function bandDial(spent: number, limit: number | null, tone: Tone, usage: number | null): Drawing & { width: number } {
-  const left = limit === null ? null : Math.max(0, limit - spent)
-  const of = limit === null ? 'automatic cap' : `of ${fmt(limit)} cr`
-  const num = short(left === null ? spent : left), tag = limit === null ? 'COUNTED' : 'LEFT', use = usageWords(usage)
+export function bandDial(spent: number | null, limit: number | null, tone: Tone, usage: number | null): Drawing & { width: number } {
+  const left = limit === null || spent === null ? null : Math.max(0, limit - spent)
+  const of = spent === null ? '' : limit === null ? 'automatic cap' : `of ${fmt(limit)} cr`
+  const num = spent === null ? UNKNOWN : short(left ?? spent), tag = spent === null ? '' : limit === null ? 'COUNTED' : 'LEFT', use = usageWords(usage)
   // shortcut: text widths are estimated per character, not measured; widen these steps if a font draws wider.
   const xTag = 30 + num.length * 7.4 + 5, xOf = xTag + tag.length * 7.4 + 4, xUse = xOf + of.length * 6.2 + 10
   const width = Math.round(xUse + use.length * 5.9 + 14)
-  const c = 2 * Math.PI * 7, sweep = c * 0.75, lit = sweep * share(spent, limit)
+  const c = 2 * Math.PI * 7, sweep = c * 0.75, lit = spent === null ? 0 : sweep * share(spent, limit)
   const ring = (stroke: string, len: number) =>
     `<circle cx="16" cy="13" r="7" fill="none" stroke="${stroke}" stroke-width="3" stroke-linecap="round" stroke-dasharray="${len.toFixed(2)} ${c.toFixed(2)}" transform="rotate(135 16 13)"/>`
   return {
@@ -1159,81 +1571,206 @@ export function bandDial(spent: number, limit: number | null, tone: Tone, usage:
       ring(L.faint, sweep) + (lit > 0.3 ? ring(arcFill(tone), lit) : '') +
       text(30, 17, 12, L.ink, num, 'font-weight="600"') + eyebrowAt(xTag, 17, tag) +
       text(xOf, 17, 12, L.ink, esc(of), 'font-weight="500"') + text(xUse, 17, 11, L.muted, esc(use)), lamp('b', '4%', '50%', L.card)),
-    alt: (limit === null ? `${fmt(spent)} ${plural(spent, 'credit')} counted this session, automatic cap` : `${fmt(left!)} of ${fmt(limit)} credits left this session`) + `; ${usageWords(usage)}`,
+    alt: (spent === null ? UNKNOWN : limit === null ? `${fmt(spent)} ${plural(spent, 'credit')} counted this session, automatic cap` : `${fmt(left!)} of ${fmt(limit)} credits left this session`) + `; ${usageWords(usage)}`,
     width,
   }
 }
 
+export function detailStrip(columns: Column[]): PaneDrawing {
+  const cut = (s: string, max: number) => esc(s.length > max ? s.slice(0, max - 1) + '…' : s)
+  const cells = columns.map(({ label, value, sub, warn }, i) => {
+    const edge = i * 144, x = edge + (i ? 12 : 0)
+    return (i ? `<line x1="${edge}" x2="${edge}" y1="14" y2="62" stroke="${L.faint}"/>` : '') +
+      text(x, 24, 12, L.muted, cut(label, 20)) + text(x, 44, 16, L.ink, cut(value, 15), 'font-weight="600"') +
+      text(x, 61, 12, warn ? L.warn : L.muted, cut(sub, 20))
+  })
+  return { width: 720, height: 64, alt: columns.map(columnText).join('; ') + '.',
+    source: svg(720, 64, `<line x1="0" x2="720" y1="0.5" y2="0.5" stroke="${L.line}"/>` + cells.join('')) }
+}
+
 /** Card 1: this session's spending, 48 lantern ticks and the credits left before the limit. */
-export function sessionCard(spent: number, limit: number | null, tone: Tone): Drawing {
-  const n = 48, x0 = 22, pitch = 356 / n, lit = Math.round(share(spent, limit) * n)
-  const left = limit === null ? null : Math.max(0, limit - spent)
+export function sessionCard(spent: number | null, limit: number | null, tone: Tone): PaneDrawing {
+  return sessionPanel(spent, limit, tone)
+}
+
+export function summaryCard(spent: number | null, limit: number | null, tone: Tone, calls: number, refused: number,
+  balance: number | null, age: string, unavailable: string, usage: number | null, full: number | null): PaneDrawing {
+  const facts = detailFacts(calls, refused, balance, age, unavailable, usage, full)
+  const detail = balance === null ? unavailable : `checked ${age}`
+  const y = limit === null ? 113 : 97
+  const column = (x: number, label: string, tick: string, value: string, sub: string, ink: string) =>
+    `<rect x="${x}" y="${y - 7}" width="3" height="8" rx="1" fill="${tick}"/>` + eyebrowAt(x + 8, y, label) +
+    text(x, y + 21, 18, ink, esc(value), 'font-weight="300"') + text(x, y + 35, 10, L.muted, esc(sub))
+  const body = `<line x1="18" x2="322" y1="${y - 14}" y2="${y - 14}" stroke="${L.line}"/>` +
+    column(18, 'USAGE', L.good, facts.used, facts.count, L.good) +
+    column(176, 'ACCOUNT BALANCE', L.acc, facts.bal, detail, L.ink) +
+    (facts.still ? text(18, y + 48, 10, L.muted, esc(facts.still)) : '')
+  return sessionPanel(spent, limit, tone, { body, alt: facts.usageAlt + ' ' + facts.balanceAlt, height: y + (facts.still ? 56 : 43) })
+}
+
+function sessionPanel(spent: number | null, limit: number | null, tone: Tone, details?: { body: string; alt: string; height: number }): PaneDrawing {
+  const width = 340, height = details?.height ?? (limit === null ? 152 : 136)
+  const fraction = spent === null || limit === null ? null : share(spent, limit)
+  const n = 48, x0 = 18, pitch = (width - 2 * x0 - (details ? 34 : 0)) / n, lit = fraction === null ? 0 : Math.round(fraction * n)
+  const left = limit === null || spent === null ? null : Math.max(0, limit - spent)
   let ticks = ''
   for (let i = 0; i < n; i++) {
     const on = i < lit, lead = on && i === lit - 1
-    ticks += `<rect x="${(x0 + i * pitch).toFixed(1)}" y="${lead ? 76 : 79}" width="4.6" height="${lead ? 20 : 14}" rx="2.3" fill="${on ? (lead && tone !== 'warning' ? L.acc2 : arcFill(tone)) : L.faint}"/>`
+    ticks += `<rect x="${(x0 + i * pitch).toFixed(1)}" y="${details ? (lead ? 47 : 49) : (lead ? 76 : 79)}" width="4.6" height="${details ? (lead ? 11 : 7) : (lead ? 20 : 14)}" rx="2.3" fill="${on ? (lead && tone !== 'warning' ? L.acc2 : arcFill(tone)) : L.faint}"/>`
   }
-  const head = limit === null ? `${fmt(spent)} cr counted · automatic cap` : `${fmt(spent)} of ${fmt(limit)} cr counted`
-  const headline = `${fmt(spent)}<tspan font-size="14" fill="${L.muted}" letter-spacing="0">${limit === null ? ' cr counted · automatic cap' : ` of <tspan fill="${L.ink}" font-weight="500">${fmt(limit)} cr</tspan> counted`}</tspan>`
-  const foot = left === null ? "Automatic cap: a quarter of your account balance as the guard first read it this session, up to 500; 500 while the guard has no balance it can use" : `${fmt(left)} cr left before the limit`
+  const head = spent === null ? UNKNOWN : limit === null ? `${fmt(spent)} cr counted · automatic cap` : `${fmt(spent)} of ${fmt(limit)} cr counted`
+  const headline = spent === null ? UNKNOWN : `${fmt(spent)}<tspan font-size="14" fill="${L.muted}" letter-spacing="0">${limit === null ? ' cr counted · automatic cap' : ` of <tspan fill="${L.ink}" font-weight="500">${fmt(limit)} cr</tspan> counted`}</tspan>`
+  const footLines = limit === null ? ['Automatic cap: a quarter of your account balance as the', 'guard first read it this session, up to 500; 500 while', 'the guard has no balance it can use'] : [left === null ? `Left: ${UNKNOWN}` : `${fmt(left)} cr left before the limit`]
+  const foot = footLines.join(' ')
   return {
-    source: svg(400, 136, '<rect x="1" y="1" width="398" height="134" rx="20" fill="url(#h)" stroke="' + L.line + '"/>' +
-      eyebrowAt(22, 28, 'THIS SESSION') + text(22, 62, 32, L.ink, headline, 'font-weight="300" letter-spacing="-0.6"') +
-      (left === null ? '' : eyebrowAt(378, 28, 'LEFT', 'text-anchor="end"') + text(378, 54, 20, L.good, `${fmt(left)}<tspan font-size="12" fill="${L.muted}"> cr</tspan>`, 'text-anchor="end" font-weight="500"')) +
-      ticks + text(22, 122, 11, L.muted, esc(foot)) + (limit === null ? '' : text(378, 122, 11, L.muted, `${Math.round(share(spent, limit) * 100)}%`, 'text-anchor="end"')), lamp('h', '88%', '0%', L.card)),
-    alt: `This session: ${head}. ${foot}.`,
+    width, height,
+    source: svg(width, height, `<rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="20" fill="url(#h)" stroke="${L.line}"/>` +
+      eyebrowAt(x0, details ? 16 : 28, 'THIS SESSION') + text(x0, details ? 42 : 62, 30, L.ink, headline, 'font-weight="300" letter-spacing="-0.6"') +
+      (left === null ? '' : eyebrowAt(220, details ? 16 : 28, 'LEFT', 'text-anchor="end"') + text(width - x0, details ? 17 : 28, details ? 15 : 18, L.good, `${fmt(left)}<tspan font-size="12" fill="${L.muted}"> cr</tspan>`, 'text-anchor="end" font-weight="500"')) +
+      ticks + text(x0, details ? 70 : left === null ? 113 : 122, details ? 10 : 11, L.muted, left === null
+        ? footLines.map((line, i) => `<tspan x="${x0}" dy="${i === 0 ? 0 : details ? 11 : 14}">${esc(line)}</tspan>`).join(' ') : esc(foot), `aria-label="${esc(foot)}"`) +
+      (fraction === null ? '' : text(width - x0, details ? 56 : 122, 11, L.muted, `${Math.round(fraction * 100)}%`, 'text-anchor="end"')) + (details?.body ?? ''), lamp('h', '88%', '0%', L.card)),
+    alt: `This session: ${head}. ${foot}.` + (details ? ' ' + details.alt : ''),
   }
 }
 
-/** Cards 2 and 3: ledger Usage and the latest account balance snapshot. */
-export function detailCards(calls: number, refused: number, balance: number | null, age: string, unavailable: string, usage: number | null, full: number | null): Drawing {
-  const tile = (x: number, bar: string) => `<rect x="${x}" y="1" width="194" height="112" rx="16" fill="${L.card2}" stroke="${L.line}"/><rect x="${x + 18}" y="1" width="28" height="3" rx="1.5" fill="${bar}"/>`
+function detailFacts(calls: number, refused: number, balance: number | null, age: string, unavailable: string, usage: number | null, full: number | null) {
   const bal = balance === null ? 'unavailable' : `${fmt(balance)} cr`
   const used = usage === null ? 'none read yet' : `${fmt(usage)} cr`
   const count = `${calls} ${plural(calls, 'call')} · ${refused} refused on record`
   const still = full !== null && full > 0 ? `${full} still counted in full` : ''
+  const usageAlt = `Usage: ${used}. ${count}${still ? ` · ${still}` : ''}.`
+  const balanceAlt = `Account balance: ${bal}${balance === null ? `, ${unavailable}` : `, checked ${age}`}.`
+  return { bal, used, count, still, usageAlt, balanceAlt }
+}
+
+/** Cards 2 and 3: ledger Usage and the latest account balance snapshot. */
+export function detailCards(calls: number, refused: number, balance: number | null, age: string, unavailable: string, usage: number | null, full: number | null) {
+  const width = 340, height = 114
+  const tile = (bar: string) => `<rect x="1" y="1" width="${width - 2}" height="${height - 2}" rx="16" fill="${L.card2}" stroke="${L.line}"/><rect x="19" y="1" width="28" height="3" rx="1.5" fill="${bar}"/>`
+  const { bal, used, count, still, usageAlt, balanceAlt } = detailFacts(calls, refused, balance, age, unavailable, usage, full)
+  const usageBody = tile(L.good) + eyebrowAt(19, 26, 'USAGE') + text(19, 56, usage === null ? 16 : 24, L.good, esc(used), 'font-weight="300"') +
+      text(19, 78, 10, L.muted, esc(count)) + (still ? text(19, 98, 10, L.muted, esc(still)) : '')
+  const balanceBody = tile(L.acc) + eyebrowAt(19, 26, 'ACCOUNT BALANCE') +
+      text(19, 56, balance === null ? 16 : 24, L.ink, esc(bal), 'font-weight="300"') + text(19, 78, 11, L.muted, esc(balance === null ? unavailable : `checked ${age}`))
+  // Keep the individual drawings and their combined representation for existing consumers.
   return {
-    source: svg(400, 114, tile(1, L.good) + eyebrowAt(19, 26, 'USAGE') + text(19, 56, usage === null ? 16 : 24, L.good, esc(used), 'font-weight="300"') +
-      text(19, 78, 10, L.muted, esc(count)) + (still ? text(19, 98, 10, L.muted, esc(still)) : '') + tile(205, L.acc) + eyebrowAt(223, 26, 'ACCOUNT BALANCE') +
-      text(223, 56, balance === null ? 16 : 24, L.ink, esc(bal), 'font-weight="300"') + text(223, 78, 11, L.muted, esc(balance === null ? unavailable : `checked ${age}`))),
-    alt: `Usage: ${used}. ${count}${still ? ` · ${still}` : ''}. Account balance: ${bal}${balance === null ? `, ${unavailable}` : `, checked ${age}`}.`,
+    tiles: [{ width, height, source: svg(width, height, usageBody), alt: usageAlt },
+      { width, height, source: svg(width, height, balanceBody), alt: balanceAlt }] as const,
+    width, height: height * 2, alt: `${usageAlt} ${balanceAlt}`,
+    get source() { return svg(width, height * 2, usageBody + `<g transform="translate(0 ${height})">${balanceBody}</g>`) },
   }
 }
 
+export const PILL_COLOURS = {
+  coral: {
+    selected: { dark: ['#FF5A3C', '#111113'], light: ['#B83A22', '#FFFFFF'] },
+    tinted: { dark: ['#45211C', '#FF5A3C'], light: ['#FFE3D9', '#B83A22'] },
+  },
+  amber: {
+    selected: { dark: ['#F5B14C', '#111113'], light: ['#855309', '#FFFFFF'] },
+    tinted: { dark: ['#3A2A10', '#F5B14C'], light: ['#FBEBCF', '#855309'] },
+  },
+} as const
+
+export function pill(label: string, tone: keyof typeof PILL_COLOURS, selected: boolean, width: number, fontPx: number): PaneDrawing {
+  const { dark, light } = PILL_COLOURS[tone][selected ? 'selected' : 'tinted']
+  const colours = (pair: readonly [string, string]) => `--fill:${pair[0]};--ink-pill:${pair[1]}`
+  const theme = `<style>svg{${colours(dark)}}@media (prefers-color-scheme: light){svg{${colours(light)}}}</style>`
+  const rect = `<rect x="0.5" y="0.5" width="${width - 1}" height="19" stroke="${tone === 'amber' ? L.amberEdge : L.acc2}" rx="${tone === 'amber' ? 10 : 6}" fill="var(--fill, ${dark[0]})"/>`
+  return { width, height: 20, alt: label, source: svg(width, 20, theme + rect +
+    text(width / 2, 10, fontPx, `var(--ink-pill, ${dark[1]})`, esc(label), 'text-anchor="middle" dominant-baseline="central" font-weight="700"')) }
+}
+
+export function flatTab(label: string, selected: boolean, width: number, size: number): PaneDrawing {
+  const underline = selected ? `<line x1="1" x2="${width - 1}" y1="18.5" y2="18.5" stroke="${L.acc}" stroke-width="3"/>` : ''
+  return { width, height: 20, alt: label, source: svg(width, 20, underline +
+    text(width / 2, 13, size, selected ? L.ink : L.acc2, esc(label), 'text-anchor="middle" font-weight="600"')) }
+}
+
+function wrapLabel(label: string, columns: number, splitWords = true): string[] {
+  if (label.length <= columns) return [label]
+  const lines: string[] = []
+  let line = ''
+  for (const word of label.trim().split(/\s+/)) {
+    if (line && line.length + 1 + word.length <= columns) { line += ' ' + word; continue }
+    if (line) lines.push(line)
+    if (!splitWords) { line = word; continue }
+    line = ''
+    for (const glyph of word) {
+      if (line.length >= columns) { lines.push(line); line = '' }
+      line += glyph
+    }
+  }
+  return [...lines, line]
+}
+
+const controlPadding = 18
+const controlGlyph = (size: number) => size * 0.9
+
+export function controlWidth(label: string, available: number): number {
+  // Round-up has no adjacent card. Reserve its queued width in the standalone face itself.
+  const length = label === 'Summarize  →' ? 'Queued · Summarize'.length : label.length
+  return Math.min(340, available, Math.max(50, length * controlGlyph(10) + controlPadding))
+}
+
+export function controlFace(label: string, available: number, selected = false): PaneDrawing {
+  const width = controlWidth(label, available)
+  const inner = Math.max(1, width - controlPadding)
+  const size = label.split(/\s+/).some(word => word.length * controlGlyph(10) > inner) ? 9 : 10
+  const columns = Math.max(1, Math.floor(inner / controlGlyph(size)))
+  const lines = wrapLabel(label, columns, false)
+  const height = 20 + (lines.length - 1) * 13
+  const shape = `<rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" rx="7" fill="${selected ? L.lamp : L.card}" stroke="${L.acc}"/>`
+  return { width, height, alt: label, source: svg(width, height, shape +
+    lines.map((line, i) => {
+      const fit = line.length > columns ? ` textLength="${inner}" lengthAdjust="spacingAndGlyphs"` : ''
+      return text(width / 2, 14 + 13 * i, size, L.ink, esc(line), 'text-anchor="middle" font-weight="600" xml:space="preserve"' + fit)
+    }).join('')) }
+}
+
 /** A section's heading: a coral dot and letter-spaced capitals. */
-export function eyebrow(label: string): Drawing {
-  return { source: svg(400, 16, `<circle cx="5" cy="8" r="3" fill="${L.acc}"/>` + text(16, 12, 10, L.ink, esc(label.toUpperCase()), 'letter-spacing="2.2" font-weight="600"')), alt: label }
+export function eyebrow(label: string, width = 340): PaneDrawing {
+  width = Math.min(340, width)
+  const lines = wrapLabel(label.toUpperCase(), Math.max(1, Math.floor((width - 16) / 12.2)))
+  const height = 16 * lines.length
+  return { width, height, alt: label, source: svg(width, height, `<circle cx="5" cy="8" r="3" fill="${L.acc}"/>` +
+    lines.map((line, i) => text(16, 12 + 16 * i, 10, L.ink, esc(line), 'letter-spacing="2.2" font-weight="600"')).join('')) }
 }
 
 /** The preview's route chip: the found labels, with the same accessible words on other surfaces. */
-export function chip(words: string, found: boolean): Drawing {
-  const w = Math.min(400, Math.round(words.length * 6.3) + 34)
+export function chip(words: string, found: boolean): PaneDrawing {
+  const w = Math.min(340, Math.round(words.length * 6.3) + 34)
   return {
+    width: w, height: 22,
     source: svg(w, 22, `<rect x="1" y="1" width="${w - 2}" height="20" rx="10" fill="${L.card2}" stroke="${L.line}"/><circle cx="12" cy="11" r="3.5" fill="${found ? L.good : L.muted}"/>` +
       text(22, 15, 11, found ? L.ink : L.muted, esc(words))),
     alt: words,
   }
 }
 
-/** One endpoint as a Lantern row: its name (wrapped onto up to four lines when long, so every row is the same
- *  shape), and its price in a coral-edged pill at the right. */
-export function rowCard(name: string, price: string): Drawing & { width: number } {
-  const w = 300, pw = price ? Math.round(price.length * 6.4) + 18 : 0
-  const max = Math.max(12, Math.floor((w - 14 - pw - 16) / 6.5))
-  const lines: string[] = []
-  for (const word of name.split(' ')) {
-    const last = lines[lines.length - 1]
-    if (last !== undefined && `${last} ${word}`.length <= max) lines[lines.length - 1] = `${last} ${word}`
-    else lines.push(word)
-  }
-  const shown = lines.length > 4 ? [...lines.slice(0, 3), `${lines[3]}…`] : lines
-  const h = 28 + 15 * (shown.length - 1), mid = h / 2
-  return {
-    source: svg(w, h, `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="13" fill="${L.card2}" stroke="${L.line}"/>` +
-      shown.map((l, i) => text(14, 18 + 15 * i, 12, L.ink, esc(l), 'font-weight="500"')).join('') +
-      (price ? `<rect x="${w - pw - 6}" y="${mid - 9}" width="${pw}" height="18" rx="9" fill="${L.card}" stroke="${L.acc}"/>` +
-      text(w - 6 - pw / 2, mid + 4, 10.5, L.acc2, esc(price), 'text-anchor="middle" font-weight="600"') : '')),
-    alt: price ? `${name}, ${price}` : name,
-    width: w,
-  }
+/** Keep the full name. Move the price below it when the two cannot share a line. Its marker points down
+ *  while its drawer is open. */
+export function rowCard(name: string, price: string, width = 300, open = false): PaneDrawing {
+  const w = Math.min(340, width)
+  const pw = Math.min(w - 16, Math.ceil(price.length * 6.8) + 16)
+  // The price drops below when the name's longest word would have to break beside it.
+  const longest = Math.max(...name.split(/\s+/).map(word => word.length)) * 8
+  const stacked = !!price && (w - pw - 28 < 96 || w - pw - 44 < longest)
+  const nameWidth = w - 36 - (price && !stacked ? pw + 8 : 0)
+  // 8px a character is above this font's average (about 6.6); a name of capitals alone could still run wider.
+  const lines = wrapLabel(name, Math.max(1, Math.floor(nameWidth / 8)))
+  const h = 28 + 15 * (lines.length - 1) + (stacked ? 22 : 0)
+  const mid = stacked ? h - 14 : h / 2
+  const px = stacked ? 10 : w - pw - 6
+  const numbers = price.match(/\d[\d,]*/g) ?? []
+  const max = numbers.length && !/\b(?:from|at least|unlimited|no (?:stated )?max)|\d\s*\+|\bor more\b/i.test(price)
+    ? Math.max(...numbers.map(n => Number(n.replace(/,/g, '')))) : Infinity
+  const [stroke, ink] = max <= 20 ? [L.muted, L.ink] : max <= 200 ? [L.warn, L.amberInk] : [L.acc, L.acc2]
+  return { width: w, height: h, alt: price ? `${name}, ${price}` : name,
+    source: svg(w, h, `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="13" fill="${L.card2}" stroke="${open ? L.acc : L.line}"/>` +
+      `<path d="${open ? 'M10 12h8l-4 5z' : 'M12 10v8l5-4z'}" fill="${L.muted}"/>` +
+      lines.map((line, i) => text(24, 18 + 15 * i, 12, L.ink, esc(line), 'font-weight="500"')).join('') +
+      (price ? `<rect x="${px}" y="${mid - 9}" width="${pw}" height="18" rx="9" fill="${L.card}" stroke="${stroke}"/>` +
+        text(px + pw / 2, mid + 4, 10.5, ink, esc(price), 'text-anchor="middle" font-weight="600"') : '')) }
 }
