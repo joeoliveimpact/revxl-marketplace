@@ -451,6 +451,64 @@ test('N1: lines that wait to be confirmed never turn check into a warning: the h
   } finally { w.done(); }
 });
 
+// ---------- N4 (Joe 12.24.26, "Ask once"): a line workspace-superengine offered as a suggestion is left alone ----------
+test('N4: a line ending in (suggested) is never drafted, [rule] and [lasting] included, and is counted; a plain line with the word in it still is', async () => {
+  const w = shop();
+  try {
+    w.session('2026-12-10', { Decisions: ['Gift boxes cost 2.35 each. [lasting] (Suggested).', 'We suggested a deposit to every caller. [lasting]'],
+      Findings: ['[rule] Never ship on a Sunday (suggested)', 'The (suggested) price list hangs by the till. [lasting]'], Fixes: ['Reboot the till twice (suggested)'], Troubleshooting: ['The label printer jams when it is damp (suggested)'] });
+    const r = await run(w, scorerOf(() => 0.2), down());
+    assert.deepEqual([r.ok, r.created, r.suggested, r.unconfirmed, r.held, r.left, r.lines.read], [true, 2, 4, 0, 0, 0, 2], JSON.stringify(r));
+    assert.deepEqual(notes(w).map((n) => /deposit|price list/.test(n.body)), [true, true]);
+    const later = await run(w, scorerOf(() => 0.2), down(), { today: '2027-06-01' });
+    assert.deepEqual([later.ok, later.created, later.suggested, later.reason], [true, 0, 4, null], JSON.stringify(later));
+  } finally { w.done(); }
+});
+
+test('N4: with both marks a line is left alone too: (unconfirmed) (suggested) is settled, and one that still waits to be confirmed comes back as a suggestion, never as a draft', async () => {
+  const w = shop();
+  try {
+    const put = (last) => w.session('2026-12-10', { Decisions: ['Gift boxes cost 2.35 each. [lasting] (unconfirmed) (suggested)', last, 'Rent is due on the first. [lasting]'] }, { id: 'bothmark' });
+    put('The van holds 40 crates. [lasting] (suggested) (unconfirmed)');
+    const r = await run(w, scorerOf(() => 0.2), down());
+    assert.deepEqual([r.created, r.suggested, r.unconfirmed], [1, 1, 1], JSON.stringify(r));
+    put('The van holds 40 crates. [lasting] (suggested)');
+    const done = await run(w, scorerOf(() => 0.2), down());
+    assert.deepEqual([done.created, done.suggested, done.unconfirmed], [0, 2, 0], JSON.stringify(done));
+  } finally { w.done(); }
+});
+
+test('N4: a suggested line is not one of the two sessions a lesson needs, also when it got the mark after a harvest had read it', async () => {
+  const w = shop();
+  try {
+    const sc = scorerOf((a, b) => (a === b ? 0.95 : 0.2)); const yes = sonnet(() => true);
+    w.session('2026-12-01', { Findings: ['Grease the gate hinge in spring. (suggested)'] });
+    w.session('2026-12-02', { Findings: ['Grease the gate hinge in spring.'] });
+    w.session('2026-12-03', { Findings: ['Label every shelf by room.'] }, { id: 'reopened' });
+    const r = await run(w, sc, yes);
+    assert.deepEqual([r.created, r.held, r.suggested], [0, 2, 1], JSON.stringify(r));
+    // The third session is picked up again, and its line is offered as a suggestion this time.
+    w.session('2026-12-03', { Findings: ['Label every shelf by room. (suggested)'] }, { id: 'reopened' });
+    w.session('2026-12-12', { Findings: ['Label every shelf by room.'] });
+    const after = await run(w, sc, yes);
+    assert.deepEqual([after.created, after.held, after.suggested], [0, 1, 2], JSON.stringify(after));
+    assert.equal(notes(w).length, 0);
+  } finally { w.done(); }
+});
+
+test('N4: a history with nothing but suggested lines says so in the harvest line, with no word about unreadable summaries, and check stays quiet', () => {
+  const w = shop();
+  try {
+    w.fakeEngine();
+    w.session('2026-12-10', { Findings: ['[rule] Never ship on a Sunday (suggested)', 'Reboot the till twice (suggested)'] });
+    const r = w.cli(['harvest', 'local']);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, /^harvest: 0 draft\(s\);.*; 2 line\(s\) left alone, already offered as suggestions/);
+    assert.doesNotMatch(r.out, /could be read yet/);
+    assert.ok(!w.cli(['check', '--json']).json.lines.some((l) => /suggest|WARN.*harvest/i.test(l)));
+  } finally { w.done(); }
+});
+
 // ---------- nothing is lost quietly ----------
 test('nothing is lost quietly: every line read ends as drafted, joined to a named draft, held, blocked with a reason, left for a later run or too old to fit, and the counts add up', async () => {
   const w = shop({ max_items: 5 });

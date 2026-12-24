@@ -45,6 +45,8 @@ const KEY_RX = /^([A-Za-z0-9]{8})-(\d{4}-\d{2}-\d{2})-/; // an item key's summar
 const TAG_RX = /\[(lasting|rule)\]/gi;
 // A line nobody could confirm yet (WSSE's confirm step; Joe 12.23.26, D10): it waits, and is never drafted or dropped.
 const UNCONFIRMED_RX = /\(unconfirmed\)[\s.!]*$/i;
+// A line WSSE offered as a suggestion (N4; Joe 12.24.26, "Ask once"): left alone for good, whatever the person answered.
+const SUGGESTED_RX = /\(suggested\)[\s.!]*$/i;
 const LESSONS = '.lessons'; // the gate's own index: a mirror folder no spoke can be called (spoke names have no dot)
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -86,7 +88,7 @@ export function fence(workspace) {
 const keyText = (t) => t.toLowerCase().replace(/^(decision|finding|fix)\s*:\s*/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const itemKey = (s, text) => `${s.id8}-${s.date}-${sha(keyText(text)).slice(0, 12)}`;
 
-// One summary's candidate bullets: [{ section, text, rule, lasting, unconfirmed }]. Top-level "- " lines only.
+// One summary's candidate bullets: [{ section, text, rule, lasting, unconfirmed, suggested }]. Top-level "- " lines only.
 export function itemsOf(body) {
   const items = []; let section = null;
   for (const line of normalize(body).split('\n')) {
@@ -99,13 +101,14 @@ export function itemsOf(body) {
     const tags = tagged ? [...text.matchAll(TAG_RX)].map((m) => m[1].toLowerCase()) : [];
     if (tagged) text = text.replace(TAG_RX, ' ');
     text = text.replace(/\s+/g, ' ').trim();
-    if (text) items.push({ section, text, rule: tags.includes('rule'), lasting: tags.includes('lasting'), unconfirmed: UNCONFIRMED_RX.test(text.replace(TAG_RX, '')) });
+    const bare = text.replace(TAG_RX, '');
+    if (text) items.push({ section, text, rule: tags.includes('rule'), lasting: tags.includes('lasting'), unconfirmed: UNCONFIRMED_RX.test(bare), suggested: SUGGESTED_RX.test(bare) });
   }
   return items;
 }
 
 // Closed format-1 summaries, oldest first: [{ name, date, id8, source, top, items, unconfirmed (how many lines still
-// wait to be confirmed; they are not in items) }]; .skipped = files that look like session summaries but can't be read as
+// wait to be confirmed), suggested (the lines offered as suggestions); neither kind is in items }]; .skipped = files that look like session summaries but can't be read as
 // one: another name shape, no format: 1, no known status, or a file that does not open. A name in both folders counts
 // once, from sessions/.
 export function readSummaries(workspace) {
@@ -125,8 +128,8 @@ export function readSummaries(workspace) {
       if (String(fm.format ?? '').trim() !== '1' || !['closed', 'in-progress'].includes(status)) { skipped.push(name); continue; }
       if (status !== 'closed') continue; // in-progress: a later run takes it
       const top = String(fm.top_session_id || fm.session_id || m[2]).trim(); // a side session counts as its top
-      const all = itemsOf(body); const items = all.filter((it) => !it.unconfirmed);
-      seen.set(name, { name, date: m[1], id8: m[2], source: `wsse:${m[2]}@${m[1]}`, top, items, unconfirmed: all.length - items.length });
+      const all = itemsOf(body); const items = all.filter((it) => !it.unconfirmed && !it.suggested);
+      seen.set(name, { name, date: m[1], id8: m[2], source: `wsse:${m[2]}@${m[1]}`, top, items, unconfirmed: all.filter((it) => it.unconfirmed).length, suggested: all.filter((it) => it.suggested) });
     }
   }
   const out = [...seen.values()].filter(Boolean).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
@@ -287,10 +290,11 @@ const titleOf = (text) => { const t = text.replace(/^(decision|finding|fix)\s*:\
 // <work folder>/status/harvest.json: { ok, ts, last_run, created, blocked, denied, skipped, held, left, build, drafts,
 // scan, reason, ... }. scan: null, or on the scan pass { summaries, items, lessons, dropped }. 0.2.5 adds: checks (yes/no
 // checks made with Claude; model_errors = how many failed), lines and joined (what became of every line read, below),
-// over (strong lessons with no room on the card) and unconfirmed (lines that wait to be confirmed, not in lines).
+// over (strong lessons with no room on the card), unconfirmed (lines that wait to be confirmed) and suggested (lines left
+// alone because they were offered as suggestions); the last two are not in lines.
 export async function harvestLocal(cfg, { terms = [], today, scorer, claude = claudeRun, ...opts } = {}) {
   const ts = new Date().toISOString();
-  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, checks: 0, over: { next: 0, old: 0 }, unconfirmed: 0,
+  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, checks: 0, over: { next: 0, old: 0 }, unconfirmed: 0, suggested: 0,
     lines: { read: 0, drafted: 0, joined: 0, held: 0, blocked: 0, left: 0, old: 0 }, joined: {}, scan: null, reason: null };
   const finish = (extra = {}) => { const out = { ...res, ...extra }; writeFileAtomic(statusFile(cfg, opts), `${JSON.stringify(out, null, 1)}\n`); return out; };
   const spoke = cfg.harvest?.spoke;
@@ -351,6 +355,11 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
         lines.set(key, line);
         if (!led.items[key] && (s.date >= from || written.has(key) || watched.has(s.name))) fresh.push(line);
       }
+    }
+    // A line that got its (suggested) mark after a harvest had read it no longer counts for the gate either.
+    for (const s of summaries) for (const it of s.suggested) {
+      const key = itemKey(s, it.text.replace(SUGGESTED_RX, ''));
+      if (!lines.has(key) && led.items[key]?.state === 'seen') delete led.items[key];
     }
     const isFresh = new Set(fresh.map((it) => it.key));
     // The lessons the ledger knows, then the new lines: each its own lesson, unless the same line, word for word, is there already.
@@ -429,6 +438,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     // How many lines wait to be confirmed. A line can wait for good, so this is a plain count, never a warning.
     const open = summaries.filter((s) => s.date >= from || watched.has(s.name));
     res.unconfirmed = open.reduce((n, s) => n + s.unconfirmed, 0);
+    res.suggested = open.reduce((n, s) => n + s.suggested.length, 0);
     // Still watched: a summary with such a line, one with a line not taken in yet, and one that is not there to read now (reopened).
     led.unconfirmed = [...new Set([...open.filter((s) => s.unconfirmed || (watched.has(s.name) && s.items.some((it) => !led.items[itemKey(s, it.text)]))).map((s) => s.name),
       ...[...watched].filter((name) => !summaries.some((s) => s.name === name))])];
@@ -438,7 +448,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
       // The one-time look back is used up only by a run that read something and left nothing open (S13, M2).
       const any = [...lines.values()].some((it) => it.date >= from);
       if (any && !wait.size) led.scan = { at: ts, day, ...res.scan };
-      if (!any && !res.unconfirmed) res.reason = `no session summary with a lesson in it could be read yet${res.skipped ? ` (${res.skipped} file(s) look like one but are in another format)` : ''}; the one-time look back over past sessions waits for the first one`;
+      if (!any && !res.unconfirmed && !res.suggested) res.reason = `no session summary with a lesson in it could be read yet${res.skipped ? ` (${res.skipped} file(s) look like one but are in another format)` : ''}; the one-time look back over past sessions waits for the first one`;
     }
     const next = led.scan ? later : from; // where the next run starts reading
     // Strong lessons with no room: next = the next run drafts them; old = every session they are in is older than later
