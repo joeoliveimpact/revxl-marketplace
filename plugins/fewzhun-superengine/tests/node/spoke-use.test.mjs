@@ -83,7 +83,8 @@ test('an internal-use spoke\'s note with a name, a phone and an email passes eve
     // the harvest: a hand-marked line of a session summary
     s.put('.claude/workspace.yml', 'layout: 2\n');
     s.put('sessions/2026-11-30-aaaaaaaa.md', `---\nformat: 1\nsession_id: aaaaaaaa\nstatus: closed\n---\n## Decisions\n- Ring Omar Haddad on 914-555-0199 before any rush order. [lasting]\n`);
-    const h = await harvestLocal(s.cfg, { today: TODAY, ...s.opts });
+    const alone = { add() {}, reindex() {}, search: () => [], text: () => '' }; // no engine here: the one line matches nothing
+    const h = await harvestLocal(s.cfg, { today: TODAY, scorer: alone, ...s.opts });
     assert.deepEqual([h.created, h.blocked_items], [1, []], JSON.stringify(h));
     // the same note, spoke never asked: blocked while drafting, at the build split, at promote and in the import report
     const n = await run(s, 'plain', material, claude);
