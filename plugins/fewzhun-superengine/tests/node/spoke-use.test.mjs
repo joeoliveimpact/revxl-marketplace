@@ -197,7 +197,7 @@ test('cli: spoke create and spoke set take --use and spoke list shows it; draft 
     const cli = (args, input = '') => { const r = spawnSync(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), ...args], { cwd: s.ws, env: s.env, input, encoding: 'utf8', timeout: 60000, windowsHide: true }); return { code: r.status, out: r.stdout + r.stderr }; };
     assert.equal(cli(['spoke', 'create', 'calls', '--folders', 'calls', '--policy', 'curated', '--use', 'reference']).code, 0);
     const uses = () => Object.fromEntries(JSON.parse(cli(['spoke', 'list', '--json']).out).map((x) => [x.spoke, x.use]));
-    assert.deepEqual(uses(), { tips: null, calls: 'reference' });
+    assert.deepEqual(uses(), { tips: undefined, calls: 'reference' }, 'never asked: no use key, so the shape WSSE reads is unchanged');
     assert.match(cli(['spoke', 'list']).out, /^calls: curated, folders calls, use: reference$/m);
     const bad = cli(['spoke', 'set', 'tips', '--use', 'external']);
     assert.deepEqual([bad.code, /use must be "internal" or "reference"/.test(bad.out)], [2, true]);
