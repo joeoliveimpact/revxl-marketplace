@@ -6,12 +6,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { checkConfig } from '../../core/config.mjs';
 import {
   engineEnv, checkArgs, engineRun, localDataDir, syncedFolder, dataDir, engineDir, enginePath, mirrorDir, workDir,
   syncMirror, engineReindex, installEngine, DB_FILE, POINTER, ENGINE_VERSION,
 } from '../../core/engine.mjs';
+import * as engine from '../../core/engine.mjs';
 
 const PLUGIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const FAKE = path.join(PLUGIN, 'tests', 'fixtures', 'fake-engine');
@@ -158,4 +160,67 @@ test('installEngine: runs npm ci only when called, from the pinned lockfile, nev
     assert.equal(installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), npmCli, runner, env, home: data }).reused, true);
     assert.equal(calls.length, 1, 'already installed: npm does not run again');
   } finally { fs.rmSync(data, { recursive: true, force: true }); fs.rmSync(ws, { recursive: true, force: true }); }
+});
+
+// FEWZHUN-98: a Mac with Homebrew's Node had no search engine, because npm was looked for only inside Node's own folder.
+// A made-up machine: files = the paths that exist under it (npm-cli.js scripts and node).
+function machine(...files) {
+  const root = fs.realpathSync(tmp('fz-brew-'));
+  const at = (rel) => path.join(root, ...rel.split('/'));
+  for (const rel of files) { fs.mkdirSync(path.dirname(at(rel)), { recursive: true }); fs.writeFileSync(at(rel), '// stand-in'); }
+  return { root, at, done: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+const CLI_JS = 'lib/node_modules/npm/bin/npm-cli.js';
+const CELLAR = 'brew/Cellar/node/26.9.0';
+
+test('FEWZHUN-98: npm is found on a Mac with Homebrew Node (kept in the shared Homebrew folder), and the engine installs with it', () => {
+  const m = machine(`${CELLAR}/bin/node`, `brew/${CLI_JS}`); const data = tmp(); const ws = tmp('fz-ws-');
+  try {
+    const none = { platform: 'darwin', env: { PATH: '/usr/bin:/bin' }, prefixes: [] }; // the short PATH Claude Desktop may start with
+    const cfg = checkConfig({ spokes: { tips: { folders: ['70-Tips'] } } }, { mode: 'local', workspace: ws });
+    const ran = [];
+    const runner = (cmd, args, o) => {
+      ran.push([cmd, args[0], args[1]]);
+      const pkg = path.join(o.cwd, 'node_modules', 'obsidian-hybrid-search');
+      fs.mkdirSync(path.join(pkg, 'dist', 'src'), { recursive: true });
+      fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ version: ENGINE_VERSION })); fs.writeFileSync(path.join(pkg, 'dist', 'src', 'cli.js'), '');
+      return { code: 0, stdout: '', stderr: '' };
+    };
+    const r = installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), node: m.at(`${CELLAR}/bin/node`), runner, home: data, ...none, env: { ...none.env, XDG_DATA_HOME: data } });
+    assert.equal(r.reused, false);
+    assert.deepEqual(ran, [[m.at(`${CELLAR}/bin/node`), m.at(`brew/${CLI_JS}`), 'ci']]);
+  } finally { m.done(); fs.rmSync(data, { recursive: true, force: true }); fs.rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('FEWZHUN-98: the place next to node still comes first; then Homebrew\'s folders and the npm on the PATH; a miss names every place tried', () => {
+  const { findNpm } = engine;
+  const mac = { platform: 'darwin', env: { PATH: '' }, prefixes: [] };
+  const m = machine(`${CELLAR}/bin/node`, `${CELLAR}/${CLI_JS}`, `brew/${CLI_JS}`, `${CELLAR}/libexec/${CLI_JS}`, `other/${CLI_JS}`, `nvm/v22/bin/node`, `nvm/v22/${CLI_JS}`, 'bare/bin/node', 'win/node.exe', 'win/node_modules/npm/bin/npm-cli.js');
+  try {
+    assert.equal(findNpm(m.at(`${CELLAR}/bin/node`), mac).npm, m.at(`${CELLAR}/${CLI_JS}`), 'its own folder first, as before');
+    assert.equal(findNpm(m.at('nvm/v22/bin/node'), { ...mac, prefixes: [m.at('other')] }).npm, m.at(`nvm/v22/${CLI_JS}`), 'nvm and the official installer: as before');
+    assert.equal(findNpm(m.at('win/node.exe'), { platform: 'win32', env: { PATH: '' } }).npm, m.at('win/node_modules/npm/bin/npm-cli.js'), 'Windows: as before');
+    fs.unlinkSync(m.at(`${CELLAR}/${CLI_JS}`)); fs.unlinkSync(m.at(`brew/${CLI_JS}`));
+    assert.equal(findNpm(m.at(`${CELLAR}/bin/node`), mac).npm, m.at(`${CELLAR}/libexec/${CLI_JS}`), 'Homebrew\'s own copy');
+    assert.equal(findNpm(m.at('bare/bin/node'), { ...mac, prefixes: [m.at('nowhere'), m.at('other')] }).npm, m.at(`other/${CLI_JS}`), 'a fixed Homebrew prefix');
+    assert.equal(findNpm(m.at('bare/bin/node'), { ...mac, env: { PATH: '', HOMEBREW_PREFIX: m.at('other') } }).npm, m.at(`other/${CLI_JS}`));
+    const miss = findNpm(m.at('bare/bin/node'), { ...mac, prefixes: [m.at('nowhere')] });
+    assert.deepEqual(miss, { npm: null, tried: [m.at(`bare/${CLI_JS}`), m.at(`nowhere/${CLI_JS}`)] });
+    const cfg = { mode: 'server', code_root: m.at('app'), root: m.root, spokes: {} };
+    assert.throws(() => installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), node: m.at('bare/bin/node'), ...mac, prefixes: [m.at('nowhere')] }),
+      (e) => /npm was not found for .*Looked in: /.test(e.message) && miss.tried.every((p) => e.message.includes(p)) && /brew reinstall node/.test(e.message));
+    // An npm on the PATH: Homebrew and most installers link bin/npm to npm-cli.js. Making a link needs a right Windows may not give.
+    try { fs.mkdirSync(m.at('links')); fs.symlinkSync(m.at(`other/${CLI_JS}`), m.at('links/npm')); } catch (e) { if (process.platform !== 'win32') throw e; return; }
+    assert.equal(findNpm(m.at('bare/bin/node'), { ...mac, env: { PATH: [m.at('nowhere'), m.at('links')].join(path.delimiter) } }).npm, m.at(`other/${CLI_JS}`));
+  } finally { m.done(); }
+});
+
+// The macOS job of .github/workflows/fewzhun-tests.yml runs this with Homebrew's own Node and a short PATH.
+test('FEWZHUN-98: on a real Mac with Homebrew Node, npm is found and runs (FEWZHUN_HOMEBREW=1)', { skip: process.env.FEWZHUN_HOMEBREW !== '1' && 'set FEWZHUN_HOMEBREW=1 to run' }, () => {
+  assert.match(process.execPath, /\/Cellar\/node/, 'this Node is Homebrew\'s');
+  const r = engine.findNpm(process.execPath);
+  console.log(JSON.stringify({ node: process.execPath, path: process.env.PATH, ...r }));
+  assert.ok(r.npm, `looked in: ${r.tried.join(', ')}`);
+  const v = spawnSync(process.execPath, [r.npm, '--version'], { encoding: 'utf8', timeout: 60000 });
+  assert.match(v.stdout, /^\d+\.\d+\.\d+/, v.stderr);
 });

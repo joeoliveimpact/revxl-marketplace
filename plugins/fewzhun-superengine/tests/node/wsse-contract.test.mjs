@@ -12,7 +12,7 @@ import { FAKE_ENGINE, PLUGIN } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import { engineDir, workDir } from '../../core/engine.mjs';
 import { approvalPaths, ownerItems, pending } from '../../core/approvals.mjs';
-import { DEFAULT_CUTOFF_DAYS, SAME_LESSON, fence, harvestLocal, itemKey, rankByStrength, readLedger, statusFile } from '../../core/harvest.mjs';
+import { DEFAULT_CUTOFF_DAYS, SAME_LESSON, fence, harvestLocal as harvest, itemKey, readLedger, statusFile } from '../../core/harvest.mjs';
 import { writeDraft } from '../../core/draft.mjs';
 import { parseNote } from '../../core/notes.mjs';
 import { guardCheck } from '../../hooks/guard.mjs';
@@ -404,6 +404,9 @@ const A = 'aaaaaaaa-1111-4111-8111-111111111111'; const B = 'bbbbbbbb-2222-4222-
 const group = (x) => (/restart the engine/i.test(x) ? 'engine' : /pane key/i.test(x) ? 'pane' : null);
 const fakeScorer = () => { const t = new Map(); return { add: (k, x) => t.set(k, x), reindex: () => {}, text: (k) => t.get(k),
   search: (x) => [...t].map(([key, y]) => ({ key, semantic: group(x) && group(x) === group(y) ? 0.9 : /oil/i.test(x) && /oil/i.test(y) ? 0.7 : 0.5 })) }; };
+// Sonnet's yes/no, faked: every pair that scores high enough to be asked about is the same lesson (0.2.5). No test here calls a model.
+const YES = async () => ({ text: '{"same": true}' });
+const harvestLocal = (cfg, o = {}) => harvest(cfg, { claude: YES, ...o });
 function harvestWs(yml = 'layout: 2\n') {
   const w = localWs({ harvest: { spoke: 'tips' } });
   if (yml !== null) w.put('.claude/workspace.yml', yml);
@@ -456,7 +459,7 @@ test('WSSE 96: a fixture summaries folder arrives as one approval batch; a lesso
   } finally { w.done(); }
 });
 
-test('WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; --ask-model joins a near miss on a yes and never on a failed call', async () => {
+test('WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun); no harvest spoke exits quietly; a log spoke is refused; a near miss is never asked about, and a failed check is never a yes', async () => {
   const runs = [['no workspace.yml', null, 0], ['no layout', 'title: x\n', 0], ['layout 1', 'layout: 1\n', 0], ['bad yaml privacy', 'layout: 2\nprivacy: nope\n', 0],
     ...['false', 'no', 'False', '"false"', 'false  # note', ''].flatMap((v) => [[`block ${v}`, `layout: 2\nprivacy:\n  feed_fewzhun: ${v}\n`, 0], [`flow ${v}`, `layout: 2\nprivacy: {redact_client_names: true, feed_fewzhun: ${v}}\n`, 0]]),
     ['layout 3 + true # note', 'layout: 3\nprivacy:\n  redact_client_names: false\n  feed_fewzhun: true  # note\n', 3], ['flow true', 'layout: 2\nprivacy: {feed_fewzhun: true}\n', 3]];
@@ -476,32 +479,31 @@ test('WSSE 96: fences fail closed (workspace.yml layout and privacy.feed_fewzhun
     assert.match(none.json.reason, /no harvest spoke/);
     const cfg = { ...w.cfg(), harvest: { spoke: 'log' } };
     assert.match((await harvestLocal(cfg, { env: w.env })).reason, /needs a curated one/);
-    // --ask-model: two oil lessons score 0.7 (under the floor, above NEAR)
+    // Two oil lessons score 0.7: under the line, so Claude is not asked, with or without 0.2.3's --ask-model.
     const c2 = { ...w.cfg(), harvest: { spoke: 'tips' } };
-    w.put(`sessions/2026-12-01-${A.slice(0, 8)}.md`, summary(A, A, { Fixes: ['- Check the oil level cold.'] }));
-    w.put(`sessions/2026-12-02-${B.slice(0, 8)}.md`, summary(B, B, { Fixes: ['- Read the oil dipstick only on a cold engine.'] }));
+    w.put(`sessions/2026-12-01-${A.slice(0, 8)}.md`, summary(A, A, { Fixes: ['- Check the oil level cold.', '- Restart the engine after a reindex failure.'] }));
+    w.put(`sessions/2026-12-02-${B.slice(0, 8)}.md`, summary(B, B, { Fixes: ['- Read the oil dipstick only on a cold engine.', '- Restart the engine whenever a reindex fails.'] }));
     const sc = fakeScorer();
     let asked = 0;
     const failing = async () => { asked++; throw new Error('boom'); };
     const r1 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: failing, today: '2026-12-08', env: w.env });
-    assert.deepEqual([r1.created, r1.held, r1.model_errors, asked], [0, 2, 1, 1], 'a failed call is never a yes');
-    w.put(`sessions/2026-12-03-${C.slice(0, 8)}.md`, summary(C, C, { Fixes: ['- Oil: check it cold.'] }));
-    const yes = async () => ({ text: '{"same": true}' });
-    const r2 = await harvestLocal(c2, { scorer: sc, askModel: true, claude: yes, today: '2026-12-08', env: w.env });
-    assert.equal(r2.created, 1, JSON.stringify(r2));
+    assert.deepEqual([r1.created, r1.held, r1.left, r1.model_errors, asked], [0, 2, 2, 1, 1], 'a failed call is never a yes: the two engine lines wait for a later run');
+    const r2 = await harvestLocal(c2, { scorer: sc, today: '2026-12-08', env: w.env });
+    assert.deepEqual([r2.created, r2.model_errors, r2.checks], [1, 0, 1], JSON.stringify(r2));
   } finally { w.done(); }
 });
 
 test('harvest: its own sameness threshold (premortem F9), a comment line never hides feed_fewzhun: false (EGM S-S6), a cutoff that is not YYYY-MM-DD stops the run (S-S7)', async () => {
-  assert.equal(SAME_LESSON, 0.82);
-  // the search floor is not the harvest's number: two lessons at 0.83 are the same even under a 0.9 search floor
+  assert.equal(SAME_LESSON, 0.88);
+  // the search floor is not the harvest's number: two lessons at 0.89 (and a yes) are the same even under a 0.9 search floor
   const w = harvestWs();
   try {
     const c = { ...w.cfg(), search: { floor: 0.9 } };
-    const sc = (() => { const t = new Map(); return { add: (k, x) => t.set(k, x), reindex: () => {}, text: (k) => t.get(k), search: () => [...t.keys()].map((key) => ({ key, semantic: 0.83 })) }; })();
+    const sc = (() => { const t = new Map(); return { add: (k, x) => t.set(k, x), reindex: () => {}, text: (k) => t.get(k), search: () => [...t.keys()].map((key) => ({ key, semantic: 0.89 })) }; })();
     w.put(`sessions/2026-12-05-${D.slice(0, 8)}.md`, summary(D, D, { Fixes: ['- Something else entirely.'] }));
-    const r = await harvestLocal(c, { scorer: sc, env: w.env });
-    assert.ok(r.ok && r.created >= 2, JSON.stringify(r));
+    const claude = async (p) => ({ text: JSON.stringify({ same: (p.match(/Restart the engine/g) || []).length === 2 }) });
+    const r = await harvestLocal(c, { scorer: sc, claude, env: w.env });
+    assert.ok(r.ok && r.created === 3, JSON.stringify(r));
   } finally { w.done(); }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-fence-'));
   try {
@@ -592,10 +594,10 @@ test('harvest 107: after the scan the cap and newest-first hold, and with no har
     const cfg = w.cfg(); const o = { env: w.env }; const sc = fakeScorer();
     await harvestLocal(cfg, { scorer: sc, today: '2026-12-08', ...o });
     assert.equal(DEFAULT_CUTOFF_DAYS, 30);
-    assert.equal(Object.keys(readLedger(cfg, o).items).length, 6, 'the scan run took 4 lessons (its cap): 3 items of the engine lesson, the marked one, 2 unrelated');
-    // No cutoff set: the 6 old unrelated items the scan left (January) stay where they are, run after run.
+    assert.equal(Object.keys(readLedger(cfg, o).items).length, 12, 'the scan remembers every line it read, so a later session that says one again counts as its second (0.2.5; 0.2.4 forgot what was over the cap)');
+    // No cutoff set: nothing old comes in again, run after run.
     const quiet = await harvestLocal(cfg, { scorer: sc, today: '2027-03-01', ...o });
-    assert.deepEqual([quiet.ok, quiet.scan, quiet.created, quiet.left, Object.keys(readLedger(cfg, o).items).length], [true, null, 0, 0, 6], 'one scan only, and no backfill');
+    assert.deepEqual([quiet.ok, quiet.scan, quiet.created, quiet.left, Object.keys(readLedger(cfg, o).items).length], [true, null, 0, 0, 12], 'one scan only, and no backfill');
     // New summaries, harvested months later: the cap takes the newest first, the older one waits; one dated a day before the window is left alone.
     for (const [date, id8, text] of [['2026-11-07', 'new00000', 'Too old by one day.'], ['2026-12-06', 'new00001', 'The older new decision.'], ['2026-12-07', 'new00002', 'The newest decision of all.']]) {
       w.put(`sessions/${date}-${id8}.md`, summary(`${id8}-x`, `${id8}-x`, { Decisions: [`- ${text} [lasting]`] }));
@@ -610,7 +612,7 @@ test('harvest 107: after the scan the cap and newest-first hold, and with no har
     // A cutoff the owner set is used as written: the run goes back to that day (cap and newest-first as ever).
     const back = await harvestLocal({ ...cfg, harvest: { spoke: 'tips', cutoff: '2026-01-05', max_items: 50 } }, { scorer: sc, today: '2027-03-01', ...o });
     assert.equal(back.ok, true, back.reason);
-    assert.equal(Object.keys(readLedger(cfg, o).items).length, 6 + 2 + 1 + 2, 'the too-old decision and January 5th and 6th (the scan took the 7th and 8th)');
+    assert.deepEqual([back.created, Object.keys(readLedger(cfg, o).items).length], [1, 12 + 2 + 1], 'the too-old decision comes in');
   } finally { w.done(); }
 });
 
@@ -639,8 +641,7 @@ test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s sco
   try {
     const cfg = w.cfg();
     const dst = path.join(engineDir(cfg, { env: w.env }), 'node_modules', 'obsidian-hybrid-search');
-    fs.mkdirSync(dst, { recursive: true });
-    fs.cpSync(path.dirname(path.dirname(FAKE_ENGINE)), path.join(dst, 'dist'), { recursive: true });
+    fs.cpSync(path.dirname(path.dirname(path.dirname(FAKE_ENGINE))), dst, { recursive: true }); // package.json too: the search session checks the version (0.2.5)
     // The fake engine matches a lesson that contains the query and reads its meaning score from the text.
     w.put(`sessions/2026-12-06-${D.slice(0, 8)}.md`, summary(D, D, { Fixes: ['- Clear the cache fake_semantic: 0.95'] }));
     w.put('sessions/2026-12-07-99999999.md', summary('99999999-x', '99999999-x', { Fixes: ['- Clear the cache fake_semantic: 0.95'] }));
@@ -655,32 +656,21 @@ test('WSSE 96: harvest local through the CLI, with the engine as the gate\'s sco
   } finally { w.done(); }
 });
 
-// 0.2.4 premortem 7: the scan spent its cap on copies of the most repeated lesson (rank-cap-probe.mjs: 31 strong
-// lessons, the 50 items taken covered 5) and told nobody about the rest. Joe 12.22.26: the cap counts lessons.
-test('harvest 107: the scan\'s cap counts lessons (two items each first, at most two items per lesson of the cap), and the strong lessons that did not fit are counted', () => {
-  const lesson = (n) => `lesson${n} alpha${n} bravo${n} charlie${n} delta${n} echo${n}`;
-  const items = [];
-  for (let i = 0; i < 40; i++) items.push({ text: `${lesson(0)} variant${i}`, top: `top-a${i}` }); // one lesson seen in 40 sessions
-  for (let L = 1; L <= 30; L++) for (let j = 0; j < 3; j++) items.push({ text: `${lesson(L)} take${j}`, top: `top-${L}-${j}` }); // 30 lessons, 3 sessions each
-  const all = rankByStrength(items, 50);
-  assert.deepEqual([new Set(all.items.slice(0, all.take).map((it) => /lesson(\d+)/.exec(it.text)[1])).size, all.dropped], [31, 0], 'a cap of 50 holds all 31 lessons');
-  assert.equal(all.take, 100, 'copies fill the room that is left, never past two items per lesson of the cap');
-  const r = rankByStrength(items, 25);
-  assert.equal(r.items.length, items.length, 'nothing is removed, only reordered');
-  assert.equal(r.take, 50);
-  const taken = r.items.slice(0, r.take);
-  const per = new Map();
-  for (const it of taken) { const n = /lesson(\d+)/.exec(it.text)[1]; per.set(n, [...(per.get(n) || []), it.top]); }
-  assert.equal(per.size, 25, 'a cap of 25 is 25 lessons, two items each');
-  for (const tops of per.values()) assert.equal(new Set(tops).size, 2, 'from two different sessions, so the 2-session gate passes');
-  assert.deepEqual([r.lessons, r.dropped], [31, 6]);
-  // Room to spare: a lesson's other copies still come in ahead of the one-session items, so every source is linked.
-  const few = rankByStrength([{ text: 'odd one out here', top: 'z' }, ...items.slice(0, 5)], 50);
-  assert.deepEqual([few.items.slice(0, 5).every((it) => /lesson0/.test(it.text)), few.take, few.dropped], [true, 6, 0]);
-  // A hand-marked item is drafted on its own, so each one is a lesson of its own under the cap: never more drafts than the cap.
-  const marked = Array.from({ length: 6 }, (_, i) => ({ text: `never push the release branch ${i}`, top: `m${i}`, rule: true }));
-  const m = rankByStrength(marked, 4);
-  assert.deepEqual([m.take, m.lessons, m.dropped], [4, 6, 2], 'cold reader 12.22.26: a hand-marked item that did not fit is counted, never left out in silence');
+// 0.2.4 premortem 7: the scan spent its cap on copies of the most repeated lesson and told nobody about the rest.
+// Joe 12.22.26: the cap counts lessons.
+test('harvest 107: the scan\'s cap counts lessons, however many copies each has: the strongest first, and the strong lessons that did not fit are counted', async () => {
+  const w = localWs({ harvest: { spoke: 'tips', max_items: 25 } });
+  try {
+    w.put('.claude/workspace.yml', 'layout: 2\n');
+    const one = (n, date, L) => { const id = `cp${String(n).padStart(6, '0')}`; w.put(`sessions/${date}-${id}.md`, summary(`${id}-x`, `${id}-x`, { Findings: [`- Lesson ${L} is about shelf ${L}.`] })); };
+    let n = 0;
+    for (let i = 0; i < 40; i++) one(n++, `2025-0${1 + (i % 9)}-11`, 0); // one lesson in 40 sessions
+    for (let L = 1; L <= 30; L++) for (let j = 0; j < 3; j++) one(n++, `2026-0${1 + j}-1${L % 10}`, L); // 30 lessons, 3 sessions each
+    const r = await harvestLocal(w.cfg(), { scorer: fakeScorer(), today: '2026-12-08', env: w.env });
+    assert.deepEqual([r.created, r.scan.lessons, r.scan.dropped, r.scan.items], [25, 31, 6, 130], JSON.stringify(r.scan));
+    const zero = fs.readdirSync(path.join(w.ws, '70-Tips')).map((f) => parseNote(fs.readFileSync(path.join(w.ws, '70-Tips', f), 'utf8'))).find((x) => /Lesson 0 /.test(x.body));
+    assert.equal(zero.fm.sources.length, 40, 'the most repeated lesson is one draft, linked to every session, and takes one slot');
+  } finally { w.done(); }
 });
 
 test('harvest 107: the first run reports the strong lessons it left out, in the status and in the CLI line', () => {
@@ -689,12 +679,11 @@ test('harvest 107: the first run reports the strong lessons it left out, in the 
     w.put('.claude/workspace.yml', 'layout: 2\n');
     const cfg = w.cfg();
     const dst = path.join(engineDir(cfg, { env: w.env }), 'node_modules', 'obsidian-hybrid-search');
-    fs.mkdirSync(dst, { recursive: true });
-    fs.cpSync(path.dirname(path.dirname(FAKE_ENGINE)), path.join(dst, 'dist'), { recursive: true });
+    fs.cpSync(path.dirname(path.dirname(path.dirname(FAKE_ENGINE))), dst, { recursive: true }); // package.json too: the search session checks the version (0.2.5)
     ['Clear the cache', 'Grease the hinge', 'Label the tins'].forEach((x, i) => { for (let j = 1; j <= 3; j++) w.put(`sessions/2025-0${i + 1}-0${j}-rep${i}000${j}.md`, summary(`rep${i}000${j}-x`, `rep${i}000${j}-x`, { Fixes: [`- ${x} fake_semantic: 0.95`] })); });
     const r = w.cli(['harvest', 'local']);
     assert.equal(r.code, 0, r.out + r.err);
-    assert.match(r.out, /first run: 9 summaries read, 2 strong lesson\(s\) taken first; 1 more strong lesson\(s\) did not fit and were left out/);
+    assert.match(r.out, /^harvest: 2 draft\(s\).*; first run: 9 summaries read, 3 strong lesson\(s\) found; 1 strong lesson\(s\) did not fit: 1 from older sessions come back when a new session says them again$/m);
     const st = JSON.parse(fs.readFileSync(statusFile(cfg, { env: w.env }), 'utf8'));
     assert.deepEqual([st.created, st.scan], [2, { summaries: 9, items: 9, lessons: 3, dropped: 1 }], JSON.stringify(st));
   } finally { w.done(); }

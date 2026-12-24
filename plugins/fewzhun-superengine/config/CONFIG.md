@@ -282,15 +282,15 @@ fewzhun promote --repo <clone of the vault> --apply    # writes and commits
 
 ### Local harvest (`harvest local`, a local install)
 
-`fewzhun harvest local [--ask-model] [--json]` turns workspace-superengine's session summaries (`sessions/`, `sessions/archive/`) into drafts on one build approval per run (format and gates: `references/shared-format.md`, "Local harvest (96)"). The nightly server harvest above is a different job; of its keys only these apply here, all owner-only:
+`fewzhun harvest local [--json]` turns workspace-superengine's session summaries (`sessions/`, `sessions/archive/`) into drafts on one build approval per run (format and gates: `references/shared-format.md`, "Local harvest (96)"). The nightly server harvest above is a different job; of its keys only these apply here, all owner-only:
 
 | Key | Default | What it does |
 |-----|---------|--------------|
 | `harvest.spoke` | none (off) | The curated spoke the drafts go to. Unset: the run creates nothing and says so; a spoke that is not curated is refused. Set it with `config propose harvest '{"spoke": "<name>"}'`. |
-| `harvest.cutoff` | `null` | `"YYYY-MM-DD"`: summaries dated earlier (by their file name's date) are left alone. `null` = the first run reads every summary once and takes the strongest lessons first (the scan pass; at most `harvest.max_items` lessons, and it says how many strong lessons did not fit); later runs read from 30 days before that first run's day, so old history is not backfilled. Set a day to go back further, or to limit the first run too. Any other value stops the run with a reason. |
-| `harvest.max_items` | `50` | New items per run; the rest wait for the next run, counted in `left`. On the first run it counts lessons, not items: up to 50 lessons, read from up to 100 items (two sessions' worth of each). |
+| `harvest.cutoff` | `null` | `"YYYY-MM-DD"`: summaries dated earlier (by their file name's date) are left alone. `null` = the first run reads every summary once and drafts the strongest lessons first (the scan pass; at most `harvest.max_items`, and the card says how many strong lessons did not fit); later runs read from 30 days before that first run's day, so old history is not backfilled. Set a day to go back further, or to limit the first run too. Any other value stops the run with a reason. |
+| `harvest.max_items` | `50` | Lessons drafted per run, so at most this many on one card, however many sessions each was written down in. The rest wait for the next run, counted in `left`. |
 
-It runs only on workspace-superengine layout 2+ workspaces whose `privacy.feed_fewzhun` is absent or true. Two items are the same lesson at a meaning score of 0.82 or more (`core/harvest.mjs` `SAME_LESSON`, the harvest's own threshold, not `search.floor`); with `--ask-model`, Haiku answers yes or no for a near miss from 0.6.
+It runs only on workspace-superengine layout 2+ workspaces whose `privacy.feed_fewzhun` is absent or true. Two lines are the same lesson at a meaning score of 0.88 or more (`core/harvest.mjs` `SAME_LESSON`, the harvest's own threshold, not `search.floor`) and a yes from Sonnet. Those checks run on the person's own Claude plan, about $0.004 each at list price and at most 300 in a run; when Claude can't be reached nothing is merged and the lines wait for a later run.
 
 ## claude: the login the graph and harvest jobs use
 

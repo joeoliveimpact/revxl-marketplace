@@ -133,7 +133,8 @@ export function engineSearch(cfg, spoke, query, { mode = 'hybrid', limit = 24, t
 // One engine process for one spoke, for the length of one search: server/engine-worker.mjs loads the
 // embedding model once, then answers every rephrasing (and any wider retry) of that search; close() ends it.
 // Started the way engineRun starts the CLI (the installing Node, the mirror as cwd, the scrubbed env), never
-// the way the server starts its long-lived workers. -> { search(q, { limit, mode }) -> hits, close() }.
+// the way the server starts its long-lived workers. -> { search(q, { limit, mode }) -> hits, close() (settles once
+// the process is gone, for a caller that wants its folder back) }.
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server', 'engine-worker.mjs');
 export function engineSession(cfg, spoke, { timeoutMs = 20000, ...opts } = {}) {
   let cli;
@@ -181,7 +182,7 @@ export function engineSession(cfg, spoke, { timeoutMs = 20000, ...opts } = {}) {
       child.stdin.write(`${JSON.stringify({ id, q: String(q), limit, mode: String(mode) })}\n`);
     });
   }
-  return { search, close: () => { if (!dead) { child.stdin.end(); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); } } };
+  return { search, close: () => new Promise((gone) => { if (dead) { gone(); return; } child.once('exit', gone); child.once('error', gone); child.stdin.end(); setTimeout(() => child.kill('SIGKILL'), 5000).unref(); }) };
 }
 
 // ---------- the mirror ----------
@@ -240,9 +241,29 @@ export function engineReindex(cfg, spoke, { timeoutMs = 600000, ...opts } = {}) 
 }
 
 // ---------- install (only when a caller asks) ----------
+// npm's own script for this Node: the first place that has it (FEWZHUN-98). The place next to node stays first, so an
+// install that worked goes on as it did. Homebrew keeps npm outside Node's own folder (<prefix>/Cellar/node/<version>):
+// in <prefix>/lib, with a copy in that folder's libexec. Its fixed prefixes are tried too, because Claude Desktop can
+// start with a short PATH; last, the npm on the PATH. prefixes = a test seam. -> { npm (or null), tried }.
+export function findNpm(node, { env = process.env, platform = process.platform, prefixes = ['/opt/homebrew', '/usr/local'] } = {}) {
+  const script = ['node_modules', 'npm', 'bin', 'npm-cli.js'];
+  const inLib = (dir) => path.join(dir, 'lib', ...script);
+  const own = path.dirname(path.dirname(node)); // <own>/bin/node
+  const tried = [];
+  if (platform === 'win32') tried.push(path.join(path.dirname(node), ...script));
+  else {
+    const brew = /^(.*)[\\/]Cellar[\\/]node[^\\/]*[\\/]/.exec(node);
+    tried.push(inLib(own), ...(brew ? [inLib(brew[1]), inLib(path.join(own, 'libexec'))] : []), ...[env.HOMEBREW_PREFIX, ...prefixes].filter(Boolean).map(inLib));
+    for (const dir of String(env.PATH || '').split(path.delimiter).filter(Boolean)) {
+      try { const real = fs.realpathSync(path.join(dir, 'npm')); if (path.basename(real) === 'npm-cli.js') tried.push(real); } catch { /* no npm there */ }
+    }
+  }
+  const places = [...new Set(tried)];
+  return { npm: places.find((f) => fs.existsSync(f)) || null, tried: places };
+}
 // lockDir holds the pinned package.json + package-lock.json (the plugin ships them). They are
 // checked for the one engine version and the better-sqlite3 override, copied in, and `npm ci` runs
-// with the npm that ships next to `node`. Already installed at this version: nothing runs.
+// with the npm that belongs to `node` (findNpm). Already installed at this version: nothing runs.
 export function installEngine(cfg, { lockDir, node = process.execPath, npmCli, runner = run, timeoutMs = 900000, ...opts } = {}) {
   const dir = engineDir(cfg, opts);
   const cli = enginePath(cfg, opts);
@@ -255,10 +276,8 @@ export function installEngine(cfg, { lockDir, node = process.execPath, npmCli, r
     throw new Error(`${path.join(lockDir, 'package.json')} must pin ${ENGINE_PKG} ${ENGINE_VERSION} with the ${SQLITE_PKG} ${SQLITE_VERSION} override`);
   }
   if (!fs.existsSync(path.join(lockDir, 'package-lock.json'))) throw new Error(`no package-lock.json in ${lockDir}`);
-  const npm = npmCli || (process.platform === 'win32'
-    ? path.join(path.dirname(node), 'node_modules', 'npm', 'bin', 'npm-cli.js')
-    : path.join(path.dirname(path.dirname(node)), 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'));
-  if (!fs.existsSync(npm)) throw new Error(`npm was not found next to ${node} (looked for ${npm})`);
+  const { npm, tried } = npmCli ? { npm: fs.existsSync(npmCli) ? npmCli : null, tried: [npmCli] } : findNpm(node, opts);
+  if (!npm) throw new Error(`npm was not found for ${node}. Looked in: ${tried.join(', ')}. npm comes with Node: install Node again (on a Mac with Homebrew: brew reinstall node), then try again`);
   fs.mkdirSync(dir, { recursive: true });
   for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(lockDir, f), path.join(dir, f));
   const env = { ...scrub(opts.env || process.env), npm_config_update_notifier: 'false', npm_config_fund: 'false' };
