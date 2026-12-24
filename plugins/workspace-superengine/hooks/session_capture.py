@@ -1100,9 +1100,10 @@ def stop_message(ws, sid, summary, extract, end, grew, reasons):
 
 
 # --- the curator's report (SubagentStop) ---------------------------------------------------
-# In delta mode session-curator only reports; this writes. On normal permissions a background
-# helper is refused every write (measured 12.24.26: 3 of 3 runs saved nothing), and code can
-# number the items, drop what is there already and move the mark only once the lines are in.
+# In delta mode session-curator only reports; this writes. A background helper's own write asks the
+# person first on normal permissions, at every save, and is refused where nobody can answer
+# (`claude -p`; both measured 12.24.26). And code can number the items, drop what is there already
+# and move the mark only once the lines are in.
 
 RX_NOTES = re.compile(r"<notes mark=\"(\d+)\">(.*?)</notes>", re.S)
 RX_ITEM_ID = re.compile(r"^\s*(?:\[[ xX]\]\s*)?(?:(?:OI|SG)-[A-Za-z0-9]{8}-(?:\d+|<?n>?)\s*)?")
