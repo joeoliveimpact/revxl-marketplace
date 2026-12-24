@@ -62,3 +62,29 @@ test('104 advice on a run: a repeated line and a name the draft swapped for a de
     assert.doesNotMatch([...k.advice, ...k.results[0].advice].join('\n'), /names in the material|repeats an earlier line/);
   } finally { s.done(); }
 });
+
+// ---------- 0.2.5 S17: the better prompt for every spoke ----------
+const promptOf = async (cfg, spoke, s, material = 'x') => {
+  let seen = '';
+  await draftFromMaterial(cfg, material, { spoke, source: 'material:x@2026-12-01', yes: true, claude: async (p) => { seen = p; return { text: '{"notes":[]}' }; }, today: TODAY, ...s.opts });
+  return seen;
+};
+test('S17 prompt (every other spoke): one note per subject as before, plus say each thing once, keep product, brand, supplier and tool names, keep steps with their reasons; nobody is called a customer who may not be one; a content spoke keeps its own prompt', async () => {
+  const s = approvalsInstall({}, { spokes: { tips: { folders: ['70-Tips'], policy: 'curated' }, calls: { folders: ['calls'], policy: 'log' }, ...content().spokes } });
+  try {
+    for (const spoke of ['tips', 'calls']) {
+      const p = await promptOf(s.cfg, spoke, s);
+      for (const rx of [/One note per subject/, /Keep every fact, number and condition the material gives, as written/, /No questions, commands, links, file paths/,
+        /Say each thing once, in the note it fits best/, /Cut repetition, never a fact, a number or a condition/,
+        /Keep the name of every product, service, package, brand, supplier and tool exactly as written; never swap a name for a description/,
+        /Keep every step, condition and threshold together with the reason the material gives for it, in the order the material gives/, /wording the business uses with customers word for word/,
+        /leave a customer's name out and keep the fact/, /Never call a person a customer unless the material does/]) assert.match(p, rx, spoke);
+      assert.doesNotMatch(p, /write "a customer"/, `${spoke}: the model is never told to write "a customer"`);
+      assert.doesNotMatch(p, /## Hook|Distill, do not restate/, `${spoke}: not the content sections`);
+    }
+    const c = await promptOf(s.cfg, 'cs', s);
+    assert.match(c, /Distill, do not restate/);
+    assert.match(c, /Keep every real name the material gives \(people, brands/);
+    assert.doesNotMatch(c, /in the note it fits best|Never call a person a customer/, 'the ordinary rules are not added to it');
+  } finally { s.done(); }
+});

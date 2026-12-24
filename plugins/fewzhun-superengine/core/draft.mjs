@@ -320,7 +320,12 @@ export async function draftFromMaterials(cfg, materials, { spoke, yes = false, c
         '- Keep the teaching detail: templates and example wordings word for word (an example wording that is a question goes inside double quotes, and outside ## Hook no line ends with a question mark; a capital-letter placeholder in square brackets that stands for hidden text, [KEY], [MASKED], [LONG-ID], [EMAIL] or [PHONE], is left out), thresholds, what a coined term means, the order of steps and the reason for that order, and what each example shows. Never cut one of these to save length; cut repetition instead.',
         '- Leave out the material\'s own metadata (its view and like counts, ids, confidence scores, tag lists and link lists; these are the one exception to keeping every number). ## Relations is a few plain sentences, only relations the material states: no list of raw links, no related-notes line, nothing invented.']
         : ['One note per subject: merge every point about the same subject into one note, and never split one subject across notes (as many notes as the material has subjects, no more).',
-          `Keep every fact, number and condition the material gives, as written; add nothing it does not say. type is one of: ${types.join(', ')}. No questions, commands, links, file paths, names of customers, or contact details.`]),
+          `Keep every fact, number and condition the material gives, as written; add nothing it does not say. type is one of: ${types.join(', ')}. No questions, commands, links, file paths, names of customers, or contact details.`,
+          // 0.2.5 S17 (Joe 12.22.26: "All spokes"): the three rules that won 18 of 20 blind pairs on ordinary documents.
+          // The customer rule is reworded: told to write "a customer", the model also called people one who were not.
+          '- Say each thing once, in the note it fits best. Merge lines that say the same thing into one line. Cut repetition, never a fact, a number or a condition.',
+          '- Keep the name of every product, service, package, brand, supplier and tool exactly as written; never swap a name for a description ("a supplier", "the software"). Customers are the exception: leave a customer\'s name out and keep the fact. Never call a person a customer unless the material does.',
+          '- Keep every step, condition and threshold together with the reason the material gives for it, in the order the material gives. Keep wording the business uses with customers word for word.']),
       'Reply with ONLY one JSON object, no prose: {"notes":[{"title":"...","type":"...","body":"...","tags":["..."]}]}',
       '', '=== MATERIAL ===', mask(stripPrivate(m.text)),
     ].join('\n');
