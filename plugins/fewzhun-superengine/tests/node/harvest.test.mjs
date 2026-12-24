@@ -612,3 +612,22 @@ test('N2: `harvest local --json` as a background program asks nothing, reads no 
     assert.equal(fs.existsSync(lockOf(w)), false);
   } finally { w.done(); }
 });
+
+// ---------- nit 1: what the command says ----------
+test('nit 1: the harvest line never says a lesson was left out when the next run takes it, names no owner setting, and says how many lines wait and how many checks were made', () => {
+  const w = shop({ max_items: 1, cutoff: '2026-01-01' });
+  try {
+    w.fakeEngine(); fakeClaude(w);
+    const env = { FEWZHUN_CLAUDE: path.join(w.tmp, 'fake-claude.mjs') };
+    w.session('2026-05-01', { Findings: ['Clear the cache fake_semantic: 0.95', 'Prices go up in May (unconfirmed)'] });
+    w.session('2026-06-01', { Findings: ['Clear the cache fake_semantic: 0.95 after an update'] });
+    w.session('2026-06-02', { Decisions: ['Rent is due on the first. [lasting]', 'The shop closes at six. [lasting]'] });
+    const r = w.cli(['harvest', 'local'], env);
+    assert.equal(r.code, 0, r.out + r.err);
+    assert.match(r.out, /^harvest: 1 draft\(s\).*; 3 line\(s\) left for the next run; 1 line\(s\) wait to be confirmed; 1 same-lesson check\(s\) made with Claude; first run: 3 summaries read, 3 strong lesson\(s\) found; 2 strong lesson\(s\) did not fit: the next run takes 2$/m);
+    assert.ok(!/left out|cutoff|taken first/.test(r.out), r.out);
+    assert.match(w.cli(['harvest', 'local'], env).out, /^harvest: 1 draft/);
+    assert.match(w.cli(['harvest', 'local', '--ask-model'], env).out, /^harvest: 1 draft/, 'the old flag is still taken');
+    assert.match(w.cli(['harvest', 'local'], env).out, /^harvest: 0 draft\(s\); 0 lesson\(s\) held until a second session; 0 blocked; 1 line\(s\) wait to be confirmed$/m);
+  } finally { w.done(); }
+});

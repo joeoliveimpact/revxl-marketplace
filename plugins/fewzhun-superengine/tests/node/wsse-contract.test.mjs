@@ -683,7 +683,7 @@ test('harvest 107: the first run reports the strong lessons it left out, in the 
     ['Clear the cache', 'Grease the hinge', 'Label the tins'].forEach((x, i) => { for (let j = 1; j <= 3; j++) w.put(`sessions/2025-0${i + 1}-0${j}-rep${i}000${j}.md`, summary(`rep${i}000${j}-x`, `rep${i}000${j}-x`, { Fixes: [`- ${x} fake_semantic: 0.95`] })); });
     const r = w.cli(['harvest', 'local']);
     assert.equal(r.code, 0, r.out + r.err);
-    assert.match(r.out, /first run: 9 summaries read, 2 strong lesson\(s\) taken first; 1 more strong lesson\(s\) did not fit and were left out/);
+    assert.match(r.out, /^harvest: 2 draft\(s\).*; first run: 9 summaries read, 3 strong lesson\(s\) found; 1 strong lesson\(s\) did not fit: 1 from older sessions come back when a new session says them again$/m);
     const st = JSON.parse(fs.readFileSync(statusFile(cfg, { env: w.env }), 'utf8'));
     assert.deepEqual([st.created, st.scan], [2, { summaries: 9, items: 9, lessons: 3, dropped: 1 }], JSON.stringify(st));
   } finally { w.done(); }
