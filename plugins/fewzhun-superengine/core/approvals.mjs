@@ -38,7 +38,7 @@ import { folderFor } from './schema.mjs';
 import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { verifyStatement } from './signed.mjs';
-import { configSha } from './spoke.mjs';
+import { changeFits, configSha } from './spoke.mjs';
 import { namesLine } from './draft.mjs'; // draft.mjs imports this file too; neither uses the other while loading
 
 export const DECISIONS = ['approve', 'reject'];
@@ -58,7 +58,7 @@ export function approvalPaths(cfg, opts = {}) {
   const dir = path.join(workDir(cfg, opts), 'approvals');
   const state = path.join(dir, 'state');
   return { dir, log: path.join(dir, 'approvals.jsonl'), requests: path.join(dir, 'pending'), paneKeys: path.join(dir, 'pane-keys'), paneRegistered: path.join(dir, 'pane-keys', 'registered'), state,
-    sent: path.join(state, 'telegram-sent.jsonl'), verify: path.join(state, 'verify.json'), signed: path.join(dir, 'signed.jsonl'), signer: path.join(state, 'signer.json'),
+    sent: path.join(state, 'telegram-sent.jsonl'), telegramOff: path.join(state, 'telegram-refused.json'), verify: path.join(state, 'verify.json'), signed: path.join(dir, 'signed.jsonl'), signer: path.join(state, 'signer.json'),
     owner: path.join(dir, 'owner'), closed: path.join(dir, 'owner', 'closed.jsonl') };
 }
 // Where a server's drafts and imports live: the agent's own clone (harvest.promote.repo) when set, the
@@ -82,11 +82,12 @@ export function withLock(file, fn, { waitMs = 5000, staleMs = 30000 } = {}) {
   try { return fn(); } finally { fs.rmSync(lock, { force: true }); }
 }
 
-// One whole line per write; a torn last line from a crash gets its newline first.
-function appendRow(file, row) {
+// Whole lines, all in one write and one flush (0.2.5 review: a build's rows went one flush each, and a hook stopped half
+// way left a part of them approved); a torn last line from a crash gets its newline first.
+function appendRow(file, ...rows) {
   let torn = false;
   try { const st = fs.statSync(file); if (st.size) { const b = Buffer.alloc(1); const fd = fs.openSync(file, 'r'); try { fs.readSync(fd, b, 0, 1, st.size - 1); } finally { fs.closeSync(fd); } torn = b[0] !== 0x0a; } } catch { /* new file */ }
-  const buf = Buffer.from(`${torn ? '\n' : ''}${JSON.stringify(row)}\n`);
+  const buf = Buffer.from(`${torn ? '\n' : ''}${rows.map((r) => `${JSON.stringify(r)}\n`).join('')}`);
   const fd = fs.openSync(file, 'a');
   try {
     for (let off = 0; off < buf.length;) off += fs.writeSync(fd, buf, off);
@@ -136,28 +137,34 @@ export const firstApproverItem = (it) => it?.kind === 'pane_approver' || (it?.ki
 // This computer's user: from the system, never from an environment variable (which a command could set).
 const hereUser = (opts) => opts.user ?? os.userInfo().username;
 const sameApprover = (a, b) => a?.channel === b?.channel && String(a?.id).trim() === String(b?.id).trim();
-// Telegram as an install without signed approvals has it set up: its own bot (the token readable here, the chat known)
-// or a bridge to the client's bot.
-export function telegramReady(cfg) {
+// Telegram as an install without signed approvals has it set up: its own bot (the token readable here, the chat known, and
+// Telegram did not refuse the last card sent with that token to that chat) or a bridge to the client's bot, whose folders
+// are here (the settings travel with the workspace; a bot that runs on the old computer does not).
+export function telegramReady(cfg, opts = {}) {
   const t = cfg.approvals?.telegram || {};
-  if (t.mode === 'bridge') return [t.taps_file, t.sent_file].every((f) => typeof f === 'string' && !!f);
+  if (t.mode === 'bridge') return [t.taps_file, t.sent_file, t.outbox_file].every((f) => typeof f === 'string' && !!f && fs.existsSync(path.dirname(f)));
   if (t.mode !== 'bot' || t.chat_id == null || !t.token_file) return false;
-  try { fs.accessSync(t.token_file, fs.constants.R_OK); return true; } catch { return false; }
+  try { fs.accessSync(t.token_file, fs.constants.R_OK); } catch { return false; }
+  try { return fs.readFileSync(approvalPaths(cfg, opts).telegramOff, 'utf8') !== telegramSetup(cfg); } catch { return true; }
 }
-// Who can answer an approval, seen from this computer -> { user, listed, here, elsewhere, open }.
-// here: this user, in the chat or in a pane whose key is on record on this computer. elsewhere: the listed people who
-// can answer in Telegram (a GitHub approver cannot: a merge approves notes, never a card). open: 'none' or 'here' (above)
-// when nobody can, else null.
+// Which bot token (by its file's time) and chat a refusal was about: a new one of either is tried again.
+export const telegramSetup = (cfg) => { const t = cfg.approvals?.telegram || {}; let at = 0; try { at = fs.statSync(t.token_file).mtimeMs; } catch { /* no file */ } return JSON.stringify([t.token_file, at, String(t.chat_id)]); };
+// Who can answer an approval, seen from this computer -> { user, listed, here, pane, elsewhere, open }.
+// here: this user, in the chat. pane: this user, in a pane whose key is on record on this computer; it answers notes,
+// builds and one-time permissions, never a setting or the card that adds a pane, so on its own it does not count as
+// someone who can answer (0.2.5 review). elsewhere: the listed people who can answer in Telegram (a GitHub approver
+// cannot: a merge approves notes, never a card). open: 'none' or 'here' (above) when nobody can, else null.
 export function whoAnswers(cfg, opts = {}) {
   const user = hereUser(opts);
   const listed = cfg.approvals?.approvers || [];
   const on = cfg.approvals?.channels || [];
   const p = approvalPaths(cfg, opts);
-  const keys = (d) => { try { return fs.readdirSync(d).some((f) => f.endsWith('.sha256') || f === 'used.txt'); } catch { return false; } };
-  const here = checkApprover(cfg, 'chat', user).ok || (checkApprover(cfg, 'pane', user).ok && (keys(p.paneKeys) || keys(p.paneRegistered)));
-  const elsewhere = (!on.length || on.includes('telegram')) && telegramReady(cfg) ? listed.filter((a) => a.channel === 'telegram') : [];
+  const keys = (d) => { try { return fs.readdirSync(d).some((f) => f.endsWith('.sha256')); } catch { return false; } };
+  const here = checkApprover(cfg, 'chat', user).ok;
+  const pane = checkApprover(cfg, 'pane', user).ok && (keys(p.paneKeys) || keys(p.paneRegistered));
+  const elsewhere = (!on.length || on.includes('telegram')) && telegramReady(cfg, opts) ? listed.filter((a) => a.channel === 'telegram') : [];
   const stuck = cfg.mode === 'local' && !signingRequired(cfg) && cfg.approvals?.allow_any !== true && !here && !elsewhere.length;
-  return { user, listed, here, elsewhere, open: !stuck ? null : listed.length ? 'here' : 'none' };
+  return { user, listed, here, pane, elsewhere, open: !stuck ? null : listed.length ? 'here' : 'none' };
 }
 // The card that adds the person at this computer while nobody can answer: its approvers (everyone listed stays, this user
 // is added for the chat, whatever was asked for) and what the card says about it. null when someone can answer.
@@ -166,10 +173,14 @@ export function firstApprovers(cfg, value, opts = {}) {
   if (!w.open) return null;
   const want = [value].flat().filter((a) => a && typeof a === 'object');
   const me = { channel: 'chat', id: w.user };
-  const name = String(want.find((a) => sameApprover(a, me))?.name || want.find((a) => a.name && !w.listed.some((l) => sameApprover(a, l)))?.name || w.user);
-  return { value: [...(w.open === 'here' ? w.listed : want.filter((a) => !sameApprover(a, me))), { ...me, name }], first: firstFacts(cfg, w, name) };
+  // The name: the one asked for, or already on the list, for this login; with nobody named yet, any name in the request
+  // (the owner's own Telegram entry). On a new computer another person's name is never put on this login (0.2.5 review).
+  const name = String([...want, ...w.listed].find((a) => sameApprover(a, me))?.name || (w.open === 'none' && want.find((a) => a.name)?.name) || w.user);
+  return { value: [...(w.open === 'here' ? w.listed : want).filter((a) => !sameApprover(a, me)), { ...me, name }], first: firstFacts(cfg, w, name) };
 }
-const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name, now: w.listed.map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`),
+// The other people a first-approver card adds: read from its value, so what the card says is what the yes does.
+export const alsoAdded = (it) => (it.first?.open === 'none' && Array.isArray(it.value) ? it.value.filter((a) => !sameApprover(a, { channel: 'chat', id: it.first.user })).map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`) : []);
+const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name, now: w.listed.map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`), ...(w.pane ? { pane: true } : {}),
   ...((cfg.approvals?.channels || []).length && !cfg.approvals.channels.includes('chat') ? { chat: true } : {}) });
 export const firstFor = (cfg, name, opts = {}) => { const w = whoAnswers(cfg, opts); return w.open ? firstFacts(cfg, w, name) : null; };
 // Whether the person at this computer may answer this card although they are not an approver: nobody can answer now, the
@@ -180,8 +191,9 @@ export function mayAnswerFirst(cfg, item, opts = {}) {
   if (!w.open || !firstApproverItem(item) || (item.first === true ? 'none' : item.first?.open) !== w.open) return false;
   if (item.kind === 'pane_approver') return item.user === w.user;
   const next = Array.isArray(item.value) ? item.value : [];
-  const added = next.filter((a) => !w.listed.some((l) => sameApprover(a, l)));
-  return w.listed.every((l) => next.some((a) => sameApprover(a, l))) && added.some((a) => sameApprover(a, { channel: 'chat', id: w.user })) && (w.open === 'none' || added.length === 1);
+  const isMe = (a) => sameApprover(a, { channel: 'chat', id: w.user });
+  // This user may be on the list already, with the chat left out of approvals.channels: then the card turns the chat on.
+  return w.listed.every((l) => next.some((a) => sameApprover(a, l))) && next.some(isMe) && (w.open === 'none' || next.every((a) => isMe(a) || w.listed.some((l) => sameApprover(a, l))));
 }
 // What session start and check say about it: whoAnswers() plus asked (such a card was made here before), refused (the
 // person said no: remembered on this computer), waiting (the open card that can still be answered and applied) and
@@ -193,13 +205,13 @@ export function firstAsk(cfg, opts = {}) {
   let names = [];
   try { names = fs.readdirSync(approvalPaths(cfg, opts).owner).filter((f) => f.endsWith('.json')); } catch { return out; }
   const ids = new Set(names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => firstApproverItem(it) && (w.open === 'none' || it.first?.open === 'here')).map((it) => it.id));
-  const usable = (it) => mayAnswerFirst(cfg, it, opts) && (it.kind !== 'config_change' || it.base_sha === configSha(cfg.file));
+  const usable = (it) => mayAnswerFirst(cfg, it, opts) && (it.kind !== 'config_change' || changeFits(cfg.file, it));
   const live = ownerItems(cfg, opts).filter((it) => ids.has(it.id));
-  return { ...out, asked: ids.size > 0, refused: w.open === 'here' && closedOwnerItems(cfg, opts).some((r) => r.decision === 'reject' && ids.has(r.id)),
+  return { ...out, asked: ids.size > 0, refused: w.open === 'here' && closedOwnerItems(cfg, opts).some((r) => r.decision === 'reject' && ids.has(r.id) && readOwnerItem(cfg, r.id, opts)?.kind === 'config_change'), // a No to the pane's buttons is not "I am not the owner"
     waiting: live.find(usable) ?? null, stale: live.filter((it) => it.kind === 'config_change' && !usable(it)) };
 }
 // The command that makes that card, with the whole list in it, for the Bash tool. cli = this install's cli/fewzhun.mjs.
-export const approverCommand = (w, cli, name = 'THEIR NAME') => `node "${cli.replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([...w.listed, { channel: 'chat', id: w.user, name }]).replace(/'/g, "'\\''")}'`;
+export const approverCommand = (w, cli, name = w.listed.find((a) => sameApprover(a, { channel: 'chat', id: w.user }))?.name ?? 'THEIR NAME') => `node "${cli.replace(/\\/g, '/')}" config propose approvals.approvers '${JSON.stringify([...w.listed.filter((a) => !sameApprover(a, { channel: 'chat', id: w.user })), { channel: 'chat', id: w.user, name }]).replace(/'/g, "'\\''")}'`;
 
 // ---------- requests (one per card sent) ----------
 const requestFile = (p, nonce) => path.join(p.requests, `${nonce}.json`);
@@ -374,7 +386,9 @@ export function decisionIndex(cfg, opts = {}) {
     }
   } else {
     const ctx = { sent: sentCards(cfg, opts) };
-    all = readLog(cfg, opts).filter((r) => named(r.approver_id) && DECISIONS.includes(r.decision) && !rowProblem(cfg, r, ctx));
+    // A build that ended in a No: rows an approval of it had written before it was cut off do not count (0.2.5 review).
+    const no = new Set(closedOwnerItems(cfg, opts).filter((r) => r.decision === 'reject').map((r) => r.id));
+    all = readLog(cfg, opts).filter((r) => named(r.approver_id) && DECISIONS.includes(r.decision) && !no.has(r.receipt?.build) && !rowProblem(cfg, r, ctx));
   }
   const m = new Map();
   for (const r of all) m.set(`${r.id}\u0000${r.sha}`, r);
@@ -511,18 +525,18 @@ export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) 
   const p = approvalPaths(cfg, opts);
   const at = new Date().toISOString();
   return withLock(p.log, () => {
-    for (const it of items) appendRow(p.log, { v: 1, id: it.id, sha: it.sha, spoke: it.spoke, decision: 'approve', channel: VOUCHED, approver_id: VOUCHED, approver_name: by.trim(), at, receipt: { list: listFile, sha256: listSha } });
+    appendRow(p.log, ...items.map((it) => ({ v: 1, id: it.id, sha: it.sha, spoke: it.spoke, decision: 'approve', channel: VOUCHED, approver_id: VOUCHED, approver_name: by.trim(), at, receipt: { list: listFile, sha256: listSha } })));
     return items.length;
   });
 }
 
-// A build's local approval (the chat's question box, or a pane press: channel pane): one approve row per
+// A build's local approval (the chat's question box, a pane press: channel pane, or a tap: channel telegram): one approve row per
 // note version on the item, with the answered request's nonce, under the person who answered.
 export function recordBuild(cfg, item, approver, { nonce, receipt = {}, channel = 'chat' } = {}, opts = {}) {
   const p = approvalPaths(cfg, opts);
   const at = new Date().toISOString();
   return withLock(p.log, () => {
-    for (const n of item.notes) appendRow(p.log, { v: 1, id: n.id, sha: n.sha, spoke: n.spoke, decision: 'approve', channel, approver_id: approver.id, approver_name: approver.name, at, receipt: { ...receipt, build: item.id, nonce }, nonce });
+    appendRow(p.log, ...item.notes.map((n) => ({ v: 1, id: n.id, sha: n.sha, spoke: n.spoke, decision: 'approve', channel, approver_id: approver.id, approver_name: approver.name, at, receipt: { ...receipt, build: item.id, nonce }, nonce })));
     return item.notes.length;
   });
 }
@@ -545,17 +559,18 @@ const noTag = (v) => String(v).replace(/<(?=\/?private>)/gi, '\\u003c');
 export const cardHides = (it, rows) => !(it.card >= CARD) && /<private>/i.test(ownerItemText(it)) && !rows.some((r) => r.id === it.id && r.decision && !r.outdated);
 export const OUTDATED = 'it was made by an older Fewzhun and its card could hide part of its text, so it was closed and nothing was applied; propose it again';
 // What a card says when nobody can answer yet (firstApprovers): whose clicks it lets count, and who is on the list.
-const firstLines = (f, e) => [...(f.open === 'here'
-  ? [`Who may approve now: ${e(f.now.join('; '))}. None of them can answer from this computer.`,
+const firstLines = (f, e, also = []) => [...(f.open === 'here'
+  ? [`Who may approve now: ${e(f.now.join('; '))}. None of them can answer ${f.pane ? 'a setting change ' : ''}from this computer.`,
     `Approving adds whoever uses this computer's login (${e(f.user)}) as ${e(f.name)}, next to them. Nobody is taken off. Only the owner of this brain should approve this.`]
-  : [`Nobody is named to approve here yet. Approving lets whoever uses this computer's login (${e(f.user)}) approve here, recorded as ${e(f.name)}.`]),
+  : [`Nobody is named to approve here yet. Approving lets whoever uses this computer's login (${e(f.user)}) approve here, recorded as ${e(f.name)}.`,
+    ...(also.length ? [`It also lets these people approve here: ${e(also.join('; '))}.`] : [])]),
 ...(f.chat ? ['It also turns on answering in the chat, which this install had left out.'] : [])];
 // The one text a person reads and approves for an item; its noteSha is what gets signed.
 export function ownerItemText(it) {
   const e = it.card >= CARD ? noLt : String;
   if (it.kind === 'config_change') {
     return [`Fewzhun owner setting change ${it.id}`, `install: ${e(it.install)}`, `setting: ${it.key}`, `new value: ${e(J(it.value))}`, `old value: ${e(J(it.before))}`,
-      `config file before the change: sha256 ${it.base_sha}`, ...(it.first ? firstLines(it.first, e) : []), ''].join('\n');
+      `config file before the change: sha256 ${it.base_sha}`, ...(it.first ? firstLines(it.first, e, alsoAdded(it)) : []), ''].join('\n');
   }
   if (it.kind === 'guard_override') {
     return [`Fewzhun guard: allow one blocked call once ${it.id}`, `install: ${e(it.install)}`, ...(it.danger ? [`what it would do: ${e(it.danger)}`] : []), `tool: ${e(it.tool)}`, `folder: ${e(showText(it.cwd))}`, `call: ${e(showText(it.command))}`,
@@ -624,6 +639,13 @@ export function closeOutdated(cfg, opts = {}) {
   const out = names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && cardHides(it, rows) && !rows.some((r) => r.id === it.id)).map((it) => it.id);
   for (const id of out) closeOwnerItem(cfg, { id, outdated: true }, opts);
   return out;
+}
+// A setting card that can't be applied any more (changeFits) would be offered again and again, and each yes refused: it is
+// closed, and the owner hears it with how to ask again. -> [{ id, key, value }].
+export function closeStale(cfg, opts = {}) {
+  const out = ownerItems(cfg, opts).filter((it) => it.kind === 'config_change' && !changeFits(cfg.file, it));
+  for (const it of out) closeOwnerItem(cfg, { id: it.id, stale: true }, opts);
+  return out.map(({ id, key, value }) => ({ id, key, value }));
 }
 // An approved pane_approver item's key (its sha256; the key itself stays with the pane): what `approvals decide
 // --session <session>` checks from then on, press after press, until a newer approved item replaces it. Two cards of one

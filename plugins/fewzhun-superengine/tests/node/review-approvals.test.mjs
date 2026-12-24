@@ -1,0 +1,248 @@
+// 0.2.5 review of 12.24.26, group C: an owner who was locked out, or whose yes or no was lost.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { approvalsInstall, cliWs } from './helpers.mjs';
+import * as approvals from '../../core/approvals.mjs';
+import { applyChange, proposeChange } from '../../core/spoke.mjs';
+import * as chat from '../../adapters/chat.mjs';
+import * as telegram from '../../adapters/telegram.mjs';
+
+const ME = os.userInfo().username;
+const HERE = { channel: 'chat', id: ME, name: 'Dana' };
+const PANE = { channel: 'pane', id: ME, name: 'Dana' };
+const PHONE = { channel: 'telegram', id: '1001', name: 'Dana' };
+const OLD_PC = { channel: 'chat', id: `${ME}-oldpc`, name: 'Dana' };
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const propose = (w, key, value) => w.cli(['config', 'propose', key, typeof value === 'string' ? value : JSON.stringify(value), '--json']);
+const setApprovals = (w, a) => { const r = w.raw(); r.approvals = { ...r.approvals, ...a }; fs.writeFileSync(w.file, JSON.stringify(r)); };
+const paneKeys = (w, name) => { const d = approvals.approvalPaths(w.cfg(), w.opts).paneKeys; fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, name), `${sha('K')}\n`); };
+const commandIn = (t) => { const m = /config propose approvals\.approvers '((?:[^']|'\\'')*)'/.exec(t); assert.ok(m, t); return m[1].replaceAll("'\\''", "'").replace('THEIR NAME', 'Dana'); };
+const items = (w) => approvals.ownerItems(w.cfg(), w.opts);
+// Telegram by the bridge files of the client's own bot.
+function bridged(approvers, extra = {}) {
+  const w = cliWs({ approvers, ...extra }); const f = (n) => path.join(w.tmp, 'bot', n);
+  fs.mkdirSync(path.join(w.tmp, 'bot'));
+  setApprovals(w, { telegram: { mode: 'bridge', outbox_file: f('outbox.jsonl'), sent_file: f('sent.jsonl'), taps_file: f('taps.jsonl') } });
+  w.outbox = () => { try { return fs.readFileSync(f('outbox.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
+  w.tap = (card, decision = 'approve') => {
+    fs.appendFileSync(f('sent.jsonl'), `${JSON.stringify({ nonce: card.nonce, message_id: 7, chat_id: '-1' })}\n`);
+    fs.appendFileSync(f('taps.jsonl'), `${JSON.stringify({ id: card.id, sha: card.sha, spoke: card.spoke, decision, tapper_id: '1001', tapper_name: 'x', message_id: 7, chat_id: '-1', nonce: card.nonce })}\n`);
+    return w.cli(['approvals', 'pull', '--channel', 'telegram', '--json']);
+  };
+  return w;
+}
+
+// ---------- C1 ----------
+for (const channels of [['telegram'], ['github'], ['pane']]) {
+  test(`C1: the owner is on the list for the chat, and approvals.channels (${channels}) leaves the chat out: one yes fixes it, also when the card is asked again later`, () => {
+    const w = cliWs({ approvers: [HERE], channels });
+    try {
+      const r = propose(w, 'approvals.approvers', commandIn(w.cli(['check']).out));
+      assert.deepEqual(items(w)[0].value, [HERE], 'nobody twice on the list');
+      const start = w.start();
+      assert.match(start, new RegExp(`approvals send --channel chat --id ${r.json.change}`), 'the next session asks the card that waits');
+      const again = w.cli(['approvals', 'send', '--channel', 'chat', '--id', r.json.change, '--json']);
+      assert.equal(again.code, 0, again.out + again.err);
+      assert.match(w.answer(again.json[0].ask), /recorded: approve cfg-/);
+      assert.deepEqual([w.raw().approvals.approvers, w.raw().approvals.channels], [[HERE], [...channels, 'chat']]);
+      assert.match(w.answer(propose(w, 'guard.mode', 'strict').json.ask), /recorded: approve cfg-/);
+    } finally { w.done(); }
+  });
+}
+test('C1: with the chat left out, nothing but the card that adds this person can be asked there', () => {
+  const w = cliWs({ approvers: [HERE], channels: ['telegram'] });
+  try {
+    w.draft('refund-rule');
+    const r = w.cli(['approvals', 'send', '--channel', 'chat', '--id', 'refund-rule']);
+    assert.deepEqual([r.code, /not in approvals\.channels/.test(r.err)], [2, true]);
+  } finally { w.done(); }
+});
+
+// ---------- C2 ----------
+test('C2: a Telegram bot that is not on this computer is not someone who can answer', () => {
+  const w = bridged([PHONE]);
+  try {
+    const who = (o = {}) => approvals.whoAnswers(w.cfg(), { ...w.opts, ...o });
+    assert.equal(who().elsewhere.length, 1);
+    fs.renameSync(path.join(w.tmp, 'bot'), path.join(w.tmp, 'left-behind'));
+    assert.deepEqual([who().elsewhere.length, who().open], [0, 'here']);
+    fs.renameSync(path.join(w.tmp, 'left-behind'), path.join(w.tmp, 'bot'));
+    const t = w.raw().approvals.telegram; delete t.outbox_file; setApprovals(w, { telegram: t });
+    assert.equal(who().open, 'here', 'nowhere to put a card');
+  } finally { w.done(); }
+});
+test('C2: Telegram refuses the card: said in plain words with no raw error, nothing is left open, and the person at this computer can then add themselves', async () => {
+  const s = approvalsInstall({ approvers: [PHONE, OLD_PC], telegram: { mode: 'bot', token_file: 'x', chat_id: '-1' } });
+  try {
+    const tok = path.join(s.home, 'tok'); fs.writeFileSync(tok, `123456:${'A'.repeat(30)}\n`); s.cfg.approvals.telegram.token_file = tok;
+    const who = () => approvals.whoAnswers(s.cfg, s.opts);
+    assert.equal(who().elsewhere.length, 1);
+    const item = approvals.openOwnerItem(s.cfg, { kind: 'config_change', key: 'guard.mode', value: 'strict', before: null, base_sha: 'a'.repeat(64) }, s.opts);
+    const fail = (msg) => async () => { throw new Error(msg); };
+    await assert.rejects(telegram.send([item], s.cfg, { ...s.opts, transport: fail('Telegram sendMessage unreachable: timeout') }));
+    assert.equal(who().elsewhere.length, 1, 'no network is not a refusal');
+    await assert.rejects(telegram.send([item], s.cfg, { ...s.opts, transport: fail('Telegram sendMessage failed (HTTP 401: Unauthorized)') }));
+    assert.deepEqual([who().elsewhere.length, who().open], [0, 'here']);
+    const later = new Date(Date.now() + 5000); fs.utimesSync(tok, later, later);
+    assert.equal(who().elsewhere.length, 1, 'a new token is tried again');
+  } finally { s.done(); }
+});
+test('C2: config propose and approvals send say it when the card could not go to Telegram', () => {
+  const w = cliWs({ approvers: [PHONE] });
+  try {
+    const tok = path.join(w.tmp, 'tok'); fs.writeFileSync(tok, 'not a token\n');
+    setApprovals(w, { telegram: { mode: 'bot', token_file: tok, chat_id: '-1' } });
+    w.draft('refund-rule');
+    for (const r of [w.cli(['config', 'propose', 'guard.mode', 'strict']), w.cli(['approvals', 'send', '--channel', 'telegram', '--id', 'refund-rule'])]) {
+      assert.equal(r.code, 1, r.out + r.err);
+      assert.match(r.out, /could not be sent to Telegram.*does not hold a bot token/s);
+      assert.doesNotMatch(r.out + r.err, /\bat .*\.mjs:\d+/);
+    }
+  } finally { w.done(); }
+});
+
+// ---------- C3 ----------
+for (const file of ['used.txt', 'wsse-pane.sha256']) {
+  test(`C3: an approver for the pane only (${file} on record) can't answer a setting there, so the card that adds them to the chat is offered`, () => {
+    const w = cliWs({ approvers: [PANE] });
+    try {
+      paneKeys(w, file);
+      const check = w.cli(['check']);
+      assert.match(check.out, file === 'used.txt' ? /nobody at this computer can approve/ : /nobody at this computer can answer a setting change/);
+      const r = propose(w, 'approvals.approvers', commandIn(check.out));
+      assert.match(w.answer(r.json.ask), /recorded: approve cfg-/);
+      assert.deepEqual(w.raw().approvals.approvers, [PANE, HERE]);
+      assert.match(w.answer(propose(w, 'guard.mode', 'strict').json.ask), /recorded: approve cfg-/);
+    } finally { w.done(); }
+  });
+}
+test('C3: with an approver in Telegram too, the pane-only person\'s setting card goes to Telegram', () => {
+  const w = bridged([PANE, PHONE]);
+  try {
+    paneKeys(w, 'wsse-pane.sha256');
+    propose(w, 'guard.mode', 'strict');
+    assert.equal(w.outbox().length, 1);
+  } finally { w.done(); }
+});
+
+// ---------- C4 ----------
+test('C4: when only Telegram can answer, a build goes there and its answer counts for every note on it', () => {
+  const w = bridged([PHONE]);
+  try {
+    for (const t of ['One', 'Two']) assert.equal(w.cli(['draft', '--spoke', 'tips', '--type', 'tip', '--title', t], 'Check the wear indicator first.').code, 0);
+    const b = w.cli(['draft', '--build', '--spoke', 'tips', '--json']);
+    assert.equal(b.code, 0, b.out + b.err);
+    const card = w.outbox().at(-1);
+    assert.match(card.text, /Fewzhun initial build build-/);
+    assert.equal(w.tap(card).json.decisions[0].ok, true);
+    assert.equal(w.cli(['promote', '--apply', '--json']).json.report.filter((x) => x.kind === 'promoted').length, 2);
+  } finally { w.done(); }
+});
+test('C4: approvals send --channel telegram takes a build that already waits (a harvest\'s) once, and a No in Telegram closes it', () => {
+  const w = bridged([PHONE]);
+  try {
+    w.draft('one');
+    const d = approvals.pending(w.cfg(), w.opts);
+    approvals.openOwnerItem(w.cfg(), { kind: 'build', spoke: 'tips', plan: 'p', notes: d.map((x) => ({ id: x.id, sha: x.sha, spoke: 'tips' })), sample: [] }, w.opts);
+    w.cli(['approvals', 'send', '--channel', 'telegram']); w.cli(['approvals', 'send', '--channel', 'telegram']);
+    assert.equal(w.outbox().length, 1);
+    assert.equal(w.tap(w.outbox()[0], 'reject').json.decisions[0].ok, true);
+    assert.deepEqual([items(w).length, approvals.pending(w.cfg(), w.opts).length], [0, 1], 'the note waits to be asked alone');
+  } finally { w.done(); }
+});
+
+// ---------- C5 ----------
+test('C5: a yes to one setting still counts when another setting changed after it was asked', () => {
+  const w = cliWs({ approvers: [HERE] });
+  try {
+    const a = propose(w, 'guard.mode', 'strict'); const b = propose(w, 'harvest.spoke', 'tips');
+    assert.match(w.answer(a.json.ask), /recorded: approve/);
+    assert.match(w.answer(b.json.ask), /recorded: approve/);
+    assert.deepEqual([w.raw().guard.mode, w.raw().harvest.spoke], ['strict', 'tips']);
+  } finally { w.done(); }
+});
+test('C5: when that very setting changed, or who may approve did, the yes applies nothing, the dead card is closed and the reason names the way on', () => {
+  const w = cliWs({ approvers: [HERE] });
+  try {
+    const a = propose(w, 'guard.mode', 'strict');
+    const raw = w.raw(); raw.guard = { mode: 'standard' }; fs.writeFileSync(w.file, JSON.stringify(raw));
+    assert.match(w.answer(a.json.ask), /did not record.*config changed since.*propose it again/);
+    assert.equal(w.raw().guard.mode, 'standard');
+    assert.equal(items(w).length, 0, 'it is not asked again');
+    const b = propose(w, 'approvals.approvers', [HERE, PHONE]);
+    setApprovals(w, { allow_any: false, channels: ['chat'] });
+    assert.match(w.answer(b.json.ask), /did not record.*config changed since/);
+    const c = propose(w, 'guard.mode', 'strict');
+    raw.guard = undefined; fs.writeFileSync(w.file, JSON.stringify(raw));
+    const json = w.cli(['approvals', 'pending', '--json']);
+    assert.equal(json.json.owner.length, 1, 'a program that lists the queue uses no notice up');
+    assert.match(w.cli(['approvals', 'pending']).out, new RegExp(`closed: ${c.json.change}: .*config propose guard\\.mode`));
+    assert.equal(items(w).length, 0);
+  } finally { w.done(); }
+});
+
+// ---------- C6 ----------
+test('C6: a big build is approved in one write, and a later No takes back what an approval that was cut off had already written', () => {
+  const s = approvalsInstall({ approvers: [{ channel: 'chat', id: 'owner', name: 'Owner' }] });
+  try {
+    const N = 900;
+    for (let i = 0; i < N; i++) s.put(`70-Tips/n${i}.md`, `---\nid: n${i}\ntype: tip\ntitle: N${i}\nstatus: draft\n---\nText ${i}.\n`);
+    const o = { ...s.opts, user: 'owner' };
+    const build = () => { const d = approvals.pending(s.cfg, o); return approvals.openOwnerItem(s.cfg, { kind: 'build', spoke: 'tips', plan: 'p', notes: d.map((x) => ({ id: x.id, sha: x.sha, spoke: 'tips' })), sample: [] }, o); };
+    const say = (item, pick) => { const [a] = chat.send([item], s.cfg, o); return chat.fromHook(s.cfg, { tool_name: 'AskUserQuestion', tool_response: { answers: { [a.ask.questions[0].question]: pick } } }, o)[0]; };
+    const item = build(); const log = approvals.approvalPaths(s.cfg, o).log;
+    let syncs = 0; const real = fs.fsyncSync; fs.fsyncSync = (fd) => { syncs++; return real(fd); };
+    try { approvals.recordBuild(s.cfg, item, { id: 'owner', name: 'Owner' }, { nonce: 'n'.repeat(16) }, o); } finally { fs.fsyncSync = real; }
+    assert.equal(syncs, 1, 'one write for all of them, not one each');
+    // What 0.2.4 left when the hook was stopped half way: some rows, the build still open.
+    const rows = fs.readFileSync(log, 'utf8').split('\n').slice(0, 300); fs.writeFileSync(log, `${rows.join('\n')}\n`);
+    const approved = () => [...approvals.decisionIndex(s.cfg, o).values()].filter((r) => r.decision === 'approve').length;
+    assert.equal(approved(), 300);
+    assert.equal(say(approvals.ownerItems(s.cfg, o)[0], 'Reject').ok, true);
+    assert.equal(approved(), 0);
+    assert.equal(approvals.pending(s.cfg, o).length, N);
+  } finally { s.done(); }
+});
+
+// ---------- C7, C8 ----------
+test('C7: a No to the pane\'s buttons is not "I am not the owner": the next session still offers to add this computer', () => {
+  const w = cliWs({ approvers: [OLD_PC] });
+  try {
+    const r = w.cli(['approvals', 'add-pane', '--session', 'wsse-pane', '--name', 'Dana', '--json'], sha('K'));
+    assert.match(w.answer(r.json.ask, 'Reject'), /recorded: reject pane-/);
+    assert.match(w.start(), /none of them can answer from this computer|nobody at this computer can approve/);
+    const c = propose(w, 'approvals.approvers', commandIn(w.start()));
+    assert.match(w.answer(c.json.ask, 'Reject'), /recorded: reject cfg-/);
+    assert.doesNotMatch(w.start(), /config propose approvals/, 'a No to the owner question is remembered');
+  } finally { w.done(); }
+});
+test('C8: the first-approver question and its card name every other person the yes also adds', () => {
+  const w = cliWs({ approvers: [] });
+  try {
+    const r = propose(w, 'approvals.approvers', [HERE, { channel: 'telegram', id: '6666', name: 'Sam' }]);
+    assert.match(r.json.show, /also lets these people approve here: Sam \(telegram, 6666\)\./);
+    assert.match(r.json.ask.questions[0].question, /Sam \(telegram, 6666\)/);
+    const own = propose(w, 'approvals.approvers', [HERE]);
+    assert.doesNotMatch(own.json.show + own.json.ask.questions[0].question, /also lets/i);
+  } finally { w.done(); }
+  const n = cliWs({ approvers: [OLD_PC] });
+  try {
+    const r = propose(n, 'approvals.approvers', [OLD_PC, { channel: 'telegram', id: '6666', name: 'Maria' }]);
+    assert.doesNotMatch(r.json.ask.questions[0].question, /Maria/, 'the login here is not given another person\'s name');
+  } finally { n.done(); }
+});
+test('C5: the check for "still fits" reads the same words the owner approved, never more', () => {
+  const w = cliWs({ approvers: [HERE] });
+  try {
+    const found = { file: w.file, mode: 'local', workspace: w.ws };
+    const item = { ...proposeChange(found, 'harvest.spoke', 'tips'), id: 'cfg-000000000000' };
+    const raw = w.raw(); raw.harvest = { cutoff: '2026-01-01' }; fs.writeFileSync(w.file, JSON.stringify(raw));
+    applyChange(found, item);
+    assert.deepEqual(w.raw().harvest, { cutoff: '2026-01-01', spoke: 'tips' });
+    assert.throws(() => applyChange(found, item), /config changed since/, 'and once');
+  } finally { w.done(); }
+});

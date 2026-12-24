@@ -16,7 +16,7 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { OUTDATED, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
 import { stripPrivate } from '../core/notes.mjs';
 
@@ -52,7 +52,7 @@ export function send(cards, cfg, opts = {}) {
     if (c.kind === 'config_change') {
       const ver = `change ${c.id}, version ${c.sha.slice(0, 12)}`; const f = c.first;
       const question = f?.open === 'here' ? `Are you ${f.name}, the owner of this brain? A yes lets whoever uses this computer's login (${f.user}) approve here, next to ${f.now.join('; ')}; nobody is taken off (${ver}). [fz:${nonce}]`
-        : f ? `Let whoever uses this computer's login (${f.user}) approve notes and settings here, recorded as ${f.name} (${ver})? [fz:${nonce}]`
+        : f ? `Let whoever uses this computer's login (${f.user}) approve notes and settings here, recorded as ${f.name}${alsoAdded(c).length ? `, and also let ${alsoAdded(c).join('; ').replace(/["\r\n]+/g, ' ')} approve` : ''} (${ver})? [fz:${nonce}]`
           : `Apply this owner setting change exactly as shown: ${c.key} (${ver})? [fz:${nonce}]`;
       const options = f ? ASK[`first_${f.open}`] : ASK.config_change;
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'config_change', options } }, opts);
@@ -144,7 +144,8 @@ export function fromHook(cfg, input, opts = {}) {
 // Reject leaves the setting. Either way the request and the change are closed with the answer on record. A guard
 // override applies nothing: its closed approve row is the one-time grant the guard reads (core/approvals useGuardGrant).
 // channel: chat, pane for a guard override pressed in the pane (adapters/pane.mjs, after its key check), or telegram for
-// a setting change answered there because nobody at this computer can (opts.user: the tapper's id).
+// a setting change, a build or a vouched list answered there because nobody at this computer can (opts.user: the tapper's id).
+// A change that no longer fits the config is closed with the reason, so it is not asked again.
 export function answerChange(cfg, req, decision, nonce, receipt, opts, channel = 'chat') {
   const user = opts.user ?? os.userInfo().username;
   let who = checkApprover(cfg, channel, user);
@@ -160,10 +161,13 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
   if (decision === 'approve') {
     try {
       if (item.kind === 'vouch') recordVouched(cfg, item.notes, { by: item.by, listFile: null, listSha: item.list_sha }, opts);
-      else if (item.kind === 'build') recordBuild(cfg, item, who.approver, { nonce, receipt }, opts);
+      else if (item.kind === 'build') recordBuild(cfg, item, who.approver, { nonce, receipt, channel }, opts);
       else if (item.kind === 'config_change') applyChange({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item);
       else if (item.kind === 'pane_approver') { addPaneApprover({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item); registerPaneKey(cfg, item, opts); }
-    } catch (e) { return { ok: false, reason: e.message }; }
+    } catch (e) {
+      if (e.stale) { closeRequest(cfg, nonce, opts); closeOwnerItem(cfg, { id: item.id, stale: true, reason: e.message }, opts); }
+      return { ok: false, reason: e.message };
+    }
   }
   closeRequest(cfg, nonce, opts);
   const row = { id: req.id, sha: req.sha, decision, channel, approver_id: who.approver.id, approver_name: who.approver.name, nonce, receipt };

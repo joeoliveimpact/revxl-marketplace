@@ -96,10 +96,24 @@ export function proposeChange(found, key, value) {
   const r = setConfig(found, key, value, { owner: true, plan: true });
   return { kind: 'config_change', key, value, before: r.before, base_sha: configSha(found.file) };
 }
-// Applies an approved change item, only to the config version it was proposed against.
+// Whether an approved change can still be applied: to the config version it was proposed against, or, when only other
+// settings changed since, to one where this setting still has the old value the card showed (0.2.5 review: a yes to one
+// setting was lost because another had been approved in between). A change to who may approve (approvals) needs the very
+// version, because those settings only make sense together. A config that can't be read is left for applyChange to report.
+export function changeFits(file, item) {
+  try {
+    if (configSha(file) === item.base_sha) return true;
+    const segs = String(item.key).split('.');
+    if (segs[0] === 'approvals') return false;
+    let now = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    for (const s of segs) now = isObj(now) && Object.hasOwn(now, s) ? now[s] : undefined;
+    return JSON.stringify(now ?? null) === JSON.stringify(item.before ?? null);
+  } catch { return true; }
+}
+// Applies an approved change item (changeFits); an item that no longer fits is an error with .stale.
 export function applyChange(found, item) {
   if (item?.kind !== 'config_change') throw new Error('not a setting change');
-  if (configSha(found.file) !== item.base_sha) throw new Error(`the config changed since ${item.id} was proposed, so it was not applied; propose it again`);
+  if (!changeFits(found.file, item)) throw Object.assign(new Error(`the config changed since ${item.id} was proposed (${item.key.split('.')[0] === 'approvals' ? 'and it is about who may approve' : `${item.key} has another value now`}), so it was not applied; propose it again`), { stale: true });
   // The card that adds the person at this computer (approvals firstApprovers): with the chat left out of the channels they
   // could still not answer the next card (0.2.5, EGM S1), so it is turned on with them, as the card says.
   if (item.first?.chat) return setConfig(found, 'approvals', withChannels(rawApprovals(found), item.value, ['chat']), { owner: true });

@@ -32,7 +32,7 @@
 // version (sha) stays the whole note's.
 import fs from 'node:fs';
 import path from 'node:path';
-import { NONCE_RX, approvalPaths, cacheSigned, cardText, closeRequest, newNonce, openRequest, openRequests, readRequest, readRows, sentCards, signedStatements, signingRequired, telegramReady } from '../core/approvals.mjs';
+import { NONCE_RX, approvalPaths, cacheSigned, cardText, closeRequest, newNonce, openRequest, openRequests, readRequest, readRows, sentCards, signedStatements, signingRequired, telegramReady, telegramSetup } from '../core/approvals.mjs';
 import { normalize, stripPrivate, writeFileAtomic } from '../core/notes.mjs';
 
 export { sentCards };
@@ -42,10 +42,10 @@ export const MAX_TEXT = 4000; // Telegram allows 4096 per message; room for the 
 const TAP_RX = /^fz:([A-Za-z0-9_-]{8,64}):([ar])$/;
 const tg = (cfg) => cfg.approvals?.telegram || {};
 
-export function detect(cfg) {
+export function detect(cfg, env, opts = {}) {
   const sg = cfg.approvals?.signing || {};
   if (signingRequired(cfg)) { try { fs.accessSync(sg.token_file, fs.constants.R_OK); return !!sg.signer_url; } catch { return false; } }
-  return telegramReady(cfg);
+  return telegramReady(cfg, opts);
 }
 
 function readToken(cfg) {
@@ -213,9 +213,20 @@ const sameMsg = (a, b) => a != null && b != null && String(a) === String(b);
 
 // cards: core buildCard results (or drafts with id, sha, spoke, title, text).
 // opts: { transport (tests), env, platform, home } -> [{ id, nonce, message_id? }]
-// An owner setting change (kind config_change) goes too, whole, when nobody at this computer can answer it.
+// An owner item (a setting change, a build, a vouched list) goes too, whole, when nobody at this computer can answer it.
+// Telegram refusing the bot or the chat (not a lost connection) is remembered: until the token or the chat changes nobody
+// counts as able to answer there (approvals telegramReady), or a new computer would stay locked out (0.2.5 review).
 export async function send(cards, cfg, opts = {}) {
   if (signingRequired(cfg)) return signerSend(cards, cfg, opts);
+  const off = approvalPaths(cfg, opts).telegramOff;
+  try { const out = await sendOwn(cards, cfg, opts); fs.rmSync(off, { force: true }); return out; } catch (e) {
+    const refused = /HTTP (401|403|404)\b|chat not found|does not hold a bot token/.test(e.message);
+    if (refused) writeFileAtomic(off, telegramSetup(cfg));
+    throw Object.assign(new Error(e.message), { telegram: true, refused });
+  }
+}
+const OWNER_TITLE = { config_change: 'Owner setting change', build: 'Notes on one approval', vouch: 'Vouched import' };
+async function sendOwn(cards, cfg, opts) {
   const t = tg(cfg);
   const owner = (c) => !!c.kind && c.kind !== 'note';
   const body = (c) => (owner(c) ? c.text : stripPrivate(cardText(c)));
@@ -227,7 +238,7 @@ export async function send(cards, cfg, opts = {}) {
       const nonce = newNonce();
       openRequest(cfg, c, 'telegram', { nonce, extra: kind(c) }, opts);
       fs.mkdirSync(path.dirname(t.outbox_file), { recursive: true });
-      fs.appendFileSync(t.outbox_file, `${JSON.stringify({ nonce, id: c.id, sha: c.sha, spoke: c.spoke ?? null, title: owner(c) ? 'Owner setting change' : stripPrivate(c.title), text: body(c), approve: `fz:${nonce}:a`, reject: `fz:${nonce}:r` })}\n`);
+      fs.appendFileSync(t.outbox_file, `${JSON.stringify({ nonce, id: c.id, sha: c.sha, spoke: c.spoke ?? null, title: owner(c) ? OWNER_TITLE[c.kind] ?? 'Owner card' : stripPrivate(c.title), text: body(c), approve: `fz:${nonce}:a`, reject: `fz:${nonce}:r` })}\n`);
       out.push({ id: c.id, nonce });
     }
     return out;

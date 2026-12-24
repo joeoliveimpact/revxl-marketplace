@@ -87,6 +87,8 @@ test('telegram bridge: a tap counts only with its card nonce and the message id 
     assert.equal(telegram.detect(s.cfg), false, 'a bridge needs its sent_file too');
     await assert.rejects(telegram.collect(s.cfg, s.opts), /sent_file is not set/);
     s.cfg.approvals.telegram.sent_file = sentFile;
+    assert.equal(telegram.detect(s.cfg), false, 'the bot\'s folder is not on this computer (0.2.5 review)');
+    fs.mkdirSync(path.dirname(taps), { recursive: true });
     assert.equal(telegram.detect(s.cfg), true);
     const c = card('brake-tip'); const d = card('tire-tip');
     const [o, p] = await telegram.send([c, d], s.cfg, s.opts);

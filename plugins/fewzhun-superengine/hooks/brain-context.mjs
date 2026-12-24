@@ -33,7 +33,8 @@ try {
         const before = a.stale.map((it) => it.first?.name || [it.value].flat().find((x) => x?.channel === 'chat' && String(x.id) === a.user)?.name).find(Boolean);
         const on = [...new Set(a.listed.map((x) => x.name).filter(Boolean))];
         const name = before || (on.length === 1 ? on[0] : null);
-        const cmd = `${approverCommand(a, cli, name || undefined)} in the Bash tool${name ? '' : ', with their name in place of THEIR NAME'}`;
+        const made = approverCommand(a, cli, name || undefined);
+        const cmd = `${made} in the Bash tool${made.includes('THEIR NAME') ? ', with their name in place of THEIR NAME' : ''}`;
         const again = a.waiting ? `node "${cli}" approvals send --channel chat --id ${a.waiting.id} in the Bash tool (the card already waits)` : cmd;
         if (a.open === 'none') {
           text += a.asked
@@ -42,10 +43,10 @@ try {
         } else {
           text += a.asked
             ? ` Fewzhun: nobody at this computer can approve notes yet (the owner was asked and has not answered), so nothing can be approved here. When the owner is ready, run ${again}, and ask the question it prints with the question box.`
-            : ` Fewzhun: this brain says who may approve (${clean(on.join(', '), 120)}), but none of them can answer from this computer: its login is ${a.user}. That is normal on a new computer, and nothing can be approved here until it is fixed. Ask once: run ${cmd} (PowerShell strips its quotes)${name ? '; if the person gives another name, use that one' : ''}, and ask the question it prints with the question box. Only the owner of this brain should say yes: whoever uses this computer's login then approves here, and nobody is taken off the list. A no is remembered. The owner never types a command.`;
+            : ` Fewzhun: this brain says who may approve (${clean(on.join(', '), 120)}), but none of them can answer ${a.pane ? `a setting change from this computer (its login is ${a.user}): the pane's buttons work for notes only` : `from this computer: its login is ${a.user}. That is normal on a new computer, and nothing can be approved here until it is fixed`}. Ask once: run ${cmd} (PowerShell strips its quotes)${name ? '; if the person gives another name, use that one' : ''}, and ask the question it prints with the question box. Only the owner of this brain should say yes: whoever uses this computer's login then approves here, and nobody is taken off the list. A no is remembered. The owner never types a command.`;
         }
       } else if (!a.open && !a.here && a.elsewhere.length) {
-        text += ` Fewzhun: nobody at this computer can answer approval questions; ${clean(a.elsewhere.map((x) => x.name || x.id).join(', '), 120)} answers in Telegram, so cards go there (the fewzhun-approve skill, channel telegram).`;
+        text += ` Fewzhun: nobody at this computer can answer ${a.pane ? 'a setting change (the pane\'s buttons work for notes)' : 'approval questions'}; ${clean(a.elsewhere.map((x) => x.name || x.id).join(', '), 120)} answers in Telegram, so cards go there (the fewzhun-approve skill, channel telegram).`;
       }
     } catch { /* the note about approvers is extra: never fail the hook */ }
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }));

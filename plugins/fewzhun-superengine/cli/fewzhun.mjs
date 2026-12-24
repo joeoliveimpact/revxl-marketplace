@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -359,8 +359,15 @@ async function cmdConfig({ pos, flags }) {
   // 0.2.5 (D11): nobody at this computer can answer, but someone can in Telegram: the card goes to them.
   const w = whoAnswers(cfg, opts);
   if (!w.here && w.elsewhere.length) {
-    const sent = await telegram.send([item], cfg, opts);
-    return { code: EXIT.ok, data: { change: item.id, sha: item.sha, sent }, text: `${asIs(item.text)}\nNobody at this computer can answer this, so the card went to ${w.elsewhere.map((x) => x.name || x.id).join(', ')} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram: an Approve applies it.` };
+    let sent;
+    try { sent = await telegram.send([item], cfg, opts); } catch (e) {
+      // Refused for good: the card is taken back, and the next try asks the person at this computer when nobody else can answer.
+      if (e.refused) closeOwnerItem(cfg, { id: item.id, unsent: true, reason: e.message }, opts);
+      return { code: EXIT.blocked, data: { change: e.refused ? null : item.id, ok: false, reason: e.message }, text: `the card could not be sent to Telegram (${e.message}), so nothing was asked and nothing changed. ${e.refused
+        ? 'Telegram will not take it until its bot or chat is set right. If this is the owner\'s new computer, run fewzhun check: it now gives the one step that adds them here'
+        : `Try again: fewzhun approvals send --channel telegram --id ${item.id}`}` };
+    }
+    return { code: EXIT.ok, data: { change: item.id, sha: item.sha, sent }, text: `${asIs(item.text)}\nNobody at this computer can answer this, so the card ${cfg.approvals.telegram.mode === 'bridge' ? 'was handed to the bot that posts to' : 'went to'} ${w.elsewhere.map((x) => x.name || x.id).join(', ')} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram: an Approve applies it.` };
   }
   const [a] = chat.send([item], cfg, opts);
   return { code: EXIT.ok, data: { change: item.id, sha: item.sha, ...a },
@@ -446,6 +453,13 @@ async function askOnce(cfg, item, what) {
     const sent = await telegram.send([item], cfg, opts);
     return { blocked: sent.problems.length > 0, lines: [`${what} on one card (${item.id}); they count once the owner approves it at the signer${sent.problems.length ? `; ${notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later')}` : ''}`] };
   }
+  // Nobody at this computer can answer, but someone can in Telegram: the card goes to them (0.2.5 review).
+  const w = whoAnswers(cfg, opts);
+  if (cfg.mode === 'local' && !w.here && w.elsewhere.length) {
+    const to = w.elsewhere.map((x) => x.name || x.id).join(', ');
+    try { await telegram.send([item], cfg, opts); } catch (e) { return { blocked: true, lines: [`${what} on one approval (${item.id}), which could not be sent to Telegram (${e.message}); it waits. Send it again: fewzhun approvals send --channel telegram --id ${item.id}`] }; }
+    return { blocked: false, lines: [`${what} on one approval (${item.id}); nobody at this computer can answer it, so the card is on its way to ${to} in Telegram. Once they say they have tapped, run fewzhun approvals pull --channel telegram`] };
+  }
   if (!chat.offHere(cfg)) {
     const [a] = chat.send([item], cfg, opts);
     return { blocked: false, lines: [`${what} on one approval (${item.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, asIs(a.show), asIs(JSON.stringify(a.ask))] };
@@ -507,7 +521,11 @@ async function cmdApprovals({ pos, flags }) {
   const sub = pos[0];
   const cfg = cfgOrSetup();
   // 0.2.5: an open card from an older version that could hide text is closed; said once, on the next of these commands.
-  const gone = ['pending', 'send', 'pull'].includes(sub) ? closeOutdated(cfg, opts).map((id) => `closed: ${id}: ${OUTDATED}`) : [];
+  // A setting card that can't be applied any more goes the same way. Not for `pending --json`: a program that lists the
+  // queue in the background would use the one notice up (0.2.5 review).
+  const quiet = sub === 'pending' && flags.json;
+  const gone = ['pending', 'send', 'pull'].includes(sub) && !quiet ? closeOutdated(cfg, opts).map((id) => `closed: ${id}: ${OUTDATED}`) : [];
+  if (['pending', 'send'].includes(sub) && !quiet && !signingRequired(cfg)) gone.push(...closeStale(cfg, opts).map((x) => `closed: ${x.id}: the config changed since it was asked, so a yes could not be applied; if it is still wanted, propose it again: fewzhun config propose ${x.key} '${JSON.stringify(x.value).replace(/'/g, "'\\''")}'`));
   const r = await cmdApprovalsSub(sub, cfg, { pos, flags });
   return gone.length ? { ...r, text: [...gone, r.text].join('\n') } : r;
 }
@@ -522,8 +540,10 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke }, text: lines.join('\n') || 'nothing waits for approval' };
   }
   if (sub === 'send') {
-    const ch = channelOf(cfg, flags.channel);
     const ids = list(flags.id);
+    // The card that lets this person answer here may be asked in the chat although this install left the chat out: that is what it fixes.
+    const rescue = flags.channel === 'chat' && !chat.offHere(cfg) && ids.length > 0 && ids.every((id) => mayAnswerFirst(cfg, readOwnerItem(cfg, id, opts), opts));
+    const ch = rescue ? chat : channelOf(cfg, flags.channel);
     // A note on an open build waits on the build's one approval: say so, or take it out (--take-out) to ask it alone.
     const builds = ownerItems(cfg, opts).filter((it) => it.kind === 'build');
     const inBuild = ids.flatMap((id) => builds.filter((it) => it.notes.some((n) => n.id === id)).map((it) => ({ id, build: it.id })));
@@ -535,15 +555,23 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
     // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer gets one only
     // from guard allow-once itself (0.2.4), never from a bulk send.
-    // Telegram without a signer takes only a setting change named by its id (nobody at this computer can answer it).
+    // Telegram without a signer takes a setting change, a build or a vouched list when it is named, or when nobody at this
+    // computer can answer it; one already sent there is not sent again unless it is named.
+    const far = flags.channel === 'telegram' && !signer;
+    const alone = far && !whoAnswers(cfg, opts).here;
+    const asked = far ? openRequests(cfg, opts).filter((r) => r.channel === 'telegram') : [];
     const items = (signer || ['chat', 'pane', 'telegram'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
       && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')
-      && (signer || flags.channel !== 'telegram' || (it.kind === 'config_change' && ids.length > 0))) : [];
+      && (!far || (['config_change', 'build', 'vouch'].includes(it.kind) && (ids.length > 0 || (alone && !asked.some((r) => r.id === it.id && r.sha === it.sha)))))) : [];
     if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
     const searcher = signer ? null : createSearch(cfg, { env });
     const cards = [];
     for (const d of drafts) cards.push(signer ? d : await buildCard(cfg, d, { searcher, jev: opts }));
-    const sent = await ch.send([...cards, ...items], cfg, { ...opts, force: ids.length > 0, details: !!flags.details });
+    let sent;
+    try { sent = await ch.send([...cards, ...items], cfg, { ...opts, force: ids.length > 0, details: !!flags.details }); } catch (e) {
+      if (!e.telegram) throw e;
+      return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: `the cards could not be sent to Telegram (${e.message}); what was not sent still waits. ${e.refused ? 'Telegram will not take them until its bot or chat is set right' : 'Try again in a minute'}` };
+    }
     if (flags.channel === 'chat') {
       return { code: EXIT.ok, data: sent, text: sent.map((s) => `${asIs(s.show)}\n\nAsk with the question box (AskUserQuestion), exactly this input:\n${asIs(JSON.stringify(s.ask))}`).join('\n\n---\n\n') };
     }
@@ -575,9 +603,9 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     }
     const got = name === 'github' ? await ch.collect(cfg, { prs: list(flags.pr) }) : await ch.collect(cfg, opts);
     const res = got.map((d) => {
-      // A setting change answered in Telegram (sent there because nobody at this computer can answer) is applied, not logged as a note.
+      // An owner card answered in Telegram (sent there because nobody at this computer can answer) is applied, not logged as a note.
       const req = name === 'telegram' ? readRequest(cfg, d.nonce, opts) : null;
-      if (req?.kind !== 'config_change') return { id: d.id, ...record(cfg, d, opts) };
+      if (!['config_change', 'build', 'vouch'].includes(req?.kind)) return { id: d.id, ...record(cfg, d, opts) };
       if (req.channel !== 'telegram' || req.id !== d.id || req.sha !== d.sha) return { id: d.id, ok: false, reason: 'the answer does not match the change that card was sent for' };
       return { id: d.id, ...chat.answerChange(cfg, req, d.decision, d.nonce, d.receipt, { ...opts, user: String(d.approver_id) }, 'telegram') };
     });
@@ -709,9 +737,10 @@ async function cmdImport({ pos, flags }) {
     lines.push(`vouched notes: ${r.vouch.notes.length} on one card (${r.vouch.id}); they count once the owner approves it at the signer${sent.problems.length ? `; ${notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later')}` : ''}`);
     if (sent.problems.length) code = EXIT.blocked;
   } else if (r.vouch && !chat.offHere(cfg)) {
-    // Local: the person approves the one list in the chat's question box; the hook records it.
-    const [a] = chat.send([r.vouch], cfg, opts);
-    lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); they count once the owner approves it. Show this, then ask with the question box (AskUserQuestion), exactly this input:`, asIs(a.show), asIs(JSON.stringify(a.ask)));
+    // Local: the person approves the one list in the chat's question box (the hook records it), or in Telegram.
+    const ask = await askOnce(cfg, r.vouch, `vouched notes: ${r.vouch.notes.length}`);
+    lines.push(...ask.lines);
+    if (ask.blocked) code = EXIT.blocked;
   } else if (r.vouch) {
     lines.push(`vouched notes: ${r.vouch.notes.length} on one list (${r.vouch.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`);
     code = EXIT.blocked;
@@ -850,9 +879,9 @@ async function cmdCheck({ flags }) {
   // 0.2.5 (EGM S4, D11): people are named, and none of them can answer at this computer.
   const names = (l) => l.map((a) => `${a.name || a.id} (${a.channel}, ${a.id})`).join(', ');
   if (ask.open === 'here') {
-    lines.push(`approvals: nobody at this computer can approve: ${names(ask.listed)} may, and none of them can answer from this computer (its login is ${ask.user}), so every approval here is refused.${ask.refused ? ' The person here was asked and said no.' : ''} If this is the owner's new computer, the one step: ${approverCommand(ask, cliHere)} (in the Bash tool, with the owner's name in place of THEIR NAME), and the owner answers the question it prints. It adds this computer and takes nobody off`);
+    lines.push(`approvals: ${ask.pane ? `the pane's buttons work here for notes, but nobody at this computer can answer a setting change or add another pane: ${names(ask.listed)} may approve, and the pane can't answer those` : `nobody at this computer can approve: ${names(ask.listed)} may, and none of them can answer from this computer (its login is ${ask.user}), so every approval here is refused`}.${ask.refused ? ' The person here was asked and said no.' : ''} If this is the owner's new computer, the one step: ${approverCommand(ask, cliHere)} (in the Bash tool, with the owner's name in place of THEIR NAME), and the owner answers the question it prints. It adds this computer and takes nobody off`);
     worse(EXIT.blocked);
-  } else if (cfg.mode === 'local' && !signingRequired(cfg) && !ask.here && ask.elsewhere.length) lines.push(`approvals: nobody at this computer can answer; ${names(ask.elsewhere)} answers in Telegram (approvals send --channel telegram)`);
+  } else if (cfg.mode === 'local' && !signingRequired(cfg) && !ask.here && ask.elsewhere.length) lines.push(`approvals: nobody at this computer can answer${ask.pane ? ' a setting change (the pane\'s buttons work for notes)' : ''}; ${names(ask.elsewhere)} answers in Telegram (approvals send --channel telegram)`);
   if (cfg.mode === 'server' && !signingRequired(cfg)) worse(EXIT.blocked); // a server without its signer is not finished
   const engine = enginePath(cfg, opts);
   if (fs.existsSync(engine)) lines.push(`search engine: ${engine}`); else { lines.push(`search engine: missing (${engine}); run fewzhun engine install`); worse(EXIT.setup); }
