@@ -42,18 +42,21 @@
 // WHAT GOES IN (a spoke built from an existing workspace): every file lands in one of three groups, In,
 // Out (by rule) and Needs your call, each with its reason, in the report, the dry run and the build card
 // (counts in the plan line, the lists in the sample). See "What goes in" below for the order.
+// The spoke's use (0.2.5 D8): an internal-use spoke's notes may hold emails and phone numbers. An import takes notes in
+// word for word, so into a reference guide any name comes along: people (the names the caller found in these notes)
+// puts the ones still there in the build's plan, and without it the plan says the notes were not checked.
 // Node 20+, standard library only.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { POLICIES, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, noteDate, parseDate, parseNote, removeField, renderFrontmatter, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
-import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, folderFor, refRx, typesOf } from './schema.mjs';
+import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, folderFor, keepsContacts, refRx, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
 import { canonicalTags } from './terms.mjs';
 import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems } from './approvals.mjs';
 import { ARCHIVE_DIR, todayIn, undoPromote } from './promote.mjs';
-import { APPLIES_TO, SAMPLE, buildSplit } from './draft.mjs';
+import { APPLIES_TO, SAMPLE, askUse, buildSplit, planWithNames, rememberPeople } from './draft.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { outListFile, readOutList, workDir } from './engine.mjs';
 import { claudeRun, priceOf } from './claude.mjs';
@@ -231,10 +234,10 @@ const lossyOf = (fields) => Object.entries(fields).filter(([, v]) => typeof v ==
 // opts: { paths: [folder | registry.json, ...], spoke, policy, vouched (file), vouchedBy, apply, key
 // (default rule_id), terms (approved vocabulary), today, jev, env, home, platform, cloudOnly, build,
 // sort (run the sorter on unclear files; the model is claudeRun, FEWZHUN_CLAUDE in env), flipIn / flipOut
-// (vault paths or group names) }.
-// -> { ok, mode, report: [...], registries: [...], counts, sort_estimate?, snapshot?, suggested_outputs, vouch?, build? } or { ok: false, refused }.
+// (vault paths or group names), people (names of people in these notes) }.
+// -> { ok, mode, report: [...], registries: [...], counts, sort_estimate?, snapshot?, suggested_outputs, advice, vouch?, build? } or { ok: false, refused }.
 export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vouchedBy, apply = false, key = 'rule_id', terms = [], today, jev = {}, repo, build = false,
-  sort = false, flipIn = [], flipOut = [], ...opts } = {}) {
+  sort = false, flipIn = [], flipOut = [], people, ...opts } = {}) {
   const refused = (why) => ({ ok: false, refused: why });
   const sp = cfg.spokes?.[spoke];
   if (!sp) return refused(`no spoke called "${spoke}": create it first (fewzhun spoke create ${spoke || '<name>'} --folders <folder> --policy ${policy || 'curated'})`);
@@ -448,7 +451,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       // A vouched note is marked, so search leaves it out until a person approves the vouch.
       if (s.approval === 'vouched' && String(fm.vouched_by ?? '') !== vouchedBy.trim()) out = setField(out, 'vouched_by', vouchedBy.trim());
       if (s.status === 'draft') out = fillForPromote(out, parseNote(out).fm, id, type);
-      const blocks = s.status === 'draft' ? checkNote(out, id, { refs: refRx(null), status: 'draft', schema }) : [];
+      const blocks = s.status === 'draft' ? checkNote(out, id, { refs: refRx(null), status: 'draft', schema, contacts: keepsContacts(sp) }) : [];
       const entry = { path: rel, action: out === text ? 'unchanged' : 'adopt', group: 'in', why_in: place.reason, id, id_kept: kept, type, type_from: from, status_before: fm.status ?? null, status: s.status,
         approval: s.approval, mapped, tag_candidates: tt.candidates, scan: threats(out, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) };
       report.push(entry);
@@ -486,7 +489,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');
       const rel = inFolders(byType, sp.folders) ? byType : [first, `${id}.md`].filter(Boolean).join('/');
       if (fs.existsSync(path.join(vault, rel))) { report.push({ path: label, action: 'skip', id, reason: `${rel} already exists; never overwritten` }); continue; }
-      const blocks = s.status === 'draft' ? checkNote(text, id, { refs: refRx(null), status: 'draft', schema }) : [];
+      const blocks = s.status === 'draft' ? checkNote(text, id, { refs: refRx(null), status: 'draft', schema, contacts: keepsContacts(sp) }) : [];
       report.push({ path: label, action: 'create', group: 'in', why_in: 'an entry of a rule registry', file: rel, id, id_kept: false, type: 'rule', type_from: 'registry', status_before: null, status: s.status, approval: s.approval,
         mapped: { [key]: k }, tag_candidates: [], lossy: lossyOf(fields), scan: threats(text, gates), would_block_at_promote: blocks });
       changes.push({ rel, before: null, after: text });
@@ -522,7 +525,9 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   }
   const split = build ? buildSplit(cfg, queued.map(({ entry, ...q }) => q)) : null;
   if (split) { counts.build = split.build.length; for (const a of split.asked) { const e = queued.find((q) => q.id === a.id)?.entry; if (e) e.asked = a.why; } }
-  if (!apply) return { ok: true, mode: 'dry run', report, counts, ...(sortEst ? { sort_estimate: sortEst } : {}), suggested_outputs: suggested };
+  const advice = !counts.in || content ? [] : !sp.use ? [askUse(spoke)]
+    : sp.use === 'reference' && !Array.isArray(people) ? [`spoke ${spoke} is a reference guide, and an import takes notes in word for word, names included. Leave the files about people out (--out) and make notes from them with draft --material, or list the people these notes name with --people "<name>,<name>" so the approval card shows where a name is left`] : [];
+  if (!apply) return { ok: true, mode: 'dry run', report, counts, ...(sortEst ? { sort_estimate: sortEst } : {}), suggested_outputs: suggested, advice };
 
   // ---------- apply: snapshot first, then the files ----------
   const snapshot = path.join(workDir(cfg, opts), 'import-undo', `${new Date().toISOString().replace(/[:.]/g, '-')}-${sha256(changes.map((c) => c.rel).join('\0')).slice(0, 8)}`);
@@ -574,16 +579,17 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     for (const a of s2.asked) { const e = queued.find((q) => q.id === a.id)?.entry; if (e) e.asked = a.why; }
     const plan = `import of ${folders.length + registries.length} path(s) into spoke ${spoke} (curated): ${s2.build.length} note(s) on this one approval; ${s2.asked.length} asked one by one (rules, conflicts, scan or Jev flags, note check problems)`
       + `; In ${counts.in}, Out (by rule) ${counts.out}, Needs your call ${counts.needs} (each file and its reason in the last sample)`;
+    if (sp.use === 'reference' && Array.isArray(people)) rememberPeople(cfg, spoke, Object.fromEntries(s2.build.map((n) => [n.id, people.map(String)])), opts);
     // openBuild's item, plus the groups as the last sample entry (ownerItemText renders it like a note's).
     if (s2.build.length) {
-      buildItem = openOwnerItem(cfg, { kind: 'build', spoke, plan, notes: s2.build.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke })),
+      buildItem = openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, s2.build, opts), notes: s2.build.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke })),
         sample: [...s2.build.slice(0, SAMPLE).map((n) => ({ id: n.id, text: cutSample(stripPrivate(normalize(n.text)), 1500) })), { id: GROUPS_TITLE, text: cutSample(groupsText(report), 3000) }] }, opts);
     }
   }
   // The approvals this import opened, so its undo withdraws them (nothing is left waiting on notes that are gone).
   const opened = [vouchItem, buildItem].filter(Boolean).map((it) => it.id);
   if (opened.length && fs.existsSync(snapshot)) writeFileAtomic(path.join(snapshot, 'opened.json'), `${JSON.stringify({ v: 1, items: opened })}\n`);
-  return { ok: true, mode: 'applied', report, counts, ...(sortEst ? { sort_estimate: sortEst } : {}), out_list: { file: outList, files: Object.keys(nextOut).length }, snapshot: changes.length || outChanged ? snapshot : null, suggested_outputs: suggested, vouch: vouchItem, build: buildItem };
+  return { ok: true, mode: 'applied', report, counts, ...(sortEst ? { sort_estimate: sortEst } : {}), out_list: { file: outList, files: Object.keys(nextOut).length }, snapshot: changes.length || outChanged ? snapshot : null, suggested_outputs: suggested, advice, vouch: vouchItem, build: buildItem };
 }
 
 // Puts back the exact bytes an import changed (new notes are removed) and the spoke's out list as it was.

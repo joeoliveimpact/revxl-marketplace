@@ -6,7 +6,7 @@ description: >
   vault", "set up the brain", "install the brain", "set up my second brain",
   "set up the brain on this server", "how do I approve notes", "change who can
   approve", "connect telegram for approvals", "add a reader", "give my bot access to the brain",
-  "new token for", "revoke a token", "set up Jev for fewzhun". Detects local workspace or headless
+  "new token for", "revoke a token", "switch the stricter guard back on", "set up Jev for fewzhun". Detects local workspace or headless
   server, installs the offline search engine, creates the first spoke, and offers only the approval
   channels the client already uses. For clients and their Claude workers. NOT for adding notes to a
   spoke (fewzhun-build-spoke), approving drafts (fewzhun-approve) or health checks (fewzhun-check).
@@ -42,6 +42,7 @@ description: >
 Run one at a time: `node --version`, `uname -s 2>/dev/null || echo Windows`, `echo "${CLAUDE_CODE_ENTRYPOINT:-}"`, `<fz> check`.
 
 - `<fz> check` names a config: an earlier setup. Say which mode it is in, show its spokes (`<fz> spoke list`), ask what the owner wants changed, and go to that step only.
+- The owner wants the older, stricter safety guard back (a session-start note offers it once): `<fz> config propose guard.mode strict`, asked as in step 5, "Existing setup"; `standard` is the lighter one. Nobody named to approve yet: do that first (step 5).
 - Exit 3 `no Fewzhun config found`: a new setup; ignore its hint.
 - `uname -s` `Windows`, `MINGW*`, `MSYS*` or `CYGWIN*` is Windows (Git Bash); `Darwin` is macOS.
 - Windows or macOS, or the entrypoint is `claude-desktop`: **local** (this workspace on this computer).
@@ -63,7 +64,9 @@ Then ask:
 3. The folder: propose one named after the spoke. If the client already keeps notes on this in a folder, use it, and offer the fewzhun-import skill afterwards.
 4. The kind, in plain words: "Knowledge where only notes you approved should count (curated, the usual choice), or a running log where everything counts unless marked draft or replaced (log)?"
 
-Then: `<fz> spoke create <name> --folders "<folder>" --policy <curated|log> --description "<one line on what it holds>"`
+5. Only when it will hold calls, meetings, emails or customer records, with the question box: "Is this for internal use only, or are you using this as a reference guide for clients or external users?" Internal use only is `--use internal` (notes keep names, phone numbers and emails); a reference guide is `--use reference` (no personal information). Later: `<fz> spoke set <name> --use <answer>`, for new notes only.
+
+Then: `<fz> spoke create <name> --folders "<folder>" --policy <curated|log> --description "<one line on what it holds>"`, plus `--use` when 5 was asked.
 
 Use `--folders .` only when the owner wants the whole workspace in one spoke.
 
@@ -98,7 +101,7 @@ Locally, **in chat** (`chat`: Claude shows the note and asks in the question box
 ## 5. Who may approve (named people only, by default)
 
 Ask: "Who may approve notes? Only the people you name can; anyone else is refused." Locally, always list this computer's user as a `chat` approver and keep `chat` in `channels`: setting changes, first-build approvals and vouched imports are always asked here in the chat. For each person and channel:
-- In chat: this computer's user name, exactly as Node sees it: `node -e "console.log(require('os').userInfo().username)"`. Whoever signs in as that user approves.
+- In chat: this computer's user name, exactly as Node sees it: `node -e "console.log(require('os').userInfo().username)"`. Whoever uses that login approves under the name you give it, so name the person who uses this computer.
 - Telegram: their Telegram user id. If nobody knows it, leave that person off `approvers` for now: the first tap is refused with the tapper's id and name, and the fewzhun-approve skill proposes adding them.
 
 Ask each name and id in the question box, so the person types them. Build the approvals JSON (one line, no comments; write every path with forward slashes):
@@ -110,7 +113,7 @@ Ask each name and id in the question box, so the person types them. Build the ap
 
 A channel left out of `channels` is refused. `telegram` only when chosen (a bridge's shape: step 4). Show it, and on a yes:
 - **New setup** (no config yet): it goes into `<fz> setup --init --approvals '<json>'` (step 2).
-- **Existing setup:** `approvals` is owner-only. Say "Who may approve is yours to decide, so you approve this change like a note," then propose only what changes, one key at a time, each after the last is approved: `<fz> config propose approvals.approvers '<the whole new list>'` or `<fz> config propose approvals.channels '<the whole new list>'`. Show the change it prints and ask with AskUserQuestion exactly as printed; on Approve the hook applies it. A token-file channel (own-bot Telegram, GitHub) on an existing install is added by Joe's team.
+- **Existing setup:** `approvals` is owner-only. Say "Who may approve is yours to decide, so you approve this change like a note," then propose only what changes, one key at a time, each after the last is approved: `<fz> config propose approvals.approvers '<the whole new list>'` or `<fz> config propose approvals.channels '<the whole new list>'`. Show the change it prints and ask with AskUserQuestion exactly as printed; on Approve the hook applies it. When session start or `check` says nobody at this computer can approve (normal on a new computer), run the command it gives instead: only the brain's owner should say yes, it adds this computer and takes nobody off, and a no is remembered. When only someone in Telegram can answer, `config propose` sends the card there itself and `<fz> approvals pull --channel telegram` applies the answer. A token-file channel (own-bot Telegram, GitHub) on an existing install is added by Joe's team.
 
 Then `<fz> check` must load the config without an error.
 

@@ -40,6 +40,7 @@ description: >
 
 | The line says | Plain meaning | Next fix |
 |---|---|---|
+| `version: Fewzhun <x>` | The version running here. | none |
 | `config: <file> (local)` or `(server)` | The setup file was found and is valid. | none |
 | `config: ... 0.1.0 file, read-only` | An older server setup; it still works. | None now; the installer's team moves it on the next upgrade. |
 | `the config does not load: ...` | The setup file has a mistake; the message names the setting. | Claude reads the file with the Read tool and names the bad line and its fix in plain words. Claude may not save it (the guard denies it): the owner opens it in their own editor (Windows: File Explorer, right-click the file, Open with, Notepad; Mac: Finder, right-click, Open With, TextEdit), makes that one change, saves, and says done. Then check again. |
@@ -47,7 +48,10 @@ description: >
 | `approvals: signed only (install ...; ... key(s): <fingerprint>)` | Approvals on this server are signed off the box. | none (the installer's team can compare the fingerprint) |
 | `approvals: not signed (normal for a local install)` | Approvals on this computer are answered in the chat, which is how a local install works. | none |
 | `approvals: not signed` on a server | The signer is not connected yet, so nothing on this server can be approved. | Tell the owner the installer's team still has to connect it; offer the failure report. |
-| `approvals: nobody may approve here yet: ...` | This brain was set up before version 0.2.3 and names nobody who may approve, so every approval is refused. | Local: ask the owner in plain words who should approve (usually them), run the `config propose approvals.approvers` command the line gives with their name in place of THEIR NAME, and ask the question it prints with AskUserQuestion; the owner's own Approve fixes it. Never write an approver yourself. Server: the installer's team sets it. |
+| `approvals: nobody may approve here yet: ...` | This brain was set up before version 0.2.3 and names nobody who may approve, so every approval is refused. | Local: ask the owner in plain words who should approve (usually them), run the `config propose approvals.approvers` command the line gives with their name in place of THEIR NAME, and ask the question it prints with AskUserQuestion; the owner's own Approve fixes it. Whoever uses this computer's login then approves under that name, so it must be the person who uses this computer. Never write an approver yourself. Server: the installer's team sets it. |
+| `approvals: nobody at this computer can approve: <names> may, ...` | This workspace is on a computer none of the named people uses, so every approval here is refused. Normal on a new computer. | If this is the owner's new computer: run the command in the line with their name in place of THEIR NAME and ask the question it prints. On a helper's computer, leave it. `was asked and said no`: leave it unless the owner brings it up. |
+| `approvals: nobody at this computer can answer; <name> answers in Telegram` | Approvals happen in Telegram, not here. | none; send cards to Telegram |
+| `... the signer for this install has not been updated yet and does not know this kind of card` | The approval service is older than this Fewzhun. Nothing reached the owner. | Tell the owner in plain words; whoever set up Fewzhun updates the signer. Trying again does not help. |
 | `loop: FAILED ...` | The 15-minute job that applies approvals failed (the reason follows). | Explain the reason; a signer that can't be reached keeps the last good rule files. |
 | `search engine: missing` | Search isn't installed on this computer. | On a yes: `<fz> engine install` (about 520 MB on disk once, then offline). |
 | `index: not built yet for <spokes>` | Search has not read those spokes yet. Normal for a spoke with no notes. | On a yes: `<fz> engine reindex`, once. |
