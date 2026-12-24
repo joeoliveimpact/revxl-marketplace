@@ -68,3 +68,19 @@ jobs:
       - name: Failure report selftest
         working-directory: plugins/fewzhun-superengine
         run: python -B scripts/report_to_joe.py --selftest
+
+  # FEWZHUN-98: Homebrew keeps npm outside Node's own folder, so the engine install did not find it. A real Mac with
+  # Homebrew's Node, and the short PATH Claude Desktop may start with. Installs Node only: no engine, no model.
+  homebrew:
+    name: Fewzhun finds npm on a Mac with Homebrew Node
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node from Homebrew
+        run: brew install node || brew upgrade node || brew list --versions node
+      - name: npm is found and runs
+        run: |
+          NODE="$(brew --prefix)/opt/node/bin/node"
+          "$NODE" --version
+          env -i HOME="$HOME" TMPDIR="$RUNNER_TEMP" PATH=/usr/bin:/bin FEWZHUN_HOMEBREW=1 "$NODE" --test --test-name-pattern="FEWZHUN-98" plugins/fewzhun-superengine/tests/node/core-engine.test.mjs
