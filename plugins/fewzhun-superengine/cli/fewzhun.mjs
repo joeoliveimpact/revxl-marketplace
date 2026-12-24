@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { buildSplit, checkDraft, draftFromMaterials, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, noApprover, openOwnerItem, ownerItems, pending, pruneGuardRecords, readRequest, record, showText, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -342,9 +342,9 @@ async function cmdConfig({ pos, flags }) {
   const item = openOwnerItem(cfg, fields, opts);
   if (signingRequired(cfg)) {
     const sent = await telegram.send([item], cfg, opts);
-    const bad = [...sent.problems.map((p) => `${p.what}: ${p.reason}`)];
-    return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { change: item.id, sha: item.sha, sent, problems: sent.problems },
-      text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')} (fewzhun approvals send --channel telegram sends it later)` : `sent to the signer as change ${item.id}; it applies once the owner approves it there (fewzhun approvals pull, or the loop within 15 minutes)`}` };
+    const bad = sent.problems.length > 0;
+    return { code: bad ? EXIT.blocked : EXIT.ok, data: { change: item.id, sha: item.sha, sent, problems: sent.problems },
+      text: `${item.text}\n${bad ? notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later') : `sent to the signer as change ${item.id}; ask the owner to say when they have tapped. It applies once they approve it there (fewzhun approvals pull, or the loop within 15 minutes)`}` };
   }
   // 0.2.5 (D11): nobody at this computer can answer, but someone can in Telegram: the card goes to them.
   const w = whoAnswers(cfg, opts);
@@ -434,7 +434,7 @@ async function cmdDraft({ flags }) {
 async function askOnce(cfg, item, what) {
   if (signingRequired(cfg)) {
     const sent = await telegram.send([item], cfg, opts);
-    return { blocked: sent.problems.length > 0, lines: [`${what} on one card (${item.id}); they count once the owner approves it at the signer${sent.problems.length ? `; not sent yet (${sent.problems.map((p) => p.reason).join('; ')}): fewzhun approvals send --channel telegram` : ''}`] };
+    return { blocked: sent.problems.length > 0, lines: [`${what} on one card (${item.id}); they count once the owner approves it at the signer${sent.problems.length ? `; ${notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later')}` : ''}`] };
   }
   if (!chat.offHere(cfg)) {
     const [a] = chat.send([item], cfg, opts);
@@ -465,18 +465,31 @@ function ownerLines(cfg) {
 // What a signed owner decision is called in the pull lines (0.2.4 premortem fix 8: a guard approval, a build and a
 // vouched import were all reported as "setting change ...: applied (null)").
 const CHANGE_NAME = { guard_override: 'one-time guard permission', build: 'build approval', vouch: 'vouched import' };
-const changeLine = (c) => {
+// 0.2.5 (EGM S5): how long a signed permission still lasts, or that it ran out. g = one of approvals signedGrants().
+const mins = (ms) => { const n = Math.max(1, Math.round(ms / 60000)); return `${n} minute${n === 1 ? '' : 's'}`; };
+const live = (g) => g.age <= GRANT_MS;
+const grantLine = (g) => (live(g) ? `approved. Run the blocked call again now, unchanged: it runs once, within 10 minutes of the approval (about ${mins(GRANT_MS - g.age)} left)`
+  : `approved, but too late to use: the owner approved it ${mins(g.age)} ago and it lasts 10 minutes, so the call stays blocked. If it is still needed, run fewzhun guard allow-once ${g.sha.slice(0, 16)} again, and ask the owner to say when they have tapped`);
+const changeLine = (c, grants = []) => {
   const what = `${CHANGE_NAME[c.kind] || 'setting change'} ${c.id}`;
   if (!c.ok) return `${what}: not applied: ${c.reason}`;
-  if (c.kind === 'guard_override') return `${what}: ${c.decision === 'approve' ? 'approved. Run the blocked call again now, unchanged: it runs once, within 10 minutes of the approval' : 'rejected; the call stays blocked'}`;
+  if (c.kind === 'guard_override') { const g = grants.find((x) => x.id === c.id); return `${what}: ${c.decision !== 'approve' ? 'rejected; the call stays blocked' : g ? grantLine(g) : 'approved, but it does not match a card this install sent, so the call stays blocked'}`; }
   if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}`;
   return `${what}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}`;
 };
-const pullLines = (lines, got, changes) => {
+// Cards the signer did not take, or did not confirm: one line, with what to do next. again = how to send them later.
+const notSent = (problems, again) => {
+  const why = problems.map((p) => p.reason).join('; ');
+  if (problems.some((p) => p.outdated)) return `not sent: ${why}`;
+  return problems.some((p) => p.unsure) ? `not confirmed: ${why}. Ask the owner whether the card is there: if so, their answer counts (fewzhun approvals pull brings it); if not, ${again}` : `not sent yet (${why}): ${again}`;
+};
+const pullLines = (lines, got, changes, grants = []) => {
   const s = got.signed;
   lines.push(...s.added.map((x) => `signed: ${x.decision} ${x.kind === 'note' ? '' : `${x.kind} `}${x.note_id} (version ${x.note_sha.slice(0, 12)}) by ${x.approver_name || x.approver_id}`),
     ...got.problems.map((p) => `${p.what}: ${p.reason}`),
-    ...changes.map(changeLine));
+    ...changes.map((c) => changeLine(c, grants)),
+    // Permissions an earlier pull (the server's 15-minute loop) already brought: the live ones, and those that ran out within the hour.
+    ...grants.filter((g) => !changes.some((c) => c.id === g.id) && g.age <= 36e5).map((g) => `${CHANGE_NAME.guard_override} ${g.id}: ${grantLine(g)}`));
   if (s.duplicate) lines.push(`${s.duplicate} statement(s) already pulled`);
   return lines;
 };
@@ -543,9 +556,10 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
       }
       const got = await telegram.collect(cfg, opts);
       const changes = applySignedChanges(cfg, opts);
-      pullLines(lines, got, changes);
+      const grants = signedGrants(cfg, opts);
+      pullLines(lines, got, changes, grants);
       const bad = got.problems.length || changes.some((c) => !c.ok);
-      return { code: bad ? EXIT.blocked : EXIT.ok, data: { signed: got.signed.added, refused: got.signed.refused, duplicate: got.signed.duplicate, problems: got.problems, changes }, text: lines.join('\n') || 'no new decisions' };
+      return { code: bad ? EXIT.blocked : EXIT.ok, data: { signed: got.signed.added, refused: got.signed.refused, duplicate: got.signed.duplicate, problems: got.problems, changes, permissions: grants.filter(live).map((g) => ({ id: g.id, seconds_left: Math.round((GRANT_MS - g.age) / 1000) })) }, text: lines.join('\n') || 'no new decisions' };
     }
     const got = name === 'github' ? await ch.collect(cfg, { prs: list(flags.pr) }) : await ch.collect(cfg, opts);
     const res = got.map((d) => {
@@ -679,7 +693,7 @@ async function cmdImport({ pos, flags }) {
   if (r.vouch && signingRequired(cfg)) {
     // Signed install: the vouched notes count only once the owner approves this one list at the signer.
     const sent = await telegram.send([r.vouch], cfg, opts);
-    lines.push(`vouched notes: ${r.vouch.notes.length} on one card (${r.vouch.id}); they count once the owner approves it at the signer${sent.problems.length ? `; not sent yet (${sent.problems.map((p) => p.reason).join('; ')}): fewzhun approvals send --channel telegram` : ''}`);
+    lines.push(`vouched notes: ${r.vouch.notes.length} on one card (${r.vouch.id}); they count once the owner approves it at the signer${sent.problems.length ? `; ${notSent(sent.problems, 'fewzhun approvals send --channel telegram sends it later')}` : ''}`);
     if (sent.problems.length) code = EXIT.blocked;
   } else if (r.vouch && !chat.offHere(cfg)) {
     // Local: the person approves the one list in the chat's question box; the hook records it.
@@ -804,7 +818,7 @@ function cmdEngine({ pos, flags }) {
 }
 async function cmdCheck({ flags }) {
   const cfg = cfgOrSetup();
-  const lines = [`config: ${cfg.file} (${cfg.mode}${cfg.readOnly ? ', 0.1.0 file, read-only' : ''})`];
+  const lines = [`version: Fewzhun ${JSON.parse(fs.readFileSync(path.join(PLUGIN, '.claude-plugin', 'plugin.json'), 'utf8')).version}`, `config: ${cfg.file} (${cfg.mode}${cfg.readOnly ? ', 0.1.0 file, read-only' : ''})`];
   const sg = cfg.approvals.signing;
   lines.push(signingRequired(cfg) ? `approvals: signed only (install ${sg.install}; ${sg.public_keys.length} public key(s): ${sg.public_keys.map((k) => keyFingerprint(k.ed25519_public_key_b64)).join(', ')})`
     : `approvals: not signed${cfg.mode === 'server' ? ' (anything running as root on this box could forge one; see references/signed-approvals.md)' : ' (normal for a local install)'}`);
@@ -1100,19 +1114,22 @@ async function cmdGuard({ pos }) {
   // Only blocks the owner may allow once carry what they would do (the guard never records one that records an approval
   // or turns the guard off).
   if (typeof rec.danger !== 'string' || !rec.danger) throw refuse('that block cannot be allowed once (it records an approval or turns the guard off), or it was recorded by an older guard; nothing was opened');
-  const item = openOwnerItem(cfg, { kind: 'guard_override', ...call, command_sha: guardSha(call), danger: rec.danger.slice(0, 120), reason: String(rec.reason ?? '').slice(0, 500) }, opts);
+  const fields = { kind: 'guard_override', ...call, command_sha: guardSha(call), danger: rec.danger.slice(0, 120), reason: String(rec.reason ?? '').slice(0, 500) };
+  // A try the signer never confirmed left its item waiting: the same item is sent again, not one more (0.2.5, EGM nit 4).
+  const unsent = !signingRequired(cfg) ? null : ownerItems(cfg, opts).find((it) => Object.keys(fields).every((k) => it[k] === fields[k]) && !openRequests(cfg, opts).some((r) => r.id === it.id && r.card_id));
+  const item = unsent || openOwnerItem(cfg, fields, opts);
   if (signingRequired(cfg)) {
     const sent = await telegram.send([item], cfg, opts);
-    const bad = sent.problems.map((p) => `${p.what}: ${p.reason}`);
-    // 0.2.4 premortem fix 6: HTTP 400 is the signer refusing the card itself, which is what a signer set up before 0.2.4
-    // does with this kind. Nothing reached the owner, so the item is taken back (no orphan per try) and the cause is said.
-    if (sent.problems.some((p) => /HTTP 400/.test(p.reason))) {
+    const bad = sent.problems.length > 0;
+    // 0.2.4 premortem fix 6: the signer refused the card itself, which is what one set up before 0.2.4 does with this
+    // kind. Nothing reached the owner, so the item is taken back (no orphan per try) and the cause is said.
+    if (sent.problems.some((p) => p.outdated)) {
       fs.rmSync(path.join(approvalPaths(cfg, opts).owner, `${item.id}.json`), { force: true });
       return { code: EXIT.blocked, data: { override: null, signer_outdated: true, problems: sent.problems },
-        text: `The owner could not be asked: the signer refused the card (${bad.join('; ')}). That means the signer for this install has not been updated for one-time guard approvals yet (they are new in 0.2.4). Nothing was sent and nothing is waiting. Running this again will not help. Tell the owner in plain words, and ask whoever set up Fewzhun here to update the signer (signer/README.md, "Updating a live signer"). Until then, do it the skills' way.` };
+        text: `The owner could not be asked: ${sent.problems.map((p) => p.reason).join('; ')}. Nothing is waiting. Until then, do it the skills' way.` };
     }
-    return { code: bad.length ? EXIT.blocked : EXIT.ok, data: { override: item.id, sha: item.sha, sent, problems: sent.problems },
-      text: `${item.text}\n${bad.length ? `not sent: ${bad.join('; ')}. Run fewzhun guard allow-once ${sha} again once the signer answers.` : `sent to the owner as an approval card (${item.id}). Once the owner approves it there, run fewzhun approvals pull, then the same call again, unchanged, within 10 minutes of the approval.`}` };
+    return { code: bad ? EXIT.blocked : EXIT.ok, data: { override: item.id, sha: item.sha, sent, problems: sent.problems },
+      text: `${item.text}\n${bad ? notSent(sent.problems, `run fewzhun guard allow-once ${sha} again once the signer answers`) : `sent to the owner as an approval card (${item.id}). Ask the owner to say when they have tapped: the permission lasts 10 minutes from the tap. Then run fewzhun approvals pull, and the same call again, unchanged.`}` };
   }
   // Too long for the question box (premortem F14): the pane shows the item's whole text and decides it.
   if (showText(call.command).length > 1500) {

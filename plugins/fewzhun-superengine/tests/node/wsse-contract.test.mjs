@@ -150,7 +150,10 @@ test('FEWZHUN-110: the first session after an update from 0.2.2 tells the owner 
     fs.rmSync(path.join(data, 'guard-notice.json')); // a box that never saw the update from 0.2.2
     was('0.2.3'); assert.equal(said(plain), '');
     assert.ok(!fs.existsSync(path.join(data, 'guard-notice.json')), 'an update from 0.2.3 makes no list');
-    fs.rmSync(cliJson); assert.equal(said(plain), '');
+    // no cli.json: with installs there already it is an update from 0.2.0 or 0.2.1, which wrote none (0.2.5, EGM nit 11); with none, a first install
+    fs.rmSync(cliJson); assert.match(JSON.parse(said(plain)).systemMessage, /lighter way/);
+    for (const f of [cliJson, path.join(data, 'guard-notice.json')]) fs.rmSync(f);
+    fs.rmSync(path.join(data, 'workspaces'), { recursive: true }); assert.equal(said(plain), '');
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 

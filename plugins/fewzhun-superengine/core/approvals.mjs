@@ -212,7 +212,7 @@ export function openRequest(cfg, card, channel, { nonce = newNonce(), extra = {}
   // for the answer to one of them (useGuardGrant).
   if (card.kind === 'guard_override') {
     const f = path.join(approvalPaths(cfg, opts).owner, `${card.id}.json`);
-    try { const it = JSON.parse(fs.readFileSync(f, 'utf8')); if (it?.id === card.id) writeFileAtomic(f, `${JSON.stringify({ ...it, asked: [...(it.asked || []), { nonce, channel }] })}\n`); } catch { /* no such item */ }
+    try { const it = JSON.parse(fs.readFileSync(f, 'utf8')); if (it?.id === card.id && !(it.asked || []).some((a) => a.nonce === nonce)) writeFileAtomic(f, `${JSON.stringify({ ...it, asked: [...(it.asked || []), { nonce, channel }] })}\n`); } catch { /* no such item */ }
   }
   return req;
 }
@@ -690,22 +690,29 @@ function useSignedGrant(cfg, call, opts = {}) {
   const sha = guardSha(call);
   const now = opts.now ?? Date.now();
   return withLock(p.closed, () => {
-    const rows = readRows(p.closed);
-    const spent = new Set(rows.filter((r) => r.used).map((r) => r.id));
-    const last = new Map();
-    for (const s of inOrder(signedStatements(cfg, opts))) if (s.stmt.kind === 'guard_override') last.set(s.stmt.note_id, s.stmt);
-    for (const [id, stmt] of last) {
-      const it = readOwnerItem(cfg, id, opts);
-      if (!it || it.kind !== 'guard_override' || guardSha(it) !== sha || it.command_sha !== sha || spent.has(id) || cardHides(it, rows)) continue;
-      if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;
-      if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;
-      const age = now - Date.parse(stmt.issued_at);
-      if (age < -GRANT_SKEW_MS || age > GRANT_MS) continue;
-      appendRow(p.closed, { id, used: true, command_sha: sha, at: new Date(now).toISOString(), epoch: stmt.epoch, seq: stmt.seq });
-      return true;
-    }
-    return false;
+    const g = signedGrants(cfg, { ...opts, now }).find((x) => x.sha === sha && x.age >= -GRANT_SKEW_MS && x.age <= GRANT_MS);
+    if (!g) return false;
+    appendRow(p.closed, { id: g.id, used: true, command_sha: sha, at: new Date(now).toISOString(), epoch: g.stmt.epoch, seq: g.stmt.seq });
+    return true;
   });
+}
+// Every signed permission not used yet, run out or not: [{ id, sha (the call's), stmt, age (ms since the signer signed) }].
+export function signedGrants(cfg, opts = {}) {
+  if (!signingRequired(cfg)) return [];
+  const now = opts.now ?? Date.now();
+  const rows = readRows(approvalPaths(cfg, opts).closed);
+  const spent = new Set(rows.filter((r) => r.used).map((r) => r.id));
+  const last = new Map();
+  for (const s of inOrder(signedStatements(cfg, opts))) if (s.stmt.kind === 'guard_override') last.set(s.stmt.note_id, s.stmt);
+  const out = [];
+  for (const [id, stmt] of last) {
+    const it = readOwnerItem(cfg, id, opts);
+    if (!it || it.kind !== 'guard_override' || guardSha(it) !== it.command_sha || spent.has(id) || cardHides(it, rows)) continue;
+    if (stmt.decision !== 'approve' || stmt.note_sha !== noteSha(ownerItemText(it))) continue;
+    if (!(it.asked || []).some((a) => a.nonce === stmt.nonce && a.channel === 'telegram')) continue;
+    out.push({ id, sha: it.command_sha, stmt, age: now - Date.parse(stmt.issued_at) });
+  }
+  return out;
 }
 // 0.2.4 (FEWZHUN-111): the guard's blocked-call records (approvals/guard/<sha>.json) older than GUARD_KEEP_MS are
 // removed on a normal run (the guard's next block, any command-line run). A record whose call an allow-once still

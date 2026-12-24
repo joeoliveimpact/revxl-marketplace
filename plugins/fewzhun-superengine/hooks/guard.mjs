@@ -1592,8 +1592,9 @@ export async function guardDecide(input, opts = {}) {
 }
 // The owner's "allow once" (both modes): a guard_override the person approved for exactly this call (tool, folder and
 // command or input, by sha256) within 10 minutes, used once (core/approvals useGuardGrant). Otherwise the call is
-// written to <approvals>/guard/<sha>.json of the first local install without signed approvals (the hook writes it,
-// Claude cannot), and the reason says how to ask the owner. Never for a question sent with its answers filled in.
+// written to <approvals>/guard/<sha>.json of the first local install without signed approvals, or else of an install with
+// them (the hook writes it, Claude cannot), and the reason says how to ask the owner: the question box, or a card at the
+// signer. Never for a question sent with its answers filled in.
 // 0.2.3 round 2 (premortem F2): which blocks the owner may allow once, and the danger named in the question. Never one
 // that records an approval (danger 1) or turns the guard off (danger 3): only settings (2), wiping (4) and the forms
 // strict refuses or that cannot be read. -> the danger's words, or null (no allow once).
@@ -1625,7 +1626,7 @@ async function allowOnce(why, input, opts) {
     pruneGuardRecords(c, { env });
     fs.writeFileSync(path.join(dir, `${sha}.json`), `${JSON.stringify({ ...call, sha, danger, reason: why.replace(/^Blocked by Fewzhun's guard: /, '').split('. Approvals are recorded')[0], at: new Date().toISOString() })}\n`);
   } catch { return why; }
-  if (signingRequired(c)) return `${why} If this exact call is needed (it is ${danger}), ask the owner: run fewzhun guard allow-once ${sha.slice(0, 16)}, which sends the owner an approval card; once the owner approves it there, run fewzhun approvals pull, then the same call again, unchanged, within 10 minutes of the approval.`;
+  if (signingRequired(c)) return `${why} If this exact call is needed (it is ${danger}), ask the owner: run fewzhun guard allow-once ${sha.slice(0, 16)}, which sends the owner an approval card, and ask them to say when they have tapped; then run fewzhun approvals pull and the same call again, unchanged, within 10 minutes of the approval.`;
   return `${why} If this exact call is needed (it is ${danger}), ask the owner: run fewzhun guard allow-once ${sha.slice(0, 16)} and ask the question it prints; once the owner approves, run the same call again, unchanged, within 10 minutes.`;
 }
 // input = a PreToolUse hook input. opts = { env, serverFiles, plugin, platform, short, nodes, now } (tests).

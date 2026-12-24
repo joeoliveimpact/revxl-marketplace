@@ -96,8 +96,11 @@ async function signerCall(cfg, method, pathq, body, opts = {}) {
   try {
     res = await (opts.fetch || globalThis.fetch)(`${sg.signer_url}${pathq}`, { method, headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000) });
     j = await res.json().catch(() => null);
-  } catch (e) { throw new Error(`the signer at ${sg.signer_url} is not answering (${scrub(e?.message || e)})`); }
-  if (res.status !== 200 || !j || typeof j !== 'object') throw new Error(`the signer answered HTTP ${res.status}${j?.error ? `: ${scrub(j.error)}` : ''}`);
+  } catch (e) {
+    // sent: the call may have arrived although no answer came back (a timeout, a dropped connection), so what it asked for may have happened.
+    throw Object.assign(new Error(`the signer at ${sg.signer_url} is not answering (${scrub(e?.message || e)})`), { sent: !['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'].includes(e?.cause?.code) });
+  }
+  if (res.status !== 200 || !j || typeof j !== 'object') throw Object.assign(new Error(`the signer answered HTTP ${res.status}${j?.error ? `: ${scrub(j.error)}` : ''}`), { status: res.status, sent: res.status === 200 || res.status >= 500 });
   return j;
 }
 const DAY = 86400000;
@@ -107,7 +110,12 @@ const saveSignerState = (cfg, opts, s) => writeFileAtomic(approvalPaths(cfg, opt
 // rule in force: the signer asks "Retire rule <id>?") }. Each goes
 // once: an open card of the signer's current epoch for the same kind, id and version is not sent again
 // until it is card_days old; then it is offered once more (offer 2) and after that only when force
-// (an explicit --id). -> [{ id, nonce, card_id }], .skipped [{ id, reason }], .problems [{ what, reason }].
+// (an explicit --id). -> [{ id, nonce, card_id }], .skipped [{ id, reason }], .problems [{ what, reason, outdated?, unsure? }].
+// 0.2.5 (EGM S6): the request is written BEFORE the card is posted. When the signer's reply is lost the owner may have
+// the card anyway, and their approval must still match a card this box asked for; such a problem is `unsure`, and the
+// next try sends the same card under the same nonce (the signer answers with the one it has). outdated (EGM S9): the
+// signer refused the card itself (HTTP 400), which for an owner card means it does not know that kind yet.
+const KIND_NAME = { config_change: 'an owner setting change', vouch: 'a vouched import', build: 'a build', guard_override: 'a one-time guard permission' };
 async function signerSend(cards, cfg, opts) {
   const sg = cfg.approvals.signing;
   const out = []; out.skipped = []; out.problems = [];
@@ -117,21 +125,31 @@ async function signerSend(cards, cfg, opts) {
   for (const c of cards) {
     const kind = c.kind || 'note';
     const mine = open.filter((r) => (r.kind || 'note') === kind && r.id === c.id && r.sha === c.sha && (!st.epoch || r.epoch === st.epoch)).sort((a, b) => (a.offer || 1) - (b.offer || 1));
+    const lost = mine.find((r) => !r.card_id); // posted, never confirmed
     const last = mine.at(-1);
-    let offer = 1;
-    if (last) {
+    let offer = lost?.offer || 1;
+    if (last && !lost) {
       const fresh = now - Date.parse(last.created) < (sg.card_days || 7) * DAY;
       if (fresh) { out.skipped.push({ id: c.id, reason: `a card for this version is already open (sent ${last.created})` }); continue; }
       if ((last.offer || 1) >= 2 && !opts.force) { out.skipped.push({ id: c.id, reason: 'its card expired twice; send it again by naming it (--id)' }); continue; }
       offer = opts.force ? 1 : (last.offer || 1) + 1;
       for (const r of mine) closeRequest(cfg, r.nonce, opts);
     }
-    const nonce = newNonce();
+    const nonce = lost?.nonce || newNonce();
+    const onRecord = (card_id, epoch) => openRequest(cfg, c, 'telegram', { nonce, extra: { card_id, via: 'signer', kind, epoch: epoch ?? null, offer, created: new Date(now).toISOString() } }, opts);
+    onRecord(null, st.epoch);
+    const maybe = (reason) => out.problems.push({ what: `card ${c.id}`, reason: `${reason}; the card may have reached the owner all the same`, unsure: true });
     let r;
-    try { r = await signerCall(cfg, 'POST', '/card', { install: sg.install, kind, note_id: c.id, note_sha: c.sha, text: normalize(String(c.text)), nonce, ...(c.retire ? { retire: true } : {}) }, opts); } catch (e) { out.problems.push({ what: `card ${c.id}`, reason: e.message }); continue; }
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(r.card_id ?? ''))) { out.problems.push({ what: `card ${c.id}`, reason: 'the signer did not return a card id' }); continue; }
+    try { r = await signerCall(cfg, 'POST', '/card', { install: sg.install, kind, note_id: c.id, note_sha: c.sha, text: normalize(String(c.text)), nonce, ...(c.retire ? { retire: true } : {}) }, opts); } catch (e) {
+      if (e.sent) { maybe(e.message); continue; }
+      if (!lost) closeRequest(cfg, nonce, opts); // it never arrived, or was refused: nothing to match later
+      if (e.status === 400 && kind !== 'note') out.problems.push({ what: `card ${c.id}`, outdated: true, reason: `the signer refused the card (${e.message}). That means the signer for this install has not been updated yet and does not know this kind of card (${KIND_NAME[kind]}). Nothing reached the owner, and sending it again will not help. Tell the owner in plain words, and ask whoever set up Fewzhun here to update the signer (signer/README.md, "Updating a live signer")` });
+      else out.problems.push({ what: `card ${c.id}`, reason: e.message });
+      continue;
+    }
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(r.card_id ?? ''))) { maybe('the signer did not return a card id'); continue; }
     if (typeof r.epoch === 'string' && r.epoch && r.epoch !== st.epoch) { st.epoch = r.epoch; st.since = 0; saveSignerState(cfg, opts, st); }
-    openRequest(cfg, c, 'telegram', { nonce, extra: { card_id: String(r.card_id), via: 'signer', kind, epoch: r.epoch ?? null, offer, created: new Date(now).toISOString() } }, opts);
+    onRecord(String(r.card_id), r.epoch);
     out.push({ id: c.id, nonce, card_id: String(r.card_id), ...(r.existing ? { existing: true } : {}) });
   }
   return out;

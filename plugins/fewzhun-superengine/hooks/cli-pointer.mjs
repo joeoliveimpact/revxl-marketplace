@@ -6,7 +6,7 @@
 // sessions; this session's workspace, when it has a local config, is added or updated. Written to a
 // temporary file and renamed over the old one, so a reader never sees half a file.
 // 0.2.4 (FEWZHUN-110): this hook is also the one place that sees the version an update came from (the old
-// cli.json). Coming from 0.2.2, it lists the local installs that were there (guard-notice.json); the first session
+// cli.json; 0.2.0 and 0.2.1 wrote none, so installs with no cli.json beside them came from there). Coming from 0.2.2 or before, it lists the local installs that were there (guard-notice.json); the first session
 // in each such install without signed approvals and not set to strict prints one plain notice that the guard moved
 // from the 0.2.2 rules to standard mode, and takes it off the list. A fresh install is never on the list.
 // Otherwise quiet. Fail-silent: exit 0, never blocks the session.
@@ -42,7 +42,7 @@ try {
   fs.renameSync(tmp, file);
   try {
     const noticeFile = path.join(dir, 'guard-notice.json');
-    if (/^0\.2\.[0-2]$/.test(String(from)) && !fs.existsSync(noticeFile)) {
+    if ((from === null || /^0\.2\.[0-2]$/.test(String(from))) && !fs.existsSync(noticeFile)) {
       let installs = [];
       try { installs = fs.readdirSync(path.join(dir, 'workspaces')); } catch { /* no local install yet */ }
       if (installs.length) fs.writeFileSync(noticeFile, `${JSON.stringify({ from, installs })}\n`);

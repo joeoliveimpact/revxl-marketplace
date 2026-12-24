@@ -475,7 +475,7 @@ test('allow once (signed): a signer not yet updated for one-time guard approvals
     for (let i = 0; i < 2; i++) {
       const r = await cliRun(s, ['guard', 'allow-once', sha]);
       assert.equal(r.code, 1, r.out + r.err);
-      assert.match(r.out, /the signer for this install has not been updated for one-time guard approvals yet/);
+      assert.match(r.out, /the signer for this install has not been updated yet and does not know this kind of card/);
       assert.match(r.out, /ask whoever set up Fewzhun here to update the signer/i);
       assert.ok(!/again once the signer answers/.test(r.out), 'no advice to simply retry');
     }
