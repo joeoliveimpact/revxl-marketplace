@@ -268,3 +268,76 @@ test('S14: when the two newest copies do not match, the older ones that do are s
     assert.match(notes(w)[0].body, /old wording B/);
   } finally { w.done(); }
 });
+
+// ---------- the real engine and the real Sonnet (FEWZHUN_REAL_ENGINE=1) ----------
+// Skipped by default. They install the pinned engine (see core-search.test.mjs; FEWZHUN_REAL_ENGINE_DATA keeps it between
+// runs) and make real yes/no checks on the signed-in Claude plan, about $0.004 each. Only made-up lessons are sent.
+const REAL = { skip: process.env.FEWZHUN_REAL_ENGINE !== '1' && 'set FEWZHUN_REAL_ENGINE=1 to run', timeout: 1800000 };
+const LESSONS = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'tests', 'fixtures', 'harvest-lessons.json'), 'utf8'));
+async function real(fn) {
+  const { installEngine } = await import('../../core/engine.mjs');
+  const keep = process.env.FEWZHUN_REAL_ENGINE_DATA; const data = keep || fs.mkdtempSync(path.join(os.tmpdir(), 'fz-real-data-'));
+  const w = shop({}, { install_id: `real-${process.pid}-${Date.now()}` });
+  w.env = { ...process.env, LOCALAPPDATA: data, XDG_DATA_HOME: data }; delete w.env.FEWZHUN_CONFIG; // the person's own login, a throwaway data folder
+  try {
+    const cfg = loadConfig({ dir: w.ws, env: w.env });
+    installEngine(cfg, { lockDir: path.join(PLUGIN, 'engine'), env: w.env });
+    await fn(w, async () => {
+      const t = Date.now(); const r = await harvestLocal(cfg, { today: TODAY, env: w.env });
+      console.log(JSON.stringify({ seconds: (Date.now() - t) / 1000, created: r.created, held: r.held, left: r.left, checks: r.checks, model_errors: r.model_errors, reason: r.reason }));
+      return r;
+    });
+  } finally {
+    w.done();
+    if (keep) fs.rmSync(path.join(data, 'revxl', 'fewzhun-superengine', 'workspaces'), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    else fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+test('real engine: thirty made-up lessons from sixty sessions are thirty drafts, none mixed (M2)', REAL, () => real(async (w, go) => {
+  const day = (n) => new Date(Date.UTC(2026, 10, 1 + (n % 28))).toISOString().slice(0, 10);
+  const from = new Map(); // "[[date-id]]" -> which lesson that session holds
+  LESSONS.pairs.forEach((two, i) => two.forEach((text, k) => { const d = day(i + 9 * k); from.set(ref(d, w.session(d, { Findings: [text] })), i); }));
+  const r = await go();
+  assert.deepEqual([r.ok, r.created, r.held, r.left], [true, 30, 0, 0], JSON.stringify(r));
+  for (const n of notes(w)) {
+    assert.equal(n.fm.related.length, 2, n.fm.id);
+    assert.equal(new Set(n.fm.related.map((x) => from.get(x))).size, 1, `${n.fm.id} joins two different lessons: ${n.fm.related}`);
+  }
+}));
+
+test('real engine: one made-up lesson in forty wordings from forty sessions is one draft (S15)', REAL, () => real(async (w, go) => {
+  LESSONS.forty.forEach((text, i) => w.session(`2026-${i < 20 ? '10' : '11'}-${10 + (i % 20)}`, { Findings: [text] }));
+  const r = await go();
+  assert.deepEqual([r.ok, r.created], [true, 1], JSON.stringify(r));
+  console.log(`linked to ${notes(w)[0].fm.related.length} of 40 sessions`);
+}));
+
+// ---------- S11: the card ----------
+test('S11: the card lists the strongest lessons first, shows those in full, and says how many strong ones did not fit and what becomes of them', async () => {
+  const w = shop({ max_items: 4 });
+  try {
+    // The strongest lesson sorts last by file name; two more come up in three sessions, the marked ones in one.
+    for (let i = 1; i <= 5; i++) w.session(`2026-12-0${i}`, { Findings: [`Zinc primer goes on metal gates before paint, or the paint peels (day ${i}).`] });
+    for (let i = 1; i <= 3; i++) w.session(`2026-12-1${i}`, { Findings: [`Yearly, oil the shutter rails (time ${i}).`, `X-ray plates go in the lead drawer (time ${i}).`] });
+    w.session('2026-12-20', { Findings: ['Ask for the gate code before driving out. [lasting]', 'Bring the long ladder to two storey jobs. [lasting]', 'Call the office when a job runs late. [lasting]'] });
+    w.session('2026-02-01', { Findings: ['Double check the hedge line with the client. [lasting]', 'Empty the van on Fridays. [lasting]'] });
+    const rx = [/zinc/i, /shutter/i, /x-ray/i];
+    const r = await run(w, near(rx), says(...rx));
+    assert.equal(r.created, 4, JSON.stringify(r));
+    const [card] = cards(w);
+    assert.deepEqual(card.notes.map((n) => n.id.split('-')[0]), ['zinc', 'yearly', 'x', 'ask'], 'five sessions, then three, then the marked ones, newest first');
+    assert.deepEqual(card.sample.map((s) => s.id.split('-')[0]), ['zinc', 'yearly', 'x']);
+    assert.match(card.plan, /4 more strong lesson\(s\) did not fit on this card: 2 come with the next run, 2 from older sessions come back when a new session says them again$/);
+    assert.deepEqual([r.over, r.scan.dropped], [{ next: 2, old: 2 }, 4]);
+    // And that is what happens: the next run brings the two, the old ones stay out until a session says one again.
+    const next = await run(w, near(rx), says(...rx));
+    assert.deepEqual([next.created, next.over], [2, { next: 0, old: 0 }], JSON.stringify(next));
+    assert.ok(!/did not fit/.test(cards(w).find((c) => c.id === next.build).plan));
+    assert.equal((await run(w, near(rx), says(...rx))).created, 0);
+    w.session('2026-12-21', { Fixes: ['Empty the van on Fridays.'] });
+    const back = await run(w, near(rx), says(...rx));
+    assert.equal(back.created, 1, JSON.stringify(back));
+    assert.equal(notes(w).find((n) => /Empty the van/.test(n.body)).fm.related.length, 2);
+  } finally { w.done(); }
+});

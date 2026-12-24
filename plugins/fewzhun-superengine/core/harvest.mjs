@@ -272,7 +272,7 @@ const titleOf = (text) => { const t = text.replace(/^(decision|finding|fix)\s*:\
 // scan, reason, ... }. scan: null, or on the scan pass { summaries, items, lessons, dropped }.
 export async function harvestLocal(cfg, { terms = [], today, scorer, claude = claudeRun, ...opts } = {}) {
   const ts = new Date().toISOString();
-  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, checks: 0, scan: null, reason: null };
+  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, checks: 0, over: { next: 0, old: 0 }, scan: null, reason: null };
   const finish = (extra = {}) => { const out = { ...res, ...extra }; writeFileAtomic(statusFile(cfg, opts), `${JSON.stringify(out, null, 1)}\n`); return out; };
   const spoke = cfg.harvest?.spoke;
   if (cfg.mode !== 'local') return { ...res, ok: false, reason: 'the local harvest is for a local install; a server runs py/harvest.py' };
@@ -395,15 +395,21 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
       if (!wait.size) led.scan = { at: ts, day, ...res.scan };
     }
     const next = led.scan ? later : from; // where the next run starts reading
+    // Strong lessons with no room: next = the next run drafts them; old = every session they are in is older than later
+    // runs look back (Joe 12.23.26, "go back once"). Those stay in the ledger, so a new session that says one brings it in.
+    res.over = { next: over.filter((l) => inRange(l, next)).length, old: over.filter((l) => !inRange(l, next)).length };
     res.left = fresh.filter((it) => wait.has(of.get(it.key))).length + over.filter((l) => inRange(l, next)).reduce((a, l) => a + l.keys.size, 0);
     res.held = new Set(fresh.map((it) => of.get(it.key)).filter((l) => !l.draft && !wait.has(l) && strength(l) < 2)).size; // lessons waiting for a second top session
     res.created = res.drafts.length; res.blocked = res.blocked_items.length;
     // ONE approval for this run's plain drafts (a stopped run's come back above, by key), never other drafts waiting in the spoke.
     const ids = card.sort(strongest).map((l) => l.draft);
-    const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === spoke && ids.includes(d.id)));
+    // S11: the strongest first, in the list and in the sample shown in full, and the plan says how many strong ones did not fit.
+    const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === spoke && ids.includes(d.id)).sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)));
     if (split.build.length) {
       const what = res.scan ? `first harvest (${res.scan.summaries} session summaries read, the strongest lessons first)` : 'harvest of workspace-superengine session summaries';
-      const item = openBuild(cfg, { spoke, plan: `${what}: ${split.build.length} note(s) on this one approval; ${split.asked.length} asked one by one`, notes: split.build }, opts);
+      const more = over.length ? `; ${over.length} more strong lesson(s) did not fit on this card: ${[...(res.over.next ? [`${res.over.next} come with the next run`] : []),
+        ...(res.over.old ? [`${res.over.old} from older sessions come back when a new session says them again`] : [])].join(', ')}` : '';
+      const item = openBuild(cfg, { spoke, plan: `${what}: ${split.build.length} note(s) on this one approval; ${split.asked.length} asked one by one${more}`, notes: split.build }, opts);
       res.build = item.id;
     }
     res.asked = split.asked;
@@ -411,5 +417,5 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     return finish();
   } catch (e) {
     return finish({ ok: false, reason: `${e.code === 'ENGINE_MISSING' ? `${e.message}: run fewzhun engine install` : e.message}; nothing was recorded as taken, so the next run tries again` });
-  } finally { sc?.close?.(); unlock(); }
+  } finally { await sc?.close?.(); unlock(); }
 }
