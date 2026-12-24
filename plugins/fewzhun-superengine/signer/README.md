@@ -89,7 +89,9 @@ Known limits:
 
 A signer that is already serving an install is changed IN PLACE. Never import `n8n-signer.workflow.json` again over a live signer, and never replace the live workflow with a fresh copy: the workflow's static data holds every install's private key, the open cards, the signed statements and the epoch. A re-import starts with empty static data, so every key has to be sent again (step 5), every open card is lost, and each box sees a new epoch and reads from the start.
 
-This list brings a live workflow of any older version up to 0.2.5. Do every step, whatever version it is on now: a signer from before 0.2.4 lacks the kind `guard_override` (one-time guard approvals), one from before 0.2.0 also lacks `build` (the one approval for an initial build or import), and one from before 0.2.5 hides `<private>` text on every card, not only on notes.
+This list brings a live workflow of any older version up to 0.2.5. Do every step, whatever version it is on now: a signer from before 0.2.4 lacks the kind `guard_override` (one-time guard approvals), one from before 0.2.0 also lacks `build` (the one approval for an initial build or import), and one from before 0.2.5 hides `<private>` text on every card, not only on notes, and lets Telegram read `_`, `*` and backticks as formatting (Telegram then refuses the card, or drops the characters).
+
+**Update every box first.** A box still on 0.2.3 does not know the kind `guard_override`: after one guard decision for its install, it refuses every later pull ("a key change, or a damaged cache"), its rules stop updating, and on a server so do approved notes. This also happens to a box rolled back to 0.2.3. Updating that box cures it; nothing is lost. On a server, updating means running `install.sh` again from the new version.
 
 1. Open the **Store card** node (a Code node). Change nothing else in it.
 2. Find the line that starts `const KINDS = [` and replace it with:
@@ -98,8 +100,11 @@ This list brings a live workflow of any older version up to 0.2.5. Do every step
    `const LABEL = { note: 'Note', config_change: 'Owner setting change', vouch: 'Imported notes vouched for', build: 'Initial build or import (one approval)', guard_override: 'Guard: allow one blocked call once' };`
 4. In the same node, find the line that starts `  + normalizeText(b.text)` and replace it with:
    `  + (kind === 'note' ? normalizeText(b.text).replace(/<private>[\s\S]*?(<\/private>|$)/gi, '[private part hidden]') : normalizeText(b.text)).replace(/\s+$/, '');`
-5. Save, and publish the change if your n8n asks for it (an active workflow keeps running its last published version until then). The keys, cards, statements and epoch are untouched.
-6. Check from a local install on 0.2.4 or later that uses this signer: ask Claude to run `mv .claude claude-old` there. The guard blocks it and gives a sha; run `fewzhun guard allow-once <sha>`, and the card arrives headed "Guard: allow one blocked call once". Tap Reject: nothing runs. On a server where Claude is not root no allow-once is offered, so check instead that any draft's card still arrives and signs. `fewzhun approvals verify` still prints the same key fingerprint.
+5. In each of the three nodes that send text (**Send card text**, **Send buttons**, **Send alert**), under Additional Fields add **Parse Mode** and set it to **HTML**, and replace the Text field (as an expression) with:
+   - Send card text and Send alert: `{{ $json.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}`
+   - Send buttons: `{{ $('Store card').first().json.question.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}`
+6. Save, and publish the change if your n8n asks for it (an active workflow keeps running its last published version until then). The keys, cards, statements and epoch are untouched.
+7. Check from a local install on 0.2.4 or later that uses this signer: ask Claude to run ``touch -c .claude/revxl/fewzhun.json # _a_ *b* `c` <private>`` there. The guard blocks it and gives a sha; if it is not blocked, the guard is off, and the command changed nothing but the file's date. Run `fewzhun guard allow-once <sha>`: the card arrives headed "Guard: allow one blocked call once", with the whole command on it, every `_`, `*` and backtick included (`<` shows as `\u003c`). Tap Reject: nothing runs. On a server where Claude is not root no allow-once is offered, so check instead that any draft's card still arrives and signs. `fewzhun approvals verify` still prints the same key fingerprint.
 
 The lines are the same as in this folder's `n8n-signer.workflow.json`: open that file to copy them, but do not import it. Until a signer knows the kind it answers 400 to a `guard_override` card, and the box says the signer has not been updated for one-time guard approvals yet.
 

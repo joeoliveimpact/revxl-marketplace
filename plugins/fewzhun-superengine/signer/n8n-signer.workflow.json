@@ -82,8 +82,9 @@
     {
       "parameters": {
         "chatId": "={{ $json.chat_id }}",
-        "text": "={{ $json.text }}",
+        "text": "={{ $json.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "additionalFields": {
+          "parse_mode": "HTML",
           "appendAttribution": false,
           "disable_web_page_preview": true
         }
@@ -100,7 +101,7 @@
     {
       "parameters": {
         "chatId": "={{ $('Store card').first().json.chat_id }}",
-        "text": "={{ $('Store card').first().json.question }}",
+        "text": "={{ $('Store card').first().json.question.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "replyMarkup": "inlineKeyboard",
         "inlineKeyboard": {
           "rows": [
@@ -125,6 +126,7 @@
           ]
         },
         "additionalFields": {
+          "parse_mode": "HTML",
           "appendAttribution": false
         }
       },
@@ -384,8 +386,9 @@
     {
       "parameters": {
         "chatId": "={{ $json.chat_id }}",
-        "text": "={{ $json.text }}",
+        "text": "={{ $json.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}",
         "additionalFields": {
+          "parse_mode": "HTML",
           "appendAttribution": false,
           "disable_web_page_preview": true
         }
