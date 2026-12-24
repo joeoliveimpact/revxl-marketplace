@@ -49,6 +49,7 @@ The rules generator is the second control. An active rule note is in force (in t
 - Ids: Telegram user id, the GitHub login, or the computer's user name for `chat` and `pane` (local only).
 - `allow_any: true` lets anyone the channel reaches approve. They are still recorded by id.
 - Anyone else is refused, with the reason.
+- Taking an approver off the list also takes back what they approved on that channel: their rows stop counting, so those notes and rules need a new yes.
 - An approver on `chat` or `pane` is known by the computer's user name, so whoever uses that login approves under that name.
 - When nobody on the list can answer (none is named, or the workspace moved to a computer with another user name and nobody answers in Telegram), the person at this computer may answer ONE card: the one that adds them for the chat (local installs without signed approvals). It takes nobody off, because an approval stops counting when its approver leaves the list. Session start asks once, `fewzhun check` keeps saying it, and a no is remembered on that computer. A copy of the workspace on a helper's computer gets the same question; only the owner should say yes. The login comes from the system, never from an environment variable.
 - When someone on the list can answer in Telegram, a setting change goes to them there (`fewzhun config propose` sends it, `approvals pull --channel telegram` applies it).

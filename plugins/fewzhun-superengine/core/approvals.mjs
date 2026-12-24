@@ -567,7 +567,7 @@ export function ownerItemText(it) {
     // 0.2.5 (EGM S3, S18): whose clicks it counts, that it does not run out, and what Reject leaves as it was.
     if (it.card >= CARD) {
       return [...head, `Approving lets the Approve and Reject buttons in the Fewzhun pane record decisions on notes, builds and one-time guard permissions as ${e(it.name)}, for whoever uses this computer's login.`,
-        'It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver. It also turns the pane on if this install limits its approval channels.',
+        'It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver, and then what they approved in the pane stops counting too. It also turns the pane on if this install limits its approval channels.',
         'Rejecting adds nothing. A pane that was approved here before keeps working.',
         ...(it.first?.open === 'none' ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []),
         ...(it.first ? firstLines(it.first, e) : []), ''].join('\n');
