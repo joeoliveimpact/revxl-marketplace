@@ -6,7 +6,7 @@ description: >
   vault", "set up the brain", "install the brain", "set up my second brain",
   "set up the brain on this server", "how do I approve notes", "change who can
   approve", "connect telegram for approvals", "add a reader", "give my bot access to the brain",
-  "new token for", "revoke a token", "set up Jev for fewzhun". Detects local workspace or headless
+  "new token for", "revoke a token", "switch the stricter guard back on", "set up Jev for fewzhun". Detects local workspace or headless
   server, installs the offline search engine, creates the first spoke, and offers only the approval
   channels the client already uses. For clients and their Claude workers. NOT for adding notes to a
   spoke (fewzhun-build-spoke), approving drafts (fewzhun-approve) or health checks (fewzhun-check).
@@ -42,6 +42,7 @@ description: >
 Run one at a time: `node --version`, `uname -s 2>/dev/null || echo Windows`, `echo "${CLAUDE_CODE_ENTRYPOINT:-}"`, `<fz> check`.
 
 - `<fz> check` names a config: an earlier setup. Say which mode it is in, show its spokes (`<fz> spoke list`), ask what the owner wants changed, and go to that step only.
+- The owner wants the older, stricter safety guard back (a session-start note offers it once): `<fz> config propose guard.mode strict`, asked as in step 5, "Existing setup"; `standard` is the lighter one. Nobody named to approve yet: do that first (step 5).
 - Exit 3 `no Fewzhun config found`: a new setup; ignore its hint.
 - `uname -s` `Windows`, `MINGW*`, `MSYS*` or `CYGWIN*` is Windows (Git Bash); `Darwin` is macOS.
 - Windows or macOS, or the entrypoint is `claude-desktop`: **local** (this workspace on this computer).
@@ -63,7 +64,9 @@ Then ask:
 3. The folder: propose one named after the spoke. If the client already keeps notes on this in a folder, use it, and offer the fewzhun-import skill afterwards.
 4. The kind, in plain words: "Knowledge where only notes you approved should count (curated, the usual choice), or a running log where everything counts unless marked draft or replaced (log)?"
 
-Then: `<fz> spoke create <name> --folders "<folder>" --policy <curated|log> --description "<one line on what it holds>"`
+5. Only when it will hold calls, meetings, emails or customer records, with the question box: "Is this for internal use only, or are you using this as a reference guide for clients or external users?" Internal use only is `--use internal` (notes keep names, phone numbers and emails); a reference guide is `--use reference` (no personal information). Later: `<fz> spoke set <name> --use <answer>`, for new notes only.
+
+Then: `<fz> spoke create <name> --folders "<folder>" --policy <curated|log> --description "<one line on what it holds>"`, plus `--use` when 5 was asked.
 
 Use `--folders .` only when the owner wants the whole workspace in one spoke.
 
