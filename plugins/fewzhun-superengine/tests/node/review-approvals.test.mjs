@@ -92,7 +92,8 @@ test('C2: Telegram refuses the card: said in plain words with no raw error, noth
       await assert.rejects(send()); assert.equal(who().elsewhere.length, 1, 'nor is a page that is not from Telegram');
       answers(429, { ok: false, error_code: 429, description: 'Too Many Requests' });
       await assert.rejects(send()); assert.equal(who().elsewhere.length, 1);
-      for (const [code, description] of [[401, 'Unauthorized'], [400, 'Bad Request: chat not found'], [403, 'Forbidden: bot was blocked by the user']]) {
+      for (const [code, description] of [[401, 'Unauthorized'], [400, 'Bad Request: chat not found'], [403, 'Forbidden: bot was blocked by the user'],
+        [400, 'Bad Request: group chat was upgraded to a supergroup chat'], [400, 'Bad Request: not enough rights to send text messages to the chat']]) {
         answers(code, { ok: false, error_code: code, description });
         await assert.rejects(send()); assert.deepEqual([who().elsewhere.length, who().open], [0, 'here'], description);
         await telegram.recheck(s.cfg, s.opts); assert.equal(who().open, 'here', 'still refused when asked again');
@@ -355,14 +356,16 @@ test('C2 second re-check: one card, or two sent together, that waited over a wee
     const ask = (id, hours) => approvals.openRequest(w.cfg(), { id, sha: 'a'.repeat(64), spoke: 'tips' }, 'telegram', { extra: { created: new Date(Date.now() - hours * 36e5).toISOString() } }, w.opts);
     const who = () => approvals.whoAnswers(w.cfg(), w.opts);
     ask('one', 64); ask('two', 63); assert.equal(who().elsewhere.length, 1, 'Monday morning');
+    for (const said of [w.cli(['check']).out, w.start()]) assert.match(said, /has not posted a card it was given over a day ago.*config propose approvals\.approvers.*an hour/s, 'the owner hears what to do when the bot is gone');
     ask('three', 0.2); assert.equal(who().elsewhere.length, 1, 'asked just now: the bot gets an hour');
     const { nonce } = ask('four', 1.5); assert.equal(who().open, 'here');
     fs.appendFileSync(w.raw().approvals.telegram.sent_file, `${JSON.stringify({ nonce, message_id: 1 })}\n`);
     assert.equal(who().elsewhere.length, 1, 'it did post it');
+    assert.doesNotMatch(w.cli(['check']).out, /has not posted/);
   } finally { w.done(); }
 });
 // The person at this computer answers the card that adds them, after Telegram refused: what the answer hook does.
-async function refusedThenYes(atTheYes, minutes = 0) {
+async function refusedThenYes(atTheYes, minutes = 0, pick = 'Approve') {
   const w = cliWs({ approvers: [PHONE] }); const real = globalThis.fetch;
   const net = { refused: async () => new Response(JSON.stringify({ ok: false, error_code: 403, description: 'Forbidden: bot was blocked by the user' }), { status: 403 }),
     works: async () => new Response(JSON.stringify({ ok: true, result: true })), offline: async () => { throw new Error('fetch failed'); }, filter: async () => new Response('<html>Blocked</html>', { status: 403 }) };
@@ -377,7 +380,7 @@ async function refusedThenYes(atTheYes, minutes = 0) {
     const { ask } = chat.send([card], w.cfg(), w.opts)[0];
     const at = new Date(Date.now() - minutes * 6e4); fs.utimesSync(approvals.approvalPaths(w.cfg(), w.opts).telegramOff, at, at);
     const yes = async (now) => { globalThis.fetch = net[now]; const opts = { ...w.opts, ...await telegram.recheck(w.cfg(), w.opts) };
-      return chat.fromHook(w.cfg(), { tool_use_id: 't', tool_input: ask, tool_response: { answers: { [ask.questions[0].question]: 'Approve' } } }, opts)[0]; };
+      return chat.fromHook(w.cfg(), { tool_use_id: 't', tool_input: ask, tool_response: { answers: { [ask.questions[0].question]: pick } } }, opts)[0]; };
     const r = await yes(atTheYes); const added = w.raw().approvals.approvers.length === 2;
     return { ...r, added, later: added ? null : await yes('refused') };
   } finally { globalThis.fetch = real; w.done(); }
@@ -389,6 +392,7 @@ test('C2 second re-check: the yes counts only when Telegram itself refuses again
     assert.match(r.reason, /Telegram could not be asked.*online/s);
     assert.equal(r.later.ok, true, `${at}: answered again once Telegram answers`);
   }
+  assert.equal((await refusedThenYes('offline', 0, 'Reject')).ok, true, 'a No adds nobody, so it is written down also when offline');
   assert.equal((await refusedThenYes('refused')).added, true);
   assert.equal((await refusedThenYes('works')).added, false);
 });

@@ -490,6 +490,16 @@ test('B14 second re-check: a line that only names <private> does not swallow the
   const got = itemsOf('## Decisions\n- Wrap names in <private> tags.\n- Second.\n## Findings\n- Third.\n- The gate <private>4471</private> is new.\n- Fifth.\n');
   assert.deepEqual(got.map((x) => `${x.section}: ${x.text}`).filter((x) => !/<private>/.test(x)), ['Decisions: Second.', 'Findings: Third.', 'Findings: Fifth.']);
   assert.equal(got.length, 5);
+  for (const named of ['Put names in a `<private>` block.', '<private> tags hide text.', 'Use "<private>" for names.', 'One <private> tag is enough.'])
+    assert.ok(itemsOf(`## Findings\n- ${named}\n- After.\n`).some((x) => x.text === 'After.'), named);
+});
+test('B14 second re-check: a <private> that opens anywhere in a line and is not closed there hides the lines after it, up to its end tag or to the end', () => {
+  const of = (b) => itemsOf(`## Findings\n- Before.\n${b}\n`).map((x) => x.text).join(' | ');
+  for (const open of ['- About Dana <private>owes money', '1. <private> Dana', '> <private>Dana', '- [rule] <private> Dana', '- [ ] <private>Dana', '- Finding: <private> Dana', '- `<private>Dana', '- *<private>* Dana']) {
+    assert.doesNotMatch(of(`${open}\n- She pays before her surgery.`), /surgery/, open);
+    assert.doesNotMatch(of(`${open}\n- She pays before her surgery.\n- The gate <private>4471</private> is new.`), /surgery/, `${open}, with a closed block later`);
+  }
+  assert.match(of('- <private>a</private> stays, <private>b</private> too.\n- After.'), /After\./);
 });
 test('B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block', () => {
   const of = (b) => itemsOf(`## Findings\n${b}\n`).map((x) => x.text);

@@ -23,11 +23,11 @@ try {
     // this computer (0.2.5, D11: a new computer with another user name). Asked once; after that a short line, and after a
     // no on a new computer nothing (check still says it). A card that can no longer be applied is closed, never asked (S2).
     try {
-      const { approverCommand, closeOwnerItem, firstAsk } = await import('../core/approvals.mjs');
+      const { approverCommand, closeOwnerItem, firstAsk, quietHint } = await import('../core/approvals.mjs');
+      const { fileURLToPath } = await import('node:url');
+      const cli = fileURLToPath(new URL('../cli/fewzhun.mjs', import.meta.url)).replace(/\\/g, '/');
       const a = firstAsk(cfg);
       if (a.open && !a.refused) {
-        const { fileURLToPath } = await import('node:url');
-        const cli = fileURLToPath(new URL('../cli/fewzhun.mjs', import.meta.url)).replace(/\\/g, '/');
         for (const it of a.stale) closeOwnerItem(cfg, { id: it.id, stale: true });
         // The name to show: the one on the closed card; on a new computer, the one name on the list; else asked for.
         const before = a.stale.map((it) => it.first?.name || [it.value].flat().find((x) => x?.channel === 'chat' && String(x.id) === a.user)?.name).find(Boolean);
@@ -46,7 +46,7 @@ try {
             : ` Fewzhun: this brain says who may approve (${clean(on.join(', '), 120)}), but none of them can answer ${a.pane ? `a setting change from this computer (its login is ${a.user}): the pane's buttons work for notes only` : `from this computer: its login is ${a.user}. That is normal on a new computer, and nothing can be approved here until it is fixed`}. Ask once: run ${cmd} (PowerShell strips its quotes)${name ? '; if the person gives another name, use that one' : ''}, and ask the question it prints with the question box. Only the owner of this brain should say yes: whoever uses this computer's login then approves here, and nobody is taken off the list. A no is remembered. The owner never types a command.`;
         }
       } else if (!a.open && !a.here && a.elsewhere.length) {
-        text += ` Fewzhun: nobody at this computer can answer ${a.pane ? 'a setting change (the pane\'s buttons work for notes)' : 'approval questions'}; ${clean(a.elsewhere.map((x) => x.name || x.id).join(', '), 120)} answers in Telegram, so cards go there (the fewzhun-approve skill, channel telegram).`;
+        text += ` Fewzhun: nobody at this computer can answer ${a.pane ? 'a setting change (the pane\'s buttons work for notes)' : 'approval questions'}; ${clean(a.elsewhere.map((x) => x.name || x.id).join(', '), 120)} answers in Telegram, so cards go there (the fewzhun-approve skill, channel telegram).${quietHint(a, approverCommand(a, cli))}`;
       }
     } catch { /* the note about approvers is extra: never fail the hook */ }
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }));

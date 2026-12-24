@@ -154,17 +154,19 @@ export function telegramReady(cfg, opts = {}) {
 // Silent: since the last sign of life (a card it posted), two cards asked for a day or more apart were not posted, the later
 // one for over an hour. One lost card is not enough (it stays open for good, while the bot may post every later one), nor
 // is a weekend with the computer shut: the bot gets an hour with the next card first (0.2.5 review).
-function bridgeSilent(cfg, t, opts) {
+const bridgeSilent = (cfg, t, opts) => { const w = bridgeWaiting(cfg, t, opts).filter((x) => Date.now() - x > HOUR); return w.length > 1 && w.at(-1) - w[0] >= 24 * HOUR; };
+// When the cards were asked for that the bridge has not posted since its last sign of life, oldest first.
+function bridgeWaiting(cfg, t, opts) {
   const at = (s) => Date.parse(s) || 0;
   const sent = sentCards(cfg, opts); const posted = new Set([...sent.keys(), ...readRows(t.sent_file).map((r) => r.nonce)]);
   const cards = openRequests(cfg, opts).filter((r) => r.channel === 'telegram' && !r.via);
   const alive = [...[...sent.values()].map((r) => at(r.at)), ...cards.filter((r) => posted.has(r.nonce)).map((r) => at(r.created))].reduce((a, b) => Math.max(a, b), 0);
-  const waiting = cards.filter((r) => !posted.has(r.nonce)).map((r) => at(r.created)).filter((x) => x > alive && Date.now() - x > HOUR).sort((a, b) => a - b);
-  return waiting.length > 1 && waiting.at(-1) - waiting[0] >= 24 * HOUR;
+  return cards.filter((r) => !posted.has(r.nonce)).map((r) => at(r.created)).filter((x) => x > alive).sort((a, b) => a - b);
 }
 // Which bot token (by its file's time) and chat a refusal was about: a new one of either is tried again.
 export const telegramSetup = (cfg) => { const t = cfg.approvals?.telegram || {}; let at = 0; try { at = fs.statSync(t.token_file).mtimeMs; } catch { /* no file */ } return JSON.stringify([t.token_file, at, String(t.chat_id)]); };
-// Who can answer an approval, seen from this computer -> { user, listed, here, pane, elsewhere, open }.
+// Who can answer an approval, seen from this computer -> { user, listed, here, pane, elsewhere, open, quiet }.
+// quiet: they can in Telegram, but the bridge bot left a card unposted for a day (quietHint says what to do).
 // here: this user, in the chat. pane: this user, in a pane whose key is on record on this computer; it answers notes,
 // builds and one-time permissions, never a setting or the card that adds a pane, so on its own it does not count as
 // someone who can answer (0.2.5 review). elsewhere: the listed people who can answer in Telegram (a GitHub approver
@@ -179,8 +181,11 @@ export function whoAnswers(cfg, opts = {}) {
   const pane = checkApprover(cfg, 'pane', user).ok && (keys(p.paneKeys) || keys(p.paneRegistered));
   const elsewhere = (!on.length || on.includes('telegram')) && telegramReady(cfg, opts) ? listed.filter((a) => a.channel === 'telegram') : [];
   const stuck = cfg.mode === 'local' && !signingRequired(cfg) && cfg.approvals?.allow_any !== true && !here && !elsewhere.length;
-  return { user, listed, here, pane, elsewhere, open: !stuck ? null : listed.length ? 'here' : 'none' };
+  const quiet = !here && elsewhere.length > 0 && cfg.approvals.telegram.mode === 'bridge' && Date.now() - (bridgeWaiting(cfg, cfg.approvals.telegram, opts)[0] ?? Infinity) > 24 * HOUR;
+  return { user, listed, here, pane, elsewhere, quiet, open: !stuck ? null : listed.length ? 'here' : 'none' };
 }
+// cmd: approverCommand(). The first run hands the bot one more card; once that waited an hour too, the bridge is silent.
+export const quietHint = (w, cmd) => (w.quiet ? ` The bot that posts there has not posted a card it was given over a day ago. If it no longer runs and this is the owner's new computer, run ${cmd} (in the Bash tool, with the owner's name in place of THEIR NAME) now, and again after an hour or more: when the bot has not posted that one either, the question is asked here.` : '');
 // The card that adds the person at this computer while nobody can answer: its approvers (everyone listed stays, this user
 // is added for the chat, whatever was asked for) and what the card says about it. null when someone can answer.
 export function firstApprovers(cfg, value, opts = {}) {

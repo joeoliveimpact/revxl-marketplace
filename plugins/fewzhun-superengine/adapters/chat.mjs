@@ -131,7 +131,11 @@ export function fromHook(cfg, input, opts = {}) {
       && JSON.stringify((shown?.options || []).map((o) => [o?.label, o?.description])) !== JSON.stringify(req.options.map((o) => [o.label, o.description]))) {
       res.push({ nonce: m[1], ok: false, reason: 'the options shown were not the ones this install asked with, so the answer records nothing' }); continue;
     }
-    if (['config_change', 'vouch', 'build', 'guard_override', 'pane_approver'].includes(req.kind)) { res.push({ nonce: m[1], ...why(answerChange(cfg, req, decision, m[1], { session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null }, opts)) }); continue; }
+    if (['config_change', 'vouch', 'build', 'guard_override', 'pane_approver'].includes(req.kind)) {
+      // A No adds nobody, so it is written down also when Telegram could not be asked.
+      res.push({ nonce: m[1], ...why(answerChange(cfg, req, decision, m[1], { session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null }, decision === 'reject' ? { ...opts, telegramUnsure: undefined } : opts)) });
+      continue;
+    }
     const r = record(cfg, { id: req.id, sha: req.sha, spoke: req.spoke, decision, channel: 'chat', approver_id: opts.user ?? os.userInfo().username,
       nonce: m[1], receipt: { nonce: m[1], session: input.session_id ?? null, tool_use_id: input.tool_use_id ?? null } }, opts);
     res.push({ nonce: m[1], ...why(r) });

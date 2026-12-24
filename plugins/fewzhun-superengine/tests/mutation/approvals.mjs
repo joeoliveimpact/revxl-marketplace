@@ -15,6 +15,7 @@ const FILES = ['tests/node/guard-forge.test.mjs', 'tests/node/guard-standard.tes
 
 const HARVEST = ['tests/node/harvest.test.mjs', 'tests/node/wsse-contract.test.mjs'];
 const REVIEW = ['review-approvals', 'review-words-signer'].map((f) => `tests/node/${f}.test.mjs`); // the review of 12.24.26
+const REVIEW_HARVEST = ['tests/node/review-harvest.test.mjs'];
 const NEW = ['owner-cards', 'who-approves', 'pane-approver', 'signed-cards'].map((f) => `tests/node/${f}.test.mjs`);
 
 const T = {
@@ -1133,17 +1134,17 @@ MUTATIONS.push(
   { name: 'review C2: any failed send, also a page that is not from Telegram, opens the card that adds the person here', files: REVIEW,
     edits: [['adapters/telegram.mjs', '{ code: j?.ok === false ? j.error_code : undefined }', '{ code: res.status }']], expect: ['C2: Telegram refuses the card: said in plain words with no raw error, nothing is left open, and the person at this computer can then add themselves'] },
   { name: "second re-check A: one lost bridge card opens the card that adds the person here for good", files: REVIEW,
-    edits: [["core/approvals.mjs", ".filter((x) => x > alive && ", ".filter((x) => "]], expect: ["C2 second re-check: a bridge bot that lost one card and posted later ones works: nobody can add themselves while the listed person answers"] },
+    edits: [["core/approvals.mjs", ".filter((x) => x > alive)", ""]], expect: ["C2 second re-check: a bridge bot that lost one card and posted later ones works: nobody can add themselves while the listed person answers"] },
   { name: "second re-check A: two bridge cards sent together count as silence", files: REVIEW,
-    edits: [["core/approvals.mjs", "waiting.at(-1) - waiting[0] >= 24 * HOUR", "Date.now() - waiting[0] >= 24 * HOUR"]], expect: ["C2 second re-check: one card, or two sent together, that waited over a weekend with the laptop shut does not open it; one asked a day later and still not posted after an hour does"] },
+    edits: [["core/approvals.mjs", "w.at(-1) - w[0] >= 24 * HOUR", "Date.now() - w[0] >= 24 * HOUR"]], expect: ["C2 second re-check: one card, or two sent together, that waited over a weekend with the laptop shut does not open it; one asked a day later and still not posted after an hour does"] },
   { name: "second re-check B: a yes counts although Telegram could not be asked", files: REVIEW,
     edits: [["core/approvals.mjs", "  if (opts.telegramUnsure) return true;\n", ""]], expect: ["C2 second re-check: the yes counts only when Telegram itself refuses again; offline or behind a web filter it says so, and the same card can be answered later"] },
   { name: "second re-check C: Telegram refusing again is not remembered anew", files: REVIEW,
     edits: [["adapters/telegram.mjs", "    writeFileAtomic(off, telegramSetup(cfg)); return {};\n", "    return {};\n"]], expect: ["C2 second re-check: a yes given more than an hour after the refusal counts when Telegram still refuses"] },
-  { name: "second re-check: a line that names <private> swallows the lines up to the next block", files: REVIEW,
-    edits: [["core/harvest.mjs", "(?:(?!<private>)[\\s\\S])*?", "[\\s\\S]*?"]], expect: ["B14 second re-check: a line that only names <private> does not swallow the lines, or the heading, before the next private block"] },
-  { name: "second re-check: an open <private> with text on its line hides only that line", files: REVIEW,
-    edits: [["core/harvest.mjs", "<private>(?!.*<\\/private>)[\\s\\S]*/im", "<private>[ \\t]*$(?!.*<\\/private>)[\\s\\S]*/im"]], expect: ["B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block"] },
+  { name: "second re-check: a line that names <private> swallows the lines up to the next block", files: REVIEW_HARVEST,
+    edits: [["core/harvest.mjs", "(m) => m.replace(/<private>/i, '\\u0001')", "(m) => m"]], expect: ["B14 second re-check: a line that only names <private> does not swallow the lines, or the heading, before the next private block"] },
+  { name: "second re-check: an open <private> with text on its line hides only that line", files: REVIEW_HARVEST,
+    edits: [["core/harvest.mjs", "(<private>(?!.*<\\/private>).*)\\n[\\s\\S]*/i, '$1')", "(<private>(?!.*<\\/private>).*)\\n[\\s\\S]*/i, '$&')"]], expect: ["B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block","B14 second re-check: a <private> that opens anywhere in a line and is not closed there hides the lines after it, up to its end tag or to the end","B14 re-check: lines inside a <private> block that spans lines are no lessons; the lines around it still are"] },
   { name: 'review G2: a request that was answered is asked again', files: REVIEW,
     edits: [['signer/n8n-signer.workflow.json', 'if (done) return [', 'if (false) return ['], ['signer/local-signer.mjs', 'if (done) return send(', 'if (false) return send(']], expect: ["G2: a request that was already answered gets its card id back and is not posted again","G1, G2: from the box: a card named again is shown again as the same card; a lost reply to a card answered meanwhile is not a second card"] },
 );
@@ -1178,7 +1179,7 @@ const report = (name, want, got) => {
 // baseline always runs). A mutation whose expect is 'measure' prints the set it turned red instead of checking it.
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const base = copyPlugin();
-try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
+try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW, ...REVIEW_HARVEST])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
 for (const m of MUTATIONS.filter((x) => !only || new RegExp(only).test(x.name))) {
   const dir = copyPlugin();
   try {

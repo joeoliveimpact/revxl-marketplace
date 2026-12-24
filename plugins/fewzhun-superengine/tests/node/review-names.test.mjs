@@ -317,7 +317,8 @@ test('A6 re-check: config set of a spoke\'s use says the same about the notes al
 test('A6 second re-check: "no.", "nr." or "order" before a phone number does not make it a code', async () => {
   const s = install();
   try {
-    for (const n of ['Phone no. 020 7946 0958', 'Mobile no. 98765 43210', 'Contact no: 0412 345 678', 'Tel nr. 612 34 56 78', 'To order: 020 7946 0958', '01 02 34 56 78', '+299 123 456', '+48 600 123 456', '+7 912 345 67 89', '98765 43210 98765 43211']) {
+    for (const n of ['Phone no. 020 7946 0958', 'Mobile no. 98765 43210', 'Contact no: 0412 345 678', 'Tel nr. 612 34 56 78', 'To order: 020 7946 0958', '01 02 34 56 78', '+299 123 456', '+48 600 123 456', '+7 912 345 67 89', '98765 43210 98765 43211',
+      '+7 912 345-67-89', '+34 612 345-678', '+34 612 345 - 678', '+33 612 345/678', '+55 119 876-54321', '+61 412 345 (678)', '+8 800 555 35 35', '+39 06.12.1987', 'Parking lot: 020 7946 0958', 'It rings a lot. 0412 345 678', 'Codes: 612 345 678', 'For the next batch: 0412 345 678', '610 230 450']) {
       const r = await draft(s, 'guide', { title: 'The plumber', body: `${n} is the plumber.`, people: [] });
       assert.equal(r.ok, false, n);
       assert.match(mask(n, noteRules(s.cfg.spokes.guide)), /\[PHONE\]/, n);
@@ -327,7 +328,7 @@ test('A6 second re-check: "no.", "nr." or "order" before a phone number does not
 test('A6 second re-check: codes, zip codes, sizes, counting rows and dates pass', async () => {
   const s = install();
   try {
-    for (const n of ['ZIP codes 90210 94105', 'Case 007 2026-12-24', 'Case 007 24.12.2026', '08 09 10 11 12', '640 480 320', 'Sizes 800 600 400', 'Batch 0123 456 789', '001 002 003 004', '+20 24.12.2026', '+20 12/24/2026', '+12 345 678', '+5 10 15 20 25', 'Order no. 612 345 678', 'Part number 0123 456 789']) {
+    for (const n of ['ZIP codes 90210 94105', 'Case 007 2026-12-24', 'Case 007 24.12.2026', '08 09 10 11 12', 'Sizes 800 600 400', 'Batch 0123 456 789', '001 002 003 004', '+20 24.12.2026', '+20 12/24/2026', '+12 345 678', '+5 10 15 20 25', 'Order no. 612 345 678', 'Part number 0123 456 789']) {
       for (const spoke of ['guide', 'plain']) { const r = await draft(s, spoke, { title: 'Sizes', body: `It says ${n} here.`, people: [] }); assert.equal(r.ok, true, `${spoke}: ${n}: ${r.problems}`); }
     }
   } finally { s.done(); }

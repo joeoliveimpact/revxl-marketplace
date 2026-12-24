@@ -109,10 +109,12 @@ const key024 = (s, text) => { const plain = text.toLowerCase().replace(LABEL_RX,
 // but its label or <private> text, and Fewzhun's own approval questions, which a session record keeps as decisions.
 export function itemsOf(body) {
   const items = []; items.retracts = []; let section = null;
-  // A <private> block over several lines: every line it touches is left out. It starts at the last tag before its end, so a
-  // line that only names the tag does not take the lines up to the next block with it. One that is never closed runs to the
-  // end when a line starts with the tag; a line that only names the tag hides nothing but its own rest (shown).
-  const text0 = normalize(body).replace(/<private>(?:(?!<private>)[\s\S])*?<\/private>/gi, (m) => (m.includes('\n') ? '\u0000' + '\n'.repeat(m.split('\n').length - 1) + '\u0000' : m)).replace(/^[ \t]*(?:[-*+][ \t]+)?(?:\*\*|__)?<private>(?!.*<\/private>)[\s\S]*/im, '');
+  // A <private> block over several lines: every line it touches is left out, and one that is never closed runs to the end, as
+  // everywhere in Fewzhun (stripPrivate), wherever in a line it opens. Only a tag in quotes or backticks, or followed by the
+  // word "tag", is a line that names it: that hides nothing but its own rest (shown).
+  const text0 = normalize(body).replace(/(["'`])<private>\1|<private>(?=[ \t]+tags?\b)/gi, (m) => m.replace(/<private>/i, '\u0001'))
+    .replace(/<private>[\s\S]*?<\/private>(?:(?:(?!<private>)[\s\S])*?<\/private>)*/gi, (m) => (m.includes('\n') ? '\u0000' + '\n'.repeat(m.split('\n').length - 1) + '\u0000' : m))
+    .replace(/(<private>(?!.*<\/private>).*)\n[\s\S]*/i, '$1').replaceAll('\u0001', '<private>');
   for (const line of text0.split('\n')) {
     if (line.includes('\u0000')) continue;
     const h = /^##\s+(.+?)\s*$/.exec(line);

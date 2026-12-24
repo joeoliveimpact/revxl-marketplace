@@ -16,7 +16,7 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { batchOf, buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, quietHint, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -910,7 +910,7 @@ async function cmdCheck({ flags }) {
   if (ask.open === 'here') {
     lines.push(`approvals: ${ask.pane ? `the pane's buttons work here for notes, but nobody at this computer can answer a setting change or add another pane: ${names(ask.listed)} may approve, and the pane can't answer those` : `nobody at this computer can approve: ${names(ask.listed)} may, and none of them can answer from this computer (its login is ${ask.user}), so every approval here is refused`}.${ask.refused ? ' The person here was asked and said no.' : ''} If this is the owner's new computer, the one step: ${approverCommand(ask, cliHere)} (in the Bash tool, with the owner's name in place of THEIR NAME), and the owner answers the question it prints. It adds this computer and takes nobody off`);
     worse(EXIT.blocked);
-  } else if (cfg.mode === 'local' && !signingRequired(cfg) && !ask.here && ask.elsewhere.length) lines.push(`approvals: nobody at this computer can answer${ask.pane ? ' a setting change (the pane\'s buttons work for notes)' : ''}; ${names(ask.elsewhere)} answers in Telegram (approvals send --channel telegram)`);
+  } else if (cfg.mode === 'local' && !signingRequired(cfg) && !ask.here && ask.elsewhere.length) lines.push(`approvals: nobody at this computer can answer${ask.pane ? ' a setting change (the pane\'s buttons work for notes)' : ''}; ${names(ask.elsewhere)} answers in Telegram (approvals send --channel telegram)${ask.quiet ? '.' : ''}${quietHint(ask, approverCommand(ask, cliHere))}`);
   if (cfg.mode === 'server' && !signingRequired(cfg)) worse(EXIT.blocked); // a server without its signer is not finished
   const engine = enginePath(cfg, opts);
   if (fs.existsSync(engine)) lines.push(`search engine: ${engine}`); else { lines.push(`search engine: missing (${engine}); run fewzhun engine install`); worse(EXIT.setup); }
