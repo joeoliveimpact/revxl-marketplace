@@ -43,6 +43,8 @@ const FILE_RX = /^(\d{4}-\d{2}-\d{2})-([A-Za-z0-9]{8})\.md$/;
 const LOOKS_RX = /^(session-summary-|\d{4}-\d{2}-\d{2}-).*\.md$/i;
 const KEY_RX = /^([A-Za-z0-9]{8})-(\d{4}-\d{2}-\d{2})-/; // an item key's summary: <id8>-<date>-...
 const TAG_RX = /\[(lasting|rule)\]/gi;
+// A line nobody could confirm yet (WSSE's confirm step; Joe 12.23.26, D10): it waits, and is never drafted or dropped.
+const UNCONFIRMED_RX = /\(unconfirmed\)[\s.!]*$/i;
 const LESSONS = '.lessons'; // the gate's own index: a mirror folder no spoke can be called (spoke names have no dot)
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
@@ -84,7 +86,7 @@ export function fence(workspace) {
 const keyText = (t) => t.toLowerCase().replace(/^(decision|finding|fix)\s*:\s*/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const itemKey = (s, text) => `${s.id8}-${s.date}-${sha(keyText(text)).slice(0, 12)}`;
 
-// One summary's candidate bullets: [{ section, text, rule, lasting }]. Top-level "- " lines only.
+// One summary's candidate bullets: [{ section, text, rule, lasting, unconfirmed }]. Top-level "- " lines only.
 export function itemsOf(body) {
   const items = []; let section = null;
   for (const line of normalize(body).split('\n')) {
@@ -97,12 +99,13 @@ export function itemsOf(body) {
     const tags = tagged ? [...text.matchAll(TAG_RX)].map((m) => m[1].toLowerCase()) : [];
     if (tagged) text = text.replace(TAG_RX, ' ');
     text = text.replace(/\s+/g, ' ').trim();
-    if (text) items.push({ section, text, rule: tags.includes('rule'), lasting: tags.includes('lasting') });
+    if (text) items.push({ section, text, rule: tags.includes('rule'), lasting: tags.includes('lasting'), unconfirmed: UNCONFIRMED_RX.test(text) });
   }
   return items;
 }
 
-// Closed format-1 summaries, oldest first: [{ name, date, id8, source, top, items }]; .skipped = files that look like
+// Closed format-1 summaries, oldest first: [{ name, date, id8, source, top, items, unconfirmed (how many lines still
+// wait to be confirmed; they are not in items) }]; .skipped = files that look like
 // session summaries but can't be read as one: another name shape, no format: 1, no known status, or a file that does not
 // open. A name in both folders counts once, from sessions/.
 export function readSummaries(workspace) {
@@ -122,7 +125,8 @@ export function readSummaries(workspace) {
       if (String(fm.format ?? '').trim() !== '1' || !['closed', 'in-progress'].includes(status)) { skipped.push(name); continue; }
       if (status !== 'closed') continue; // in-progress: a later run takes it
       const top = String(fm.top_session_id || fm.session_id || m[2]).trim(); // a side session counts as its top
-      seen.set(name, { name, date: m[1], id8: m[2], source: `wsse:${m[2]}@${m[1]}`, top, items: itemsOf(body) });
+      const all = itemsOf(body); const items = all.filter((it) => !it.unconfirmed);
+      seen.set(name, { name, date: m[1], id8: m[2], source: `wsse:${m[2]}@${m[1]}`, top, items, unconfirmed: all.length - items.length });
     }
   }
   const out = [...seen.values()].filter(Boolean).sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name));
@@ -219,7 +223,7 @@ async function joinLessons({ fresh, of, lineOf, strong, sc, ask, answers, save }
 export const statusFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'status', 'harvest.json');
 const ledgerFile = (cfg, opts = {}) => path.join(workDir(cfg, opts), 'harvest', 'ledger.json');
 export function readLedger(cfg, opts = {}) {
-  try { const l = JSON.parse(fs.readFileSync(ledgerFile(cfg, opts), 'utf8')); return { v: 1, items: l.items || {}, lessons: l.lessons || {}, ...(l.scan ? { scan: l.scan } : {}), ...(l.answers ? { answers: l.answers } : {}) }; } catch { return { v: 1, items: {}, lessons: {} }; }
+  try { const l = JSON.parse(fs.readFileSync(ledgerFile(cfg, opts), 'utf8')); return { v: 1, items: l.items || {}, lessons: l.lessons || {}, ...(l.scan ? { scan: l.scan } : {}), ...(l.answers ? { answers: l.answers } : {}), ...(l.unconfirmed ? { unconfirmed: l.unconfirmed } : {}) }; } catch { return { v: 1, items: {}, lessons: {} }; }
 }
 
 // When a running process started (ms since 1970), from the system itself; null when it can't say.
@@ -282,7 +286,7 @@ const titleOf = (text) => { const t = text.replace(/^(decision|finding|fix)\s*:\
 // scan, reason, ... }. scan: null, or on the scan pass { summaries, items, lessons, dropped }.
 export async function harvestLocal(cfg, { terms = [], today, scorer, claude = claudeRun, ...opts } = {}) {
   const ts = new Date().toISOString();
-  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, checks: 0, over: { next: 0, old: 0 }, scan: null, reason: null };
+  const res = { ok: true, ts, last_run: ts, created: 0, blocked: 0, denied: 0, skipped: 0, held: 0, left: 0, build: null, drafts: [], blocked_items: [], model_errors: 0, checks: 0, over: { next: 0, old: 0 }, unconfirmed: 0, scan: null, reason: null };
   const finish = (extra = {}) => { const out = { ...res, ...extra }; writeFileAtomic(statusFile(cfg, opts), `${JSON.stringify(out, null, 1)}\n`); return out; };
   const spoke = cfg.harvest?.spoke;
   if (cfg.mode !== 'local') return { ...res, ok: false, reason: 'the local harvest is for a local install; a server runs py/harvest.py' };
@@ -326,6 +330,9 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
       for (const src of [fm.sources].flat().map(String)) if (src.startsWith('wsse:')) noted.set(src, [...(noted.get(src) || []), { id: String(fm.id), body: asNoted(body), title: asNoted(fm.title) }]);
     }
     const noteOf = (it) => written.get(it.key) || (noted.get(it.source) || []).find((n, _, all, line = asNoted(it.text)) => n.body === line || n.title === line || (n.title.length >= 40 && line.startsWith(n.title)))?.id || null;
+    // Summaries with a line that waits to be confirmed. The ledger remembers their names, so once the mark is gone the
+    // line comes in (corrected or not) however old its session is.
+    const watched = new Set(led.unconfirmed || []);
     // Every line on disk, newest session first (Joe 12.13.26), and the ones new to the ledger that this run takes in.
     const lines = new Map(); const fresh = [];
     for (const s of [...summaries].reverse()) {
@@ -334,7 +341,7 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
         if (lines.has(key)) continue;
         const line = { ...it, key, n: lines.size, top: s.top, date: s.date, source: s.source };
         lines.set(key, line);
-        if (!led.items[key] && (s.date >= from || written.has(key))) fresh.push(line);
+        if (!led.items[key] && (s.date >= from || written.has(key) || watched.has(s.name))) fresh.push(line);
       }
     }
     const isFresh = new Set(fresh.map((it) => it.key));
@@ -408,6 +415,12 @@ export async function harvestLocal(cfg, { terms = [], today, scorer, claude = cl
     const used = new Set(Object.values(led.items).map((it) => it.lesson));
     for (const id of Object.keys(led.lessons)) if (!used.has(id)) delete led.lessons[id];
     for (const id of Object.keys(led.answers || {})) if (id.split('|').every((k) => led.items[k])) delete led.answers[id];
+    // How many lines wait to be confirmed. A line can wait for good, so this is a plain count, never a warning.
+    const open = summaries.filter((s) => s.date >= from || watched.has(s.name));
+    res.unconfirmed = open.reduce((n, s) => n + s.unconfirmed, 0);
+    // Still watched: a summary with such a line, one with a line not taken in yet, and one that is not there to read now (reopened).
+    led.unconfirmed = [...new Set([...open.filter((s) => s.unconfirmed || (watched.has(s.name) && s.items.some((it) => !led.items[itemKey(s, it.text)]))).map((s) => s.name),
+      ...[...watched].filter((name) => !summaries.some((s) => s.name === name))])];
     if (scanRun) {
       const read = summaries.filter((s) => s.date >= from).length;
       res.scan = { summaries: read, items: fresh.length, lessons: ready.length, dropped: over.length };

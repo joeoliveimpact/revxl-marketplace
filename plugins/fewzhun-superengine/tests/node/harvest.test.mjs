@@ -452,3 +452,44 @@ test('two lines in an alphabet without a to z are two lines, not one', async () 
     assert.equal(r.created, 2, JSON.stringify(r));
   } finally { w.done(); }
 });
+
+// ---------- need N1 (D10): a line that is not confirmed yet waits ----------
+test('N1: a line ending in (unconfirmed) is not drafted, not taken and counted; once the mark is gone the next run takes it, corrected or not, however old its session is', async () => {
+  const w = shop();
+  try {
+    const none = () => scorerOf(() => 0.2);
+    const old = (a, b, status) => w.session('2025-02-03', { Decisions: [a, b, 'Rent is due on the first. [lasting]'] }, { id: 'oldrec01', status });
+    old('Gift boxes cost 2.35 each. (unconfirmed) [lasting]', 'The van holds 40 crates [lasting] (Unconfirmed).');
+    w.session('2026-12-10', { Findings: ['[rule] Never ship on a Sunday (unconfirmed)', 'An (unconfirmed) rumour is still a line. [lasting]'] });
+    const r = await run(w, none(), down());
+    assert.deepEqual([r.ok, r.created, r.unconfirmed, r.held, r.left], [true, 2, 3, 0, 0], JSON.stringify(r));
+    assert.ok(!notes(w).some((n) => /2\.35|40 crates|Sunday/.test(n.body)));
+    // It waits run after run, long after the 30 days, and never reads as a problem.
+    const wait = await run(w, none(), down(), { today: '2027-06-01' });
+    assert.deepEqual([wait.ok, wait.created, wait.unconfirmed, wait.reason], [true, 0, 3, null], JSON.stringify(wait));
+    // The record is reopened to settle the lines, then closed: one confirmed as it was, one corrected.
+    old('Gift boxes cost 2.35 each. [lasting]', 'The van holds 36 crates. [lasting]', 'in-progress');
+    assert.equal((await run(w, none(), down(), { today: '2027-06-02' })).created, 0);
+    old('Gift boxes cost 2.35 each. [lasting]', 'The van holds 36 crates. [lasting]', 'closed');
+    const done = await run(w, none(), down(), { today: '2027-06-03' });
+    assert.deepEqual([done.created, done.unconfirmed], [2, 1], JSON.stringify(done));
+    assert.deepEqual(notes(w).filter((n) => /2\.35|36 crates/.test(n.body)).map((n) => n.fm.source_date), ['2025-02-03', '2025-02-03']);
+    assert.equal((await run(w, none(), down(), { today: '2027-06-04' })).created, 0, 'and nothing twice');
+  } finally { w.done(); }
+});
+
+test('N1: lines that wait to be confirmed never turn check into a warning: the harvest reads ok, with no line about them', async () => {
+  const w = shop();
+  try {
+    w.fakeEngine();
+    w.session('2026-12-10', { Findings: ['Never ship on a Sunday (unconfirmed)'], Decisions: ['Rent is due on the first. [lasting]'] });
+    const clean = w.cli(['check', '--json']);
+    const r = w.cli(['harvest', 'local', '--json']);
+    assert.deepEqual([r.code, r.json.ok, r.json.unconfirmed], [0, true, 1], r.out + r.err);
+    const after = w.cli(['check', '--json']);
+    assert.deepEqual([after.json.harvest.ok, after.code], [true, clean.code]);
+    assert.equal(after.json.lines.filter((l) => /^harvest:/.test(l)).length, 1);
+    assert.match(after.json.lines.find((l) => /^harvest:/.test(l)), /^harvest: ok at \S+$/);
+    assert.ok(!after.json.lines.some((l) => /unconfirmed|WARN.*harvest/i.test(l)), after.json.lines.join('\n'));
+  } finally { w.done(); }
+});
