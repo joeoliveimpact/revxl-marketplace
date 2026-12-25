@@ -331,7 +331,7 @@ textarea{border-radius:12px!important;font-family:var(--et-mono)!important}
   <!-- ============ LEFT: picture + transport ============ -->
   <div class="leftcol">
     <div class="panel">
-      <div class="stage"><video id="v" preload="auto" playsinline data-board-video></video></div>
+      <div class="stage"><video id="v" preload="auto" playsinline data-board-video></video><audio id="vo" preload="auto"></audio></div>
 
       <div class="wavelab" style="margin-top:10px"><span>sound effects</span></div>
       <div class="tl" id="tl" style="margin-top:0"><div class="ph" id="ph"></div></div>
@@ -1469,6 +1469,7 @@ function renderMusic(){
   $("h1").innerHTML = boardName.replace(/(\S+)\s*$/, "<em>$1</em>");
   var v = $("v");
   v.src = reelUrl(cfg.picture_url);
+  if(cfg.voice_url){ v.muted = true; $("vo").src = reelUrl(cfg.voice_url); }
 
   var bs = $("bedsel");
   var none = document.createElement("option");
@@ -1583,6 +1584,16 @@ $("play").onclick = function(){
   audio();
   if(v.paused){ scheduled = {}; v.play(); } else { v.pause(); }
 };
+/* config.voice_url: the cut's own voice. The picture is muted then, so a preview with sound already in it
+   never plays that sound a second time under the cues. */
+function voiceEl(){ return CFG && CFG.voice_url ? $("vo") : $("v"); }
+function syncVoice(){
+  var v = $("v"), vo = $("vo");
+  if(voiceEl() !== vo) return;
+  vo.currentTime = v.currentTime;
+  if(v.paused) vo.pause(); else vo.play().catch(function(e){ console.warn(e); });
+}
+["play", "pause", "seeked"].forEach(function(n){ $("v").addEventListener(n, syncVoice); });
 $("v").addEventListener("play", function(){ $("play").textContent = "pause"; startBed(); });
 $("v").addEventListener("pause", function(){ $("play").textContent = "play"; stopBed(); if(loopWin) stopLoop(); });
 $("v").addEventListener("seeking", function(){ scheduled = {}; stopBed(); });
@@ -1807,13 +1818,13 @@ $("suggest").onclick = function(){
 };
 $("vvol").oninput = function(){
   var pct = +$("vvol").value;
-  $("v").volume = pct / 100;
+  voiceEl().volume = pct / 100;
   saveState();
   $("vvoll").textContent = pct === 0 ? "muted"
     : (20 * Math.log10(pct / 100)).toFixed(1) + " dB";
 };
 $("vmute").onclick = function(){
-  var v = $("v"); v.muted = !v.muted;
+  var v = voiceEl(); v.muted = !v.muted;
   $("vmute").classList.toggle("on", v.muted);
   $("vmute").textContent = v.muted ? "voice muted" : "mute voice";
 };
