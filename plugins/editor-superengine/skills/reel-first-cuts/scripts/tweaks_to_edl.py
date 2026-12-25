@@ -226,6 +226,11 @@ def main():
     if nudge is not None:
         nudge = min(150, max(0, nudge))
         cmd += f" --nudge {nudge / 1000:.3f}"
+    kept = work / "ending.json"   # the ending selection_to_edl.py --ending kept, if the reel still ends in it
+    if kept.is_file() and edl:
+        ending = json.loads(kept.read_text(encoding="utf-8"))
+        if edl[-1]["src_out"] > ending["from"]:
+            cmd += f" --ending {ending['from']:.3f}:{ending['to']:.3f}"
     if protect:
         cmd += " --protect " + ",".join(protect)
     if hold:
