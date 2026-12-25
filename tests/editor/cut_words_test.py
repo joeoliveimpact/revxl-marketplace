@@ -166,9 +166,10 @@ def tweak_join(scratch):
         return run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
 
     p = mark(1.1, 1.6)          # 0.2 s into "Anthropic's", a quarter of it
-    ck("tweak: a mark reaching into an unmarked word stops and names it",
-       p.returncode == 3 and "Anthropic's" in p.stderr, (p.returncode, p.stdout, p.stderr))
-    ck("tweak: nothing is written when it stops", read(d / "work/edl.json") == edl, read(d / "work/edl.json"))
+    ck("tweak: a mark reaching into an unmarked word keeps it and says so",
+       p.returncode == 0 and "Kept 'Anthropic's': your mark only touched part of it" in p.stdout, (p.stdout, p.stderr))
+    spans = gaps(d, next(x for x in p.stdout.splitlines() if x.startswith("<editor python>")))
+    ck("tweak: and it survives gaps whole", not lost(em["words"], spans), (lost(em["words"], spans), spans))
     p = mark(1.1, 1.42)         # a hair past its start: trim the mark to the word
     ck("tweak: a hair over the word is trimmed to it", p.returncode == 0, p.stderr)
     spans = gaps(d, next(x for x in p.stdout.splitlines() if x.startswith("<editor python>")))
@@ -385,9 +386,12 @@ def tweak_both_ends(scratch):
     p, gone = mark((.65, 1.2))   # "here." is 0.55-1.05 in the cut: the mark covers 80% of it
     ck("tweak start: a word mostly covered is cut", p.returncode == 0 and gone == ["here."],
        (p.returncode, gone, p.stderr))
-    p, gone = mark((.90, 1.2))   # the last 30% of it
-    ck("tweak start: a word barely covered stops and is named", p.returncode == 3 and "here." in p.stderr,
+    p, gone = mark((.90, 1.04))  # only its tail: nothing else under the mark
+    ck("tweak: marks that would cut nothing at all stop and say why", p.returncode == 3 and "here." in p.stderr,
        (p.returncode, gone, p.stderr))
+    p, gone = mark((.90, 1.35))  # its last 30% plus the pause after it
+    ck("tweak start: a word barely covered is kept, the rest is cut", p.returncode == 0 and gone == []
+       and "Kept 'here.'" in p.stdout, (p.returncode, gone, p.stdout))
     p, gone = mark((1.04, 1.2))  # a hair of its end
     ck("tweak start: a hair over the end leaves the word", p.returncode == 0 and gone == [], (p.returncode, gone))
     p, gone = mark((.55, .75), (.75, 1.1))
@@ -508,6 +512,46 @@ def held_frames(scratch):
         spans = gaps(d, '<editor python> -X utf8 -I "gaps.py" "%s" --edl "%s" --words "%s" --hold 0.200000:2.000000'
                      % ((d / "work").as_posix(), (d / "work/edl.json").as_posix(), (d / "work/edit_map.json").as_posix()))
         ck("held: %s leaves the frames alone" % label, spans == [(.2, 2.0)], spans)
+
+
+def tweak(scratch, words, spans_in, marks):
+    """One Tweak Send on a hand-made cut: kept source spans in, marks in cut time; returns the words gone."""
+    d = reel(scratch, words)
+    em = read(d / "work/edit_map.json")
+    segs, out = [], 0
+    for a, b in spans_in:
+        f0, f1 = round(a * 30), round(b * 30)
+        segs.append(dict(src_in_f=f0, src_out_f=f1, out_in_f=out, out_out_f=out + f1 - f0))
+        out += f1 - f0
+    cuts = dict(fps=30, speed=1.0, segments=segs)
+    edl = [dict(src_in=a, src_out=b) for a, b in spans_in]
+    write(d / "work/cuts.json", cuts)
+    write(d / "work/edl.json", edl)
+    import word_map
+    write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+        dict(id=w["id"], w=w["word"], t=round(w["out_start"], 3)) for w in word_map.build(cuts, em, edl)["words"]]))
+    write(d / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=a, b=b) for a, b in marks]))
+    p = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    kept = gaps(d, next(x for x in p.stdout.splitlines() if x.startswith("<editor python>")))
+    return lost(em["words"], kept), kept
+
+
+@case
+def tiny_word_between_marks(scratch):
+    """Two marks a frame apart with a whole short word between them: the word was not marked."""
+    w = [("Look", .3, .7), ("a", .74, .77), ("here.", .81, 1.3), ("Now.", 2.0, 2.4)]
+    gone, kept = tweak(scratch, w, [(.2, 2.6)], [(.05, .54), (.57, 1.1)])   # source .25-.74 and .77-1.3
+    ck("tiny: the word between the marks stays", gone == ["Look", "here."], (gone, kept))
+
+
+@case
+def overlapped_word(scratch):
+    """The word before overlaps the marked one (it is not in the cut): the marked word still goes whole."""
+    w = [("We", .3, .7), ("to", 1.0, 2.05), ("go", 1.45, 2.0), ("now.", 2.4, 2.8)]
+    gone, kept = tweak(scratch, w, [(.2, .8), (1.4, 3.0)], [(.68, 1.3)])   # source 1.48-2.1
+    ck("overlap: the marked word leaves no part playing", "go" in gone
+       and not any(a < 1.95 and b > 1.45 + 1 / 30 for a, b in kept), (gone, kept))
 
 
 def main():

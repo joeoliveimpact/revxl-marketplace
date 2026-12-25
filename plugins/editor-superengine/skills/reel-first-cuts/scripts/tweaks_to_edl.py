@@ -97,48 +97,62 @@ def main():
             touched |= {k for k, (s0, s1) in enumerate(segs) if s0 < st + 0.35 and s1 > st - 0.35}
         elif m["type"] == "note":
             notes.append(f"{m['a']:.2f}s  {m.get('text', '')}")
-    merged = []   # touching marks are one mark: two halves of a word cover it
+    said = [w for w in edit_map["words"] if w.get("status") != "unresolved"]
+    dur = {w["id"]: (w["end"] - w["start"]) / speed for w in said}
+    merged = []   # touching marks are one mark (two halves of a word cover it), unless a whole word sits between
     for a0, b0 in sorted(cut_spans):
-        if merged and a0 <= merged[-1][1] + 1 / fps:
+        if merged and a0 <= merged[-1][1] + 1 / fps and not any(
+                merged[-1][1] - word_map.EPS <= w["t"] and w["t"] + dur.get(w["id"], 0) <= a0 + word_map.EPS
+                for w in cfg["words"]):
             merged[-1][1] = max(merged[-1][1], b0)
         else:
             merged.append([a0, b0])
-    said = [w for w in edit_map["words"] if w.get("status") != "unresolved"]
+    brushed = {}   # id -> word the user is told about: kept because a mark covered less than half of it
     for a0, b0 in merged:
         # a cut range may span a segment join: subtract per segment
         for k, (c0, c1, s0, s1) in enumerate(cmap):
             lo, hi = max(a0, c0), min(b0, c1)
             if hi - lo <= 0.005:
                 continue
-            d0, d1 = s0 + (lo - c0) * speed, min(s1, s0 + (hi - c0) * speed)
-            # A word the mark covers half or more goes; less than half, it was not marked. gaps.py keeps a word
-            # whose tail a piece ends in and drops one whose head a piece starts in, so both ends are set here
-            for n, w in enumerate(said):
-                st, en = w["start"], w["end"]
-                over = min(d1, en) - max(d0, st)
-                if over <= word_map.EPS or not word_map.kept_in(w, s0, s1, fps):
+            m0, m1 = s0 + (lo - c0) * speed, min(s1, s0 + (hi - c0) * speed)
+            d0, d1 = m0, m1
+            here = [w for w in said if word_map.kept_in(w, s0, s1, fps)]
+            # every word is judged on the mark as drawn: half or more goes, less stays whole
+            over = [min(m1, w["end"]) - max(m0, w["start"]) for w in here]
+            goes = [o > word_map.EPS and o >= (w["end"] - w["start"]) / 2 - word_map.EPS for w, o in zip(here, over)]
+            for n, w in enumerate(here):
+                if not goes[n]:
                     continue
-                if over >= (en - st) / 2 - word_map.EPS:
-                    if d0 > st - 1 / fps:   # a frame early, so the outward-rounded end leaves none of it
-                        d0 = max(s0, min(d0, st - 1 / fps), said[n - 1]["end"] if n else 0.0)
-                    d1 = max(d1, min(en, s1))
+                # gaps.py keeps a word whose tail a piece ends in and drops one whose head a piece starts in, so
+                # both ends are set here; a frame early, so the outward-rounded end leaves none of the word
+                before = here[n - 1]["end"] if n else 0.0
+                d0 = min(d0, max(s0, w["start"] - 1 / fps, min(before, w["start"])))
+                after = here[n + 1]["start"] if n + 1 < len(here) and not goes[n + 1] else s1
+                d1 = max(d1, min(w["end"], s1, after))
+            for w, o, go in zip(here, over, goes):
+                if go or o <= word_map.EPS:
                     continue
-                if over > 1 / fps:
-                    at = c0 + (st - s0) / speed
-                    end = c0 + (en - s0) / speed
-                    fix = f"Start the mark after {end:.2f} s" if d0 > st else f"End the mark before {at:.2f} s"
-                    print(f"REFUSED: your cut mark {a0:.2f}-{b0:.2f} s reaches into '{w['word'].strip()}', a word you "
-                          f"did not mark. {fix}, or cover at least half of the word to cut it, then press Send again.",
-                          file=sys.stderr)
-                    sys.exit(3)
                 spared.add(w["id"])
-                if d0 > st:
-                    d0 = en
+                if o > 1 / fps:
+                    brushed[w["id"]] = w["word"].strip()
+                if m0 > w["start"]:
+                    d0 = max(d0, w["end"])
                 else:
-                    d1 = st
+                    d1 = min(d1, w["start"])
             if d1 - d0 > 0.005:
                 cuts_s.append([d0, d1])
                 touched.add(k)
+    if brushed and not cuts_s and not protect:
+        print("REFUSED: nothing is left to cut, because your marks only touched part of "
+              + ", ".join(f"'{w}'" for w in brushed.values())
+              + ". Cover at least half of a word to cut it, then press Send again.", file=sys.stderr)
+        sys.exit(3)
+    for word in brushed.values():
+        print(f"Kept '{word}': your mark only touched part of it")
+
+    def holds_word(a, b):
+        return any(a - word_map.EPS <= w["start"] and w["end"] <= b + word_map.EPS for w in said)
+
     cuts_s.sort()
     edl, hold = [], []
     for k, (s0, s1) in enumerate(segs):
@@ -150,10 +164,10 @@ def main():
         for c0, c1 in cuts_s:
             if c1 <= t0 or c0 >= s1:
                 continue
-            if c0 - t0 > 0.04:
+            if c0 - t0 > 0.04 or holds_word(t0, c0):   # never drop a slice that is a whole short word
                 edl.append(dict(src_in=round(t0, 6), src_out=round(c0, 6)))
             t0 = max(t0, c1)
-        if s1 - t0 > 0.04:
+        if s1 - t0 > 0.04 or holds_word(t0, s1):
             edl.append(dict(src_in=round(t0, 6), src_out=round(s1, 6)))
     if previous_edl is not None:
         picked = [(c["src_in"], c["src_out"]) for c in previous_edl]
@@ -189,7 +203,6 @@ def main():
     except (OSError, ValueError, KeyError, TypeError):
         rounds = {}
     # what the user marked, by the times the board showed: a word that starts inside a mark or has half under one
-    dur = {w["id"]: (w["end"] - w["start"]) / speed for w in said}
     rounds[sel["version"]] = {w["id"]: w["w"] for w in cfg["words"] if w["id"] not in spared and any(
         word_map.in_span(w["t"], a0, b0)
         or min(b0, w["t"] + dur.get(w["id"], 0)) - max(a0, w["t"]) > dur.get(w["id"], 1) / 2 - word_map.EPS
