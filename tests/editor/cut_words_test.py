@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""The cut never loses a word: synthetic takes through make_board -> selection_to_edl -> gaps.py.
+
+usage: python tests/editor/cut_words_test.py <scratch-dir> [--case NAME]
+Prints PASS/FAIL per check; exit 0 only when no checks fail.
+"""
+import argparse, array, json, math, re, shlex, subprocess, sys, tempfile, wave
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+P = REPO / "plugins/editor-superengine"
+S = P / "skills/reel-first-cuts/scripts"
+sys.path.insert(0, str(P / "skills/_shared"))
+sys.path.insert(0, str(S))
+import build_edit_map as bem  # noqa: E402
+
+fails, CASES = [], {}
+
+
+def ck(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else "  [%s]" % (detail,)))
+    if not ok:
+        fails.append(name)
+
+
+def case(f):
+    CASES[f.__name__] = f
+    return f
+
+
+def read(p):
+    return json.loads(Path(p).read_text(encoding="utf-8"))
+
+
+def write(p, obj):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(json.dumps(obj, indent=1).encode("utf-8"))
+
+
+def run(script, args, d):
+    return subprocess.run([sys.executable, "-X", "utf8", "-I", str(script), *map(str, args)], cwd=d,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+
+
+def reel(scratch, words, silences=None, dur=None):
+    """A reel folder for words [(text, start, end[, transcriber start])]: speech is loud inside [start, end]."""
+    d = Path(tempfile.mkdtemp(prefix="words-", dir=scratch))
+    (d / "work").mkdir()
+    dur = dur or words[-1][2] + 0.5
+    loud = lambda t: any(a <= t < b for _, a, b, *_ in words)
+    with wave.open(str(d / "work/tx.16k.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(array.array("h", (int(8000 * math.sin(i / 5)) if loud(i / 16000) else 0
+                                        for i in range(int(dur * 16000)))).tobytes())
+    W = [dict(id="w_%04d" % i, word=x[0], start=x[1], end=x[2], parakeet_start=x[3] if len(x) > 3 else x[1],
+              status="aligned") for i, x in enumerate(words)]
+    if silences is None:
+        silences = bem.islands(str(d / "work/tx.16k.wav"), -48.0)
+    em = dict(version=1, duration=round(dur, 3), calibration={"threshold_db": -48.0},
+              audio_sha256=bem.audio_sha256(str(d / "work/tx.16k.wav")), words=W, events=[],
+              silences=[dict(id="s_%04d" % i, start=a, end=b) for i, (a, b) in enumerate(silences)])
+    em["word_list_hash"] = bem.word_list_hash(bem.board_sequence(em))
+    write(d / "work/edit_map.json", em)
+    write(d / "work/probe.json", dict(out_rate=30, input="raw.mp4",
+                                      calibration=dict(speech_db=-40.0, gap_db=-45.0, speech_run_windows=4)))
+    write(d / "work/envelope.json", dict(win_s=0.01, db=[-20.0 if loud(k * 0.01 + 0.005) else -70.0
+                                                         for k in range(int(dur * 100))]))
+    write(d / "shots.json", dict(vocab=["face"], default="face"))
+    return d
+
+
+def board(d, script):
+    (d / "script.md").write_text(script, encoding="utf-8")
+    p = run(S / "make_board.py", ["--script", d / "script.md", "--take",
+                                  "1:%s:%s" % (d / "work/edit_map.json", d / "work/tx.16k.wav"),
+                                  "--shots", d / "shots.json", "--reel", "syn", "-o", d], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    return read(d / "cut-board.config.json")
+
+
+def send(d, cfg):
+    """The page's untouched Send: default picks, the repeated phrases it seeds as struck."""
+    lines = []
+    for ln in cfg["lines"]:
+        rm = {str(j): [w["i"] for w in a["words"] if any(r["drop_from"] <= w["i"] < r["drop_to"] for r in a["sub_retakes"])]
+              for j, a in enumerate(ln["attempts"])}
+        lines.append(dict(id=ln["id"], pick=ln["default"], drop=ln["default"] is None, rm=rm, sil={}, gap_after=None))
+    sel = dict(lines=lines, gap_default_ms=150, speed=1.0, board_hash=cfg["board_hash"],
+               word_list_hash={n: t["word_list_hash"] for n, t in cfg["takes"].items()})
+    write(d / "cut-selection.json", sel)
+    return sel
+
+
+def cut(d):
+    """selection_to_edl.py, then the gaps.py command it prints. Returns the kept source spans in seconds."""
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json"], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    line = next(x for x in p.stdout.splitlines() if x.startswith("<editor python>"))
+    return gaps(d, line)
+
+
+def gaps(d, line):
+    args = shlex.split(line.split("gaps.py\"", 1)[1])
+    p = run(S / "gaps.py", args, d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    c = read(d / "work/cuts.json")
+    return [(s["src_in_f"] / c["fps"], s["src_out_f"] / c["fps"]) for s in c["segments"]]
+
+
+def sent_words(d):
+    """Every word the Send keeps: the picked attempt's words that are not struck, as edit-map words."""
+    cfg, sel, em = read(d / "cut-board.config.json"), read(d / "cut-selection.json"), read(d / "work/edit_map.json")
+    ids = []
+    for ln, l in zip(cfg["lines"], sel["lines"]):
+        if l["pick"] is None or l["drop"]:
+            continue
+        att = ln["attempts"][l["pick"]]
+        rm = set(l["rm"].get(str(l["pick"]), []))
+        ids += [cfg["takes"][str(att["take"])]["words"][w["i"]]["id"] for w in att["words"] if w["i"] not in rm]
+    by = {w["id"]: w for w in em["words"]}
+    return [by[i] for i in ids]
+
+
+def lost(words, spans):
+    """The words not wholly inside one kept span."""
+    return [w["word"] for w in words if not any(a - 0.001 <= w["start"] and w["end"] <= b + 0.001 for a, b in spans)]
+
+
+@case
+def last_word(scratch):
+    """The transcriber starts the last word early, so the pause before it sits 'after its start'."""
+    w = [("We", .5, .7), ("tested", .75, 1.1), ("it", 1.15, 1.3), ("all", 1.35, 1.6), ("today.", 2.5, 2.9, 1.58)]
+    d = reel(scratch, w)
+    cfg = board(d, "We tested it all today.\n")
+    a = cfg["lines"][0]["attempts"][0]
+    ck("last word: the board's own span holds it", a["src_out"] >= 2.9, (a["src_out"], a["silences"]))
+    send(d, cfg)
+    spans = cut(d)
+    ck("last word: every sent word survives gaps", not lost(sent_words(d), spans), (lost(sent_words(d), spans), spans))
+    # a board built before the fix: a span that stops in the pause before the last word
+    a.update(src_out=2.14, silences=[dict(a=1.6, b=2.5, after=a["words"][-1]["i"])])
+    cfg["board_hash"] = bem.board_hash(cfg)
+    write(d / "cut-board.config.json", cfg)
+    send(d, cfg)
+    spans = cut(d)
+    ck("last word: an older board's Send keeps it too", not lost(sent_words(d), spans), (lost(sent_words(d), spans), spans))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("scratch")
+    ap.add_argument("--case")
+    a = ap.parse_args()
+    Path(a.scratch).mkdir(parents=True, exist_ok=True)
+    for name, f in CASES.items():
+        if not a.case or name == a.case:
+            try:
+                f(Path(a.scratch))
+            except Exception as e:
+                ck(name + " ran", False, repr(e)[-600:])
+    print("%d failed" % len(fails))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

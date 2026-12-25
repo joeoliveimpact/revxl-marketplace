@@ -69,7 +69,7 @@ def main():
     default_ms = sel.get("gap_default_ms", cfg["gap_default_ms"])
 
     kept = [l for l in sel["lines"] if not l.get("drop") and l.get("pick") is not None]
-    edl, protect = [], {}
+    edl, protect, maps = [], {}, {}
     for l in kept:
         att = by_id[l["id"]]["attempts"][l["pick"]]
         pause = protect.setdefault(att["take"], [])
@@ -108,13 +108,21 @@ def main():
         island_after = {}
         for sv in sorted(att.get("silences", []), key=lambda sv: sv["a"]):
             island_after.setdefault(sv.get("after"), sv["a"])   # FIRST island after the word
+        tk = cfg["takes"][str(att["take"])]
+        if att["take"] not in maps:
+            em = json.loads((reel_dir / tk["edit_map"]).read_text(encoding="utf-8"))
+            maps[att["take"]] = {w["id"]: w["end"] for w in em["words"]}
         for seg in edl[n0:]:
             last = [w for w in att["words"] if w["i"] not in rm and seg["src_in"] <= w["cin"] < seg["src_out"]]
             if not last:
                 continue
+            end = maps[att["take"]].get(tk["words"][last[-1]["i"]].get("id"))
             isl = island_after.get(last[-1]["i"])
-            if isl is not None and seg["src_in"] < isl < seg["src_out"]:
+            if isl is not None and seg["src_in"] < isl < seg["src_out"] and (end is None or isl >= end - 0.06):
                 seg["src_out"] = round(isl, 3)
+            # the line's last word is never left past the cut (a board built with a pause placed before it)
+            if end is not None and last[-1] is att["words"][-1]:
+                seg["src_out"] = max(seg["src_out"], round(end, 3))
         # pause rulings inside the read
         for k, sv in enumerate(att.get("silences", [])):
             ms = l.get("sil", {}).get(j, {}).get(str(k), "default")

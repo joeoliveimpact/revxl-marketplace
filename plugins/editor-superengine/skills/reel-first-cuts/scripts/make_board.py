@@ -41,6 +41,7 @@ import repeat_check  # noqa: E402
 LET = re.compile(r"[^a-z0-9]+")
 BEAT_MS = 300
 ALIGN_MIN_SCORE = 0.6
+TAIL_TOL = 0.06   # an aligned word may overlap the pause after it by this much (build_edit_map.OVERLAP_TOL)
 
 
 def letters(s):
@@ -317,12 +318,15 @@ def in_point(words, i, isl):
 
 
 def out_point(words, j, isl, duration):
-    """Boundary just after word j: inside the island between word j and word j+1."""
+    """Boundary just after word j: inside the island between word j and word j+1, never before word j ends.
+    The island has to follow the word's END: a transcriber start that runs early puts the pause BEFORE the word
+    after its start, and cutting there dropped the word."""
     nxt = _next_word_start(words, j, duration)
-    x = gap_island(isl, words[j]["start"], nxt, "first")
+    end = min(words[j]["end"], duration)
+    x = gap_island(isl, max(words[j]["start"], end - TAIL_TOL), nxt, "first")
     if x:
-        return round(x[0] + min(0.12, (x[1] - x[0]) / 2), 3), x
-    return round(nxt - 0.05, 3), None
+        return round(max(end, x[0] + min(0.12, (x[1] - x[0]) / 2)), 3), x
+    return round(max(end, nxt - 0.05), 3), None
 
 
 def reel_rel(path, reel_dir):
@@ -437,9 +441,11 @@ def main():
                 for x in isl:
                     if x[0] <= s_in or x[1] >= s_out or x[1] - x[0] < 0.25:
                         continue
-                    # spoken word the pause follows; +0.15 s tolerance for late word starts
+                    # spoken word the pause follows; +0.15 s tolerance for late word starts, and the word has
+                    # ended by then (an early start never makes a pause "follow" the word still to come)
                     after = max((k for k in range(wi, hi) if not words[k]["word"].startswith("[")
-                                 and words[k]["start"] < x[0] + 0.15), default=None)
+                                 and words[k]["start"] < x[0] + 0.15 and words[k]["end"] - TAIL_TOL <= x[0]),
+                                default=None)
                     if after is not None:
                         sil.append(dict(a=x[0], b=x[1], after=after))
                 ln["attempts"].append(dict(
