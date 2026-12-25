@@ -633,10 +633,10 @@ for (const [name, path, agentId, denied] of [
     expect(seen.store.has('editorAcked')).toBe(false)
   })
 
-test('ack: a shell read marks a Send for the main chat, never for a helper (subagent)', async ($, on) => {
+test('ack: a consumer script in the shell marks a Send for the main chat, never for a helper (subagent)', async ($, on) => {
   const seen = world(on, SENT)
   on('tool.call', { tool: 'Bash' }, () => ({ result: {} }))
-  const command = 'cat videos/r5/sound-selection.json'
+  const command = 'python -I x/bake.py --reel videos/r5'
   await $.tool.call({ tool: 'Bash', command, agentId: 'agent-1' } as any)
   expect(seen.store.has('editorAcked')).toBe(false)
   await $.tool.call({ tool: 'Bash', command } as any)
