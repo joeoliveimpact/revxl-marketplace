@@ -20,31 +20,49 @@ LOOKS = [dict(id=i, name=n, neutral=i == "mono", guard=dict(ok=True))
          for i, n in (("natural", "Natural"), ("warm", "Warm"), ("punchy", "Punchy"),
                       ("soft-matte", "Soft matte"), ("mono", "Mono"))]
 NORMAL = dict(black=0.02, white=0.92, skin_hue=22.0, skin_sat=0.4)
-OK = lambda look, strength: True
+OK = lambda c: True
+# how strongly each choice changes the picture, in delta E from the original; a pair differs by the gap
+REACH = {"No change": 0, "Warm": 5, "Warm, half": 2, "Warmer": 16, "Punchy": -12, "Warm + Punchy": 30,
+         "Soft matte": -26, "Cooler": -40, "Natural": 2, "Warm, calmer": 4, "Warmer + Brighter": 22, "Brighter": 40}
 
 
-def picks(measured, preferred=None, looks=LOOKS, ok=OK):
-    got = sheet.choose(measured, looks, ok, preferred)
-    return got["suggest"], {k: (v["look"], v["strength"]) for k, v in got["choices"].items()}, got["why"]
+def gap(a, b):
+    d = abs(REACH.get(a["name"], 0) - REACH.get(b["name"], 0))
+    return d, d
+
+
+def picks(measured, preferred=None, looks=LOOKS, ok=OK, distance=gap):
+    got = sheet.choose(measured, looks, ok, preferred, distance)
+    return got["suggest"], [c["name"] for c in got["choices"].values()], got
 
 
 # nothing measurably off: A, and say so
-suggest, choices, why = picks(NORMAL)
-assert suggest == "A" and choices["A"] == ("none", 1.0) and "leave" in why, (suggest, choices, why)
-assert choices["C"] == (choices["B"][0], choices["B"][1] / 2) and choices["D"][0] != choices["B"][0], choices
-# pink skin, flat picture, washed-out colour: the measurement decides
-assert picks(dict(NORMAL, skin_hue=8.0))[:2] == ("B", {"A": ("none", 1.0), "B": ("warm", 1.0), "C": ("warm", 0.5),
-                                                        "D": ("punchy", 1.0)})
-assert picks(dict(NORMAL, black=0.12))[1]["B"] == ("punchy", 1.0)
-assert picks(dict(NORMAL, skin_sat=0.15))[1]["B"] == ("punchy", 1.0)
+suggest, shown, got = picks(NORMAL)
+assert suggest == "A" and shown[0] == "No change" and "leave" in got["why"], (suggest, shown)
+# every pair shown is visibly different; a half that looks like its neighbours is not a tile
+for i, a in enumerate(got["choices"].values()):
+    for b in list(got["choices"].values())[i + 1:]:
+        assert sheet.different(a, b, gap), (a, b)
+assert not any(name.endswith(", half") for name in shown), shown
+# the measurement decides; a suggestion too close to "no change" gets stronger
+assert picks(dict(NORMAL, skin_hue=8.0))[2]["choices"]["B"]["name"] == "Warmer + Brighter"
+assert picks(dict(NORMAL, white=0.7))[2]["choices"]["B"]["name"] == "Brighter"   # dim
+# skin that is already pink may not be made much more colourful
+assert sheet.chroma_limit(dict(NORMAL, skin_hue=8.0)) < sheet.chroma_limit(NORMAL)
+assert picks(dict(NORMAL, black=0.12))[:2][0] == "B" and picks(dict(NORMAL, black=0.12))[1][1] == "Punchy"
+# nothing differs enough: only what differs is shown, and A is suggested honestly
+flat = lambda a, b: (1.0, 1.0)
+suggest, shown, got = picks(dict(NORMAL, skin_hue=8.0), distance=flat)
+assert suggest == "A" and shown == ["No change"] and "leave" in got["why"], (suggest, shown, got["why"])
 # a sibling reel or a saved look takes B; a saved "no change" suggests A
-suggest, choices, why = picks(NORMAL, ("soft-matte", 0.8, "same as your last reel"))
-assert suggest == "B" and choices["B"] == ("soft-matte", 0.8) and "same as your last reel" in why, (choices, why)
+suggest, shown, got = picks(NORMAL, ("soft-matte", 0.8, "it's the same as your last reel"))
+assert suggest == "B" and got["choices"]["B"] == {"name": "Soft matte", "look": "soft-matte", "strength": 0.8}, got
 assert picks(dict(NORMAL, skin_hue=8.0), ("none", 1.0, "you usually leave the colour as it is"))[0] == "A"
 # a look the skin guard refused is never offered; one too strong for this skin is offered weaker
 refused = [dict(lk, guard=dict(ok=lk["id"] != "warm")) for lk in LOOKS]
-assert "warm" not in {c[0] for c in picks(dict(NORMAL, skin_hue=8.0), looks=refused)[1].values()}
-assert picks(dict(NORMAL, skin_hue=8.0), ok=lambda look, s: look != "warm" or s <= 0.75)[1]["B"] == ("warm", 0.75)
+assert not any(c["look"] == "warm" for c in picks(dict(NORMAL, skin_hue=8.0), looks=refused)[2]["choices"].values())
+weak = picks(dict(NORMAL, black=0.12), ok=lambda c: c["look"] != "punchy" or c["strength"] <= 0.75)[2]
+assert weak["choices"]["B"]["strength"] == 0.75, weak
 
 
 def run(script, *args):
@@ -86,6 +104,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert grade["look"] == {"id": "soft-matte", "strength": 1.0}, grade
     assert grade["takes"][0]["correction"]["temp"] == 0.1, grade
     assert json.loads((reel / "grade-choice.json").read_text(encoding="utf-8"))["choice"] == "B"
-    run("make_grade.py", "--reel-dir", reel, "--pick", "D", "--strength", "0.5")
+    run("make_grade.py", "--reel-dir", reel, "--pick", "B", "--half")
     assert json.loads((reel / "grade.json").read_text(encoding="utf-8"))["look"]["strength"] == 0.5
+    assert (reel / "grade/choices-frame.jpg").is_file()
 print("grade_choices_test PASS")

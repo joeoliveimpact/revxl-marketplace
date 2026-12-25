@@ -16,7 +16,9 @@ choices (A no change, B the suggested look, C the same at half strength, D a dif
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -28,66 +30,123 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "_shared")]   # -I leaves the script folder off the path
 from win_encoding import ensure_utf8_output  # noqa: E402
 import runtime as rt  # noqa: E402
-from apply_grade import filter_arg, run  # noqa: E402
+from apply_grade import duration, filter_arg, run  # noqa: E402
 import bake_grade as bg  # noqa: E402
 import saved_style  # noqa: E402
 import skin_guard as sg  # noqa: E402
+import grade_math as gm  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1] / "reel-cover" / "scripts"))
+from cover_pick import laplacian_variance  # noqa: E402
 
 COLS = 3
 VIDEO = (".mp4", ".mov", ".m4v", ".mkv")
-TILE_W, TILE_H = 540, 676   # two across is 1080, a phone's width
+TILE_W, TILE_H, BAR = 540, 676, 92   # two across is 1080, a phone's width; the label sits under the picture
+SHOWN_H = TILE_H - BAR
+
+
+def pink(measured):
+    return measured["skin_hue"] < 14 or measured["skin_hue"] > 300   # healthy skin sits around 15-30
+
+
+def chroma_limit(measured):
+    """How much more colourful a tile may make the skin: the guard has no ceiling, and red faces pass it.
+    Skin that is already pink or strongly coloured gets less."""
+    return 1.25 if pink(measured) or measured["skin_sat"] > 0.5 else 1.4
 
 
 def off(measured):
     """The look that answers what measures off, and why in plain words. None when nothing does."""
-    if measured["skin_hue"] < 14 or measured["skin_hue"] > 300:   # healthy skin sits around 15-30
+    if pink(measured):
         return "warm", "your skin reads a bit pink and cool in this light, and warmer light evens it out"
-    if measured["black"] > 0.07 or measured["white"] < 0.70:
-        return "punchy", "the picture is a bit flat (grey darks or dull highlights), and this adds depth"
+    if measured["black"] > 0.07:
+        return "punchy", "the picture is a bit flat (the darks look grey), and this adds depth"
     if measured["skin_sat"] < 0.22:
         return "punchy", "the colours look a bit washed out, and this brings them back"
+    if measured["white"] < 0.80:
+        return "bright", "the picture is a bit dim, and this lifts it"
     return None
 
 
-def choose(measured, looks, ok, preferred=None):
-    """-> {choices: {letter: {look, name, strength}}, suggest, why}.
+# A tile is only worth showing when it is visibly different from the others: mean CIE Lab delta E on the skin,
+# or over the whole picture. Tuned on real footage: a pair at 5 / 8 reads as the same picture on a phone.
+MIN_SKIN, MIN_FRAME = 10.0, 7.0
+WARMER = {"name": "Warmer", "look": "warm", "strength": 1.0, "tune": {"temp": 0.15}}
+COMBO = {"name": "Warm + Punchy", "look": "warm", "strength": 1.0, "tune": {"con": 0.2, "sat": 0.15}}
+BRIGHT = {"name": "Brighter", "look": "none", "strength": 1.0, "tune": {"exposure": 0.3, "sat": -0.05}}
+WARM_BRIGHT = {"name": "Warmer + Brighter", "look": "warm", "strength": 1.0, "tune": {"exposure": 0.25, "sat": -0.1}}
+CALM = {"name": "Warm, calmer", "look": "warm", "strength": 1.0, "tune": {"sat": -0.12}}
+COOLER = {"name": "Cooler", "look": "none", "strength": 1.0, "tune": {"temp": -0.25}}
+NONE = {"name": "No change", "look": "none", "strength": 1.0}
 
-    preferred = (look id or "none", strength, why): a sibling reel's look or the saved one. ok(look, strength) is
-    the skin guard; a look it refused at full strength is never offered.
+
+def different(a, b, distance):
+    skin, frame = distance(a, b)
+    return skin >= MIN_SKIN or frame >= MIN_FRAME
+
+
+def half(c):
+    return dict(c, name=c["name"] + ", half", strength=c["strength"] / 2,
+                **({"tune": {k: v / 2 for k, v in c["tune"].items()}} if "tune" in c else {}))
+
+
+def choose(measured, looks, ok, preferred, distance):
+    """-> {choices: {letter: {look, name, strength, tune?}}, suggest, why}.
+
+    preferred = (look id or "none", strength, why) or None: a sibling reel's look or the saved one.
+    ok(choice) is the skin guard; distance(a, b) -> (skin delta E, whole picture delta E).
+    A look the guard refused at full strength is never offered.
     """
     names = {lk["id"]: lk["name"] for lk in looks if lk["guard"]["ok"]}
 
-    def usable(lid, start=1.0):
+    def look(lid, start=1.0):
         steps = [start, *(s for s in (0.75, 0.5, 0.25) if s < start)]
-        return next((s for s in steps if lid in names and ok(lid, s)), None)
+        return next((c for c in ({"name": names[lid], "look": lid, "strength": s} for s in steps) if ok(c)),
+                    None) if lid in names else None
+
+    def built(c):
+        return c if (c["look"] == "none" or c["look"] in names) and ok(c) else None
+
+    def clear(c, shown):
+        return c is not None and all(different(c, other, distance) for other in shown)
 
     found = off(measured)
-    wanted = [(found[0], 1.0, found[1])] if found else []
-    if preferred and preferred[0] != "none":
-        wanted.insert(0, preferred)
-    second, why = None, None
-    for lid, start, reason in wanted:
-        strength = usable(lid, start)
-        if strength:
-            second, why = (lid, strength), reason
+    second, suggest, why = None, "A", None
+    if preferred:
+        lid, start, reason = preferred
+        if lid == "none":
+            why = reason
+        else:
+            mine = look(lid, start)
+            if clear(mine, [NONE]):
+                second, suggest, why = mine, "B", reason
+            else:
+                why = reason + ", but it would barely change this footage, so I'd leave it"
+    elif found:
+        steps = {"warm": (look, "warm", CALM, WARM_BRIGHT, COMBO), "punchy": (look, "punchy", COMBO),
+                 "bright": (built, BRIGHT, WARM_BRIGHT)}[found[0]]
+        first, rest = steps[0](steps[1]), steps[2:]
+        ladder = [first, *map(built, rest)]
+        second = next((c for c in ladder if clear(c, [NONE])), None)
+        if second:
+            brighter = "exposure" in second.get("tune", {}) and found[0] != "bright"
+            suggest, why = "B", found[1] + (" (and it comes up a little brighter)" if brighter else "")
+        else:
+            why = "no safe look changes this footage enough to matter, so I'd leave it as it is"
+    else:
+        why = ("nothing measures off (darks, highlights and skin are all in a normal range), "
+               "so I'd leave it as it is")
+
+    shown = [NONE] + ([second] if second else [])
+    pool = [lambda: built(half(second)) if second else None, lambda: built(BRIGHT), lambda: look("warm"),
+            lambda: look("punchy"), lambda: look("soft-matte"), lambda: built(COOLER), lambda: built(WARMER),
+            lambda: built(COMBO), lambda: built(CALM), lambda: look("natural")]
+    for make in pool:
+        if len(shown) == 4:
             break
-    suggest = "B"
-    if preferred and preferred[0] == "none":
-        suggest, why = "A", preferred[2]
-    elif not second:
-        suggest, why = "A", ("nothing measures off (darks, highlights and skin are all in a normal range), "
-                             "so I'd leave it as it is")
-    second = second or next(((lid, usable(lid)) for lid in ("warm", "punchy", "soft-matte", "natural")
-                             if usable(lid)), None)
-    choices = {"A": {"look": "none", "name": "No change", "strength": 1.0}}
-    if second:
-        lid, strength = second
-        choices["B"] = {"look": lid, "name": names[lid], "strength": strength}
-        choices["C"] = {"look": lid, "name": names[lid] + ", half", "strength": strength / 2}
-        other = next((o for o in ("punchy", "warm", "soft-matte", "natural") if o != lid and usable(o)), None)
-        if other:
-            choices["D"] = {"look": other, "name": names[other], "strength": usable(other)}
-    return {"choices": choices, "suggest": suggest, "why": why}
+        c = make()
+        if clear(c, shown):
+            shown.append(c)
+    return {"choices": dict(zip("ABCD", shown)), "suggest": suggest, "why": why}
 
 
 def recording(reel_dir):
@@ -117,30 +176,77 @@ def face_crop(frame, hue):
     """A 4:5 box (w, h, x, y) with the face large, from the skin mask; the upper centre when there is none."""
     im = Image.open(frame).convert("RGB")
     W, H = im.size
-    k = min(1.0, 640 / W)
+    k = min(1.0, 360 / W)
     small = np.asarray(im.resize((round(W * k), round(H * k))), dtype=np.float64) / 255.0
+    cx, top, width = W / 2, H * 0.2, W * 0.6
     ys, xs = np.nonzero(sg.skin_mask(small, hue))
-    cx, top, width = W / 2, H * 0.12, W * 0.6
     if len(xs):
-        skin = (xs.max() - xs.min()) / k
         cx = float(np.median(xs)) / k
-        top = float(np.percentile(ys, 2)) / k - skin * 0.9   # room for forehead and hair above the lit skin
-        width = min(W * 0.62, max(W * 0.5, skin * 1.9))
+        width = min(W, max(W * 0.5, float(np.percentile(xs, 98) - np.percentile(xs, 2)) / k * 1.85))
+    # skin_mask only looks at the middle band; a close face reaches above it, so find the head's top on the whole frame
+    hh, ss, vv = gm.rgb_to_hsv(small)
+    near = (np.abs((hh - hue + 180) % 360 - 180) <= 25) & (ss >= 0.12) & (ss <= 0.75) & (vv >= 0.12) & (vv <= 0.97)
+    h_, w_ = near.shape
+    near[:int(h_ * 0.05)] = near[int(h_ * 0.9):] = near[:, :int(w_ * 0.1)] = near[:, int(w_ * 0.9):] = False
+    tys = np.nonzero(sg._largest_blob(near))[0]
+    if len(tys):
+        top = float(np.percentile(tys, 1)) / k
     w = int(min(width, H * 0.8)) // 2 * 2
-    h = int(w * TILE_H / TILE_W) // 2 * 2
+    h = int(w * SHOWN_H / TILE_W) // 2 * 2
     x = int(min(max(cx - w / 2, 0), W - w))
-    y = int(min(max(top, 0), H - h))
+    y = int(min(max(top - h * 0.12, 0), H - h))
     return w, h, x, y
 
 
-def cube_at(reel_dir, lid, strength):
-    """The look's cube at this strength (make_grade baked the full ones)."""
-    if strength == 1.0:
-        return reel_dir / "grade" / "looks" / f"{lid}.cube"
-    path = reel_dir / "grade" / "looks" / f"{lid}-{round(strength * 1000)}.cube"
-    lat, _, _ = bg.bake({"look": {"id": lid, "strength": strength}})
-    bg.write_cube(path, lat, 33, f"look {lid} {strength:g}")
+def spec_of(c):
+    return {"look": {"id": c["look"], "strength": c["strength"]}, "correction": c.get("tune") or {}}
+
+
+def cube_of(reel_dir, c):
+    """The choice's cube, baked once."""
+    text = json.dumps(spec_of(c), sort_keys=True)
+    path = reel_dir / "grade" / "looks" / f"choice-{hashlib.sha256(text.encode()).hexdigest()[:10]}.cube"
+    if not path.is_file():
+        lat, _, _ = bg.bake(spec_of(c))
+        bg.write_cube(path, lat, 33, f"choice {c['name']}")
     return path
+
+
+def calm_frames(video, box, width):
+    """Moments for the picture, best first: the sound quiet (mouth at rest), the face still, sharp, and contrast
+    in the eye area (eyes more likely open). box is the face crop (w, h, x, y) on a frame `width` wide."""
+    dur = duration(video)
+    step, W = max(0.2, dur / 250), 360
+    k = W / width
+    w, h, x, y = (int(v * k) for v in box)
+    raw = subprocess.run([rt.tool("ffmpeg"), "-v", "error", "-i", str(video), "-vf",
+                          f"fps={1 / step:.6f},scale={W}:-2,crop={w}:{h}:{x}:{y},format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True, check=True, timeout=600).stdout
+    frames = np.frombuffer(raw, np.uint8)[:len(raw) // (w * h) * w * h].reshape(-1, h, w).astype(np.float32)
+    pcm = subprocess.run([rt.tool("ffmpeg"), "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "8000",
+                          "-f", "s16le", "-"], capture_output=True, timeout=600).stdout
+    sound = np.frombuffer(pcm[:len(pcm) // 2 * 2], np.int16).astype(np.float32)
+    rows = []
+    for i, f in enumerate(frames):
+        t = i * step
+        near = sound[int(max(0, t - 0.15) * 8000):int((t + 0.15) * 8000)]
+        moved = [np.abs(f - frames[j]).mean() for j in (i - 1, i + 1) if 0 <= j < len(frames)]
+        eyes = f[int(h * 0.28):int(h * 0.48), w // 4:w * 3 // 4]
+        rows.append((t, float(np.sqrt((near ** 2).mean())) if near.size else 0.0, float(max(moved, default=0)),
+                     laplacian_variance(f), float(eyes.std())))
+    if not rows:
+        return []
+    table = np.array(rows)
+    rank = table.argsort(0).argsort(0) / max(1, len(rows) - 1)   # 0..1 per column
+    score = 2 * (1 - rank[:, 1]) + 2 * (1 - rank[:, 2]) + rank[:, 3] + rank[:, 4]
+    picked = []
+    for i in np.argsort(-score):
+        t = float(table[i, 0])
+        if all(abs(t - other) >= 2 for other in picked):
+            picked.append(t)
+        if len(picked) == 8:
+            break
+    return picked
 
 
 def label(sheet, tiles, marked):
@@ -150,13 +256,17 @@ def label(sheet, tiles, marked):
     big, small = ImageFont.load_default(size=64), ImageFont.load_default(size=36)
     for i, (letter, name) in enumerate(tiles):
         x, y = (i % 2) * TILE_W, (i // 2) * TILE_H
-        draw.rectangle((x, y + TILE_H - 92, x + TILE_W - 1, y + TILE_H - 1), fill=(14, 14, 16))
+        draw.rectangle((x, y + SHOWN_H, x + TILE_W - 1, y + TILE_H - 1), fill=(14, 14, 16))
         draw.text((x + 24, y + TILE_H - 46), letter, fill=(255, 255, 255), font=big, anchor="lm")
         draw.text((x + 96, y + TILE_H - 46), name, fill=(255, 255, 255), font=small, anchor="lm")
         if letter == marked:
             draw.rectangle((x + 3, y + 3, x + TILE_W - 4, y + TILE_H - 4), outline=(255, 106, 82), width=8)
             draw.rectangle((x + 3, y + 3, x + 250, y + 62), fill=(255, 106, 82))
             draw.text((x + 22, y + 33), "Suggested", fill=(16, 16, 18), font=small, anchor="lm")
+    if len(tiles) == 3:   # the empty corner says what to do
+        draw.rectangle((TILE_W, TILE_H, im.width - 1, im.height - 1), fill=(14, 14, 16))
+        draw.multiline_text((TILE_W * 3 / 2, TILE_H * 3 / 2), "Reply with\nA, B or C", fill=(255, 255, 255), font=big,
+                            anchor="mm", align="center", spacing=16)
     draw.line((TILE_W, 0, TILE_W, im.height), fill=(14, 14, 16), width=6)
     im.save(sheet, quality=92)
 
@@ -173,21 +283,52 @@ def message(doc):
         "or say \"open the Grade Board\" to fine-tune."])
 
 
-def choices(reel_dir, cfg):
+def choices(reel_dir, cfg, which=0):
     skin = np.array(cfg["measured"]["skin_rgb"])
-
-    def ok(lid, strength):
-        neutral = next(lk["neutral"] for lk in cfg["looks"] if lk["id"] == lid)
-        return sg.check(skin, cube_at(reel_dir, lid, strength), neutral)[0]
-
-    doc = choose(cfg["measured"], cfg["looks"], ok, preferred_look(reel_dir))
+    hue = cfg["measured"]["skin_hue"]
+    neutral = {lk["id"] for lk in cfg["looks"] if lk["neutral"]}
     frame = reel_dir / "grade" / cfg["face_frame"]
-    w, h, x, y = face_crop(frame, cfg["measured"]["skin_hue"])
+    video = reel_dir / cfg["video_rel"] if cfg.get("video_rel") else None
+    if video and video.is_file():
+        with Image.open(frame) as im:
+            width = im.width
+        moments = calm_frames(video, face_crop(frame, hue), width)
+        if moments:
+            frame = reel_dir / "grade" / "choices-frame.jpg"
+            run([rt.tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{moments[which % len(moments)]:.3f}", "-i",
+                 str(video), "-frames:v", "1", "-q:v", "2", "-update", "1", str(frame)])
+    w, h, x, y = face_crop(frame, hue)
+    with Image.open(frame) as im:
+        tile = np.asarray(im.convert("RGB").crop((x, y, x + w, y + h)).resize((TILE_W // 2, SHOWN_H // 2)),
+                          dtype=np.float64) / 255.0
+    mask = sg.skin_mask(tile, hue)
+    seen = {}
+
+    def graded(c):
+        cube = cube_of(reel_dir, c)
+        if cube not in seen:
+            seen[cube] = sg.rgb_to_lab(bg.through_cube(cube, tile))
+        return seen[cube]
+
+    def distance(a, b):
+        d = np.linalg.norm(graded(a) - graded(b), axis=-1)
+        return (float(d[mask].mean()) if mask.any() else 0.0), float(d.mean())
+
+    limit = chroma_limit(cfg["measured"])
+
+    def ok(c):
+        good, numbers, _ = sg.check(skin, cube_of(reel_dir, c), c["look"] in neutral)
+        return good and numbers["chroma_kept"] <= limit
+
+    doc = choose(cfg["measured"], cfg["looks"], ok, preferred_look(reel_dir), distance)
+    shown = list(doc["choices"].items())
+    doc["differences"] = {a + b: [round(v, 1) for v in distance(ca, cb)]
+                          for i, (a, ca) in enumerate(shown) for b, cb in shown[i + 1:]}
     n = len(doc["choices"])
-    chains = [f"[0:v]crop={w}:{h}:{x}:{y},scale={TILE_W}:{TILE_H},split={n}" + "".join(f"[s{i}]" for i in range(n))]
+    chains = [f"[0:v]crop={w}:{h}:{x}:{y},scale={TILE_W}:{SHOWN_H},split={n}" + "".join(f"[s{i}]" for i in range(n))]
     for i, c in enumerate(doc["choices"].values()):
-        cube = None if c["look"] == "none" else cube_at(reel_dir, c["look"], c["strength"])
-        chains.append(f"[s{i}]" + (filter_arg(cube) if cube else "null") + f"[t{i}]")
+        cube = None if c == NONE else cube_of(reel_dir, c)
+        chains.append(f"[s{i}]" + (filter_arg(cube) if cube else "null") + f",pad={TILE_W}:{TILE_H}[t{i}]")
     layout = "|".join(f"{(i % 2) * TILE_W}_{(i // 2) * TILE_H}" for i in range(n))
     sheet = reel_dir / "grade" / "choices.jpg"
     stack = "".join(f"[t{i}]" for i in range(n)) + (f"xstack=inputs={n}:layout={layout}:fill=black[out]" if n > 1
@@ -198,6 +339,7 @@ def choices(reel_dir, cfg):
     doc["at"] = datetime.now().isoformat(timespec="seconds")
     (reel_dir / "grade" / "choices.json").write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
     print(f"-> {sheet}")
+    print("skin / picture difference (delta E): " + ", ".join(f"{k} {a}/{b}" for k, (a, b) in doc["differences"].items()))
     print("MESSAGE:")
     print(message(doc))
     return 0
@@ -209,6 +351,8 @@ def main():
     ap.add_argument("--reel-dir", required=True, help="videos/<reel>")
     ap.add_argument("--tile", type=int, default=480, help="tile width in pixels")
     ap.add_argument("--choices", action="store_true", help="the up-to-four picture for picking in chat")
+    ap.add_argument("--frame", type=int, default=0,
+                    help="with --choices: the next-best moment (eyes shut or mouth open on this one)")
     a = ap.parse_args()
     reel_dir = Path(a.reel_dir).resolve()
     cfg_path = reel_dir / "grade" / "grade-config.json"
@@ -217,7 +361,7 @@ def main():
         return 1
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     if a.choices:
-        return choices(reel_dir, cfg)
+        return choices(reel_dir, cfg, a.frame)
     tiles = [("None", None)] + [(lk["name"], reel_dir / lk["cube"]) for lk in cfg["looks"]]
     for name, cube in tiles:
         if cube is not None and not cube.is_file():

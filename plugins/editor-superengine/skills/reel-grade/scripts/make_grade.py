@@ -2,7 +2,7 @@
 
     <editor python> -X utf8 -I make_grade.py --reel <name> --video <raw or cut .mp4> --reel-dir <videos/<reel>> \
         [--look <id> --strength <0-1>]
-    ... make_grade.py --reel-dir <videos/<reel>> --pick <letter> [--strength <0-1>] [--temp <-0.4..0.4>]
+    ... make_grade.py --reel-dir <videos/<reel>> --pick <letter> [--half] [--strength <0-1>] [--temp <-0.4..0.4>]
     ... make_grade.py --reel-dir <videos/<reel>> --skip
 
 --pick takes a choice from looks_sheet.py --choices (--temp: warmer above 0, cooler below) without measuring again;
@@ -67,7 +67,7 @@ def save_grade(reel_dir, takes, look, skin, ref=0, take_ids=None):
     return 0
 
 
-def pick(reel_dir, letter, strength, temp):
+def pick(reel_dir, letter, strength, temp, half=False):
     """A letter from the choices picture becomes the grade. Matched recordings keep their own corrections."""
     try:
         chosen = json.loads((reel_dir / "grade/choices.json").read_text(encoding="utf-8"))["choices"][letter]
@@ -85,11 +85,17 @@ def pick(reel_dir, letter, strength, temp):
         takes = [{k: v for k, v in have["takes"][n].items() if k not in ("cube", "cube_sha", "tune")} for n in ids]
         ref = next((i for i, n in enumerate(ids) if have["takes"][n].get("cube") == have.get("cube")), 0)
         ids = [int(n) for n in ids]
+    tune = dict(chosen.get("tune") or {})
+    if half:
+        look["strength"] /= 2
+        tune = {k: v / 2 for k, v in tune.items()}
     if temp is not None:
-        takes = [dict(t, correction=dict(t["correction"], temp=temp)) for t in takes]
+        tune["temp"] = max(-0.4, min(0.4, tune.get("temp", 0.0) + temp))
+    if tune:
+        takes = [dict(t, correction=dict(t["correction"], **tune)) for t in takes]
     code = save_grade(reel_dir, takes, look, np.array(cfg["measured"]["skin_rgb"]), ref, ids)
     if code == 0:
-        record(reel_dir, letter, look=look["id"], strength=look["strength"], temp=temp or 0.0)
+        record(reel_dir, letter, look=look["id"], strength=look["strength"], tune=tune)
     return code
 
 
@@ -102,6 +108,7 @@ def main():
     ap.add_argument("--look", default="none")
     ap.add_argument("--strength", type=float)
     ap.add_argument("--temp", type=float, help="with --pick: warmer above 0, cooler below")
+    ap.add_argument("--half", action="store_true", help="with --pick: that choice at half strength")
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--pick", help="a letter from the choices picture")
     what.add_argument("--skip", action="store_true", help="leave colour alone for this reel")
@@ -115,7 +122,7 @@ def main():
     if a.temp is not None and not -0.4 <= a.temp <= 0.4:
         ap.error("--temp is between -0.4 and 0.4")
     if a.pick:
-        return pick(reel_dir, a.pick.upper(), a.strength, a.temp)
+        return pick(reel_dir, a.pick.upper(), a.strength, a.temp, a.half)
     if not (a.reel and a.video):
         ap.error("--reel and --video are needed to measure")
     video = Path(a.video).resolve()
