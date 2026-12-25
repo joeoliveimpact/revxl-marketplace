@@ -18,10 +18,11 @@ import placer  # noqa: E402
 PHASE = "pre"
 
 
-def outside(box):
-    """box is corners [x0, y0, x1, y1] on the 1080x1920 grid."""
+def outside(box, footage=False):
+    """box is corners [x0, y0, x1, y1] on the 1080x1920 grid. footage: a camera panel, fine at full width."""
     x0, y0, x1, y1 = box
     return (not compose._ig.full_bleed(x1 - x0, y1 - y0)
+            and not (footage and x1 - x0 >= 1080 * .95)
             and bool(compose._ig.violations("", x0 + 1, y0 + 1, x1 - x0 - 2, y1 - y0 - 2, 1080, 1920)))
 
 
@@ -41,7 +42,7 @@ def run(ctx):
             rows.append(dict(check=check, level="warn", msg=msg, where=f"beat {number}",
                              at=float(beat["start_f"] / Fraction(ctx.get("fps") or 25))))
         x, y, w, h = compose.layout(beat["layout"], 1)["box"]
-        if outside((x, y, x + w, y + h)):
+        if outside((x, y, x + w, y + h), footage=True):
             warn("face-box-outside", f"Your face box on beat {number} sits under Instagram's buttons.")
         elif face and face["median_box"] is not None:
             band = placer.face_band(placer.visible_head_box_at(face, beat["start_f"], beat["end_f"] - 1))

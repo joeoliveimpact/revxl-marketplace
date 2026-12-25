@@ -55,8 +55,8 @@ ANNOTATION_FILLS = ("#8a857d", "#007299")
 
 
 def full_bleed(w, h, W=1080, H=1920):
-    """A picture running edge to edge is footage or a background, not something to keep clear."""
-    return w >= W * .95 or h >= H * .95
+    """A picture covering the whole frame is footage or a background, not something to keep clear."""
+    return w >= W * .95 and h >= H * .95
 
 
 PAGE_JS = r"""<script>addEventListener('load',async()=>{await document.fonts.ready;const T=__T__,out=[];
@@ -94,7 +94,7 @@ def check_page(page, chrome, times=(0,), variables=None, env=None, area=(0, 0, 1
     rows = json.loads(html.unescape(found.group(1)))
     bad = [f"nothing found to check at {t:g}s" for t in times if not any(r[0] == t for r in rows)]
     for t, kind, label, x, y, w, h in rows:
-        if kind == "picture" and full_bleed(w, h) or x >= area[2] or y >= area[3]:
+        if kind == "picture" and full_bleed(w, h, area[2], area[3]) or x >= area[2] or y >= area[3]:
             continue  # background, or clipped off the scene's own area
         x, y = x + area[0], y + area[1]
         out = violations(label, x + 1.5, y + 1.5, w - 3, h - 3, 1080, 1920)

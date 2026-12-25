@@ -39,9 +39,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert pip == [648, 220, 312, 555], pip
     for name in ("pip", "stack", "split", "full"):
         x, y, w, h = compose.layout(name, 1)["box"]
-        assert not safe_zone_check.outside((x, y, x + w, y + h)), name
+        assert not safe_zone_check.outside((x, y, x + w, y + h), footage=True), name
     assert safe_zone_check.outside((738, 28, 1050, 583))  # the old pip box
-    assert not safe_zone_check.outside((0, 0, 1080, 844))  # full-width footage
+    assert not safe_zone_check.outside((0, 0, 1080, 844), footage=True)  # full-width footage
+    # a card that only spans one dimension is not full bleed
+    for card in ([0, 1500, 1080, 1900], [0, 0, 1080, 200], [1000, 0, 1080, 1920]):
+        assert safe_zone_check.outside(card), card
+    assert not safe_zone_check.outside([0, 0, 1080, 1920])
 
     scene = dict(id="hf-counter")
     (reel / "work").mkdir()
