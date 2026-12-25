@@ -342,6 +342,24 @@ def one_word_orders(scratch):
     ck("one word: a line nobody said is shown as not found", got == {"L01": 1, "L02": 0, "L03": 1}, got)
 
 
+@case
+def one_frame_over(scratch):
+    """A recording that stops right after the last word: the rounded-out end asks for one frame it lacks."""
+    import render, runtime as rt
+    d = Path(tempfile.mkdtemp(prefix="over-", dir=scratch))
+    ff, raw, out = rt.tool("ffmpeg"), d / "raw.mp4", d / "cut.mp4"
+    subprocess.run([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30", "-f", "lavfi", "-i",
+                    "sine=sample_rate=48000", "-t", "1", "-pix_fmt", "yuv420p", str(raw)], check=True, timeout=60)
+    for speed, total in ((1.0, 31), (1.15, 27)):
+        g = d / "graph.txt"
+        g.write_text(render.build_graph(dict(fps=30, speed=speed, segments=[
+            dict(src_in_f=0, src_out_f=31, out_in_f=0, out_out_f=total)]), 48000, "null"), encoding="utf-8")
+        subprocess.run([ff, "-y", "-v", "error", "-i", str(raw), "-filter_complex_script", str(g), "-map", "[v]",
+                        "-map", "[a]", str(out)], check=True, timeout=60)
+        n = render.count_frames(out)
+        ck("one frame over: speed %s renders every frame the cut lists" % speed, n == total, (n, total))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
