@@ -3,6 +3,7 @@
 PHASE = "pre": it judges the boxes the preview and the final are built from (the margins live in
 reel-canvas-build/scripts/ig-safe-zones.py). Three boxes per beat: a face box that doesn't fill the
 width (pip), the speaker's eyes-to-mouth band after zooms and layouts, and a measured overlay card.
+Also warns when the pip box sits over a full-screen reel graphic (it moved in 0.2.5, so an older one may be covered).
 Full-width footage and backgrounds are never flagged. Warnings only: the face box is an estimate.
 """
 import json
@@ -53,6 +54,16 @@ def run(ctx):
                      f"Your eyes or mouth go under Instagram's buttons on beat {number}; "
                      "lower the zoom or change the layout.")
         scene = beat.get("scene")
+        if beat["layout"] == "pip" and scene and scene["id"].startswith("reel-"):
+            try:
+                spec = json.loads((compose.scene_check.scene_dir(scene["id"], reel) / "scene.json")
+                                  .read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                spec = {}  # a missing scene stops the render on its own
+            if spec.get("kind") == "world" and spec.get("area") == "full":
+                warn("face-box-over-graphic",
+                     f"Your small face box on beat {number} sits over the graphic at the top right (x {x}-{x + w}, "
+                     f"y {y}-{y + h}), lower than before. Check the preview; rebuild the graphic if it covers anything.")
         entry = compose.matching_scene_box(entries, beat["id"], scene) if scene else None
         if entry and entry["box"] is not None and outside(entry["box"]):
             warn("card-outside-safe-zone", f"The card on beat {number} reaches under Instagram's buttons.")

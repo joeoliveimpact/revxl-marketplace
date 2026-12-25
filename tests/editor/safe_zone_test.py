@@ -61,6 +61,13 @@ with tempfile.TemporaryDirectory() as tmp:
     boxes = compose._ig.from_svg(svg, False)
     assert [(b[1], b[2]) for b in boxes] == [(740, 28)], boxes
 
+    # the small face box moved: a full-screen reel graphic built around the old spot gets a warning
+    (reel / "motion/reel-b002-old").mkdir(parents=True)
+    (reel / "motion/reel-b002-old/scene.json").write_text(json.dumps(dict(kind="world", area="full")), encoding="utf-8")
+    old = dict(id="b_002", start_f=0, end_f=30, layout="pip", scene=dict(id="reel-b002-old"))
+    rows = safe_zone_check.run(dict(reel_dir=reel, beats=[old], fps=30))
+    assert [r["check"] for r in rows] == ["face-box-over-graphic"], rows
+
     pip = compose.layout("pip", 1)["box"]
     assert pip == [648, 220, 312, 555], pip
     for name in ("pip", "stack", "split", "full"):
