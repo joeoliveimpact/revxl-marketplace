@@ -24,9 +24,11 @@ bare `py`, `python` or `python3`.
    The hub is the user's one window: never open a second tab or a bare board or video address for them.
    A board's own page (`{url}editor/<board>/?reel=<reel>`) still loads; it is for tests and direct links only.
 
+A server cut off by a session restart starts again by itself when the session opens, on the same port, so the
+board already open in the Browser pane reconnects on its reel.
 It copies the boards into the workspace first (the same work as `board_sync.py`, below), takes the port from
 `ports.board` in `editor/editor.config.json` (8747) and picks any free port when that one is busy. It stops by
-itself about 5 minutes after the last board closes, or 15 minutes after starting when no board ever opens, so it
+itself about 4 hours after the last board closes, or 15 minutes after starting when no board ever opens, so it
 never runs forever. Starting it again is always safe.
 
 To copy or refresh the boards without starting the server:

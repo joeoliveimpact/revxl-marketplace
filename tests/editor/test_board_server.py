@@ -253,6 +253,12 @@ def idle_checks(td):
     assert not (ws / "editor" / ".board-server.json").exists(), "removes its info file on exit"
     p, port = start(ws, "--idle", "60", "--grace", "1")
     assert wait_exit(p, 15) == 0, "exits after the start-up grace when no board opens"
+    # a server cut off by a session restart left its file behind: the next one takes that port, not the configured one
+    cut = free_port()
+    (ws / "editor" / bs.INFO).write_text(json.dumps({"url": "x", "port": cut, "configured": rt.read_config(ws)["ports"]["board"], "pid": 0, "id": "gone"}), encoding="utf-8")
+    p, got = start(ws, "--grace", "1")
+    assert got == cut, "an open board page keeps its address after a restart"
+    assert wait_exit(p, 15) == 0 and not (ws / "editor" / bs.INFO).exists()
     return 2
 
 

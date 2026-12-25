@@ -70,6 +70,20 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     const later = new Date(Date.now() + 5000);
     fs.utimesSync(root + "/videos/R/sound-selection.json", later, later);
     assert.match(await prompt(), /Sound Board Send for R/, "a new Send is never hidden by the old mark");
+    // session start: a leftover .board-server.json brings the server back; none, no process
+    const spawned = [], start = hooks.find(h => h.event === "session.start").handler;
+    const boot = Object.assign({}, env, {clock: {now: async () => 1000, after: () => {}, every: () => ({cancel() {}})},
+      command: {register: async () => {}}, ui: {log: () => {}, status: () => {}, open: async () => ({})},
+      plugin: {root: "P"}, process: {run: async () => ({exitCode: 1, stdout: ""}), spawn: ({argv}) => { spawned.push(argv); return (async function* () {})(); }}});
+    const settle = () => new Promise(r => setTimeout(r, 200));
+    fs.writeFileSync(root + "/editor/.platform.json", JSON.stringify({state_folder: "C:\\state"}));
+    await start(boot, {}, async () => ({})); await settle();
+    assert.equal(spawned.length, 0);
+    fs.writeFileSync(root + "/editor/.board-server.json", "{}");
+    await start(boot, {}, async () => ({})); await settle();
+    assert.equal(spawned.length, 1);
+    assert.match(spawned[0][0], /^C:\/state\/venv\//);
+    assert.ok(spawned[0].includes("P/skills/editor-doctor/scripts/board_server.py") && spawned[0].includes(root));
     console.log("ok test_open_sends.js");
   } finally {
     fs.rmSync(temp, {recursive: true, force: true});
