@@ -303,6 +303,23 @@ def build_edit_map(wav, tx, out):
     run([sys.executable, HERE / "build_edit_map.py", wav, aligned, vt, out], "The edit map")
 
 
+def stamp_cut(src, edit_map):
+    """An edit map of a rendered cut (work/renders/<master>) records which cut it is, so make_beat_map.py can refuse
+    it after a recut. A render whose length doesn't match work/cuts.json is an older one and gets no stamp."""
+    src, edit_map = Path(src).resolve(), Path(edit_map)
+    if src.parent.name != "renders":
+        return
+    try:
+        cuts = json.loads((src.parent.parent / "cuts.json").read_text(encoding="utf-8"))
+        doc = json.loads(edit_map.read_text(encoding="utf-8"))
+        if abs(doc["duration"] - cuts["segments"][-1]["out_out_f"] / cuts["fps"]) > 0.1:
+            return
+        doc["cut_sha256"] = rt.cut_fingerprint(cuts)
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return
+    edit_map.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def route(state, language, vpy):
     """H-S1a-4 + H-A2-1: the doctor's own re-pick for this workspace's language; when that engine isn't the one
     the shared install holds, the doctor switches it (STATUS engine-switch) before anything is transcribed."""
@@ -471,6 +488,7 @@ def main():
     print("wrote %s" % out)
     if a.edit_map:
         build_edit_map(wav, out, a.edit_map)
+        stamp_cut(src, a.edit_map)
     return 0
 
 
