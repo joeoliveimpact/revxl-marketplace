@@ -59,6 +59,23 @@ def refresh_hub(root):
         return None
 
 
+def hub_stale(videos_dir, data_path):
+    """A reel file is newer than hub-data.json: an open hub page would show an old step. Stat calls only."""
+    try:
+        at = data_path.stat().st_mtime_ns
+        for reel in os.scandir(videos_dir):
+            if not reel.is_dir():
+                continue
+            for sub in ("", "raw", "work", "renders", "sound", "motion/review"):
+                folder = os.path.join(reel.path, sub)
+                if os.path.isdir(folder) and (os.stat(folder).st_mtime_ns > at
+                                              or any(e.stat().st_mtime_ns > at for e in os.scandir(folder) if e.is_file())):
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     # Windows SO_REUSEADDR lets a second socket take a port that is already listening, which would hide a busy port.
@@ -185,7 +202,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     data = hub_rows.read(Path(self.server.editor_dir) / 'hub/hub-data.json', {})
                 except (OSError, ValueError):
                     data = {}
-                if not data or (requested and not any(r['id'] == requested for r in data.get('reels', []))):
+                if (not data or hub_stale(Path(self.server.videos_dir), Path(self.server.editor_dir) / 'hub/hub-data.json')
+                        or (requested and not any(r['id'] == requested for r in data.get('reels', [])))):
                     refresh_hub(self.server.root)
         path = self._target()
         if path is None:
