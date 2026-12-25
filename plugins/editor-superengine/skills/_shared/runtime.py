@@ -21,7 +21,7 @@ TEST-ONLY MASKS (the one place they are documented): EDITOR_SE_MASK is a comma l
 a client. gpu = gpu_read() answers "no GPU" (a successful read); parakeet = install.py treats the Parakeet packages as uninstallable;
 resolve = the doctor's Resolve detection finds nothing; torch = cutout.py's --engine auto uses remove-background, not RVM. Example: EDITOR_SE_MASK=gpu,parakeet,resolve
 """
-import json, os, platform, re, shutil, subprocess, sys
+import hashlib, json, os, platform, re, shutil, subprocess, sys
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
@@ -279,6 +279,12 @@ def torch_dlls_first(state=None):
     ours = {os.path.normcase(d) for d in _nvidia_dll_dirs(Path(state or state_dir()))}
     os.environ["PATH"] = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep)
                                          if os.path.normcase(p) not in ours)
+
+
+def cut_fingerprint(cuts):
+    """What a cut.json plays (frames, speed, recordings): the same cut re-written keeps it, a recut changes it."""
+    segs = [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in cuts["segments"]]
+    return hashlib.sha256(json.dumps([cuts.get("fps"), cuts.get("speed", 1.0), segs]).encode("utf-8")).hexdigest()
 
 
 def python_env(state=None, base=None):
