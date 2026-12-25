@@ -23,7 +23,7 @@ clean-up is used, and the output says so.
   8. mix_check.py on the delivered file when there are cues. Everything lands in <reel>/sound/mix-report.json.
 Delivered file: <reel>/sound/final.mp4. Exit 0 done, 1 stopped by a check, 2 bad input, 3 Auphonic without --yes.
 """
-import argparse, json, re, subprocess, sys
+import argparse, json, math, re, subprocess, sys
 from pathlib import Path
 
 import numpy as np
@@ -58,6 +58,26 @@ def recording_loudness(reel, picture):
     except (OSError, ValueError, AttributeError):
         pass
     return mean_loudness(picture)
+
+
+def real_stretches(stretches, seconds):
+    """The stretches that can be kept. Every other one gets one plain line saying it was not."""
+    if not isinstance(stretches, list):
+        raise ValueError("not a list")
+    good = []
+    for i, s in enumerate(stretches, 1):
+        try:
+            a, b = float(s["start_s"]), float(s["end_s"])
+            ok = math.isfinite(a) and math.isfinite(b) and a < b and a < seconds and b > 0
+        except (KeyError, TypeError, ValueError):
+            ok = False
+        if ok:
+            good.append({"start_s": max(a, 0.0), "end_s": min(b, seconds)})
+        else:
+            label = s.get("label") if isinstance(s, dict) else None
+            print("Not kept: %s. Its start and end don't mark a stretch inside this %.1f s cut."
+                  % (label or "stretch %d" % i, seconds))
+    return good
 
 
 def keep_marked(voice, raw, stretches, ramp_s=0.01):
@@ -156,7 +176,8 @@ def run(a):
     kept = []
     if (reel / "keep-sounds.json").is_file():
         try:
-            kept = json.loads((reel / "keep-sounds.json").read_text(encoding="utf-8-sig"))
+            kept = real_stretches(json.loads((reel / "keep-sounds.json").read_text(encoding="utf-8-sig")),
+                                  len(voice) / SR)
             voice = keep_marked(voice, decode(sound / "voice.wav"), kept)
         except (ValueError, KeyError, TypeError):
             print("The list of sounds to keep can't be read, so nothing was mixed.")

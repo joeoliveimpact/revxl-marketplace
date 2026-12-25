@@ -394,10 +394,21 @@ def case_mix_says(root, L):
        and "not in this mix" in said, str((code, said)))
 
 
+def case_keep_bad(root, L):
+    keep = [{"start_s": 0.5, "end_s": 0.9, "label": "clicks"}, {"start_s": 2.0, "end_s": 1.0, "label": "backwards"},
+            {"start_s": 30, "end_s": 31, "label": "late"}, {"start_s": 1, "end_s": float("inf"), "label": "forever"},
+            {"start": 1}]
+    code, said = run_mix(root, dict(cues=[]), keep)
+    report = json.loads((root / "sound/mix-report.json").read_text(encoding="utf-8")) if code == 0 else {}
+    ck("keep: bad stretches are named, not crashed on, and only real ones are counted",
+       report.get("kept_stretches") == 1 and all(w in said for w in ("backwards", "late", "forever", "stretch 5")),
+       str((code, report.get("kept_stretches"), said)))
+
+
 def main():
     from win_encoding import ensure_utf8_output
     ensure_utf8_output()
-    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "measure"]
+    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "measure"]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--case", choices=names + ["all"], default="all")
     a = ap.parse_args()
