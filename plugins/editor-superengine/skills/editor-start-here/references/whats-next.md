@@ -108,7 +108,8 @@ For pickers/trials, follow the owning skill's Send flow. Do not invent receipt f
 List missing options briefly alongside the next move; never add them automatically. Check existence with
 editor Python. To inspect Beat Map options, use its JSON module in the Bash tool, never the Read tool.
 
-- Grade: `grade-selection.json`; reel-grade. Offer while the next move is Ear pass or Beat map, before visuals and sound.
+- Grade: done with `grade-selection.json`, `grade-choice.json` (picked or skipped in chat) or a look on `grade.json`;
+  reel-grade. Offer while the next move is Ear pass or Beat map, before visuals and sound.
 - Captions: `work/captions.json` (explicit off is a choice); reel-captions.
 - Cover: both `cover.json` and `cover.jpg`; reel-cover. Offer while the next move is Master, after the preview and before the final video.
 - B-roll: non-null `beats[].broll` in `beat-map-selection.json`; reel-broll. Ingest alone isn't placement.

@@ -128,10 +128,10 @@ const R7 = { ...R6, 'renders/r7 Master - 11.03.26.mp4': f(1) }
 export const WALK: [string, Record<string, F>, number][] = [
   ['r0', { 'notes.md': f(1), 'raw/': dir }, 0],
   ['r1', R1, 1],
-  ['r2', R2, 2],
-  ['r3', R3, 3],
-  ['r4', R4, 4],
-  ['r5', R5, 6],
+  ['r2', R2, 3],
+  ['r3', R3, 4],
+  ['r4', R4, 5],
+  ['r5', R5, 7],
   ['r6', R6, 8],   // Grade skipped: Master is next
   ['r7', R7, 9],
 ]

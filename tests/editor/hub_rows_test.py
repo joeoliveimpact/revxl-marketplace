@@ -252,7 +252,7 @@ class HubRowsTest(unittest.TestCase):
     def test_cockpit_rules_read_all_stages_and_reject_unknown_json_predicate(self):
         stages, _ = hub.cockpit_rules()
         self.assertEqual([s["name"] for s in stages],
-                         ["Record", "Cut", "Ear pass", "Beat map", "Look", "Motion", "Sound", "Grade", "Master", "Post"])
+                         ["Record", "Cut", "Grade", "Ear pass", "Beat map", "Look", "Motion", "Sound", "Master", "Post"])
         source = (PLUGIN / "hooks/mod/logic.ts").read_text(encoding="utf-8")
         with patch.object(hub.Path, "read_text", return_value=source.replace("when: sentWithoutScenes", "when: unknownPredicate")):
             with self.assertRaisesRegex(ValueError, "Unrecognised Cockpit JSON rule for Look"):
@@ -270,12 +270,12 @@ class HubRowsTest(unittest.TestCase):
         for beats in ([], [{"scene": None}, {}]):
             p.write_bytes(json.dumps({"sent_at": 0, "beats": beats}).encode("utf-8"))
             row = self.row()
-            self.assertTrue(row["done"][4])
-            self.assertFalse(row["done"][5])
+            self.assertTrue(row["done"][5])
+            self.assertFalse(row["done"][6])
             self.assertEqual(row["stage"], "Motion")
         p.write_bytes(json.dumps({"sent_at": "later", "beats": [{"scene": None}, {"scene": "title"}]}).encode("utf-8"))
         row = self.row()
-        self.assertFalse(row["done"][4])
+        self.assertFalse(row["done"][5])
         self.assertEqual(row["stage"], "Look")
 
     def test_look_missing_or_malformed_beat_plans_require_locked_sketches(self):
@@ -328,7 +328,7 @@ class HubRowsTest(unittest.TestCase):
             selection.write_bytes(json.dumps({"sections": sections}).encode())
             os.utime(selection, (stamp, stamp))
             row = self.row()
-            self.assertEqual(row["done"][5], expected)
+            self.assertEqual(row["done"][6], expected)
             self.assertEqual((lane(row)["done"], lane(row)["total"]), (2 + expected, 3))
         self.reel.joinpath("beat-map.state.json").write_bytes(b'{"sent_at": 0, "beats": []}')
         row = self.row()
@@ -336,7 +336,7 @@ class HubRowsTest(unittest.TestCase):
         selection.write_bytes(b'{"none": true, "sections": []}')
         os.utime(selection, (100, 100))
         row = self.row()
-        self.assertTrue(row["done"][5], "explicit none does not require review freshness")
+        self.assertTrue(row["done"][6], "explicit none does not require review freshness")
         self.assertEqual((lane(row)["done"], lane(row)["total"]), (2, 2))
 
     def test_motion_completion_records(self):
@@ -358,7 +358,7 @@ class HubRowsTest(unittest.TestCase):
                     selection.write_bytes(json.dumps(record).encode("utf-8"))
                     os.utime(selection, (200, 200))
                 row = self.row()
-                self.assertEqual(row["done"][5], expected)
+                self.assertEqual(row["done"][6], expected)
                 lane = next(l for l in row["lanes"] if l["label"] == "Motion")
                 self.assertEqual(lane["total"], 2 if record is not None and record.get("none") is True
                                  and record.get("sections") == [] else 3)
@@ -387,12 +387,12 @@ class HubRowsTest(unittest.TestCase):
             p.write_bytes(b"{}")
             os.utime(p, (100, 100))
         self.assertEqual(self.row()["stage"], "Ear pass")
-        self.assertFalse(self.row()["done"][2])
+        self.assertFalse(self.row()["done"][3])
         for name in ("edl.json", "cuts.json"):
             p = self.reel / "work" / name
             for stamp in (200, 300):
                 os.utime(p, (stamp, stamp))
-                self.assertTrue(self.row()["done"][2])
+                self.assertTrue(self.row()["done"][3])
             os.utime(p, (100, 100))
 
     def test_render_labels_are_plain_words(self):

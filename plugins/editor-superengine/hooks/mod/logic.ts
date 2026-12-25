@@ -100,6 +100,7 @@ export type Rule =
   | { json: string; when: (v: Record<string, unknown>) => boolean; notOlderThan?: string;
       or?: { json: string; when: (v: Record<string, unknown>) => boolean } }
   | { never: true }
+  | { graded: true }   // a colour is settled for this reel: see isGraded
 
 export type ActionId = 'start' | 'next' | 'hub' | 'switch' | 'record' | BoardId | 'master' | 'post' | 'send' | 'cockpit'
 
@@ -128,6 +129,8 @@ export const STAGES: readonly Stage[] = [
     head: 'Record your take', sub: "Put the recording in this reel's raw folder.", baton: 'record' },
   { name: 'Cut', short: 'Cut', rule: { in: 'work', match: /^(cuts|edl)\.json$/ }, action: 'cut', board: 'cut',
     head: 'Review the cut', sub: 'Pick the takes on the Cut Board, then press Send.' },
+  { name: 'Grade', short: 'Grade', optional: true, rule: { graded: true }, action: 'grade', board: 'grade',
+    head: 'Grade the picture', sub: 'Optional: pick a colour in chat or on the Grade Board.' },
   { name: 'Ear pass', short: 'Ear', rule: { in: 'root', match: /^tweak-selection\.json$/, applied: ['work/cuts.json', 'work/edl.json'] }, action: 'tweak', board: 'tweak',
     head: 'Do the ear pass', sub: 'Play the cut at ship speed, then press Send.' },
   { name: 'Beat map', short: 'Beats', rule: { json: 'beat-map.state.json', when: s => s.sent_at != null }, action: 'beatmap', board: 'beatmap',
@@ -138,8 +141,6 @@ export const STAGES: readonly Stage[] = [
     head: 'Build the motion', sub: 'Claude builds your graphics; review them on the Motion review board, then press Send.' },
   { name: 'Sound', short: 'Sound', rule: { in: 'root', match: /^sound-selection\.json$/, or: { in: 'sound', match: /^final\.mp4$/ } }, action: 'sound', board: 'sound',
     head: 'Review the sound', sub: 'Audition the cues on the Sound Board, then press Send.' },
-  { name: 'Grade', short: 'Grade', optional: true, rule: { in: 'root', match: /^grade-selection\.json$/ }, action: 'grade', board: 'grade',
-    head: 'Grade the picture', sub: 'Optional: grade on the Grade Board, then press Send.' },
   { name: 'Master', short: 'Master', rule: { in: 'renders', match: MASTER, video: true }, action: 'master',
     head: 'Render the master', sub: 'Every board is done. Render the final master.', baton: 'render the master' },
   { name: 'Post', short: 'Post', rule: { never: true }, action: 'post',
@@ -148,7 +149,16 @@ export const STAGES: readonly Stage[] = [
 
 /** The reel-root JSON files the rules read: register.ts reads these, and only when the reel folder lists them. */
 export const JSON_FILES: readonly string[] = [...new Set(STAGES.flatMap(s =>
-  'json' in s.rule ? [s.rule.json, ...(s.rule.or ? [s.rule.or.json] : [])] : []))]
+  'json' in s.rule ? [s.rule.json, ...(s.rule.or ? [s.rule.or.json] : [])] : 'graded' in s.rule ? ['grade.json'] : []))]
+
+/** A Grade Board Send, a colour picked or skipped in chat (reel-grade writes grade-choice.json), or a real look on
+ *  grade.json. The set-up's grade.json holds the look 'none' and settles nothing. */
+function isGraded(r: ReelIn): boolean {
+  if (filesIn(r, 'root').some(x => x.name === 'grade-selection.json' || x.name === 'grade-choice.json')) return true
+  const j = r.json['grade.json']
+  const look = j?.status === 'ok' && isRecord(j.value) ? j.value.look : undefined
+  return isRecord(look) && typeof look.id === 'string' && look.id !== 'none'
+}
 
 /** The files in renders/ ffprobe is asked about: a master by name, more than 0 bytes. */
 export const masterCandidates = (r: ReelIn): Entry[] => filesIn(r, 'renders').filter(x => MASTER.test(x.name) && x.size > 0)
@@ -159,6 +169,7 @@ export const probeOf = (r: { exitCode: number; stdout: string }): Probe =>
 
 export function isDone(rule: Rule, r: ReelIn): boolean {
   if ('never' in rule) return false
+  if ('graded' in rule) return isGraded(r)
   if ('json' in rule) {
     const j = r.json[rule.json]
     if (!j || j.status === 'unreadable') return false

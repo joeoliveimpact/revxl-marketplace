@@ -73,6 +73,8 @@ def cockpit_rules(plugin_root=rt.PLUGIN_ROOT):
                  "hint": field(entry, "sub"), "optional": "optional: true" in entry}
         if "never: true" in rule:
             stage["rule"] = {"never": True}
+        elif rule.strip() == "graded: true":
+            stage["rule"] = {"graded": True}
         elif "json:" in rule:
             motion = re.fullmatch(r"json: (" + STRING + r"), when: motionApproved, notOlderThan: (" + STRING + r"), "
                                   r"or: { json: (" + STRING + r"), when: motionNone }", rule.strip())
@@ -157,9 +159,22 @@ def filmstrip(src, out, *, render=True):
     return [f"/editor/hub/frames/{quote(out.name)}/{f.name}" for f in frames]
 
 
+def is_graded(folders, reel):
+    """logic.ts's isGraded: keep the two in step."""
+    if any(p.name in ("grade-selection.json", "grade-choice.json") for p in folders["root"]):
+        return True
+    try:
+        look = read(reel / "grade.json", {}).get("look")
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(look, dict) and isinstance(look.get("id"), str) and look["id"] != "none"
+
+
 def stage_done(rule, folders, reel):
     if rule.get("never"):
         return False
+    if rule.get("graded"):
+        return is_graded(folders, reel)
     if "json" in rule:
         absent = object()
         try:
@@ -409,7 +424,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                         else "Latest render")
         blocks = (read(reel / "work/map_check.json", {}) or {}).get("blocks", [])
         open_ = open_sends(reel, sends, snapshot.get("baseline"), snapshot.get("acked") or {})
-        activity = max([mtime(p) for ps in folders.values() for p in ps] or [0])
+        activity = max([mtime(p) for ps in [*folders.values(), files(reel / "motion/review")] for p in ps] or [0])
         board_for = lambda *actions: next((b["id"] for b in boards if any(a in b["stages"] for a in actions)), None)
         lane = lambda label, key, value, total, board: dict(label=label, layer=key, done=int(value), total=total, board=board)
         stage_ticks = {s["name"]: tick for s, tick in zip(stages, done)}
@@ -419,7 +434,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                       2 if no_scenes else 3, board_for("motion")),
                  lane("Captions", "captions", any(p.suffix in (".ass", ".srt", ".vtt") and "caption" in p.name.lower()
                                                   for p in folders["work"] + folders["root"]) or (reel / "work/captions.json").is_file(), 1, board_for("captions")),
-                 lane("Grade", "grade", (reel / "grade.json").is_file(), 1, board_for("grade")),
+                 lane("Grade", "grade", stage_ticks["Grade"], 1, board_for("grade")),
                  lane("Sound", "sound", 1 if voice_only_done else sum(bool(c.get("state")) for c in cues),
                       1 if voice_only_done else len(cues), board_for("sound")),
                  lane("Mix and master", "master", bool(masters), 1, "review")]

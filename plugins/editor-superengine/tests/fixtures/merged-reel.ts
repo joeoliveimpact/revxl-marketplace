@@ -8,6 +8,7 @@ export const MERGED_STEPS: [string, Tree][] = [
   ['Record', { 'raw/Reel 3 take1 - Raw - 11.03.26.mp4': f(6) }],
   ['Cut', { 'cut-selection.json': json(5, { v: 1, reel: MERGED_REEL, lines: [] }),
     'work/edl.json': json(4, [{ src_in: 0, src_out: 12, take: 1 }]) }],
+  ['Grade', { 'grade-selection.json': json(0.75, { reel: MERGED_REEL, clips: [] }) }],
   ['Ear pass', { 'tweak-selection.json': json(3, { reel: MERGED_REEL, cuts: [], speed: 1.1 }),
     // Preserve the stage walk: this Send has been applied to an equally new EDL.
     'work/edl.json': json(3, [{ src_in: 0, src_out: 12, take: 1 }]) }],
@@ -22,7 +23,6 @@ export const MERGED_STEPS: [string, Tree][] = [
   ['Motion', { 'motion/review/review.json': json(1.5, { cards: [] }),
     'motion-review-selection.json': json(1.25, { sections: [{ leave: true }] }) }],
   ['Sound', { 'sound-selection.json': json(1, { project: MERGED_REEL, cues: [], undecided: [] }) }],
-  ['Grade', { 'grade-selection.json': json(0.75, { reel: MERGED_REEL, clips: [] }) }],
   ['Master', { 'renders/Reel 3 Master - 11.03.26.mp4': f(0.5) }],
 ]
 export const mergedReel = (count = MERGED_STEPS.length): Tree => ({
