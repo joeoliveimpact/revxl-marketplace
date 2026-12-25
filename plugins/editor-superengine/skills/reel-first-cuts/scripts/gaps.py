@@ -295,7 +295,7 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
                 # floor turned a 14.47 s gap into an 8.43 s hole (a reference build).
                 if env.has_speech(da, db):
                     log.append("  cut%-3d %8.3f  %5.3fs  %-9s VETO (speech inside)" % (i + 1, ga, d, kind))
-                elif b2 - a2 <= 0.02:
+                elif hit and b2 - a2 <= 0.02:
                     # F-2: an edit-map word inside the deletion (a soft word the envelope reads as silence) is kept
                     log.append("  cut%-3d %8.3f  %5.3fs  %-9s VETO (word '%s' inside)"
                                % (i + 1, ga, d, kind, hit[0]["word"].strip()))

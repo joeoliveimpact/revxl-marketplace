@@ -229,6 +229,20 @@ def word_decay(scratch):
     ck("decay: rounding out never pulls in the next word", c["src_out_f"] / 30 <= 2.85, c)
 
 
+@case
+def short_beat(scratch):
+    """A pause a float hair over the beat cap leaves a 20 ms deletion with no word in it: no crash."""
+    import gaps as g
+    words = [("Wait,", 3.6, 3.87), ("then.", 4.19, 4.6)]
+    env = g.Env([-20.0 if any(a <= (k + .5) * .01 < b for _, a, b in words) else -70.0 for k in range(500)], .01,
+                dict(speech_db=-40.0, speech_run_windows=4))
+    env.silences = lambda a, b, m: [(387 * .01, 419 * .01)]   # float: just over 0.320 s, trims 0.0200
+    dels, log = g.plan([dict(src_in=3.55, src_out=4.65)], env,
+                       dict(internal=.15, join=.15, beat_join=.32, lead=.08, tail=.1, min_gap=.1), .03, .5, [],
+                       words=[dict(word=w, start=a, end=b) for w, a, b in words], beat=.3)
+    ck("short beat: no crash, at most a 20 ms trim", all(b - a <= .021 for a, b in dels[0]), dels)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
