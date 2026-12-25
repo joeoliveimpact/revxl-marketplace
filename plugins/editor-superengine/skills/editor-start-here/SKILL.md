@@ -1,6 +1,6 @@
 ---
 name: editor-superengine:editor-start-here
-description: The router for editor-superengine. Use for "edit my reel", "where do I start with editing", "editor superengine", "what's next", "where am I with this reel", "start a new reel", "go ahead with my board Send", "act on my Send", or when it is not clear which editing skill an ask belongs to. Names the next move, says why, and invokes the skill that owns it.
+description: The router for editor-superengine. Use for "edit my reel", "where do I start with editing", "editor superengine", "what's next", "where am I with this reel", "start a new reel", "go ahead with my board Send", "act on my Send", "how do I start", "where do I put my footage", or when it is not clear which editing skill an ask belongs to. Names the next move, says why, and invokes the skill that owns it.
 ---
 
 # Editor superengine: start here
@@ -21,6 +21,19 @@ Every run returns, in this order:
 - If the conversation was compacted since this skill loaded, invoke this skill again before
   going on. Re-running is safe: the router refreshes progress and hands work to its owner.
 - One hand-off per ask. Once a skill has the work, don't route again unless the ask changes. In Auto edit, hand over every stage in turn (house-rules section 5).
+
+## How to start
+
+For "how do I start", "where do I put my footage", "is the editor switched on", "what happens after Send", or a
+first-time user, answer with the lines that fit, in plain words:
+
+- **Switched on:** type `/plugin` and check editor-superengine shows as installed and enabled; if it was just
+  switched on, start a new chat. "Is the editor ready" then checks the tools (editor-doctor).
+- **Start:** open Claude in the folder where the reels should live and say "Start a new reel".
+- **Raw footage:** bring the recording as it came off the camera or phone, not trimmed or exported from another
+  app. The editor makes the reel's folder and says where to drop it.
+- **After a Send:** nothing runs by itself. Come back to the chat and type "Go ahead with my Cut Board Send"
+  (naming the board just sent), or "What's next?".
 
 ## Pipeline order
 

@@ -11,7 +11,7 @@ description: Sets up and checks the editor's tools, and starts or restarts the e
 2. Under every ⚠ or ✗: what Claude is doing about it, or the one thing the client does (from its FIX line).
 3. The transcription engine and why, from the `engine` line. On the backup (faster-whisper), show the retake warning from its FIX line word for word.
 4. DaVinci Resolve: only when the `nle` line says `resolve`, say the Resolve hand-off can be offered later. Don't build or start it. With `nle none`, say nothing about Resolve or a hand-off unless the client asks; then explain the `resolve-*` lines. When the `nle` line says `chosen by you`, it is the client's own choice: confirm it in one line, and don't argue with it.
-5. A last line: "The editor is ready", or what still stops it.
+5. A last line: "The editor is ready. Say \"Start a new reel\" and drop in your recording as it came off the camera.", or what still stops it.
 6. On any failure you can't fix in two tries: what went wrong in plain words, then the failure report offer below.
 
 ## Re-invoke guard (read before step 1)
@@ -58,7 +58,7 @@ The doctor also fetches the starter sound pack (about 29 MB of sound effects and
 
 ## 3. Tell the client
 
-Follow the output contract. Example: "✓ Video tools (ffmpeg, Chrome, the motion renderer) are in place. ✓ Transcription runs on your NVIDIA graphics card (Parakeet). The editor is ready."
+Follow the output contract. Example: "✓ Video tools (ffmpeg, Chrome, the motion renderer) are in place. ✓ Transcription runs on your NVIDIA graphics card (Parakeet). The editor is ready. Say 'Start a new reel' and drop in your recording as it came off the camera."
 
 ## Failure report (offer after any failure you can't fix in two tries)
 
