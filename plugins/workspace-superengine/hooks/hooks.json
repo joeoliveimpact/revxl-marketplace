@@ -6,9 +6,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-start",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-start; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-start",
             "async": false,
-            "timeout": 10
+            "timeout": 150
           }
         ]
       },
@@ -17,9 +17,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger session-start",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger session-start; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger session-start",
             "async": false,
-            "timeout": 10
+            "timeout": 150
           }
         ]
       }
@@ -30,9 +30,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger pre",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger pre; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger pre",
             "async": false,
-            "timeout": 10
+            "timeout": 30
           }
         ]
       },
@@ -41,9 +41,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge pre-write",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge pre-write; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge pre-write",
             "async": false,
-            "timeout": 10
+            "timeout": 30
           }
         ]
       },
@@ -52,9 +52,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/takeover-guard\"",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/takeover-guard\"; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" takeover-guard; exit $LASTEXITCODE",
             "async": false,
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }
@@ -65,9 +65,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger post",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger post; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger post",
             "async": false,
-            "timeout": 10
+            "timeout": 30
           }
         ]
       },
@@ -76,9 +76,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge post-skill",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge post-skill; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge post-skill",
             "async": false,
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }

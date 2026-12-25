@@ -6,9 +6,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-start",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-start; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-start",
             "async": false,
-            "timeout": 10
+            "timeout": 150
           }
         ]
       }
@@ -18,9 +18,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" notebook-suggest",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" notebook-suggest; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" notebook-suggest",
             "async": false,
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }
