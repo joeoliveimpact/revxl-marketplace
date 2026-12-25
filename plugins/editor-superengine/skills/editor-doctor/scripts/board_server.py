@@ -368,6 +368,28 @@ def live_server(info_path):
         return None
 
 
+def start_lock(path, wait=60):
+    """One start at a time per workspace. An OS lock on an open file: the system drops it when the holder exits, so a
+    crash can't leave it stuck. Close the file to release it."""
+    fh = open(path, "a+b")
+    end = time.monotonic() + wait
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fh
+        except OSError:
+            if time.monotonic() > end:
+                fh.close()
+                raise
+            time.sleep(0.05)
+
+
 def watchdog(httpd, idle, grace):
     while True:
         time.sleep(0.25)
@@ -396,9 +418,15 @@ def main(argv=None):
         print(f"✗ Editor boards: couldn't prepare the boards: {e}", flush=True)
         return 1
     info_path = editor_dir / INFO
+    try:  # held until this start has written its file, so the next one finds it; *.tmp is already git-ignored
+        lock = start_lock(editor_dir / ".board-server.lock.tmp")
+    except OSError as e:
+        print(f"✗ Editor boards: another start is still busy: {e}", flush=True)
+        return 1
     url = live_server(info_path)
     if url:
         refresh_hub(root)
+        lock.close()
         print(f"Editor boards: {url}", flush=True)
         return 0
     try:
@@ -422,11 +450,6 @@ def main(argv=None):
             except OSError:  # busy
                 pass
         if httpd is None:
-            time.sleep(1)  # two starts at once: the other one may have just taken the port for this workspace
-            url = live_server(info_path)
-            if url:
-                print(f"Editor boards: {url}", flush=True)
-                return 0
             httpd = Server(("127.0.0.1", 0), root, boards, editor_dir, videos_dir)
     except OSError as e:
         print(f"✗ Editor boards: couldn't open a local port: {e}", flush=True)
@@ -436,6 +459,7 @@ def main(argv=None):
     tmp = info_path.with_name(INFO + ".tmp")
     tmp.write_text(json.dumps({"url": url, "port": port, "configured": configured, "pid": os.getpid(), "id": httpd.id}) + "\n", encoding="utf-8")
     os.replace(tmp, info_path)
+    lock.close()
     print(f"Editor boards: {url}", flush=True)
     threading.Thread(target=watchdog, args=(httpd, a.idle, a.grace), daemon=True).start()
     try:

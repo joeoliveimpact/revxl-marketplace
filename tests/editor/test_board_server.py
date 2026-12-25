@@ -243,6 +243,30 @@ def port_busy_checks(td):
     return 1
 
 
+def two_starts_checks(td):
+    """Sessions start servers by themselves now: two at once must end with one server, and neither may crash."""
+    ws = workspace(td, "ws-two", free_port())
+    for i in range(30):  # a hub refresh that takes a moment widens the window
+        (ws / "videos" / f"r{i}").mkdir()
+    for trial in range(4):
+        (ws / "editor" / bs.INFO).write_text(json.dumps({"url": "x", "port": free_port(),  # the restore case: a cut-off server
+            "configured": rt.read_config(ws)["ports"]["board"], "pid": 0, "id": "gone"}), encoding="utf-8")
+        both = [subprocess.Popen([sys.executable, "-X", "utf8", "-I", str(SERVER), "--root", str(ws), "--grace", "6"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+                for _ in range(2)]
+        procs.extend(both)
+        lines = [p.stdout.readline().strip() for p in both]
+        assert lines[0] == lines[1] and lines[0].startswith("Editor boards: http://127.0.0.1:"), (trial, lines)
+        deadline = time.time() + 3
+        while time.time() < deadline and all(p.poll() is None for p in both):
+            time.sleep(0.1)
+        alive = [p for p in both if p.poll() is None]
+        assert len(alive) == 1, (trial, "servers running", len(alive))
+        alive[0].kill()  # a crashed holder must not leave a lock that stops the next start
+        alive[0].wait(10)
+    return 1
+
+
 def idle_checks(td):
     ws = workspace(td, "ws-idle", free_port())
     p, port = start(ws, "--idle", "1.5", "--grace", "60")
@@ -380,7 +404,7 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         td = Path(t)
         try:
-            n += server_checks(td) + port_busy_checks(td) + idle_checks(td) + sync_checks(td) + junction_checks(td)
+            n += server_checks(td) + port_busy_checks(td) + two_starts_checks(td) + idle_checks(td) + sync_checks(td) + junction_checks(td)
         finally:
             for p in procs:
                 if p.poll() is None:
