@@ -8,7 +8,7 @@
 
 usage: python fix_words.py work/edit_map.cut.json [--map editor/word-fixes.json] [--at '{"175": "agentic"}']
                           [--merge '{"40-41": "Datadog"}']
-       python fix_words.py work/edit_map.cut.json --cta-check
+       python fix_words.py work/edit_map.cut.json --cta-check [--cta KEYWORD ...]
 
 The map (default <paths.editor>/word-fixes.json, from editor/editor.config.json; else editor/word-fixes.json):
   {"fixes": {"old": "new"}, "phrases": {"<context words> <old>": "<new>"}, "cta": ["KEYWORD", ...]}
@@ -23,7 +23,9 @@ phrases  replace only the LAST word of a matching word sequence: "comment guy": 
          under 2 words or overlapping another exits 2 with nothing written.
 Punctuation that was on the old word stays on the new one. The file is updated in place and the previous one is
 kept as <name>.prev. An edit map gets its word_list_hash recomputed, so validate() still passes.
---cta-check changes nothing: it prints one line per cta keyword and exits 1 when any is missing from the words.
+--cta-check never changes the words: it prints one line per cta keyword and exits 1 when any is missing from them.
+The keyword is the reel's own, <reel folder>/cta.json {"cta": [...]} (--cta saves it there); without that file the
+map's "cta" is checked, with a line saying it may be an earlier reel's.
 """
 import argparse, json, re, shutil, sys
 from pathlib import Path
@@ -95,8 +97,23 @@ def missing_cta(words, cta):
     return [k for k in cta if not at_seq(cores, [core(x).lower() for x in str(k).split()])]
 
 
-def default_map():
-    return Path.cwd() / ((rt.read_config().get("paths") or {}).get("editor") or "editor") / "word-fixes.json"
+def default_map(words=None):
+    """<paths.editor>/word-fixes.json of the project: the nearest folder holding editor/editor.config.json (or, without
+    one, editor/word-fixes.json), looking up from the current folder and then from the words file."""
+    starts = [Path.cwd()] + ([Path(words).resolve().parent] if words else [])
+    dirs = [d for s in starts for d in (s, *s.parents)]
+    for mark in ("editor.config.json", "word-fixes.json"):
+        root = next((d for d in dirs if (d / "editor" / mark).is_file()), None)
+        if root:
+            break
+    root = root or Path.cwd()
+    return root / ((rt.read_config(root).get("paths") or {}).get("editor") or "editor") / "word-fixes.json"
+
+
+def reel_cta_path(words):
+    """<reel folder>/cta.json: the reel folder is the one that holds the work folder the words file sits in."""
+    p = Path(words).resolve()
+    return next((d.parent for d in p.parents if d.name == "work"), p.parent) / "cta.json"
 
 
 def main():
@@ -107,19 +124,26 @@ def main():
     ap.add_argument("--at", default="{}", help='one word by list index, e.g. \'{"175": "agentic"}\'')
     ap.add_argument("--merge", default="{}", help='consecutive words into one, e.g. \'{"40-41": "Datadog"}\'')
     ap.add_argument("--cta-check", action="store_true", help="check every cta keyword is present; change nothing")
+    ap.add_argument("--cta", nargs="+", metavar="KEYWORD", help="with --cta-check: save this reel's comment keyword first")
     a = ap.parse_args()
 
     path = Path(a.words)
     doc = json.loads(path.read_text(encoding="utf-8"))
     words = doc["words"] if isinstance(doc, dict) else doc
-    mp = Path(a.map) if a.map else default_map()
+    mp = Path(a.map) if a.map else default_map(path)
     fm = json.loads(mp.read_text(encoding="utf-8")) if mp.exists() else {}
     if a.map and not mp.exists():
         print("no such map: %s" % mp, file=sys.stderr)
         return 2
 
-    if a.cta_check:
-        cta = fm.get("cta") or []
+    if a.cta_check or a.cta:
+        own = reel_cta_path(path)
+        if a.cta:
+            own.write_text(json.dumps({"cta": a.cta}, ensure_ascii=False) + "\n", encoding="utf-8")
+        cta = (json.loads(own.read_text(encoding="utf-8")).get("cta") if own.is_file() else fm.get("cta")) or []
+        if cta and not own.is_file():
+            print("This reel has no keyword of its own saved, so the project's was checked; it may be an earlier "
+                  "reel's. Save this reel's with --cta KEYWORD.")
         gone = missing_cta(words, cta)
         for k in cta:
             print(("CTA missing: %s" if k in gone else "CTA present: %s") % k)
