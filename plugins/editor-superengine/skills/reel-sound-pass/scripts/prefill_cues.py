@@ -150,7 +150,7 @@ def main(argv=None):
         return 2
     words = (read_json(reel / "work" / "edit_map.cut.json") or {}).get("words")
     if not isinstance(words, list):
-        print("The cut's word list isn't there, so only the look changes get cues (no marked words).")
+        print("The cut's word list isn't there, so only transitions and graphics get cues (no marked words).")
         words = []
     cues = propose(sel, [w if isinstance(w, dict) else {} for w in words], lib)
     write_json(a.out, cues)
