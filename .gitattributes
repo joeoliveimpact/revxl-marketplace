@@ -17,3 +17,6 @@ plugins/workspace-superengine/hooks/brain-nudge text eol=lf
 plugins/notebooklm-superengine/hooks/run-hook.cmd text eol=lf
 plugins/notebooklm-superengine/hooks/session-start text eol=lf
 plugins/notebooklm-superengine/hooks/notebook-suggest text eol=lf
+# Started by cmd.exe only.
+plugins/shortform-superengine/hooks/run-hook.cmd text eol=crlf
+plugins/clawyer-superengine/hooks/run-hook.cmd text eol=crlf
