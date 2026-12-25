@@ -15,6 +15,7 @@ clean-up is used, and the output says so.
   3. Voice clean: free = a low cut at 80 Hz and light compression; auphonic = auphonic.py run.
   4. The cleaned voice is re-gained (one static gain) to the original voice's loudness, so the board's ratio
      holds, and summed with the sound effects and music at unity. No dead-silent holes allowed (room_tone check).
+     Stretches listed in <reel>/keep-sounds.json [{start_s, end_s, label}] keep the recording as it was.
   5. Master (master_audio.py): one static gain to -14 LUFS, then a limiter swept until true peak <= -1.0 dBTP.
   6. Mux LAST: the picture is copied, never re-encoded; stereo AAC 192k; nothing truncated, nothing looped.
   7. F-4 gate on the delivered file: stereo, -14 +-0.5 LUFS, <= -1.0 dBTP, video stream unchanged. Outside the
@@ -57,6 +58,25 @@ def recording_loudness(reel, picture):
     except (OSError, ValueError, AttributeError):
         pass
     return mean_loudness(picture)
+
+
+def keep_marked(voice, raw, stretches, ramp_s=0.01):
+    """Put the untouched recording back over each stretch the user marked as deliberate (mouth clicks, a wink):
+    clean-up removes such sounds. 10 ms crossfades at both ends."""
+    n, ramp = min(len(voice), len(raw)), int(ramp_s * SR)
+    w = np.zeros(n, np.float32)
+    for s in stretches:
+        a, b = max(0, int(s["start_s"] * SR)), min(n, int(s["end_s"] * SR))
+        if b <= a:
+            continue
+        one = np.ones(b - a, np.float32)
+        m = min(ramp, (b - a) // 2)
+        if m:
+            one[:m], one[-m:] = np.linspace(0, 1, m), np.linspace(1, 0, m)
+        w[a:b] = np.maximum(w[a:b], one)
+    out = voice.copy()
+    out[:n] = voice[:n] * (1 - w[:, None]) + raw[:n] * w[:, None]
+    return out
 
 
 def clean_voice(mode, yes, reel, sound):
@@ -126,6 +146,14 @@ def run(a):
     if len(voice) != placement["samples"]:
         print("The cleaned voice is not the picture's length, so nothing was mixed.")
         return 1
+    kept = []
+    if (reel / "keep-sounds.json").is_file():
+        try:
+            kept = json.loads((reel / "keep-sounds.json").read_text(encoding="utf-8-sig"))
+            voice = keep_marked(voice, decode(sound / "voice.wav"), kept)
+        except (ValueError, KeyError, TypeError):
+            print("The list of sounds to keep can't be read, so nothing was mixed.")
+            return 1
     write_wav(sound / "voice-mixed.wav", voice)
     premaster = voice + decode(sound / "sfx.wav") + decode(sound / "music.wav")
     holes = room_tone.silent_runs(premaster)
@@ -138,7 +166,7 @@ def run(a):
     target, tp_max = master_audio.TARGET_I, master_audio.TP_MAX
     md5_in = video_md5(picture)
     final, partial = sound / "final.mp4", sound / "final.partial.mp4"
-    report = {"voice": mode, "voice_regain_db": round(regain, 2), "cues": len(placement["cues"]), "passes": []}
+    report = {"voice": mode, "voice_regain_db": round(regain, 2), "kept_stretches": len(kept), "cues": len(placement["cues"]), "passes": []}
     for attempt in (1, 2):
         m = master_audio.master(sound / "premaster.wav", sound / "master.wav", target, tp_max)
         mux(picture, sound / "master.wav", partial)
