@@ -118,10 +118,11 @@ def choose(measured, looks, ok, preferred, distance):
         else:
             mine = built({"name": name or names.get(lid, "Your look"), "look": lid, "strength": start,
                           "tune": tune}) if tune else look(lid, start)
-            if clear(mine, [NONE]):
-                second, suggest, why = mine, "B", reason
+            if mine:   # their own look takes B even when it shows little here
+                second, suggest = mine, "B"
+                why = reason + ("" if clear(mine, [NONE]) else " (the change is small on this footage)")
             else:
-                why = reason + ", but it would barely change this footage, so I'd leave it"
+                why = reason + ", but on this footage it would push your skin too far, so I'd leave it"
     elif found:
         steps = {"warm": (look, "warm", CALM, WARM_BRIGHT, COMBO), "punchy": (look, "punchy", COMBO),
                  "bright": (built, BRIGHT, WARM_BRIGHT)}[found[0]]

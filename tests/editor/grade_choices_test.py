@@ -59,6 +59,9 @@ assert suggest == "A" and shown == ["No change"] and "leave" in got["why"], (sug
 suggest, shown, got = picks(NORMAL, ("soft-matte", 0.8, "it's the same as your last reel"))
 assert suggest == "B" and got["choices"]["B"] == {"name": "Soft matte", "look": "soft-matte", "strength": 0.8}, got
 assert picks(dict(NORMAL, skin_hue=8.0), ("none", 1.0, "you usually leave the colour as it is"))[0] == "A"
+# the user's own look takes B even when it barely changes this footage, and says so
+suggest, shown, got = picks(NORMAL, ("natural", 1.0, "it's the look you saved"))
+assert suggest == "B" and got["choices"]["B"]["look"] == "natural" and "small" in got["why"], got
 # a look the skin guard refused is never offered; one too strong for this skin is offered weaker
 refused = [dict(lk, guard=dict(ok=lk["id"] != "warm")) for lk in LOOKS]
 assert not any(c["look"] == "warm" for c in picks(dict(NORMAL, skin_hue=8.0), looks=refused)[2]["choices"].values())
