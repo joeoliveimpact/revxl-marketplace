@@ -267,6 +267,21 @@ def two_starts_checks(td):
     return 1
 
 
+def foreign_port_checks(td):
+    """Another program on 0.0.0.0 at the port a cut-off server held: never bind 127.0.0.1 over it."""
+    ws = workspace(td, "ws-foreign", free_port())
+    cut = free_port()
+    (ws / "editor" / bs.INFO).write_text(json.dumps({"url": "x", "port": cut,
+        "configured": rt.read_config(ws)["ports"]["board"], "pid": 0, "id": "gone"}), encoding="utf-8")
+    with socket.socket() as other:
+        other.bind(("0.0.0.0", cut))
+        other.listen(5)
+        p, got = start(ws, "--grace", "1")
+        assert got != cut, "bound over another program's port"
+        assert wait_exit(p, 15) == 0
+    return 1
+
+
 def idle_checks(td):
     ws = workspace(td, "ws-idle", free_port())
     p, port = start(ws, "--idle", "1.5", "--grace", "60")
@@ -404,7 +419,7 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         td = Path(t)
         try:
-            n += server_checks(td) + port_busy_checks(td) + two_starts_checks(td) + idle_checks(td) + sync_checks(td) + junction_checks(td)
+            n += server_checks(td) + port_busy_checks(td) + two_starts_checks(td) + foreign_port_checks(td) + idle_checks(td) + sync_checks(td) + junction_checks(td)
         finally:
             for p in procs:
                 if p.poll() is None:

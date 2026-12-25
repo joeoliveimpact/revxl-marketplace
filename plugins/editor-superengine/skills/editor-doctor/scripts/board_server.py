@@ -20,7 +20,7 @@ Port: the one a cut-off server held (so an open board page reconnects), else por
 (8747), else any free port. <paths.editor>/.board-server.json
 names the running server (url, port, pid, id). Exit 1 with a plain "✗ Editor boards: ..." line when it can't start.
 """
-import argparse, http.server, io, json, os, re, secrets, shutil, sys, threading, time, urllib.parse, urllib.request
+import argparse, http.server, io, json, os, re, secrets, shutil, socket, sys, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -390,6 +390,19 @@ def start_lock(path, wait=60):
             time.sleep(0.05)
 
 
+def answering(port):
+    """Something already listens there. Windows lets 127.0.0.1 bind over another program's 0.0.0.0 or [::]."""
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family) as s:
+                s.settimeout(0.25)
+                if s.connect_ex((host, port)) == 0:
+                    return True
+        except OSError:  # no IPv6 here
+            pass
+    return False
+
+
 def watchdog(httpd, idle, grace):
     while True:
         time.sleep(0.25)
@@ -444,6 +457,8 @@ def main(argv=None):
     try:
         httpd = None
         for p in ([old] if 0 < old < 65536 else []) + [port]:
+            if answering(p):
+                continue
             try:
                 httpd = Server(("127.0.0.1", p), root, boards, editor_dir, videos_dir)
                 break
