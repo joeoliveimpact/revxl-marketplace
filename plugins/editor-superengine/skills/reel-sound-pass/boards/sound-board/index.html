@@ -353,7 +353,7 @@ textarea{border-radius:12px!important;font-family:var(--et-mono)!important}
         <button class="mini" data-j="1">+1f</button>
         <button class="mini" data-j="10">+10f</button>
         </details>
-        <button id="rew" title="play the reel from the start with every kept cue">play from start</button>
+        <button id="rew" title="play the reel from the start with every cue you haven't rejected">play from start</button>
         <button id="suggest">add a sound here</button>
       </div>
 
@@ -800,10 +800,10 @@ function savedByHand(s){
   var row = libRow(s.pick);
   return !!(row && row.peak_dbfs != null && Math.abs(s.gain - defGain(s.pick)) > 0.05);
 }
-function liveLevels(){
+function liveLevels(extra){   /* extra: a cue not kept yet, levelled as if it were */
   var own = {}, cues = CUES.filter(function(c){
     var row = libRow(c.pick);
-    return c.state === "keep" && row && Object.prototype.hasOwnProperty.call(row, "max_m_lufs");
+    return (c.state === "keep" || c === extra) && row && Object.prototype.hasOwnProperty.call(row, "max_m_lufs");
   }).map(function(c){
     var row = libRow(c.pick); own[c.pick] = row.max_m_lufs;
     return {id:c.id, file:c.pick, gain_db:+c.gain, source_peak_dbfs:row.peak_dbfs, gain_by_hand:!!c.byHand};
@@ -811,7 +811,7 @@ function liveLevels(){
   return levelPlan(cues, own, $("autolevel").checked).cues;
 }
 function cueLevel(c){
-  return liveLevels().filter(function(r){ return r.id === c.id; })[0] || {gain:c.gain, capped:false};
+  return liveLevels(c).filter(function(r){ return r.id === c.id; })[0] || {gain:c.gain, capped:false};
 }
 function refreshLevels(){
   var rows = $("cuebody").children;
@@ -1110,7 +1110,7 @@ function tick(){
     var look = 0.25;
     var list = loopWin
       ? CUES.filter(function(c){ return c.id === loopWin.cue; })
-      : CUES.filter(function(c){ return c.state === "keep"; });
+      : CUES.filter(function(c){ return c.state !== "rej"; });   /* undecided cues are heard, never mixed */
     list.forEach(function(c){
       if(!c.pick) return;
       if(scheduled[c.id]) return;
@@ -1546,6 +1546,8 @@ function renderMusic(){
   updateStrip();
   if(DISK) setSave("Saved (your last session is back)");
   requestAnimationFrame(tick);
+  /* decode every proposed sound now, so the first play isn't silent or late while files load */
+  CUES.forEach(function(c){ if(c.pick) loadBuf(cueUrl(c)).catch(function(e){ console.warn(e); }); });
   fetch(BASE + "waveforms.json").then(function(r){ return r.json(); }).then(function(wv){
     WAVES = wv;
     /* drawWaves bails when the canvas has no width yet (background tab, layout
@@ -1580,7 +1582,7 @@ $("v").addEventListener("play", function(){ $("play").textContent = "pause"; sta
 $("v").addEventListener("pause", function(){ $("play").textContent = "play"; stopBed(); if(loopWin) stopLoop(); });
 $("v").addEventListener("seeking", function(){ scheduled = {}; stopBed(); });
 $("v").addEventListener("seeked", function(){ startBed(); });
-$("rew").onclick = function(){   /* play from start, with every kept cue */
+$("rew").onclick = function(){   /* play from start, with every cue not rejected */
   stopLoop(); scheduled = {}; audio();
   var v = $("v"); v.currentTime = 0; v.play();
 };

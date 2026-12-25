@@ -3,7 +3,7 @@
   EDITOR_SE_HOME=<state> python -X utf8 -I tests/editor/sound_board_test.py [--case <name>]
 
 <state> is an installed editor state folder (node, chrome-headless-shell, puppeteer-core, ffmpeg); it is only read.
-Cases: send, reload, reject_all, reset, writes_guard, tips, hub_tab, music, beat_sync, voice_only, layout (default: all). Each case builds its own reel
+Cases: first_play, send, reload, reject_all, reset, writes_guard, tips, hub_tab, music, beat_sync, voice_only, layout (default: all). Each case builds its own reel
 by hand (config.json, waveforms.json, a tiny mp4) and opens its own browser, so any one can run alone.
 Prints one "✓ <case>" / "✗ <case>: <why>" line per case, then "N passed, M failed". Exit 0 only when all pass.
 """
@@ -199,7 +199,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
+    names = ["first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -375,6 +375,19 @@ def main():
 
     # window.confirm stubbed to say no: an in-app pane may block the pop-up, so the buttons must not use it
     NO_CONFIRM = [{"do": "eval", "js": "window.confirm = () => false, 1"}]
+
+    def c_first_play():
+        d = reel("first-reel")
+        (d / "sfx").mkdir()
+        for f in ("tick.wav", "long-swoosh.wav"):
+            q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=660:d=0.3", str(d / "sfx" / f)])
+            need(q.returncode == 0, f"ffmpeg could not make {f}: {q.stderr.strip()[-300:]}")
+        got = browse("first-reel", [{"do": "goto"},
+            {"do": "waitTrue", "js": "Object.keys(buffers).length === 2"},          # decoded before any click
+            {"do": "click", "sel": "#rew"},                                          # nothing kept yet
+            {"do": "waitTrue", "js": "SCHED.c01 != null && SCHED.c02 != null"},
+            {"do": "eval", "js": "payload().cues.length"}])["reads"][-1]
+        need(got == 0, f"undecided cues must be heard but never sent as cues: {got}")
 
     def c_reject_all():
         d = reel("rej-reel")
@@ -697,6 +710,7 @@ def main():
            "send": ("send: decide one cue, Send writes sound-selection.json with every undecided cue", c_send),
            "voice_only": ("voice_only: no config opens a plain empty state without raw errors", c_voice_only),
            "reload": ("reload: decisions come back from disk in a new browser", c_reload),
+           "first_play": ("first_play: sounds are decoded at load and undecided cues play, but are not sent", c_first_play),
            "reject_all": ("reject_all: no pop-up; one click changes nothing, a second rejects every cue", c_reject_all),
            "reset": ("reset: no pop-up; one click changes nothing, a second goes back to the proposals", c_reset),
            "writes_guard": ("writes_guard: boards.json lists sound-selection.json; selection.json is refused (403)", c_writes_guard),
