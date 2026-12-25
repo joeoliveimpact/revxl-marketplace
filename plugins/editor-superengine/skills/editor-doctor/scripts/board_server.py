@@ -20,7 +20,7 @@ Port: the one a cut-off server held (so an open board page reconnects), else por
 (8747), else any free port. <paths.editor>/.board-server.json
 names the running server (url, port, pid, id). Exit 1 with a plain "✗ Editor boards: ..." line when it can't start.
 """
-import argparse, http.server, io, json, os, re, secrets, shutil, sys, threading, time, urllib.parse, urllib.request
+import argparse, http.server, io, json, os, re, secrets, shutil, socket, sys, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -59,6 +59,23 @@ def refresh_hub(root):
         return None
 
 
+def hub_stale(videos_dir, data_path):
+    """A reel file is newer than hub-data.json: an open hub page would show an old step. Stat calls only."""
+    try:
+        at = data_path.stat().st_mtime_ns
+        for reel in os.scandir(videos_dir):
+            if not reel.is_dir():
+                continue
+            for sub in ("", "raw", "work", "renders", "sound", "motion/review"):
+                folder = os.path.join(reel.path, sub)
+                if os.path.isdir(folder) and (os.stat(folder).st_mtime_ns > at
+                                              or any(e.stat().st_mtime_ns > at for e in os.scandir(folder) if e.is_file())):
+                    return True
+    except OSError:
+        return True
+    return False
+
+
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     # Windows SO_REUSEADDR lets a second socket take a port that is already listening, which would hide a busy port.
@@ -72,10 +89,16 @@ class Server(http.server.ThreadingHTTPServer):
         self.lock = threading.Lock()  # ponytail: one lock for every state write; per-file locks if boards ever contend
         self.started = self.last_beat = time.monotonic()
         self.beaten = False
+        self.info_path = None  # its file's time = when a board page was last open (the Cockpit mod reads it)
         refresh_hub(root)
 
     def touch(self):
         self.last_beat, self.beaten = time.monotonic(), True
+        if self.info_path:
+            try:
+                os.utime(self.info_path)
+            except OSError:
+                pass
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -179,7 +202,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     data = hub_rows.read(Path(self.server.editor_dir) / 'hub/hub-data.json', {})
                 except (OSError, ValueError):
                     data = {}
-                if not data or (requested and not any(r['id'] == requested for r in data.get('reels', []))):
+                if (not data or hub_stale(Path(self.server.videos_dir), Path(self.server.editor_dir) / 'hub/hub-data.json')
+                        or (requested and not any(r['id'] == requested for r in data.get('reels', [])))):
                     refresh_hub(self.server.root)
         path = self._target()
         if path is None:
@@ -368,6 +392,41 @@ def live_server(info_path):
         return None
 
 
+def start_lock(path, wait=60):
+    """One start at a time per workspace. An OS lock on an open file: the system drops it when the holder exits, so a
+    crash can't leave it stuck. Close the file to release it."""
+    fh = open(path, "a+b")
+    end = time.monotonic() + wait
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                fh.seek(0)
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fh
+        except OSError:
+            if time.monotonic() > end:
+                fh.close()
+                raise
+            time.sleep(0.05)
+
+
+def answering(port):
+    """Something already listens there. Windows lets 127.0.0.1 bind over another program's 0.0.0.0 or [::]."""
+    for family, host in ((socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")):
+        try:
+            with socket.socket(family) as s:
+                s.settimeout(0.25)
+                if s.connect_ex((host, port)) == 0:
+                    return True
+        except OSError:  # no IPv6 here
+            pass
+    return False
+
+
 def watchdog(httpd, idle, grace):
     while True:
         time.sleep(0.25)
@@ -396,9 +455,15 @@ def main(argv=None):
         print(f"✗ Editor boards: couldn't prepare the boards: {e}", flush=True)
         return 1
     info_path = editor_dir / INFO
+    try:  # held until this start has written its file, so the next one finds it; *.tmp is already git-ignored
+        lock = start_lock(editor_dir / ".board-server.lock.tmp")
+    except OSError as e:
+        print(f"✗ Editor boards: another start is still busy: {e}", flush=True)
+        return 1
     url = live_server(info_path)
     if url:
         refresh_hub(root)
+        lock.close()
         print(f"Editor boards: {url}", flush=True)
         return 0
     try:
@@ -411,22 +476,20 @@ def main(argv=None):
     try:  # a file left by a killed server names the port its open board page still points at
         left = json.loads(info_path.read_text(encoding="utf-8"))
         old = int(left["port"]) if left.get("configured") == port else 0  # a changed ports.board wins
+        seen = info_path.stat().st_mtime
     except (OSError, ValueError, KeyError, TypeError):
-        old = 0
+        old, seen = 0, None
     try:
         httpd = None
         for p in ([old] if 0 < old < 65536 else []) + [port]:
+            if answering(p):
+                continue
             try:
                 httpd = Server(("127.0.0.1", p), root, boards, editor_dir, videos_dir)
                 break
             except OSError:  # busy
                 pass
         if httpd is None:
-            time.sleep(1)  # two starts at once: the other one may have just taken the port for this workspace
-            url = live_server(info_path)
-            if url:
-                print(f"Editor boards: {url}", flush=True)
-                return 0
             httpd = Server(("127.0.0.1", 0), root, boards, editor_dir, videos_dir)
     except OSError as e:
         print(f"✗ Editor boards: couldn't open a local port: {e}", flush=True)
@@ -436,6 +499,10 @@ def main(argv=None):
     tmp = info_path.with_name(INFO + ".tmp")
     tmp.write_text(json.dumps({"url": url, "port": port, "configured": configured, "pid": os.getpid(), "id": httpd.id}) + "\n", encoding="utf-8")
     os.replace(tmp, info_path)
+    if seen:  # a restore is not a page being open
+        os.utime(info_path, (seen, seen))
+    httpd.info_path = info_path
+    lock.close()
     print(f"Editor boards: {url}", flush=True)
     threading.Thread(target=watchdog, args=(httpd, a.idle, a.grace), daemon=True).start()
     try:

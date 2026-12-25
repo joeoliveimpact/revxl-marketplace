@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
-import { LABELS, BOARD_NAME, STAGES, SENDS, TOGGLE, BATON_NONE, BATON_UNREAD, fill, folderKey } from '../hooks/mod/logic'
+import { LABELS, BOARD_NAME, STAGES, SENDS, TOGGLE, fill, folderKey } from '../hooks/mod/logic'
 import { NOW, DAY, ROOT, f, json, reel, walk, WALK, list, CONFIG_FILE, REEL_018, REEL_020, type Tree } from './fixtures/reels'
 import { MERGED_REEL, mergedReel } from './fixtures/merged-reel'
 
@@ -32,7 +32,7 @@ type Opts = {
 
 function world(on: any, tree: Tree, o: Opts = {}) {
   const root = o.root ?? ROOT
-  const seen = { submits: [] as any[], status: [] as (string | undefined)[], store: new Map<string, unknown>(), sets: [] as string[],
+  const seen = { redraws: 0, submits: [] as any[], status: [] as (string | undefined)[], store: new Map<string, unknown>(), sets: [] as string[],
     opens: [] as any[], asks: [] as { question: string; header: string; options: string[] }[], runs: [] as string[][], reads: [] as string[],
     writes: [] as string[], writeTexts: [] as string[], lists: [] as string[], logs: [] as any[], toasts: [] as string[], registers: [] as any[], clock: undefined as any }
   const gone = { deny: 'ENOENT: no such file or directory' }, busy = { deny: 'EBUSY: resource busy or locked' }
@@ -52,6 +52,7 @@ function world(on: any, tree: Tree, o: Opts = {}) {
     seen.sets.push(e.key); seen.store.set(e.key, JSON.parse(JSON.stringify(e.value))); return { value: undefined }
   })
   on('ui.status', async ($: any, e: any) => { seen.status.push(e.text); return { value: undefined } })
+  on('ui.invalidate', async ($: any, e: any, next: any) => { seen.redraws++; return next(e) })
   on('session.start', async ($: any, e: any) => ({ cwd: e.cwd }))
   on('turn.complete', async ($: any, e: any) => ({ text: e.answer }))
   on('command.register', async ($: any, e: any) => { seen.registers.push(e); return o.refuseRegister ? { deny: 'refused' } : { value: { command: e.name } } })
@@ -234,7 +235,7 @@ test('pane layout: hero, main button, quick buttons, stepper and boards in subtl
   expect((await ui.find({ key: 'main' }))?.props).toMatchObject({ label: 'Open Sound Board  →', variant: 'primary' })
   expect((await ui.find({ key: 'quick' }))?.children.map((c: any) => c.key ?? c.props?.key)).toEqual(['hub', 'next', 'switch'])
   for (const key of ['progress', 'boards']) expect((await ui.find({ key }))?.props).toMatchObject({ borderStyle: 'round', borderColor: 'subtle' })
-  expect((await ui.find({ key: 'progress' }))?.text).toContain('■■■■■■◐□□□ Sound')
+  expect((await ui.find({ key: 'progress' }))?.text).toContain('■■■□■■■◐□□ Sound')
   const boards = await Promise.all(['cut', 'tweak', 'beatmap', 'sketches', 'sound', 'grade'].map(async b => (await ui.find({ key: `board-${b}` }))?.props.label))
   expect(boards).toEqual(['Cut Board ✓', 'Tweak Board ✓', 'Beat Map ✓', 'Sketches ✓', 'Sound Board ●', 'Grade Board'])
   expect((await ui.find({ key: 'hero' }))?.text).toContain('r5 · YOUR MOVE')
@@ -275,7 +276,6 @@ test('Switch reel: asks from the press with the 3 latest reels + Editor hub; a p
   expect((await ui.find({ key: 'hero' }))?.text).toContain('a · YOUR MOVE')
   await ui.press({ key: 'switch' })
   expect(seen.asks).toEqual([{ question: 'Which reel do you want to work on?', header: 'Editor', options: ['a', 'b', 'c', 'Editor hub'] }])
-  expect(seen.status.at(-1)).toBe('Your move: Cut Board (b)')
   expect((await ui.find({ key: 'hero' }))?.text).toContain('b · YOUR MOVE')
   expect(seen.submits).toEqual([])
   const strip = await band($, 'terminal')
@@ -299,7 +299,6 @@ test('Switch reel: an idle reel can be picked; Editor hub sends the hub phrase; 
   answer = 'reel-018'
   await ui.press({ key: 'switch' })
   expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Cut Board  →')
-  expect(seen.status.at(-1)).toBe('Your move: Cut Board (reel-018)')
 })
 
 test('Switch reel with no reels offers only Editor hub (the engine pads the rest); a padded answer does nothing', async ($, on) => {
@@ -327,7 +326,7 @@ for (const surface of SURFACES) {
     expect(await labelsOf(ui)).toEqual(["What's next?", 'Open Sound Board', 'Cockpit'])
     expect(await ui.find({ text: 'Editing progress' })).toBeDefined()
     if (surface === 'desktop') expect((await ui.find({ type: 'Svg' }))?.props).toMatchObject({ width: 230, alt: 'Editing progress: Record, Cut, Ear pass, Beat map, Look, Motion done; now Sound' })
-    else expect((await ui.find({ key: 'ed-progress' }))?.text).toContain('■■■■■■◐□□□ r5 · Sound · your move')
+    else expect((await ui.find({ key: 'ed-progress' }))?.text).toContain('■■■□■■■◐□□ r5 · Sound · your move')
     await ui.press({ key: 'band-next' })
     await ui.press({ key: 'band-board' })
     await ui.press({ key: 'band-cockpit' })
@@ -369,7 +368,6 @@ test('/editor: registered at session start; running it opens the pane focused an
   const out: any = await $.command.run(typed('editor'))
   expect(seen.opens.map(x => [x.id, x.title, x.focus])).toEqual([['ed-cockpit', 'Editor Cockpit', true]])
   expect(out.text).toBe('Opened the Editor Cockpit.')
-  expect(seen.status.at(-1)).toBe('Your move: Sound Board (r5)')
   expect(seen.submits).toEqual([])
 })
 
@@ -390,44 +388,23 @@ test('/editor: a refused registration is logged to debug; the session start goes
   const seen = world(on, walk(5), { refuseRegister: true })
   await $.session.start(START)
   expect(seen.logs.some(l => l.text.startsWith('editor-superengine: /editor not registered:') && l.to === 'debug')).toBe(true)
-  expect(seen.status).toEqual(['Your move: Sound Board (r5)'])
+  expect(seen.status).toEqual([])
 })
 
-// ---- the status-line baton
-const BATONS: [string, Tree, Opts, number | undefined, string][] = [
-  ['nothing in the edit', CONFIG_FILE, {}, undefined, BATON_NONE],
-  ['your move at a board', walk(5), {}, undefined, 'Your move: Sound Board (r5)'],
-  ['your move at Record', walk(0), {}, undefined, 'Your move: record (r0)'],
-  ['your move at Master', walk(6), {}, undefined, 'Your move: render the master (r6)'],
-  ['your move at Post', walk(7), {}, undefined, 'Your move: post (r7)'],
-  ["Claude's move", SENT, {}, BASELINE, "Claude's move: Sound Board Send (r5)"],
-  ["Claude's move, Beat Map Send", SENT_BEATS, {}, BASELINE, "Claude's move: Beat Map Send (r4)"],
-  ['an unreadable videos folder', CONFIG_FILE, { busy: ['videos'] }, undefined, BATON_UNREAD],
-  ['a failed load', walk(5), { cwdFails: true }, undefined, BATON_UNREAD],
-]
-for (const [name, tree, o, base, line] of BATONS)
-  test(`baton at session start, ${name}: "${line}"`, async ($, on) => {
-    const seen = world(on, tree, o)
-    if (base !== undefined) seen.store.set('editorBaseline', { [KEY]: base })
-    await $.session.start(START)
-    expect(seen.status).toEqual([line])
-  })
-
-test('baton follows the disk on a main-loop answer only; a Send made after the baseline turns it to Claude', async ($, on) => {
+// ---- no status line (EDITSPR-200): the state lives in the pane and band, which follow the disk by themselves
+test('no status line is ever set, and a file written outside the chat redraws the open view', async ($, on) => {
   const tree: Tree = { ...walk(5) }
   const seen = world(on, tree)
   await $.session.start(START)
-  expect(seen.store.get('editorBaseline')).toEqual({ [KEY]: NOW })
-  await seen.clock.advance(60_000)
+  await seen.clock.advance(6000)
+  const before = seen.redraws
+  await seen.clock.advance(6000)
+  expect(seen.redraws).toBe(before)   // nothing changed: nothing redrawn
   Object.assign(tree, reel('r5', { 'sound-selection.json': { at: NOW + 30_000, size: 10 } }))
-  await $.turn.complete(turn({ agentId: 'agent-1' }))
-  await $.turn.complete(turn({ reason: 'aborted', isAborted: true }))
-  expect(seen.status).toHaveLength(1)
+  await seen.clock.advance(3000)
+  expect(seen.redraws).toBe(before + 1)
   await $.turn.complete(turn())
-  expect(seen.status.at(-1)).toBe("Claude's move: Sound Board Send (r5)")
-  seen.store.set('editorAcked', { 'r5/sound-selection.json': NOW + 30_000 })   // S15b's ack
-  await $.turn.complete(turn())
-  expect(seen.status.at(-1)).toBe('Your move: render the master (r5)')
+  expect(seen.status).toEqual([])
 })
 
 // ---- the store and its two disk exports: heartbeat and the hub's Send snapshot
@@ -633,10 +610,10 @@ for (const [name, path, agentId, denied] of [
     expect(seen.store.has('editorAcked')).toBe(false)
   })
 
-test('ack: a shell read marks a Send for the main chat, never for a helper (subagent)', async ($, on) => {
+test('ack: a consumer script in the shell marks a Send for the main chat, never for a helper (subagent)', async ($, on) => {
   const seen = world(on, SENT)
   on('tool.call', { tool: 'Bash' }, () => ({ result: {} }))
-  const command = 'cat videos/r5/sound-selection.json'
+  const command = 'python -I x/bake.py --reel videos/r5'
   await $.tool.call({ tool: 'Bash', command, agentId: 'agent-1' } as any)
   expect(seen.store.has('editorAcked')).toBe(false)
   await $.tool.call({ tool: 'Bash', command } as any)
@@ -732,7 +709,6 @@ test('ffprobe: run on a refresh only, once per path and mtime, with the exact ar
   expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption  →')
   await $.session.start(START)
   expect(seen.runs).toEqual([ARGV])
-  expect(seen.status.at(-1)).toBe('Your move: post (r7)')
   await $.turn.complete(turn())
   await $.command.run(typed('editor'))
   await ui.redraw()
@@ -755,7 +731,6 @@ for (const [name, probe, extra, line] of PROBES)
   test(`ffprobe, ${name}: "${line}"`, async ($, on) => {
     const seen = world(on, { ...walk(7), ...extra }, { probe })
     await $.session.start(START)
-    expect(seen.status).toEqual([line])
     expect(seen.runs).toHaveLength(Object.keys(extra).length && name !== 'no ffprobe in .platform.json' ? 1 : 0)
     const ui = await mount($, 'terminal')
     expect((await ui.find({ key: 'main' }))?.props.label).toBe(line.includes('master') ? 'Render the master  →' : 'Write my caption  →')

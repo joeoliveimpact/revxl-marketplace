@@ -130,6 +130,8 @@ export const STAGES: readonly Stage[] = [
     head: 'Review the cut', sub: 'Pick the takes on the Cut Board, then press Send.' },
   { name: 'Ear pass', short: 'Ear', rule: { in: 'root', match: /^tweak-selection\.json$/, applied: ['work/cuts.json', 'work/edl.json'] }, action: 'tweak', board: 'tweak',
     head: 'Do the ear pass', sub: 'Play the cut at ship speed, then press Send.' },
+  { name: 'Grade', short: 'Grade', optional: true, rule: { in: 'root', match: /^grade-(choice|selection)\.json$/ }, action: 'grade', board: 'grade',
+    head: 'Grade the picture', sub: 'Optional: pick a colour in chat or on the Grade Board.' },
   { name: 'Beat map', short: 'Beats', rule: { json: 'beat-map.state.json', when: s => s.sent_at != null }, action: 'beatmap', board: 'beatmap',
     head: 'Rule the beat map', sub: 'Set the beat plan on the Beat Map, then press Send.' },
   { name: 'Look', short: 'Look', rule: { json: 'sketches.state.json', when: s => !!s.locked_at, or: { json: 'beat-map.state.json', when: sentWithoutScenes } }, action: 'sketches', board: 'sketches',
@@ -138,8 +140,6 @@ export const STAGES: readonly Stage[] = [
     head: 'Build the motion', sub: 'Claude builds your graphics; review them on the Motion review board, then press Send.' },
   { name: 'Sound', short: 'Sound', rule: { in: 'root', match: /^sound-selection\.json$/, or: { in: 'sound', match: /^final\.mp4$/ } }, action: 'sound', board: 'sound',
     head: 'Review the sound', sub: 'Audition the cues on the Sound Board, then press Send.' },
-  { name: 'Grade', short: 'Grade', optional: true, rule: { in: 'root', match: /^grade-selection\.json$/ }, action: 'grade', board: 'grade',
-    head: 'Grade the picture', sub: 'Optional: grade on the Grade Board, then press Send.' },
   { name: 'Master', short: 'Master', rule: { in: 'renders', match: MASTER, video: true }, action: 'master',
     head: 'Render the master', sub: 'Every board is done. Render the final master.', baton: 'render the master' },
   { name: 'Post', short: 'Post', rule: { never: true }, action: 'post',
@@ -225,22 +225,46 @@ export function openSends(r: ReelIn, baseline: number | undefined, acked: Record
   }).sort((a, b) => b.mtimeMs - a.mtimeMs)
 }
 
-/** The editor scripts that consume a Send, by the Send each one reads. */
-const CONSUMERS: readonly (readonly [RegExp, string])[] = [
-  [/\bselection_to_edl\.py\b/, 'cut-selection.json'], [/\btweaks_to_edl\.py\b/, 'tweak-selection.json'],
-  [/(^|[\\/"' ])bake\.py\b/, 'sound-selection.json'], [/\bgrade_from_selection\.py\b/, 'grade-selection.json'],
-]
-const READERS = /(^|[\s;|&(\\/"'])(cat|type|get-content|gc|jq|head|tail|sed|grep|rg|python[0-9.]*(\.exe)?|py|node)["']?(\s|$)/i
-/** Cheap test made before any file is touched: could this shell command read a Send at all? */
-export const mayReadSend = (command: string) => /-selection\.json/i.test(command) || CONSUMERS.some(([re]) => re.test(command))
+// A shell command marks a Send only when it runs one of the editor's own consumer scripts on the exact path that
+// script takes. A wrong mark hides something just made; a missed one leaves a harmless reminder: unsure = no mark.
+/** Script -> the Send it reads, and the option naming the reel folder ('' = the first argument is the Send file). */
+const CONSUMERS: Readonly<Record<string, readonly [string, string]>> = {
+  'selection_to_edl.py': ['cut-selection.json', ''], 'tweaks_to_edl.py': ['tweak-selection.json', ''],
+  'bake.py': ['sound-selection.json', '--reel'], 'grade_from_selection.py': ['grade-selection.json', '--reel-dir'],
+}
+/** Cheap test made before any file is touched. */
+export const mayReadSend = (command: string) => /(selection_to_edl|tweaks_to_edl|grade_from_selection|bake)\.py/.test(command)
 
-/** The `<reel>/<file>` Sends a shell command reads: it names the reel, and either reads the Send file by name or runs
- *  the script that consumes it. A listing or a copy is not a read. */
-export function sendsReadBy(command: string, reels: readonly string[]): { reel: string; file: string }[] {
-  const named = reels.filter(n => new RegExp(`(^|[\\s\\\\/"'=])${n.replace(/[.]/g, '\\.')}($|[\\s\\\\/"';&|])`, 'i').test(command))
-  const files = SENDS.map(s => s.file).filter(f => (READERS.test(command) && command.toLowerCase().includes(f))
-    || CONSUMERS.some(([re, file]) => file === f && re.test(command)))
-  return named.flatMap(reel => files.map(file => ({ reel, file })))
+export function sendsReadBy(command: string, root: string, videos: string, reels: readonly string[]): { reel: string; file: string }[] {
+  if (command.includes('<<')) return []   // a heredoc's lines are text, not commands
+  // The editor's Python is a quoted `$(...)` with quotes inside it; redirections like 2>&1 are not separators.
+  const text = command.replace(/"\$\(H=[\s\S]*?\/venv\/(?:Scripts\/python\.exe|bin\/python)"/g, 'python')
+    .replace(/\\\r?\n/g, ' ').replace(/\d?>&\d/g, ' ').trim()
+  const parts: { words: string[]; sep: string }[] = [{ words: [], sep: '' }]
+  for (const t of text.match(/&&|\|\||[;|&\n]|(?:"[^"]*"|'[^']*'|[^\s;|&"'])+/g) ?? []) {
+    if (/^(&&|\|\||[;|&\n])$/.test(t)) { parts[parts.length - 1]!.sep = t; parts.push({ words: [], sep: '' }) }
+    else parts[parts.length - 1]!.words.push(t.replace(/["']/g, '').replace(/\\/g, '/'))
+  }
+  const windows = /^[A-Za-z]:\//.test(root), key = (p: string) => (windows ? p.toLowerCase() : p)
+  return parts.flatMap(({ words }, i) => {
+    const comment = words.findIndex(w => w.startsWith('#')), w = comment < 0 ? words : words.slice(0, comment)
+    const at = w.findIndex(x => Object.hasOwn(CONSUMERS, x.slice(x.lastIndexOf('/') + 1)))
+    // The script must be what Python runs, and nothing after it may hide its failure (only `&&` keeps the status).
+    if (at < 1 || !/(^|\/)(py|python[0-9.]*)(\.exe)?$/i.test(w[0]!) || !w.slice(1, at).every(x => /^(-[IBuE3]|-X|utf8)$/.test(x))
+      || parts.slice(i).some(p => p.sep !== '' && p.sep !== '&&')) return []
+    const script = w[at]!.slice(w[at]!.lastIndexOf('/') + 1), [file, option] = CONSUMERS[script]!, args = w.slice(at + 1)
+    if (args.some(x => x === '-h' || x === '--help' || x === '--apply')) return []
+    const j = option ? args.findIndex(x => x === option || x.startsWith(option + '=')) : 0
+    const given = j < 0 ? undefined : !option ? args[0] : args[j] === option ? args[j + 1] : args[j]!.slice(option.length + 1)
+    if (!given || given.startsWith('-')) return []
+    let path = normPath(given.replace(/^(\.\/)+/, ''))
+    if (!/^([A-Za-z]:)?\//.test(path)) {
+      if (parts.slice(0, i).some(p => /^(cd|pushd|set-location)$/i.test(p.words[0] ?? ''))) return []   // relative to where?
+      path = `${root}/${path}`
+    }
+    return reels.filter(reel => key(path) === key(option ? `${videos}/${reel}` : `${videos}/${reel}/${file}`))
+      .map(reel => ({ reel, file }))
+  })
 }
 
 /** The prompt's Send lines: the newest few, then a count, so a workspace's history never floods every prompt. */
@@ -298,7 +322,7 @@ export const LABELS: Readonly<Record<ActionId, { label: string; phrase?: string 
   sketches: { label: 'Open Sketches', phrase: 'Open my Sketches for <reel>' },
   motionreview: { label: 'Open Motion review', phrase: 'Open my Motion review for <reel>' },
   sound: { label: 'Open Sound Board', phrase: 'Open my Sound Board for <reel>' },
-  grade: { label: 'Open Grade Board', phrase: 'Open my Grade Board for <reel>' },
+  grade: { label: 'Open Grade Board', phrase: 'Grade <reel>' },   // chat first; the board: the hub tab, or by name
   master: { label: 'Render the master', phrase: 'Render the master for <reel>' },
   post: { label: 'Write my caption', phrase: 'Write the post caption for <reel>' },
   send: { label: 'Use my Send', phrase: 'Go ahead with my <board> Send for <reel>' },

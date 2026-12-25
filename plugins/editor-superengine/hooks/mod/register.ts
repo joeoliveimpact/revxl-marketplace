@@ -10,6 +10,7 @@ import {
 let picked: string | undefined   // the reel Switch reel picked: shown while it still exists
 let autoOpened = false           // the pane opened itself already in this module's life
 let toastQueue = Promise.resolve()   // serialize timer/turn checks so one Send version toasts once
+let drawn: string | undefined   // the view as of the last check: a change redraws the open pane and band
 
 const PANE = 'ed-cockpit'
 const TITLE = 'Editor Cockpit'
@@ -141,15 +142,13 @@ async function load(io: Io): Promise<{ root: string; input: Input }> {
     acked: isRecord(acked) ? acked : {}, configFound: config.status !== 'missing' } }
 }
 
-/** A refresh: load with ffprobe on, then pin the baton (a failed load pins the short line). */
-async function repin(io: Io, status: (t: string) => void, log: (what: string, x: unknown) => void): Promise<{ line: string; input?: Input }> {
+/** A refresh: load with ffprobe on (new masters are probed here, never on a draw); the one-line state comes back. */
+async function repin(io: Io, log: (what: string, x: unknown) => void): Promise<{ line: string; input?: Input }> {
   try {
-    const { input } = await load(io), line = cockpit(input, picked).baton
-    status(line)
-    return { line, input }
+    const { input } = await load(io)
+    return { line: cockpit(input, picked).baton, input }
   } catch (x) {
-    log('status line', x)
-    status(BATON_UNREAD)
+    log('refresh', x)
     return { line: BATON_UNREAD }
   }
 }
@@ -189,7 +188,9 @@ async function restoreBoards($: EngineInterface) {
   const root = normPath(await $.session.cwd())
   const editor = editorDir(parseJson(await settle($.fs.read(`${root}/${CONFIG}`))))
   if (!editor) return
-  await $.fs.stat(`${root}/${editor}/.board-server.json`)   // not there: nothing was cut off
+  const left = await $.fs.stat(`${root}/${editor}/.board-server.json`)   // not there: nothing was cut off
+  // Its time is the last moment a board page was open (the server renews it): older than that, start nothing.
+  if ((await $.clock.now()) - left.mtimeMs > 4 * 3_600_000) return
   const state = (JSON.parse(await $.fs.read(`${root}/${PLATFORM}`)) as { state_folder?: unknown }).state_folder
   if (typeof state !== 'string' || !state) return
   const windows = normPath(state) + '/venv/Scripts/python.exe'
@@ -234,11 +235,11 @@ async function ack($: EngineInterface, filePath: string) {
   await exportCockpit($)
 }
 
-/** The same mark for a Send read through the shell (cat, or the script that consumes it). */
+/** The same mark for a Send the shell consumed: the editor's own script, run on that reel. */
 async function ackShell($: EngineInterface, command: string) {
   const root = normPath(await $.session.cwd())
   const videos = `${root}/${videosDir(parseJson(await settle($.fs.read(`${root}/${CONFIG}`))))}`
-  for (const { reel, file } of sendsReadBy(command, reelNames(await settle($.fs.list(videos))))) {
+  for (const { reel, file } of sendsReadBy(command, root, videos, reelNames(await settle($.fs.list(videos))))) {
     await ack($, `${videos}/${reel}/${file}`).catch(() => {})
   }
 }
@@ -246,7 +247,12 @@ async function ackShell($: EngineInterface, command: string) {
 /** Kept at the top level so the mod loader can follow every use of `$`. */
 async function checkSends($: EngineInterface) {
   toastQueue = toastQueue.then(async () => {
-    const sends = pending((await load(sendIo($))).input)
+    const { input } = await load(sendIo($))
+    // Same reads as before: redraw only when the view really changed, so files written outside the chat show up.
+    const view = JSON.stringify(cockpit(input, picked))
+    if (drawn !== undefined && view !== drawn) $.ui.invalidate('ui.render')
+    drawn = view
+    const sends = pending(input)
     const old = await $.store.get('editorToasted')
     const toasted = new Set(Array.isArray(old) ? old.filter((x): x is string => typeof x === 'string') : [])
     for (const s of sends) {
@@ -285,7 +291,7 @@ export const register: Register = on => {
     sendTimer = $.clock.every(3000, () => void checkSends($))
     const io: Io = { cwd: () => $.session.cwd(), now: () => $.clock.now(), stat: p => $.fs.stat(p), read: p => $.fs.read(p),
       list: p => $.fs.list(p), store: k => $.store.get(k), run: argv => $.process.run(argv, { timeoutMs: 15_000 }) }
-    const { input } = await repin(io, t => $.ui.status(t), log)
+    const { input } = await repin(io, log)
     // Autostart: unfocused, at most once, only in an editor workspace not switched off. Never gated on isInteractive
     // or surface: Claude Code Desktop starts sessions with isInteractive false and surface null.
     try {
@@ -333,7 +339,7 @@ export const register: Register = on => {
     const log = (what: string, x: unknown) => $.ui.log(`${OURS}: ${what}: ${why(x)}`, { to: 'debug' })
     const io: Io = { cwd: () => $.session.cwd(), now: () => $.clock.now(), stat: p => $.fs.stat(p), read: p => $.fs.read(p),
       list: p => $.fs.list(p), store: k => $.store.get(k), run: argv => $.process.run(argv, { timeoutMs: 15_000 }) }
-    const { line } = await repin(io, t => $.ui.status(t), log)
+    const { line } = await repin(io, log)
     try {
       const opened = await $.ui.open({ id: PANE, title: TITLE, focus: true })
       return { text: opened.isPlaced ? 'Opened the Editor Cockpit.' : `The Editor Cockpit couldn't be shown here. ${line}` }
@@ -350,7 +356,7 @@ export const register: Register = on => {
       const log = (what: string, x: unknown) => $.ui.log(`${OURS}: ${what}: ${why(x)}`, { to: 'debug' })
       const io: Io = { cwd: () => $.session.cwd(), now: () => $.clock.now(), stat: p => $.fs.stat(p), read: p => $.fs.read(p),
         list: p => $.fs.list(p), store: k => $.store.get(k), run: argv => $.process.run(argv, { timeoutMs: 15_000 }) }
-      await repin(io, t => $.ui.status(t), log)
+      await repin(io, log)
       await checkSends($)
       $.ui.invalidate('ui.render')
     }
@@ -408,7 +414,7 @@ export const register: Register = on => {
         if (v.latest.includes(answer)) {
           picked = answer
           const io2: Io = { ...io, run: argv => $.process.run(argv, { timeoutMs: 15_000 }) }
-          await repin(io2, t => $.ui.status(t), log)
+          await repin(io2, log)
           $.ui.invalidate('ui.render')
         } else if (answer === LABELS.hub.label) say(act('hub', v).phrase)
       })().catch(x => log('switch reel', x))   // dismissed, or a -p run
