@@ -112,7 +112,7 @@
               "call": "GET search/news",
               "countLow": 1,
               "countHigh": 1,
-              "role": "search/news (multi-country news)"
+              "role": "search/news (multi-country news; send time_range=week unless they name another period)"
             }
           ],
           "quote": {
@@ -780,7 +780,7 @@
       "options": [
         {
           "id": "ai-visibility-audit",
-          "label": "AI-visibility (GEO) audit",
+          "label": "AI-visibility (GEO) audit: asks Perplexity and Grok, not ChatGPT",
           "curated": "ai-visibility-audit"
         }
       ]

@@ -534,4 +534,4 @@ app stores as well, `prism/reputation` (30cr) is the one-call version.
 ### `/search` is a 1cr rung on the search ladder
 
 When the platform is "the open web", `google/search` (1cr) is the cheapest answer — far below
-`search/everywhere` (20 per keyword per language, up to 480). See the search ladder in the skill body.
+`search/everywhere` (20 per keyword per language, up to 480). See *Search one platform, the forums, or everywhere?* in the skill body.

@@ -21,7 +21,7 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 
 ## The catalog
 
-24 plugins. Versions are current as of catalog `0.1.133`.
+24 plugins. Versions are current as of catalog `0.1.135`.
 
 ### 📣 Marketing & Content
 
@@ -36,7 +36,7 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 | [lead-magnet-superengine](plugins/lead-magnet-superengine/) | 0.2.0 | Builds lead magnets three ways: from scratch, from a source, from your existing content. 6 skills + 1 agent. |
 | [profile-optimization-superengine](plugins/profile-optimization-superengine/) | 0.2.0 | Social-profile optimization (bio, pinned content, CTA structure) for coach acquisition. 6 skills. |
 | [focus-group-superengine](plugins/focus-group-superengine/) | 0.1.1 | Synthetic persona-swarm testing for marketing assets before you publish them. 2 skills. |
-| [socialcrawl-superengine](plugins/socialcrawl-superengine/) | 0.5.1 | Deep social research on the SocialCrawl API: 837 endpoints across 95 platform namespaces with exact per-call credits, guided research plays, and priced big-gun one-shots. Paid calls are priced up front and counted against a silent session limit; the few it can't price up front are counted at 0 and refused once the limit is reached. Bring your own key. 3 skills. |
+| [socialcrawl-superengine](plugins/socialcrawl-superengine/) | 0.5.2 | Deep social research on the SocialCrawl API: 837 endpoints across 95 platform namespaces with exact per-call credits, guided research plays, and priced big-gun one-shots. Paid calls are priced up front and counted against a silent session limit; the few it can't price up front are counted at 0 and refused once the limit is reached. Bring your own key. 3 skills. |
 | [higgsfield-superengine](plugins/higgsfield-superengine/) | 0.1.6 | Higgsfield image and video generation just by talking to Claude, on your own Higgsfield API key. Every paid job is priced first and held to a spend cap. Prompting best practices built in, plus guided flows for static ads, UGC video ads, product shots and thumbnails. 8 skills. Windows and Mac. |
 
 ### 🤝 Sales & Client Ops
@@ -55,7 +55,7 @@ Each superengine is opinionated about audience, tone, and workflow, so it works 
 |---|---|---|
 | [promptception](plugins/promptception/) | 0.3.3 | Prompts that write prompts: brain-dump in, expert prompt out. Orchestrator Mode (tiered subagent crew + premortem), builders for `/goal`, `/loop`, `/schedule`, plus `/plan-builder` for jobs too big for one prompt. 7 skills + 5 agents. |
 | [workspace-superengine](plugins/workspace-superengine/) | 0.17.0 | Workspace lifecycle: scaffold, session-start, session-closeout, checkpointing, cleanup. Plus `/update-everything`, the one command that updates every plugin, marketplace, and skill layer at once, and `revxl-vault-search`, the one way RevXL plugins reach the RevXL Vault, and `session-cold-takeover`, which carries the work of idle sessions forward from their transcripts on disk without waking them. Suggests memories, rules and skills as you work, for you to approve with one press. Stops Claude from forgetting where you left off. 18 skills + 5 agents. |
-| [notebooklm-superengine](plugins/notebooklm-superengine/) | 0.5.2 | Drive NotebookLM from Claude: build notebooks, curate sources, ask, studio outputs. 8 skills. |
+| [notebooklm-superengine](plugins/notebooklm-superengine/) | 0.5.3 | Drive NotebookLM from Claude: build notebooks, curate sources, ask, studio outputs. 8 skills. |
 | [doomsday-theme-pack](plugins/doomsday-theme-pack/) | 0.1.4 | Thirty-two Claude Desktop themes from the Doomsday universe: 22 full-detail painted scenes (Stillwood silhouette, ink wash, noir, colored pencil) and 10 animated ones (Green Magic, Doom: Mask Noir, Scarlet Witch, Hulk, Cyclops, plus moving Wolverine + Deadpool, Thor, Scarlet Witch, Doctor Doom and Loki), a Theme Gallery and a live countdown to the December 18 release. |
 | [course-crawler](plugins/course-crawler/) | 0.7.1 | Capture online course content into structured, searchable local knowledge. 5 skills. |
 | [duet-setup](plugins/duet-setup/) | 0.5.3 | Sets up Claude Duet from its main chat: a coordinator you name, channels that each do one kind of work with their own instructions and Rule cards, one routing map, a task tracker, and an optional link to Claude Code. 1 skill. |

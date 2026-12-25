@@ -107,7 +107,7 @@ async function pressPane() {
       if (!Object.hasOwn(data, path)) throw Error('missing file')
       return data[path]
     } },
-    clock: { now: async () => 0, after: (_, fn) => fn() },
+    clock: { now: async () => Date.UTC(2026, 9, 15, 12), after: (_, fn) => fn() },
     model: { complete: async () => ({ isAnswered: true, text: picks.map(id => JSON.stringify({ id, why: 'Sample' })).join('\n') }) },
   }
   let gate

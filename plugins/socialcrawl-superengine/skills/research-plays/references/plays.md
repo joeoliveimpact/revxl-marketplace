@@ -67,6 +67,8 @@ paid call only on an explicit yes.
 **When:** "does ChatGPT/Perplexity/AI search surface me (or my client) when my topic is
 asked?" — the AI-era SEO check.
 
+**It asks Perplexity and Grok, not ChatGPT.** Say so before the price, above all when they named ChatGPT.
+
 1. Draft 5–10 prompts a real buyer would ask an AI (topic + "best X for Y" + "who should
    I follow for X").
 2. `GET /v1/prism/ai-visibility?...` — ⚠️ **the most under-quoted endpoint in the system.**

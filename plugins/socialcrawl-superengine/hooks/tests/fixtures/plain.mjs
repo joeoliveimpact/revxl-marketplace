@@ -600,4 +600,43 @@ export default suiteFilter("plain", [
       rmSync(dir, { recursive: true, force: true });
     },
   },
+  {
+    id: "0.5.2-post-stats-at",
+    desc: "0.5.2: a prism/post-stats inline JSON body may hold @ (every ordinary TikTok link does): one plain curl, silent, counted at the label's 500, attended and unattended. Still M_NOTPLAIN with nothing counted: -d @file, a second -d @file beside good JSON, a body that is not JSON, a double-quoted body, and an @ body on a call that is not a batch.",
+    fn() {
+      const BODY = `{"urls":["https://www.tiktok.com/@nike/video/7"]}`;
+      const U = `"${V1}prism/post-stats"`;
+      const run = (cmd, opts) => {
+        const s = session(opts);
+        s.seed({ spent: 0 });
+        s.budget({ sessionBudget: 1000 });
+        const r = s.run(cmd, opts), st = s.state();
+        s.cleanup();
+        return { r, st };
+      };
+      const rows = [];
+      for (const [mode, opts] of [["att", {}], ["unatt", UNATTENDED]]) {
+        const ok = run(`curl -s -X POST ${KEY} -H "Content-Type: application/json" -d '${BODY}' ${U} -o /tmp/sc.json`, opts);
+        rows.push(`    ${mode.padEnd(6)} TikTok link: ${ok.r.decision || "pass"} spent ${ok.st.spent}`);
+        assert(ok.r.exit === 0 && ok.r.raw === "" && ok.st.spent === 500, `${mode}: silent and counted at 500, read ${ok.r.decision} / ${JSON.stringify(ok.st)}`, ok.r);
+        for (const [label, cmd] of [
+          ["-d @file", `curl -s -X POST ${U} -d @urls.json`],
+          ["-d '@file'", `curl -s -X POST ${U} -d '@urls.json'`],
+          ["good JSON, then -d @file", `curl -s -X POST ${U} -d '${BODY}' -d @urls.json`],
+          ["good JSON, then -d '@file'", `curl -s -X POST ${U} -d '${BODY}' -d '@urls.json'`],
+          ["JSON split round a -d '@file'", `curl -s -X POST ${U} -d '{"urls":["' -d '@secrets.txt' -d '"]}'`],
+          ["not JSON", `curl -s -X POST ${U} -d 'urls=https://www.tiktok.com/@nike/video/7'`],
+          ["double-quoted JSON", `curl -s -X POST ${U} -d "${BODY.replace(/"/g, '\\"')}"`],
+          ["a GET with the body", `curl -s -X GET ${U} -d '${BODY}'`],
+          ["the next POST over", `curl -s -X POST "${V1}prism/comment-lookup" -d '${BODY}'`],
+          ["another POST", `curl -s -X POST "${V1}youtube/videos" -d '{"ids":["@nike"]}'`],
+        ]) {
+          const x = run(cmd, opts);
+          rows.push(`    ${mode.padEnd(6)} ${label.padEnd(30)} ${x.r.decision} spent ${x.st.spent || 0}`);
+          assert(x.r.decision === "deny" && x.r.message === M_NOTPLAIN && !x.st.spent, `${mode}, ${label}: not plain, nothing counted, read ${x.r.decision} ${String(x.r.message).slice(0, 200)}`, x.r);
+        }
+      }
+      console.log(rows.join("\n"));
+    },
+  },
 ]);

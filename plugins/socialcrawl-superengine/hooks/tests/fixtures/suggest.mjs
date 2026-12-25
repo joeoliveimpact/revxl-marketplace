@@ -26,7 +26,7 @@ import {
 } from "../lib-suggest.mjs";
 import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /**
  * Run `body` against a mutant and require it to FAIL — the mutation-kills-it proof.
@@ -977,6 +977,31 @@ export default [
         "if (/launcher/i.test(prompt)) silent();",
         probe,
         "skip any prompt holding \"launcher\""
+      );
+    },
+  },
+
+  // ---------------------------------------------------------------- S31: a named platform is searched directly
+  {
+    id: "S31-a-named-platform-goes-straight-there",
+    desc: "0.5.2: the suggestion and research-plays both say a plain search goes to the platform the person named, and only one with none named opens on the places menu",
+    fn() {
+      const hookSays = (hook) => {
+        const r = ask("just use socialcrawl to search tiktok for meal prep", { roster: [], hook });
+        assertFires(r, "a plain search naming a platform");
+        assertMatch(r, /A plain search goes to the platform they named; with none named it opens on the places menu in the `socialcrawl` skill/, "both halves of the search rule");
+      };
+      hookSays();
+      killedBy(
+        "A plain search goes to the platform they named; with none named it ` +\n    `opens on the places menu",
+        "A plain search with no goal named ` +\n    `opens on the places menu",
+        hookSays,
+        "undo the named-platform half in the hook"
+      );
+      const skill = readFileSync(join(dirname(HOOK), "..", "skills", "research-plays", "SKILL.md"), "utf8").replace(/\s+/g, " ");
+      assert(
+        skill.includes('**A plain search** ("use SocialCrawl to search X", no goal) → the platform they named, searched directly, or with none named the [places menu](../socialcrawl/SKILL.md#a-search-ask-places-first).'),
+        "research-plays/SKILL.md no longer sends a named platform straight to its own search"
       );
     },
   },

@@ -1233,9 +1233,10 @@ describe('5b: the Lookups tab', () => {
       ['Nike Inc', 'facebook-adlibrary-company-ads', `${API}facebook/adlibrary/company/ads?companyName=Nike%20Inc`, '5–35 cr · varies'],
       ['987', 'facebook-adlibrary-ad', `${API}facebook/adlibrary/ad?id=987`, '5 cr'],
       ['https://x.co/a', 'facebook-adlibrary-ad', `${API}facebook/adlibrary/ad?url=https%3A%2F%2Fx.co%2Fa`, '5 cr'],
-      [" mom's café #1 ", 'search-news', `${API}search/news?query=mom%27s%20caf%C3%A9%20%231`, '2–62 cr · varies'],
+      [" mom's café #1 ", 'search-news', `${API}search/news?query=mom%27s%20caf%C3%A9%20%231&time_range=week`, '2–62 cr · varies'],
       ['https://www.instagram.com/p/x/', 'prism-lookup', `${API}prism/lookup?url=https%3A%2F%2Fwww.instagram.com%2Fp%2Fx%2F`, '1–5 cr · varies'],
       ['https://a.co/p/1, https://b.co/p/2\nhttps://c.co/p/3', 'prism-post-stats', `${API}prism/post-stats`, '1–500 cr · varies', '{"urls":["https://a.co/p/1","https://b.co/p/2","https://c.co/p/3"]}'],
+      ['https://www.tiktok.com/@nike/video/7', 'prism-post-stats', `${API}prism/post-stats`, '1–500 cr · varies', '{"urls":["https://www.tiktok.com/@nike/video/7"]}'],
     ]
     for (const [target, key, url, price, body] of cases) {
       await showFeatured(ui, key)
@@ -1267,12 +1268,12 @@ describe('5b: the Lookups tab', () => {
     expect(w.submits.length).toBe(44)
   })
 
-  test('an empty box says what to fill in; post-stats refuses a URL with @, \' or ", and anything not a URL', async ($, on) => {
+  test('an empty box says what to fill in; post-stats refuses a URL with \' or ", and anything not a URL', async ($, on) => {
     const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
     const ui = await tab($, 'sc-endpoints')
     const note = async () => (await ui.find({ type: 'Text', text: /^(Fill in|Post stats can't)/ }))?.text
     for (const [target, key, want] of [['', 'instagram-profile', NEED], ['   ', 'search-news', 'Fill in: News topic.'], ['@', 'prism-creator-card', 'Fill in: Handle.'], ['', 'prism-post-stats', 'Fill in: Post links, with a space between each.'],
-      ['https://www.tiktok.com/@a/video/1', 'prism-post-stats', REFUSED], ["https://a.co/it's", 'prism-post-stats', REFUSED], ['https://a.co/"x"', 'prism-post-stats', REFUSED],
+      ["https://a.co/it's", 'prism-post-stats', REFUSED], ['https://a.co/"x"', 'prism-post-stats', REFUSED],
       ['nike', 'prism-post-stats', REFUSED], ['https://www.' + 'social' + 'crawl.dev/blog/x', 'prism-post-stats', REFUSED]] as const) {
       await showFeatured(ui, key)
       await pick(ui, clock, key, target)
@@ -3304,6 +3305,22 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
+  test(`0.5.2: a note goes once you type, and a start date in the future is refused on ${surface}`, async ($, on) => {
+    const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
+    const ui = await mountTab($, 'Lookups', surface)
+    const said = async () => (await texts(ui)).filter(t => /^(Fill in:|The start date)/.test(t))
+    await openRow(ui, 'instagram-profile')
+    await ui.press({ key: 'instagram-profile' })
+    expect(await said()).toEqual(['Fill in: Instagram handle.'])
+    await fillRow(ui, 'instagram-profile', '@n')
+    expect(await said()).toEqual([])
+    await ui.press({ key: 'sub-mentions' })
+    await pick(ui, clock, 'content_analysis-phrase-trends', 'Nike', '2027-01-01')
+    expect(await said()).toEqual(["The start date can't be in the future."])
+    expect(w.submits).toEqual([])
+    await ui.unmount()
+  })
+
   test(`0.5.1: a More row says Claude asks for the rest, and keeps what was typed to its own platform on ${surface}`, async ($, on) => {
     world(on, { plugin: PLUGIN_FILES(M6_REAL) })
     const ui = await mountTab($, 'Lookups', surface)
@@ -3320,11 +3337,14 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`0.5.1: a suggested combo is headed by its short name on ${surface}`, async ($, on) => {
+  test(`0.5.2: a suggested combo is headed by its kind of question, and its name shows once, on ${surface}`, async ($, on) => {
     const { clock } = world(on, { plugin: PLUGIN_FILES(), model: () => V(ANSWER([{ id: 'people_saying:voice-of-customer', why: 'a' }])) })
     await openSug($, clock)
     const ui = await sug($, surface)
-    expect(m3Nodes(await ui.find({ key: 's-people_saying:voice-of-customer' })).filter(n => n.type === 'Text').map(textOf)[0]).toBe('Voice of customer quotes')
+    const nodes = m3Nodes(await ui.find({ key: 's-people_saying:voice-of-customer' }))
+    expect(nodes.filter(n => n.type === 'Text').map(textOf)[0]).toBe('People saying')
+    expect(nodes.filter(n => n.type === 'Text' && textOf(n) === 'Voice of customer quotes').length).toBe(0)
+    expect((await ui.find({ type: 'Button', key: 'open-people_saying:voice-of-customer' }))?.props.label).toContain('Voice of customer quotes')
     await ui.unmount()
   })
 
@@ -3357,11 +3377,95 @@ for (const surface of SURFACES) {
   })
 }
 
+test('0.5.2: on desktop a box grows as you type, and a redraw that typing asked for draws the same starting text', async ($, on) => {
+  const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
+  const ui = await mountTab($, 'Lookups', 'desktop')
+  await ui.press({ key: 'sub-search' })
+  await openRow(ui, 'google-search')
+  const box = async () => (await ui.find({ type: 'Input' })).props
+  const type = async (v: string) => { await fillRow(ui, 'google-search', v); await clock.settle() }
+  expect([(await box()).rows, (await box()).value]).toEqual([2, ''])
+  const long = 'how do business coaches use AI with their clients '.repeat(5)
+  await type(long)
+  const grown = await box()
+  expect(grown.rows).toBeGreaterThan(2)
+  // Desktop keeps the live text only when `value` did not change; the whole text is still what Run sends.
+  expect(grown.value).toBe('')
+  await type('short')
+  expect([(await box()).rows, (await box()).value]).toEqual([2, ''])
+  await type(long)
+  await ui.press({ key: 'google-search' })
+  await clock.settle()
+  expect(w.submits.at(-1).text).toContain(`query=${encodeURIComponent(long.trim())}`)
+  // Any other redraw, and coming back to the tab, shows what was typed.
+  expect((await box()).value).toBe(long)
+  await ui.press({ key: 'tab-Settings' })
+  await ui.press({ key: 'tab-Lookups' })
+  expect([(await box()).value, (await box()).rows]).toEqual([long, grown.rows])
+  await ui.unmount()
+})
+
+test('0.5.2: closing and reopening the pane after a box grew shows the text that Run would send', async ($, on) => {
+  const { w, clock } = world(on, { plugin: PLUGIN_FILES(), files: { [`${RX}/sessions/socialcrawl-${SID}.json`]: state(120), [`${RX}/socialcrawl-calls.jsonl`]: line({ committed: 120 }) } })
+  const ui = await mountTab($, 'Lookups', 'desktop')
+  await ui.press({ key: 'sub-search' })
+  const long = 'how do business coaches use AI with their clients '.repeat(5)
+  await fillRow(ui, 'google-search', long)
+  await clock.settle()
+  expect((await ui.find({ type: 'Input' })).props.rows).toBeGreaterThan(2)
+  await ui.unmount()
+  // Reopened from the band, which keeps the last tab: no tab press, so nothing else redraws the box first.
+  const band = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'AbovePrompt', props: BAND as any })
+  await band.press({ key: 'sc-open' })
+  await band.unmount()
+  expect(w.opens.length).toBe(1)
+  const again = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', props: { ...PANE_PROPS, title: 'SocialCrawl' } as any, requestId: 'sc-pane' })
+  expect((await again.find({ type: 'Input' })).props.value).toBe(long)
+  await again.press({ key: 'google-search' })
+  await clock.settle()
+  expect(w.submits.at(-1).text).toContain(`query=${encodeURIComponent(long.trim())}`)
+  await again.unmount()
+})
+
+test('0.5.2: a pane the host draws afresh by itself shows the text that Run would send, after a box grew and after a note went', async ($, on) => {
+  const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
+  const long = 'how do business coaches use AI with their clients '.repeat(5)
+  for (const [sub, key, text] of [['sub-search', 'google-search', long], ['sub-social', 'instagram-profile', '@nike']] as const) {
+    const ui = await mountTab($, 'Lookups', 'desktop')
+    await ui.press({ key: sub })
+    await openRow(ui, key)
+    if (text !== long) await ui.press({ key })   // an empty Run leaves the "Fill in" note, which typing takes away
+    await fillRow(ui, key, text)
+    await clock.settle()
+    await ui.unmount()
+    // No press and no command: openPane never runs.
+    const again = await $.ui.mount({ plugin: PLUGIN, surface: 'desktop', component: 'Pane', props: { ...PANE_PROPS, title: 'SocialCrawl' } as any, requestId: 'sc-pane' })
+    expect((await again.find({ type: 'Input' })).props.value).toBe(text)
+    const sent = w.submits.length
+    await again.press({ key })
+    await clock.settle()
+    expect(w.submits.length).toBe(sent + 1)
+    expect(w.submits.at(-1).text).toContain(encodeURIComponent(text.trim().replace(/^@/, '')))
+    await again.unmount()
+  }
+})
+
+test('0.5.2: a handle stays one line on desktop, and the terminal is given no height', async ($, on) => {
+  world(on, { plugin: PLUGIN_FILES() })
+  for (const [surface, sub, key, rows] of [['desktop', 'sub-social', 'instagram-profile', undefined], ['terminal', 'sub-search', 'google-search', undefined], ['desktop', 'sub-search', 'google-search', 2]] as const) {
+    const ui = await mountTab($, 'Lookups', surface)
+    await ui.press({ key: sub })
+    await openRow(ui, key)
+    expect((await ui.find({ type: 'Input' })).props.rows).toBe(rows)
+    await ui.unmount()
+  }
+})
+
 test('0.5.1: a phone keeps refusing a link Post stats cannot take, and has Claude ask about a bad start date', async ($, on) => {
   const { w, clock } = world(on, { plugin: PLUGIN_FILES() })
   const desktop = await mountTab($, 'Lookups', 'desktop')
   await desktop.press({ key: 'sub-prism' })
-  await fillRow(desktop, 'prism-post-stats', 'https://www.tiktok.com/@a/video/1')
+  await fillRow(desktop, 'prism-post-stats', "https://a.co/it's")
   await desktop.press({ key: 'sub-mentions' })
   await fillRow(desktop, 'content_analysis-phrase-trends', 'Nike', 'January')
   await desktop.unmount()
@@ -3373,6 +3477,13 @@ test('0.5.1: a phone keeps refusing a link Post stats cannot take, and has Claud
   await phone.press({ key: 'sub-mentions' })
   await pick(phone, clock, 'content_analysis-phrase-trends')
   expect(w.submits.map(s => s.text)).toEqual([m6lib.moreText({ call: 'GET content_analysis/phrase-trends', key: 'content_analysis-phrase-trends', price: '20 cr' }, 'Nike, January')])
+  // A start date in the future is left out, so Claude asks for one.
+  const again = await mountTab($, 'Lookups', 'desktop')
+  await again.press({ key: 'sub-mentions' })
+  await fillRow(again, 'content_analysis-phrase-trends', 'Nike', '2099-01-01')
+  await again.unmount()
+  await pick(phone, clock, 'content_analysis-phrase-trends')
+  expect(w.submits.at(-1).text).toBe(m6lib.moreText({ call: 'GET content_analysis/phrase-trends', key: 'content_analysis-phrase-trends', price: '20 cr' }, 'Nike'))
   // Two empty boxes say once that Claude asks.
   await phone.press({ key: 'sub-web' })
   await openRow(phone, 'web-extract')

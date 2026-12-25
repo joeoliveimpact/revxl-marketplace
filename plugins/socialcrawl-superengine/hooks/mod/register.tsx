@@ -14,7 +14,7 @@ import { BUG_REPORT_MODES, BUG_REPORTS_HELP, BUG_REPORTS_NOT_SAVED, NO_REPORTS, 
 import { APPEARANCE_HELP, APPEARANCE_KEY, CUSTOM_BAD, HOW_IT_WORKS, LOCK_HELP, lockPreselected, LOCK_UNRECOGNISED, SAVE_BUSY, STYLES, chip, customOf, lockPick, lockToSend, parseRoutes, routesFound, storedLock, styleOf } from './lib'
 import type { Lock, Style } from './lib'
 import { fullOf, settleFor, usageFor, usageWords, USAGE_LINE, GROUP_HELP } from './lib'
-import { COMBO_HINT, MORE_ASK, MORE_HINT, NO_POST_STATS, PHONE_HINT, SENT, fieldsOf } from './lib'
+import { COMBO_HINT, boxRows, MORE_ASK, MORE_HINT, FUTURE_DATE, NO_POST_STATS, PHONE_HINT, SENT, fieldsOf } from './lib'
 import type { Field } from './lib'
 import { API_HOST, BAND_MODE_KEY, BAND_MODES, DETAILS_LABEL, UNKNOWN, WAKE_RE, bandColumns, columnText, detailStrip, isBudget } from './lib'
 
@@ -148,6 +148,7 @@ function askRoutes($: Api) {
 /** Opening without a tab keeps the user's last tab; Suggested alone starts its refresh. */
 function openPane($: Api, tab?: Tab) {
   paneData = undefined
+  tabs.typing = null   // closed before the redraw it asked for: the reopened box is a new one
   pane.pressed = {}
   pane.note = { session: '', transcripts: '' }
   bugReports.note = ''
@@ -255,7 +256,8 @@ async function afterSave($: Api, revxl: string, field: SaveField, sent: Record<s
 // ponytail: module variables, not host state (that needs a types contract); a hot reload empties the boxes and drops a
 // queued label. `note` belongs to one launcher and is drawn beside it, so a scrolled list never hides it.
 const NO_NOTE = { key: '', text: '' }
-const tabs = { typed: {} as Record<string, string>, open: null as string | null, queued: null as string | null, note: NO_NOTE, json: {} as Record<string, unknown> }
+const tabs = { typed: {} as Record<string, string>, open: null as string | null, queued: null as string | null, note: NO_NOTE, json: {} as Record<string, unknown>,
+  drawn: {} as Record<string, string>, typing: null as string | null, redraw: null as string | null }
 
 /** A plugin JSON file, parsed; kept after the first good read. */
 async function jsonOf($: Api, rel: string): Promise<unknown> {
@@ -331,7 +333,7 @@ function launcher($: Api, Button: ElementConstructor<ButtonProps>, key: string, 
     ...(e.surface === 'desktop' ? [Box({ key: `edge-${key}`, width: 0.3, backgroundColor: 'claude', flexShrink: 0, children: [] })] : []),
     Box({ key: `inside-${key}`, flexDirection: 'column', flexGrow: 1, flexShrink: 1, children: [
       ...(drawer.what ? [Text({ wrap: 'wrap', children: [drawer.what] })] : []),
-      ...drawer.fields.flatMap(f => entry($, e, f, send)),
+      ...drawer.fields.flatMap(f => entry($, e, f, key, send)),
       ...(hint ? [Text({ dimColor: true, wrap: 'wrap', children: [hint] })] : []),
       ...(inside ? [Box({ key: `run-${key}`, flexDirection: 'row', gap: 1, alignItems: 'center', children: [button, Text({ dimColor: true, children: [price] })] })] : []),
       ...note,
@@ -349,17 +351,31 @@ function launcher($: Api, Button: ElementConstructor<ButtonProps>, key: string, 
 /** One box in a drawer. It names no submit label: Desktop would draw a second Run beside it, and Enter still runs the
  *  call. Mobile has no field (an Input there draws an empty box: R §5), so it shows what was typed on
  *  the computer. */
-function entry($: Api, e: PaneInput, f: Field, send: () => unknown) {
+function entry($: Api, e: PaneInput, f: Field, key: string, send: () => unknown) {
   const { Text, Input } = $.ui.resolve(e)
   const typed = typedIn(f)
   if (e.surface === 'mobile') return [Text({ wrap: 'wrap', children: [`${f.ask}: ${typed ? shown(typed) : 'empty'}`] })]
-  const keep = (v: string) => { tabs.typed[f.id] = v }
-  return [Text({ bold: true, wrap: 'wrap', children: [f.ask] }), Input({ key: `in-${f.id}`, placeholder: f.eg && `e.g. ${f.eg}`, value: typed,
+  // Desktop keeps what is in a box over a redraw only when `value` is the one it last drew, so a redraw that typing
+  // itself asked for draws that one again: a letter pressed meanwhile is not lost. Only that one draw: the next may be
+  // a new box (the host drew the pane afresh), and an old value there would hide what Run sends.
+  const desk = e.surface === 'desktop'
+  const value = desk && tabs.redraw === f.id ? tabs.drawn[f.id] ?? typed : typed
+  tabs.drawn[f.id] = value
+  const rows = desk ? boxRows(f, typed, listWidth(e)) : undefined
+  const keep = (v: string) => {
+    const changed = v !== typedIn(f)
+    tabs.typed[f.id] = v
+    // Typing answers the note under this row ("Fill in", a bad date), so it goes; and the box grows with its text.
+    const noted = changed && tabs.note.key === key && !!tabs.note.text
+    if (noted) tabs.note = NO_NOTE
+    if (noted || (desk && boxRows(f, v, listWidth(e)) !== rows)) void invalidatePane($, f.id)
+  }
+  return [Text({ bold: true, wrap: 'wrap', children: [f.ask] }), Input({ key: `in-${f.id}`, placeholder: f.eg && `e.g. ${f.eg}`, value, ...(rows ? { rows } : {}),
     onInput: keep, onSubmit: v => { keep(v); void send() } })]
 }
 
 /** An Endpoints row's launcher: the same key, label and text wherever it is drawn (Endpoints, and Suggested in 5c). */
-function endpointLauncher($: Api, Button: ElementConstructor<ButtonProps>, costs: unknown, x: Endpoint, e: PaneInput, style: Style, limit: number | null, spent: number | null) {
+function endpointLauncher($: Api, Button: ElementConstructor<ButtonProps>, costs: unknown, x: Endpoint, e: PaneInput, style: Style, limit: number | null, spent: number | null, now: number) {
   const cap = capOf(x.call, limit, spent)
   const price = cap === undefined ? rowPrice(costs, x.call) : cap?.price ?? null
   const label = cap === null ? 'limit reached' : cap?.label ?? price ?? 'no price'
@@ -368,9 +384,11 @@ function endpointLauncher($: Api, Button: ElementConstructor<ButtonProps>, costs
     if (cap === null) return { note: LIMIT_REACHED }
     if (price === null) return null
     const typed = fields.map(typedIn)
-    const req = requestOf(x, typed[0] ?? '', typed[1])
-    // A phone can't fill a box, so Claude asks for what is missing. A link Post stats can't take stays refused there too.
-    if ('note' in req) return e.surface === 'mobile' && req.note !== NO_POST_STATS ? moreText({ call: x.call, price, key: slugOf(x.call) }, typed.filter(t => t.trim()).join(', '), cap?.n) : req
+    const req = requestOf(x, typed[0] ?? '', typed[1], now)
+    // A phone can't fill a box, so Claude asks for what is missing. A link Post stats can't take stays refused there too,
+    // and a start date in the future is left out, so Claude asks for that as well.
+    const usable = 'note' in req && req.note === FUTURE_DATE ? typed.slice(0, 1) : typed
+    if ('note' in req) return e.surface === 'mobile' && req.note !== NO_POST_STATS ? moreText({ call: x.call, price, key: slugOf(x.call) }, usable.filter(t => t.trim()).join(', '), cap?.n) : req
     if (cap) req.url += `&max_credits=${cap.n}`
     return endpointText(x, price, req, !!cap)
   }, e, label, style, { what: x.what, fields, blocked: price === null })
@@ -456,7 +474,10 @@ function currentPaneData($: Api, revxl: string, sid: string, tab: Tab) {
   return entry.data
 }
 
-function invalidatePane($: Api) {
+/** `typing` names the box whose own typing asked for this redraw (see `entry`); the draw that answers takes it, and any
+ *  other redraw clears it. */
+function invalidatePane($: Api, typing: string | null = null) {
+  tabs.typing = typing
   paneData = undefined
   return $.ui.invalidate('ui.render')
 }
@@ -651,6 +672,8 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: 'sc-pane' }, async ($, e) => {
     const Text: ElementConstructor<TextProps> = $.ui.resolve(e).Text
+    const typing = e.surface === 'desktop' ? tabs.typing : null
+    if (typing) tabs.typing = null
     try {
       const { Box, Button, Svg } = $.ui.resolve(e)
       const { revxl, sid } = await where($)
@@ -658,6 +681,7 @@ export const register: Register = on => {
       const tab = ui.tab
       const { spent, usage, full, file, limit, calls, tone, style, costs, rows, files, routine, reports } = await currentPaneData($, revxl, sid, tab)
       const now = await $.clock.now()
+      tabs.redraw = typing   // after the last await, so no other draw's mark is read below
       const capLimit = limit ?? (!file.error && reads.snap ? autoOf(reads.snap.balance) : null)
       const balance = reads.snap ? reads.snap.balance : null
       const age = reads.snap ? ageOf(now - reads.snap.at) : ''
@@ -726,7 +750,7 @@ export const register: Register = on => {
           } else {
             const groups = section === 'Social' ? Object.keys(GROUP_PLATFORMS).slice(0, 6) : [section]
             cards = groups.map(g => {
-              const launchers = ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, costs, x, e, style, capLimit, spent))
+              const launchers = ENDPOINTS.filter(x => x.group === g).map(x => endpointLauncher($, Button, costs, x, e, style, capLimit, spent, now))
               const rows = moreOf(costs, GROUP_PLATFORMS[g] ?? [])
               return Box({ key: g, flexDirection: 'column', ...card, children: [
                 heading($, e, g),
@@ -755,9 +779,10 @@ export const register: Register = on => {
         const status = suggest.inFlight ? LOADING : suggest.note
         body = Box({ flexDirection: 'column', gap: 1, children: [
           ...shown.map(({ p, x, o }) => Box({ key: `s-${p.id}`, flexDirection: 'column', ...card, children: [
-            Text({ bold: true, children: [x ? `${x.group} · ${x.name}` : o!.name] }),
+            // A combo's own name is on its row below, so the title says what kind of question it answers.
+            Text({ bold: true, children: [x ? `${x.group} · ${x.name}` : rows.find(r => r.row === o!.row)!.header] }),
             Text({ dimColor: true, children: [p.why] }),
-            x ? endpointLauncher($, Button, costs, x, e, style, capLimit, spent) : comboLauncher($, Button, o!, e, style),
+            x ? endpointLauncher($, Button, costs, x, e, style, capLimit, spent, now) : comboLauncher($, Button, o!, e, style),
           ] })),
           ...(status ? [Text({ dimColor: true, children: [status] })] : []),
           Text({ dimColor: true, children: [tokensLine(suggest.tokens)] }),

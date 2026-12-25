@@ -121,16 +121,43 @@ On the first interaction with this skill in a session:
 <!-- canon-only:end -->
 
 
+## A search ask: places first
+
+**They named a platform → go straight to its own search.** No menu.
+
+**They named none** ("just use SocialCrawl to search", "search what people think about X") **→ one
+short menu before any search call.** Use `AskUserQuestion`, or a numbered list without it. No topic yet? Ask in the same round. Show each price:
+
+- **Search everywhere** (first, recommended) · `/v1/search/everywhere` · up to 23 sources across 18
+  platforms · 20 credits per keyword per language, up to 480.
+<!-- canon-only:begin -->
+- **A combo that fits what they're after** · a `research-plays` option. Grep `"use_when"` in
+  [packages.json](../research-plays/references/packages.json); from the row that fits, take the option
+  that does more than one plain search (for what people say: Voice-of-Customer mining, and say it
+  reads Reddit threads and post comments). Price: `quote.low` to `ceiling`; a `curated` option
+  keeps both under its id in [curated-workflows.json](../research-plays/curated-workflows.json).
+  Hand the pick to `research-plays` as a named ask.
+<!-- canon-only:end -->
+- **One platform they pick**. Name three or four that suit the topic, each with its lowest and highest
+  credits a page: YouTube 1–19, TikTok 1–52, Reddit 1–73, Threads 1–218.
+
+For news, `/v1/search/news` (2–62 credits) goes first. Send `time_range=week` unless they named a
+period (default: one day).
+
+**Never open on Reddit, or offer it alone, unless they named it.**
+
+Nobody there to pick → make only the calls the run's own prompt names
+([credit-guard.md](../_shared/references/credit-guard.md)).
+
 ## Cheat codes (know these before reaching for anything else)
 
-Five endpoints that change the cost math for everything:
+Four endpoints that change the cost math for everything:
 
 | Endpoint | Credits | Why it matters |
 |----------|---------|----------------|
-| `GET /v1/prism/lookup?url=…` | **1–5** | Universal URL dispatcher — any social/commerce URL → the right detail endpoint's unified response. ⚠️ **Not free: it bills the resolved endpoint's own price** — 1 credit for most social lookups, 5 for the advanced ones (Amazon, LinkedIn); `resolved.endpoint` in the response names what was charged. Still the cheapest way to resolve a pasted URL — just not a free one. |
-| `POST /v1/prism/post-stats` | **1–500** (1 _per URL_) | Current engagement for up to 100 post URLs in one call (failed URLs refunded). ⚠️ **Metered per successful URL, NOT per call** — 1cr most platforms, **2cr Instagram, 5cr LinkedIn**. 100 IG URLs = **200 credits**, not 1. **POST only** — URLs go in a JSON body. The guard counts any batch at 500, so it needs a session limit with 500 left, and refuses a body holding an `@` (every `/@name` link, so TikTok) as not a plain `curl`: for those, or on a smaller limit, use `prism/lookup` per link. |
-| `GET /v1/prism/comments?url=…` | **2–200** (1 _per page_) | Every comment on a post, replies nested, paginated to completion. ⚠️ **Metered: 1cr per internal page scanned (min 2), driven by `max`, not `limit`.** A deep pull is not 1 credit. An Instagram URL is a flat 5cr instead. Still usually beats the platform-native comments call. |
-| `GET /v1/reddit/omni-search?query=…` | **5–9** (1 _per page + thread_) | One keyword → threads across all of Reddit with top comments inline. Still the cheapest voice-of-customer entry point, but ⚠️ **metered: 1cr per search page + 1cr per expanded thread (min 5)**; failed threads refunded. |
+| `GET /v1/prism/lookup?url=…` | **1–5** | Universal URL dispatcher — any social/commerce URL → the right detail endpoint's unified response. ⚠️ **Not free: it bills the resolved endpoint's own price** — 1 credit for most social lookups, 5 for the advanced ones (Amazon, LinkedIn); `resolved.endpoint` in the response names what was charged. |
+| `POST /v1/prism/post-stats` | **1–500** (1 _per URL_) | Current engagement for up to 100 post URLs in one call (failed URLs refunded). ⚠️ **Metered per successful URL, NOT per call** — 1cr most platforms, **2cr Instagram, 5cr LinkedIn**. **POST only** — URLs go in a JSON body. The guard counts any batch at 500, so it needs a session limit with 500 left: on a smaller one, use `prism/lookup` per link. |
+| `GET /v1/prism/comments?url=…` | **2–200** (1 _per page_) | Every comment on a post, replies nested, paginated to completion. ⚠️ **Metered: 1cr per internal page scanned (min 2), driven by `max`, not `limit`.** A deep pull is not 1 credit. An Instagram URL is a flat 5cr instead. |
 | `GET /v1/prism/handle-audit?handle=…` | **5–8** (+1 per platform past 4) | Should you pull this handle? Scores it across platforms and **projects the data volume + credit cost** before you spend. |
 
 ## Making API Calls
@@ -172,11 +199,10 @@ curl -s -X POST "https://www.socialcrawl.dev/v1/prism/post-stats" \
 
 | Endpoint | Credits | What it's for |
 |----------|---------|---------------|
-| `POST /v1/prism/post-stats` | 1 **per URL** (IG 2, LI 5), 1–500 a call | Up to 100 post URLs, current engagement, failures refunded |
 | `POST /v1/prism/profiles` | 1 **per item** (LI 5), up to 126,375 a call with posts and comments (25 handles × 5,055) | Up to 50 handles → canonical Author each |
 | `POST /v1/prism/comment-lookup` | 2 **per item** (IG 5), 2–100 a call | Re-check up to 25 known comments |
 | `POST /v1/youtube/transcripts` | 3 **per video** | ⚠️ Gated — run it only on an explicit yes. No batch discount: 100 videos = **300cr**, the published ceiling for ONE call. Offer `youtube/video/subtitles` (1cr) first. |
-| `POST /v1/youtube/videos` · `/channels` | 5 **per 50-id chunk**, 5–100 a call | Batch video / channel detail, up to 1000 ids. Still the best saving available — 1000 ids = 20 chunks = 100cr vs 1000cr one-at-a-time — but it is not a flat 5cr. |
+| `POST /v1/youtube/videos` · `/channels` | 5 **per 50-id chunk**, 5–100 a call | Batch video / channel detail, up to 1000 ids. Not a flat 5cr: 1000 ids = 20 chunks = 100cr. |
 | `POST /v1/web/crawl` | 1 **per page** crawled; holds `limit` up front (10 by default, up to **10,000**) | Start an async crawl job → poll `GET /v1/web/jobs/{job_id}` (0cr) |
 | `POST /v1/web/batch-scrape` | 1 **per URL** submitted, no ceiling | Start an async scrape job → poll `GET /v1/web/jobs/{job_id}` (0cr). ⚠️ The guard counts it at 1 per URL and refuses a body without a readable `urls` array: name the price (URLs × 1) first. |
 | `POST /v1/web/agent` | **25** | Agentic browse-and-extract. Name the price first, every time. |
@@ -193,7 +219,7 @@ curl -s -X POST "https://www.socialcrawl.dev/v1/prism/post-stats" \
 > | `POST /prism/post-stats` | one successful **URL** — 1cr, but **2cr Instagram**, **5cr LinkedIn** | 100 IG URLs = **200cr**, 100 LinkedIn URLs = **500cr** |
 > | `POST /prism/profiles` | one **item** — 1cr, LinkedIn 5cr | 50 LinkedIn handles = **250cr** without add-ons (with posts and comments: up to 25 handles × 5,055 = 126,375cr) |
 > | `POST /prism/comment-lookup` | one **item** — 2cr TikTok, 5cr Instagram, more with `deep_scan` | the whole batch holds at most **100cr** |
-> | `POST /youtube/transcripts` | one successful **row** — 3cr | 100 videos = **300cr** (⚠️ gated — explicit yes only, and 300 is this call's published ceiling) |
+> | `POST /youtube/transcripts` | one successful **row** — 3cr | 100 videos = **300cr** (⚠️ gated — explicit yes only) |
 > | `POST /youtube/videos` · `/channels` | one **50-id chunk** — 5cr | 1000 ids = **100cr** (vs 1000cr singly) |
 > | `GET /facebook/profile/reels/full` | one **page of 10 reels** — 5cr | `limit=50` = **25cr** |
 > | `GET /threads/search` | one **window** (~15–20 posts) — 1cr | `max_pages=3` → up to 3 × 218 = 654cr (50 pages without `max_pages`) |
@@ -202,9 +228,6 @@ curl -s -X POST "https://www.socialcrawl.dev/v1/prism/post-stats" \
 > pull many ids — a 10× saving — just not a flat one. The per-row ones offer no discount at
 > all; what they buy is **per-row isolation and automatic refunds** on dead rows, which is
 > failure insurance, not a bulk rate.
->
-> Verified live 08.08.26: `POST /youtube/transcripts` with 2 ids, 1 succeeding, billed
-> `credits_used: 3` — exactly the single-row price.
 
 ### Parameter rules
 
@@ -410,23 +433,22 @@ in `content.text`; recover it with frame extraction + OCR (free) or `/v1/instagr
 
 ### Search one platform, the forums, or everywhere?
 
-**Climb this ladder — do not start at the top.** Most "search" requests are answered on the
-first rung.
+**No platform named? [A search ask: places first](#a-search-ask-places-first) comes before this table.**
+Once the place is picked, this is its endpoint and price.
 
 | Your goal | Use this | Credits |
 |-----------|----------|---------|
 | Search a platform you already chose | `/v1/{platform}/search` (tiktok, youtube, reddit, github, google, hackernews…) | **1 a page** on 34 platforms (github, google…), a flat 5 on 12; ⚠️ more on the rest (most metered), up to 218 a page (walk default: 50 pages): Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–52, Reddit 1–73, Threads 1–218 |
-| One keyword across all of Reddit | `/v1/reddit/omni-search` | **5–9** ⚠️ metered: 1/search page + 1/expanded thread, min 5 |
-| News across the web | `/v1/search/news` | **2–62** ⚠️ metered: base fee + 1/leg returning articles |
-| Fused forum search (Reddit + Hacker News + Naver) | `/v1/search/forums` | 10 |
 | One query covering up to 23 sources across 18 platforms | `/v1/search/everywhere` | 20 per keyword per language, up to 480 |
+| Fused forum search (Reddit + Hacker News + Naver) | `/v1/search/forums` | 10 |
+| News across the web | `/v1/search/news` | **2–62** ⚠️ metered: base fee + 1/leg returning articles |
+| All of Reddit, when they named it | `/v1/reddit/omni-search` | **5–9** ⚠️ metered: 1/search page + 1/expanded thread, min 5 |
 
 If the platform is known, `/v1/{platform}/search` is the answer — 1cr a page on some platforms and a
 flat 5 on others, and more on the rest (most metered), up to 218cr a page (walk default: 50 pages) (Threads): read its range in the platform's
 reference (grep it for `### /<resource>` with `-n` and Read only that section, offset and limit).
-`search/forums` (10cr) is the middle rung for voice-of-customer questions
-that span discussion sites. Escalate to `/v1/search/everywhere` (20 per keyword per language, up to 480) only when you genuinely
-want the cross-platform sweep and would otherwise be fusing a dozen results by hand.
+Read the [references/search.md](references/search.md) section for `search/everywhere`, `search/forums` or
+`search/news` before calling it.
 
 ### Which comment endpoint?
 
@@ -492,22 +514,14 @@ detail endpoint's unified response — prefer it over per-platform URL parsing.
 3. Generate a working code snippet using `$SOCIALCRAWL_API_KEY` env var for the key
 4. Present the code without executing
 
-**User wants a search ("what's everyone saying about X", "search across Reddit + Twitter + YouTube + …"):**
-1. **Climb the ladder — start at the bottom rung that answers the question**, not at the top:
-   - One platform named or implied → `/v1/{platform}/search` (**1cr a page** on 34 platforms,
-     a fixed 5 on 12, more on the rest (most metered), up to 218cr a page (walk default: 50 pages) (Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–52, Reddit 1–73, Threads 1–218): read the range in the
-     platform's reference: grep it for `### /<resource>` with `-n` and Read only that section (offset and limit)). All of Reddit → `/v1/reddit/omni-search` (**5–9cr**, metered: 1cr per
-     search page + 1cr per expanded thread, min 5). News → `/v1/search/news` (**2–62cr**, metered:
-     2 + 1cr per leg returning articles, up to 14 on the default engine).
-   - Discussion sites collectively (Reddit + Hacker News + Naver) → `/v1/search/forums` (**10cr**).
-   - A genuine sweep covering up to 23 sources across 18 platforms → `/v1/search/everywhere` (**20 per keyword per language, up to 480**).
-2. Grep [references/search.md](references/search.md) for `### /<resource>` with `-n` (non-GET headings include the method), then Read only that section with offset and limit before the forums or universal-search rungs
-3. Name the price to the user before running anything above 1cr (their pick is the go; no per-call yes)
-4. For `everywhere`, construct `/v1/search/everywhere?query=…` (sync JSON or SSE — see search.md)
-
-> Do not reach for `search/everywhere` because the request *sounds* broad. "What are people
-> saying about X on Reddit" is one `reddit/search` page: **1 credit**, up to 73 credits per page with `limit`, `include_body` and `include=media` (50 pages without `max_pages`). The `search/everywhere` endpoint (20 per keyword per language, up to 480) is for when you want the
-> planned, fused, reranked cross-platform result and would otherwise fuse a dozen calls by hand.
+**User wants a search ("search for X", "what's everyone saying about X"):**
+1. No platform named → the menu in [A search ask: places first](#a-search-ask-places-first). Their pick at a
+   price the menu showed is the go. A platform the menu didn't price: step 2 names the price, then runs it
+2. Platform named → its own search, however broad the ask sounds: "what are people saying about X on TikTok" is
+   one `tiktok/search` page, **1–52cr**. Grep the platform's reference for `### /<resource>` with `-n` and Read
+   only that section (offset and limit) for its price range, and tell them the price before you run it
+3. For `everywhere`, construct `/v1/search/everywhere?query=…` (sync JSON or SSE — see
+   [references/search.md](references/search.md): grep it for the section the same way)
 
 **User asks about capabilities:**
 1. Answer from the platform table above
@@ -682,7 +696,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    apostrophe from them, and use no script names, web addresses or file paths (those go in the body
    file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.1 --skill socialcrawl --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.2 --skill socialcrawl --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

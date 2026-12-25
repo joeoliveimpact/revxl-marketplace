@@ -132,7 +132,9 @@ or three priced options, the curated play leading when it fits, the strongest pr
 reaching where the curated play does not; the go paragraph in SKILL.md fires the last popup and
 its free-path fourth choice.
 
-**A "what are people saying" ask always gets the sweep.** For an ask the `people_saying` row in
+**A "what are people saying" ask always gets the sweep.** (A plain search never reaches this menu: a
+platform they named gets its own search, and none named gets the places menu, both in the
+[socialcrawl skill](../../socialcrawl/SKILL.md#a-search-ask-places-first).) For a research ask the `people_saying` row in
 `packages.json` fits (what people say, feel or complain about a topic, brand or person, a named
 platform or not), the menu always lists `search-everywhere`, the universal search (one call, 20 per keyword per language, up to 480, covering up to 23 sources across 18 platforms), usually as the recommended first option; the deeper platform pulls
 (a named platform's own search or comments, Reddit, YouTube) come after it. Reddit is an option,

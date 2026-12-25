@@ -4,7 +4,7 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.133] ... 2026-12-21 (draft, not released; set the date at the PR)
+## [0.1.135] ... 2026-12-21 (draft, not released; set the date at the PR)
 
 ### Added
 - **workspace-superengine v0.17.0** ... the workspace overhaul (plan 10). A new setup skill, `workspace-super-setup`,
@@ -16,9 +16,28 @@ kept by a hook. Crockpot, which keeps a session's prompt cache warm while you ar
 on; 8 to 48 hours, and a Smart Mode that stops finished sessions early). Full list in the plugin's own CHANGELOG.
 
 ### Changed
-- **offer-architect v0.3.1** and **notebooklm-superengine v0.5.2** ... their skills now name the new workspace layout
+- **offer-architect v0.3.1** and **notebooklm-superengine v0.5.3** ... their skills now name the new workspace layout
 (`/workspace-super-setup`, `.claude/rules/overrides.md`, per-session summary files) instead of the retired one. No
 change to what they do.
+
+## [0.1.134] ... 2026-12-24
+
+### Fixed
+- **workspace-superengine v0.16.7** and **notebooklm-superengine v0.5.2** ... a stuck hook can no longer hold up a
+session. Their hooks had no time limit of their own, so one that hung made the first message wait up to 10 minutes. A
+start hook now stops after 2.5 minutes, enough for a slow or busy computer, and the others after 30 seconds. On Windows
+they also no longer open Linux (WSL) by mistake: they use Git's bash, or skip at once when Git isn't there.
+
+## [0.1.133] ... 2026-12-24
+
+### Changed
+- **socialcrawl-superengine v0.5.2** ... a plain search now opens on a short priced menu: search everywhere, a combo that
+fits, or one platform you pick, with its lowest and highest price a page. Name a platform and it goes straight there.
+Search news covers the last week, and on the desktop app the boxes for questions and links grow as you type.
+
+### Fixed
+- **socialcrawl-superengine v0.5.2** ... Post stats takes TikTok links, and the AI-visibility check says it asks Perplexity
+and Grok, not ChatGPT. "Search everywhere" no longer starts with a price check that counted as a full search.
 
 ## [0.1.132] ... 2026-12-24
 
