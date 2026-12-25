@@ -172,7 +172,14 @@ def board_cuts(em):
     return {x["id"]: in_point(seq, k, isl)[0] for k, x in enumerate(seq)}
 
 
-def keep_edge_words(edl, env, words, guard, fps, log, cin=None):
+def on_frame(t, fps):
+    """The frame a time already sits on, else None. A cut's own edges come back from 4- and 6-decimal seconds, so
+    they are within a hundredth of a frame; rounding them outward again would add a frame on every Tweak round."""
+    f = t * fps
+    return round(f) if abs(f - round(f)) < 0.01 else None
+
+
+def keep_edge_words(edl, env, words, guard, fps, log, cin=None, frozen=()):
     """F-2: an EDL edge inside a word moves to that word's edge. The new edge sits at the envelope minimum within
     guard past (or before) the word, or between the two words when the neighbour starts sooner. Half a frame of
     margin (when there is room) keeps the frame snap from moving it back into the word.
@@ -208,6 +215,9 @@ def keep_edge_words(edl, env, words, guard, fps, log, cin=None):
     for i, c in enumerate(edl):
         c = dict(c)
         a, b = c["src_in"], c["src_out"]
+        if (on_frame(a, fps), on_frame(b, fps)) in frozen:   # an earlier cut's piece, held: it stays as it is
+            out.append(c)
+            continue
 
         def picked(j):
             return cin is None or a <= cin.get(words[j]["id"], -1.0) < b
@@ -380,6 +390,21 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
     return dels, log
 
 
+def held_cuts(edl, holds, fps):
+    """A --hold range that is a piece of an earlier cut (both ends on a frame) puts its EDL cut back on those frames,
+    whatever the Tweak step trimmed off within a frame of them. Returns the {(first, end frame)} kept that way."""
+    frozen = set()
+    for h0, h1 in holds:
+        f0, f1 = on_frame(h0, fps), on_frame(h1, fps)
+        if f0 is None or f1 is None:
+            continue
+        for c in edl:
+            if h0 - 1e-6 <= c["src_in"] < h0 + 1 / fps and h1 - 1 / fps < c["src_out"] <= h1 + 1e-6:
+                c["src_in"], c["src_out"] = h0, h1
+                frozen.add((f0, f1))
+    return frozen
+
+
 def segments(edl, dels, env, min_island, words=(), log=None):
     """Apply deletions per cut, then run the orphan guard on the RESULT.
 
@@ -469,6 +494,9 @@ def snap_cuts(pieces_s, fps, speed=1.0, keep=(), log=None, words=()):
             back = any(b <= w["start"] < outer1 / fps for w in words) and not inside(near1) and not any(
                 b <= w["start"] < near1 / fps for w in words)
             f1 = near1 if back else outer1
+            # an edge already on a frame was rounded once; it stays there
+            f0 = f0 if on_frame(a, fps) is None else on_frame(a, fps)
+            f1 = f1 if on_frame(b, fps) is None else on_frame(b, fps)
         else:
             f0, f1 = round(a * fps), round(b * fps)
         if f1 <= f0:
@@ -530,6 +558,8 @@ def main():
 
     env = Env(envj["db"], envj["win_s"], probe["calibration"])
     fps = probe["out_rate"]
+    holds = [tuple(map(float, h.split(":"))) for h in filter(None, a.hold.split(","))]
+    frozen = held_cuts(edl, holds, fps)
     words, beat, pre = [], None, []
     if a.words:
         em = json.loads(Path(a.words).read_text(encoding="utf-8"))
@@ -541,7 +571,7 @@ def main():
             pre.append("  beat %.3fs clamped to %.3fs (0.20-0.40)" % (beat, min(0.40, max(0.20, beat))))
             print(pre[-1].strip())
             beat = min(0.40, max(0.20, beat))
-        edl = keep_edge_words(edl, env, words, a.guard, fps, pre, board_cuts(em))
+        edl = keep_edge_words(edl, env, words, a.guard, fps, pre, board_cuts(em), frozen)
     caps = {"internal": a.internal, "join": a.join, "beat_join": a.beat_join,
             "lead": a.lead, "tail": a.tail, "min_gap": a.min_gap}
     protect = []
@@ -549,14 +579,13 @@ def main():
         f, t, c = p.split(":")
         protect.append((float(f), float(t), float(c)))
 
-    holds = [tuple(map(float, h.split(":"))) for h in filter(None, a.hold.split(","))]
     ending = tuple(map(float, a.ending.split(":"))) if a.ending else None
     dels, log = plan(edl, env, caps, a.guard, a.min_island, protect, holds, words, beat, a.nudge, ending)
     log = pre + log
     segs, notes, absorbed, reverted = segments(edl, dels, env, a.min_island, words, log)
     if a.nudge and words:
         checked = keep_edge_words([dict(src_in=x, src_out=b) for x, b in segs], env, words,
-                                  a.guard, fps, log, board_cuts(em))
+                                  a.guard, fps, log, board_cuts(em), frozen)
         segs = [[c["src_in"], c["src_out"]] for c in checked]
     keep = {k for k, p in enumerate(segs) if overlaps(words, *p)}
     cuts = snap_cuts(segs, fps, a.speed, keep, log, words)

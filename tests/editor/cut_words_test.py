@@ -469,6 +469,47 @@ def ending_after_tweak(scratch):
        (before, after))
 
 
+@case
+def no_mark_rounds(scratch):
+    """Five Tweak Sends with no marks in a row: cuts.json never moves."""
+    import word_map
+    lines = ["We open here now.", "Then we go on, and on.", "Here is the third one.", "And a fourth line now.",
+             "Then we close it."]
+    words_ = []
+    for k, text in enumerate(lines):   # uneven gaps, so the cut ends land on every kind of frame
+        words_ += said(text, round(words_[-1][2] + .5 + .033 * (k + 1), 3) if words_ else .5)
+    d = reel(scratch, words_)
+    send(d, board(d, "\n".join(lines) + "\n"))
+    cut(d)
+    first = (d / "work/cuts.json").read_bytes()
+    seen = []
+    for n in range(5):
+        cuts, em = read(d / "work/cuts.json"), read(d / "work/edit_map.json")
+        words = word_map.build(cuts, em, word_map.read_edl(d / "work/edl.json"))["words"]
+        write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+            dict(id=w["id"], w=w["word"], t=round(w["out_start"], 3)) for w in words]))
+        write(d / "tweak-selection.json", dict(version="v1", marks=[]))
+        p = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
+        assert p.returncode == 0, p.stdout + p.stderr
+        gaps(d, next(x for x in p.stdout.splitlines() if x.startswith("<editor python>")))
+        seen.append((d / "work/cuts.json").read_bytes() == first)
+    was = [(x["src_in_f"], x["src_out_f"]) for x in json.loads(first)["segments"]]
+    now = [(x["src_in_f"], x["src_out_f"]) for x in read(d / "work/cuts.json")["segments"]]
+    ck("rounds: the cut has an end on a frame a 6-decimal time rounds above", any(b % 3 == 2 for _, b in was), was)
+    ck("rounds: five Sends with no marks leave cuts.json identical", all(seen), (seen, was, now))
+
+
+@case
+def held_frames(scratch):
+    """A held piece of an earlier cut comes back on its own frames, even with a word lying across its edge."""
+    d = reel(scratch, [("Now", .3, .7), ("more.", 1.98, 2.4)])
+    for end, label in ((2.0, "a word across the edge"), (1.98, "the Tweak step's inward trim")):
+        write(d / "work/edl.json", [dict(src_in=.2, src_out=end)])
+        spans = gaps(d, '<editor python> -X utf8 -I "gaps.py" "%s" --edl "%s" --words "%s" --hold 0.200000:2.000000'
+                     % ((d / "work").as_posix(), (d / "work/edl.json").as_posix(), (d / "work/edit_map.json").as_posix()))
+        ck("held: %s leaves the frames alone" % label, spans == [(.2, 2.0)], spans)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
