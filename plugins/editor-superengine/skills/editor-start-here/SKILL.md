@@ -42,7 +42,7 @@ recording-preflight      before recording: check the setup, test clip
    -> recording
    -> reel-first-cuts    the spoken edit (fixes a joined master first)
    -> PICTURE LOCK       the cut is signed off and the timeline stops moving
-   -> reel-grade   the colour (optional; before the visuals and the sound)
+   -> reel-grade   the colour, right after sign-off (skippable; before the Beat Map, captions and graphics)
    -> reel-canvas-build  plan: Beat Map, then lock the look on Sketches (cutaway clips come in through reel-broll)
    -> reel-captions      choose the words-on-video look, or no captions (needs the Beat Map Send)
    -> reel-canvas-build  Build motion; the user sends the Motion review
