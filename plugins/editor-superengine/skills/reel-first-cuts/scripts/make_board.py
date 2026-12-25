@@ -41,6 +41,7 @@ import repeat_check  # noqa: E402
 LET = re.compile(r"[^a-z0-9]+")
 BEAT_MS = 300
 ALIGN_MIN_SCORE = 0.6
+TAIL_TOL = 0.06   # an aligned word may overlap the pause after it by this much (build_edit_map.OVERLAP_TOL)
 
 
 def letters(s):
@@ -166,8 +167,24 @@ def aligned_starts(lines, words):
 
 
 def take_anchors(lines, words):
-    """Keep fuzzy anchors, then fill only lines missing from this take by alignment."""
-    anc = sorted((wi, ln["id"], sc) for ln in lines for wi, sc in find_anchors(ln["anchor"], words))
+    """Keep fuzzy anchors, then fill only lines missing from this take by alignment.
+    A one-word line ("Pro.") matches every time the word is said, so it is placed by the script's order instead:
+    the aligned word, and any reads of it back to back."""
+    solo = {ln["id"] for ln in lines if sum(bool(letters(w)) for w in ln["text"].split()) == 1}
+    anc = [(wi, ln["id"], sc) for ln in lines if ln["id"] not in solo for wi, sc in find_anchors(ln["anchor"], words)]
+    if solo:
+        real = [i for i, w in enumerate(words) if not _is_event(w) and letters(w["word"])]
+        for ln, hit in zip(lines, _aligned_words(lines, words)):
+            if ln["id"] not in solo or not hit:
+                continue
+            lo = hi = real.index(hit[0])
+            said = letters(words[hit[0]]["word"])
+            while lo and letters(words[real[lo - 1]]["word"]) == said:
+                lo -= 1
+            while hi + 1 < len(real) and letters(words[real[hi + 1]]["word"]) == said:
+                hi += 1
+            anc += [(real[k], ln["id"], 1.0) for k in range(lo, hi + 1)]
+    anc.sort()
     dedup = {}
     for wi, lid, sc in anc:
         if wi not in dedup or sc > dedup[wi][1]:
@@ -237,13 +254,19 @@ def sub_retakes(words, lo, hi, n=4, within=12.0):
     keeping the last. Returns [[drop_from_idx, drop_to_idx_exclusive], ...]."""
     idx = [i for i in range(lo, hi) if not words[i]["word"].startswith("[")]
     toks = [letters(words[i]["word"]) for i in idx]
-    first, out = {}, []
+    first, out, run, head = {}, [], None, None
     for k in range(len(toks) - n + 1):
         key = " ".join(toks[k:k + n])
         if key in first:
             j = first[key]
-            if words[idx[k]]["start"] - words[idx[j]]["start"] <= within:
-                out.append([idx[j], idx[k]])
+            # a repeat longer than n words matches again one word further on: that is the same stumble, and
+            # counting it again struck words out of the read being kept
+            same = run == (j - 1, k - 1) and j < head
+            run = (j, k)
+            if not same:
+                head = k
+                if words[idx[k]]["start"] - words[idx[j]]["start"] <= within:
+                    out.append([idx[j], idx[k]])
         first[key] = k
     merged = []
     for a0, b0 in sorted(out):
@@ -252,6 +275,33 @@ def sub_retakes(words, lo, hi, n=4, within=12.0):
         else:
             merged.append([a0, b0])
     return merged
+
+
+def said_tokens(words, lo, hi):
+    """[(board index, letters)] for the real words in [lo, hi)."""
+    return [(i, t) for i in range(lo, hi) if not _is_event(words[i]) and (t := letters(words[i]["word"]))]
+
+
+def merge_restarts(anchors, text, words, lid):
+    """A read that broke off and restarted mid-line is ONE attempt, not two: the words before the restart point were
+    only said once, so picking the later read alone lost them. Returns (anchors without the restart anchors,
+    {kept anchor's word index: [[drop_from, drop_to), ...]} of the broken-off words to strike)."""
+    script = [t for w in text.split() if (t := letters(w))]
+    out, drops = [], {}
+    for k, (wi, lid2, sc) in enumerate(anchors):
+        prev = len(out) - 1
+        if lid2 == lid and prev >= 0 and out[prev][1] == lid:
+            hi = anchors[k + 1][0] if k + 1 < len(anchors) else len(words)
+            first, again = said_tokens(words, out[prev][0], wi), [t for _, t in said_tokens(words, wi, hi)]
+            p = next((p for p in range(1, len(script) - 1) if again[:2] == script[p:p + 2]), None)
+            # the first read opens the line and stops short of its end; the second starts p words in
+            if (p and len(first) >= p and [t for _, t in first[:p]] == script[:p]
+                    and [t for _, t in first[-2:]] != script[-2:]):
+                if len(first) > p:
+                    drops.setdefault(out[prev][0], []).append([first[p][0], wi])
+                continue
+        out.append((wi, lid2, sc))
+    return out, drops
 
 
 def review_hits(words, lo, hi):
@@ -317,12 +367,15 @@ def in_point(words, i, isl):
 
 
 def out_point(words, j, isl, duration):
-    """Boundary just after word j: inside the island between word j and word j+1."""
+    """Boundary just after word j: inside the island between word j and word j+1, never before word j ends.
+    The island has to follow the word's END: a transcriber start that runs early puts the pause BEFORE the word
+    after its start, and cutting there dropped the word."""
     nxt = _next_word_start(words, j, duration)
-    x = gap_island(isl, words[j]["start"], nxt, "first")
+    end = min(words[j]["end"], duration)
+    x = gap_island(isl, max(words[j]["start"], end - TAIL_TOL), nxt, "first")
     if x:
-        return round(x[0] + min(0.12, (x[1] - x[0]) / 2), 3), x
-    return round(nxt - 0.05, 3), None
+        return round(max(end, x[0] + min(0.12, (x[1] - x[0]) / 2)), 3), x
+    return round(max(end, nxt - 0.05), 3), None
 
 
 def reel_rel(path, reel_dir):
@@ -416,7 +469,8 @@ def main():
         ln["attempts"] = []
         min_words = min(3, sum(not w.startswith("[") for w in ln["text"].split()))
         for tn, tk in sorted(takes.items(), key=lambda kv: int(kv[0])):
-            anc, words, isl = tk["anchors"], tk["words"], tk["islands"]
+            words, isl = tk["words"], tk["islands"]
+            anc, restart = merge_restarts(tk["anchors"], ln["text"], words, ln["id"])
             for k, (wi, lid, sc) in enumerate(anc):
                 if lid != ln["id"]:
                     continue
@@ -437,11 +491,19 @@ def main():
                 for x in isl:
                     if x[0] <= s_in or x[1] >= s_out or x[1] - x[0] < 0.25:
                         continue
-                    # spoken word the pause follows; +0.15 s tolerance for late word starts
+                    # spoken word the pause follows; +0.15 s tolerance for late word starts, and the word has
+                    # ended by then (an early start never makes a pause "follow" the word still to come)
                     after = max((k for k in range(wi, hi) if not words[k]["word"].startswith("[")
-                                 and words[k]["start"] < x[0] + 0.15), default=None)
+                                 and words[k]["start"] < x[0] + 0.15 and words[k]["end"] - TAIL_TOL <= x[0]),
+                                default=None)
                     if after is not None:
                         sil.append(dict(a=x[0], b=x[1], after=after))
+                drops = []
+                for x, y in sorted(sub_retakes(words, wi, hi) + restart.get(wi, [])):
+                    if drops and x <= drops[-1][1]:
+                        drops[-1][1] = max(drops[-1][1], y)
+                    else:
+                        drops.append([x, y])
                 ln["attempts"].append(dict(
                     words=wl, silences=sil,
                     take=int(tn), attempt=sum(1 for x in ln["attempts"] if x["take"] == int(tn)) + 1,
@@ -452,7 +514,7 @@ def main():
                                       text=" ".join(w["word"].strip() for w in words[x:y]),
                                       src_from=in_point(words, x, isl)[0],
                                       src_to=in_point(words, y, isl)[0] if y < len(words) else out_point(words, y - 1, isl, tk["duration"])[0])
-                                 for x, y in sub_retakes(words, wi, hi)],
+                                 for x, y in drops],
                     review=review_hits(words, wi, hi)))
 
     # the default ruling never mixes takes: the main take holds the most lines, a tie goes to the higher take
@@ -469,6 +531,12 @@ def main():
                              if (n := repeat_check.norm(w["w"]))] if ln["default"] is not None else [])
                 for ln in lines]
     warns = repeat_warns(defaults)
+    for ln, (_, chosen) in zip(lines, defaults):
+        first = next((t for w in ln["text"].split() if (t := letters(w))), "")
+        if chosen and letters(chosen[0]) != first and any(
+                a["words"] and letters(a["words"][0]["w"]) == first for a in ln["attempts"]):
+            ln["warn"] = (f"The chosen take starts without '{ln['text'].split()[0]}'; another take of this line has it. "
+                          "Check before you Send.")
     for ln in lines:
         if ln["id"] in warns:
             ln["warn"] = f"Line {warns[ln['id']]} already says this; keep one (drop this line or strike it there)."

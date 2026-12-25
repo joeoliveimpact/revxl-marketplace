@@ -94,8 +94,24 @@ def main():
             for k, (c0, c1, s0, s1) in enumerate(cmap):
                 lo, hi = max(a0, c0), min(b0, c1)
                 if hi - lo > 0.005:
-                    cuts_s.append([s0 + (lo - c0) * speed, min(s1, s0 + (hi - c0) * speed)])
-                    touched.add(k)
+                    d0, d1 = s0 + (lo - c0) * speed, min(s1, s0 + (hi - c0) * speed)
+                    # A cut ending inside a word takes the whole word with it (gaps.py drops the piece's half), so
+                    # a word the mark mostly leaves alone was not marked: trim to it, or stop and name it
+                    for w in edit_map["words"]:
+                        st, en = w["start"], w["end"]
+                        if w.get("status") == "unresolved" or not (d0 <= st + word_map.EPS and st < d1 < (st + en) / 2
+                                                                   and word_map.kept_in(w, s0, s1, fps)):
+                            continue
+                        if d1 - st > 1 / fps:
+                            at = c0 + (st - s0) / speed
+                            print(f"REFUSED: your cut mark {a0:.2f}-{b0:.2f} s reaches into '{w['word'].strip()}', a word "
+                                  f"you did not mark. End the mark before {at:.2f} s, or cover the whole word to cut it, "
+                                  "then press Send again.", file=sys.stderr)
+                            sys.exit(3)
+                        d1 = st
+                    if d1 - d0 > 0.005:
+                        cuts_s.append([d0, d1])
+                        touched.add(k)
         elif m["type"] in ("tight", "loose"):
             st = to_src(m["a"], cmap, speed)
             cap = max(0.03, m.get("ms", 150) / 1000.0)
