@@ -166,63 +166,58 @@ def aligned_starts(lines, words):
     return placed
 
 
-def _claimed(lines, words, anchors):
-    """Word indexes that are part of a read of a longer script line, so never a read of a one-word line: the words
-    matching a line from its anchor, and any two words said the way a line says them (a read with no anchor)."""
+def _read_words(lines, words, anchors, shared):
+    """Word indexes said as part of a longer line's read: runs of two or more words matching the line from its
+    anchor, with at least one that is no one-word line's word (shared). Shared words alone are not a read of it."""
     real = [i for i, w in enumerate(words) if not _is_event(w) and letters(w["word"])]
-    stop = lambda w: w.rstrip().endswith((".", "?", "!"))
-    toks = {ln["id"]: [(letters(w), stop(w)) for w in ln["text"].split() if letters(w)] for ln in lines}
-    pairs = {(a[0], a[1], b[0]) for t in toks.values() for a, b in zip(t, t[1:])}
+    toks = {ln["id"]: [t for w in ln["text"].split() if (t := letters(w))] for ln in lines}
     out = set()
-    for x, y in zip(real, real[1:]):
-        if (letters(words[x]["word"]), stop(words[x]["word"]), letters(words[y]["word"])) in pairs:
-            out |= {x, y}
     for k, (wi, lid, _) in enumerate(anchors):
-        line = [t for t, _ in toks[lid]]
         nxt = anchors[k + 1][0] if k + 1 < len(anchors) else len(words)
-        seg = [i for i in real if wi <= i < nxt][:len(line) + 3]
-        for block in difflib.SequenceMatcher(None, line, [letters(words[i]["word"]) for i in seg],
+        seg = [i for i in real if wi <= i < nxt][:len(toks[lid]) + 3]
+        for block in difflib.SequenceMatcher(None, toks[lid], [letters(words[i]["word"]) for i in seg],
                                              autojunk=False).get_matching_blocks():
-            out.update(seg[block.b:block.b + block.size])
+            if block.size > 1 and not shared.issuperset(toks[lid][block.a:block.a + block.size]):
+                out.update(seg[block.b:block.b + block.size])
     return out
 
 
 def take_anchors(lines, words):
     """Keep fuzzy anchors, then fill only lines missing from this take by alignment.
-    A one-word line ("Pro.") is read wherever the word is said outside every other line: each such read is an attempt
-    (retakes, with or without chatter between them)."""
+    A one-word line ("Pro.") matches every time the word is said, so it gives up the places that are inside a
+    longer line's read, and keeps every other one (retakes, with or without chatter between them)."""
     solo = {ln["id"]: t[0] for ln in lines if len(t := [x for w in ln["text"].split() if (x := letters(w))]) == 1}
-    anc = sorted((wi, ln["id"], sc) for ln in lines if ln["id"] not in solo
-                 for wi, sc in find_anchors(ln["anchor"], words))
-    dedup = {}
-    for wi, lid, sc in anc:
-        if wi not in dedup or sc > dedup[wi][1]:
-            dedup[wi] = (lid, sc)
-    placed = aligned_starts(lines, words)
-
-    def fill(ids, taken):
-        found = {lid for lid, _ in dedup.values()}
-        for ln in lines:
-            if ln["id"] in ids and ln["id"] not in found and ln["id"] in placed:
-                wi, sc = placed[ln["id"]]
-                if wi not in dedup and wi not in taken:
-                    dedup[wi] = (ln["id"], sc)
-
-    fill({ln["id"] for ln in lines} - set(solo), ())
+    anc = sorted((wi, ln["id"], sc) for ln in lines for wi, sc in find_anchors(ln["anchor"], words))
     if solo:
-        order = {ln["id"]: k for k, ln in enumerate(lines)}
-        longer = [ln for ln in lines if ln["id"] not in solo]
-        taken = _claimed(longer, words, sorted((wi, lid, sc) for wi, (lid, sc) in dedup.items()))
-        after = -1   # script position of the last longer line read so far
-        for i, w in enumerate(words):
-            if i in dedup and dedup[i][0] not in solo:
-                after = order[dedup[i][0]]
-            elif i not in taken and not _is_event(w):
-                # two one-word lines with the same word: the one that comes next in the script
-                same = [lid for lid, t in solo.items() if t == letters(w["word"])]
-                if same:
-                    dedup[i] = (next((lid for lid in same if order[lid] > after), same[-1]), 1.0)
-        fill(set(solo), taken)
+        first = {}
+        for wi, lid, sc in anc:
+            if lid not in solo:
+                first.setdefault(wi, (wi, lid, sc))
+        read = _read_words([ln for ln in lines if ln["id"] not in solo], words, list(first.values()),
+                           set(solo.values()))
+        for lid, tok in solo.items():
+            own = [a for a in anc if a[1] == lid and a[0] not in read]
+            # the word itself where it was heard; only when it never was, a near match ("Pros")
+            keep = [a for a in own if letters(words[a[0]]["word"]) == tok] or own
+            anc = [a for a in anc if a[1] != lid or a in keep]
+    order = {ln["id"]: k for k, ln in enumerate(lines)}
+    dedup, after = {}, -1   # after: script position of the last longer line read so far
+    for wi, lid, sc in anc:
+        best = dedup.get(wi)
+        # two one-word lines with the same word: the one that comes next in the script takes the place
+        later = (best and lid in solo and best[0] in solo and order[best[0]] < after < order[lid]
+                 and sum(v[0] == best[0] for v in dedup.values()) > 1)   # never its only place
+        if best is None or sc > best[1] or later:
+            dedup[wi] = (lid, sc)
+        if lid not in solo:
+            after = order[lid]
+    found = {lid for lid, _ in dedup.values()}
+    placed = aligned_starts(lines, words)
+    for ln in lines:
+        if ln["id"] not in found and ln["id"] in placed:
+            wi, sc = placed[ln["id"]]
+            if wi not in dedup:
+                dedup[wi] = (ln["id"], sc)
     return [(wi, lid, sc) for wi, (lid, sc) in sorted(dedup.items())]
 
 

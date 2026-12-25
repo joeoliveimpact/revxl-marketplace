@@ -427,6 +427,27 @@ def three_reads(scratch):
     ck("three reads: the line stays whole", kept == line, kept)
 
 
+@case
+def one_word_said(scratch):
+    """A one-word line that was said always has a take, whatever longer lines share its word."""
+    free = ["Free.", "Grab it today.", "It is free. Grab a seat."]
+    for name, script, parts, solo in (
+            ("unsaid line starts with it", ["Pro tip.", "Pro."], ["Pro."], "Pro."),
+            ("unsaid line ends with it", ["Free.", "Get it free.", "I saved 3 hours every week."],
+             ["Free.", "I saved 3 hours every week."], "Free."),
+            ("a later line says it the same way", free, free, "Free."),
+            ("unsaid line, retake and chatter", ["Done.", "Get it done.", "We tested it all today."],
+             ["Done.", "Done.", "no wait sorry", "We tested it all today."], "Done."),
+            ("two shared words", ["Go.", "Now.", "Go now.", "Get it now."], ["Go.", "Now.", "get it now."], "Go."),
+            ("the same one-word line twice", ["Go.", "Do this.", "Go."], ["Go.", "Do this.", "Go."], "Go.")):
+        d = reel(scratch, chunks(*parts))
+        cfg = board(d, "\n".join(script) + "\n")
+        got = [(ln["text"], [a["text"] for a in ln["attempts"]]) for ln in cfg["lines"]]
+        mine = [ln["attempts"] for ln in cfg["lines"] if ln["text"] == solo]
+        ck("one word said, %s: it has a take" % name,
+           all(x and x[-1]["text"].split()[0] == solo for x in mine), got)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
