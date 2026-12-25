@@ -590,7 +590,7 @@ def selftest():
     assert hits((0, 0, 10, 10), (10, 0, 20, 10), 1)
     assert all(math.isclose(a, b) for a, b in zip(
         _map((400, 800, 600, 1000), (0, 960, 1080, 960), 1, styles.ORIGIN), (400, 1280, 600, 1480)))
-    assert _map((0, 0, 1080, 1920), (738, 28, 312, 555), 1.43, styles.ORIGIN) == (738, 28, 1050, 583)
+    assert _map((0, 0, 1080, 1920), (648, 220, 312, 555), 1.43, styles.ORIGIN) == (648, 220, 960, 775)
     assert _map((0, 0, 100, 100), (0, 0, 1080, 1920), 3, (1, 1)) is None
     assert compose.title_lines("Watch this before you post", 840, 72) == 2
     assert math.isclose(hook_still("Watch this before you post", 0, 125)[2][3], 445.6)
@@ -602,7 +602,7 @@ def selftest():
            "stills": [(0, 50, (90, 280, 930, 570), "hook title")], "notes": []}
     covered_beat = dict(id="cover", start_f=0, end_f=100, layout="full", broll={"fit": "cover"})
     visible_ctx = dict(ctx, beats=[covered_beat], layouts=dict(ctx["layouts"],
-                       pip=(738, 28, 312, 555), split=(0, 960, 1080, 960)))
+                       pip=(648, 220, 312, 555), split=(0, 960, 1080, 960)))
     for fit in ("cover", "blur-fill"):
         covered_beat["broll"]["fit"] = fit
         assert speaker_spans(visible_ctx, 0, 99) == []
@@ -611,7 +611,7 @@ def selftest():
                                 dict(f=40, layout="pip"), dict(f=60, layout="full")])
     assert speaker_spans(visible_ctx, 0, 99) == [(40, 59)]
     pip_head = visible_head_box_at(visible_ctx, 0, 99)
-    assert 738 <= pip_head[0] < pip_head[2] <= 1050 and 28 <= pip_head[1] < pip_head[3] <= 583
+    assert 648 <= pip_head[0] < pip_head[2] <= 960 and 220 <= pip_head[1] < pip_head[3] <= 775
     visible_ctx["track"] = dict(ctx["track"], tweens=[dict(prop="layout", start_f=20, end_f=40,
                                 **{"from": "full", "to": "pip"})])
     assert speaker_spans(visible_ctx, 0, 99) == [(20, 39), (40, 99)]

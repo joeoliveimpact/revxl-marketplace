@@ -2546,7 +2546,7 @@ def selftest():
     for rate in (Fraction(25), Fraction(30000, 1001), Fraction(24000, 1001)):
         expect(f"style times at {rate}: never after the frame, on the frame",
                all(Fraction(at(f, rate)) <= f / rate and round(float(at(f, rate)) * rate) == f for f in range(0, 5000, 7)))
-    want = {"split": [0, 960, 1080, 960], "stack": [0, 0, 1080, 844], "pip": [738, 28, 312, 555],
+    want = {"split": [0, 960, 1080, 960], "stack": [0, 0, 1080, 844], "pip": [648, 220, 312, 555],
             "overlay": [0, 0, 1080, 1920], "full": [0, 0, 1080, 1920]}
     expect("layout boxes on the 1080x1920 grid", all(layout(n, 1)["box"] == b for n, b in want.items()))
     expect("split's plate is the top half, at 720 wide too",

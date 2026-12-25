@@ -693,7 +693,7 @@ def block_mean(read, frame, x, y, step=1, r=4):
 def layout_pixels(frame, ref, solid, overlay=False, origin=None):
     """Independent geometry probes (Master grid), away from radii, shadows and hook text."""
     boxes = {"full": (0, 0, 1080, 1920), "split": (0, 960, 1080, 960),
-             "stack": (0, 0, 1080, 844), "pip": (738, 28, 312, 555)}
+             "stack": (0, 0, 1080, 844), "pip": (648, 220, 312, 555)}
     x, y, w, h = (v * 2 / 3 for v in boxes[solid])
     errors, plate_errors, video_contrast = [], [], []
     # Video sample pairs apply object-fit:cover, including split/stack's middle crop.
