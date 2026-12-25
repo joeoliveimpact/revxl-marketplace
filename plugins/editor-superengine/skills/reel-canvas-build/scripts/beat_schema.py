@@ -42,7 +42,9 @@ MAP_KEYS = ("schema", "reel", "fps", "words", "beats", "word_marks", "proposed",
             "edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks")
 OPTIONAL_MAP_KEYS = ("edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks")  # Optional document choices; old Sends stay valid.
 PROPOSED_KEYS = ("layout", "value", "shows", "why")  # Claude's original pick per beat; the board highlights changes
-OPTIONAL_PROPOSED_KEYS = ("check",)  # A plain reason to review a beat; absent in old files.
+# check: a plain reason to review a beat. job/pick/alts: written by auto_pick.py. All absent in old files.
+OPTIONAL_PROPOSED_KEYS = ("check", "job", "pick", "alts")
+PICK_KEYS = ("layout", "value", "scene", "broll")  # the beat fields a pick fills in
 DEFAULT_WORDS = "work/edit_map.cut.json"  # H-S4b-5: re-transcribed cut words, S3 edit-map shape, index from 0
 SKETCHES_KEYS = ("schema", "reel", "rough", "directions", "pick", "sketches", "note", "sent_at", "locked_at", "scenes", "storyboard")
 DIRECTION_KEYS = ("id", "name", "why", "frames", "note")  # the user picks ONE direction
@@ -285,11 +287,28 @@ def _proposed_value_problems(v, where):
     for k in ("shows", "why"):
         if not isinstance(v[k], str):
             out.append(f"{where}.{k} {_show(v[k])} is not text; use a string")
+    if "job" in v and not isinstance(v["job"], str):
+        out.append(f"{where}.job {_show(v['job'])} is not text; use a string")
+    if "pick" in v and not isinstance(v["pick"], dict):
+        out.append(f"{where}.pick {_show(v['pick'])} is not an object; use one or leave it out")
+    if "alts" in v and not (isinstance(v["alts"], list) and all(isinstance(a, str) for a in v["alts"])):
+        out.append(f"{where}.alts {_show(v['alts'])} is not a list of names; use one or leave it out")
     if "check" in v:
         check = v["check"]
         if not (isinstance(check, str) and "\n" not in check and "\r" not in check and 1 <= len(check.strip()) <= 200):
             out.append(f"{where}.check must be one line of text with 1 to 200 characters after trimming")
     return out
+
+
+def users_choice(beat, proposed):
+    """True when the beat no longer matches what Claude put there, so a re-pick must leave it alone."""
+    if beat.get("transition") is not None:
+        return True
+    proposed = proposed if isinstance(proposed, dict) else {}
+    pick = proposed.get("pick")
+    if not isinstance(pick, dict):  # Claude's plan sets only the layout and number
+        pick = {k: proposed.get(k, beat.get(k)) for k in ("layout", "value")}
+    return any(beat.get(k) != pick.get(k) for k in PICK_KEYS)
 
 
 def _note_value_problems(v, where):

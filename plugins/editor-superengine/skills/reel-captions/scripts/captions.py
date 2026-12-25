@@ -477,11 +477,11 @@ def _brand_font(notes, reel, default=None):
     return {**face, "src": "./fonts/" + face["file"]}
 
 
-def plan(reel_dir, fps=None, *, _style=None, style_reel=None, render_beats=None):
+def plan(reel_dir, fps=None, *, _style=None, style_reel=None, render_beats=None, bm=None):
     """Read the Send, words, cuts and saved style; return a plan without writing."""
     reel = Path(reel_dir)
     style_reel = reel if style_reel is None else style_reel
-    bm = read_json(reel / SEND)
+    bm = read_json(reel / SEND) if bm is None else bm  # bm: a Send not saved yet (the Beat Map previews)
     cs, source = pick_style(reel, bm, style_reel=style_reel) if _style is None else (_style, "picker")
     cs = check_style(cs, source, reel=style_reel)
     word_doc = read_json(reel / DEFAULT_WORDS)

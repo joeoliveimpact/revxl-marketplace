@@ -228,12 +228,13 @@ def one_line_hook_clears(ctx, spans):
     return True
 
 
-def load_ctx(reel_dir, hook=None):
-    """Load existing JSON and layout partials only; no probe, render or new work file."""
+def load_ctx(reel_dir, hook=None, *, track=None, send=None):
+    """Load existing JSON and layout partials only; no probe, render or new work file.
+    track/send: ones not saved yet (the Beat Map previews)."""
     reel = Path(reel_dir)
-    track = _read(reel / styles.TRACK)
+    track = _read(reel / styles.TRACK) if track is None else track
     cuts = _read(reel / "work/cuts.json")
-    send = _read(reel / styles.SEND)
+    send = _read(reel / styles.SEND) if send is None else send
     segments = [(s["out_in_f"], s["out_out_f"]) for s in cuts["segments"]]
     if not segments or segments[0][0] != 0 or any(
             not isinstance(a, int) or not isinstance(e, int) or a >= e for a, e in segments

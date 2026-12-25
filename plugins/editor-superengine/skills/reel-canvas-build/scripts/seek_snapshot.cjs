@@ -2,6 +2,47 @@
 const {readFileSync} = require('fs');
 const {pathToFileURL} = require('url');
 
+// --shots <puppeteer> <chrome> <jobs.json>: still pictures of seeked pages, one browser for all of them.
+// A job: {html, sid, seconds, out, scale, variables?}; a .png out keeps the alpha. One line per job.
+async function shots(puppeteerPath, chrome, jobsPath) {
+  const {default: puppeteer} = await import(pathToFileURL(puppeteerPath).href);
+  const browser = await puppeteer.launch({executablePath: chrome, headless: 'shell',
+    args: ['--no-sandbox', '--allow-file-access-from-files']});
+  try {
+    for (const [i, job] of JSON.parse(readFileSync(jobsPath, 'utf8')).entries()) {
+      const page = await browser.newPage();
+      try {
+        await page.setViewport({width: 1080, height: 1920, deviceScaleFactor: job.scale || 1});
+        await page.setRequestInterception(true);
+        page.on('request', r => /^https?:/i.test(r.url()) ? r.abort() : r.continue());
+        const errors = [];
+        page.on('pageerror', error => errors.push(String(error)));
+        await page.evaluateOnNewDocument(values => {
+          window.__hyperframes = {getVariables: () => ({...values})};
+        }, job.variables || {});
+        await page.goto(pathToFileURL(job.html).href, {waitUntil: 'load', timeout: 30000});
+        await page.waitForFunction(id => !!window.__timelines?.[id], {timeout: 10000}, job.sid);
+        await page.evaluate(async (id, seconds) => {
+          await document.fonts.ready;
+          await Promise.all(Array.from(document.images, img => img.decode()));
+          window.__timelines[id].pause().seek(seconds, false);
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }, job.sid, job.seconds);
+        if (errors.length) throw new Error(errors.join('; '));
+        const png = job.out.endsWith('.png');
+        await page.screenshot({path: job.out, omitBackground: png, ...(png ? {} : {type: 'jpeg', quality: 82})});
+        console.log(`shot ${i} ok`);
+      } catch (error) {
+        console.log(`shot ${i} fail ${String(error).split('\n')[0]}`);
+      } finally {
+        await page.close();
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
 async function main() {
   const [puppeteerPath, chrome, html, variables, sid, frame, rate] = process.argv.slice(2);
   const {default: puppeteer} = await import(pathToFileURL(puppeteerPath).href);
@@ -71,4 +112,5 @@ async function main() {
     await browser.close();
   }
 }
-main().catch(error => { console.error(error); process.exitCode = 1; });
+const args = process.argv.slice(2);
+(args[0] === '--shots' ? shots(...args.slice(1)) : main()).catch(error => { console.error(error); process.exitCode = 1; });

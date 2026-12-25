@@ -71,6 +71,27 @@ which keeps the old one beside the new one, keeps picks on beats whose words did
 "Anything you need from Claude?" text, and lists any it could not keep. If the Beat Map is open, reload the hub at that board (the same address)
 straight after a replace: an open board still holds the old beat map file and would save it back over the new one.
 
+### Pick for every line
+
+Do this before the board opens (an open board saves its old copy over the picks). First write what job each line does
+in `<reel folder>/work/line-jobs.json`, one entry per beat id, using the line's words, its marks and the lines around it:
+
+`{"b_001": "hook", "b_004": {"job": "list", "card": ["Slow pages", "No prices"]}}`
+
+Jobs: `hook`, `question`, `contrast`, `list`, `number`, `show` (points at something), `emphasis`, `cta`, `plain`.
+`card` is optional wording for a card, made only of words said on that line (a list for points); other words are
+refused. Give one wherever a few of the line's words would read well on screen: it decides which choices the user
+gets (without it, long lines often have no headline or label). A missing entry gets a job from simple rules. Then:
+
+`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/auto_pick.py" --reel-dir "<reel folder>" --level medium`
+
+It puts a pick on every line the user hasn't changed (a line they changed, noted or Sent stays theirs), saves
+`work/auto-pick.json` (the pick, up to three other choices, a reason, and a picture of each) and prints what couldn't be
+offered. `--level low` is a plain talking video (nothing to pick); `high` allows graphics on more lines. The choices,
+their plain names and each job's order are in `catalog/options.json`. It also runs the face step when that is missing.
+Split, stack and small-window layouts are offered only when the reel's editing style is **Layout switches**; slow zooms
+only with punch-ins. Run it again after the plan is rebuilt.
+
 ## 3. Open the Beat Map
 
 World-scene areas and the full-screen tick follow [Build motion: Scene areas and the face](motion-build.md#scene-areas-and-the-face).
