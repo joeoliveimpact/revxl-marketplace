@@ -37,6 +37,7 @@
   {"ask": "Open my Beat Map for Reel 3", "expect": "editor-superengine:editor-doctor", "row": "editor-doctor", "hint": "Open my <board> for <reel>"},
   {"ask": "Open my Sketches for Reel 3", "expect": "editor-superengine:editor-doctor", "row": "editor-doctor", "hint": "Open my <board> for <reel>"},
   {"ask": "Open my Sound Board for Reel 3", "expect": "editor-superengine:editor-doctor", "row": "editor-doctor", "hint": "Open my <board> for <reel>"},
+  {"ask": "Open my Motion review for Reel 3", "expect": "editor-superengine:editor-doctor", "row": "editor-doctor", "hint": "Open my <board> for <reel>"},
   {"ask": "Open my Grade Board for Reel 3", "expect": "editor-superengine:editor-doctor", "row": "editor-doctor", "hint": "Open my <board> for <reel>"},
   {"ask": "Render the master for Reel 3", "expect": "editor-superengine:reel-canvas-build", "row": "reel-canvas-build", "hint": "render the master"},
   {"ask": "Write the post caption for Reel 3", "expect": "editor-superengine:caption-writer", "row": "caption-writer", "hint": "write or check the post caption"},
