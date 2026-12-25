@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.135] ... 2026-12-24
+
+### Fixed
+- **shortform-superengine v0.6.4** and **clawyer-superengine v0.1.3** ... on Windows their hooks no longer open Linux (WSL)
+by mistake: they use Git's bash, or skip at once when Git isn't there. A slow or busy computer also gets more time before a
+hook is skipped: 2.5 minutes at session start, 30 seconds for the others.
+
 ## [0.1.134] ... 2026-12-24
 
 ### Fixed

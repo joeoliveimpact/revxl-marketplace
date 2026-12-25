@@ -1,5 +1,14 @@
 # Changelog - clawyer-superengine
 
+## [0.1.3] - 2026-12-24
+
+### Fixed
+- On Windows where Claude Code finds no Git Bash, a plain `bash` start line can open Linux (WSL), and the hooks didn't run.
+  Each start line now picks by shell: `bash` on Mac, Linux and Git Bash, and the new `hooks/run-hook.cmd` in PowerShell. That
+  one finds Git's own bash, never the one in System32 or WindowsApps, and skips the hook at once when Git isn't there.
+- The session-start hook now has 2.5 minutes instead of 60 seconds, and the other two 30 seconds instead of 10, so a slow or
+  busy computer doesn't skip them.
+
 ## [0.1.2] - 2026-11-20
 
 ### Fixed
