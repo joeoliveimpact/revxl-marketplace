@@ -212,9 +212,11 @@ def case_auto_off(root, L):
     rows[1].update(gain_db=-4.125, gain_by_hand=True)
     rows[2].update(gain_db=-2)
     placement, p = baked(root, rows, auto_level=False)
-    ck("auto_off: every sent gain survives", [c["gain_db"] for c in placement["cues"]] == [c["gain_db"] for c in rows])
-    ck("auto_off: no cap or automatic flags", not p["auto_level"]
-       and all(not c["auto"] and not c["capped"] for c in placement["cues"]))
+    top = p["voice_peak_dbfs"] - 10                              # no matching, but a default stays under the voice
+    want = [r["gain_db"] if r["gain_by_hand"] else min(r["gain_db"], round(top - r["source_peak_dbfs"], 1)) for r in rows]
+    ck("auto_off: hand gains survive, defaults are only held under the voice",
+       [c["gain_db"] for c in placement["cues"]] == want, str((want, placement["cues"])))
+    ck("auto_off: nothing is flagged automatic", not p["auto_level"] and not any(c["auto"] for c in placement["cues"]))
 
 
 def case_parity(root, L):
@@ -413,10 +415,19 @@ def case_never(root, L):
     ck("never: real file names match, and only those", got == {"hit #2.wav", "whoosh [soft].wav", "boom-big.wav"}, got)
 
 
+def case_off_cap(root, L):
+    rows = cues(root)
+    rows[1] = dict(rows[1], gain_db=2.0, gain_by_hand=True)
+    p = L.plan(rows, {r["file"]: -20.0 for r in rows}, False, -4.0)
+    peaks = [c["gain"] + r["source_peak_dbfs"] for c, r in zip(p["cues"], rows)]
+    ck("off: with matching off, default levels still sit 10 dB under the voice; a hand level wins",
+       max(peaks[0], peaks[2]) <= -13.9 and p["cues"][1]["gain"] == 2.0 and p["cues"][0]["capped"], str(peaks))
+
+
 def main():
     from win_encoding import ensure_utf8_output
     ensure_utf8_output()
-    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "never", "measure"]
+    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "never", "off_cap", "measure"]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--case", choices=names + ["all"], default="all")
     a = ap.parse_args()

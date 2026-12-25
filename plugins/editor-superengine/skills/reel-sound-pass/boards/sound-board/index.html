@@ -793,10 +793,11 @@ function levelPlan(cues, ownByFile, autoLevel, voicePeak){
     var byHand = Object.prototype.hasOwnProperty.call(c, "gain_by_hand") ? !!c.gain_by_hand
       : c.source_peak_dbfs != null && Math.abs(was - r(-1 - c.source_peak_dbfs)) > 0.05;
     var active = !!autoLevel && !byHand && !skipped;
+    var held = (skipped || !autoLevel) && !byHand && voicePeak != null && ceiling !== null;   /* a default never sits over the voice */
     return {id:c.id, file:c.file, own:skipped ? null : r(own), was:was, wanted:wanted, ceiling:ceiling,
       gain:active ? (ceiling === null ? wanted : Math.min(wanted, ceiling))
-        : skipped && autoLevel && !byHand && voicePeak != null && ceiling !== null ? Math.min(was, ceiling) : was,
-      capped:active && ceiling !== null && wanted > ceiling, by_hand:byHand, skipped:skipped};
+        : held ? Math.min(was, ceiling) : was,
+      capped:held ? ceiling < was : active && ceiling !== null && wanted > ceiling, by_hand:byHand, skipped:skipped};
   })};
 }
 /* level-rule:end */

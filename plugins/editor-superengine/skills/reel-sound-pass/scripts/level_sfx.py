@@ -50,8 +50,8 @@ def plan(cues, own_by_file, auto_level=True, voice_peak=None):
         active = bool(auto_level) and not by_hand and not skipped
         capped = active and ceiling is not None and wanted > ceiling
         gain = min(wanted, ceiling) if active and ceiling is not None else wanted if active else was
-        if skipped and auto_level and not by_hand and voice_peak is not None and ceiling is not None:
-            gain = min(was, ceiling)                          # unmeasurable, but still never over the voice
+        if (skipped or not auto_level) and not by_hand and voice_peak is not None and ceiling is not None:
+            gain, capped = min(was, ceiling), ceiling < was   # not matched, but a default never sits over the voice
         rows.append(dict(id=c.get("id"), file=c["file"], own=round(own, 1) if not skipped else None, was=was, wanted=wanted,
                          ceiling=ceiling, gain=gain, capped=capped, by_hand=by_hand, skipped=skipped))
     out = dict(target=round(target, 1) if target is not None else None, auto_level=bool(auto_level), cues=rows)

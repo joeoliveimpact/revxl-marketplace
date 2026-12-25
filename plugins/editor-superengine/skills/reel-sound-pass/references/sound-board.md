@@ -86,7 +86,7 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 - Automatic gains aim for that target, capped so the effect's peak stays 10 dB under the voice's peak (and
   never above -1 dBFS). **Capped** means that cap held it down. An unknown source peak supplies no cap.
 - The mix check never asks to raise an effect already at that level: present is enough, and the user's ear decides.
-- Matching off keeps sent gains. Effects too quiet to measure keep their sent gain, are marked skipped,
+- Matching off keeps sent gains; a default (not hand-set) level is still held under the voice. Effects too quiet to measure keep their sent gain, are marked skipped,
   and do not contribute to the target; this does not mean the mix check calls them silent.
 - The board's numbers are a preview; bake's `sound/levels.json` records the gains actually used.
 - If the mix check flags a silent effect, tell the user that sound makes no noise and ask them to pick
