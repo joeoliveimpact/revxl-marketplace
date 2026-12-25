@@ -17,8 +17,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _media import SR, decode, loudness  # noqa: E402
+from level_sfx import VOICE_GAP_DB  # noqa: E402
 
 WEAK_CORR, SPREAD_DB = 0.9, 1.0
+PLACED_CORR, PLACED_SLACK_DB = 0.5, 3.0   # an effect already at its peak level under the voice: present is enough
 
 
 def fit(n, x):
@@ -85,6 +87,14 @@ def check(final, voice_path, sound):
             row["too_short"] = True
         if row["corr"] < WEAK_CORR:
             row["why"] = "silent" if quiet else "clipped" if clips else "masked"
+            top, mine = (P.get("voice") or {}).get("peak_dbfs"), c.get("peak_dbfs")
+            if row["why"] == "masked" and top is not None and mine is not None \
+                    and mine >= top - VOICE_GAP_DB - PLACED_SLACK_DB:
+                if row["corr"] >= PLACED_CORR:
+                    del row["why"]
+                    row["under_voice"] = True                  # for the listening list; never "raise it"
+                else:
+                    row["why"] = "covered"
         cues.append(row)
 
     ratios = []
@@ -100,7 +110,7 @@ def check(final, voice_path, sound):
     spread = float(np.percentile(ratios, 90) - np.percentile(ratios, 10)) if len(ratios) >= 3 else None
 
     I, TP = loudness(final)
-    weak = [c for c in cues if c["corr"] < WEAK_CORR]
+    weak = [c for c in cues if c["corr"] < WEAK_CORR and not c.get("under_voice")]
     return {"integrated_lufs": I, "true_peak_dbtp": TP, "track_gain_db": gains,
             "model_residual_db": round(float(10 * np.log10(np.mean((y - model) ** 2) / (np.mean(y ** 2) + 1e-20) + 1e-20)), 1),
             "music_ratio_db": round(float(np.median(ratios)), 2) if ratios else None,

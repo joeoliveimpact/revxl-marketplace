@@ -100,7 +100,8 @@ def case_silent(root, L):
     with patch.object(L, "own_loudness", side_effect=AssertionError("cached null must not be re-measured")):
         cached = L.level(root, rows, True)
         placement, p = baked(root, rows)
-    ck("silent: cached nulls are honored", cached == uncached == p)
+    vp = p["voice_peak_dbfs"]
+    ck("silent: cached nulls are honored", cached == uncached and p == dict(L.plan(rows, {r["file"]: hits[r["file"]]["max_m_lufs"] for r in rows}, True, vp)))
     ck("silent: baked quiet gains stay exactly as sent",
        [c["gain_db"] for c in placement["cues"][:2]] == [c["gain_db"] for c in rows[:2]])
     ck("silent: placement carries skipped booleans from the level plan",
@@ -108,7 +109,7 @@ def case_silent(root, L):
        and all(isinstance(c.get("skipped"), bool) for c in placement["cues"]))
     ck("silent: skipped rows have null own/wanted and no cap",
        all(c["skipped"] and c["own"] is None and c["wanted"] is None and not c["capped"] for c in p["cues"][:2]))
-    normal = L.plan(rows[2:], {rows[2]["file"]: hits[rows[2]["file"]]["max_m_lufs"]})
+    normal = L.plan(rows[2:], {rows[2]["file"]: hits[rows[2]["file"]]["max_m_lufs"]}, True, vp)
     ck("silent: normal cue is levelled with unchanged target", p["target"] == normal["target"]
        and p["cues"][2] == normal["cues"][0] and placement["cues"][2]["gain_db"] != rows[2]["gain_db"])
     all_quiet, quiet_plan = baked(root, rows[:2])
@@ -160,7 +161,10 @@ def case_by_hand(root, L):
     assert_by_hand_plan(rows, planned)
     ck("by_hand: explicit flag preserves default gain while sibling is levelled", True)
     placement, p = baked(root, rows)
-    ck("by_hand: bake uses the asserted plan", p == planned)
+    ck("by_hand: bake uses the asserted plan", p == L.plan(rows, own, True, p["voice_peak_dbfs"]))
+    ck("voice: every automatic effect peaks at least 10 dB under the voice", all(
+        c["by_hand"] or c["skipped"] or c["gain"] <= p["voice_peak_dbfs"] - 10 - r["source_peak_dbfs"] + 0.051
+        for c, r in zip(p["cues"], rows)))
     ck("by_hand: exact gain survives bake", placement["cues"][0]["gain_db"] == -7.25)
     ck("by_hand: default hand gain survives bake, automatic sibling is levelled",
        placement["cues"][3]["gain_db"] == rows[3]["gain_db"] and not placement["cues"][3]["auto"]
@@ -346,10 +350,33 @@ def case_silent_msg(root, L):
                for beat in ("Skipped beat", "Masked beat")), text)
 
 
+def case_placed(root, L):
+    """An effect held at its level under the voice is never called masked; without that level it still is."""
+    sound = root / "sound"
+    (sound / "cues").mkdir(parents=True)
+    rng = np.random.default_rng(1)
+    voice = tone(3.0, 0.5)                                       # peak -6 dBFS
+    noise = lambda n, a: np.repeat(rng.uniform(-a, a, (n, 1)).astype(np.float32), 2, 1)
+    cue = noise(M.SR // 2, 0.158)                                # peak -16 dBFS: 10 dB under
+    final = voice.copy()
+    final[M.SR:M.SR + len(cue)] += cue + noise(len(cue), 0.137)  # other sound on top: correlation about 0.75
+    M.write_wav(sound / "cues/a.wav", cue)
+    M.write_wav(sound / "music.wav", np.zeros_like(voice))
+    M.write_wav(root / "final.wav", final)
+    M.write_wav(root / "voice.wav", voice)
+    row = dict(id="a", beat="Beat", file="cues/a.wav", start_sample=M.SR, lane=0, time=1.0, seconds=0.5, peak_dbfs=-16.0)
+    for top, want in ((-6.0, None), (None, "masked")):
+        write(sound / "placement.json", dict(lanes=1, bed=dict(file="music.wav"), voice=dict(peak_dbfs=top), cues=[row]))
+        r = mix_check.check(root / "final.wav", root / "voice.wav", sound)
+        c = r["cues"][0]
+        ck("placed: voice peak %s gives %s" % (top, want or "a pass, under the voice"),
+           c["corr"] < mix_check.WEAK_CORR and c.get("why") == want and r["pass"] == (want is None), c)
+
+
 def main():
     from win_encoding import ensure_utf8_output
     ensure_utf8_output()
-    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "measure"]
+    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "measure"]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--case", choices=names + ["all"], default="all")
     a = ap.parse_args()

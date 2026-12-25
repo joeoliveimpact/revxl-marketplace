@@ -331,7 +331,7 @@ textarea{border-radius:12px!important;font-family:var(--et-mono)!important}
   <!-- ============ LEFT: picture + transport ============ -->
   <div class="leftcol">
     <div class="panel">
-      <div class="stage"><video id="v" preload="auto" playsinline data-board-video></video></div>
+      <div class="stage"><video id="v" preload="auto" playsinline data-board-video></video><audio id="vo" preload="auto"></audio></div>
 
       <div class="wavelab" style="margin-top:10px"><span>sound effects</span></div>
       <div class="tl" id="tl" style="margin-top:0"><div class="ph" id="ph"></div></div>
@@ -353,7 +353,7 @@ textarea{border-radius:12px!important;font-family:var(--et-mono)!important}
         <button class="mini" data-j="1">+1f</button>
         <button class="mini" data-j="10">+10f</button>
         </details>
-        <button id="rew" title="play the reel from the start with every kept cue">play from start</button>
+        <button id="rew" title="play the reel from the start with every cue you haven't rejected">play from start</button>
         <button id="suggest">add a sound here</button>
       </div>
 
@@ -534,7 +534,7 @@ function stateJson(){
     cues: CUES.map(function(c){
       return {id:c.id, time:c.time, pick:c.pick, gain:c.gain, byHand:!!c.byHand, state:c.state,
               beat:c.beat, why:c.why, short:c.short, candidates:c.candidates,
-              user:!!c.user, dupOf:c.dupOf, len:c.len, endMode:c.endMode, fade:c.fade};
+              user:!!c.user, dupOf:c.dupOf, atStart:c.atStart, len:c.len, endMode:c.endMode, fade:c.fade};
     }),
     userCount: userCount, auto_level: $("autolevel").checked,
     bed: {file: $("bedsel").value, gain: +$("bedvol").value,
@@ -668,14 +668,16 @@ function fire(url, gainDb, when, opts){
     return src;
   });
 }
-function cueOpts(c){ return {len: c.len, endMode: c.endMode, fade: c.fade}; }
+function cueOpts(c){ return {len: cueLen(c), endMode: c.endMode, fade: c.fade}; }
 
 /* ---------- cue state ---------- */
 function cueUrl(c){ return c.pick ? reelUrl("sfx/" + c.pick) : null; }
 function libRow(file){ return LIB[file] || null; }
 /* peak_s: seconds from the file start to its hit (config library rows); 0 when unknown. The file starts at
    time - peak_s, so the hit lands on the marker, in the preview and in the bake alike. */
-function peakOf(c){ var p = +((libRow(c.pick) || {}).peak_s); return p > 0 ? p : 0; }
+function peakOf(c){ var p = +((libRow(c.pick) || {}).peak_s); return !c.atStart && p > 0 ? p : 0; }
+/* a length counts from the file start; it never cuts before the hit lands (bake.py cue_clip does the same) */
+function cueLen(c){ return c.len ? +Math.max(c.len, peakOf(c) ? peakOf(c) + (c.endMode === "fade" ? c.fade || 0.25 : 0.1) : 0).toFixed(3) : null; }
 function cueStart(c){ return c.time - peakOf(c); }
 var SCHED = {};              // cue id -> reel time its file was last scheduled to start (the board test reads it)
 
@@ -714,7 +716,7 @@ function payload(){
         file: c.pick,
         gain_db: +c.gain,
         gain_by_hand: !!c.byHand,
-        length_s: c.len || null,
+        length_s: cueLen(c),
         end_mode: c.endMode || "hard",
         fade_out_s: (c.endMode === "fade") ? c.fade : null,
         source_peak_dbfs: (libRow(c.pick)||{}).peak_dbfs,
@@ -747,7 +749,7 @@ function ext(el){ el.classList.add("ext"); return el; }   /* shown on the focuse
 /* taste tips: shown beside a cue that will play (not rejected, sound picked). Tips only:
    they never block Send and never change a cue. Speech spans come from config.speech_spans
    ([{start_s, end_s}] or [[start, end]]) when the config carries them. */
-function playLen(c){ var row = libRow(c.pick); var d = row ? row.duration : null; return (c.len && (d == null || c.len < d)) ? c.len : d; }
+function playLen(c){ var row = libRow(c.pick); var d = row ? row.duration : null; return (c.len && (d == null || cueLen(c) < d)) ? cueLen(c) : d; }
 function tipsFor(c){
   var out = [];
   if(!c.pick || c.state === "rej") return out;
@@ -776,21 +778,23 @@ function levelRound(x){
   var n = Math.floor(x * 10);
   return Number.isInteger(x * 4) && x * 10 - n === 0.5 ? (n + (Math.abs(n) % 2)) / 10 : +x.toFixed(1);
 }
-function levelPlan(cues, ownByFile, autoLevel){
+function levelPlan(cues, ownByFile, autoLevel, voicePeak){
   if(autoLevel === undefined) autoLevel = true;
   var r = levelRound;
+  var top = voicePeak == null ? -1 : Math.min(-1, voicePeak - 10);   /* 10 = level_sfx.VOICE_GAP_DB */
   var values = cues.filter(function(c){ return ownByFile[c.file] != null; })
     .map(function(c){ return ownByFile[c.file] + (c.gain_db || 0); }).sort(function(a,b){ return a-b; });
   var mid = Math.floor(values.length / 2);
   var target = values.length ? (values.length % 2 ? values[mid] : (values[mid-1] + values[mid]) / 2) : null;
   return {target: target === null ? null : r(target), auto_level: !!autoLevel, cues: cues.map(function(c){
     var own = ownByFile[c.file], skipped = own == null, was = c.gain_db || 0, wanted = skipped ? null : r(target - own);
-    var ceiling = c.source_peak_dbfs == null ? null : r(-1 - c.source_peak_dbfs);
+    var ceiling = c.source_peak_dbfs == null ? null : r(top - c.source_peak_dbfs);
     var byHand = Object.prototype.hasOwnProperty.call(c, "gain_by_hand") ? !!c.gain_by_hand
       : c.source_peak_dbfs != null && Math.abs(was - r(-1 - c.source_peak_dbfs)) > 0.05;
     var active = !!autoLevel && !byHand && !skipped;
     return {id:c.id, file:c.file, own:skipped ? null : r(own), was:was, wanted:wanted, ceiling:ceiling,
-      gain:active ? (ceiling === null ? wanted : Math.min(wanted, ceiling)) : was,
+      gain:active ? (ceiling === null ? wanted : Math.min(wanted, ceiling))
+        : skipped && autoLevel && !byHand && voicePeak != null && ceiling !== null ? Math.min(was, ceiling) : was,
       capped:active && ceiling !== null && wanted > ceiling, by_hand:byHand, skipped:skipped};
   })};
 }
@@ -800,18 +804,18 @@ function savedByHand(s){
   var row = libRow(s.pick);
   return !!(row && row.peak_dbfs != null && Math.abs(s.gain - defGain(s.pick)) > 0.05);
 }
-function liveLevels(){
+function liveLevels(extra){   /* extra: a cue not kept yet, levelled as if it were */
   var own = {}, cues = CUES.filter(function(c){
     var row = libRow(c.pick);
-    return c.state === "keep" && row && Object.prototype.hasOwnProperty.call(row, "max_m_lufs");
+    return (c.state === "keep" || c === extra) && row && Object.prototype.hasOwnProperty.call(row, "max_m_lufs");
   }).map(function(c){
     var row = libRow(c.pick); own[c.pick] = row.max_m_lufs;
     return {id:c.id, file:c.pick, gain_db:+c.gain, source_peak_dbfs:row.peak_dbfs, gain_by_hand:!!c.byHand};
   });
-  return levelPlan(cues, own, $("autolevel").checked).cues;
+  return levelPlan(cues, own, $("autolevel").checked, CFG && CFG.voice_peak_dbfs).cues;
 }
 function cueLevel(c){
-  return liveLevels().filter(function(r){ return r.id === c.id; })[0] || {gain:c.gain, capped:false};
+  return liveLevels(c).filter(function(r){ return r.id === c.id; })[0] || {gain:c.gain, capped:false};
 }
 function refreshLevels(){
   var rows = $("cuebody").children;
@@ -961,7 +965,7 @@ function renderCues(){
     var lev = cueLevel(c);
     gl.textContent = (lev.gain > 0 ? "+" : "") + lev.gain + " dB";
     var cap = document.createElement("span"); cap.className = "pk capped"; cap.textContent = "capped";
-    cap.title = "at its loudest clean level; louder would clip"; cap.hidden = !lev.capped;
+    cap.title = "held 10 dB under your voice's loudest point; drag the slider to overrule"; cap.hidden = !lev.capped;
     td4.appendChild(gr);
     if(c.state === "keep" && libRow(c.pick) && Object.prototype.hasOwnProperty.call(libRow(c.pick), "max_m_lufs")) td4.appendChild(gl);
     else { var gw = document.createElement("div"); gw.className = "pk"; gw.append("volume ", gl); advanced.appendChild(gw); }
@@ -1110,7 +1114,7 @@ function tick(){
     var look = 0.25;
     var list = loopWin
       ? CUES.filter(function(c){ return c.id === loopWin.cue; })
-      : CUES.filter(function(c){ return c.state === "keep"; });
+      : CUES.filter(function(c){ return c.state !== "rej"; });   /* undecided cues are heard, never mixed */
     list.forEach(function(c){
       if(!c.pick) return;
       if(scheduled[c.id]) return;
@@ -1284,7 +1288,8 @@ function seedFromConfig(cfg){
       gain: defGain(pick),
       byHand: false,
       state: null,
-      len: c.len || null, endMode: c.endMode || "hard", fade: c.fade || 0.25   /* a seeded cue may preset its length/end */
+      atStart: !!c.start_on_mark,   /* typing and other running sounds start on the mark */
+      len: c.len || null, endMode: c.end_mode || c.endMode || (c.len ? "fade" : "hard"), fade: c.fade || (c.len ? 0.12 : 0.25)   /* a seeded cue may preset its length/end */
     };
   });
   /* optional preset bed from config; a saved session overrides it at boot */
@@ -1464,6 +1469,7 @@ function renderMusic(){
   $("h1").innerHTML = boardName.replace(/(\S+)\s*$/, "<em>$1</em>");
   var v = $("v");
   v.src = reelUrl(cfg.picture_url);
+  if(cfg.voice_url){ v.muted = true; $("vo").src = reelUrl(cfg.voice_url); }
 
   var bs = $("bedsel");
   var none = document.createElement("option");
@@ -1504,7 +1510,7 @@ function renderMusic(){
         var flag = s.user ? "" : "UNMATCHED after refill (was " + s.id + "): ";
         CUES.push({id: s.user ? s.id : s.id + "-was", beat:s.beat, why: flag + (s.why || ""), short:s.short || "",
                    time:s.time, candidates:s.candidates || [], pick:s.pick,
-                   gain:s.gain, byHand:savedByHand(s), state:s.state, user:true, dupOf:s.dupOf,
+                   gain:s.gain, byHand:savedByHand(s), state:s.state, user:true, dupOf:s.dupOf, atStart:s.atStart,
                    len:s.len || null, endMode:s.endMode || "hard", fade:s.fade || 0.25});
       }
     });
@@ -1546,6 +1552,8 @@ function renderMusic(){
   updateStrip();
   if(DISK) setSave("Saved (your last session is back)");
   requestAnimationFrame(tick);
+  /* decode every proposed sound now, so the first play isn't silent or late while files load */
+  CUES.forEach(function(c){ if(c.pick) loadBuf(cueUrl(c)).catch(function(e){ console.warn(e); }); });
   fetch(BASE + "waveforms.json").then(function(r){ return r.json(); }).then(function(wv){
     WAVES = wv;
     /* drawWaves bails when the canvas has no width yet (background tab, layout
@@ -1576,11 +1584,21 @@ $("play").onclick = function(){
   audio();
   if(v.paused){ scheduled = {}; v.play(); } else { v.pause(); }
 };
+/* config.voice_url: the cut's own voice. The picture is muted then, so a preview with sound already in it
+   never plays that sound a second time under the cues. */
+function voiceEl(){ return CFG && CFG.voice_url ? $("vo") : $("v"); }
+function syncVoice(){
+  var v = $("v"), vo = $("vo");
+  if(voiceEl() !== vo) return;
+  vo.currentTime = v.currentTime;
+  if(v.paused) vo.pause(); else vo.play().catch(function(e){ console.warn(e); });
+}
+["play", "pause", "seeked"].forEach(function(n){ $("v").addEventListener(n, syncVoice); });
 $("v").addEventListener("play", function(){ $("play").textContent = "pause"; startBed(); });
 $("v").addEventListener("pause", function(){ $("play").textContent = "play"; stopBed(); if(loopWin) stopLoop(); });
 $("v").addEventListener("seeking", function(){ scheduled = {}; stopBed(); });
 $("v").addEventListener("seeked", function(){ startBed(); });
-$("rew").onclick = function(){   /* play from start, with every kept cue */
+$("rew").onclick = function(){   /* play from start, with every cue not rejected */
   stopLoop(); scheduled = {}; audio();
   var v = $("v"); v.currentTime = 0; v.play();
 };
@@ -1605,7 +1623,7 @@ $("tl").onclick = function(e){
       short: src.short, time: t,
       candidates: src.candidates.slice(),
       pick: src.pick, gain: src.gain, byHand:!!src.byHand,
-      len: src.len, endMode: src.endMode, fade: src.fade,   /* a duplicate keeps its trim */
+      atStart: src.atStart, len: src.len, endMode: src.endMode, fade: src.fade,   /* a duplicate keeps its trim */
       state: "keep", user: true
     });
     CUES.sort(function(a, b){ return a.time - b.time; });
@@ -1800,13 +1818,13 @@ $("suggest").onclick = function(){
 };
 $("vvol").oninput = function(){
   var pct = +$("vvol").value;
-  $("v").volume = pct / 100;
+  voiceEl().volume = pct / 100;
   saveState();
   $("vvoll").textContent = pct === 0 ? "muted"
     : (20 * Math.log10(pct / 100)).toFixed(1) + " dB";
 };
 $("vmute").onclick = function(){
-  var v = $("v"); v.muted = !v.muted;
+  var v = voiceEl(); v.muted = !v.muted;
   $("vmute").classList.toggle("on", v.muted);
   $("vmute").textContent = v.muted ? "voice muted" : "mute voice";
 };
@@ -1866,16 +1884,25 @@ $("bsnap").onclick = function(){   /* cues within min(period/8, 80 ms) of a beat
 $("keepall").onclick = function(){
   CUES.forEach(function(c){ c.state = "keep"; }); mutated();
 };
-/* both ask first; cancelling changes nothing (ctrl+z still undoes either) */
-$("rejall").onclick = function(){
-  if(!CFG || !confirm("Reject every cue on the board?")) return;
+/* both ask in the page: a second click within 4 s does it (ctrl+z still undoes either). Never confirm():
+   an in-app pane can block the pop-up, and the button then does nothing. */
+function twoStep(b, ask, act){
+  var label = b.textContent, timer = null;
+  function disarm(){ clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove("on"); }
+  b.onclick = function(){
+    if(!CFG) return;
+    if(timer){ disarm(); act(); return; }
+    b.textContent = ask; b.classList.add("on"); timer = setTimeout(disarm, 4000);
+  };
+  b.onblur = function(){ if(timer) disarm(); };
+}
+twoStep($("rejall"), "click again to reject all", function(){
   CUES.forEach(function(c){ c.state = "rej"; }); mutated();
-};
-$("reset").onclick = function(){
-  if(!CFG || !confirm("Reset the board? Every decision goes back to the proposed cues and bed.")) return;
+});
+twoStep($("reset"), "click again to reset", function(){
   stopLoop(); seedFromConfig(CFG); focusIdx = 0;
   bedStateToInputs(); bedChanged(); mutated();
-};
+});
 $("lat").onchange = function(){ refreshOut(); saveState(); stopBed(); startBed(); };
 $("autolevel").onchange = function(){ scheduled = {}; mutated(); };
 

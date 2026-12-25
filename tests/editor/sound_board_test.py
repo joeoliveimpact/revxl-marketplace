@@ -3,7 +3,7 @@
   EDITOR_SE_HOME=<state> python -X utf8 -I tests/editor/sound_board_test.py [--case <name>]
 
 <state> is an installed editor state folder (node, chrome-headless-shell, puppeteer-core, ffmpeg); it is only read.
-Cases: send, reload, reject_all, reset, writes_guard, tips, hub_tab, music, beat_sync, voice_only, layout (default: all). Each case builds its own reel
+Cases: length_voice, first_play, send, reload, reject_all, reset, writes_guard, tips, hub_tab, music, beat_sync, voice_only, layout (default: all). Each case builds its own reel
 by hand (config.json, waveforms.json, a tiny mp4) and opens its own browser, so any one can run alone.
 Prints one "✓ <case>" / "✗ <case>: <why>" line per case, then "N passed, M failed". Exit 0 only when all pass.
 """
@@ -199,7 +199,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
+    names = ["length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -373,36 +373,70 @@ def main():
         r = browse("reload-reel", [{"do": "goto"}, {"do": "read"}])["reads"][0]
         need(states(r) == ["keep", None, "rej"], f"after a reload in a new browser the rows show {states(r)}")
 
+    # window.confirm stubbed to say no: an in-app pane may block the pop-up, so the buttons must not use it
+    NO_CONFIRM = [{"do": "eval", "js": "window.confirm = () => false, 1"}]
+
+    def c_first_play():
+        d = reel("first-reel")
+        (d / "sfx").mkdir()
+        for f in ("tick.wav", "long-swoosh.wav"):
+            q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=660:d=0.3", str(d / "sfx" / f)])
+            need(q.returncode == 0, f"ffmpeg could not make {f}: {q.stderr.strip()[-300:]}")
+        got = browse("first-reel", [{"do": "goto"},
+            {"do": "waitTrue", "js": "Object.keys(buffers).length === 2"},          # decoded before any click
+            {"do": "click", "sel": "#rew"},                                          # nothing kept yet
+            {"do": "waitTrue", "js": "SCHED.c01 != null && SCHED.c02 != null"},
+            {"do": "eval", "js": "payload().cues.length"}])["reads"][-1]
+        need(got == 0, f"undecided cues must be heard but never sent as cues: {got}")
+
+    def c_length_voice():
+        lib = [{"file": "tick.wav", "duration": 3.0, "peak_dbfs": -3.0, "rms_dbfs": -20.0, "peak_s": 1.0, "max_m_lufs": -10.0}]
+        cues = [dict(CUES[0], time=1.5, len=0.4), dict(CUES[1], time=2.0, len=0.8, start_on_mark=True)]
+        d = reel("len-reel", library=lib, cues=cues, voice_url="media/board-voice.wav", voice_peak_dbfs=-6.0)
+        (d / "sfx").mkdir()
+        for f, secs in ((d / "sfx/tick.wav", 3), (d / "media/board-voice.wav", DUR)):
+            q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f=440:d={secs}", str(f)])
+            need(q.returncode == 0, f"ffmpeg could not make {f.name}: {q.stderr.strip()[-300:]}")
+        got = browse("len-reel", [{"do": "goto"}, {"do": "click", "sel": "#keepall"}, {"do": "click", "sel": "#rew"},
+            {"do": "waitTrue", "js": "!document.getElementById('vo').paused"},
+            {"do": "eval", "js": "({muted: document.getElementById('v').muted, cues: payload().cues.map(c => [c.length_s, c.peak_s, c.end_mode]), gains: CUES.map(c => cueLevel(c).gain)})"}])["reads"][-1]
+        need(got["muted"], "the picture's own sound must be muted when the voice track plays")
+        need(got["cues"] == [[1.12, 1.0, "fade"], [0.8, 0, "fade"]],
+             f"(length_s, peak_s, end) must reach the hit plus the fade, and start typing on the mark: {got}")
+        need(got["gains"] == [-13, -13], f"effect peaks must sit 10 dB under a -6 dBFS voice: {got}")
+
     def c_reject_all():
         d = reel("rej-reel")
-        out = browse("rej-reel", [
-            {"do": "goto"}, {"do": "click", "sel": KEEP % 1}, {"do": "waitSaved"},
-            {"do": "dialog", "accept": False}, {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 900},
+        out = browse("rej-reel", [{"do": "goto"}] + NO_CONFIRM + [
+            {"do": "click", "sel": KEEP % 1}, {"do": "waitSaved"},
+            {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 900},
             {"do": "read"}, {"do": "fetchState"},
-            {"do": "dialog", "accept": True}, {"do": "click", "sel": "#rejall"}, {"do": "waitSaved"},
+            {"do": "click", "sel": "#rejall"}, {"do": "waitSaved"},
             {"do": "read"}, {"do": "fetchState"}])
+        out["reads"] = out["reads"][1:]
         r1, s1, r2, s2 = out["reads"]
-        need(len(out["dialogs"]) == 2, f"confirm asked {len(out['dialogs'])} times: {out['dialogs']}")
+        need(out["dialogs"] == [], f"a browser pop-up was used: {out['dialogs']}")
         need(states(r1) == ["keep", None, None] and disk_states(s1) == ["keep", None, None],
-             f"after Cancel: rows {states(r1)}, disk {disk_states(s1)}")
+             f"after one click: rows {states(r1)}, disk {disk_states(s1)}")
         need(states(r2) == ["rej"] * 3 and disk_states(s2) == ["rej"] * 3, f"after OK: rows {states(r2)}, disk {disk_states(s2)}")
         need(disk_states(load(d / "sound-board.state.json")) == ["rej"] * 3, "the state file is not all rejected")
 
     def c_reset():
         reel("reset-reel")
-        out = browse("reset-reel", [
-            {"do": "goto"}, {"do": "click", "sel": KEEP % 1}, {"do": "click", "sel": REJ % 2},
+        out = browse("reset-reel", [{"do": "goto"}] + NO_CONFIRM + [
+            {"do": "click", "sel": KEEP % 1}, {"do": "click", "sel": REJ % 2},
             {"do": "gain", "row": 3, "db": 6}, {"do": "waitSaved"},
-            {"do": "dialog", "accept": False}, {"do": "click", "sel": "#reset"}, {"do": "sleep", "ms": 900},
+            {"do": "click", "sel": "#reset"}, {"do": "sleep", "ms": 900},
             {"do": "read"}, {"do": "fetchState"},
-            {"do": "dialog", "accept": True}, {"do": "click", "sel": "#reset"}, {"do": "waitSaved"},
+            {"do": "click", "sel": "#reset"}, {"do": "waitSaved"},
             {"do": "read"}, {"do": "fetchState"}])
+        out["reads"] = out["reads"][1:]
         r1, s1, r2, s2 = out["reads"]
-        need(len(out["dialogs"]) == 2, f"confirm asked {len(out['dialogs'])} times: {out['dialogs']}")
-        need(states(r1) == ["keep", "rej", None] and r1["rows"][2]["gain"] == "6", f"after Cancel: rows {r1['rows']}")
-        need(disk_states(s1) == ["keep", "rej", None], f"after Cancel the disk shows {disk_states(s1)}")
-        need(states(r2) == [None] * 3 and disk_states(s2) == [None] * 3, f"after OK: rows {states(r2)}, disk {disk_states(s2)}")
-        need(r2["rows"][2]["gain"] == "1", f"after OK the closer's gain is {r2['rows'][2]['gain']}, not the seeded 1")
+        need(out["dialogs"] == [], f"a browser pop-up was used: {out['dialogs']}")
+        need(states(r1) == ["keep", "rej", None] and r1["rows"][2]["gain"] == "6", f"after one click: rows {r1['rows']}")
+        need(disk_states(s1) == ["keep", "rej", None], f"after one click the disk shows {disk_states(s1)}")
+        need(states(r2) == [None] * 3 and disk_states(s2) == [None] * 3, f"after two: rows {states(r2)}, disk {disk_states(s2)}")
+        need(r2["rows"][2]["gain"] == "1", f"after two the closer's gain is {r2['rows'][2]['gain']}, not the seeded 1")
 
     def c_writes_guard():
         boards = load(DOCTOR / "boards.json")["boards"]
@@ -494,7 +528,7 @@ def main():
         need(got == ("my-track.wav", -20, 8, True, 1.5, 0, "free"),
              f"sent (file, gain_db, duck_db, rights_confirmed, offset_s, entry_s, music_request) = {got}")
         need([u["id"] for u in doc["undecided"]] == ["c01", "c02", "c03"], f"undecided sent: {doc['undecided']}")
-        r = browse("music-reel", tab + [{"do": "read"}, {"do": "dialog", "accept": True}, {"do": "click", "sel": "#reset"},
+        r = browse("music-reel", tab + [{"do": "read"}, {"do": "click", "sel": "#reset"}, {"do": "click", "sel": "#reset"},
                                         {"do": "waitSaved"}, {"do": "read"}], page="editor/hub/")["reads"]
         back, reset = r[0]["music"], r[1]["music"]
         got = (back["bed"], back["vol"], back["duck"], back["offset"], back["entry"], back["ticks"], back["request"])
@@ -537,7 +571,7 @@ def main():
              f"preview filter nodes: {reads[2]}")
         need(load(d / "sound-selection.json")["bed"]["carve"] == {"on": False, "strength": 0.8}, "unticking did not send on:false")
         reads = browse("carve-reel", [{"do": "goto"}, {"do": "read"}, {"do": "dialog", "accept": True},
-            {"do": "click", "sel": "#reset"}, {"do": "waitSaved"}, {"do": "read"},
+            {"do": "click", "sel": "#reset"}, {"do": "click", "sel": "#reset"}, {"do": "waitSaved"}, {"do": "read"},
             {"do": "eval", "js": "CFG.carve = null; previewCarve()"}])["reads"]
         need(not reads[0]["music"]["carve"]["on"], "off did not survive reload")
         need(reads[1]["music"]["carve"] == {"on": True, "strength": 0.8, "visible": True, "preview": True}, "reset lost defaults")
@@ -692,8 +726,10 @@ def main():
            "send": ("send: decide one cue, Send writes sound-selection.json with every undecided cue", c_send),
            "voice_only": ("voice_only: no config opens a plain empty state without raw errors", c_voice_only),
            "reload": ("reload: decisions come back from disk in a new browser", c_reload),
-           "reject_all": ("reject_all: Cancel changes nothing, OK rejects every cue", c_reject_all),
-           "reset": ("reset: Cancel changes nothing, OK goes back to the proposals", c_reset),
+           "first_play": ("first_play: sounds are decoded at load and undecided cues play, but are not sent", c_first_play),
+           "length_voice": ("length_voice: lengths reach the hit, typing starts on the mark, voice track only, levels under the voice", c_length_voice),
+           "reject_all": ("reject_all: no pop-up; one click changes nothing, a second rejects every cue", c_reject_all),
+           "reset": ("reset: no pop-up; one click changes nothing, a second goes back to the proposals", c_reset),
            "writes_guard": ("writes_guard: boards.json lists sound-selection.json; selection.json is refused (403)", c_writes_guard),
            "tips": ("tips: long sound, doubled sound and closer-over-speech tips show and Send still works", c_tips),
            "hub_tab": ("hub_tab: inside the hub's iframe, a gain and nudge adjust saves and goes out on Send", c_hub_tab),
