@@ -60,6 +60,8 @@ def main():
     ap.add_argument("-o", "--work", default=None, help="default: the work folder next to the config")
     ap.add_argument("--allow-unhashed", action="store_true",
                     help="run a selection or config made before the word-list hash guard; says so in the output")
+    ap.add_argument("--ending", type=float, default=None,
+                    help="seconds to keep after the reel's last word (a wink, a look)")
     a = ap.parse_args()
     sel = json.loads(Path(a.selection).read_text(encoding="utf-8"))
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
@@ -152,6 +154,8 @@ def main():
             sys.exit(3)
         ruling_guard(cfg, sel, take, a.allow_unhashed)
 
+    if a.ending and a.ending > 0:
+        keep_ending(cfg, reel_dir, edl, protect, a.ending)
     work.mkdir(parents=True, exist_ok=True)
     (work / "edl.json").write_bytes(json.dumps(edl, indent=1).encode("utf-8"))
     (work / "tweak-cuts.json").unlink(missing_ok=True)
@@ -183,6 +187,22 @@ def main():
         cmd += " --protect " + ",".join(ranges)
     print(cmd)
     print("shots: " + (", ".join(f"{l['id']}={l['shot']}" for l in sel["lines"] if l.get("shot")) or "none"))
+
+
+def keep_ending(cfg, reel_dir, edl, protect, seconds):
+    """Lengthen the last piece past its last word, and protect that stretch from the tail trim. It stops at the
+    end of the recording, and before the next word said (struck, or another take) so none comes back."""
+    last = edl[-1]
+    em = json.loads((reel_dir / cfg["takes"][str(last["take"])]["edit_map"]).read_text(encoding="utf-8"))
+    said = [w for w in em["words"] if w.get("status") != "unresolved"]
+    word = [w for w in said if w["start"] < last["src_out"]][-1]
+    end = min([word["end"] + seconds, em["duration"]] + [w["start"] for w in said if w["start"] >= last["src_out"]])
+    if end <= last["src_out"]:
+        print(f"ending: nothing more to keep after '{word['word'].strip()}'")
+        return
+    last["src_out"] = round(end, 3)
+    protect.setdefault(last["take"], []).append(f"{word['end'] - 0.05:.3f}:{end:.3f}:{max(9.0, seconds + 1):.3f}")
+    print(f"ending: {end - word['end']:.2f}s kept after '{word['word'].strip()}'")
 
 
 def ruling_guard(cfg, sel, take, allow_unhashed):

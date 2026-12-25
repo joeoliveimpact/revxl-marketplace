@@ -91,9 +91,9 @@ def send(d, cfg):
     return sel
 
 
-def cut(d):
+def cut(d, *extra):
     """selection_to_edl.py, then the gaps.py command it prints. Returns the kept source spans in seconds."""
-    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json"], d)
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json", *extra], d)
     assert p.returncode == 0, p.stdout + p.stderr
     line = next(x for x in p.stdout.splitlines() if x.startswith("<editor python>"))
     return gaps(d, line)
@@ -392,6 +392,27 @@ def tweak_both_ends(scratch):
     p, gone = mark((.55, .75), (.75, 1.1))
     ck("tweak: two touching marks that cover a word cut it", p.returncode == 0 and gone == ["here."],
        (p.returncode, gone, p.stderr))
+
+
+@case
+def ending_from_the_board(scratch):
+    """A wink after the last word, kept from the board's own Send all the way to cuts.json."""
+    w = said("That is all.", .5)   # "all." ends at 1.5
+    d = reel(scratch, w, dur=4.5)
+    send(d, board(d, "That is all.\n"))
+    end = cut(d, "--ending", "2")[-1][1]
+    ck("ending: two seconds after the last word are kept", 3.45 <= end <= 3.6, end)
+    end = cut(d, "--ending", "30")[-1][1]
+    ck("ending: never past the recording", 4.4 <= end <= 4.5 + 1 / 30, end)
+    ck("ending: without it the tail is trimmed", cut(d)[-1][1] < 2.0, cut(d))
+    d = reel(scratch, w + said("oh", 2.4), dur=4.5)
+    cfg = board(d, "That is all.\n")
+    sel = send(d, cfg)
+    j = str(sel["lines"][0]["pick"])
+    sel["lines"][0]["rm"] = {j: [x["i"] for x in cfg["lines"][0]["attempts"][0]["words"] if x["w"] == "oh"]}
+    write(d / "cut-selection.json", sel)
+    end = cut(d, "--ending", "2")[-1][1]
+    ck("ending: a struck word after it never comes back", end <= 2.4 + 1 / 30, end)
 
 
 def main():
