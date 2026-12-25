@@ -212,9 +212,11 @@ def case_auto_off(root, L):
     rows[1].update(gain_db=-4.125, gain_by_hand=True)
     rows[2].update(gain_db=-2)
     placement, p = baked(root, rows, auto_level=False)
-    ck("auto_off: every sent gain survives", [c["gain_db"] for c in placement["cues"]] == [c["gain_db"] for c in rows])
-    ck("auto_off: no cap or automatic flags", not p["auto_level"]
-       and all(not c["auto"] and not c["capped"] for c in placement["cues"]))
+    top = p["voice_peak_dbfs"] - 10                              # no matching, but a default stays under the voice
+    want = [r["gain_db"] if r["gain_by_hand"] else min(r["gain_db"], round(top - r["source_peak_dbfs"], 1)) for r in rows]
+    ck("auto_off: hand gains survive, defaults are only held under the voice",
+       [c["gain_db"] for c in placement["cues"]] == want, str((want, placement["cues"])))
+    ck("auto_off: nothing is flagged automatic", not p["auto_level"] and not any(c["auto"] for c in placement["cues"]))
 
 
 def case_parity(root, L):
@@ -373,10 +375,69 @@ def case_placed(root, L):
            c["corr"] < mix_check.WEAK_CORR and c.get("why") == want and r["pass"] == (want is None), c)
 
 
+def run_mix(root, sel, keep=None):
+    import mix
+    write(root / "sound-selection.json", sel)
+    if keep is not None:
+        write(root / "keep-sounds.json", keep)
+    out = io.StringIO()
+    with patch.object(mix, "workspace", return_value=(root, root.parent)), contextlib.redirect_stdout(out):
+        try:
+            code = mix.main(["--reel", root.name, "--voice", "free"])
+        except Exception as e:  # noqa: BLE001
+            code = "%s: %s" % (type(e).__name__, e)
+    return code, out.getvalue()
+
+
+def case_mix_says(root, L):
+    left = [dict(id="c1", beat="B", time=0.5, file="short.wav")] * 2
+    code, said = run_mix(root, dict(cues=[], undecided=left))
+    ck("mix: says how many undecided sounds are not in the mix", "2 sounds are still undecided" in said
+       and "not in this mix" in said, str((code, said)))
+
+
+def case_keep_bad(root, L):
+    keep = [{"start_s": 0.5, "end_s": 0.9, "label": "clicks"}, {"start_s": 2.0, "end_s": 1.0, "label": "backwards"},
+            {"start_s": 30, "end_s": 31, "label": "late"}, {"start_s": 1, "end_s": float("inf"), "label": "forever"},
+            {"start": 1}]
+    code, said = run_mix(root, dict(cues=[]), keep)
+    report = json.loads((root / "sound/mix-report.json").read_text(encoding="utf-8")) if code == 0 else {}
+    ck("keep: bad stretches are named, not crashed on, and only real ones are counted",
+       report.get("kept_stretches") == 1 and all(w in said for w in ("backwards", "late", "forever", "stretch 5")),
+       str((code, report.get("kept_stretches"), said)))
+
+
+def case_never(root, L):
+    import prefill_cues as P
+    (root / P.NEVER_USE).write_bytes(b"# a comment\nhit #2.wav\nwhoosh [soft].wav\nBoom*\n")
+    pats = P.never_use(root)
+    got = {n for n in ("hit.wav", "hit #2.wav", "whoosh [soft].wav", "whoosh s.wav", "boom-big.wav") if P.never_used(n, pats)}
+    ck("never: real file names match, and only those", got == {"hit #2.wav", "whoosh [soft].wav", "boom-big.wav"}, got)
+
+
+def case_off_cap(root, L):
+    rows = cues(root)
+    rows[1] = dict(rows[1], gain_db=2.0, gain_by_hand=True)
+    p = L.plan(rows, {r["file"]: -20.0 for r in rows}, False, -4.0)
+    peaks = [c["gain"] + r["source_peak_dbfs"] for c, r in zip(p["cues"], rows)]
+    ck("off: with matching off, default levels still sit 10 dB under the voice; a hand level wins",
+       max(peaks[0], peaks[2]) <= -13.9 and p["cues"][1]["gain"] == 2.0 and p["cues"][0]["capped"], str(peaks))
+
+
+def case_voice_cut(root, L):
+    import new_board
+    with patch.object(new_board, "workspace", return_value=(root, root.parent)), contextlib.redirect_stdout(io.StringIO()):
+        new_board.main(["--reel", root.name, "--bed-gain", "-18"])
+    got = json.loads((root / "config.json").read_text(encoding="utf-8")).get("voice_cut")
+    cut = root / "work/renders/master-fixture.mp4"
+    ck("voice: the board records which cut its voice came from",
+       got == {"url": "work/renders/master-fixture.mp4", "bytes": cut.stat().st_size}, str(got))
+
+
 def main():
     from win_encoding import ensure_utf8_output
     ensure_utf8_output()
-    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "measure"]
+    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "never", "off_cap", "voice_cut", "measure"]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--case", choices=names + ["all"], default="all")
     a = ap.parse_args()

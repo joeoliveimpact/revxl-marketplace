@@ -62,6 +62,8 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 - **Lengths:** a cue's `len` counts from the file start and is never cut before the hit lands; `start_on_mark` cues
   start their file on the marker. A length from the cue file ends in a 0.12 s fade.
 - **Levels:** every automatic effect level holds its peak at least 10 dB under the voice's peak; a level set by hand wins.
+- **Voice:** the board plays the cut's own voice, copied at setup. After a recut it says so and won't play or send:
+  rebuild it with `new_board.py`.
 - **Peak offsets:** a sound with `peak_s` in its library row starts `peak_s` early, in the preview, the loop and
   the bake, so its hit lands on the marker; every sent cue carries `peak_s` (0 when unknown). Speech never moves.
 
@@ -86,7 +88,7 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 - Automatic gains aim for that target, capped so the effect's peak stays 10 dB under the voice's peak (and
   never above -1 dBFS). **Capped** means that cap held it down. An unknown source peak supplies no cap.
 - The mix check never asks to raise an effect already at that level: present is enough, and the user's ear decides.
-- Matching off keeps sent gains. Effects too quiet to measure keep their sent gain, are marked skipped,
+- Matching off keeps sent gains; a default (not hand-set) level is still held under the voice. Effects too quiet to measure keep their sent gain, are marked skipped,
   and do not contribute to the target; this does not mean the mix check calls them silent.
 - The board's numbers are a preview; bake's `sound/levels.json` records the gains actually used.
 - If the mix check flags a silent effect, tell the user that sound makes no noise and ask them to pick

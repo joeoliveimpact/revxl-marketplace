@@ -173,6 +173,7 @@ def main(argv=None):
                             "-c:a", "pcm_s16le", str(reel / "media" / "board-voice.wav")], check=True,
                            capture_output=True)
             cfg["voice_url"] = "media/board-voice.wav"
+            cfg["voice_cut"] = {"url": cut.relative_to(reel).as_posix(), "bytes": cut.stat().st_size}
         except (ValueError, OSError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError):
             cut = reel / rel                                  # no usable cut master: the picture's own sound
         voice = decode(cut)

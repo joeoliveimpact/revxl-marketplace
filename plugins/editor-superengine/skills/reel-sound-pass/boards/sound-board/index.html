@@ -603,6 +603,7 @@ function updateStrip(){
   /* three chips so each count can be styled on its own; numbers only, so innerHTML is safe */
   $("counts").innerHTML = '<span class="c-keep">' + k + ' kept</span><span class="c-rej">' + r + ' rejected</span><span class="c-und' + (u ? ' hot' : '') + '">' + u + ' undecided</span>';
   if(sending) return;
+  var left = u ? u + (u > 1 ? " sounds are" : " sound is") + " undecided and will not be in the mix. Press keep, or keep all." : "";
   if(sentSig !== null && JSON.stringify(payload()) === sentSig){
     $("send").textContent = "sent to Claude"; setMsg(sentMsg); return;
   }
@@ -610,7 +611,7 @@ function updateStrip(){
   /* fixed strings + a number only, so innerHTML is safe; "changed" gets its own colour */
   $("sendmsg").className = "";
   $("sendmsg").innerHTML = (sentSig !== null ? '<span class="changed">changed since last send.</span> ' : "")
-    + (u ? u + " cue" + (u > 1 ? "s" : "") + " still undecided: Claude will ask about " + (u > 1 ? "them" : "it") : "");
+    + (left ? '<span class="changed">' + left + '</span>' : "");
 }
 function mutated(){ renderCues(); draw(); refreshOut(); saveState(); }
 
@@ -792,10 +793,11 @@ function levelPlan(cues, ownByFile, autoLevel, voicePeak){
     var byHand = Object.prototype.hasOwnProperty.call(c, "gain_by_hand") ? !!c.gain_by_hand
       : c.source_peak_dbfs != null && Math.abs(was - r(-1 - c.source_peak_dbfs)) > 0.05;
     var active = !!autoLevel && !byHand && !skipped;
+    var held = (skipped || !autoLevel) && !byHand && voicePeak != null && ceiling !== null;   /* a default never sits over the voice */
     return {id:c.id, file:c.file, own:skipped ? null : r(own), was:was, wanted:wanted, ceiling:ceiling,
       gain:active ? (ceiling === null ? wanted : Math.min(wanted, ceiling))
-        : skipped && autoLevel && !byHand && voicePeak != null && ceiling !== null ? Math.min(was, ceiling) : was,
-      capped:active && ceiling !== null && wanted > ceiling, by_hand:byHand, skipped:skipped};
+        : held ? Math.min(was, ceiling) : was,
+      capped:held ? ceiling < was : active && ceiling !== null && wanted > ceiling, by_hand:byHand, skipped:skipped};
   })};
 }
 /* level-rule:end */
@@ -1470,6 +1472,22 @@ function renderMusic(){
   var v = $("v");
   v.src = reelUrl(cfg.picture_url);
   if(cfg.voice_url){ v.muted = true; $("vo").src = reelUrl(cfg.voice_url); }
+  /* the voice was copied from the cut at setup: after a recut it no longer fits the picture, so refuse */
+  if(cfg.voice_cut){
+    var stale = function(){
+      $("picture-label").textContent = "The cut changed since this board was made. Ask Claude to rebuild the Sound Board.";
+      $("picture-label").style.color = "var(--coral)";
+      v.pause(); v.removeAttribute("src"); v.load(); $("vo").removeAttribute("src");
+      ["send", "play", "rew"].forEach(function(id){ $(id).disabled = true; });
+    };
+    fetch(reelUrl(cfg.voice_cut.url), {method: "HEAD", cache: "no-store"}).then(function(r){
+      if(!r.ok || +r.headers.get("content-length") !== cfg.voice_cut.bytes) stale();
+    }).catch(function(e){ console.warn(e); });
+    $("vo").addEventListener("loadedmetadata", function(){   /* a re-timed cut under another name */
+      var check = function(){ if(Math.abs(v.duration - $("vo").duration) > 0.1) stale(); };
+      if(v.readyState) check(); else v.addEventListener("loadedmetadata", check, {once: true});
+    });
+  }
 
   var bs = $("bedsel");
   var none = document.createElement("option");
@@ -1887,12 +1905,12 @@ $("keepall").onclick = function(){
 /* both ask in the page: a second click within 4 s does it (ctrl+z still undoes either). Never confirm():
    an in-app pane can block the pop-up, and the button then does nothing. */
 function twoStep(b, ask, act){
-  var label = b.textContent, timer = null;
+  var label = b.textContent, timer = null, armedAt = 0;
   function disarm(){ clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove("on"); }
   b.onclick = function(){
     if(!CFG) return;
-    if(timer){ disarm(); act(); return; }
-    b.textContent = ask; b.classList.add("on"); timer = setTimeout(disarm, 4000);
+    if(timer){ if(Date.now() - armedAt > 500){ disarm(); act(); } return; }   /* a double-click is not a yes */
+    armedAt = Date.now(); b.textContent = ask; b.classList.add("on"); timer = setTimeout(disarm, 4000);
   };
   b.onblur = function(){ if(timer) disarm(); };
 }
@@ -1926,7 +1944,7 @@ $("send").onclick = function(){
   }).then(function(j){
     sentSig = JSON.stringify(payload());
     sentMsg = "written to sound-selection.json (" + j.bytes + " bytes). Tell Claude it is ready."
-      + (u ? " " + u + " cue" + (u > 1 ? "s" : "") + " sent as undecided." : "");
+      + (u ? " " + u + (u > 1 ? " sounds are" : " sound is") + " undecided and will not be in the mix." : "");
     b.textContent = "sent to Claude"; setMsg(sentMsg);
   }).catch(function(e){
     b.textContent = "send to Claude";

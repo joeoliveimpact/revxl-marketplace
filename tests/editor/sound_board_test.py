@@ -199,7 +199,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
+    names = ["recut", "undecided", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -405,13 +405,41 @@ def main():
              f"(length_s, peak_s, end) must reach the hit plus the fade, and start typing on the mark: {got}")
         need(got["gains"] == [-13, -13], f"effect peaks must sit 10 dB under a -6 dBFS voice: {got}")
 
+    def c_undecided():
+        reel("und-reel")
+        got = browse("und-reel", [{"do": "goto"}, {"do": "click", "sel": KEEP % 1}, {"do": "waitSaved"}, {"do": "read"},
+                                  {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "read"}])["reads"]
+        for when, r in zip(("before", "after"), got):
+            need("2 sounds are undecided" in r["sendmsg"] and "not be in the mix" in r["sendmsg"],
+                 f"{when} Send the strip says: {r['sendmsg']!r}")
+
+    def c_recut():
+        d = reel("recut-reel")
+        cut = d / "work/renders/master-a.mp4"
+        cut.parent.mkdir(parents=True)
+        shutil.copyfile(mp4, cut)
+        q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f=440:d={DUR}", str(d / "media/board-voice.wav")])
+        need(q.returncode == 0, f"ffmpeg could not make the voice: {q.stderr.strip()[-300:]}")
+        cfg = load(d / "config.json")
+        cfg.update(voice_url="media/board-voice.wav",
+                   voice_cut={"url": "work/renders/master-a.mp4", "bytes": cut.stat().st_size})
+        write_json(d / "config.json", cfg)
+        state = "({off: [send.disabled, play.disabled], label: document.getElementById('picture-label').textContent})"
+        same = browse("recut-reel", [{"do": "goto"}, {"do": "sleep", "ms": 900}, {"do": "eval", "js": state}])["reads"][-1]
+        need(same["off"] == [False, False], f"an unchanged cut must not be refused: {same}")
+        with cut.open("ab") as f:
+            f.write(b"recut")
+        got = browse("recut-reel", [{"do": "goto"}, {"do": "waitTrue", "js": "document.getElementById('send').disabled"},
+                                    {"do": "eval", "js": state}])["reads"][-1]
+        need(got["off"] == [True, True] and "cut changed" in got["label"], f"after a recut: {got}")
+
     def c_reject_all():
         d = reel("rej-reel")
         out = browse("rej-reel", [{"do": "goto"}] + NO_CONFIRM + [
             {"do": "click", "sel": KEEP % 1}, {"do": "waitSaved"},
-            {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 900},
+            {"do": "click", "sel": "#rejall"}, {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 900},   # a double-click
             {"do": "read"}, {"do": "fetchState"},
-            {"do": "click", "sel": "#rejall"}, {"do": "waitSaved"},
+            {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 600}, {"do": "click", "sel": "#rejall"}, {"do": "waitSaved"},
             {"do": "read"}, {"do": "fetchState"}])
         out["reads"] = out["reads"][1:]
         r1, s1, r2, s2 = out["reads"]
@@ -528,7 +556,7 @@ def main():
         need(got == ("my-track.wav", -20, 8, True, 1.5, 0, "free"),
              f"sent (file, gain_db, duck_db, rights_confirmed, offset_s, entry_s, music_request) = {got}")
         need([u["id"] for u in doc["undecided"]] == ["c01", "c02", "c03"], f"undecided sent: {doc['undecided']}")
-        r = browse("music-reel", tab + [{"do": "read"}, {"do": "click", "sel": "#reset"}, {"do": "click", "sel": "#reset"},
+        r = browse("music-reel", tab + [{"do": "read"}, {"do": "click", "sel": "#reset"}, {"do": "sleep", "ms": 600}, {"do": "click", "sel": "#reset"},
                                         {"do": "waitSaved"}, {"do": "read"}], page="editor/hub/")["reads"]
         back, reset = r[0]["music"], r[1]["music"]
         got = (back["bed"], back["vol"], back["duck"], back["offset"], back["entry"], back["ticks"], back["request"])
@@ -571,7 +599,7 @@ def main():
              f"preview filter nodes: {reads[2]}")
         need(load(d / "sound-selection.json")["bed"]["carve"] == {"on": False, "strength": 0.8}, "unticking did not send on:false")
         reads = browse("carve-reel", [{"do": "goto"}, {"do": "read"}, {"do": "dialog", "accept": True},
-            {"do": "click", "sel": "#reset"}, {"do": "click", "sel": "#reset"}, {"do": "waitSaved"}, {"do": "read"},
+            {"do": "click", "sel": "#reset"}, {"do": "sleep", "ms": 600}, {"do": "click", "sel": "#reset"}, {"do": "waitSaved"}, {"do": "read"},
             {"do": "eval", "js": "CFG.carve = null; previewCarve()"}])["reads"]
         need(not reads[0]["music"]["carve"]["on"], "off did not survive reload")
         need(reads[1]["music"]["carve"] == {"on": True, "strength": 0.8, "visible": True, "preview": True}, "reset lost defaults")
@@ -728,6 +756,8 @@ def main():
            "reload": ("reload: decisions come back from disk in a new browser", c_reload),
            "first_play": ("first_play: sounds are decoded at load and undecided cues play, but are not sent", c_first_play),
            "length_voice": ("length_voice: lengths reach the hit, typing starts on the mark, voice track only, levels under the voice", c_length_voice),
+           "undecided": ("undecided: the board says before Send how many undecided sounds will not be mixed", c_undecided),
+           "recut": ("recut: a board made before a recut says so and refuses to play or send", c_recut),
            "reject_all": ("reject_all: no pop-up; one click changes nothing, a second rejects every cue", c_reject_all),
            "reset": ("reset: no pop-up; one click changes nothing, a second goes back to the proposals", c_reset),
            "writes_guard": ("writes_guard: boards.json lists sound-selection.json; selection.json is refused (403)", c_writes_guard),
