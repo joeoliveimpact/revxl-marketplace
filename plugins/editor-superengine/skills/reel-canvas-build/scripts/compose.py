@@ -1382,7 +1382,8 @@ def lint_or_stop(proj, what="the composition", env=None):
     if errors and not lines:
         lines = [f"✗ {what}: {errors} layout errors"]
     lines += [f"warning: {what}: {f.get('message', '')} [{f.get('code', '?')}]" for f in found
-              if f.get("severity") != "error"]
+              if f.get("severity") != "error"
+              and f.get("code") != "composition_file_too_large"]  # about our own generated page
     return not errors, lines
 
 
@@ -2546,7 +2547,7 @@ def selftest():
     for rate in (Fraction(25), Fraction(30000, 1001), Fraction(24000, 1001)):
         expect(f"style times at {rate}: never after the frame, on the frame",
                all(Fraction(at(f, rate)) <= f / rate and round(float(at(f, rate)) * rate) == f for f in range(0, 5000, 7)))
-    want = {"split": [0, 960, 1080, 960], "stack": [0, 0, 1080, 844], "pip": [738, 28, 312, 555],
+    want = {"split": [0, 960, 1080, 960], "stack": [0, 0, 1080, 844], "pip": [648, 220, 312, 555],
             "overlay": [0, 0, 1080, 1920], "full": [0, 0, 1080, 1920]}
     expect("layout boxes on the 1080x1920 grid", all(layout(n, 1)["box"] == b for n, b in want.items()))
     expect("split's plate is the top half, at 720 wide too",
@@ -3066,7 +3067,7 @@ def selftest():
                            "ease": "power2.inOut", "id": "layout b3"}]}
         sb = [beat("b1", 0, 50), beat("b2", 50, 60, "pip"), beat("b3", 60, 100, "split")]
         page = main_html(dict(inp, track=trk, beats=sb), 720, 1280, [])
-        pip = 'x: 492, y: 18.67, width: 208, height: 370, borderRadius: 9.33'
+        pip = 'x: 432, y: 146.67, width: 208, height: 370, borderRadius: 9.33'
         expect("page: the layout is set hard on the cut frame, the move is one fromTo of whole frames",
                f'tl.set("#aroll-box", {{ {pip}, zIndex: 500' in page
                and page.split(f'tl.set("#aroll-box", {{ {pip}')[1].split("\n")[0].endswith(", 2);")

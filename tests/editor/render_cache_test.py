@@ -1,0 +1,40 @@
+"""The render cache command lists first, deletes only the three cache folders, and never a final.
+
+Runs on made-up folders: its own EDITOR_SE_HOME and temp folder, so no real cache is touched.
+"""
+import contextlib
+import io
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[2] / "plugins/editor-superengine/skills/reel-canvas-build/scripts"
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp).resolve()
+    os.environ["EDITOR_SE_HOME"] = str(root / "home")
+    sys.path.insert(0, str(SCRIPTS))
+    import render_cache
+    (root / "temp").mkdir()
+    tempfile.tempdir = str(root / "temp")
+    reel = root / "videos/reel"
+    cached = [p / "a.bin" for _, p in render_cache.caches(reel)]
+    kept = [reel / "renders/reel Master - 12.25.26.mp4", reel / "work/renders/master-1.mp4",
+            reel / "work/cuts.json", root / "home/styles/default.json", root / "temp/other.txt"]
+    for path in cached + kept:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" * 1000)
+
+    def run(*extra):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            assert render_cache.main(["--reel-dir", str(reel), *extra]) == 0, out.getvalue()
+        return out.getvalue()
+
+    assert "Nothing was deleted" in run() and all(p.is_file() for p in cached + kept)
+    assert "Freed" in run("--clear")
+    assert not any(p.exists() for p in cached), cached
+    assert all(p.is_file() for p in kept), kept
+    tempfile.tempdir = None
+print("render_cache_test PASS")

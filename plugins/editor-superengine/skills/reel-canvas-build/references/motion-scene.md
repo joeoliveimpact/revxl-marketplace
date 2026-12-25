@@ -34,6 +34,8 @@ Use this with [Build motion](motion-build.md). The checker in
 - The root has `id` and `data-composition-id` equal to the scene id, `data-duration` within `dur`, and `data-width` /
   `data-height` equal to the area size. CSS stays in z-index 400–499, with no background on html, body
   or root. Filled cards and plates use class `plate`.
+- Text, pictures and logos rest inside x 60-960, y 220-1470 of the full frame. Build warns about anything
+  outside at a hold; fix it, or mark an intentional edge bleed `data-bleed="why"`.
 - Load only `./vendor/gsap.min.js`. Register one paused GSAP timeline in `window.__timelines[id]`.
   No CSS animation, transitions, random values, clocks or timers. Use GSAP xPercent/yPercent for centring.
   Fonts use local `@font-face` declarations from shipped `runtime/fonts`, referenced as `./fonts/<file>`;

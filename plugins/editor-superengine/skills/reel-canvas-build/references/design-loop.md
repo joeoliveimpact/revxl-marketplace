@@ -49,16 +49,19 @@ Done when the user's pick is a numbered ruling; a rejected ladder goes back to s
 - **Prove the guard fails**: push a comp out of bounds on a throwaway copy and confirm
   the check reports it. Blur radii bigger than half a letter bowl (~10–15px wide at
   headline sizes) go INTO the letters, not around them.
-- **Instagram UI reserves** are a pre-check, never proof — the script cannot see pixels:
+- **Instagram safe zone:** everything that matters sits inside x 60-960, y 220-1470 on the
+  1080x1920 frame, pictures and the face box included. Measure every comp and still before the
+  user sees it:
   ```bash
-  <editor python> "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/ig-safe-zones.py" --svg comps.html
+  <editor python> "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/ig-safe-zones.py" --page comp.html
   ```
 
-  It finds text-bearing elements by the hex constants at the top of the script (`TEXTISH`,
-  `ANNOTATION_FILLS`), which come from one sketch convention. On comps that use other colours it
-  detects nothing and reports clean, so before the first run set those constants to the comp's
-  own text and annotation colours. The safe-zone check that counts
-  is the final video's own check, not this one; until it ships, look at the rendered frame.
+  `--page` measures a real 1080x1920 page in Chrome: text, pictures and any `data-k="face"` box
+  (`--at 0,1.2` for a timed page). Pictures running edge to edge are footage or background and pass;
+  `data-bleed="why"` leaves an element out on purpose. For a sheet of SVG frames use `--svg comps.html`
+  instead; there, mark the face box `data-k="face"`, and text is found by the colour constants at the
+  top of the script, so set them to the comp's own colours. A run that finds nothing to measure fails.
+  The finished reel's faces and cards are checked again by the quality check.
 
 ## Conventions
 
