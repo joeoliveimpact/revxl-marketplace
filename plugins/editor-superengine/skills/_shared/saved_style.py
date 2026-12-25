@@ -501,6 +501,10 @@ def validate(data):
             raise ValueError(f"{row['plain']} must be one of: {', '.join(row['allowed'])}.")
         if value is not None and "min" in row and not row["min"] <= value <= row["max"]:
             raise ValueError(f"{row['plain']} must be between {row['min']} and {row['max']} ms.")
+    tune = _get(data, "look.tune")
+    if tune is not None and not (isinstance(tune, dict) and set(tune) <= {"exposure", "temp", "tint", "con", "sat", "mat"}
+                                 and all(_valid(v, "number") for v in tune.values())):
+        raise ValueError("Grade choices has the wrong kind of value.")
 
 
 def decoded_choices(spec):
@@ -794,7 +798,9 @@ def readback(data):
     accent = value("caption_style.accent", value("accent", "#FFD84D"))
     caption = f"{label(caption)}, accent {colour(accent)}" if caption else missing
     look, strength = value("look.id"), value("look.strength", 1.0)
-    grade = f"{label(look)} at {strength * 100:g} %" if look and _valid(strength, "number") else missing
+    named = value("look.name")
+    grade = (f"{named if isinstance(named, str) else label(look)} at {strength * 100:g} %"
+             if look and _valid(strength, "number") else missing)
     editing = value("edit_style.style")
     scale = value("edit_style.punch_scale", 1.12)
     editing = (f"punch-ins at {scale:g}x" if editing == "punch-in" and _valid(scale, "number")
@@ -972,7 +978,9 @@ def save_from_reel(reel_dir, name=None, workspace=None, from_decoded=None):
     if look is not None:
         if not isinstance(look, dict):
             raise ValueError("The grade choice needs a look and strength. Send the Grade Board again.")
-        data["look"] = {"id": look.get("id", "none"), "strength": look.get("strength", 1.0)}
+        data["look"] = {"id": look.get("id", "none"), "strength": look.get("strength", 1.0),
+                        # a combined choice ("Warmer + Brighter") is its preset plus these
+                        **{k: look[k] for k in ("tune", "name") if look.get(k)}}
     for key in ("accent", "font"):
         if bm.get(key) is not None:
             data[key] = bm[key]

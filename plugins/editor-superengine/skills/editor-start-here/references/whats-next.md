@@ -40,8 +40,14 @@ It creates the configured reel folder, tells the user where to drop their take, 
 The user types no command. `RAW.mp4` at the top or any video in `raw/` makes the stage Cut; several
 recordings go through first-cuts' several-recordings path.
 
-Otherwise use `stage` from the refreshed row with this table. Grade is offered before visuals and sound,
-while the next move is Ear pass or Beat map; it is optional and never becomes the next move.
+Colour comes first once the cut is signed off (Ear pass done). When the stage is Beat map, Look or Motion and
+the reel folder has neither `grade-choice.json` nor `grade-selection.json` (check with editor Python), bring up
+`editor-superengine:reel-grade` before the stage's own move. It is optional: "skip" is one word, is recorded, and
+colour is never raised again for that reel. If the user moves on without answering, say once, before the first
+graphics render, that grading later means rendering again, then record the skip:
+`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-grade/scripts/make_grade.py" --reel-dir "<reel folder>" --skip`
+
+Otherwise use `stage` from the refreshed row with this table.
 
 | Stage | Skill (prefix every invocation with `editor-superengine:`) |
 |---|---|
@@ -108,8 +114,7 @@ For pickers/trials, follow the owning skill's Send flow. Do not invent receipt f
 List missing options briefly alongside the next move; never add them automatically. Check existence with
 editor Python. To inspect Beat Map options, use its JSON module in the Bash tool, never the Read tool.
 
-- Grade: done with `grade-selection.json` or `grade-choice.json` (picked or skipped in chat);
-  reel-grade. Offer while the next move is Ear pass or Beat map, before visuals and sound.
+- Grade: `grade-choice.json` (a skip counts) or `grade-selection.json`; reel-grade. Offered right after sign-off (Next move).
 - Captions: `work/captions.json` (explicit off is a choice); reel-captions.
 - Cover: both `cover.json` and `cover.jpg`; reel-cover. Offer while the next move is Master, after the preview and before the final video.
 - B-roll: non-null `beats[].broll` in `beat-map-selection.json`; reel-broll. Ingest alone isn't placement.

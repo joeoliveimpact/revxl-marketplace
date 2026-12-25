@@ -2,6 +2,9 @@
 
     <editor python> -X utf8 -I bake_grade.py <grade-spec.json> -o <out>.cube [--size 33|65]
 
+A look may carry "tune" (exposure, temp, sat ... on top of its preset) and a "name": the combined choices. It is
+added to the correction when baked, so a saved look gives the same picture on the next reel.
+
 A grade spec is {"correction": {...}, "stack": [{...}, ...], "look": {"id": "warm", "strength": 0.8}}, every key
 optional. correction is a flat dict of grade_math numbers: the pre-pass ones (exposure, black, white, skin_hue,
 skin_rot, skin_band) and the slot ones (temp, tint, con, sat, mat) become a pre-pass and one slot. Then each stack
@@ -120,7 +123,7 @@ def resolve_look(reel_dir, explicit=None, selection=None):
     if look is not None:
         look_stack(look)
         lid = str(look.get("id") or "none")
-        name = load_looks().get(lid, {}).get("name", "None")
+        name = look.get("name") or load_looks().get(lid, {}).get("name", "None")
         print(f"Using your saved look: {name} at {float(look.get('strength', 1.0)) * 100:g} %.")
         return look
     return {"id": "none"}
@@ -145,6 +148,8 @@ def look_stack(look):
 def bake(spec, size=33):
     """-> (lattice (size**3, 3), pre-pass used, slot notes)."""
     corr = dict(spec.get("correction") or {})
+    for key, value in ((spec.get("look") or {}).get("tune") or {}).items():
+        corr[key] = float(corr.get(key, 0.0)) + float(value)     # every tune number's identity is 0
     pre = gm.defaults(gm.PRE)
     pre.update({k: float(v) for k, v in corr.items() if k in pre})
     first = {k: float(v) for k, v in corr.items() if k in TUNE}
@@ -182,7 +187,8 @@ def write_grade(reel_dir, takes, look, ref=0, size=33, guard=None, take_ids=None
     legacy list is unchanged. -> (grade.json dict or None, [refusal lines]).
     """
     reel_dir = Path(reel_dir)
-    look = {"id": str((look or {}).get("id") or "none"), "strength": float((look or {}).get("strength", 1.0))}
+    extra = {k: look[k] for k in ("tune", "name") if (look or {}).get(k)}
+    look = {"id": str((look or {}).get("id") or "none"), "strength": float((look or {}).get("strength", 1.0)), **extra}
     out = []
     for i, tk in enumerate(takes, 1):
         rel = f"grade/take-{i}.cube"
