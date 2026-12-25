@@ -31,7 +31,9 @@ Before editing, handle pending controls requests as described in
 First inspect `open_sends`. One unacted Send takes priority over every stage: say "Claude's move: pick up your
 <board> Send from <time>." Use its `board` and `mtimeMs` to name the board and time before acting. Ask which
 board only when two or more boards have unacted Sends. Finding a Send never authorizes action; wait for the
-user's go-ahead, then use Act on my Send below. Never inspect a Send with Read just to list options.
+user's go-ahead, then use Act on my Send below. Never inspect a Send with Read or the shell just to list options: reading
+one marks it picked up, however it is read. A Send over two days old also drops off once a later board's Send or a
+finished render is newer than it.
 
 No reel yet, including "Start a new reel": invoke `editor-superengine:reel-first-cuts` for its recording intake.
 It creates the configured reel folder, tells the user where to drop their take, and invokes recording-preflight.
@@ -88,8 +90,8 @@ All paths below are relative to `<reel folder>`. Owners and picker/trial writes 
 | Beat Map | `beat-map-selection.json` | reel-canvas-build | `sketches.state.json` |
 | Sketches | `sketches-selection.json` | reel-canvas-build | none |
 | Motion review | `motion-review-selection.json` | reel-canvas-build | `motion/review/review.json` |
-| Sound Board | `sound-selection.json` | reel-sound-pass | none |
-| Grade Board | `grade-selection.json` | reel-grade | none |
+| Sound Board | `sound-selection.json` | reel-sound-pass | `sound/placement.json` |
+| Grade Board | `grade-selection.json` | reel-grade | `grade.json` |
 | Look Picker | `look-picker-selection.json` | reel-captions | owner's Send flow |
 | Cover Picker | `cover-picker-selection.json` | reel-cover | owner's Send flow |
 | Trial reels | `trials-selection.json` | reel-trials | owner's Send flow |

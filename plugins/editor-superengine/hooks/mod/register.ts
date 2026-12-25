@@ -1,6 +1,6 @@
 import type { Register, EngineInterface, Timer } from 'claude-code'
 import {
-  cockpit, act, fill, openSends, normPath, folderKey, videosDir, reelNames, masterCandidates, probeOf, parseJson, isRecord, ok, missing, unreadable,
+  cockpit, act, fill, openSends, mayReadSend, sendsReadBy, sendBrief, normPath, folderKey, videosDir, reelNames, masterCandidates, probeOf, parseJson, isRecord, ok, missing, unreadable,
   CONFIG, PLATFORM, FOLDERS, JSON_FILES, STAGES, SENDS, BOARDS, BOARD_NAME, LABELS, TOGGLE, BATON_UNREAD,
   type Read, type Entry, type Input, type ReelIn, type Probe, type View, type ActionId,
 } from './logic'
@@ -160,7 +160,7 @@ const sendIo = ($: EngineInterface): Io => ({
   list: p => $.fs.list(p), store: k => $.store.get(k),
 })
 
-const pending = (input: Input) => input.reels.flatMap(r => openSends(r, input.baseline, input.acked).map(s => ({ ...s, reel: r.name })))
+const pending = (input: Input) => input.reels.flatMap(r => openSends(r, input.baseline, input.acked, input.now).map(s => ({ ...s, reel: r.name })))
 const sendPhrase = (s: { reel: string; board: keyof typeof BOARD_NAME }) => fill(LABELS.send.phrase!, s.reel, BOARD_NAME[s.board])
 
 /** An optional session-presence record, never a skill input. */
@@ -192,7 +192,7 @@ async function exportCockpit($: EngineInterface) {
   } catch { /* The Cockpit store remains authoritative if the export is unavailable. */ }
 }
 
-/** A successful main-agent Read acknowledges only a known Send directly under a real reel. */
+/** A successful Read acknowledges only a known Send directly under a real reel. */
 async function ack($: EngineInterface, filePath: string) {
   const root = normPath(await $.session.cwd())
   const config = parseJson(await settle($.fs.read(`${root}/${CONFIG}`)))
@@ -211,6 +211,15 @@ async function ack($: EngineInterface, filePath: string) {
   const old = await $.store.get('editorAcked'), map = isRecord(old) ? old : {}
   await $.store.set('editorAcked', { ...map, [`${name}/${send.file}`]: stat.mtimeMs })
   await exportCockpit($)
+}
+
+/** The same mark for a Send read through the shell (cat, or the script that consumes it). */
+async function ackShell($: EngineInterface, command: string) {
+  const root = normPath(await $.session.cwd())
+  const videos = `${root}/${videosDir(parseJson(await settle($.fs.read(`${root}/${CONFIG}`))))}`
+  for (const { reel, file } of sendsReadBy(command, reelNames(await settle($.fs.list(videos))))) {
+    await ack($, `${videos}/${reel}/${file}`).catch(() => {})
+  }
 }
 
 /** Kept at the top level so the mod loader can follow every use of `$`. */
@@ -272,18 +281,25 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     let brief = ''
     try {
-      const sends = pending((await load(sendIo($))).input)
-      if (sends.length) brief = [
-        'Open editor Sends. Nothing is acted on without the person\'s next message. Wait for their explicit go-ahead.',
-        ...sends.map(s => `${BOARD_NAME[s.board]} Send for ${s.reel}: "${sendPhrase(s)}"`),
-      ].join('\n')
+      brief = sendBrief(pending((await load(sendIo($))).input))
     } catch { /* An unavailable workspace must not block the person's prompt. */ }
     return next(brief ? { ...e, context: [...(e.context ?? []), brief] } : e)
   })
 
+  // Registered before Read: the headless proof keeps the last tool.call hook.
+  for (const tool of ['Bash', 'PowerShell'] as const) on('tool.call', { tool }, async ($, e, next) => {
+    const r = await next(e)
+    const command = String((e as { command?: unknown }).command ?? '')
+    if (!('deny' in r) && !(r as { isError?: boolean }).isError && mayReadSend(command)) {
+      ackQueue = ackQueue.then(() => ackShell($, command)).catch(() => {})
+      await ackQueue
+    }
+    return r
+  })
+
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     const r = await next(e)
-    if (!e.agentId && !('deny' in r)) {
+    if (!('deny' in r)) {
       ackQueue = ackQueue.then(() => ack($, e.file_path)).catch(() => {})
       await ackQueue
     }

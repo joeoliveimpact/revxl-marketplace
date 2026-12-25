@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from urllib.parse import quote
 
 sys.dont_write_bytecode = True
@@ -216,16 +217,33 @@ def stage_done(rule, folders, reel):
     return False
 
 
-def open_sends(reel, sends, baseline, acked):
+# logic.ts's retirement rule (RETIRE_MS, ORDER, movedPast): keep the two in step.
+RETIRE_MS = 2 * 86400000
+ORDER = ("cut", "tweak", "beatmap", "sketches", "motionreview", "sound")
+
+
+def moved_past(reel, sends, board):
+    later = [mtime(reel / s["file"]) for s in sends
+             if board in ORDER and s["board"] in ORDER and ORDER.index(s["board"]) > ORDER.index(board)]
+    later += [mtime(p) for p in files(reel / "renders") if p.suffix.lower() == ".mp4"
+              and not p.name.lower().endswith(".partial.mp4") and p.stat().st_size]
+    return max([t for t in later if t is not None] or [float("-inf")])
+
+
+def open_sends(reel, sends, baseline, acked, now=None):
     if not isinstance(baseline, (int, float)):
         return []
+    now = time.time() * 1000 if now is None else now
     out = []
     for send in sends:
         at = mtime(reel / send["file"])
         ack = acked.get(f"{reel.name}/{send['file']}")
         downstream = max([mtime(reel / p) or float("-inf") for p in send["downstream"]] or [float("-inf")])
-        if at is not None and at > baseline and at > (ack if isinstance(ack, (int, float)) else float("-inf")) and at > downstream:
-            out.append(dict(send, mtimeMs=at))
+        if at is None or at <= baseline or at <= (ack if isinstance(ack, (int, float)) else float("-inf")) or at <= downstream:
+            continue
+        if now - at > RETIRE_MS and moved_past(reel, sends, send["board"]) > at:
+            continue
+        out.append(dict(send, mtimeMs=at))
     return sorted(out, key=lambda s: -s["mtimeMs"])
 
 
