@@ -405,10 +405,18 @@ def case_keep_bad(root, L):
        str((code, report.get("kept_stretches"), said)))
 
 
+def case_never(root, L):
+    import prefill_cues as P
+    (root / P.NEVER_USE).write_bytes(b"# a comment\nhit #2.wav\nwhoosh [soft].wav\nBoom*\n")
+    pats = P.never_use(root)
+    got = {n for n in ("hit.wav", "hit #2.wav", "whoosh [soft].wav", "whoosh s.wav", "boom-big.wav") if P.never_used(n, pats)}
+    ck("never: real file names match, and only those", got == {"hit #2.wav", "whoosh [soft].wav", "boom-big.wav"}, got)
+
+
 def main():
     from win_encoding import ensure_utf8_output
     ensure_utf8_output()
-    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "measure"]
+    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "never", "measure"]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--case", choices=names + ["all"], default="all")
     a = ap.parse_args()

@@ -17,10 +17,10 @@ new_board.py --cues takes. There is no state field, so every cue arrives on the 
     fewer than 2 is topped up from the rest of the library (transitions still 0.6 s or less);
   - big cinematic sounds (braam, boom) are never proposed, only picked by hand on the board;
   - names listed in <paths.editor>/sound-never-use.txt are never proposed: one file name per line, with or without
-    the extension, * matches anything, # starts a comment. The user owns the file; none ships.
+    the extension, * matches anything, a line starting with # is a comment. The user owns the file; none ships.
 Exit 0 written; 2 no Beat Map Send, or an empty library (one plain line, nothing written).
 """
-import argparse, fnmatch, json, re, sys
+import argparse, json, re, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -49,11 +49,12 @@ def never_use(editor_dir):
         text = (Path(editor_dir) / NEVER_USE).read_text(encoding="utf-8-sig")
     except (OSError, ValueError):
         return []
-    return [p for p in (line.split("#")[0].strip().lower() for line in text.splitlines()) if p]
+    return [p for p in (line.strip().lower() for line in text.splitlines()) if p and not p.startswith("#")]
 
 
 def never_used(name, patterns):
-    return any(fnmatch.fnmatch(n, p) for p in patterns for n in (name.lower(), Path(name).stem.lower()))
+    names = (name.lower(), Path(name).stem.lower())        # only * is a wildcard: [ ] and ? are part of a name
+    return any(re.fullmatch(re.escape(p).replace(r"\*", ".*"), n) for p in patterns for n in names)
 
 
 def library(folder, never=()):
