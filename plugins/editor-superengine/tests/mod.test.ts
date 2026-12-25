@@ -618,6 +618,7 @@ test('ack: concurrent Reads preserve both acknowledgements on every host', async
 })
 
 for (const [name, path, agentId, denied] of [
+  ['subagent', `${ROOT}/videos/r5/sound-selection.json`, 'agent-1', false],
   ['denied Read', `${ROOT}/videos/r5/sound-selection.json`, undefined, true],
   ['nested file', `${ROOT}/videos/r5/sound/sound-selection.json`, undefined, false],
   ['other workspace', 'D:/other/videos/r5/sound-selection.json', undefined, false],
@@ -632,10 +633,13 @@ for (const [name, path, agentId, denied] of [
     expect(seen.store.has('editorAcked')).toBe(false)
   })
 
-test('ack: a helper (subagent) reading a Send marks it too', async ($, on) => {
+test('ack: a shell read marks a Send for the main chat, never for a helper (subagent)', async ($, on) => {
   const seen = world(on, SENT)
-  on('tool.call', { tool: 'Read' }, () => ({ result: {} }))
-  await $.tool.call({ tool: 'Read', file_path: `${ROOT}/videos/r5/sound-selection.json`, agentId: 'agent-1' } as any)
+  on('tool.call', { tool: 'Bash' }, () => ({ result: {} }))
+  const command = 'cat videos/r5/sound-selection.json'
+  await $.tool.call({ tool: 'Bash', command, agentId: 'agent-1' } as any)
+  expect(seen.store.has('editorAcked')).toBe(false)
+  await $.tool.call({ tool: 'Bash', command } as any)
   expect(Object.keys(seen.store.get('editorAcked') as object)).toEqual(['r5/sound-selection.json'])
 })
 

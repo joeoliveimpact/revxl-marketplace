@@ -213,7 +213,7 @@ async function exportCockpit($: EngineInterface) {
   } catch { /* The Cockpit store remains authoritative if the export is unavailable. */ }
 }
 
-/** A successful Read acknowledges only a known Send directly under a real reel. */
+/** A successful main-agent Read acknowledges only a known Send directly under a real reel. */
 async function ack($: EngineInterface, filePath: string) {
   const root = normPath(await $.session.cwd())
   const config = parseJson(await settle($.fs.read(`${root}/${CONFIG}`)))
@@ -312,7 +312,7 @@ export const register: Register = on => {
   for (const tool of ['Bash', 'PowerShell'] as const) on('tool.call', { tool }, async ($, e, next) => {
     const r = await next(e)
     const command = String((e as { command?: unknown }).command ?? '')
-    if (!('deny' in r) && !(r as { isError?: boolean }).isError && mayReadSend(command)) {
+    if (!e.agentId && !('deny' in r) && !(r as { isError?: boolean }).isError && mayReadSend(command)) {
       ackQueue = ackQueue.then(() => ackShell($, command)).catch(() => {})
       await ackQueue
     }
@@ -321,7 +321,7 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Read' }, async ($, e, next) => {
     const r = await next(e)
-    if (!('deny' in r)) {
+    if (!e.agentId && !('deny' in r)) {   // a helper that only looks must never hide a new Send
       ackQueue = ackQueue.then(() => ack($, e.file_path)).catch(() => {})
       await ackQueue
     }
