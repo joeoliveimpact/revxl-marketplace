@@ -154,9 +154,12 @@ def main():
             sys.exit(3)
         ruling_guard(cfg, sel, take, a.allow_unhashed)
 
-    if a.ending and a.ending > 0:
-        keep_ending(cfg, reel_dir, edl, protect, a.ending)
+    ending = keep_ending(cfg, reel_dir, edl, a.ending) if a.ending and a.ending > 0 else None
     work.mkdir(parents=True, exist_ok=True)
+    if ending:   # a Tweak round reads it, so the ending stays on
+        (work / "ending.json").write_text(json.dumps(ending), encoding="utf-8")
+    else:
+        (work / "ending.json").unlink(missing_ok=True)
     (work / "edl.json").write_bytes(json.dumps(edl, indent=1).encode("utf-8"))
     (work / "tweak-cuts.json").unlink(missing_ok=True)
     take = min(takes)
@@ -185,12 +188,14 @@ def main():
     ranges = protect.get(take, []) if len(takes) == 1 else [f"{n}:{p}" for n in sorted(takes) for p in protect.get(n, [])]
     if ranges:
         cmd += " --protect " + ",".join(ranges)
+    if ending:
+        cmd += f" --ending {ending['from']:.3f}:{ending['to']:.3f}"
     print(cmd)
     print("shots: " + (", ".join(f"{l['id']}={l['shot']}" for l in sel["lines"] if l.get("shot")) or "none"))
 
 
-def keep_ending(cfg, reel_dir, edl, protect, seconds):
-    """Lengthen the last piece past its last word, and protect that stretch from the tail trim. It stops at the
+def keep_ending(cfg, reel_dir, edl, seconds):
+    """Lengthen the last piece past its last word and return that stretch for gaps.py --ending. It stops at the
     end of the recording, and before the next word said (struck, or another take) so none comes back."""
     last = edl[-1]
     em = json.loads((reel_dir / cfg["takes"][str(last["take"])]["edit_map"]).read_text(encoding="utf-8"))
@@ -201,8 +206,8 @@ def keep_ending(cfg, reel_dir, edl, protect, seconds):
         print(f"ending: nothing more to keep after '{word['word'].strip()}'")
         return
     last["src_out"] = round(end, 3)
-    protect.setdefault(last["take"], []).append(f"{word['end'] - 0.05:.3f}:{end:.3f}:{max(9.0, seconds + 1):.3f}")
     print(f"ending: {end - word['end']:.2f}s kept after '{word['word'].strip()}'")
+    return {"from": round(word["end"] - 0.05, 3), "to": round(end, 3)}
 
 
 def ruling_guard(cfg, sel, take, allow_unhashed):

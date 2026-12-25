@@ -241,8 +241,10 @@ def keep_edge_words(edl, env, words, guard, fps, log, cin=None):
     return out
 
 
-def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=None, nudge=0.0):
+def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=None, nudge=0.0, ending=None):
     """Return {cut_index: [(del_a, del_b), ...]} in source time, plus a log."""
+    if ending:   # an ending kept on purpose (a wink, a look): its pauses stay, and so does its tail
+        protect = list(protect) + [(ending[0], ending[1], 9.0)]
     nudge = max(0.0, nudge)
     log, dels = [], {i: [] for i in range(len(edl))}
 
@@ -368,8 +370,9 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
                 log.append("  cut%-3d %8.3f  %5.3f -> %5.3f  %-9s  (tail %.3f + head %.3f)"
                            % (i + 1, sb, total, cap, kind, tail, nhead))
         else:
-            # An ending kept on purpose (a wink, a look) is a --protect range after the last word.
-            cap = max([caps["tail"]] + [p_cap for p_from, p_to, p_cap in protect if p_from < c["src_out"] and p_to > sb])
+            cap = caps["tail"]   # only a kept ending lifts it: a pause ruling near the last word does not
+            if ending and ending[0] < c["src_out"]:
+                cap = max(cap, ending[1] - sb)
             if tail > cap + 0.02:
                 add(i, sb + cap, c["src_out"], False, "tail")
                 log.append("  cut%-3d %8.3f  %5.3f -> %5.3f  tail"
@@ -510,6 +513,7 @@ def main():
     ap.add_argument("--min-island", type=float, default=0.500)
     ap.add_argument("--min-gap", type=float, default=0.100)
     ap.add_argument("--protect", default="", help="src_from:src_to:cap,... (comedic beats)")
+    ap.add_argument("--ending", default="", help="src_from:src_to: an ending kept after the reel's last word")
     ap.add_argument("--hold", default="", help="src_from:src_to,... cuts inside these ranges are kept whole: silent visual beats")
     ap.add_argument("--words", help="S3's edit_map.json: beats after punctuation and list markers, whole words at the edges")
     ap.add_argument("--beat", type=float, default=None,
@@ -546,7 +550,8 @@ def main():
         protect.append((float(f), float(t), float(c)))
 
     holds = [tuple(map(float, h.split(":"))) for h in filter(None, a.hold.split(","))]
-    dels, log = plan(edl, env, caps, a.guard, a.min_island, protect, holds, words, beat, a.nudge)
+    ending = tuple(map(float, a.ending.split(":"))) if a.ending else None
+    dels, log = plan(edl, env, caps, a.guard, a.min_island, protect, holds, words, beat, a.nudge, ending)
     log = pre + log
     segs, notes, absorbed, reverted = segments(edl, dels, env, a.min_island, words, log)
     if a.nudge and words:
