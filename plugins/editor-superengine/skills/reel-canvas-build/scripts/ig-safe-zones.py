@@ -66,10 +66,11 @@ const css=document.getAnimations(),end=tl?tl.duration():Math.max(0,...css.map(a=
 const times=T||(end?[end*.25,end*.5,end*.75,end-.001]:[0]);
 const vis=e=>{for(let p=e;p&&p.nodeType==1;p=p.parentElement){const c=getComputedStyle(p);if(c.display=='none'||c.visibility=='hidden'||+c.opacity<.15||p.dataset.bleed!==undefined)return 0}return 1};
 for(const t of times){if(tl){tl.pause();tl.seek(t,false)}css.forEach(a=>{a.pause();a.currentTime=t*1000})
+ const clip=(e,r)=>{let{left:l,top:t,right:x,bottom:y}=r;for(let p=e.parentElement;p&&p!=document.body;p=p.parentElement)if(getComputedStyle(p).overflow!='visible'){const c=p.getBoundingClientRect();l=Math.max(l,c.left);t=Math.max(t,c.top);x=Math.min(x,c.right);y=Math.min(y,c.bottom)}return{left:l,top:t,right:x,bottom:y,width:x-l,height:y-t}};
  const add=(n,r,k)=>{if(r.width>2&&r.height>2&&r.right>0&&r.left<1080&&r.bottom>0&&r.top<1920)out.push([t,k,n,r.left,r.top,r.width,r.height])};
- const w=document.createTreeWalker(document.body,4);let n;while(n=w.nextNode()){const s=n.textContent.trim(),p=n.parentElement;if(!s||/SCRIPT|STYLE/i.test(p.tagName)||!vis(p))continue;const g=document.createRange();g.selectNodeContents(n);const b=g.getBoundingClientRect(),q=b.height*.1;add(s.slice(0,40),{left:b.left,top:b.top+q,right:b.right,bottom:b.bottom-q,width:b.width,height:b.height-2*q},'text')}
- document.querySelectorAll('img,video,svg,canvas').forEach(e=>{if(vis(e)&&!e.closest('[data-k]'))add((e.getAttribute('src')||e.id||e.tagName).slice(-40),e.getBoundingClientRect(),'picture')});
- document.querySelectorAll('[data-k]').forEach(e=>{if(vis(e))add(e.dataset.k,e.getBoundingClientRect(),'box')})}
+ const w=document.createTreeWalker(document.body,4);let n;while(n=w.nextNode()){const s=n.textContent.trim(),p=n.parentElement;if(!s||/SCRIPT|STYLE/i.test(p.tagName)||!vis(p))continue;const g=document.createRange();g.selectNodeContents(n);const b=g.getBoundingClientRect(),q=b.height*.1;add(s.slice(0,40),clip(n,{left:b.left,top:b.top+q,right:b.right,bottom:b.bottom-q}),'text')}
+ document.querySelectorAll('img,video,svg,canvas').forEach(e=>{if(vis(e)&&!e.closest('[data-k]'))add((e.getAttribute('src')||e.id||e.tagName).slice(-40),clip(e,e.getBoundingClientRect()),'picture')});
+ document.querySelectorAll('[data-k]').forEach(e=>{if(vis(e))add(e.dataset.k,clip(e,e.getBoundingClientRect()),'box')})}
 const d=document.createElement('pre');d.id='SAFEOUT';d.textContent=JSON.stringify(out);document.body.appendChild(d)})</script>"""
 
 
@@ -101,7 +102,8 @@ def check_page(page, chrome, times=None, variables=None, env=None, area=(0, 0, 1
         bad.append("not measured: no text and no data-k=\"face\" box was on screen, so this page is not proven clean")
     seen = set()
     for t, kind, label, x, y, w, h in rows:
-        if kind == "picture" and full_bleed(w, h, area[2], area[3]) or x >= area[2] or y >= area[3]:
+        panel = label == "face" and w >= 1080 * .95  # a full-width camera panel is footage
+        if panel or kind == "picture" and full_bleed(w, h, area[2], area[3]) or x >= area[2] or y >= area[3]:
             continue  # background, or clipped off the scene's own area
         x, y = x + area[0], y + area[1]
         out = violations(label, x + 1.5, y + 1.5, w - 3, h - 3, 1080, 1920)

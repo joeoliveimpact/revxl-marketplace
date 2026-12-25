@@ -46,6 +46,15 @@ with tempfile.TemporaryDirectory() as tmp:
     count, bad = compose._ig.check_page(late, rt.tool("chrome"), None)
     assert bad and bad[0].startswith("not measured"), (count, bad)
 
+    # full-width face panels are footage; a picture clipped by its card is judged by what shows
+    late.write_text("<html><head></head><body style='margin:0'>"
+                    "<div data-k='face' style='position:absolute;left:0;top:960px;width:1080px;height:960px'></div>"
+                    "<div style='position:absolute;left:100px;top:300px;width:800px;height:600px;overflow:hidden'>"
+                    "<img style='position:absolute;left:-70px;top:0;width:1020px;height:800px'></div></body></html>",
+                    encoding="utf-8")
+    count, bad = compose._ig.check_page(late, rt.tool("chrome"), None)
+    assert bad == [] and count == 2, (count, bad)
+
     pip = compose.layout("pip", 1)["box"]
     assert pip == [648, 220, 312, 555], pip
     for name in ("pip", "stack", "split", "full"):
