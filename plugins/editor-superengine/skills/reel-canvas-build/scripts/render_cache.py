@@ -33,10 +33,11 @@ def caches(reel):
     ]
 
 
-def linked(path):
-    """A link or junction: deleting through it would delete something outside the cache."""
+def linked(path, base=None):
+    """A link or junction anywhere below base (the reel, the editor's folder, temp) leads outside the cache."""
+    base = base or path.parent
     return path.exists() and os.path.normcase(os.path.realpath(path)) != os.path.normcase(
-        os.path.join(os.path.realpath(path.parent), path.name))
+        os.path.join(os.path.realpath(base), path.relative_to(base)))
 
 
 def size(path):
@@ -99,7 +100,8 @@ def main(argv=None):
             for label, path in caches(reel):
                 if not path.is_dir():
                     continue
-                if linked(path):
+                if linked(path, next(b for b in (reel, rt.state_dir(), Path(tempfile.gettempdir()))
+                                    if path.is_relative_to(b))):
                     print(f"Left alone ({label}): {path} is a link to somewhere else.")
                     continue
                 before = size(path)
