@@ -22,6 +22,10 @@ import scene_fill  # noqa: E402
 words = "Claude just quietly dropped this amazing Google feature for the rest of us.".split()
 assert scene_fill.phrase_end(words, 0, 5) == 4, "must not end on 'this'"
 assert scene_fill.phrase_end("Save this, then try the next one".split(), 0, 4) == 2
+# an early comma or full stop must not leave a fragment
+for line, fit in (("Okay so, the three things that really matter for your first reel", 8),
+                  ("I did. Then everything about how we book clients changed overnight", 8)):
+    assert scene_fill.phrase_end(line.split(), 0, fit) == fit, line
 
 # F23
 lint = json.dumps(dict(errorCount=0, findings=[
