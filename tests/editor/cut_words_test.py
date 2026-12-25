@@ -245,12 +245,13 @@ def short_beat(scratch):
 
 @case
 def kept_ending(scratch):
-    """A wink after the last word: a --protect range keeps it; without one the tail is trimmed as before."""
+    """Only a kept ending lifts the tail trim: a pause ruling touching the last piece does not."""
     import gaps as g
     env = g.Env([-20.0 if 100 <= k < 200 else -70.0 for k in range(500)], .01, dict(speech_db=-40.0, speech_run_windows=4))
     caps = dict(internal=.15, join=.15, beat_join=.32, lead=.08, tail=.1, min_gap=.1)
-    for protect, cut_from in (([], 2.1), ([(2.0, 3.5, 1.5)], 3.5)):
-        dels, _ = g.plan([dict(src_in=.95, src_out=4.0)], env, caps, .03, .5, protect)
+    as_spoken = [(3.7, 4.05, 9.0)]   # the Cut Board's pause ruling after the last line
+    for protect, ending, cut_from in (([], None, 2.1), (as_spoken, None, 2.1), ([], (1.95, 3.5), 3.5)):
+        dels, _ = g.plan([dict(src_in=.95, src_out=4.0)], env, caps, .03, .5, protect, ending=ending)
         tail = [a for a, b in dels[0] if b == 4.0]
         ck("ending kept: tail trimmed from %.1f" % cut_from, len(tail) == 1 and abs(tail[0] - cut_from) < .02, dels)
 
@@ -425,6 +426,47 @@ def three_reads(scratch):
             for i in range(a, b)}
     kept = [t for i, t in enumerate(toks) if i not in drop]
     ck("three reads: the line stays whole", kept == line, kept)
+
+
+@case
+def one_word_said(scratch):
+    """A one-word line that was said always has a take, whatever longer lines share its word."""
+    free = ["Free.", "Grab it today.", "It is free. Grab a seat."]
+    for name, script, parts, solo in (
+            ("unsaid line starts with it", ["Pro tip.", "Pro."], ["Pro."], "Pro."),
+            ("unsaid line ends with it", ["Free.", "Get it free.", "I saved 3 hours every week."],
+             ["Free.", "I saved 3 hours every week."], "Free."),
+            ("a later line says it the same way", free, free, "Free."),
+            ("unsaid line, retake and chatter", ["Done.", "Get it done.", "We tested it all today."],
+             ["Done.", "Done.", "no wait sorry", "We tested it all today."], "Done."),
+            ("two shared words", ["Go.", "Now.", "Go now.", "Get it now."], ["Go.", "Now.", "get it now."], "Go."),
+            ("the same one-word line twice", ["Go.", "Do this.", "Go."], ["Go.", "Do this.", "Go."], "Go.")):
+        d = reel(scratch, chunks(*parts))
+        cfg = board(d, "\n".join(script) + "\n")
+        got = [(ln["text"], [a["text"] for a in ln["attempts"]]) for ln in cfg["lines"]]
+        mine = [ln["attempts"] for ln in cfg["lines"] if ln["text"] == solo]
+        ck("one word said, %s: it has a take" % name,
+           all(x and x[-1]["text"].split()[0] == solo for x in mine), got)
+
+
+@case
+def ending_after_tweak(scratch):
+    """A Tweak round on the last line leaves the kept ending on."""
+    import word_map
+    d = reel(scratch, said("So that is all.", .5), dur=4.5)   # "all." ends at 1.85
+    send(d, board(d, "So that is all.\n"))
+    before = cut(d, "--ending", "2")
+    em, cuts = read(d / "work/edit_map.json"), read(d / "work/cuts.json")
+    words = word_map.build(cuts, em, word_map.read_edl(d / "work/edl.json"))["words"]
+    write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+        dict(id=w["id"], w=w["word"], t=round(w["out_start"], 3)) for w in words]))
+    so = next(w for w in words if w["word"] == "So")
+    write(d / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=0.0, b=round(so["out_end"], 3))]))
+    p = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    after = gaps(d, next(x for x in p.stdout.splitlines() if x.startswith("<editor python>")))
+    ck("ending: a Tweak round keeps it", abs(after[-1][1] - before[-1][1]) < .04 and after[0][0] > before[0][0],
+       (before, after))
 
 
 def main():
