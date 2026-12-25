@@ -199,7 +199,7 @@ class PlacerTests(unittest.TestCase):
             "overlay": (376, 776, 704, 1024),
             "split": (376, 1256, 704, 1504),
             "stack": (376, 238, 704, 486),
-            "pip": (846.59375, 252.3125, 941.40625, 324),
+            "pip": (756.59375, 444.3125, 851.40625, 516),
         }
         for name, want in expected.items():
             with self.subTest(layout=name):

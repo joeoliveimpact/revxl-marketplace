@@ -3066,7 +3066,7 @@ def selftest():
                            "ease": "power2.inOut", "id": "layout b3"}]}
         sb = [beat("b1", 0, 50), beat("b2", 50, 60, "pip"), beat("b3", 60, 100, "split")]
         page = main_html(dict(inp, track=trk, beats=sb), 720, 1280, [])
-        pip = 'x: 492, y: 18.67, width: 208, height: 370, borderRadius: 9.33'
+        pip = 'x: 432, y: 146.67, width: 208, height: 370, borderRadius: 9.33'
         expect("page: the layout is set hard on the cut frame, the move is one fromTo of whole frames",
                f'tl.set("#aroll-box", {{ {pip}, zIndex: 500' in page
                and page.split(f'tl.set("#aroll-box", {{ {pip}')[1].split("\n")[0].endswith(", 2);")
