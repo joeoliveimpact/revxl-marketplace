@@ -437,9 +437,9 @@ def main():
         d = reel("rej-reel")
         out = browse("rej-reel", [{"do": "goto"}] + NO_CONFIRM + [
             {"do": "click", "sel": KEEP % 1}, {"do": "waitSaved"},
-            {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 900},
+            {"do": "click", "sel": "#rejall"}, {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 900},   # a double-click
             {"do": "read"}, {"do": "fetchState"},
-            {"do": "click", "sel": "#rejall"}, {"do": "waitSaved"},
+            {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 600}, {"do": "click", "sel": "#rejall"}, {"do": "waitSaved"},
             {"do": "read"}, {"do": "fetchState"}])
         out["reads"] = out["reads"][1:]
         r1, s1, r2, s2 = out["reads"]
@@ -556,7 +556,7 @@ def main():
         need(got == ("my-track.wav", -20, 8, True, 1.5, 0, "free"),
              f"sent (file, gain_db, duck_db, rights_confirmed, offset_s, entry_s, music_request) = {got}")
         need([u["id"] for u in doc["undecided"]] == ["c01", "c02", "c03"], f"undecided sent: {doc['undecided']}")
-        r = browse("music-reel", tab + [{"do": "read"}, {"do": "click", "sel": "#reset"}, {"do": "click", "sel": "#reset"},
+        r = browse("music-reel", tab + [{"do": "read"}, {"do": "click", "sel": "#reset"}, {"do": "sleep", "ms": 600}, {"do": "click", "sel": "#reset"},
                                         {"do": "waitSaved"}, {"do": "read"}], page="editor/hub/")["reads"]
         back, reset = r[0]["music"], r[1]["music"]
         got = (back["bed"], back["vol"], back["duck"], back["offset"], back["entry"], back["ticks"], back["request"])
@@ -599,7 +599,7 @@ def main():
              f"preview filter nodes: {reads[2]}")
         need(load(d / "sound-selection.json")["bed"]["carve"] == {"on": False, "strength": 0.8}, "unticking did not send on:false")
         reads = browse("carve-reel", [{"do": "goto"}, {"do": "read"}, {"do": "dialog", "accept": True},
-            {"do": "click", "sel": "#reset"}, {"do": "click", "sel": "#reset"}, {"do": "waitSaved"}, {"do": "read"},
+            {"do": "click", "sel": "#reset"}, {"do": "sleep", "ms": 600}, {"do": "click", "sel": "#reset"}, {"do": "waitSaved"}, {"do": "read"},
             {"do": "eval", "js": "CFG.carve = null; previewCarve()"}])["reads"]
         need(not reads[0]["music"]["carve"]["on"], "off did not survive reload")
         need(reads[1]["music"]["carve"] == {"on": True, "strength": 0.8, "visible": True, "preview": True}, "reset lost defaults")

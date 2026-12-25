@@ -1905,12 +1905,12 @@ $("keepall").onclick = function(){
 /* both ask in the page: a second click within 4 s does it (ctrl+z still undoes either). Never confirm():
    an in-app pane can block the pop-up, and the button then does nothing. */
 function twoStep(b, ask, act){
-  var label = b.textContent, timer = null;
+  var label = b.textContent, timer = null, armedAt = 0;
   function disarm(){ clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove("on"); }
   b.onclick = function(){
     if(!CFG) return;
-    if(timer){ disarm(); act(); return; }
-    b.textContent = ask; b.classList.add("on"); timer = setTimeout(disarm, 4000);
+    if(timer){ if(Date.now() - armedAt > 500){ disarm(); act(); } return; }   /* a double-click is not a yes */
+    armedAt = Date.now(); b.textContent = ask; b.classList.add("on"); timer = setTimeout(disarm, 4000);
   };
   b.onblur = function(){ if(timer) disarm(); };
 }
