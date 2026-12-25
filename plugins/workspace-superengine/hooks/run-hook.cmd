@@ -1,8 +1,9 @@
 : << 'CMDBLOCK'
 @echo off
 REM Cross-platform polyglot wrapper for hook scripts.
-REM hooks.json starts this file with bash on every system, which skips to the part after CMDBLOCK.
-REM If cmd.exe runs it instead, the batch part below finds bash and calls the script.
+REM hooks.json picks the half: a Mac, Linux or Git Bash shell starts this file with bash, which
+REM skips to the part after CMDBLOCK; PowerShell (Windows where Claude Code finds no Git Bash)
+REM starts it as a batch file, which runs the part below.
 REM
 REM Hook scripts use extensionless filenames (e.g. "session-start" not
 REM "session-start.sh") so Claude Code's Windows auto-detection -- which
@@ -16,27 +17,18 @@ if "%~1"=="" (
 )
 
 set "HOOK_DIR=%~dp0"
+set "GIT_BASH="
 
-REM Try Git for Windows bash in standard locations
-if exist "C:\Program Files\Git\bin\bash.exe" (
-    "C:\Program Files\Git\bin\bash.exe" "%HOOK_DIR%%~1" %2 %3 %4 %5 %6 %7 %8 %9
-    exit /b %ERRORLEVEL%
-)
-if exist "C:\Program Files (x86)\Git\bin\bash.exe" (
-    "C:\Program Files (x86)\Git\bin\bash.exe" "%HOOK_DIR%%~1" %2 %3 %4 %5 %6 %7 %8 %9
-    exit /b %ERRORLEVEL%
-)
+REM If Git's bash is here, use it. Never the bash.exe in System32 or WindowsApps: that one
+REM starts Linux (WSL), which can't open these paths and can hang.
+for %%B in ("%ProgramFiles%\Git\bin\bash.exe" "%ProgramFiles(x86)%\Git\bin\bash.exe" "%LOCALAPPDATA%\Programs\Git\bin\bash.exe") do if not defined GIT_BASH if exist "%%~B" set "GIT_BASH=%%~B"
+if not defined GIT_BASH for /f "delims=" %%G in ('where git 2^>nul') do if not defined GIT_BASH if exist "%%~dpG..\bin\bash.exe" set "GIT_BASH=%%~dpG..\bin\bash.exe"
+if not defined GIT_BASH for /f "delims=" %%B in ('where bash 2^>nul ^| findstr /i /v "\\System32\\ \\Sysnative\\ \\WindowsApps\\"') do if not defined GIT_BASH set "GIT_BASH=%%~B"
 
-REM Try bash on PATH (e.g. user-installed Git Bash, MSYS2, Cygwin)
-where bash >nul 2>nul
-if %ERRORLEVEL% equ 0 (
-    bash "%HOOK_DIR%%~1" %2 %3 %4 %5 %6 %7 %8 %9
-    exit /b %ERRORLEVEL%
-)
-
-REM No bash found - exit silently rather than error
-REM (plugin still works, just without SessionStart context injection)
-exit /b 0
+REM None found: skip the hook at once. The plugin still works, without what this hook adds.
+if not defined GIT_BASH exit /b 0
+"%GIT_BASH%" "%HOOK_DIR%%~1" %2 %3 %4 %5 %6 %7 %8 %9
+exit /b %ERRORLEVEL%
 CMDBLOCK
 
 # Mac, Linux and Git Bash: run the named script. hooks.json starts this file with `bash`,

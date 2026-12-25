@@ -2,6 +2,18 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.7 ... 2026-12-24
+
+### Fixed
+- A stuck hook could hold a new session for up to 10 minutes. None of the seven hooks set a `timeout`, so Claude Code's
+default of 600 seconds applied. The two start hooks now have `"timeout": 150` (2.5 minutes, so a slow or busy computer
+still gets its notes) and the other five `"timeout": 30`. A hook that runs out of time is skipped: the session, command or
+edit goes on without it.
+- On Windows where Claude Code finds no Git Bash, 0.16.6 started `bash` from PowerShell, which can be the one that opens
+Linux (WSL). Each hook's start line now picks by shell: `bash` on Mac, Linux and Git Bash, and the Windows half of
+`hooks/run-hook.cmd` in PowerShell. That half looks for Git's own bash, also in a per-user install, never uses the
+`bash.exe` in System32 or WindowsApps, and skips the hook at once when Git isn't there.
+
 ## 0.16.6 ... 2026-12-24
 
 ### Fixed

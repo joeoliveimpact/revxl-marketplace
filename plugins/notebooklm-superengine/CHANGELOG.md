@@ -2,6 +2,14 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.5.2 ... 2026-12-24
+
+### Fixed
+- A stuck start hook could hold a new session for up to 10 minutes. It now has `"timeout": 150` (2.5 minutes), and the
+hook that runs on each message `"timeout": 30`. One that runs out of time is skipped, and the session goes on without it.
+- On Windows where Claude Code finds no Git Bash, the hooks no longer start Linux (WSL) by mistake: they look for Git's own
+bash and are skipped at once when it isn't there.
+
 ## 0.5.1 ... 2026-12-24
 
 ### Fixed

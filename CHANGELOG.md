@@ -4,6 +4,14 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.134] ... 2026-12-24
+
+### Fixed
+- **workspace-superengine v0.16.7** and **notebooklm-superengine v0.5.2** ... a stuck hook can no longer hold up a
+session. Their hooks had no time limit of their own, so one that hung made the first message wait up to 10 minutes. A
+start hook now stops after 2.5 minutes, enough for a slow or busy computer, and the others after 30 seconds. On Windows
+they also no longer open Linux (WSL) by mistake: they use Git's bash, or skip at once when Git isn't there.
+
 ## [0.1.133] ... 2026-12-24
 
 ### Changed
