@@ -272,6 +272,24 @@ def one_word_line(scratch):
     ck("one word: its own line only", got == {"L01": [a], "L02": ["Pro."], "L03": [b]}, got)
 
 
+@case
+def join_message(scratch):
+    """boundary_audit only says the user made a cut where the user struck a word."""
+    d = reel(scratch, said("We open here.", .5) + said("Then we close.", 3.0))
+    cfg = board(d, "We open here.\nThen we close.\n")
+    sel = send(d, cfg)
+    write(d / "work/segments.json", [[.45, 1.3], [2.95, 4.2]])   # the first cut ends inside "here."
+    write(d / "work/edl.json", [dict(src_in=.45, src_out=1.3, line="L01", take=1),
+                                dict(src_in=2.95, src_out=4.2, line="L02", take=1)])
+    p = run(S / "boundary_audit.py", [d / "work", d / "work/edit_map.json"], d)
+    ck("join: nobody struck anything, so it is not the user's cut",
+       p.returncode == 1 and "you cut nothing there" in p.stdout and "the user made" not in p.stdout, p.stdout)
+    sel["lines"][0]["rm"] = {str(sel["lines"][0]["pick"]): [cfg["lines"][0]["attempts"][0]["words"][-1]["i"]]}
+    write(d / "cut-selection.json", sel)
+    p = run(S / "boundary_audit.py", [d / "work", d / "work/edit_map.json"], d)
+    ck("join: a struck word beside the edge is still the user's cut", "a cut the user made" in p.stdout, p.stdout)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
