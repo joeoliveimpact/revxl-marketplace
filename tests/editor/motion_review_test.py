@@ -289,7 +289,7 @@ class ReviewTests(unittest.TestCase):
         x, y, _, _ = review.compose.world_area("stack")
         self.assertIn(f"overlay={x}:{y}:shortest=1,scale=720:1280", loop[loop.index("-filter_complex") + 1])
         self.assertIn("-an", loop)
-        self.assertIn("libx264", loop)
+        self.assertTrue({"libx264", "h264_nvenc"} & set(loop), loop)  # NVIDIA PCs encode on the card
 
     def test_selected_fill_is_checked_and_pip_face_stays_above_world(self):
         self.write("beat-map-selection.json", dict(self.send, edit_style={"style": "punch-in"}))
