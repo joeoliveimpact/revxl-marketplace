@@ -302,6 +302,46 @@ def join_message(scratch):
     ck("join: a struck word beside the edge is still the user's cut", "a cut the user made" in p.stdout, p.stdout)
 
 
+def chunks(*parts):
+    """Words for the sentences one after another, half a second apart."""
+    out = []
+    for text in parts:
+        out += said(text, out[-1][2] + .5 if out else .5)
+    return out
+
+
+@case
+def one_word_orders(scratch):
+    """A one-word line before, after and between lines holding its word, with retakes and chatter: the Send says
+    every script line once, and each line gets its own attempt."""
+    holds = dict(inside="Use the pro plan for big jobs.", starts="Pro tip number one for you.",
+                 ends="Then ship it like a pro.", free="This tool is completely free.")
+    reads = dict(once=["Pro."], twice=["Pro.", "Pro."], chatter=["Pro.", "no wait sorry", "Pro."])
+    bad, n = [], 0
+    for before, after in (("inside", "ends"), (None, "starts"), ("ends", None), ("ends", "starts"), ("starts", "inside"),
+                          ("free", "starts")):
+        word = "Free." if before == "free" else "Pro."
+        for name, take in reads.items():
+            take = [word if x == "Pro." else x for x in take]
+            pre, post = ([holds[before]] if before else []), ([holds[after]] if after else [])
+            script = pre + [word] + post
+            d = reel(scratch, chunks(*(pre + take + post)))
+            cfg = board(d, "\n".join(script) + "\n")
+            send(d, cfg)
+            got = " ".join(x["word"] for x in sent_words(d))
+            alone = [a["text"] for ln in cfg["lines"] if ln["text"] == word for a in ln["attempts"]]
+            n += 1
+            if (got != " ".join(script) or len(alone) != name.count("once") + 2 * (name != "once")
+                    or not all(ln["attempts"] for ln in cfg["lines"]) or len(cfg["lines"]) != len(script)):
+                bad.append((before, after, name, got, [(ln["id"], [a["text"] for a in ln["attempts"]])
+                                                       for ln in cfg["lines"]]))
+    ck("one word: %d orders say every line once" % n, not bad, (len(bad), bad[:3]))
+    d = reel(scratch, chunks(holds["inside"], holds["starts"]))
+    cfg = board(d, "%s\nPro.\n%s\n" % (holds["inside"], holds["starts"]))
+    got = {ln["id"]: len(ln["attempts"]) for ln in cfg["lines"]}
+    ck("one word: a line nobody said is shown as not found", got == {"L01": 1, "L02": 0, "L03": 1}, got)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
@@ -313,7 +353,7 @@ def main():
             try:
                 f(Path(a.scratch))
             except Exception as e:
-                ck(name + " ran", False, repr(e)[-600:])
+                import traceback; ck(name + " ran", False, traceback.format_exc()[-900:])
     print("%d failed" % len(fails))
     sys.exit(1 if fails else 0)
 
