@@ -146,6 +146,40 @@ def last_word(scratch):
     ck("last word: an older board's Send keeps it too", not lost(sent_words(d), spans), (lost(sent_words(d), spans), spans))
 
 
+@case
+def tweak_join(scratch):
+    """A mark across a join that reaches into the next piece's first word: never cut it without saying so."""
+    w = [("Look", .3, .7), ("here.", .75, 1.2), ("Anthropic's", 3.0, 3.8), ("new.", 3.85, 4.2)]
+    d = reel(scratch, w)
+    em = read(d / "work/edit_map.json")
+    edl = [dict(src_in=.2, src_out=1.4), dict(src_in=2.8, src_out=4.4)]
+    cuts = dict(fps=30, speed=1.0, segments=[dict(src_in_f=6, src_out_f=42, out_in_f=0, out_out_f=36),
+                                             dict(src_in_f=84, src_out_f=132, out_in_f=36, out_out_f=84)])
+    cut_t = {"w_0000": .1, "w_0001": .55, "w_0002": 1.4, "w_0003": 2.25}
+
+    def mark(a, b):
+        write(d / "work/cuts.json", cuts)
+        write(d / "work/edl.json", edl)
+        write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+            dict(id=x["id"], w=x["word"], t=cut_t[x["id"]]) for x in em["words"]]))
+        write(d / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=a, b=b)]))
+        return run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
+
+    p = mark(1.1, 1.6)          # 0.2 s into "Anthropic's", a quarter of it
+    ck("tweak: a mark reaching into an unmarked word stops and names it",
+       p.returncode == 3 and "Anthropic's" in p.stderr, (p.returncode, p.stdout, p.stderr))
+    ck("tweak: nothing is written when it stops", read(d / "work/edl.json") == edl, read(d / "work/edl.json"))
+    p = mark(1.1, 1.42)         # a hair past its start: trim the mark to the word
+    ck("tweak: a hair over the word is trimmed to it", p.returncode == 0, p.stderr)
+    spans = gaps(d, next(x for x in p.stdout.splitlines() if x.startswith("<editor python>")))
+    ck("tweak: the unmarked word survives gaps", not lost(em["words"], spans), (lost(em["words"], spans), spans))
+    p = mark(1.1, 2.1)          # nearly all of it: the user marked it, so it goes
+    ck("tweak: a word the mark covers is still cut", p.returncode == 0, p.stderr)
+    spans = gaps(d, next(x for x in p.stdout.splitlines() if x.startswith("<editor python>")))
+    ck("tweak: the marked word is gone", [x for x in lost(em["words"], spans)] == ["Anthropic's"],
+       (lost(em["words"], spans), spans))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
