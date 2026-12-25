@@ -72,10 +72,16 @@ class Server(http.server.ThreadingHTTPServer):
         self.lock = threading.Lock()  # ponytail: one lock for every state write; per-file locks if boards ever contend
         self.started = self.last_beat = time.monotonic()
         self.beaten = False
+        self.info_path = None  # its file's time = when a board page was last open (the Cockpit mod reads it)
         refresh_hub(root)
 
     def touch(self):
         self.last_beat, self.beaten = time.monotonic(), True
+        if self.info_path:
+            try:
+                os.utime(self.info_path)
+            except OSError:
+                pass
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -452,8 +458,9 @@ def main(argv=None):
     try:  # a file left by a killed server names the port its open board page still points at
         left = json.loads(info_path.read_text(encoding="utf-8"))
         old = int(left["port"]) if left.get("configured") == port else 0  # a changed ports.board wins
+        seen = info_path.stat().st_mtime
     except (OSError, ValueError, KeyError, TypeError):
-        old = 0
+        old, seen = 0, None
     try:
         httpd = None
         for p in ([old] if 0 < old < 65536 else []) + [port]:
@@ -474,6 +481,9 @@ def main(argv=None):
     tmp = info_path.with_name(INFO + ".tmp")
     tmp.write_text(json.dumps({"url": url, "port": port, "configured": configured, "pid": os.getpid(), "id": httpd.id}) + "\n", encoding="utf-8")
     os.replace(tmp, info_path)
+    if seen:  # a restore is not a page being open
+        os.utime(info_path, (seen, seen))
+    httpd.info_path = info_path
     lock.close()
     print(f"Editor boards: {url}", flush=True)
     threading.Thread(target=watchdog, args=(httpd, a.idle, a.grace), daemon=True).start()

@@ -104,6 +104,12 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     assert.equal(spawned.length, 1);
     assert.match(spawned[0][0], /^C:\/state\/venv\//);
     assert.ok(spawned[0].includes("P/skills/editor-doctor/scripts/board_server.py") && spawned[0].includes(root));
+    // a file left days ago: no board was open recently, so nothing starts
+    const stale = new Date(Date.now() - 5 * 3_600_000);
+    fs.utimesSync(root + "/editor/.board-server.json", stale, stale);
+    boot.clock.now = async () => Date.now();
+    await start(boot, {}, async () => ({})); await settle();
+    assert.equal(spawned.length, 1, "no board open in the last 4 h = no server");
     console.log("ok test_open_sends.js");
   } finally {
     fs.rmSync(temp, {recursive: true, force: true});

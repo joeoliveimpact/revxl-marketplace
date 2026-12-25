@@ -298,6 +298,18 @@ def idle_checks(td):
     p, got = start(ws, "--grace", "1")
     assert got == cut, "an open board page keeps its address after a restart"
     assert wait_exit(p, 15) == 0 and not (ws / "editor" / bs.INFO).exists()
+    # the file's time says when a board page was last open: a restore keeps it, a page's heartbeat renews it
+    info = ws / "editor" / bs.INFO
+    info.write_text(json.dumps({"url": "x", "port": free_port(), "configured": rt.read_config(ws)["ports"]["board"],
+                                "pid": 0, "id": "gone"}), encoding="utf-8")
+    old = time.time() - 6 * 3600
+    os.utime(info, (old, old))
+    p, port = start(ws, "--grace", "30")
+    assert abs(info.stat().st_mtime - old) < 5, "a restored server with no page is not a board that was open"
+    assert post(port, "/heartbeat", body=b"{}")[0] == 200
+    assert info.stat().st_mtime > old + 3600, "an open page renews it"
+    p.kill()
+    p.wait(10)
     return 2
 
 

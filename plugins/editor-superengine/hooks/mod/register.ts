@@ -189,7 +189,9 @@ async function restoreBoards($: EngineInterface) {
   const root = normPath(await $.session.cwd())
   const editor = editorDir(parseJson(await settle($.fs.read(`${root}/${CONFIG}`))))
   if (!editor) return
-  await $.fs.stat(`${root}/${editor}/.board-server.json`)   // not there: nothing was cut off
+  const left = await $.fs.stat(`${root}/${editor}/.board-server.json`)   // not there: nothing was cut off
+  // Its time is the last moment a board page was open (the server renews it): older than that, start nothing.
+  if ((await $.clock.now()) - left.mtimeMs > 4 * 3_600_000) return
   const state = (JSON.parse(await $.fs.read(`${root}/${PLATFORM}`)) as { state_folder?: unknown }).state_folder
   if (typeof state !== 'string' || !state) return
   const windows = normPath(state) + '/venv/Scripts/python.exe'
