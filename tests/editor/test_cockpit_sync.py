@@ -67,21 +67,19 @@ def main():
         a, b = LONG, "reel-b"
         put(a, "raw/take.mp4")
         order = both("recorded", a, "Cut")["order"]
-        assert order[:4] == ["Record", "Cut", "Grade", "Ear pass"], order
+        assert order[:5] == ["Record", "Cut", "Ear pass", "Grade", "Beat map"], order
         put(a, "work/cuts.json")
-        both("cut: Grade is optional, never the current step", a, "Ear pass")
+        both("cut", a, "Ear pass")
         row = lambda: next(r for r in hub_rows.build(ws, render_frames=False)["reels"] if r["id"] == a)
         graded = lambda: row()["done"][order.index("Grade")]
         put(a, "grade.json", {"look": {"id": "none", "strength": 1.0}})
-        assert not graded(), "the set-up grade (no look) is not a chosen colour"
         put(a, "grade.json", {"look": {"id": "warm", "strength": 0.6}})
-        assert graded(), "a look on the video counts"
-        (ws / "videos" / a / "grade.json").unlink()
-        put(a, "grade-choice.json", {"choice": "skip"})
-        assert graded(), "'no colour' is settled"
+        assert not graded(), "grade.json alone exists from measuring, before any pick"
         put(a, "tweak-selection.json")
         put(a, "work/cuts.json")
-        both("ear pass applied", a, "Beat map")
+        both("ear pass applied: Grade is optional, never the current step", a, "Beat map")
+        put(a, "grade-choice.json", {"choice": "skip"})
+        assert graded(), "'no colour' is settled"
         put(a, "beat-map.state.json", {"sent_at": "2026-01-01T00:00:00Z", "beats": [{"scene": "x"}]})
         both("beat map sent", a, "Look")
         put(a, "sketches.state.json", {"locked_at": "2026-01-01T00:00:00Z"})
@@ -97,7 +95,7 @@ def main():
         put(a, "renders/A master - 01.02.26.mp4")
         mod = both("finished", a, "Post")
         for phrase, name in zip(mod["open"], mod["names"]):
-            assert phrase == f"Open my {name} for {a}", phrase
+            assert phrase == (f"Grade {a}" if name == "Grade Board" else f"Open my {name} for {a}"), phrase
             assert name in (PLUGIN / "skills/editor-doctor/references/board-server.md").read_text(encoding="utf-8"), name
         put(b, "raw/take.mp4")
         both("two reels: the newer one", b, "Cut")

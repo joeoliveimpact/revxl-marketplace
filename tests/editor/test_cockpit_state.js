@@ -22,7 +22,7 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     assert.deepEqual(logic.openSends(motion, 0, {}).map(s => s.board), ["motionreview"]);
     motion.lists["motion/review"] = logic.ok([{...file("review.json"), mtimeMs:3000}]);
     assert.deepEqual(logic.openSends(motion, 0, {}), [], "a newer nested review handles the Send");
-    assert.deepEqual(logic.STAGES.map(s => s.name), ["Record", "Cut", "Grade", "Ear pass", "Beat map", "Look", "Motion", "Sound", "Master", "Post"]);
+    assert.deepEqual(logic.STAGES.map(s => s.name), ["Record", "Cut", "Ear pass", "Grade", "Beat map", "Look", "Motion", "Sound", "Master", "Post"]);
     const lookRule = logic.STAGES.find(s => s.name === "Look").rule;
     const motionRule = logic.STAGES.find(s => s.name === "Motion").rule;
     motion.json["sketches.state.json"] = logic.ok({locked_at:"now"});

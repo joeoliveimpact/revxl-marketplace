@@ -73,8 +73,6 @@ def cockpit_rules(plugin_root=rt.PLUGIN_ROOT):
                  "hint": field(entry, "sub"), "optional": "optional: true" in entry}
         if "never: true" in rule:
             stage["rule"] = {"never": True}
-        elif rule.strip() == "graded: true":
-            stage["rule"] = {"graded": True}
         elif "json:" in rule:
             motion = re.fullmatch(r"json: (" + STRING + r"), when: motionApproved, notOlderThan: (" + STRING + r"), "
                                   r"or: { json: (" + STRING + r"), when: motionNone }", rule.strip())
@@ -159,22 +157,9 @@ def filmstrip(src, out, *, render=True):
     return [f"/editor/hub/frames/{quote(out.name)}/{f.name}" for f in frames]
 
 
-def is_graded(folders, reel):
-    """logic.ts's isGraded: keep the two in step."""
-    if any(p.name in ("grade-selection.json", "grade-choice.json") for p in folders["root"]):
-        return True
-    try:
-        look = read(reel / "grade.json", {}).get("look")
-    except (ValueError, AttributeError):
-        return False
-    return isinstance(look, dict) and isinstance(look.get("id"), str) and look["id"] != "none"
-
-
 def stage_done(rule, folders, reel):
     if rule.get("never"):
         return False
-    if rule.get("graded"):
-        return is_graded(folders, reel)
     if "json" in rule:
         absent = object()
         try:

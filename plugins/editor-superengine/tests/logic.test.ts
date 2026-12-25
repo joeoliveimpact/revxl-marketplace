@@ -84,7 +84,7 @@ test('stages: 0.2.0-named reels walk every stage; the current one is the first n
     const r = reelView(walk(WALK.findIndex(w => w[0] === name)), name)
     expect([name, r.cur]).toEqual([name, cur])
     expect(r.done.slice(0, cur).filter((d, i) => !d && !STAGES[i]!.optional)).toEqual([])
-    expect(r.done[2]).toBe(false)   // no Grade Send in the walk
+    expect(r.done[3]).toBe(false)   // no Grade Send in the walk
   }
   // an empty reel folder is a reel at Record, with no activity
   const empty = reelView({ 'videos/new/': dir }, 'new')
@@ -95,7 +95,7 @@ test('Grade is optional: never current, never blocks Master; its Send marks it d
   const files = WALK[6]![1]
   expect(reelView(reel('g', files), 'g').cur).toBe(8)
   const graded = reelView(reel('g', { ...files, 'grade-selection.json': f(1) }), 'g')
-  expect([graded.done[2], graded.cur]).toEqual([true, 8])
+  expect([graded.done[3], graded.cur]).toEqual([true, 8])
   expect(reelView(reel('g', { ...WALK[7]![1] }), 'g').cur).toBe(9)
 })
 
@@ -174,12 +174,12 @@ test('Sound: a voice-only final mix alone completes Sound; temporary mixes do no
 
 test('Ear pass: a selection counts only after an equal or newer EDL or cuts file', () => {
   const tree = { ...walk(2), ...reel('r2', { 'tweak-selection.json': f(1), 'work/cuts.json': f(2) }) }
-  expect(reelView(tree, 'r2').done[3]).toBe(false)
+  expect(reelView(tree, 'r2').done[2]).toBe(false)
   expect(STAGES[reelView(tree, 'r2').cur]!.name).toBe('Ear pass')
   for (const file of ['work/edl.json', 'work/cuts.json']) {
     for (const age of [1, 0]) {
       const applied = { ...tree, ...reel('r2', { [file]: f(age) }) }
-      expect(reelView(applied, 'r2').done[3]).toBe(true)
+      expect(reelView(applied, 'r2').done[2]).toBe(true)
     }
   }
 })
@@ -349,7 +349,7 @@ test('LABELS frozen snapshot: all action ids, labels and phrases', () => {
     sketches: { label: 'Open Sketches', phrase: 'Open my Sketches for <reel>' },
     motionreview: { label: 'Open Motion review', phrase: 'Open my Motion review for <reel>' },
     sound: { label: 'Open Sound Board', phrase: 'Open my Sound Board for <reel>' },
-    grade: { label: 'Open Grade Board', phrase: 'Open my Grade Board for <reel>' },
+    grade: { label: 'Open Grade Board', phrase: 'Grade <reel>' },
     master: { label: 'Render the master', phrase: 'Render the master for <reel>' },
     post: { label: 'Write my caption', phrase: 'Write the post caption for <reel>' },
     send: { label: 'Use my Send', phrase: 'Go ahead with my <board> Send for <reel>' },
@@ -362,7 +362,7 @@ test('H-UI-11: merged skill outputs light each stage in turn, then a fresh Send 
     const r = reelView(mergedReel(i), MERGED_REEL)
     // The sent empty beat list completes Look; the fixture's explicit, fresh Leave it Send completes Motion.
     expect(names(r.done)).toEqual(MERGED_STEPS.slice(0, i >= 5 && i <= 7 ? 7 : i).map(([stage]) => stage))
-    expect(r.cur).toBe(i >= 5 && i <= 7 ? 7 : i === 2 ? 3 : i)   // Grade (step 2) is never current
+    expect(r.cur).toBe(i >= 5 && i <= 7 ? 7 : i === 3 ? 4 : i)   // Grade (step 2) is never current
   }
   const tree = { ...mergedReel(), ...reel(MERGED_REEL, { 'sound-selection.json': { at: NOW + 1, size: 10 } }) }
   expect(reelView(tree, MERGED_REEL, { baseline: NOW }).sends).toEqual([{ file: 'sound-selection.json', board: 'sound', mtimeMs: NOW + 1 }])

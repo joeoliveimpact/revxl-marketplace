@@ -100,7 +100,6 @@ export type Rule =
   | { json: string; when: (v: Record<string, unknown>) => boolean; notOlderThan?: string;
       or?: { json: string; when: (v: Record<string, unknown>) => boolean } }
   | { never: true }
-  | { graded: true }   // a colour is settled for this reel: see isGraded
 
 export type ActionId = 'start' | 'next' | 'hub' | 'switch' | 'record' | BoardId | 'master' | 'post' | 'send' | 'cockpit'
 
@@ -129,10 +128,10 @@ export const STAGES: readonly Stage[] = [
     head: 'Record your take', sub: "Put the recording in this reel's raw folder.", baton: 'record' },
   { name: 'Cut', short: 'Cut', rule: { in: 'work', match: /^(cuts|edl)\.json$/ }, action: 'cut', board: 'cut',
     head: 'Review the cut', sub: 'Pick the takes on the Cut Board, then press Send.' },
-  { name: 'Grade', short: 'Grade', optional: true, rule: { graded: true }, action: 'grade', board: 'grade',
-    head: 'Grade the picture', sub: 'Optional: pick a colour in chat or on the Grade Board.' },
   { name: 'Ear pass', short: 'Ear', rule: { in: 'root', match: /^tweak-selection\.json$/, applied: ['work/cuts.json', 'work/edl.json'] }, action: 'tweak', board: 'tweak',
     head: 'Do the ear pass', sub: 'Play the cut at ship speed, then press Send.' },
+  { name: 'Grade', short: 'Grade', optional: true, rule: { in: 'root', match: /^grade-(choice|selection)\.json$/ }, action: 'grade', board: 'grade',
+    head: 'Grade the picture', sub: 'Optional: pick a colour in chat or on the Grade Board.' },
   { name: 'Beat map', short: 'Beats', rule: { json: 'beat-map.state.json', when: s => s.sent_at != null }, action: 'beatmap', board: 'beatmap',
     head: 'Rule the beat map', sub: 'Set the beat plan on the Beat Map, then press Send.' },
   { name: 'Look', short: 'Look', rule: { json: 'sketches.state.json', when: s => !!s.locked_at, or: { json: 'beat-map.state.json', when: sentWithoutScenes } }, action: 'sketches', board: 'sketches',
@@ -149,16 +148,7 @@ export const STAGES: readonly Stage[] = [
 
 /** The reel-root JSON files the rules read: register.ts reads these, and only when the reel folder lists them. */
 export const JSON_FILES: readonly string[] = [...new Set(STAGES.flatMap(s =>
-  'json' in s.rule ? [s.rule.json, ...(s.rule.or ? [s.rule.or.json] : [])] : 'graded' in s.rule ? ['grade.json'] : []))]
-
-/** A Grade Board Send, a colour picked or skipped in chat (reel-grade writes grade-choice.json), or a real look on
- *  grade.json. The set-up's grade.json holds the look 'none' and settles nothing. */
-function isGraded(r: ReelIn): boolean {
-  if (filesIn(r, 'root').some(x => x.name === 'grade-selection.json' || x.name === 'grade-choice.json')) return true
-  const j = r.json['grade.json']
-  const look = j?.status === 'ok' && isRecord(j.value) ? j.value.look : undefined
-  return isRecord(look) && typeof look.id === 'string' && look.id !== 'none'
-}
+  'json' in s.rule ? [s.rule.json, ...(s.rule.or ? [s.rule.or.json] : [])] : []))]
 
 /** The files in renders/ ffprobe is asked about: a master by name, more than 0 bytes. */
 export const masterCandidates = (r: ReelIn): Entry[] => filesIn(r, 'renders').filter(x => MASTER.test(x.name) && x.size > 0)
@@ -169,7 +159,6 @@ export const probeOf = (r: { exitCode: number; stdout: string }): Probe =>
 
 export function isDone(rule: Rule, r: ReelIn): boolean {
   if ('never' in rule) return false
-  if ('graded' in rule) return isGraded(r)
   if ('json' in rule) {
     const j = r.json[rule.json]
     if (!j || j.status === 'unreadable') return false
@@ -333,7 +322,7 @@ export const LABELS: Readonly<Record<ActionId, { label: string; phrase?: string 
   sketches: { label: 'Open Sketches', phrase: 'Open my Sketches for <reel>' },
   motionreview: { label: 'Open Motion review', phrase: 'Open my Motion review for <reel>' },
   sound: { label: 'Open Sound Board', phrase: 'Open my Sound Board for <reel>' },
-  grade: { label: 'Open Grade Board', phrase: 'Open my Grade Board for <reel>' },
+  grade: { label: 'Open Grade Board', phrase: 'Grade <reel>' },   // chat first; the board: the hub tab, or by name
   master: { label: 'Render the master', phrase: 'Render the master for <reel>' },
   post: { label: 'Write my caption', phrase: 'Write the post caption for <reel>' },
   send: { label: 'Use my Send', phrase: 'Go ahead with my <board> Send for <reel>' },

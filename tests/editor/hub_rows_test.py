@@ -252,7 +252,7 @@ class HubRowsTest(unittest.TestCase):
     def test_cockpit_rules_read_all_stages_and_reject_unknown_json_predicate(self):
         stages, _ = hub.cockpit_rules()
         self.assertEqual([s["name"] for s in stages],
-                         ["Record", "Cut", "Grade", "Ear pass", "Beat map", "Look", "Motion", "Sound", "Master", "Post"])
+                         ["Record", "Cut", "Ear pass", "Grade", "Beat map", "Look", "Motion", "Sound", "Master", "Post"])
         source = (PLUGIN / "hooks/mod/logic.ts").read_text(encoding="utf-8")
         with patch.object(hub.Path, "read_text", return_value=source.replace("when: sentWithoutScenes", "when: unknownPredicate")):
             with self.assertRaisesRegex(ValueError, "Unrecognised Cockpit JSON rule for Look"):
@@ -387,12 +387,12 @@ class HubRowsTest(unittest.TestCase):
             p.write_bytes(b"{}")
             os.utime(p, (100, 100))
         self.assertEqual(self.row()["stage"], "Ear pass")
-        self.assertFalse(self.row()["done"][3])
+        self.assertFalse(self.row()["done"][2])
         for name in ("edl.json", "cuts.json"):
             p = self.reel / "work" / name
             for stamp in (200, 300):
                 os.utime(p, (stamp, stamp))
-                self.assertTrue(self.row()["done"][3])
+                self.assertTrue(self.row()["done"][2])
             os.utime(p, (100, 100))
 
     def test_render_labels_are_plain_words(self):

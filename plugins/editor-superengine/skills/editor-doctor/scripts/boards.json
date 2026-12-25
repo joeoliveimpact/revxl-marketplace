@@ -8,7 +8,7 @@
     "beat-map": {"skill": "reel-canvas-build", "template": "skills/reel-canvas-build/boards/beat-map", "writes": ["beat-map-selection.json"], "tab": {"label": "Beat Map", "stages": ["motion"], "order": 20}},
     "motion-review": {"skill": "reel-canvas-build", "template": "skills/reel-canvas-build/boards/motion-review", "writes": ["motion-review-selection.json"], "tab": {"label": "Motion review", "stages": ["motion"], "order": 35}},
     "sketches": {"skill": "reel-canvas-build", "template": "skills/reel-canvas-build/boards/sketches", "writes": ["sketches-selection.json"], "tab": {"label": "Sketches", "stages": ["motion"], "order": 30}},
-    "grade-board": {"skill": "reel-grade", "template": "skills/reel-grade/boards/grade-board", "writes": ["grade-selection.json"], "tab": {"label": "Grade Board", "stages": ["grade"], "order": 15}},
+    "grade-board": {"skill": "reel-grade", "template": "skills/reel-grade/boards/grade-board", "writes": ["grade-selection.json"], "tab": {"label": "Grade Board", "stages": ["grade"], "order": 45}},
     "hub": {"skill": "editor-doctor", "template": "skills/editor-doctor/boards/hub", "writes": ["review.json", "reel-notes.json", "hub-requests.json"]},
     "look-picker": {"skill": "reel-captions", "template": "skills/reel-captions/boards/look-picker", "writes": ["look-picker-selection.json"], "tab": {"label": "Look Picker", "stages": ["captions"], "order": 70}},
     "cover-picker": {"skill": "reel-cover", "template": "skills/reel-cover/boards/cover-picker", "writes": ["cover-picker-selection.json"], "tab": {"label": "Cover Picker", "stages": ["cover"], "order": 80}},
