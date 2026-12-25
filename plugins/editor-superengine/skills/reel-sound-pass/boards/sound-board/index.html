@@ -778,21 +778,23 @@ function levelRound(x){
   var n = Math.floor(x * 10);
   return Number.isInteger(x * 4) && x * 10 - n === 0.5 ? (n + (Math.abs(n) % 2)) / 10 : +x.toFixed(1);
 }
-function levelPlan(cues, ownByFile, autoLevel){
+function levelPlan(cues, ownByFile, autoLevel, voicePeak){
   if(autoLevel === undefined) autoLevel = true;
   var r = levelRound;
+  var top = voicePeak == null ? -1 : Math.min(-1, voicePeak - 10);   /* 10 = level_sfx.VOICE_GAP_DB */
   var values = cues.filter(function(c){ return ownByFile[c.file] != null; })
     .map(function(c){ return ownByFile[c.file] + (c.gain_db || 0); }).sort(function(a,b){ return a-b; });
   var mid = Math.floor(values.length / 2);
   var target = values.length ? (values.length % 2 ? values[mid] : (values[mid-1] + values[mid]) / 2) : null;
   return {target: target === null ? null : r(target), auto_level: !!autoLevel, cues: cues.map(function(c){
     var own = ownByFile[c.file], skipped = own == null, was = c.gain_db || 0, wanted = skipped ? null : r(target - own);
-    var ceiling = c.source_peak_dbfs == null ? null : r(-1 - c.source_peak_dbfs);
+    var ceiling = c.source_peak_dbfs == null ? null : r(top - c.source_peak_dbfs);
     var byHand = Object.prototype.hasOwnProperty.call(c, "gain_by_hand") ? !!c.gain_by_hand
       : c.source_peak_dbfs != null && Math.abs(was - r(-1 - c.source_peak_dbfs)) > 0.05;
     var active = !!autoLevel && !byHand && !skipped;
     return {id:c.id, file:c.file, own:skipped ? null : r(own), was:was, wanted:wanted, ceiling:ceiling,
-      gain:active ? (ceiling === null ? wanted : Math.min(wanted, ceiling)) : was,
+      gain:active ? (ceiling === null ? wanted : Math.min(wanted, ceiling))
+        : skipped && autoLevel && !byHand && voicePeak != null && ceiling !== null ? Math.min(was, ceiling) : was,
       capped:active && ceiling !== null && wanted > ceiling, by_hand:byHand, skipped:skipped};
   })};
 }
@@ -810,7 +812,7 @@ function liveLevels(extra){   /* extra: a cue not kept yet, levelled as if it we
     var row = libRow(c.pick); own[c.pick] = row.max_m_lufs;
     return {id:c.id, file:c.pick, gain_db:+c.gain, source_peak_dbfs:row.peak_dbfs, gain_by_hand:!!c.byHand};
   });
-  return levelPlan(cues, own, $("autolevel").checked).cues;
+  return levelPlan(cues, own, $("autolevel").checked, CFG && CFG.voice_peak_dbfs).cues;
 }
 function cueLevel(c){
   return liveLevels(c).filter(function(r){ return r.id === c.id; })[0] || {gain:c.gain, capped:false};
@@ -963,7 +965,7 @@ function renderCues(){
     var lev = cueLevel(c);
     gl.textContent = (lev.gain > 0 ? "+" : "") + lev.gain + " dB";
     var cap = document.createElement("span"); cap.className = "pk capped"; cap.textContent = "capped";
-    cap.title = "at its loudest clean level; louder would clip"; cap.hidden = !lev.capped;
+    cap.title = "held 10 dB under your voice's loudest point; drag the slider to overrule"; cap.hidden = !lev.capped;
     td4.appendChild(gr);
     if(c.state === "keep" && libRow(c.pick) && Object.prototype.hasOwnProperty.call(libRow(c.pick), "max_m_lufs")) td4.appendChild(gl);
     else { var gw = document.createElement("div"); gw.className = "pk"; gw.append("volume ", gl); advanced.appendChild(gw); }

@@ -176,7 +176,9 @@ def run(a):
                 reasons.append("the sound effect on '%s' clipped (too loud, it distorted: lower it on the Sound Board)" % c["beat"])
             elif c.get("why") == "masked":
                 reasons.append("the sound effect on '%s' was masked (buried under the voice or music: raise it, move it, or pick another sound)" % c["beat"])
-        legacy = [c["beat"] for c in weak if c.get("why") not in ("silent", "clipped", "masked")]
+            elif c.get("why") == "covered":
+                reasons.append("the voice covers the sound effect on '%s', which is already at its level (move it or pick another sound)" % c["beat"])
+        legacy = [c["beat"] for c in weak if c.get("why") not in ("silent", "clipped", "masked", "covered")]
         if legacy:
             reasons.append("the check couldn't hear the sound effect on %s in the result" % ", ".join(legacy))
         if weak:

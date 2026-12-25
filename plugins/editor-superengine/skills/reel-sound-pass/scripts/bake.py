@@ -85,10 +85,11 @@ def bake(reel, picture):
     N = int(round(dur * SR))
     out = reel / "sound"
     (out / "cues").mkdir(parents=True, exist_ok=True)
-    levels = level_sfx.level(reel, sel.get("cues", []), sel.get("auto_level", True))
+    src = decode(picture)
+    voice_peak = level_sfx.peak_dbfs(src[:N])
+    levels = level_sfx.level(reel, sel.get("cues", []), sel.get("auto_level", True), voice_peak)
     write_json(out / "levels.json", levels)
 
-    src = decode(picture)
     pad = max(0, N - len(src))
     voice = src[:N] if not pad else np.vstack([src, room_tone.fill(src, pad)])
 
@@ -148,7 +149,7 @@ def bake(reel, picture):
             raise BakeError("the music is not silent inside the stop at %.2f s" % s["start_s"])
 
     placement = {"fps": fps, "sr": SR, "dur": dur, "samples": N, "lanes": len(lanes_end),
-                 "voice": {"file": "voice.wav", "room_tone_s": round(pad / SR, 3)},
+                 "voice": {"file": "voice.wav", "room_tone_s": round(pad / SR, 3), "peak_dbfs": voice_peak},
                  "bed": dict({"file": "music.wav", "frame": 0, "source": None, "gain_db": b.get("gain_db"), "stops": []},
                              **(bed_info or {})),
                  "cues": place}
