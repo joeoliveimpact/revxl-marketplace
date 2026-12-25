@@ -13,6 +13,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[2] / "plugins/editor-superengine/skills/reel-grade/scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(SCRIPTS.parents[1] / "_shared"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import looks_sheet as sheet  # noqa: E402
 import runtime as rt  # noqa: E402
 
@@ -114,10 +115,69 @@ with tempfile.TemporaryDirectory() as tmp:
     assert (reel / "grade.json").read_bytes() == before
     run("make_grade.py", "--reel-dir", reel, "--pick", "b", "--temp", "0.1")
     grade = json.loads((reel / "grade.json").read_text(encoding="utf-8"))
-    assert grade["look"] == {"id": "soft-matte", "strength": 1.0}, grade
-    assert grade["takes"][0]["correction"]["temp"] == 0.1, grade
+    assert (grade["look"]["id"], grade["look"]["strength"]) == ("soft-matte", 1.0), grade
+    assert grade["look"]["tune"]["temp"] == 0.1, grade
     assert json.loads((reel / "grade-choice.json").read_text(encoding="utf-8"))["choice"] == "B"
     run("make_grade.py", "--reel-dir", reel, "--pick", "B", "--half")
     assert json.loads((reel / "grade.json").read_text(encoding="utf-8"))["look"]["strength"] == 0.5
     assert (reel / "grade/choices-frame.jpg").is_file()
+# round trip: a combined pick is saved and offered again with the same picture
+import os  # noqa: E402
+from editor_test_state import copy_tool_state  # noqa: E402
+
+COMBINED = {"name": "Warmer + Brighter", "look": "warm", "strength": 1.0, "tune": {"exposure": 0.25, "sat": -0.1}}
+
+
+def one_reel(folder, raw):
+    (folder / "raw").mkdir(parents=True)
+    video = folder / "raw/take.mp4"
+    subprocess.run([rt.tool("ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "color=0x141018:s=720x1280:r=30:d=2",
+                    "-vf", f"drawbox=x=260:y=250:w=200:h=280:color={raw}:t=fill", "-c:v", "libx264", str(video)],
+                   check=True)
+    run("make_grade.py", "--reel", folder.name, "--video", video, "--reel-dir", folder)
+    return video
+
+
+def offered(folder):
+    run("looks_sheet.py", "--reel-dir", folder, "--choices")
+    return json.loads((folder / "grade/choices.json").read_text(encoding="utf-8"))
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    home = Path(tmp) / "home"
+    home.mkdir()
+    copy_tool_state(rt.state_dir(), home)
+    os.environ["EDITOR_SE_HOME"] = str(home)
+    work = Path(tmp) / "workspace"
+    (work / "editor").mkdir(parents=True)
+    (work / "editor/editor.config.json").write_text(json.dumps({"paths": {"videos": "videos"}}), encoding="utf-8")
+    first = work / "videos/first"
+    video = one_reel(first, "0xc97870")
+    (first / "grade/choices.json").write_text(json.dumps({"choices": {"B": COMBINED}}), encoding="utf-8")
+    run("make_grade.py", "--reel-dir", first, "--pick", "B")
+    picked = json.loads((first / "grade.json").read_text(encoding="utf-8"))
+    saved_style_py = SCRIPTS.parents[1] / "_shared/saved_style.py"
+    saved = subprocess.run([sys.executable, "-X", "utf8", "-I", str(saved_style_py), "save-from-reel", str(first),
+                            "--name", "default"], capture_output=True, text=True, encoding="utf-8")
+    assert saved.returncode == 0 and "Warmer + Brighter" in saved.stdout, saved.stdout + saved.stderr
+    kept = json.loads((home / "styles/default.json").read_text(encoding="utf-8"))["look"]
+    assert kept["tune"] == COMBINED["tune"] and kept["id"] == "warm", kept
+
+    again = work / "videos/again"                       # same recording: "same as your last reel"
+    (again / "raw").mkdir(parents=True)
+    (again / "raw/take.mp4").write_bytes(video.read_bytes())
+    run("make_grade.py", "--reel", "again", "--video", again / "raw/take.mp4", "--reel-dir", again)
+    other = work / "videos/other"                       # another recording: the saved style
+    one_reel(other, "0xc08068")
+    subprocess.run([sys.executable, "-X", "utf8", "-I", str(saved_style_py), "pick", str(other), "style-1"],
+                   capture_output=True)
+    subprocess.run([sys.executable, "-X", "utf8", "-I", str(saved_style_py), "pick", str(other), "default"],
+                   capture_output=True)
+    for folder, words in ((again, "same as your last reel"), (other, "you saved")):
+        doc = offered(folder)
+        b = doc["choices"]["B"]
+        assert doc["suggest"] == "B" and words in doc["why"] and (b["look"], b["tune"]) == ("warm", COMBINED["tune"]), doc
+        run("make_grade.py", "--reel-dir", folder, "--pick", "B")
+        now = json.loads((folder / "grade.json").read_text(encoding="utf-8"))
+        assert now["cube_sha"] == picked["cube_sha"], (folder.name, now["look"], picked["look"])
 print("grade_choices_test PASS")

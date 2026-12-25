@@ -92,7 +92,7 @@ def pick(reel_dir, letter, strength, temp, half=False):
     if temp is not None:
         tune["temp"] = max(-0.4, min(0.4, tune.get("temp", 0.0) + temp))
     if tune:
-        takes = [dict(t, correction=dict(t["correction"], **tune)) for t in takes]
+        look.update(tune=tune, name=chosen["name"])
     code = save_grade(reel_dir, takes, look, np.array(cfg["measured"]["skin_rgb"]), ref, ids)
     if code == 0:
         record(reel_dir, letter, look=look["id"], strength=look["strength"], tune=tune)

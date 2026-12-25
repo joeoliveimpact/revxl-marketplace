@@ -112,11 +112,12 @@ def choose(measured, looks, ok, preferred, distance):
     found = off(measured)
     second, suggest, why = None, "A", None
     if preferred:
-        lid, start, reason = preferred
-        if lid == "none":
+        lid, start, reason, tune, name = (*preferred, None, None)[:5]
+        if lid == "none" and not tune:
             why = reason
         else:
-            mine = look(lid, start)
+            mine = built({"name": name or names.get(lid, "Your look"), "look": lid, "strength": start,
+                          "tune": tune}) if tune else look(lid, start)
             if clear(mine, [NONE]):
                 second, suggest, why = mine, "B", reason
             else:
@@ -162,14 +163,15 @@ def preferred_look(reel_dir):
               if d != reel_dir and (d / "grade.json").is_file() and mine & recording(d)]
     for path in sorted(graded, key=lambda p: p.stat().st_mtime, reverse=True):
         look = json.loads(path.read_text(encoding="utf-8")).get("look") or {}
-        if look.get("id", "none") != "none":
-            return look["id"], float(look.get("strength", 1.0)), "it's the same as your last reel from this recording"
+        if look.get("id", "none") != "none" or look.get("tune"):
+            return (look.get("id", "none"), float(look.get("strength", 1.0)),
+                    "it's the same as your last reel from this recording", look.get("tune"), look.get("name"))
     look = saved_style.load(reel_dir).get("look")
     if not look:
         return None
     lid = str(look.get("id") or "none")
-    why = "you usually leave the colour as it is" if lid == "none" else "it's the look you saved"
-    return lid, float(look.get("strength", 1.0)), why
+    why = "you usually leave the colour as it is" if lid == "none" and not look.get("tune") else "it's the look you saved"
+    return lid, float(look.get("strength", 1.0)), why, look.get("tune"), look.get("name")
 
 
 def face_crop(frame, hue):
@@ -204,7 +206,7 @@ def face_crop(frame, hue):
 
 
 def spec_of(c):
-    return {"look": {"id": c["look"], "strength": c["strength"]}, "correction": c.get("tune") or {}}
+    return {"look": {"id": c["look"], "strength": c["strength"], "tune": c.get("tune") or {}}}
 
 
 def cube_of(reel_dir, c):
