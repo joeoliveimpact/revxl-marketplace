@@ -35,6 +35,17 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(bad) == 2 and "'logo'" in text and "'face'" in text, (count, bad)
     assert not list(reel.glob("_safe_*")), "the working copy must be removed"
 
+    # text that only enters later: never "clean" on the first frame alone
+    late = reel / "late.html"
+    late.write_text("<html><head><style>@keyframes in{from{opacity:0}to{opacity:1}}"
+                    "div{position:absolute;left:100px;top:100px;opacity:0;animation:in .5s 1s forwards}</style></head>"
+                    "<body style='margin:0'><div>Late and too high</div></body></html>", encoding="utf-8")
+    count, bad = compose._ig.check_page(late, rt.tool("chrome"), None)
+    assert len(bad) == 1 and "Late and too high" in bad[0], (count, bad)
+    late.write_text("<html><head></head><body><img style='width:1080px;height:1920px'></body></html>", encoding="utf-8")
+    count, bad = compose._ig.check_page(late, rt.tool("chrome"), None)
+    assert bad and bad[0].startswith("not measured"), (count, bad)
+
     pip = compose.layout("pip", 1)["box"]
     assert pip == [648, 220, 312, 555], pip
     for name in ("pip", "stack", "split", "full"):

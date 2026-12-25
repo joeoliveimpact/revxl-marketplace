@@ -228,7 +228,8 @@ def under_buttons(page, spec, fill, frames, rate, env):
                                         area=compose.world_area(spec["area"]))
     except Exception as error:  # a warning-only check never stops the build
         return [f"safe zone not checked: {' '.join(str(error).split())}"]
-    return [f"under Instagram's buttons: {line}" for line in bad]
+    return [f"safe zone {line}" if line.startswith("not measured") else f"under Instagram's buttons: {line}"
+            for line in bad]
 
 
 def build_media(reel, entry, work):

@@ -61,8 +61,11 @@ def full_bleed(w, h, W=1080, H=1920):
 
 PAGE_JS = r"""<script>addEventListener('load',async()=>{await document.fonts.ready;const T=__T__,out=[];
 const tl=Object.values(window.__timelines||{})[0];
+if(!tl)await new Promise(r=>setTimeout(r,3000));
+const css=document.getAnimations(),end=tl?tl.duration():Math.max(0,...css.map(a=>{const x=a.effect.getTiming();return ((x.delay||0)+(+x.duration||0))/1000}));
+const times=T||(end?[end*.25,end*.5,end*.75,end-.001]:[0]);
 const vis=e=>{for(let p=e;p&&p.nodeType==1;p=p.parentElement){const c=getComputedStyle(p);if(c.display=='none'||c.visibility=='hidden'||+c.opacity<.15||p.dataset.bleed!==undefined)return 0}return 1};
-for(const t of T){if(tl){tl.pause();tl.seek(t,false)}
+for(const t of times){if(tl){tl.pause();tl.seek(t,false)}css.forEach(a=>{a.pause();a.currentTime=t*1000})
  const add=(n,r,k)=>{if(r.width>2&&r.height>2&&r.right>0&&r.left<1080&&r.bottom>0&&r.top<1920)out.push([t,k,n,r.left,r.top,r.width,r.height])};
  const w=document.createTreeWalker(document.body,4);let n;while(n=w.nextNode()){const s=n.textContent.trim(),p=n.parentElement;if(!s||/SCRIPT|STYLE/i.test(p.tagName)||!vis(p))continue;const g=document.createRange();g.selectNodeContents(n);const b=g.getBoundingClientRect(),q=b.height*.1;add(s.slice(0,40),{left:b.left,top:b.top+q,right:b.right,bottom:b.bottom-q,width:b.width,height:b.height-2*q},'text')}
  document.querySelectorAll('img,video,svg,canvas').forEach(e=>{if(vis(e)&&!e.closest('[data-k]'))add((e.getAttribute('src')||e.id||e.tagName).slice(-40),e.getBoundingClientRect(),'picture')});
@@ -70,8 +73,9 @@ for(const t of T){if(tl){tl.pause();tl.seek(t,false)}
 const d=document.createElement('pre');d.id='SAFEOUT';d.textContent=JSON.stringify(out);document.body.appendChild(d)})</script>"""
 
 
-def check_page(page, chrome, times=(0,), variables=None, env=None, area=(0, 0, 1080, 1920)):
-    """(number of things measured, problem lines) for a real page at the given seconds.
+def check_page(page, chrome, times=None, variables=None, env=None, area=(0, 0, 1080, 1920)):
+    """(number of things measured, problem lines) for a real page at the given seconds. times=None: across its
+    timeline, or once its entrance animations have had 3 s.
     area = (x, y, w, h): where a smaller scene page sits on the 1080x1920 frame."""
     page = Path(page).resolve()
     src = page.read_text(encoding="utf-8")
@@ -82,7 +86,7 @@ def check_page(page, chrome, times=(0,), variables=None, env=None, area=(0, 0, 1
     os.close(fd)
     tmp = Path(name)
     try:
-        tmp.write_text(src + PAGE_JS.replace("__T__", json.dumps(list(times))), encoding="utf-8")
+        tmp.write_text(src + PAGE_JS.replace("__T__", json.dumps(times and list(times))), encoding="utf-8")
         dom = subprocess.run([str(chrome), "--headless", "--no-sandbox", "--hide-scrollbars", "--window-size=1080,1920",
                               "--allow-file-access-from-files", "--virtual-time-budget=10000", "--dump-dom",
                               tmp.as_uri()], capture_output=True, timeout=120, env=env).stdout.decode("utf-8", "replace")
@@ -92,13 +96,17 @@ def check_page(page, chrome, times=(0,), variables=None, env=None, area=(0, 0, 1
     if not found:
         return 0, ["the page never reported, so nothing was checked"]
     rows = json.loads(html.unescape(found.group(1)))
-    bad = [f"nothing found to check at {t:g}s" for t in times if not any(r[0] == t for r in rows)]
+    bad = [f"not measured: nothing was on screen at {t:g}s" for t in times or () if not any(r[0] == t for r in rows)]
+    if not any(kind == "text" or label == "face" for _, kind, label, *_ in rows):
+        bad.append("not measured: no text and no data-k=\"face\" box was on screen, so this page is not proven clean")
+    seen = set()
     for t, kind, label, x, y, w, h in rows:
         if kind == "picture" and full_bleed(w, h, area[2], area[3]) or x >= area[2] or y >= area[3]:
             continue  # background, or clipped off the scene's own area
         x, y = x + area[0], y + area[1]
         out = violations(label, x + 1.5, y + 1.5, w - 3, h - 3, 1080, 1920)
-        if out:
+        if out and (kind, label) not in seen:  # once, at the first time it shows
+            seen.add((kind, label))
             bad.append(f"{t:g}s {kind} '{label}' x {x:.0f}-{x + w:.0f} y {y:.0f}-{y + h:.0f}: {', '.join(out)}")
     return len(rows), bad
 
@@ -157,7 +165,7 @@ def main():
     p = argparse.ArgumentParser(add_help=True)
     p.add_argument("--svg")
     p.add_argument("--page")
-    p.add_argument("--at", default="0", help="seconds to check with --page, comma separated")
+    p.add_argument("--at", help="seconds to check with --page, comma separated (default: across the page)")
     p.add_argument("--json")
     p.add_argument("--box", nargs=5, metavar=("LABEL", "X", "Y", "W", "H"))
     p.add_argument("--canvas", nargs=2, type=float, default=[1080, 1920], metavar=("W", "H"))
@@ -168,11 +176,13 @@ def main():
     if a.page:
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
         import runtime as rt
-        count, bad = check_page(a.page, rt.tool("chrome"), [float(t) for t in a.at.split(",")])
+        count, bad = check_page(a.page, rt.tool("chrome"), a.at and [float(t) for t in a.at.split(",")])
         for line in bad:
-            print("  VIOLATION  " + line)
-        print(f"\n{len(bad)} violation(s), {count} thing(s) measured" if bad
-              else f"\nclean - {count} thing(s) measured, nothing in a reserved zone")
+            print(("  " if line.startswith("not measured") else "  VIOLATION  ") + line)
+        print(f"\n{len(bad)} problem(s), {count} box(es) measured" if bad
+              else f"\nclean - {count} box(es) measured, nothing in a reserved zone")
+        if not bad:
+            print("Only what was on screen was measured; a face is checked only where it is marked data-k=\"face\".")
         return 1 if bad else 0
 
     if a.svg:
