@@ -534,7 +534,7 @@ function stateJson(){
     cues: CUES.map(function(c){
       return {id:c.id, time:c.time, pick:c.pick, gain:c.gain, byHand:!!c.byHand, state:c.state,
               beat:c.beat, why:c.why, short:c.short, candidates:c.candidates,
-              user:!!c.user, dupOf:c.dupOf, len:c.len, endMode:c.endMode, fade:c.fade};
+              user:!!c.user, dupOf:c.dupOf, atStart:c.atStart, len:c.len, endMode:c.endMode, fade:c.fade};
     }),
     userCount: userCount, auto_level: $("autolevel").checked,
     bed: {file: $("bedsel").value, gain: +$("bedvol").value,
@@ -668,14 +668,16 @@ function fire(url, gainDb, when, opts){
     return src;
   });
 }
-function cueOpts(c){ return {len: c.len, endMode: c.endMode, fade: c.fade}; }
+function cueOpts(c){ return {len: cueLen(c), endMode: c.endMode, fade: c.fade}; }
 
 /* ---------- cue state ---------- */
 function cueUrl(c){ return c.pick ? reelUrl("sfx/" + c.pick) : null; }
 function libRow(file){ return LIB[file] || null; }
 /* peak_s: seconds from the file start to its hit (config library rows); 0 when unknown. The file starts at
    time - peak_s, so the hit lands on the marker, in the preview and in the bake alike. */
-function peakOf(c){ var p = +((libRow(c.pick) || {}).peak_s); return p > 0 ? p : 0; }
+function peakOf(c){ var p = +((libRow(c.pick) || {}).peak_s); return !c.atStart && p > 0 ? p : 0; }
+/* a length counts from the file start; it never cuts before the hit lands (bake.py cue_clip does the same) */
+function cueLen(c){ return c.len ? +Math.max(c.len, peakOf(c) ? peakOf(c) + (c.endMode === "fade" ? c.fade || 0.25 : 0.1) : 0).toFixed(3) : null; }
 function cueStart(c){ return c.time - peakOf(c); }
 var SCHED = {};              // cue id -> reel time its file was last scheduled to start (the board test reads it)
 
@@ -714,7 +716,7 @@ function payload(){
         file: c.pick,
         gain_db: +c.gain,
         gain_by_hand: !!c.byHand,
-        length_s: c.len || null,
+        length_s: cueLen(c),
         end_mode: c.endMode || "hard",
         fade_out_s: (c.endMode === "fade") ? c.fade : null,
         source_peak_dbfs: (libRow(c.pick)||{}).peak_dbfs,
@@ -747,7 +749,7 @@ function ext(el){ el.classList.add("ext"); return el; }   /* shown on the focuse
 /* taste tips: shown beside a cue that will play (not rejected, sound picked). Tips only:
    they never block Send and never change a cue. Speech spans come from config.speech_spans
    ([{start_s, end_s}] or [[start, end]]) when the config carries them. */
-function playLen(c){ var row = libRow(c.pick); var d = row ? row.duration : null; return (c.len && (d == null || c.len < d)) ? c.len : d; }
+function playLen(c){ var row = libRow(c.pick); var d = row ? row.duration : null; return (c.len && (d == null || cueLen(c) < d)) ? cueLen(c) : d; }
 function tipsFor(c){
   var out = [];
   if(!c.pick || c.state === "rej") return out;
@@ -1284,7 +1286,8 @@ function seedFromConfig(cfg){
       gain: defGain(pick),
       byHand: false,
       state: null,
-      len: c.len || null, endMode: c.endMode || "hard", fade: c.fade || 0.25   /* a seeded cue may preset its length/end */
+      atStart: !!c.start_on_mark,   /* typing and other running sounds start on the mark */
+      len: c.len || null, endMode: c.end_mode || c.endMode || (c.len ? "fade" : "hard"), fade: c.fade || (c.len ? 0.12 : 0.25)   /* a seeded cue may preset its length/end */
     };
   });
   /* optional preset bed from config; a saved session overrides it at boot */
@@ -1504,7 +1507,7 @@ function renderMusic(){
         var flag = s.user ? "" : "UNMATCHED after refill (was " + s.id + "): ";
         CUES.push({id: s.user ? s.id : s.id + "-was", beat:s.beat, why: flag + (s.why || ""), short:s.short || "",
                    time:s.time, candidates:s.candidates || [], pick:s.pick,
-                   gain:s.gain, byHand:savedByHand(s), state:s.state, user:true, dupOf:s.dupOf,
+                   gain:s.gain, byHand:savedByHand(s), state:s.state, user:true, dupOf:s.dupOf, atStart:s.atStart,
                    len:s.len || null, endMode:s.endMode || "hard", fade:s.fade || 0.25});
       }
     });
@@ -1607,7 +1610,7 @@ $("tl").onclick = function(e){
       short: src.short, time: t,
       candidates: src.candidates.slice(),
       pick: src.pick, gain: src.gain, byHand:!!src.byHand,
-      len: src.len, endMode: src.endMode, fade: src.fade,   /* a duplicate keeps its trim */
+      atStart: src.atStart, len: src.len, endMode: src.endMode, fade: src.fade,   /* a duplicate keeps its trim */
       state: "keep", user: true
     });
     CUES.sort(function(a, b){ return a.time - b.time; });

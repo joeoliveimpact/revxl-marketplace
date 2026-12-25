@@ -56,8 +56,12 @@ def cue_clip(reel, c, fps):
     file's own start."""
     x = decode(reel / "sfx" / c["file"])
     n = len(x)
-    if c.get("length_s") and 0 < c["length_s"] * SR < n:
-        n = int(round(c["length_s"] * SR))
+    length = c.get("length_s")
+    if length and c.get("peak_s"):                            # never cut before the hit lands (the board does the same)
+        tail = (c.get("fade_out_s") or 0.25) if c.get("end_mode") == "fade" else 0.1
+        length = max(length, float(c["peak_s"]) + tail)
+    if length and 0 < length * SR < n:
+        n = int(round(length * SR))
     x = x[:n] * np.float32(lin(c.get("gain_db") or 0))
     if c.get("end_mode") == "fade":
         f = int(round(min(max(c.get("fade_out_s") or 0.25, 0.02) * SR, n)))
