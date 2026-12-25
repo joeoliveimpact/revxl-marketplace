@@ -475,6 +475,7 @@ def style(reel, choice):
     if state is not None:
         state["edit_style"] = send["edit_style"]
         write_json(state_path, state)
+    print(f"Editing style saved for this reel: {choice}.")
     return 0
 
 

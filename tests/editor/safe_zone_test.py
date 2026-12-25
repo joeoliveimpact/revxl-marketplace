@@ -1,4 +1,4 @@
-"""EDITSPR-214: one safe-zone check (x 60-960, y 220-1470) for pages, faces and cards.
+"""EDITSPR-214: one safe-zone check (x 60-960, y 220-1470) for pages, faces and cards, plus the punch-in line.
 
 Run with the editor's Python and EDITOR_SE_HOME set; the page part needs the installed Chrome.
 """
@@ -51,4 +51,10 @@ with tempfile.TemporaryDirectory() as tmp:
     rows = safe_zone_check.run(dict(reel_dir=reel, beats=[beat], fps=30))
     assert [(r["check"], r["level"]) for r in rows] == [("card-outside-safe-zone", "warn")], rows
 
+    (reel / "beat-map-selection.json").write_text(json.dumps({"beats": []}), encoding="utf-8")
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        assert motion_review.style(reel, "punch-in") == 0
+    assert "punch-in" in out.getvalue(), "the style command must say what it saved"
+    assert json.loads((reel / "beat-map-selection.json").read_text(encoding="utf-8"))["edit_style"] == {"style": "punch-in"}
 print("safe_zone_test PASS")
