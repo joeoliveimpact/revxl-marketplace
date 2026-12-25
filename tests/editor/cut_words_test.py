@@ -360,6 +360,40 @@ def one_frame_over(scratch):
         ck("one frame over: speed %s renders every frame the cut lists" % speed, n == total, (n, total))
 
 
+@case
+def tweak_both_ends(scratch):
+    """A mark starting inside a word is judged like one ending in it, and touching marks count together."""
+    w = [("Look", .3, .7), ("here.", .75, 1.25), ("Then", 3.0, 3.4), ("go.", 3.45, 3.9)]
+    d = reel(scratch, w)
+    em = read(d / "work/edit_map.json")
+    edl = [dict(src_in=.2, src_out=1.4), dict(src_in=2.8, src_out=4.2)]
+    cuts = dict(fps=30, speed=1.0, segments=[dict(src_in_f=6, src_out_f=42, out_in_f=0, out_out_f=36),
+                                             dict(src_in_f=84, src_out_f=126, out_in_f=36, out_out_f=78)])
+    cut_t = {"w_0000": .1, "w_0001": .55, "w_0002": 1.4, "w_0003": 1.85}
+
+    def mark(*spans):
+        write(d / "work/cuts.json", cuts)
+        write(d / "work/edl.json", edl)
+        write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+            dict(id=x["id"], w=x["word"], t=cut_t[x["id"]]) for x in em["words"]]))
+        write(d / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=a, b=b) for a, b in spans]))
+        p = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
+        line = next((x for x in p.stdout.splitlines() if x.startswith("<editor python>")), None)
+        return p, lost(em["words"], gaps(d, line)) if line else None
+
+    p, gone = mark((.65, 1.2))   # "here." is 0.55-1.05 in the cut: the mark covers 80% of it
+    ck("tweak start: a word mostly covered is cut", p.returncode == 0 and gone == ["here."],
+       (p.returncode, gone, p.stderr))
+    p, gone = mark((.90, 1.2))   # the last 30% of it
+    ck("tweak start: a word barely covered stops and is named", p.returncode == 3 and "here." in p.stderr,
+       (p.returncode, gone, p.stderr))
+    p, gone = mark((1.04, 1.2))  # a hair of its end
+    ck("tweak start: a hair over the end leaves the word", p.returncode == 0 and gone == [], (p.returncode, gone))
+    p, gone = mark((.55, .75), (.75, 1.1))
+    ck("tweak: two touching marks that cover a word cut it", p.returncode == 0 and gone == ["here."],
+       (p.returncode, gone, p.stderr))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")

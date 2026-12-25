@@ -86,32 +86,10 @@ def main():
             sys.exit(3)
 
     cuts_s, cut_spans, protect, notes, touched = [], [], [], [], set()
+    spared = set()   # word ids a mark brushes but leaves
     for m in sel.get("marks", []):
         if m["type"] == "cut" and m.get("b") is not None:
-            a0, b0 = sorted([m["a"], m["b"]])
-            cut_spans.append((a0, b0))
-            # a cut range may span a segment join: subtract per segment
-            for k, (c0, c1, s0, s1) in enumerate(cmap):
-                lo, hi = max(a0, c0), min(b0, c1)
-                if hi - lo > 0.005:
-                    d0, d1 = s0 + (lo - c0) * speed, min(s1, s0 + (hi - c0) * speed)
-                    # A cut ending inside a word takes the whole word with it (gaps.py drops the piece's half), so
-                    # a word the mark mostly leaves alone was not marked: trim to it, or stop and name it
-                    for w in edit_map["words"]:
-                        st, en = w["start"], w["end"]
-                        if w.get("status") == "unresolved" or not (d0 <= st + word_map.EPS and st < d1 < (st + en) / 2
-                                                                   and word_map.kept_in(w, s0, s1, fps)):
-                            continue
-                        if d1 - st > 1 / fps:
-                            at = c0 + (st - s0) / speed
-                            print(f"REFUSED: your cut mark {a0:.2f}-{b0:.2f} s reaches into '{w['word'].strip()}', a word "
-                                  f"you did not mark. End the mark before {at:.2f} s, or cover the whole word to cut it, "
-                                  "then press Send again.", file=sys.stderr)
-                            sys.exit(3)
-                        d1 = st
-                    if d1 - d0 > 0.005:
-                        cuts_s.append([d0, d1])
-                        touched.add(k)
+            cut_spans.append(tuple(sorted([m["a"], m["b"]])))
         elif m["type"] in ("tight", "loose"):
             st = to_src(m["a"], cmap, speed)
             cap = max(0.03, m.get("ms", 150) / 1000.0)
@@ -119,6 +97,48 @@ def main():
             touched |= {k for k, (s0, s1) in enumerate(segs) if s0 < st + 0.35 and s1 > st - 0.35}
         elif m["type"] == "note":
             notes.append(f"{m['a']:.2f}s  {m.get('text', '')}")
+    merged = []   # touching marks are one mark: two halves of a word cover it
+    for a0, b0 in sorted(cut_spans):
+        if merged and a0 <= merged[-1][1] + 1 / fps:
+            merged[-1][1] = max(merged[-1][1], b0)
+        else:
+            merged.append([a0, b0])
+    said = [w for w in edit_map["words"] if w.get("status") != "unresolved"]
+    for a0, b0 in merged:
+        # a cut range may span a segment join: subtract per segment
+        for k, (c0, c1, s0, s1) in enumerate(cmap):
+            lo, hi = max(a0, c0), min(b0, c1)
+            if hi - lo <= 0.005:
+                continue
+            d0, d1 = s0 + (lo - c0) * speed, min(s1, s0 + (hi - c0) * speed)
+            # A word the mark covers half or more goes; less than half, it was not marked. gaps.py keeps a word
+            # whose tail a piece ends in and drops one whose head a piece starts in, so both ends are set here
+            for n, w in enumerate(said):
+                st, en = w["start"], w["end"]
+                over = min(d1, en) - max(d0, st)
+                if over <= word_map.EPS or not word_map.kept_in(w, s0, s1, fps):
+                    continue
+                if over >= (en - st) / 2 - word_map.EPS:
+                    if d0 > st - 1 / fps:   # a frame early, so the outward-rounded end leaves none of it
+                        d0 = max(s0, min(d0, st - 1 / fps), said[n - 1]["end"] if n else 0.0)
+                    d1 = max(d1, min(en, s1))
+                    continue
+                if over > 1 / fps:
+                    at = c0 + (st - s0) / speed
+                    end = c0 + (en - s0) / speed
+                    fix = f"Start the mark after {end:.2f} s" if d0 > st else f"End the mark before {at:.2f} s"
+                    print(f"REFUSED: your cut mark {a0:.2f}-{b0:.2f} s reaches into '{w['word'].strip()}', a word you "
+                          f"did not mark. {fix}, or cover at least half of the word to cut it, then press Send again.",
+                          file=sys.stderr)
+                    sys.exit(3)
+                spared.add(w["id"])
+                if d0 > st:
+                    d0 = en
+                else:
+                    d1 = st
+            if d1 - d0 > 0.005:
+                cuts_s.append([d0, d1])
+                touched.add(k)
     cuts_s.sort()
     edl, hold = [], []
     for k, (s0, s1) in enumerate(segs):
@@ -168,8 +188,12 @@ def main():
             raise ValueError("invalid tweak-cut rounds")
     except (OSError, ValueError, KeyError, TypeError):
         rounds = {}
-    rounds[sel["version"]] = {w["id"]: w["w"] for w in cfg["words"]
-                              if any(word_map.in_span(w["t"], a0, b0) for a0, b0 in cut_spans)}
+    # what the user marked, by the times the board showed: a word that starts inside a mark or has half under one
+    dur = {w["id"]: (w["end"] - w["start"]) / speed for w in said}
+    rounds[sel["version"]] = {w["id"]: w["w"] for w in cfg["words"] if w["id"] not in spared and any(
+        word_map.in_span(w["t"], a0, b0)
+        or min(b0, w["t"] + dur.get(w["id"], 0)) - max(a0, w["t"]) > dur.get(w["id"], 1) / 2 - word_map.EPS
+        for a0, b0 in merged)}
     if any(rounds.values()):
         temp = None
         try:

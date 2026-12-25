@@ -82,7 +82,7 @@ def synthetic(scratch):
                version="v1", edit_map="work/edit_map.json", take=1, map=cmap, words=board_words(cuts, em))
     write(d / "tweak-board.config.json", cfg)
     write(d / "tweak-selection.json", dict(reel="syn", version="v1", speed=1.0,
-                                           marks=[dict(id=1, type="cut", a=2.1, b=2.2)]))
+                                           marks=[dict(id=1, type="cut", a=2.35, b=2.45)]))
     value = tweaks_to_edl.to_src(2.0, cmap, 1.0)
     ck("synthetic: Step at the shared cut boundary maps to source 4.0", abs(value - 4.0) < 0.001, value)
     for t, expected in ((1.9996, 4.0), (4.0, 6.0), (4.0004, 6.0), (-1.0, 0.0), (8.0, 6.0)):
@@ -92,8 +92,8 @@ def synthetic(scratch):
     ck("synthetic: v1 marks accepted with canonical word times", p.returncode == 0
        and (d / "work/edl.json").is_file(), p.stdout + p.stderr)
     edl = read(d / "work/edl.json") if (d / "work/edl.json").exists() else []
-    ck("synthetic: cut mark removes source 4.1-4.2", edl == [dict(src_in=0.0, src_out=2.0),
-       dict(src_in=4.0, src_out=4.1), dict(src_in=4.2, src_out=6.0)], edl)
+    ck("synthetic: cut mark removes source 4.35-4.45", edl == [dict(src_in=0.0, src_out=2.0),
+       dict(src_in=4.0, src_out=4.35), dict(src_in=4.45, src_out=6.0)], edl)
     p = run(S / "word_map.py", [d], d)
     ck("synthetic: word map written", p.returncode == 0, p.stdout + p.stderr)
     p = run(CHECKS / "map_check.py", [d], d)
