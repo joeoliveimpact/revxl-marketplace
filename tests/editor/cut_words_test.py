@@ -180,6 +180,45 @@ def tweak_join(scratch):
        (lost(em["words"], spans), spans))
 
 
+def said(text, at, step=.35):
+    return [(w, round(at + k * step, 2), round(at + k * step + .3, 2)) for k, w in enumerate(text.split())]
+
+
+@case
+def restart(scratch):
+    """"Hook, three openings, eat / three openings, each ..." : the first word is only said before the restart."""
+    line = "Hook, three openings, each with the line, the text, and the visual."
+    w = said("Hook, three openings, eat three openings, each with the line, the text,", .5) + said(line.split(" ", 1)[1], 6.0)
+    d = reel(scratch, w)
+    cfg = board(d, line + "\n")
+    send(d, cfg)
+    got = " ".join(x["word"] for x in sent_words(d))
+    ck("restart: the Send says the whole line once", got == line, (got, [a["text"] for a in cfg["lines"][0]["attempts"]]))
+    spans = cut(d)
+    ck("restart: every sent word survives gaps", not lost(sent_words(d), spans), (lost(sent_words(d), spans), spans))
+
+    full = "So here is the thing you need to know today."
+    w = said(full, .5) + said(full.split(" ", 1)[1], 5.0)
+    d = reel(scratch, w)
+    cfg = board(d, full + "\n")
+    ln = cfg["lines"][0]
+    ck("restart: two whole takes stay two takes", len(ln["attempts"]) == 2, [a["text"] for a in ln["attempts"]])
+    ck("restart: the board says the chosen take lost the first word", "So" in ln.get("warn", ""), ln.get("warn"))
+
+
+@case
+def long_stumble(scratch):
+    """A stumble that repeats more than four words strikes the first read only."""
+    once = "we ship the whole edit to your phone tonight."
+    w = said("So today " + once.rsplit(" ", 2)[0], .5) + said(once, 4.5)
+    d = reel(scratch, w)
+    cfg = board(d, "So today " + once + "\n")
+    send(d, cfg)
+    got = " ".join(x["word"] for x in sent_words(d))
+    ck("stumble: the kept read is whole", got.endswith("we ship the whole edit to your phone tonight."),
+       (got, [(a["text"], a["sub_retakes"]) for a in cfg["lines"][0]["attempts"]]))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
