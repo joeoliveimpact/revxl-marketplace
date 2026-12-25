@@ -55,6 +55,12 @@ with tempfile.TemporaryDirectory() as tmp:
     count, bad = compose._ig.check_page(late, rt.tool("chrome"), None)
     assert bad == [] and count == 2, (count, bad)
 
+    svg = reel / "f.svg"  # attribute order must not matter
+    svg.write_text('<svg viewBox="0 0 1080 1920"><rect data-k="face" x="740" y="28" width="312" height="555"/>'
+                   '<rect data-k="face" x="0" y="960" width="1080" height="960"/></svg>', encoding="utf-8")
+    boxes = compose._ig.from_svg(svg, False)
+    assert [(b[1], b[2]) for b in boxes] == [(740, 28)], boxes
+
     pip = compose.layout("pip", 1)["box"]
     assert pip == [648, 220, 312, 555], pip
     for name in ("pip", "stack", "split", "full"):

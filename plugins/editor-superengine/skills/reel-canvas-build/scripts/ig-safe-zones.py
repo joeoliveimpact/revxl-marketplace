@@ -136,11 +136,14 @@ def from_svg(path, include_all):
             continue
         W, H = vb[2], vb[3]
         body = svg.group(2)
-        for m in re.finditer(r'<rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)" height="([\d.]+)"([^>]*)>', body):
-            x, y, w, h = (float(m.group(i)) for i in range(1, 5))
-            rest = m.group(5)
-            if w >= W * 0.95 and h >= H * 0.95:
-                continue  # the frame border itself
+        for m in re.finditer(r"<rect\b([^>]*)>", body):
+            rest = m.group(1)
+            at = {k: float(v) for k, v in re.findall(r'(?<![\w-])(x|y|width|height)="([\d.]+)"', rest)}
+            if "width" not in at or "height" not in at:
+                continue
+            x, y, w, h = at.get("x", 0), at.get("y", 0), at["width"], at["height"]
+            if w >= W * 0.95 and (h >= H * 0.95 or "data-k=" in rest):
+                continue  # the frame border itself, or a full-width face panel (footage)
             textish = any(t in rest for t in TEXTISH) or "data-k=" in rest  # data-k: a face box
             if not textish and not include_all:
                 continue
