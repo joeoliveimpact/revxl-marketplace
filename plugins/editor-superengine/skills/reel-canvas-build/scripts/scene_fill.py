@@ -72,8 +72,11 @@ DANGLING = frozenset("a an the and or but to of in on at for with my your our th
 
 
 def phrase_end(tokens, start, end):
-    """Where to stop text that doesn't all fit: at punctuation if there is some, else not on a joining word."""
+    """Where to stop text that doesn't all fit: at punctuation near the limit, else not on a joining word."""
+    half = len(" ".join(tokens[start:end])) / 2  # a break that drops most of the line is no break
     for stop in range(end, start + 1, -1):  # at least two words
+        if len(" ".join(tokens[start:stop])) < half:
+            break
         if tokens[stop - 1].endswith((".", "!", "?", ",", ";", ":")):
             return stop
     while end - start > 1 and tokens[end - 1].lower() in DANGLING:

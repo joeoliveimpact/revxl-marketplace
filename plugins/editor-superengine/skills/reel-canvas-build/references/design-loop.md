@@ -57,7 +57,7 @@ Done when the user's pick is a numbered ruling; a rejected ladder goes back to s
   ```
 
   `--page` measures a real 1080x1920 page in Chrome: text, pictures and any `data-k="face"` box
-  (`--at 0,1.2` for a timed page). Pictures running edge to edge are footage or background and pass;
+  (it samples a timed page on its own; `--at 0,1.2` picks the seconds). Pictures running edge to edge are footage or background and pass;
   `data-bleed="why"` leaves an element out on purpose. For a sheet of SVG frames use `--svg comps.html`
   instead; there, mark the face box `data-k="face"`, and text is found by the colour constants at the
   top of the script, so set them to the comp's own colours. A run that finds nothing to measure fails.

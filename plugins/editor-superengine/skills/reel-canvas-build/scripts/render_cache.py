@@ -5,13 +5,15 @@
 
 Three folders, all rebuilt when needed: the reel's leftover work/render-tmp, and two that every reel shares:
 the undo history HyperFrames keeps of the editor's throwaway render projects, and the video frames it pulled.
-Finals, previews, the cut and everything else stay. It waits for a running render to finish first.
+Finals, previews, the cut and everything else stay. It waits for a running render to finish first, and leaves
+anything written in the last 5 minutes or held open.
 """
 import argparse
 import os
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,10 +33,11 @@ def caches(reel):
     ]
 
 
-def linked(path):
-    """A link or junction: deleting through it would delete something outside the cache."""
+def linked(path, base=None):
+    """A link or junction anywhere below base (the reel, the editor's folder, temp) leads outside the cache."""
+    base = base or path.parent
     return path.exists() and os.path.normcase(os.path.realpath(path)) != os.path.normcase(
-        os.path.join(os.path.realpath(path.parent), path.name))
+        os.path.join(os.path.realpath(base), path.relative_to(base)))
 
 
 def size(path):
@@ -46,6 +49,35 @@ def size(path):
             except OSError:
                 pass
     return total
+
+
+RECENT_S = 300
+
+
+def recent(path):
+    """Written in the last 5 minutes, folders included (a job's scratch folder is made before its first frame)."""
+    newest = 0
+    names = [path]
+    for folder, _, files in os.walk(path):
+        names += [folder, *(os.path.join(folder, f) for f in files)]
+    for name in names:
+        try:
+            newest = max(newest, os.lstat(name).st_mtime)
+        except OSError:
+            pass
+    return time.time() - newest < RECENT_S
+
+
+def remove(path):
+    """Delete a folder or file unless it is in use. Windows refuses to rename a folder with an open file in it,
+    so the rename is the test: nothing is deleted from a folder a job is holding."""
+    try:
+        aside = path.with_name(path.name + ".clearing")
+        path.rename(aside)
+    except OSError:
+        return False
+    shutil.rmtree(aside, ignore_errors=True) if aside.is_dir() else aside.unlink(missing_ok=True)
+    return True
 
 
 def gb(n):
@@ -68,15 +100,33 @@ def main(argv=None):
             for label, path in caches(reel):
                 if not path.is_dir():
                     continue
-                if linked(path):
+                if linked(path, next(b for b in (reel, rt.state_dir(), Path(tempfile.gettempdir()))
+                                    if path.is_relative_to(b))):
                     print(f"Left alone ({label}): {path} is a link to somewhere else.")
                     continue
                 before = size(path)
                 total += before
                 print(f"{gb(before):>10}  {label}: {path}")
-                if a.clear:
-                    shutil.rmtree(path, ignore_errors=True)  # a file still in use is kept
-                    freed += before - size(path)
+                if not a.clear:
+                    continue
+                if path == reel / "work/render-tmp":
+                    # one unit: the cutout takes no lock, and writes its result to work/matte while it runs
+                    units = [path]
+                    busy = recent(path) or (reel / "work/matte").is_dir() and recent(reel / "work/matte")
+                else:
+                    units, busy = list(path.iterdir()), False  # shared folders: entry by entry
+                kept = 0
+                for unit in units:
+                    if linked(unit):
+                        continue
+                    was = size(unit) if unit.is_dir() else unit.stat().st_size
+                    if busy or recent(unit) or not remove(unit):
+                        kept += 1
+                    else:
+                        freed += was
+                if kept:
+                    print(f"            Left alone: {kept} item(s) here were written in the last "
+                          f"{RECENT_S // 60} minutes or are in use. Try again when nothing is rendering.")
             print(f"Freed {gb(freed)}." if a.clear else
                   f"{gb(total)} in total. Nothing was deleted; run again with --clear to delete these.")
     except HeavyJobError as error:
