@@ -167,8 +167,24 @@ def aligned_starts(lines, words):
 
 
 def take_anchors(lines, words):
-    """Keep fuzzy anchors, then fill only lines missing from this take by alignment."""
-    anc = sorted((wi, ln["id"], sc) for ln in lines for wi, sc in find_anchors(ln["anchor"], words))
+    """Keep fuzzy anchors, then fill only lines missing from this take by alignment.
+    A one-word line ("Pro.") matches every time the word is said, so it is placed by the script's order instead:
+    the aligned word, and any reads of it back to back."""
+    solo = {ln["id"] for ln in lines if sum(bool(letters(w)) for w in ln["text"].split()) == 1}
+    anc = [(wi, ln["id"], sc) for ln in lines if ln["id"] not in solo for wi, sc in find_anchors(ln["anchor"], words)]
+    if solo:
+        real = [i for i, w in enumerate(words) if not _is_event(w) and letters(w["word"])]
+        for ln, hit in zip(lines, _aligned_words(lines, words)):
+            if ln["id"] not in solo or not hit:
+                continue
+            lo = hi = real.index(hit[0])
+            said = letters(words[hit[0]]["word"])
+            while lo and letters(words[real[lo - 1]]["word"]) == said:
+                lo -= 1
+            while hi + 1 < len(real) and letters(words[real[hi + 1]]["word"]) == said:
+                hi += 1
+            anc += [(real[k], ln["id"], 1.0) for k in range(lo, hi + 1)]
+    anc.sort()
     dedup = {}
     for wi, lid, sc in anc:
         if wi not in dedup or sc > dedup[wi][1]:
