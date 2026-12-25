@@ -234,11 +234,11 @@ async function ack($: EngineInterface, filePath: string) {
   await exportCockpit($)
 }
 
-/** The same mark for a Send read through the shell (cat, or the script that consumes it). */
+/** The same mark for a Send the shell consumed: the editor's own script, run on that reel. */
 async function ackShell($: EngineInterface, command: string) {
   const root = normPath(await $.session.cwd())
   const videos = `${root}/${videosDir(parseJson(await settle($.fs.read(`${root}/${CONFIG}`))))}`
-  for (const { reel, file } of sendsReadBy(command, reelNames(await settle($.fs.list(videos))))) {
+  for (const { reel, file } of sendsReadBy(command, root, videos, reelNames(await settle($.fs.list(videos))))) {
     await ack($, `${videos}/${reel}/${file}`).catch(() => {})
   }
 }

@@ -35,15 +35,29 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     assert.doesNotMatch(brief, /r2|r1/);
     assert.equal(logic.sendBrief([]), "");
 
-    const reels = ["R", "R-hb", "My Reel"];
-    const read = c => logic.sendsReadBy(c, reels).map(x => `${x.reel}/${x.file}`);
-    assert.deepEqual(read('cat "videos/R-hb/sound-selection.json"'), ["R-hb/sound-selection.json"]);
-    assert.deepEqual(read('Get-Content "C:\\w\\videos\\My Reel\\cut-selection.json"'), ["My Reel/cut-selection.json"]);
-    assert.deepEqual(read('"C:/e/venv/Scripts/python.exe" -X utf8 -I "x/bake.py" "videos/R"'), ["R/sound-selection.json"]);
-    assert.deepEqual(read("cd videos/R && python -I x/selection_to_edl.py cut-selection.json c.json"), ["R/cut-selection.json"]);
-    assert.deepEqual(read("ls -l videos/R/cut-selection.json"), [], "a listing is not a read");
-    assert.deepEqual(read("cp videos/R/cut-selection.json /tmp/x"), []);
-    assert.deepEqual(read("python x/bake_grade.py videos/R"), []);
+    // only the editor's own consumer scripts, on the exact path they take, can mark a Send: a wrong mark hides it
+    const W = "C:/w", reels = ["R", "R-hb", "My Reel", "Launch", "Launch 2", "2"];
+    const read = c => logic.sendsReadBy(c, W, W + "/videos", reels).map(x => `${x.reel}/${x.file}`);
+    const PY = '"$(H="$LOCALAPPDATA/revxl/editor-superengine"; P="$(cat "$H/home-pointer.txt" 2>/dev/null | tr -d \'\\r\\n\')"; [ -n "$P" ] && H="$P"; printf \'%s\' "$H")/venv/Scripts/python.exe"';
+    for (const [command, want] of [
+      [`${PY} -X utf8 -I "P/scripts/bake.py" --reel "videos/R-hb"`, ["R-hb/sound-selection.json"]],
+      ['python -I x/selection_to_edl.py "C:\\w\\videos\\My Reel\\cut-selection.json" c.json', ["My Reel/cut-selection.json"]],
+      ['py x/tweaks_to_edl.py /c/w/videos/R/tweak-selection.json w && echo ok', ["R/tweak-selection.json"]],
+      ['python x/grade_from_selection.py --reel-dir="videos/Launch 2"', ["Launch 2/grade-selection.json"]],
+      ['python x/selection_to_edl.py "videos/R/cut-selection.json" c.json --ending 2; ls videos/R-hb/', []],
+      ['python x/selection_to_edl.py videos/R/cut-selection.json c.json --ending 2 2>&1', ["R/cut-selection.json"]],
+    ]) assert.deepEqual(read(command), want, command);
+    for (const command of [
+      "cat videos/R/cut-selection.json", "ls videos/R/cut-selection.json | head",
+      "git -C videos/R status | grep cut-selection.json", "test -f videos/R/cut-selection.json && python x.py",
+      "python x/bake.py --help # videos/R", "python x/bake.py --reel videos/R --help", "echo python x/bake.py --reel videos/R",
+      "rm videos/R/cut-selection.json", "python x/port_selection.py videos/R/cut-selection.json a b -o videos/R/cut-selection.json",
+      "python x/bake.py --reel videos/R; echo done", "python x/bake.py --reel videos/R | tail -3",
+      "python x/bake.py --reel videos/R || true", "cd other && python x/bake.py --reel videos/R",
+      "python x/bake_grade.py videos/R", "python x/grade_from_selection.py --reel-dir videos/R --apply a.mp4",
+      "python x/selection_to_edl.py cut-selection.json c.json", "python x/bake.py --reel elsewhere/videos/R",
+      "cat <<EOF\npython x/bake.py --reel videos/R\nEOF",
+    ]) assert.deepEqual(read(command), [], command);
 
     // the real hooks: a shell read and a subagent Read both mark the Send; a new Send shows again
     const root = path.join(temp, "ws").replaceAll("\\", "/");
@@ -65,11 +79,12 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     const prompt = async () => (await hook("prompt.submit")(env, {text: "hi"}, async e => e)).context?.join("\n") ?? "";
     assert.match(await prompt(), /Sound Board Send for R[\s\S]*|Grade Board Send for R/);
     const readBoth = async who => {
-      await hook("tool.call", "Bash")(env, {command: "cat videos/R/sound-selection.json", ...who}, async () => ({result: "ok"}));
+      await hook("tool.call", "Bash")(env, {command: "python -I x/bake.py --reel videos/R", ...who}, async () => ({result: "ok"}));
       await hook("tool.call", "Read")(env, {file_path: root + "/videos/R/grade-selection.json", ...who}, async () => ({result: "ok"}));
     };
     await readBoth({agentId: "a"});
-    assert.match(await prompt(), /Grade Board Send for R[\s\S]*Sound Board Send for R/, "a helper that only looks hides nothing");
+    const still = await prompt();   // two writes can share a millisecond, so the order is not checked
+    for (const board of ["Grade Board", "Sound Board"]) assert.ok(still.includes(board + " Send for R"), "a helper that only looks hides nothing");
     await readBoth({});
     assert.equal(await prompt(), "", "read by the main chat, in the shell or not = picked up");
     const later = new Date(Date.now() + 5000);
