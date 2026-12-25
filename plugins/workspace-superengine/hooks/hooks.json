@@ -7,7 +7,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-start",
-            "async": false
+            "async": false,
+            "timeout": 10
           }
         ]
       },
@@ -17,7 +18,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger session-start",
-            "async": false
+            "async": false,
+            "timeout": 10
           }
         ]
       }
@@ -29,7 +31,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger pre",
-            "async": false
+            "async": false,
+            "timeout": 10
           }
         ]
       },
@@ -39,7 +42,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge pre-write",
-            "async": false
+            "async": false,
+            "timeout": 10
           }
         ]
       },
@@ -49,7 +53,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/takeover-guard\"",
-            "async": false
+            "async": false,
+            "timeout": 10
           }
         ]
       }
@@ -61,7 +66,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" process-ledger post",
-            "async": false
+            "async": false,
+            "timeout": 10
           }
         ]
       },
@@ -71,7 +77,8 @@
           {
             "type": "command",
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge post-skill",
-            "async": false
+            "async": false,
+            "timeout": 10
           }
         ]
       }

@@ -2,6 +2,15 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.16.7 ... 2026-12-24
+
+### Fixed
+- A stuck hook could hold a new session for up to 10 minutes. None of the seven hooks set a `timeout`, so Claude Code's
+default of 600 seconds applied. Each now has `"timeout": 10`. A hook that runs out of time is skipped: the session, command
+or edit goes on without it. Tested with a start hook that hangs: 63 seconds to an answer without the limit, 14 with it.
+- Known limit: where Claude Code finds no Git Bash on Windows, `bash` can start WSL instead, and these hooks don't work
+there. They now give up after 10 seconds.
+
 ## 0.16.6 ... 2026-12-24
 
 ### Fixed

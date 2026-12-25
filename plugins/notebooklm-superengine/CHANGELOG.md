@@ -2,6 +2,12 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.5.2 ... 2026-12-24
+
+### Fixed
+- A stuck hook could hold a new session for up to 10 minutes, or a message for 30 seconds. Both hooks now have
+`"timeout": 10`. One that runs out of time is skipped, and the session goes on without it.
+
 ## 0.5.1 ... 2026-12-24
 
 ### Fixed

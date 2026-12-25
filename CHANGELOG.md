@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.134] ... 2026-12-24
+
+### Fixed
+- **workspace-superengine v0.16.7** and **notebooklm-superengine v0.5.2** ... a stuck hook can no longer hold up a
+session. Their hooks had no time limit of their own, so one that hung made the first message wait up to 10 minutes. Each
+now stops after 10 seconds, and the session goes on without it.
+
 ## [0.1.133] ... 2026-12-24
 
 ### Changed
