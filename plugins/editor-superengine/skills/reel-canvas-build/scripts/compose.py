@@ -1382,7 +1382,8 @@ def lint_or_stop(proj, what="the composition", env=None):
     if errors and not lines:
         lines = [f"✗ {what}: {errors} layout errors"]
     lines += [f"warning: {what}: {f.get('message', '')} [{f.get('code', '?')}]" for f in found
-              if f.get("severity") != "error"]
+              if f.get("severity") != "error"
+              and f.get("code") != "composition_file_too_large"]  # about our own generated page
     return not errors, lines
 
 

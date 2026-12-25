@@ -636,7 +636,8 @@ def decoded_choices(spec):
             dotted = group + "." + key if key is not None else group
             label = labels.get(dotted, labels.get(group, "Additional decoder findings"))
             count = f" ({len(finding)})" if isinstance(finding, list) else ""
-            unmapped.append(label + count)
+            if label not in (line.split(" (")[0] for line in unmapped):  # two groups can share a label
+                unmapped.append(label + count)
     validate(data)
     return with_font_face(data), unmapped
 
@@ -810,7 +811,7 @@ def readback(data):
         if not value("caption_style.style"):
             lines.pop(0)
         lines.insert(1 if value("caption_style.style") else 0,
-                     f"Decoded style: {label(value('style_id'))} (from your style decoder)")
+                     f"Decoded style: {label(value('style_id')).title()} (from your style decoder)")
     if value("music.bed_gain_db") is not None:
         lines.append(f"Music level: {value('music.bed_gain_db'):g} dB")
     if value("cut.pause_ms") is not None:

@@ -66,6 +66,21 @@ def catalog(reel=None, beats=()):
     return out
 
 
+# Words a line of card text should not end on.
+DANGLING = frozenset("a an the and or but to of in on at for with my your our their his her its this that "
+                     "these those is are was be i you we they he she it so if as by from just than".split())
+
+
+def phrase_end(tokens, start, end):
+    """Where to stop text that doesn't all fit: at punctuation if there is some, else not on a joining word."""
+    for stop in range(end, start + 1, -1):  # at least two words
+        if tokens[stop - 1].endswith((".", "!", "?", ",", ";", ":")):
+            return stop
+    while end - start > 1 and tokens[end - 1].lower() in DANGLING:
+        end -= 1
+    return end
+
+
 def suggest(scene_id, beat, words, fps, head=None, reel=None):
     """Return an honest fill, or None when words, duration or scene rules don't fit."""
     return _suggest(scene_id, beat, words, fps, head, reel)[0]
@@ -142,6 +157,8 @@ def _suggest(scene_id, beat, words, fps, head=None, reel=None):
             start = pos
             while pos < len(tokens) and len(" ".join(tokens[start:pos + 1])) <= slot["maxChars"]:
                 pos += 1
+            if pos < len(tokens):
+                pos = phrase_end(tokens, start, pos)
             slots[name] = " ".join(tokens[start:pos])
         if all(s.get("required") is not True or slots[n].strip() for n, s in spec["slots"].items()):
             break
