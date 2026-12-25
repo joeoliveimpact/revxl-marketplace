@@ -1866,16 +1866,25 @@ $("bsnap").onclick = function(){   /* cues within min(period/8, 80 ms) of a beat
 $("keepall").onclick = function(){
   CUES.forEach(function(c){ c.state = "keep"; }); mutated();
 };
-/* both ask first; cancelling changes nothing (ctrl+z still undoes either) */
-$("rejall").onclick = function(){
-  if(!CFG || !confirm("Reject every cue on the board?")) return;
+/* both ask in the page: a second click within 4 s does it (ctrl+z still undoes either). Never confirm():
+   an in-app pane can block the pop-up, and the button then does nothing. */
+function twoStep(b, ask, act){
+  var label = b.textContent, timer = null;
+  function disarm(){ clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove("on"); }
+  b.onclick = function(){
+    if(!CFG) return;
+    if(timer){ disarm(); act(); return; }
+    b.textContent = ask; b.classList.add("on"); timer = setTimeout(disarm, 4000);
+  };
+  b.onblur = function(){ if(timer) disarm(); };
+}
+twoStep($("rejall"), "click again to reject all", function(){
   CUES.forEach(function(c){ c.state = "rej"; }); mutated();
-};
-$("reset").onclick = function(){
-  if(!CFG || !confirm("Reset the board? Every decision goes back to the proposed cues and bed.")) return;
+});
+twoStep($("reset"), "click again to reset", function(){
   stopLoop(); seedFromConfig(CFG); focusIdx = 0;
   bedStateToInputs(); bedChanged(); mutated();
-};
+});
 $("lat").onchange = function(){ refreshOut(); saveState(); stopBed(); startBed(); };
 $("autolevel").onchange = function(){ scheduled = {}; mutated(); };
 

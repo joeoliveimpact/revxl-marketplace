@@ -373,36 +373,41 @@ def main():
         r = browse("reload-reel", [{"do": "goto"}, {"do": "read"}])["reads"][0]
         need(states(r) == ["keep", None, "rej"], f"after a reload in a new browser the rows show {states(r)}")
 
+    # window.confirm stubbed to say no: an in-app pane may block the pop-up, so the buttons must not use it
+    NO_CONFIRM = [{"do": "eval", "js": "window.confirm = () => false, 1"}]
+
     def c_reject_all():
         d = reel("rej-reel")
-        out = browse("rej-reel", [
-            {"do": "goto"}, {"do": "click", "sel": KEEP % 1}, {"do": "waitSaved"},
-            {"do": "dialog", "accept": False}, {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 900},
+        out = browse("rej-reel", [{"do": "goto"}] + NO_CONFIRM + [
+            {"do": "click", "sel": KEEP % 1}, {"do": "waitSaved"},
+            {"do": "click", "sel": "#rejall"}, {"do": "sleep", "ms": 900},
             {"do": "read"}, {"do": "fetchState"},
-            {"do": "dialog", "accept": True}, {"do": "click", "sel": "#rejall"}, {"do": "waitSaved"},
+            {"do": "click", "sel": "#rejall"}, {"do": "waitSaved"},
             {"do": "read"}, {"do": "fetchState"}])
+        out["reads"] = out["reads"][1:]
         r1, s1, r2, s2 = out["reads"]
-        need(len(out["dialogs"]) == 2, f"confirm asked {len(out['dialogs'])} times: {out['dialogs']}")
+        need(out["dialogs"] == [], f"a browser pop-up was used: {out['dialogs']}")
         need(states(r1) == ["keep", None, None] and disk_states(s1) == ["keep", None, None],
-             f"after Cancel: rows {states(r1)}, disk {disk_states(s1)}")
+             f"after one click: rows {states(r1)}, disk {disk_states(s1)}")
         need(states(r2) == ["rej"] * 3 and disk_states(s2) == ["rej"] * 3, f"after OK: rows {states(r2)}, disk {disk_states(s2)}")
         need(disk_states(load(d / "sound-board.state.json")) == ["rej"] * 3, "the state file is not all rejected")
 
     def c_reset():
         reel("reset-reel")
-        out = browse("reset-reel", [
-            {"do": "goto"}, {"do": "click", "sel": KEEP % 1}, {"do": "click", "sel": REJ % 2},
+        out = browse("reset-reel", [{"do": "goto"}] + NO_CONFIRM + [
+            {"do": "click", "sel": KEEP % 1}, {"do": "click", "sel": REJ % 2},
             {"do": "gain", "row": 3, "db": 6}, {"do": "waitSaved"},
-            {"do": "dialog", "accept": False}, {"do": "click", "sel": "#reset"}, {"do": "sleep", "ms": 900},
+            {"do": "click", "sel": "#reset"}, {"do": "sleep", "ms": 900},
             {"do": "read"}, {"do": "fetchState"},
-            {"do": "dialog", "accept": True}, {"do": "click", "sel": "#reset"}, {"do": "waitSaved"},
+            {"do": "click", "sel": "#reset"}, {"do": "waitSaved"},
             {"do": "read"}, {"do": "fetchState"}])
+        out["reads"] = out["reads"][1:]
         r1, s1, r2, s2 = out["reads"]
-        need(len(out["dialogs"]) == 2, f"confirm asked {len(out['dialogs'])} times: {out['dialogs']}")
-        need(states(r1) == ["keep", "rej", None] and r1["rows"][2]["gain"] == "6", f"after Cancel: rows {r1['rows']}")
-        need(disk_states(s1) == ["keep", "rej", None], f"after Cancel the disk shows {disk_states(s1)}")
-        need(states(r2) == [None] * 3 and disk_states(s2) == [None] * 3, f"after OK: rows {states(r2)}, disk {disk_states(s2)}")
-        need(r2["rows"][2]["gain"] == "1", f"after OK the closer's gain is {r2['rows'][2]['gain']}, not the seeded 1")
+        need(out["dialogs"] == [], f"a browser pop-up was used: {out['dialogs']}")
+        need(states(r1) == ["keep", "rej", None] and r1["rows"][2]["gain"] == "6", f"after one click: rows {r1['rows']}")
+        need(disk_states(s1) == ["keep", "rej", None], f"after one click the disk shows {disk_states(s1)}")
+        need(states(r2) == [None] * 3 and disk_states(s2) == [None] * 3, f"after two: rows {states(r2)}, disk {disk_states(s2)}")
+        need(r2["rows"][2]["gain"] == "1", f"after two the closer's gain is {r2['rows'][2]['gain']}, not the seeded 1")
 
     def c_writes_guard():
         boards = load(DOCTOR / "boards.json")["boards"]
@@ -692,8 +697,8 @@ def main():
            "send": ("send: decide one cue, Send writes sound-selection.json with every undecided cue", c_send),
            "voice_only": ("voice_only: no config opens a plain empty state without raw errors", c_voice_only),
            "reload": ("reload: decisions come back from disk in a new browser", c_reload),
-           "reject_all": ("reject_all: Cancel changes nothing, OK rejects every cue", c_reject_all),
-           "reset": ("reset: Cancel changes nothing, OK goes back to the proposals", c_reset),
+           "reject_all": ("reject_all: no pop-up; one click changes nothing, a second rejects every cue", c_reject_all),
+           "reset": ("reset: no pop-up; one click changes nothing, a second goes back to the proposals", c_reset),
            "writes_guard": ("writes_guard: boards.json lists sound-selection.json; selection.json is refused (403)", c_writes_guard),
            "tips": ("tips: long sound, doubled sound and closer-over-speech tips show and Send still works", c_tips),
            "hub_tab": ("hub_tab: inside the hub's iframe, a gain and nudge adjust saves and goes out on Send", c_hub_tab),
