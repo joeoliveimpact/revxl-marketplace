@@ -219,6 +219,16 @@ def long_stumble(scratch):
        (got, [(a["text"], a["sub_retakes"]) for a in cfg["lines"][0]["attempts"]]))
 
 
+@case
+def word_decay(scratch):
+    """A cut end 17 ms past a frame must not be floored back into the word's tail."""
+    import gaps as g
+    c = g.snap_cuts([[1.0, 2.85 - .01]], 30, words=[dict(start=2.4, end=2.82)])["segments"][0]
+    ck("decay: the end frame covers the whole kept span", c["src_out_f"] / 30 >= 2.84, c)
+    c = g.snap_cuts([[1.0, 2.84]], 30, words=[dict(start=2.4, end=2.82), dict(start=2.85, end=3.0)])["segments"][0]
+    ck("decay: rounding out never pulls in the next word", c["src_out_f"] / 30 <= 2.85, c)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")

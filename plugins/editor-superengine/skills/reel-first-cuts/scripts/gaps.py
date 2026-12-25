@@ -441,7 +441,8 @@ def segments(edl, dels, env, min_island, words=(), log=None):
 def snap_cuts(pieces_s, fps, speed=1.0, keep=(), log=None, words=()):
     """F-3: kept pieces in seconds -> whole frames at the master's fps, and their place in the output.
 
-    With words, use the nearest frame in silence without pulling in a word start; otherwise round outward.
+    With words, a start takes the nearest frame in silence without pulling in a word start; an end rounds outward
+    unless that pulls in a word start.
     Without words, src_in_f/src_out_f = round(t * fps). Pieces that touch or overlap after the snap merge. A piece that snaps
     to nothing is dropped, unless its index is in `keep` (it holds words): that one keeps 1 frame. Output frames
     run over the cumulative source frames S: out_in_f = round(S/speed), out_out_f = round((S+len)/speed).
@@ -458,8 +459,11 @@ def snap_cuts(pieces_s, fps, speed=1.0, keep=(), log=None, words=()):
             near0, near1 = round(a * fps), round(b * fps)
             f0 = near0 if not inside(near0) and not any(
                 near0 / fps <= w["start"] < a for w in words) else outer0
-            f1 = near1 if not inside(near1) and not any(
-                b <= w["start"] < near1 / fps for w in words) else outer1
+            # the end rounds outward, so a word's decay is never floored off; only a next word that starts
+            # in that last sliver of a frame pulls it back to the nearest one
+            back = any(b <= w["start"] < outer1 / fps for w in words) and not inside(near1) and not any(
+                b <= w["start"] < near1 / fps for w in words)
+            f1 = near1 if back else outer1
         else:
             f0, f1 = round(a * fps), round(b * fps)
         if f1 <= f0:
