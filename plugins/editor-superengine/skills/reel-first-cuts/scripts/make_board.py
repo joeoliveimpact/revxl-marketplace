@@ -288,7 +288,7 @@ def sub_retakes(words, lo, hi, n=4, within=12.0):
             j = first[key]
             # a repeat longer than n words matches again one word further on: that is the same stumble, and
             # counting it again struck words out of the read being kept
-            same = run == (j - 1, k - 1) and j < head
+            same = run is not None and run[1] == k - 1 and j < head
             run = (j, k)
             if not same:
                 head = k

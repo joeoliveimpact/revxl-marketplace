@@ -415,6 +415,18 @@ def ending_from_the_board(scratch):
     ck("ending: a struck word after it never comes back", end <= 2.4 + 1 / 30, end)
 
 
+@case
+def three_reads(scratch):
+    """Full read, a broken one, full read: the last one is kept whole."""
+    import make_board as mb
+    line = ["w%d" % i for i in range(8)]
+    toks = line + line[:7] + line
+    drop = {i for a, b in mb.sub_retakes([dict(word=t, start=i * .35) for i, t in enumerate(toks)], 0, len(toks))
+            for i in range(a, b)}
+    kept = [t for i, t in enumerate(toks) if i not in drop]
+    ck("three reads: the line stays whole", kept == line, kept)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
