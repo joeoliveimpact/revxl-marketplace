@@ -62,6 +62,8 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 - **Lengths:** a cue's `len` counts from the file start and is never cut before the hit lands; `start_on_mark` cues
   start their file on the marker. A length from the cue file ends in a 0.12 s fade.
 - **Levels:** every automatic effect level holds its peak at least 10 dB under the voice's peak; a level set by hand wins.
+- **Voice:** the board plays the cut's own voice, copied at setup. After a recut it says so and won't play or send:
+  rebuild it with `new_board.py`.
 - **Peak offsets:** a sound with `peak_s` in its library row starts `peak_s` early, in the preview, the loop and
   the bake, so its hit lands on the marker; every sent cue carries `peak_s` (0 when unknown). Speech never moves.
 

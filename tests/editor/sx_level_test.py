@@ -424,10 +424,20 @@ def case_off_cap(root, L):
        max(peaks[0], peaks[2]) <= -13.9 and p["cues"][1]["gain"] == 2.0 and p["cues"][0]["capped"], str(peaks))
 
 
+def case_voice_cut(root, L):
+    import new_board
+    with patch.object(new_board, "workspace", return_value=(root, root.parent)), contextlib.redirect_stdout(io.StringIO()):
+        new_board.main(["--reel", root.name, "--bed-gain", "-18"])
+    got = json.loads((root / "config.json").read_text(encoding="utf-8")).get("voice_cut")
+    cut = root / "work/renders/master-fixture.mp4"
+    ck("voice: the board records which cut its voice came from",
+       got == {"url": "work/renders/master-fixture.mp4", "bytes": cut.stat().st_size}, str(got))
+
+
 def main():
     from win_encoding import ensure_utf8_output
     ensure_utf8_output()
-    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "never", "off_cap", "measure"]
+    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "never", "off_cap", "voice_cut", "measure"]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--case", choices=names + ["all"], default="all")
     a = ap.parse_args()

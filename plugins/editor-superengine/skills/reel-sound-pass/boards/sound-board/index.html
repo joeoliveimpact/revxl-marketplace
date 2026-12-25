@@ -1472,6 +1472,22 @@ function renderMusic(){
   var v = $("v");
   v.src = reelUrl(cfg.picture_url);
   if(cfg.voice_url){ v.muted = true; $("vo").src = reelUrl(cfg.voice_url); }
+  /* the voice was copied from the cut at setup: after a recut it no longer fits the picture, so refuse */
+  if(cfg.voice_cut){
+    var stale = function(){
+      $("picture-label").textContent = "The cut changed since this board was made. Ask Claude to rebuild the Sound Board.";
+      $("picture-label").style.color = "var(--coral)";
+      v.pause(); v.removeAttribute("src"); v.load(); $("vo").removeAttribute("src");
+      ["send", "play", "rew"].forEach(function(id){ $(id).disabled = true; });
+    };
+    fetch(reelUrl(cfg.voice_cut.url), {method: "HEAD", cache: "no-store"}).then(function(r){
+      if(!r.ok || +r.headers.get("content-length") !== cfg.voice_cut.bytes) stale();
+    }).catch(function(e){ console.warn(e); });
+    $("vo").addEventListener("loadedmetadata", function(){   /* a re-timed cut under another name */
+      var check = function(){ if(Math.abs(v.duration - $("vo").duration) > 0.1) stale(); };
+      if(v.readyState) check(); else v.addEventListener("loadedmetadata", check, {once: true});
+    });
+  }
 
   var bs = $("bedsel");
   var none = document.createElement("option");
