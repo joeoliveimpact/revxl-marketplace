@@ -65,6 +65,19 @@ weak = picks(dict(NORMAL, black=0.12), ok=lambda c: c["look"] != "punchy" or c["
 assert weak["choices"]["B"]["strength"] == 0.75, weak
 
 
+# the crop holds the whole face, hairline to chin, for a small face and one that fills the frame
+from PIL import Image, ImageDraw  # noqa: E402
+with tempfile.TemporaryDirectory() as tmp:
+    for size, face in (((1080, 1920), (400, 350, 680, 750)), ((1440, 2560), (300, 700, 1140, 1980))):
+        frame = Path(tmp) / "f.png"
+        im = Image.new("RGB", size, (20, 16, 24))
+        ImageDraw.Draw(im).ellipse(face, fill=(196, 140, 112))
+        im.save(frame)
+        w, h, x, y = sheet.face_crop(frame, 20.0)
+        assert x <= face[0] and x + w >= face[2] and y <= face[1] - 0.15 * (face[2] - face[0]) and \
+            y + h >= face[3] + 20, (size, (w, h, x, y))
+
+
 def run(script, *args):
     r = subprocess.run([sys.executable, "-X", "utf8", "-I", str(SCRIPTS / script), *map(str, args)],
                        capture_output=True, text=True, encoding="utf-8")

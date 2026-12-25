@@ -173,28 +173,33 @@ def preferred_look(reel_dir):
 
 
 def face_crop(frame, hue):
-    """A 4:5 box (w, h, x, y) with the face large, from the skin mask; the upper centre when there is none."""
+    """A box (w, h, x, y) that holds the whole face, hair to chin, as large as that allows. From the skin: where
+    it starts and how wide the face is just below. A face too big for the tile's shape keeps its height and is
+    shrunk to fit (zoomed out), never cut."""
     im = Image.open(frame).convert("RGB")
     W, H = im.size
     k = min(1.0, 360 / W)
     small = np.asarray(im.resize((round(W * k), round(H * k))), dtype=np.float64) / 255.0
-    cx, top, width = W / 2, H * 0.2, W * 0.6
-    ys, xs = np.nonzero(sg.skin_mask(small, hue))
-    if len(xs):
-        cx = float(np.median(xs)) / k
-        width = min(W, max(W * 0.5, float(np.percentile(xs, 98) - np.percentile(xs, 2)) / k * 1.85))
-    # skin_mask only looks at the middle band; a close face reaches above it, so find the head's top on the whole frame
     hh, ss, vv = gm.rgb_to_hsv(small)
     near = (np.abs((hh - hue + 180) % 360 - 180) <= 25) & (ss >= 0.12) & (ss <= 0.75) & (vv >= 0.12) & (vv <= 0.97)
     h_, w_ = near.shape
     near[:int(h_ * 0.05)] = near[int(h_ * 0.9):] = near[:, :int(w_ * 0.1)] = near[:, int(w_ * 0.9):] = False
-    tys = np.nonzero(sg._largest_blob(near))[0]
-    if len(tys):
-        top = float(np.percentile(tys, 1)) / k
-    w = int(min(width, H * 0.8)) // 2 * 2
-    h = int(w * SHOWN_H / TILE_W) // 2 * 2
+    blob = sg._largest_blob(near)
+    ys, xs = np.nonzero(blob)
+    if not len(ys):
+        w = int(min(W, H * TILE_W / SHOWN_H)) // 2 * 2
+        h = int(w * SHOWN_H / TILE_W) // 2 * 2
+        return w, h, (W - w) // 2, int((H - h) * 0.25)
+    first = int(np.percentile(ys, 1))
+    upper = blob[first:first + int(h_ * 0.2)]                      # the face itself, above hands and shoulders
+    upper = upper[upper.any(1)]
+    face = float(np.percentile([np.ptp(np.nonzero(row)[0]) for row in upper], 90)) / k
+    cx = float(np.median(np.nonzero(upper)[1])) / k
+    head, chin = first / k - 0.3 * face, first / k + 1.65 * face   # hair above the lit skin; chin below it
+    h = int(min(H, max((chin - head) * 1.08, H * 0.38))) // 2 * 2
+    w = int(min(W, h * TILE_W / SHOWN_H)) // 2 * 2
     x = int(min(max(cx - w / 2, 0), W - w))
-    y = int(min(max(top - h * 0.12, 0), H - h))
+    y = int(min(max(head - h * 0.04, 0), H - h))
     return w, h, x, y
 
 
@@ -231,7 +236,7 @@ def calm_frames(video, box, width):
         t = i * step
         near = sound[int(max(0, t - 0.15) * 8000):int((t + 0.15) * 8000)]
         moved = [np.abs(f - frames[j]).mean() for j in (i - 1, i + 1) if 0 <= j < len(frames)]
-        eyes = f[int(h * 0.28):int(h * 0.48), w // 4:w * 3 // 4]
+        eyes = f[int(h * 0.28):int(h * 0.55), w // 4:w * 3 // 4]
         rows.append((t, float(np.sqrt((near ** 2).mean())) if near.size else 0.0, float(max(moved, default=0)),
                      laplacian_variance(f), float(eyes.std())))
     if not rows:
@@ -325,10 +330,11 @@ def choices(reel_dir, cfg, which=0):
     doc["differences"] = {a + b: [round(v, 1) for v in distance(ca, cb)]
                           for i, (a, ca) in enumerate(shown) for b, cb in shown[i + 1:]}
     n = len(doc["choices"])
-    chains = [f"[0:v]crop={w}:{h}:{x}:{y},scale={TILE_W}:{SHOWN_H},split={n}" + "".join(f"[s{i}]" for i in range(n))]
+    chains = [f"[0:v]crop={w}:{h}:{x}:{y},scale={TILE_W}:{SHOWN_H}:force_original_aspect_ratio=decrease:"
+              f"force_divisible_by=2,split={n}" + "".join(f"[s{i}]" for i in range(n))]
     for i, c in enumerate(doc["choices"].values()):
         cube = None if c == NONE else cube_of(reel_dir, c)
-        chains.append(f"[s{i}]" + (filter_arg(cube) if cube else "null") + f",pad={TILE_W}:{TILE_H}[t{i}]")
+        chains.append(f"[s{i}]" + (filter_arg(cube) if cube else "null") + f",pad={TILE_W}:{TILE_H}:(ow-iw)/2:0[t{i}]")
     layout = "|".join(f"{(i % 2) * TILE_W}_{(i // 2) * TILE_H}" for i in range(n))
     sheet = reel_dir / "grade" / "choices.jpg"
     stack = "".join(f"[t{i}]" for i in range(n)) + (f"xstack=inputs={n}:layout={layout}:fill=black[out]" if n > 1
