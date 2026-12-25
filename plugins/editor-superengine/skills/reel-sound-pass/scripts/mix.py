@@ -129,6 +129,13 @@ def run(a):
                   % "; ".join(blocks))
             return 1
 
+    try:
+        left = len(json.loads((reel / "sound-selection.json").read_text(encoding="utf-8")).get("undecided") or [])
+    except (OSError, ValueError, AttributeError):
+        left = 0
+    if left:
+        print("Note: %d sound%s still undecided on the Sound Board and not in this mix." % (left, " is" if left == 1 else "s are"))
+
     sound = reel / "sound"
     try:
         placement = bake.bake(reel, picture)

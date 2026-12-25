@@ -199,7 +199,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
+    names = ["undecided", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -404,6 +404,14 @@ def main():
         need(got["cues"] == [[1.12, 1.0, "fade"], [0.8, 0, "fade"]],
              f"(length_s, peak_s, end) must reach the hit plus the fade, and start typing on the mark: {got}")
         need(got["gains"] == [-13, -13], f"effect peaks must sit 10 dB under a -6 dBFS voice: {got}")
+
+    def c_undecided():
+        reel("und-reel")
+        got = browse("und-reel", [{"do": "goto"}, {"do": "click", "sel": KEEP % 1}, {"do": "waitSaved"}, {"do": "read"},
+                                  {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "read"}])["reads"]
+        for when, r in zip(("before", "after"), got):
+            need("2 sounds are undecided" in r["sendmsg"] and "not be in the mix" in r["sendmsg"],
+                 f"{when} Send the strip says: {r['sendmsg']!r}")
 
     def c_reject_all():
         d = reel("rej-reel")
@@ -728,6 +736,7 @@ def main():
            "reload": ("reload: decisions come back from disk in a new browser", c_reload),
            "first_play": ("first_play: sounds are decoded at load and undecided cues play, but are not sent", c_first_play),
            "length_voice": ("length_voice: lengths reach the hit, typing starts on the mark, voice track only, levels under the voice", c_length_voice),
+           "undecided": ("undecided: the board says before Send how many undecided sounds will not be mixed", c_undecided),
            "reject_all": ("reject_all: no pop-up; one click changes nothing, a second rejects every cue", c_reject_all),
            "reset": ("reset: no pop-up; one click changes nothing, a second goes back to the proposals", c_reset),
            "writes_guard": ("writes_guard: boards.json lists sound-selection.json; selection.json is refused (403)", c_writes_guard),

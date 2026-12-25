@@ -373,10 +373,31 @@ def case_placed(root, L):
            c["corr"] < mix_check.WEAK_CORR and c.get("why") == want and r["pass"] == (want is None), c)
 
 
+def run_mix(root, sel, keep=None):
+    import mix
+    write(root / "sound-selection.json", sel)
+    if keep is not None:
+        write(root / "keep-sounds.json", keep)
+    out = io.StringIO()
+    with patch.object(mix, "workspace", return_value=(root, root.parent)), contextlib.redirect_stdout(out):
+        try:
+            code = mix.main(["--reel", root.name, "--voice", "free"])
+        except Exception as e:  # noqa: BLE001
+            code = "%s: %s" % (type(e).__name__, e)
+    return code, out.getvalue()
+
+
+def case_mix_says(root, L):
+    left = [dict(id="c1", beat="B", time=0.5, file="short.wav")] * 2
+    code, said = run_mix(root, dict(cues=[], undecided=left))
+    ck("mix: says how many undecided sounds are not in the mix", "2 sounds are still undecided" in said
+       and "not in this mix" in said, str((code, said)))
+
+
 def main():
     from win_encoding import ensure_utf8_output
     ensure_utf8_output()
-    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "measure"]
+    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "measure"]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--case", choices=names + ["all"], default="all")
     a = ap.parse_args()

@@ -62,7 +62,7 @@ Read the cut and propose cues: one per real on-screen event (something appears, 
 
 When the user sent the Beat Map (`videos/<reel>/beat-map-selection.json` exists), pre-fill the cues instead of writing them by hand: `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/prefill_cues.py" --reel <reel> --out <cues.json>` proposes a transition at each on-picture transition and a hit where a graphic appears or a number or stressed word is marked, never in the closer. Review them, add `len` where a sound runs with an animation, then pass them to `new_board.py --cues`; they arrive undecided.
 
-Start the board server and open the Sound Board inside the hub (`board=sound-board`, Full view), as `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3 says. The Sound Board names the picture (the preview filename, or first cut), without a time. The user auditions each cue against the picture, keeps or rejects, slides the music, sets stops and fades, then presses Send (it writes `sound-selection.json`; undecided cues are kept, never mixed). Play from start sounds every cue not rejected, over the cut's voice only.
+Start the board server and open the Sound Board inside the hub (`board=sound-board`, Full view), as `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3 says. The Sound Board names the picture (the preview filename, or first cut), without a time. The user auditions each cue against the picture, keeps or rejects, slides the music, sets stops and fades, then presses Send (it writes `sound-selection.json`; undecided cues are listed, never mixed). Play from start sounds every cue not rejected, over the cut's voice only.
 
 Taste tips to offer, never rules: keep it subtle; long swooshes and echo tails rarely help; let the closer land in silence; one sound per moment, not two doubled. The board shows these too, and never blocks a choice.
 
@@ -82,6 +82,8 @@ Free is the default (`voice_cleanup` in `editor/editor.config.json`). If the use
 - `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/auphonic.py" plan "videos/<reel>/sound/voice.wav" --reel-dir "videos/<reel>"` prints the plan. Show its lines as they are and wait for the yes. If `sound/voice.wav` doesn't exist yet, make the stems first: `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/bake.py" --reel <reel>`.
 
 ### 4. Mix
+
+Before mixing, read `undecided` in `videos/<reel>/sound-selection.json`. If it isn't empty, say how many sounds would be left out, ask whether to keep or drop them (keeping them is a click on the board and a new Send), and wait.
 
 If the user made a sound on purpose (mouth clicks, clock ticks, a wink), voice clean-up would remove it. Before mixing, write `videos/<reel>/keep-sounds.json` as `[{"start_s": 12.1, "end_s": 12.9, "label": "clock ticks"}]` (cut time): those stretches keep the recording as it was.
 
