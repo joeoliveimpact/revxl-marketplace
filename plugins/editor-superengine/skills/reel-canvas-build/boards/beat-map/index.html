@@ -259,7 +259,7 @@ const LAYOUT_BOXES = {
   full:    {face: [0, 0, 1080, 1920], graphic: null},
   split:   {face: [0, 960, 1080, 960], graphic: [0, 0, 1080, 960]},
   stack:   {face: [0, 0, 1080, 844], graphic: [0, 858, 1080, 1062]},
-  pip:     {face: [738, 28, 312, 555], graphic: [0, 0, 1080, 1920]},
+  pip:     {face: [648, 220, 312, 555], graphic: [0, 0, 1080, 1920]},
   overlay: {face: [0, 0, 1080, 1920], graphic: [24, 1280, 1032, 564]},
 };
 const MARKS = ["num", "key", "emph", "cta"];
@@ -1419,7 +1419,19 @@ function problem() {
       return "The word marks got mixed up. Ask Claude to check the beat map.";
     prev = m.w;
   }
-  return sceneProblem();
+  return overlapProblem(doc.beats) || sceneProblem();
+}
+
+// beat_schema.py's rule: only an Overlay may share time with another beat (end_f is the first frame after it).
+function overlapProblem(beats) {
+  let last = -1;
+  for (let i = 0; i < beats.length; i++) {
+    if (beats[i].layout === "overlay") continue;
+    if (last >= 0 && beats[last].end_f > beats[i].start_f)
+      return "Beat " + (i + 1) + " overlaps beat " + (last + 1) + ": both are on screen at the same time. Make one of them an Overlay, or ask Claude to fix the timing.";
+    last = i;
+  }
+  return "";
 }
 
 async function send() {

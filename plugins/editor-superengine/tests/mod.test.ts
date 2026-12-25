@@ -523,8 +523,9 @@ test('briefing: every board on every reel, including idle and unpicked reels; ex
   const contexts = seen.submits.at(-1).context
   expect(contexts).toContain('other context')
   const brief = contexts.join('\n')
-  for (const s of SENDS) expect(brief).toContain(`Go ahead with my ${BOARD_NAME[s.board]} Send for idle`)
-  expect(brief).toContain('Go ahead with my Sound Board Send for r5')
+  // The newest three, then a count: the rest stay open in the Cockpit but never flood the prompt.
+  expect(brief.match(/Go ahead with my /g)).toHaveLength(3)
+  expect(brief).toMatch(/Plus \d+ older open Sends, not listed\./)
   expect(seen.store.has('editorAcked')).toBe(false)
   // A repeat submit must get a fresh briefing without accumulating last turn's context.
   await $.prompt.submit({ text: 'next turn' })
@@ -617,7 +618,6 @@ test('ack: concurrent Reads preserve both acknowledgements on every host', async
 })
 
 for (const [name, path, agentId, denied] of [
-  ['subagent', `${ROOT}/videos/r5/sound-selection.json`, 'agent-1', false],
   ['denied Read', `${ROOT}/videos/r5/sound-selection.json`, undefined, true],
   ['nested file', `${ROOT}/videos/r5/sound/sound-selection.json`, undefined, false],
   ['other workspace', 'D:/other/videos/r5/sound-selection.json', undefined, false],
@@ -631,6 +631,13 @@ for (const [name, path, agentId, denied] of [
     await $.tool.call({ tool: 'Read', file_path: path, ...(agentId ? { agentId } : {}) } as any).catch(() => {})
     expect(seen.store.has('editorAcked')).toBe(false)
   })
+
+test('ack: a helper (subagent) reading a Send marks it too', async ($, on) => {
+  const seen = world(on, SENT)
+  on('tool.call', { tool: 'Read' }, () => ({ result: {} }))
+  await $.tool.call({ tool: 'Read', file_path: `${ROOT}/videos/r5/sound-selection.json`, agentId: 'agent-1' } as any)
+  expect(Object.keys(seen.store.get('editorAcked') as object)).toEqual(['r5/sound-selection.json'])
+})
 
 test('ack: custom videos folder', async ($, on) => {
   const tree = { 'editor/editor.config.json': { text: '{"paths":{"videos":"media/reels"}}' },

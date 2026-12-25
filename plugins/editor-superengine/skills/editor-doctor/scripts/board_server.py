@@ -1,7 +1,7 @@
 """The editor boards' local server (S4a): one per workspace, stdlib only.
 
 Claude starts it in the background from the client's workspace folder, never the client:
-  <editor python> -X utf8 -I board_server.py [--root <workspace>] [--idle 300] [--grace 900]
+  <editor python> -X utf8 -I board_server.py [--root <workspace>] [--idle 14400] [--grace 900]
 It copies the boards first (board_sync.py), then prints one line, "Editor boards: http://127.0.0.1:<port>/".
 A live server for the same workspace is reused: the line names it and this process exits.
 
@@ -16,7 +16,8 @@ Every request needs Host 127.0.0.1:<port> or localhost:<port>. Every POST needs 
 Content-Type application/json, a JSON body of at most 2 MB, and an existing reel folder (never created).
 JSON, HTML and JS are sent with Cache-Control: no-store. Binds 127.0.0.1 only.
 It exits on its own after --idle seconds without a heartbeat, or --grace seconds when no board ever opens.
-Port: ports.board in editor/editor.config.json (8747), else any free port. <paths.editor>/.board-server.json
+Port: the one a cut-off server held (so an open board page reconnects), else ports.board in editor/editor.config.json
+(8747), else any free port. <paths.editor>/.board-server.json
 names the running server (url, port, pid, id). Exit 1 with a plain "✗ Editor boards: ..." line when it can't start.
 """
 import argparse, http.server, io, json, os, re, secrets, shutil, sys, threading, time, urllib.parse, urllib.request
@@ -380,7 +381,7 @@ def main(argv=None):
     ensure_utf8_output()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", default=".", help="the client's workspace folder (default: cwd)")
-    ap.add_argument("--idle", type=float, default=300, help="seconds without a heartbeat before it stops")
+    ap.add_argument("--idle", type=float, default=14400, help="seconds without a heartbeat before it stops")
     ap.add_argument("--grace", type=float, default=900, help="seconds to wait for the first heartbeat")
     a = ap.parse_args(argv)
     root = Path(a.root).resolve()
@@ -406,10 +407,26 @@ def main(argv=None):
             port = DEFAULT_PORT
     except (TypeError, ValueError):
         port = DEFAULT_PORT
+    configured = port
+    try:  # a file left by a killed server names the port its open board page still points at
+        left = json.loads(info_path.read_text(encoding="utf-8"))
+        old = int(left["port"]) if left.get("configured") == port else 0  # a changed ports.board wins
+    except (OSError, ValueError, KeyError, TypeError):
+        old = 0
     try:
-        try:
-            httpd = Server(("127.0.0.1", port), root, boards, editor_dir, videos_dir)
-        except OSError:  # busy: any free port
+        httpd = None
+        for p in ([old] if 0 < old < 65536 else []) + [port]:
+            try:
+                httpd = Server(("127.0.0.1", p), root, boards, editor_dir, videos_dir)
+                break
+            except OSError:  # busy
+                pass
+        if httpd is None:
+            time.sleep(1)  # two starts at once: the other one may have just taken the port for this workspace
+            url = live_server(info_path)
+            if url:
+                print(f"Editor boards: {url}", flush=True)
+                return 0
             httpd = Server(("127.0.0.1", 0), root, boards, editor_dir, videos_dir)
     except OSError as e:
         print(f"✗ Editor boards: couldn't open a local port: {e}", flush=True)
@@ -417,7 +434,7 @@ def main(argv=None):
     port = httpd.server_address[1]
     url = f"http://127.0.0.1:{port}/"
     tmp = info_path.with_name(INFO + ".tmp")
-    tmp.write_text(json.dumps({"url": url, "port": port, "pid": os.getpid(), "id": httpd.id}) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps({"url": url, "port": port, "configured": configured, "pid": os.getpid(), "id": httpd.id}) + "\n", encoding="utf-8")
     os.replace(tmp, info_path)
     print(f"Editor boards: {url}", flush=True)
     threading.Thread(target=watchdog, args=(httpd, a.idle, a.grace), daemon=True).start()

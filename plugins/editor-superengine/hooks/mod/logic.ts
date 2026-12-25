@@ -187,8 +187,8 @@ export const SENDS: readonly { file: string; board: BoardId; downstream: readonl
   { file: 'beat-map-selection.json', board: 'beatmap', downstream: ['sketches.state.json'] },   // reel-canvas-build beat-map.md
   { file: 'motion-review-selection.json', board: 'motionreview', downstream: ['motion/review/review.json'] },
   { file: 'sketches-selection.json', board: 'sketches', downstream: [] },
-  { file: 'sound-selection.json', board: 'sound', downstream: [] },
-  { file: 'grade-selection.json', board: 'grade', downstream: [] },
+  { file: 'sound-selection.json', board: 'sound', downstream: ['sound/placement.json'] },   // the bake
+  { file: 'grade-selection.json', board: 'grade', downstream: ['grade.json'] },
 ]
 export type OpenSend = { file: string; board: BoardId; mtimeMs: number }
 
@@ -197,9 +197,22 @@ const mtimeAt = (r: ReelIn, rel: string): number | undefined => {
   return filesIn(r, f).find(x => x.name === n)?.mtimeMs
 }
 
-/** A Send is open when it is newer than the workspace's baseline, than its ack (`acked['<reel>/<file>']`, S15b writes
- *  it) and than its newest downstream file. No baseline yet: nothing is open. Newest first. */
-export function openSends(r: ReelIn, baseline: number | undefined, acked: Record<string, unknown>): OpenSend[] {
+/** A Send this old is retired once the reel has moved past it: a later board's Send, or a finished render. Younger
+ *  Sends never retire this way, so a render or a later board can't hide one just made. Grade is out of the order:
+ *  it is offered early, so only its grade.json or a render settles it. */
+export const RETIRE_MS = 2 * 86_400_000
+const ORDER: readonly BoardId[] = ['cut', 'tweak', 'beatmap', 'sketches', 'motionreview', 'sound']
+
+function movedPast(r: ReelIn, board: BoardId): number {
+  const i = ORDER.indexOf(board)
+  const later = i < 0 ? [] : SENDS.filter(s => ORDER.indexOf(s.board) > i).map(s => mtimeAt(r, s.file) ?? -Infinity)
+  const renders = filesIn(r, 'renders').filter(x => /\.mp4$/i.test(x.name) && !/\.partial\.mp4$/i.test(x.name) && x.size > 0)
+  return Math.max(-Infinity, ...later, ...renders.map(x => x.mtimeMs))
+}
+
+/** A Send is open when it is newer than the workspace's baseline, than its ack (`acked['<reel>/<file>']`: it was read)
+ *  and than its newest downstream file, and (given `now`) is not retired. No baseline yet: nothing is open. Newest first. */
+export function openSends(r: ReelIn, baseline: number | undefined, acked: Record<string, unknown>, now?: number): OpenSend[] {
   if (baseline === undefined) return []
   return SENDS.flatMap(s => {
     const at = mtimeAt(r, s.file)
@@ -207,8 +220,39 @@ export function openSends(r: ReelIn, baseline: number | undefined, acked: Record
     const ack = acked[`${r.name}/${s.file}`]
     if (typeof ack === 'number' && at <= ack) return []
     const down = Math.max(-Infinity, ...s.downstream.map(d => mtimeAt(r, d) ?? -Infinity))
-    return at > down ? [{ file: s.file, board: s.board, mtimeMs: at }] : []
+    if (at <= down || (now !== undefined && now - at > RETIRE_MS && movedPast(r, s.board) > at)) return []
+    return [{ file: s.file, board: s.board, mtimeMs: at }]
   }).sort((a, b) => b.mtimeMs - a.mtimeMs)
+}
+
+/** The editor scripts that consume a Send, by the Send each one reads. */
+const CONSUMERS: readonly (readonly [RegExp, string])[] = [
+  [/\bselection_to_edl\.py\b/, 'cut-selection.json'], [/\btweaks_to_edl\.py\b/, 'tweak-selection.json'],
+  [/(^|[\\/"' ])bake\.py\b/, 'sound-selection.json'], [/\bgrade_from_selection\.py\b/, 'grade-selection.json'],
+]
+const READERS = /(^|[\s;|&(\\/"'])(cat|type|get-content|gc|jq|head|tail|sed|grep|rg|python[0-9.]*(\.exe)?|py|node)["']?(\s|$)/i
+/** Cheap test made before any file is touched: could this shell command read a Send at all? */
+export const mayReadSend = (command: string) => /-selection\.json/i.test(command) || CONSUMERS.some(([re]) => re.test(command))
+
+/** The `<reel>/<file>` Sends a shell command reads: it names the reel, and either reads the Send file by name or runs
+ *  the script that consumes it. A listing or a copy is not a read. */
+export function sendsReadBy(command: string, reels: readonly string[]): { reel: string; file: string }[] {
+  const named = reels.filter(n => new RegExp(`(^|[\\s\\\\/"'=])${n.replace(/[.]/g, '\\.')}($|[\\s\\\\/"';&|])`, 'i').test(command))
+  const files = SENDS.map(s => s.file).filter(f => (READERS.test(command) && command.toLowerCase().includes(f))
+    || CONSUMERS.some(([re, file]) => file === f && re.test(command)))
+  return named.flatMap(reel => files.map(file => ({ reel, file })))
+}
+
+/** The prompt's Send lines: the newest few, then a count, so a workspace's history never floods every prompt. */
+export const BRIEF_MAX = 3
+export function sendBrief(sends: readonly (OpenSend & { reel: string })[]): string {
+  if (!sends.length) return ''
+  const sorted = [...sends].sort((a, b) => b.mtimeMs - a.mtimeMs), more = sorted.length - BRIEF_MAX
+  return [
+    'Open editor Sends. Nothing is acted on without the person\'s next message. Wait for their explicit go-ahead.',
+    ...sorted.slice(0, BRIEF_MAX).map(s => `${BOARD_NAME[s.board]} Send for ${s.reel}: "${fill(LABELS.send.phrase!, s.reel, BOARD_NAME[s.board])}"`),
+    ...(more > 0 ? [`Plus ${more} older open Send${more > 1 ? 's' : ''}, not listed.`] : []),
+  ].join('\n')
 }
 
 // ---------------------------------------------------------------- reel -------
@@ -232,7 +276,7 @@ export function reelOf(r: ReelIn, now: number, baseline: number | undefined, ack
   return {
     name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, done,
     cur: STAGES.findIndex((s, i) => !s.optional && !done[i]),   // Post is never done, so always found
-    sends: openSends(r, baseline, acked),
+    sends: openSends(r, baseline, acked, now),
     unread: [...Object.values(r.lists), ...Object.values(r.json)].some(x => x.status === 'unreadable'),
   }
 }

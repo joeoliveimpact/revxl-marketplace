@@ -24,9 +24,11 @@ bare `py`, `python` or `python3`.
    The hub is the user's one window: never open a second tab or a bare board or video address for them.
    A board's own page (`{url}editor/<board>/?reel=<reel>`) still loads; it is for tests and direct links only.
 
+A server cut off by a session restart starts again by itself when the session opens, on the same port, so the
+board already open in the Browser pane reconnects on its reel.
 It copies the boards into the workspace first (the same work as `board_sync.py`, below), takes the port from
 `ports.board` in `editor/editor.config.json` (8747) and picks any free port when that one is busy. It stops by
-itself about 5 minutes after the last board closes, or 15 minutes after starting when no board ever opens, so it
+itself about 4 hours after the last board closes, or 15 minutes after starting when no board ever opens, so it
 never runs forever. Starting it again is always safe.
 
 To copy or refresh the boards without starting the server:
@@ -41,7 +43,7 @@ H-HUB-1 deliberately opens boards inside the hub so the user keeps reel context 
 For "Open my <board> for <reel>", use the asked board's id: Cut Board `cut-board`, Tweak Board `tweak-board`,
 Beat Map `beat-map`, Sketches `sketches`, Sound Board `sound-board`, Grade Board `grade-board`, Motion review `motion-review`, Master review `review`.
 Start or reuse the server with steps 1 and 2 above; step 3 builds missing reel rows automatically. Open `{url}editor/hub/?reel=<reel>&board=<board id>&view=full` in the Browser pane with
-`preview_start`, URL-encoding the reel name. Tell the user: "Your <board> is open. Back to hub, at the top left, shows everything else."
+`preview_start`, URL-encoding the reel name. Tell the user: "Your <board> is open. Back to hub, at the top left, shows everything else. After you press Send there, come back here and type: Go ahead with my <board> Send."
 
 ## A pasted "Restart my editor boards" line
 
