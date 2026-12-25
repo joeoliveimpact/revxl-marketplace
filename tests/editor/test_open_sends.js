@@ -64,13 +64,13 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
           return {name: d.name, kind: d.isDirectory() ? "dir" : "file", size: s.size, mtimeMs: s.mtimeMs, isLink: false};})}};
     const prompt = async () => (await hook("prompt.submit")(env, {text: "hi"}, async e => e)).context?.join("\n") ?? "";
     assert.match(await prompt(), /Sound Board Send for R[\s\S]*|Grade Board Send for R/);
-    const read = async who => {
+    const readBoth = async who => {
       await hook("tool.call", "Bash")(env, {command: "cat videos/R/sound-selection.json", ...who}, async () => ({result: "ok"}));
       await hook("tool.call", "Read")(env, {file_path: root + "/videos/R/grade-selection.json", ...who}, async () => ({result: "ok"}));
     };
-    await read({agentId: "a"});
+    await readBoth({agentId: "a"});
     assert.match(await prompt(), /Grade Board Send for R[\s\S]*Sound Board Send for R/, "a helper that only looks hides nothing");
-    await read({});
+    await readBoth({});
     assert.equal(await prompt(), "", "read by the main chat, in the shell or not = picked up");
     const later = new Date(Date.now() + 5000);
     fs.utimesSync(root + "/videos/R/sound-selection.json", later, later);
