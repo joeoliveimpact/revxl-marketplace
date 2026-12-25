@@ -31,4 +31,12 @@ with tempfile.TemporaryDirectory() as tmp:
     code, said = run(ws, str(words), "--cta-check")  # remembered for this reel
     assert code == 0 and "CTA present: GUIDE" in said and "no keyword of its own" not in said, (code, said)
     assert json.loads((ws / "editor" / "word-fixes.json").read_text(encoding="utf-8")) == {"cta": ["OLD"]}
+
+    # a keyword saved along with a fix does both
+    code, said = run(reel, "work/edit_map.cut.json", "--cta", "PLAN", "--at", json.dumps({"1": "PLAN"}))
+    assert code == 0 and "fixed 1 word" in said, (code, said)
+    assert json.loads(words.read_text(encoding="utf-8"))["words"][1]["word"] == "PLAN.", words.read_text()
+    assert json.loads((reel / "cta.json").read_text(encoding="utf-8")) == {"cta": ["PLAN"]}
+    code, said = run(reel, "work/edit_map.cut.json", "--cta-check", "--at", json.dumps({"1": "X"}))
+    assert code == 2 and "changes nothing" in said, (code, said)
 print("cta_per_reel ok")

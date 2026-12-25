@@ -53,8 +53,11 @@ board ruling) or misheard (add a fix), and tell the client which.
 
 ## 3. Repeats, restarts and retakes
 
-An ending the user kept on purpose after the last word (a wink, a look): re-run the printed gaps.py line with
-`--protect <last word end>:<ending end>:<seconds to keep>` in source time, or it is trimmed as dead air.
+An ending the user kept on purpose after the last word (a wink, a look): run Stage 2's command again with
+`--ending <seconds to keep>`, then run the gaps.py line it prints and render again. Without it that stretch is
+trimmed as dead air. It stops at the end of the recording, and before any word you are not keeping. Do it before a Tweak Board round: this command starts the cut again from the Cut Board.
+
+`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/selection_to_edl.py" cut-selection.json cut-board.config.json --ending 2`
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/repeat_check.py" work/edit_map.cut.json --audio work/renders/master-<speed>x.mp4`
 

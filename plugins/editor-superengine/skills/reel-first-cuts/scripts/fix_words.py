@@ -136,10 +136,14 @@ def main():
         print("no such map: %s" % mp, file=sys.stderr)
         return 2
 
-    if a.cta_check or a.cta:
-        own = reel_cta_path(path)
-        if a.cta:
-            own.write_text(json.dumps({"cta": a.cta}, ensure_ascii=False) + "\n", encoding="utf-8")
+    fixing = a.at != "{}" or a.merge != "{}"
+    if a.cta_check and fixing:
+        print("--cta-check changes nothing: run --at or --merge on their own first", file=sys.stderr)
+        return 2
+    own = reel_cta_path(path)
+    if a.cta:
+        own.write_text(json.dumps({"cta": a.cta}, ensure_ascii=False) + "\n", encoding="utf-8")
+    if a.cta_check or (a.cta and not fixing):
         cta = (json.loads(own.read_text(encoding="utf-8")).get("cta") if own.is_file() else fm.get("cta")) or []
         if cta and not own.is_file():
             print("This reel has no keyword of its own saved, so the project's was checked; it may be an earlier "

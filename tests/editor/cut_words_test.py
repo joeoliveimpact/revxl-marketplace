@@ -91,9 +91,9 @@ def send(d, cfg):
     return sel
 
 
-def cut(d):
+def cut(d, *extra):
     """selection_to_edl.py, then the gaps.py command it prints. Returns the kept source spans in seconds."""
-    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json"], d)
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json", *extra], d)
     assert p.returncode == 0, p.stdout + p.stderr
     line = next(x for x in p.stdout.splitlines() if x.startswith("<editor python>"))
     return gaps(d, line)
@@ -302,6 +302,131 @@ def join_message(scratch):
     ck("join: a struck word beside the edge is still the user's cut", "a cut the user made" in p.stdout, p.stdout)
 
 
+def chunks(*parts):
+    """Words for the sentences one after another, half a second apart."""
+    out = []
+    for text in parts:
+        out += said(text, out[-1][2] + .5 if out else .5)
+    return out
+
+
+@case
+def one_word_orders(scratch):
+    """A one-word line before, after and between lines holding its word, with retakes and chatter: the Send says
+    every script line once, and each line gets its own attempt."""
+    holds = dict(inside="Use the pro plan for big jobs.", starts="Pro tip number one for you.",
+                 ends="Then ship it like a pro.", free="This tool is completely free.")
+    reads = dict(once=["Pro."], twice=["Pro.", "Pro."], chatter=["Pro.", "no wait sorry", "Pro."])
+    bad, n = [], 0
+    for before, after in (("inside", "ends"), (None, "starts"), ("ends", None), ("ends", "starts"), ("starts", "inside"),
+                          ("free", "starts")):
+        word = "Free." if before == "free" else "Pro."
+        for name, take in reads.items():
+            take = [word if x == "Pro." else x for x in take]
+            pre, post = ([holds[before]] if before else []), ([holds[after]] if after else [])
+            script = pre + [word] + post
+            d = reel(scratch, chunks(*(pre + take + post)))
+            cfg = board(d, "\n".join(script) + "\n")
+            send(d, cfg)
+            got = " ".join(x["word"] for x in sent_words(d))
+            alone = [a["text"] for ln in cfg["lines"] if ln["text"] == word for a in ln["attempts"]]
+            n += 1
+            if (got != " ".join(script) or len(alone) != name.count("once") + 2 * (name != "once")
+                    or not all(ln["attempts"] for ln in cfg["lines"]) or len(cfg["lines"]) != len(script)):
+                bad.append((before, after, name, got, [(ln["id"], [a["text"] for a in ln["attempts"]])
+                                                       for ln in cfg["lines"]]))
+    ck("one word: %d orders say every line once" % n, not bad, (len(bad), bad[:3]))
+    d = reel(scratch, chunks(holds["inside"], holds["starts"]))
+    cfg = board(d, "%s\nPro.\n%s\n" % (holds["inside"], holds["starts"]))
+    got = {ln["id"]: len(ln["attempts"]) for ln in cfg["lines"]}
+    ck("one word: a line nobody said is shown as not found", got == {"L01": 1, "L02": 0, "L03": 1}, got)
+
+
+@case
+def one_frame_over(scratch):
+    """A recording that stops right after the last word: the rounded-out end asks for one frame it lacks."""
+    import render, runtime as rt
+    d = Path(tempfile.mkdtemp(prefix="over-", dir=scratch))
+    ff, raw, out = rt.tool("ffmpeg"), d / "raw.mp4", d / "cut.mp4"
+    subprocess.run([ff, "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=30", "-f", "lavfi", "-i",
+                    "sine=sample_rate=48000", "-t", "1", "-pix_fmt", "yuv420p", str(raw)], check=True, timeout=60)
+    for speed, total in ((1.0, 31), (1.15, 27)):
+        g = d / "graph.txt"
+        g.write_text(render.build_graph(dict(fps=30, speed=speed, segments=[
+            dict(src_in_f=0, src_out_f=31, out_in_f=0, out_out_f=total)]), 48000, "null"), encoding="utf-8")
+        subprocess.run([ff, "-y", "-v", "error", "-i", str(raw), "-filter_complex_script", str(g), "-map", "[v]",
+                        "-map", "[a]", str(out)], check=True, timeout=60)
+        n = render.count_frames(out)
+        ck("one frame over: speed %s renders every frame the cut lists" % speed, n == total, (n, total))
+
+
+@case
+def tweak_both_ends(scratch):
+    """A mark starting inside a word is judged like one ending in it, and touching marks count together."""
+    w = [("Look", .3, .7), ("here.", .75, 1.25), ("Then", 3.0, 3.4), ("go.", 3.45, 3.9)]
+    d = reel(scratch, w)
+    em = read(d / "work/edit_map.json")
+    edl = [dict(src_in=.2, src_out=1.4), dict(src_in=2.8, src_out=4.2)]
+    cuts = dict(fps=30, speed=1.0, segments=[dict(src_in_f=6, src_out_f=42, out_in_f=0, out_out_f=36),
+                                             dict(src_in_f=84, src_out_f=126, out_in_f=36, out_out_f=78)])
+    cut_t = {"w_0000": .1, "w_0001": .55, "w_0002": 1.4, "w_0003": 1.85}
+
+    def mark(*spans):
+        write(d / "work/cuts.json", cuts)
+        write(d / "work/edl.json", edl)
+        write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+            dict(id=x["id"], w=x["word"], t=cut_t[x["id"]]) for x in em["words"]]))
+        write(d / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=a, b=b) for a, b in spans]))
+        p = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
+        line = next((x for x in p.stdout.splitlines() if x.startswith("<editor python>")), None)
+        return p, lost(em["words"], gaps(d, line)) if line else None
+
+    p, gone = mark((.65, 1.2))   # "here." is 0.55-1.05 in the cut: the mark covers 80% of it
+    ck("tweak start: a word mostly covered is cut", p.returncode == 0 and gone == ["here."],
+       (p.returncode, gone, p.stderr))
+    p, gone = mark((.90, 1.2))   # the last 30% of it
+    ck("tweak start: a word barely covered stops and is named", p.returncode == 3 and "here." in p.stderr,
+       (p.returncode, gone, p.stderr))
+    p, gone = mark((1.04, 1.2))  # a hair of its end
+    ck("tweak start: a hair over the end leaves the word", p.returncode == 0 and gone == [], (p.returncode, gone))
+    p, gone = mark((.55, .75), (.75, 1.1))
+    ck("tweak: two touching marks that cover a word cut it", p.returncode == 0 and gone == ["here."],
+       (p.returncode, gone, p.stderr))
+
+
+@case
+def ending_from_the_board(scratch):
+    """A wink after the last word, kept from the board's own Send all the way to cuts.json."""
+    w = said("That is all.", .5)   # "all." ends at 1.5
+    d = reel(scratch, w, dur=4.5)
+    send(d, board(d, "That is all.\n"))
+    end = cut(d, "--ending", "2")[-1][1]
+    ck("ending: two seconds after the last word are kept", 3.45 <= end <= 3.6, end)
+    end = cut(d, "--ending", "30")[-1][1]
+    ck("ending: never past the recording", 4.4 <= end <= 4.5 + 1 / 30, end)
+    ck("ending: without it the tail is trimmed", cut(d)[-1][1] < 2.0, cut(d))
+    d = reel(scratch, w + said("oh", 2.4), dur=4.5)
+    cfg = board(d, "That is all.\n")
+    sel = send(d, cfg)
+    j = str(sel["lines"][0]["pick"])
+    sel["lines"][0]["rm"] = {j: [x["i"] for x in cfg["lines"][0]["attempts"][0]["words"] if x["w"] == "oh"]}
+    write(d / "cut-selection.json", sel)
+    end = cut(d, "--ending", "2")[-1][1]
+    ck("ending: a struck word after it never comes back", end <= 2.4 + 1 / 30, end)
+
+
+@case
+def three_reads(scratch):
+    """Full read, a broken one, full read: the last one is kept whole."""
+    import make_board as mb
+    line = ["w%d" % i for i in range(8)]
+    toks = line + line[:7] + line
+    drop = {i for a, b in mb.sub_retakes([dict(word=t, start=i * .35) for i, t in enumerate(toks)], 0, len(toks))
+            for i in range(a, b)}
+    kept = [t for i, t in enumerate(toks) if i not in drop]
+    ck("three reads: the line stays whole", kept == line, kept)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
@@ -313,7 +438,7 @@ def main():
             try:
                 f(Path(a.scratch))
             except Exception as e:
-                ck(name + " ran", False, repr(e)[-600:])
+                import traceback; ck(name + " ran", False, traceback.format_exc()[-900:])
     print("%d failed" % len(fails))
     sys.exit(1 if fails else 0)
 

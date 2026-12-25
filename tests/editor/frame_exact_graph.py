@@ -20,7 +20,7 @@ def frame_exact_graph(graph, cuts):
         graph = graph.replace(old, new, 1)
     speed_filters = "setpts=PTS/%r,fps=%r," % (speed, fps) if abs(speed - 1.0) >= 1e-9 else ""
     old = "\n[vc]" + speed_filters
-    new = ("\n[vc]" + ("tpad=stop_mode=clone:stop=1," if speed_filters else "") + speed_filters
+    new = ("\n[vc]" + "tpad=stop_mode=clone:stop=1," + speed_filters
            + "trim=end_frame=%d," % segments[-1]["out_out_f"])
     if graph.count(old) != 1:
         raise ValueError("expected exactly one pinned video tail")

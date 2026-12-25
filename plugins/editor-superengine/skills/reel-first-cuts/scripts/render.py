@@ -147,13 +147,15 @@ def joined_tail(count, fps, speed, frames, vfilter="null", audio=True):
     """Join master-rate pieces, then speed and cap at the cut list's total frames.
 
     One cloned lookahead frame lets fps fill a rounding tie with the last real
-    picture; trimming to frames discards the extra tail in non-tie cases.
+    picture; trimming to frames discards the extra tail in non-tie cases. The same
+    frame fills the one a cut end rounded past the recording's last picture.
     """
     join = "".join(("[v%d][a%d]" % (i, i)) if audio else "[v%d]" % i for i in range(count))
     lines = [join + ("concat=n=%d:v=1:a=1[vc][ac];" % count if audio else
                      "concat=n=%d:v=1:a=0[vc];" % count)]
-    vf = (["tpad=stop_mode=clone:stop=1", "setpts=PTS/%r" % speed, "fps=%r" % fps]
-          if abs(speed - 1.0) >= 1e-9 else [])
+    vf = ["tpad=stop_mode=clone:stop=1"]
+    if abs(speed - 1.0) >= 1e-9:
+        vf += ["setpts=PTS/%r" % speed, "fps=%r" % fps]
     vf.append("trim=end_frame=%d" % frames)
     lines.append("[vc]%s[v]" % ",".join(vf + [vfilter]) + (";" if audio else ""))
     if audio:
