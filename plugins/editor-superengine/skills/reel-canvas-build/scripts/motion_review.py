@@ -218,6 +218,19 @@ def caption_band_lines(reel, beat, rate, ranges):
     return lines
 
 
+def under_buttons(page, spec, fill, frames, rate, env):
+    """Warnings for anything a scene shows, pictures included, outside the Instagram safe box at its holds."""
+    if spec.get("kind") != "world" or not page.is_file():
+        return []
+    try:
+        times = [f / float(rate) for f in sr.hold_frames(spec, fill, frames, fps=rate)]
+        _, bad = compose._ig.check_page(page, rt.tool("chrome"), times, variables=fill, env=env,
+                                        area=compose.world_area(spec["area"]))
+    except Exception as error:  # a warning-only check never stops the build
+        return [f"safe zone not checked: {' '.join(str(error).split())}"]
+    return [f"under Instagram's buttons: {line}" for line in bad]
+
+
 def build_media(reel, entry, work):
     sid = entry["scene"]
     edit_style = entry.get("_edit_style") or editing_style(reel)
@@ -286,6 +299,7 @@ def build_media(reel, entry, work):
                    "-map", "[out]", "-t", duration, "-r", compose.fpsmod.parse_fps(str(rate)),
                    "-frames:v", str(beat["end_f"] - beat["start_f"]), "-an", *gpu.h264(23, "medium"), "-pix_fmt", "yuv420p",
                    "-movflags", "+faststart", review / (sid + "-loop.mp4")])
+        return under_buttons(selected / sid / "index.html", spec, fill, frames, rate, env)
     finally:
         sr.kill_warm()
         del sr.fails[before:]
@@ -345,7 +359,9 @@ def build(reel):
                         raise ValueError("; ".join(problems))
                     with tempfile.TemporaryDirectory(prefix="motion-review-") as tmp:
                         with contextlib.redirect_stdout(io.StringIO()):
-                            build_media(reel, entry, Path(tmp))
+                            warnings = build_media(reel, entry, Path(tmp))
+                    for line in warnings or []:
+                        print(f"{sid}: {line}")
                     spec = read(folder / "scene.json")
                     card = {k: entry[k] for k in ("scene", "beat", "start_s", "end_s")}
                     card.update(title=spec.get("title") or sid.replace("-", " "), built=spec["source"],
