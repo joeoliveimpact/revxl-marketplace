@@ -39,7 +39,11 @@ def main():
         nl = dict(l)
         if l.get("pick") is None or l.get("drop"):
             out_lines.append(nl); continue
-        oa = oby[l["id"]]["attempts"][l["pick"]]; na = nby[l["id"]]["attempts"][l["pick"]]
+        ol, nl_cfg = oby.get(l["id"]), nby.get(l["id"])
+        if not ol or not nl_cfg or l["pick"] >= min(len(ol["attempts"]), len(nl_cfg["attempts"])):
+            raise SystemExit(f"{l['id']}: this line changed after you made your picks, so they cannot be carried over. "
+                             "Pick it again on the new board.")
+        oa = ol["attempts"][l["pick"]]; na = nl_cfg["attempts"][l["pick"]]
         otw, ntw = take_words(old, oa), take_words(new, na)
         oid = [otw[w["i"]].get("id") for w in oa["words"]]; nid = [ntw[w["i"]].get("id") for w in na["words"]]
         # compare WORD ids only: vocal events (v_NNNN) are re-detected on a new wav and may change count
@@ -47,6 +51,8 @@ def main():
             raise SystemExit(f"{l['id']} pick {l['pick']}: attempt word ids differ between boards; re-rule this line.")
         rm = {}
         for j, idxs in (l.get("rm") or {}).items():
+            if int(j) != l["pick"] and int(j) >= min(len(ol["attempts"]), len(nl_cfg["attempts"])):
+                continue   # a take the new board no longer has, and not the one that plays
             att_o = oby[l["id"]]["attempts"][int(j)]; att_n = nby[l["id"]]["attempts"][int(j)]
             otw_j, ntw_j = take_words(old, att_o), take_words(new, att_n)   # attempt j's own take, not the pick's
             by_id = {ntw_j[w["i"]].get("id"): w["i"] for w in att_n["words"]}

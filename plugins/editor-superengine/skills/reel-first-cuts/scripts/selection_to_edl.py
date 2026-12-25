@@ -71,6 +71,10 @@ def main():
     kept = [l for l in sel["lines"] if not l.get("drop") and l.get("pick") is not None]
     edl, protect, maps = [], {}, {}
     for l in kept:
+        if l["id"] not in by_id or l["pick"] >= len(by_id[l["id"]]["attempts"]):
+            sys.exit(f"REFUSED: {l['id']} changed after you made your picks (the board was rebuilt). "
+                     "Open the Cut Board, pick that line again and press Send.")
+    for l in kept:
         att = by_id[l["id"]]["attempts"][l["pick"]]
         pause = protect.setdefault(att["take"], [])
         n0 = len(edl)   # segments this line emits start here

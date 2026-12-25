@@ -243,6 +243,35 @@ def short_beat(scratch):
     ck("short beat: no crash, at most a 20 ms trim", all(b - a <= .021 for a, b in dels[0]), dels)
 
 
+@case
+def changed_line(scratch):
+    """A script line changed after the picks were made: say which line, never crash."""
+    w = said("We open with this.", .5) + said("We open with this.", 3.0) + said("Then we close.", 6.0)
+    d = reel(scratch, w)
+    cfg = board(d, "We open with this.\nThen we close.\n")
+    send(d, cfg)
+    (d / "old-config.json").write_bytes((d / "cut-board.config.json").read_bytes())
+    board(d, "Something nobody said here at all.\nThen we close.\n")
+    p = run(S / "port_selection.py", [d / "cut-selection.json", d / "old-config.json", d / "cut-board.config.json",
+                                      "-o", d / "new-selection.json"], d)
+    ck("changed line: port names the line", p.returncode == 1 and "L01" in p.stderr and "Traceback" not in p.stderr,
+       (p.returncode, p.stderr[-600:]))
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json"], d)
+    ck("changed line: the old picks are refused in plain words", p.returncode != 0 and "L01" in p.stderr
+       and "out of range" not in p.stderr, (p.returncode, p.stderr[-600:]))
+
+
+@case
+def one_word_line(scratch):
+    """A line that is one word ("Pro.") takes its own place in the script, not every time the word is said."""
+    a, b = "Use the pro plan for the big jobs.", "Then ship it to the pro team."
+    w = said(a, .5) + said("Pro.", 4.0) + said(b, 5.5)
+    d = reel(scratch, w)
+    cfg = board(d, "%s\nPro.\n%s\n" % (a, b))
+    got = {ln["id"]: [x["text"] for x in ln["attempts"]] for ln in cfg["lines"]}
+    ck("one word: its own line only", got == {"L01": [a], "L02": ["Pro."], "L03": [b]}, got)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
