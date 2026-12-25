@@ -84,6 +84,8 @@ def reel_with_picture(scratch, ws, reel, seconds=8.0, audio_s=None):
     r = ws / "videos" / reel
     (r / "work").mkdir(parents=True)
     make_picture(r / "locked.mp4", voice_like(audio_s or seconds), seconds, scratch)
+    (r / "work" / "renders").mkdir()                          # since 0.2.3 the cut itself supplies picture and voice
+    shutil.copy2(r / "locked.mp4", r / "work" / "renders" / "master-100x.mp4")
     return r
 
 
@@ -744,6 +746,8 @@ def case_music_level(scratch):
         r = ws / "videos" / reel
         (r / "work").mkdir(parents=True)
         make_picture(r / "locked.mp4", voice_with_pauses(12.0, level), 12.0, scratch)
+        (r / "work" / "renders").mkdir()
+        shutil.copy2(r / "locked.mp4", r / "work" / "renders" / "master-100x.mp4")
         tx_cut(r)
         if reel != "reel-m":
             (r / "beds").mkdir()

@@ -244,6 +244,18 @@ def short_beat(scratch):
 
 
 @case
+def kept_ending(scratch):
+    """A wink after the last word: a --protect range keeps it; without one the tail is trimmed as before."""
+    import gaps as g
+    env = g.Env([-20.0 if 100 <= k < 200 else -70.0 for k in range(500)], .01, dict(speech_db=-40.0, speech_run_windows=4))
+    caps = dict(internal=.15, join=.15, beat_join=.32, lead=.08, tail=.1, min_gap=.1)
+    for protect, cut_from in (([], 2.1), ([(2.0, 3.5, 1.5)], 3.5)):
+        dels, _ = g.plan([dict(src_in=.95, src_out=4.0)], env, caps, .03, .5, protect)
+        tail = [a for a, b in dels[0] if b == 4.0]
+        ck("ending kept: tail trimmed from %.1f" % cut_from, len(tail) == 1 and abs(tail[0] - cut_from) < .02, dels)
+
+
+@case
 def changed_line(scratch):
     """A script line changed after the picks were made: say which line, never crash."""
     w = said("We open with this.", .5) + said("We open with this.", 3.0) + said("Then we close.", 6.0)

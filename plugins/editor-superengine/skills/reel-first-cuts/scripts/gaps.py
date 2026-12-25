@@ -368,10 +368,12 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
                 log.append("  cut%-3d %8.3f  %5.3f -> %5.3f  %-9s  (tail %.3f + head %.3f)"
                            % (i + 1, sb, total, cap, kind, tail, nhead))
         else:
-            if tail > caps["tail"] + 0.02:
-                add(i, sb + caps["tail"], c["src_out"], False, "tail")
+            # An ending kept on purpose (a wink, a look) is a --protect range after the last word.
+            cap = max([caps["tail"]] + [p_cap for p_from, p_to, p_cap in protect if p_from < c["src_out"] and p_to > sb])
+            if tail > cap + 0.02:
+                add(i, sb + cap, c["src_out"], False, "tail")
                 log.append("  cut%-3d %8.3f  %5.3f -> %5.3f  tail"
-                           % (i + 1, sb, tail, caps["tail"]))
+                           % (i + 1, sb, tail, cap))
     return dels, log
 
 

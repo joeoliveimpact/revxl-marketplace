@@ -74,6 +74,7 @@ def case_pause(root):
     sys.path.insert(0, str(SCRIPTS.parents[1] / "_shared"))
     import saved_style
     saved_style.save({"cut": {"nudge_ms": 40}}, "style-1")
+    saved_style.pick(root, "style-1")                         # a style only applies to a reel that picked it
     (work / "cuts.json").write_bytes(original)
     cmd, _, _ = send()
     assert "--nudge 0.040" in cmd
