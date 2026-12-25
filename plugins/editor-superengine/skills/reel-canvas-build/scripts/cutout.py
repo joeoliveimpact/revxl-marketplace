@@ -105,6 +105,7 @@ def to_cfr(src, rate, dst, log):
 def torch_ready():
     if runtime.masked("torch"):  # test-only mask (runtime.py docstring)
         return False
+    runtime.torch_dlls_first()
     try:
         import torch, torchvision  # noqa: F401
         return True

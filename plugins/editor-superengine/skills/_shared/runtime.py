@@ -270,6 +270,17 @@ def _nvidia_dll_dirs(st):
     return [str(p) for p in sorted(sp.glob("*/bin")) if p.is_dir()] if sp.is_dir() else []
 
 
+def torch_dlls_first(state=None):
+    """Call before `import torch`: drops the nvidia-* wheel folders from this process's PATH. They hold CUDA 12 builds
+    of cuDNN under the same file names as torch's own, and torch then dies with
+    CUDNN_STATUS_SUBLIBRARY_VERSION_MISMATCH (reproduced on an RTX 4060, 12.25.26). Parakeet's process keeps them."""
+    if sys.platform != "win32":
+        return
+    ours = {os.path.normcase(d) for d in _nvidia_dll_dirs(Path(state or state_dir()))}
+    os.environ["PATH"] = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep)
+                                         if os.path.normcase(p) not in ours)
+
+
 def python_env(state=None, base=None):
     """Env for every Python child we launch (TRI-1) plus the state folder's models and ffmpeg."""
     st = Path(state or state_dir())
