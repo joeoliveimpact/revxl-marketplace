@@ -53,7 +53,7 @@ It measures black, white and skin hue on three frames, bakes each look and check
 
 `<editor python> -X utf8 -I "<scripts>/looks_sheet.py" --reel-dir videos/<reel> --choices`
 
-Show `videos/<reel>/grade/choices.jpg` in the chat (if pictures don't show there, open it in the Browser pane), then the `MESSAGE:` lines. It suggests a sibling reel's look, the saved look or what measured off, and offers no change when nothing did.
+Look at `videos/<reel>/grade/choices.jpg` first: eyes shut or mouth mid-word, run it again with `--frame 1` (then `2`). Show it in the chat (if pictures don't show there, open it in the Browser pane), then the `MESSAGE:` lines. It suggests a sibling reel's look, the saved look or what measured off, offers no change when nothing did, and shows only choices that look different from each other (so two, three or four).
 
 ### 3. One reply picks
 
@@ -63,7 +63,7 @@ Show `videos/<reel>/grade/choices.jpg` in the chat (if pictures don't show there
 |---|---|
 | a letter | `--pick` it, then step 4 |
 | "B a bit warmer" / "cooler" | add `--temp 0.1` / `--temp -0.1` |
-| "half" | `--pick C`; "D half": `--pick D --strength 0.5` |
+| "half", "D half" | `--pick <the suggested letter, or D> --half` |
 | "none" or "A" | `--pick A`; step 4 only if an earlier grade is already in the video |
 | "skip" | `--skip` instead of `--pick`, and never raise colour for this reel again |
 | "open the Grade Board" | the Grade Board, below |
