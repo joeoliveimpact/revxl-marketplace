@@ -1,0 +1,164 @@
+"""A failed or unreadable sound step keeps what was there: the last good mix, its stems, the music row and credits.
+
+  EDITOR_SE_HOME=<state> <state python> -X utf8 -I tests/editor/sound_keep_test.py [--case NAME]
+Synthetic media only, in a temp folder; no network and no changes to the installed editor state.
+"""
+import argparse, contextlib, io, json, os, subprocess, sys, tempfile, time
+from pathlib import Path
+from unittest.mock import patch
+
+sys.dont_write_bytecode = True
+import numpy as np
+
+S = Path(__file__).resolve().parents[2] / "plugins/editor-superengine/skills/reel-sound-pass/scripts"
+sys.path.insert(0, str(S))
+import _media as M
+import bake, mix, music_pick
+
+results = []
+
+
+def ck(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + ("" if ok else "  [%s]" % (detail,)), flush=True)
+    results.append(bool(ok))
+
+
+def write(path, obj):
+    path.write_bytes((json.dumps(obj, indent=1) + "\n").encode("utf-8"))
+
+
+def tone(seconds, amp=0.4):
+    t = np.arange(round(seconds * M.SR)) / M.SR
+    x = amp * np.sin(2 * np.pi * 1000 * t)
+    return np.stack([x, x], 1).astype(np.float32)
+
+
+def fixture(root):
+    (root / "sfx").mkdir(parents=True)
+    M.write_wav(root / "sfx/hit.wav", tone(0.6))
+    M.write_wav(root / "sfx/silent.wav", np.zeros((7200, 2), np.float32))     # fails the mix's cue check
+    (root / "work/renders").mkdir(parents=True)
+    subprocess.run([M.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=s=32x32:r=30:d=3", "-f", "lavfi",
+                    "-i", "sine=f=220:d=3", "-c:v", "mpeg4", "-c:a", "aac", "-shortest",
+                    str(root / "work/renders/master-fixture.mp4")], check=True)
+
+
+def send(root, file="hit.wav", gain=-6, **extra):
+    write(root / "sound-selection.json",
+          dict(cues=[dict(id="c1", file=file, time=1.0, beat="Beat", gain_db=gain, gain_by_hand=True)], **extra))
+
+
+def run(root, fn, *argv):
+    out = io.StringIO()
+    with patch.object(mix, "workspace", return_value=(root.parent, root.parent)), \
+         patch.object(bake, "workspace", return_value=(root.parent, root.parent)), \
+         patch.object(music_pick, "workspace", return_value=(root.parent, root.parent)), contextlib.redirect_stdout(out):
+        try:
+            code = fn(list(argv) if fn is music_pick.main else ["--reel", root.name, *argv])
+        except Exception as e:  # noqa: BLE001  (the script's own guard would turn this into exit 1)
+            code = "%s: %s" % (type(e).__name__, e)
+    return code, out.getvalue()
+
+
+def files(folder):
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+
+
+def case_mix_keep(root):
+    send(root)
+    code, said = run(root, mix.main, "--voice", "free")
+    final, partial = root / "sound/final.mp4", root / "sound/final.partial.mp4"
+    ck("mix_keep: a good mix is delivered", code == 0 and final.is_file() and not partial.exists(), (code, said))
+    good = final.read_bytes()
+    send(root, "silent.wav")
+    code, said = run(root, mix.main, "--voice", "free")
+    report = json.loads((root / "sound/mix-report.json").read_text(encoding="utf-8"))
+    ck("mix_keep: a failed cue check leaves the last good final.mp4", code == 1 and report["pass"] is False
+       and final.read_bytes() == good and not partial.exists(), (code, report["pass"], final.read_bytes() == good, said))
+    send(root, gain=-3)                                       # a different mix from the good one
+    with patch.object(mix.mix_check, "check", side_effect=RuntimeError("stopped mid-check")):
+        code, said = run(root, mix.main, "--voice", "free")
+    ck("mix_keep: a mix stopped mid-check leaves the last good final.mp4 and no partial",
+       code != 0 and final.read_bytes() == good and not partial.exists(), (code, final.read_bytes() == good))
+
+
+def case_bake_keep(root):
+    send(root)
+    code, said = run(root, bake.main)
+    ck("bake_keep: a good bake is written", code == 0, said)
+    before = files(root / "sound")
+    send(root, "silent.wav")
+    read_back = bake.decode
+
+    def broken(path, *a):                                     # the summed stem comes back wrong from disk
+        x = read_back(path, *a)
+        return x + 0.5 if Path(path).name == "sum.wav" else x
+
+    with patch.object(bake, "decode", broken):
+        code, said = run(root, bake.main)
+    after = files(root / "sound")
+    ck("bake_keep: a failed check leaves the last good stems and placement", code == 1 and after == before,
+       (code, sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k)), said))
+
+
+def case_unreadable(root):
+    (root / "sound").mkdir()
+    for name, text in (("music.json", '{"file": "song.mp3"}'), ("credits.txt", "credit line"),
+                       ("sound/final.mp4", "last good mix")):
+        (root / name).write_text(text, encoding="utf-8")
+    before = {k: v for k, v in files(root).items() if not k.startswith(("sfx/", "work/"))}
+    for what, bad in (("cut off", '{"cues": [ {"id": "c1",'), ("empty", ""), ("wrong-shape", "[]")):
+        (root / "sound-selection.json").write_text(bad, encoding="utf-8")
+        for name, fn, argv in (("mix", mix.main, ["--voice", "free"]), ("bake", bake.main, []),
+                               ("music pick", music_pick.main, ["pick", root.name])):
+            code, said = run(root, fn, *argv)
+            after = {k: v for k, v in files(root).items() if not k.startswith(("sfx/", "work/"))}
+            after.pop("sound-selection.json")
+            ck("unreadable: %s stops on an unreadable (%s) Send with one line and keeps everything" % (name, what),
+               code == 1 and after == before and len(said.strip().splitlines()) == 1 and "Send" in said,
+               (code, sorted(set(before) ^ set(after)), said))
+
+
+def case_late_send(root):
+    send(root)
+    sel, placement = root / "sound-selection.json", root / "sound/placement.json"
+    hour_ago = time.time_ns() - 3600 * 10 ** 9
+    os.utime(sel, ns=(hour_ago, hour_ago))
+    level = bake.level_sfx.level
+
+    def send_during_bake(*a, **kw):
+        send(root, gain=-3)                                   # the user presses Send again mid-bake
+        return level(*a, **kw)
+
+    with patch.object(bake.level_sfx, "level", send_during_bake):
+        code, said = run(root, bake.main)
+    ck("late_send: placement.json carries the time of the Send it was made from", code == 0
+       and abs(placement.stat().st_mtime_ns - hour_ago) < 1000 and sel.stat().st_mtime_ns > placement.stat().st_mtime_ns,
+       (code, hour_ago, placement.stat().st_mtime_ns, sel.stat().st_mtime_ns))
+    sel.unlink()
+    code, said = run(root, bake.main)
+    ck("late_send: a voice-only bake is dated now", code == 0 and placement.stat().st_mtime_ns > hour_ago + 10 ** 12,
+       (code, said))
+
+
+CASES = {"late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--case", choices=sorted(CASES), action="append")
+    a = ap.parse_args()
+    for name in a.case or sorted(CASES):
+        with tempfile.TemporaryDirectory(prefix="sound-keep-") as tmp:
+            root = Path(tmp) / "reel"
+            try:
+                fixture(root)
+                CASES[name](root)
+            except Exception as e:  # noqa: BLE001  (a crash is a failed case)
+                ck("%s: ran without crashing" % name, False, "%s: %s" % (type(e).__name__, e))
+    print("%d passed, %d failed" % (sum(results), len(results) - sum(results)))
+    return 0 if results and all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

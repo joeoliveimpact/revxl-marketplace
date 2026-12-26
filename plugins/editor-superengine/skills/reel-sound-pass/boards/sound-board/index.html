@@ -532,7 +532,7 @@ var hist = [], hpos = -1, histAt = 0, restoring = false;   /* undo: in-memory sn
 function stateJson(){
   return JSON.stringify({
     cues: CUES.map(function(c){
-      return {id:c.id, time:c.time, pick:c.pick, gain:c.gain, byHand:!!c.byHand, state:c.state,
+      return {id:c.id, time:c.time, proposed:c.proposed, pick:c.pick, gain:c.gain, byHand:!!c.byHand, state:c.state,
               beat:c.beat, why:c.why, short:c.short, candidates:c.candidates,
               user:!!c.user, dupOf:c.dupOf, atStart:c.atStart, len:c.len, endMode:c.endMode, fade:c.fade};
     }),
@@ -819,12 +819,22 @@ function liveLevels(extra){   /* extra: a cue not kept yet, levelled as if it we
 function cueLevel(c){
   return liveLevels(c).filter(function(r){ return r.id === c.id; })[0] || {gain:c.gain, capped:false};
 }
+/* The handle always sits on the level that is really playing (lev.gain), never on the number a cap overrode.
+   The range is shifted so that level is a notch (one step from what plays), and reaches under a cap below -24.
+   The floor comes from the cap, not from the value, so it holds still while the handle is dragged. */
+function floorDb(lev){ return Math.min(-24, lev.gain, lev.ceiling == null ? -24 : lev.ceiling - 6); }
+function setSlider(gr, lev){
+  gr.min = +(lev.gain - Math.ceil((lev.gain - floorDb(lev)) * 2) / 2).toFixed(2);
+  gr.max = Math.max(12, lev.gain);
+  gr.value = lev.gain;
+}
 function refreshLevels(){
   var rows = $("cuebody").children;
   CUES.forEach(function(c, i){
     if(!rows[i]) return;
     var lev = cueLevel(c), label = rows[i].querySelector(".gain"), tag = rows[i].querySelector(".capped");
     label.textContent = (lev.gain > 0 ? "+" : "") + lev.gain + " dB";
+    setSlider(rows[i].querySelector("input[type=range]"), lev);
     tag.hidden = !lev.capped;
   });
 }
@@ -949,22 +959,23 @@ function renderCues(){
     /* volume */
     var td4 = document.createElement("td");
     var gr = document.createElement("input");
-    gr.type = "range"; gr.min = "-24"; gr.max = "12"; gr.step = "0.5"; gr.value = c.gain;
+    gr.type = "range"; gr.step = "0.5";
     gr.style.width = "104px";
     gr.title = "double-click to reset to the matched level";
     var gl = document.createElement("span");
-    gl.className = "gain"; gl.textContent = (c.gain > 0 ? "+" : "") + c.gain + " dB";
+    gl.className = "gain";
     gr.oninput = function(){
       c.gain = +gr.value; c.byHand = true;
       refreshLevels();
       refreshOut(); saveState();
     };
     gr.ondblclick = function(){   /* exact matched level, not snapped to the slider step */
-      c.gain = defGain(c.pick); c.byHand = false; gr.value = c.gain;
+      c.gain = defGain(c.pick); c.byHand = false;
       refreshLevels();
       refreshOut(); saveState();
     };
     var lev = cueLevel(c);
+    setSlider(gr, lev);
     gl.textContent = (lev.gain > 0 ? "+" : "") + lev.gain + " dB";
     var cap = document.createElement("span"); cap.className = "pk capped"; cap.textContent = "capped";
     cap.title = "held 10 dB under your voice's loudest point; drag the slider to overrule"; cap.hidden = !lev.capped;
@@ -1283,6 +1294,7 @@ function seedFromConfig(cfg){
       id: c.id || ("cue" + i),
       beat: c.beat, why: c.why || "", short: c.short || "",
       time: c.time,
+      proposed: c.time,          /* saved beside the user's time: a re-cut shows as a different proposal */
       candidates: c.candidates,
       pick: pick,
       /* start each candidate at a gain that brings its measured peak to about -1 dBFS,
@@ -1480,7 +1492,13 @@ function renderMusic(){
       v.pause(); v.removeAttribute("src"); v.load(); $("vo").removeAttribute("src");
       ["send", "play", "rew"].forEach(function(id){ $(id).disabled = true; });
     };
-    fetch(reelUrl(cfg.voice_cut.url), {method: "HEAD", cache: "no-store"}).then(function(r){
+    if(cfg.voice_cut.cut){   /* the cut itself (new_board.py): a colour-only render leaves it alone */
+      fetch(reelUrl("work/cuts.json"), {cache: "no-store"}).then(function(r){ return r.ok ? r.json() : null; }).then(function(c){
+        var now = c && [c.fps, c.speed === undefined ? 1 : c.speed, c.segments.map(function(s){
+          return [s.take === undefined ? 1 : s.take, s.src_in_f, s.src_out_f]; })];
+        if(JSON.stringify(now) !== JSON.stringify(cfg.voice_cut.cut)) stale();
+      }).catch(function(e){ console.warn(e); });
+    } else fetch(reelUrl(cfg.voice_cut.url), {method: "HEAD", cache: "no-store"}).then(function(r){
       if(!r.ok || +r.headers.get("content-length") !== cfg.voice_cut.bytes) stale();
     }).catch(function(e){ console.warn(e); });
     $("vo").addEventListener("loadedmetadata", function(){   /* a re-timed cut under another name */
@@ -1518,7 +1536,10 @@ function renderMusic(){
       }
       if(c){
         claimed[c.id] = true;
-        c.time = s.time; c.gain = s.gain; c.state = s.state;
+        /* the saved time holds only against the proposal it was made on; a moved cue takes its new time.
+           A save without one is from the board on disk now (new_board.py stamps it before a rebuild). */
+        if(s.proposed === undefined || Math.abs(s.proposed - c.proposed) < 0.0005) c.time = s.time;
+        c.gain = s.gain; c.state = s.state;
         c.byHand = savedByHand(s);
         if(s.pick) c.pick = s.pick;
         if(s.len !== undefined) c.len = s.len;
@@ -1999,8 +2020,9 @@ document.addEventListener("keydown", function(e){
     setPick(c, list[at]); audition(c); refreshOut(); saveState();
   }
   else if(e.key === "-" || e.key === "=" || e.key === "+"){
+    var lev = cueLevel(c);   /* step from what plays, not from a number the cap overrode */
     c.byHand = true;
-    c.gain = Math.max(-24, Math.min(12, +(c.gain + (e.key === "-" ? -0.5 : 0.5)).toFixed(1)));
+    c.gain = +(e.key === "-" ? Math.max(floorDb(lev), lev.gain - 0.5) : Math.min(Math.max(12, lev.gain), lev.gain + 0.5)).toFixed(1);
     renderCues(); refreshOut(); saveState();
   }
   else if(e.key === "," || e.key === "."){

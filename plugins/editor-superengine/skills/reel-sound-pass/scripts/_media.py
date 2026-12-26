@@ -79,6 +79,26 @@ class PictureError(ValueError):
         self.code = code
 
 
+class SendError(PictureError):
+    """Stops a script the way PictureError does: one plain line, its exit code."""
+
+
+def read_send(reel):
+    """The Sound Board's Send, {} when there is none. One that is there but can't be read stops the step: taken for
+    "no Send" it would ship voice only and delete the music row."""
+    path = Path(reel) / 'sound-selection.json'
+    if not path.exists():
+        return {}
+    try:
+        sent = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        sent = None
+    if not isinstance(sent, dict):
+        raise SendError("The Sound Board's Send can't be read, so nothing was changed. Press Send on the Sound Board "
+                        "again, then run this again.")
+    return sent
+
+
 def frame_count(path):
     """Exact stream metadata when available, else count packets without decoding."""
     command = [ffprobe(), '-v', 'error', '-select_streams', 'v:0']
