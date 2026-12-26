@@ -1722,7 +1722,11 @@ def main():
         seen = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_003")},
             {"do": "eval", "js": "document.querySelector('#fix .choice[data-option=\\\"x-stage\\\"]')?.innerHTML || ''"}])[0]
         need("<img" in seen and "Claude will place" not in seen, f"a full-screen choice lost its picture: {seen}")
+        (sr / "work/renders").mkdir(parents=True, exist_ok=True)   # the cut, for the still of the line
+        shutil.copyfile(sr / "broll/ingested/privacy-test.mp4", sr / "work/renders/master-100x.mp4")
         also = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_003")},
+            {"do": "click", "sel": "#fix > summary"},
+            {"do": "waitFn", "js": "[...document.querySelectorAll('#fix .choice')].some(c => c.textContent.includes('one word') && c.querySelector('img'))"},
             {"do": "eval", "js": "[...document.querySelectorAll('#fix .choice')].map(c => [c.textContent, c.querySelector('.nopic')?.textContent || ''])"}])[0]
         need(not any("Just you" in c[0] for c in also), f"'Just you' is offered again under Also fits: {also}")
         need(any(c[0].endswith("Jump closer on one word") and c[1] != "No picture yet" for c in also),
