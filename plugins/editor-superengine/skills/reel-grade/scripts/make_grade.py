@@ -140,7 +140,10 @@ def pick(reel_dir, letter, strength, temp, half=False, sheet=None):
     if temp is not None:
         tune["temp"] = max(-0.4, min(0.4, tune.get("temp", 0.0) + temp))
     if tune:
-        look.update(tune=tune, name=chosen["name"])
+        name = chosen["name"]
+        if temp and chosen["look"] == "none" and not chosen.get("tune"):   # "A a bit warmer" is no longer "No change"
+            name = "A bit warmer" if temp > 0 else "A bit cooler"
+        look.update(tune=tune, name=name)
     code = save_grade(reel_dir, takes, look, np.array(cfg["measured"]["skin_rgb"]), ref, ids)
     if code == 0:
         record(reel_dir, letter, look=look["id"], strength=look["strength"], tune=tune)

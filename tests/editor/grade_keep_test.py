@@ -75,6 +75,17 @@ with tempfile.TemporaryDirectory() as td:
     rc, out = script("make_grade.py", "--reel-dir", reel, "--pick", "A", "--sheet", sheet or "none")
     ck("a letter for the latest picture is taken", rc == 0, out[-400:])
 
+    # "A a bit warmer" / "cooler" is a change, so it is not filed as "No change" (round 2, G8c)
+    for temp, name in (("0.1", "A bit warmer"), ("-0.1", "A bit cooler")):
+        rc, out = script("make_grade.py", "--reel-dir", reel, "--pick", "A", "--temp", temp)
+        look = load(reel / "grade.json")["look"]
+        ck('"A a bit %s" is saved under its own name' % name[6:], rc == 0 and look.get("name") == name, look)
+
+    # a damaged grade.json does not stop a pick (round 2, G8b)
+    (reel / "grade.json").write_bytes(b'{"look":')
+    rc, out = script("make_grade.py", "--reel-dir", reel, "--pick", "A")
+    ck("a pick over a damaged grade.json saves", rc == 0 and "Traceback" not in out and cube_ok(reel), out[-300:])
+
     (reel / "grade.json").write_bytes(b'{"look":')
     rc, out = script(*measure)
     ck("a damaged grade.json is measured afresh", rc == 0 and load(reel / "grade.json")["look"]["id"] == "none", out[-400:])
