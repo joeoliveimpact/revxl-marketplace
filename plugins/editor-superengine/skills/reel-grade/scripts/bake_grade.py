@@ -185,7 +185,7 @@ def write_grade(reel_dir, takes, look, ref=0, size=33, guard=None, take_ids=None
 
     takes: [{"range": [a, b], "measured": {...}, "correction": {...}}]. The top-level cube is the reference take's:
     one cut is one take, so that is the cube for the whole cut. guard(take_index, cube_path) returns None when the
-    cube is fine, else a plain refusal line; every take's cube is still under its take-N.cube name, in a temporary
+    cube is fine, else a plain refusal line; every take's cube still has its final file name, in a temporary
     folder. take_ids writes a map keyed by recording number; without it the
     legacy list is unchanged. -> (grade.json dict or None, [refusal lines]).
     """

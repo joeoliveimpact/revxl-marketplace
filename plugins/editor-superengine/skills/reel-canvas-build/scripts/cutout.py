@@ -6,8 +6,8 @@
 
 auto = RVM (RobustVideoMatting resnet50 on torch + torchvision) when this Python can import both, otherwise
 HyperFrames' remove-background (the backup method). When the graphics card can't run RVM (a CUDA, cuDNN or
-out-of-memory error), the whole clip is rerun on the processor. The cutout gets its name only when it is whole. A VFR clip is first converted to CFR at its average rate
-(HF-3) into --tmp (default <out>/../../render-tmp, i.e. work/render-tmp/); everything written there is deleted
+out-of-memory error), the whole clip is rerun on the processor. The cutout gets its name only when it is whole.
+A VFR clip is first converted to CFR at its average rate (HF-3) into --tmp (default <out>/../../render-tmp, i.e. work/render-tmp/); everything written there is deleted
 when the run ends, and the folder too when it is then empty. The output always has exactly as many frames as
 the clip it was matted from, or it is deleted. Last stdout line: one JSON summary.
 
