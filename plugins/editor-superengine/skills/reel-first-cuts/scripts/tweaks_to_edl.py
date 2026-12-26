@@ -99,12 +99,22 @@ def main():
             notes.append(f"{m['a']:.2f}s  {m.get('text', '')}")
     said = [w for w in edit_map["words"] if w.get("status") != "unresolved"]
     dur = {w["id"]: (w["end"] - w["start"]) / speed for w in said}
-    merged = []   # touching marks are one mark (two halves of a word cover it), unless a whole word sits between
+    drawn = []   # the marks as drawn, overlapping ones joined
     for a0, b0 in sorted(cut_spans):
-        if merged and a0 <= merged[-1][1] + 1 / fps and not any(
-                merged[-1][1] - word_map.EPS <= w["t"] and w["t"] + dur.get(w["id"], 0) <= a0 + word_map.EPS
-                for w in cfg["words"]):
-            merged[-1][1] = max(merged[-1][1], b0)
+        if drawn and a0 <= drawn[-1][1]:
+            drawn[-1][1] = max(drawn[-1][1], b0)
+        else:
+            drawn.append([a0, b0])
+
+    def half_marked(w):
+        t, d = w["t"], dur.get(w["id"], 0)
+        return sum(max(0.0, min(b, t + d) - max(a, t)) for a, b in drawn) >= d / 2 - word_map.EPS
+
+    merged = []   # marks a frame apart are one (two halves of a word cover it), unless joining them would
+    for a0, b0 in drawn:   # reach over a word they don't cover half of
+        if merged and a0 <= merged[-1][1] + 1 / fps and all(half_marked(w) for w in cfg["words"]
+                if w["t"] < a0 - word_map.EPS and w["t"] + dur.get(w["id"], 0) > merged[-1][1] + word_map.EPS):
+            merged[-1][1] = b0
         else:
             merged.append([a0, b0])
     brushed = {}   # id -> word the user is told about: kept because a mark covered less than half of it

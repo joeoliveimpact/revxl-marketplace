@@ -383,6 +383,17 @@ def locked_swap(scratch):
        and not part.exists(), (got, part.exists()))
 
 
+@case
+def two_brushes(scratch):
+    """Two marks that each only brush a very short word never take it, however close they come."""
+    words = [("Look", .3, .7), ("here", .75, .99), ("a", 1.0, 1.04), ("new", 1.05, 1.5), ("day.", 1.55, 2.0)]
+    for label, marks, gone in (
+            ("5 ms each side, 30 ms apart", [(.6, .805), (.835, 1.36)], {"here", "new"}),
+            ("the two halves of it", [(.6, .822), (.828, 1.36)], {"here", "a", "new"})):
+        lost, spans = t.tweak(scratch, words, [(.2, 2.2)], marks)   # cut time is source time - 0.2
+        ck("brush: %s" % label, set(lost) == gone, (lost, spans))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
