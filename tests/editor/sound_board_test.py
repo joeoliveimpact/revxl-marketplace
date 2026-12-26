@@ -3,7 +3,7 @@
   EDITOR_SE_HOME=<state> python -X utf8 -I tests/editor/sound_board_test.py [--case <name>]
 
 <state> is an installed editor state folder (node, chrome-headless-shell, puppeteer-core, ffmpeg); it is only read.
-Cases: length_voice, first_play, send, reload, reject_all, reset, writes_guard, tips, hub_tab, music, beat_sync, voice_only, level, level, layout (default: all). Each case builds its own reel
+Cases: length_voice, first_play, send, reload, reject_all, reset, writes_guard, tips, hub_tab, music, beat_sync, voice_only, level, level, recut_times, layout (default: all). Each case builds its own reel
 by hand (config.json, waveforms.json, a tiny mp4) and opens its own browser, so any one can run alone.
 Prints one "✓ <case>" / "✗ <case>: <why>" line per case, then "N passed, M failed". Exit 0 only when all pass.
 """
@@ -199,7 +199,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "undecided", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level"]
+    names = ["recut", "undecided", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -794,6 +794,46 @@ def main():
         need(low < -24 and all(len(set(row)) == 1 for r in quiet for row in r) and quiet[1][2][2] == round(low - 0.5, 1),
              f"a cap below the slider's usual floor must still show and step: {quiet}")
 
+    def c_recut_times():
+        d = reel("times-reel")
+        times = "CUES.map(c => [c.time, c.state, c.gain, c.pick])"
+        opened = lambda: browse("times-reel", [{"do": "goto"}, {"do": "eval", "js": times}])["reads"][0]
+        nudge = lambda row: {"do": "click", "sel": (ROW % row) + " button.nudge:nth-child(4)"}      # +100 ms
+        browse("times-reel", [{"do": "goto"}, {"do": "click", "sel": KEEP % 1}, {"do": "gain", "row": 1, "db": -5},
+                              nudge(1), {"do": "click", "sel": (ROW % 2) + " .beat"}, nudge(2), {"do": "click", "sel": REJ % 3}, {"do": "waitSaved"}])
+        nudged = [[0.6, "keep", -5, "tick.wav"], [0.9, None, 2, "tick.wav"], [2.0, "rej", 1, "long-swoosh.wav"]]
+        need(opened() == nudged, "an unchanged board must give the nudged times back")
+        cfg = load(d / "config.json")
+        cfg["cues"][0]["time"] = 1.2                              # a re-cut moved the first graphic, not the second
+        write_json(d / "config.json", cfg)
+        got = opened()
+        need(got == [[0.9, None, 2, "tick.wav"], [1.2, "keep", -5, "tick.wav"], nudged[2]],
+             f"a moved cue takes its new time and keeps sound, level and keep; an unmoved one keeps its nudge: {got}")
+        # a board saved by the released version has no proposed times: rebuilding it stamps them from the old config
+        editor = ws / rt.read_config(ws)["paths"]["editor"]
+        (editor / "sound").mkdir(parents=True, exist_ok=True)
+        (d / "work/renders").mkdir(parents=True)
+        shutil.copyfile(mp4, d / "work/renders/master-a.mp4")
+        for f in ("tick.wav", "long-swoosh.wav"):
+            q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=660:d=0.3", str(editor / "sound" / f)])
+            need(q.returncode == 0, f"ffmpeg could not make {f}: {q.stderr.strip()[-300:]}")
+        state = load(d / "sound-board.state.json")
+        for c in state["cues"]:
+            c.pop("proposed", None)
+        write_json(d / "sound-board.state.json", state)
+        cfg["cues"][0]["time"] = 0.5                              # the board that save was made on
+        write_json(d / "config.json", cfg)
+        need(opened() == nudged, "an old save on the board it was made on keeps its times")
+        moved = [dict(CUES[0], time=1.5), CUES[1], CUES[2]]
+        write_json(scratch / "new-cues.json", moved)
+        q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/new_board.py"),
+                            "--reel", "times-reel", "--cues", str(scratch / "new-cues.json")], cwd=ws, env=env,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+        need(q.returncode == 0, f"new_board: {q.stdout[-600:]} {q.stderr[-300:]}")
+        got = opened()
+        need([row[:2] for row in got] == [[0.9, None], [1.5, "keep"], [2.0, "rej"]],
+             f"rebuilding a released board: the moved cue takes 1.5, the unmoved nudge stays at 0.9: {got}")
+
     def c_layout():
         reel("layout-reel")
         # the picture's size cap (max-height): the test mp4 has no picture headless Chrome can draw
@@ -813,7 +853,8 @@ def main():
         need(top, "keep all / reject all / reset must sit above the cue list")
         need(folds == [1] * len(CUES), f"every cue must have exactly one Advanced fold: {folds}")
 
-    fns = {"level": ("level: the handle sits on what plays, and one notch moves it one notch (board, Send, bake)", c_level),
+    fns = {"recut_times": ("recut_times: a rebuilt board takes a moved cue's new time and keeps every other choice", c_recut_times),
+           "level": ("level: the handle sits on what plays, and one notch moves it one notch (board, Send, bake)", c_level),
            "layout": ("layout: divider and picture bar resize, sizes survive reload, list buttons on top, one fold per cue", c_layout),
            "preview": ("preview: stale config yields to previews newer than cut and completed Motion lock; config stays unchanged", c_preview),
            "capped": ("capped: clean ceiling, hand slider and toggle survive Send and reload", c_capped),

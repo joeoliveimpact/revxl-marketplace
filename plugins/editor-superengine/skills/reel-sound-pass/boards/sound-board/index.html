@@ -532,7 +532,7 @@ var hist = [], hpos = -1, histAt = 0, restoring = false;   /* undo: in-memory sn
 function stateJson(){
   return JSON.stringify({
     cues: CUES.map(function(c){
-      return {id:c.id, time:c.time, pick:c.pick, gain:c.gain, byHand:!!c.byHand, state:c.state,
+      return {id:c.id, time:c.time, proposed:c.proposed, pick:c.pick, gain:c.gain, byHand:!!c.byHand, state:c.state,
               beat:c.beat, why:c.why, short:c.short, candidates:c.candidates,
               user:!!c.user, dupOf:c.dupOf, atStart:c.atStart, len:c.len, endMode:c.endMode, fade:c.fade};
     }),
@@ -1294,6 +1294,7 @@ function seedFromConfig(cfg){
       id: c.id || ("cue" + i),
       beat: c.beat, why: c.why || "", short: c.short || "",
       time: c.time,
+      proposed: c.time,          /* saved beside the user's time: a re-cut shows as a different proposal */
       candidates: c.candidates,
       pick: pick,
       /* start each candidate at a gain that brings its measured peak to about -1 dBFS,
@@ -1529,7 +1530,10 @@ function renderMusic(){
       }
       if(c){
         claimed[c.id] = true;
-        c.time = s.time; c.gain = s.gain; c.state = s.state;
+        /* the saved time holds only against the proposal it was made on; a moved cue takes its new time.
+           A save without one is from the board on disk now (new_board.py stamps it before a rebuild). */
+        if(s.proposed === undefined || Math.abs(s.proposed - c.proposed) < 0.0005) c.time = s.time;
+        c.gain = s.gain; c.state = s.state;
         c.byHand = savedByHand(s);
         if(s.pick) c.pick = s.pick;
         if(s.len !== undefined) c.len = s.len;
