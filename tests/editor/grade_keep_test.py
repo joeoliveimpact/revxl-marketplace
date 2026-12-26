@@ -184,6 +184,12 @@ with tempfile.TemporaryDirectory() as td:
     code, said, wrote = save("same", dict(one), brighter)
     ck("the same pick on two alike recordings saves", code == 0 and wrote, said)
 
+    # the reel's biggest face (the `skin` passed in) is recording 2's; recording 1's own skin clips under "Brighter"
+    pale = dict(one, measured=dict(skin_rgb=[0.92, 0.62, 0.52]))
+    one = pale
+    code, said, wrote = save("pale", dict(pale), brighter)
+    ck("the reference recording is checked on its own skin, not the reel's biggest face", code == 1 and not wrote, (code, said))
+
 # ---- the skill's own steps -------------------------------------------------------------------------------------------
 skill = (PLUGIN / "skills" / "reel-grade" / "SKILL.md").read_text(encoding="utf-8")
 row = next(line for line in skill.splitlines() if line.startswith('| "none" or "A" |'))
