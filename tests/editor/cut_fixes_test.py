@@ -223,10 +223,16 @@ def render_swap(scratch):
         got = go(**kw)
         ck("render: %s leaves the good files" % label, got != "ok" and master.read_bytes() == b"GOOD"
            and scrub.read_bytes() == b"GOOD", (got, master.read_bytes(), scrub.read_bytes()))
-        ck("render: %s leaves no partial" % label, sorted(p.name for p in renders.iterdir())
-           == ["master-100x.mp4", "scrub-100x.mp4"], [p.name for p in renders.iterdir()])
+        ck("render: %s leaves only the older leftover, no new partial" % label, sorted(p.name for p in renders.iterdir())
+           == ["master-100x.mp4", "master-115x.mp4.partial", "scrub-100x.mp4"], [p.name for p in renders.iterdir()])
         ck("render: %s: no reader sees a half file as a cut" % label,
            seen and all(a == ["master-100x.mp4"] and b == ["master-100x.mp4", "scrub-100x.mp4"] for a, b in seen), seen)
+    fresh()
+    kept = renders / "master-100x.mp4.partial"   # a finished render an earlier swap could not put in place
+    kept.write_bytes(b"FINISHED")
+    go(fail="master")
+    ck("render: a finished partial outlives a later render that fails",
+       kept.is_file() and kept.read_bytes() == b"FINISHED", sorted(p.name for p in renders.iterdir()))
     fresh()
     got = go()
     ck("render: a good render replaces both", got == "ok" and master.read_bytes() == b"NEW" and scrub.read_bytes() == b"NEW"
@@ -333,6 +339,48 @@ def everything_cut(scratch):
     d, p, _ = on_cut(scratch, lambda words: [dict(type="cut", a=0.0, b=round(words[-1]["out_end"], 3))])
     ck("everything cut: refused in plain words", p.returncode == 3 and "every word" in p.stderr
        and len(p.stderr.strip().splitlines()) == 1, p.stdout + p.stderr)
+
+
+@case
+def locked_swap(scratch):
+    """The write-in-place fallback: never without room, never losing the finished copy."""
+    import render
+    rt = render.rt
+    real = (rt.os.replace, rt.shutil.copyfile, rt.shutil.disk_usage, rt.time.sleep)
+    d = Path(tempfile.mkdtemp(prefix="swap-", dir=scratch))
+    part, out = d / "master-100x.mp4.partial", d / "master-100x.mp4"
+
+    def locked(*a):
+        raise PermissionError("open in a player")
+
+    def half(src, dst):
+        Path(dst).write_bytes(b"NE")
+        raise OSError(28, "No space left")
+
+    def go(copy=real[1], free=10 ** 9):
+        part.write_bytes(b"NEW-RENDER"); out.write_bytes(b"GOOD")
+        rt.os.replace, rt.shutil.copyfile, rt.time.sleep = locked, copy, lambda s: None
+        rt.shutil.disk_usage = lambda p: real[2](p)._replace(free=free)
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                rt.promote(part, out)
+            return "ok"
+        except (OSError, SystemExit) as e:
+            return str(e)
+        finally:
+            rt.os.replace, rt.shutil.copyfile, rt.shutil.disk_usage, rt.time.sleep = real
+
+    got = go(free=3)
+    ck("swap: no room for the copy, the old master is not touched", got != "ok" and out.read_bytes() == b"GOOD"
+       and part.read_bytes() == b"NEW-RENDER" and part.name in got, (got, out.read_bytes(), part.exists()))
+    got = go(copy=half)
+    ck("swap: a copy cut short keeps the finished file and names it", got != "ok" and part.is_file()
+       and part.name in got, (got, part.exists()))
+    got = go(copy=lambda a, b: Path(b).write_bytes(b"NE"))
+    ck("swap: a copy that comes out short is not taken as done", got != "ok" and part.is_file(), (got, part.exists()))
+    got = go()
+    ck("swap: a whole copy removes the finished file", got == "ok" and out.read_bytes() == b"NEW-RENDER"
+       and not part.exists(), (got, part.exists()))
 
 
 def main():
