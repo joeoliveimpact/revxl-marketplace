@@ -47,7 +47,7 @@ Speak the way `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/references/what-th
 
 It measures black, white and skin hue on three frames, bakes each look and checks it against this reel's skin (a ✗ line is a look the guard refused: don't offer it), and writes `grade.json` at the identity; a grade already saved for this reel is kept until a new pick. "No face found": ask whether this is a graphics-only video.
 
-**1b. Several recordings** (the cut's `work/cuts.json` has `takes`): match them before step 2: `<editor python> -X utf8 -I "<scripts>/grade_match.py" --from-cuts videos/<reel>`.
+**1b. Several recordings** (the cut's `work/cuts.json` has `takes`): match them before step 2: `<editor python> -X utf8 -I "<scripts>/grade_match.py" --from-cuts videos/<reel>`. A match already saved for these recordings is kept; add `--ref <n>` only if the user asks to match to another one.
 
 ### 2. Choices in the chat
 

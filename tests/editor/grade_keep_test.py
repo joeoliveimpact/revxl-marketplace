@@ -149,6 +149,30 @@ with tempfile.TemporaryDirectory() as td:
     ck("a pick never carries a match for recordings the cut no longer has", rc == 0
        and isinstance(load(reel / "grade.json")["takes"], list), (rc, out[-300:]))
 
+# ---- matching again must not move an approved match to another reference (round 2, X15) ---------------------------------
+with tempfile.TemporaryDirectory() as td:
+    reel = Path(td) / "videos" / "r"
+    for n, bright in ((1, 0.0), (2, 0.07), (3, 0.03)):
+        clip(reel / "raw" / ("%d.mp4" % n), bright)
+    cut(reel, 1, 2)
+    again = ("grade_match.py", "--from-cuts", reel)
+    rc, out = script(*again, "--ref", "2")
+    ck("a match made with recording 2 as the reference", rc == 0, out[-400:])
+    approved = (reel / "grade.json").read_bytes()
+    rc, out = script(*again)
+    ck("matching again without --ref keeps it and says so", rc == 0 and "already matched" in out
+       and (reel / "grade.json").read_bytes() == approved, (rc, out[-300:]))
+    rc, out = script(*again, "--ref", "1")
+    ck("--ref matches again", rc == 0 and (reel / "grade.json").read_bytes() != approved, out[-300:])
+    rc, out = script(*again, "--look", "warm")
+    ck("--look matches again", rc == 0 and load(reel / "grade.json")["look"]["id"] == "warm", out[-300:])
+    cut(reel, 1, 3)
+    rc, out = script(*again)
+    ck("other recordings are matched again", rc == 0 and sorted(load(reel / "grade.json")["takes"]) == ["1", "3"], out[-300:])
+    cut(reel, 1, 3, raws={3: "raw/2.mp4"})
+    rc, out = script(*again)
+    ck("a recording swapped for another file is matched again", rc == 0 and "already matched" not in out, out[-300:])
+
 # ---- a neighbouring reel with a cut-off grade.json (G12a) ----------------------------------------------------------
 with tempfile.TemporaryDirectory() as td:
     for name, text in (("mine", None), ("good", '{"look": {"id": "warm", "strength": 0.5}}'), ("torn", '{"look":')):
