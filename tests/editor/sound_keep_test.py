@@ -3,7 +3,7 @@
   EDITOR_SE_HOME=<state> <state python> -X utf8 -I tests/editor/sound_keep_test.py [--case NAME]
 Synthetic media only, in a temp folder; no network and no changes to the installed editor state.
 """
-import argparse, contextlib, io, json, subprocess, sys, tempfile
+import argparse, contextlib, io, json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -119,7 +119,29 @@ def case_unreadable(root):
                (code, sorted(set(before) ^ set(after)), said))
 
 
-CASES = {"mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
+def case_late_send(root):
+    send(root)
+    sel, placement = root / "sound-selection.json", root / "sound/placement.json"
+    hour_ago = time.time_ns() - 3600 * 10 ** 9
+    os.utime(sel, ns=(hour_ago, hour_ago))
+    level = bake.level_sfx.level
+
+    def send_during_bake(*a, **kw):
+        send(root, gain=-3)                                   # the user presses Send again mid-bake
+        return level(*a, **kw)
+
+    with patch.object(bake.level_sfx, "level", send_during_bake):
+        code, said = run(root, bake.main)
+    ck("late_send: placement.json carries the time of the Send it was made from", code == 0
+       and abs(placement.stat().st_mtime_ns - hour_ago) < 1000 and sel.stat().st_mtime_ns > placement.stat().st_mtime_ns,
+       (code, hour_ago, placement.stat().st_mtime_ns, sel.stat().st_mtime_ns))
+    sel.unlink()
+    code, said = run(root, bake.main)
+    ck("late_send: a voice-only bake is dated now", code == 0 and placement.stat().st_mtime_ns > hour_ago + 10 ** 12,
+       (code, said))
+
+
+CASES = {"late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
 
 
 def main():
