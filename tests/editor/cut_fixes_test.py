@@ -285,6 +285,23 @@ def carried_strike(scratch):
        p.stdout + p.stderr)
 
 
+@case
+def recut_sign_off(scratch):
+    """C12: a new cut sets the old ear-pass Send aside."""
+    d = t.reel(scratch, t.said("We did it.", .5))
+    t.send(d, t.board(d, "We did it.\n"))
+    write(d / "tweak-selection.json", dict(version="v1", marks=[]))
+    old = (d / "tweak-selection.json").read_bytes()
+    t.cut(d)
+    ck("re-cut: the old Tweak Send no longer counts", not (d / "tweak-selection.json").exists())
+    ck("re-cut: it is kept aside", (d / "tweak-selection.json.prev").is_file()
+       and (d / "tweak-selection.json.prev").read_bytes() == old)
+    write(d / "tweak-selection.json", dict(version="v2", marks=[]))
+    write(d / "cut-selection.json", dict(lines=[]))   # a Send that makes no cut touches nothing
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json"], d)
+    ck("re-cut: a refused Cut Send leaves the Tweak Send", p.returncode != 0 and (d / "tweak-selection.json").is_file())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")

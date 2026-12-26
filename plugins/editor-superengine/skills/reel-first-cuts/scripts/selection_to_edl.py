@@ -165,6 +165,9 @@ def main():
         (work / "ending.json").unlink(missing_ok=True)
     (work / "edl.json").write_bytes(json.dumps(edl, indent=1).encode("utf-8"))
     (work / "tweak-cuts.json").unlink(missing_ok=True)
+    sent = reel_dir / "tweak-selection.json"
+    if sent.is_file():   # an ear-pass Send on the old cut does not sign this one off
+        sent.replace(sent.with_name(sent.name + ".prev"))
     take = min(takes)
     src = cfg["takes"][str(take)]["wav"]
     dur = sum(c["src_out"] - c["src_in"] for c in edl)
