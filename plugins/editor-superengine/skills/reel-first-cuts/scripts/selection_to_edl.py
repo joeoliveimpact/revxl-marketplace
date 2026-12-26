@@ -72,6 +72,7 @@ def main():
 
     kept = [l for l in sel["lines"] if not l.get("drop") and l.get("pick") is not None]
     edl, protect, maps = [], {}, {}
+    tail = set()   # the word ids kept by the line the reel ends on
     for l in kept:
         if l["id"] not in by_id or l["pick"] >= len(by_id[l["id"]]["attempts"]):
             sys.exit(f"REFUSED: {l['id']} changed after you made your picks (the board was rebuilt). "
@@ -141,6 +142,8 @@ def main():
             pause.append(f"{so - 0.3:.3f}:{so + 0.05:.3f}:{cap_of(g.get('ms')):.3f}")
         for seg in edl[n0:]:
             seg["take"] = att["take"]
+        if len(edl) > n0:
+            tail = {tk["words"][w["i"]].get("id") for w in att["words"] if w["i"] not in rm}
 
     # A fully struck line plays nothing and needs no source guards.
     emitting = {seg["line"] for seg in edl}
@@ -154,7 +157,7 @@ def main():
             sys.exit(3)
         ruling_guard(cfg, sel, take, a.allow_unhashed)
 
-    ending = keep_ending(cfg, reel_dir, edl, a.ending) if a.ending and a.ending > 0 else None
+    ending = keep_ending(cfg, reel_dir, edl, a.ending, tail) if a.ending and a.ending > 0 else None
     work.mkdir(parents=True, exist_ok=True)
     if ending:   # a Tweak round reads it, so the ending stays on
         (work / "ending.json").write_text(json.dumps(ending), encoding="utf-8")
@@ -194,20 +197,21 @@ def main():
     print("shots: " + (", ".join(f"{l['id']}={l['shot']}" for l in sel["lines"] if l.get("shot")) or "none"))
 
 
-def keep_ending(cfg, reel_dir, edl, seconds):
-    """Lengthen the last piece past its last word and return that stretch for gaps.py --ending. It stops at the
-    end of the recording, and before the next word said (struck, or another take) so none comes back."""
+def keep_ending(cfg, reel_dir, edl, seconds, kept):
+    """Lengthen the last piece past its last KEPT word and return that stretch for gaps.py --ending. It stops at the
+    end of the recording, and before any other word said after that one (struck, unresolved or another take) so
+    none comes back, but never before the kept word's own end."""
     last = edl[-1]
     em = json.loads((reel_dir / cfg["takes"][str(last["take"])]["edit_map"]).read_text(encoding="utf-8"))
-    said = [w for w in em["words"] if w.get("status") != "unresolved"]
-    word = [w for w in said if w["start"] < last["src_out"]][-1]
-    end = min([word["end"] + seconds, em["duration"]] + [w["start"] for w in said if w["start"] >= last["src_out"]])
-    if end <= last["src_out"]:
+    word = max((w for w in em["words"] if w["id"] in kept and w["start"] < last["src_out"]), key=lambda w: w["start"])
+    end = min([word["end"] + seconds, em["duration"]]
+              + [w["start"] for w in em["words"] if w["id"] != word["id"] and w["start"] >= word["start"]])
+    if end <= max(word["end"], last["src_out"]):
         print(f"ending: nothing more to keep after '{word['word'].strip()}'")
         return
     last["src_out"] = round(end, 3)
     print(f"ending: {end - word['end']:.2f}s kept after '{word['word'].strip()}'")
-    return {"from": round(word["end"] - 0.05, 3), "to": round(end, 3)}
+    return {"from": round(word["end"] - 0.05, 3), "to": round(end, 3), "take": last["take"]}
 
 
 def ruling_guard(cfg, sel, take, allow_unhashed):
