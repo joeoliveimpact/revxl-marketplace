@@ -10,7 +10,8 @@
 Writes into <reel-dir>/grade/: grade-config.json, three reference frames (grade-f25/50/75.jpg) and looks/<id>.cube
 (each look baked at full strength and run through the skin guard). Then <reel-dir>/grade.json: one take (the whole
 video), correction at the identity, the chosen look (default none) and the cube for the cut with its sha256. A
-grade.json already saved for the reel is kept (only --look / --strength or a --pick replace it).
+grade.json already saved for the reel is kept (only --look / --strength or a --pick replace it), unless the cut now
+plays other recordings than it was made for.
 
 The grade opens at the identity: nothing changes until you pick something. What it measures goes in "suggested",
 the one-click fix the Grade Board offers:
@@ -46,13 +47,38 @@ def snap(v, name):
     return round(round(v / step) * step, 6)
 
 
-def saved_grade(reel_dir):
-    """grade.json when it still works (it parses and its cube is the one it names), else None."""
+def read_grade(reel_dir):
+    """grade.json, or {} when there is none or it doesn't parse."""
     try:
         doc = json.loads((reel_dir / "grade.json").read_text(encoding="utf-8"))
+        return doc if isinstance(doc, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def saved_grade(reel_dir):
+    """grade.json when it still works (it parses and its cube is the one it names), else None."""
+    doc = read_grade(reel_dir)
+    try:
         return doc if bg.sha256(reel_dir / doc["cube"]) == doc["cube_sha"] else None
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, KeyError, TypeError):
         return None
+
+
+def several(ids):
+    """The recordings, when there is more than one to tell apart; else nothing."""
+    return set(ids) if len(set(ids)) > 1 else set()
+
+
+def fits_cut(doc, reel_dir):
+    """False when work/cuts.json plays other recordings than the grade was made for (a re-cut in between)."""
+    try:
+        cuts = json.loads((reel_dir / "work/cuts.json").read_text(encoding="utf-8"))
+        now = [str(s.get("take", 1)) for s in cuts["segments"]] if cuts.get("takes") else []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True   # no cut to compare with
+    then = doc.get("takes")
+    return several(now) == several(then if isinstance(then, dict) else [])
 
 
 def record(reel_dir, choice, **extra):
@@ -63,14 +89,16 @@ def record(reel_dir, choice, **extra):
 def save_grade(reel_dir, takes, look, skin, ref=0, take_ids=None):
     """write_grade with the skin guard on every take; prints the outcome. -> exit code."""
     _, neutral = bg.look_stack(look)
+    # `skin` is the biggest face in the whole reel, which in a matched reel may be another recording's
+    ref_skin = takes[ref]["measured"].get("skin_rgb", skin)
 
     def guard(i, cube):
         if i == ref:
-            ok, _, msg = sg.check(skin, cube, neutral)
+            ok, _, msg = sg.check(ref_skin, cube, neutral)
             return None if ok else msg
         # a matched recording is held to the reference's graded skin, as grade_match.py holds it: a look that is safe
         # on the reference can still clip another recording's skin once it sits on top of that one's correction
-        ref_out = bg.through_cube(cube.parent / f"take-{ref + 1}.cube", takes[ref]["measured"]["skin_rgb"])
+        ref_out = bg.through_cube(cube.parent / f"take-{ref + 1}.cube", ref_skin)
         ok, _, msg = sg.check(takes[i]["measured"]["skin_rgb"], cube, neutral, ref_out=ref_out)
         return None if ok else f"Recording {take_ids[i] if take_ids else i + 1}: {msg}"
     doc, problems = bg.write_grade(reel_dir, takes, look, ref=ref, guard=guard, take_ids=take_ids)
@@ -97,8 +125,9 @@ def pick(reel_dir, letter, strength, temp, half=False, sheet=None):
     look = {"id": chosen["look"], "strength": chosen["strength"] if strength is None else strength}
     take = dict(range=[0.0, cfg["duration"]], measured=cfg["measured"], correction=gm.defaults(gm.PRE))
     takes, ids, ref = [take], None, 0
-    old = reel_dir / "grade.json"
-    have = json.loads(old.read_text(encoding="utf-8")) if old.is_file() else {}
+    have = read_grade(reel_dir)
+    if have and not fits_cut(have, reel_dir):
+        have = {}
     if isinstance(have.get("takes"), dict):
         ids = list(have["takes"])
         takes = [{k: v for k, v in have["takes"][n].items() if k not in ("cube", "cube_sha", "tune")} for n in ids]
@@ -111,7 +140,10 @@ def pick(reel_dir, letter, strength, temp, half=False, sheet=None):
     if temp is not None:
         tune["temp"] = max(-0.4, min(0.4, tune.get("temp", 0.0) + temp))
     if tune:
-        look.update(tune=tune, name=chosen["name"])
+        name = chosen["name"]
+        if temp and chosen["look"] == "none" and not chosen.get("tune"):   # "A a bit warmer" is no longer "No change"
+            name = "A bit warmer" if temp > 0 else "A bit cooler"
+        look.update(tune=tune, name=name)
     code = save_grade(reel_dir, takes, look, np.array(cfg["measured"]["skin_rgb"]), ref, ids)
     if code == 0:
         record(reel_dir, letter, look=look["id"], strength=look["strength"], tune=tune)
@@ -207,6 +239,9 @@ def main():
           f" · face frame {face['file']}")
     print(f"  -> {out / 'grade-config.json'}")
     kept = saved_grade(reel_dir) if a.look is None and a.strength is None else None
+    if kept and not fits_cut(kept, reel_dir):
+        print("  -> the saved grade was made for different recordings than this cut uses, so colour starts fresh")
+        kept = None
     if kept:   # asking about colour again must not wipe what the user approved
         print(f"  -> the grade already saved for this reel is kept (look {kept['look']['id']}); a new pick replaces it")
         return 0

@@ -348,8 +348,8 @@ def choices(reel_dir, cfg, which=0):
     run([rt.tool("ffmpeg"), "-y", "-v", "error", "-i", str(frame), "-filter_complex", ";".join([*chains, stack]),
          "-map", "[out]", "-frames:v", "1", "-q:v", "2", "-update", "1", str(sheet)])
     label(sheet, [(k, v["name"]) for k, v in doc["choices"].items()], doc["suggest"])
-    # names this set of choices, so a letter answering an older picture is not read off this one
-    doc["sheet"] = hashlib.sha256(json.dumps(doc["choices"], sort_keys=True).encode()).hexdigest()[:4]
+    # names this very picture (another frame or cut can offer the same menu), so an older answer is not read off it
+    doc["sheet"] = hashlib.sha256(sheet.read_bytes()).hexdigest()[:4]
     doc["at"] = datetime.now().isoformat(timespec="seconds")
     (reel_dir / "grade" / "choices.json").write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
     print(f"-> {sheet}")

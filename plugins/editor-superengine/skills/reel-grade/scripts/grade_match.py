@@ -3,6 +3,8 @@
     <editor python> -X utf8 -I grade_match.py --video <raw .mp4> --reel-dir <videos/<reel>> \
         --take 0-41.5 --take 41.5-88 [--ref 1] [--look <id> --strength <0-1>]
 
+A saved match of the same recordings is kept unless --ref or --look is given.
+
 A take is start-end seconds in --video, or file::start-end. --from-cuts <reel_dir> groups that reel's kept ranges
 by recording number. Explicit file takes use recording numbers from work/cuts.json when it has takes; without
 cuts.json takes, they use argument order. With fewer than two takes there is nothing to match: it says so and exits 0.
@@ -70,6 +72,23 @@ def cut_takes(reel_dir):
     return takes
 
 
+def kept_match(reel_dir, takes):
+    """The reference recording of a saved match of exactly these recordings that still works, else None."""
+    try:
+        doc = json.loads((reel_dir / "grade.json").read_text(encoding="utf-8"))
+        have = doc["takes"]
+        if set(have) != {tk["id"] for tk in takes}:
+            return None
+        for tk in takes:
+            old = have[tk["id"]]
+            if (os.path.normcase(old["raw"]) != os.path.normcase(str(tk["raw"]))
+                    or bg.sha256(reel_dir / old["cube"]) != old["cube_sha"]):
+                return None
+        return next(n for n in have if have[n]["cube"] == doc["cube"])
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        return None
+
+
 def sample_times(ranges):
     """Keep the six-frame cap, sampling evenly across the cumulative kept duration."""
     total = sum(t1 - t0 for t0, t1 in ranges)
@@ -134,7 +153,7 @@ def main():
     source = ap.add_mutually_exclusive_group()
     source.add_argument("--take", action="append", default=[], help="start-end or file::start-end; one per take")
     source.add_argument("--from-cuts", help="reel folder whose work/cuts.json supplies recordings and kept ranges")
-    ap.add_argument("--ref", type=int, default=1, help="the take the others match (1 = the first)")
+    ap.add_argument("--ref", type=int, help="the take the others match (1 = the first); given, it matches again")
     ap.add_argument("--look", default=None)
     ap.add_argument("--strength", type=float, default=1.0)
     a = ap.parse_args()
@@ -178,6 +197,13 @@ def main():
     if len(takes) < 2:
         print("Nothing to match: this video has one take.")
         return 0
+    if mapped and a.ref is None and not a.look:   # a second run must not move an approved match to recording 1
+        kept = kept_match(reel_dir, takes)
+        if kept:
+            print(f"These recordings are already matched (reference: recording {kept}), so that match is kept. "
+                  "--ref <n> matches them again.")
+            return 0
+    ref_number = 1 if a.ref is None else a.ref
     durations = {}
     for tk in takes:
         video = tk["raw"]
@@ -190,10 +216,10 @@ def main():
             if t1 > durations[video] + 0.05:
                 print(f"Take {t0:g}-{t1:g} runs past the end of {video.name} ({durations[video]:.2f}s).")
                 return 1
-    if not 1 <= a.ref <= len(takes):
-        print(f"--ref {a.ref}: there are {len(takes)} takes.")
+    if not 1 <= ref_number <= len(takes):
+        print(f"--ref {ref_number}: there are {len(takes)} takes.")
         return 1
-    ref = a.ref - 1
+    ref = ref_number - 1
     gj = reel_dir / "grade.json"
     look = bg.resolve_look(reel_dir, explicit={"id": a.look, "strength": a.strength} if a.look else None)
     _, neutral = bg.look_stack(look)
@@ -252,7 +278,7 @@ def main():
     if problems:
         print("\n".join(problems) + " (grade.json was not written)")
         return 1
-    print(f"-> {gj} ({len(out)} takes, reference take {a.ref}, look {doc['look']['id']})")
+    print(f"-> {gj} ({len(out)} takes, reference take {ref_number}, look {doc['look']['id']})")
     return 0
 
 
