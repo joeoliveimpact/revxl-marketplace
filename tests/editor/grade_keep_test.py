@@ -173,6 +173,22 @@ with tempfile.TemporaryDirectory() as td:
     rc, out = script(*again)
     ck("a recording swapped for another file is matched again", rc == 0 and "already matched" not in out, out[-300:])
 
+# ---- two different pictures of the same menu have two ids (round 2, X17) ------------------------------------------------
+with tempfile.TemporaryDirectory() as td:
+    reel = Path(td) / "videos" / "r"
+    video = reel / "work" / "renders" / "master-100x.mp4"
+    seen = []
+    for bright in (0.0, 0.0, 0.008):   # the same footage twice, then other footage that offers the same choices
+        clip(video, bright)
+        script("make_grade.py", "--reel", "r", "--video", video, "--reel-dir", reel)
+        script("looks_sheet.py", "--reel-dir", reel, "--choices")
+        doc = load(reel / "grade" / "choices.json")
+        seen.append((doc["choices"], doc["sheet"], (reel / "grade" / "choices.jpg").read_bytes()))
+    ck("(the three menus are the same, the third picture is not)", seen[0][0] == seen[1][0] == seen[2][0]
+       and seen[0][2] != seen[2][2], [s[0] for s in seen])
+    ck("the same picture keeps its id", seen[0][1] == seen[1][1], (seen[0][1], seen[1][1]))
+    ck("another picture gets another id", seen[0][1] != seen[2][1], (seen[0][1], seen[2][1]))
+
 # ---- a neighbouring reel with a cut-off grade.json (G12a) ----------------------------------------------------------
 with tempfile.TemporaryDirectory() as td:
     for name, text in (("mine", None), ("good", '{"look": {"id": "warm", "strength": 0.5}}'), ("torn", '{"look":')):
