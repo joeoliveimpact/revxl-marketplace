@@ -79,6 +79,76 @@ with tempfile.TemporaryDirectory() as td:
     rc, out = script(*measure)
     ck("a damaged grade.json is measured afresh", rc == 0 and load(reel / "grade.json")["look"]["id"] == "none", out[-400:])
 
+# ---- a re-cut with other recordings: the saved grade no longer fits (round 2, X new 6) ---------------------------------
+def cut(reel, *ids, raws=None):
+    """work/cuts.json playing these recordings (none named = one plain recording)."""
+    doc = dict(fps=10, speed=1.0, segments=[dict(take=n, src_in_f=0, src_out_f=20) for n in ids] or
+               [dict(src_in_f=0, src_out_f=20)])
+    if ids:
+        doc["takes"] = {str(n): dict(raw=str((raws or {}).get(n, "raw/%d.mp4" % n))) for n in ids}
+    (reel / "work").mkdir(parents=True, exist_ok=True)
+    (reel / "work" / "cuts.json").write_text(json.dumps(doc), encoding="utf-8")
+
+
+def clip(path, bright=0.0):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([rt.tool("ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x202830:s=180x320:d=2:r=10",
+                    "-vf", "drawbox=x=50:y=60:w=80:h=110:color=0xC08868:t=fill,eq=brightness=%s" % bright,
+                    "-pix_fmt", "yuv420p", str(path)], check=True)
+
+
+def matched(reel, *ids, look="warm"):
+    cfg = load(reel / "grade" / "grade-config.json")
+    takes = [dict(range=[0, 2], measured=cfg["measured"], correction={"exposure": 0.05 * i}) for i in range(len(ids))]
+    doc, problems = bg.write_grade(reel, takes, {"id": look, "strength": 0.5}, take_ids=list(ids))
+    assert doc, problems
+
+
+with tempfile.TemporaryDirectory() as td:
+    reel = Path(td) / "videos" / "r"
+    video = reel / "work" / "renders" / "master-100x.mp4"
+    clip(video)
+    measure = ("make_grade.py", "--reel", "r", "--video", video, "--reel-dir", reel)
+    script(*measure)
+
+    def after(was, now):
+        """Approve a grade for `was`, re-cut to `now`, measure. -> (grade.json, printed)"""
+        cut(reel, *was)
+        (reel / "grade.json").unlink()
+        script(*measure)
+        if was:
+            matched(reel, *was)
+        else:
+            script(*measure, "--look", "warm")
+        cut(reel, *now)
+        rc, out = script(*measure)
+        return load(reel / "grade.json"), out
+
+    for name, was, now in (("2 recordings -> 1", (1, 2), ()), ("1 recording -> 2", (), (1, 2)),
+                           ("recordings 1+2 -> 1+3", (1, 2), (1, 3))):
+        g, out = after(was, now)
+        ck(name + ": colour starts fresh and says so", g["look"]["id"] == "none" and isinstance(g["takes"], list)
+           and "different recordings" in out, (g["look"], list(g["takes"]) if isinstance(g["takes"], dict) else "one", out[-200:]))
+    g, out = after((1, 2), (1, 2))
+    ck("the same recordings keep the grade", g["look"]["id"] == "warm" and sorted(g["takes"]) == ["1", "2"], out[-200:])
+    g, out = after((), (2,))
+    ck("one recording, whatever its number, keeps the grade", g["look"]["id"] == "warm", out[-200:])
+
+    # 2 -> 1, then the Grade Board and the chat pick
+    after((1, 2), ())
+    cfg = load(reel / "grade" / "grade-config.json")
+    (reel / "grade-selection.json").write_text(json.dumps(dict(math_version=cfg["math_version"], correction={},
+                                                              look={"id": "warm", "strength": 0.5})), encoding="utf-8")
+    rc, out = script("grade_from_selection.py", "--reel-dir", reel)
+    ck("after 2 -> 1 the Grade Board's Send is taken", rc == 0, out[-300:])
+    cut(reel, 1, 2)
+    matched(reel, 1, 2)
+    cut(reel)   # re-cut, and a letter picked without measuring again
+    script("looks_sheet.py", "--reel-dir", reel, "--choices")
+    rc, out = script("make_grade.py", "--reel-dir", reel, "--pick", "B")
+    ck("a pick never carries a match for recordings the cut no longer has", rc == 0
+       and isinstance(load(reel / "grade.json")["takes"], list), (rc, out[-300:]))
+
 # ---- a neighbouring reel with a cut-off grade.json (G12a) ----------------------------------------------------------
 with tempfile.TemporaryDirectory() as td:
     for name, text in (("mine", None), ("good", '{"look": {"id": "warm", "strength": 0.5}}'), ("torn", '{"look":')):
