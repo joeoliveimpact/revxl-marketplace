@@ -106,6 +106,27 @@ def _duration(value):
     return f"{_plain_number(shown)} {'second' if shown == 1 else 'seconds'}"
 
 
+def _picked(scene_id, beat, words, reel):
+    """A new look's fill is the one auto_pick made for this line: its words chosen, its card placed off the face.
+    Filling its boxes with the line's words in order would read as nonsense and could cover the face."""
+    if (beat.get("scene") or {}).get("id") == scene_id:
+        return beat["scene"], None
+    said = " ".join(words[beat["speech_anchor"]["w0"]:beat["speech_anchor"]["w1"] + 1]).split()
+    try:
+        picks = json.loads((Path(reel) / "work/auto-pick.json").read_text(encoding="utf-8"))["beats"]
+        entry = next(b for b in picks if b["beat_id"] == beat["id"] and b["line"].split() == [w.strip() for w in said])
+        found = [o["scene"] for o in (entry["pick"], *entry["alts"], *entry.get("more", []))
+                 if o.get("scene") and o["scene"]["id"] == scene_id]
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        found = []
+    # Claude's pick if it uses this card, else the card over you, else a full screen.
+    best = next((s for s in found[:1] if found and entry["pick"].get("scene") == s), None)
+    best = best or next((s for s in found if "stage" not in s.get("params", {})), found[0] if found else None)
+    if best is None:
+        return None, "Claude didn't offer this card for this line. Ask Claude to pick again."
+    return best, None
+
+
 def _suggest(scene_id, beat, words, fps, head=None, reel=None):
     """One set of checks supplies both the fill and the explanation."""
     folder = _scene_dir(scene_id, reel)
@@ -124,6 +145,8 @@ def _suggest(scene_id, beat, words, fps, head=None, reel=None):
     w0, w1 = anchor["w0"], anchor["w1"]
     if not (isinstance(w0, int) and isinstance(w1, int) and 0 <= w0 <= w1 < len(words)):
         raise ValueError("The beat's words are outside the cut transcript.")
+    if "quiet" in spec["params"]:
+        return _picked(scene_id, beat, words, reel)
     heard = [w.strip() for w in words[w0:w1 + 1]]
     number_scene = spec["category"] in (*scene_check.NUMBER_SCENES, "stat")
     value = beat.get("value")
@@ -294,7 +317,7 @@ def selftest():
     assert counter["params"] == {"value": 47}
     assert suggest("counter", dict(beat, value=48), words, 30) is None
     for item in items:
-        if item["category"] in ("stat-card", "stat"):
+        if item["category"] in ("stat-card", "stat") and not any(p["name"] == "quiet" for p in item["params"]):
             assert suggest(item["id"], dict(beat, value=48), words, 30) is None
             assert suggest(item["id"], beat, words, 30) is not None
     assert suggest("counter", beat, ["forty-seven"] * len(words), 30) is None

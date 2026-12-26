@@ -79,18 +79,22 @@ in `<reel folder>/work/line-jobs.json`, one entry per beat id, using the line's 
 `{"b_001": "hook", "b_004": {"job": "list", "card": ["Slow pages", "No prices"]}}`
 
 Jobs: `hook`, `question`, `contrast`, `list`, `number`, `show` (points at something), `emphasis`, `cta`, `plain`.
-`card` is optional wording for a card, made only of words said on that line (a list for points); other words are
-refused. Give one wherever a few of the line's words would read well on screen: it decides which choices the user
-gets (without it, long lines often have no headline or label). A missing entry gets a job from simple rules. Then:
+`card` is optional wording for a card, made only of words said on that line; other words are refused. Give one
+wherever fewer words read better big: up to 3 points for a `list`, the two things for a `contrast` (the wrong one
+first), a short headline for the `hook`, two to five key words elsewhere. A missing entry gets a job from simple
+rules. Then:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/auto_pick.py" --reel-dir "<reel folder>" --level medium`
 
 It puts a pick on every line the user hasn't changed (a line they changed, noted or Sent stays theirs), saves
-`work/auto-pick.json` (the pick, up to three other choices, a reason, and a picture of each) and prints what couldn't be
-offered. `--level low` is a plain talking video (nothing to pick); `high` allows graphics on more lines. The choices,
-their plain names and each job's order are in `catalog/options.json`. It also runs the face step when that is missing.
-Split, stack and small-window layouts are offered only when the reel's editing style is **Layout switches**; slow zooms
-only with punch-ins. Run it again after the plan is rebuilt.
+`work/auto-pick.json` (the pick, three other choices where the words allow them, everything else that fits in
+`more`, a reason, and a picture of the pick and the three) and prints what couldn't be offered. The looks: a headline
+card, a huge number, a card per point, one thing crossed out for the other, a typed search box, key words on paper, a
+comment box, and most of them again full screen with the user in a window. A card that says the words keeps the
+captions off its line (its `quiet` setting). The first line, lists, numbers and calls to action never stay plain;
+`--level low` is a plain talking video (nothing to pick) and `high` allows graphics on more lines. Names, order and
+shares are in `catalog/options.json`. It also runs the face step when that is missing; slow zooms are offered only
+with punch-ins. Run it again after the plan is rebuilt.
 
 ## 3. Open the Beat Map
 

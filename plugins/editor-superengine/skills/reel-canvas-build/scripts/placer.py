@@ -261,6 +261,8 @@ def load_ctx(reel_dir, hook=None, *, track=None, send=None):
     for move in track["tweens"]:
         if move["prop"] == "layout":
             names.update((move["from"], move["to"]))
+    world = compose.world_face_slots(send["beats"], reel)
+    names.update(name for _, _, name in world)  # a full-screen look's window is nobody's beat layout
     layouts = {name: compose.layout(name, 1) for name in sorted(names)}
     stills, hooks = [], []
     beats = send["beats"]
@@ -277,7 +279,7 @@ def load_ctx(reel_dir, hook=None, *, track=None, send=None):
         stills.extend((b["start_f"], b["end_f"], _plate(layouts[b["layout"]]["plate"]),
                        f"{b['layout']} card plate") for b in beats if b["layout"] != "full")
     return {"reel_dir": reel, "track": track, "segments": segments, "beats": beats, "fps": rate,
-            "world_slots": compose.world_face_slots(beats, reel),
+            "world_slots": world,
             "master_size": (WIDTH, HEIGHT), "boxes": boxes, "median_box": median,
             "layouts": {name: tuple(lay["box"]) for name, lay in layouts.items()},
             "stills": stills, "hooks": hooks, "notes": [], "broll_bands": broll_bands.read_cache(reel)}

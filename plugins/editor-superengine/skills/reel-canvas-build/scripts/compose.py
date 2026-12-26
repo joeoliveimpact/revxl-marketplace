@@ -183,8 +183,48 @@ def at(f, rate):
     return secs(us(f, rate))
 
 
+def window_name(beat, reel=None):
+    """The layout name for a full-screen look (scene param stage light or dark): the speaker in a window, cropped
+    around the face measured over this beat. None for every other beat."""
+    stage = ((beat.get("scene") or {}).get("params") or {}).get("stage")
+    if stage not in ("light", "dark"):
+        return None
+    samples = []
+    if reel is not None:
+        try:
+            doc = json.loads((Path(reel) / styles.ANCHORS).read_text(encoding="utf-8"))
+            samples = [p for seg in doc["segments"] for p in seg["samples"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    samples = [p for p in samples if beat["start_f"] <= p["f"] < beat["end_f"]] or samples
+    boxes = [p.get("box") or (p["x"] - .11, p["y"] - .1, p["x"] + .11, p["y"] + .35) for p in samples]
+    face = [sorted(v)[len(v) // 2] for v in zip(*[(p["x"], b[1], b[3] - b[1]) for p, b in zip(samples, boxes)])]
+    return "window|{}|{:.4f}|{:.4f}|{:.4f}".format(stage, *(face or (.5, .15, .45)))
+
+
+def _window(name, s):
+    """window|stage|face x|head top|head box height (frame fractions) -> the whole video, scaled and placed so the
+    face sits in the window, and clipped to it: nothing is squeezed, and placer's cover-fit mapping stays true."""
+    _, stage, *face = name.split("|")
+    fx, top, tall = map(float, face)
+    text = (LAYOUTS / f"window-{stage}.html").read_text(encoding="utf-8")
+    attr = {k: v for k, v in re.findall(r'\bdata-(box|box-radius|head)="([^"]*)"', text)}
+    wx, wy, ww, wh = map(float, attr["box"].split())
+    head, radius = float(attr["head"]), float(attr["box-radius"])
+    # As large as keeps their mouth above Instagram's buttons, never so small that the window shows a gap.
+    scale = max(ww / 1080, wh / 1920, min(1.0, (1464 - wy - head) / (.75 * tall * 1920 + 12)))
+    w, h = 1080 * scale, 1920 * scale
+    x = min(wx, max(wx + ww - w, wx + ww / 2 - fx * w))
+    y = min(wy, max(wy + wh - h, wy + head - top * h))
+    inset = " ".join(f"{max(0, v) * s:.2f}px" for v in (wy - y, x + w - wx - ww, y + h - wy - wh, wx - x))
+    return {"box": [round(v * s, 2) for v in (x, y, w, h)], "radius": 0, "shadow": "none", "z": Z_AROLL, "plate": "",
+            "clip": f"inset({inset} round {radius * s:g}px)"}
+
+
 def layout(name, s):
     """A layout at scale s (render width / 1080): {box [x, y, w, h], radius, shadow, z, plate (markup)}."""
+    if name.startswith("window|"):
+        return _window(name, s)
     if name == "full":
         return {"box": [0, 0, round(1080 * s, 2), round(1920 * s, 2)], "radius": 0, "shadow": "none", "z": Z_AROLL,
                 "plate": ""}
@@ -239,7 +279,7 @@ def world_face_slots(beats, reel=None):
     """Draw-time face slots; the saved style track continues unchanged underneath."""
     slots = []
     for beat in beats:
-        name = face_layout(beat, {"style": "punch-in"}, reel)
+        name = window_name(beat, reel) or face_layout(beat, {"style": "punch-in"}, reel)
         if name != "full":
             slots.append((beat["start_f"], beat["end_f"], name))
     return slots
@@ -379,7 +419,7 @@ def hook_record(inp):
     opening = next((h for h in inp["hooks"] if h["start_f"] == 0), None)
     if opening is not None:
         return dict(schema=1, kind="plain", text=opening["text"], start_f=0, end_f=opening["end_f"],
-                    box=list(placer.hook_still(opening["text"], 0, opening["end_f"])[2]),
+                    box=list(placer.hook_still(opening["text"], 0, opening["end_f"], opening.get("box"))[2]),
                     spoken=opening["spoken"], words_shown=opening["word_count"] if opening["spoken"] else 0)
     first = next((b for b in inp["beats"] if b["start_f"] == 0 and b.get("scene")), None)
     if first is not None and first["scene"]["id"] == "hf-hook-title":
@@ -439,6 +479,27 @@ def plain_hook(text, first, rate, words, total):
     return dict(text=text, start_f=0, end_f=end, spoken=spoken, word_count=count, shown_words=[])
 
 
+def clear_plain_hooks(hooks, ctx):
+    """Move a plain hook title that would lie across the face to below the chin: with the usual gap, or on a tight
+    shot as low as the safe zone allows while still under it; else above the head. A title already clear of the
+    face stays where it is."""
+    import placer
+    for hook in hooks:
+        if "box" in hook or hook["end_f"] <= hook["start_f"]:
+            continue
+        x0, y0, x1, y1 = placer.hook_still(hook["text"], hook["start_f"], hook["end_f"])[2]
+        band = placer.face_band(placer.visible_head_box_at(ctx, hook["start_f"], hook["end_f"] - 1))
+        if band is None or not placer.hits((x0, y0, x1, y1), band):
+            continue
+        height = y1 - y0
+        lowest = placer.SAFE[3] - height
+        for top in (band[3] + placer.UNDER_HEAD_GAP, lowest if lowest >= band[3] - .15 * (band[3] - band[1]) else -1,
+                    band[1] - placer.UNDER_HEAD_GAP - height):
+            if placer.SAFE[1] <= top and top + height <= placer.SAFE[3]:
+                hook["box"] = [x0, round(top), x1, round(top + height)]
+                break
+
+
 def hook_captions(doc, hooks):
     """The still supplies all-hook chunks; a mixed or later chunk stays visible."""
     skipped = 0
@@ -459,6 +520,34 @@ def hook_captions(doc, hooks):
         chunk["i"] = i
     print(f"info: {skipped} captions are shown by the hook title instead")
     return skipped
+
+
+def quiet_captions(doc, beats, reel=None):
+    """A card with quiet on says its line's words itself, so that line's captions stay off."""
+    quiet = [b for b in beats if (b.get("scene") or {}).get("id") and b.get("speech_anchor") and
+             (b["scene"].get("params") or {}).get("quiet",
+                                                  scene_params(b["scene"], reel).get("quiet", {}).get("default"))]
+    if not quiet:
+        return
+    hidden = {w for b in quiet for w in range(b["speech_anchor"]["w0"], b["speech_anchor"]["w1"] + 1)}
+    kept = []
+    for chunk in doc["chunks"]:
+        words = [w for w in chunk["words"] if w["w"] not in hidden]
+        if len(words) == len(chunk["words"]):
+            kept.append(chunk)
+            continue
+        doc["declared_drops"].extend({"w": w["w"], "why": "card"} for w in chunk["words"] if w["w"] in hidden)
+        if words:  # a caption that runs over the line's edge keeps the other line's words
+            first, last = words[0]["w"] == chunk["words"][0]["w"], words[-1]["w"] == chunk["words"][-1]["w"]
+            end = chunk["end_f"] if last else min(chunk["end_f"], min(
+                b["start_f"] for b in quiet if b["start_f"] > words[-1]["start_f"]))
+            kept.append(dict(chunk, words=words, w0=words[0]["w"], w1=words[-1]["w"], end_f=end,
+                             start_f=chunk["start_f"] if first else words[0]["start_f"],
+                             text=" ".join(w["text"] for w in words)))
+    for i, chunk in enumerate(kept):
+        chunk["i"] = i
+    doc["chunks"] = kept
+    doc["declared_drops"].sort(key=lambda d: d["w"])
 
 
 def hook_shown_positions(hooks, words):
@@ -1608,7 +1697,8 @@ def main_html(inp, w, h, scene_files, layers="all"):
         slot_css += (f'{selector} {{ transform: translate({x:g}px, {y:g}px) !important; '
                      f'width: {fw:g}px !important; height: {fh:g}px !important; '
                      f'border-radius: {face["radius"]:g}px !important; '
-                     f'box-shadow: {face["shadow"]} !important; z-index: {face["z"]} !important; }}\n'
+                     f'box-shadow: {face["shadow"]} !important; z-index: {face["z"]} !important; '
+                     f'clip-path: {face.get("clip", "none")} !important; }}\n'
                      f'{selector} #aroll-move {{ transform: none !important; }}\n')
     for frame in sorted({f for a, e, _ in slots for f in (a, e)}):
         name = next((name for a, e, name in slots if a <= frame < e), "")
@@ -1662,7 +1752,8 @@ def main_html(inp, w, h, scene_files, layers="all"):
                     if inp["hook_f"] else [])
     for i, hook in enumerate(hooks):
         hid = "hook" if hook["start_f"] == 0 else f"hook-{i}"
-        layers.append(f'      <div id="{hid}" class="plain-hook" style="opacity: 0; visibility: hidden">'
+        moved = f"; top: {hook['box'][1] * s:.1f}px" if hook.get("box") else ""
+        layers.append(f'      <div id="{hid}" class="plain-hook" style="opacity: 0; visibility: hidden{moved}">'
                       f'{html.escape(hook["text"])}</div>')
         imm = "true" if hook["start_f"] == 0 else "false"
         tl.append(f'        tl.set("#{hid}", {{ xPercent: -50, autoAlpha: 1, immediateRender: {imm} }}, '
@@ -1818,6 +1909,11 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
             band_notes.extend(broll_bands.measure(reel, inp["beats"]))
             ctx = placer.load_ctx(reel)
         title_notes = plan(inp, hook_text, track["spans"] + list(extra_spans or []), ctx=ctx)
+        if inp["hooks"]:
+            try:
+                clear_plain_hooks(inp["hooks"], ctx or placer.load_ctx(reel))
+            except ValueError:
+                pass  # no face or style to read: the title keeps its usual place
         baked = baked_spans(track, inp["beats"], inp["total"]) if layers != "all" else []
         require_baked_master(reel, baked, inp["total"], inp["rate"])
         footage_licences(inp, tier)
@@ -1828,6 +1924,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 cs, _ = captions.pick_style(reel, remember=False, style_reel=style_reel)
                 result = captions.plan(reel, fps=inp["fps"], _style=cs, style_reel=style_reel, render_beats=inp["beats"])
             hook_captions(result, inp["hooks"])
+            quiet_captions(result, inp["beats"], reel)
             return result
 
         doc = caption_plan()

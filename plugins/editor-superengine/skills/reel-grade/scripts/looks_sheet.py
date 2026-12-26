@@ -220,18 +220,21 @@ def cube_of(reel_dir, c):
     return path
 
 
-def calm_frames(video, box, width):
+def calm_frames(video, box, width, start=0.0, span=None, openness=None, apart=2.0, keep=8):
     """Moments for the picture, best first: the sound quiet (mouth at rest), the face still, sharp, and contrast
-    in the eye area (eyes more likely open). box is the face crop (w, h, x, y) on a frame `width` wide."""
-    dur = duration(video)
-    step, W = max(0.2, dur / 250), 360
+    in the eye area (eyes more likely open). box is the face crop (w, h, x, y) on a frame `width` wide.
+    start and span (seconds) look at that part of the video only; the times are then counted from start.
+    openness(crop) measures how open the eyes are when box is tight on them; it then counts above everything."""
+    dur = span or duration(video)
+    part = [] if span is None else ["-ss", f"{start:.3f}", "-t", f"{span:.3f}"]
+    step, W = max(0.2 if span is None else 0.1, dur / 250), 360
     k = W / width
     w, h, x, y = (int(v * k) for v in box)
-    raw = subprocess.run([rt.tool("ffmpeg"), "-v", "error", "-i", str(video), "-vf",
+    raw = subprocess.run([rt.tool("ffmpeg"), "-v", "error", *part, "-i", str(video), "-vf",
                           f"fps={1 / step:.6f},scale={W}:-2,crop={w}:{h}:{x}:{y},format=gray", "-f", "rawvideo", "-"],
                          capture_output=True, check=True, timeout=600).stdout
     frames = np.frombuffer(raw, np.uint8)[:len(raw) // (w * h) * w * h].reshape(-1, h, w).astype(np.float32)
-    pcm = subprocess.run([rt.tool("ffmpeg"), "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "8000",
+    pcm = subprocess.run([rt.tool("ffmpeg"), "-v", "error", *part, "-i", str(video), "-vn", "-ac", "1", "-ar", "8000",
                           "-f", "s16le", "-"], capture_output=True, timeout=600).stdout
     sound = np.frombuffer(pcm[:len(pcm) // 2 * 2], np.int16).astype(np.float32)
     rows = []
@@ -241,18 +244,18 @@ def calm_frames(video, box, width):
         moved = [np.abs(f - frames[j]).mean() for j in (i - 1, i + 1) if 0 <= j < len(frames)]
         eyes = f[int(h * 0.28):int(h * 0.55), w // 4:w * 3 // 4]
         rows.append((t, float(np.sqrt((near ** 2).mean())) if near.size else 0.0, float(max(moved, default=0)),
-                     laplacian_variance(f), float(eyes.std())))
+                     laplacian_variance(f), float(eyes.std()) if openness is None else openness(f)))
     if not rows:
         return []
     table = np.array(rows)
     rank = table.argsort(0).argsort(0) / max(1, len(rows) - 1)   # 0..1 per column
-    score = 2 * (1 - rank[:, 1]) + 2 * (1 - rank[:, 2]) + rank[:, 3] + rank[:, 4]
+    score = 2 * (1 - rank[:, 1]) + 2 * (1 - rank[:, 2]) + rank[:, 3] + rank[:, 4] * (1 if openness is None else 20)
     picked = []
     for i in np.argsort(-score):
         t = float(table[i, 0])
-        if all(abs(t - other) >= 2 for other in picked):
+        if all(abs(t - other) >= apart for other in picked):
             picked.append(t)
-        if len(picked) == 8:
+        if len(picked) == keep:
             break
     return picked
 

@@ -61,7 +61,8 @@ def run(ctx):
                     msg=compose.world_area_problem(beat, spec, reel), where=f"line {line}",
                     at=float(beat["start_f"] / (ctx.get("fps") or 25))))
             continue
-        if spec["kind"] != "overlay":
+        # A full-screen look paints the whole frame and puts you in a window above it, so nothing covers you.
+        if spec["kind"] != "overlay" or compose.window_name(beat, reel):
             continue
         # 3d-head-band owns every 3D card, even with a measured box: one block per card.
         if spec.get("category") == "3d":

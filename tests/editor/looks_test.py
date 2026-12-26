@@ -1,0 +1,188 @@
+"""The new looks' rules, without a browser: the face window, the captions under a card, and how picks are spread.
+
+usage: python -X utf8 -I tests/editor/looks_test.py [<plugin dir>]
+Prints PASS/FAIL per check; exit 0 = all passed. (The pictures and renders are auto_pick_test.py and scene_render.py.)
+"""
+import json
+import re
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+PLUGIN = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "plugins" / "editor-superengine"
+SCRIPTS = PLUGIN / "skills" / "reel-canvas-build" / "scripts"
+for p in (PLUGIN / "skills" / "_shared", PLUGIN / "skills" / "_shared" / "checks", SCRIPTS, PLUGIN / "scripts",
+          PLUGIN / "skills" / "reel-captions" / "scripts"):
+    sys.path.insert(0, str(p))
+import auto_pick  # noqa: E402
+import compose  # noqa: E402
+import placer  # noqa: E402
+import scene_check  # noqa: E402
+
+LOOKS = ("big-headline", "big-number", "point-cards", "versus", "search-box", "marker-words", "comment-box")
+fails = []
+
+
+def ck(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail and not ok else ""), flush=True)
+    if not ok:
+        fails.append(name)
+
+
+def run(name, test):
+    try:
+        test()
+    except Exception as e:  # a missing piece is a failed check, not a crashed run
+        ck(name, False, f"{type(e).__name__}: {e}")
+
+
+def scenes():
+    bad = [(s, p) for s in LOOKS for p in scene_check.scene_problems(PLUGIN / "scenes" / s)]
+    ck("the seven new looks pass the scene check", not bad, bad[:3])
+
+
+def window():
+    # A head measured high on a wide shot, one measured low and one very close to the camera.
+    for label, box in (("as filmed", [.09, .143, .86, .59]), ("low in frame", [.2, .3, .8, .72]),
+                       ("very close", [.05, .08, .95, .7])):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "work").mkdir()
+            (Path(tmp) / "work/anchors.json").write_text(json.dumps({"segments": [{"seg": 0, "samples": [
+                {"f": 10, "x": (box[0] + box[2]) / 2, "y": box[1] + .07, "box": box}]}]}), encoding="utf-8")
+            for stage in ("light", "dark"):
+                beat = {"start_f": 0, "end_f": 90, "scene": {"id": "big-number", "params": {"stage": stage}}}
+                lay = compose.layout(compose.window_name(beat, Path(tmp)), 1)
+                x, y, w, h = lay["box"]
+                t, r, b, l = [float(v) for v in re.findall(r"([\d.]+)px", lay["clip"])][:4]
+                wx0, wy0, wx1, wy1 = x + l, y + t, x + w - r, y + h - b
+                head = y + box[1] * h
+                ck(f"{stage} window, {label}: the video is scaled evenly, never squeezed", abs(w / h - 9 / 16) < .002)
+                ck(f"{stage} window, {label}: the video fills the window", min(t, r, b, l) >= 0 and w >= wx1 - wx0)
+                ck(f"{stage} window, {label}: the top of the head is inside the window", wy0 + 20 <= head < wy1,
+                   (wy0, head))
+                face = x + (box[0] + box[2]) / 2 * w
+                ck(f"{stage} window, {label}: the face is near the window's middle", abs(face - (wx0 + wx1) / 2) < 120,
+                   face)
+    ck("a card on your chest has no window", compose.window_name(
+        {"start_f": 0, "end_f": 9, "scene": {"id": "big-number", "params": {}}}, None) is None)
+    ck("a window beat is a face slot the renderer and caption placer both see",
+       compose.world_face_slots([{"start_f": 0, "end_f": 30, "layout": "full",
+                                  "scene": {"id": "versus", "params": {"stage": "dark"}}}])[0][2].startswith("window|"))
+
+
+def captions():
+    word = lambda i: {"w": i, "text": f"w{i}", "start_f": i * 10}  # noqa: E731
+    chunk = lambda a, b: {"i": 0, "w0": a, "w1": b, "start_f": a * 10, "end_f": (b + 1) * 10,  # noqa: E731
+                          "words": [word(i) for i in range(a, b + 1)], "text": ""}
+    doc = {"chunks": [chunk(0, 1), chunk(2, 4), chunk(5, 6)], "declared_drops": []}
+    beats = [{"id": "b", "start_f": 30, "end_f": 50, "speech_anchor": {"w0": 3, "w1": 4},
+              "scene": {"id": "big-number", "params": {}}}]
+    compose.quiet_captions(doc, beats)
+    ck("a card that says the words keeps the captions off its line only",
+       [(c["w0"], c["w1"]) for c in doc["chunks"]] == [(0, 1), (2, 2), (5, 6)]
+       and [d["w"] for d in doc["declared_drops"]] == [3, 4], doc)
+    ck("a caption running into that line ends where the card starts", doc["chunks"][1]["end_f"] == 30
+       and doc["chunks"][1]["text"] == "w2", doc["chunks"][1])
+    beats[0]["scene"]["params"]["quiet"] = False
+    doc = {"chunks": [chunk(3, 4)], "declared_drops": []}
+    compose.quiet_captions(doc, beats)
+    ck("captions come back when the card is told to keep them", len(doc["chunks"]) == 1)
+
+
+def title():
+    from fractions import Fraction
+
+    def moved(head):
+        ctx = {"track": {"total_f": 90, "keys": [{"f": 0}], "tweens": []}, "segments": [(0, 90)], "boxes": {0: head},
+               "median_box": head, "layouts": {"full": (0, 0, 1080, 1920)}, "fps": Fraction(30), "stills": [],
+               "notes": []}
+        hook = dict(text="Your website is quietly losing you customers.", start_f=0, end_f=60)
+        compose.clear_plain_hooks([hook], ctx)
+        return hook.get("box"), placer.face_band(head)
+
+    box, band = moved((100, 250, 950, 1160))
+    ck("a title across the face goes below the chin, with the usual gap, above the buttons",
+       box and box[1] >= band[3] + placer.UNDER_HEAD_GAP - 1 and box[3] <= placer.SAFE[3], (box, band))
+    box, _ = moved((300, 700, 780, 1300))
+    ck("a title already clear of the face stays where it is", box is None, box)
+    box, band = moved((0, 200, 1080, 1600))
+    ck("a tight shot with no full gap puts it at the bottom of the safe zone, under the chin",
+       box and abs(box[3] - placer.SAFE[3]) <= 1 and box[1] >= band[1] + .8 * (band[3] - band[1]), (box, band))
+    box, band = moved((100, 300, 980, 1700))
+    ck("on a tight shot with no room below, it goes above the face",
+       box and box[1] >= placer.SAFE[1] and box[3] <= band[1], (box, band))
+    box, _ = moved((0, 200, 1080, 1900))
+    ck("with no room anywhere the title stays in its usual place", box is None, box)
+
+
+def board_list():
+    import scene_fill
+    words = "Three things: slow pages, no prices, no photos.".split()
+    beat = {"id": "b_001", "start_f": 0, "end_f": 135, "value": None, "scene": None,
+            "speech_anchor": {"w0": 0, "w1": len(words) - 1}}
+    with tempfile.TemporaryDirectory() as tmp:
+        reel = Path(tmp)
+        (reel / "work").mkdir()
+        bare = [s for s in LOOKS if scene_fill.suggest(s, beat, words, 30, reel=reel) is not None]
+        ck("the board's card list never fills a new look from the line's words in order", not bare, bare)
+        fill = lambda stage, dy: {"id": "point-cards", "slots": {"title": "", "item1": "Slow pages",  # noqa: E731
+                                                                 "item2": "No prices", "item3": ""},
+                                  "params": dict({"dy": dy}, **({"stage": stage} if stage else {}))}
+        (reel / "work/auto-pick.json").write_text(json.dumps({"beats": [{
+            "beat_id": "b_001", "line": " ".join(words), "pick": {"scene": None}, "alts": [{"scene": fill("dark", 0)}],
+            "more": [{"scene": fill(None, 52)}]}]}), encoding="utf-8")
+        got = scene_fill.suggest("point-cards", beat, words, 30, reel=reel)
+        ck("it offers Claude's own fill, with the card placed below the face", got == fill(None, 52), got)
+        ck("a card the line already holds is never flagged as not fitting", scene_fill.suggest(
+            "point-cards", dict(beat, scene=fill("light", 0)), words, 30, reel=reel) == fill("light", 0))
+
+
+def marks():
+    ck("a line that counts its things gets numbered cards", bool(auto_pick.COUNTS.search("Three things"))
+       and bool(auto_pick.COUNTS.search("2 quick wins")) and not auto_pick.COUNTS.search("Slow pages, no prices")
+       and not auto_pick.COUNTS.search("I checked 40 local business sites"))
+    badges = auto_pick.CAMERA_MARKS
+    ck("a camera choice carries a plain label, not marks that look like part of the video",
+       "Zooms in slowly" in badges["push"] and "Jumps closer" in badges["word_punch"]
+       and "evenodd" not in badges["push"])
+
+
+def picks():
+    catalog = json.loads((SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"))
+    options = {o["id"]: o for o in catalog["options"]}
+    words = lambda t: auto_pick._versus(t, None)  # noqa: E731
+    ck("'not this, that' is split into its two things",
+       words("People don't read your page, they scan it.") == ["read your page", "they scan it"],
+       words("People don't read your page, they scan it."))
+    ck("'this, not that' puts the wrong one first", words("Show a price, not a form.") == ["a form", "Show a price"],
+       words("Show a price, not a form."))
+    ck("a line with no 'not' is not a comparison", words("Your price and your phone number.") is None)
+
+    jobs = ["hook", "number", "plain", "list", "contrast", "question", "emphasis", "number", "show", "emphasis",
+            "emphasis", "cta"]
+    lines = [{"id": f"b{i}", "job": j, "text": "30 percent" if j == "number" else "x"} for i, j in enumerate(jobs)]
+    safe = {}
+    for line in lines:
+        order = dict.fromkeys(catalog["jobs"][line["job"]]["prefer"] + catalog["fallbacks"])
+        safe[line["id"]] = {i: options[i] for i in order if not options[i].get("offer_only")}
+    got = auto_pick.choose(lines, safe, {}, catalog, "medium", set())
+    ids = [got[line["id"]] for line in lines]
+    looks = [options[i].get("look", i) for i in ids]
+    graphic = [i for i in ids if options[i]["kind"] in auto_pick.GRAPHIC]
+    ck("the first line gets a headline", looks[0] == "headline", ids)
+    ck("the list, both numbers and the call to action are never left plain",
+       looks[3] == "points" and looks[1] == looks[7] == "number" and looks[11] == "comment", ids)
+    ck("graphics on 5 or 6 of 12 lines at medium", len(graphic) in (5, 6), ids)
+    ck("no look twice in a row", not [i for i in range(1, 12) if looks[i] == looks[i - 1]], looks)
+    ck("cards and full screens are both used", {options[i].get("params", {}).get("stage", "chest")
+                                                for i in graphic} >= {"chest", "light"}, ids)
+    alts = auto_pick.alternatives({i: o for i, o in safe["b1"].items()}, got["b1"])
+    ck("three other choices that look different", len(alts) == 3 and len(
+        {(options[a].get("look", a), options[a].get("params", {}).get("stage")) for a in alts}) == 3, alts)
+
+
+for name, test in (("scenes", scenes), ("window", window), ("captions", captions), ("title", title), ("board list", board_list), ("marks", marks), ("picks", picks)):
+    run(name, test)
+print(f"{len(fails)} failed")
+sys.exit(1 if fails else 0)

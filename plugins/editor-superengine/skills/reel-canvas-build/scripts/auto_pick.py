@@ -59,6 +59,10 @@ MOVE_KEYS = ("push", "ken_burns", "reframe", "word_punches", "ratchet")
 # Space kept between a card and the face or the caption: just over what compose's own face check allows.
 GAP = placer.CAPTION_PAD + 2
 # Words a number's short label stops before (or starts after).
+# "Three things", "2 quick wins": the line counts what it lists, so its cards are numbered.
+COUNTS = re.compile(r"\b(two|three|four|five|six|seven|[2-7])\s+(?:\w+\s+)?\w{3,}s\b", re.I)
+# ... nor to start or end a few big words with.
+DULL = frozenset("a an the of to in on at for with and or but had has have just very really".split())
 BREAKS = frozenset("and or but so because since when that who which last next this every in on at for to with "
                    "of by from then than".split())
 # ... and a marked word is not stretched into these.
@@ -140,7 +144,7 @@ def _key_words(line, limit=32):
     return clauses[-1] if clauses else None
 
 
-def _headline(line, limit=40):
+def _headline(line, limit=44):
     if isinstance(line["card"], str) and len(line["card"]) <= limit:
         return line["card"]
     for text in (_trim(line["text"]), *_clauses(line["text"])[:1]):
@@ -182,38 +186,101 @@ def _number(line, value):
     return value, prefix + m.group(0) + ("%" if percent else ""), label
 
 
-def _fill(kind, sid, line, beat):
+def _words(line):
+    """Two to five words worth putting up big: Claude's wording or a clause, else how the line ends."""
+    text = _key_words(line)
+    if text and 2 <= len(text.split()) <= 5:
+        return _trim(text)
+    clauses = _clauses(line["text"])
+    tail = clauses[-1].split()[-4:] if clauses else []
+    while tail and tail[0].lower() in STOPS | DULL:
+        tail = tail[1:]
+    return " ".join(tail) if len(tail) >= 2 and len(" ".join(tail)) <= 32 else None
+
+
+def _versus(text, card):
+    """[the wrong thing, the right one] of a "not this, that" line, else None."""
+    if isinstance(card, list) and len(card) == 2:
+        return card
+    parts = [p for p in (_trim(p) for p in re.split(r"[,;:—]|\.\s|\s+but\s+|\s+instead\s+", text)) if p]
+    if len(parts) != 2:
+        return None
+    first, second = parts
+    if second.lower().startswith("not "):
+        return [second[4:], first]
+    no = re.match(r"^.*?\b(?:don['’]?t|doesn['’]?t|not|never|stop|isn['’]?t|aren['’]?t|won['’]?t|no)\b\s+(.+)$", first, re.I)
+    return [no.group(1), second] if no else None
+
+
+def _heard_at(R, line, text, end=False):
+    """Seconds into the line when these words start (end: stop) being said; None when they can't be found."""
+    want = beat_schema._norm(text).split()
+    have = [beat_schema._norm(t) for t in line["tokens"]]
+    for i in range(len(have)):
+        if want and have[i:i + 1] == want[:1] and (len(want) == 1 or have[i + 1:i + 2] == want[1:2]):
+            word = line["w0"] + (min(i + len(want), len(have)) - 1 if end else i)
+            when = R["items"][word].get("end" if end else "start")
+            if not isinstance(when, (int, float)):
+                return None
+            beat = line["beat"]
+            length = float((beat["end_f"] - beat["start_f"]) / R["rate"])
+            return round(min(max(0.0, when - float(beat["start_f"] / R["rate"])), max(0.0, length - 0.5)), 2)
+    return None
+
+
+def _fill(R, option, line, beat):
     """(scene, value) from this line's own words, or None when they don't suit that card."""
-    value, params = beat.get("value"), {}
+    kind, sid, value = option["fill"], option["scene"], beat.get("value")
+    slots, said = None, []  # said: what is heard as each thing lands, for the t1, t2, t3 params
     if kind == "headline":
         title = _headline(line)
-        slots = title and {"title": title}
-    elif kind == "label":
-        text = _key_words(line)
-        slots = text and {"text": text}
-    elif kind == "sentence":
-        text = _trim(line["text"])
-        slots = {"text": text} if 4 <= len(text.split()) and len(text) <= 80 else None
-    elif kind == "comment":
-        slots = _keyword(line["text"]) and {"keyword": _keyword(line["text"])}
+        if title:
+            marked = [_trim(line["tokens"][i]) for i in sorted(line["marks"])]
+            key = next((m for m in marked if m.lower() in title.lower().split()), title.split()[-1])
+            slots = {"title": title, "key": key[:24]}
+    elif kind == "number":
+        found = _number(line, value)
+        if found:
+            value, written, label = found
+            if len(written) <= 8:
+                slots = {"stat": written, "label": label}
+                heard = next((t for t in line["tokens"] if scene_check.numbers(t)
+                              and scene_check.said(value, scene_check.numbers(t))), None)
+                said = [_heard_at(R, line, heard or written)]
     elif kind == "points":
         found = _points(line["text"], line["card"])
-        # No title: the line already says it, and the shorter card fits under a face.
-        slots = found and {"title": "", **{f"item{i + 1}": found[i] if i < len(found) else "" for i in range(3)}}
-    else:
-        found = _number(line, value)
-        if not found:
-            return None
-        value, written, label = found
-        if sid == "counter":
-            slots = {"label": label}
-            params = {"value": value, **({"prefix": "$"} if written.startswith("$") else {}),
-                      **({"suffix": "%"} if written.endswith("%") else {}),
-                      **({} if isinstance(value, int) else {"decimals": 1})}
-        else:
-            slots = {"stat": written, "label": label} if len(written) <= 8 else None
+        if found and len(found) >= 2:
+            head, colon, _ = line["text"].partition(":")
+            title = _trim(head) if colon and len(_trim(head)) <= 24 else ""
+            slots = {"title": title, **{f"item{i + 1}": found[i] if i < len(found) else "" for i in range(3)}}
+            slots = {k: v[:1].upper() + v[1:] for k, v in slots.items()}
+            said = [_heard_at(R, line, text) for text in found]
+            if COUNTS.search(title or line["text"]):
+                option = dict(option, params=dict(option.get("params", {}), badge="number"))
+    elif kind == "versus":
+        pair = _versus(line["text"], line["card"])
+        if pair:
+            slots = {"no": pair[0], "yes": pair[1]}
+            said = [_heard_at(R, line, text) for text in pair]
+    elif kind == "search":
+        asked = re.findall(r"[^.!?]*\?", line["text"])
+        if asked:
+            slots = {"question": asked[-1].strip()}
+            said = [_heard_at(R, line, asked[-1], end=True)]
+    elif kind == "words":
+        text = _words(line)
+        if text:
+            slots = {"words": text}
+            said = [_heard_at(R, line, text)]
+    elif kind == "comment" and _keyword(line["text"]):
+        m = re.search(r"\b(comment)\s+[\"'“]?([A-Za-z0-9]{2,16})[\"'”]?", line["text"], re.I)
+        reward = _trim(re.sub(r"^\s*(?:and|then|so)\b", "", _trim(line["text"][m.end():]), flags=re.I))
+        slots = {"ask": m.group(1), "keyword": m.group(2).upper(), "reward": reward if len(reward) <= 44 else ""}
+        said = [_heard_at(R, line, m.group(2))]
     if not slots:
         return None
+    params = dict(option.get("params", {}))
+    params.update({f"t{i + 1}": t for i, t in enumerate(said) if t is not None})
     return {"id": sid, "slots": slots, "params": params}, value
 
 
@@ -376,9 +443,6 @@ def candidate(R, line, option):
         return None
     if kind in GRAPHIC and line["carded"]:
         return None
-    captions_on = R["captions"]["style"] != "none" and not R["captions"]["echo_suppression"]
-    if option.get("fill") == "sentence" and captions_on:
-        return None  # the captions already show every word of it
     cand = {"option": option, "camera": None, "beat": dict(
         copy.deepcopy(beat), layout=option.get("layout", "full"), scene=None, broll=None, transition=None)}
     if option.get("move"):
@@ -393,12 +457,13 @@ def candidate(R, line, option):
                 return None
             cand["camera"] = {"move": "push", "segments": inside}
         else:
-            word = next((line["w0"] + i for i, m in sorted(line["marks"].items()) if m == "emph"), None)
+            word = next((line["w0"] + i for i, m in sorted(line["marks"].items(), key=lambda x: (x[1] != "emph", x[0]))
+                         if m in ("emph", "key", "num")), None)
             if word is None or not isinstance(R["starts"][word], (int, float)):
                 return None
             cand["camera"] = {"move": "word_punch", "word": word}
     if sid:
-        filled = _fill(option["fill"], sid, line, beat)
+        filled = _fill(R, option, line, beat)
         if not filled:
             return None
         scene, value = filled
@@ -485,14 +550,22 @@ def card_box(png):
     return json.loads(note.read_text(encoding="utf-8"))
 
 
+def rest_at(cand, length):
+    """Seconds into a line when the card has landed and every word of it can be read."""
+    params = cand["beat"]["scene"].get("params", {})
+    if cand["option"].get("fill"):
+        last = max([params[k] for k in ("t1", "t2", "t3") if k in params], default=0)
+        return round(min(max(1.4, last + 1.1), max(0.0, length - 0.2)), 3)
+    return round(min(max(1.8, length * 0.75), length - 0.4), 3)  # a card the user chose
+
+
 def draw_cards(R, pairs, label=None):
     """pairs: [(cand, params)] -> sets cand["png"] and cand["box"] (None when it couldn't be drawn)."""
     jobs, wanted = {}, []
     for cand, params in pairs:
         frames = cand["beat"]["end_f"] - cand["beat"]["start_f"]
         length = float(frames / R["rate"])
-        # Settled: after the entrance and any count-up, before a card leaves. The first line is seen at frame 0.
-        seconds = 0 if cand["beat"]["start_f"] == 0 else round(min(max(1.8, length * 0.75), length - 0.4), 3)
+        seconds = rest_at(cand, length)
         png, job = card_job(R, cand, params, seconds)
         wanted.append((cand, png))
         if job:
@@ -518,7 +591,9 @@ def look(R, line, cand):
     start, end = beat["start_f"], beat["end_f"]
     move = (cand["camera"] or {}).get("move")
     frame = 0 if start == 0 else start + int((end - start) * 0.6)
-    if move == "push" and start:
+    if beat["scene"] is not None:
+        frame = start + round(rest_at(cand, float((end - start) / R["rate"])) * R["rate"])
+    if move == "push":
         frame = end - 2
     elif move == "word_punch":
         frame = max(start, min(end - 1, round((R["starts"][cand["camera"]["word"]] + 0.15) * R["rate"])))
@@ -526,6 +601,19 @@ def look(R, line, cand):
     text = " ".join(beat["speech_anchor"]["text"].split())
     if start == 0 and beat["scene"] is None and beat["broll"] is None and len(text) <= compose.HOOK_MAX_CHARS:
         hooks = [compose.plain_hook(text, beat, R["rate"], R["items"], R["total"])]
+    # A still with closed eyes makes a good choice look broken: take the frame from the whole line.
+    # Not the last half second (the pause there is where people blink, and the next cut's zoom can start).
+    own = max(start, end - round(R["rate"] / 2))
+    if move == "word_punch":
+        frame = eyes_open(R, beat, frame, min(end - 1, frame + 4), frame)
+    elif move == "push":
+        frame = eyes_open(R, beat, max(start, end - round(R["rate"] * 1.5)), max(start, end - round(R["rate"] * 0.4)), frame)
+    else:
+        last = min(own, hooks[0]["end_f"] - 5) if hooks else own  # the opening still shows the plain title
+        frame = eyes_open(R, beat, start + 3, last, frame)
+    if hooks:
+        compose.clear_plain_hooks(hooks, ctx)  # the same move the render makes, so captions go below it
+        placer.set_hook_stills(ctx, hooks)
     scene = beat["scene"]
     if scene and scene["id"] in ("hf-hook-title", "hf-callout") and cand.get("box"):
         shown = compose.placement_hooks({"hooks": [], "beats": [dict(beat, scene=dict(scene, params=cand["params"]))],
@@ -534,18 +622,19 @@ def look(R, line, cand):
     doc = captions.plan(R["reel"], fps=float(R["rate"]), _style=R["captions"], render_beats=beats, bm=bm)
     with contextlib.redirect_stdout(io.StringIO()):
         compose.hook_captions(doc, hooks)
+    compose.quiet_captions(doc, beats, R["reel"])
     chunk = next((c for c in doc["chunks"] if c["start_f"] <= frame < c["end_f"]), None)
-    if chunk is None:
+    if chunk is None and not hooks:  # an opening still says the words itself: never jump past it to a caption
         chunk = next((c for c in doc["chunks"] if start <= c["start_f"] < end), None)
     if chunk is not None:
         if move != "word_punch" or not chunk["start_f"] <= frame < chunk["end_f"]:
-            frame = min(max(frame, chunk["start_f"] + 9), chunk["end_f"] - 1, end - 1)
+            frame = min(max(frame, chunk["start_f"] + 2), chunk["end_f"] - 1, end - 1)
         chunk = dict(chunk, i=0)
         if doc["style"]["style"] != "none":
             chunk["box"] = placer.place(ctx, chunk["start_f"], chunk["end_f"] - 1,
                                         captions.band_h(captions.STYLES[doc["style"]["style"]]))
     doc["chunks"] = [chunk] if chunk and chunk.get("box") else []
-    cand.update(ctx=ctx, track=track, frame=frame, hooks=hooks, captions=doc)
+    cand.update(ctx=ctx, track=track, plan=plan, frame=frame, hooks=hooks, captions=doc)
 
 
 def face_band(R, cand):
@@ -569,7 +658,19 @@ def free_spans(region, blocked):
 
 
 def blockers(R, cand):
-    band, _ = face_band(R, cand)
+    # The face over the whole line, zooms included, as the render's own face check reads it. Also with a slow zoom
+    # on every cut the line touches: the user may keep one, and the check counts a zoom even a few frames into it.
+    beat, ctxs = cand["beat"], [cand["ctx"]]
+    over = [i for i, (a, e) in enumerate(R["segs"]) if a < beat["end_f"] and beat["start_f"] < e]
+    if R["movable"] and R["es"]["style"] == "punch-in" and over:  # slow zooms only exist with punch-ins
+        es = with_moves(R["es"], [{"move": "push", "segments": over}])
+        keys, tweens, _ = styles.build(cand["plan"], styles.check_style(es, "reel", len(R["words"])))
+        ctxs.append(dict(cand["ctx"], track=dict(cand["ctx"]["track"], keys=keys, tweens=tweens)))
+    # Both, never just the zoomed one: a taller head box puts the eyes-to-mouth band's bottom higher up.
+    bands = [placer.face_band(placer.visible_head_box_at(c, beat["start_f"], beat["end_f"] - 1)) for c in ctxs]
+    bands = [b for b in bands if b]
+    band = (min(b[0] for b in bands), min(b[1] for b in bands), max(b[2] for b in bands),
+            max(b[3] for b in bands)) if bands else None
     out = [(c["box"][1] - GAP, c["box"][3] + GAP) for c in cand["captions"]["chunks"]]
     if cand["beat"]["layout"] == "pip":  # the small face window paints above the card
         _, y, _, h = compose.layout("pip", 1)["box"]
@@ -596,6 +697,10 @@ def card_dy(box, layout, blocked, band):
     return round(top - box[1])
 
 
+def full_screen(cand):
+    return ((cand["beat"]["scene"] or {}).get("params") or {}).get("stage") in ("light", "dark")
+
+
 def settle(R, line, cand):
     """Place the card and check the whole picture; False = don't offer it."""
     look(R, line, cand)
@@ -605,22 +710,20 @@ def settle(R, line, cand):
         if (cut_off or band[1] < placer.SAFE[1] or band[3] > placer.SAFE[3]
                 or not placer.SAFE[0] <= (band[0] + band[2]) / 2 <= placer.SAFE[2]):
             return False  # their eyes or mouth would be cut off or under Instagram's buttons
-    if cand["beat"]["scene"] is None:
-        return True
+    if cand["beat"]["scene"] is None or full_screen(cand):
+        return True  # a full-screen look keeps its words and your window inside the safe area itself
     box = cand.get("box")
     if not box or band is None:
         return False
-    if cand["beat"]["scene"]["id"] in ("hf-hook-title", "hf-callout"):
-        if placer.hits(box, band):
-            return False
-    else:
-        blocked, _ = blockers(R, cand)
-        dy = card_dy(box, cand["beat"]["layout"], blocked, band)
-        if dy is None or not -1400 <= dy <= 1400:
-            return False
+    blocked, _ = blockers(R, cand)
+    dy = card_dy(box, cand["beat"]["layout"], blocked, band)
+    if dy is None or not -1400 <= dy <= 1400:
+        return False
+    if dy:
         cand["dy"] = dy
-        box = [box[0], box[1] + dy, box[2], box[3] + dy]
-    return not safe_zone_check.outside(box)
+        cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = dy
+        cand["box"] = [box[0], box[1] + dy, box[2], box[3] + dy]
+    return not safe_zone_check.outside(cand["box"])
 
 
 def candidates(R, lines):
@@ -634,17 +737,11 @@ def candidates(R, lines):
         every[line["id"]] = {i: c for i, c in found.items()
                              if c and (R["anchors"] is not None or not c["beat"]["scene"])}
     carded = [(line, c) for line in lines for c in every[line["id"]].values() if c["beat"]["scene"]]
-    # The two cards with their own face-safe size take it from compose's placement rules; the rest move by dy.
-    for line, cand in carded:
-        cand["params"] = dict(cand["beat"]["scene"]["params"])
-        sid = cand["beat"]["scene"]["id"]
-        if sid in ("hf-hook-title", "hf-callout"):
-            look(R, line, cand)
-            place = compose.hook_title_placement if sid == "hf-hook-title" else compose.callout_placement
-            placed, _ = place(cand["ctx"], cand["beat"])
-            cand["params"].update(placed or {})
-            cand["no_room"] = placed is None
-    draw_cards(R, [(c, c["params"]) for _, c in carded], "Trying cards on your video")
+    for _, cand in carded:
+        cand["params"], cand["png"], cand["box"] = dict(cand["beat"]["scene"]["params"]), None, None
+    # A card over you is drawn now, to measure where it lands. A full screen needs no measuring: only the ones
+    # that get a picture are drawn.
+    draw_cards(R, [(c, c["params"]) for _, c in carded if not full_screen(c)], "Trying cards on your video")
     for line in lines:
         keep = {}
         for option_id, cand in every[line["id"]].items():
@@ -658,80 +755,127 @@ def candidates(R, lines):
                 say(f"Couldn't make the picture for line {line['n'] + 1}, \"{cand['option']['name']}\", "
                     "so it isn't offered.")
         every[line["id"]] = keep
-    # Cards that moved are drawn again where they will really sit (compose takes the same dy).
-    moved = [c for found in every.values() for c in found.values() if c.get("dy")]
-    for cand in moved:
-        cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = cand["dy"]
-    draw_cards(R, [(c, c["params"]) for c in moved])
-    for found in every.values():
-        for option_id in [i for i, c in found.items() if c.get("dy") and (
-                not c["box"] or safe_zone_check.outside(c["box"]))]:
-            del found[option_id]
     return every
 
 
+def redraw(R, chosen):
+    """The pictured cards that moved, or fill the screen, drawn as they will really sit (compose takes the same dy)."""
+    need = [c for _, _, c in chosen if c["beat"]["scene"] and c["option"].get("fill")
+            and (c.get("dy") or full_screen(c))]
+    boxes = [c["box"] for c in need]
+    draw_cards(R, [(c, c["params"]) for c in need], "Drawing your cards")
+    for cand, box in zip(need, boxes):
+        cand["box"] = box
+
+
 # ---- the picks -----------------------------------------------------------------------------------------------
-def choose(lines, safe, mine, share, resting):
-    """{line id: option id} for the lines that are Claude's. mine: {line id: (option id, kind)} the user's own.
-    safe: {line id: {option id: kind}} in preference order. resting: options that may follow themselves."""
-    cap = math.floor(share * len(lines) + 1e-9)
-    third = max(1, len(lines) // 3)
-    slots = cap - sum(kind in GRAPHIC for _, kind in mine.values())
+def _look(option):
+    return option.get("look", option["id"])
+
+
+def _stage(option):
+    return option.get("params", {}).get("stage", "chest")
+
+
+def choose(lines, safe, mine, catalog, level, resting):
+    """{line id: option id} for the lines that are Claude's. mine: {line id: option} the user's own.
+    safe: {line id: {option id: option}} in preference order. resting: options that may follow themselves.
+    The jobs in must_show (and a line that has its own clip) are never left plain; other lines get graphics up to
+    the level's share. No look follows itself, and cards over you take turns with full screens."""
+    cap = math.floor(catalog["graphics_share"][level] * len(lines) + .5)
+    slots = cap - sum(o["kind"] in GRAPHIC and o["kind"] != "clip" for o in mine.values())
     graphic = set()
 
     def rank(line):  # by job; among numbers, a percentage or a price first
         job = PRIORITY.index(line["job"]) if line["job"] in PRIORITY else len(PRIORITY)
         return job, not re.search(r"[%$]|\bpercent\b", line.get("text", ""))
 
-    for line in sorted(lines, key=rank):
-        if slots > 0 and line["id"] not in mine and line["job"] != "plain" and any(
-                k in GRAPHIC for k in safe[line["id"]].values()):
+    def offers(line, clip):
+        return line["id"] not in mine and any(
+            o["kind"] in GRAPHIC and (o["kind"] == "clip") == clip for o in safe[line["id"]].values())
+
+    must = [line for line in lines if line["job"] in catalog["must_show"][level] and offers(line, False)]
+    for line in must + sorted(lines, key=rank):
+        if line["id"] in graphic or line["job"] == "plain":
+            continue
+        if offers(line, True):  # their own clip doesn't count against the share
+            graphic.add(line["id"])
+        elif offers(line, False) and (line in must or slots > 0):
             graphic.add(line["id"])
             slots -= 1
-    picks, used, previous = {}, {}, None
+
+    picks, used, previous = {}, {}, {}
+    third = max(1, len(lines) // 3)
     for i, line in enumerate(lines):
         lid = line["id"]
         if lid in mine:
-            previous = mine[lid][0]
+            previous = mine[lid]
             continue
-        after = lines[i + 1]["id"] if i + 1 < len(lines) else None
-        avoid = {previous, mine[after][0] if after in mine else None} - resting
-
-        def first(wanted):
-            return next((o for o, k in safe[lid].items() if (k in GRAPHIC) == wanted and o not in avoid
-                         and (o == "just-me" or used.get(o, 0) < third)), None)
-
-        pick = (first(True) if lid in graphic else None) or first(False) or "just-me"
-        picks[lid] = previous = pick
-        used[pick] = used.get(pick, 0) + 1
+        after = mine.get(lines[i + 1]["id"]) if i + 1 < len(lines) else None
+        near = [o for o in (previous, after) if o and o["id"] not in resting]
+        avoid = {o["id"] for o in near} | {o["look"] for o in near if o.get("look")}
+        found = [o for o in safe[lid].values() if o["id"] not in avoid and _look(o) not in avoid]
+        pick = None
+        if lid in graphic:
+            drawn = [o for o in found if o["kind"] in GRAPHIC]
+            clip = next((o for o in drawn if o["kind"] == "clip"), None)
+            # The job's order picks the look; which screen it sits on takes turns through the reel.
+            pick = clip or min((o for o in drawn if _look(o) == _look(drawn[0])), default=None, key=lambda o: (
+                used.get(o["id"], 0), used.get(("stage", _stage(o)), 0), list(safe[lid]).index(o["id"])))
+        if pick is None:
+            pick = next((o for o in found if o["kind"] not in GRAPHIC
+                         and (o["id"] == "just-me" or used.get(o["id"], 0) < third)), None)
+        pick = pick or safe[lid].get("just-me") or {"id": "just-me", "kind": "you"}
+        picks[lid], previous = pick["id"], pick
+        used[pick["id"]] = used.get(pick["id"], 0) + 1
+        used[("stage", _stage(pick))] = used.get(("stage", _stage(pick)), 0) + 1
     return picks
 
 
 def alternatives(safe, pick):
-    """Up to three other choices: just you first, then different kinds, then the rest."""
+    """Up to three other choices that look as different as they can: just you, then other looks, then the rest."""
     others = [o for o in safe if o != pick]
     out = ["just-me"] if "just-me" in others else []
-    seen = {safe.get(pick), *(safe[o] for o in out)}
-    for option in others:
-        if len(out) < 3 and option not in out and safe[option] not in seen:
-            out.append(option)
-            seen.add(safe[option])
-    return (out + [o for o in others if o not in out])[:3]
+    taken = [safe[o] for o in ([pick] if pick in safe else []) + out]
+    for differs in (lambda o: _look(o) not in {_look(t) for t in taken},
+                    lambda o: (_look(o), _stage(o)) not in {(_look(t), _stage(t)) for t in taken},
+                    lambda o: True):
+        for option in others:
+            if len(out) < 3 and option not in out and differs(safe[option]):
+                out.append(option)
+                taken.append(safe[option])
+    return out
 
 
 def matching(options, beat):
     """The catalog option a user's own line looks like, else None."""
-    sid = (beat.get("scene") or {}).get("id")
+    scene = beat.get("scene") or {}
+    params = scene.get("params") or {}
     for option in options.values():
         if beat.get("broll"):
             if option["kind"] == "clip":
                 return option
-        elif sid == option.get("scene") and beat["layout"] == option.get("layout", "full") and not option.get("move"):
+        elif (scene.get("id") == option.get("scene") and beat["layout"] == option.get("layout", "full")
+              and not option.get("move") and params.get("stage", "chest") == _stage(option)
+              and params.get("card", "paper") == option.get("params", {}).get("card", "paper")):
             return option
     return None
 
 
 # ---- the pictures --------------------------------------------------------------------------------------------
+def _badge(words):
+    """A label on the picture, never in the video: the picture itself is where the zoom ends."""
+    return ('<div style="position:absolute;left:36px;top:44px;z-index:800;display:flex;align-items:center;gap:22px;'
+            'padding:22px 40px 22px 30px;border-radius:999px;background:rgba(10,12,18,0.86);border:3px solid #ffffff;'
+            'font-family:Inter,sans-serif;font-weight:800;font-size:52px;line-height:1.2;color:#ffffff">'
+            '<svg width="60" height="60" viewBox="0 0 60 60" style="fill:none;stroke:#ffffff;stroke-width:6;'
+            'stroke-linecap:round"><circle cx="25" cy="25" r="19"/><path d="M39 39l15 15M17 25h16M25 17v16"/></svg>'
+            f'{words}</div>')
+
+
+CAMERA_MARKS = {"push": _badge("Zooms in slowly"), "word_punch": _badge("Jumps closer")}
+
+
 def page_for(R, line, cand):
     """compose's own page for this choice, with stills where the videos go: (html, {media name: how to make it})."""
     beat, frame = cand["beat"], cand["frame"]
@@ -759,7 +903,69 @@ def page_for(R, line, cand):
         media[name] = ("clip", source, float(at / R["rate"]))
         html = re.sub(r'src="media/broll-[^"]*\.mp4"', f'src="media/{name}"', html)
     html = re.sub(r"<video ([^>]*)></video>", r"<img \1>", html).replace(".band video", ".band img")
+    move = (cand["camera"] or {}).get("move")
+    if move:
+        html = html.replace("</body>", CAMERA_MARKS[move] + "\n</body>")
     return html, media
+
+
+def iris_show(strip):
+    """How open the eyes in a tight strip are: an open eye has a small dark round iris that stands out from its
+    surround, a closed one only a thin line of lashes. The weaker of the two eyes counts."""
+    import numpy
+    a = strip.astype("float64")
+    k = max(3, round(a.shape[1] * 0.07))  # about an iris across
+
+    def means(x, n):  # every n-by-n patch's mean
+        t = numpy.pad(x.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+        return (t[n:, n:] - t[:-n, n:] - t[n:, :-n] + t[:-n, :-n]) / (n * n)
+    eyes = []
+    for half in (a[:, :a.shape[1] // 2], a[:, a.shape[1] // 2:]):
+        big = means(half, 2 * k + 1)
+        small = means(half, k)[(k + 1) // 2:, (k + 1) // 2:][:big.shape[0], :big.shape[1]]
+        eyes.append(float(((big - small) / big.clip(1)).max()) if big.size else 0.0)
+    return min(eyes)
+
+
+def frame_size(video):
+    out = subprocess.run([str(rt.tool("ffprobe")), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=width,height", "-of", "csv=p=0", str(video)], capture_output=True, text=True,
+                         check=True, timeout=60, env=rt.python_env()).stdout
+    width, height = (int(v) for v in out.strip().split(",")[:2])
+    return width, height
+
+
+def eyes_open(R, beat, lo, hi, frame):
+    """The calmest frame from lo to hi with the eyes most likely open (the colour step's finder), else `frame`.
+    The finder reads each line once; every choice on that line takes its best moment in its own range."""
+    if hi - lo < 3 or not R.get("anchors"):
+        return frame
+    first, last = beat["start_f"] + 3, beat["end_f"] - 3
+    if first not in R.setdefault("calm", {}):
+        try:
+            sys.path.insert(0, str(HERE.parents[1] / "reel-grade" / "scripts"))
+            import looks_sheet
+            R["size"] = R.get("size") or frame_size(R["master"])
+            width, height = R["size"]
+            doc = json.loads((R["reel"] / styles.ANCHORS).read_text(encoding="utf-8"))
+            at = min((p for seg in doc["segments"] for p in seg["samples"]), key=lambda p: abs(p["f"] - first))
+            x, y, top = at["x"], at["y"], (at.get("box") or [0, at["y"] - 0.07])[1]
+            # A strip round the two eyes only, placed from the top of the head and the head's middle.
+            head_part = max(0.03, y - top)
+            tall = int(min(0.45 * head_part, 0.2) * height)
+            wide = int(min(2.0 * head_part * height, width))
+            eyes = (y + 0.7 * head_part) * height
+            box = (wide, tall, int(min(max(0, x * width - wide / 2), width - wide)),
+                   int(min(max(0, eyes - tall / 2), height - tall)))
+            found = looks_sheet.calm_frames(R["master"], box, width, start=float(first / R["rate"]),
+                                            span=float((last - first + 1) / R["rate"]), openness=iris_show,
+                                            apart=0.3, keep=60)
+            R["calm"][first] = [first + round(t * R["rate"]) for t in found]
+        except (ImportError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            if not R["calm"]:
+                say(f"note: couldn't look for open eyes, so pictures use the usual moments ({error}).")
+            R["calm"][first] = []  # a picture from the usual moment is still a picture
+    return next((f for f in R["calm"][first] if lo <= f <= hi), frame)
 
 
 def pictures(R, chosen):
@@ -919,14 +1125,13 @@ def run(reel, level, want_pictures=True):
                     look(R, line, cand)
                 except (compose.Stop, placer.NoRoom, captions.Stop, styles.Stop, ValueError, OSError):
                     cand = dict(cand, frame=None)
-                mine[line["id"]] = (option["id"], option["kind"])
+                mine[line["id"]] = options.get(option["id"], option)
                 yours[line["id"]] = cand
-        share = catalog["graphics_share"][level]
         resting = set() if R["es"]["style"] == "punch-in" else {"just-me"}
         # offer_only: a choice the user can take, never Claude's own pick (today's board would spread a word punch
         # to every stressed word when it next saves).
-        picks = choose(lines, {k: {o: c["option"]["kind"] for o, c in v.items() if not c["option"].get("offer_only")}
-                               for k, v in safe.items()}, mine, share, resting)
+        picks = choose(lines, {k: {o: c["option"] for o, c in v.items() if not c["option"].get("offer_only")}
+                               for k, v in safe.items()}, mine, catalog, level, resting)
         # A clip is used once: the first line that took it keeps it.
         taken = set()
         for line in lines:
@@ -942,13 +1147,15 @@ def run(reel, level, want_pictures=True):
             if lid in owned:
                 first = yours[lid]
                 head = (first["option"]["id"], first)
-                others = {o: c["option"]["kind"] for o, c in found.items() if o != first["option"]["id"]}
+                others = {o: c["option"] for o, c in found.items() if o != first["option"]["id"]}
                 alts = alternatives(others, None)
             else:
                 head = (picks[lid], found[picks[lid]])
-                alts = alternatives({o: c["option"]["kind"] for o, c in found.items()}, picks[lid])
+                alts = alternatives({o: c["option"] for o, c in found.items()}, picks[lid])
             rows[lid] = [head, *((a, found[a]) for a in alts)]
             chosen += [(line, o, c) for o, c in rows[lid] if c.get("frame") is not None]
+        if want_pictures:
+            redraw(R, [(line, o, c) for line, o, c in chosen if line["id"] not in owned or o != rows[line["id"]][0][0]])
         made = pictures(R, chosen) if want_pictures else {}
     finally:
         compose.remove_tree(R["tmp"])
@@ -957,11 +1164,14 @@ def run(reel, level, want_pictures=True):
         lid = line["id"]
         shown = [entry(line, o, c["option"], c["beat"], c["camera"], made.get((lid, o)), c.get("box"))
                  for o, c in rows[lid]]
+        kept = {o for o, _ in rows[lid]}
+        more = [dict(entry(line, o, c["option"], c["beat"], c["camera"], None, c.get("box")), problem=None)
+                for o, c in safe[lid].items() if o not in kept]
         if lid not in owned:
             _, cand = rows[lid][0]
             line["beat"].update({k: cand["beat"][k] for k in beat_schema.PICK_KEYS})
             propose(proposed, line, cand["option"], line["beat"], [o for o, _ in rows[lid][1:]], catalog)
-        result["beats"].append(record(line, catalog, lid in owned, shown[0], shown[1:]))
+        result["beats"].append(dict(record(line, catalog, lid in owned, shown[0], shown[1:]), more=more))
 
     camera = [b["pick"]["camera"] for b in result["beats"] if b["pick"]["camera"] and (
         not b["user"] or not theirs)]
@@ -995,11 +1205,11 @@ def finish(R, original, result):
     if doc != original:
         beat_schema.validate_beat_map(doc, R["words"])
         (reel / mbm.OUT_NAME).write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+    (reel / OUT).write_bytes((json.dumps(result, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     try:  # today's board offers a card only when this list has it
         scene_fill.write_catalog(reel, doc["beats"], R["words"], doc["fps"])
     except Exception:
         say("note: the board's card list couldn't be refreshed; the picks are fine.")
-    (reel / OUT).write_bytes((json.dumps(result, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
 def main(argv=None):
