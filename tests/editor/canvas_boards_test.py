@@ -2520,6 +2520,7 @@ def main():
     S["B"] = free_port(S["A"])
     try:
         if only:
+            sys.path[:0] = [str(CANVAS), str(PLUGIN / "scripts")]   # earlier cases import from these
             start(S["A"])   # the server the later cases share is started by case 2
         if "--reel-scenes-only" in sys.argv:
             start(S["A"])
