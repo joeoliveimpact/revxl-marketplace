@@ -98,43 +98,42 @@ World-scene areas and the full-screen tick follow [Build motion: Scene areas and
 
 Start the boards (`${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md`), then open the Beat Map inside the hub:
 `{url}editor/hub/?reel=<reel>&board=beat-map&view=full` with `Claude_Browser:preview_start`.
-The timeline shows every beat with a sketch of the face and the graphic area. The focused beat sits directly
-below it, with Editing style further down, before "Anything you need from Claude?". Open a beat, pick its layout,
-then press **Looks good, next**. Flagged beats show a dot and a reason. The user clears a review flag by
-pressing **Looks good** or changing the layout; a missing layout must be fixed. A bad number or B-roll start in More stays flagged until it is fixed; Looks good does not clear it.
-**More** holds the number, scene, B-roll, transition and note controls; tap spoken words to mark them.
-Changes save as you go. Press **Send to Claude** when ready; looked-at progress stays in this browser only.
-Tell the user: check each beat's layout on the timeline, pick the one that looks right, tap words to mark them, open More for the number, scene, B-roll, transition or a note, then press Send to Claude. Their work saves as they go.
-Before Send, ask whether any B-roll shows private details (names, emails, money, messages, notifications); if yes, the user opens **Hide private details** on that clip's B-roll row. Never answer for them.
+The board is called **What's on screen**. It is a storyboard: one numbered picture per spoken line, with the choice's name under it.
+Say "line 4" to the user, matching those numbers; a card lying over a line is part of that line. **Looks right, send** is always at the bottom.
+Tapping a picture opens the line: Claude's pick and why, up to three others, **Just me on screen**, **My own clip**,
+**Fix the words, or see all that fit** (number shown, the words on the graphic, **See every graphic**, **Remove scene**, where they sit)
+and **More options** (word marks, how it comes in, a note). **More options** under the storyboard holds the zooms,
+open questions, the reminder and quiet stretches, big music hits and "Tell Claude something". Changes save as they go.
+Tell the user: look at the pictures, tap any you want to change, then press Looks right, send, and type go.
+Before Send, ask whether any B-roll shows private details (names, emails, money, messages, notifications); if yes, the user taps that line and opens **Hide private details**. Never answer for them.
 
-Open a beat, then **More**, then **Add a scene**, or use **Add a scene** on its Sketches card, to choose a thumbnail. Suggestions come first,
-filled from that beat's cut words in `scenes/suggest.json`; `scenes/why.json` explains why grey choices don't fit.
-When you ask to rebuild the scene choices after changing "Number shown" in **More**, run `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/scene_fill.py" catalog --reel-dir "<reel folder>"`.
-The 3D card's choices depend on your face position: refresh with the same command after the face step; shots too tight for either place grey the card, and a clear place is suggested to keep the card box off your eyes and mouth.
-Edit the slots within their character limits and the scene values within their bounds. A counter's value
-comes from the beat's number: change that number in **More** on the open beat. Remove scene clears the choice.
-For existing catalog scenes, the Beat Map offers a Sketches pick in one click; use it there and Send.
-New reel scenes from the locked look are placed in both maps by Build motion's `place` step.
+A line tagged **Check** has a reason at the top of its panel. Opening it and pressing **Done** clears a review reason; a line with
+nothing picked, a bad number or a bad clip start stays tagged until fixed. A new cut blocks Send until the beat map is rebuilt (step 1).
+The clips under **My own clip** come from `broll/clips.json`.
+
+**See every graphic** lists thumbnails, suggestions first, filled from that line's cut words in `scenes/suggest.json`; `scenes/why.json` explains why grey ones don't fit.
+After the user changes **Number shown**, rebuild the choices with `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/scene_fill.py" catalog --reel-dir "<reel folder>"`.
+The 3D card's choices depend on the face position: refresh with the same command after the face step; shots too tight for either place grey the card, and a clear place is suggested to keep the card box off the eyes and mouth.
+The words on a graphic keep their character limits and its values their bounds. A counter's value comes from **Number shown**.
+A look picked in Sketches is offered beside **See every graphic**; New reel scenes from the locked look are placed in both maps by Build motion's `place` step.
 The render reads the Beat Map Send (`beat-map-selection.json`).
-
-The Editing style panel offers Steps (ratchet) and Camera move choices for punch-ins; custom saved settings stay as set until that control changes.
 
 ### Editing style
 
-Choose **Punch-ins on jump cuts** for alternating closer views, or **Layout switches** for the beat layouts (the panel now sits below the open beat).
-Punch-ins also offers the punch level, a settle at the start, following the face and punches on words marked stress.
-**Ask me before the preview** leaves this reel's choice open; the style picked for this reel at its start, if any, still applies, otherwise follow [Build motion: Before building](motion-build.md#before-building).
-Changes save as you go; press **Send to Claude** to use them in the preview. See [style.md](style.md) for the rules.
+Under **More options**, **Zooms**: choose **Zoom in and out between cuts** (punch-ins) or **Change where you sit on screen** (layout switches).
+Zooms also offers zooms on words marked stress, a slow zoom and, under **More zoom settings**, the level, a settle at the start and following the face.
+**Claude asks before the preview** leaves this reel's choice open; the style picked for this reel at its start, if any, still applies, otherwise follow [Build motion: Before building](motion-build.md#before-building).
+Custom saved settings stay as set until that control changes. See [style.md](style.md) for the rules.
 
 ## 4. Read what the user sent
 
-Send saves `<reel folder>/beat-map-selection.json`. Check it first:
+The user types **go** after pressing Send. Send saves `<reel folder>/beat-map-selection.json`. Check it first:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/beat_schema.py" check "<reel folder>/beat-map-selection.json"`
 
-Then tell the user, in plain words, what changed: beats whose layout or number differs from
-`proposed`, their notes (`notes`), the marked words, and `needs` (what they need from you). `sent_at` is when they sent it. Act on the notes, or ask about any
-you can't act on yet.
+Then tell the user, in plain words, what changed, by line number: lines whose layout, number, graphic or clip differs from
+`proposed`, their notes (`notes`; an empty note only marks a line as their own pick), the marked words, and `needs` (what they need from you). `sent_at` is when they sent it.
+Act on the notes, or ask about any you can't act on yet.
 A beat that still carries `check` and whose layout equals the proposed layout was left as planned.
 
 ## 5. Sketches and opening directions

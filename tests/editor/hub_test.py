@@ -878,7 +878,7 @@ def case_reminder_holds(p):
         return [click('#tab-beat-map'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
                 {"do": "eval", "js": "document.querySelector('#panel iframe').scrollIntoView({block: 'end'}), 0"},
                 {"do": "frame", "sel": "#panel iframe", "wait": "#board:not([hidden]) #reminder-holds"},
-                click('#reminder-holds summary')]
+                click('#options > summary'), click('#reminder-holds summary')]
 
     def set_value(sel, value):
         return {"do": "set", "sel": sel, "value": value}
@@ -975,7 +975,7 @@ def case_edit_style(p):
         return [click('#tab-beat-map'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
                 {"do": "eval", "js": "document.querySelector('#panel iframe').scrollIntoView({block: 'end'}), 0"},
                 {"do": "frame", "sel": "#panel iframe",
-                "wait": "#board:not([hidden]) #edit-style"}]
+                "wait": "#board:not([hidden]) #edit-style"}, click('#options > summary')]
 
     def set_value(sel, value):
         return {"do": "set", "sel": sel, "value": value}
@@ -998,8 +998,9 @@ def case_edit_style(p):
                     set_value('#punch-shape', 'hard-cut'),
                     {"do": "waitFn", "js": "!document.querySelector('#punch-hint').hidden && "
                      "document.querySelector('#punch-hint').textContent === "
-                     "'Mark the words to stress first; the punches land on them.'"},
-                    *[click(f'.word[data-w="{word}"]') for _ in range(3)]])
+                     "'Mark the words to stress first: tap a line, More options, then tap the word. The zoom lands on them.'"},
+                    click('#storyboard .tile[data-beat="b_001"]'), click('#more > summary'),
+                    *[click(f'.word[data-w="{word}"]') for _ in range(3)], click('#done')])
         need(doc.get("edit_style") == expected, f"punch Send differs: {doc.get('edit_style')}")
         need(read(d / "beat-map.state.json").get("edit_style") == expected, "style not saved in state")
 
@@ -1055,7 +1056,8 @@ def case_edit_style(p):
     def ratchet_check():
         write(d / "beat-map.state.json", seeded)
         doc = sent([set_value('#edit-style', 'punch-in'), set_value('#word-punches', 'ratchet'),
-                    *[click(f'.word[data-w="{word}"]') for _ in range(3)],
+                    click('#storyboard .tile[data-beat="b_001"]'), click('#more > summary'),
+                    *[click(f'.word[data-w="{word}"]') for _ in range(3)], click('#done'),
                     {"do": "waitFn", "js": "document.querySelector('#punch-shape-options').hidden"}])
         moves = doc.get("edit_style", {}).get("moves", {})
         need(moves.get("ratchet") == {"picks": [word], "levels": 3}, f"ratchet Send differs: {moves}")
@@ -1105,9 +1107,9 @@ def case_strong_beats(p):
     placement = d / "sound/placement.json"
     times = [1.25, 4.5, 7.75]
     total = fixture.TOTAL_F / fixture.FPS
-    label = "strong beat: good spot for a punch-in or transition"
-    quiet = "No steady beat in the music, so no strong-beat suggestions."
-    no_hits = "No standout kick in the part of the song this reel plays."
+    label = "big music hit: a good spot for a zoom or a new look"
+    quiet = "The music has no steady pulse, so there are no ideas for big hits."
+    no_hits = "No big hit in the part of the song this reel plays."
     p.refresh()
 
     def open_map():
@@ -1124,7 +1126,7 @@ def case_strong_beats(p):
             write(placement, value)
         snapshot = {"do": "eval", "js": "JSON.stringify((() => {"
             "const note = document.querySelector('#strong-beat-note');"
-            "return {marks:[...document.querySelectorAll('#timeline .strong-beat-mark')].map(e => {"
+            "return {marks:[...document.querySelectorAll('#storyboard .strong-beat-mark')].map(e => {"
             "const r = e.getBoundingClientRect(), button = e.closest('.tl-beat'), box = button.getBoundingClientRect();"
             "return {time:Number(e.dataset.timeS),label:e.title,beat:button.dataset.beat,"
             "aria:e.getAttribute('aria-label'),fraction:parseFloat(e.style.left)/100,"
@@ -1135,7 +1137,8 @@ def case_strong_beats(p):
         actions = [snapshot]
         if marked:
             # A suggestion click must not edit a beat, even when followed by Send.
-            actions.append({"do": "eval", "js": "document.querySelector('#timeline .strong-beat-mark')?.click(), 0"})
+            actions.append({"do": "eval", "js": "document.querySelector('#storyboard .strong-beat-mark')?.click(), "
+                            "document.querySelector('#sheet').close(), 0"})
         reads = p.browse(open_map() + actions + [click('#send'),
             {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='sent'"}])
         view = reads[1]  # open_map records its scroll expression before the snapshot
@@ -1152,8 +1155,10 @@ def case_strong_beats(p):
                 need(m["beat"] == beat["id"] and abs(m["fraction"] - fraction) < 1e-6 and
                      abs(m["pixelFraction"] - fraction) * m["width"] <= 1,
                      f"strong-beat timeline position differs: {m}")
-            need(not view["quiet"] and view["suggestions"]
-                 and view["list"] == [f"{t:.2f} s: {label}" for t in times],
+            lines = [b for b in seeded["beats"] if b["layout"] != "overlay"]
+            need(not view["quiet"] and view["suggestions"] and view["list"] == [
+                 f"Line {1 + next(i for i, b in enumerate(lines) if b['start_f'] <= t * fixture.FPS < b['end_f'])}, "
+                 f"at {t:.2f} seconds: {label}" for t in times],
                  f"strong-beat time list differs: {view}")
         else:
             need(view["quiet"] == (note is not None) and (note is None or view["note"] == note)

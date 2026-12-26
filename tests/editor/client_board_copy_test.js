@@ -13,7 +13,7 @@ function section(source, start, end) {
 }
 function element(tag, attrs = {}, ...children) {
   return {tag, attrs, children, dataset: {}, append(...items) { this.children.push(...items); },
-    addEventListener(event, callback) { this[event] = callback; }, setAttribute(key, value) { this.attrs[key] = value; }};
+    addEventListener(event, callback) { this[event] = callback; }, setAttribute(key, value) { this.attrs[key] = value; }, removeAttribute(key) { delete this.attrs[key]; }};
 }
 
 function listenNotes() {
@@ -83,7 +83,7 @@ function sceneChooser(board) {
   ];
   const doc = {beats: [{id: "b1"}], scenes: {}};
   const context = {sceneCatalog: catalog, sceneSuggestions: {b1: {"hf-cta-end-card": {id: "hf-cta-end-card"}}},
-    sketchScenes: {}, doc, el: element, mediaUrl: value => value, edited() {}, document: {querySelectorAll: () => []}};
+    sketchScenes: {}, sceneReasons: {}, reminderNote() {}, doc, el: element, mediaUrl: value => value, edited() {}, document: {querySelectorAll: () => []}};
   const functions = section(source, "function sceneSpec(", "function sceneProblem(");
   const result = vm.runInNewContext(functions + ";({sceneControls, sceneTitle})", context);
   assert.equal(result.sceneTitle(catalog[0]), "Your next step");
@@ -115,13 +115,18 @@ function brollLabels() {
   const source = read("reel-canvas-build/boards/beat-map/index.html");
   const clips = [{ledger_id: "f1", name: "My clip.MOV", src: "broll/real.mp4", frames: 900},
     {ledger_id: "f2", name: "Garden.mp4", src: "broll/generated.mp4", frames: 900, origin: "ai"}];
-  const context = {brollClips: clips, el: element, doc: {fps: 30}, edited() {}, invalidBroll: new Set()};
-  const controls = vm.runInNewContext(section(source, "function brollControls(", "function row(") + ";brollControls", context);
-  const beat = {id: "b1", start_f: 0, end_f: 30, broll: null};
-  const wrap = controls(beat, 0), select = wrap.children.find(e => e.tag === "select");
-  assert.deepEqual(select.children.map(e => e.attrs.text), ["None", "My clip", "Garden (AI)"]);
-  assert.equal(select.children[1].attrs.value, "f1");
-  select.value = "f1"; select.change();
+  const nothing = () => {};
+  const context = {brollClips: clips, el: element, doc: {fps: 30}, invalidBroll: new Map(), mediaUrl: value => value,
+    lineNo: () => 1, copyBox: () => element("div"), clipMasks: () => [], setCamera: nothing, dropMisfit: nothing, claim: nothing,
+    lookAt: nothing, edited: nothing, renderSheet: nothing};
+  const controls = vm.runInNewContext(section(source, "function clipName(", "const TRANSITION_NAMES") + ";brollControls", context);
+  const beat = {id: "b1", start_f: 0, end_f: 30, broll: null, layout: "full"};
+  const grid = controls(beat, 0).children.find(e => e.tag === "fieldset");
+  const choices = grid.children.filter(e => e.tag === "label");
+  assert.deepEqual(choices.map(c => c.children[2].attrs.text), ["My clip", "Garden (made by AI)"]);
+  const radio = choices[0].children[0];
+  assert.equal(radio.attrs.value, "f1");
+  radio.change();
   assert.equal(beat.broll.src, "broll/real.mp4", "display labels cannot change the real media path sent");
   assert.equal(beat.broll.ledger_id, "f1");
 }

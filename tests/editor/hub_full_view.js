@@ -5,7 +5,7 @@ module.exports = async (page, browser, job, options) => {
   const check = async (expression, why) => need(await page.evaluate(expression), why);
   const run = js => page.evaluate(js);
   const ready = () => page.waitForFunction("window.Hub && Hub.ready");
-  const beatReady = () => page.waitForFunction("document.querySelector('#panel iframe')?.contentDocument?.querySelector('#board:not([hidden]) #needs')");
+  const beatReady = () => page.waitForFunction("document.querySelector('#panel iframe')?.contentDocument?.querySelector('#board:not([hidden]) #needs') && (document.querySelector('#panel iframe').contentDocument.querySelector('#options').open = true)");
   const enter = async () => {
     await run("document.querySelector('#fullview').click()");
     await page.waitForFunction("document.body.dataset.boardview==='full'");
@@ -86,7 +86,7 @@ module.exports = async (page, browser, job, options) => {
   await page.waitForNetworkIdle({idleTime:100});
   await kept();
   await check("document.body.dataset.boardview==='full' && __frame.contentDocument.activeElement.id==='needs'", "Reload stole focus or Full view");
-  await page.waitForResponse(r => r.url().endsWith('/editor/hub/hub-data.json'), {timeout:17000});
+  await page.waitForResponse(r => r.url().includes('/editor/hub/hub-data.json'), {timeout:17000});
   await page.waitForNetworkIdle({idleTime:100});
   await kept();
   await check("document.body.dataset.boardview==='full' && __frame.contentDocument.activeElement.id==='needs'", "timer stole focus or Full view");
