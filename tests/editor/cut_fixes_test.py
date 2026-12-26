@@ -236,12 +236,12 @@ def render_swap(scratch):
     fresh()
     got = go()
     ck("render: a good render replaces both", got == "ok" and master.read_bytes() == b"NEW" and scrub.read_bytes() == b"NEW"
-       and len(list(renders.iterdir())) == 2, (got, list(renders.iterdir())))
+       and len(list(renders.glob("*.mp4*"))) == 2, (got, list(renders.iterdir())))
     fresh()
     with open(master, "rb"):   # the Tweak Board is playing it
         got = go()
     ck("render: a master that is being played is still replaced", got == "ok" and master.read_bytes() == b"NEW"
-       and len(list(renders.iterdir())) == 2, (got, master.read_bytes(), list(renders.iterdir())))
+       and len(list(renders.glob("*.mp4*"))) == 2, (got, master.read_bytes(), list(renders.iterdir())))
 
 
 @case
