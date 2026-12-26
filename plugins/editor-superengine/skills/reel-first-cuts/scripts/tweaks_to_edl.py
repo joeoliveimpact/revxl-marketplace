@@ -224,8 +224,9 @@ def main():
     cut_sel = Path(a.selection).parent / "cut-selection.json"
     cut_sel = json.loads(cut_sel.read_text(encoding="utf-8")) if cut_sel.is_file() else {}
     beat_ms = cut_sel.get("beat_ms")
+    new_speed = sel.get("speed") or speed
     cmd = (f'<editor python> -X utf8 -I {GAPS} "{work.as_posix()}" --edl "{(out / "edl.json").as_posix()}" '
-           f'--words "{em_p.as_posix()}" --speed {sel.get("speed") or speed} '
+           f'--words "{em_p.as_posix()}" --speed {new_speed} '
            f'--beat {(beat_ms if beat_ms is not None else 300) / 1000:.3f}')
     cut_cfg = Path(a.selection).parent / "cut-board.config.json"
     cut_cfg = json.loads(cut_cfg.read_text(encoding="utf-8")) if cut_cfg.is_file() else {}
@@ -250,6 +251,11 @@ def main():
     print(cmd)
     for n in notes:
         print("  note:", n)
+    if abs(new_speed - speed) > 1e-9:
+        print(f"Speed changes from {speed}x to {new_speed}x, so this is not the sign-off: run the command above, "
+              "then Stages 3 to 8, render included.")
+    elif not (cuts_s or protect or notes):
+        print("This is the sign-off: nothing changes. Run the command above, then go on to colour; don't re-render.")
 
 
 if __name__ == "__main__":

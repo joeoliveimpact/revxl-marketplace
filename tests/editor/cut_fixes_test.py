@@ -130,6 +130,19 @@ def nothing_to_cut(scratch):
         ck("nothing to cut: no word is recorded as cut", not (d / "work/tweak-cuts.json").exists())
 
 
+@case
+def speed_only(scratch):
+    """C11: only a Send with no marks AND the same speed is the sign-off."""
+    for speed, label in ((None, "no speed sent"), (1.0, "same speed")):
+        d, p, _ = on_cut(scratch, lambda words: [], speed)
+        ck("sign-off: %s" % label, "This is the sign-off" in p.stdout, p.stdout + p.stderr)
+    d, p, _ = on_cut(scratch, lambda words: [], 1.15)
+    ck("speed change: not the sign-off, render it", "not the sign-off" in p.stdout and "render" in p.stdout
+       and "This is the sign-off" not in p.stdout, p.stdout + p.stderr)
+    d, p, _ = on_cut(scratch, lambda words: [dict(type="cut", a=0.0, b=round(words[0]["out_end"], 3))])
+    ck("sign-off: never said of a Send that cuts", "This is the sign-off" not in p.stdout, p.stdout + p.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
