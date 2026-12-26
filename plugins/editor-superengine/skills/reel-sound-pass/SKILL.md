@@ -34,7 +34,7 @@ Speak to the user the way `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/refere
 
 1. **Nothing that costs money runs without the user's yes.** Auphonic goes: the plan (step 3), the user's yes, then the mix with `mix.py --voice auphonic --yes` (step 4). Never run `auphonic.py run` yourself. Claude passes `--yes` only after the user said yes to the plan lines, in this conversation, for this voice track: a new plan and a new yes whenever the voice track was made again (a new cut, a new bake, a different `--video`).
 2. **The user's board picks rule.** Hand-set levels win; matching adjusts the rest to a common loudness,
-   peak-capped at -1 dBFS when the source peak is known. See `references/sound-board.md`. A suspicious pick gets a question, never a taste change.
+   each peak capped 10 dB under the voice's (never above -1 dBFS) when the source peak is known. See `references/sound-board.md`. A suspicious pick gets a question, never a taste change.
 3. **The picture is copied, never re-encoded.** The sound goes onto it last, and every check runs on the delivered file.
 4. **The Auphonic key never shows.** Not in a command, the chat, a file Claude writes or a report. Claude never reads the key file.
 
