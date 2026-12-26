@@ -207,7 +207,11 @@ def keep_ending(cfg, reel_dir, edl, seconds, kept):
     none comes back, but never before the kept word's own end."""
     last = edl[-1]
     em = json.loads((reel_dir / cfg["takes"][str(last["take"])]["edit_map"]).read_text(encoding="utf-8"))
-    word = max((w for w in em["words"] if w["id"] in kept and w["start"] < last["src_out"]), key=lambda w: w["start"])
+    word = max((w for w in em["words"] if w["id"] in kept and w["start"] < last["src_out"] and w["end"] > last["src_in"]),
+               key=lambda w: w["start"], default=None)
+    if word is None:   # the last piece is what is left of a line with every word struck
+        print("ending: nothing to keep, because the last piece has no kept word in it")
+        return
     end = min([word["end"] + seconds, em["duration"]]
               + [w["start"] for w in em["words"] if w["id"] != word["id"] and w["start"] >= word["start"]])
     if end <= max(word["end"], last["src_out"]):
