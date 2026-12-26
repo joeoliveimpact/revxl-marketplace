@@ -412,6 +412,41 @@ def marks_never_sign_off(scratch):
     ck("a note is not the sign-off either", "This is the sign-off" not in p.stdout, p.stdout)
 
 
+@case
+def split_ending(scratch):
+    """X2, G7: whatever is left of the kept ending at the end of the cut stays out of the count, in any pieces."""
+    def split(speed, quiet, spans, ending=(20.0, 26.0)):
+        """A cut of `spans` (source seconds) at `speed`, silent in `quiet` (cut seconds)."""
+        d = Path(tempfile.mkdtemp(prefix="split-", dir=scratch))
+        (d / "work/renders").mkdir(parents=True)
+        segs, src = [], 0
+        for a, b in spans:
+            f0, f1 = round(a * 30), round(b * 30)
+            segs.append(dict(src_in_f=f0, src_out_f=f1, out_in_f=round(src / speed), out_out_f=round((src + f1 - f0) / speed)))
+            src += f1 - f0
+        total = segs[-1]["out_out_f"] / 30
+        tone(d / "work/renders/master.wav", total, quiet)
+        write(d / "work/cuts.json", dict(fps=30, speed=speed, segments=segs))
+        write(d / "work/probe.json", dict(calibration=dict(gap_db=-45.0)))
+        write(d / "work/ending.json", {"from": ending[0], "to": ending[1], "take": 1})
+        return run(S / "silence_budget.py", [d / "work/renders/master.wav", "--probe", d / "work/probe.json"], d)
+
+    for speed in (1.0, 1.25):
+        def at(t):
+            return t / speed
+        # 8 s of talk, then the ending 20-26 s with its middle marked away: 2 s + 2 s left
+        spans = [(0, 8), (20.0, 22.0), (24.0, 26.0)]
+        p = split(speed, [(at(8), at(12))], spans)
+        ck("split %sx: an ending cut in two stays out of the count" % speed, p.returncode == 0, p.stdout + p.stderr)
+        p = split(speed, [(at(3), at(5)), (at(8), at(12))], spans)
+        ck("split %sx: silence before it still fails" % speed, p.returncode == 1, p.stdout + p.stderr)
+        # the last word cut: the reel ends on the silent part of the ending only
+        p = split(speed, [(at(8), at(10))], [(0, 8), (22.0, 24.0)])
+        ck("split %sx: the last word cut, its ending still counts as kept" % speed, p.returncode == 0, p.stdout + p.stderr)
+    p = split(1.0, [(8, 10)], [(0, 8), (28.0, 30.0)])
+    ck("split: a last piece outside the ending is counted", p.returncode == 1, p.stdout + p.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
