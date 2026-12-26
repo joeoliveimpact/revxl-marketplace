@@ -25,7 +25,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from _media import SR, decode, write_wav, probe, find_picture, cut_picture, PictureError, workspace, write_json  # noqa: E402
+from _media import SR, decode, write_wav, probe, find_picture, cut_picture, PictureError, read_send, workspace, write_json  # noqa: E402
 import music_fit, room_tone  # noqa: E402
 import level_sfx  # noqa: E402
 
@@ -79,7 +79,7 @@ def bake(reel, picture):
     """Writes the stems and returns placement (dict). Raises BakeError on a failed check."""
     reel = Path(reel)
     picture = cut_picture(reel, picture)
-    sel = read_json(reel / "sound-selection.json") or {}
+    sel = read_send(reel)
     info = probe(picture)
     dur, fps = info["dur"], fps_of(reel, picture)
     N = int(round(dur * SR))

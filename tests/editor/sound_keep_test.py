@@ -13,7 +13,7 @@ import numpy as np
 S = Path(__file__).resolve().parents[2] / "plugins/editor-superengine/skills/reel-sound-pass/scripts"
 sys.path.insert(0, str(S))
 import _media as M
-import bake, mix
+import bake, mix, music_pick
 
 results = []
 
@@ -51,9 +51,10 @@ def send(root, file="hit.wav", gain=-6, **extra):
 def run(root, fn, *argv):
     out = io.StringIO()
     with patch.object(mix, "workspace", return_value=(root.parent, root.parent)), \
-         patch.object(bake, "workspace", return_value=(root.parent, root.parent)), contextlib.redirect_stdout(out):
+         patch.object(bake, "workspace", return_value=(root.parent, root.parent)), \
+         patch.object(music_pick, "workspace", return_value=(root.parent, root.parent)), contextlib.redirect_stdout(out):
         try:
-            code = fn(["--reel", root.name, *argv])
+            code = fn(list(argv) if fn is music_pick.main else ["--reel", root.name, *argv])
         except Exception as e:  # noqa: BLE001  (the script's own guard would turn this into exit 1)
             code = "%s: %s" % (type(e).__name__, e)
     return code, out.getvalue()
@@ -100,7 +101,25 @@ def case_bake_keep(root):
        (code, sorted(k for k in set(before) | set(after) if before.get(k) != after.get(k)), said))
 
 
-CASES = {"mix_keep": case_mix_keep, "bake_keep": case_bake_keep}
+def case_unreadable(root):
+    (root / "sound").mkdir()
+    for name, text in (("music.json", '{"file": "song.mp3"}'), ("credits.txt", "credit line"),
+                       ("sound/final.mp4", "last good mix")):
+        (root / name).write_text(text, encoding="utf-8")
+    before = {k: v for k, v in files(root).items() if not k.startswith(("sfx/", "work/"))}
+    for what, bad in (("cut off", '{"cues": [ {"id": "c1",'), ("empty", ""), ("wrong-shape", "[]")):
+        (root / "sound-selection.json").write_text(bad, encoding="utf-8")
+        for name, fn, argv in (("mix", mix.main, ["--voice", "free"]), ("bake", bake.main, []),
+                               ("music pick", music_pick.main, ["pick", root.name])):
+            code, said = run(root, fn, *argv)
+            after = {k: v for k, v in files(root).items() if not k.startswith(("sfx/", "work/"))}
+            after.pop("sound-selection.json")
+            ck("unreadable: %s stops on an unreadable (%s) Send with one line and keeps everything" % (name, what),
+               code == 1 and after == before and len(said.strip().splitlines()) == 1 and "Send" in said,
+               (code, sorted(set(before) ^ set(after)), said))
+
+
+CASES = {"mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
 
 
 def main():

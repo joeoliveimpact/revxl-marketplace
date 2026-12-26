@@ -31,7 +31,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from _media import SR, decode, write_wav, loudness, ffmpeg, video_md5, cut_picture, PictureError, workspace, write_json, rt  # noqa: E402
+from _media import SR, decode, write_wav, loudness, ffmpeg, video_md5, cut_picture, PictureError, read_send, workspace, write_json, rt  # noqa: E402
 import auphonic, bake, master_audio, mix_check, room_tone  # noqa: E402
 import music_pick  # noqa: E402
 sys.path.insert(0, str(HERE.parents[1] / "_shared" / "checks"))
@@ -128,6 +128,7 @@ def run(a):
     reel = workspace()[1] / a.reel
     try:
         picture = cut_picture(reel, a.video) if reel.is_dir() else None
+        sent = read_send(reel)                     # before anything is written or deleted
     except PictureError as e:
         print(e)
         return e.code
@@ -150,10 +151,7 @@ def run(a):
                   % "; ".join(blocks))
             return 1
 
-    try:
-        left = len(json.loads((reel / "sound-selection.json").read_text(encoding="utf-8")).get("undecided") or [])
-    except (OSError, ValueError, AttributeError):
-        left = 0
+    left = len(sent.get("undecided") or [])
     if left:
         print("Note: %d sound%s still undecided on the Sound Board and not in this mix." % (left, " is" if left == 1 else "s are"))
 
