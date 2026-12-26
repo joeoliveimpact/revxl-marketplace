@@ -6,10 +6,11 @@
 
 auto = RVM (RobustVideoMatting resnet50 on torch + torchvision) when this Python can import both, otherwise
 HyperFrames' remove-background (the backup method). When the graphics card can't run RVM (a CUDA, cuDNN or
-out-of-memory error), the whole clip is rerun on the processor. The cutout gets its name only when it is whole.
-A VFR clip is first converted to CFR at its average rate (HF-3) into --tmp (default <out>/../../render-tmp, i.e. work/render-tmp/); everything written there is deleted
-when the run ends, and the folder too when it is then empty. The output always has exactly as many frames as
-the clip it was matted from, or it is deleted. Last stdout line: one JSON summary.
+out-of-memory error), the whole clip is rerun on the processor. A VFR clip is first converted to CFR at its average
+rate (HF-3) into --tmp (default <out>/../../render-tmp, i.e. work/render-tmp/); everything written there is deleted
+when the run ends, and the folder too when it is then empty. The output gets its name only when it is whole and has
+exactly as many frames as the clip it was matted from; a run that fails leaves an earlier finished cutout as it was.
+Last stdout line: one JSON summary.
 
 After every cutout (and with --check) each frame is compared with the camera picture and suspect frames are listed to
 look at full size: a part that may be missing (a chopped hand), a hole, or a loose bit (a smudge). It never changes
@@ -422,9 +423,9 @@ def cutout(src, out, engine, tmp_root):
                 raise CutoutError(f"the constant-frame-rate copy has {got} frames but the clip has {src_frames} "
                                   f"(more than 2 frames or 1 % apart), so the cutout would drift; nothing was made")
         n = fps.frame_count(matted)
-        # written under another name: a run that dies part way must not leave a short file that looks finished
+        # written under another name: a run that dies part way leaves no short file that looks finished, and the
+        # finished cutout from an earlier run stays until this one is whole
         part = out.with_name(out.stem + ".partial.mov")
-        out.unlink(missing_ok=True)
         try:
             if engine == "rvm":
                 dev, wall, cpu = matte_rvm(matted, part, frame_size(matted), rate, tmp)

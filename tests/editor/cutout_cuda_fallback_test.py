@@ -20,10 +20,13 @@ def ck(name, ok, detail=""):
         fails.append(name)
 
 
-def run(td, fail_at=None, error=None):
+def run(td, fail_at=None, error=None, earlier=None):
     """One cutout() on stubs. fail_at: "load" or "matte" raises error on the card. -> facts."""
     src, out = td / "src.mp4", td / "matte" / "cutout.mov"
     src.write_bytes(b"full")
+    if earlier:
+        out.parent.mkdir(parents=True)
+        out.write_bytes(earlier)
     tried, wrote = [], []
 
     def load(dev=None):
@@ -78,6 +81,12 @@ with tempfile.TemporaryDirectory() as d:
     r = run(Path(d))
     ck("frames are written under a temporary name (a killed run leaves no finished-looking cutout)",
        r["wrote"] and r["out"] not in r["wrote"] and r["left"] == ["cutout.mov"], (r["wrote"], r["left"]))
+
+for name, fail_at, message in (("the model won't load", "load", "size mismatch"), ("matting fails part way", "matte", "disk full")):
+    with tempfile.TemporaryDirectory() as d:
+        r = run(Path(d), fail_at, RuntimeError(message), earlier=b"full, last run")
+        ck("a re-run where " + name + " keeps the finished cutout from before",
+           r["left"] == ["cutout.mov"] and r["out"].read_bytes() == b"full, last run", (r["got"], r["left"]))
 
 # ---- setup: the card check runs a real convolution -------------------------------------------------------------------
 torch, vision = mock.MagicMock(), mock.MagicMock()
