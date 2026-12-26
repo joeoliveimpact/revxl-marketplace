@@ -432,6 +432,26 @@ def main():
         got = browse("recut-reel", [{"do": "goto"}, {"do": "waitTrue", "js": "document.getElementById('send').disabled"},
                                     {"do": "eval", "js": state}])["reads"][-1]
         need(got["off"] == [True, True] and "cut changed" in got["label"], f"after a recut: {got}")
+        # a board new_board.py made goes by the cut itself: a colour-only render changes the file, not the cut
+        d = reel("colour-reel")
+        cut = d / "work/renders/master-100x.mp4"
+        cut.parent.mkdir(parents=True)
+        shutil.copyfile(mp4, cut)
+        cuts = {"fps": 30, "speed": 1.0, "segments": [{"src_in_f": 0, "src_out_f": 90, "out_in_f": 0, "out_out_f": 90}]}
+        write_json(d / "work/cuts.json", cuts)
+        q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/new_board.py"),
+                            "--reel", "colour-reel"], cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=180)
+        need(q.returncode == 0, f"new_board: {q.stdout[-600:]} {q.stderr[-300:]}")
+        with cut.open("ab") as f:
+            f.write(b"graded")
+        look = [{"do": "goto", "noRows": True}, {"do": "sleep", "ms": 1200}, {"do": "eval", "js": state}]
+        graded = browse("colour-reel", look)["reads"][-1]
+        need(graded["off"] == [False, False], f"a colour-only render must not lock the board: {graded}")
+        cuts["segments"][0]["src_in_f"] = 6                        # a real re-cut, same file, same length
+        write_json(d / "work/cuts.json", cuts)
+        recut = browse("colour-reel", look)["reads"][-1]
+        need(recut["off"] == [True, True] and "cut changed" in recut["label"], f"after a recut: {recut}")
 
     def c_reject_all():
         d = reel("rej-reel")

@@ -1492,7 +1492,13 @@ function renderMusic(){
       v.pause(); v.removeAttribute("src"); v.load(); $("vo").removeAttribute("src");
       ["send", "play", "rew"].forEach(function(id){ $(id).disabled = true; });
     };
-    fetch(reelUrl(cfg.voice_cut.url), {method: "HEAD", cache: "no-store"}).then(function(r){
+    if(cfg.voice_cut.cut){   /* the cut itself (new_board.py): a colour-only render leaves it alone */
+      fetch(reelUrl("work/cuts.json"), {cache: "no-store"}).then(function(r){ return r.ok ? r.json() : null; }).then(function(c){
+        var now = c && [c.fps, c.speed === undefined ? 1 : c.speed, c.segments.map(function(s){
+          return [s.take === undefined ? 1 : s.take, s.src_in_f, s.src_out_f]; })];
+        if(JSON.stringify(now) !== JSON.stringify(cfg.voice_cut.cut)) stale();
+      }).catch(function(e){ console.warn(e); });
+    } else fetch(reelUrl(cfg.voice_cut.url), {method: "HEAD", cache: "no-store"}).then(function(r){
       if(!r.ok || +r.headers.get("content-length") !== cfg.voice_cut.bytes) stale();
     }).catch(function(e){ console.warn(e); });
     $("vo").addEventListener("loadedmetadata", function(){   /* a re-timed cut under another name */

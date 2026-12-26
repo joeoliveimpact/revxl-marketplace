@@ -195,6 +195,12 @@ def main(argv=None):
                            capture_output=True)
             cfg["voice_url"] = "media/board-voice.wav"
             cfg["voice_cut"] = {"url": cut.relative_to(reel).as_posix(), "bytes": cut.stat().st_size}
+            try:       # what rt.cut_fingerprint reads: a colour-only render changes the file's size, not this
+                c = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))
+                cfg["voice_cut"]["cut"] = [c.get("fps"), c.get("speed", 1.0),
+                                           [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in c["segments"]]]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass                                          # no cut list: the board goes by the file's size
         except (ValueError, OSError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError):
             cut = reel / rel                                  # no usable cut master: the picture's own sound
         voice = decode(cut)

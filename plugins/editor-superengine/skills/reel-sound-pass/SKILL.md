@@ -92,8 +92,8 @@ If the user made a sound on purpose (mouth clicks, clock ticks, a wink), voice c
 It stops on a nearly silent recording, then bakes the stems from the board's Send and cleans the voice.
 It keeps hand-set levels and matches the rest (`sound/levels.json` records the gains).
 It masters to -14 LUFS and a -1 dBTP peak, puts the sound on the picture, and checks the delivered file.
-If reel-first-cuts rendered again after the board was made (the cut master is newer than
-`videos/<reel>/config.json`), the cue times are stale. Tell the user and propose cues on the new cut.
+If the reel was cut again after the board was made (`videos/<reel>/work/cuts.json` is newer than
+`videos/<reel>/config.json`; a colour-only render doesn't count), the cue times are stale. Tell the user and propose cues on the new cut.
 Rebuild the board (Re-invoke guard) and wait for a new Send before mixing.
 `--video` checks an audition picture against the cut; it cannot replace a missing cut master or change what the board plays.
 
