@@ -354,7 +354,10 @@ class Setup:
     TORCH_CUDA_CHECK = ("import torch, torchvision; from torchvision.ops import nms; assert torch.cuda.is_available(); "
                         "x = torch.ones(256, 256, device='cuda'); assert float((x @ x).sum()) == 256 ** 3; "
                         "b = torch.tensor([[0., 0, 10, 10], [1, 1, 11, 11]], device='cuda'); "
-                        "assert nms(b, torch.tensor([.9, .8], device='cuda'), .5).tolist() == [0]")
+                        "assert nms(b, torch.tensor([.9, .8], device='cuda'), .5).tolist() == [0]; "
+                        # a real convolution: a broken cuDNN passes everything above and fails the first cutout
+                        "c = torch.nn.Conv2d(3, 8, 3).cuda(); "
+                        "assert c(torch.ones(1, 3, 32, 32, device='cuda')).cpu().numel() == 8 * 30 * 30")
 
     def torch_variant(self):
         """'cuda' or 'cpu': what the venv's torch is built for, read from its version without importing it."""
@@ -386,7 +389,7 @@ class Setup:
     def gpu_variant(self, needs):
         """Uses an NVIDIA card when there is one: CUDA torch for cutouts, NVENC for encodes, and Windows' graphics
         setting for the render browser. Every other computer keeps the CPU path; nothing here fails the setup except
-        a torch that can't be put back to the CPU wheels."""
+        a torch that no longer imports after the CPU wheels couldn't be put back."""
         g = self.state.setdefault("gpu", {})
         if self.gpu_switch:
             g["wanted"] = "auto" if self.gpu_switch == "on" else "off"
@@ -414,9 +417,17 @@ class Setup:
                     print("⚠ The graphics card version of the cutout engine didn't work on this computer, "
                           "so cutouts keep using the processor.")
             if have != "cpu" and not use and (wanted == "off" or card != "failed" or have == "cuda-failed"):
-                if not self.torch_swap(False):
-                    raise Fail(self.command_failure("putting the processor version of the cutout engine back"))
-                have = "cpu"
+                if self.torch_swap(False):
+                    have = "cpu"
+                else:
+                    why = self.command_failure("putting the processor version of the cutout engine back")
+                    vpy = rt.tool("python", self.st)
+                    if self.run([vpy, "-c", "import torch, torchvision"], env=rt.python_env(self.st)).returncode != 0:
+                        raise Fail(f"{why} The cutout engine doesn't load now. Check the internet connection and free "
+                                   "disk space, then run the setup again, which reinstalls it.")
+                    have = self.torch_variant()  # whatever is left still cuts out, on the processor if the card can't
+                    print(f"⚠ {why} Everything else is set up and cutouts still work. To finish the switch, check the "
+                          "internet connection, then run the setup again.")
             g.update(torch=have, torch_reason=reason)
             self.save()
         if "ffmpeg" in needs:
