@@ -1698,7 +1698,9 @@ def main():
 
     PICTURES = ("[...document.querySelectorAll('#storyboard .tile')].map(t => ({beat: t.dataset.beat, "
                 "src: decodeURIComponent(t.querySelector('.pic img')?.getAttribute('src') || ''), "
-                "note: t.querySelector('.placing')?.textContent || ''}))")
+                "note: t.querySelector('.placing')?.textContent || '', covered: [...t.querySelectorAll('.badge')].some(b => { "
+                "const n = t.querySelector('.placing')?.getBoundingClientRect(), r = b.getBoundingClientRect(); "
+                "return !!n && r.left < n.right && r.right > n.left && r.top < n.bottom && r.bottom > n.top; })}))")
 
     def on_face(sr, beat, box):
         """The card box against the face box, with the placer's own face band."""
@@ -1721,6 +1723,7 @@ def main():
                     need(not on_face(sr, bid, entry["card_box"]), f"{bid} shows a picture with a card across the face: {t}")
         need(tiles["b_001"]["note"] == "Claude will place this" and "b_001-label" not in tiles["b_001"]["src"],
              f"a card on the face is still pictured: {tiles['b_001']}")
+        need(not tiles["b_001"]["covered"], "a tag sits on top of 'Claude will place this'")
         need(tiles["b_002"]["note"] == "" and "b_002-label" in tiles["b_002"]["src"], f"Claude's placed card lost its picture: {tiles['b_002']}")
         need("Claude will place this" in view[1], f"the panel does not say so: {view[1]}")
         seen = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_003")},
