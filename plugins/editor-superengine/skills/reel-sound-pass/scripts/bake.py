@@ -18,7 +18,7 @@ Checks (any failure stops with exit 1): sum == voice + sfx + music exactly; the 
 cue's own sound is there in its window; the voice is bit-exact to the picture's sound; music is silent inside every
 music stop.
 """
-import argparse, json, os, re, shutil, sys
+import argparse, json, os, re, shutil, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -80,7 +80,8 @@ def bake(reel, picture):
     reel = Path(reel)
     picture = cut_picture(reel, picture)
     send = reel / "sound-selection.json"
-    seen = send.stat().st_mtime_ns if send.exists() else None   # before the read: a later Send must stay newer
+    # taken before the read, so a later Send stays newer; with no Send yet, the time this bake began
+    seen = send.stat().st_mtime_ns if send.exists() else time.time_ns()
     sel = read_send(reel)
     info = probe(picture)
     dur, fps = info["dur"], fps_of(reel, picture)
@@ -93,8 +94,7 @@ def bake(reel, picture):
         placement = stems(reel, picture, sel, dur, fps, N, out, stage)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
-    if seen is not None:    # dated as its Send, so one made while this bake ran still shows as waiting
-        os.utime(out / "placement.json", ns=(seen, seen))
+    os.utime(out / "placement.json", ns=(seen, seen))    # so a Send made while this bake ran still shows as waiting
     return placement
 
 
@@ -168,6 +168,7 @@ def stems(reel, picture, sel, dur, fps, N, out, stage):
                              **(bed_info or {})),
                  "cues": place}
     (out / "cues").mkdir(exist_ok=True)
+    (out / "placement.json").unlink(missing_ok=True)    # a copy cut short must not sit under the old placement
     for f in sorted(stage.rglob("*")):     # copied over, not renamed: an editor may hold a stem open
         if f.is_file():
             shutil.copyfile(f, out / f.relative_to(stage))

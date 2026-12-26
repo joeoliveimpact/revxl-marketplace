@@ -787,11 +787,14 @@ def main():
              f"one notch down from {cap} must play {down}, one notch up {up}: {moved}")
         doc = load(d / "sound-selection.json")
         need([(c["gain_db"], c["gain_by_hand"]) for c in doc["cues"]][:2] == [(down, True), (up, True)], f"Send: {doc['cues']}")
-        q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/bake.py"),
-                            "--reel", "level-reel"], cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=120)
-        need(q.returncode == 0, f"bake: {q.stdout} {q.stderr[-300:]}")
-        baked = [c["gain_db"] for c in load(d / "sound/placement.json")["cues"]]
+        def bake():
+            q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/bake.py"),
+                                "--reel", "level-reel"], cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=120)
+            need(q.returncode == 0, f"bake: {q.stdout} {q.stderr[-300:]}")
+            return [c["gain_db"] for c in load(d / "sound/placement.json")["cues"]]
+
+        baked = bake()
         need(baked == [down, up, cap], f"bake must play what the board played {[down, up, cap]}: {baked}")
         # anything that changes the plan moves the handle with it
         back = browse("level-reel", [{"do": "goto"}, shown,
@@ -813,6 +816,20 @@ def main():
         low = quiet[0][2][2]
         need(low < -24 and all(len(set(row)) == 1 for r in quiet for row in r) and quiet[1][2][2] == round(low - 0.5, 1),
              f"a cap below the slider's usual floor must still show and step: {quiet}")
+        # a board made by 0.2.4 has no voice_peak_dbfs: it plays with no voice cap, so the video must not get one
+        del cfg["voice_peak_dbfs"]
+        write_json(d / "config.json", cfg)
+        (d / "sound-board.state.json").unlink()
+        was = browse("level-reel", [{"do": "goto"}, {"do": "click", "sel": "#keepall"}, shown] + sent)["reads"][-1]
+        heard = [row[2] for row in was]
+        need(all(len(set(row)) == 1 for row in was) and heard == [1.8] * 3, f"a 0.2.4 board shows and plays uncapped: {was}")
+        baked = bake()
+        need(baked == heard, f"a 0.2.4 board's Send must bake at what it played {heard}: {baked}")
+        was = [r for r in browse("level-reel", [{"do": "goto"}, step(1, "stepDown"), shown] + sent)["reads"] if r != 1][-1]
+        sent_gains = [c["gain_db"] for c in load(d / "sound-selection.json")["cues"]]
+        baked = bake()
+        need(was[0] == [1.3] * 3 and sent_gains[0] == 1.3 and baked == [row[2] for row in was],
+             f"one notch down on a 0.2.4 board: board {was}, Send {sent_gains}, bake {baked}")
 
     def c_recut_times():
         d = reel("times-reel")

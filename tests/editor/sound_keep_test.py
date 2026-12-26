@@ -67,19 +67,19 @@ def files(folder):
 def case_mix_keep(root):
     send(root)
     code, said = run(root, mix.main, "--voice", "free")
-    final, partial = root / "sound/final.mp4", root / "sound/final.partial.mp4"
-    ck("mix_keep: a good mix is delivered", code == 0 and final.is_file() and not partial.exists(), (code, said))
+    final, partials = root / "sound/final.mp4", lambda: list((root / "sound").glob("final*.partial.mp4"))
+    ck("mix_keep: a good mix is delivered", code == 0 and final.is_file() and not partials(), (code, said))
     good = final.read_bytes()
     send(root, "silent.wav")
     code, said = run(root, mix.main, "--voice", "free")
     report = json.loads((root / "sound/mix-report.json").read_text(encoding="utf-8"))
     ck("mix_keep: a failed cue check leaves the last good final.mp4", code == 1 and report["pass"] is False
-       and final.read_bytes() == good and not partial.exists(), (code, report["pass"], final.read_bytes() == good, said))
+       and final.read_bytes() == good and not partials(), (code, report["pass"], final.read_bytes() == good, said))
     send(root, gain=-3)                                       # a different mix from the good one
     with patch.object(mix.mix_check, "check", side_effect=RuntimeError("stopped mid-check")):
         code, said = run(root, mix.main, "--voice", "free")
     ck("mix_keep: a mix stopped mid-check leaves the last good final.mp4 and no partial",
-       code != 0 and final.read_bytes() == good and not partial.exists(), (code, final.read_bytes() == good))
+       code != 0 and final.read_bytes() == good and not partials(), (code, final.read_bytes() == good))
 
 
 def case_bake_keep(root):
@@ -141,7 +141,87 @@ def case_late_send(root):
        (code, said))
 
 
-CASES = {"late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
+def case_first_send(root):
+    level = bake.level_sfx.level
+
+    def send_during_bake(*a, **kw):
+        time.sleep(0.1)                                       # past the file clock's step
+        send(root)                                            # the first Send ever, mid voice-only bake
+        return level(*a, **kw)
+
+    with patch.object(bake.level_sfx, "level", send_during_bake):
+        code, said = run(root, bake.main)
+    sel, placement = (root / "sound-selection.json").stat(), (root / "sound/placement.json").stat()
+    ck("first_send: a first Send made during a voice-only bake stays newer than placement.json",
+       code == 0 and sel.st_mtime_ns > placement.st_mtime_ns, (code, sel.st_mtime_ns - placement.st_mtime_ns))
+
+
+def case_bake_cancel(root):
+    send(root)
+    run(root, bake.main)
+    placement = root / "sound/placement.json"
+    send(root, gain=-3)
+    real, done = bake.shutil.copyfile, []
+
+    def cancelled(src, dst):
+        if done:
+            raise KeyboardInterrupt                           # one stem is already new
+        done.append(dst)
+        return real(src, dst)
+
+    with patch.object(bake.shutil, "copyfile", cancelled):
+        try:
+            run(root, bake.main)
+        except KeyboardInterrupt:
+            pass
+    ck("bake_cancel: a bake stopped mid-copy leaves no placement.json claiming the stems",
+       len(done) == 1 and not placement.exists(), (len(done), placement.exists()))
+    code, said = run(root, bake.main)
+    ck("bake_cancel: the next bake writes it again", code == 0 and placement.is_file(), said)
+
+
+def case_mix_cancel(root):
+    report = lambda: json.loads((root / "sound/mix-report.json").read_text(encoding="utf-8"))
+    final = root / "sound/final.mp4"
+    send(root)
+    run(root, mix.main, "--voice", "free")
+    good = final.read_bytes()
+    with patch.object(mix, "recording_loudness", return_value=-90.0):   # stops before anything changes
+        run(root, mix.main, "--voice", "free")
+    ck("mix_cancel: a mix refused at the door keeps the passing report", report()["pass"] is True, report())
+    send(root, gain=-3)
+    with patch.object(mix, "clean_voice", side_effect=KeyboardInterrupt):     # cancelled after the bake
+        try:
+            run(root, mix.main, "--voice", "free")
+        except KeyboardInterrupt:
+            pass
+    ck("mix_cancel: a mix cancelled after its bake no longer says the old final.mp4 passed",
+       report()["pass"] is False and final.read_bytes() == good, (report().get("pass"), final.read_bytes() == good))
+
+
+def case_mix_open(root):
+    report = lambda: json.loads((root / "sound/mix-report.json").read_text(encoding="utf-8"))
+    final = root / "sound/final.mp4"
+    send(root)
+    run(root, mix.main, "--voice", "free")
+    old = final.read_bytes()
+    send(root, gain=-3)
+    with open(final, "rb"):                                   # a player holding the last mix (Windows: no rename)
+        code, said = run(root, mix.main, "--voice", "free")
+    ck("mix_open: a new mix is delivered while final.mp4 is being played", code == 0 and report()["pass"] is True
+       and final.read_bytes() != old and not list((root / "sound").glob("final*.partial.mp4")), (code, said))
+    old = final.read_bytes()
+    send(root, gain=-9)
+    with patch.object(mix.rt, "promote", side_effect=OSError("final.mp4 couldn't be replaced. It is kept.")):
+        code, said = run(root, mix.main, "--voice", "free")
+    kept = list((root / "sound").glob("final*.partial.mp4"))
+    ck("mix_open: when it can't be replaced, the finished mix is kept and the report does not claim a pass",
+       code == 1 and report()["pass"] is False and len(kept) == 1 and final.read_bytes() == old
+       and "couldn't be replaced" in said, (code, report()["pass"], kept, said))
+
+
+CASES = {"mix_open": case_mix_open, "first_send": case_first_send, "bake_cancel": case_bake_cancel, "mix_cancel": case_mix_cancel,
+         "late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
 
 
 def main():
