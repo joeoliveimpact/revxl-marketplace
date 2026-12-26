@@ -365,12 +365,18 @@ def check_cutout(src, mov):
                 p.wait()
                 p.stdout.close()
 
-    step = max(1, fps.frame_count(mov) // 60)
+    total = fps.frame_count(mov)
+    step = max(1, total // 60)
     sample = [(a.copy(), b.copy()) for _, a, b in pairs(step)]
     if not sample:
         raise CutoutError("the clip and the cutout couldn't be read side by side")
     plate = background(sample)
-    return ranges((n, suspects(a, b, *plate)) for n, a, b in pairs(1))
+    found = [(n, suspects(a, b, *plate)) for n, a, b in pairs(1)]
+    # a read that stops early, or a cutout shorter than its clip, leaves frames nobody looked at
+    clip = fps.frame_count(src)
+    if len(found) < total or not cfr_close_enough(clip, len(found)):
+        raise CutoutError(f"only {len(found)} of {max(total, clip)} frames could be compared")
+    return ranges(found)
 
 
 def report_check(src, mov):
