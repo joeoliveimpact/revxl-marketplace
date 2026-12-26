@@ -34,6 +34,14 @@ function desk(on: any, o: { suggest?: any[]; notes?: any[]; canApprove?: boolean
 }
 const openTab = async ($: any, clock: any, surface: any) => { const ui = await pane($, surface); await ui.press({ key: 'tab-Approve' }); await clock.settle(); return ui }
 const has = async (ui: any, text: string | RegExp) => !!(await ui.find({ type: 'Text', text }))
+/** Presses "Turn on" and waits until Claude was sent the card. The key's fingerprint (crypto.subtle) is made off the mock
+ *  clock, so one settle() can come back before add-pane ran when the computer is slow. */
+const pressTurnOn = async (ui: any, clock: any, w: any) => {
+  const sent = w.ran.length
+  await ui.press({ key: 'fz-on-btn' })
+  for (let i = 0; i < 400 && w.ran.length === sent; i++) { await new Promise(r => setTimeout(r, 5)); await clock.settle() }
+  expect(w.ran.length).toBe(sent + 1)
+}
 
 for (const surface of SURFACES)
   test(`${surface}: suggestions show without Fewzhun: the guess, the exact line, where it goes, three buttons, at most three cards`, async ($, on) => {
@@ -151,8 +159,7 @@ test('Turn on: only the key\'s fingerprint goes to add-pane, Claude is sent the 
   const { w, clock, st, did } = desk(on, { version: '0.2.5', notes: [NOTE(1), NOTE(2)] })
   await start($, clock)
   const ui = await openTab($, clock, 'desktop')
-  await ui.press({ key: 'fz-on-btn' })
-  await clock.settle()
+  await pressTurnOn(ui, clock, w)
   const add = did('approvals add-pane')
   expect(add.map(r => r.argv)).toEqual([['node', CLI, 'approvals', 'add-pane', '--session', 'wsse-pane', '--json']])
   const key = w.store.pane.key
@@ -202,15 +209,13 @@ test('the owner says no to the pane: it says so and offers again; a later refuse
   const { w, clock, st } = desk(on, { version: '0.2.5', notes: [NOTE(1)], decide: () => out({ ok: false, reason: 'this pane key is not registered' }, 1) })
   await start($, clock)
   const ui = await openTab($, clock, 'terminal')
-  await ui.press({ key: 'fz-on-btn' })
-  await clock.settle()
+  await pressTurnOn(ui, clock, w)
   st.card = null
   await clock.advance(30_000)
   await clock.settle()
   expect(await has(ui, W.refused)).toBe(true)
   expect(await label(ui, 'fz-on-btn')).toBe('Turn on')
-  await ui.press({ key: 'fz-on-btn' })
-  await clock.settle()
+  await pressTurnOn(ui, clock, w)
   st.card = null; st.canApprove = true
   await clock.advance(30_000)
   await clock.settle()
