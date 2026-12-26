@@ -9,7 +9,8 @@
 --skip leaves colour alone. Both write <reel-dir>/grade-choice.json, so colour is not raised again for this reel.
 Writes into <reel-dir>/grade/: grade-config.json, three reference frames (grade-f25/50/75.jpg) and looks/<id>.cube
 (each look baked at full strength and run through the skin guard). Then <reel-dir>/grade.json: one take (the whole
-video), correction at the identity, the chosen look (default none) and the cube for the cut with its sha256.
+video), correction at the identity, the chosen look (default none) and the cube for the cut with its sha256. A
+grade.json already saved for the reel is kept (only --look / --strength or a --pick replace it).
 
 The grade opens at the identity: nothing changes until you pick something. What it measures goes in "suggested",
 the one-click fix the Grade Board offers:
@@ -43,6 +44,15 @@ def snap(v, name):
     """Snapped to the slider's own step, so the number on the board is the number that gets sent."""
     step = gm.RANGES[name][2]
     return round(round(v / step) * step, 6)
+
+
+def saved_grade(reel_dir):
+    """grade.json when it still works (it parses and its cube is the one it names), else None."""
+    try:
+        doc = json.loads((reel_dir / "grade.json").read_text(encoding="utf-8"))
+        return doc if bg.sha256(reel_dir / doc["cube"]) == doc["cube_sha"] else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def record(reel_dir, choice, **extra):
@@ -105,7 +115,7 @@ def main():
     ap.add_argument("--reel")
     ap.add_argument("--video")
     ap.add_argument("--reel-dir", required=True, help="videos/<reel>")
-    ap.add_argument("--look", default="none")
+    ap.add_argument("--look", help="save this look; without it a grade already saved is kept")
     ap.add_argument("--strength", type=float)
     ap.add_argument("--temp", type=float, help="with --pick: warmer above 0, cooler below")
     ap.add_argument("--half", action="store_true", help="with --pick: that choice at half strength")
@@ -186,7 +196,11 @@ def main():
     print(f"\n{a.reel}: {dur:.2f}s · black {black:.4f} · white {white:.4f} · skin hue {skin_hue:.1f} deg"
           f" · face frame {face['file']}")
     print(f"  -> {out / 'grade-config.json'}")
-    look = {"id": a.look, "strength": 1.0 if a.strength is None else a.strength}
+    kept = saved_grade(reel_dir) if a.look is None and a.strength is None else None
+    if kept:   # asking about colour again must not wipe what the user approved
+        print(f"  -> the grade already saved for this reel is kept (look {kept['look']['id']}); a new pick replaces it")
+        return 0
+    look = {"id": a.look or "none", "strength": 1.0 if a.strength is None else a.strength}
     take = dict(range=[0.0, round(dur, 3)], measured=measured, correction=gm.defaults(gm.PRE))
     return save_grade(reel_dir, [take], look, skin)
 

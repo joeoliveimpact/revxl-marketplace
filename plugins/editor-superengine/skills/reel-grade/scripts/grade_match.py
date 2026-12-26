@@ -244,7 +244,7 @@ def main():
         if i == ref:
             ok, _, msg = sg.check(ref_skin, cube, neutral)
         else:
-            ref_out = bg.through_cube(reel_dir / "grade" / f"take-{ref + 1}.cube", ref_skin)
+            ref_out = bg.through_cube(cube.parent / f"take-{ref + 1}.cube", ref_skin)
             ok, _, msg = sg.check(meas[i]["skin"], cube, neutral, ref_out=ref_out)
         return None if ok else f"Take {i + 1}: {msg}"
     doc, problems = bg.write_grade(reel_dir, out, look, ref=ref, guard=guard,
