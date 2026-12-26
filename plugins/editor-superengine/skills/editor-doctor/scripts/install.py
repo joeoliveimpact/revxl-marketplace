@@ -284,6 +284,14 @@ class Setup:
                    UV_HTTP_TIMEOUT="120")
         return env
 
+    def torch_env(self):
+        """For every child that imports torch: rt.python_env without parakeet's nvidia-* wheel folders. They hold
+        CUDA 12 builds of cuDNN under the same file names as torch's own, and torch then fails its first convolution."""
+        env = rt.python_env(self.st)
+        theirs = {os.path.normcase(d) for d in rt._nvidia_dll_dirs(self.st)}
+        env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if os.path.normcase(p) not in theirs)
+        return env
+
     def python_packages(self, engine):
         """True when the engine's hash-locked packages are installed and import."""
         if engine.startswith("parakeet") and rt.masked("parakeet"):  # test-only mask (runtime.py docstring)
@@ -294,13 +302,13 @@ class Setup:
         vpy = rt.tool("python", self.st)
         code = IMPORTS[engine] + ("; import torch, transformers, numpy" if rt.align_supported() else "")
         rec = self.state.get("python_packages", {})
-        if rec.get("lock_sha256") == lock_sha and self.run([vpy, "-c", code], env=rt.python_env(self.st)).returncode == 0:
+        if rec.get("lock_sha256") == lock_sha and self.run([vpy, "-c", code], env=self.torch_env()).returncode == 0:
             print(f"✓ Python packages for {engine} already in place")
             return True
         print(f"Installing the Python packages for {engine} (this is the big one, about 1-3 GB) ...", flush=True)
         r = self.run([os.environ["EDITOR_SE_UV"], "pip", "sync", "--require-hashes", "--only-binary", ":all:",
                       "--python", vpy, lock], env=self.uv_env())
-        if r.returncode != 0 or self.run([vpy, "-c", code], env=rt.python_env(self.st)).returncode != 0:
+        if r.returncode != 0 or self.run([vpy, "-c", code], env=self.torch_env()).returncode != 0:
             return False
         self.state["python_packages"] = {"engine": engine, "lock": f"skills/editor-doctor/scripts/python/{lock.name}",
                                          "lock_sha256": lock_sha, "source": "pypi.org, --require-hashes"}
@@ -384,7 +392,7 @@ class Setup:
                       "--reinstall-package", "torch", "--reinstall-package", "torchvision", "--python", vpy, "-r", req],
                      env=self.uv_env())
         check = self.TORCH_CUDA_CHECK if cuda else self.TORCH_CPU_CHECK
-        return r.returncode == 0 and self.run([vpy, "-c", check], env=rt.python_env(self.st)).returncode == 0
+        return r.returncode == 0 and self.run([vpy, "-c", check], env=self.torch_env()).returncode == 0
 
     def gpu_variant(self, needs):
         """Uses an NVIDIA card when there is one: CUDA torch for cutouts, NVENC for encodes, and Windows' graphics
@@ -422,7 +430,7 @@ class Setup:
                 else:
                     why = self.command_failure("putting the processor version of the cutout engine back")
                     vpy = rt.tool("python", self.st)
-                    if self.run([vpy, "-c", "import torch, torchvision"], env=rt.python_env(self.st)).returncode != 0:
+                    if self.run([vpy, "-c", "import torch, torchvision"], env=self.torch_env()).returncode != 0:
                         raise Fail(f"{why} The cutout engine doesn't load now. Check the internet connection and free "
                                    "disk space, then run the setup again, which reinstalls it.")
                     have = self.torch_variant()  # whatever is left still cuts out, on the processor if the card can't
