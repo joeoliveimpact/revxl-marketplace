@@ -327,6 +327,14 @@ def silence_trim_keeps_word(scratch):
        (cin, spans, p.stdout))
 
 
+@case
+def everything_cut(scratch):
+    """Marks over every word: a plain refusal, never a broken gap step."""
+    d, p, _ = on_cut(scratch, lambda words: [dict(type="cut", a=0.0, b=round(words[-1]["out_end"], 3))])
+    ck("everything cut: refused in plain words", p.returncode == 3 and "every word" in p.stderr
+       and len(p.stderr.strip().splitlines()) == 1, p.stdout + p.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")

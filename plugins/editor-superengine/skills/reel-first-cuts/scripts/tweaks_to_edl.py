@@ -184,6 +184,10 @@ def main():
                     c["src_out"] = min(c["src_out"], w["start"])
                 if w["start"] < s0 < w["end"] and w["end"] - s0 < 1 / fps + word_map.EPS:
                     c["src_in"] = max(c["src_in"], w["end"])
+    if cuts_s and not any(word_map.kept_in(w, c["src_in"], c["src_out"], fps) for c in edl for w in said):
+        print("REFUSED: your marks cut every word, so no reel would be left. Remove a cut mark, then press Send again.",
+              file=sys.stderr)
+        sys.exit(3)
     out = Path(a.out or a.work); out.mkdir(parents=True, exist_ok=True)
     (out / "edl.json").write_text(json.dumps(edl, indent=1), encoding="utf-8")
     record = work / "tweak-cuts.json"
