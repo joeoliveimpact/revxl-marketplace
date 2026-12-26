@@ -38,10 +38,10 @@ const ASK = {
 };
 // The note's own words, for the question itself: Claude does not always show the card first, and nobody should say yes to a
 // title (cold reader, 12.25.26). One line, no double quotes (answersFrom reads up to one), no tag but the real one.
-const IN_QUESTION = 700;
+const IN_QUESTION = 1500;
 const words = (text) => {
   const t = stripPrivate(parseNote(text).body).trim().replace(/\[fz:/gi, '[fz ').replace(/"/g, "'").replace(/\s*\n\s*/g, ' / ').replace(/[ \t]+/g, ' ');
-  return t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S*$/, '')} ... (cut here: the whole note is in the message above)` : t;
+  return t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S*$/, '')} ... (cut here. If you have not seen the rest above, type 'show me' instead of answering)` : t;
 };
 
 // The question box is part of Claude Code itself; local installs without signed approvals only.

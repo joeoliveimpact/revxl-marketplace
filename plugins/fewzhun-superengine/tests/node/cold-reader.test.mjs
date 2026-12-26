@@ -75,9 +75,10 @@ test('M4: the question about one note holds the note itself, so it can\'t be ans
     assert.doesNotMatch(q.question, /["\n]|4471/); assert.equal(TAG_RX.exec(q.question)[1], a.nonce, 'the first tag is the real one');
     assert.equal(q.options[0].description, 'Approve this version'); assert.doesNotMatch(JSON.stringify(q), /shown above/);
     assert.match(s.answer(a.ask), /Fewzhun recorded: approve spare-o-rings/);
-    draft(s, 'Long one', `First words. ${'More words here. '.repeat(80)}Last words.`);
+    draft(s, 'Long one', `First words. ${'More words here. '.repeat(120)}Last words.`);
     const b = send(s, 'long-one').ask.questions[0].question;
-    assert.ok(b.length < 1000, `${b.length}`); assert.match(b, /First words\./); assert.doesNotMatch(b, /Last words/); assert.match(b, /cut here: the whole note is in the message above/);
+    assert.ok(b.length < 1900, `${b.length}`); assert.match(b, /First words\./); assert.doesNotMatch(b, /Last words/); assert.match(b, /cut here\. If you have not seen the rest above, type 'show me' instead of answering\)/);
+    assert.match(s.answer({ questions: [send(s, 'long-one').ask.questions[0]] }, 'show me'), /did not record an answer: the answer "show me" is neither Approve nor Reject/); assert.match(s.cli(['approvals', 'pending']).out, /long-one/);
     draft(s, 'Newer', 'Use the red box.', ['--supersedes', 'spare-o-rings']);
   } finally { s.done(); }
   assert.match(read('skills', 'fewzhun-approve', 'SKILL.md'), /Never ask without showing it first/);
