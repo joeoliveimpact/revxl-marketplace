@@ -2,7 +2,7 @@
 """The approved grade survives being asked about colour again, and a refused save (C7). A synthetic 2 s clip with a
 skin-coloured box; needs the editor's ffmpeg, no GPU, no model.
 usage: <editor python> -X utf8 -I tests/editor/grade_keep_test.py"""
-import contextlib, hashlib, io, json, subprocess, sys, tempfile
+import contextlib, hashlib, io, json, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[2] / "plugins" / "editor-superengine"
@@ -99,6 +99,14 @@ def cut(reel, *ids, raws=None):
         doc["takes"] = {str(n): dict(raw=str((raws or {}).get(n, "raw/%d.mp4" % n))) for n in ids}
     (reel / "work").mkdir(parents=True, exist_ok=True)
     (reel / "work" / "cuts.json").write_text(json.dumps(doc), encoding="utf-8")
+    # the recordings behind it: the colour pictures are taken from these, through the probe
+    source = reel / "work" / "renders" / "master-100x.mp4"
+    source = source if source.is_file() else reel / "raw" / "1.mp4"
+    for take in (doc.get("takes") or {}).values():
+        if not (reel / take["raw"]).is_file():
+            (reel / take["raw"]).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, reel / take["raw"])
+    (reel / "work" / "probe.json").write_text(json.dumps({"input": str(source), "video": {}}), encoding="utf-8")
 
 
 def clip(path, bright=0.0):
@@ -144,6 +152,15 @@ with tempfile.TemporaryDirectory() as td:
     ck("the same recordings keep the grade", g["look"]["id"] == "warm" and sorted(g["takes"]) == ["1", "2"], out[-200:])
     g, out = after((), (2,))
     ck("one recording, whatever its number, keeps the grade", g["look"]["id"] == "warm", out[-200:])
+
+    # two recordings whose match was refused: the pick is saved without them, and it was made on this very cut
+    cut(reel, 1, 2)
+    (reel / "grade.json").unlink()
+    script(*measure)
+    script(*measure, "--look", "warm")
+    rc, out = script(*measure)
+    ck("asking again keeps a colour picked on this cut without a match", rc == 0
+       and load(reel / "grade.json")["look"]["id"] == "warm", out[-300:])
 
     # 2 -> 1, then the Grade Board and the chat pick
     after((1, 2), ())

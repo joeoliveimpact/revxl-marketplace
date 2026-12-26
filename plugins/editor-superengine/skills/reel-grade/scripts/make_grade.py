@@ -7,6 +7,8 @@
 
 --pick takes a choice from looks_sheet.py --choices (--temp: warmer above 0, cooler below) without measuring again;
 --skip leaves colour alone. Both write <reel-dir>/grade-choice.json, so colour is not raised again for this reel.
+Every picture and number comes from the recording behind the cut (work/cuts.json), never from a graded master.
+
 Writes into <reel-dir>/grade/: grade-config.json, three reference frames (grade-f25/50/75.jpg) and looks/<id>.cube
 (each look baked at full strength and run through the skin guard). Then <reel-dir>/grade.json: one take (the whole
 video), correction at the identity, the chosen look (default none) and the cube for the cut with its sha256. A
@@ -23,6 +25,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import subprocess
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -37,7 +41,10 @@ from runtime import fits_cut  # noqa: E402
 import grade_math as gm  # noqa: E402
 import bake_grade as bg  # noqa: E402
 import skin_guard as sg  # noqa: E402
-from apply_grade import duration, read_frame, run  # noqa: E402
+from apply_grade import duration, filter_arg, read_frame, run  # noqa: E402
+
+NO_RECORDING = ("The recording behind this cut couldn't be read, so the colours can't be shown as they will render. "
+                "Check the recording is still in the reel folder.")
 
 MEASURE_W = 640          # frames are measured at this width at most: enough for percentiles, light on memory
 
@@ -64,6 +71,46 @@ def saved_grade(reel_dir):
         return doc if bg.sha256(reel_dir / doc["cube"]) == doc["cube_sha"] else None
     except (OSError, KeyError, TypeError):
         return None
+
+
+def cut_frame(reel_dir, video, t, out):
+    """A jpg of the cut at t seconds, before any look. The master may already carry a grade, so the picture comes from
+    the recording through work/cuts.json, conformed as render.py does it, with this reel's match between recordings.
+    Only a render (work/renders) can carry a grade: any other video, or a reel with no cut list, is read as it is."""
+    src, chain, at = video, [], t
+    cuts_file = reel_dir / "work/cuts.json"
+    if cuts_file.is_file() and video.resolve().parent == (reel_dir / "work" / "renders").resolve():
+        sys.path.insert(0, str(HERE.parents[1] / "reel-first-cuts" / "scripts"))
+        import render
+        cuts = json.loads(cuts_file.read_text(encoding="utf-8"))
+        # the joined source frame the render shows at t, by the rule in takes.py lookup()
+        out_f = math.ceil(t * cuts["fps"] - 1e-6)
+        left = min(sum(s["src_out_f"] - s["src_in_f"] for s in cuts["segments"]) - 1,
+                   math.ceil((out_f + .5) * cuts.get("speed", 1.0)) - 1)
+        for seg in cuts["segments"]:
+            length = seg["src_out_f"] - seg["src_in_f"]
+            if left < length:
+                break
+            left -= length
+        take = str(seg.get("take", 1))
+        entry = (cuts.get("takes") or {}).get(take)
+        probe = json.loads((reel_dir / (entry or {}).get("work", "work") / "probe.json").read_text(encoding="utf-8"))
+        src = reel_dir / (entry["raw"] if entry else probe["input"])   # an absolute path stays itself
+        at = max(0.0, (seg["src_in_f"] + left - 0.5) / cuts["fps"])
+        crop = reel_dir / "work/crop.json"
+        crop = json.loads(crop.read_text(encoding="utf-8")) if crop.is_file() and (not entry or take == "1") else None
+        chain.append(render.conform(probe.get("video"), crop))
+        grade = read_grade(reel_dir)
+        match = grade.get("takes")
+        if isinstance(match, dict) and take in match and fits_cut(grade, reel_dir):
+            cube = reel_dir / "grade/looks" / f"match-{take}.cube"
+            bg.write_cube(cube, bg.bake({"correction": match[take]["correction"]})[0], 33, f"match of recording {take}")
+            chain += ["format=gbrp16le", filter_arg(cube)]
+    # through real RGB and with the video's colour tag dropped: a jpg is always read back as BT.601, so one written
+    # with the BT.709 matrix comes out a few levels off
+    run([rt.tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{at:.3f}", "-i", str(src), "-frames:v", "1", "-vf",
+         ",".join(chain + ["format=gbrp16le", "format=rgb24", "setparams=colorspace=unknown"]), "-q:v", "2", "-update",
+         "1", str(out)])
 
 
 def record(reel_dir, choice, **extra):
@@ -174,9 +221,12 @@ def main():
     for pct in (25, 50, 75):
         t = dur * pct / 100.0
         name = f"grade-f{pct}.jpg"
-        run([rt.tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1",
-             "-q:v", "2", "-update", "1", str(out / name)])
-        px = read_frame(video, t, MEASURE_W)
+        try:
+            cut_frame(reel_dir, video, t, out / name)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+            print(NO_RECORDING)
+            return 1
+        px = read_frame(out / name, 0.0, MEASURE_W)
         dh = sg.dominant_hue(px)
         frames.append(dict(pct=pct, t=round(t, 3), file=name, _px=px,
                            _hue=None if dh is None else dh[0], _sat=None if dh is None else dh[1]))
@@ -214,8 +264,10 @@ def main():
                     skin_rgb=[round(float(x), 4) for x in skin])
     suggested = dict(black=snap(black, "black"), white=snap(white, "white"), skin_hue=snap(skin_hue, "skin_hue"))
     # the Grade Board plays the video only when it sits in the reel folder (the board server serves only that)
-    video_rel = video.relative_to(reel_dir).as_posix() if video.is_relative_to(reel_dir) else None
-    cfg = dict(reel=a.reel, video=video.name, video_rel=video_rel, duration=round(dur, 3), math_version=gm.SPEC["version"],
+    cut_rel = video.relative_to(reel_dir).as_posix() if video.is_relative_to(reel_dir) else None
+    # the Board plays it only while it can't carry a grade already, or it would show the grade twice
+    video_rel = cut_rel if bg.plain(read_grade(reel_dir)) else None
+    cfg = dict(reel=a.reel, video=video.name, video_rel=video_rel, cut_rel=cut_rel, duration=round(dur, 3), math_version=gm.SPEC["version"],
                measured=measured, correction=gm.defaults(gm.PRE), suggested=suggested,
                frames=frames, face_frame=face["file"], looks=looks)
     (out / "grade-config.json").write_bytes((json.dumps(cfg, indent=1) + "\n").encode("utf-8"))
@@ -224,7 +276,7 @@ def main():
           f" · face frame {face['file']}")
     print(f"  -> {out / 'grade-config.json'}")
     kept = saved_grade(reel_dir) if a.look is None and a.strength is None else None
-    if kept and not fits_cut(kept, reel_dir):
+    if kept and rt.grade_outdated(kept, reel_dir / "grade.json", reel_dir):
         print("  -> the saved grade was made for different recordings than this cut uses, so colour starts fresh")
         kept = None
     if kept:   # asking about colour again must not wipe what the user approved

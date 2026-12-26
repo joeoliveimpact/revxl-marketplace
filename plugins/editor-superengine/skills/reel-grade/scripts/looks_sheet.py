@@ -33,6 +33,7 @@ import runtime as rt  # noqa: E402
 from apply_grade import duration, filter_arg, run  # noqa: E402
 import bake_grade as bg  # noqa: E402
 import saved_style  # noqa: E402
+from make_grade import NO_RECORDING, cut_frame  # noqa: E402
 import skin_guard as sg  # noqa: E402
 import grade_math as gm  # noqa: E402
 sys.path.insert(0, str(HERE.parents[1] / "reel-cover" / "scripts"))
@@ -302,15 +303,19 @@ def choices(reel_dir, cfg, which=0):
     hue = cfg["measured"]["skin_hue"]
     neutral = {lk["id"] for lk in cfg["looks"] if lk["neutral"]}
     frame = reel_dir / "grade" / cfg["face_frame"]
-    video = reel_dir / cfg["video_rel"] if cfg.get("video_rel") else None
+    rel = cfg.get("cut_rel") or cfg.get("video_rel")
+    video = reel_dir / rel if rel else None
     if video and video.is_file():
         with Image.open(frame) as im:
             width = im.width
         moments = calm_frames(video, face_crop(frame, hue), width)
         if moments:
             frame = reel_dir / "grade" / "choices-frame.jpg"
-            run([rt.tool("ffmpeg"), "-y", "-v", "error", "-ss", f"{moments[which % len(moments)]:.3f}", "-i",
-                 str(video), "-frames:v", "1", "-q:v", "2", "-update", "1", str(frame)])
+            try:   # the moment is found in the master; its colour comes from the recording
+                cut_frame(reel_dir, video, moments[which % len(moments)], frame)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError):
+                print(NO_RECORDING)
+                return 1
     w, h, x, y = face_crop(frame, hue)
     with Image.open(frame) as im:
         tile = np.asarray(im.convert("RGB").crop((x, y, x + w, y + h)).resize((TILE_W // 2, SHOWN_H // 2)),

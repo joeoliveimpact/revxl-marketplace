@@ -156,6 +156,11 @@ def main():
                 cuts_s.append([d0, d1])
                 touched.add(k)
     no_cut = any(m.get("type") == "cut" for m in sel.get("marks", [])) and not cuts_s and not protect
+    if a.as_is and (cuts_s or protect):   # sent after the question: the yes was to keeping the cut, not to these marks
+        print("REFUSED: the user sent new marks after the question, and these do change the cut. Nothing was written. "
+              "Ask which they want. Only if they want the new marks, run this again without --as-is; to keep the cut "
+              "as it is, they clear the marks and press Send.", file=sys.stderr)
+        sys.exit(3)
     if no_cut and not a.as_is:
         # the user asked for something: write nothing, since an edl newer than the Send reads as a finished ear pass
         print("Nothing to cut: your marks "
