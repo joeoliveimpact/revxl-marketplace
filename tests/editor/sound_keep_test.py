@@ -141,7 +141,22 @@ def case_late_send(root):
        (code, said))
 
 
-CASES = {"late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
+def case_first_send(root):
+    level = bake.level_sfx.level
+
+    def send_during_bake(*a, **kw):
+        time.sleep(0.1)                                       # past the file clock's step
+        send(root)                                            # the first Send ever, mid voice-only bake
+        return level(*a, **kw)
+
+    with patch.object(bake.level_sfx, "level", send_during_bake):
+        code, said = run(root, bake.main)
+    sel, placement = (root / "sound-selection.json").stat(), (root / "sound/placement.json").stat()
+    ck("first_send: a first Send made during a voice-only bake stays newer than placement.json",
+       code == 0 and sel.st_mtime_ns > placement.st_mtime_ns, (code, sel.st_mtime_ns - placement.st_mtime_ns))
+
+
+CASES = {"first_send": case_first_send, "late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
 
 
 def main():
