@@ -223,19 +223,25 @@ def render_swap(scratch):
         got = go(**kw)
         ck("render: %s leaves the good files" % label, got != "ok" and master.read_bytes() == b"GOOD"
            and scrub.read_bytes() == b"GOOD", (got, master.read_bytes(), scrub.read_bytes()))
-        ck("render: %s leaves no partial" % label, sorted(p.name for p in renders.iterdir())
-           == ["master-100x.mp4", "scrub-100x.mp4"], [p.name for p in renders.iterdir()])
+        ck("render: %s leaves only the older leftover, no new partial" % label, sorted(p.name for p in renders.iterdir())
+           == ["master-100x.mp4", "master-115x.mp4.partial", "scrub-100x.mp4"], [p.name for p in renders.iterdir()])
         ck("render: %s: no reader sees a half file as a cut" % label,
            seen and all(a == ["master-100x.mp4"] and b == ["master-100x.mp4", "scrub-100x.mp4"] for a, b in seen), seen)
     fresh()
+    kept = renders / "master-100x.mp4.partial"   # a finished render an earlier swap could not put in place
+    kept.write_bytes(b"FINISHED")
+    go(fail="master")
+    ck("render: a finished partial outlives a later render that fails",
+       kept.is_file() and kept.read_bytes() == b"FINISHED", sorted(p.name for p in renders.iterdir()))
+    fresh()
     got = go()
     ck("render: a good render replaces both", got == "ok" and master.read_bytes() == b"NEW" and scrub.read_bytes() == b"NEW"
-       and len(list(renders.iterdir())) == 2, (got, list(renders.iterdir())))
+       and len(list(renders.glob("*.mp4*"))) == 2, (got, list(renders.iterdir())))
     fresh()
     with open(master, "rb"):   # the Tweak Board is playing it
         got = go()
     ck("render: a master that is being played is still replaced", got == "ok" and master.read_bytes() == b"NEW"
-       and len(list(renders.iterdir())) == 2, (got, master.read_bytes(), list(renders.iterdir())))
+       and len(list(renders.glob("*.mp4*"))) == 2, (got, master.read_bytes(), list(renders.iterdir())))
 
 
 @case
@@ -333,6 +339,207 @@ def everything_cut(scratch):
     d, p, _ = on_cut(scratch, lambda words: [dict(type="cut", a=0.0, b=round(words[-1]["out_end"], 3))])
     ck("everything cut: refused in plain words", p.returncode == 3 and "every word" in p.stderr
        and len(p.stderr.strip().splitlines()) == 1, p.stdout + p.stderr)
+
+
+@case
+def locked_swap(scratch):
+    """The write-in-place fallback: never without room, never losing the finished copy."""
+    import render
+    rt = render.rt
+    real = (rt.os.replace, rt.shutil.copyfile, rt.shutil.disk_usage, rt.time.sleep)
+    d = Path(tempfile.mkdtemp(prefix="swap-", dir=scratch))
+    part, out = d / "master-100x.mp4.partial", d / "master-100x.mp4"
+
+    def locked(*a):
+        raise PermissionError("open in a player")
+
+    def half(src, dst):
+        Path(dst).write_bytes(b"NE")
+        raise OSError(28, "No space left")
+
+    def go(copy=real[1], free=10 ** 9):
+        part.write_bytes(b"NEW-RENDER"); out.write_bytes(b"GOOD")
+        rt.os.replace, rt.shutil.copyfile, rt.time.sleep = locked, copy, lambda s: None
+        rt.shutil.disk_usage = lambda p: real[2](p)._replace(free=free)
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                rt.promote(part, out)
+            return "ok"
+        except (OSError, SystemExit) as e:
+            return str(e)
+        finally:
+            rt.os.replace, rt.shutil.copyfile, rt.shutil.disk_usage, rt.time.sleep = real
+
+    got = go(free=3)
+    ck("swap: no room for the copy, the old master is not touched", got != "ok" and out.read_bytes() == b"GOOD"
+       and part.read_bytes() == b"NEW-RENDER" and part.name in got, (got, out.read_bytes(), part.exists()))
+    got = go(copy=half)
+    ck("swap: a copy cut short keeps the finished file and names it", got != "ok" and part.is_file()
+       and part.name in got, (got, part.exists()))
+    got = go(copy=lambda a, b: Path(b).write_bytes(b"NE"))
+    ck("swap: a copy that comes out short is not taken as done", got != "ok" and part.is_file(), (got, part.exists()))
+    got = go()
+    ck("swap: a whole copy removes the finished file", got == "ok" and out.read_bytes() == b"NEW-RENDER"
+       and not part.exists(), (got, part.exists()))
+
+
+@case
+def two_brushes(scratch):
+    """Two marks that each only brush a very short word never take it, however close they come."""
+    words = [("Look", .3, .7), ("here", .75, .99), ("a", 1.0, 1.04), ("new", 1.05, 1.5), ("day.", 1.55, 2.0)]
+    for label, marks, gone in (
+            ("5 ms each side, 30 ms apart", [(.6, .805), (.835, 1.36)], {"here", "new"}),
+            ("the two halves of it", [(.6, .822), (.828, 1.36)], {"here", "a", "new"})):
+        lost, spans = t.tweak(scratch, words, [(.2, 2.2)], marks)   # cut time is source time - 0.2
+        ck("brush: %s" % label, set(lost) == gone, (lost, spans))
+
+
+@case
+def marks_never_sign_off(scratch):
+    """X3, G3: a Send with marks that takes nothing out says so and has the user asked; it is never the sign-off."""
+    for label, start, length in (("a mark under a frame", .1, .02), ("a brush of two frames", .01, .07),
+                                 ("a mark too small to register", .1, .002)):
+        d, p, before = on_cut(scratch, lambda words: [dict(type="cut", a=round(words[1]["out_start"] + start, 3),
+                                                           b=round(words[1]["out_start"] + start + length, 3))])
+        lines = p.stdout.strip().splitlines()
+        ck("%s: says nothing was cut" % label, p.returncode == 0 and "Nothing to cut, carried on" in p.stdout,
+           p.stdout + p.stderr)
+        ck("%s: never calls it the sign-off" % label, "This is the sign-off" not in p.stdout, p.stdout)
+        ck("%s: ends by asking the user" % label, lines and "ask" in lines[-1] and "user" in lines[-1], lines[-1:])
+        ck("%s: still writes the command" % label, any(x.startswith("<editor python>") for x in lines)
+           and (d / "work/edl.json").is_file(), p.stdout)
+    d, p, _ = on_cut(scratch, lambda words: [dict(type="note", a=.5, text="nice")])
+    ck("a note is not the sign-off either", "This is the sign-off" not in p.stdout, p.stdout)
+
+
+@case
+def split_ending(scratch):
+    """X2, G7: whatever is left of the kept ending at the end of the cut stays out of the count, in any pieces."""
+    def split(speed, quiet, spans, ending=(20.0, 26.0)):
+        """A cut of `spans` (source seconds) at `speed`, silent in `quiet` (cut seconds)."""
+        d = Path(tempfile.mkdtemp(prefix="split-", dir=scratch))
+        (d / "work/renders").mkdir(parents=True)
+        segs, src = [], 0
+        for a, b in spans:
+            f0, f1 = round(a * 30), round(b * 30)
+            segs.append(dict(src_in_f=f0, src_out_f=f1, out_in_f=round(src / speed), out_out_f=round((src + f1 - f0) / speed)))
+            src += f1 - f0
+        total = segs[-1]["out_out_f"] / 30
+        tone(d / "work/renders/master.wav", total, quiet)
+        write(d / "work/cuts.json", dict(fps=30, speed=speed, segments=segs))
+        write(d / "work/probe.json", dict(calibration=dict(gap_db=-45.0)))
+        write(d / "work/ending.json", {"from": ending[0], "to": ending[1], "take": 1})
+        return run(S / "silence_budget.py", [d / "work/renders/master.wav", "--probe", d / "work/probe.json"], d)
+
+    for speed in (1.0, 1.25):
+        def at(t):
+            return t / speed
+        # 8 s of talk, then the ending 20-26 s with its middle marked away: 2 s + 2 s left
+        spans = [(0, 8), (20.0, 22.0), (24.0, 26.0)]
+        p = split(speed, [(at(8), at(12))], spans)
+        ck("split %sx: an ending cut in two stays out of the count" % speed, p.returncode == 0, p.stdout + p.stderr)
+        p = split(speed, [(at(3), at(5)), (at(8), at(12))], spans)
+        ck("split %sx: silence before it still fails" % speed, p.returncode == 1, p.stdout + p.stderr)
+        # the last word cut: the reel ends on the silent part of the ending only
+        p = split(speed, [(at(8), at(10))], [(0, 8), (22.0, 24.0)])
+        ck("split %sx: the last word cut, its ending still counts as kept" % speed, p.returncode == 0, p.stdout + p.stderr)
+    p = split(1.0, [(8, 10)], [(0, 8), (28.0, 30.0)])
+    ck("split: a last piece outside the ending is counted", p.returncode == 1, p.stdout + p.stderr)
+
+
+@case
+def wrong_old_board(scratch):
+    """X7: a Send is carried only from the board it was made on."""
+    def build(texts):
+        d = t.reel(scratch, [(w, .5 + .45 * i, .85 + .45 * i) for i, w in enumerate(texts.split())])
+        return d, t.board(d, texts + "\n")
+
+    def port(sel, old):
+        write(one / "cut-selection.json", sel)
+        out = one / "out.json"
+        out.unlink(missing_ok=True)
+        p = run(S / "port_selection.py", [one / "cut-selection.json", old / "cut-board.config.json",
+                                           three / "cut-board.config.json", "-o", out], one)
+        return p, out.exists()
+
+    one, first = build("we never ship on friday.")
+    two, _ = build("we will never ship friday.")
+    three, _ = build("we will never ship friday.")
+    sel = t.send(one, first)
+    sel["lines"][0]["rm"] = {"0": [1]}                       # "never" on board 1, "will" on board 2
+    p, wrote = port(sel, two)
+    ck("old board: a Send from another board is refused and writes nothing", p.returncode != 0 and not wrote
+       and "press Send" in p.stderr and "Traceback" not in p.stderr, p.stdout + p.stderr)
+    for key in ("board_hash", "word_list_hash"):
+        p, wrote = port({k: v for k, v in sel.items() if k != key}, two)
+        ck("old board: the other fingerprint alone (no %s) still refuses" % key, p.returncode != 0 and not wrote,
+           p.stdout + p.stderr)
+    p, wrote = port({k: v for k, v in sel.items() if k not in ("board_hash", "word_list_hash")}, two)
+    ck("old board: a Send with no fingerprints is carried as before", p.returncode == 0 and wrote, p.stdout + p.stderr)
+
+
+@case
+def stale_master(scratch):
+    """X new 1: a master left from the cut before (its re-render cancelled or failed) is never taken for this cut."""
+    import render
+    sys.path.insert(0, str(P / "skills/reel-sound-pass/scripts"))
+    sys.path.insert(0, str(P / "skills/reel-canvas-build/scripts"))
+    import _media, compose
+    line = "the video on disk is from the cut before this one; render it again"
+    d, p, _ = on_cut(scratch, lambda words: [])          # a sign-off Send, its gap step still to run
+    work, master = d / "work", d / "work/renders/master-100x.mp4"
+    frames = read(work / "cuts.json")["segments"][-1]["out_out_f"]
+    real = render.subprocess.Popen
+    render.FFMPEG, render.find_tools, render.gpu.h264 = "ffmpeg", lambda: None, lambda *a: []
+    render.sample_rate, render.review_page.write = lambda *a: 48000, lambda *a: "page"
+    render.probe_out, render.count_frames = lambda p: dict(format=dict(duration="1"), streams=[{}]), lambda p: frames
+
+    def popen(cmd, **kw):
+        Path(cmd[-1]).write_bytes(b"VIDEO")
+        return real([sys.executable, "-c", "pass"], **kw)
+    render.subprocess.Popen, sys.argv = popen, ["render.py", str(work), "raw.mp4", "--master"]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            render.main()
+    finally:
+        render.subprocess.Popen = real
+
+    write(d / "beat-map-selection.json", dict(fps=30, beats=[]))
+    write(work / "tx-cut.json", dict(words=[]))
+    compose.beat_schema.load_words = lambda p: []
+    compose.beat_schema.validate_beat_map = lambda *a: None
+    compose.beat_schema.DEFAULT_WORDS = "work/tx-cut.json"
+    compose.check_reel_scenes = lambda *a: None
+
+    def readers():
+        """What each of the three says about the master."""
+        got = {}
+        q = run(S / "make_tweaks.py", ["--cut", master, "--work", work, "--config", d / "cut-board.config.json",
+                                       "--take", "1", "--version", "v2", "-o", d], d)
+        got["make_tweaks"] = q.stdout + q.stderr
+        _media.frame_count = lambda p: frames
+        for name, f in (("sound", lambda: _media.cut_picture(d)), ("compose", lambda: compose.load_inputs(d))):
+            try:
+                f()
+                got[name] = "ok"
+            except Exception as e:
+                got[name] = " ".join(getattr(e, "lines", None) or map(str, e.args))
+        return got
+
+    t.gaps(d, printed(p))
+    ck("stale: a no-mark sign-off leaves the master current", not any(line in v for v in readers().values()), readers())
+    cuts = read(work / "cuts.json")
+    cuts["segments"][0]["src_in_f"] += 1
+    cuts["segments"][0]["src_out_f"] += 1
+    write(work / "cuts.json", cuts)                      # a re-cut, same length, and no render after it
+    got = readers()
+    for name in got:
+        ck("stale: %s stops on the master of the cut before" % name, line in got[name]
+           and "Traceback" not in got[name], got[name][-300:])
+    for stamp in master.parent.glob("*.cut"):
+        stamp.unlink()
+    ck("stale: a master with no record (0.2.4) is used as before", not any(line in v for v in readers().values()),
+       readers())
 
 
 def main():

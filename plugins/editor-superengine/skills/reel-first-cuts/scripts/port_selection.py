@@ -27,6 +27,12 @@ def main():
     sel = json.loads(Path(a.selection).read_text(encoding="utf-8"))
     old = json.loads(Path(a.old_config).read_text(encoding="utf-8"))
     new = json.loads(Path(a.new_config).read_text(encoding="utf-8"))
+    # the Send's own fingerprints name the board it was made on (selection_to_edl.py's guard); without them, as before
+    made_on = [(sel.get("board_hash"), old.get("board_hash"))]
+    made_on += [(h, old["takes"].get(n, {}).get("word_list_hash")) for n, h in (sel.get("word_list_hash") or {}).items()]
+    if any(got and want and got != want for got, want in made_on):
+        raise SystemExit("These picks were made on a different board from the old one given, so they cannot be carried "
+                         "over. Open the Cut Board and press Send again.")
     oby = {ln["id"]: ln for ln in old["lines"]}; nby = {ln["id"]: ln for ln in new["lines"]}
 
     def take_words(cfg, att):

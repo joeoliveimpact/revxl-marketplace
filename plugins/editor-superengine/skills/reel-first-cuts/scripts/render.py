@@ -22,7 +22,7 @@ the review page, work/cut-review.html.
 Dense GOP is not optional on anything a human will scrub. preset slow defaults to
 a 250-frame GOP; seeks measured 678-1527ms and dragging the playhead felt dead.
 """
-import argparse, hashlib, json, os, queue, re, shutil, subprocess, sys, threading, time
+import argparse, hashlib, json, os, queue, re, subprocess, sys, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -322,22 +322,6 @@ def discard(paths):
             pass
 
 
-def promote(part, out):
-    """Move a finished, checked render over the last one. Windows won't replace a file a player has open, so wait a
-    moment, then write over it where it is."""
-    for _ in range(6):
-        try:
-            os.replace(part, out)
-            return
-        except PermissionError:
-            time.sleep(0.5)
-    try:
-        shutil.copyfile(part, out)
-    except OSError:
-        die("%s is locked by another program: close whatever is playing it, then render again" % out.name)
-    part.unlink()
-
-
 def probe_out(path):
     find_tools()
     p = subprocess.run([FFPROBE, "-v", "error", "-show_entries",
@@ -440,21 +424,23 @@ def main():
 
     # ffmpeg writes beside the last good file and only a checked render replaces it. The suffix is not .mp4, so
     # nothing that looks for a render ever picks up a half file.
-    discard(outdir.glob("*.mp4.partial"))
     results = []
+
+    def beside(out):   # this run's own half file: an older one may be a finished render a locked file kept out
+        return out.with_name("%s.%d.partial" % (out.name, os.getpid()))
     try:
         if a.master:
             g = work / ("_graph-master-%s.txt" % tag)
             g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
             out = outdir / ("master-%s.mp4" % tag)
-            results.append(("master", out.with_name(out.name + ".partial"), out))
+            results.append(("master", beside(out), out))
             encode(inputs, g, results[-1][1], fps, fps_flag, 14, "slow", int(round(fps)), "192k",
                    expected_duration=expected)
         if a.scrub:
             g = work / ("_graph-scrub-%s.txt" % tag)
             g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
             out = outdir / ("scrub-%s.mp4" % tag)
-            results.append(("scrub", out.with_name(out.name + ".partial"), out))
+            results.append(("scrub", beside(out), out))
             encode(inputs, g, results[-1][1], fps, fps_flag, 20, "veryfast", max(1, int(round(fps / 2))), "160k",
                    expected_duration=expected, label="the scrubbing copy")
 
@@ -473,8 +459,14 @@ def main():
     except BaseException:   # failed or cancelled: the last good files stay as they were
         discard(part for _, part, _ in results)
         raise
-    for _, part, out in results:   # outside the try: a swap that fails keeps the new render on disk
-        promote(part, out)
+    for kind, part, out in results:   # outside the try: a swap that fails keeps the new render on disk
+        try:
+            rt.promote(part, out)
+        except OSError as e:
+            die(str(e))
+        if kind == "master":   # which cut this video is: rt.stale_cut reads it
+            out.with_suffix(".cut").write_text(rt.cut_fingerprint(cuts), encoding="utf-8")
+    discard(outdir.glob("*.partial"))   # only now, with this render in place
     page = review_page.write(work, a.raw, results[-1][2], segs, speed)
     print("review page: %s" % page)
     print()
