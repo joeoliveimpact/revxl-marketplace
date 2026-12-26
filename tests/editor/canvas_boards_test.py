@@ -1682,6 +1682,9 @@ def main():
             rows[bid].update(pick=entry, user=bid == "b_001")
             if bid == "b_002":
                 doc["proposed"][bid]["pick"] = {k: beat[k] for k in ("layout", "value", "scene", "broll")}
+        stage = dict(rows["b_003"]["alts"][0], option="x-stage", name="Number on a dark screen", kind="layout", layout="full",
+                     scene={"id": "callout", "slots": {"text": "wins"}, "params": {"stage": "dark"}}, camera=None, card_box=None)
+        rows["b_003"]["more"] = [stage]
         write_json(sr / "work/auto-pick.json", picks)
         write_json(sr / "beat-map.state.json", doc)
         return sr, doc
@@ -1713,6 +1716,9 @@ def main():
              f"a card on the face is still pictured: {tiles['b_001']}")
         need(tiles["b_002"]["note"] == "" and "b_002-label" in tiles["b_002"]["src"], f"Claude's placed card lost its picture: {tiles['b_002']}")
         need("Claude will place this" in view[1], f"the panel does not say so: {view[1]}")
+        seen = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_003")},
+            {"do": "eval", "js": "document.querySelector('#fix .choice[data-option=\\\"x-stage\\\"]')?.innerHTML || ''"}])[0]
+        need("<img" in seen and "Claude will place" not in seen, f"a full-screen choice lost its picture: {seen}")
 
     def card_place_case():
         sr, before = card_fixture("card-places")
@@ -1762,6 +1768,45 @@ def main():
             {"do": "waitState", "state": "saved", "change": True}])
         got = {b["id"]: b for b in load(sr / "beat-map.state.json")["beats"]}
         need(got["b_002"]["broll"] is None and dy(got["b_002"]) in (None, 501), f"clip removed: {got['b_002']}")
+
+    def line_zoom_case():
+        """A choice with no camera move takes the line's slow zoom off: its card is placed on that assumption."""
+        def run(name):
+            sr, _ = storyboard_fixture(name)
+            browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_005")},
+                {"do": "click", "sel": '#others .choice[data-option="label"]'}, {"do": "click", "sel": "#done"},
+                {"do": "waitState", "state": "saved", "change": True}])
+            return (load(sr / "beat-map.state.json")["edit_style"].get("moves") or {}).get("push")
+        left = run("line-zoom")
+        need(left is None, f"the line kept its zoom under a card: {left}")
+        board = ws / "editor/beat-map/index.html"
+        original = board.read_bytes()
+        anchor = "setCamera(beat, entry.camera || null);"
+        need(original.decode("utf-8").count(anchor) == 1, "zoom mutant anchor differs")
+        board.write_bytes(original.decode("utf-8").replace(anchor, "", 1).encode("utf-8"))
+        try:
+            need(run("line-zoom-mutant") is not None, "a board that keeps the zoom was not noticed")
+        finally:
+            board.write_bytes(original)
+
+    def no_option_ids_case():
+        """The picks engine renames its options; the board goes by what an option is, never by its id."""
+        sr, _ = storyboard_fixture("renamed-options")
+        picks = load(sr / "work/auto-pick.json")
+        for row in picks["beats"]:
+            for n, entry in enumerate([row["pick"], *row["alts"], *row.get("more", [])]):
+                entry["option"] = f"z{n}-{row['beat_id']}"
+        write_json(sr / "work/auto-pick.json", picks)
+        browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_005")},
+            {"do": "click", "sel": "#just-me"}, {"do": "click", "sel": "#done"},
+            {"do": "click", "sel": tile("b_001")}, {"do": "click", "sel": "#just-me"}, {"do": "click", "sel": "#done"},
+            {"do": "waitState", "state": "saved", "change": True}])
+        saved = load(sr / "beat-map.state.json")
+        need(set(saved["notes"]) == {"b_005"} and "push" not in (saved["edit_style"].get("moves") or {}),
+             f"renamed options changed what the board does: {saved['notes']} {saved['edit_style']}")
+        board = (PLUGIN / "skills/reel-canvas-build/boards/beat-map/index.html").read_text(encoding="utf-8")
+        by_id = re.search(r'\.option\s*[!=]==|\boption:\s*"', board)
+        need(not by_id, f"the board still goes by an option id: {by_id and by_id[0]}")
 
     def plain_names_case():
         sr, doc = card_fixture("plain-names")
@@ -2489,6 +2534,8 @@ def main():
         case("plain names in Fix the words; counters near the limit; no empty number box", plain_names_case)
         case("after Send: no private-details line; Copy gives the side panel's words", after_send_case)
         case("first screen at 420: four tiles with their names", first_screen_case)
+        case("zoom: a choice without one takes the line's zoom off", line_zoom_case)
+        case("options renamed by the engine: the board behaves the same", no_option_ids_case)
         case("beatmap_reel_scene: cover checkbox and Send", reel_scene_cover_case)
         case("beatmap_reel_scene: wrong beat refuses Send", reel_scene_refusal_case)
         case("beatmap_reel_scene: deleted folder refuses Send", lambda: reel_scene_refusal_case(True))

@@ -1007,7 +1007,7 @@ function brollControls(b, i) {
     if (chosen === true) {
       // A clip fills the screen for the line, as the picks engine writes it.
       if (b.broll) { b.layout = "full"; b.scene = null; delete b.cover_face; setCamera(b, null); }
-      dropMisfit(b); claim(b, b.broll ? "your-clip" : "just-me"); lookAt(b);
+      dropMisfit(b); claim(b); lookAt(b);
       enabled(); edited(); renderSheet("clip-" + b.id + "-" + picked);
       return;
     }
@@ -1344,9 +1344,8 @@ function isSent() { return sentDoc !== null && canonical(doc) === sentDoc; }
 function picksFor(beat) {
   const a = auto?.beats.find(x => x.beat_id === beat.id);
   if (!a?.pick || plain(a.line) !== plain(said(beat))) return {a: null, list: []};
-  const seenOptions = new Set();
-  return {a, list: [a.pick, ...(a.alts || []), ...(a.more || [])].filter(e =>
-    e && !seenOptions.has(e.option) && seenOptions.add(e.option))};
+  const had = new Set(), what = e => canonical([e.name, e.kind, looks(e), e.camera?.move || null]);
+  return {a, list: [a.pick, ...(a.alts || []), ...(a.more || [])].filter(e => e && !had.has(what(e)) && had.add(what(e)))};
 }
 function lineSegments(beat) {
   return cutSegs.map((s, i) => [(s.out_in_f + s.out_out_f) / 2, i]).filter(([mid]) => beat.start_f <= mid && mid < beat.end_f).map(([, i]) => i);
@@ -1382,8 +1381,8 @@ function isChanged(b) {
 }
 /* A line the user picked for stays theirs on the next engine run. The beat fields show that by themselves; a change
    of zoom alone doesn't, so it leaves an empty note (auto_pick.py treats any note entry as the user's line). */
-function claim(beat, option) {
-  const a = picksFor(beat).a, claudes = a && !a.user && a.pick.option === option;
+function claim(beat) {
+  const a = picksFor(beat).a, claudes = a && !a.user && entryOf(beat) === a.pick;
   doc.notes = doc.notes || {};
   if (claudes && doc.notes[beat.id] === "") delete doc.notes[beat.id];
   else if (!claudes && doc.notes[beat.id] === undefined) doc.notes[beat.id] = "";
@@ -1432,15 +1431,14 @@ function choose(beat, entry) {
   // "Just you", or a new graphic: cards that were lying on top of this line go.
   const line = lines.find(l => l.main === beat);
   if (line && entry.kind !== "camera") for (const x of line.extras) { x.scene = null; x.broll = null; delete x.cover_face; dropMisfit(x); }
-  claim(beat, entry.option);
+  claim(beat);
   clipOpen = !!beat.broll;
   lookAt(beat); sheetError = null;
   edited();
   renderSheet("current");
 }
 function justMe(beat) {
-  choose(beat, picksFor(beat).list.find(e => e.kind === "you" && e.option === "just-me") ||
-    {option: "just-me", kind: "you", layout: "full", scene: null, broll: null, camera: null});
+  choose(beat, picksFor(beat).list.find(e => e.kind === "you") || {kind: "you", layout: "full", scene: null, broll: null, camera: null});
 }
 
 // ---- where a card may sit ----
@@ -1517,9 +1515,11 @@ function moveCard(beat, dy) {
   handPlaced.set(beat.id, placeKey(beat));
   return "";
 }
+// A light or dark screen fills the frame with you in a window of its own (auto_pick.full_screen).
+const fullScreen = scene => ["light", "dark"].includes(scene?.params?.stage);
 // Is this choice's picture true: its card, if it has one, known to be clear of the face?
 function cardShown(entry, beat) {
-  return !entry.scene || clearCard(entry.card_box, {...beat, layout: entry.layout || "full", broll: entry.broll});
+  return !entry.scene || fullScreen(entry.scene) || clearCard(entry.card_box, {...beat, layout: entry.layout || "full", broll: entry.broll});
 }
 function pictureOf(beat) {
   const entry = entryOf(beat);
@@ -1679,7 +1679,7 @@ function choiceButton(beat, entry) {
 function currentBlock(b) {
   const {a} = picksFor(b), entry = entryOf(b), p = doc.proposed?.[b.id] || {};
   const changed = isChanged(b);
-  const why = changed || a?.user ? "Your pick." : a && entry?.option === a.pick.option ? "Claude's pick. " + a.why :
+  const why = changed || a?.user ? "Your pick." : a && entry === a.pick ? "Claude's pick. " + a.why :
     a ? "Your pick." : [p.shows && "Claude's plan: " + p.shows, p.why].filter(Boolean).map(t => t.replace(/[.\s]+$/, "") + ".").join(" ");
   const later = willPlace(b) ? "Claude will place this when you send." :
     !entry && (b.broll || b.layout !== "full") ? "Claude draws this one when you send." : "";
@@ -1744,7 +1744,7 @@ function noteControl(b, i) {
     else {
       delete doc.notes[b.id];
       const {a} = picksFor(b);
-      if (a && entryOf(b)?.option !== a.pick.option) doc.notes[b.id] = "";  // still the user's own line
+      if (a && entryOf(b) !== a.pick) doc.notes[b.id] = "";  // still the user's own line
     }
     edited();
   });
