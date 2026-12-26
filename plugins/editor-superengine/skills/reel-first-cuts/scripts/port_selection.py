@@ -6,7 +6,8 @@ Indices are re-derived by WORD ID, never copied.
     <editor python> -X utf8 -I port_selection.py <old cut-selection.json> <old cut-board.config.json> \
         <new cut-board.config.json> -o <new cut-selection.json>
 
-Refuses when a line's picked attempt no longer carries the same word ids, or a struck word id is missing.
+Refuses when a line's picked attempt no longer carries the same words (id and text), or a struck word is missing
+or reads differently: an id alone is a position, and a new transcript moves words between positions.
 Pause rulings (sil) are refused if present: silence indices do not survive a re-islanding.
 Struck words (rm) are kept per attempt, and each attempt's word ids come from that attempt's OWN take.
 """
@@ -45,10 +46,12 @@ def main():
                              "Pick it again on the new board.")
         oa = ol["attempts"][l["pick"]]; na = nl_cfg["attempts"][l["pick"]]
         otw, ntw = take_words(old, oa), take_words(new, na)
-        oid = [otw[w["i"]].get("id") for w in oa["words"]]; nid = [ntw[w["i"]].get("id") for w in na["words"]]
-        # compare WORD ids only: vocal events (v_NNNN) are re-detected on a new wav and may change count
-        if [x for x in oid if x and x.startswith("w_")] != [x for x in nid if x and x.startswith("w_")] or oa["take"] != na["take"]:
-            raise SystemExit(f"{l['id']} pick {l['pick']}: attempt word ids differ between boards; re-rule this line.")
+        # compare WORDS only: vocal events (v_NNNN) are re-detected on a new wav and may change count
+        oid, nid = ([(tw[w["i"]].get("id"), str(tw[w["i"]].get("word", "")).strip()) for w in att["words"]
+                     if str(tw[w["i"]].get("id") or "").startswith("w_")] for tw, att in ((otw, oa), (ntw, na)))
+        if oid != nid or oa["take"] != na["take"]:
+            raise SystemExit(f"{l['id']}: the words on this line changed after you made your picks, so they cannot be "
+                             "carried over. Open the Cut Board, pick that line again and press Send.")
         rm = {}
         for j, idxs in (l.get("rm") or {}).items():
             if int(j) != l["pick"] and int(j) >= min(len(ol["attempts"]), len(nl_cfg["attempts"])):
@@ -61,6 +64,10 @@ def main():
                 wid = otw_j[i].get("id")
                 if wid not in by_id:
                     raise SystemExit(f"{l['id']}: struck word i={i} id={wid} not in the new attempt")
+                was, now = (str(tw.get("word", "")).strip() for tw in (otw_j[i], ntw_j[by_id[wid]]))
+                if was != now:
+                    raise SystemExit(f"{l['id']}: the word you struck, '{was}', now reads '{now}', so your picks cannot "
+                                     "be carried over. Open the Cut Board, pick that line again and press Send.")
                 if by_id[wid] != i: moved += 1
                 new_idx.append(by_id[wid])
             rm[j] = sorted(new_idx)

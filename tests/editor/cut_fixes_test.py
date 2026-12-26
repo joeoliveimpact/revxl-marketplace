@@ -238,6 +238,53 @@ def render_swap(scratch):
        and len(list(renders.iterdir())) == 2, (got, master.read_bytes(), list(renders.iterdir())))
 
 
+@case
+def carried_strike(scratch):
+    """C4: a carried Send never strikes a different word than the one the user struck."""
+    def build(texts):
+        d = t.reel(scratch, [(w, .5 + .45 * i, .85 + .45 * i) for i, w in enumerate(texts.split())])
+        return d, t.board(d, texts + "\n")
+
+    def port(old, new, strike):
+        do, co = build(old)
+        sel = t.send(do, co)
+        sel["lines"][0]["rm"] = {"0": [strike]} if strike is not None else {}
+        write(do / "cut-selection.json", sel)
+        dn, _ = build(new)
+        p = run(S / "port_selection.py", [do / "cut-selection.json", do / "cut-board.config.json",
+                                           dn / "cut-board.config.json", "-o", dn / "out.json"], dn)
+        return p, dn / "out.json"
+
+    p, out = port("we never ship on friday.", "we will never ship friday.", 1)
+    ck("carry: the words moved, so it refuses and writes nothing", p.returncode != 0 and not out.exists()
+       and "press Send" in p.stderr, p.stdout + p.stderr)
+    p, out = port("we never ship on friday.", "we never ship on monday.", None)
+    ck("carry: one different word refuses too", p.returncode != 0 and not out.exists(), p.stdout + p.stderr)
+    p, out = port("we never ship on friday.", "we never ship on friday.", 1)
+    ck("carry: the same words are carried", p.returncode == 0 and read(out)["lines"][0]["rm"] == {"0": [1]},
+       p.stdout + p.stderr)
+    # a struck word of another take than the picked one
+    do, co = build("we ship it.")
+    sel = t.send(do, co)
+    att = co["lines"][0]["attempts"][0]
+    co["lines"][0]["attempts"].append(json.loads(json.dumps(att)))
+    write(do / "cut-board.config.json", co)
+    sel["lines"][0].update(pick=0, rm={"1": [1]})
+    write(do / "cut-selection.json", sel)
+    cn = json.loads(json.dumps(co))
+    cn["takes"]["2"] = json.loads(json.dumps(cn["takes"]["1"]))
+    cn["takes"]["2"]["words"][1]["word"] = "drop"
+    cn["lines"][0]["attempts"][1]["take"] = 2
+    co["takes"]["2"] = json.loads(json.dumps(co["takes"]["1"]))
+    co["lines"][0]["attempts"][1]["take"] = 2
+    write(do / "cut-board.config.json", co)
+    write(do / "new.json", cn)
+    p = run(S / "port_selection.py", [do / "cut-selection.json", do / "cut-board.config.json", do / "new.json",
+                                      "-o", do / "out.json"], do)
+    ck("carry: a struck word that now reads differently refuses", p.returncode != 0 and not (do / "out.json").exists(),
+       p.stdout + p.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
