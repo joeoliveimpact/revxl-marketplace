@@ -447,6 +447,37 @@ def split_ending(scratch):
     ck("split: a last piece outside the ending is counted", p.returncode == 1, p.stdout + p.stderr)
 
 
+@case
+def wrong_old_board(scratch):
+    """X7: a Send is carried only from the board it was made on."""
+    def build(texts):
+        d = t.reel(scratch, [(w, .5 + .45 * i, .85 + .45 * i) for i, w in enumerate(texts.split())])
+        return d, t.board(d, texts + "\n")
+
+    def port(sel, old):
+        write(one / "cut-selection.json", sel)
+        out = one / "out.json"
+        out.unlink(missing_ok=True)
+        p = run(S / "port_selection.py", [one / "cut-selection.json", old / "cut-board.config.json",
+                                           three / "cut-board.config.json", "-o", out], one)
+        return p, out.exists()
+
+    one, first = build("we never ship on friday.")
+    two, _ = build("we will never ship friday.")
+    three, _ = build("we will never ship friday.")
+    sel = t.send(one, first)
+    sel["lines"][0]["rm"] = {"0": [1]}                       # "never" on board 1, "will" on board 2
+    p, wrote = port(sel, two)
+    ck("old board: a Send from another board is refused and writes nothing", p.returncode != 0 and not wrote
+       and "press Send" in p.stderr and "Traceback" not in p.stderr, p.stdout + p.stderr)
+    for key in ("board_hash", "word_list_hash"):
+        p, wrote = port({k: v for k, v in sel.items() if k != key}, two)
+        ck("old board: the other fingerprint alone (no %s) still refuses" % key, p.returncode != 0 and not wrote,
+           p.stdout + p.stderr)
+    p, wrote = port({k: v for k, v in sel.items() if k not in ("board_hash", "word_list_hash")}, two)
+    ck("old board: a Send with no fingerprints is carried as before", p.returncode == 0 and wrote, p.stdout + p.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
