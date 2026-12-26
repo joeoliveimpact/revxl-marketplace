@@ -156,7 +156,7 @@ order, and act on each hit as it says.
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/silence_budget.py" work/renders/master-<speed>x.mp4 --probe work/probe.json --words work/cut/tx-cut.json`
 
 The share of the **rendered** cut where nobody talks: budget **12%**, exit 1 when over, the offending
-gaps ranked with the words either side. `silencedetect` logs at **info**: never pass it `-v error`. **Within budget is not approval.**
+gaps ranked with the words either side. An ending kept with `--ending` is not counted. `silencedetect` logs at **info**: never pass it `-v error`. **Within budget is not approval.**
 
 ### 8 · ⛔ Ear pass + Tweak Board — RULING
 A cut whose `work/cuts.json` has `takes` has no Tweak Board yet: follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/several-recordings.md`. Otherwise:

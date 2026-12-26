@@ -63,6 +63,42 @@ def ending_struck_overlap(scratch):
        and "--ending" not in printed(p) and not (d / "work/ending.json").exists(), p.stdout)
 
 
+def tone(path, dur, quiet):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(array.array("h", (0 if any(a <= i / 16000 < b for a, b in quiet) else int(8000 * math.sin(i / 5))
+                                        for i in range(int(dur * 16000)))).tobytes())
+
+
+def budget(scratch, quiet, speed=1.0, ending="kept"):
+    """A 10 s cut: source 10 s on, its ending the last 2 s of it, `quiet` in cut seconds."""
+    d = Path(tempfile.mkdtemp(prefix="budget-", dir=scratch))
+    (d / "work/renders").mkdir(parents=True)
+    cut = d / "work/renders/master.wav"
+    tone(cut, 10, quiet)
+    a, b = 300, 300 + round(300 * speed)
+    write(d / "work/cuts.json", dict(fps=30, speed=speed, segments=[dict(src_in_f=a, src_out_f=b, out_in_f=0, out_out_f=300)]))
+    write(d / "work/probe.json", dict(calibration=dict(gap_db=-45.0)))
+    if ending == "kept":
+        write(d / "work/ending.json", {"from": round(b / 30 - 2 * speed - .05, 3), "to": round(b / 30, 3)})
+    elif ending == "stale":   # a later cut dropped that part of the recording
+        write(d / "work/ending.json", {"from": b / 30 + 3, "to": b / 30 + 5})
+    return run(S / "silence_budget.py", [cut, "--probe", d / "work/probe.json"], d)
+
+
+@case
+def silence_ending(scratch):
+    """C13: the ending kept on purpose is not dead air; silence anywhere else still counts."""
+    for speed in (1.0, 1.25, 0.8):
+        p = budget(scratch, [(8, 10)], speed)
+        ck("budget %sx: a kept ending passes" % speed, p.returncode == 0, p.stdout + p.stderr)
+        p = budget(scratch, [(3, 4.1), (8, 10)], speed)   # 1.1 s of 8 is 14%; of all 10 it would be 11%
+        ck("budget %sx: too much silence elsewhere still fails" % speed, p.returncode == 1, p.stdout + p.stderr)
+    for ending in ("stale", None):
+        p = budget(scratch, [(8, 10)], ending=ending)
+        ck("budget: %s ending record counts the silence" % (ending or "no"), p.returncode == 1, p.stdout + p.stderr)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
