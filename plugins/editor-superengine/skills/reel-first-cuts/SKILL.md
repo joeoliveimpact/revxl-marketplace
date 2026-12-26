@@ -117,7 +117,7 @@ A line said twice in different words shows Keep first / Keep second / Keep both:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/selection_to_edl.py" cut-selection.json cut-board.config.json`
 
-It writes `work/edl.json` with each cut's take and prints the gaps.py command (takes.py for a mixed ruling);
+It writes `work/edl.json` with each cut's take and prints the gaps.py command (takes.py unless every pick is take 1);
 Stage 4 runs that line. `REFUSED` (exit 3: word times drifted over 80 ms, or a stale board): rebuild the board and ask for a new Send.
 
 ### 3 · ⛔ Boundary audit + map check — HARD FAIL
@@ -156,7 +156,7 @@ order, and act on each hit as it says.
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/silence_budget.py" work/renders/master-<speed>x.mp4 --probe work/probe.json --words work/cut/tx-cut.json`
 
 The share of the **rendered** cut where nobody talks: budget **12%**, exit 1 when over, the offending
-gaps ranked with the words either side. `silencedetect` logs at **info**: never pass it `-v error`. **Within budget is not approval.**
+gaps ranked with the words either side. An ending kept with `--ending` is not counted. `silencedetect` logs at **info**: never pass it `-v error`. **Within budget is not approval.**
 
 ### 8 · ⛔ Ear pass + Tweak Board — RULING
 A cut whose `work/cuts.json` has `takes` has no Tweak Board yet: follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/several-recordings.md`. Otherwise:
@@ -178,9 +178,12 @@ It maps the marks back to source time (exit 3 on a word time drifted over 80 ms)
 segments whole, carries the Cut Board's beat, writes `work/edl.json` and prints the next gaps.py
 command. Run it, then Stages 3 to 8 again.
 
-A Tweak Board Send with **no marks is the sign-off**. Still run `tweaks_to_edl.py` and the gaps.py command it
-prints (an empty Send gives back the cut's own `work/cuts.json`, which moves the hub past "Ear pass"), then
-go on to the next step, colour first (`editor-superengine:reel-grade`, skippable). Don't re-render or open a new Tweak Board version.
+A Tweak Board Send with **no marks and the same speed is the sign-off**; `tweaks_to_edl.py` prints whether
+it is. For a sign-off, still run `tweaks_to_edl.py` and the gaps.py command it prints (this gives back the cut's
+own `work/cuts.json`, which moves the hub past "Ear pass"), then go on to the next step, colour first
+(`editor-superengine:reel-grade`, skippable). Don't re-render or open a new Tweak Board version. A speed change
+alone is not a sign-off: run Stages 3 to 8, render included. If it prints `Nothing to cut, carried on`, every mark
+covered under half a word: tell the user that line.
 
 A complaint in plain words instead ("that pause drags"): **diagnose before fixing** and fix the
 mechanism, as `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/correction-loop.md` says. Loop

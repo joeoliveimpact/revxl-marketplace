@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""0.2.5 last fixes, cutting lane: kept ending, silence budget, Tweak Sends, take 2 only, render swap, carried
+strikes and the old ear-pass sign-off.
+
+usage: python tests/editor/cut_fixes_test.py <scratch-dir> [--case NAME]
+Prints PASS/FAIL per check; exit 0 only when no checks fail.
+"""
+import argparse, array, contextlib, io, json, math, shlex, sys, tempfile, wave
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cut_words_test as t  # noqa: E402
+import word_map  # noqa: E402
+
+P, S, ck, read, write, run = t.P, t.S, t.ck, t.read, t.write, t.run
+CASES = {}
+
+
+def case(f):
+    CASES[f.__name__] = f
+    return f
+
+
+def printed(p):
+    return next(x for x in p.stdout.splitlines() if x.startswith("<editor python>"))
+
+
+def struck_after(scratch, extra, unresolved=False):
+    """"We did it." with a struck word after it; returns (reel, the run of selection_to_edl.py --ending 2)."""
+    d = t.reel(scratch, [("We", .5, .7), ("did", .75, 1.0), ("it.", 1.05, 1.4), ("oops",) + extra], dur=4.5)
+    if unresolved:
+        import build_edit_map as bem
+        em = read(d / "work/edit_map.json")
+        em["words"][-1]["status"] = "unresolved"
+        em["word_list_hash"] = bem.word_list_hash(bem.board_sequence(em))
+        write(d / "work/edit_map.json", em)
+    cfg = t.board(d, "We did it.\n")
+    sel = t.send(d, cfg)
+    line = cfg["lines"][0]
+    j = str(sel["lines"][0]["pick"])
+    sel["lines"][0]["rm"] = {j: [x["i"] for x in line["attempts"][int(j)]["words"] if x["w"].strip() == "oops"]}
+    write(d / "cut-selection.json", sel)
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json", "--ending", "2"], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    return d, p
+
+
+@case
+def ending_unresolved_struck(scratch):
+    """C3: a struck last word the aligner could not place never plays in the kept ending."""
+    d, p = struck_after(scratch, (2.0, 2.5), unresolved=True)
+    end = t.gaps(d, printed(p))[-1][1]
+    ck("ending: a struck unresolved word never comes back", end <= 2.0 + 1 / 30, (end, p.stdout))
+
+
+@case
+def ending_struck_overlap(scratch):
+    """G1: a struck word starting just before the kept word ends is not the word the ending hangs on."""
+    d, p = struck_after(scratch, (1.36, 1.9))
+    end = read(d / "work/edl.json")[-1]["src_out"]
+    ck("ending: a struck word overlapping the last word never comes back", end <= 1.4 + 1e-6, (end, p.stdout))
+    ck("ending: and it says nothing is left to keep", "nothing more to keep after 'it.'" in p.stdout
+       and "--ending" not in printed(p) and not (d / "work/ending.json").exists(), p.stdout)
+
+
+def tone(path, dur, quiet):
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(array.array("h", (0 if any(a <= i / 16000 < b for a, b in quiet) else int(8000 * math.sin(i / 5))
+                                        for i in range(int(dur * 16000)))).tobytes())
+
+
+def budget(scratch, quiet, speed=1.0, ending="kept"):
+    """A 10 s cut: source 10 s on, its ending the last 2 s of it, `quiet` in cut seconds."""
+    d = Path(tempfile.mkdtemp(prefix="budget-", dir=scratch))
+    (d / "work/renders").mkdir(parents=True)
+    cut = d / "work/renders/master.wav"
+    tone(cut, 10, quiet)
+    a, b = 300, 300 + round(300 * speed)
+    write(d / "work/cuts.json", dict(fps=30, speed=speed, segments=[dict(src_in_f=a, src_out_f=b, out_in_f=0, out_out_f=300)]))
+    write(d / "work/probe.json", dict(calibration=dict(gap_db=-45.0)))
+    if ending == "kept":
+        write(d / "work/ending.json", {"from": round(b / 30 - 2 * speed - .05, 3), "to": round(b / 30, 3)})
+    elif ending == "stale":   # a later cut dropped that part of the recording
+        write(d / "work/ending.json", {"from": b / 30 + 3, "to": b / 30 + 5})
+    return run(S / "silence_budget.py", [cut, "--probe", d / "work/probe.json"], d)
+
+
+@case
+def silence_ending(scratch):
+    """C13: the ending kept on purpose is not dead air; silence anywhere else still counts."""
+    for speed in (1.0, 1.25, 0.8):
+        p = budget(scratch, [(8, 10)], speed)
+        ck("budget %sx: a kept ending passes" % speed, p.returncode == 0, p.stdout + p.stderr)
+        p = budget(scratch, [(3, 4.1), (8, 10)], speed)   # 1.1 s of 8 is 14%; of all 10 it would be 11%
+        ck("budget %sx: too much silence elsewhere still fails" % speed, p.returncode == 1, p.stdout + p.stderr)
+    for ending in ("stale", None):
+        p = budget(scratch, [(8, 10)], ending=ending)
+        ck("budget: %s ending record counts the silence" % (ending or "no"), p.returncode == 1, p.stdout + p.stderr)
+
+
+def on_cut(scratch, marks, speed=None):
+    """A reel cut at 1x with one Tweak Send on it: (reel, the run of tweaks_to_edl.py, cuts.json before)."""
+    d = t.reel(scratch, t.said("We did it today.", .5))
+    t.send(d, t.board(d, "We did it today.\n"))
+    t.cut(d)
+    before = (d / "work/cuts.json").read_bytes()
+    cuts, em = read(d / "work/cuts.json"), read(d / "work/edit_map.json")
+    words = word_map.build(cuts, em, word_map.read_edl(d / "work/edl.json"))["words"]
+    write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+        dict(id=w["id"], w=w["word"], t=round(w["out_start"], 3)) for w in words]))
+    sel = dict(version="v1", marks=marks(words))
+    if speed:
+        sel["speed"] = speed
+    write(d / "tweak-selection.json", sel)
+    return d, run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d), before
+
+
+@case
+def nothing_to_cut(scratch):
+    """Marks that only brush words: nothing to cut, carried on like a Send without marks."""
+    d, p, before = on_cut(scratch, lambda words: [
+        dict(type="cut", a=round(words[1]["out_start"] + .01, 3), b=round(words[1]["out_start"] + .06, 3))])
+    ck("nothing to cut: not refused", p.returncode == 0, p.stdout + p.stderr)
+    ck("nothing to cut: says so, naming the word", "Nothing to cut, carried on" in p.stdout and "'did'" in p.stdout, p.stdout)
+    if p.returncode == 0:
+        t.gaps(d, printed(p))
+        ck("nothing to cut: cuts.json is unchanged", (d / "work/cuts.json").read_bytes() == before,
+           read(d / "work/cuts.json"))
+        ck("nothing to cut: no word is recorded as cut", not (d / "work/tweak-cuts.json").exists())
+
+
+@case
+def speed_only(scratch):
+    """C11: only a Send with no marks AND the same speed is the sign-off."""
+    for speed, label in ((None, "no speed sent"), (1.0, "same speed")):
+        d, p, _ = on_cut(scratch, lambda words: [], speed)
+        ck("sign-off: %s" % label, "This is the sign-off" in p.stdout, p.stdout + p.stderr)
+    d, p, _ = on_cut(scratch, lambda words: [], 1.15)
+    ck("speed change: not the sign-off, render it", "not the sign-off" in p.stdout and "render" in p.stdout
+       and "This is the sign-off" not in p.stdout, p.stdout + p.stderr)
+    d, p, _ = on_cut(scratch, lambda words: [dict(type="cut", a=0.0, b=round(words[0]["out_end"], 3))])
+    ck("sign-off: never said of a Send that cuts", "This is the sign-off" not in p.stdout, p.stdout + p.stderr)
+
+
+@case
+def take_two_only(scratch):
+    """C2: every pick from take 2 prints the takes.py command, and that command cuts take 2."""
+    d = t.reel(scratch, [("We", .5, .7), ("tested", .75, 1.1), ("it.", 1.15, 1.4)])
+    second = t.reel(scratch, [("We", 3.0, 3.2), ("tested", 3.25, 3.6), ("it.", 3.65, 3.9)])
+    (second / "work").rename(d / "work/take2")
+    for sub in ("work", "work/take2"):
+        write(d / sub / "probe.json", dict(read(d / "work/probe.json"), fps=dict(measured_fps=30.0)))
+    (d / "script.md").write_text("We tested it.\n", encoding="utf-8")
+    takes = []
+    for n, sub in ((1, "work"), (2, "work/take2")):
+        takes += ["--take", "%d:%s:%s" % (n, d / sub / "edit_map.json", d / sub / "tx.16k.wav")]
+    p = run(S / "make_board.py", ["--script", d / "script.md", *takes, "--shots", d / "shots.json",
+                                  "--reel", "syn", "-o", d], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    cfg = read(d / "cut-board.config.json")
+    sel = t.send(d, cfg)
+    for ln, l in zip(cfg["lines"], sel["lines"]):
+        l["pick"] = next(j for j, a in enumerate(ln["attempts"]) if a["take"] == 2)
+    write(d / "cut-selection.json", sel)
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json"], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    line = printed(p)
+    ck("take 2 only: prints takes.py for take 2", 'takes.py"' in line and '--take "2:' in line and "--words" not in line, line)
+    if 'takes.py"' in line:
+        q = run(S / "takes.py", shlex.split(line.split('takes.py"', 1)[1]), d)
+        cuts = read(d / "work/cuts.json") if q.returncode == 0 else {}
+        ck("take 2 only: the cut names take 2", q.returncode == 0 and set(cuts.get("takes", {})) == {"2"}
+           and all(s["take"] == 2 and s["src_in_f"] >= 80 for s in cuts["segments"]), (q.stderr, cuts))
+
+
+@case
+def render_swap(scratch):
+    """C6: a render that fails, is cancelled or comes out short leaves the last good master alone."""
+    import render
+    d = Path(tempfile.mkdtemp(prefix="render-", dir=scratch))
+    work = d / "work"
+    write(work / "probe.json", dict(fps_flag="-fps_mode"))
+    write(work / "cuts.json", dict(fps=30, speed=1.0, segments=[dict(src_in_f=0, src_out_f=30, out_in_f=0, out_out_f=30)]))
+    renders = work / "renders"
+    renders.mkdir()
+    master, scrub = renders / "master-100x.mp4", renders / "scrub-100x.mp4"
+    real = (render.subprocess.Popen, render.count_frames)
+    render.FFMPEG, render.find_tools, render.gpu.h264 = "ffmpeg", lambda: None, lambda *a: []
+    render.sample_rate = lambda *a: 48000
+    render.probe_out = lambda p: dict(format=dict(duration="1"), streams=[{}])
+    render.review_page.write = lambda *a: "page"
+    seen = []
+
+    def go(fail=None, frames=30):
+        """One render; `fail` names the output ffmpeg dies on ("cancel": the user stops it)."""
+        def popen(cmd, **kw):
+            out = Path(cmd[-1])
+            seen.append((sorted(p.name for p in renders.glob("master-*.mp4")), sorted(p.name for p in renders.glob("*.mp4"))))
+            out.write_bytes(b"NEW")
+            if fail == "cancel":
+                raise KeyboardInterrupt
+            return real[0]([sys.executable, "-c", "raise SystemExit(%d)" % bool(fail and fail in out.name)], **kw)
+        render.subprocess.Popen, render.count_frames = popen, lambda p: frames
+        sys.argv = ["render.py", str(work), "raw.mp4", "--master", "--scrub"]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                render.main()
+            return "ok"
+        except (SystemExit, KeyboardInterrupt) as e:
+            return type(e).__name__
+        finally:
+            render.subprocess.Popen = real[0]
+
+    def fresh():
+        master.write_bytes(b"GOOD"); scrub.write_bytes(b"GOOD")
+        seen.clear()
+
+    for label, kw in (("a failed encode", dict(fail="master")), ("a failed scrub copy", dict(fail="scrub")),
+                      ("a cancelled render", dict(fail="cancel")), ("a short render", dict(frames=29))):
+        fresh()
+        (renders / "master-115x.mp4.partial").write_bytes(b"left by a killed render")
+        got = go(**kw)
+        ck("render: %s leaves the good files" % label, got != "ok" and master.read_bytes() == b"GOOD"
+           and scrub.read_bytes() == b"GOOD", (got, master.read_bytes(), scrub.read_bytes()))
+        ck("render: %s leaves no partial" % label, sorted(p.name for p in renders.iterdir())
+           == ["master-100x.mp4", "scrub-100x.mp4"], [p.name for p in renders.iterdir()])
+        ck("render: %s: no reader sees a half file as a cut" % label,
+           seen and all(a == ["master-100x.mp4"] and b == ["master-100x.mp4", "scrub-100x.mp4"] for a, b in seen), seen)
+    fresh()
+    got = go()
+    ck("render: a good render replaces both", got == "ok" and master.read_bytes() == b"NEW" and scrub.read_bytes() == b"NEW"
+       and len(list(renders.iterdir())) == 2, (got, list(renders.iterdir())))
+    fresh()
+    with open(master, "rb"):   # the Tweak Board is playing it
+        got = go()
+    ck("render: a master that is being played is still replaced", got == "ok" and master.read_bytes() == b"NEW"
+       and len(list(renders.iterdir())) == 2, (got, master.read_bytes(), list(renders.iterdir())))
+
+
+@case
+def carried_strike(scratch):
+    """C4: a carried Send never strikes a different word than the one the user struck."""
+    def build(texts):
+        d = t.reel(scratch, [(w, .5 + .45 * i, .85 + .45 * i) for i, w in enumerate(texts.split())])
+        return d, t.board(d, texts + "\n")
+
+    def port(old, new, strike):
+        do, co = build(old)
+        sel = t.send(do, co)
+        sel["lines"][0]["rm"] = {"0": [strike]} if strike is not None else {}
+        write(do / "cut-selection.json", sel)
+        dn, _ = build(new)
+        p = run(S / "port_selection.py", [do / "cut-selection.json", do / "cut-board.config.json",
+                                           dn / "cut-board.config.json", "-o", dn / "out.json"], dn)
+        return p, dn / "out.json"
+
+    p, out = port("we never ship on friday.", "we will never ship friday.", 1)
+    ck("carry: the words moved, so it refuses and writes nothing", p.returncode != 0 and not out.exists()
+       and "press Send" in p.stderr, p.stdout + p.stderr)
+    p, out = port("we never ship on friday.", "we never ship on monday.", None)
+    ck("carry: one different word refuses too", p.returncode != 0 and not out.exists(), p.stdout + p.stderr)
+    p, out = port("we never ship on friday.", "we never ship on friday.", 1)
+    ck("carry: the same words are carried", p.returncode == 0 and read(out)["lines"][0]["rm"] == {"0": [1]},
+       p.stdout + p.stderr)
+    # a struck word of another take than the picked one
+    do, co = build("we ship it.")
+    sel = t.send(do, co)
+    att = co["lines"][0]["attempts"][0]
+    co["lines"][0]["attempts"].append(json.loads(json.dumps(att)))
+    write(do / "cut-board.config.json", co)
+    sel["lines"][0].update(pick=0, rm={"1": [1]})
+    write(do / "cut-selection.json", sel)
+    cn = json.loads(json.dumps(co))
+    cn["takes"]["2"] = json.loads(json.dumps(cn["takes"]["1"]))
+    cn["takes"]["2"]["words"][1]["word"] = "drop"
+    cn["lines"][0]["attempts"][1]["take"] = 2
+    co["takes"]["2"] = json.loads(json.dumps(co["takes"]["1"]))
+    co["lines"][0]["attempts"][1]["take"] = 2
+    write(do / "cut-board.config.json", co)
+    write(do / "new.json", cn)
+    p = run(S / "port_selection.py", [do / "cut-selection.json", do / "cut-board.config.json", do / "new.json",
+                                      "-o", do / "out.json"], do)
+    ck("carry: a struck word that now reads differently refuses", p.returncode != 0 and not (do / "out.json").exists(),
+       p.stdout + p.stderr)
+
+
+@case
+def recut_sign_off(scratch):
+    """C12: a new cut sets the old ear-pass Send aside."""
+    d = t.reel(scratch, t.said("We did it.", .5))
+    t.send(d, t.board(d, "We did it.\n"))
+    write(d / "tweak-selection.json", dict(version="v1", marks=[]))
+    old = (d / "tweak-selection.json").read_bytes()
+    t.cut(d)
+    ck("re-cut: the old Tweak Send no longer counts", not (d / "tweak-selection.json").exists())
+    ck("re-cut: it is kept aside", (d / "tweak-selection.json.prev").is_file()
+       and (d / "tweak-selection.json.prev").read_bytes() == old)
+    write(d / "tweak-selection.json", dict(version="v2", marks=[]))
+    write(d / "cut-selection.json", dict(lines=[]))   # a Send that makes no cut touches nothing
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json"], d)
+    ck("re-cut: a refused Cut Send leaves the Tweak Send", p.returncode != 0 and (d / "tweak-selection.json").is_file())
+
+
+@case
+def silence_trim_keeps_word(scratch):
+    """A mark in the pause before a word never drops it, even when the cut's last frame ends 0.3 ms inside it."""
+    import gaps
+    d = t.reel(scratch, [("We", .5, .9), ("and", 1.265, 1.567), ("we", 1.567, 1.958)])
+    em = read(d / "work/edit_map.json")
+    cin = gaps.board_cuts(em)["w_0001"]
+    f0 = int(cin * 30)
+    segs = [dict(src_in_f=12, src_out_f=30, out_in_f=0, out_out_f=18),
+            dict(src_in_f=f0, src_out_f=47, out_in_f=18, out_out_f=18 + 47 - f0)]   # 47 / 30 = 1.566667
+    edl = [dict(src_in=.4, src_out=1.0), dict(src_in=cin, src_out=1.567)]
+    cuts = dict(fps=30, speed=1.0, segments=segs)
+    write(d / "work/cuts.json", cuts)
+    write(d / "work/edl.json", edl)
+    write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+        dict(id=w["id"], w=w["word"], t=round(w["out_start"], 3)) for w in word_map.build(cuts, em, edl)["words"]]))
+    to = .6 + (cin + .02 - f0 / 30)   # the pause before "and", past its board cut time
+    write(d / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=.59, b=round(to, 3))]))
+    p = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    spans = t.gaps(d, printed(p))
+    ck("trim: the word after the trimmed pause still plays", any(a <= 1.266 and b >= 1.566 for a, b in spans),
+       (cin, spans, p.stdout))
+
+
+@case
+def everything_cut(scratch):
+    """Marks over every word: a plain refusal, never a broken gap step."""
+    d, p, _ = on_cut(scratch, lambda words: [dict(type="cut", a=0.0, b=round(words[-1]["out_end"], 3))])
+    ck("everything cut: refused in plain words", p.returncode == 3 and "every word" in p.stderr
+       and len(p.stderr.strip().splitlines()) == 1, p.stdout + p.stderr)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("scratch")
+    ap.add_argument("--case")
+    a = ap.parse_args()
+    Path(a.scratch).mkdir(parents=True, exist_ok=True)
+    for name, f in CASES.items():
+        if not a.case or name == a.case:
+            try:
+                f(Path(a.scratch).resolve())
+            except Exception:
+                import traceback; ck(name + " ran", False, traceback.format_exc()[-900:])
+    print("%d failed" % len(t.fails))
+    sys.exit(1 if t.fails else 0)
+
+
+if __name__ == "__main__":
+    main()

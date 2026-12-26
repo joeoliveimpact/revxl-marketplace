@@ -22,7 +22,7 @@ the review page, work/cut-review.html.
 Dense GOP is not optional on anything a human will scrub. preset slow defaults to
 a 250-frame GOP; seeks measured 678-1527ms and dragging the playhead felt dead.
 """
-import argparse, hashlib, json, os, queue, re, subprocess, sys, threading, time
+import argparse, hashlib, json, os, queue, re, shutil, subprocess, sys, threading, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -266,7 +266,7 @@ def encode(raw, graph_path, out, fps, fps_flag, crf, preset, gop, abitrate, expe
            "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0",
            "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
            "-colorspace", "bt709", "-color_range", "tv", fps_flag, "cfr", "-r", str(fps),
-           "-c:a", "aac", "-b:a", abitrate, "-movflags", "+faststart", str(out)]
+           "-c:a", "aac", "-b:a", abitrate, "-movflags", "+faststart", "-f", "mp4", str(out)]
     # Universal newlines split ffmpeg's CR stats; a reader keeps heartbeats alive
     # even when ffmpeg hasn't written another line. Retain the complete error log.
     pending, output = queue.Queue(), []
@@ -312,6 +312,30 @@ def encode(raw, graph_path, out, fps, fps_flag, crf, preset, gop, abitrate, expe
     if code:
         die("encode failed: %s" % " ".join(stderr.strip().splitlines())[-1500:])
     return stderr
+
+
+def discard(paths):
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:   # still held by the stopping ffmpeg; the next render clears it
+            pass
+
+
+def promote(part, out):
+    """Move a finished, checked render over the last one. Windows won't replace a file a player has open, so wait a
+    moment, then write over it where it is."""
+    for _ in range(6):
+        try:
+            os.replace(part, out)
+            return
+        except PermissionError:
+            time.sleep(0.5)
+    try:
+        shutil.copyfile(part, out)
+    except OSError:
+        die("%s is locked by another program: close whatever is playing it, then render again" % out.name)
+    part.unlink()
 
 
 def probe_out(path):
@@ -414,34 +438,44 @@ def main():
     outdir.mkdir(exist_ok=True)
     print("segments %d | %d frames, %.2fs at %.2fx" % (len(segs), frames, expected, speed))
 
+    # ffmpeg writes beside the last good file and only a checked render replaces it. The suffix is not .mp4, so
+    # nothing that looks for a render ever picks up a half file.
+    discard(outdir.glob("*.mp4.partial"))
     results = []
-    if a.master:
-        g = work / ("_graph-master-%s.txt" % tag)
-        g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
-        out = outdir / ("master-%s.mp4" % tag)
-        encode(inputs, g, out, fps, fps_flag, 14, "slow", int(round(fps)), "192k", expected_duration=expected)
-        results.append(("master", out))
-    if a.scrub:
-        g = work / ("_graph-scrub-%s.txt" % tag)
-        g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
-        out = outdir / ("scrub-%s.mp4" % tag)
-        encode(inputs, g, out, fps, fps_flag, 20, "veryfast", max(1, int(round(fps / 2))), "160k", expected_duration=expected,
-               label="the scrubbing copy")
-        results.append(("scrub", out))
+    try:
+        if a.master:
+            g = work / ("_graph-master-%s.txt" % tag)
+            g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
+            out = outdir / ("master-%s.mp4" % tag)
+            results.append(("master", out.with_name(out.name + ".partial"), out))
+            encode(inputs, g, results[-1][1], fps, fps_flag, 14, "slow", int(round(fps)), "192k",
+                   expected_duration=expected)
+        if a.scrub:
+            g = work / ("_graph-scrub-%s.txt" % tag)
+            g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
+            out = outdir / ("scrub-%s.mp4" % tag)
+            results.append(("scrub", out.with_name(out.name + ".partial"), out))
+            encode(inputs, g, results[-1][1], fps, fps_flag, 20, "veryfast", max(1, int(round(fps / 2))), "160k",
+                   expected_duration=expected, label="the scrubbing copy")
 
-    print()
-    for kind, out in results:
-        info = probe_out(out)
-        dur = float(info["format"]["duration"])
-        st = info["streams"][0]
-        got = count_frames(out)
-        print("%-7s %s" % (kind, out.name))
-        print("        %sx%s  %.3fs  %d frames (cuts.json: %d)" % (st.get("width"), st.get("height"), dur, got, frames))
-        # F-3: the cut list is exact, so the frame count is too. A mismatch is a failure, never a warning.
-        if got != frames:
-            die("%s has %d frames but cuts.json says %d: the render does not match the cut list"
-                % (out.name, got, frames))
-    page = review_page.write(work, a.raw, results[-1][1], segs, speed)
+        print()
+        for kind, part, out in results:
+            info = probe_out(part)
+            dur = float(info["format"]["duration"])
+            st = info["streams"][0]
+            got = count_frames(part)
+            print("%-7s %s" % (kind, out.name))
+            print("        %sx%s  %.3fs  %d frames (cuts.json: %d)" % (st.get("width"), st.get("height"), dur, got, frames))
+            # F-3: the cut list is exact, so the frame count is too. A mismatch is a failure, never a warning.
+            if got != frames:
+                die("%s has %d frames but cuts.json says %d: the render does not match the cut list"
+                    % (out.name, got, frames))
+    except BaseException:   # failed or cancelled: the last good files stay as they were
+        discard(part for _, part, _ in results)
+        raise
+    for _, part, out in results:   # outside the try: a swap that fails keeps the new render on disk
+        promote(part, out)
+    page = review_page.write(work, a.raw, results[-1][2], segs, speed)
     print("review page: %s" % page)
     print()
     print("Judge PACING on the scrub copy at ship speed. Judge PICTURE only on the master.")
