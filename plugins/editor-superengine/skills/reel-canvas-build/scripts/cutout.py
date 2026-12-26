@@ -55,7 +55,8 @@ TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt70
 # BT.709 conversion matrix + frame tags (ffmpeg 8 takes primaries/transfer from the frames, not only from TAGS)
 BT709_VF = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709"
 PRORES = ["-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuva444p10le", "-vendor", "apl0", *TAGS]
-CPU_FALLBACK = "The graphics card couldn't run the cutout, so it's running on the processor instead (slower, same result)."
+CPU_FALLBACK = ("The graphics card couldn't run the cutout, so it's running on the processor instead. Same "
+                "result, but much slower: a one-minute reel can take an hour or more.")
 
 
 class CutoutError(Exception):
