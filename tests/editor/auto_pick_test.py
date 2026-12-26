@@ -127,7 +127,8 @@ def choices(result):
 
 
 def renderable(reel):
-    """The applied picks pass compose's own pre-render checks (no render)."""
+    """The applied picks pass compose's own pre-render checks (no render), and no card offered over the speaker
+    reaches their eyes or mouth, read the way the render's face check reads it (the whole line, zooms included)."""
     code = ("import json,sys\n"
             f"sys.path[:0]={[str(PLUGIN / 'skills' / '_shared'), str(PLUGIN / 'skills' / '_shared' / 'checks'), str(SCRIPTS)]!r}\n"
             "from pathlib import Path\nimport shutil, compose, styles\n"
@@ -137,6 +138,25 @@ def renderable(reel):
             "    inp=compose.load_inputs(reel); inp['style_reel']=reel; compose.probe_inputs(inp)\n"
             "    track=styles.plan(reel, fps=inp['fps'], remember_choices=False); inp['track']=track\n"
             "    compose.plan(inp, None, track['spans'])\n"
+            "    import copy, json, placer, beat_schema\n"
+            "    state=json.loads((reel/compose.SEND).read_text(encoding='utf-8'))\n"
+            "    rows=json.loads((reel/'work/auto-pick.json').read_text(encoding='utf-8'))['beats']\n"
+            "    for i, row in enumerate(rows):\n"
+            "        for o in [row['pick'], *row['alts'], *row['more']]:\n"
+            "            if o['kind']!='card' or not o['card_box']: continue\n"
+            "            doc=copy.deepcopy(state); b=doc['beats'][i]\n"
+            "            b.update({k: o[k] for k in beat_schema.PICK_KEYS})\n"
+            "            push=((doc.get('edit_style') or {}).get('moves') or {}).get('push')\n"
+            "            own=(row['pick'].get('camera') or {}).get('segments', [])\n"
+            "            if push:\n"
+            "                push['segments']=[n for n in push['segments'] if n not in own]\n"
+            "                if not push['segments']: del doc['edit_style']['moves']['push']\n"
+            "            (reel/compose.SEND).write_text(json.dumps(doc), encoding='utf-8')\n"
+            "            t=styles.plan(reel, fps=inp['fps'], remember_choices=False)\n"
+            "            face=placer.load_ctx(reel, track=t, send=doc)\n"
+            "            band=placer.face_band(placer.visible_head_box_at(face, b['start_f'], b['end_f']-1))\n"
+            "            if placer.hits(o['card_box'], band, placer.CAPTION_PAD):\n"
+            "                print('card over the face:', row['beat_id'], o['option']); sys.exit(1)\n"
             "except (compose.Stop, styles.Stop) as e:\n"
             "    print('\\n'.join(map(str, e.lines))); sys.exit(1)\n"
             "finally:\n"
@@ -158,8 +178,14 @@ def check_picks(label, reel, result):
     rest = {"just-me"} if result["reel"]["edit_style"]["style"] == "layout-switch" else set()
     twice = [i + 1 for i in range(1, len(ids)) if ids[i] == ids[i - 1] and ids[i] not in rest]
     ck(f"{label}: no option twice in a row", not twice, (twice, ids))
-    graphics = [i for i in ids if options[i]["kind"] in ("card", "layout", "clip")]
-    ck(f"{label}: graphics on 2 to 4 of the 12 lines", 2 <= len(graphics) <= 4, ids)
+    looks = [options[i].get("look", i) for i in ids]
+    same = [i + 1 for i in range(1, len(looks)) if looks[i] == looks[i - 1] and looks[i] not in rest]
+    ck(f"{label}: no look twice in a row", not same, (same, ids))
+    graphics = [i for i in ids if options[i]["kind"] in ("card", "layout")]
+    ck(f"{label}: graphics on 5 of the 12 lines, about 40%, and their own clip too",
+       len(graphics) == 5 and "your-clip" in ids, ids)
+    ck(f"{label}: a headline opens, and the list, numbers and call to action are never plain",
+       [looks[i] for i in (0, 1, 3, 7, 11)] == ["headline", "number", "points", "number", "comment"], ids)
     ck(f"{label}: Claude never picks a jump on one word by itself", "snap-closer" not in ids, ids)
     first = beats[0]
     ck(f"{label}: the first line's choices all read at frame 0",
@@ -167,8 +193,15 @@ def check_picks(label, reel, result):
     shown = [o for b in beats for o in [b["pick"], *b["alts"]]]
     missing = [o["option"] for o in shown if not (o["preview"] and (reel / o["preview"]).is_file())]
     ck(f"{label}: every choice has its picture", not missing, missing)
-    ck(f"{label}: every line offers another choice, three at most", all(1 <= len(b["alts"]) <= 3 for b in beats),
+    ck(f"{label}: every line offers three other choices", all(len(b["alts"]) == 3 for b in beats),
        [len(b["alts"]) for b in beats])
+    extra = [m for b in beats for m in b["more"]]
+    ck(f"{label}: everything else that fits is listed, without a picture or a problem",
+       extra and all(m["preview"] is None and m["problem"] is None for m in extra)
+       and all(len({o["option"] for o in [b["pick"], *b["alts"], *b["more"]]}) ==
+               1 + len(b["alts"]) + len(b["more"]) for b in beats), len(extra))
+    missing_box = [o["option"] for o in shown + extra if o["kind"] == "card" and not o["card_box"]]
+    ck(f"{label}: every card over you was measured", not missing_box, missing_box)
     import safe_zone_check
     ck(f"{label}: no card under Instagram's buttons",
        not [o for o in shown if o.get("card_box") and safe_zone_check.outside(o["card_box"])])
@@ -203,6 +236,7 @@ def main():
     code, said, result, took = pick(reel)
     print(said)
     print(f"info: first run {took:.0f} s")
+    ck("the whole reel's pictures in about 90 seconds (face step included)", took < 150, f"{took:.0f} s")
     if not ck("auto_pick runs", code == 0 and result is not None, said[-800:]):
         return 1
     anchors = reel / "work" / "anchors.json"
