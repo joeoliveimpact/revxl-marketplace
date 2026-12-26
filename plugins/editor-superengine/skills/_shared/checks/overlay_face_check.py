@@ -48,7 +48,7 @@ def run(ctx):
         if spec["kind"] == "world":
             if beat.get("cover_face") is True:
                 rows.append(dict(check="world-face-exempt", level="pass",
-                    msg=f"The {compose.scene_title(scene['id'], reel)} graphic on line {line} isn't checked against your face: you chose to hide yourself.",
+                    msg=f"The {compose.scene_title(scene['id'], reel)} graphic on line {line} is exempt from the face check: you chose to hide yourself.",
                     where=f"line {line}"))
                 continue
             x, y, w, h = compose.world_area(spec["area"])
