@@ -23,7 +23,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -183,24 +185,32 @@ def write_grade(reel_dir, takes, look, ref=0, size=33, guard=None, take_ids=None
 
     takes: [{"range": [a, b], "measured": {...}, "correction": {...}}]. The top-level cube is the reference take's:
     one cut is one take, so that is the cube for the whole cut. guard(take_index, cube_path) returns None when the
-    cube is fine, else a plain refusal line. take_ids writes a map keyed by recording number; without it the
+    cube is fine, else a plain refusal line; every take's cube still has its final file name, in a temporary
+    folder. take_ids writes a map keyed by recording number; without it the
     legacy list is unchanged. -> (grade.json dict or None, [refusal lines]).
     """
     reel_dir = Path(reel_dir)
     extra = {k: look[k] for k in ("tune", "name") if (look or {}).get(k)}
     look = {"id": str((look or {}).get("id") or "none"), "strength": float((look or {}).get("strength", 1.0)), **extra}
-    out = []
-    for i, tk in enumerate(takes, 1):
-        rel = f"grade/take-{i}.cube"
-        lat, _, _ = bake({"correction": tk["correction"], "look": look}, size)
-        write_cube(reel_dir / rel, lat, size, f"take {i} grade, look {look['id']}")
-        out.append(dict(tk, cube=rel, cube_sha=sha256(reel_dir / rel)))
-    problems = [m for m in (guard(i, reel_dir / tk["cube"]) for i, tk in enumerate(out)) if m] if guard else []
-    if problems:
-        return None, problems
+    (reel_dir / "grade").mkdir(parents=True, exist_ok=True)
+    # baked aside: a refused or interrupted save must leave the last approved cubes and grade.json working
+    with tempfile.TemporaryDirectory(prefix=".baking-", dir=reel_dir / "grade") as tmp:
+        out, baked = [], []
+        for i, tk in enumerate(takes, 1):
+            baked.append(Path(tmp) / f"take-{i}.cube")
+            lat, _, _ = bake({"correction": tk["correction"], "look": look}, size)
+            write_cube(baked[-1], lat, size, f"take {i} grade, look {look['id']}")
+            out.append(dict(tk, cube=f"grade/take-{i}.cube", cube_sha=sha256(baked[-1])))
+        problems = [m for m in (guard(i, cube) for i, cube in enumerate(baked)) if m] if guard else []
+        if problems:
+            return None, problems
+        for cube in baked:
+            os.replace(cube, reel_dir / "grade" / cube.name)
     stored = {str(n): dict(tk, tune=tk["correction"]) for n, tk in zip(take_ids, out)} if take_ids is not None else out
     doc = {"takes": stored, "look": look, "cube": out[ref]["cube"], "cube_sha": out[ref]["cube_sha"]}
-    (reel_dir / "grade.json").write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
+    part = reel_dir / "grade.json.tmp"
+    part.write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
+    os.replace(part, reel_dir / "grade.json")
     return doc, []
 
 

@@ -45,7 +45,7 @@ Speak the way `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/references/what-th
 
 `<editor python> -X utf8 -I "<scripts>/make_grade.py" --reel <reel> --video "<the video to grade>" --reel-dir videos/<reel>`
 
-It measures black, white and skin hue on three frames, bakes each look and checks it against this reel's skin (a ✗ line is a look the guard refused: don't offer it), and writes `grade.json` at the identity. "No face found": ask whether this is a graphics-only video.
+It measures black, white and skin hue on three frames, bakes each look and checks it against this reel's skin (a ✗ line is a look the guard refused: don't offer it), and writes `grade.json` at the identity; a grade already saved for this reel is kept until a new pick. "No face found": ask whether this is a graphics-only video.
 
 **1b. Several recordings** (the cut's `work/cuts.json` has `takes`): match them before step 2: `<editor python> -X utf8 -I "<scripts>/grade_match.py" --from-cuts videos/<reel>`.
 
@@ -57,14 +57,16 @@ Look at `videos/<reel>/grade/choices.jpg` first: eyes shut or mouth mid-word, ru
 
 ### 3. One reply picks
 
-`<editor python> -X utf8 -I "<scripts>/make_grade.py" --reel-dir videos/<reel> --pick <letter>`
+`<editor python> -X utf8 -I "<scripts>/make_grade.py" --reel-dir videos/<reel> --pick <letter> --sheet <id>`
+
+`<id>` is the one on the first line of the message they answered ("Colour picture 3fa2"). Refused as an older picture: go back to step 2.
 
 | Reply | Do |
 |---|---|
 | a letter | `--pick` it, then step 4 |
 | "B a bit warmer" / "cooler" | add `--temp 0.1` / `--temp -0.1` |
 | "half", "D half" | `--pick <the suggested letter, or D> --half` |
-| "none" or "A" | `--pick A`; step 4 only if an earlier grade is already in the video |
+| "none" or "A" | `--pick A`; step 4 only if the recordings were matched in 1b (the match is not in the video yet) or an earlier grade is already in it |
 | "skip" | `--skip` instead of `--pick`, and never raise colour for this reel again |
 | "open the Grade Board" | the Grade Board, below |
 | anything unclear | one question |

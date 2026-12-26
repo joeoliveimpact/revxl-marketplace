@@ -2,14 +2,15 @@
 
     <editor python> -X utf8 -I make_grade.py --reel <name> --video <raw or cut .mp4> --reel-dir <videos/<reel>> \
         [--look <id> --strength <0-1>]
-    ... make_grade.py --reel-dir <videos/<reel>> --pick <letter> [--half] [--strength <0-1>] [--temp <-0.4..0.4>]
+    ... make_grade.py --reel-dir <videos/<reel>> --pick <letter> [--sheet <id>] [--half] [--strength <0-1>] [--temp <-0.4..0.4>]
     ... make_grade.py --reel-dir <videos/<reel>> --skip
 
 --pick takes a choice from looks_sheet.py --choices (--temp: warmer above 0, cooler below) without measuring again;
 --skip leaves colour alone. Both write <reel-dir>/grade-choice.json, so colour is not raised again for this reel.
 Writes into <reel-dir>/grade/: grade-config.json, three reference frames (grade-f25/50/75.jpg) and looks/<id>.cube
 (each look baked at full strength and run through the skin guard). Then <reel-dir>/grade.json: one take (the whole
-video), correction at the identity, the chosen look (default none) and the cube for the cut with its sha256.
+video), correction at the identity, the chosen look (default none) and the cube for the cut with its sha256. A
+grade.json already saved for the reel is kept (only --look / --strength or a --pick replace it).
 
 The grade opens at the identity: nothing changes until you pick something. What it measures goes in "suggested",
 the one-click fix the Grade Board offers:
@@ -45,20 +46,33 @@ def snap(v, name):
     return round(round(v / step) * step, 6)
 
 
+def saved_grade(reel_dir):
+    """grade.json when it still works (it parses and its cube is the one it names), else None."""
+    try:
+        doc = json.loads((reel_dir / "grade.json").read_text(encoding="utf-8"))
+        return doc if bg.sha256(reel_dir / doc["cube"]) == doc["cube_sha"] else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def record(reel_dir, choice, **extra):
     doc = dict(choice=choice, **extra, at=datetime.now().isoformat(timespec="seconds"))
     (reel_dir / "grade-choice.json").write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
 
 
 def save_grade(reel_dir, takes, look, skin, ref=0, take_ids=None):
-    """write_grade with the skin guard on the reference take; prints the outcome. -> exit code."""
+    """write_grade with the skin guard on every take; prints the outcome. -> exit code."""
     _, neutral = bg.look_stack(look)
 
     def guard(i, cube):
-        if i != ref:
-            return None
-        ok, _, msg = sg.check(skin, cube, neutral)
-        return None if ok else msg
+        if i == ref:
+            ok, _, msg = sg.check(skin, cube, neutral)
+            return None if ok else msg
+        # a matched recording is held to the reference's graded skin, as grade_match.py holds it: a look that is safe
+        # on the reference can still clip another recording's skin once it sits on top of that one's correction
+        ref_out = bg.through_cube(cube.parent / f"take-{ref + 1}.cube", takes[ref]["measured"]["skin_rgb"])
+        ok, _, msg = sg.check(takes[i]["measured"]["skin_rgb"], cube, neutral, ref_out=ref_out)
+        return None if ok else f"Recording {take_ids[i] if take_ids else i + 1}: {msg}"
     doc, problems = bg.write_grade(reel_dir, takes, look, ref=ref, guard=guard, take_ids=take_ids)
     if problems:
         print(f"{problems[0]} (grade.json was not written)")
@@ -67,10 +81,15 @@ def save_grade(reel_dir, takes, look, skin, ref=0, take_ids=None):
     return 0
 
 
-def pick(reel_dir, letter, strength, temp, half=False):
+def pick(reel_dir, letter, strength, temp, half=False, sheet=None):
     """A letter from the choices picture becomes the grade. Matched recordings keep their own corrections."""
     try:
-        chosen = json.loads((reel_dir / "grade/choices.json").read_text(encoding="utf-8"))["choices"][letter]
+        doc = json.loads((reel_dir / "grade/choices.json").read_text(encoding="utf-8"))
+        if sheet and sheet.lower() != doc.get("sheet"):
+            print("That letter answers an older colour picture, so nothing was changed. "
+                  "Show the colour choices again, then pick.")
+            return 1
+        chosen = doc["choices"][letter]
         cfg = json.loads((reel_dir / "grade/grade-config.json").read_text(encoding="utf-8"))
     except (OSError, KeyError):
         print(f"There is no choice {letter!r} to pick. Show the colour choices again first.")
@@ -105,10 +124,11 @@ def main():
     ap.add_argument("--reel")
     ap.add_argument("--video")
     ap.add_argument("--reel-dir", required=True, help="videos/<reel>")
-    ap.add_argument("--look", default="none")
+    ap.add_argument("--look", help="save this look; without it a grade already saved is kept")
     ap.add_argument("--strength", type=float)
     ap.add_argument("--temp", type=float, help="with --pick: warmer above 0, cooler below")
     ap.add_argument("--half", action="store_true", help="with --pick: that choice at half strength")
+    ap.add_argument("--sheet", help="with --pick: the id on the message of the picture that was answered")
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--pick", help="a letter from the choices picture")
     what.add_argument("--skip", action="store_true", help="leave colour alone for this reel")
@@ -122,7 +142,7 @@ def main():
     if a.temp is not None and not -0.4 <= a.temp <= 0.4:
         ap.error("--temp is between -0.4 and 0.4")
     if a.pick:
-        return pick(reel_dir, a.pick.upper(), a.strength, a.temp, a.half)
+        return pick(reel_dir, a.pick.upper(), a.strength, a.temp, a.half, a.sheet)
     if not (a.reel and a.video):
         ap.error("--reel and --video are needed to measure")
     video = Path(a.video).resolve()
@@ -186,7 +206,11 @@ def main():
     print(f"\n{a.reel}: {dur:.2f}s · black {black:.4f} · white {white:.4f} · skin hue {skin_hue:.1f} deg"
           f" · face frame {face['file']}")
     print(f"  -> {out / 'grade-config.json'}")
-    look = {"id": a.look, "strength": 1.0 if a.strength is None else a.strength}
+    kept = saved_grade(reel_dir) if a.look is None and a.strength is None else None
+    if kept:   # asking about colour again must not wipe what the user approved
+        print(f"  -> the grade already saved for this reel is kept (look {kept['look']['id']}); a new pick replaces it")
+        return 0
+    look = {"id": a.look or "none", "strength": 1.0 if a.strength is None else a.strength}
     take = dict(range=[0.0, round(dur, 3)], measured=measured, correction=gm.defaults(gm.PRE))
     return save_grade(reel_dir, [take], look, skin)
 
