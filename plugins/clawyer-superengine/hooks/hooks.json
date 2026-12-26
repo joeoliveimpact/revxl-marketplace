@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-py.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"",
-            "timeout": 60
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-py.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" run-py \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"; exit $LASTEXITCODE",
+            "timeout": 150
           }
         ]
       }
@@ -17,8 +17,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-py.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\"",
-            "timeout": 10
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-py.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\"; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" run-py \"${CLAUDE_PLUGIN_ROOT}/hooks/dispatch.py\"; exit $LASTEXITCODE",
+            "timeout": 30
           }
         ]
       }
@@ -29,8 +29,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-py.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/locked_fact_fanout.py\"",
-            "timeout": 10
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-py.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/locked_fact_fanout.py\"; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" run-py \"${CLAUDE_PLUGIN_ROOT}/hooks/locked_fact_fanout.py\"; exit $LASTEXITCODE",
+            "timeout": 30
           }
         ]
       }

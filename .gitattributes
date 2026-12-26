@@ -24,3 +24,6 @@ plugins/notebooklm-superengine/hooks/notebook-suggest text eol=lf
 plugins/workspace-superengine/hooks/session-capture text eol=lf
 plugins/workspace-superengine/hooks/skill-inspector text eol=lf
 plugins/workspace-superengine/hooks/suggestions text eol=lf
+# Started by cmd.exe only.
+plugins/shortform-superengine/hooks/run-hook.cmd text eol=crlf
+plugins/clawyer-superengine/hooks/run-hook.cmd text eol=crlf

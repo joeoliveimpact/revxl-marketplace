@@ -2,6 +2,14 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.4] ... 2026-12-24
+
+### Fixed
+- On Windows where Claude Code finds no Git Bash, a plain `bash` start line can open Linux (WSL), and the hooks didn't run.
+  Each start line now picks by shell: `bash` on Mac, Linux and Git Bash, and the new `hooks/run-hook.cmd` in PowerShell. That
+  one finds Git's own bash, never the one in System32 or WindowsApps, and skips the hook at once when Git isn't there.
+- Every hook now has 30 seconds instead of 10, so a slow or busy computer doesn't skip a check.
+
 ## [0.6.3] ... 2026-11-16
 
 ### Removed

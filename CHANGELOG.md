@@ -4,7 +4,7 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.135] ... 2026-12-21 (draft, not released; set the date at the PR)
+## [0.1.136] ... 2026-12-21 (draft, not released; set the date at the PR)
 
 ### Added
 - **workspace-superengine v0.17.0** ... the workspace overhaul (plan 10). A new setup skill, `workspace-super-setup`,
@@ -19,6 +19,13 @@ on; 8 to 48 hours, and a Smart Mode that stops finished sessions early). Full li
 - **offer-architect v0.3.1** and **notebooklm-superengine v0.5.3** ... their skills now name the new workspace layout
 (`/workspace-super-setup`, `.claude/rules/overrides.md`, per-session summary files) instead of the retired one. No
 change to what they do.
+
+## [0.1.135] ... 2026-12-24
+
+### Fixed
+- **shortform-superengine v0.6.4** and **clawyer-superengine v0.1.3** ... on Windows their hooks no longer open Linux (WSL)
+by mistake: they use Git's bash, or skip at once when Git isn't there. A slow or busy computer also gets more time before a
+hook is skipped: 2.5 minutes at session start, 30 seconds for the others.
 
 ## [0.1.134] ... 2026-12-24
 
