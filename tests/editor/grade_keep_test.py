@@ -63,6 +63,17 @@ with tempfile.TemporaryDirectory() as td:
     ck("... and leaves no half-made files", sorted(p.name for p in (reel / "grade").iterdir() if p.name.startswith(".")) == []
        and not list(reel.glob("*.tmp")), list((reel / "grade").iterdir()))
 
+    # the answer names the picture it is for (C14)
+    rc, out = script("looks_sheet.py", "--reel-dir", reel, "--choices")
+    sheet = load(reel / "grade" / "choices.json").get("sheet", "")
+    ck("the colour picture's message carries its id", rc == 0 and len(sheet) == 4 and sheet in out.split("MESSAGE:")[-1], out[-400:])
+    before = (reel / "grade.json").read_bytes()
+    rc, out = script("make_grade.py", "--reel-dir", reel, "--pick", "A", "--sheet", "0000")
+    ck("a letter for an older picture is refused and changes nothing", rc == 1 and "older colour picture" in out
+       and (reel / "grade.json").read_bytes() == before, (rc, out[-400:]))
+    rc, out = script("make_grade.py", "--reel-dir", reel, "--pick", "A", "--sheet", sheet or "none")
+    ck("a letter for the latest picture is taken", rc == 0, out[-400:])
+
     (reel / "grade.json").write_bytes(b'{"look":')
     rc, out = script(*measure)
     ck("a damaged grade.json is measured afresh", rc == 0 and load(reel / "grade.json")["look"]["id"] == "none", out[-400:])

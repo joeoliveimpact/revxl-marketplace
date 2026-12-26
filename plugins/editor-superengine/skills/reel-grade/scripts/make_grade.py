@@ -2,7 +2,7 @@
 
     <editor python> -X utf8 -I make_grade.py --reel <name> --video <raw or cut .mp4> --reel-dir <videos/<reel>> \
         [--look <id> --strength <0-1>]
-    ... make_grade.py --reel-dir <videos/<reel>> --pick <letter> [--half] [--strength <0-1>] [--temp <-0.4..0.4>]
+    ... make_grade.py --reel-dir <videos/<reel>> --pick <letter> [--sheet <id>] [--half] [--strength <0-1>] [--temp <-0.4..0.4>]
     ... make_grade.py --reel-dir <videos/<reel>> --skip
 
 --pick takes a choice from looks_sheet.py --choices (--temp: warmer above 0, cooler below) without measuring again;
@@ -77,10 +77,15 @@ def save_grade(reel_dir, takes, look, skin, ref=0, take_ids=None):
     return 0
 
 
-def pick(reel_dir, letter, strength, temp, half=False):
+def pick(reel_dir, letter, strength, temp, half=False, sheet=None):
     """A letter from the choices picture becomes the grade. Matched recordings keep their own corrections."""
     try:
-        chosen = json.loads((reel_dir / "grade/choices.json").read_text(encoding="utf-8"))["choices"][letter]
+        doc = json.loads((reel_dir / "grade/choices.json").read_text(encoding="utf-8"))
+        if sheet and sheet.lower() != doc.get("sheet"):
+            print("That letter answers an older colour picture, so nothing was changed. "
+                  "Show the colour choices again, then pick.")
+            return 1
+        chosen = doc["choices"][letter]
         cfg = json.loads((reel_dir / "grade/grade-config.json").read_text(encoding="utf-8"))
     except (OSError, KeyError):
         print(f"There is no choice {letter!r} to pick. Show the colour choices again first.")
@@ -119,6 +124,7 @@ def main():
     ap.add_argument("--strength", type=float)
     ap.add_argument("--temp", type=float, help="with --pick: warmer above 0, cooler below")
     ap.add_argument("--half", action="store_true", help="with --pick: that choice at half strength")
+    ap.add_argument("--sheet", help="with --pick: the id on the message of the picture that was answered")
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--pick", help="a letter from the choices picture")
     what.add_argument("--skip", action="store_true", help="leave colour alone for this reel")
@@ -132,7 +138,7 @@ def main():
     if a.temp is not None and not -0.4 <= a.temp <= 0.4:
         ap.error("--temp is between -0.4 and 0.4")
     if a.pick:
-        return pick(reel_dir, a.pick.upper(), a.strength, a.temp, a.half)
+        return pick(reel_dir, a.pick.upper(), a.strength, a.temp, a.half, a.sheet)
     if not (a.reel and a.video):
         ap.error("--reel and --video are needed to measure")
     video = Path(a.video).resolve()

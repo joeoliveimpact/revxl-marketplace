@@ -287,7 +287,7 @@ def message(doc):
     listed = " · ".join(f"{k} {v['name'].lower() if k == 'A' else v['name']}" for k, v in c.items())
     best = doc["suggest"]
     return "\n".join([
-        "Colour first, so every preview from here looks right.",
+        f"Colour first, so every preview from here looks right. (Colour picture {doc['sheet']}.)",
         listed,
         f"I suggest {best}: {doc['why']}.",
         "Reply with a letter and I'll put it on the video, or say \"skip\" for this reel, "
@@ -348,6 +348,8 @@ def choices(reel_dir, cfg, which=0):
     run([rt.tool("ffmpeg"), "-y", "-v", "error", "-i", str(frame), "-filter_complex", ";".join([*chains, stack]),
          "-map", "[out]", "-frames:v", "1", "-q:v", "2", "-update", "1", str(sheet)])
     label(sheet, [(k, v["name"]) for k, v in doc["choices"].items()], doc["suggest"])
+    # names this set of choices, so a letter answering an older picture is not read off this one
+    doc["sheet"] = hashlib.sha256(json.dumps(doc["choices"], sort_keys=True).encode()).hexdigest()[:4]
     doc["at"] = datetime.now().isoformat(timespec="seconds")
     (reel_dir / "grade" / "choices.json").write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
     print(f"-> {sheet}")

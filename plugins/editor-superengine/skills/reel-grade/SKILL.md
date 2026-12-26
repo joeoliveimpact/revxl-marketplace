@@ -57,7 +57,9 @@ Look at `videos/<reel>/grade/choices.jpg` first: eyes shut or mouth mid-word, ru
 
 ### 3. One reply picks
 
-`<editor python> -X utf8 -I "<scripts>/make_grade.py" --reel-dir videos/<reel> --pick <letter>`
+`<editor python> -X utf8 -I "<scripts>/make_grade.py" --reel-dir videos/<reel> --pick <letter> --sheet <id>`
+
+`<id>` is the one on the first line of the message they answered ("Colour picture 3fa2"). Refused as an older picture: go back to step 2.
 
 | Reply | Do |
 |---|---|
