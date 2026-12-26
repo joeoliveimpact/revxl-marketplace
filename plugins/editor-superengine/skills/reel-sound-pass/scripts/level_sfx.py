@@ -62,6 +62,11 @@ def plan(cues, own_by_file, auto_level=True, voice_peak=None):
 
 def level(reel, cues, auto_level=True, voice_peak=None):
     reel = Path(reel)
+    try:       # a board from 0.2.4 carries no voice peak: it showed and played with no voice cap, so the video does too
+        if "voice_peak_dbfs" not in json.loads((reel / "config.json").read_text(encoding="utf-8")):
+            voice_peak = None
+    except (OSError, ValueError, TypeError):
+        pass                                                   # no board to match: the cap stays
     measured = reel / "sfx_measured.json"
     hits = json.loads(measured.read_text(encoding="utf-8")).get("hits", []) if measured.is_file() else []
     cached = {h["file"]: h["max_m_lufs"] for h in hits if "max_m_lufs" in h}
