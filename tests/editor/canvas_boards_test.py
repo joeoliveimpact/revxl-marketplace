@@ -1577,6 +1577,7 @@ def main():
         need(shown[5] == "Captions: Bold pop", f"caption row: {shown[5]}")
         need(sent_again == [True, "sent"], f"a reopened board lost its Sent state: {sent_again}")
         sent = load(sr / "beat-map-selection.json")
+        sys.path.insert(0, str(CANVAS))
         import styles
         # Send fills the zoom settings' blanks, as it always has; the engine must still read them as its own.
         same = lambda es: styles.check_style(es, "reel", len(WORDS))

@@ -86,6 +86,7 @@
   #status[data-state=saved], #sent-panel:not([hidden]) ~ #status[data-state=sent] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #status[data-state=error] { color: var(--bad); }
   #status[data-state=sent] { color: #8fe0b0; font-weight: 600; }
+  #sent-panel:not([hidden]) ~ #privacy-reminder { display: none; }
   #privacy-reminder { font-size: 12.5px; line-height: 1.4; margin-bottom: 6px; color: #f3d998; }
   #sent-panel p { margin-bottom: 4px; }
   #sent-panel .copyrow { justify-content: center; }
@@ -1695,6 +1696,7 @@ function renderCaptions() {
   $("#captions-name").textContent = "Captions: " + (CAPTION_NAMES[captionPick] || captionPick);
   const first = lines[0]?.main, entry = first && entryOf(first);
   $("#captions-thumb").replaceChildren(...(entry?.preview ? [el("img", {src: mediaUrl(entry.preview), alt: ""})] : []));
+  $("#captions-thumb").hidden = !entry?.preview;
   const link = $("#captions-change");
   link.href = "../look-picker/?reel=" + encodeURIComponent(new URLSearchParams(location.search).get("reel"));
   link.onclick = e => {
