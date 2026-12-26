@@ -13,10 +13,10 @@ Spoke setting `use`, the owner's own answer, asked when the spoke will hold call
 | `use` | What the notes hold about people | The note check |
 |---|---|---|
 | `internal` | Names, phone numbers, emails, and who said what, so the owner can look up what was said to and by a client | Lets phone numbers and emails through, in this spoke's notes only |
-| `reference` | No personal information: no person's name, whoever it is | As in every other spoke |
+| `reference` | Meant to hold no personal information: no person's name, whoever it is | As in every other spoke, plus more forms of an address and of a phone number |
 | not set (never asked) | Customers' names and contact details left out; staff and suppliers may be named | As in every other spoke |
 
-- **Blocked in every spoke:** passwords, keys, card numbers, street addresses, and the threat scan. So "send it to <email>" is blocked in an internal spoke too, because it reads as an instruction to an agent; "<name>'s email is <email>" passes.
+- **Blocked in every spoke:** passwords, keys, card numbers, the common forms of a street address, and the threat scan. The check knows common forms, not every one, so a reference guide's card asks the owner to read the notes before saying yes. So "send it to <email>" is blocked in an internal spoke too, because it reads as an instruction to an agent; "<name>'s email is <email>" passes.
 - **Finding names (reference).** The drafting call returns the people its source names, a hand-written note gets them from `draft --people "<name>,<name>"` (or `none`), an import from `import --people`. They are kept in Fewzhun's work folder, never in a note. Code looks for them in the finished notes: the run prints `advice:` per note, and the build's plan lists each name with its notes, or says how many notes were not checked. A name nobody listed is not found.
 - **Sources (reference).** `sources` holds a short code instead of the file's name, because a call's file is often named after the person; the run prints which code is which file.
 - **An import takes notes in word for word.** For a reference guide, leave the files about people out and make notes from them with `draft --material`.

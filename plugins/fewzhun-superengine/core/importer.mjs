@@ -54,8 +54,8 @@ import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, contactsIn, folderFor, noteR
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
 import { canonicalTags } from './terms.mjs';
-import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems } from './approvals.mjs';
-import { ARCHIVE_DIR, todayIn, undoPromote } from './promote.mjs';
+import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems, readRows } from './approvals.mjs';
+import { ARCHIVE_DIR, promotePaths, todayIn, undoPromote } from './promote.mjs';
 import { APPLIES_TO, SAMPLE, askUse, batchOf, buildSplit, cardTitle, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { outListFile, readOutList, workDir } from './engine.mjs';
@@ -625,7 +625,12 @@ export function undoImport(snapshotDir, { force = false, roots, cfg, ...opts } =
   if (o) { try { cur = JSON.parse(fs.readFileSync(file, 'utf8')).out ?? null; } catch { cur = null; } }
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   if (o && !force && !same(cur, o.after) && !same(cur, o.before)) throw new Error(`the out list of spoke ${o.spoke} changed after the import (another import ran), so nothing was restored`);
-  const r = undoPromote(snapshotDir, { force, roots });
+  // A move-in is taken back with the same command: its rows leave the promote record, or the notes would be on no list and
+  // could never be moved in again (cold reader, 12.25.26). An import wrote none.
+  const ledger = cfg ? promotePaths(cfg, opts).ledger : undefined;
+  const rows = () => (ledger ? readRows(ledger).length : 0); const before = rows();
+  const r = undoPromote(snapshotDir, { force, roots, ledger });
+  if (rows() < before) r.waiting = before - rows();
   if (o && !same(cur, o.before)) {
     if (o.before) writeFileAtomic(file, `${JSON.stringify({ v: 1, spoke: o.spoke, out: o.before }, null, 2)}\n`); else fs.rmSync(file, { force: true });
     r.out_list = 'restored';

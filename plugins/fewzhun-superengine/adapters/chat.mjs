@@ -18,7 +18,7 @@
 import os from 'node:os';
 import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
-import { stripPrivate } from '../core/notes.mjs';
+import { parseNote, stripPrivate } from '../core/notes.mjs';
 
 export const name = 'chat';
 export const TAG_RX = /\[fz:([A-Za-z0-9_-]{8,64})\]/;
@@ -34,7 +34,14 @@ const ASK = {
   pane_approver: opt2('The pane\'s buttons record decisions as this person, until it is taken back', 'Nothing is added; a pane approved here before keeps working'),
   build: opt2('These versions count as approved; promote then publishes them', 'Each note waits to be asked one by one'),
   retire: opt2('Keep the rule in force', 'Retire it: agents stop getting it at the next rules run'),
-  note: opt2('Approve the version shown above', 'Set it aside'),
+  note: opt2('Approve this version', 'Set it aside'),
+};
+// The note's own words, for the question itself: Claude does not always show the card first, and nobody should say yes to a
+// title (cold reader, 12.25.26). One line, no double quotes (answersFrom reads up to one), no tag but the real one.
+const IN_QUESTION = 700;
+const words = (text) => {
+  const t = stripPrivate(parseNote(text).body).trim().replace(/\[fz:/gi, '[fz ').replace(/"/g, "'").replace(/\s*\n\s*/g, ' / ').replace(/[ \t]+/g, ' ');
+  return t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S*$/, '')} ... (cut here: the whole note is in the message above)` : t;
 };
 
 // The question box is part of Claude Code itself; local installs without signed approvals only.
@@ -82,8 +89,8 @@ export function send(cards, cfg, opts = {}) {
     if (!opts.details) c = { ...c, plain: true }; // the plain card (title, spoke, note text, what it replaces) unless --details
     const title = stripPrivate(c.title).replace(/["\r\n]+/g, ' ').slice(0, 120);
     // A retire card (fewzhun approvals retire): the rule in force now; Reject takes it out of the rule files.
-    const question = c.retire ? `Keep this rule in force, exactly as shown: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? Reject retires it. [fz:${nonce}]`
-      : `Approve this exact version of the note: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? [fz:${nonce}]`;
+    const question = c.retire ? `Keep this rule in force, exactly as shown: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? Reject retires it. It says: ${words(c.text)} [fz:${nonce}]`
+      : `Approve this exact version of the note: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? It says: ${words(c.text)} [fz:${nonce}]`;
     const options = c.retire ? ASK.retire : ASK.note;
     openRequest(cfg, c, 'chat', { nonce, extra: { question, options } }, opts);
     return { id: c.id, nonce, show: stripPrivate(cardText(c)), ask: { questions: [{ question, header: c.retire ? 'Retire' : 'Approve', multiSelect: false, options }] } };

@@ -337,7 +337,7 @@ export function undoPromote(snapshotDir, { force = false, ledger, roots } = {}) 
   for (const t of todo) { if (t.prior) writeFileAtomic(t.abs, t.prior); else fs.rmSync(t.abs, { force: true }); }
   if (ledger) {
     withLock(ledger, () => {
-      const keep = readRows(ledger).filter((r) => r.snapshot !== snapshotDir).map(({ _line, ...r }) => `${JSON.stringify(r)}\n`);
+      const keep = readRows(ledger).filter((r) => !r.snapshot || path.resolve(r.snapshot) !== path.resolve(snapshotDir)).map(({ _line, ...r }) => `${JSON.stringify(r)}\n`);
       writeFileAtomic(ledger, keep.join(''));
     });
   }

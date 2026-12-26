@@ -44,10 +44,8 @@
       { "name": "chat", "type": "sqlite", "path": "<chat history>.db", "query": "SELECT id, ts, text FROM messages WHERE role = 'user'" }
     ],
     "notify": null,
-    "approvers": [],
     "known_hosts": ["github.com"],
     "secret_patterns": [],
-    "taps_file": null,
     "schema": {
       "types": ["rule", "fact", "process"],
       "folders": { "rule": "Guidance", "fact": "Guidance", "process": "Guidance" },

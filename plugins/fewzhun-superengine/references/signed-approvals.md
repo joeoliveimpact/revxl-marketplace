@@ -55,7 +55,7 @@ Every `approvals` key is owner-only. The first values come in the install config
 
 1. On their own computer (never the box): `node signer/keygen.mjs --install <name>`. It prints the public key, a request token and the private key, and writes no file.
 2. Sets up the signer with the private key, the token, the Telegram chat and the approver list (`signer/README.md`).
-3. On the box, puts the request token in a root-only file: `sudo sh -c 'umask 077; cat > /etc/fewzhun/signer-token'`, then pastes the token, presses Enter and Ctrl-D. (A GitHub read token goes in its own file the same way.)
+3. On the box, puts the request token in a root-only file: `sudo mkdir -p /etc/fewzhun` (the installer comes later and sets its rights), then `sudo sh -c 'umask 077; cat > /etc/fewzhun/signer-token'`, then pastes the token, presses Enter and Ctrl-D. (A GitHub read token goes in its own file the same way.)
 4. Puts `approvals.signing` in the box's install config before `install.sh --config ... --apply` (a box already installed: `fewzhun config propose`, approved at the signer).
 5. Checks it: `sudo fewzhun approvals verify` prints the key fingerprint; it must match the one keygen printed.
 

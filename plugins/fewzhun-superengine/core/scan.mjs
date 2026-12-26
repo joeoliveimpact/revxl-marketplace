@@ -32,6 +32,18 @@ export const PHONE_RUN = /(?<![\d+])(?:\+\d{8,13}|1?[2-9]\d{2}[2-9]\d{6})(?!\d)/
 const CARD_RX = /(?<!\d)[3-6]\d{3}([ -])\d{4}\1\d{4}\1\d{4}(?!\d)|(?<!\d)3[47]\d{2}[ -]\d{6}[ -]\d{5}(?!\d)|(?<![\d+])[3-6]\d{12,18}(?!\d)/;
 export const STREET = /\b\d+\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+(?:St|Street|Ave|Avenue|Rd|Road|Dr|Drive|Ln|Lane|Pl|Place|Ct|Court|Blvd|Way|Ter|Terrace|Pkwy)\b/;
 
+// A reference guide only (schema.mjs contactsIn): more forms of a street address, and a phone number of seven digits. In
+// any other spoke they would block ordinary sentences. ponytail: word lists, so an address in another form passes; the
+// texts and the card say that the check knows the common forms only.
+const HOUSE = String.raw`(?<![\d.,$\u20ac\u00a3#-])\b\d{1,6}[A-Za-z]?,?[ \t]+(?:(?:[NSEW]|[NS][EW]|North|South|East|West)\.?[ \t]+)?`;
+const NO_NAME = String.raw`(?!(?:lanes?|miles?|km|minutes?|mins?|hours?|days?|weeks?|months?|years?|feet|foot|ft|inch(?:es)?|side|way|blocks?|different|the|an?|of|on|in|at|to|and|or|per|by|for|from|with|out|down|up|off|main)\b)`;
+export const STREET_WIDE = new RegExp([
+  String.raw`${HOUSE}(?!(?:The|An?|This|That)\b)(?:(?:[A-Z][\w'\u2019.-]*|\d+(?:st|nd|rd|th))[ \t]+){1,3}(?:Street|St|Avenue|Ave|Road|Rd|Drive|Dr|Lane|Ln|Place|Pl|Court|Ct|Boulevard|Blvd|Way|Terrace|Ter|Parkway|Pkwy|Circle|Cir|Close|Crescent|Cres|Square|Sq|Trail|Trl|Loop|Row|Walk|Grove|Gardens|Mews|Alley|Quay|Plaza)\b`,
+  String.raw`${HOUSE}(?:${NO_NAME}[a-z][\w'\u2019-]*[ \t]+){1,2}(?:street|avenue|road|lane|boulevard|crescent|parkway)\b`,
+  String.raw`${HOUSE}(?:(?:Old|State|County|US)[ \t]+){0,2}(?:Highway|Hwy|Route|Rte|Road)[ \t]+\d+\b`].join('|'));
+// 555-0142 (a second part that starts with 0 is no range), or any such number right after a word like call or phone.
+export const PHONE_SEVEN = /(?<![\d$\u20ac\u00a3.,+-]|\b(?:sku|ref|part|model|code|item|invoice|serial|batch|order)\b(?:[ .]{0,2}(?:no|nr|number)\b)?[ .:#]{0,3})[2-9]\d{2}[-.]0\d{3}(?![\d-])|(?<=\b(?:call|phone|tel|telephone|cell|mobile|text|ring|reach|fax|dial|whatsapp)\b[^\d\n$\u20ac\u00a3]{0,25})[2-9]\d{2}[-. ]\d{4}(?![\d-])/i;
+
 const g = (rx) => new RegExp(rx.source, `${rx.flags}g`);
 export const MASKS = [
   [KEY_RX, '[KEY]'],
@@ -67,11 +79,11 @@ export const withoutContacts = (text) => [EMAIL_RX, PHONE_ABROAD, PHONE_RX, PHON
 
 // Secrets, keys, long opaque ids, card numbers, emails, phone numbers -> [KEY] [MASKED] [LONG-ID] [CARD] [EMAIL] [PHONE].
 // contacts: true leaves emails and phone numbers as they are (the source of an internal-use spoke's notes); personal: true
-// also takes out phone numbers written the local way (a reference guide's).
+// also takes out phone numbers written the local way or with seven digits (a reference guide's).
 export function mask(text, { contacts = false, personal = false } = {}) {
   let t = String(text);
   for (const [rx, rep] of MASKS) if (!(contacts && CONTACT_MASKS.includes(rx))) t = t.replace(g(rx), rep);
-  return personal ? t.replace(g(PHONE_LOCAL), '[PHONE]') : t;
+  return personal ? t.replace(g(PHONE_LOCAL), '[PHONE]').replace(g(PHONE_SEVEN), '[PHONE]') : t;
 }
 
 // ---------- threat scan (scan.py) ----------

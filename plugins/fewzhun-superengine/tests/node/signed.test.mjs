@@ -815,7 +815,7 @@ test('retire: a card for a rule already in force carries its text in force now; 
     const text = c.put('10-Rules/labor-cap.md', note('labor-cap', { type: 'rule', status: 'active' }));
     const ask = (decision) => {
       const [a] = chat.send([{ ...activeRule(c.cfg, 'labor-cap'), retire: true }], c.cfg, c.opts);
-      assert.match(a.ask.questions[0].question, /^Keep this rule in force, exactly as shown: .*Reject retires it\. \[fz:/);
+      assert.match(a.ask.questions[0].question, /^Keep this rule in force, exactly as shown: .*Reject retires it\. It says: Quote labor .* \[fz:/);
       return chat.fromHook(c.cfg, { tool_name: 'AskUserQuestion', tool_response: { answers: { [a.ask.questions[0].question]: decision } } }, { ...c.opts, user: 'owner' })[0];
     };
     assert.equal(ask('Approve').ok, true);

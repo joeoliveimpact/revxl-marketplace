@@ -48,7 +48,9 @@ installer's team sets up the signer for each client before handing the brain ove
   pushes its copy on the owner's yes; the sync timer then makes the notes searchable.
 
   Who may approve is a setting, and the default is named people only. An approval counts for that
-  exact version of the note: an edit needs a new yes. Old decisions with no name on them are listed,
+  exact version of the note: a draft edited after its yes needs a new one. Once a note is moved in,
+  search trusts its file, so an active note edited by hand counts without a new yes; only rule files
+  check the exact text. Old decisions with no name on them are listed,
   never silently counted or dropped. Each decision is re-checked whenever it is read (still a listed
   approver, the card's nonce, a card this install sent). `fewzhun approvals verify` re-checks
   approvals against GitHub and the Telegram cards this install sent.
@@ -83,13 +85,16 @@ installer's team sets up the signer for each client before handing the brain ove
 - **Ids and tags.** Every note gets a stable id that a rename keeps. Tags come from one word list per
   install, and an optional label batch (it shows its price first and never pays twice for a file)
   adds tags and `[term-id]` line labels. A note's `tags` hold word-list ids only; any other tag
-  moves to `tag_candidates` (kept, never dropped), and a word seen in two or more notes is offered
+  moves to `tag_candidates` (kept, never dropped), and a word seen in three or more notes is offered
   as a new word-list entry for the owner's yes.
 - **Content spokes.** A spoke set to `profile: "content"` holds notes that distill outside sources
   (videos, posts, articles): note types `distill` and `source`, labels only in its Claims, Numbers
   and Tactics / Steps sections, and advice (never a block) when a section is missing or a number
   from the material did not survive. Notes from an earlier content brain and its word list come in
   through import (`label canon` for the word list).
+- **Learns from past sessions (off until you say yes).** With workspace-superengine installed, Fewzhun can
+  read its session records and draft the lessons that came up in two sessions or that you marked as
+  lasting, all on one approval. A first run can make up to 300 small checks (about $1.20 of your Claude plan).
 - **Replace, never guess.** A new note replaces an old one only when it names it (`supersedes`); the
   old one is marked and moved to `_archive/` in the same commit.
 - **Rules generator.** Approved rule notes become the files agents read: one Claude rules file per
@@ -145,7 +150,7 @@ computer, which needs Claude Code.
 ## Requirements
 
 - **Node.js 20 or newer** (local). A server install adds its own pinned Node when there is none.
-- **Local:** about 520 MB of disk for the search engine and its model, once. Nothing else to sign up for.
+- **Local:** about 650 MB of disk for the search engine and its model, once. Nothing else to sign up for.
 - **Server:** Ubuntu 22.04 or newer, Claude Code signed in with admin rights (passwordless sudo) for
   the install, about 400 MB of memory per spoke kept loaded, Python 3.11 to 3.13 for the graph, Docker if
   your bot runs in a container. Optional: a GitHub notes repo (sync), Tailscale (phone access).
@@ -161,7 +166,7 @@ computer, which needs Claude Code.
 | | Claude Code (local) | Claude Code on a Linux server | Claude Desktop chat / Cowork |
 |---|---|---|---|
 | Skills | ✓ | ✓ | skills load; commands need Claude Code |
-| Agents | none | none | none |
+| Agents | ✓ (the careful build) | ✓ (the careful build) | none |
 | Windows / Mac / Linux | ✓ / ✓ / ✓ | Linux only | — |
 
 ## Server: steps only the owner can do

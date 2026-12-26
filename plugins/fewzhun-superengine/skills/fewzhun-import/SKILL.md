@@ -64,7 +64,7 @@ More than 5 notes: give the counts and 3 examples, then offer the full list.
 - **Out (by rule)**: workspace plumbing (CLAUDE.md, `.claude/`), session logs, archives, older copies of a file whose newest copy goes in, output and build folders. Raw transcripts and files over 50 KB are out too (`distill:` lines): offer to make notes from them instead (the fewzhun-build-spoke skill, step 3).
 - **Needs your call**: files code can't judge (a scratch-like name, mostly a task list, only headings).
 
-Files in Out or Needs your call are not brought in, and search keeps them out of this spoke until they are taken in.
+Files in Out or Needs your call are not brought in, and search keeps them out of this spoke until they are taken in. In a log spoke most files are searchable as soon as the spoke exists, so a left-out file marked `[searchable now ...]` stays in search, an old copy above the new one at times: read those lines to the owner and leave each one they don't want out with `--out <file>`.
 
 Unclear files: a line `the sorter (<model>) can read the N unclear file(s) for about $...` is the price of a small model reading only those files, one question each (in, out, make notes from it, or needs you). Say the price in words and ask; on a yes, run the dry run again with `--yes`. A file it can't judge stays Needs your call, never In. Its answers are kept, so keep `--yes` on later runs: it pays once.
 

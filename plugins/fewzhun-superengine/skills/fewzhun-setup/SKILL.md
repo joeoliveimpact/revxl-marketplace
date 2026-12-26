@@ -76,7 +76,7 @@ Then go to step 3; skip 4-5 (already asked).
 
 ## 3. Local: the search engine
 
-Tell the client first: "Search runs on this computer. Installing it takes about 520 MB of disk once; after that it works offline, with no API key or account."
+Tell the client first: "Search runs on this computer. Installing it takes about 650 MB of disk once; after that it works offline, with no API key or account."
 
 On a yes, with `run_in_background` (it can take several minutes): `<fz> engine install`, then `<fz> engine reindex`. `installed` or `already installed` and one `reindexed` line per spoke = done. Exit 3 names what is missing; say it plainly.
 

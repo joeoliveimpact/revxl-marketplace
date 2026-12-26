@@ -289,7 +289,7 @@ export function namesLine(cfg, note, opts = {}) {
   if (found.length) return `This spoke is a reference guide, and people's names are still in it: ${found.join(', ')}. Reject this if they should not be there.`;
   return Object.hasOwn(known, note.id) ? '' : "This spoke is a reference guide, and this note was not checked for people's names.";
 }
-// The notes a spoke already holds when it becomes a reference guide: nobody checked them. -> { notes, contacts: [ids with a phone or email] }.
+// The notes a spoke already holds when it becomes a reference guide: nobody checked them. -> { notes, contacts: [ids with a phone, an email or an address] }.
 export function heldBefore(cfg, spoke, opts = {}) {
   const out = { notes: 0, contacts: [] };
   for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, opts)) {
@@ -300,6 +300,8 @@ export function heldBefore(cfg, spoke, opts = {}) {
   }
   return out;
 }
+// Said on every card of a reference guide: the check is a help, not a promise (cold reader, 12.25.26).
+const COMMON_FORMS = 'The check for phone numbers, emails and addresses knows the common forms only: read the notes before you say yes.';
 // A build's plan, plus the sentence on people's names when the spoke is a reference guide, so the owner reads it on the
 // card. notes = [{ id, text }]. Every name listed for any note of the spoke is looked for in every one of these.
 export function planWithNames(cfg, spoke, plan, notes, opts = {}) {
@@ -313,7 +315,7 @@ export function planWithNames(cfg, spoke, plan, notes, opts = {}) {
   const rows = [...where].map(([name, ids]) => `${name} (${ids.slice(0, 3).join(', ')}${ids.length > 3 ? ` and ${ids.length - 3} more` : ''})`);
   return [/[.!?]$/.test(p) ? p : `${p}.`, rows.length ? `This spoke is a reference guide, and these people's names are still in its notes: ${rows.slice(0, 20).join('; ')}${rows.length > 20 ? `; and ${rows.length - 20} more` : ''}. Reject this if they should not be there.`
     : unread === notes.length ? '' : `This spoke is a reference guide: ${everyone.length ? 'no name of anyone in the source material was found in these notes' : 'the source material of these notes was read as naming nobody'}. Notes already in the spoke were not looked at.`,
-  unread ? `${unread} of these notes ${unread === 1 ? 'was' : 'were'} not checked for people's names.` : ''].filter(Boolean).join(' ');
+  unread ? `${unread} of these notes ${unread === 1 ? 'was' : 'were'} not checked for people's names.` : '', COMMON_FORMS].filter(Boolean).join(' ');
 }
 
 // ---------- the one build approval (Joe's bulk build ruling) ----------

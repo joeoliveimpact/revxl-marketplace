@@ -31,6 +31,8 @@ A statement is `{ v: 1, kind, install, note_id, note_sha, decision, approver_id,
 
 ## 1. Keys (on the team's computer)
 
+Type this in your own terminal; the guard refuses it to Claude while the plugin is on.
+
 ```
 node signer/keygen.mjs --install <install name> [--id k1]
 ```
@@ -93,7 +95,7 @@ This list brings a live workflow of any older version up to 0.2.5. Do every step
 
 **Update every box first.** A box still on 0.2.3 does not know the kind `guard_override`: after one guard decision for its install, it refuses every later pull ("a key change, or a damaged cache"), its rules stop updating, and on a server so do approved notes. This also happens to a box rolled back to 0.2.3. Updating that box cures it; nothing is lost. On a server, updating means running `install.sh` again from the new version.
 
-1. Print the new code of the **Store card** node: `node signer/print-node.mjs "Store card"` from the plugin folder.
+1. Print the new code of the **Store card** node, in your own terminal (the guard refuses it to Claude while the plugin is on): `node signer/print-node.mjs "Store card"` from the plugin folder.
 2. Open that node in the live workflow (a Code node), select all of its code and paste the printed code over it. It holds no value of an install: keys, tokens, chat ids and approvers are in **Signer config** and in the workflow's static data, and both stay as they are.
 3. In each of the three nodes that send text (**Send card text**, **Send buttons**, **Send alert**), under Additional Fields add **Parse Mode** and set it to **HTML**, and replace the Text field (as an expression) with:
    - Send card text and Send alert: `{{ $json.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }}`

@@ -14,7 +14,7 @@ One append-only log per install, `<work folder>/approvals/approvals.jsonl` (loca
 | `receipt` | Telegram message id, pane key fingerprint, chat nonce, or PR number + merge commit |
 | `nonce` | the one-time nonce of the card that was answered, when there was one |
 
-An approval counts only for that id **and** that sha. Edit the note and it needs a new approval.
+An approval counts only for that id **and** that sha. Edit the draft and it needs a new approval. A note that was moved in is trusted as its file stands: edited by hand, it counts at the next reindex with no new approval. Only rule files check the exact text (`references/promotion.md`).
 
 A row is re-checked every time it is read, not only when it is written: its approver must still be on the list, a channel that sends a card (Telegram, chat, pane) must carry that card's nonce, and a Telegram row must match a card this install sent. Take someone off the list and their rows stop counting (what promote already moved in stays; "Who may approve" below).
 

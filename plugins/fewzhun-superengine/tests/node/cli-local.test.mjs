@@ -277,7 +277,7 @@ test('cli local: import (dry run, apply, undo), engine install (reused) + reinde
   r = await fz(['search', 'wear indicator']);
   assert.equal(r.code, 0, r.out + r.err);
   assert.match(r.out, /^\[brake-squeal\] Brake squeal \(tips: 70-Tips\/brake-squeal\.md\)$/m);
-  assert.equal(r.out.trimEnd().split('\n').pop(), 'Brain: 1 notes from tips, rules');
+  assert.equal(r.out.trimEnd().split('\n').pop(), 'Brain: 1 notes from tips', 'the spoke the note came from, not every spoke searched');
   r = await fz(['search', 'wear indicator', '--json']);
   assert.deepEqual(r.json.hits.map((h) => h.id), ['brake-squeal']);
   r = await fz(['search', 'squeaky stop noise', 'wear indicator', 'worn brake pads', '--json']);
@@ -297,7 +297,7 @@ test('cli local: search --brief prints one line per hit; --tags keeps the notes 
   assert.equal(r.code, 0, r.out + r.err);
   const lines = r.out.trimEnd().split('\n');
   assert.match(lines[0], /^brake-squeal \| Brake squeal \| L\d+ Check the wear indicator first on squealing brakes\.$/);
-  assert.deepEqual(lines.slice(1), ['Brain: 1 notes from tips, rules']);
+  assert.deepEqual(lines.slice(1), ['Brain: 1 notes from tips']);
   r = await fz(['search', 'wear indicator', '--tags', 'brakes', '--json'], { extra: { FEWZHUN_RUN_ID: 'job-42' } });
   assert.deepEqual([r.code, r.json.hits, r.json.no_hits], [4, [], true], 'the note has no tag brakes: exit 4, nothing found');
   assert.equal((await fz(['search', 'wear indicator', '--tags', 'Brakes!'])).code, 2);

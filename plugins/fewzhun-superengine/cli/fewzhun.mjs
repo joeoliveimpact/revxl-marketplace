@@ -16,12 +16,12 @@ import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../c
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { batchOf, buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, quietHint, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, decisionIndex, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, quietHint, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
 import { applyLabels, candidates, inventory, labelDir, proposeLabels, saveTerms, shadowLabels, stageCandidates, stageTerms, undoLabels } from '../core/label.mjs';
-import { DECLINE_WARNING, jevStatus, recordDecline } from '../core/jev.mjs';
+import { DECLINE_WARNING, jevOn, jevStatus, recordDecline } from '../core/jev.mjs';
 import { decide, exportForTune, lintQuestions, logNormal, shadowFile } from '../core/decide.mjs';
 import { DB_FILE, dataDir, engineReindex, enginePath, installEngine, mirrorDir, workDir } from '../core/engine.mjs';
 import { canonTerms, readTerms, termsPath, writeTerms } from '../core/terms.mjs';
@@ -225,7 +225,7 @@ async function cmdSearch({ pos, flags }) {
       const lines = flags.brief ? r.results.map(briefLine) : r.results.map((h) => `[${h.spoke}] ${h.path} | ${h.title} | ${h.date || 'undated'} | score ${Number(Number(h.score).toPrecision(3))}\n  ${h.snippet}`);
       if (!r.results.length) lines.push(r.failed ? 'nothing found in the spokes that answered' : 'not in the brain');
       if (r.failed) lines.push(`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`);
-      lines.push(`Brain: ${r.results.length} notes from ${r.spokes.join(', ')}`);
+      lines.push(brainLine(r.results, r.spokes));
       return done({ code: r.results.length || r.failed ? EXIT.ok : EXIT.none, text: lines.join('\n'), data: r.results.length ? r : { ...r, no_hits: true } }, tryConfig(), r.results.map((h) => h.id));
     });
   }
@@ -248,9 +248,11 @@ async function cmdSearch({ pos, flags }) {
   if (!r.ok && r.code) return { code: r.code === 'bad_query' ? EXIT.refused : EXIT.blocked, text: r.error, data: r };
   const failed = Object.values(r.failed || {});
   if (!r.ok && failed.length && failed.every((m) => /search engine not found/.test(m))) throw setup('the search engine is not installed here: run fewzhun engine install, then fewzhun engine reindex');
-  const text = [flags.brief ? (r.hits.map(briefLine).join('\n') || (r.cloud_only ? r.text : 'not in the brain')) : r.text, ...(r.failed ? [`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`] : []), `Brain: ${r.hits.length} notes from ${r.spokes.join(', ')}`].join('\n');
+  const text = [flags.brief ? (r.hits.map(briefLine).join('\n') || (r.cloud_only ? r.text : 'not in the brain')) : r.text, ...(r.failed ? [`(not searched, spoke failed: ${Object.keys(r.failed).join(', ')})`] : []), brainLine(r.hits, r.spokes)].join('\n');
   return done({ code: !r.ok ? EXIT.blocked : r.hits.length || r.failed ? EXIT.ok : EXIT.none, text, data: r.hits.length ? r : { ...r, no_hits: true } }, cfg, r.hits.map((h) => h.id));
 }
+// The spokes the notes came from; with nothing found, the ones that were searched.
+function brainLine(hits, searched) { return `Brain: ${hits.length} notes from ${(hits.length ? [...new Set(hits.map((h) => h.spoke))] : searched).join(', ')}`; }
 async function cmdRead({ pos, flags }) {
   const [spoke, rel] = pos;
   if (!spoke || !rel) throw refuse('read needs <spoke> <path>');
@@ -265,6 +267,7 @@ async function cmdRead({ pos, flags }) {
 }
 
 // ---------- spokes ----------
+const SPOKE_FLAGS = ['folders', 'policy', 'readers', 'description', 'use', 'decay', 'init', 'approvals', 'json'];
 function spokeFields(flags) {
   const f = {};
   if (flags.folders !== undefined) f.folders = list(flags.folders.length ? flags.folders : '.').map((x) => (x === '.' ? '' : x));
@@ -287,6 +290,8 @@ function cmdSpoke({ pos, flags }) {
     return { code: EXIT.ok, data: rows, text: rows.map((r) => `${r.spoke}: ${r.policy}, folders ${r.folders.map((x) => x || '(whole workspace)').join(', ')}${r.readers.length ? `, readers ${r.readers.join(', ')}` : ''}${r.use ? `, use: ${r.use}` : ''}${r.profile ? `, profile: ${r.profile}` : ''}${r.outputs ? `, ${r.outputs} rule output(s)` : ''}${r.description ? ` (${r.description})` : ''}`).join('\n') || 'no spokes yet' };
   }
   if (!['create', 'set'].includes(sub) || !name) throw refuse('spoke list | create <name> --folders a,b | set <name> ...');
+  const odd = Object.keys(flags).filter((k) => !SPOKE_FLAGS.includes(k));
+  if (odd.length) throw refuse(`spoke ${sub} does not know ${odd.map((k) => `--${k}`).join(', ')}${odd.includes('profile') ? `: make the spoke without it, then fewzhun config set spokes.${name}.profile content` : ''}`);
   const found = findConfig({ env });
   const exists = !!found && fs.existsSync(found.file);
   if (!exists && !flags.init) throw setup('no Fewzhun config here: add --init --approvals \'<json>\' to create .claude/revxl/fewzhun.json in this folder with this spoke');
@@ -321,7 +326,7 @@ function cmdSpoke({ pos, flags }) {
 function alreadyThere(name, was) {
   const cfg = tryConfig();
   const held = cfg?.spokes[name]?.use === 'reference' && was !== 'reference' ? heldBefore(cfg, name, opts) : { notes: 0, contacts: [] };
-  return { held, more: held.notes ? `\n${held.notes} note(s) already in it were not checked for people's names or contact details${held.contacts.length ? `; ${held.contacts.length} of them hold a phone number or an email: ${held.contacts.slice(0, 20).join(', ')}${held.contacts.length > 20 ? ', ...' : ''}` : ''}. Tell the owner, and offer to go through them.` : '' };
+  return { held, more: held.notes ? `\n${held.notes} note(s) already in it were not checked for people's names or contact details${held.contacts.length ? `; ${held.contacts.length} of them hold a phone number, an email or an address: ${held.contacts.slice(0, 20).join(', ')}${held.contacts.length > 20 ? ', ...' : ''}` : ''}. Tell the owner, and offer to go through them.` : '' };
 }
 
 // ---------- config set, setup --init ----------
@@ -396,6 +401,12 @@ function cmdSetup({ flags }) {
 }
 
 // ---------- draft ----------
+// Raw material and working files hold customers' details, so git leaves their folder alone (a .gitignore of the owner's stays).
+function hideFromGit(cfg) {
+  const dir = path.join(cfg.workspace || '', '.fewzhun-superengine');
+  if (cfg.mode !== 'local' || !cfg.workspace || !fs.existsSync(dir)) return;
+  try { fs.writeFileSync(path.join(dir, '.gitignore'), '*\n', { flag: 'wx' }); } catch { /* there already, or a folder that can't be written */ }
+}
 async function cmdDraft({ flags }) {
   if (flags.check) {
     let req;
@@ -405,6 +416,7 @@ async function cmdDraft({ flags }) {
     return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: JSON.stringify(r) };
   }
   const cfg = cfgOrSetup();
+  hideFromGit(cfg);
   const terms = termsOf(cfg);
   if (flags.build) {
     // An initial build: the drafts waiting in the spoke go on ONE approval (plan + sample shown).
@@ -478,7 +490,7 @@ async function askOnce(cfg, item, what) {
   return { blocked: true, lines: [`${what} on one approval (${item.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`] };
 }
 const draftLine = (r) => (r.refused ? `refused: ${r.refused}` : r.ok
-  ? `${r.written ? 'draft written' : 'draft passes (not written: --dry-run)'}: ${r.id} -> ${r.path}. It is in the approval queue (fewzhun approvals pending).`
+  ? `${r.written ? 'draft written' : 'draft passes (not written: --dry-run)'}: ${r.id} -> ${r.path}.${r.written ? ' It is in the approval queue (fewzhun approvals pending).' : ''}`
   : `blocked: ${r.id}: ${[...r.threats, ...r.problems].join('; ')}`);
 
 // ---------- approvals ----------
@@ -579,7 +591,11 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     const items = (signer || ['chat', 'pane', 'telegram'].includes(flags.channel)) ? ownerItems(cfg, opts).filter((it) => (!ids.length || ids.includes(it.id))
       && (flags.channel !== 'pane' || it.kind === 'guard_override') && !(signer && it.kind === 'guard_override')
       && (!far || (['config_change', 'build', 'vouch'].includes(it.kind) && (ids.length > 0 || (alone && !asked.some((r) => r.id === it.id && r.sha === it.sha)))))) : [];
-    if (!drafts.length && !items.length) return { code: EXIT.ok, data: [], text: 'nothing to send' };
+    if (!drafts.length && !items.length) {
+      const rows = [...decisionIndex(cfg, opts).values()];
+      const why = (id) => { const d = rows.filter((x) => x.id === id).sort((a, b) => (a.at < b.at ? -1 : 1)).pop(); return d?.decision === 'reject' ? `rejected on ${String(d.at).slice(0, 10)} by ${d.approver_name}, so it is not asked again. Change its text and it can be asked` : d ? 'already approved' : 'no draft with that id waits'; };
+      return { code: EXIT.ok, data: [], text: ['nothing to send', ...ids.map((id) => `${id}: ${why(id)}`)].join('\n') };
+    }
     const searcher = signer ? null : createSearch(cfg, { env });
     const cards = [];
     for (const d of drafts) cards.push(signer ? d : await buildCard(cfg, d, { searcher, jev: opts }));
@@ -613,7 +629,10 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
         for (const g of gh) lines.push(`PR ${g.pr}: the signer signed ${g.signed.length ? g.signed.join(', ') : 'nothing'}${g.skipped.length ? `; skipped: ${g.skipped.map((x) => `${x.file ? `${x.file}: ` : ''}${x.reason}`).join('; ')}` : ''}`);
         lines.push(...gh.problems.map((p) => `PR ${p.pr}: ${p.reason}`));
       }
-      const got = await telegram.collect(cfg, opts);
+      let got;
+      try { got = await telegram.collect(cfg, opts); } catch (e) {
+        return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: [...lines, `${e.message}; nothing was recorded, and a tap is not lost: try again`].join('\n') };
+      }
       const changes = applySignedChanges(cfg, opts);
       const grants = signedGrants(cfg, opts);
       pullLines(lines, got, changes, grants);
@@ -708,7 +727,7 @@ async function cmdPromote({ flags }) {
   if (r.refused) throw refuse(`refused: ${r.refused}`);
   const lines = r.report.map((x) => `${x.kind}: ${x.id ?? '-'}${x.path ? ` -> ${x.path}` : ''}${x.why ? ` (${x.why})` : ''}`);
   if (r.commit) lines.push(`commit ${r.commit} (not pushed)`);
-  if (r.snapshot) lines.push(`undo snapshot: ${r.snapshot}`);
+  if (r.snapshot) lines.push(`undo: node "${path.join(PLUGIN, 'cli', 'fewzhun.mjs')}" import --undo "${r.snapshot}"`);
   return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
 }
 // With signed approvals, rules first pulls the signer's statements fresh (a dropped reject comes back);
@@ -737,7 +756,7 @@ async function cmdRules({ flags }) {
 async function cmdImport({ pos, flags }) {
   if (flags.undo) {
     const c = cfgOrSetup();
-    try { const r = undoImport(flags.undo, { force: !!flags.force, roots: [c.vault, c.harvest?.promote?.repo].filter(Boolean), cfg: c, ...opts }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before${r.out_list ? '; the out list is back as it was' : ''}${r.withdrawn?.length ? `; withdrawn, nothing waits on them now: ${r.withdrawn.join(', ')}` : ''}` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
+    try { const r = undoImport(flags.undo, { force: !!flags.force, roots: [c.vault, c.harvest?.promote?.repo].filter(Boolean), cfg: c, ...opts }); return { code: EXIT.ok, data: r, text: `restored ${r.restored} file(s); ${r.already} already as before${r.waiting ? `; ${r.waiting} note(s) are approved and can be moved in again (fewzhun promote). Run fewzhun engine reindex, so search follows` : ''}${r.out_list ? '; the out list is back as it was' : ''}${r.withdrawn?.length ? `; withdrawn, nothing waits on them now: ${r.withdrawn.join(', ')}` : ''}` }; } catch (e) { return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: e.message }; }
   }
   const cfg = cfgOrSetup();
   const r = await importBrain(cfg, { paths: pos, spoke: flags.spoke, policy: flags.policy, vouched: flags.vouched, vouchedBy: flags['vouched-by'], key: flags.key || 'rule_id', repo: flags.repo, apply: !!flags.apply, terms: termsOf(cfg), build: !flags['one-by-one'],
@@ -956,7 +975,7 @@ async function cmdCheck({ flags }) {
     }
     if (!flags.details && all.length > 10) lines.push(`failure reports: ${all.length - 10} more (fewzhun check --details lists them all)`);
   }
-  const lint = lintQuestions(cfg);
+  const lint = jevOn(opts) ? lintQuestions(cfg) : []; // without Jev nobody asks these questions
   lines.push(`Jev: ${jevStatus(opts)}${lint.length ? `; lint: ${lint.join('; ')}` : ''}`);
   if (lint.length) worse(EXIT.blocked);
   let shadowBytes = 0;

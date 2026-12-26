@@ -163,7 +163,7 @@ test('A6: the card says it looked only at its own notes, and turning a spoke int
     w.put('70-Tips/fine.md', text({ id: 'fine', title: 'Fine', status: 'active', type: 'tip' }, 'The oven runs hot.'));
     const r = w.cli(['spoke', 'set', 'tips', '--use', 'reference']);
     assert.match(r.out, /2 note\(s\) already in it were not checked for people's names/);
-    assert.match(r.out, /1 of them hold(s)? a phone number or an email: old/);
+    assert.match(r.out, /1 of them hold(s)? a phone number, an email or an address: old/);
     assert.doesNotMatch(w.cli(['spoke', 'set', 'tips', '--description', 'x']).out, /already in it/, 'said when it becomes one, not on every change');
   } finally { w.done(); }
   const s = install();

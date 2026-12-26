@@ -55,10 +55,12 @@ description: >
 | `approvals: N note(s) are approved but not moved in yet ...` | The owner said yes, and the notes are not in search or the rule files yet. | The fewzhun-approve skill, step 3. On a server the 15-minute job does it. |
 | `notes: N note(s) are online-only, not on this computer ...` | OneDrive (or another sync app) has not brought these notes to this computer. Search can miss them. | Tell the owner: in File Explorer, right-click the notes' folder, "Always keep on this device". When they are there, `<fz> engine reindex`. |
 | `harvest: FAILED ...` | The last run that turns session notes into drafts stopped; the reason follows. Nothing is lost: the next run tries again. | Explain the reason. The same reason twice: offer the failure report. |
-| `harvest: last ran N days ago, and M session(s) closed since are not read` | Nobody ran it lately. | On a yes: `<fz> harvest local`. |
+| `harvest: last ran N days ago, and M session(s) closed since are not read` | Nobody ran it lately. | Say first that a run can make up to 300 small checks (about one dollar twenty of their Claude plan, usually far less). On a yes: `<fz> harvest local`. |
+| `harvest: ok at ...` | The last run that turns session notes into drafts worked. | none |
+| `harvest: switched on, never ran yet` | The owner turned it on and nothing has run. | As in the row above: the cost, then on a yes `<fz> harvest local`. |
 | `... the signer for this install has not been updated yet and does not know this kind of card` | The approval service is older than this Fewzhun. Nothing reached the owner. | Tell the owner in plain words; whoever set up Fewzhun updates the signer. Trying again does not help. |
 | `loop: FAILED ...` | The 15-minute job that applies approvals failed (the reason follows). | Explain the reason; a signer that can't be reached keeps the last good rule files. |
-| `search engine: missing` | Search isn't installed on this computer. | On a yes: `<fz> engine install` (about 520 MB on disk once, then offline). |
+| `search engine: missing` | Search isn't installed on this computer. | On a yes: `<fz> engine install` (about 650 MB on disk once, then offline). |
 | `index: not built yet for <spokes>` | Search has not read those spokes yet. Normal for a spoke with no notes. | On a yes: `<fz> engine reindex`, once. |
 | `vocabulary: does not load` | The word list used for tags is damaged. | Claude reads the message and shows the fix. |
 | `approvals: N notes waiting, M of them in K build(s)` | N notes wait for a person's yes; M of them sit on K build approval(s), one yes or no each. | Offer the fewzhun-approve skill. |

@@ -119,6 +119,13 @@ getent group fbx >/dev/null 2>&1 || act "groupadd --system fbx"
 id fbx >/dev/null 2>&1 || act "useradd --system --gid fbx --home-dir $LIB --no-create-home --shell /usr/sbin/nologin fbx"
 act "install -d -o root -g fbx -m 0750 $ETC"
 act "install -d -o root -g root -m 0700 '$TOKENS_DIR'"
+# Folders of the sync settings and the deploy key: on a server that never had 0.1.0 nothing else makes them, and the
+# install stopped there (cold reader, 12.25.26). Only a missing one: install -d would change the rights of one in use.
+for f in "$SYNC_GITCONFIG" "$DEPLOY_KEY"; do
+  d=$(dirname "$f")
+  [ -d "$d" ] || act "install -d -o root -g fbx -m 0750 '$d'"
+done
+# End of those folders.
 act "install -d -o root -g fbx -m 0750 '$ROOT'"
 act "install -d -o root -g root -m 0755 '$CODE_ROOT'"
 for d in spokes vault; do

@@ -467,7 +467,8 @@ export function unverifiedApprovals(cfg, ids, opts = {}) {
     if (!r) { out.none.push(id); continue; }
     const v = rows[rowKey(r)];
     if (v?.status === 'failed') out.failed.push({ id, reason: v.reason });
-    else if (v?.status !== 'verified') out.unverified.push(id);
+    // A local install without signing has no record off this computer for these, so no check could ever clear the warning.
+    else if (v?.status !== 'verified' && !(cfg.mode === 'local' && ['chat', 'pane', VOUCHED].includes(r.channel))) out.unverified.push(id);
   }
   return out;
 }
