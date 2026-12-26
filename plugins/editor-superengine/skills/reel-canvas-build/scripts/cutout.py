@@ -5,10 +5,12 @@
   <editor python> -X utf8 -I cutout.py --selftest
 
 auto = RVM (RobustVideoMatting resnet50 on torch + torchvision) when this Python can import both, otherwise
-HyperFrames' remove-background (the backup method). A VFR clip is first converted to CFR at its average rate
-(HF-3) into --tmp (default <out>/../../render-tmp, i.e. work/render-tmp/); everything written there is deleted
-when the run ends, and the folder too when it is then empty. The output always has exactly as many frames as
-the clip it was matted from, or it is deleted. Last stdout line: one JSON summary.
+HyperFrames' remove-background (the backup method). When the graphics card can't run RVM (a CUDA, cuDNN or
+out-of-memory error), the whole clip is rerun on the processor. A VFR clip is first converted to CFR at its average
+rate (HF-3) into --tmp (default <out>/../../render-tmp, i.e. work/render-tmp/); everything written there is deleted
+when the run ends, and the folder too when it is then empty. The output gets its name only when it is whole and has
+exactly as many frames as the clip it was matted from; a run that fails leaves an earlier finished cutout as it was.
+Last stdout line: one JSON summary.
 
 After every cutout (and with --check) each frame is compared with the camera picture and suspect frames are listed to
 look at full size: a part that may be missing (a chopped hand), a hole, or a loose bit (a smudge). It never changes
@@ -29,6 +31,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -53,6 +56,8 @@ TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt70
 # BT.709 conversion matrix + frame tags (ffmpeg 8 takes primaries/transfer from the frames, not only from TAGS)
 BT709_VF = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709"
 PRORES = ["-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuva444p10le", "-vendor", "apl0", *TAGS]
+CPU_FALLBACK = ("The graphics card couldn't run the cutout, so it's running on the processor instead. Same "
+                "result, but much slower: a one-minute reel can take an hour or more.")
 
 
 class CutoutError(Exception):
@@ -142,13 +147,12 @@ def fetch_weights(path):
                           "(it downloads afresh), and if this repeats, send the setup report")
 
 
-def load_rvm():
+def load_rvm(dev):
     """(model, device): the pinned hub code with the checked weights, under TORCH_HOME."""
     hub = Path(os.environ["TORCH_HOME"]) / "hub"
     fetch_weights(hub / "checkpoints" / "rvm_resnet50.pth")
     import torch
     torch.hub.set_dir(str(hub))
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
     model = torch.hub.load(HUB_REPO, "resnet50", pretrained=True, trust_repo=True, skip_validation=True)
     return model.to(dev).eval(), dev
 
@@ -197,6 +201,27 @@ def rvm(model, dev, src, out, size, rate, tmp):
         elog.close()
     if rc:
         raise CutoutError(f"ffmpeg couldn't write the cutout: {last_line(tmp / 'encode.log')}")
+
+
+def cuda_failure(e):
+    """True for a graphics-card failure (CUDA, cuDNN, out of memory); any other error must still stop the run."""
+    return re.search(r"cuda|cudnn|cublas|out of memory", str(e), re.I) is not None
+
+
+def matte_rvm(src, out, size, rate, tmp):
+    """RVM on the graphics card when there is one; a card failure reruns the whole clip on the processor.
+    -> (device, wall start, CPU start): the clocks start after the download and model load."""
+    import torch
+    for dev in (["cuda"] if torch.cuda.is_available() else []) + ["cpu"]:
+        try:
+            model, dev = load_rvm(dev)
+            wall, cpu = time.perf_counter(), time.process_time()
+            rvm(model, dev, src, out, size, rate, tmp)
+            return dev, wall, cpu
+        except RuntimeError as e:  # includes torch.cuda.OutOfMemoryError
+            if dev != "cuda" or not cuda_failure(e):
+                raise
+            print(CPU_FALLBACK, flush=True)
 
 
 def remove_background(src, out, rate, tmp):
@@ -342,12 +367,18 @@ def check_cutout(src, mov):
                 p.wait()
                 p.stdout.close()
 
-    step = max(1, fps.frame_count(mov) // 60)
+    total = fps.frame_count(mov)
+    step = max(1, total // 60)
     sample = [(a.copy(), b.copy()) for _, a, b in pairs(step)]
     if not sample:
         raise CutoutError("the clip and the cutout couldn't be read side by side")
     plate = background(sample)
-    return ranges((n, suspects(a, b, *plate)) for n, a, b in pairs(1))
+    found = [(n, suspects(a, b, *plate)) for n, a, b in pairs(1)]
+    # a read that stops early, or a cutout shorter than its clip, leaves frames nobody looked at
+    clip = fps.frame_count(src)
+    if len(found) < total or not cfr_close_enough(clip, len(found)):
+        raise CutoutError(f"only {len(found)} of {max(total, clip)} frames could be compared")
+    return ranges(found)
 
 
 def report_check(src, mov):
@@ -392,18 +423,20 @@ def cutout(src, out, engine, tmp_root):
                 raise CutoutError(f"the constant-frame-rate copy has {got} frames but the clip has {src_frames} "
                                   f"(more than 2 frames or 1 % apart), so the cutout would drift; nothing was made")
         n = fps.frame_count(matted)
-        model, dev = load_rvm() if engine == "rvm" else (None, None)
-        wall, cpu = time.perf_counter(), time.process_time()  # the matting itself (no download, no model load)
+        # written under another name: a run that dies part way leaves no short file that looks finished, and the
+        # finished cutout from an earlier run stays until this one is whole
+        part = out.with_name(out.stem + ".partial.mov")
         try:
             if engine == "rvm":
-                rvm(model, dev, matted, out, frame_size(matted), rate, tmp)
+                dev, wall, cpu = matte_rvm(matted, part, frame_size(matted), rate, tmp)
             else:
-                dev = remove_background(matted, out, rate, tmp)
+                wall, cpu = time.perf_counter(), time.process_time()
+                dev = remove_background(matted, part, rate, tmp)
             secs, cpu = time.perf_counter() - wall, time.process_time() - cpu
-            check_parity(n, fps.frame_count(out))
-        except BaseException:
-            out.unlink(missing_ok=True)
-            raise
+            check_parity(n, fps.frame_count(part))
+            os.replace(part, out)
+        finally:
+            part.unlink(missing_ok=True)
         found = report_check(matted, out)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -387,8 +387,8 @@ def tweak_both_ends(scratch):
     ck("tweak start: a word mostly covered is cut", p.returncode == 0 and gone == ["here."],
        (p.returncode, gone, p.stderr))
     p, gone = mark((.90, 1.04))  # only its tail: nothing else under the mark
-    ck("tweak: marks that would cut nothing at all stop and say why", p.returncode == 3 and "here." in p.stderr,
-       (p.returncode, gone, p.stderr))
+    ck("tweak: marks that would cut nothing at all say so and carry on", p.returncode == 0 and gone is None
+       and "Nothing to cut" in p.stdout and "'here.'" in p.stdout, (p.returncode, gone, p.stdout, p.stderr))
     p, gone = mark((.90, 1.35))  # its last 30% plus the pause after it
     ck("tweak start: a word barely covered is kept, the rest is cut", p.returncode == 0 and gone == []
        and "Kept 'here.'" in p.stdout, (p.returncode, gone, p.stdout))

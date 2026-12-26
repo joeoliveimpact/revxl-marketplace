@@ -819,6 +819,8 @@ def load_inputs(reel):
     master = reel / "work" / "renders" / f"master-{tag}.mp4"
     if not master.is_file():
         raise Stop(2, f"✗ The cut master work/renders/{master.name} is missing; make the cut first.")
+    if rt.stale_cut(master, cuts):
+        raise Stop(1, "✗ " + rt.STALE_CUT)
     check_reel_scenes(bm["beats"], reel)
     return {"bm": bm, "beats": bm["beats"], "words": words, "timed_words": timed_words,
             "cuts": cuts, "master": master, "reel_dir": reel}

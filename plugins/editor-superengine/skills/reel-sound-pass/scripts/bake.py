@@ -18,14 +18,14 @@ Checks (any failure stops with exit 1): sum == voice + sfx + music exactly; the 
 cue's own sound is there in its window; the voice is bit-exact to the picture's sound; music is silent inside every
 music stop.
 """
-import argparse, json, re, sys
+import argparse, json, os, re, shutil, sys, time
 from pathlib import Path
 
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from _media import SR, decode, write_wav, probe, find_picture, cut_picture, PictureError, workspace, write_json  # noqa: E402
+from _media import SR, decode, write_wav, probe, find_picture, cut_picture, PictureError, read_send, workspace, write_json  # noqa: E402
 import music_fit, room_tone  # noqa: E402
 import level_sfx  # noqa: E402
 
@@ -79,16 +79,30 @@ def bake(reel, picture):
     """Writes the stems and returns placement (dict). Raises BakeError on a failed check."""
     reel = Path(reel)
     picture = cut_picture(reel, picture)
-    sel = read_json(reel / "sound-selection.json") or {}
+    send = reel / "sound-selection.json"
+    # taken before the read, so a later Send stays newer; with no Send yet, the time this bake began
+    seen = send.stat().st_mtime_ns if send.exists() else time.time_ns()
+    sel = read_send(reel)
     info = probe(picture)
     dur, fps = info["dur"], fps_of(reel, picture)
     N = int(round(dur * SR))
     out = reel / "sound"
-    (out / "cues").mkdir(parents=True, exist_ok=True)
+    stage = out / "bake.partial"           # everything is written and checked here, so a failed bake keeps the last one
+    shutil.rmtree(stage, ignore_errors=True)
+    (stage / "cues").mkdir(parents=True)
+    try:
+        placement = stems(reel, picture, sel, dur, fps, N, out, stage)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    os.utime(out / "placement.json", ns=(seen, seen))    # so a Send made while this bake ran still shows as waiting
+    return placement
+
+
+def stems(reel, picture, sel, dur, fps, N, out, stage):
     src = decode(picture)
     voice_peak = level_sfx.peak_dbfs(src[:N])
     levels = level_sfx.level(reel, sel.get("cues", []), sel.get("auto_level", True), voice_peak)
-    write_json(out / "levels.json", levels)
+    write_json(stage / "levels.json", levels)
 
     pad = max(0, N - len(src))
     voice = src[:N] if not pad else np.vstack([src, room_tone.fill(src, pad)])
@@ -104,7 +118,7 @@ def bake(reel, picture):
         lanes_end[lane] = s0 + len(clip)
         name = "%s %s.wav" % (re.sub(r'[\\/:*?"<>|.,]', "", str(c.get("id", ""))),
                               re.sub(r'[\\/:*?"<>|.,]', "", c.get("beat", "")).strip())   # safe file names
-        write_wav(out / "cues" / name.strip(), clip)
+        write_wav(stage / "cues" / name.strip(), clip)
         e = min(N, s0 + len(clip))
         if e > s0:
             sfx[s0:e] += clip[:e - s0]
@@ -117,14 +131,14 @@ def bake(reel, picture):
                       "peak_dbfs": round(float(20 * np.log10(np.abs(x).max() + 1e-12)), 2)})
 
     b = sel.get("bed") or {}
-    write_wav(out / "voice.wav", voice)                       # first: the bed's level is set against it
-    music, bed_info = music_fit.place(reel, b, N, dur, out / "voice.wav")
+    write_wav(stage / "voice.wav", voice)                     # first: the bed's level is set against it
+    music, bed_info = music_fit.place(reel, b, N, dur, stage / "voice.wav")
     total = voice + sfx + music
     for name, x in (("sfx", sfx), ("music", music), ("sum", total)):
-        write_wav(out / (name + ".wav"), x)
+        write_wav(stage / (name + ".wav"), x)
 
     # ---- checks, on the files as written
-    got = {k: decode(out / (k + ".wav")) for k in ("voice", "sfx", "music", "sum")}
+    got = {k: decode(stage / (k + ".wav")) for k in ("voice", "sfx", "music", "sum")}
     if any(len(v) != N for v in got.values()):
         raise BakeError("a stem is not exactly the picture's length")
     if not np.array_equal(got["sum"], got["voice"] + got["sfx"] + got["music"]):
@@ -153,6 +167,11 @@ def bake(reel, picture):
                  "bed": dict({"file": "music.wav", "frame": 0, "source": None, "gain_db": b.get("gain_db"), "stops": []},
                              **(bed_info or {})),
                  "cues": place}
+    (out / "cues").mkdir(exist_ok=True)
+    (out / "placement.json").unlink(missing_ok=True)    # a copy cut short must not sit under the old placement
+    for f in sorted(stage.rglob("*")):     # copied over, not renamed: an editor may hold a stem open
+        if f.is_file():
+            shutil.copyfile(f, out / f.relative_to(stage))
     write_json(out / "placement.json", placement)
     print("Baked %d sound effect%s on %d lane%s, %s, %.3f s%s." % (
         len(place), "" if len(place) == 1 else "s", len(lanes_end), "" if len(lanes_end) == 1 else "s",

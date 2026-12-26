@@ -266,7 +266,7 @@ def encode(raw, graph_path, out, fps, fps_flag, crf, preset, gop, abitrate, expe
            "-g", str(gop), "-keyint_min", str(gop), "-sc_threshold", "0",
            "-pix_fmt", "yuv420p", "-color_primaries", "bt709", "-color_trc", "bt709",
            "-colorspace", "bt709", "-color_range", "tv", fps_flag, "cfr", "-r", str(fps),
-           "-c:a", "aac", "-b:a", abitrate, "-movflags", "+faststart", str(out)]
+           "-c:a", "aac", "-b:a", abitrate, "-movflags", "+faststart", "-f", "mp4", str(out)]
     # Universal newlines split ffmpeg's CR stats; a reader keeps heartbeats alive
     # even when ffmpeg hasn't written another line. Retain the complete error log.
     pending, output = queue.Queue(), []
@@ -312,6 +312,14 @@ def encode(raw, graph_path, out, fps, fps_flag, crf, preset, gop, abitrate, expe
     if code:
         die("encode failed: %s" % " ".join(stderr.strip().splitlines())[-1500:])
     return stderr
+
+
+def discard(paths):
+    for path in paths:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:   # still held by the stopping ffmpeg; the next render clears it
+            pass
 
 
 def probe_out(path):
@@ -365,6 +373,20 @@ def main():
         except (OSError, ValueError):
             die("work/crop.json can't be read; run the face crop step again")
     fps_flag = probe.get("fps_flag", "-fps_mode")
+    if a.grade:
+        g = Path(a.grade)
+        try:
+            doc = json.loads(g.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            doc = None   # grade_filter says what is wrong with it
+        # a pick newer than the cut was made on it (its match may have been refused): dropping that would ask for ever
+        if (isinstance(doc, dict) and not rt.fits_cut(doc, reel)
+                and g.stat().st_mtime_ns < (work / "cuts.json").stat().st_mtime_ns):
+            print("note: colour was picked for other recordings, so it comes again after the ear pass")
+            for name in ("grade-choice.json", "grade-selection.json"):   # either one reads as "colour is done"
+                if (g.parent / name).is_file():
+                    (g.parent / name).replace(g.parent / (name + ".prev"))
+            a.grade = None
     if mixed:
         if crop is not None:
             print("note: The face crop applies to take 1 only; the other recordings use a centred crop.")
@@ -414,34 +436,53 @@ def main():
     outdir.mkdir(exist_ok=True)
     print("segments %d | %d frames, %.2fs at %.2fx" % (len(segs), frames, expected, speed))
 
+    # ffmpeg writes beside the last good file and only a checked render replaces it. The suffix is not .mp4, so
+    # nothing that looks for a render ever picks up a half file.
     results = []
-    if a.master:
-        g = work / ("_graph-master-%s.txt" % tag)
-        g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
-        out = outdir / ("master-%s.mp4" % tag)
-        encode(inputs, g, out, fps, fps_flag, 14, "slow", int(round(fps)), "192k", expected_duration=expected)
-        results.append(("master", out))
-    if a.scrub:
-        g = work / ("_graph-scrub-%s.txt" % tag)
-        g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
-        out = outdir / ("scrub-%s.mp4" % tag)
-        encode(inputs, g, out, fps, fps_flag, 20, "veryfast", max(1, int(round(fps / 2))), "160k", expected_duration=expected,
-               label="the scrubbing copy")
-        results.append(("scrub", out))
 
-    print()
-    for kind, out in results:
-        info = probe_out(out)
-        dur = float(info["format"]["duration"])
-        st = info["streams"][0]
-        got = count_frames(out)
-        print("%-7s %s" % (kind, out.name))
-        print("        %sx%s  %.3fs  %d frames (cuts.json: %d)" % (st.get("width"), st.get("height"), dur, got, frames))
-        # F-3: the cut list is exact, so the frame count is too. A mismatch is a failure, never a warning.
-        if got != frames:
-            die("%s has %d frames but cuts.json says %d: the render does not match the cut list"
-                % (out.name, got, frames))
-    page = review_page.write(work, a.raw, results[-1][1], segs, speed)
+    def beside(out):   # this run's own half file: an older one may be a finished render a locked file kept out
+        return out.with_name("%s.%d.partial" % (out.name, os.getpid()))
+    try:
+        if a.master:
+            g = work / ("_graph-master-%s.txt" % tag)
+            g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
+            out = outdir / ("master-%s.mp4" % tag)
+            results.append(("master", beside(out), out))
+            encode(inputs, g, results[-1][1], fps, fps_flag, 14, "slow", int(round(fps)), "192k",
+                   expected_duration=expected)
+        if a.scrub:
+            g = work / ("_graph-scrub-%s.txt" % tag)
+            g.write_text(build_graph(cuts, sr, vfilter, astream, dead), encoding="utf-8")
+            out = outdir / ("scrub-%s.mp4" % tag)
+            results.append(("scrub", beside(out), out))
+            encode(inputs, g, results[-1][1], fps, fps_flag, 20, "veryfast", max(1, int(round(fps / 2))), "160k",
+                   expected_duration=expected, label="the scrubbing copy")
+
+        print()
+        for kind, part, out in results:
+            info = probe_out(part)
+            dur = float(info["format"]["duration"])
+            st = info["streams"][0]
+            got = count_frames(part)
+            print("%-7s %s" % (kind, out.name))
+            print("        %sx%s  %.3fs  %d frames (cuts.json: %d)" % (st.get("width"), st.get("height"), dur, got, frames))
+            # F-3: the cut list is exact, so the frame count is too. A mismatch is a failure, never a warning.
+            if got != frames:
+                die("%s has %d frames but cuts.json says %d: the render does not match the cut list"
+                    % (out.name, got, frames))
+    except BaseException:   # failed or cancelled: the last good files stay as they were
+        discard(part for _, part, _ in results)
+        raise
+    for kind, part, out in results:   # outside the try: a swap that fails keeps the new render on disk
+        try:
+            rt.promote(part, out)
+        except OSError as e:
+            die(str(e))
+        if kind == "master":   # which cut this video is: rt.stale_cut reads it
+            out.with_suffix(".cut").write_text(rt.cut_fingerprint(cuts), encoding="utf-8")
+    for _, _, out in results:   # only now, and only for what was replaced: another speed may hold a finished one
+        discard(outdir.glob(out.name + "*.partial"))
+    page = review_page.write(work, a.raw, results[-1][2], segs, speed)
     print("review page: %s" % page)
     print()
     print("Judge PACING on the scrub copy at ship speed. Judge PICTURE only on the master.")

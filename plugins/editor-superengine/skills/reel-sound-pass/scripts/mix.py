@@ -21,16 +21,17 @@ clean-up is used, and the output says so.
   7. F-4 gate on the delivered file: stereo, -14 +-0.5 LUFS, <= -1.0 dBTP, video stream unchanged. Outside the
      window: one corrective pass of 5-7; still outside: exit 1 with the numbers.
   8. mix_check.py on the delivered file when there are cues. Everything lands in <reel>/sound/mix-report.json.
-Delivered file: <reel>/sound/final.mp4. Exit 0 done, 1 stopped by a check, 2 bad input, 3 Auphonic without --yes.
+Delivered file: <reel>/sound/final.mp4, replaced only by a mix that passed every check.
+Exit 0 done, 1 stopped by a check, 2 bad input, 3 Auphonic without --yes.
 """
-import argparse, json, math, re, subprocess, sys
+import argparse, contextlib, json, math, os, re, subprocess, sys
 from pathlib import Path
 
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from _media import SR, decode, write_wav, loudness, ffmpeg, video_md5, cut_picture, PictureError, workspace, write_json, rt  # noqa: E402
+from _media import SR, decode, write_wav, loudness, ffmpeg, video_md5, cut_picture, PictureError, read_send, workspace, write_json, rt  # noqa: E402
 import auphonic, bake, master_audio, mix_check, room_tone  # noqa: E402
 import music_pick  # noqa: E402
 sys.path.insert(0, str(HERE.parents[1] / "_shared" / "checks"))
@@ -127,6 +128,7 @@ def run(a):
     reel = workspace()[1] / a.reel
     try:
         picture = cut_picture(reel, a.video) if reel.is_dir() else None
+        sent = read_send(reel)                     # before anything is written or deleted
     except PictureError as e:
         print(e)
         return e.code
@@ -141,6 +143,10 @@ def run(a):
               "was mixed. Check that the right microphone was recording." % (db, QUIET_DB))
         return 1
 
+    report_path = reel / "sound" / "mix-report.json"
+    if report_path.is_file():          # from here the sound files change: stopped halfway, the old mix no longer counts
+        write_json(report_path, {"pass": False})
+
     if music_pick.pick(reel, workspace()[0]):                  # keeps music.json current, then the licence check
         blocks = [r["msg"] for r in licence_rows.music({"reel_dir": reel, "fps": None, "cuts": None, "beats": None,
                                                      "render": None}) if r["level"] == "block"]
@@ -149,10 +155,7 @@ def run(a):
                   % "; ".join(blocks))
             return 1
 
-    try:
-        left = len(json.loads((reel / "sound-selection.json").read_text(encoding="utf-8")).get("undecided") or [])
-    except (OSError, ValueError, AttributeError):
-        left = 0
+    left = len(sent.get("undecided") or [])
     if left:
         print("Note: %d sound%s still undecided on the Sound Board and not in this mix." % (left, " is" if left == 1 else "s are"))
 
@@ -193,33 +196,49 @@ def run(a):
 
     target, tp_max = master_audio.TARGET_I, master_audio.TP_MAX
     md5_in = video_md5(picture)
-    final, partial = sound / "final.mp4", sound / "final.partial.mp4"
+    # named per run: an older one may be a finished mix that a locked final.mp4 kept out
+    final, partial = sound / "final.mp4", sound / ("final.%d.partial.mp4" % os.getpid())
     report = {"voice": mode, "voice_regain_db": round(regain, 2), "kept_stretches": len(kept), "cues": len(placement["cues"]), "passes": []}
-    for attempt in (1, 2):
-        m = master_audio.master(sound / "premaster.wav", sound / "master.wav", target, tp_max)
-        mux(picture, sound / "master.wav", partial)
-        ok, nums, problems = master_audio.gate(partial)
-        same = video_md5(partial) == md5_in
-        if not same:
-            problems.append("the picture changed")
-        report["passes"].append({"master": m, "gate": nums, "problems": problems})
-        if ok and same:
-            break
-        if attempt == 2 or not same:
-            write_json(sound / "mix-report.json", dict(report, **{"pass": False}))
-            partial.unlink()
-            print("The delivered file failed the sound check: %s. Nothing was delivered." % "; ".join(problems))
-            return 1
-        target += master_audio.TARGET_I - nums["integrated_lufs"]          # one corrective static gain
-        if nums["true_peak_dbtp"] > master_audio.TP_MAX:
-            tp_max -= nums["true_peak_dbtp"] - master_audio.TP_MAX + 0.1
-    partial.replace(final)
-    report.update(final=final.name, video_md5=md5_in, **{"pass": True})
+    finished = False
+    try:
+        for attempt in (1, 2):
+            m = master_audio.master(sound / "premaster.wav", sound / "master.wav", target, tp_max)
+            mux(picture, sound / "master.wav", partial)
+            ok, nums, problems = master_audio.gate(partial)
+            same = video_md5(partial) == md5_in
+            if not same:
+                problems.append("the picture changed")
+            report["passes"].append({"master": m, "gate": nums, "problems": problems})
+            if ok and same:
+                break
+            if attempt == 2 or not same:
+                write_json(sound / "mix-report.json", dict(report, **{"pass": False}))
+                print("The delivered file failed the sound check: %s. Nothing was delivered." % "; ".join(problems))
+                return 1
+            target += master_audio.TARGET_I - nums["integrated_lufs"]          # one corrective static gain
+            if nums["true_peak_dbtp"] > master_audio.TP_MAX:
+                tp_max -= nums["true_peak_dbtp"] - master_audio.TP_MAX + 0.1
+        report.update(video_md5=md5_in, **{"pass": True})
 
-    if placement["cues"]:
-        chk = mix_check.check(final, sound / "voice-mixed.wav", sound)
-        report["mix_check"] = chk
-        report["pass"] = chk["pass"]
+        if placement["cues"]:
+            chk = mix_check.check(partial, sound / "voice-mixed.wav", sound)
+            report["mix_check"] = chk
+            report["pass"] = chk["pass"]
+        if report["pass"]:                     # only a mix that passed every check takes the last good one's place
+            finished = True                    # from here rt.promote() keeps the file until final.mp4 is whole
+            try:
+                rt.promote(partial, final)     # final.mp4 may be playing: Windows won't rename over it
+            except OSError as e:
+                write_json(report_path, dict(report, **{"pass": False}))
+                print(e)
+                return 1
+            report["final"] = final.name
+            for old in sound.glob("final*.partial.mp4"):
+                with contextlib.suppress(OSError):
+                    old.unlink()
+    finally:
+        if not finished:
+            partial.unlink(missing_ok=True)
     write_json(sound / "mix-report.json", report)
     g = report["passes"][-1]["gate"]
     if not report["pass"]:

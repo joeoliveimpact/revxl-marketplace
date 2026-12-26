@@ -3,7 +3,7 @@
   EDITOR_SE_HOME=<state> python -X utf8 -I tests/editor/sound_board_test.py [--case <name>]
 
 <state> is an installed editor state folder (node, chrome-headless-shell, puppeteer-core, ffmpeg); it is only read.
-Cases: length_voice, first_play, send, reload, reject_all, reset, writes_guard, tips, hub_tab, music, beat_sync, voice_only, layout (default: all). Each case builds its own reel
+Cases: length_voice, first_play, send, reload, reject_all, reset, writes_guard, tips, hub_tab, music, beat_sync, voice_only, level, level, recut_times, layout (default: all). Each case builds its own reel
 by hand (config.json, waveforms.json, a tiny mp4) and opens its own browser, so any one can run alone.
 Prints one "✓ <case>" / "✗ <case>: <why>" line per case, then "N passed, M failed". Exit 0 only when all pass.
 """
@@ -199,7 +199,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "undecided", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout"]
+    names = ["recut", "undecided", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -432,6 +432,26 @@ def main():
         got = browse("recut-reel", [{"do": "goto"}, {"do": "waitTrue", "js": "document.getElementById('send').disabled"},
                                     {"do": "eval", "js": state}])["reads"][-1]
         need(got["off"] == [True, True] and "cut changed" in got["label"], f"after a recut: {got}")
+        # a board new_board.py made goes by the cut itself: a colour-only render changes the file, not the cut
+        d = reel("colour-reel")
+        cut = d / "work/renders/master-100x.mp4"
+        cut.parent.mkdir(parents=True)
+        shutil.copyfile(mp4, cut)
+        cuts = {"fps": 30, "speed": 1.0, "segments": [{"src_in_f": 0, "src_out_f": 90, "out_in_f": 0, "out_out_f": 90}]}
+        write_json(d / "work/cuts.json", cuts)
+        q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/new_board.py"),
+                            "--reel", "colour-reel"], cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=180)
+        need(q.returncode == 0, f"new_board: {q.stdout[-600:]} {q.stderr[-300:]}")
+        with cut.open("ab") as f:
+            f.write(b"graded")
+        look = [{"do": "goto", "noRows": True}, {"do": "sleep", "ms": 1200}, {"do": "eval", "js": state}]
+        graded = browse("colour-reel", look)["reads"][-1]
+        need(graded["off"] == [False, False], f"a colour-only render must not lock the board: {graded}")
+        cuts["segments"][0]["src_in_f"] = 6                        # a real re-cut, same file, same length
+        write_json(d / "work/cuts.json", cuts)
+        recut = browse("colour-reel", look)["reads"][-1]
+        need(recut["off"] == [True, True] and "cut changed" in recut["label"], f"after a recut: {recut}")
 
     def c_reject_all():
         d = reel("rej-reel")
@@ -729,6 +749,128 @@ def main():
                         {"skipped": True, "gain": 1, "capped": False}], [False, False, False]],
              f"silent library row must remain in the live plan with its raw gain and no cap: {quiet}")
 
+    def c_level():
+        sys.path.insert(0, str(PLUGIN / "skills/reel-sound-pass/scripts"))
+        import _media, level_sfx
+        lib = [dict(LIBRARY[0], peak_dbfs=-2.8, max_m_lufs=-10.0)]     # a cap off the 0.5 dB grid
+        cues = [CUES[0], CUES[1], dict(CUES[2], candidates=["tick.wav"])]
+        d = reel("level-reel", library=lib, cues=cues)
+        cut = d / "work/renders/master-a.mp4"
+        cut.parent.mkdir(parents=True)
+        (d / "sfx").mkdir()
+        for args, f in ((["-f", "lavfi", "-i", f"color=c=black:s=160x284:d={DUR}:r=30", "-f", "lavfi", "-i",
+                          f"aevalsrc=0.5*sin(2*PI*440*t):d={DUR}:s=48000", "-c:v", "mpeg4", "-c:a", "aac", "-shortest"], cut),
+                        (["-f", "lavfi", "-i", "sine=f=660:d=0.3"], d / "sfx/tick.wav")):
+            q = run([tools["ffmpeg"], "-v", "error", "-y", *args, str(f)])
+            need(q.returncode == 0, f"ffmpeg could not make {f.name}: {q.stderr.strip()[-300:]}")
+        cfg = load(d / "config.json")
+        cfg["voice_peak_dbfs"] = level_sfx.peak_dbfs(_media.decode(cut))      # what new_board.py writes
+        write_json(d / "config.json", cfg)
+        # per row: where the handle sits, what the label says, and the gain "sound only" really hands to the player
+        shown = {"do": "eval", "js": """(() => { const real = fire, played = []; fire = (u, db) => { played.push(db); return Promise.resolve(); };
+            const rows = [...document.querySelectorAll('#cuebody tr.cuerow')];
+            rows.forEach(tr => [...tr.querySelectorAll('button')].find(b => b.textContent === 'sound only').click());
+            fire = real;
+            return rows.map((tr, i) => [+tr.querySelector('input[type=range]').value, parseFloat(tr.querySelector('.gain').textContent), played[i]]); })()"""}
+        slider = "#cuebody tr.cuerow:nth-child(%d) input[type=range]"
+        # one native notch on the real slider (the board gives the arrow keys to the picture, so a drag is the way there)
+        step = lambda row, how: {"do": "eval", "js": "(() => { const e = document.querySelector('%s'); e.%s(); e.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()" % (slider % row, how)}
+        key = lambda k: {"do": "eval", "js": "focusIdx=0; document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '%s', bubbles: true})); 1" % k}
+        sent = [{"do": "waitSaved"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}]
+        got = browse("level-reel", [{"do": "goto"}, {"do": "click", "sel": "#keepall"}, shown,
+            step(1, "stepDown"), step(2, "stepUp"), shown] + sent)["reads"]
+        start, moved = got[0], got[-1]
+        cap = start[0][2]
+        need(start == [[cap] * 3] * 3 and cap < -5, f"capped effects: handle, label and playing level must agree: {start}")
+        down, up = round(cap - 0.5, 1), round(cap + 0.5, 1)
+        need(moved == [[down] * 3, [up] * 3, [cap] * 3],
+             f"one notch down from {cap} must play {down}, one notch up {up}: {moved}")
+        doc = load(d / "sound-selection.json")
+        need([(c["gain_db"], c["gain_by_hand"]) for c in doc["cues"]][:2] == [(down, True), (up, True)], f"Send: {doc['cues']}")
+        def bake():
+            q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/bake.py"),
+                                "--reel", "level-reel"], cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=120)
+            need(q.returncode == 0, f"bake: {q.stdout} {q.stderr[-300:]}")
+            return [c["gain_db"] for c in load(d / "sound/placement.json")["cues"]]
+
+        baked = bake()
+        need(baked == [down, up, cap], f"bake must play what the board played {[down, up, cap]}: {baked}")
+        # anything that changes the plan moves the handle with it
+        back = browse("level-reel", [{"do": "goto"}, shown,
+            {"do": "eval", "js": "document.querySelector('%s').ondblclick(); 1" % (slider % 1)}, shown,
+            key("-"), shown, key("="), shown,
+            {"do": "click", "sel": "#autolevel"}, shown, {"do": "click", "sel": "#autolevel"}, shown,
+            {"do": "sleep", "ms": 600}, step(1, "stepDown"), shown,   # 600 ms: its own undo step
+            {"do": "eval", "js": "undo(); 1"}, shown, {"do": "waitSaved"}])["reads"]
+        reads = [r for r in back if r != 1]
+        need(reads[0] == moved, f"a saved board must come back with the handles on the playing level: {reads[0]}")
+        for what, r, first in zip(("reset", "- key", "= key", "matching off", "matching on", "slider", "undo"),
+                                  reads[1:], (cap, down, cap, cap, cap, down, cap)):
+            need(all(len(set(row)) == 1 for row in r) and r[0][2] == first, f"after {what}: {r} (row 1 should play {first})")
+        cfg["voice_peak_dbfs"] = -20.0                                        # the voice level changed under a saved board
+        write_json(d / "config.json", cfg)
+        quiet = browse("level-reel", [{"do": "goto"}, shown,
+            step(3, "stepDown"), shown])["reads"]
+        quiet = [r for r in quiet if r != 1]
+        low = quiet[0][2][2]
+        need(low < -24 and all(len(set(row)) == 1 for r in quiet for row in r) and quiet[1][2][2] == round(low - 0.5, 1),
+             f"a cap below the slider's usual floor must still show and step: {quiet}")
+        # a board made by 0.2.4 has no voice_peak_dbfs: it plays with no voice cap, so the video must not get one
+        del cfg["voice_peak_dbfs"]
+        write_json(d / "config.json", cfg)
+        (d / "sound-board.state.json").unlink()
+        was = browse("level-reel", [{"do": "goto"}, {"do": "click", "sel": "#keepall"}, shown] + sent)["reads"][-1]
+        heard = [row[2] for row in was]
+        need(all(len(set(row)) == 1 for row in was) and heard == [1.8] * 3, f"a 0.2.4 board shows and plays uncapped: {was}")
+        baked = bake()
+        need(baked == heard, f"a 0.2.4 board's Send must bake at what it played {heard}: {baked}")
+        was = [r for r in browse("level-reel", [{"do": "goto"}, step(1, "stepDown"), shown] + sent)["reads"] if r != 1][-1]
+        sent_gains = [c["gain_db"] for c in load(d / "sound-selection.json")["cues"]]
+        baked = bake()
+        need(was[0] == [1.3] * 3 and sent_gains[0] == 1.3 and baked == [row[2] for row in was],
+             f"one notch down on a 0.2.4 board: board {was}, Send {sent_gains}, bake {baked}")
+
+    def c_recut_times():
+        d = reel("times-reel")
+        times = "CUES.map(c => [c.time, c.state, c.gain, c.pick])"
+        opened = lambda: browse("times-reel", [{"do": "goto"}, {"do": "eval", "js": times}])["reads"][0]
+        nudge = lambda row: {"do": "click", "sel": (ROW % row) + " button.nudge:nth-child(4)"}      # +100 ms
+        browse("times-reel", [{"do": "goto"}, {"do": "click", "sel": KEEP % 1}, {"do": "gain", "row": 1, "db": -5},
+                              nudge(1), {"do": "click", "sel": (ROW % 2) + " .beat"}, nudge(2), {"do": "click", "sel": REJ % 3}, {"do": "waitSaved"}])
+        nudged = [[0.6, "keep", -5, "tick.wav"], [0.9, None, 2, "tick.wav"], [2.0, "rej", 1, "long-swoosh.wav"]]
+        need(opened() == nudged, "an unchanged board must give the nudged times back")
+        cfg = load(d / "config.json")
+        cfg["cues"][0]["time"] = 1.2                              # a re-cut moved the first graphic, not the second
+        write_json(d / "config.json", cfg)
+        got = opened()
+        need(got == [[0.9, None, 2, "tick.wav"], [1.2, "keep", -5, "tick.wav"], nudged[2]],
+             f"a moved cue takes its new time and keeps sound, level and keep; an unmoved one keeps its nudge: {got}")
+        # a board saved by the released version has no proposed times: rebuilding it stamps them from the old config
+        editor = ws / rt.read_config(ws)["paths"]["editor"]
+        (editor / "sound").mkdir(parents=True, exist_ok=True)
+        (d / "work/renders").mkdir(parents=True)
+        shutil.copyfile(mp4, d / "work/renders/master-a.mp4")
+        for f in ("tick.wav", "long-swoosh.wav"):
+            q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=660:d=0.3", str(editor / "sound" / f)])
+            need(q.returncode == 0, f"ffmpeg could not make {f}: {q.stderr.strip()[-300:]}")
+        state = load(d / "sound-board.state.json")
+        for c in state["cues"]:
+            c.pop("proposed", None)
+        write_json(d / "sound-board.state.json", state)
+        cfg["cues"][0]["time"] = 0.5                              # the board that save was made on
+        write_json(d / "config.json", cfg)
+        need(opened() == nudged, "an old save on the board it was made on keeps its times")
+        moved = [dict(CUES[0], time=1.5), CUES[1], CUES[2]]
+        write_json(scratch / "new-cues.json", moved)
+        q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/new_board.py"),
+                            "--reel", "times-reel", "--cues", str(scratch / "new-cues.json")], cwd=ws, env=env,
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+        need(q.returncode == 0, f"new_board: {q.stdout[-600:]} {q.stderr[-300:]}")
+        got = opened()
+        need([row[:2] for row in got] == [[0.9, None], [1.5, "keep"], [2.0, "rej"]],
+             f"rebuilding a released board: the moved cue takes 1.5, the unmoved nudge stays at 0.9: {got}")
+
     def c_layout():
         reel("layout-reel")
         # the picture's size cap (max-height): the test mp4 has no picture headless Chrome can draw
@@ -748,7 +890,9 @@ def main():
         need(top, "keep all / reject all / reset must sit above the cue list")
         need(folds == [1] * len(CUES), f"every cue must have exactly one Advanced fold: {folds}")
 
-    fns = {"layout": ("layout: divider and picture bar resize, sizes survive reload, list buttons on top, one fold per cue", c_layout),
+    fns = {"recut_times": ("recut_times: a rebuilt board takes a moved cue's new time and keeps every other choice", c_recut_times),
+           "level": ("level: the handle sits on what plays, and one notch moves it one notch (board, Send, bake)", c_level),
+           "layout": ("layout: divider and picture bar resize, sizes survive reload, list buttons on top, one fold per cue", c_layout),
            "preview": ("preview: stale config yields to previews newer than cut and completed Motion lock; config stays unchanged", c_preview),
            "capped": ("capped: clean ceiling, hand slider and toggle survive Send and reload", c_capped),
            "send": ("send: decide one cue, Send writes sound-selection.json with every undecided cue", c_send),

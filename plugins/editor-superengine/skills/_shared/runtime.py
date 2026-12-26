@@ -21,7 +21,7 @@ TEST-ONLY MASKS (the one place they are documented): EDITOR_SE_MASK is a comma l
 a client. gpu = gpu_read() answers "no GPU" (a successful read); parakeet = install.py treats the Parakeet packages as uninstallable;
 resolve = the doctor's Resolve detection finds nothing; torch = cutout.py's --engine auto uses remove-background, not RVM. Example: EDITOR_SE_MASK=gpu,parakeet,resolve
 """
-import hashlib, json, os, platform, re, shutil, subprocess, sys
+import hashlib, json, os, platform, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[2]
@@ -285,6 +285,73 @@ def cut_fingerprint(cuts):
     """What a cut.json plays (frames, speed, recordings): the same cut re-written keeps it, a recut changes it."""
     segs = [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in cuts["segments"]]
     return hashlib.sha256(json.dumps([cuts.get("fps"), cuts.get("speed", 1.0), segs]).encode("utf-8")).hexdigest()
+
+
+STALE_CUT = "the video on disk is from the cut before this one; render it again"
+
+
+def stale_cut(video, cuts):
+    """True when the record render.py keeps beside a master says it was made from another cut than `cuts`
+    (work/cuts.json): a re-cut whose render was cancelled or failed keeps the old video. No record (made before
+    0.2.5), or cuts that can't be read: False."""
+    record = Path(video).with_suffix(".cut")
+    try:
+        return record.is_file() and record.read_text(encoding="utf-8").strip() != cut_fingerprint(cuts)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def record_masters(work, cuts):
+    """Call before work/cuts.json becomes `cuts`. A master made before 0.2.5 has no record, so a cancelled render would
+    leave it looking current: each one gets the record of the cut being replaced. The same cut re-written: nothing."""
+    try:
+        old = cut_fingerprint(json.loads((Path(work) / "cuts.json").read_text(encoding="utf-8")))
+        if old == cut_fingerprint(cuts):
+            return
+    except (OSError, ValueError, KeyError, TypeError):
+        return   # no earlier cut to name
+    for video in (Path(work) / "renders").glob("master-*.mp4"):
+        record = video.with_suffix(".cut")
+        if not record.exists():
+            record.write_text(old, encoding="utf-8")
+
+
+def fits_cut(grade, reel_dir):
+    """False when work/cuts.json plays other recordings than the grade (grade.json's object) was made for: a re-cut in
+    between."""
+    def several(ids):   # the recordings, when there is more than one to tell apart; else nothing
+        return set(ids) if len(set(ids)) > 1 else set()
+
+    try:
+        cuts = json.loads((Path(reel_dir) / "work/cuts.json").read_text(encoding="utf-8"))
+        now = [str(s.get("take", 1)) for s in cuts["segments"]] if cuts.get("takes") else []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True   # no cut to compare with
+    then = grade.get("takes")
+    return several(now) == several(then if isinstance(then, dict) else [])
+
+
+def promote(part, out):
+    """Move a finished, checked file over the last good one. Windows won't replace a file a player has open, so wait a
+    moment, then write over it where it is. The finished file is kept until that copy is whole; if it can't be made,
+    OSError says so in one plain line."""
+    part, out = Path(part), Path(out)
+    for _ in range(6):
+        try:
+            return os.replace(part, out)
+        except PermissionError:
+            time.sleep(0.5)
+    size = part.stat().st_size
+    try:
+        if shutil.disk_usage(out.parent).free < size:
+            raise OSError
+        shutil.copyfile(part, out)
+        if out.stat().st_size != size:
+            raise OSError
+    except OSError:
+        raise OSError(f"{out.name} couldn't be replaced (another program has it open, or the disk is full). The "
+                      f"finished file is kept as {part.name}: close whatever is playing it, then run this again.") from None
+    part.unlink()
 
 
 def python_env(state=None, base=None):

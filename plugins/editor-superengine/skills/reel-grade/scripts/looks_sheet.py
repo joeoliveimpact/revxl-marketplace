@@ -163,7 +163,10 @@ def preferred_look(reel_dir):
     graded = [d / "grade.json" for d in reel_dir.parent.iterdir()
               if d != reel_dir and (d / "grade.json").is_file() and mine & recording(d)]
     for path in sorted(graded, key=lambda p: p.stat().st_mtime, reverse=True):
-        look = json.loads(path.read_text(encoding="utf-8")).get("look") or {}
+        try:
+            look = json.loads(path.read_text(encoding="utf-8")).get("look") or {}
+        except (OSError, ValueError):
+            continue   # a cut-off grade.json next door is no reason to stop this reel
         if look.get("id", "none") != "none" or look.get("tune"):
             return (look.get("id", "none"), float(look.get("strength", 1.0)),
                     "it's the same as your last reel from this recording", look.get("tune"), look.get("name"))
@@ -287,7 +290,7 @@ def message(doc):
     listed = " · ".join(f"{k} {v['name'].lower() if k == 'A' else v['name']}" for k, v in c.items())
     best = doc["suggest"]
     return "\n".join([
-        "Colour first, so every preview from here looks right.",
+        f"Colour first, so every preview from here looks right. (Colour picture {doc['sheet']}.)",
         listed,
         f"I suggest {best}: {doc['why']}.",
         "Reply with a letter and I'll put it on the video, or say \"skip\" for this reel, "
@@ -348,6 +351,8 @@ def choices(reel_dir, cfg, which=0):
     run([rt.tool("ffmpeg"), "-y", "-v", "error", "-i", str(frame), "-filter_complex", ";".join([*chains, stack]),
          "-map", "[out]", "-frames:v", "1", "-q:v", "2", "-update", "1", str(sheet)])
     label(sheet, [(k, v["name"]) for k, v in doc["choices"].items()], doc["suggest"])
+    # names this very picture (another frame or cut can offer the same menu), so an older answer is not read off it
+    doc["sheet"] = hashlib.sha256(sheet.read_bytes()).hexdigest()[:4]
     doc["at"] = datetime.now().isoformat(timespec="seconds")
     (reel_dir / "grade" / "choices.json").write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
     print(f"-> {sheet}")

@@ -3,7 +3,9 @@
 command, ready for Stage 4 and a re-render.
 
     <editor python> -X utf8 -I tweaks_to_edl.py <reel>/tweak-selection.json <reel>/work \
-        [--config <reel>/tweak-board.config.json] [--out <work dir>]
+        [--config <reel>/tweak-board.config.json] [--out <work dir>] [--as-is]
+
+A Send whose cut marks cut nothing writes nothing and asks the user; --as-is, after their yes, goes on past them.
 
 The cut-time -> source-time map is work/cuts.json's frames: a cut-time t inside segment [out_in_f, out_out_f) is
 source time src_in_f/fps + (t - out_in_f/fps) * speed. Cut marks are ranges in CUT time; each is mapped back and
@@ -52,6 +54,7 @@ def main():
     ap.add_argument("work")
     ap.add_argument("--config", default=None, help="default: tweak-board.config.json next to the selection")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--as-is", action="store_true", help="the user said the cut is right: go on past marks that cut nothing")
     a = ap.parse_args()
     sel = json.loads(Path(a.selection).read_text(encoding="utf-8"))
     cfg_p = Path(a.config) if a.config else Path(a.selection).parent / "tweak-board.config.json"
@@ -99,12 +102,22 @@ def main():
             notes.append(f"{m['a']:.2f}s  {m.get('text', '')}")
     said = [w for w in edit_map["words"] if w.get("status") != "unresolved"]
     dur = {w["id"]: (w["end"] - w["start"]) / speed for w in said}
-    merged = []   # touching marks are one mark (two halves of a word cover it), unless a whole word sits between
+    drawn = []   # the marks as drawn, overlapping ones joined
     for a0, b0 in sorted(cut_spans):
-        if merged and a0 <= merged[-1][1] + 1 / fps and not any(
-                merged[-1][1] - word_map.EPS <= w["t"] and w["t"] + dur.get(w["id"], 0) <= a0 + word_map.EPS
-                for w in cfg["words"]):
-            merged[-1][1] = max(merged[-1][1], b0)
+        if drawn and a0 <= drawn[-1][1]:
+            drawn[-1][1] = max(drawn[-1][1], b0)
+        else:
+            drawn.append([a0, b0])
+
+    def half_marked(w):
+        t, d = w["t"], dur.get(w["id"], 0)
+        return sum(max(0.0, min(b, t + d) - max(a, t)) for a, b in drawn) >= d / 2 - word_map.EPS
+
+    merged = []   # marks a frame apart are one (two halves of a word cover it), unless joining them would
+    for a0, b0 in drawn:   # reach over a word they don't cover half of
+        if merged and a0 <= merged[-1][1] + 1 / fps and all(half_marked(w) for w in cfg["words"]
+                if w["t"] < a0 - word_map.EPS and w["t"] + dur.get(w["id"], 0) > merged[-1][1] + word_map.EPS):
+            merged[-1][1] = b0
         else:
             merged.append([a0, b0])
     brushed = {}   # id -> word the user is told about: kept because a mark covered less than half of it
@@ -142,13 +155,20 @@ def main():
             if d1 - d0 > 0.005:
                 cuts_s.append([d0, d1])
                 touched.add(k)
-    if brushed and not cuts_s and not protect:
-        print("REFUSED: nothing is left to cut, because your marks only touched part of "
-              + ", ".join(f"'{w}'" for w in brushed.values())
-              + ". Cover at least half of a word to cut it, then press Send again.", file=sys.stderr)
-        sys.exit(3)
-    for word in brushed.values():
-        print(f"Kept '{word}': your mark only touched part of it")
+    no_cut = any(m.get("type") == "cut" for m in sel.get("marks", [])) and not cuts_s and not protect
+    if no_cut and not a.as_is:
+        # the user asked for something: write nothing, since an edl newer than the Send reads as a finished ear pass
+        print("Nothing to cut: your marks "
+              + (f"only touched part of {', '.join(repr(w) for w in brushed.values())}" if brushed
+                 else "are too small to take anything out") + ". To cut a word, cover at least half of it.")
+        for n in notes:
+            print("  note:", n)
+        print("Nothing was written: tell the user, ask whether the cut is right as it is, and only after their yes run "
+              "this again with --as-is.")
+        return
+    if not no_cut:
+        for word in brushed.values():
+            print(f"Kept '{word}': your mark only touched part of it")
 
     def holds_word(a, b):
         return any(a - word_map.EPS <= w["start"] and w["end"] <= b + word_map.EPS for w in said)
@@ -160,6 +180,9 @@ def main():
             edl.append(dict(src_in=round(s0, 6), src_out=round(s1, 6)))
             hold.append(f"{s0:.6f}:{s1:.6f}")
             continue
+        # cuts.json ends on whole frames, so a word can outlast its piece by part of a millisecond; an edge inside
+        # a word reads as a straddle to gaps.py, which drops the word once a mark has trimmed the pause before it
+        s1 = max([s1] + [w["end"] for w in said if s0 < w["start"] < s1 < w["end"] < s1 + 1 / fps])
         t0 = s0
         for c0, c1 in cuts_s:
             if c1 <= t0 or c0 >= s1:
@@ -182,6 +205,12 @@ def main():
                     c["src_out"] = min(c["src_out"], w["start"])
                 if w["start"] < s0 < w["end"] and w["end"] - s0 < 1 / fps + word_map.EPS:
                     c["src_in"] = max(c["src_in"], w["end"])
+    board = {w.get("id") for w in cfg["words"]}   # the words the user saw: at least one has to be left
+    if cuts_s and board and not any(w["id"] in board and word_map.kept_in(w, c["src_in"], c["src_out"], fps)
+                                    for c in edl for w in said):
+        print("REFUSED: your marks cut every word, so no reel would be left. Remove a cut mark, then press Send again.",
+              file=sys.stderr)
+        sys.exit(3)
     out = Path(a.out or a.work); out.mkdir(parents=True, exist_ok=True)
     (out / "edl.json").write_text(json.dumps(edl, indent=1), encoding="utf-8")
     record = work / "tweak-cuts.json"
@@ -206,7 +235,7 @@ def main():
     rounds[sel["version"]] = {w["id"]: w["w"] for w in cfg["words"] if w["id"] not in spared and any(
         word_map.in_span(w["t"], a0, b0)
         or min(b0, w["t"] + dur.get(w["id"], 0)) - max(a0, w["t"]) > dur.get(w["id"], 1) / 2 - word_map.EPS
-        for a0, b0 in merged)}
+        for a0, b0 in merged)} if cuts_s else {}
     if any(rounds.values()):
         temp = None
         try:
@@ -225,8 +254,9 @@ def main():
     cut_sel = Path(a.selection).parent / "cut-selection.json"
     cut_sel = json.loads(cut_sel.read_text(encoding="utf-8")) if cut_sel.is_file() else {}
     beat_ms = cut_sel.get("beat_ms")
+    new_speed = sel.get("speed") or speed
     cmd = (f'<editor python> -X utf8 -I {GAPS} "{work.as_posix()}" --edl "{(out / "edl.json").as_posix()}" '
-           f'--words "{em_p.as_posix()}" --speed {sel.get("speed") or speed} '
+           f'--words "{em_p.as_posix()}" --speed {new_speed} '
            f'--beat {(beat_ms if beat_ms is not None else 300) / 1000:.3f}')
     cut_cfg = Path(a.selection).parent / "cut-board.config.json"
     cut_cfg = json.loads(cut_cfg.read_text(encoding="utf-8")) if cut_cfg.is_file() else {}
@@ -251,6 +281,11 @@ def main():
     print(cmd)
     for n in notes:
         print("  note:", n)
+    if abs(new_speed - speed) > 1e-9:
+        print(f"Speed changes from {speed}x to {new_speed}x, so this is not the sign-off: run the command above, "
+              "then Stages 3 to 8, render included.")
+    elif not sel.get("marks") or no_cut:   # no_cut reaches here only with --as-is
+        print("This is the sign-off: nothing changes. Run the command above, then go on to colour; don't re-render.")
 
 
 if __name__ == "__main__":
