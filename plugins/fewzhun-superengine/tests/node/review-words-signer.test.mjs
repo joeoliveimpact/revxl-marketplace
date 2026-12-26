@@ -12,14 +12,33 @@ import { checkConfig } from '../../core/config.mjs';
 import { noteSha, openOwnerItem, ownerItemText, ownerItems, pending } from '../../core/approvals.mjs';
 import { openBuild, writeDraft } from '../../core/draft.mjs';
 import { importBrain } from '../../core/importer.mjs';
+import { PRIVATE_REMOVED, stripPrivate } from '../../core/notes.mjs';
 import { harvestLocal } from '../../core/harvest.mjs';
 import { guardDecide } from '../../hooks/guard.mjs';
-import { newKeyPair } from '../../signer/sign.mjs';
+import { PRIVATE_SHOWN, newKeyPair, showText } from '../../signer/sign.mjs';
 import { createSigner } from '../../signer/local-signer.mjs';
 import * as telegram from '../../adapters/telegram.mjs';
 
 const read = (...p) => fs.readFileSync(path.join(PLUGIN, ...p), 'utf8').replace(/\r\n/g, '\n');
 const OWNER = { channel: 'chat', id: 'owner', name: 'Owner' };
+
+// ---------- private blocks (12.25.26) ----------
+test('private: a <private> block with another one inside it is hidden up to its own end tag, in the shared function, at the local signer and in the n8n workflow', () => {
+  const wf = JSON.parse(read('signer', 'n8n-signer.workflow.json')).nodes.find((n) => n.name === 'Store card').parameters.jsCode;
+  const src = /const hidePrivate = [\s\S]*?\n\};/.exec(wf);
+  assert.ok(src, 'the Store card node hides private parts with the same function');
+  const n8n = vm.runInNewContext(`${src[0]} hidePrivate`);
+  for (const [name, hide, mark] of [['core', stripPrivate, PRIVATE_REMOVED], ['local signer', showText, PRIVATE_SHOWN], ['n8n', n8n, PRIVATE_SHOWN]]) {
+    for (const [text, want] of [
+      ['Dana <private>owes <private>500</private> since May</private> pays.', `Dana ${mark} pays.`],
+      ['Dana <private>owes <private>500</private> since May', `Dana ${mark}`],
+      ['a <private>1</private> b <PRIVATE>2</PRIVATE> c', `a ${mark} b ${mark} c`],
+      ['a <private>1\n2</private> b </private> c', `a ${mark} b </private> c`],
+      ['a <private>never closed\nb', `a ${mark}`],
+      ['nothing private $& here', 'nothing private $& here'],
+    ]) assert.equal(hide(text), want, `${name}: ${text}`);
+  }
+});
 
 // ---------- F1 ----------
 test('F1: taking an approver off is described as it works: only a yes not moved in yet stops counting', () => {

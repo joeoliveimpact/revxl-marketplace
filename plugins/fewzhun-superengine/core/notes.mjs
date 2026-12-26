@@ -258,7 +258,16 @@ export const inFolders = (rel, folders) => folders.some((f) => { const k = folde
 // under one is always private (desktop A4.12 `**/private/**`, any case). Callers that send text to a
 // model or the mirror apply these; listNotes still lists private/ notes (approve and promote need them).
 export const PRIVATE_REMOVED = '[private part removed]';
-export const stripPrivate = (text) => String(text).replace(/<private>[\s\S]*?(<\/private>|$)/gi, PRIVATE_REMOVED);
+// A block with another one inside it ends at its own end tag (0.2.5). The n8n signer carries the same lines (Store card).
+export function hidePrivate(text, mark) {
+  const t = String(text);
+  let out = ''; let at = 0; let depth = 0;
+  for (const m of t.matchAll(/<(\/?)private>/gi)) {
+    if (!m[1]) { if (!depth++) out += t.slice(at, m.index) + mark; } else if (depth && !--depth) at = m.index + m[0].length;
+  }
+  return depth ? out : out + t.slice(at);
+}
+export const stripPrivate = (text) => hidePrivate(text, PRIVATE_REMOVED);
 export const isPrivatePath = (rel) => String(rel).replace(/\\/g, '/').split('/').slice(0, -1).some((s) => s.toLowerCase() === 'private');
 // Frontmatter pii / private / sensitive: true. The import skips such a note; the mirror and search hide it.
 export const isPrivateNote = (fm) => [fm.pii, fm.private, fm.sensitive].some((v) => v === true || v === 'true');

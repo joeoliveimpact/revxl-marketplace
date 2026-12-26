@@ -2,6 +2,7 @@
 // signer, the tests); the n8n workflow carries the same few lines in its Code nodes. The box itself
 // never imports this: core/ only verifies (core/signed.mjs). Node 20+, standard library only.
 import crypto from 'node:crypto';
+import { hidePrivate } from '../core/notes.mjs';
 import { KINDS, canonical, statementProblems } from '../core/signed.mjs';
 
 // What the person reads is made HERE, from the full text the box sent, never from text the box wrote
@@ -12,7 +13,7 @@ import { KINDS, canonical, statementProblems } from '../core/signed.mjs';
 export const PRIVATE_SHOWN = '[private part hidden]';
 export const normalizeText = (t) => { const s = String(t); return (s.charCodeAt(0) === 0xFEFF ? s.slice(1) : s).replace(/\r\n/g, '\n'); };
 export const shaOfText = (t) => crypto.createHash('sha256').update(normalizeText(t)).digest('hex');
-export const showText = (t) => normalizeText(t).replace(/<private>[\s\S]*?(<\/private>|$)/gi, PRIVATE_SHOWN);
+export const showText = (t) => hidePrivate(normalizeText(t), PRIVATE_SHOWN);
 const LABEL = { note: 'Note', config_change: 'Owner setting change', vouch: 'Imported notes vouched for', build: 'Initial build or import (one approval)', guard_override: 'Guard: allow one blocked call once' };
 export const RETIRE = (id) => `Retire rule ${id}? Reject retires this rule; Approve keeps it.`;
 // A card the box POSTed -> { ok: true, kind, note_id, sha, view, retire } or { ok: false, status: 400, error }.

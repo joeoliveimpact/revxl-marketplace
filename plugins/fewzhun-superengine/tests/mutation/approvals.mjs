@@ -500,7 +500,7 @@ const MUTATIONS = [
     edits: [['signer/sign.mjs', "if (!id || id[1] !== b.note_id) return bad(", 'if (false) return bad(']],
     expect: [T.roundTrip] },
   { name: 'signer: private parts shown as written',
-    edits: [['signer/sign.mjs', "export const showText = (t) => normalizeText(t).replace(/<private>[\\s\\S]*?(<\\/private>|$)/gi, PRIVATE_SHOWN);", 'export const showText = (t) => normalizeText(t);']],
+    edits: [['signer/sign.mjs', "export const showText = (t) => hidePrivate(normalizeText(t), PRIVATE_SHOWN);", 'export const showText = (t) => normalizeText(t);']],
     expect: [T.roundTrip] },
   { name: 'n8n: a note_sha that is not the text sent is accepted',
     edits: [['signer/n8n-signer.workflow.json', 'if (b.note_sha != null && b.note_sha !== sha) return refuse(400,', 'if (false) return refuse(400,']],
@@ -1147,6 +1147,8 @@ MUTATIONS.push(
     edits: [["core/harvest.mjs", "const eol = depth ? text.indexOf('\\n', start) : -1;", "const eol = -1;"]], expect: ["B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block","B14 second re-check: a <private> that opens anywhere in a line and is not closed there hides the lines after it, up to its end tag or to the end","B14 re-check: lines inside a <private> block that spans lines are no lessons; the lines around it still are","B14 second re-check: every line between an outer <private> and its own end tag is hidden, however many blocks are inside or whatever word follows it"] },
   { name: "second re-check: a <private> block ends at the first end tag", files: REVIEW_HARVEST,
     edits: [["core/harvest.mjs", "depth && --depth === 0", "depth && (depth = 0) === 0"]], expect: ["B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block","B14 second re-check: every line between an outer <private> and its own end tag is hidden, however many blocks are inside or whatever word follows it"] },
+  { name: 'private: a <private> block ends at the first end tag, also when another block is inside it', files: REVIEW,
+    edits: [['core/notes.mjs', 'else if (depth && !--depth)', 'else if (depth && !(depth = 0))']], expect: ['private: a <private> block with another one inside it is hidden up to its own end tag, in the shared function, at the local signer and in the n8n workflow'] },
   { name: 'review G2: a request that was answered is asked again', files: REVIEW,
     edits: [['signer/n8n-signer.workflow.json', 'if (done) return [', 'if (false) return ['], ['signer/local-signer.mjs', 'if (done) return send(', 'if (false) return send(']], expect: ["G2: a request that was already answered gets its card id back and is not posted again","G1, G2: from the box: a card named again is shown again as the same card; a lost reply to a card answered meanwhile is not a second card"] },
 );
