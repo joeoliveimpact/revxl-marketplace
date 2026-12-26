@@ -99,6 +99,37 @@ def silence_ending(scratch):
         ck("budget: %s ending record counts the silence" % (ending or "no"), p.returncode == 1, p.stdout + p.stderr)
 
 
+def on_cut(scratch, marks, speed=None):
+    """A reel cut at 1x with one Tweak Send on it: (reel, the run of tweaks_to_edl.py, cuts.json before)."""
+    d = t.reel(scratch, t.said("We did it today.", .5))
+    t.send(d, t.board(d, "We did it today.\n"))
+    t.cut(d)
+    before = (d / "work/cuts.json").read_bytes()
+    cuts, em = read(d / "work/cuts.json"), read(d / "work/edit_map.json")
+    words = word_map.build(cuts, em, word_map.read_edl(d / "work/edl.json"))["words"]
+    write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+        dict(id=w["id"], w=w["word"], t=round(w["out_start"], 3)) for w in words]))
+    sel = dict(version="v1", marks=marks(words))
+    if speed:
+        sel["speed"] = speed
+    write(d / "tweak-selection.json", sel)
+    return d, run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d), before
+
+
+@case
+def nothing_to_cut(scratch):
+    """Marks that only brush words: nothing to cut, carried on like a Send without marks."""
+    d, p, before = on_cut(scratch, lambda words: [
+        dict(type="cut", a=round(words[1]["out_start"] + .01, 3), b=round(words[1]["out_start"] + .06, 3))])
+    ck("nothing to cut: not refused", p.returncode == 0, p.stdout + p.stderr)
+    ck("nothing to cut: says so, naming the word", "Nothing to cut, carried on" in p.stdout and "'did'" in p.stdout, p.stdout)
+    if p.returncode == 0:
+        t.gaps(d, printed(p))
+        ck("nothing to cut: cuts.json is unchanged", (d / "work/cuts.json").read_bytes() == before,
+           read(d / "work/cuts.json"))
+        ck("nothing to cut: no word is recorded as cut", not (d / "work/tweak-cuts.json").exists())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")

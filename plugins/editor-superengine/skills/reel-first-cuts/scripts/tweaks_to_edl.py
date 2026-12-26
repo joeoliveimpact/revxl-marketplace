@@ -142,13 +142,12 @@ def main():
             if d1 - d0 > 0.005:
                 cuts_s.append([d0, d1])
                 touched.add(k)
-    if brushed and not cuts_s and not protect:
-        print("REFUSED: nothing is left to cut, because your marks only touched part of "
-              + ", ".join(f"'{w}'" for w in brushed.values())
-              + ". Cover at least half of a word to cut it, then press Send again.", file=sys.stderr)
-        sys.exit(3)
-    for word in brushed.values():
-        print(f"Kept '{word}': your mark only touched part of it")
+    if brushed and not cuts_s and not protect:   # carry on like a Send without marks
+        print("Nothing to cut, carried on: your marks only touched part of "
+              + ", ".join(f"'{w}'" for w in brushed.values()) + ". To cut a word, cover at least half of it.")
+    else:
+        for word in brushed.values():
+            print(f"Kept '{word}': your mark only touched part of it")
 
     def holds_word(a, b):
         return any(a - word_map.EPS <= w["start"] and w["end"] <= b + word_map.EPS for w in said)
@@ -206,7 +205,7 @@ def main():
     rounds[sel["version"]] = {w["id"]: w["w"] for w in cfg["words"] if w["id"] not in spared and any(
         word_map.in_span(w["t"], a0, b0)
         or min(b0, w["t"] + dur.get(w["id"], 0)) - max(a0, w["t"]) > dur.get(w["id"], 1) / 2 - word_map.EPS
-        for a0, b0 in merged)}
+        for a0, b0 in merged)} if cuts_s else {}
     if any(rounds.values()):
         temp = None
         try:
