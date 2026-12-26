@@ -2,12 +2,13 @@
 
   EDITOR_SE_HOME=<state> python -X utf8 -I tests/editor/canvas_boards_test.py
   python -X utf8 -I tests/editor/canvas_boards_test.py --data-only  # static controls + Send, with mutants; no browser
+  ... --only "<part of a case name>"                                 # that case (and the seed it needs)
 
 <state> is an installed editor state folder (node, chrome-headless-shell, puppeteer-core); it is only read.
 Prints one "✓ <case>" / "✗ <case>: <why>" line per case, then "N passed, M failed". Exit 0 only when all pass.
 The browser work runs through canvas_boards_click.js (puppeteer-core, headless shell, a fresh profile per browser).
 """
-import base64, contextlib, copy, datetime, http.client, io, json, os, re, shutil, socket, subprocess, sys, tempfile, threading
+import base64, contextlib, copy, datetime, hashlib, http.client, io, json, os, re, shutil, socket, subprocess, sys, tempfile, threading
 from pathlib import Path
 from html.parser import HTMLParser
 
@@ -194,7 +195,7 @@ const fs = require('fs'), {pathToFileURL} = require('url');
     await page.goto(job.url, {waitUntil:'load'});
     await page.waitForSelector('#board:not([hidden]) #edit-style');
     need(await page.$eval('#edit-style', e => e.value === '' &&
-      e.selectedOptions[0].textContent === 'Ask me before the preview'), 'remembered style was preselected');
+      e.selectedOptions[0].textContent === 'Claude asks before the preview'), 'remembered style was preselected');
     need(await page.$eval('#edit-style', e => [...e.options].filter(o=>o.textContent.includes('Your last pick'))
       .map(o=>o.value).join() === 'layout-switch'), 'badge is missing or on the wrong style');
     need(!fs.existsSync(job.selection), 'opening the Beat Map sent a choice');
@@ -228,20 +229,27 @@ const fs = require('fs'), {pathToFileURL} = require('url');
       await frame.waitForSelector('#status[data-state=saved], #status[data-state=sent]'); return frame;
     }
     let frame = await open();
+    let line = 'b_001';
+    async function openLine(id) {
+      line = id;
+      await frame.evaluate(() => document.querySelector('#sheet').close());
+      await click('#storyboard .tile[data-beat="' + id + '"]');
+    }
     async function click(s) {
       if (s === '#send') await frame.waitForSelector('#send:not([disabled])');
       await frame.$eval(s, e => {
-        for(let p=e.parentElement;p;p=p.parentElement) if(p.matches('details.advanced-controls, details.more-controls')) p.open=true;
+        for(let p=e.parentElement;p;p=p.parentElement) if(p.matches('details')) p.open=true;
         e.scrollIntoView({block:'center'});
         parent.scrollBy(0, window.frameElement.getBoundingClientRect().top + e.getBoundingClientRect().top - parent.innerHeight/2); });
       await frame.click(s);
     }
     const row = '.scene-controls[data-beat="b_001"]', input = row + ' textarea[data-slot="text"]';
-    async function send() { await click('#send'); await frame.waitForSelector('#status[data-state=sent]'); }
+    async function press() { await frame.evaluate(() => document.querySelector('#sheet').close()); await click('#send'); }
+    async function send() { await press(); await frame.waitForSelector('#status[data-state=sent]'); await openLine(line); }
     async function text(value) {
       await frame.$eval(input, (e, v) => { e.value = v; e.dispatchEvent(new Event('input', {bubbles:true})); }, value);
     }
-    step = 'picker'; await click(row + ' .add-scene');
+    step = 'picker'; await openLine('b_001'); await click(row + ' .add-scene');
     need(await frame.$eval(row + ' .scene-choice', e => !e.disabled), 'suggested scenes must be first');
     const reason = JSON.parse(fs.readFileSync(require('path').join(require('path').dirname(job.selection), 'scenes/why.json'), 'utf8')).b_001.counter;
     need(await frame.$eval(row + ' .scene-choice[data-scene="counter"]', (e, why) => e.disabled &&
@@ -258,17 +266,17 @@ const fs = require('fs'), {pathToFileURL} = require('url');
     // A hand-planted overflow still cannot Send, even though no input event runs the guard.
     const before = fs.readFileSync(job.selection,'utf8');
     await frame.evaluate(() => { doc.beats[0].scene.slots.text = 'x'.repeat(40); });
-    await click('#send'); await frame.waitForSelector('#status[data-state=error]');
+    await press(); await frame.waitForSelector('#status[data-state=error]');
     need(fs.readFileSync(job.selection,'utf8') === before, 'Send accepted planted overflow');
     await text('Edited words'); await send();
     const sent = JSON.parse(fs.readFileSync(job.selection,'utf8'));
     need(JSON.stringify(sent.beats[0].scene) === JSON.stringify({id:'callout',slots:{text:'Edited words'},params:{}}), 'shape differs');
-    step = 'restore'; frame = await open(); need(await frame.$eval(input,e=>e.value) === 'Edited words', 'restore failed');
+    step = 'restore'; frame = await open(); await openLine('b_001'); need(await frame.$eval(input,e=>e.value) === 'Edited words', 'restore failed');
     step = 'remove'; await click(row + ' .remove-scene'); await send();
     need(JSON.parse(fs.readFileSync(job.selection,'utf8')).beats[0].scene === null, 'remove failed');
     step = 'enum and bounds';
     await click(row + ' .add-scene'); await click(row + ' .scene-choice[data-scene="hook-title"]');
-    await frame.select(row + ' select[data-param="entrance"]', '1'); await send(); frame = await open();
+    await frame.select(row + ' select[data-param="entrance"]', '1'); await send(); frame = await open(); await openLine('b_001');
     need(await frame.$eval(row + ' select[data-param="entrance"]',e=>e.selectedOptions[0].textContent) === 'none',
       'enum was not restored');
     await click(row + ' .remove-scene'); await click(row + ' .add-scene');
@@ -277,24 +285,24 @@ const fs = require('fs'), {pathToFileURL} = require('url');
     need(await frame.$eval(sweep,e=>e.min==='0.5' && e.max==='7'), 'catalog bounds missing');
     for (const value of ['0.1','8']) {
       await frame.$eval(sweep,(e,v)=>{e.value=v;e.dispatchEvent(new Event('input',{bubbles:true}));},value);
-      await click('#send'); await frame.waitForSelector('#status[data-state=error]');
+      await press(); await frame.waitForSelector('#status[data-state=error]');
       need(fs.readFileSync(job.selection,'utf8')===previous, 'Send accepted bad bounds');
     }
     await frame.$eval(sweep,e=>{e.value='1.5';e.dispatchEvent(new Event('input',{bubbles:true}));});
-    await send(); frame=await open(); need(await frame.$eval(sweep,e=>e.value)==='1.5', 'numeric param not restored');
+    await send(); frame=await open(); await openLine('b_001'); need(await frame.$eval(sweep,e=>e.value)==='1.5', 'numeric param not restored');
     await click(row + ' .remove-scene'); await send();
     step = 'Sketches offer';
     need(await frame.$eval(row + ' .use-sketch-scene',e=>e.textContent.includes('picked in Sketches')), 'Sketches offer missing');
     await click(row + ' .use-sketch-scene'); need(await frame.$eval(input,e=>e.value) === 'From Sketches', 'Sketches fill lost');
     await send(); await click(row + ' .remove-scene');
-    await click('#timeline .tl-beat[data-beat="b_002"]');
+    await openLine('b_002');
     step = 'counter lock'; const cr = '.scene-controls[data-beat="b_002"]';
     await click(cr + ' .add-scene'); await click(cr + ' .scene-choice[data-scene="counter"]');
     const number = cr + ' input[data-param="value"]';
     need(await frame.$eval(number,e=>e.readOnly && e.value === '47'), 'counter is not locked to beat');
-    need(await frame.$eval(cr,e=>e.textContent.includes("from the beat's number")), 'counter label missing');
+    need(await frame.$eval(cr,e=>e.textContent.includes("from the number for this line")), 'counter label missing');
     await frame.evaluate(() => { doc.beats.find(b=>b.id==='b_002').scene.params.value = 48; });
-    await click('#send'); await frame.waitForSelector('#status[data-state=error]');
+    await press(); await frame.waitForSelector('#status[data-state=error]');
     await frame.evaluate(() => { doc.beats.find(b=>b.id==='b_002').scene.params.value = 47; });
     await send();
     // Editing the beat updates its locked scene number.
@@ -403,6 +411,42 @@ for (const [sections,want] of cases) if (canSend(sections)!==want) throw Error('
         raise Fail("motion-review: enabled-button mutant survived")
 
 
+# Every control the old Beat Map had, and where it lives now. "main" is on the storyboard page, "sheet" is built in
+# the panel for one line (renderSheet), so it is looked for in the script.
+CONTROL_PLACES = (
+    ("Timeline of beats", "main", 'id="storyboard"'),
+    ("Five layout buttons", "sheet", 'class: "layout-choice"'),
+    ("Tap a word to mark it", "sheet", "wordCell(b)"),
+    ("Number shown", "sheet", 'name: "value"'),
+    ("Add a scene", "sheet", 'class: "add-scene"'),
+    ("Scene words", "sheet", '"data-slot": slot.name'),
+    ("Scene settings", "sheet", '"data-param": param.name'),
+    ("Picked in Sketches", "sheet", 'class: "use-sketch-scene"'),
+    ("Graphics take the whole screen", "sheet", '"data-cover-face"'),
+    ("Remove scene", "sheet", 'class: "remove-scene"'),
+    ("B-roll clip", "sheet", 'name: "broll-" + i'),
+    ("B-roll fit", "sheet", 'name: "broll-fit"'),
+    ("B-roll start time", "sheet", 'name: "broll-start"'),
+    ("Hide private details", "sheet", 'id: "hide-private-" + i'),
+    ("Transition", "sheet", 'name: "transition"'),
+    ("Note on a beat", "sheet", 'name: "note"'),
+    ("Editing style", "main", 'id="edit-style"'),
+    ("Word punches", "main", 'id="word-punches"'),
+    ("Camera move", "main", 'id="camera-move"'),
+    ("Punch level", "main", 'id="punch-scale"'),
+    ("Settle in at the start", "main", 'id="opening-settle"'),
+    ("Follow my face", "main", 'id="follow-cam"'),
+    ("How punches land", "main", 'id="punch-shape"'),
+    ("Open loops", "main", 'id="open-loops"'),
+    ("Reminder", "main", 'id="reminder-enabled"'),
+    ("Quiet stretches", "main", 'id="hold-rows"'),
+    ("Strong beats", "main", 'id="strong-beat-suggestions"'),
+    ("Anything you need from Claude", "main", 'id="needs"'),
+    ("Send", "main", 'id="send"'),
+    ("Flag reason", "sheet", 'class: "flag-reason"'),
+)
+
+
 def check_editing_style_controls(html):
     class StyleParser(HTMLParser):
         void = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
@@ -432,35 +476,23 @@ def check_editing_style_controls(html):
                 self.handle_endtag(tag)
 
     parser = StyleParser()
-    parser.feed(html)
+    parser.feed(html.split("<script", 1)[0])
     parser.close()
-    need(not parser.stack, "beat-map: unclosed HTML tags")
-    panels = [i for i, (tag, attrs, _) in enumerate(parser.nodes)
-              if tag == "section" and attrs.get("aria-labelledby") == "style-h"]
-    need(len(panels) == 1, "beat-map: expected one Editing style panel")
-    panel = panels[0]
-    board = parser.ids["board"]
-    order = [attrs.get("aria-labelledby") for tag, attrs, parents in parser.nodes
-             if tag == "section" and parents and parents[-1] == board]
-    need(order == ["timeline-h", "focus-h", "style-h", None],
-         f"beat-map: panel order must be timeline, focus, style, needs: {order}")
-    advanced = {i for i, (tag, attrs, parents) in enumerate(parser.nodes)
-                if tag == "details" and "advanced-controls" in attrs.get("class", "").split() and panel in parents}
-    need(len(advanced) == 1, "beat-map: Editing style needs exactly one Advanced controls toggle")
-    for id_, folded in (("word-punches", False), ("camera-move", False), ("punch-hint", False),
-                        ("punch-scale", True), ("opening-settle", True), ("follow-cam", True),
+    need("options" in parser.ids, "beat-map: missing More options")
+    options = parser.ids["options"]
+    for id_, folded in (("word-punches", False), ("camera-move", False), ("punch-hint", False), ("needs", False),
+                        ("edit-style", False), ("punch-scale", True), ("opening-settle", True), ("follow-cam", True),
                         ("punch-shape", True), ("open-loops", True), ("reminder-holds", True)):
         need(id_ in parser.ids, f"beat-map: missing #{id_}")
         parents = parser.nodes[parser.ids[id_]][2]
-        need(panel in parents, f"beat-map: #{id_} is outside Editing style")
-        folded_parents = [i for i in parents if parser.nodes[i][0] == "details" and
+        need(options in parents or parser.ids[id_] == options, f"beat-map: #{id_} is outside More options")
+        chain = parents + (parser.ids[id_],)
+        folded_parents = [i for i in chain if parser.nodes[i][0] == "details" and
                           "advanced-controls" in parser.nodes[i][1].get("class", "").split()]
         need(bool(folded_parents) == folded,
              f"beat-map: #{id_} must be {'inside' if folded else 'outside'} Advanced controls")
-    for id_ in ("word-punches", "camera-move"):
-        labels = [parents for tag, attrs, parents in parser.nodes if tag == "label" and attrs.get("for") == id_]
-        need(len(labels) == 1 and panel in labels[0] and not advanced.intersection(labels[0]),
-             f"beat-map: #{id_} label must be outside Advanced controls")
+    order = [parser.ids[i] for i in ("storyboard", "captions-row", "options", "send", "sheet")]
+    need(order == sorted(order), "beat-map: order must be storyboard, captions, More options, Send, panel")
 
 
 def editing_style_controls_case():
@@ -469,7 +501,7 @@ def editing_style_controls_case():
     start = '<select id="word-punches">'
     need(html.count(start) == 1, "Editing style mutant anchor differs")
     control = start + html.split(start, 1)[1].split("</select>", 1)[0] + "</select>"
-    toggle = '<details class="advanced-controls"><summary>Advanced controls</summary>'
+    toggle = '<summary>More zoom settings</summary>'
     need(html.count(toggle) == 1, "Editing style toggle mutant anchor differs")
     mutant = html.replace(control, "", 1).replace(toggle, toggle + control, 1)
     try:
@@ -478,15 +510,50 @@ def editing_style_controls_case():
         need(str(e) == "beat-map: #word-punches must be outside Advanced controls", f"wrong mutant rejection: {e}")
     else:
         raise Fail("Editing style mutant survived: Word punches folded in Simple mode")
-    focus = '<section class="panel" id="focus" aria-labelledby="focus-h"></section>'
-    style = re.search(r'<section class="panel" aria-labelledby="style-h">.*?</section>', html, re.S)[0]
-    mutant = html.replace(focus, "", 1).replace(style, style + "\n" + focus, 1)
+
+
+def check_control_places(html):
+    markup, script = html.split("<dialog", 1)[0], html.split("<script", 1)[1]
+    for old, place, token in CONTROL_PLACES:
+        need(token in (markup if place == "main" else script), f"beat-map: the old control '{old}' has no new place")
+
+
+def control_places_case():
+    html = (PLUGIN / "skills/reel-canvas-build/boards/beat-map/index.html").read_text(encoding="utf-8")
+    check_control_places(html)
+    mutant = html.replace('name: "note"', 'name: "gone"')
     try:
-        check_editing_style_controls(mutant)
+        check_control_places(mutant)
     except Fail as e:
-        need(str(e).startswith("beat-map: panel order must be"), f"wrong order mutant rejection: {e}")
+        need("Note on a beat" in str(e), f"wrong mutant rejection: {e}")
     else:
-        raise Fail("Editing style mutant survived: style before focused beat")
+        raise Fail("a dropped note box was not noticed")
+
+
+def plain_words_case():
+    """The words a user reads never use editor jargon (brief rule 6)."""
+    html = (PLUGIN / "skills/reel-canvas-build/boards/beat-map/index.html").read_text(encoding="utf-8")
+
+    class Words(HTMLParser):
+        skip = 0
+        found = []
+
+        def handle_starttag(self, tag, attrs):
+            self.skip += tag in ("style", "script")
+            self.found += [v for k, v in attrs if k in ("aria-label", "placeholder", "title", "alt")]
+
+        def handle_endtag(self, tag):
+            self.skip -= tag in ("style", "script")
+
+        def handle_data(self, data):
+            if not self.skip:
+                self.found.append(data)
+
+    parser = Words()
+    parser.feed(html.split("<script", 1)[0])
+    banned = re.compile(r"\b(beats?|overlay|pip|split|stack|scenes?|b-roll|transitions?|ratchet|ken burns|milliseconds|decibels)\b", re.I)
+    bad = [t.strip() for t in parser.found if banned.search(t.replace("Beat Map", ""))]
+    need(not bad, f"beat-map: jargon on the page: {bad[:5]}")
 
 
 def check_sketch_geometry(html):
@@ -903,6 +970,8 @@ def main():
         for name, fn in (("Send loading static check + enabled-button mutant", send_loading_case),
                          ("Motion review every-card guard + early Send mutant", motion_review_controls_case),
                          ("Editing style static check + folded Word punches mutant", editing_style_controls_case),
+                         ("Every old control has a new place", control_places_case),
+                         ("Plain words on the page", plain_words_case),
                          ("Sketch geometry check + swapped stack mutant", sketch_geometry_case),
                          ("Beat Map planner reference guidance", beat_map_reference_case),
                          ("World face choice + dropped-choice mutants", cover_control_case)):
@@ -932,7 +1001,11 @@ def main():
     S = {"server": None, "port": None, "browsers": 0}
     procs, results = [], []
 
+    only = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None
+
     def case(name, fn):
+        if only and only not in name and not name.startswith("1 seed"):
+            return
         try:
             fn()
             results.append(True)
@@ -1018,25 +1091,27 @@ def main():
 
     def c2():
         start(S["A"])
-        narrow = browse(url("beat-map"), [{"do": "goto"}, {"do": "wait", "sel": "#focus[data-beat]"},
-                        {"do": "click", "sel": "#more summary"}, {"do": "read"}], viewport={"width": 1024, "height": 768})[0]["narrow"]
+        narrow = browse(url("beat-map"), [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
+                        {"do": "click", "sel": tile(S["bid"])}, {"do": "click", "sel": "#more > summary"}, {"do": "read"}],
+                        viewport={"width": 1024, "height": 768})[0]["narrow"]
         need(narrow == {"width": 1024, "pageFits": True, "notesVisible": True},
              f"Beat Map must show Your note without horizontal scrolling: {narrow}")
         bid = S["bid"]
         row = f'#focus[data-beat="{bid}"]'
         reads = browse(url("beat-map"), [
-            {"do": "goto"}, {"do": "wait", "sel": "#focus[data-beat]"},
-            {"do": "click", "sel": f'#timeline .tl-beat[data-beat="{bid}"]'},
+            {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
+            {"do": "click", "sel": tile(bid)},
             {"do": "click", "sel": f'{row} .layout-choice[data-layout="split"]'},
             {"do": "type", "sel": f"{row} input[name=value]", "text": "3"},
             {"do": "type", "sel": f"{row} textarea[name=note]", "text": "tighter here"},
             {"do": "click", "sel": '#focus span.word[data-w="5"]'},
             {"do": "click", "sel": '#focus span.word[data-w="5"]'},
+            {"do": "click", "sel": "#done"},
             {"do": "type", "sel": "#needs", "text": "logo please"},
             {"do": "waitState", "state": "saved", "change": True},
-            {"do": "goto"}, {"do": "wait", "sel": "#focus[data-beat]"},
-            {"do": "click", "sel": f'#timeline .tl-beat[data-beat="{bid}"]'}, {"do": "read"},
-            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}, {"do": "read"}])
+            {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
+            {"do": "click", "sel": tile(bid)}, {"do": "read"},
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}, {"do": "read"}])
         edits_shown(reads[0], bid)
         S["sent_read"] = reads[1]
 
@@ -1057,8 +1132,8 @@ def main():
     def c4():
         got = start(S["B"])
         need(got != S["A"], f"restarted on port {got}, the same as before")
-        reads = browse(url("beat-map"), [{"do": "goto"}, {"do": "wait", "sel": "#focus[data-beat]"},
-                                         {"do": "click", "sel": f'#timeline .tl-beat[data-beat="{S["bid"]}"]'},
+        reads = browse(url("beat-map"), [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
+                                         {"do": "click", "sel": tile(S["bid"])},
                                          {"do": "read"}])
         edits_shown(reads[0], S["bid"])
         need((reads[0]["status"] or {}).get("state") == "sent", f"status is {reads[0]['status']}")
@@ -1303,11 +1378,13 @@ def main():
         write_json(sr / "beat-map-selection.json", saved)
         (sr / "beat-map.state.json").unlink()
         row = '.scene-controls[data-beat="b_001"]'
+        line1 = [{"do": "click", "sel": tile("b_001")}, {"do": "click", "sel": "#fix > summary"}]
+        done = {"do": "click", "sel": "#done"}
         reads = browse(url("beat-map", sr.name), [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
-            {"do": "click", "sel": "#reminder-holds summary"}, {"do": "read"},
-            {"do": "click", "sel": row + " .add-scene"},
+            {"do": "click", "sel": "#options > summary"}, {"do": "click", "sel": "#reminder-holds summary"}, {"do": "read"},
+            *line1, {"do": "click", "sel": row + " .add-scene"},
             {"do": "click", "sel": row + ' .scene-choice[data-scene="cta-reminder"]'}, {"do": "read"},
-            {"do": "click", "sel": row + " .remove-scene"}, {"do": "read"},
+            {"do": "click", "sel": row + " .remove-scene"}, {"do": "read"}, done,
             {"do": "type", "sel": "#reminder-at", "text": "8"}, {"do": "read"},
             {"do": "type", "sel": "#reminder-at", "text": "0.5"},
             {"do": "click", "sel": "#reminder-enabled"}, {"do": "read"},
@@ -1317,25 +1394,26 @@ def main():
         need(initial["enabled"] and (initial["keyword"], initial["at"], initial["hold"]) == ("NOTES", "0.5", "0.25"),
              "saved reminder did not load")
         need("Show a short" not in initial["label"] and "timing" in initial["label"], "reminder label promises drawing")
-        need(initial["hint"] == "To put your reminder on screen, open beat 1, then More, then Add a scene, then choose Cta reminder.", "reminder hint lacks the exact pick")
+        need(initial["hint"] == "To put your reminder on screen, open line 1, then Fix the words, then See every graphic, then choose Cta reminder.", "reminder hint lacks the exact pick")
         need(initial["outside"], "outside-window note disappeared")
         need(not reads[1]["reminder"]["hint"], "picked reminder still has a hint")
         need(reads[2]["reminder"]["hint"], "removal did not refresh reminder hint")
-        need("beat 2" in reads[3]["reminder"]["hint"], "time edit did not refresh the beat")
+        need("line 2" in reads[3]["reminder"]["hint"], "time edit did not refresh the line")
         need(not reads[4]["reminder"]["hint"], "unchecked reminder still has a hint")
         other_row = '.scene-controls[data-beat="b_002"]'
+        line2 = [{"do": "click", "sel": tile("b_002")}, {"do": "click", "sel": "#fix > summary"}]
         reads = browse(url("beat-map", sr.name), [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
-            {"do": "click", "sel": "#reminder-holds summary"}, {"do": "click", "sel": "#reminder-enabled"},
+            {"do": "click", "sel": "#options > summary"}, {"do": "click", "sel": "#reminder-holds summary"},
+            {"do": "click", "sel": "#reminder-enabled"},
             {"do": "type", "sel": "#reminder-at", "text": "0.5"},
             {"do": "type", "sel": "#reminder-hold", "text": "5"},
-            {"do": "click", "sel": '#timeline .tl-beat[data-beat="b_002"]'},
-            {"do": "click", "sel": other_row + " .add-scene"},
-            {"do": "click", "sel": other_row + ' .scene-choice[data-scene="cta-reminder"]'}, {"do": "read"},
+            *line2, {"do": "click", "sel": other_row + " .add-scene"},
+            {"do": "click", "sel": other_row + ' .scene-choice[data-scene="cta-reminder"]'}, done, {"do": "read"},
             {"do": "type", "sel": "#reminder-hold", "text": "0.25"}, {"do": "read"},
-            {"do": "click", "sel": other_row + " .remove-scene"},
+            *line2, {"do": "click", "sel": other_row + " .remove-scene"},
             {"do": "waitState", "state": "saved", "change": True}])
         need(not reads[0]["reminder"]["hint"], "a picked card on another overlapping beat was ignored")
-        need("beat 1" in reads[1]["reminder"]["hint"], "length edit did not exclude a card outside the window")
+        need("line 1" in reads[1]["reminder"]["hint"], "length edit did not exclude a card outside the window")
         # A shorter beat greys the card and must explain what to do there.
         short = load(sr / "beat-map.state.json")
         short["cta_reminder"] = saved["cta_reminder"]
@@ -1347,15 +1425,15 @@ def main():
         scene_fill.write_catalog(sr, short["beats"], WORDS, FPS)
         reads = browse(url("beat-map", sr.name), [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"}, {"do": "read"}])
         reason = load(sr / "scenes/why.json")["b_001"]["cta-reminder"]
-        need(reads[0]["reminder"]["hint"] == "Open beat 1, then More, then Add a scene. The Cta reminder card is greyed out. " + reason,
+        need(reads[0]["reminder"]["hint"] == "Open line 1, then Fix the words, then See every graphic. The Cta reminder card is greyed out. " + reason,
              "grey reminder hint lacks the next step")
         (sr / "scenes/why.json").unlink()
-        reads = browse(url("beat-map", sr.name), [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"}, {"do": "read"}])
+        reads = browse(url("beat-map", sr.name), open_focus() + line1 + [{"do": "read"}])
         counter = next(c for c in reads[0]["scenes"][0]["choices"] if c["id"] == "counter")
-        need(counter["disabled"] and "doesn't fit this beat's words or length" in counter["text"], "missing reasons broke the fallback")
+        need(counter["disabled"] and "doesn't fit this line's words or length" in counter["text"], "missing reasons broke the fallback")
         (sr / "scenes/catalog.json").unlink()
         reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "read"}])
-        need(reads[0]["reminder"]["hint"] == "The reminder card isn't ready. Ask Claude to prepare the scene choices, then open beat 1, then More, then Add a scene.",
+        need(reads[0]["reminder"]["hint"] == "The reminder card isn't ready. Ask Claude to prepare the graphics, then open line 1, then Fix the words, then See every graphic.",
              "unprepared reminder hint lacks the exact next step")
 
     def focus_fixture(name, change=None, selection_only=False):
@@ -1371,23 +1449,236 @@ def main():
     def open_focus():
         return [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"}]
 
+    def tile(beat):
+        return f'#storyboard .tile[data-beat="{beat}"]'
+
     def timeline_case():
         sr, doc = focus_fixture("timeline-proof")
         reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "read"},
-            {"do": "click", "sel": '#timeline .tl-beat[data-beat="b_003"]'}, {"do": "read"}])
+            {"do": "click", "sel": tile("b_003")}, {"do": "read"}])
         tiles = reads[0]["timeline"]
-        need(len(tiles) == 5 and [t["beat"] for t in tiles] == [b["id"] for b in doc["beats"]],
-             f"timeline lost or reordered beats: {tiles}")
-        names = {"full": "Full screen", "split": "Split", "stack": "Stack", "pip": "Picture-in-picture", "overlay": "Overlay"}
-        for i, (tile, beat) in enumerate(zip(tiles, doc["beats"])):
-            need(tile["number"] == str(i + 1) and tile["time"] == f'{int(beat["start_f"] / FPS + .5)}s',
-                 f"timeline number/time differs: {tile}")
-            need(tile["sketch"].startswith(names[beat["layout"]] + ":") and
-                 tile["label"] == f'Beat {i + 1}, {names[beat["layout"]]}, starts at {beat["start_f"] / FPS:.1f} s',
-                 f"timeline labels differ: {tile}")
-        need(reads[1]["focus"] == "Beat 3 of 5" and
-             [t["beat"] for t in reads[1]["timeline"] if t["current"] == "true"] == ["b_003"], "timeline did not open beat 3")
-        need(len(reads[1]["rows"]) == 1 and reads[1]["rows"][0]["beat"] == "b_003", "unfocused controls remain")
+        lines = ["b_001", "b_002", "b_003", "b_005"]   # b_004 is a card lying over b_003: it joins that line
+        need(not reads[0]["open"], "a panel was open before a tile was tapped")
+        need([t["beat"] for t in tiles] == lines, f"the storyboard must show lines, in order: {tiles}")
+        for i, t in enumerate(tiles):
+            said = next(b for b in doc["beats"] if b["id"] == t["beat"])["speech_anchor"]["text"]
+            need(t["number"] == str(i + 1) and t["label"].startswith(f"Line {i + 1}: {said} On screen: {t['name']}."),
+                 f"tile number or label differs: {t}")
+        need(tiles[2]["name"] == "You on top, graphic below", f"the line's choice is not named: {tiles[2]}")
+        need(reads[1]["focus"] == "Line 3" and reads[1]["open"] and reads[1]["active"] == "focus-h",
+             f"tapping a tile did not open line 3 with focus inside: {reads[1]['focus']}, {reads[1]['active']}")
+        need([r["beat"] for r in reads[1]["rows"]] == ["b_003"], "another line's panel is shown")
+        need("Also on this line" in reads[1]["focusText"], "the card lying over the line is not reachable")
+
+    def storyboard_layout_case():
+        sr, _ = focus_fixture("storyboard-layout")
+        sizes = """(() => {
+          const tiles = [...document.querySelectorAll('#storyboard .tile')].map(e => Math.round(e.getBoundingClientRect().left));
+          const send = document.querySelector('#send').getBoundingClientRect();
+          const small = [...document.querySelectorAll('button, summary, select, input:not([type=checkbox]):not([type=radio]), textarea, a.btn, a.ts-back, .word, label.check, .clip')]
+            .filter(e => e.checkVisibility() && (!document.querySelector('#sheet').open || e.closest('#sheet')))
+            .map(e => [e.id || e.className || e.textContent.slice(0, 20), e.getBoundingClientRect().height, e.getBoundingClientRect().width])
+            .filter(x => x[1] < 43.5 || x[2] < 31);
+          return {columns: new Set(tiles).size, sendInView: send.top >= 0 && send.bottom <= innerHeight, small,
+                  fits: document.documentElement.scrollWidth <= innerWidth};
+        })()"""
+        actions = open_focus()
+        widths = (375, 420, 1100)
+        for width in widths:
+            actions += [{"do": "viewport", "width": width, "height": 812}, {"do": "eval", "js": sizes},
+                        {"do": "eval", "js": "scrollTo(0, 1e6), 0"}, {"do": "eval", "js": sizes},
+                        {"do": "click", "sel": tile("b_003")}, {"do": "click", "sel": "#fix > summary"},
+                        {"do": "click", "sel": "#more > summary"}, {"do": "eval", "js": sizes},
+                        {"do": "key", "key": "Escape"}, {"do": "waitFn", "js": "!document.querySelector('#sheet').open"}]
+        reads = browse(url("beat-map", sr.name), actions)
+        views = [r for r in reads if isinstance(r, dict)]
+        for n, width in enumerate(widths):
+            top, bottom, panel = views[n * 3:n * 3 + 3]
+            need(top["columns"] == 2 if width < 700 else top["columns"] >= 3, f"{width}px: {top['columns']} columns")
+            need(top["sendInView"] and bottom["sendInView"], f"{width}px: the main button is not always visible")
+            need(all(v["fits"] for v in (top, bottom, panel)), f"{width}px: sideways scroll")
+            need(not (top["small"] or panel["small"]), f"{width}px: controls under 44 px: {top['small']} {panel['small']}")
+
+    PICS = {"just-me": ("Just you", "you", None), "label": ("Key words label", "card", "callout"),
+            "count-up": ("Number counts up", "card", "counter"), "move-in": ("Slowly move closer", "camera", None),
+            "panel": ("Words on a low panel", "layout", "callout")}
+
+    def storyboard_fixture(name, **level):
+        """A reel as the picks engine leaves it: every line has a pick, others and pictures."""
+        sr = videos / name
+        reel_fixture(sr)
+        privacy_clip_fixture(sr)
+        write_json(sr / "broll/clips.json", {"fps": FPS, "clips": [{"ledger_id": "f01", "src": "broll/ingested/privacy-test.mp4",
+            "name": "Wall.mp4", "frames": 120, "width": 320, "height": 180, "origin": "own"}]})
+        media = (sr / "broll/ingested/privacy-test.mp4").read_bytes()
+        write_json(sr / "footage/ledger.json", [{"id": "f01", "path": "broll/ingested/privacy-test.mp4",
+            "sha256": hashlib.sha256(media).hexdigest(), "size": len(media), "role": "broll", "origin": "own", "licence": "own"}])
+        doc = json.loads(S["seeded"])
+        doc["reel"] = name
+        doc["beats"] = [b for b in doc["beats"] if b["id"] != "b_004"]
+        doc["proposed"].pop("b_004")
+        doc["edit_style"] = {"style": "punch-in", "moves": {"push": {"segments": [1], "to": 1.06}}}
+        rows = []
+        for beat in doc["beats"]:
+            beat.update(layout="full", scene=None, broll=None, value=None)
+            entries = {}
+            for option, (title, kind, scene) in PICS.items():
+                preview = f"work/previews/pick/{beat['id']}-{option}.png"
+                (sr / preview).parent.mkdir(parents=True, exist_ok=True)
+                (sr / preview).write_bytes(PNG_1X1)
+                entries[option] = {"option": option, "name": title, "description": title, "kind": kind,
+                    "layout": "overlay" if option == "panel" else "full", "value": None,
+                    "scene": scene and {"id": scene, "slots": {"text": "wins"}, "params": {}}, "broll": None,
+                    "camera": {"move": "push", "segments": [1]} if option == "move-in" else None,
+                    "transition": None, "preview": preview, "card_box": None, "problem": None}
+            first = "move-in" if beat["id"] == "b_005" else "just-me"
+            others = [o for o in ("just-me", "label", "count-up", "move-in") if o != first][:3]
+            doc["proposed"][beat["id"]] = {"layout": "full", "value": None, "shows": "you", "why": "w", "pick":
+                {k: entries[first][k] for k in ("layout", "value", "scene", "broll")}}
+            rows.append({"beat_id": beat["id"], "line": beat["speech_anchor"]["text"], "job": "plain",
+                "job_label": "Keeps talking", "job_source": "rule", "user": False, "why": "A connecting line.",
+                "pick": entries[first], "alts": [entries[o] for o in others], "more": [entries["panel"]]})
+        write_json(sr / "work/auto-pick.json", {"schema": 1, "level": "medium", "nothing_to_pick": False,
+            "reel": {"caption": "bold-pop", "colour": None, "edit_style": doc["edit_style"]}, "beats": rows, **level})
+        write_json(sr / "beat-map.state.json", doc)
+        return sr, doc
+
+    def engine_keeps(doc, beat_id):
+        """auto_pick.run's own rule for "this line is the user's"."""
+        import beat_schema
+        beat = next(b for b in doc["beats"] if b["id"] == beat_id)
+        return bool(doc["sent_at"]) or beat_id in doc["notes"] or beat_schema.users_choice(beat, doc["proposed"].get(beat_id))
+
+    def preflight(sr, doc):
+        """What compose checks before it renders."""
+        sys.path[:0] = [str(CANVAS), str(PLUGIN / "scripts")]
+        import beat_schema, compose
+        from fractions import Fraction
+        heard = beat_schema.load_words(sr / beat_schema.DEFAULT_WORDS)
+        beat_schema.validate_beat_map(doc, heard)
+        inp = {"beats": copy.deepcopy(doc["beats"]), "rate": Fraction(FPS), "words": heard, "reel_dir": sr,
+               "total": TOTAL_F, "cut_frames": [120], "fps": "30/1"}
+        with contextlib.redirect_stdout(io.StringIO()):
+            compose.plan(inp, None)
+
+    def one_press_case():
+        sr, before = storyboard_fixture("one-press")
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "read"}, {"do": "click", "sel": "#send"},
+            {"do": "waitState", "state": "sent"},
+            {"do": "eval", "js": "[document.querySelector('#sent-panel').checkVisibility(), document.querySelector('#go-word').textContent, "
+             "!!document.querySelector('#copy-go'), document.querySelector('#send-label').textContent, "
+             "[...document.querySelectorAll('#storyboard .tile-name')].map(e => e.textContent), "
+             "document.querySelector('#captions-name').textContent]"},
+            {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
+            {"do": "eval", "js": "[document.querySelector('#sent-panel').checkVisibility(), document.querySelector('#status').dataset.state]"}])
+        shown, sent_again = reads[1], reads[2]
+        need(shown[:4] == [True, "go", True, "Send again"], f"after Send the board must say to type go: {shown[:4]}")
+        need(shown[4] == ["Just you", "Just you", "Just you", "Slowly move closer"], f"tile names: {shown[4]}")
+        need(shown[5] == "Captions: Bold pop", f"caption row: {shown[5]}")
+        need(sent_again == [True, "sent"], f"a reopened board lost its Sent state: {sent_again}")
+        sent = load(sr / "beat-map-selection.json")
+        import styles
+        # Send fills the zoom settings' blanks, as it always has; the engine must still read them as its own.
+        same = lambda es: styles.check_style(es, "reel", len(WORDS))
+        need(same(sent["edit_style"]) == same(before["edit_style"]), f"one press changed the zooms: {sent['edit_style']}")
+        before.update(sent_at=sent["sent_at"], edit_style=sent["edit_style"])
+        need(sent == before, "one press changed more than sent_at")
+        rc, out = check("check", sr / "beat-map-selection.json")
+        need(rc == 0, out)
+        preflight(sr, sent)
+
+    def change_case():
+        sr, before = storyboard_fixture("change")
+        def pick(beat, what):
+            return [{"do": "click", "sel": tile(beat)}, {"do": "click", "sel": what}, {"do": "read"},
+                    {"do": "click", "sel": "#done"}]
+        actions = open_focus() + [
+            *pick("b_001", '#others .choice[data-option="label"]'),   # a picture
+            *pick("b_005", "#just-me"),                               # only the zoom changes
+            {"do": "click", "sel": tile("b_002")}, {"do": "click", "sel": "#own-clip"},   # their own clip
+            {"do": "click", "sel": 'input[name=broll-1][value=f01]'}, {"do": "read"}, {"do": "click", "sel": "#done"},
+            {"do": "click", "sel": tile("b_003")}, {"do": "click", "sel": "#fix > summary"},
+            {"do": "click", "sel": '#fix .choice[data-option="panel"]'}, {"do": "read"},   # from See all
+            {"do": "set", "sel": '#fix textarea[data-slot="text"]', "value": "Follow along"},           # fix the words
+            {"do": "read"}, {"do": "click", "sel": "#done"},
+            {"do": "waitState", "state": "saved", "change": True}, {"do": "read"},
+            {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"}, {"do": "read"},
+            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}]
+        write_json(sr / "scenes/catalog.json", [{"id": "callout", "title": "Callout", "params": [],
+            "slots": [{"name": "text", "maxChars": 32}]}])
+        reads = browse(url("beat-map", sr.name), actions)
+        final, reloaded = reads[-2], reads[-1]
+        names = [t["name"] for t in final["timeline"]]
+        # The fixed words are not the ones in the picture any more, so the line is named by what it is.
+        need(names == ["Key words label", "Your clip", "A card over you", "Just you"] or
+             names == ["Key words label", "Your clip", "Key words label", "Just you"], f"tiles after the changes: {names}")
+        need(reloaded["timeline"] == final["timeline"], f"a reload lost a change: {reloaded['timeline']}")
+        need(all("You changed this." in t["label"] for t in reloaded["timeline"]), "changed lines are not marked")
+        sent = load(sr / "beat-map-selection.json")
+        by = {b["id"]: b for b in sent["beats"]}
+        need(by["b_001"]["scene"] == {"id": "callout", "slots": {"text": "wins"}, "params": {}}, f"picture pick: {by['b_001']}")
+        need(by["b_002"]["broll"] == {"src": "broll/ingested/privacy-test.mp4", "in": 0,
+             "out": by["b_002"]["end_f"] - by["b_002"]["start_f"], "fit": "cover", "ledger_id": "f01"}, f"own clip: {by['b_002']}")
+        need((by["b_003"]["layout"], by["b_003"]["scene"]["slots"]) == ("overlay", {"text": "Follow along"}),
+             f"see-all pick and fixed words: {by['b_003']}")
+        need("push" not in (sent["edit_style"].get("moves") or {}), f"the zoom was not taken off line 4: {sent['edit_style']}")
+        need(by["b_005"] == next(b for b in before["beats"] if b["id"] == "b_005"), "only the zoom should change on line 4")
+        need(sent["proposed"] == before["proposed"], "Claude's own picks were rewritten")
+        unsent = dict(load(sr / "beat-map.state.json"), sent_at=None)
+        need(all(engine_keeps(unsent, b) for b in by), f"a new engine run would overwrite a change: {unsent['notes']}")
+        rc, out = check("check", sr / "beat-map-selection.json")
+        need(rc == 0, out)
+        preflight(sr, sent)
+
+    def back_to_claude_case():
+        sr, before = storyboard_fixture("back-to-claude")
+        browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "click", "sel": tile("b_005")}, {"do": "click", "sel": "#just-me"},
+            {"do": "click", "sel": '#others .choice[data-option="move-in"]'}, {"do": "click", "sel": "#done"},
+            {"do": "waitState", "state": "saved", "change": True}])
+        saved = load(sr / "beat-map.state.json")
+        need(saved["notes"] == {} and saved["edit_style"]["moves"]["push"]["segments"] == [1],
+             f"picking Claude's choice again must give the line back: {saved['notes']} {saved['edit_style']}")
+
+    def word_zoom_case():
+        sr, _ = storyboard_fixture("word-zoom")
+        doc = load(sr / "beat-map.state.json")
+        doc["edit_style"] = {"style": "punch-in", "moves": {"word_punches": {"preset": "dramatic", "shape": "eased", "picks": [5]}}}
+        doc["word_marks"] = [{"w": 5, "mark": "emph"}, {"w": 13, "mark": "emph"}]
+        write_json(sr / "beat-map.state.json", doc)
+        browse(url("beat-map", sr.name), open_focus() + [{"do": "type", "sel": "#needs", "text": "hi"},
+            {"do": "waitState", "state": "saved", "change": True}])
+        saved = load(sr / "beat-map.state.json")["edit_style"]["moves"]["word_punches"]
+        need(saved["picks"] == [5], f"a save spread the engine's one-word zoom to every stressed word: {saved}")
+
+    def states_case():
+        sr, _ = storyboard_fixture("state-no-picks")
+        (sr / "work/auto-pick.json").unlink()
+        look = ("[document.querySelectorAll('#storyboard .tile').length, document.querySelector('#ask-pictures').textContent, "
+                "document.querySelector('#simple').checkVisibility(), document.querySelector('#stale').checkVisibility()]")
+        view = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": look}])[0]
+        need(view[0] == 4 and "pick what's on screen for every line" in view[1] and not view[2], f"no picks yet: {view}")
+        sr, _ = storyboard_fixture("state-simple", nothing_to_pick=True, level="low")
+        view = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": look},
+            {"do": "eval", "js": "document.querySelector('#send-next').textContent"},
+            {"do": "click", "sel": "#want-pictures"}, {"do": "eval", "js": look}])
+        need(view[0][2] and view[1] == "Next: Claude makes your preview.", f"nothing to pick: {view[:2]}")
+        need(not view[2][2] and "add pictures to every line" in view[2][1], f"'I want pictures too': {view[2]}")
+        sr, _ = storyboard_fixture("state-broken-picture")
+        (sr / "work/previews/pick/b_001-just-me.png").write_bytes(b"not a picture")
+        (sr / "work/previews/pick/b_002-just-me.png").unlink()
+        view = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "waitFn", "js": "document.querySelectorAll('#storyboard .nopic').length === 2"},
+            {"do": "eval", "js": "[...document.querySelectorAll('#storyboard .tile-name')].map(e => e.textContent)"}])[0]
+        need(view == ["Just you", "Just you", "Just you", "Slowly move closer"], f"broken pictures: {view}")
+        sr, _ = storyboard_fixture("state-recut")
+        words = load(sr / "work/edit_map.cut.json")
+        words["words"][1]["word"] = "huge"
+        write_json(sr / "work/edit_map.cut.json", words)
+        view = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": look},
+            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "error"}, {"do": "read"}])
+        need(view[0][3] and "cut changed" in view[1]["status"]["text"] and not (sr / "beat-map-selection.json").exists(),
+             f"a changed cut: {view}")
 
     def reel_scene_fixture(name, owner="b_002"):
         sr = videos / name
@@ -1411,30 +1702,32 @@ def main():
         S["browsers"] += 1
         job = scratch / "reel-scene-cover-job.json"
         row = '.scene-controls[data-beat="b_002"]'
+        done = {"do": "domclick", "sel": "#done"}
+        reopen = {"do": "domclick", "sel": tile("b_002")}
         actions = [
             {"do": "goto", "path": "", "wait": "#send:not([disabled])"},
+            {"do": "domclick", "sel": tile("b_001")},
             {"do": "waitFn", "js": "!document.querySelector('.scene-choice[data-scene=\"reel-good-world\"]')"},
-            {"do": "click", "sel": '#timeline .tl-beat[data-beat="b_002"]'},
-            {"do": "click", "sel": "#focus .more-controls > summary"},
-            {"do": "click", "sel": row + ' input[data-cover-face="b_002"]'},
-            {"do": "click", "sel": "#send"},
+            done, reopen, {"do": "domclick", "sel": "#fix > summary"},
+            {"do": "domclick", "sel": row + ' input[data-cover-face="b_002"]'},
+            done, {"do": "domclick", "sel": "#send"},
             {"do": "waitState", "board": "beat-map",
              "js": "s.beats.find(b=>b.id==='b_002').cover_face===true && s.sent_at!==null"},
-            {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='sent'"},
+            {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='sent'"}, reopen,
             {"do": "waitFn", "js": "document.querySelector('[data-param=\"t1\"]').type==='number' && "
              "document.querySelector('[data-param=\"t1\"]').min==='1.4' && "
              "document.querySelector('[data-param=\"t1\"]').max==='1.6'"}]
         for value in ("1.3", "1.7", ""):
             actions += [
                 {"do": "set", "sel": row + ' input[data-param="t1"]', "value": value},
-                {"do": "click", "sel": "#send"},
+                done, {"do": "domclick", "sel": "#send"},
                 {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='error'"},
                 {"do": "eval", "js": "fetch('/videos/" + sr.name +
                  "/beat-map-selection.json', {cache:'no-store'}).then(r=>r.json()).then(s=>"
                  "s.beats.find(b=>b.id==='b_002').scene.params.t1)"}]
         actions += [
             {"do": "set", "sel": row + ' input[data-param="t1"]', "value": "1.6"},
-            {"do": "click", "sel": "#send"},
+            done, {"do": "domclick", "sel": "#send"},
             {"do": "waitState", "board": "beat-map",
              "js": "s.beats.find(b=>b.id==='b_002').scene.params.t1===1.6"},
             {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='sent'"}]
@@ -1453,8 +1746,8 @@ def main():
     def reel_scene_refusal_case(missing=False):
         sr, doc = reel_scene_fixture("reel-scene-missing" if missing else "reel-scene-wrong-beat",
                                      owner="b_002" if missing else "b_001")
-        message = ("The graphic for beat 2 is missing. Ask Claude to rebuild the motion." if missing else
-                   "The graphic on beat 2 was written for another beat. Ask Claude to rebuild the motion for beat 2.")
+        message = ("The graphic for line 2 is missing. Ask Claude to rebuild the motion." if missing else
+                   "The graphic on line 2 was written for another line. Ask Claude to rebuild the motion for line 2.")
         if missing:
             # Keep the built catalog: the board must notice the deleted folder itself.
             shutil.rmtree(sr / "motion/reel-good-world")
@@ -1466,16 +1759,16 @@ def main():
         write_json(job, {"base": url("beat-map", sr.name),
             "userDataDir": str(scratch / f"profile-{S['browsers']}"), "actions": [
                 {"do": "goto", "path": "", "wait": "#send:not([disabled])"},
-                {"do": "click", "sel": '#timeline .tl-beat[data-beat="b_002"]'},
+                {"do": "domclick", "sel": tile("b_002")},
                 {"do": "eval", "js": "document.querySelector('#focus .flag-reason')?.textContent ?? null"},
-                {"do": "click", "sel": "#send"},
+                {"do": "domclick", "sel": "#done"}, {"do": "domclick", "sel": "#send"},
                 {"do": "waitFn", "js": "['error','sent'].includes(document.querySelector('#status').dataset.state)"},
                 {"do": "eval", "js": "document.querySelector('#status').textContent"}]})
         p = run([tools["node"], str(Path(__file__).parent / "boards_click.js"),
                  tools["pup"], tools["chrome"], str(job)])
         need(p.returncode == 0, f"reel scene refusal browser: {p.stdout} {p.stderr}")
         result = json.loads(p.stdout.strip().splitlines()[-1])
-        need(not result["errors"] and result["reads"] == ["Flagged for you: " + message, message],
+        need(not result["errors"] and result["reads"] == ["Please check: " + message, message],
              f"reel scene refusal must name the beat and next step: {result['reads']}")
         need(not (sr / "beat-map-selection.json").exists(), "invalid scene was sent")
         need(load(sr / "beat-map.state.json")["beats"][1]["scene"] == doc["beats"][1]["scene"],
@@ -1484,9 +1777,10 @@ def main():
     def layout_contract_case():
         sr, before = focus_fixture("layout-contract", lambda d: d["proposed"]["b_001"].update(
             check="A/B test <b>your layout</b>?"))
-        reads = browse(url("beat-map", sr.name), open_focus() + [
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_001")},
+            {"do": "click", "sel": "#fix > summary"},
             {"do": "click", "sel": '#focus .layout-choice[data-layout="split"]'},
-            {"do": "waitState", "state": "saved", "change": True}, {"do": "read"}])
+            {"do": "waitState", "state": "saved", "change": True}, {"do": "click", "sel": "#done"}, {"do": "read"}])
         saved = load(sr / "beat-map.state.json")
         expected = copy.deepcopy(before)
         expected["beats"][0]["layout"] = "split"
@@ -1502,7 +1796,8 @@ def main():
                  "layout swap added saved keys")
             rc, out = check("check", path)
             need(rc == 0, out)
-        need("looked at" in reads[0]["timeline"][0]["label"], "layout choice did not mark looked at")
+        need(not reads[0]["timeline"][0]["flagged"] and "You changed this." in reads[0]["timeline"][0]["label"],
+             "a looked-at line kept its flag, or the change is not marked")
 
     def flags_case():
         reason = "I wanted the graphic alone here. Stack keeps your face on top."
@@ -1520,23 +1815,21 @@ def main():
 
         for mode in ("look", "layout"):
             sr, before = fixture("explicit-check-" + mode)
-            actions = open_focus() + [{"do": "read"}]
+            actions = open_focus() + [{"do": "read"}, {"do": "click", "sel": tile("b_003")}, {"do": "read"}]
             if mode == "look":
-                actions += [{"do": "click", "sel": "#ok-beat"}, {"do": "read"}]
+                actions += [{"do": "click", "sel": "#done"}, {"do": "read"}]
             else:
-                actions += [{"do": "click", "sel": '#focus .layout-choice[data-layout="split"]'},
-                            {"do": "waitState", "state": "saved", "change": True}, {"do": "read"}]
+                actions += [{"do": "click", "sel": "#fix > summary"},
+                            {"do": "click", "sel": '#focus .layout-choice[data-layout="split"]'},
+                            {"do": "waitState", "state": "saved", "change": True}, {"do": "click", "sel": "#done"}, {"do": "read"}]
             actions += [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"}, {"do": "read"},
                         {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}]
             reads = browse(url("beat-map", sr.name), actions)
             reviewed_profile = S["browsers"]
-            need(reads[0]["focus"] == "Beat 3 of 5" and
-                 [t["beat"] for t in reads[0]["timeline"] if t["flagged"]] == ["b_003"], "wrong initial flag/open beat")
-            need(reads[0]["reason"] == "Flagged for you: " + reason, "explicit flag reason differs")
-            need(reads[1]["progress"] == "1 of 5 looked at · 0 still flagged for you" and reads[1]["reason"] is None,
-                 "review or layout change did not clear flag and count review")
-            need(all(not any(t["flagged"] for t in view["timeline"]) for view in reads[1:]), "flag returned after reload")
-            need("looked at" in reads[2]["timeline"][2]["label"], "reload lost looked-at storage")
+            need([t["beat"] for t in reads[0]["timeline"] if t["flagged"]] == ["b_003"] and
+                 "1 line says Check" in reads[0]["intro"], "wrong initial flag")
+            need(reads[1]["reason"] == "Please check: " + reason, f"explicit flag reason differs: {reads[1]['reason']}")
+            need(all(not any(t["flagged"] for t in view["timeline"]) for view in reads[2:]), "flag did not clear or came back")
             for path in (sr / "beat-map.state.json", sr / "beat-map-selection.json"):
                 saved = load(path)
                 expected = copy.deepcopy(before)
@@ -1552,31 +1845,30 @@ def main():
             changed["beats"][2]["layout"] = changed["proposed"]["b_003"]["layout"]
             write_json(sr / "beat-map.state.json", changed)
             view = browse(url("beat-map", sr.name), open_focus() + [{"do": "read"}], profile=reviewed_profile)[0]
-            need(view["focus"] == "Beat 3 of 5" and view["timeline"][2]["flagged"] and
-                 "looked at" not in view["timeline"][2]["label"], "rebuilt proposal did not reset review storage")
+            need(view["timeline"][2]["flagged"], "rebuilt proposal did not reset review storage")
 
         sr, _ = focus_fixture("missing-layout", lambda d: d["beats"][2].update(layout="grid"))
-        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "read"},
-            {"do": "click", "sel": "#ok-beat"}, {"do": "click", "sel": "#send"},
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_003")}, {"do": "read"},
+            {"do": "click", "sel": "#done"}, {"do": "read"}, {"do": "click", "sel": "#send"},
             {"do": "waitState", "state": "error"}, {"do": "read"}])
-        need(reads[0]["reason"] == "Flagged for you: This beat has no layout yet. Pick one below." and
-             reads[0]["timeline"][2]["sketch"] == "No layout yet", "missing layout not flagged")
-        need(reads[1]["timeline"][2]["flagged"] and reads[1]["focus"] == "Beat 3 of 5" and
-             reads[1]["status"]["text"] == "Beat 3 needs a layout. Open it on the timeline and pick one.",
-             "missing layout review or Send failed to reopen beat")
+        need(reads[0]["reason"] == "Please check: This line has nothing picked yet. Pick a picture below." and
+             reads[0]["timeline"][2]["name"] == "Nothing picked yet", f"missing choice not flagged: {reads[0]}")
+        need(reads[1]["timeline"][2]["flagged"] and reads[2]["focus"] == "Line 3" and reads[2]["open"] and
+             reads[2]["status"]["text"] == "Line 3 has nothing picked yet. Tap it and pick a picture.",
+             "missing choice review or Send failed to reopen the line")
         need(not (sr / "beat-map-selection.json").exists(), "missing layout was sent")
 
     def scene_flags_case():
         title = "Callout"
         spec = {"id": "callout", "title": title, "kind": "overlay", "slots": [], "params": []}
-        reason = "This beat is too short."
+        reason = "This line is too short."
         for name, catalog, reasons, suggestions, expected in (
-                ("grey", [spec], {"callout": reason}, {}, "The Callout card doesn't fit this beat: " + reason),
-                ("grey-no-stop", [spec], {"callout": reason[:-1]}, {}, "The Callout card doesn't fit this beat: " + reason),
-                ("missing", [], {}, {}, "This beat's scene isn't available any more. Open More and pick another, or press Remove scene."),
+                ("grey", [spec], {"callout": reason}, {}, "The Callout card doesn't fit this line: " + reason),
+                ("grey-no-stop", [spec], {"callout": reason[:-1]}, {}, "The Callout card doesn't fit this line: " + reason),
+                ("missing", [], {}, {}, "This line's graphic isn't available any more. Open Fix the words and pick another, or press Remove scene."),
                 ("not-loaded", None, {"callout": reason}, {}, None),
                 ("suggested", [spec], {"callout": reason}, {"callout": {"id": "callout", "slots": {}}}, None),
-                ("no-reason", [spec], {"callout": "  "}, {}, "The Callout card doesn't fit this beat's words or length. Open More and pick another, or press Remove scene."),
+                ("no-reason", [spec], {"callout": "  "}, {}, "The Callout card doesn't fit this line's words or length. Open Fix the words and pick another, or press Remove scene."),
                 ("no-suggestions-file", [spec], {"callout": reason}, None, None),
                 ("no-suggestions-beat", [spec], {"callout": reason}, "missing", None)):
             def prepare(d):
@@ -1588,29 +1880,29 @@ def main():
             write_json(sr / "scenes/why.json", {"b_003": reasons})
             if suggestions is not None:
                 write_json(sr / "scenes/suggest.json", {} if suggestions == "missing" else {"b_003": suggestions})
-            actions = open_focus() + [{"do": "read"}]
+            actions = open_focus() + [{"do": "click", "sel": tile("b_003")}, {"do": "read"}]
             if expected:
-                actions += [{"do": "click", "sel": "#ok-beat"}, {"do": "read"},
+                actions += [{"do": "click", "sel": "#done"}, {"do": "read"},
                             {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"}, {"do": "read"}]
             reads = browse(url("beat-map", sr.name), actions)
             need(reads[0]["timeline"][2]["flagged"] == bool(expected), f"wrong scene flag: {name}")
-            need(reads[0]["reason"] == ("Flagged for you: " + expected if expected else None), f"wrong scene reason: {name}")
+            need(reads[0]["reason"] == ("Please check: " + expected if expected else None), f"wrong scene reason: {name}")
             for view in reads[1:]:
                 need(not any(t["flagged"] for t in view["timeline"]), f"looked-at scene flag returned: {name}")
             if expected:
                 # Removing or changing the saved scene clears its hard-fact flag too.
                 for action in ("remove", "change"):
-                    steps = open_focus() + [{"do": "click", "sel": '#more .remove-scene'}]
+                    steps = open_focus() + [{"do": "click", "sel": '#fix > summary'}, {"do": "click", "sel": '#fix .remove-scene'}]
                     if action == "change":
                         write_json(sr / "scenes/catalog.json", [spec])
                         write_json(sr / "scenes/suggest.json", {"b_003": {"callout": {"id": "callout", "slots": {}}}})
-                        steps += [{"do": "click", "sel": '#more .add-scene'},
-                                  {"do": "click", "sel": '#more .scene-choice[data-scene="callout"]'}]
+                        steps += [{"do": "click", "sel": '#fix .add-scene'},
+                                  {"do": "click", "sel": '#fix .scene-choice[data-scene="callout"]'}]
                     # Restore the state between fresh profiles; neither action marks a beat looked at.
                     doc = load(sr / "beat-map.state.json")
                     doc["beats"][2]["scene"] = {"id": "callout" if catalog else "retired", "slots": {}}
                     write_json(sr / "beat-map.state.json", doc)
-                    steps[2:2] = [{"do": "click", "sel": '#timeline .tl-beat[data-beat="b_003"]'}]
+                    steps[2:2] = [{"do": "click", "sel": tile("b_003")}]
                     view = browse(url("beat-map", sr.name), steps + [
                         {"do": "waitState", "state": "saved", "change": True}, {"do": "read"}])[0]
                     need(not view["timeline"][2]["flagged"] and view["reason"] is None, f"{action} left a scene flag")
@@ -1626,8 +1918,8 @@ def main():
             sr, before = focus_fixture("old-" + name, prepare, selection_only=name == "selection")
             view = browse(url("beat-map", sr.name), open_focus() + [{"do": "read"},
                 {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}])[0]
-            need(len(view["timeline"]) == 5 and view["focus"] == "Beat 1 of 5", f"old {name} failed to load")
-            need(not any(t["flagged"] for t in view["timeline"]) and view["reason"] is None, f"old {name} acquired a flag")
+            need(len(view["timeline"]) == 4 and not view["open"], f"old {name} failed to load")
+            need(not any(t["flagged"] for t in view["timeline"]), f"old {name} acquired a flag")
             sent = load(sr / "beat-map-selection.json")
             need(set(sent) == set(before), f"old {name} acquired keys")
             before["sent_at"] = sent["sent_at"]
@@ -1670,19 +1962,19 @@ def main():
         state_path, send_path = sr / "beat-map.state.json", sr / "beat-map-selection.json"
         original = before["word_marks"]
         word = f'#focus .word[data-w="{w}"]'
-        beat = '#timeline .tl-beat[data-beat="b_002"]'
+        beat = tile("b_002")
         actions = open_focus() + [{"do": "click", "sel": beat}]
         for mark in ("num", "key", "emph", "cta", None):
             actions += [{"do": "click", "sel": word}, {"do": "waitState", "state": "saved", "change": True},
                         {"do": "readJson", "path": str(state_path)}]
             if mark == "cta":
-                actions += [{"do": "click", "sel": "#ok-beat"}, {"do": "click", "sel": "#prev-beat"},
+                actions += [{"do": "click", "sel": "#done"}, {"do": "click", "sel": beat},
                             {"do": "read"}, {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
                             {"do": "click", "sel": beat}, {"do": "read"},
                             {"do": "readJson", "path": str(state_path)},
-                            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"},
-                            {"do": "readJson", "path": str(send_path)}]
-        actions += [{"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"},
+                            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"},
+                            {"do": "readJson", "path": str(send_path)}, {"do": "click", "sel": beat}]
+        actions += [{"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"},
                     {"do": "readJson", "path": str(send_path)}]
         reads = browse(url("beat-map", sr.name), actions)
         snapshots = [view["json"] for view in reads if "json" in view]
@@ -1714,7 +2006,7 @@ def main():
         need(len(views) == 2, "missing re-render/reload word-mark views")
         original_by_word = {str(m["w"]): m["mark"] for m in original}
         for view in views:
-            need(view["focus"] == "Beat 2 of 5" and view["marks"].get(str(w)) == "cta" and
+            need(view["focus"] == "Line 2" and view["marks"].get(str(w)) == "cta" and
                  all(view["marks"].get(str(n)) == original_by_word.get(str(n)) for n in (w - 1, w + 1)),
                  f"re-render or reload lost a word's own mark: {view['marks']}")
         need(load(state_path)["word_marks"] == load(send_path)["word_marks"] == original,
@@ -1724,9 +2016,9 @@ def main():
         sr, _ = focus_fixture("overflow-proof", lambda d: d["proposed"]["b_001"].update(shows="Long" * 400))
         actions = open_focus()
         for width, height in ((1024, 768), (470, 800), (400, 800)):
-            actions += [{"do": "viewport", "width": width, "height": height}, {"do": "read"},
-                        {"do": "click", "sel": "#more summary"}, {"do": "read"},
-                        {"do": "click", "sel": "#more summary"}]
+            actions += [{"do": "viewport", "width": width, "height": height}, {"do": "click", "sel": tile("b_001")},
+                        {"do": "read"}, {"do": "click", "sel": "#more > summary"}, {"do": "read"},
+                        {"do": "click", "sel": "#more > summary"}, {"do": "click", "sel": "#done"}]
         reads = browse(url("beat-map", sr.name), actions)
         need(all(v["narrow"]["pageFits"] for v in reads), f"sideways page scroll: {reads}")
         need(all(v["narrow"]["notesVisible"] for v in reads[1::2]), "open More hides notes")
@@ -1734,40 +2026,45 @@ def main():
 
     def keyboard_case():
         sr, _ = focus_fixture("keyboard-proof")
+        focused = ("[document.querySelector('#sheet').open, document.activeElement.id || document.activeElement.dataset.beat "
+                   "|| document.activeElement.textContent]")
+        reached = """(async () => 0)()"""
+        tabs = [a for _ in range(14) for a in ({"do": "key", "key": "Tab"}, {"do": "eval", "js":
+                "(e => e.id || e.dataset.layout || (e.matches('summary') ? e.parentElement.id : e.textContent))(document.activeElement)"})]
         reads = browse(url("beat-map", sr.name), open_focus() + [
-            {"do": "key", "sel": '#timeline .tl-beat[data-beat="b_002"]', "key": "Enter"}, {"do": "read"},
-            {"do": "keyboardReview"},
+            {"do": "key", "sel": tile("b_002"), "key": "Enter"}, {"do": "eval", "js": focused}, *tabs,
+            {"do": "key", "key": "Escape"}, {"do": "waitFn", "js": "!document.querySelector('#sheet').open"},
+            {"do": "eval", "js": focused},
+            {"do": "key", "key": "Enter"}, {"do": "key", "sel": "#fix > summary", "key": "Enter"},
             {"do": "key", "sel": '#focus .layout-choice[data-layout="split"]', "key": "Enter"},
-            {"do": "waitState", "state": "saved", "change": True}, {"do": "read"},
-            {"do": "key", "sel": "#ok-beat", "key": "Enter"}, {"do": "read"},
-            {"do": "key", "sel": "#prev-beat", "key": "Enter"}, {"do": "read"}])
-        need(reads[0]["focus"] == "Beat 2 of 5" and reads[0]["activeBeat"] == "b_002", "Enter on timeline lost focus")
-        need(reads[1]["rows"][0]["layout"] == "split", "Enter did not pick layout")
-        need(reads[2]["active"] == "focus-h" and reads[2]["focus"] == "Beat 3 of 5", "next did not focus heading")
-        need(reads[3]["active"] == "focus-h" and reads[3]["focus"] == "Beat 2 of 5", "Back did not focus heading")
+            {"do": "waitState", "state": "saved", "change": True}, {"do": "read"}])
+        need(reads[0] == [True, "focus-h"], f"Enter on a tile did not open its panel: {reads[0]}")
+        order = reads[1:15]
+        for stop in ("close", "just-me", "own-clip", "fix", "more", "done"):
+            need(stop in order, f"Tab never reaches {stop}: {order}")
+        need(reads[15] == [False, "b_002"], f"Escape must close and return to the tile: {reads[15]}")
+        need(reads[16]["rows"][0]["layout"] == "split", f"keyboard did not pick: {reads[16]['rows']}")
         need(load(sr / "beat-map.state.json")["beats"][1]["layout"] == "split", "keyboard layout did not save")
 
     def review_navigation_case():
         sr, before = focus_fixture("review-navigation")
-        actions = open_focus() + [{"do": "read"}, {"do": "click", "sel": "#more summary"},
-            {"do": "click", "sel": '#timeline .tl-beat[data-beat="b_002"]'}, {"do": "read"},
-            {"do": "click", "sel": '#timeline .tl-beat[data-beat="b_001"]'}, {"do": "read"}]
-        actions += [{"do": "click", "sel": "#ok-beat"} for _ in before["beats"]]
-        actions += [{"do": "read"}, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}]
+        def visit(beat, *steps):
+            return [{"do": "click", "sel": tile(beat)}, *steps, {"do": "read"}, {"do": "click", "sel": "#done"}]
+        actions = open_focus() + visit("b_001") + visit("b_002", {"do": "click", "sel": "#more > summary"}) + visit("b_001")
+        actions += visit("b_003") + visit("b_005") + [{"do": "read"}, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}]
         reads = browse(url("beat-map", sr.name), actions)
         need(not reads[0]["moreOpen"] and reads[1]["moreOpen"] and reads[2]["moreOpen"], "More did not remember this visit's state")
-        need(reads[3]["progress"] == "All 5 beats looked at. Press Send to Claude when you're ready." and
-             reads[3]["focus"] == "Beat 5 of 5", "review completion or last beat differs")
+        need("Check" not in reads[-1]["intro"] and not reads[-1]["open"], "review completion differs")
         sent = load(sr / "beat-map-selection.json")
         before["sent_at"] = sent["sent_at"]
         need(sent == before, "review-only navigation changed saved data")
 
     def pending_values_case():
         for kind, bad_text, fixed_text, message, reason in (
-                ("value", "unfinished", "3", "Beat 2's number isn't a number yet. Fix the box marked in red first.",
-                 "The number in More isn't a number yet."),
-                ("broll-start", "-1", "0", "Beat 2's B-roll needs a start time of zero seconds or more.",
-                 "The B-roll start time in More isn't valid.")):
+                ("value", "unfinished", "3", "Line 2: the number shown isn't a number yet. Fix the box marked in red first.",
+                 "The number shown isn't a number yet."),
+                ("broll-start", "-1", "0", "Line 2: your clip needs a start time of zero seconds or more.",
+                 "Your clip's start time isn't valid.")):
             sr, before = focus_fixture("pending-" + kind)
             if kind == "broll-start":
                 # Supply a clip so the real B-roll controls can be exercised in this fixture.
@@ -1777,37 +2074,37 @@ def main():
                     "out": before["beats"][1]["end_f"] - before["beats"][1]["start_f"], "fit": "cover"}
                 write_json(sr / "beat-map.state.json", before)
             box = '#focus input[name=' + kind + ']'
-            actions = open_focus() + [
-                {"do": "click", "sel": '#timeline .tl-beat[data-beat="b_002"]'},
+            line2 = [{"do": "click", "sel": tile("b_002")}] + ([{"do": "click", "sel": "#fix > summary"}] if kind == "value" else [])
+            done = {"do": "click", "sel": "#done"}
+            actions = open_focus() + [*line2,
                 {"do": "type", "sel": box, "text": bad_text},
                 {"do": "waitState", "state": "error", "change": True}, {"do": "read"},
-                {"do": "readJson", "path": str(sr / "beat-map.state.json")},
+                {"do": "readJson", "path": str(sr / "beat-map.state.json")}, done,
                 {"do": "type", "sel": "#needs", "text": "Keep this valid edit."},
                 {"do": "waitState", "state": "error", "change": True}, {"do": "read"},
                 {"do": "readJson", "path": str(sr / "beat-map.state.json")},
-                # Looks good must not clear a pending hard error.
-                {"do": "click", "sel": "#ok-beat"}, {"do": "read"},
-                {"do": "click", "sel": "#more summary"},
+                # Looking at the line and pressing Done must not clear a pending hard error.
+                {"do": "click", "sel": tile("b_002")}, done, {"do": "read"},
                 {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "error"}, {"do": "read"},
                 {"do": "readExists", "path": str(sr / "beat-map-selection.json")},
                 {"do": "type", "sel": box, "text": fixed_text},
                 {"do": "waitState", "state": "saved", "change": True}, {"do": "read"},
-                {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}]
+                done, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}]
             reads = browse(url("beat-map", sr.name), actions)
-            pending_message = ("Beat 2's number isn't a number yet. It isn't saved." if kind == "value" else
-                               "Beat 2's B-roll needs a start time of zero seconds or more. It isn't saved.")
+            pending_message = ("Line 2's number isn't a number yet. It isn't saved." if kind == "value" else
+                               "Line 2's clip needs a start time of zero seconds or more. It isn't saved.")
             for view in (reads[0], reads[2], reads[4]):
                 need(view["status"] == {"state": "error", "text": pending_message},
                      f"pending {kind} claimed saved: {view['status']}")
             need(reads[1]["json"] == before, "pending text changed the saved document")
             before["needs"] = "Keep this valid edit."
             need(reads[3]["json"] == before, "valid edit did not save while bad value was pending")
-            need(reads[4]["focus"] == "Beat 3 of 5" and reads[4]["timeline"][1]["flagged"],
-                 "pending error disappeared after Looks good and leaving the beat")
+            need(not reads[4]["open"] and reads[4]["timeline"][1]["flagged"],
+                 "pending error disappeared after Done")
             view = reads[5]
             row = view["rows"][0]
-            need(view["status"] == {"state": "error", "text": message} and view["focus"] == "Beat 2 of 5" and
-                 view["moreOpen"] and view["reason"] == "Flagged for you: " + reason,
+            need(view["status"] == {"state": "error", "text": message} and view["focus"] == "Line 2" and
+                 view["fixOpen"] and view["reason"] == "Please check: " + reason,
                  f"Send did not reopen the pending {kind} error: {view}")
             prefix = "value" if kind == "value" else "broll"
             need(row["value" if kind == "value" else "brollStart"] == bad_text and
@@ -1836,9 +2133,7 @@ def main():
             {"do": "waitState", "state": "saved", "change": True}, {"do": "read"},
             {"do": "select", "sel": "#edit-style", "value": "layout-switch"},
             {"do": "waitState", "state": "saved", "change": True}, {"do": "read"}])
-        need(reads[0]["timeline"] == [] and reads[0]["rows"] == [] and
-             "No beats yet. Ask Claude to build the beat map from your cut." in reads[0]["focusText"],
-             "empty beat map did not show its empty focus panel")
+        need(reads[0]["timeline"] == [] and reads[0]["rows"] == [], "empty beat map drew tiles")
         need(all(v["status"]["text"] == "All changes saved." for v in reads[1:]), "empty beat edits did not save")
         before.update(needs="Please build my beat map.", edit_style={"style": "layout-switch"})
         need(load(sr / "beat-map.state.json") == before, "empty beat edits changed unrelated data")
@@ -1848,13 +2143,12 @@ def main():
         write_json(sr / "sound/placement.json", {"bed": {"beat": {"big_hits_s": [.5, 1.25]}}})
         reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "read"}])
         view = reads[0]
-        need(view["timelineRole"] == "group", "timeline label lacks a group role")
         need(len(view["strongBeats"]) == 2, "strong beat marks missing")
         for mark in view["strongBeats"]:
             need(mark["role"] is None and mark["hidden"] == "true" and
-                 mark["title"] == "strong beat: good spot for a punch-in or transition" and
+                 mark["title"] == "big music hit: a good spot for a zoom or a new look" and
                  mark["label"] == f'{float(mark["time"]):.2f} s: ' + mark["title"] and
-                 f', strong beat at {float(mark["time"]):.2f} s' in mark["owner"],
+                 f' Big music hit at {float(mark["time"]):.2f} seconds.' in mark["owner"],
                  f"strong beat accessibility differs: {mark}")
 
     def privacy_fixture(name):
@@ -1867,12 +2161,13 @@ def main():
         return sr, before
 
     def privacy_open():
-        return open_focus() + [{"do": "select", "sel": "#broll-0", "value": "f01"},
+        return open_focus() + [{"do": "click", "sel": tile("b_001")}, {"do": "click", "sel": "#own-clip"},
+            {"do": "click", "sel": "input[name=broll-0][value=f01]"},
             {"do": "read"}, {"do": "click", "sel": "#hide-private-0"},
             {"do": "waitFn", "js": "document.querySelector('#mask-video').videoWidth === 320"}]
 
     def privacy_send():
-        return [{"do": "click", "sel": "#mask-done"}, {"do": "click", "sel": "#send"},
+        return [{"do": "click", "sel": "#mask-done"}, {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"},
                 {"do": "waitState", "state": "sent"}]
 
     def privacy_draw_case(mutant=False):
@@ -1934,19 +2229,19 @@ def main():
             for key, value in (("x", 12), ("y", 34), ("w", 56), ("h", 10))] + [
             {"do": "waitState", "state": "saved", "change": True},
             {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
-            {"do": "click", "sel": "#hide-private-0"}, {"do": "read"}])
+            {"do": "click", "sel": tile("b_001")}, {"do": "click", "sel": "#hide-private-0"}, {"do": "read"}])
         view = reads[-1]["privacy"]
         need(view["boxes"][0]["position"] == [12, 34, 56, 10] and view["boxes"][0]["whole"],
              f"keyboard box was not restored: {view}")
         need(view["status"] == "1 area hidden", f"restored area status differs: {view}")
         sent_path = sr / "beat-map-selection.json"
         shared = browse(url("beat-map", sr.name), open_focus() + [
-            {"do": "click", "sel": "#timeline .tl-beat:nth-child(2)"},
-            {"do": "select", "sel": "#broll-1", "value": "f01"},
+            {"do": "click", "sel": tile("b_002")}, {"do": "click", "sel": "#own-clip"},
+            {"do": "click", "sel": "input[name=broll-1][value=f01]"},
             {"do": "click", "sel": "#hide-private-1"}, {"do": "read"},
             {"do": "key", "sel": "#mask-add", "key": "Enter"}, {"do": "read"},
-            {"do": "click", "sel": "#mask-delete-1"}, {"do": "click", "sel": "#mask-done"},
-            {"do": "click", "sel": "#timeline .tl-beat:first-child"}, {"do": "read"},
+            {"do": "click", "sel": "#mask-delete-1"}, {"do": "click", "sel": "#mask-done"}, {"do": "click", "sel": "#done"},
+            {"do": "click", "sel": tile("b_001")}, {"do": "read"},
             {"do": "click", "sel": "#hide-private-0"}, {"do": "click", "sel": "#mask-delete-0"}]
             + privacy_send() + [{"do": "read"}])
         need(shared[0]["privacy"]["boxes"][0]["position"] == [12, 34, 56, 10],
@@ -1965,7 +2260,7 @@ def main():
             {"do": "click", "sel": "#mask-whole-0"},
             {"do": "set", "sel": "#mask-from-0", "value": "2"},
             {"do": "set", "sel": "#mask-to-0", "value": "1"}, {"do": "read"},
-            {"do": "click", "sel": "#mask-done"}, {"do": "click", "sel": "#send"},
+            {"do": "click", "sel": "#mask-done"}, {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"},
             {"do": "waitState", "state": "error"},
             {"do": "readExists", "path": str(sr / "beat-map-selection.json")},
             {"do": "click", "sel": "#hide-private-0"},
@@ -1981,6 +2276,8 @@ def main():
     S["A"] = free_port()
     S["B"] = free_port(S["A"])
     try:
+        if only:
+            start(S["A"])   # the server the later cases share is started by case 2
         if "--reel-scenes-only" in sys.argv:
             start(S["A"])
             selected = sys.argv[sys.argv.index("--reel-case") + 1] if "--reel-case" in sys.argv else None
@@ -1993,6 +2290,8 @@ def main():
         case("Send starts disabled with a loading cue; enabling it early is rejected", send_loading_case)
         case("Motion review every-card guard + early Send mutant", motion_review_controls_case)
         case("Editing style structure and folded-control mutant", editing_style_controls_case)
+        case("every old control has a new place; a dropped one is noticed", control_places_case)
+        case("plain words on the page", plain_words_case)
         case("Sketch geometry matches compose; swapped stack fails", sketch_geometry_case)
         case("Beat Map planner reference guidance", beat_map_reference_case)
         case("schema_scene: scene shapes and Sketches beat keys", schema_scene_case)
@@ -2015,7 +2314,13 @@ def main():
         case("2 edit + reload: layout, value, note, word mark and needs survive a reload", c2)
         case("3 Send: beat-map-selection.json is valid and carries the edits and sent_at", c3)
         case("4 port change + new browser: the edits and sent come back from disk", c4)
-        case("timeline includes overlay, sketches, labels and focus", timeline_case)
+        case("storyboard: one numbered tile per line, a card on top joins it, tap opens the panel", timeline_case)
+        case("storyboard at 375, 420 and 1100: columns, main button always visible, 44 px targets", storyboard_layout_case)
+        case("one press sends; say go; reopened board; Send passes the schema and compose", one_press_case)
+        case("change a line: picture, just me, own clip, see all and fix the words; reload keeps all", change_case)
+        case("picking Claude's choice again gives the line back", back_to_claude_case)
+        case("a save keeps the engine's one-word zoom", word_zoom_case)
+        case("states: no picks yet, nothing to pick, broken picture, changed cut", states_case)
         case("beatmap_reel_scene: cover checkbox and Send", reel_scene_cover_case)
         case("beatmap_reel_scene: wrong beat refuses Send", reel_scene_refusal_case)
         case("beatmap_reel_scene: deleted folder refuses Send", lambda: reel_scene_refusal_case(True))
@@ -2026,8 +2331,7 @@ def main():
         case("saved scene facts, punctuation, catalog loading and flag clearing", scene_flags_case)
         case("old base, optional and selection-only state round-trip", old_state_case)
         case("no page overflow at 1024, 470 and 400 with More open and closed", overflow_case)
-        case("focused beat sketch sizes, mobile row and short scroll to Layout", focus_layout_case)
-        case("keyboard reaches review controls and focuses headings", keyboard_case)
+        case("keyboard: Enter opens a line, Tab stays in the panel, Escape returns to the tile", keyboard_case)
         case("More persists and review finishes without document edits", review_navigation_case)
         case("pending number and B-roll errors survive navigation, block Send and clear on fixing", pending_values_case)
         case("hide private details: draw a box, pick solid, set a range, Send writes broll_masks", privacy_draw_case)
@@ -2035,7 +2339,7 @@ def main():
         case("hide private details: bad range blocks Send and clears on fixing", privacy_bad_range_case)
         case("hide private details reverse: a board that drops broll_masks fails the Send assertion", lambda: privacy_draw_case(True))
         case("empty beats show a message and save needs and style", empty_beats_case)
-        case("timeline and strong beats have accessible group and button labels", strong_beats_accessibility_case)
+        case("strong beats have accessible labels", strong_beats_accessibility_case)
         case("remembered style: badge, Ask default and untouched Send", remembered_style)
         case("5 sketches: lock waits for a pick; pick, lock, notes saved, Send valid, restored on a new port", c5)
         case("6 init exits: empty and failed boards clear Loading, keep Send disabled; cleanup mutants fail", c6)

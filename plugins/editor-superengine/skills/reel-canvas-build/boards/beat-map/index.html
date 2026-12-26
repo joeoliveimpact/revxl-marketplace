@@ -3,109 +3,172 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Beat map</title>
+<title>What's on screen (Beat Map)</title>
 <style>
   :root { --bg:#14161b; --panel:#1d2028; --line:#2c313c; --text:#e7e9ee; --muted:#9aa3b2; --accent:#7aa7ff;
-          --face:#5b8def; --graphic:#d9962f; --bad:#ff8a8a; }
+          --coral:#ff815f; --coral-ink:#1c0b05; --face:#5b8def; --graphic:#d9962f; --bad:#ff9c9c; --warn:#ffd166; }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 1240px; margin: 0 auto; padding: 20px 20px 110px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  h2 { font-size: 16px; margin: 0 0 10px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         color-scheme: dark; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 16px 190px; min-width: 0; overflow-wrap: anywhere; }
+  h1 { font-size: 19px; line-height: 1.3; margin: 0 0 4px; text-wrap: balance; }
+  h2 { font-size: 16px; margin: 20px 0 8px; }
+  h3 { font-size: 15px; margin: 18px 0 8px; }
+  p { margin: 0 0 8px; }
   .muted { color: var(--muted); }
-  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 16px 0; }
-  :focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  main, .panel, .focus-content { min-width: 0; overflow-wrap: anywhere; }
-  .timeline-scroll { max-width: 100%; overflow-x: auto; padding: 5px; }
-  #timeline { display: flex; gap: 6px; }
-  .tl-beat { position: relative; min-width: 52px; padding: 6px 4px; }
-  .tl-beat[aria-current=true] { border-color: var(--accent); background: #2b3550; }
-  .tl-beat .sketch { width: 28px; margin: 0 auto 4px; }
-  .tl-beat .tl-number, .tl-beat .tl-time { display: block; }
-  .sketch { display: block; position: relative; aspect-ratio: 9 / 16; overflow: hidden; border: 1px solid var(--muted); border-radius: 6px; background: #12141a; }
+  .small { font-size: 13px; }
+  :focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+  [tabindex="-1"]:focus { outline: none; }
+
+  select, input, textarea, button, .btn { font: inherit; color: var(--text); background: #12141a; border: 1px solid #454d5e; border-radius: 8px; }
+  button, .btn { cursor: pointer; min-height: 44px; min-width: 44px; padding: 9px 16px; font-weight: 600; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+  button:hover, .btn:hover { border-color: #7d879c; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--coral); border-color: var(--coral); color: var(--coral-ink); font-size: 16px; }
+  button.primary:hover { filter: brightness(1.07); }
+  select, input { min-height: 44px; padding: 8px 10px; max-width: 100%; min-width: 0; }
+  input[type=checkbox], input[type=radio] { min-height: 0; width: 22px; height: 22px; margin: 0 10px 0 0; accent-color: var(--coral); flex: none; }
+  textarea { display: block; width: 100%; min-height: 64px; padding: 10px; resize: vertical; }
+  label { display: block; margin: 10px 0 4px; }
+  label.check { display: flex; align-items: center; min-height: 44px; margin: 4px 0; }
+  label.block { font-weight: 600; margin-top: 12px; }
+  input[aria-invalid=true], textarea[aria-invalid=true] { border-color: var(--bad); }
+  summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  summary::before { content: ""; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0;
+                    transform: rotate(-45deg); flex: none; margin-left: 2px; }
+  details[open] > summary::before { transform: rotate(45deg); }
+  .advanced-controls { margin: 8px 0; }
+
+  /* the storyboard */
+  #storyboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; list-style: none; margin: 14px 0 0; padding: 0; }
+  @media (min-width: 700px) { #storyboard { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } }
+  #storyboard li { min-width: 0; }
+  .tile { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; border-radius: 12px; }
+  .pic { display: block; position: relative; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 12px; background: #262a34; }
+  .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pic .nopic { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8px;
+                text-align: center; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .tile:hover .pic { box-shadow: inset 0 0 0 2px #7d879c; }
+  .tl-number { position: absolute; top: 8px; left: 8px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 8px;
+               display: flex; align-items: center; justify-content: center; background: #14161be6; font-size: 14px; z-index: 1; }
+  .badge { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border-radius: 6px; background: var(--warn); color: #241a00;
+           font-size: 12px; font-weight: 700; z-index: 1; }
+  .tile .badge + .badge { top: 40px; }
+  .tile-words { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 10px 10px; z-index: 1;
+                background: linear-gradient(#0000, #000c 34%, #000e); color: #fff; font-size: 13px; line-height: 1.35; }
+  .tile-words span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+  .tile-name { display: block; margin-top: 6px; font-size: 14px; line-height: 1.3; }
+  .tile.flagged .pic { box-shadow: inset 0 0 0 2px var(--warn); }
+  .strong-beat-mark { position: absolute; top: 0; height: 5px; width: 14px; background: var(--accent); z-index: 2; }
+
+  .row { display: flex; align-items: center; gap: 12px; margin: 20px 0 0; padding: 12px 0; border-top: 1px solid var(--line); }
+  .row > .grow { flex: 1; min-width: 0; }
+  .row .pic { width: 44px; flex: none; border-radius: 6px; }
+  #options { border-top: 1px solid var(--line); }
+  #options > section { margin-bottom: 16px; }
+  .copyrow { display: flex; gap: 8px; align-items: stretch; margin: 6px 0; }
+  .copyrow code { flex: 1; min-width: 0; display: flex; align-items: center; padding: 8px 12px; border-radius: 8px; background: #000;
+                  font: 700 15px ui-monospace, Consolas, monospace; }
+  .banner { border: 1px solid var(--warn); border-radius: 10px; padding: 12px; }
+  .simple-pic { max-width: 200px; margin: 0 auto 14px; }
+  .simple-pic + p { text-align: center; font-weight: 600; }
+
+  /* the bar with the one main button */
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; background: #0f1116; border-top: 1px solid var(--line);
+         padding: 10px 16px 12px; text-align: center; }
+  .bar > * { max-width: 460px; margin-left: auto; margin-right: auto; }
+  #send { display: block; width: 100%; }
+  #send.again { background: #12141a; color: var(--text); border-color: #454d5e; }
+  #send-next { margin-top: 6px; margin-bottom: 0; font-size: 13px; }
+  #status { margin-top: 0; margin-bottom: 6px; font-size: 13px; color: var(--muted); max-height: 4.6em; overflow: auto; }
+  #status[data-state=saved], #sent-panel:not([hidden]) ~ #status[data-state=sent] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #status[data-state=error] { color: var(--bad); }
+  #status[data-state=sent] { color: #8fe0b0; font-weight: 600; }
+  #privacy-reminder { font-size: 12.5px; line-height: 1.4; margin-bottom: 6px; color: #f3d998; }
+  #sent-panel p { margin-bottom: 4px; }
+  #sent-panel .copyrow { justify-content: center; }
+  #sent-panel code { flex: 0 1 160px; justify-content: center; font-size: 20px; }
+
+  /* the panel that slides up */
+  dialog#sheet { position: fixed; inset: auto 0 0 0; margin: 0 auto; width: min(640px, 100%); max-width: 100%; max-height: 92vh;
+                 max-height: 92dvh; padding: 0; border: 0; border-radius: 18px 18px 0 0; background: var(--panel); color: var(--text); }
+  dialog#sheet[open] { display: flex; flex-direction: column; animation: up .26s cubic-bezier(.16, 1, .3, 1); }
+  dialog#sheet::backdrop { background: #000a; }
+  @keyframes up { from { transform: translateY(40px); } }
+  #focus { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px 16px; overflow-wrap: anywhere; }
+  .sheet-head { display: flex; align-items: center; gap: 12px; }
+  .sheet-head h2 { flex: 1; min-width: 0; margin: 0; }
+  .quote { margin: 4px 0 12px; }
+  .flag-reason, .sheet-error { border: 1px solid var(--warn); border-radius: 8px; padding: 8px 10px; }
+  .sheet-error { border-color: var(--bad); color: var(--bad); }
+  .current { display: flex; gap: 14px; align-items: flex-start; }
+  .current > .pic { width: 116px; flex: none; box-shadow: 0 0 0 3px var(--coral); margin: 3px 0 3px 3px; }
+  .current h3 { margin: 4px 0; font-size: 17px; line-height: 1.3; }
+  .current > div { min-width: 0; }
+  .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); gap: 10px; }
+  .choice { padding: 0; border: 0; background: none; text-align: left; font-weight: 400; font-size: 13px; line-height: 1.3;
+            display: flex; flex-direction: column; gap: 5px; align-self: start; }
+  .choice .pic { width: 100%; }
+  .choice:hover .pic { box-shadow: inset 0 0 0 2px #7d879c; }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 14px 0 8px; }
+  .two button[aria-pressed=true], .two button[aria-expanded=true] { border-color: var(--coral); }
+  #fix, #more { border-top: 1px solid var(--line); margin-top: 8px; }
+  .sheet-foot { padding: 10px 16px 12px; border-top: 1px solid var(--line); text-align: center; }
+  .sheet-foot button { display: block; width: 100%; max-width: 460px; margin: 0 auto 6px; }
+  .sheet-foot p { margin: 0; font-size: 13px; }
+
+  .clips { display: grid; grid-template-columns: repeat(3, minmax(0, 150px)); gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
+  .clips legend { padding: 0; font-weight: 600; margin-bottom: 8px; }
+  .clip { position: relative; display: block; margin: 0; min-width: 0; cursor: pointer; font-size: 13px; line-height: 1.3; }
+  .clip input { position: absolute; top: 8px; left: 8px; z-index: 1; margin: 0; }
+  .clip .pic { margin-bottom: 5px; }
+  .clip video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .clip:has(:checked) .pic { box-shadow: 0 0 0 3px var(--coral); }
+
+  .sketch { display: block; position: relative; width: 34px; aspect-ratio: 9 / 16; overflow: hidden; border: 1px solid var(--muted);
+            border-radius: 5px; background: #12141a; margin: 0 auto 4px; }
   .sketch-area { position: absolute; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-  .face-area, .face-swatch { background: var(--face); }
-  .graphic-area, .graphic-swatch { background: var(--graphic); }
+  .face-area { background: var(--face); }
+  .graphic-area { background: var(--graphic); }
   .head-mark { display: block; width: 28%; aspect-ratio: 1; border-radius: 50%; background: #14213b; }
   .graphic-lines { width: 65%; }
-  .graphic-lines span { display: block; height: 2px; background: #382407; margin: 3px 0; }
-  .graphic-lines span:last-child { width: 65%; }
-  .flag-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #ffd166; }
-  .tl-beat > .flag-dot { position: absolute; top: 5px; right: 4px; }
-  .flag-reason { border-left: 3px solid #ffd166; padding-left: 10px; }
-  .focus-columns { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 16px; }
-  .focus-sketch .sketch { width: 120px; }
-  .focus-content p { margin: 0 0 8px; }
-  .focus-content h3 { font-size: 15px; margin: 8px 0 4px; }
-  .focus-meta .chip { margin-top: 0; }
-  .layout-picker { display: flex; flex-wrap: wrap; gap: 8px; }
-  .layout-choice { width: 110px; padding: 8px; }
-  .layout-choice .sketch { width: 42px; margin: 0 auto 6px; }
-  .layout-choice[aria-pressed=true] { border-color: var(--accent); background: #2b3550; }
-  .more-controls { margin-top: 12px; }
-  summary { cursor: pointer; }
-  .beat-nav { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 8px; }
-  .primary { background: var(--accent); color: #0d1320; font-weight: 600; }
-  button:disabled { opacity: .5; cursor: default; }
-  input, select { max-width: 100%; min-width: 0; }
-  .strong-beat-mark { position: absolute; top: 0; bottom: 0; width: 6px; transform: translateX(-50%);
-    background: var(--accent); border: 1px solid #0d1320; border-radius: 3px; }
-  #strong-beat-suggestions { margin-top: 10px; font-size: 13px; color: var(--muted); }
-  #strong-beat-note { margin-bottom: 0; font-size: 13px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; list-style: none; padding: 0; margin: 10px 0 0; color: var(--muted); font-size: 13px; }
-  .legend span { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-  .legend .flag-dot { border-radius: 50%; }
-  .chip { display: none; margin-top: 6px; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: #2b3b5c; color: #cfe0ff; white-space: nowrap; }
-  #focus.changed .chip { display: inline-block; }
-  .time { white-space: nowrap; color: var(--muted); }
-  .word { border-radius: 4px; padding: 1px 2px; cursor: pointer; }
+  .graphic-lines span { display: block; height: 1px; background: #382407; margin: 2px 0; }
+  .layout-picker { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .layout-choice { padding: 8px 6px; font-size: 12px; font-weight: 400; line-height: 1.3; }
+  .layout-choice[aria-pressed=true] { border-color: var(--coral); background: #3a2620; }
+
+  .say { line-height: 1.2; }
+  .word { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; min-height: 44px; min-width: 32px;
+          padding: 4px 6px; border-radius: 8px; cursor: pointer; vertical-align: top; }
   .word:hover { background: #2a2f3a; }
   .word[data-mark] { background: #2b3550; }
-  .word[data-mark]::after { margin-left: 4px; font-size: 11px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #0d1320; vertical-align: 1px; }
+  .word[data-mark]::after { font-size: 11px; color: #bcd2ff; }
   .word[data-mark=num]::after { content: "number"; }
   .word[data-mark=key]::after { content: "key word"; }
   .word[data-mark=emph]::after { content: "stress"; }
   .word[data-mark=cta]::after { content: "call to action"; }
-  select, input, textarea, button { font: inherit; color: var(--text); background: #12141a; border: 1px solid #3a4150; border-radius: 6px; }
-  select, input { padding: 6px 8px; }
-  input[name=value] { width: 90px; }
-  input[aria-invalid=true] { border-color: var(--bad); }
-  .err { color: var(--bad); font-size: 13px; margin: 4px 0 0; }
-  textarea { width: 100%; min-height: 60px; padding: 8px; resize: vertical; }
-  .shows .why { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  label.block { display: block; font-weight: 600; margin-bottom: 6px; }
-  .scene-controls { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+  .err { color: var(--bad); font-size: 13px; margin: 4px 0; }
+
+  .scene-controls { margin-top: 10px; }
   .scene-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-  .scene-choice { padding: 8px; text-align: left; overflow-wrap: anywhere; }
+  .scene-choice { padding: 8px; text-align: left; overflow-wrap: anywhere; font-weight: 400; min-width: 0; }
   .scene-choice img { display: block; height: 120px; max-width: 100%; margin: 0 auto 8px; }
   .scene-choice span { display: block; }
-  .scene-choice:disabled { opacity: .45; cursor: default; }
+  .scene-choice:disabled { opacity: .5; cursor: default; }
   .slot-count { display: block; color: var(--muted); font-size: 12px; }
   .scene-controls .bad { color: var(--bad); border-color: var(--bad); }
-  .scene-controls input, .scene-controls select { font: inherit; color: var(--text); background: #12141a;
-    border: 1px solid #3a4150; border-radius: 6px; padding: 8px; width: 100%; }
+  .scene-controls input:not([type=checkbox]), .scene-controls select { width: 100%; }
   .remove-scene { margin-top: 12px; }
-  .transition-controls { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
-  .transition-controls label { display: block; margin-top: 6px; }
-  .transition-controls input, .transition-controls select { width: 100%; max-width: 280px; }
-  .style-options { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 12px; }
-  #punch-scale { width: 100px; }
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #0f1116; border-top: 1px solid var(--line);
-         display: flex; gap: 14px; align-items: center; justify-content: flex-end; padding: 12px 20px; }
-  #status { margin: 0; color: var(--muted); flex: 1; }
-  #status[data-state=error] { color: var(--bad); }
-  #status[data-state=sent] { color: #8fe0b0; }
-  button { cursor: pointer; padding: 9px 18px; }
-  #send { background: var(--accent); color: #0d1320; border-color: var(--accent); font-weight: 600; }
-  #send:disabled { opacity: .5; cursor: default; }
-  #privacy-reminder { flex-basis: 100%; margin: 0; font-size: 13px; }
-  .bar:has(#privacy-reminder:not([hidden])) { flex-wrap: wrap; }
-  .broll-controls > select { max-width: 100%; }
-  .mask-status { display: inline-block; margin: 0 8px; color: var(--muted); }
+  .transition-controls input, .transition-controls select { width: 100%; max-width: 320px; }
+  .loop, .mask-row { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; min-width: 0; }
+  .loop input, .loop select { width: 100%; }
+  #punch-scale { width: 110px; }
+  #strong-beat-times { padding-left: 18px; }
+
   #mask-panel { color: var(--text); background: var(--panel); border: 1px solid var(--line);
-    border-radius: 10px; width: min(600px, calc(100% - 24px)); max-height: calc(100% - 24px);
+    border-radius: 12px; width: min(600px, calc(100% - 24px)); max-height: calc(100% - 24px);
     padding: 16px; overflow: auto; overflow-wrap: anywhere; }
   #mask-panel::backdrop { background: #000a; }
   #mask-stage { position: relative; width: min(100%, 240px); aspect-ratio: 9 / 16; margin: 12px auto;
@@ -117,143 +180,145 @@
     .mask-box { background: #ffffff20; backdrop-filter: blur(8px); }
   }
   .mask-box[data-kind=fill] { background: #000; backdrop-filter: none; }
-  .mask-row { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin: 12px 0; min-width: 0; }
   .mask-row legend { padding: 0 4px; }
-  .mask-options { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 8px; }
+  .mask-options { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 8px; }
+  .mask-options label { display: flex; align-items: center; min-height: 44px; margin: 0; }
   .mask-range, .mask-position { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .mask-row input[type=number] { display: block; width: 100%; }
   .mask-range button { padding: 6px; width: 100%; margin-top: 4px; }
-  .mask-row details { margin: 10px 0; }
-  @media (max-width: 1100px) {
-    main { padding: 14px 12px 130px; }
-    .bar { flex-wrap: wrap; }
-  }
-  @media (max-width: 559px) {
-    .focus-columns { grid-template-columns: 72px minmax(0, 1fr); gap: 8px 12px; }
-    .focus-sketch { grid-column: 1; grid-row: 1; }
-    .focus-sketch .sketch { width: 72px; }
-    .focus-content { display: contents; }
-    .focus-content > * { grid-column: 1 / -1; }
-    .focus-content > .focus-meta { grid-column: 2; grid-row: 1; align-self: center; }
-  }
-.advanced-controls{border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0}
-.advanced-controls>summary{cursor:pointer;font-weight:600}
+  .mask-status { display: block; color: var(--muted); }
+  #mask-done, #mask-add { margin-right: 8px; }
+
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
 </style>
 </head>
 <body>
+<header id="strip"></header>
 <main>
-  <h1>Beat map</h1>
-  <p class="muted">Check each beat's layout. Tap a beat on the timeline, pick the layout that looks right, then press Looks good, next. Your changes save by themselves.</p>
-
-  <p id="empty" class="panel" hidden>No beat map yet. Ask Claude to build it from your cut.</p>
+  <p id="empty" hidden>No lines yet. Ask Claude to build this from your cut.</p>
 
   <div id="board" hidden>
-    <section class="panel" aria-labelledby="timeline-h">
-      <h2 id="timeline-h">Your video, start to finish</h2>
-      <div class="timeline-scroll"><div id="timeline" role="group" aria-label="Beats in order, sized by length"></div></div>
-      <ul class="legend" id="legend"></ul>
-      <p class="muted" id="punchin-layout-note" hidden>With Punch-ins, every beat stays full screen. Choose Layout switches in Editing style, further down, to use these layouts.</p>
-      <details id="strong-beat-suggestions" hidden>
-        <summary>Strong beats (up to 3 suggestions)</summary>
-        <p>Choose a punch-in or transition yourself; these marks do not change your edit.</p>
-        <ul class="legend" id="strong-beat-times"></ul>
+    <p id="stale" class="banner" role="alert" hidden></p>
+
+    <section id="simple" aria-labelledby="simple-h" hidden>
+      <div id="simple-line"></div>
+      <h1 id="simple-h">Nothing to pick here</h1>
+      <p class="muted">You are on screen the whole time, with clean cuts and your captions.</p>
+      <button type="button" id="want-pictures" aria-expanded="false">I want pictures too</button>
+      <div id="want-how" hidden></div>
+    </section>
+
+    <section id="lines" aria-labelledby="lines-h">
+      <h1 id="lines-h">Here is your reel, line by line</h1>
+      <p id="intro" class="muted"></p>
+      <div id="ask-pictures" hidden></div>
+      <ol id="storyboard"></ol>
+    </section>
+
+    <div id="captions-row" class="row">
+      <span class="pic" id="captions-thumb"></span>
+      <span class="grow"><strong id="captions-name">Captions</strong><br><span class="muted small">For the whole reel</span></span>
+      <a id="captions-change" class="btn" href="#">Change</a>
+    </div>
+
+    <details id="options">
+      <summary>More options</summary>
+      <section aria-labelledby="style-h">
+        <h2 id="style-h">Zooms</h2>
+        <label for="edit-style">How the picture changes</label>
+        <select id="edit-style">
+          <option value="">Claude asks before the preview</option>
+          <option value="punch-in">Zoom in and out between cuts</option>
+          <option value="layout-switch">Change where you sit on screen</option>
+        </select>
+        <p class="muted small" id="punchin-layout-note" hidden>With zooms between cuts, you fill the screen on every line. Choose "Change where you sit on screen" to move yourself around.</p>
+        <div id="punch-options" hidden>
+          <label for="word-punches">Zoom in on your strong words</label>
+          <select id="word-punches"><option value="">Off</option><option value="dramatic">Strong</option><option value="subtle">Gentle</option><option value="ratchet">In three steps</option><option value="custom" hidden>Custom (set by Claude)</option></select>
+          <label for="camera-move">Slow zoom</label>
+          <select id="camera-move"><option value="">Off</option><option value="push">Slowly move closer</option><option value="ken_burns">Slowly drift</option><option value="reframe">Keep the top of the picture</option><option value="custom" hidden>Custom (set by Claude)</option></select>
+          <p id="punch-hint" class="muted small" hidden>Mark the words to stress first: tap a line, More options, then tap the word. The zoom lands on them.</p>
+        </div>
+        <div id="punch-advanced-options" hidden>
+          <details class="advanced-controls" id="zoom-more"><summary>More zoom settings</summary>
+            <label for="punch-scale">How close the zoom goes (1.00 to 1.30)</label>
+            <input id="punch-scale" type="number" min="1.00" max="1.30" step="0.01" value="1.12" aria-describedby="punch-level-note">
+            <p id="punch-level-note" class="muted small" hidden>This saved zoom is outside the usual range. It stays as set.</p>
+            <label class="check"><input id="opening-settle" type="checkbox"> Settle in at the start</label>
+            <label class="check"><input id="follow-cam" type="checkbox"> Follow my face</label>
+            <span id="punch-shape-options" hidden>
+              <label for="punch-shape">How the word zooms land</label>
+              <select id="punch-shape"><option value="eased">Smooth</option><option value="hard-cut">Snap</option></select>
+            </span>
+          </details>
+        </div>
+      </section>
+      <details class="advanced-controls" id="open-loops">
+        <summary>Open questions (optional)</summary>
+        <p class="muted small">Note a question your viewer is left wondering about, and the words that answer it.</p>
+        <div id="loop-rows"></div>
+        <button id="add-loop" type="button">Add a question</button>
       </details>
-      <p class="muted" id="strong-beat-note" hidden>No steady beat in the music, so no strong-beat suggestions.</p>
-    </section>
-
-    <section class="panel" id="focus" aria-labelledby="focus-h"></section>
-
-    <section class="panel" aria-labelledby="style-h">
-      <h2 id="style-h">Editing style</h2>
-      <label for="edit-style">Style</label>
-      <select id="edit-style">
-        <option value="">Ask me before the preview</option>
-        <option value="punch-in">Punch-ins on jump cuts</option>
-        <option value="layout-switch">Layout switches</option>
-      </select>
-      <div id="punch-options" hidden>
-        <div class="style-options">
-          <label for="word-punches">Word punches</label>
-          <select id="word-punches"><option value="">Off</option><option value="dramatic">Strong</option><option value="subtle">Gentle</option><option value="ratchet">Steps (ratchet)</option><option value="custom" hidden>Custom (set by Claude)</option></select>
+      <details class="advanced-controls" id="reminder-holds">
+        <summary>Reminder and quiet stretches (optional)</summary>
+        <h3>Mid-video reminder</h3>
+        <label class="check"><input id="reminder-enabled" type="checkbox"> Check the timing of your keyword reminder</label>
+        <p class="muted small">This checks your reminder's timing. It draws nothing on screen by itself.</p>
+        <div id="reminder-fields" hidden>
+          <label class="block" for="reminder-keyword">Keyword</label>
+          <input id="reminder-keyword" type="text" maxlength="16">
+          <label class="block" for="reminder-at">Starts at (seconds)</label>
+          <input id="reminder-at" type="number" min="0" step="0.1" aria-describedby="reminder-window reminder-note">
+          <p id="reminder-window" class="muted small"></p>
+          <p id="reminder-note" class="muted small" hidden></p>
+          <p id="reminder-pick-note" class="muted small" aria-live="polite" hidden></p>
+          <label class="block" for="reminder-hold">How long it shows (seconds)</label>
+          <input id="reminder-hold" type="number" min="0.1" step="0.1" value="4">
+          <label class="block" for="reminder-volume">Reminder sound volume (%)</label>
+          <input id="reminder-volume" type="number" min="0" max="10" step="1" value="0" aria-describedby="reminder-silent">
+          <p id="reminder-silent" class="muted small">At 0%, your reminder is silent.</p>
         </div>
-        <label for="camera-move">Camera move</label>
-        <select id="camera-move"><option value="">Off</option><option value="push">Slow push in</option><option value="ken_burns">Slow drift (Ken Burns)</option><option value="reframe">Keep the top of the frame</option><option value="custom" hidden>Custom (set by Claude)</option></select>
-        <p id="punch-hint" class="muted" hidden>Mark the words to stress first; the punches land on them.</p>
-      </div>
-<details class="advanced-controls"><summary>Advanced controls</summary>
-      <div id="punch-advanced-options" hidden>
-        <div class="style-options">
-          <label for="punch-scale">Punch level</label>
-          <input id="punch-scale" type="number" min="1.00" max="1.30" step="0.01" value="1.12" aria-describedby="punch-level-note">
-          <label><input id="opening-settle" type="checkbox"> Settle in at the start</label>
-          <label><input id="follow-cam" type="checkbox"> Follow my face</label>
-        </div>
-        <p id="punch-level-note" class="muted" hidden>This saved punch level is outside the usual range; it stays as set.</p>
-        <div class="style-options">
-          <span id="punch-shape-options" hidden>
-            <label for="punch-shape">How they land</label>
-            <select id="punch-shape"><option value="eased">Smooth</option><option value="hard-cut">Snap</option></select>
-          </span>
-        </div>
-      </div>
-    <details class="panel" id="open-loops">
-      <summary>Open loops (optional)</summary>
-      <p class="muted">Track a viewer question and the spoken words that close it. Choose moments from this cut.</p>
-      <div id="loop-rows"></div>
-      <button id="add-loop" type="button">Add a loop</button>
-    </details>
-
-    <details class="panel" id="reminder-holds">
-      <summary>Reminder and quiet stretches (optional)</summary>
-      <h2>Mid-video reminder (optional).</h2>
-      <label><input id="reminder-enabled" type="checkbox"> Check the timing of your keyword reminder</label>
-      <p class="muted">This checks your reminder's timing. It draws nothing on screen by itself.</p>
-      <div id="reminder-fields" hidden>
-        <label class="block" for="reminder-keyword">Keyword</label>
-        <input id="reminder-keyword" type="text" maxlength="16">
-        <label class="block" for="reminder-at">Starts at (seconds)</label>
-        <input id="reminder-at" type="number" min="0" step="0.1" aria-describedby="reminder-window reminder-note">
-        <p id="reminder-window" class="muted"></p>
-        <p id="reminder-note" class="muted" hidden></p>
-        <p id="reminder-pick-note" class="muted" aria-live="polite" hidden></p>
-        <label class="block" for="reminder-hold">Reminder length (seconds)</label>
-        <input id="reminder-hold" type="number" min="0.1" step="0.1" value="4">
-        <label class="block" for="reminder-volume">Reminder sound volume (%)</label>
-        <input id="reminder-volume" type="number" min="0" max="10" step="1" value="0" aria-describedby="reminder-silent">
-        <p id="reminder-silent" class="muted">At 0%, your reminder is silent.</p>
-      </div>
-      <h2>Long quiet stretches.</h2>
-      <p class="muted">You can explain why you hold a quiet stretch. These notes never stop you sending.</p>
-      <div id="hold-rows"></div>
-    </details>
-</details>
-    </section>
-
-    <section class="panel">
-      <label class="block" for="needs">Anything you need from Claude?</label>
+        <h3>Long quiet stretches</h3>
+        <p class="muted small">You can say why you hold a quiet stretch. These notes never stop you sending.</p>
+        <div id="hold-rows"></div>
+      </details>
+      <details id="strong-beat-suggestions" hidden>
+        <summary>Big music hits (up to 3 ideas)</summary>
+        <p class="muted small">A good moment for a zoom or a new look. Nothing changes unless you choose it.</p>
+        <ul id="strong-beat-times"></ul>
+      </details>
+      <p class="muted small" id="strong-beat-note" hidden></p>
+      <label class="block" for="needs">Tell Claude something</label>
       <textarea id="needs" rows="3"></textarea>
-    </section>
+    </details>
   </div>
 </main>
 
-<div class="bar">
-  <p id="privacy-reminder" hidden>Check your B-roll for private details (names, emails, money, messages) before you Send. Use Hide private details on a clip to cover them.</p>
+<footer class="bar">
+  <div id="sent-panel" hidden>
+    <p><strong>Sent.</strong> One more thing: go to the chat and type</p>
+    <div id="go-row"></div>
+    <p class="muted small">Claude then builds these into your video.</p>
+  </div>
+  <p id="privacy-reminder" hidden>Check your clips for private details (names, emails, money, messages) before you send. Tap the line, then Hide private details.</p>
   <p id="status" role="status" aria-live="polite" data-state="loading">Loading...</p>
-  <button type="button" id="send" disabled>Send to Claude <small data-loading>Loading...</small></button>
-</div>
+  <button type="button" id="send" disabled class="primary"><span id="send-label">Looks right, send</span> <small data-loading>Loading...</small></button>
+  <p id="send-next" class="muted">Next: Claude builds these into your video. Then you watch them move.</p>
+</footer>
+
+<dialog id="sheet" aria-labelledby="focus-h">
+  <div id="focus"></div>
+  <div class="sheet-foot"><button type="button" id="done" class="primary">Done</button><p class="muted">Back to your reel.</p></div>
+</dialog>
 
 <script src="./board-client.js"></script>
+<script src="./top-strip.js"></script>
 <script>
 "use strict";
-const LAYOUTS = [["full", "Full screen"], ["split", "Split"], ["stack", "Stack"], ["pip", "Picture-in-picture"], ["overlay", "Overlay"]];
+const LAYOUTS = [["full", "You fill the screen"], ["split", "Graphic on top, you below"], ["stack", "You on top, graphic below"],
+  ["pip", "You in the corner"], ["overlay", "A card over you"]];
 const LAYOUT_NAME = Object.fromEntries(LAYOUTS);
-const LAYOUT_DESC = {
-  full: "Full screen: your face fills the screen",
-  split: "Split: graphic on the top half, your face on the bottom half",
-  stack: "Stack: your face on top, graphic below",
-  pip: "Picture-in-picture: graphic fills the screen, your face in a small box at the top right",
-  overlay: "Overlay: your face fills the screen, with a card over the lower part"
-};
+const LAYOUT_DESC = LAYOUT_NAME;
 // [x, y, w, h] on 1080x1920. Must match layouts/*.html.
 const LAYOUT_BOXES = {
   full:    {face: [0, 0, 1080, 1920], graphic: null},
@@ -271,7 +336,7 @@ let transitionCuts = [], transitionTotal = null;
 let holdCuts = [], wordSpans = [];
 let strongBeatTimes = [];
 let strongBeatNote = null;
-const STRONG_BEAT_LABEL = "strong beat: good spot for a punch-in or transition";
+const STRONG_BEAT_LABEL = "big music hit: a good spot for a zoom or a new look";
 // Generated from transitions.MENU; transitions.py --selftest asserts equality.
 const TRANSITION_MENU = {"flash":{"kind":"cut","params":{"color":"color"},"dur_min":1,"dur_max":"ceil(fps/3)"},"whip":{"kind":"cut","moves_aroll":true,"params":{"dir":["l","r","u","d"]},"dur_min":1,"dur_max":"ceil(fps/3)"},"zoom":{"kind":"cut","moves_aroll":true,"params":{},"dur_min":1,"dur_max":"ceil(fps/3)"},"glitch":{"kind":"cut","moves_aroll":true,"params":{},"dur_min":1,"dur_max":"ceil(fps/3)"},"fade":{"kind":"overlay","params":{},"dur_min":1,"dur_max":"min(fps,beat_length/2)"},"push":{"kind":"overlay","params":{"dir":["l","r","u","d"]},"dur_min":1,"dur_max":"min(fps,beat_length/2)"},"wipe":{"kind":"overlay","params":{"dir":["l","r","u","d"]},"dur_min":1,"dur_max":"min(fps,beat_length/2)"},"shader":{"kind":"overlay","params":{"shader":["light-leak","sdf-iris","chromatic-split","cross-warp-morph","flash-through-white","glitch"]},"dur_min":1,"dur_max":"min(fps,beat_length/2)"}};
 let forbidden;
@@ -282,7 +347,8 @@ let brollClips = [];
 const invalidBroll = new Map();   // unfinished start text, kept in memory per beat
 const maskRanges = new Map(), maskPositions = new Map(); // unfinished text, never saved
 const invalid = new Map();   // unfinished number text, never written into doc
-let focusIndex = null, moreOpen = false, seen = new Set(), seenSig = "";
+let focusIndex = null, moreOpen = false, fixOpen = false, clipOpen = false, seen = new Set(), seenSig = "";
+let lines = [], auto = null, cutSegs = [], captionPick = "clean", sheetError = null, sentDoc = null, strip = null, built = false, wantPictures = false, masterUrl = null;
 
 function sketch(layout) {
   const valid = Object.hasOwn(LAYOUT_BOXES, layout);
@@ -320,41 +386,28 @@ function lookAt(b) {
 }
 function flagReason(b) {
   if (!b) return null;
-  if (!Object.hasOwn(LAYOUT_NAME, b.layout)) return "This beat has no layout yet. Pick one below.";
-  if (invalid.has(b.id)) return "The number in More isn't a number yet.";
-  if (invalidBroll.has(b.id)) return "The B-roll start time in More isn't valid.";
+  if (!Object.hasOwn(LAYOUT_NAME, b.layout)) return "This line has nothing picked yet. Pick a picture below.";
+  if (invalid.has(b.id)) return "The number shown isn't a number yet.";
+  if (invalidBroll.has(b.id)) return "Your clip's start time isn't valid.";
   const reelProblem = reelSceneProblem(b);
   if (reelProblem) return reelProblem;
   if (seen.has(b.id)) return null;
   if (b.scene && sceneCatalogLoaded) {
     const spec = sceneSpec(b.scene.id, b.id);
-    if (!spec) return "This beat's scene isn't available any more. Open More and pick another, or press Remove scene.";
+    if (!spec) return "This line's graphic isn't available any more. Open Fix the words and pick another, or press Remove scene.";
     const suggestions = sceneSuggestions[b.id];
     if (suggestions && typeof suggestions === "object" && !suggestions[b.scene.id]) {
       const reason = sceneReasons[b.id]?.[b.scene.id];
       if (typeof reason === "string" && reason.trim()) {
         const text = reason.trimEnd();
-        return "The " + sceneTitle(spec) + " card doesn't fit this beat: " + text + (text.endsWith(".") ? "" : ".");
+        return "The " + sceneTitle(spec) + " card doesn't fit this line: " + text + (text.endsWith(".") ? "" : ".");
       }
-      return "The " + sceneTitle(spec) + " card doesn't fit this beat's words or length. Open More and pick another, or press Remove scene.";
+      return "The " + sceneTitle(spec) + " card doesn't fit this line's words or length. Open Fix the words and pick another, or press Remove scene.";
     }
   }
   const p = doc.proposed?.[b.id];
   if (typeof p?.check === "string" && p.check.trim() && b.layout === p.layout) return p.check;
   return null;
-}
-
-function openBeat(index, focusHeading = false) {
-  focusIndex = index;
-  renderTimeline(); renderFocus();
-  const current = $("#timeline .tl-beat[aria-current=true]");
-  if (current) {
-    // scrollIntoView also scrolls the page/hub. Move only this timeline's scroll box.
-    const scroller = $(".timeline-scroll"), box = scroller.getBoundingClientRect(), beat = current.getBoundingClientRect();
-    if (beat.left < box.left) scroller.scrollLeft -= box.left - beat.left;
-    else if (beat.right > box.right) scroller.scrollLeft += beat.right - box.right;
-  }
-  if (focusHeading) $("#focus-h")?.focus();
 }
 
 function el(tag, attrs, ...kids) {
@@ -370,11 +423,11 @@ function el(tag, attrs, ...kids) {
 function pendingValueProblem() {
   const masks = maskProblem();
   if (masks) return masks;
-  const i = doc.beats.findIndex(b => invalid.has(b.id) || invalidBroll.has(b.id));
-  if (i < 0) return null;
-  return "Beat " + (i + 1) + (invalid.has(doc.beats[i].id)
+  const b = doc.beats.find(b => invalid.has(b.id) || invalidBroll.has(b.id));
+  if (!b) return null;
+  return "Line " + lineNo(b) + (invalid.has(b.id)
     ? "'s number isn't a number yet. It isn't saved."
-    : "'s B-roll needs a start time of zero seconds or more. It isn't saved.");
+    : "'s clip needs a start time of zero seconds or more. It isn't saved.");
 }
 function setStatus(state, msg) {
   const pending = (state === "saving" || state === "saved") && pendingValueProblem();
@@ -406,11 +459,11 @@ async function checkReelScenes() {
 function reelSceneProblem(b) {
   const id = b.scene?.id;
   if (typeof id !== "string" || !id.startsWith("reel-")) return null;
-  const number = doc.beats.indexOf(b) + 1, spec = sceneCatalog.find(s => s.id === id);
+  const spec = sceneCatalog.find(s => s.id === id);
   if (missingReelScenes.has(id) || (sceneCatalogLoaded && !spec))
-    return "The graphic for beat " + number + " is missing. Ask Claude to rebuild the motion.";
+    return "The graphic for line " + lineNo(b) + " is missing. Ask Claude to rebuild the motion.";
   if (spec && !sceneSpec(id, b.id))
-    return "The graphic on beat " + number + " was written for another beat. Ask Claude to rebuild the motion for beat " + number + ".";
+    return "The graphic on line " + lineNo(b) + " was written for another line. Ask Claude to rebuild the motion for line " + lineNo(b) + ".";
   return null;
 }
 function sceneTitle(scene) {
@@ -419,6 +472,8 @@ function sceneTitle(scene) {
   const words = scene.id.replace(/^hf-/, "").replace(/-/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
+const SLOT_NAMES = {title: "Title", text: "Words on screen", label: "Words with the number", stat: "The number", keyword: "Word to comment"};
+function slotName(name) { return SLOT_NAMES[name] || name.replace(/^item(\d+)$/, "Point $1"); }
 function refreshScenes() {
   document.querySelectorAll(".scene-controls").forEach((e) => e.replaceWith(sceneControls(e.dataset.beat)));
   reminderNote();
@@ -427,7 +482,7 @@ function sceneControls(beat) {
   const wrap = el("div", {class: "scene-controls", "data-beat": beat});
   const b = doc.beats.find((b) => b.id === beat);
   const fill = b.scene, spec = fill && sceneSpec(fill.id, beat);
-  const add = el("button", {type: "button", class: "add-scene", text: "Add a scene", "aria-expanded": "false"});
+  const add = el("button", {type: "button", class: "add-scene", text: "See every graphic", "aria-expanded": "false"});
   const picker = el("div", {class: "scene-picker", hidden: ""});
   const available = sceneSuggestions[beat] || {};
   const ordered = sceneCatalog.filter(s => !s.reel || s.beats?.includes(beat))
@@ -439,7 +494,7 @@ function sceneControls(beat) {
     choice.append(el("span", {text: sceneTitle(item)}));
     if (!available[item.id]) {
       choice.disabled = true;
-      choice.append(el("span", {text: sceneReasons[beat]?.[item.id] || "doesn't fit this beat's words or length"}));
+      choice.append(el("span", {text: sceneReasons[beat]?.[item.id] || "doesn't fit this line's words or length"}));
     } else choice.addEventListener("click", () => {
       b.scene = JSON.parse(JSON.stringify(available[item.id]));
       refreshScenes(); edited();
@@ -449,7 +504,7 @@ function sceneControls(beat) {
   add.disabled = !ordered.length;
   add.addEventListener("click", () => { picker.hidden = !picker.hidden; add.setAttribute("aria-expanded", String(!picker.hidden)); });
   wrap.append(add, picker);
-  if (!ordered.length) wrap.append(el("p", {class: "none", text: "Scene choices aren't ready yet. Ask Claude to prepare them."}));
+  if (!ordered.length) wrap.append(el("p", {class: "none", text: "Graphics aren't ready yet. Ask Claude to prepare them."}));
   if (!fill && sketchScenes[beat] && sceneSpec(sketchScenes[beat].id, beat)) {
     const use = el("button", {type: "button", class: "use-sketch-scene",
       text: sceneTitle(sceneSpec(sketchScenes[beat].id, beat)) + " - picked in Sketches"});
@@ -467,9 +522,9 @@ function sceneControls(beat) {
       else delete b.cover_face;
       edited();
     });
-    wrap.append(el("label", {}, cover, "Graphics take the whole screen (hides you)"));
+    wrap.append(el("label", {class: "check"}, cover, "Graphics take the whole screen (hides you)"));
     if (spec) {
-      const slots = el("details", {class: "advanced-controls", "data-controls-key": "slots-" + beat}, el("summary", {text: "Advanced controls"}));
+      const slots = el("div", {class: "slots"});
       wrap.append(slots);
       for (const slot of spec.slots) {
         const id = "scene-field-" + (++sceneFieldId);
@@ -490,7 +545,7 @@ function sceneControls(beat) {
           showCount(); edited();
         });
         showCount();
-        slots.append(el("label", {class: "block", for: id, text: slot.name}), input, count);
+        slots.append(el("label", {class: "block", for: id, text: slotName(slot.name)}), input, count);
       }
       for (const param of spec.params) {
         if (param.name === "accent" || param.name === "font" || (!param.enum && param.type !== "number")) continue;
@@ -516,7 +571,7 @@ function sceneControls(beat) {
           const bad = !control.checkValidity() || fill.params[param.name] == null;
           control.classList.toggle("bad", bad); control.setAttribute("aria-invalid", String(bad)); edited();
         });
-        wrap.append(el("label", {class: "block", for: id, text: param.name + (locked ? " (from the beat's number)" : "")}), control);
+        wrap.append(el("label", {class: "block", for: id, text: param.name + (locked ? " (from the number for this line)" : "")}), control);
       }
     }
     const remove = el("button", {type: "button", class: "remove-scene", text: "Remove scene"});
@@ -533,29 +588,24 @@ function sceneProblem() {
     const reelProblem = reelSceneProblem(b);
     if (reelProblem) return reelProblem;
     const spec = fill && sceneSpec(fill.id, b.id);
-    if (!spec) return "A saved scene isn't in the catalog. Remove it or ask Claude to prepare the scenes.";
+    if (!spec) return "Line " + lineNo(b) + ": the saved graphic isn't available. Pick another, or ask Claude to prepare the graphics.";
     for (const slot of spec.slots) {
       const text = (fill.slots || {})[slot.name];
       if (typeof text !== "string" || Array.from(text).length > slot.maxChars)
-        return "Shorten the " + slot.name + " scene text to " + slot.maxChars + " characters before sending.";
+        return "Line " + lineNo(b) + ": shorten the " + slot.name + " words to " + slot.maxChars + " characters before sending.";
     }
     for (const param of spec.params) {
       const value = Object.hasOwn(fill.params || {}, param.name) ? fill.params[param.name] : param.default;
       if (counterValue(spec, param)) {
         if (typeof b.value !== "number" || value !== b.value)
-          return "The counter must match the beat's number. Change the beat's number or pick the scene again.";
+          return "Line " + lineNo(b) + ": the counting number must match the number shown. Change the number or pick the graphic again.";
       }
       if ((param.enum && !param.enum.includes(value)) || (param.type === "number" &&
           (typeof value !== "number" || !Number.isFinite(value) || (param.min != null && value < param.min) ||
-           (param.max != null && value > param.max)))) return "Check the " + param.name + " scene value before sending.";
+           (param.max != null && value > param.max)))) return "Line " + lineNo(b) + ": check the " + param.name + " value before sending.";
     }
   }
   return null;
-}
-
-function isChanged(b) {
-  const p = doc.proposed && doc.proposed[b.id];
-  return !!p && (b.layout !== p.layout || b.value !== p.value);
 }
 
 function stressWords() {
@@ -582,7 +632,7 @@ function loadEditStyle() {
   wordMoveChanged = cameraMoveChanged = false;
   const recommended = boardConfig.recommended?.value;
   const option = [...$("#edit-style").options].find(o => o.value === recommended);
-  if (option) option.textContent += " — Your last pick";
+  if (option && !option.textContent.includes("Your last pick")) option.textContent += " (Your last pick)";
   $("#edit-style").value = es.style || "";
   // Number inputs display saved values beyond min/max without clamping them.
   $("#punch-scale").value = es.punch_scale ?? 1.12;
@@ -605,11 +655,6 @@ function loadEditStyle() {
   }
   $("#camera-move option[value=custom]").hidden = camera !== "custom";
   $("#camera-move").value = camera;
-  $("#word-punches").addEventListener("change", () => { wordMoveChanged = true; });
-  $("#camera-move").addEventListener("change", () => { cameraMoveChanged = true; });
-  for (const id of ["edit-style", "opening-settle", "follow-cam", "word-punches", "punch-shape", "camera-move"])
-    $("#" + id).addEventListener("change", edited);
-  $("#punch-scale").addEventListener("input", edited);
   styleVisibility();
 }
 
@@ -620,7 +665,9 @@ function readEditStyle() {
   else {
     const value = $("#punch-scale").value.trim();
     const words = $("#word-punches").value, camera = $("#camera-move").value;
-    const wordMoves = words === "custom" || !wordMoveChanged && savedWordMoves.ratchet ? savedWordMoves : {
+    const punches = savedWordMoves.word_punches;
+    const wordMoves = words === "custom" || !wordMoveChanged && savedWordMoves.ratchet ? savedWordMoves
+      : !wordMoveChanged && punches ? {...savedWordMoves, word_punches: {...punches, shape: $("#punch-shape").value}} : {
       word_punches: ["dramatic", "subtle"].includes(words) ? {preset: words,
         shape: $("#punch-shape").value, picks: stressWords()} : null,
       ...(words === "ratchet" ? {ratchet: {picks: stressWords(), levels: 3}} : {})};
@@ -632,50 +679,6 @@ function readEditStyle() {
       ...wordMoves, ...cameraMoves}};
   }
   styleVisibility();
-}
-
-function renderTimeline() {
-  const timeline = $("#timeline");
-  timeline.replaceChildren();
-  doc.beats.forEach((b, i) => {
-    const flagged = !!flagReason(b);
-    const button = el("button", {type: "button", class: "tl-beat", "data-beat": b.id,
-      style: "flex:" + Math.max(0, b.end_f - b.start_f) + " 1 0",
-      "aria-label": "Beat " + (i + 1) + ", " + (LAYOUT_NAME[b.layout] || "No layout yet") +
-        ", starts at " + secs(b.start_f) + " s" + (flagged ? ", flagged for you" : "") +
-        (seen.has(b.id) ? ", looked at" : "")},
-      sketch(b.layout), el("span", {class: "tl-number", text: String(i + 1)}),
-      el("span", {class: "tl-time", text: Math.round(b.start_f / doc.fps) + "s"}));
-    if (i === focusIndex) button.setAttribute("aria-current", "true");
-    if (flagged) button.append(el("span", {class: "flag-dot", "aria-hidden": "true"}));
-    button.onclick = () => {
-      openBeat(i);
-      $("#timeline .tl-beat[aria-current=true]").focus({preventScroll: true});
-    };
-    timeline.append(button);
-  });
-  renderStrongBeats();
-}
-
-function renderStrongBeats() {
-  // Suggestions stay outside doc, so neither saving nor Send can apply them to the edit.
-  const total = Math.max(0, ...doc.beats.map(b => b.end_f)) / doc.fps;
-  const times = strongBeatTimes.filter(t => Number.isFinite(t) && t >= 0 && t < total);
-  for (const at of times) {
-    const index = doc.beats.findIndex(b => b.layout !== "overlay" && b.start_f <= at * doc.fps && at * doc.fps < b.end_f);
-    if (index < 0) continue;
-    const beat = doc.beats[index];
-    const button = $("#timeline").children[index];
-    button.setAttribute("aria-label", button.getAttribute("aria-label") + ", strong beat at " + at.toFixed(2) + " s");
-    button.append(el("span", {class: "strong-beat-mark", "aria-hidden": "true", "data-time-s": at,
-      style: "left:" + (100 * (at * doc.fps - beat.start_f) / (beat.end_f - beat.start_f)) + "%", title: STRONG_BEAT_LABEL,
-      "aria-label": at.toFixed(2) + " s: " + STRONG_BEAT_LABEL}));
-  }
-  $("#strong-beat-times").replaceChildren(...times.map(at =>
-    el("li", {text: at.toFixed(2) + " s: " + STRONG_BEAT_LABEL})));
-  $("#strong-beat-suggestions").hidden = !times.length;
-  $("#strong-beat-note").textContent = strongBeatNote || "";
-  $("#strong-beat-note").hidden = !!times.length || !strongBeatNote;
 }
 
 function setMark(span, w, mark) {
@@ -700,6 +703,7 @@ function wordCell(b) {
       const cur = span.dataset.mark || null;
       const next = cur === null ? MARKS[0] : (MARKS[MARKS.indexOf(cur) + 1] || null);
       setMark(span, w, next);
+      stressZoom(w, next === "emph");
       edited();
     };
     span.addEventListener("click", cycle);
@@ -899,22 +903,31 @@ function openMasks(clip, opener) {
   renderRows(); panel.showModal(); sizePicture(); add.focus();
 }
 
+function clipName(c) { return c.name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|mpg|mpeg|mxf|mts|m2ts)$/i, "") + (c.origin === "ai" ? " (made by AI)" : ""); }
+
 function brollControls(b, i) {
   const wrap = el("div", {class: "broll-controls"});
-  const select = el("select", {name: "broll", id: "broll-" + i});
+  const grid = el("fieldset", {class: "clips"}, el("legend", {text: "Pick a clip"}));
   const fit = el("select", {name: "broll-fit", id: "broll-fit-" + i});
   const start = el("input", {name: "broll-start", id: "broll-start-" + i, type: "number", min: "0", step: "any"});
-  fit.append(el("option", {value: "cover", text: "Cover"}), el("option", {value: "blur-fill", text: "Blurred fill"}));
-  if (!brollClips.length) {
-    select.append(el("option", {value: "", disabled: "", text: "No clips yet. Ask Claude to add your own clips."}));
-    select.disabled = true;
-  } else {
-    select.append(el("option", {value: "", text: "None"}));
-    brollClips.forEach((c) => select.append(el("option", {value: c.ledger_id, text: c.name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|mpg|mpeg|mxf|mts|m2ts)$/i, "") + (c.origin === "ai" ? " (AI)" : "")})));
-    if (b.broll && !brollClips.some((c) => c.ledger_id === b.broll.ledger_id))
-      select.append(el("option", {value: b.broll.ledger_id, text: "Saved clip (add it again to change it)"}));
+  fit.append(el("option", {value: "cover", text: "Fill the screen"}), el("option", {value: "blur-fill", text: "Show all of it, soft edges"}));
+  const offered = brollClips.map(c => [c.ledger_id, clipName(c), c]);
+  if (b.broll && !brollClips.some(c => c.ledger_id === b.broll.ledger_id))
+    offered.push([b.broll.ledger_id, "Saved clip (add it again to change it)", null]);
+  let picked = b.broll?.ledger_id || "";
+  for (const [id, name, clip] of offered) {
+    const radio = el("input", {type: "radio", name: "broll-" + i, value: id, "data-key": "clip-" + b.id + "-" + id});
+    radio.checked = picked === id;
+    radio.addEventListener("change", () => { picked = id; update(true); });
+    const pic = el("span", {class: "pic"});
+    const url = clip && mediaUrl(clip.src);
+    if (url) {
+      const video = el("video", {src: url + "#t=0.1", preload: "metadata", playsinline: "", "aria-hidden": "true", tabindex: "-1"});
+      video.muted = true;
+      pic.append(video);
+    }
+    grid.append(el("label", {class: "clip"}, radio, pic, el("span", {text: name})));
   }
-  select.value = brollClips.length ? (b.broll?.ledger_id || "") : "";
   fit.value = b.broll?.fit || "cover";
   start.value = invalidBroll.get(b.id) ?? String((b.broll?.in || 0) / doc.fps);
   const err = el("p", {class: "err", id: start.id + "-error", text: "Type a start time of zero seconds or more."});
@@ -930,6 +943,10 @@ function brollControls(b, i) {
     if (err.hidden) start.removeAttribute("aria-invalid");
     else start.setAttribute("aria-invalid", "true");
   };
+  const fold = el("details", {class: "advanced-controls", "data-controls-key": "broll-" + b.id},
+    el("summary", {text: "Start later in the clip, or change how it fits"}),
+    el("label", {for: fit.id, text: "How it fits"}), fit,
+    el("label", {for: start.id, text: "Starts at (seconds into the clip)"}), start, err);
   const enabled = () => {
     fit.disabled = start.disabled = !b.broll || !brollClips.length;
     hide.hidden = !brollClips.some(c => c.ledger_id === b.broll?.ledger_id);
@@ -937,10 +954,10 @@ function brollControls(b, i) {
     const count = clipMasks(status.dataset.clip).length;
     status.textContent = count ? count + (count === 1 ? " area hidden" : " areas hidden") : "";
   };
-  const update = () => {
-    if (!select.value) b.broll = null;
+  function update(chosen) {
+    if (!picked) b.broll = null;
     else {
-      const clip = brollClips.find((c) => c.ledger_id === select.value);
+      const clip = brollClips.find((c) => c.ledger_id === picked);
       const seconds = start.value.trim() === "" ? NaN : Number(start.value);
       if (!clip || !Number.isFinite(seconds) || seconds < 0) {
         invalidBroll.set(b.id, start.value); showError(); edited(false); return;
@@ -948,17 +965,25 @@ function brollControls(b, i) {
       const from = Math.round(seconds * doc.fps);
       b.broll = {src: clip.src, in: from, out: from + b.end_f - b.start_f, fit: fit.value, ledger_id: clip.ledger_id};
     }
-    invalidBroll.delete(b.id); showError(); enabled(); edited();
-  };
-  select.addEventListener("change", update);
-  fit.addEventListener("change", update);
-  start.addEventListener("input", update);
+    invalidBroll.delete(b.id); showError();
+    if (chosen === true) {
+      // A clip fills the screen for the line, as the picks engine writes it.
+      if (b.broll) { b.layout = "full"; b.scene = null; delete b.cover_face; setCamera(b, null); }
+      dropMisfit(b); claim(b, b.broll ? "your-clip" : "just-me"); lookAt(b);
+      enabled(); edited(); renderSheet("clip-" + b.id + "-" + picked);
+      return;
+    }
+    enabled(); edited();
+  }
+  fit.addEventListener("change", () => update(false));
+  start.addEventListener("input", () => update(false));
   enabled(); showError();
-  wrap.append(el("label", {for: select.id, text: "B-roll"}), select, status, hide,
-              el("details", {class: "advanced-controls", "data-controls-key": "broll-" + b.id}, el("summary", {text: "Advanced controls"}),
-                el("label", {for: fit.id, text: "Fit"}), fit,
-                el("label", {for: start.id, text: "Starts at (seconds)"}), start, err));
-  if (invalidBroll.has(b.id)) wrap.querySelector("details").open = true;
+  if (offered.length) wrap.append(grid);
+  const n = lineNo(b);
+  wrap.append(el("p", {class: "muted small", text: offered.length ? "Not here? Add it in the chat and type:" :
+    "No clips yet. Until you add one, this line shows just you. To add one, drop it in the chat and type:"}),
+    copyBox("use this on line " + n), hide, status, fold);
+  if (invalidBroll.has(b.id)) fold.open = true;
   return wrap;  // Loading never rewrites a saved choice.
 }
 
@@ -974,50 +999,57 @@ function transitionProblem() {
     const t = b.transition;
     if (t == null) continue;
     const spec = t && TRANSITION_MENU[t.type];
-    if (!spec || !transitionAllowed().includes(t.type)) return "Choose a transition from the allowed menu, or none.";
+    const at = "Line " + lineNo(b) + ": ";
+    if (!spec || !transitionAllowed().includes(t.type)) return at + "pick how it comes in from the list, or none.";
     const cut = spec.kind === "cut";
     const keys = ["type", "at_cut_frame", "dur_frames", ...Object.keys(spec.params), ...(cut ? [] : ["edge"])];
-    if (Object.keys(t).some(k => !keys.includes(k))) return "The transition has an unknown setting. Pick it again.";
+    if (Object.keys(t).some(k => !keys.includes(k))) return at + "how it comes in has an unknown setting. Pick it again.";
     const max = cut ? Math.ceil(doc.fps / 3) : Math.floor(Math.min(doc.fps, (b.end_f - b.start_f) / 2));
     if (!Number.isInteger(t.dur_frames) || t.dur_frames < spec.dur_min || t.dur_frames > max)
-      return "Transition duration must be whole frames from 1 to " + max + ".";
+      return at + "how long it takes to come in must be whole frames from 1 to " + max + ".";
     for (const [key, choices] of Object.entries(spec.params)) {
-      if (key === "shader" && !(key in t)) return "Choose a shader from the transition menu.";
+      if (key === "shader" && !(key in t)) return at + "pick which special effect.";
       if (!(key in t)) continue;
       if (choices === "color" ? (typeof t[key] !== "string" || !/^(white|black|#[0-9a-f]{6})$/i.test(t[key])) : !choices.includes(t[key]))
-        return "Check the transition " + key + " before sending.";
+        return at + "check the " + key + " of how it comes in before sending.";
     }
     if (cut) {
       const c = t.at_cut_frame, d = t.dur_frames;
       if (!Number.isInteger(c) || !transitionCuts.includes(c) || c - d < 0 ||
           (transitionTotal != null && c + d > transitionTotal) || transitionCuts.filter(f => c-d < f && f < c+d).length !== 1)
-        return "A cut transition must name exactly one cut and fit inside the reel. Choose a cut or a shorter duration.";
-      if (used.has(c)) return "Two transitions use the same cut. Keep one.";
+        return at + "how it comes in needs exactly one cut and must fit inside the video. Pick another cut or make it shorter.";
+      if (used.has(c)) return at + "two lines come in on the same cut. Keep one.";
       used.add(c);
     } else if (t.at_cut_frame !== null || !["in", "out", "both"].includes(t.edge) ||
                !(b.layout === "overlay" || b.scene || b.broll) || (t.type === "shader" && !b.scene))
-      return "This transition needs an overlay beat (a shader needs a scene), an in/out edge and no cut frame.";
+      return at + "this way of coming in needs a card or a clip on the line (a special effect needs a graphic).";
     if (t.type === "shader") {
-      if (b.start_f < shaderEnd) return "These shader scene beats overlap. Choose fade on one beat.";
+      if (b.start_f < shaderEnd) return at + "two special effects overlap. Choose Fade in on one of them.";
       shaderEnd = Math.max(shaderEnd, b.end_f);
     }
   }
   return null;
 }
 
+const TRANSITION_NAMES = {flash: "Flash", whip: "Quick swipe", zoom: "Zoom", glitch: "Glitch", fade: "Fade in", push: "Push",
+  wipe: "Wipe", shader: "Special effect"};
+const CHOICE_NAMES = {l: "Left", r: "Right", u: "Up", d: "Down", "in": "Coming in", out: "Going out", both: "Both",
+  "light-leak": "Light leak", "sdf-iris": "Round window", "chromatic-split": "Colour split", "cross-warp-morph": "Warp",
+  "flash-through-white": "White flash", glitch: "Glitch"};
 function transitionControls(b, i) {
   const wrap = el("div", {class: "transition-controls"});
   const type = el("select", {name: "transition", id: "transition-" + i});
-  type.append(el("option", {value: "", text: "None"}));
-  transitionAllowed().filter(t => TRANSITION_MENU[t]).forEach(t => type.append(el("option", {value: t, text: t})));
+  type.append(el("option", {value: "", text: "Just cuts in"}));
+  transitionAllowed().filter(t => TRANSITION_MENU[t]).forEach(t => type.append(el("option", {value: t, text: TRANSITION_NAMES[t] || t})));
   if (b.transition && ![...type.options].some(o => o.value === b.transition.type))
-    type.append(el("option", {value:b.transition.type, text:"Saved transition (outside this menu)"}));
+    type.append(el("option", {value:b.transition.type, text:"Saved choice (not in this list)"}));
   type.value = b.transition?.type || "";
   const detail = el("div");
   const field = (key, label, values, value) => {
     const id = "transition-" + key + "-" + i;
     const control = el(values ? "select" : "input", {id, name: "transition-" + key});
-    if (values) values.forEach(v => control.append(el("option", {value:String(v), text:String(v)})));
+    if (values) values.forEach(v => control.append(el("option", {value:String(v),
+      text: key === "at_cut_frame" ? "At " + clock(v) : CHOICE_NAMES[v] || String(v)})));
     else { control.type = key === "dur_frames" ? "number" : "text"; if (key === "dur_frames") { control.min = "1"; control.step = "1"; } }
     control.value = String(value ?? "");
     control.addEventListener(values ? "change" : "input", () => {
@@ -1030,15 +1062,15 @@ function transitionControls(b, i) {
     detail.replaceChildren();
     const t = b.transition, spec = t && TRANSITION_MENU[t.type];
     if (!spec) return;
-    field("dur_frames", spec.kind === "cut" ? "Frames each side" : "Frames", null, t.dur_frames);
+    field("dur_frames", spec.kind === "cut" ? "How long, each side of the cut (frames)" : "How long (frames)", null, t.dur_frames);
     if (spec.kind === "cut") {
       const inside = transitionCuts.filter(f => b.start_f <= f && f <= b.end_f);
       const before = transitionCuts.filter(f => f < b.start_f).at(-1), after = transitionCuts.find(f => f > b.end_f);
       const near = [...new Set([...inside, before, after, t.at_cut_frame].filter(Number.isInteger))].sort((a,b)=>a-b);
-      field("at_cut_frame", "Cut frame", near, t.at_cut_frame);
-    } else field("edge", "Edge", ["in", "out", "both"], t.edge);
+      field("at_cut_frame", "On which cut", near, t.at_cut_frame);
+    } else field("edge", "When", ["in", "out", "both"], t.edge);
     for (const [key, choices] of Object.entries(spec.params))
-      field(key, key === "dir" ? "Direction (left/right/up/down)" : key === "color" ? "Colour (white, black or #RRGGBB)" : key,
+      field(key, key === "dir" ? "Which way" : key === "color" ? "Colour (white, black or #RRGGBB)" : "Which effect",
             choices === "color" ? null : choices, t[key] ?? (key === "color" ? "white" : key === "dir" ? "r" : choices[0]));
   };
   type.addEventListener("change", () => {
@@ -1053,134 +1085,35 @@ function transitionControls(b, i) {
     }
     refresh(); edited();
   });
-  wrap.append(el("label", {for:type.id, text:"Transition"}), type, detail);
+  wrap.append(el("label", {for:type.id, text:"How it comes in"}), type, detail);
   refresh(); return wrap;
-}
-
-function renderFocus() {
-  const previousMore = $("#more");
-  if (previousMore) moreOpen = previousMore.open;
-  const i = focusIndex, b = doc.beats[i], tr = $("#focus");
-  if (!b) {
-    tr.removeAttribute("data-beat"); tr.classList.remove("changed");
-    tr.replaceChildren(el("h2", {id: "focus-h", tabindex: "-1", text: "No beats yet"}),
-      el("p", {text: "No beats yet. Ask Claude to build the beat map from your cut."}));
-    return;
-  }
-  tr.dataset.beat = b.id;
-  const mark = () => tr.classList.toggle("changed", isChanged(b));
-  const fid = (k) => k + "-" + i;
-
-  const val = el("input", {name: "value", id: fid("value"), type: "text", inputmode: "decimal", autocomplete: "off"});
-  val.value = invalid.get(b.id) ?? (b.value == null ? "" : String(b.value));
-  const err = el("p", {class: "err", id: fid("value-error"), hidden: "", text: "Type a number, like 3 or 2.5, or leave it empty."});
-  val.setAttribute("aria-describedby", err.id);
-  val.addEventListener("input", () => {
-    const t = val.value.trim();
-    if (t !== "" && !/^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(t)) {
-      invalid.set(b.id, val.value); err.hidden = false; val.setAttribute("aria-invalid", "true");
-      edited(false);
-      return;   // not a number: shown, not saved
-    }
-    invalid.delete(b.id); err.hidden = true; val.removeAttribute("aria-invalid");
-    b.value = t === "" ? null : Number(t);
-    const spec = b.scene && sceneSpec(b.scene.id, b.id);
-    if (spec && spec.category === "counter" && spec.params.some((p) => p.name === "value")) {
-      if (!b.scene.params) b.scene.params = {};
-      b.scene.params.value = b.value;
-      refreshScenes();
-    }
-    mark(); edited();
-  });
-  if (invalid.has(b.id)) {
-    err.hidden = false; val.setAttribute("aria-invalid", "true");
-  }
-
-  const note = el("textarea", {name: "note", id: fid("note"), rows: "2"});
-  note.value = (doc.notes && doc.notes[b.id]) || "";
-  note.addEventListener("input", () => {
-    doc.notes = doc.notes || {};
-    if (note.value.trim() === "") delete doc.notes[b.id]; else doc.notes[b.id] = note.value;
-    edited();
-  });
-
-  const p = (doc.proposed && doc.proposed[b.id]) || {};
-  const content = el("div", {class: "focus-content"},
-    el("p", {class: "focus-meta"}, el("span", {class: "time", text: secs(b.start_f) + "–" + secs(b.end_f) + " s"}), " ",
-      el("span", {class: "chip", text: "You changed this"})));
-  const reason = flagReason(b);
-  if (reason) content.append(el("p", {class: "flag-reason", text: "Flagged for you: " + reason}));
-  content.append(el("h3", {text: "What you say"}), wordCell(b),
-    el("p", {class: "muted", text: "Tap a word to mark it: number, key word, stress, call to action, then off again."}),
-    el("p", {id: "words-note", class: "err", text: "The words couldn't load, so word marks are off for now."}));
-  content.lastChild.hidden = !!words;
-  content.append(el("div", {class: "shows"}, el("p", {text: "On screen: " + (p.shows || "—")}),
-    el("p", {class: "why", text: p.why || ""})), el("h3", {text: "Layout"}));
-  const picker = el("div", {role: "group", "aria-label": "Layout for beat " + (i + 1), class: "layout-picker"});
-  for (const [layout, name] of LAYOUTS) {
-    const choice = el("button", {type: "button", class: "layout-choice", "data-layout": layout,
-      "aria-pressed": String(b.layout === layout)}, sketch(layout), el("span", {text: name}));
-    choice.onclick = () => {
-      b.layout = layout; lookAt(b); renderTimeline(); renderFocus(); edited();
-      $("#focus .layout-choice[aria-pressed=true]").focus({preventScroll: true});
-    };
-    picker.append(choice);
-  }
-  const more = el("details", {class: "more-controls", id: "more"},
-    el("summary", {text: "More: number, scene, B-roll, transition, note"}),
-    el("label", {class: "block", for: fid("value"), text: "Number shown"}), val, err,
-    sceneControls(b.id), brollControls(b, i), transitionControls(b, i),
-    el("label", {class: "block", for: fid("note"), text: "Your note"}), note);
-  more.open = moreOpen;
-  more.ontoggle = () => { if (more.isConnected) moreOpen = more.open; };
-  const back = el("button", {type: "button", id: "prev-beat", text: "Back"});
-  back.disabled = i === 0;
-  back.onclick = () => openBeat(i - 1, true);
-  const next = el("button", {type: "button", id: "ok-beat", class: "primary",
-    text: i === doc.beats.length - 1 ? "Looks good" : "Looks good, next"});
-  next.onclick = () => { lookAt(b); openBeat(Math.min(i + 1, doc.beats.length - 1), true); };
-  content.append(picker, more, el("nav", {class: "beat-nav", "aria-label": "Beat review"}, back, next),
-    el("p", {id: "review-progress", class: "muted", role: "status"}));
-  tr.replaceChildren(el("h2", {id: "focus-h", tabindex: "-1", text: "Beat " + (i + 1) + " of " + doc.beats.length}),
-    el("div", {class: "focus-columns"}, el("div", {class: "focus-sketch"}, sketch(b.layout)), content));
-  reviewProgress();
-  mark();
-}
-
-function reviewProgress() {
-  const progress = $("#review-progress");
-  if (!progress) return;
-  const count = doc.beats.filter(b => seen.has(b.id)).length, flags = doc.beats.filter(b => flagReason(b)).length;
-  progress.textContent = count === doc.beats.length && !flags ?
-    "All " + count + " beats looked at. Press Send to Claude when you're ready." :
-    count + " of " + doc.beats.length + " looked at · " + flags + " still flagged for you";
 }
 
 function renderLoops() {
   const rows = (Array.isArray(doc.loops) ? doc.loops : []).map((loop, i) => {
-    if (!loop || typeof loop !== "object") return el("p", {class: "err", text: "Ask Claude to restore this loop row."});
-    const box = el("fieldset", {class: "panel"}, el("legend", {text: "Loop " + (i + 1)}));
-    for (const [key, label] of [["question", "Viewer question"], ["on_screen", "What's on screen"], ["closure_words", "Words that close it"]]) {
+    if (!loop || typeof loop !== "object") return el("p", {class: "err", text: "Ask Claude to restore this question."});
+    const box = el("fieldset", {class: "loop"}, el("legend", {text: "Question " + (i + 1)}));
+    for (const [key, label] of [["question", "The question your viewer has"], ["on_screen", "What's on screen"], ["closure_words", "Words that answer it"]]) {
       const id = "loop-" + i + "-" + key;
       const input = el("input", {id, type: "text"}); input.value = loop[key] || "";
       input.oninput = () => { loop[key] = input.value; edited(); };
       box.append(el("label", {for: id, class: "block", text: label}), input);
     }
-    for (const [key, label] of [["setup_f", "Setup beat"], ["updates_f", "Update beats (optional)"], ["closure_f", "Closure beat"], ["cta_f", "Call to action beat (optional)"]]) {
+    for (const [key, label] of [["setup_f", "Where you raise it"], ["updates_f", "Where you remind them (optional)"], ["closure_f", "Where you answer it"], ["cta_f", "Where you ask them to act (optional)"]]) {
       const id = "loop-" + i + "-" + key, multi = key === "updates_f";
       const select = el("select", {id}); select.multiple = multi;
       if (multi) select.size = Math.min(4, Math.max(2, doc.beats.length));
-      else select.append(el("option", {value: "", text: key === "cta_f" ? "No call to action" : "Choose a beat"}));
+      else select.append(el("option", {value: "", text: key === "cta_f" ? "Nowhere" : "Choose a line"}));
       const values = multi ? loop[key] || [] : loop[key] == null ? [] : [loop[key]];
       const offered = new Set();
       for (const [n, beat] of doc.beats.entries()) {
         const f = key === "closure_f" ? beat.end_f - 1 : beat.start_f;
         if (offered.has(f)) continue; offered.add(f);
-        const option = el("option", {value: String(f), text: "Beat " + (n + 1) + " · " + secs(f) + " s"});
+        const option = el("option", {value: String(f), text: "Line " + lineNo(beat) + ", " + clock(f)});
         option.selected = values.includes(f); select.append(option);
       }
       for (const f of values.filter(f => !offered.has(f))) {
-        const option = el("option", {value: String(f), text: "Saved moment · " + secs(f) + " s"});
+        const option = el("option", {value: String(f), text: "Saved moment, " + clock(f)});
         option.selected = true; select.append(option);
       }
       if (!multi && !values.length) select.value = "";
@@ -1191,7 +1124,7 @@ function renderLoops() {
       };
       box.append(el("label", {for: id, class: "block", text: label}), select);
     }
-    const remove = el("button", {type: "button", text: "Remove loop"});
+    const remove = el("button", {type: "button", text: "Remove question"});
     remove.onclick = () => { doc.loops.splice(i, 1); renderLoops(); edited(); };
     box.append(remove); return box;
   });
@@ -1205,19 +1138,19 @@ function renderLoops() {
 
 function loopProblem() {
   if (doc.loops === undefined) return null;
-  if (!Array.isArray(doc.loops)) return "Ask Claude to restore the open-loop ledger.";
+  if (!Array.isArray(doc.loops)) return "Ask Claude to restore your open questions.";
   if (forbidden.test(JSON.stringify(doc.loops)))
-    return "Use honest trial-reel wording in the loop ledger.";
+    return "Use honest trial-reel wording in your open questions.";
   const total = Math.max(0, ...doc.beats.map(b => b.end_f));
   for (const loop of doc.loops) {
-    if (!loop || typeof loop !== "object") return "Ask Claude to restore this loop row.";
+    if (!loop || typeof loop !== "object") return "Ask Claude to restore this open question.";
     const s = loop.setup_f, c = loop.closure_f, a = loop.cta_f, u = loop.updates_f;
     if (![loop.question, loop.on_screen, loop.closure_words].every(v => typeof v === "string" && v.trim()))
-      return "Each open loop needs a question, what's on screen, and the spoken closure words.";
+      return "Each open question needs the question, what's on screen, and the words that answer it.";
     if (!Number.isInteger(s) || !Number.isInteger(c) || s < 0 || s >= c || c >= total || !Array.isArray(u) ||
         u.some((f,i) => !Number.isInteger(f) || f <= s || f >= c || (i && u[i-1] >= f)) ||
         (a !== null && (!Number.isInteger(a) || a <= c || a >= total)))
-      return "Keep loop setup before every update, updates before closure, and closure before the call to action.";
+      return "In an open question, raise it first, then remind, then answer it, then ask them to act.";
   }
   return null;
 }
@@ -1249,14 +1182,14 @@ function reminderNote() {
   const index = doc.beats.findIndex(b => b.start_f <= start && start < b.end_f);
   if (index < 0) return;
   const beat = doc.beats[index], card = sceneSpec("cta-reminder");
+  const path = "line " + lineNo(beat) + ", then Fix the words, then See every graphic";
   if (!card) {
-    hint.textContent = "The reminder card isn't ready. Ask Claude to prepare the scene choices, then open beat " + (index + 1) + ", then More, then Add a scene.";
+    hint.textContent = "The reminder card isn't ready. Ask Claude to prepare the graphics, then open " + path + ".";
   } else if (!sceneSuggestions[beat.id]?.[card.id]) {
-    hint.textContent = "Open beat " + (index + 1) + ", then More, then Add a scene. The " + sceneTitle(card) +
-      " card is greyed out. " + (sceneReasons[beat.id]?.[card.id] || "Ask Claude to prepare a reminder card that fits this beat, then rebuild the board.");
+    hint.textContent = "Open " + path + ". The " + sceneTitle(card) +
+      " card is greyed out. " + (sceneReasons[beat.id]?.[card.id] || "Ask Claude to prepare a reminder card that fits this line, then update this board.");
   } else {
-    hint.textContent = "To put your reminder on screen, open beat " + (index + 1) +
-      ", then More, then Add a scene, then choose " + sceneTitle(card) + ".";
+    hint.textContent = "To put your reminder on screen, open " + path + ", then choose " + sceneTitle(card) + ".";
   }
   hint.hidden = false;
 }
@@ -1307,7 +1240,7 @@ function renderReminderHolds() {
     rows.push(el("div", {}, el("p", {text: "Saved reason, no longer a long gap"}),
       el("p", {text: hold.reason}), remove));
   }
-  if (!rows.length) rows.push(el("p", {class: "muted", text: "You have no quiet stretches longer than 2.2 seconds."}));
+  if (!rows.length) rows.push(el("p", {class: "muted small", text: "You have no quiet stretches longer than 2.2 seconds."}));
   $("#hold-rows").replaceChildren(...rows);
 }
 
@@ -1344,36 +1277,511 @@ function reminderProblem() {
   return null;
 }
 
+// ---- lines: what the user sees. A card lying over another beat joins that line (auto_pick.lines_of's rule). ----
+function computeLines() {
+  const over = (a, b) => a.start_f < b.end_f && b.start_f < a.end_f;
+  const extra = doc.beats.filter(b => b.layout === "overlay" &&
+    doc.beats.some(o => o !== b && o.layout !== "overlay" && over(o, b)));
+  lines = doc.beats.filter(b => !extra.includes(b)).map(main => ({main, extras: []}));
+  for (const x of extra) {
+    const shared = l => Math.min(l.main.end_f, x.end_f) - Math.max(l.main.start_f, x.start_f);
+    lines.reduce((best, l) => shared(l) > shared(best) ? l : best).extras.push(x);
+  }
+}
+function lineNo(beat) {
+  const i = lines.findIndex(l => l.main === beat || l.extras.includes(beat));
+  return i < 0 ? doc.beats.indexOf(beat) + 1 : i + 1;
+}
+function clock(f) { const s = Math.floor(f / doc.fps); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+function canonical(v) {
+  return JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x)
+    ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x);
+}
+const clone = v => v == null ? null : JSON.parse(JSON.stringify(v));
+const plain = s => String(s).toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}' ]/gu, "").replace(/\s+/g, " ").trim();
+const said = b => String(b.speech_anchor?.text || "").trim();
+function isSent() { return sentDoc !== null && canonical(doc) === sentDoc; }
+
+// ---- what a line shows ----
+function picksFor(beat) {
+  const a = auto?.beats.find(x => x.beat_id === beat.id);
+  if (!a?.pick || plain(a.line) !== plain(said(beat))) return {a: null, list: []};
+  const seenOptions = new Set();
+  return {a, list: [a.pick, ...(a.alts || []), ...(a.more || [])].filter(e =>
+    e && !seenOptions.has(e.option) && seenOptions.add(e.option))};
+}
+function lineSegments(beat) {
+  return cutSegs.map((s, i) => [(s.out_in_f + s.out_out_f) / 2, i]).filter(([mid]) => beat.start_f <= mid && mid < beat.end_f).map(([, i]) => i);
+}
+function cameraOf(beat) {
+  const moves = doc.edit_style?.moves || {}, a = beat.speech_anchor || {};
+  if (Array.isArray(moves.push?.segments) && lineSegments(beat).some(i => moves.push.segments.includes(i))) return "push";
+  return moves.word_punches?.picks?.some(w => a.w0 <= w && w <= a.w1) ? "word_punch" : null;
+}
+const looks = x => canonical([x.layout, x.scene ? [x.scene.id, x.scene.slots, x.scene.params || {}] : null,
+  x.broll ? [x.broll.ledger_id, x.broll.in, x.broll.fit] : null]);
+function entryOf(beat) {
+  const want = looks(beat), camera = cameraOf(beat);
+  return picksFor(beat).list.find(e => looks(e) === want && (e.camera?.move || null) === camera) || null;
+}
+// The picks engine's names (catalog/options.json), for a line it hasn't been run on.
+const GRAPHIC_NAMES = {callout: "Key words label", list: "Points appear", "cta-reminder": "Comment reminder", "stat-card": "Big number card",
+  counter: "Number counts up", "hf-hook-title": "Big headline", "hf-callout": "Words light up"};
+function nameOf(beat) {
+  const entry = entryOf(beat);
+  if (entry) return entry.name;
+  if (beat.broll) return "Your clip";
+  if (beat.scene) return GRAPHIC_NAMES[beat.scene.id] || sceneTitle(sceneSpec(beat.scene.id, beat.id) || beat.scene);
+  if (beat.layout !== "full") return LAYOUT_NAME[beat.layout] || "Nothing picked yet";
+  const camera = cameraOf(beat);
+  return camera === "push" ? "Slowly move closer" : camera === "word_punch" ? "Jump closer on one word" : "Just you";
+}
+// The engine's rule (beat_schema.users_choice), plus the empty note this board leaves on a camera-only change.
+function isChanged(b) {
+  const p = doc.proposed && doc.proposed[b.id];
+  if (!p) return false;
+  const pick = p.pick || {layout: p.layout, value: p.value};
+  return doc.notes?.[b.id] === "" || ["layout", "value", "scene", "broll"].some(k => k in pick && canonical(b[k]) !== canonical(pick[k]));
+}
+/* A line the user picked for stays theirs on the next engine run. The beat fields show that by themselves; a change
+   of zoom alone doesn't, so it leaves an empty note (auto_pick.py treats any note entry as the user's line). */
+function claim(beat, option) {
+  const a = picksFor(beat).a, claudes = a && !a.user && a.pick.option === option;
+  doc.notes = doc.notes || {};
+  if (claudes && doc.notes[beat.id] === "") delete doc.notes[beat.id];
+  else if (!claudes && doc.notes[beat.id] === undefined) doc.notes[beat.id] = "";
+}
+function dropMisfit(b) {
+  const t = b.transition, spec = t && TRANSITION_MENU[t.type];
+  if (spec && spec.kind !== "cut" && (!(b.layout === "overlay" || b.scene || b.broll) || (t.type === "shader" && !b.scene)))
+    b.transition = null;
+}
+// The zoom the picks engine set for one line lives in edit_style.moves, the way auto_pick.with_moves writes it.
+function setCamera(beat, camera) {
+  if (!doc.edit_style && !camera) return;
+  const es = clone(doc.edit_style) || clone(auto?.reel?.edit_style) || {style: "punch-in"};
+  if (camera) es.style = "punch-in";
+  if (es.style !== "punch-in") return;
+  const moves = es.moves || {}, a = beat.speech_anchor || {};
+  if (moves.push?.segments !== "all") {
+    const own = lineSegments(beat), was = moves.push?.segments || [];
+    const segments = [...new Set([...was.filter(s => !own.includes(s)), ...(camera?.move === "push" ? camera.segments : [])])].sort((x, y) => x - y);
+    if (segments.length) moves.push = {to: 1.06, ...moves.push, segments};
+    else delete moves.push;
+  }
+  const was = moves.word_punches?.picks || [];
+  const picks = [...new Set([...was.filter(w => w < a.w0 || w > a.w1), ...(camera?.move === "word_punch" ? [camera.word] : [])])].sort((x, y) => x - y);
+  if (picks.length) moves.word_punches = {preset: "dramatic", shape: "eased", ...moves.word_punches, picks};
+  else if (moves.word_punches) delete moves.word_punches;
+  if (es.moves || Object.keys(moves).length) es.moves = moves;
+  doc.edit_style = es;
+  loadEditStyle();
+}
+function stressZoom(w, on) {
+  const punches = savedWordMoves.word_punches;
+  if (!punches || wordMoveChanged) return;
+  const picks = punches.picks.filter(x => x !== w);
+  savedWordMoves.word_punches = {...punches, picks: on ? [...picks, w].sort((a, b) => a - b) : picks};
+}
+function choose(beat, entry) {
+  beat.layout = entry.layout || "full";
+  if (entry.value !== undefined) beat.value = entry.value;
+  beat.scene = clone(entry.scene);
+  beat.broll = clone(entry.broll);
+  if (!beat.scene) delete beat.cover_face;
+  invalid.delete(beat.id); invalidBroll.delete(beat.id);
+  dropMisfit(beat);
+  setCamera(beat, entry.camera || null);
+  // "Just you", or a new graphic: cards that were lying on top of this line go.
+  const line = lines.find(l => l.main === beat);
+  if (line && entry.kind !== "camera") for (const x of line.extras) { x.scene = null; x.broll = null; delete x.cover_face; dropMisfit(x); }
+  claim(beat, entry.option);
+  clipOpen = !!beat.broll;
+  lookAt(beat); sheetError = null;
+  edited();
+  renderSheet("current");
+}
+function justMe(beat) {
+  choose(beat, picksFor(beat).list.find(e => e.kind === "you" && e.option === "just-me") ||
+    {option: "just-me", kind: "you", layout: "full", scene: null, broll: null, camera: null});
+}
+
+// ---- pictures. A missing or broken one becomes a still of the user's own cut at that moment. ----
+const stillCache = new Map(), stillQueue = [];
+let stillBusy = false;
+function picture(url, beat) {
+  const pic = el("span", {class: "pic"});
+  if (!url) { stillInto(pic, beat); return pic; }
+  const img = el("img", {src: url, alt: "", loading: "lazy"});
+  img.addEventListener("error", () => { img.remove(); stillInto(pic, beat); });
+  pic.append(img);
+  return pic;
+}
+function stillInto(pic, beat) {
+  if (stillCache.has(beat.id)) { pic.prepend(el("img", {src: stillCache.get(beat.id), alt: ""})); return; }
+  pic.prepend(el("span", {class: "nopic", text: "No picture yet"}));
+  stillQueue.push([pic, beat]);
+  takeStills();
+}
+async function takeStills() {
+  if (stillBusy || !masterUrl) return;
+  stillBusy = true;
+  const video = el("video", {preload: "auto", playsinline: ""});
+  video.muted = true;
+  const until = event => new Promise((ok, fail) => {
+    const timer = setTimeout(fail, 8000);
+    video.addEventListener(event, () => { clearTimeout(timer); ok(); }, {once: true});
+    video.addEventListener("error", () => { clearTimeout(timer); fail(); }, {once: true});
+  });
+  try {
+    const loaded = until("loadeddata"); video.src = masterUrl; await loaded;
+    while (stillQueue.length) {
+      const [pic, beat] = stillQueue.shift();
+      if (!stillCache.has(beat.id)) {
+        const seeked = until("seeked");
+        video.currentTime = (beat.start_f + (beat.end_f - beat.start_f) * .6) / doc.fps;
+        await seeked;
+        const canvas = el("canvas", {width: "270", height: "480"});
+        canvas.getContext("2d").drawImage(video, 0, 0, 270, 480);
+        stillCache.set(beat.id, canvas.toDataURL("image/jpeg", .8));
+      }
+      const note = pic.querySelector(".nopic");
+      if (note) note.replaceWith(el("img", {src: stillCache.get(beat.id), alt: ""}));
+    }
+    stillBusy = false;
+  } catch (e) { stillQueue.length = 0; masterUrl = null; stillBusy = false; }  // no video: the plain placeholder stays
+}
+
+function copyBox(phrase, wordId, buttonId) {
+  const button = el("button", {type: "button", text: "Copy", "aria-label": "Copy " + phrase});
+  if (buttonId) button.id = buttonId;
+  const word = el("code", {text: phrase});
+  if (wordId) word.id = wordId;
+  button.addEventListener("click", () => {
+    const done = () => { button.textContent = "Copied"; setTimeout(() => { button.textContent = "Copy"; }, 2000); };
+    const byHand = () => {
+      const box = el("textarea", {"aria-hidden": "true"});
+      box.value = phrase; button.after(box); box.select();
+      try { document.execCommand("copy"); done(); } catch (e) { /* the words stay on screen to type */ }
+      box.remove();
+    };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(phrase).then(done, byHand); else byHand();
+  });
+  return el("div", {class: "copyrow"}, word, button);
+}
+
+// ---- the storyboard ----
+function strongBeatsOn(line) {
+  return strongBeatTimes.filter(t => Number.isFinite(t) && t >= 0 && line.main.layout !== "overlay" &&
+    line.main.start_f <= t * doc.fps && t * doc.fps < line.main.end_f);
+}
+function tile(line, i) {
+  const b = line.main, entry = entryOf(b), flagged = [b, ...line.extras].some(flagReason);
+  const changed = [b, ...line.extras].some(isChanged), onTop = line.extras.some(x => x.scene || x.broll);
+  const name = nameOf(b) + (onTop ? ", with a card on top" : ""), hits = strongBeatsOn(line);
+  const url = entry?.preview ? mediaUrl(entry.preview) : null;
+  const sig = canonical([i, url, name, flagged, changed, !!b.broll, said(b), hits, b.start_f, b.end_f]);
+  return {sig, make() {
+    const button = el("button", {type: "button", class: "tile tl-beat" + (flagged ? " flagged" : ""), "data-beat": b.id,
+      "aria-label": "Line " + (i + 1) + ": " + said(b) + " On screen: " + name + "." + (flagged ? " Please check this line." : "") +
+        (changed ? " You changed this." : "") + hits.map(t => " Big music hit at " + t.toFixed(2) + " seconds.").join(""),
+      "aria-haspopup": "dialog"});
+    const pic = picture(url, b);
+    pic.append(el("span", {class: "tl-number", text: String(i + 1)}));
+    if (changed || b.broll) pic.append(el("span", {class: "badge", text: changed ? "Changed" : "Your clip"}));
+    if (flagged) pic.append(el("span", {class: "badge flag-dot", text: "Check"}));
+    pic.append(el("span", {class: "tile-words"}, el("span", {text: said(b)})));
+    for (const t of hits) pic.append(el("span", {class: "strong-beat-mark", "aria-hidden": "true", "data-time-s": t,
+      style: "left:" + (100 * (t * doc.fps - b.start_f) / (b.end_f - b.start_f)) + "%", title: STRONG_BEAT_LABEL,
+      "aria-label": t.toFixed(2) + " s: " + STRONG_BEAT_LABEL}));
+    button.append(pic, el("span", {class: "tile-name", text: name}));
+    button.addEventListener("click", () => openLine(i));
+    return el("li", {}, button);
+  }};
+}
+function renderBoard() {
+  const list = $("#storyboard");
+  if (!lines.length) {
+    list.replaceChildren(el("li", {class: "muted", text: "No lines yet. Ask Claude to build this from your cut."}));
+  } else {
+    lines.forEach((line, i) => {
+      const {sig, make} = tile(line, i), old = list.children[i];
+      if (old?.dataset.sig === sig) return;
+      const fresh = make(); fresh.dataset.sig = sig;
+      if (old) old.replaceWith(fresh); else list.append(fresh);
+    });
+    while (list.children.length > lines.length) list.lastChild.remove();
+  }
+  const flags = lines.filter(l => [l.main, ...l.extras].some(flagReason)).length;
+  $("#intro").textContent = (auto ? "Claude picked a picture for every line. Tap one to change it." :
+    "Tap a line to choose what's on screen while you say it.") +
+    (flags ? " " + flags + (flags === 1 ? " line says Check: please look at it." : " lines say Check: please look at them.") : "");
+}
+
+// ---- the panel for one line ----
+function openLine(i, opts = {}) {
+  const sheet = $("#sheet");
+  focusIndex = i; sheetError = opts.error || null;
+  if (opts.open) fixOpen = moreOpen = true;
+  clipOpen = !!lines[i].main.broll;
+  $("#focus").replaceChildren();
+  renderSheet();
+  if (!sheet.open) sheet.showModal();
+  $("#focus").scrollTop = 0;
+  $("#focus-h").focus({preventScroll: true});
+}
+// The browser tells a dialog's "close" a frame late, so the buttons tidy up at once; Escape arrives by the event.
+function closeSheet() { $("#sheet").close(); sheetClosed(); }
+function sheetClosed() {
+  const line = lines[focusIndex];
+  if (!line || $("#sheet").open) return;
+  fixOpen = !!$("#fix")?.open; moreOpen = !!$("#more")?.open;
+  for (const b of [line.main, ...line.extras]) lookAt(b);
+  focusIndex = null; sheetError = null;
+  $("#focus").replaceChildren();
+  renderBoard();
+  $('#storyboard .tile[data-beat="' + CSS.escape(line.main.id) + '"]')?.focus();
+}
+function choiceButton(beat, entry) {
+  const button = el("button", {type: "button", class: "choice", "data-option": entry.option, "data-key": "choice-" + beat.id + "-" + entry.option},
+    entry.preview ? picture(mediaUrl(entry.preview), beat) : el("span", {class: "pic"}, el("span", {class: "nopic", text: "No picture yet"})),
+    el("span", {text: entry.name}));
+  button.title = entry.description || "";
+  button.addEventListener("click", () => choose(beat, entry));
+  return button;
+}
+function currentBlock(b) {
+  const {a} = picksFor(b), entry = entryOf(b), p = doc.proposed?.[b.id] || {};
+  const changed = isChanged(b);
+  const why = changed || a?.user ? "Your pick." : a && entry?.option === a.pick.option ? "Claude's pick. " + a.why :
+    a ? "Your pick." : [p.shows && "Claude's plan: " + p.shows, p.why].filter(Boolean).map(t => t.replace(/[.\s]+$/, "") + ".").join(" ");
+  return el("div", {class: "current", id: "current", tabindex: "-1", "data-key": "current"},
+    picture(entry?.preview ? mediaUrl(entry.preview) : null, b),
+    el("div", {}, el("h3", {text: nameOf(b)}), el("p", {class: "muted small", text: why}),
+      el("p", {class: "muted small", text: !entry && (b.scene || b.broll || b.layout !== "full") ? "Claude draws this one when you send." : ""})));
+}
+function numberControl(b, i) {
+  const val = el("input", {name: "value", id: "value-" + i, type: "text", inputmode: "decimal", autocomplete: "off"});
+  val.value = invalid.get(b.id) ?? (b.value == null ? "" : String(b.value));
+  const err = el("p", {class: "err", id: "value-error-" + i, hidden: "", text: "Type a number, like 3 or 2.5, or leave it empty."});
+  val.setAttribute("aria-describedby", err.id);
+  val.addEventListener("input", () => {
+    const t = val.value.trim();
+    if (t !== "" && !/^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(t)) {
+      invalid.set(b.id, val.value); err.hidden = false; val.setAttribute("aria-invalid", "true");
+      edited(false);
+      return;   // not a number: shown, not saved
+    }
+    invalid.delete(b.id); err.hidden = true; val.removeAttribute("aria-invalid");
+    b.value = t === "" ? null : Number(t);
+    const spec = b.scene && sceneSpec(b.scene.id, b.id);
+    if (spec && spec.category === "counter" && spec.params.some((p) => p.name === "value")) {
+      if (!b.scene.params) b.scene.params = {};
+      b.scene.params.value = b.value;
+      refreshScenes();
+    }
+    edited();
+  });
+  if (invalid.has(b.id)) { err.hidden = false; val.setAttribute("aria-invalid", "true"); }
+  return [el("label", {class: "block", for: val.id, text: "Number shown"}), val, err];
+}
+function wordsAndGraphic(b, i) {
+  const picker = el("div", {role: "group", "aria-label": "Where you sit on screen, line " + lineNo(b), class: "layout-picker"});
+  for (const [layout, name] of LAYOUTS) {
+    const choice = el("button", {type: "button", class: "layout-choice", "data-layout": layout,
+      "data-key": "layout-" + b.id + "-" + layout, "aria-pressed": String(b.layout === layout)}, sketch(layout), el("span", {text: name}));
+    choice.addEventListener("click", () => {
+      b.layout = layout; lookAt(b); edited(); renderSheet("layout-" + b.id + "-" + layout);
+    });
+    picker.append(choice);
+  }
+  const zoomed = doc.edit_style?.style === "punch-in" && b.layout !== "full";
+  return [...numberControl(b, i), sceneControls(b.id), el("h3", {text: "Where you sit on screen"}),
+    ...(zoomed ? [el("p", {class: "muted small", text: "With zooms between cuts, you fill the screen on every line. To use this, open More options under your lines and choose Change where you sit on screen."})] : []),
+    picker];
+}
+function noteControl(b, i) {
+  const note = el("textarea", {name: "note", id: "note-" + i, rows: "2"});
+  note.value = (doc.notes && doc.notes[b.id]) || "";
+  note.addEventListener("input", () => {
+    doc.notes = doc.notes || {};
+    if (note.value.trim() !== "") doc.notes[b.id] = note.value;
+    else {
+      delete doc.notes[b.id];
+      const {a} = picksFor(b);
+      if (a && entryOf(b)?.option !== a.pick.option) doc.notes[b.id] = "";  // still the user's own line
+    }
+    edited();
+  });
+  return [el("label", {class: "block", for: note.id, text: "Your note for Claude about this line"}), note];
+}
+function renderSheet(focusKey) {
+  const line = lines[focusIndex];
+  if (!line) return;
+  const b = line.main, i = doc.beats.indexOf(b), n = focusIndex + 1, tr = $("#focus");
+  if ($("#fix")) fixOpen = $("#fix").open;
+  if ($("#more")) moreOpen = $("#more").open;
+  const top = tr.scrollTop, {a, list} = picksFor(b), entry = entryOf(b);
+  tr.dataset.beat = b.id;
+  tr.classList.toggle("changed", isChanged(b));
+  const close = el("button", {type: "button", id: "close", text: "Close"});
+  close.addEventListener("click", closeSheet);
+  const parts = [el("div", {class: "sheet-head"}, el("h2", {id: "focus-h", tabindex: "-1",
+    text: "Line " + n + (a?.job_label ? ": " + a.job_label.toLowerCase() : "") + (lines.length > 1 ? "" : " of 1")}), close)];
+  if (sheetError) parts.push(el("p", {class: "sheet-error", role: "alert", text: sheetError}));
+  const reason = flagReason(b);
+  if (reason) parts.push(el("p", {class: "flag-reason", text: "Please check: " + reason}));
+  parts.push(el("p", {class: "quote", text: "\u201c" + said(b) + "\u201d"}), currentBlock(b));
+
+  const others = list.filter(e => e !== entry && e.kind !== "you" && !(a?.more || []).includes(e)).slice(0, 3);
+  if (others.length) parts.push(el("h3", {text: "Or one of these"}),
+    el("div", {class: "choices", id: "others"}, ...others.map(e => choiceButton(b, e))));
+  const alone = b.layout === "full" && !b.scene && !b.broll && !cameraOf(b);
+  const me = el("button", {type: "button", id: "just-me", "data-key": "just-me", "aria-pressed": String(alone), text: "Just me on screen"});
+  me.addEventListener("click", () => justMe(b));
+  const own = el("button", {type: "button", id: "own-clip", "data-key": "own-clip", "aria-expanded": String(clipOpen), text: "My own clip"});
+  own.addEventListener("click", () => { clipOpen = !clipOpen; renderSheet("own-clip"); if (clipOpen) $("#clip-panel").scrollIntoView({block: "nearest"}); });
+  const clips = el("div", {id: "clip-panel"});
+  if (clipOpen || invalidBroll.has(b.id)) clips.append(brollControls(b, i));
+  parts.push(el("div", {class: "two"}, me, own), clips);
+
+  const also = (a?.more || []).filter(e => list.includes(e) && e !== entry);
+  const fix = el("details", {id: "fix"}, el("summary", {text: "Fix the words, or see all that fit"}), ...wordsAndGraphic(b, i));
+  if (also.length) fix.append(el("h3", {text: "Also fits this line"}), el("div", {class: "choices"}, ...also.map(e => choiceButton(b, e))));
+  fix.open = fixOpen;
+
+  const more = el("details", {class: "more-controls", id: "more"}, el("summary", {text: "More options"}),
+    el("h3", {text: "Mark your words"}), wordCell(b),
+    el("p", {class: "muted small", text: "Tap a word to mark it: number, key word, stress, call to action, then off again."}));
+  if (!words) more.append(el("p", {id: "words-note", class: "err", text: "The words couldn't load, so word marks are off for now."}));
+  more.append(el("p", {class: "muted small time", text: "This line runs from " + clock(b.start_f) + " to " + clock(b.end_f) + "."}),
+    transitionControls(b, i), ...noteControl(b, i));
+  line.extras.forEach(x => {
+    const xi = doc.beats.indexOf(x), why = flagReason(x);
+    more.append(el("section", {class: "extra", "data-beat": x.id},
+      el("h3", {text: "Also on this line, from " + clock(x.start_f) + ": " + nameOf(x)}),
+      ...(why ? [el("p", {class: "flag-reason", text: "Please check: " + why})] : []),
+      ...wordsAndGraphic(x, xi), transitionControls(x, xi), ...noteControl(x, xi)));
+  });
+  more.open = moreOpen;
+  tr.replaceChildren(...parts, fix, more);
+  tr.scrollTop = top;
+  if (focusKey) (tr.querySelector('[data-key="' + CSS.escape(focusKey) + '"]') || $("#current")).focus({preventScroll: true});
+}
+// Typing must keep its cursor, so only the picture, its name and the warning are redrawn.
+function refreshSheet() {
+  const line = lines[focusIndex];
+  if (!line || !$("#current")) return;
+  $("#current").replaceWith(currentBlock(line.main));
+  $("#focus").classList.toggle("changed", isChanged(line.main));
+  $("#focus > .flag-reason")?.remove();
+  const reason = flagReason(line.main);
+  if (reason) $("#current").before(el("p", {class: "flag-reason", text: "Please check: " + reason}));
+}
+
+function renderStrongBeats() {
+  // Suggestions stay outside doc, so neither saving nor Send can apply them to the edit.
+  const rows = lines.flatMap((line, i) => strongBeatsOn(line).map(t =>
+    el("li", {text: "Line " + (i + 1) + ", at " + t.toFixed(2) + " seconds: " + STRONG_BEAT_LABEL})));
+  $("#strong-beat-times").replaceChildren(...rows);
+  $("#strong-beat-suggestions").hidden = !rows.length;
+  $("#strong-beat-note").textContent = strongBeatNote || "";
+  $("#strong-beat-note").hidden = !!rows.length || !strongBeatNote;
+}
+
+// ---- the rest of the page ----
+const CAPTION_NAMES = {clean: "Clean", "bold-pop": "Bold pop", boxed: "Boxed", karaoke: "Karaoke", "outline-caps": "Outline caps", none: "No captions"};
+function renderCaptions() {
+  $("#captions-name").textContent = "Captions: " + (CAPTION_NAMES[captionPick] || captionPick);
+  const first = lines[0]?.main, entry = first && entryOf(first);
+  $("#captions-thumb").replaceChildren(...(entry?.preview ? [el("img", {src: mediaUrl(entry.preview), alt: ""})] : []));
+  const link = $("#captions-change");
+  link.href = "../look-picker/?reel=" + encodeURIComponent(new URLSearchParams(location.search).get("reel"));
+  link.onclick = e => {
+    let tab = null;
+    try { tab = window.parent !== window && window.parent.document.getElementById("tab-look-picker"); } catch (err) { /* not the hub */ }
+    if (tab) { e.preventDefault(); tab.click(); }
+  };
+}
+function renderStart() {
+  const simple = !!auto?.nothing_to_pick && !wantPictures && lines.length > 0 &&
+    doc.beats.every(b => !b.scene && !b.broll && b.layout === "full");  // their own picks are never hidden
+  $("#simple").hidden = !simple;
+  $("#lines").hidden = simple;
+  if (simple) {
+    const pic = picture(null, lines[0].main);
+    pic.classList.add("simple-pic");
+    $("#simple-line").replaceChildren(pic, el("p", {text: "\u201c" + said(lines[0].main) + "\u201d"}));
+  }
+  const ask = $("#ask-pictures");
+  const phrase = wantPictures ? "add pictures to every line" : !auto && lines.length ? "pick what's on screen for every line" : null;
+  ask.hidden = !phrase;
+  if (phrase) ask.replaceChildren(el("p", {class: "muted", text: wantPictures ? "To get pictures, type this in the chat:" :
+    "Claude hasn't made the pictures yet. To get them, type this in the chat:"}), copyBox(phrase));
+}
+function staleCut() {
+  const moved = doc.beats.some(b => {
+    const a = b.speech_anchor;
+    if (transitionTotal != null && b.end_f > transitionTotal) return true;
+    return !!words && !!a && (a.w1 >= words.length || plain(a.text) !== plain(words.slice(a.w0, a.w1 + 1).join(" ")));
+  });
+  return moved ? "Your cut changed after this was made. Type this in the chat: update the Beat Map for the new cut" : null;
+}
+function updateBar() {
+  const sent = isSent();
+  $("#sent-panel").hidden = !sent;
+  $("#send-next").hidden = sent;
+  $("#send-next").textContent = auto?.nothing_to_pick && !wantPictures ? "Next: Claude makes your preview." :
+    "Next: Claude builds these into your video. Then you watch them move.";
+  $("#send-label").textContent = sent ? "Send again" : "Looks right, send";
+  sendBtn.classList.toggle("again", sent);
+  sendBtn.classList.toggle("primary", !sent);
+  strip.set(sent && built ? "done" : "you");
+}
+function bindEditStyle() {
+  $("#word-punches").addEventListener("change", () => { wordMoveChanged = true; });
+  $("#camera-move").addEventListener("change", () => { cameraMoveChanged = true; });
+  for (const id of ["edit-style", "opening-settle", "follow-cam", "word-punches", "punch-shape", "camera-move"])
+    $("#" + id).addEventListener("change", edited);
+  $("#punch-scale").addEventListener("input", edited);
+}
 function render() {
   doc.beats = (doc.beats || []).slice().sort((a, b) => a.start_f - b.start_f);
+  computeLines();
   privacyStatus();
   loadSeen();
-  $("#legend").replaceChildren(...[["face-swatch", "Your face"], ["graphic-swatch", "Graphic or screen"],
-    ["flag-dot", "Flagged for you"]].map(([className, name]) => el("li", {}, el("span", {class: className}), name)));
-  const flagged = doc.beats.findIndex(b => flagReason(b));
-  openBeat(flagged < 0 ? 0 : flagged);
   loadEditStyle();
+  bindEditStyle();
   renderLoops();
   renderReminderHolds();
+  renderStrongBeats();
+  renderStart();   // before the storyboard: its one still is wanted first
+  renderBoard();
+  renderCaptions();
+  $("#go-row").replaceChildren(copyBox("go", "go-word", "copy-go"));
+  const stale = staleCut();
+  $("#stale").hidden = !stale;
+  if (stale) $("#stale").replaceChildren(el("span", {text: "Your cut changed after this was made. Type this in the chat:"}),
+    copyBox("update the Beat Map for the new cut"));
   const needs = $("#needs");
   needs.value = doc.needs || "";
   needs.addEventListener("input", () => { doc.needs = needs.value; edited(); });
+  const sheet = $("#sheet");
+  $("#done").addEventListener("click", closeSheet);
+  sheet.addEventListener("close", sheetClosed);
+  sheet.addEventListener("click", e => { if (e.target === sheet) closeSheet(); });  // the dimmed part
+  $("#want-pictures").addEventListener("click", () => { wantPictures = true; renderStart(); updateBar(); $("#lines-h").setAttribute("tabindex", "-1"); $("#lines-h").focus(); });
+  updateBar();
 }
 
 function edited(saveChange = true) {
   privacyStatus();
-  renderTimeline();
-  reviewProgress();
-  const reason = flagReason(doc.beats[focusIndex]), content = $("#focus .focus-content");
-  $("#focus .flag-reason")?.remove();
-  if (reason && content) content.firstChild.after(el("p", {class: "flag-reason", text: "Flagged for you: " + reason}));
-  if (!saveChange) { setStatus("error", pendingValueProblem()); return; }
-  if (doc.loops && forbidden.test(JSON.stringify(doc.loops))) {
-    clearTimeout(timer); setStatus("error", "Use honest trial-reel wording in the loop ledger."); return;
-  }
-  const wording = reminderWordingProblem();
-  if (wording) { clearTimeout(timer); setStatus("error", wording); return; }
-  readEditStyle();
+  if (!saveChange) { renderBoard(); refreshSheet(); setStatus("error", pendingValueProblem()); return; }
+  const early = doc.loops && forbidden.test(JSON.stringify(doc.loops)) ?
+    "Use honest trial-reel wording in your open questions." : reminderWordingProblem();
+  if (!early) readEditStyle();
+  renderBoard(); refreshSheet(); updateBar();
+  if (early) { clearTimeout(timer); setStatus("error", early); return; }
   const mine = ++seq;
   setStatus("saving", "Saving…");
   clearTimeout(timer);
@@ -1389,34 +1797,41 @@ async function save(mine) {
 }
 
 function problem() {
+  const stale = staleCut();
+  if (stale) return stale;
   const masks = maskProblem();
-  if (masks) return masks;
+  if (masks) {
+    const hidden = doc.beats.find(b => b.broll && clipMasks(b.broll.ledger_id).length);
+    return hidden ? "Line " + lineNo(hidden) + ": " + masks.charAt(0).toLowerCase() + masks.slice(1) : masks;
+  }
   const transitionBad = transitionProblem();
   if (transitionBad) return transitionBad;
   const loopBad = loopProblem();
   if (loopBad) return loopBad;
   const reminderBad = reminderProblem();
   if (reminderBad) return reminderBad;
-  if (invalidBroll.size) return "Beat " + (doc.beats.findIndex(b => invalidBroll.has(b.id)) + 1) + "'s B-roll needs a start time of zero seconds or more.";
-  if (invalid.size) return "Beat " + (doc.beats.findIndex(b => invalid.has(b.id)) + 1) + "'s number isn't a number yet. Fix the box marked in red first.";
+  const clipBad = doc.beats.find(b => invalidBroll.has(b.id));
+  if (clipBad) return "Line " + lineNo(clipBad) + ": your clip needs a start time of zero seconds or more.";
+  const numberBad = doc.beats.find(b => invalid.has(b.id));
+  if (numberBad) return "Line " + lineNo(numberBad) + ": the number shown isn't a number yet. Fix the box marked in red first.";
   if (doc.edit_style?.style === "punch-in" && (!Number.isFinite(doc.edit_style.punch_scale) ||
       doc.edit_style.punch_scale < 1 || doc.edit_style.punch_scale > 4))
-    return "Check the punch level before sending. Choose a number from 1.00 to 1.30, or keep your saved level up to 4.";
+    return "Check how close the zoom goes before sending. Choose a number from 1.00 to 1.30, or keep your saved zoom up to 4.";
   const ok = new Set(LAYOUTS.map((l) => l[0]));
-  for (let i = 0; i < doc.beats.length; i++) {
-    const b = doc.beats[i];
+  for (const b of doc.beats) {
+    const n = lineNo(b);
     if (b.broll) {
       const clip = brollClips.find((c) => c.ledger_id === b.broll.ledger_id && c.src === b.broll.src);
-      if (clip && b.broll.out > clip.frames) return "The B-roll clip is too short for beat " + (i + 1) + ". Choose another clip or an earlier start.";
+      if (clip && b.broll.out > clip.frames) return "Line " + n + ": your clip is too short. Choose another clip or an earlier start.";
     }
-    if (typeof b.id !== "string" || !b.id.trim()) return "Beat " + (i + 1) + " is missing its label. Ask Claude to rebuild the beat map.";
-    if (!ok.has(b.layout)) return "Beat " + (i + 1) + " needs a layout. Open it on the timeline and pick one.";
-    if (!(b.start_f <= b.end_f)) return "Beat " + (i + 1) + " ends before it starts. Ask Claude to rebuild the beat map.";
+    if (typeof b.id !== "string" || !b.id.trim()) return "Line " + n + " is missing its label. Ask Claude to update this board.";
+    if (!ok.has(b.layout)) return "Line " + n + " has nothing picked yet. Tap it and pick a picture.";
+    if (!(b.start_f <= b.end_f)) return "Line " + n + " ends before it starts. Ask Claude to update this board.";
   }
   let prev = -1;
   for (const m of doc.word_marks || []) {
     if (!Number.isInteger(m.w) || m.w <= prev || !MARKS.includes(m.mark))
-      return "The word marks got mixed up. Ask Claude to check the beat map.";
+      return "The word marks got mixed up. Ask Claude to check this board.";
     prev = m.w;
   }
   return overlapProblem(doc.beats) || sceneProblem();
@@ -1424,11 +1839,12 @@ function problem() {
 
 // beat_schema.py's rule: only an Overlay may share time with another beat (end_f is the first frame after it).
 function overlapProblem(beats) {
+  const line = i => typeof lineNo === "function" ? lineNo(beats[i]) : i + 1;
   let last = -1;
   for (let i = 0; i < beats.length; i++) {
     if (beats[i].layout === "overlay") continue;
     if (last >= 0 && beats[last].end_f > beats[i].start_f)
-      return "Beat " + (i + 1) + " overlaps beat " + (last + 1) + ": both are on screen at the same time. Make one of them an Overlay, or ask Claude to fix the timing.";
+      return "Line " + line(i) + " overlaps line " + line(last) + ": both are on screen at the same time. Make one of them \"A card over you\", or ask Claude to fix the timing.";
     last = i;
   }
   return "";
@@ -1441,10 +1857,12 @@ async function send() {
   readEditStyle();
   const bad = problem();
   if (bad) {
-    const beat = bad.match(/\bbeat (\d+)\b/i);
-    if (beat && doc.beats[Number(beat[1]) - 1]) {
-      openBeat(Number(beat[1]) - 1);
-      moreOpen = true; $("#more").open = true;
+    const n = Number(bad.match(/\bline (\d+)\b/i)?.[1]);
+    if (lines[n - 1]) openLine(n - 1, {error: bad, open: true});
+    else if (/zoom|reminder|question|wording/i.test(bad)) {
+      $("#options").open = true;
+      for (const [word, id] of [["reminder", "reminder-holds"], ["question", "open-loops"], ["zoom", "zoom-more"]])
+        if (bad.toLowerCase().includes(word)) $("#" + id).open = true;
     }
     setStatus("error", bad); sendBtn.disabled = false; return;
   }
@@ -1458,7 +1876,7 @@ async function send() {
     const r = await fetch(reelUrl() + "__save?board=beat-map&name=beat-map-selection.json",
       {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(doc)});
     const j = await r.json().catch(() => null);
-    if (r.ok && j && j.ok) setStatus("sent", "Sent. Tell Claude: the beat map is ready.");
+    if (r.ok && j && j.ok) { sentDoc = canonical(doc); updateBar(); setStatus("sent", "Sent. Go to the chat and type go."); }
     else setStatus("error", "Couldn't send. Your work is saved; try Send again in a moment.");
   } catch (e) {
     setStatus("error", "Couldn't send. Your work is saved; try Send again in a moment.");
@@ -1476,6 +1894,8 @@ async function init() {
     const wording = await fetch("../trials/wording.json", {cache: "no-store"});
     if (wording.ok) forbidden = new RegExp(await wording.json(), "i");
   } catch (e) { /* keep the built-in copy */ }
+  const reel = new URLSearchParams(location.search).get("reel");
+  strip = TopStrip.mount($("#strip"), {reel, step: 5, small: "Beat Map"});
   doc = await bc.load();
   if (!doc) doc = await reelJson("beat-map-selection.json");
   if (!doc) {
@@ -1499,6 +1919,15 @@ async function init() {
   }
   const [catalog, suggestions, reasons, sketchesState, sketchesSend, config, cuts, placement] = await Promise.all(
     ["scenes/catalog.json", "scenes/suggest.json", "scenes/why.json", "sketches.state.json", "sketches-selection.json", "beat-map.config.json", "work/cuts.json", "sound/placement.json"].map(reelJson));
+  const [picks, sentCopy, review, looks] = await Promise.all(
+    ["work/auto-pick.json", "beat-map-selection.json", "motion/review/review.json", "look-picker-selection.json"].map(reelJson));
+  auto = picks && Array.isArray(picks.beats) ? picks : null;
+  sentDoc = sentCopy ? canonical(sentCopy) : null;
+  built = !!review;
+  captionPick = looks?.caption_style?.style || auto?.reel?.caption || doc.caption_style?.style || "clean";
+  const speed = Number(cuts?.speed || 1);
+  masterUrl = mediaUrl("work/renders/master-" + (speed.toFixed(2) + "x").replace(".", "") + ".mp4");
+  cutSegs = Array.isArray(cuts?.segments) ? cuts.segments : [];
   const times = placement?.bed?.beat?.big_hits_s;
   strongBeatTimes = Array.isArray(times) ? times : [];
   // "No steady beat" only when beat-sync was on and the grid was refused; beat-sync off (or unknown) says nothing.
@@ -1519,13 +1948,13 @@ async function init() {
   sketchScenes = {...((sketchesSend && sketchesSend.scenes) || {}), ...((sketchesState && sketchesState.scenes) || {})};
   $("#board").hidden = false;
   render();
-  // The privacy reminder can make the fixed Send bar taller on a narrow screen.
+  // The privacy reminder and the sent note can make the fixed bar taller on a narrow screen.
   new ResizeObserver(() => {
-    $("main").style.paddingBottom = ($(".bar").offsetHeight + 20) + "px";
+    $("main").style.paddingBottom = ($(".bar").offsetHeight + 24) + "px";
   }).observe($(".bar"));
   const sceneBad = doc.beats.map(reelSceneProblem).find(Boolean);
   if (sceneBad) setStatus("error", sceneBad);
-  else if (doc.sent_at) setStatus("sent", "Last sent " + new Date(doc.sent_at).toLocaleString());
+  else if (isSent()) setStatus("sent", "Sent " + new Date(doc.sent_at).toLocaleString() + ".");
   else setStatus("saved", "All changes saved.");
   sendBtn.addEventListener("click", send);
   sendBtn.querySelector("[data-loading]").remove();

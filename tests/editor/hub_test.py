@@ -878,7 +878,7 @@ def case_reminder_holds(p):
         return [click('#tab-beat-map'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
                 {"do": "eval", "js": "document.querySelector('#panel iframe').scrollIntoView({block: 'end'}), 0"},
                 {"do": "frame", "sel": "#panel iframe", "wait": "#board:not([hidden]) #reminder-holds"},
-                click('#reminder-holds summary')]
+                click('#options > summary'), click('#reminder-holds summary')]
 
     def set_value(sel, value):
         return {"do": "set", "sel": sel, "value": value}
@@ -975,7 +975,7 @@ def case_edit_style(p):
         return [click('#tab-beat-map'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
                 {"do": "eval", "js": "document.querySelector('#panel iframe').scrollIntoView({block: 'end'}), 0"},
                 {"do": "frame", "sel": "#panel iframe",
-                "wait": "#board:not([hidden]) #edit-style"}]
+                "wait": "#board:not([hidden]) #edit-style"}, click('#options > summary')]
 
     def set_value(sel, value):
         return {"do": "set", "sel": sel, "value": value}
@@ -998,8 +998,9 @@ def case_edit_style(p):
                     set_value('#punch-shape', 'hard-cut'),
                     {"do": "waitFn", "js": "!document.querySelector('#punch-hint').hidden && "
                      "document.querySelector('#punch-hint').textContent === "
-                     "'Mark the words to stress first; the punches land on them.'"},
-                    *[click(f'.word[data-w="{word}"]') for _ in range(3)]])
+                     "'Mark the words to stress first: tap a line, More options, then tap the word. The zoom lands on them.'"},
+                    click('#storyboard .tile[data-beat="b_001"]'), click('#more > summary'),
+                    *[click(f'.word[data-w="{word}"]') for _ in range(3)], click('#done')])
         need(doc.get("edit_style") == expected, f"punch Send differs: {doc.get('edit_style')}")
         need(read(d / "beat-map.state.json").get("edit_style") == expected, "style not saved in state")
 
@@ -1055,7 +1056,8 @@ def case_edit_style(p):
     def ratchet_check():
         write(d / "beat-map.state.json", seeded)
         doc = sent([set_value('#edit-style', 'punch-in'), set_value('#word-punches', 'ratchet'),
-                    *[click(f'.word[data-w="{word}"]') for _ in range(3)],
+                    click('#storyboard .tile[data-beat="b_001"]'), click('#more > summary'),
+                    *[click(f'.word[data-w="{word}"]') for _ in range(3)], click('#done'),
                     {"do": "waitFn", "js": "document.querySelector('#punch-shape-options').hidden"}])
         moves = doc.get("edit_style", {}).get("moves", {})
         need(moves.get("ratchet") == {"picks": [word], "levels": 3}, f"ratchet Send differs: {moves}")

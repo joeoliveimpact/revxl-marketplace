@@ -5,7 +5,7 @@ module.exports = async (page, browser, job, options) => {
   const check = async (expression, why) => need(await page.evaluate(expression), why);
   const run = js => page.evaluate(js);
   const ready = () => page.waitForFunction("window.Hub && Hub.ready");
-  const beatReady = () => page.waitForFunction("document.querySelector('#panel iframe')?.contentDocument?.querySelector('#board:not([hidden]) #needs')");
+  const beatReady = () => page.waitForFunction("document.querySelector('#panel iframe')?.contentDocument?.querySelector('#board:not([hidden]) #needs') && (document.querySelector('#panel iframe').contentDocument.querySelector('#options').open = true)");
   const enter = async () => {
     await run("document.querySelector('#fullview').click()");
     await page.waitForFunction("document.body.dataset.boardview==='full'");
