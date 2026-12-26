@@ -5,7 +5,7 @@ strikes and the old ear-pass sign-off.
 usage: python tests/editor/cut_fixes_test.py <scratch-dir> [--case NAME]
 Prints PASS/FAIL per check; exit 0 only when no checks fail.
 """
-import argparse, array, contextlib, io, json, math, shlex, sys, tempfile, wave
+import argparse, array, contextlib, io, json, math, os, shlex, subprocess, sys, tempfile, wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -118,16 +118,17 @@ def on_cut(scratch, marks, speed=None):
 
 @case
 def nothing_to_cut(scratch):
-    """Marks that only brush words: nothing to cut, carried on like a Send without marks."""
+    """Marks that only brush words are not refused: nothing to cut, and the user is asked (F2)."""
     d, p, before = on_cut(scratch, lambda words: [
         dict(type="cut", a=round(words[1]["out_start"] + .01, 3), b=round(words[1]["out_start"] + .06, 3))])
     ck("nothing to cut: not refused", p.returncode == 0, p.stdout + p.stderr)
-    ck("nothing to cut: says so, naming the word", "Nothing to cut, carried on" in p.stdout and "'did'" in p.stdout, p.stdout)
-    if p.returncode == 0:
-        t.gaps(d, printed(p))
-        ck("nothing to cut: cuts.json is unchanged", (d / "work/cuts.json").read_bytes() == before,
-           read(d / "work/cuts.json"))
-        ck("nothing to cut: no word is recorded as cut", not (d / "work/tweak-cuts.json").exists())
+    ck("nothing to cut: says so, naming the word", "Nothing to cut" in p.stdout and "'did'" in p.stdout, p.stdout)
+    q = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work", "--as-is"], d)
+    if q.returncode == 0:
+        t.gaps(d, printed(q))
+    ck("nothing to cut: after the yes, cuts.json is unchanged and no word is recorded as cut", q.returncode == 0
+       and (d / "work/cuts.json").read_bytes() == before and not (d / "work/tweak-cuts.json").exists(),
+       q.stdout + q.stderr)
 
 
 @case
@@ -236,12 +237,12 @@ def render_swap(scratch):
     fresh()
     got = go()
     ck("render: a good render replaces both", got == "ok" and master.read_bytes() == b"NEW" and scrub.read_bytes() == b"NEW"
-       and len(list(renders.glob("*.mp4*"))) == 2, (got, list(renders.iterdir())))
+       and len(list(renders.glob("*.mp4"))) == 2, (got, list(renders.iterdir())))
     fresh()
     with open(master, "rb"):   # the Tweak Board is playing it
         got = go()
     ck("render: a master that is being played is still replaced", got == "ok" and master.read_bytes() == b"NEW"
-       and len(list(renders.glob("*.mp4*"))) == 2, (got, master.read_bytes(), list(renders.iterdir())))
+       and len(list(renders.glob("*.mp4"))) == 2, (got, master.read_bytes(), list(renders.iterdir())))
 
 
 @case
@@ -402,12 +403,11 @@ def marks_never_sign_off(scratch):
         d, p, before = on_cut(scratch, lambda words: [dict(type="cut", a=round(words[1]["out_start"] + start, 3),
                                                            b=round(words[1]["out_start"] + start + length, 3))])
         lines = p.stdout.strip().splitlines()
-        ck("%s: says nothing was cut" % label, p.returncode == 0 and "Nothing to cut, carried on" in p.stdout,
+        ck("%s: says nothing was cut" % label, p.returncode == 0 and "Nothing to cut" in p.stdout,
            p.stdout + p.stderr)
         ck("%s: never calls it the sign-off" % label, "This is the sign-off" not in p.stdout, p.stdout)
         ck("%s: ends by asking the user" % label, lines and "ask" in lines[-1] and "user" in lines[-1], lines[-1:])
-        ck("%s: still writes the command" % label, any(x.startswith("<editor python>") for x in lines)
-           and (d / "work/edl.json").is_file(), p.stdout)
+        ck("%s: writes no command until the yes" % label, not any(x.startswith("<editor python>") for x in lines), p.stdout)
     d, p, _ = on_cut(scratch, lambda words: [dict(type="note", a=.5, text="nice")])
     ck("a note is not the sign-off either", "This is the sign-off" not in p.stdout, p.stdout)
 
@@ -540,6 +540,218 @@ def stale_master(scratch):
         stamp.unlink()
     ck("stale: a master with no record (0.2.4) is used as before", not any(line in v for v in readers().values()),
        readers())
+
+
+@case
+def old_master_recorded(scratch):
+    """F1: a master made before 0.2.5 gets the record of the cut about to be replaced, so a failed re-render shows."""
+    import runtime as rt
+    d = t.reel(scratch, t.said("We did it today.", .5))
+    t.send(d, t.board(d, "We did it today.\n"))
+    t.cut(d)
+    renders = d / "work/renders"
+    renders.mkdir()
+    old = read(d / "work/cuts.json")
+    for name in ("master-100x.mp4", "master-115x.mp4"):
+        (renders / name).write_bytes(b"0.2.4")
+    (renders / "master-115x.cut").write_text("kept", encoding="utf-8")   # a record is never overwritten
+
+    def gaps(edl):
+        write(d / "work/edl.json", edl)
+        return run(S / "gaps.py", [d / "work", "--edl", d / "work/edl.json"], d)
+
+    edl = read(d / "work/edl.json")
+    assert gaps(edl).returncode == 0   # this call's own cut, then the same one written again
+    old = read(d / "work/cuts.json")
+    (renders / "master-100x.cut").unlink(missing_ok=True)
+    assert gaps(edl).returncode == 0
+    ck("old master: rewriting the same cut records nothing", read(d / "work/cuts.json") == old
+       and not (renders / "master-100x.cut").exists(), sorted(x.name for x in renders.iterdir()))
+    assert gaps([dict(edl[0], src_out=edl[0]["src_out"] - .4)] + edl[1:]).returncode == 0
+    new = read(d / "work/cuts.json")
+    ck("old master: a re-cut records the cut it was made from, so it now reads as old",
+       rt.cut_fingerprint(new) != rt.cut_fingerprint(old) and rt.stale_cut(renders / "master-100x.mp4", new)
+       and not rt.stale_cut(renders / "master-100x.mp4", old), sorted(x.name for x in renders.iterdir()))
+    ck("old master: an existing record is left alone", (renders / "master-115x.cut").read_text(encoding="utf-8") == "kept")
+
+
+@case
+def old_master_recorded_takes(scratch):
+    """F1 on the several-recordings path, which writes work/cuts.json itself."""
+    import runtime as rt
+    d = t.reel(scratch, [("We", .5, .7), ("tested", .75, 1.1), ("it.", 1.15, 1.4)])
+    write(d / "work/probe.json", dict(read(d / "work/probe.json"), fps=dict(measured_fps=30.0)))
+    renders = d / "work/renders"
+    renders.mkdir()
+    old = dict(fps=30, speed=1.0, segments=[dict(src_in_f=0, src_out_f=12, out_in_f=0, out_out_f=12)])
+    write(d / "work/cuts.json", old)
+    (renders / "master-100x.mp4").write_bytes(b"0.2.4")
+    write(d / "work/edl.json", [dict(src_in=.45, src_out=1.45, take=1)])
+    p = run(S / "takes.py", [d / "work", "--edl", d / "work/edl.json", "--take", "1:%s:%s" % (d / "work", d / "work/edit_map.json")], d)
+    ck("old master, takes.py: the re-cut records the old cut", p.returncode == 0
+       and rt.stale_cut(renders / "master-100x.mp4", read(d / "work/cuts.json"))
+       and not rt.stale_cut(renders / "master-100x.mp4", old), (p.stderr, sorted(x.name for x in renders.iterdir())))
+
+
+EAR_JS = """
+const fs = require('node:fs'), path = require('node:path'), {pathToFileURL} = require('node:url')
+const [reel, src, out] = process.argv.slice(1)
+fs.writeFileSync(out, require('node:module').stripTypeScriptTypes(fs.readFileSync(src, 'utf8')))
+import(pathToFileURL(out).href).then(L => {
+  const list = dir => L.ok(!fs.existsSync(dir) ? [] : fs.readdirSync(dir, {withFileTypes: true}).filter(e => e.isFile())
+    .map(e => { const s = fs.statSync(path.join(dir, e.name)); return {name: e.name, kind: 'file', size: s.size, mtimeMs: s.mtimeMs} }))
+  const r = {name: 'r', json: {}, probe: {}, lists: {root: list(reel), raw: list(path.join(reel, 'raw')),
+    work: list(path.join(reel, 'work')), renders: list(path.join(reel, 'renders')), sound: list(path.join(reel, 'sound'))}}
+  console.log(L.isDone(L.STAGES.find(s => s.name === 'Ear pass').rule, r))
+})
+"""
+
+
+def ear_done(d):
+    """The hub's own rule (hooks/mod/logic.ts): is the ear pass done for this reel?"""
+    p = subprocess.run(["node", "-e", EAR_JS, str(d), str(P / "hooks/mod/logic.ts"), str(d / "logic.mjs")],
+                       capture_output=True, text=True, timeout=60)
+    assert p.returncode == 0, p.stderr
+    return p.stdout.strip().splitlines()[-1] == "true"
+
+
+@case
+def ask_first(scratch):
+    """F2: a Send whose marks cut nothing writes nothing, so the ear pass stays open until the user says yes."""
+    d, p, before = on_cut(scratch, lambda words: [
+        dict(type="cut", a=round(words[1]["out_start"] + .01, 3), b=round(words[1]["out_start"] + .06, 3)),
+        dict(type="note", a=.5, text="nice")])
+    edl = (d / "work/edl.json").read_bytes()
+    ck("ask first: says nothing was cut and asks, naming --as-is", p.returncode == 0
+       and "Nothing to cut" in p.stdout and "--as-is" in p.stdout and "nice" in p.stdout, p.stdout + p.stderr)
+    ck("ask first: no command, no new edl", not any(x.startswith("<editor python>") for x in p.stdout.splitlines())
+       and (d / "work/edl.json").read_bytes() == edl and not (d / "work/tweak-cuts.json").exists(), p.stdout)
+    ck("ask first: the ear pass is not done", not ear_done(d))
+    q = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work", "--as-is"], d)
+    ck("ask first: --as-is signs off", q.returncode == 0 and "This is the sign-off" in q.stdout, q.stdout + q.stderr)
+    if q.returncode == 0:
+        t.gaps(d, printed(q))
+        ck("ask first: the cut is unchanged and the ear pass is done", (d / "work/cuts.json").read_bytes() == before
+           and ear_done(d), read(d / "work/cuts.json"))
+    d, p, _ = on_cut(scratch, lambda words: [
+        dict(type="cut", a=round(words[1]["out_start"] + .01, 3), b=round(words[1]["out_start"] + .06, 3))], 1.15)
+    q = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work", "--as-is"], d)
+    ck("ask first: with a new speed, --as-is renders it and is not the sign-off", "--speed 1.15" in q.stdout
+       and "not the sign-off" in q.stdout and "This is the sign-off" not in q.stdout, q.stdout + q.stderr)
+
+
+@case
+def other_speed_kept(scratch):
+    """F3: a good render clears only the leftovers of the files it replaced, never another speed's finished one."""
+    import render
+    d = Path(tempfile.mkdtemp(prefix="leftover-", dir=scratch))
+    work, renders = d / "work", d / "work/renders"
+    write(work / "probe.json", dict(fps_flag="-fps_mode"))
+    write(work / "cuts.json", dict(fps=30, speed=1.0, segments=[dict(src_in_f=0, src_out_f=30, out_in_f=0, out_out_f=30)]))
+    renders.mkdir()
+    for name in ("master-115x.mp4.77.partial", "master-100x.mp4.88.partial", "scrub-100x.mp4.88.partial"):
+        (renders / name).write_bytes(b"FINISHED")
+    stub_render(render, work, 30)
+    left = sorted(x.name for x in renders.glob("*.partial"))
+    ck("other speed: its finished copy is kept, this speed's leftovers go", left == ["master-115x.mp4.77.partial"], left)
+
+
+def stub_render(render, work, frames, *more):
+    """render.py --master --scrub with a stand-in ffmpeg that writes its output. Returns what it printed."""
+    real = render.subprocess.Popen
+    render.FFMPEG, render.find_tools, render.gpu.h264 = "ffmpeg", lambda: None, lambda *a: []
+    render.sample_rate, render.review_page.write = lambda *a: 48000, lambda *a: "page"
+    render.probe_out, render.count_frames = lambda p: dict(format=dict(duration="1"), streams=[{}]), lambda p: frames
+
+    def popen(cmd, **kw):
+        Path(cmd[-1]).write_bytes(b"VIDEO")
+        return real([sys.executable, "-c", "pass"], **kw)
+    out = io.StringIO()
+    render.subprocess.Popen, sys.argv = popen, ["render.py", str(work), "raw.mp4", "--master", "--scrub", *map(str, more)]
+    try:
+        with contextlib.redirect_stdout(out):
+            render.main()
+    finally:
+        render.subprocess.Popen = real
+    return out.getvalue()
+
+
+@case
+def grade_for_other_recordings(scratch):
+    """F4: a grade picked for other recordings is not burned in, and colour is offered again."""
+    import hashlib, render
+    render.footage_guard = lambda *a: None
+    said = "colour was picked for other recordings, so it comes again after the ear pass"
+
+    def go(cut_takes, grade_takes, picked_on_this_cut=False):
+        reel = Path(tempfile.mkdtemp(prefix="regrade-", dir=scratch))
+        work = reel / "work"
+        cube = reel / "look.cube"
+        cube.write_bytes(b"cube")
+        entry = dict(cube="look.cube", cube_sha=hashlib.sha256(b"cube").hexdigest())
+        write(reel / "grade.json", dict(entry, **(dict(takes={n: entry for n in grade_takes}) if grade_takes else {})))
+        write(reel / "grade-choice.json", dict(choice="B"))
+        segs = [dict(src_in_f=30 * i, src_out_f=30 * i + 30, out_in_f=30 * i, out_out_f=30 * i + 30, take=int(n))
+                for i, n in enumerate(cut_takes or ["1"])]
+        cuts = dict(fps=30, speed=1.0, segments=segs)
+        if cut_takes:
+            cuts["takes"] = {n: dict(raw="raw%s.mp4" % n, work="work/take%s" % n) for n in cut_takes}
+        for n in cut_takes or []:
+            write(work / ("take%s" % n) / "probe.json", dict(fps_flag="-fps_mode"))
+        write(work / "probe.json", dict(fps_flag="-fps_mode"))
+        write(work / "cuts.json", cuts)
+        cut_at = (work / "cuts.json").stat().st_mtime + (5 if picked_on_this_cut else -5)
+        os.utime(reel / "grade.json", (cut_at, cut_at))
+        text = stub_render(render, work, 30 * len(segs), "--grade", reel / "grade.json")
+        graph = (work / "_graph-master-100x.txt").read_text(encoding="utf-8")
+        return said in text, "lut3d" in graph, (reel / "grade-choice.json").exists(), text
+
+    for label, cut_takes, grade_takes, fits in (
+            ("recordings 1+3, grade for 1+2", ["1", "3"], ["1", "2"], False),
+            ("one recording, grade for 1+2", None, ["1", "2"], False),
+            ("recordings 1+2, grade for one", ["1", "2"], None, False),
+            ("the same recordings", ["1", "2"], ["1", "2"], True),
+            ("one recording, its grade", None, None, True)):
+        told, burned, choice, text = go(cut_takes, grade_takes)
+        ck("grade, %s: %s" % (label, "burned in" if fits else "left out, colour offered again"),
+           (told, burned, choice) == (not fits, fits, fits), (told, burned, choice, text))
+    # the match between recordings was refused, so the pick was saved without them: asked for again it would never end
+    told, burned, choice, text = go(["1", "2"], None, picked_on_this_cut=True)
+    ck("grade, picked on this very cut without a match: burned in, not asked for again", (told, burned, choice) ==
+       (False, True, True), (told, burned, choice, text))
+
+
+@case
+def board_on_old_master(scratch):
+    """F6: the Sound Board is not built on the sound of the cut before."""
+    from unittest.mock import patch
+    sys.path.insert(0, str(P / "skills/reel-sound-pass/scripts"))
+    import new_board, runtime as rt
+    root = Path(tempfile.mkdtemp(prefix="oldsound-", dir=scratch))
+    reel = root / "videos/test"
+    (reel / "work/renders").mkdir(parents=True)
+    (reel / "work/renders/master-100x.mp4").write_bytes(b"fixture")
+    cuts = dict(fps=30, speed=1.0, segments=[dict(src_in_f=0, src_out_f=90, out_in_f=0, out_out_f=90)])
+    write(reel / "work/cuts.json", cuts)
+    write(reel / "config.json", dict(picture_url="work/renders/master-100x.mp4"))
+
+    def build():
+        out = io.StringIO()
+        with patch.object(new_board, "workspace", return_value=(root / "editor", root / "videos")), \
+             patch.object(new_board, "probe", return_value={"dur": 3, "fps": 30}), \
+             patch.object(new_board.measure_sfx, "measure_dir", return_value={"hits": [], "beds": []}), \
+             patch.object(new_board.make_waveforms, "make"), \
+             patch.object(new_board, "decode", side_effect=RuntimeError("No audio")), \
+             patch.object(new_board.music_fit, "speech_spans", return_value=[]), contextlib.redirect_stdout(out):
+            return new_board.main(["--reel", "test", "--bed-gain", "-18"]), out.getvalue()
+
+    (reel / "work/renders/master-100x.cut").write_text("another cut", encoding="utf-8")
+    code, out = build()
+    ck("sound board: a master from the cut before stops it, in plain words", code != 0 and rt.STALE_CUT in out
+       and "cues" not in read(reel / "config.json"), (code, out))
+    (reel / "work/renders/master-100x.cut").write_text(rt.cut_fingerprint(cuts), encoding="utf-8")
+    code, out = build()
+    ck("sound board: a current master builds it", code == 0 and "cues" in read(reel / "config.json"), (code, out))
 
 
 def main():

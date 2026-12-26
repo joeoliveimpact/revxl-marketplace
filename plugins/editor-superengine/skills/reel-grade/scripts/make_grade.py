@@ -33,6 +33,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / "_shared")]   # -I leaves the script folder off the path
 from win_encoding import ensure_utf8_output  # noqa: E402
 import runtime as rt  # noqa: E402
+from runtime import fits_cut  # noqa: E402
 import grade_math as gm  # noqa: E402
 import bake_grade as bg  # noqa: E402
 import skin_guard as sg  # noqa: E402
@@ -63,22 +64,6 @@ def saved_grade(reel_dir):
         return doc if bg.sha256(reel_dir / doc["cube"]) == doc["cube_sha"] else None
     except (OSError, KeyError, TypeError):
         return None
-
-
-def several(ids):
-    """The recordings, when there is more than one to tell apart; else nothing."""
-    return set(ids) if len(set(ids)) > 1 else set()
-
-
-def fits_cut(doc, reel_dir):
-    """False when work/cuts.json plays other recordings than the grade was made for (a re-cut in between)."""
-    try:
-        cuts = json.loads((reel_dir / "work/cuts.json").read_text(encoding="utf-8"))
-        now = [str(s.get("take", 1)) for s in cuts["segments"]] if cuts.get("takes") else []
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return True   # no cut to compare with
-    then = doc.get("takes")
-    return several(now) == several(then if isinstance(then, dict) else [])
 
 
 def record(reel_dir, choice, **extra):

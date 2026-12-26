@@ -3,7 +3,9 @@
 command, ready for Stage 4 and a re-render.
 
     <editor python> -X utf8 -I tweaks_to_edl.py <reel>/tweak-selection.json <reel>/work \
-        [--config <reel>/tweak-board.config.json] [--out <work dir>]
+        [--config <reel>/tweak-board.config.json] [--out <work dir>] [--as-is]
+
+A Send whose cut marks cut nothing writes nothing and asks the user; --as-is, after their yes, goes on past them.
 
 The cut-time -> source-time map is work/cuts.json's frames: a cut-time t inside segment [out_in_f, out_out_f) is
 source time src_in_f/fps + (t - out_in_f/fps) * speed. Cut marks are ranges in CUT time; each is mapped back and
@@ -52,6 +54,7 @@ def main():
     ap.add_argument("work")
     ap.add_argument("--config", default=None, help="default: tweak-board.config.json next to the selection")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--as-is", action="store_true", help="the user said the cut is right: go on past marks that cut nothing")
     a = ap.parse_args()
     sel = json.loads(Path(a.selection).read_text(encoding="utf-8"))
     cfg_p = Path(a.config) if a.config else Path(a.selection).parent / "tweak-board.config.json"
@@ -153,11 +156,17 @@ def main():
                 cuts_s.append([d0, d1])
                 touched.add(k)
     no_cut = any(m.get("type") == "cut" for m in sel.get("marks", [])) and not cuts_s and not protect
-    if no_cut:   # carry on, but the user asked for something: it is never the sign-off
-        print("Nothing to cut, carried on: your marks "
+    if no_cut and not a.as_is:
+        # the user asked for something: write nothing, since an edl newer than the Send reads as a finished ear pass
+        print("Nothing to cut: your marks "
               + (f"only touched part of {', '.join(repr(w) for w in brushed.values())}" if brushed
                  else "are too small to take anything out") + ". To cut a word, cover at least half of it.")
-    else:
+        for n in notes:
+            print("  note:", n)
+        print("Nothing was written: tell the user, ask whether the cut is right as it is, and only after their yes run "
+              "this again with --as-is.")
+        return
+    if not no_cut:
         for word in brushed.values():
             print(f"Kept '{word}': your mark only touched part of it")
 
@@ -275,10 +284,8 @@ def main():
     if abs(new_speed - speed) > 1e-9:
         print(f"Speed changes from {speed}x to {new_speed}x, so this is not the sign-off: run the command above, "
               "then Stages 3 to 8, render included.")
-    elif not sel.get("marks"):
+    elif not sel.get("marks") or no_cut:   # no_cut reaches here only with --as-is
         print("This is the sign-off: nothing changes. Run the command above, then go on to colour; don't re-render.")
-    if no_cut:
-        print("Nothing was cut: tell the user, and ask whether the cut is right as it is before going on.")
 
 
 if __name__ == "__main__":

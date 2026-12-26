@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE.parents[1] / "_shared"))
 sys.path.insert(0, str(HERE.parents[1] / "_shared/checks"))
 from win_encoding import ensure_utf8_output
 from cut_timing import GUARD_MS
+import runtime as rt
 import footage_check
 
 
@@ -157,6 +158,7 @@ def main():
         offset = combined[-1]["out_out_f"] if combined else 0
     cuts = dict(fps=fps, speed=speed, segments=combined,
                 takes={n: {k: sources[n][k] for k in ("raw", "work")} for n in sorted(sources, key=int)})
+    rt.record_masters(work, cuts)
     (work / "cuts.json").write_bytes((json.dumps(cuts, indent=1) + "\n").encode("utf-8"))
     for name in ("gap-plan.txt", "listen.txt"):
         text = "\n\n".join("Take %s, run %d\n%s" % (n, k, (work / "runs" / ("r%02d" % k) / name).read_text(encoding="utf-8"))

@@ -373,6 +373,20 @@ def main():
         except (OSError, ValueError):
             die("work/crop.json can't be read; run the face crop step again")
     fps_flag = probe.get("fps_flag", "-fps_mode")
+    if a.grade:
+        g = Path(a.grade)
+        try:
+            doc = json.loads(g.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            doc = None   # grade_filter says what is wrong with it
+        # a pick newer than the cut was made on it (its match may have been refused): dropping that would ask for ever
+        if (isinstance(doc, dict) and not rt.fits_cut(doc, reel)
+                and g.stat().st_mtime_ns < (work / "cuts.json").stat().st_mtime_ns):
+            print("note: colour was picked for other recordings, so it comes again after the ear pass")
+            for name in ("grade-choice.json", "grade-selection.json"):   # either one reads as "colour is done"
+                if (g.parent / name).is_file():
+                    (g.parent / name).replace(g.parent / (name + ".prev"))
+            a.grade = None
     if mixed:
         if crop is not None:
             print("note: The face crop applies to take 1 only; the other recordings use a centred crop.")
@@ -466,7 +480,8 @@ def main():
             die(str(e))
         if kind == "master":   # which cut this video is: rt.stale_cut reads it
             out.with_suffix(".cut").write_text(rt.cut_fingerprint(cuts), encoding="utf-8")
-    discard(outdir.glob("*.partial"))   # only now, with this render in place
+    for _, _, out in results:   # only now, and only for what was replaced: another speed may hold a finished one
+        discard(outdir.glob(out.name + "*.partial"))
     page = review_page.write(work, a.raw, results[-1][2], segs, speed)
     print("review page: %s" % page)
     print()
