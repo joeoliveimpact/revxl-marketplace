@@ -180,6 +180,14 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def plain(doc):
+    """True when a saved grade changes no pixel, so a master rendered with it still looks like the recording."""
+    look, takes = doc.get("look") or {}, doc.get("takes") or []
+    takes = takes.values() if isinstance(takes, dict) else takes
+    return look.get("id", "none") == "none" and not look.get("tune") and all(
+        v == gm.RANGES[k][3] for t in takes for k, v in (t.get("correction") or {}).items() if k in gm.RANGES)
+
+
 def write_grade(reel_dir, takes, look, ref=0, size=33, guard=None, take_ids=None):
     """Bake one cube per take (its correction + the look); write <reel_dir>/grade.json only if every cube passes.
 
@@ -211,6 +219,11 @@ def write_grade(reel_dir, takes, look, ref=0, size=33, guard=None, take_ids=None
     part = reel_dir / "grade.json.tmp"
     part.write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
     os.replace(part, reel_dir / "grade.json")
+    config = reel_dir / "grade/grade-config.json"
+    if not plain(doc) and config.is_file():   # the master may now carry this grade: the Board must not grade it again
+        cfg = json.loads(config.read_text(encoding="utf-8"))
+        cfg["video_rel"] = None
+        config.write_bytes((json.dumps(cfg, indent=1) + "\n").encode("utf-8"))
     return doc, []
 
 

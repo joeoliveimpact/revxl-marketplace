@@ -424,8 +424,9 @@ def cutout(src, out, engine, tmp_root):
                                   f"(more than 2 frames or 1 % apart), so the cutout would drift; nothing was made")
         n = fps.frame_count(matted)
         # written under another name: a run that dies part way leaves no short file that looks finished, and the
-        # finished cutout from an earlier run stays until this one is whole
-        part = out.with_name(out.stem + ".partial.mov")
+        # finished cutout from an earlier run stays until this one is whole. The name is this run's own: an older
+        # one may be a finished cutout a locked file kept out
+        part = out.with_name(f"{out.stem}.{os.getpid()}.partial.mov")
         try:
             if engine == "rvm":
                 dev, wall, cpu = matte_rvm(matted, part, frame_size(matted), rate, tmp)
@@ -434,9 +435,15 @@ def cutout(src, out, engine, tmp_root):
                 dev = remove_background(matted, part, rate, tmp)
             secs, cpu = time.perf_counter() - wall, time.process_time() - cpu
             check_parity(n, fps.frame_count(part))
-            os.replace(part, out)
-        finally:
+        except BaseException:
             part.unlink(missing_ok=True)
+            raise
+        try:   # a player holding cutout.mov open must not cost the finished cutout
+            runtime.promote(part, out)
+        except OSError as e:
+            raise CutoutError(str(e)) from None
+        for old in out.parent.glob(f"{out.stem}.*.partial.mov"):
+            old.unlink(missing_ok=True)
         found = report_check(matted, out)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
