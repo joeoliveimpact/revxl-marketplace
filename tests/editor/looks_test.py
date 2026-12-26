@@ -106,6 +106,9 @@ def title():
        box and box[1] >= band[3] + placer.UNDER_HEAD_GAP - 1 and box[3] <= placer.SAFE[3], (box, band))
     box, _ = moved((300, 700, 780, 1300))
     ck("a title already clear of the face stays where it is", box is None, box)
+    box, band = moved((0, 200, 1080, 1600))
+    ck("a tight shot with no full gap puts it at the bottom of the safe zone, under the chin",
+       box and abs(box[3] - placer.SAFE[3]) <= 1 and box[1] >= band[1] + .8 * (band[3] - band[1]), (box, band))
     box, band = moved((100, 300, 980, 1700))
     ck("on a tight shot with no room below, it goes above the face",
        box and box[1] >= placer.SAFE[1] and box[3] <= band[1], (box, band))

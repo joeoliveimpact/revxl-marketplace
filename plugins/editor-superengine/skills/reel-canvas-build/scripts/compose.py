@@ -480,8 +480,9 @@ def plain_hook(text, first, rate, words, total):
 
 
 def clear_plain_hooks(hooks, ctx):
-    """Move a plain hook title that would lie across the face to below the chin (above the head when there's no
-    room below), inside the safe zone. A title already clear of the face stays where it is."""
+    """Move a plain hook title that would lie across the face to below the chin: with the usual gap, or on a tight
+    shot as low as the safe zone allows while still under it; else above the head. A title already clear of the
+    face stays where it is."""
     import placer
     for hook in hooks:
         if "box" in hook or hook["end_f"] <= hook["start_f"]:
@@ -491,7 +492,9 @@ def clear_plain_hooks(hooks, ctx):
         if band is None or not placer.hits((x0, y0, x1, y1), band):
             continue
         height = y1 - y0
-        for top in (band[3] + placer.UNDER_HEAD_GAP, band[1] - placer.UNDER_HEAD_GAP - height):
+        lowest = placer.SAFE[3] - height
+        for top in (band[3] + placer.UNDER_HEAD_GAP, lowest if lowest >= band[3] - .15 * (band[3] - band[1]) else -1,
+                    band[1] - placer.UNDER_HEAD_GAP - height):
             if placer.SAFE[1] <= top and top + height <= placer.SAFE[3]:
                 hook["box"] = [x0, round(top), x1, round(top + height)]
                 break
