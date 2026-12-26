@@ -2,7 +2,7 @@
 """The approved grade survives being asked about colour again, and a refused save (C7). A synthetic 2 s clip with a
 skin-coloured box; needs the editor's ffmpeg, no GPU, no model.
 usage: <editor python> -X utf8 -I tests/editor/grade_keep_test.py"""
-import hashlib, json, subprocess, sys, tempfile
+import contextlib, hashlib, io, json, subprocess, sys, tempfile
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[2] / "plugins" / "editor-superengine"
@@ -10,6 +10,7 @@ RG = PLUGIN / "skills" / "reel-grade" / "scripts"
 sys.path[:0] = [str(RG), str(PLUGIN / "skills" / "_shared")]
 import bake_grade as bg  # noqa: E402
 import looks_sheet as ls  # noqa: E402
+import make_grade as mg  # noqa: E402
 import runtime as rt  # noqa: E402
 
 fails = []
@@ -91,6 +92,27 @@ with tempfile.TemporaryDirectory() as td:
     except ValueError as e:
         got = "crash: %s" % e
     ck("a neighbour grade.json that doesn't parse is skipped", got[:2] == ("warm", 0.5), got)
+
+# ---- a pick is checked on every matched recording, not only the first ------------------------------------------------
+with tempfile.TemporaryDirectory() as td:
+    skin = [0.66, 0.47, 0.37]
+    one = dict(range=[0, 2], measured=dict(skin_rgb=skin), correction={})
+    # a match grade_match accepts (5.5 degrees) that "Brighter" then clips: 21 degrees and under half the colour
+    two = dict(range=[0, 2], measured=dict(skin_rgb=[0.801, 0.529, 0.46]),
+               correction=dict(exposure=0.445, temp=0.242, tint=0.028, sat=-0.355))
+    brighter = {"id": "none", "strength": 1.0, "tune": dict(ls.BRIGHT["tune"]), "name": "Brighter"}
+
+    def save(name, second, look):
+        reel = Path(td) / name
+        reel.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            code = mg.save_grade(reel, [one, second], look, skin, 0, [1, 2])
+        return code, said.getvalue(), (reel / "grade.json").is_file()
+
+    code, said, wrote = save("bad", two, brighter)
+    ck("a pick that breaks recording 2's skin is refused", code == 1 and not wrote and "Recording 2" in said, (code, said))
+    code, said, wrote = save("same", dict(one), brighter)
+    ck("the same pick on two alike recordings saves", code == 0 and wrote, said)
 
 # ---- the skill's own steps -------------------------------------------------------------------------------------------
 skill = (PLUGIN / "skills" / "reel-grade" / "SKILL.md").read_text(encoding="utf-8")

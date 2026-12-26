@@ -61,14 +61,18 @@ def record(reel_dir, choice, **extra):
 
 
 def save_grade(reel_dir, takes, look, skin, ref=0, take_ids=None):
-    """write_grade with the skin guard on the reference take; prints the outcome. -> exit code."""
+    """write_grade with the skin guard on every take; prints the outcome. -> exit code."""
     _, neutral = bg.look_stack(look)
 
     def guard(i, cube):
-        if i != ref:
-            return None
-        ok, _, msg = sg.check(skin, cube, neutral)
-        return None if ok else msg
+        if i == ref:
+            ok, _, msg = sg.check(skin, cube, neutral)
+            return None if ok else msg
+        # a matched recording is held to the reference's graded skin, as grade_match.py holds it: a look that is safe
+        # on the reference can still clip another recording's skin once it sits on top of that one's correction
+        ref_out = bg.through_cube(cube.parent / f"take-{ref + 1}.cube", takes[ref]["measured"]["skin_rgb"])
+        ok, _, msg = sg.check(takes[i]["measured"]["skin_rgb"], cube, neutral, ref_out=ref_out)
+        return None if ok else f"Recording {take_ids[i] if take_ids else i + 1}: {msg}"
     doc, problems = bg.write_grade(reel_dir, takes, look, ref=ref, guard=guard, take_ids=take_ids)
     if problems:
         print(f"{problems[0]} (grade.json was not written)")
