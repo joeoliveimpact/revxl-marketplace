@@ -646,7 +646,7 @@ def ask_first(scratch):
     sent["marks"] = [dict(type="cut", a=round(word["t"] - .01, 3), b=round(word["t"] + 1.0, 3))]
     (d / "tweak-selection.json").write_text(json.dumps(sent), encoding="utf-8")
     q = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work", "--as-is"], d)
-    ck("ask first: --as-is never applies newer marks that do cut", q.returncode == 3 and "without --as-is" in q.stderr
+    ck("ask first: --as-is never applies newer marks that do cut", q.returncode == 3 and "Ask which they want" in q.stderr
        and (d / "work/edl.json").read_bytes() == edl and not (d / "work/tweak-cuts.json").exists(), q.stdout + q.stderr)
 
 

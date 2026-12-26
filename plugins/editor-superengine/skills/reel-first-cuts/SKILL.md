@@ -185,7 +185,8 @@ own `work/cuts.json`, which moves the hub past "Ear pass"), then go on to the ne
 alone is not a sign-off: run Stages 3 to 8, render included. A Send with marks is never the sign-off. If it prints
 `Nothing to cut`, it wrote nothing: tell the user that line and ask whether the cut is right as it is. Only after
 their yes, run the same command with `--as-is`, then the gaps.py command it prints, and do what its last line says.
-`REFUSED` there means the user sent new marks meanwhile: run it without `--as-is`.
+`REFUSED` there means they sent new marks meanwhile: ask which they want, the new marks or the cut as it is. For the
+new marks, run it without `--as-is`; for the cut as it is, ask them to clear the marks and press Send.
 
 A complaint in plain words instead ("that pause drags"): **diagnose before fixing** and fix the
 mechanism, as `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/correction-loop.md` says. Loop
