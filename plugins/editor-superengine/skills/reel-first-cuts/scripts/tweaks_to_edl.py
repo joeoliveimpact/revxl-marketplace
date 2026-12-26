@@ -99,12 +99,22 @@ def main():
             notes.append(f"{m['a']:.2f}s  {m.get('text', '')}")
     said = [w for w in edit_map["words"] if w.get("status") != "unresolved"]
     dur = {w["id"]: (w["end"] - w["start"]) / speed for w in said}
-    merged = []   # touching marks are one mark (two halves of a word cover it), unless a whole word sits between
+    drawn = []   # the marks as drawn, overlapping ones joined
     for a0, b0 in sorted(cut_spans):
-        if merged and a0 <= merged[-1][1] + 1 / fps and not any(
-                merged[-1][1] - word_map.EPS <= w["t"] and w["t"] + dur.get(w["id"], 0) <= a0 + word_map.EPS
-                for w in cfg["words"]):
-            merged[-1][1] = max(merged[-1][1], b0)
+        if drawn and a0 <= drawn[-1][1]:
+            drawn[-1][1] = max(drawn[-1][1], b0)
+        else:
+            drawn.append([a0, b0])
+
+    def half_marked(w):
+        t, d = w["t"], dur.get(w["id"], 0)
+        return sum(max(0.0, min(b, t + d) - max(a, t)) for a, b in drawn) >= d / 2 - word_map.EPS
+
+    merged = []   # marks a frame apart are one (two halves of a word cover it), unless joining them would
+    for a0, b0 in drawn:   # reach over a word they don't cover half of
+        if merged and a0 <= merged[-1][1] + 1 / fps and all(half_marked(w) for w in cfg["words"]
+                if w["t"] < a0 - word_map.EPS and w["t"] + dur.get(w["id"], 0) > merged[-1][1] + word_map.EPS):
+            merged[-1][1] = b0
         else:
             merged.append([a0, b0])
     brushed = {}   # id -> word the user is told about: kept because a mark covered less than half of it
@@ -142,9 +152,11 @@ def main():
             if d1 - d0 > 0.005:
                 cuts_s.append([d0, d1])
                 touched.add(k)
-    if brushed and not cuts_s and not protect:   # carry on like a Send without marks
-        print("Nothing to cut, carried on: your marks only touched part of "
-              + ", ".join(f"'{w}'" for w in brushed.values()) + ". To cut a word, cover at least half of it.")
+    no_cut = any(m.get("type") == "cut" for m in sel.get("marks", [])) and not cuts_s and not protect
+    if no_cut:   # carry on, but the user asked for something: it is never the sign-off
+        print("Nothing to cut, carried on: your marks "
+              + (f"only touched part of {', '.join(repr(w) for w in brushed.values())}" if brushed
+                 else "are too small to take anything out") + ". To cut a word, cover at least half of it.")
     else:
         for word in brushed.values():
             print(f"Kept '{word}': your mark only touched part of it")
@@ -263,8 +275,10 @@ def main():
     if abs(new_speed - speed) > 1e-9:
         print(f"Speed changes from {speed}x to {new_speed}x, so this is not the sign-off: run the command above, "
               "then Stages 3 to 8, render included.")
-    elif not (cuts_s or protect or notes):
+    elif not sel.get("marks"):
         print("This is the sign-off: nothing changes. Run the command above, then go on to colour; don't re-render.")
+    if no_cut:
+        print("Nothing was cut: tell the user, and ask whether the cut is right as it is before going on.")
 
 
 if __name__ == "__main__":
