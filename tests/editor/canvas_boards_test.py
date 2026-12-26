@@ -1097,6 +1097,10 @@ def main():
         need(narrow == {"width": 1024, "pageFits": True, "notesVisible": True},
              f"Beat Map must show Your note without horizontal scrolling: {narrow}")
         bid = S["bid"]
+        # The number box shows only where a line has a number.
+        seeded = load(state)
+        next(b for b in seeded["beats"] if b["id"] == bid)["value"] = 1
+        write_json(state, seeded)
         row = f'#focus[data-beat="{bid}"]'
         reads = browse(url("beat-map"), [
             {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
@@ -1390,11 +1394,11 @@ def main():
             {"do": "click", "sel": "#reminder-enabled"}, {"do": "read"},
             {"do": "waitState", "state": "saved", "change": True}])
         initial = reads[0]["reminder"]
-        title = "Cta reminder"
+        title = "Comment reminder"
         need(initial["enabled"] and (initial["keyword"], initial["at"], initial["hold"]) == ("NOTES", "0.5", "0.25"),
              "saved reminder did not load")
         need("Show a short" not in initial["label"] and "timing" in initial["label"], "reminder label promises drawing")
-        need(initial["hint"] == "To put your reminder on screen, open line 1, then Fix the words, then See every graphic, then choose Cta reminder.", "reminder hint lacks the exact pick")
+        need(initial["hint"] == "To put your reminder on screen, open line 1, then Fix the words, then See every graphic, then choose Comment reminder.", "reminder hint lacks the exact pick")
         need(initial["outside"], "outside-window note disappeared")
         need(not reads[1]["reminder"]["hint"], "picked reminder still has a hint")
         need(reads[2]["reminder"]["hint"], "removal did not refresh reminder hint")
@@ -1425,7 +1429,7 @@ def main():
         scene_fill.write_catalog(sr, short["beats"], WORDS, FPS)
         reads = browse(url("beat-map", sr.name), [{"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"}, {"do": "read"}])
         reason = load(sr / "scenes/why.json")["b_001"]["cta-reminder"]
-        need(reads[0]["reminder"]["hint"] == "Open line 1, then Fix the words, then See every graphic. The Cta reminder card is greyed out. " + reason,
+        need(reads[0]["reminder"]["hint"] == "Open line 1, then Fix the words, then See every graphic. The Comment reminder card is greyed out. " + reason,
              "grey reminder hint lacks the next step")
         (sr / "scenes/why.json").unlink()
         reads = browse(url("beat-map", sr.name), open_focus() + line1 + [{"do": "read"}])
@@ -2100,12 +2104,12 @@ def main():
         spec = {"id": "callout", "title": title, "kind": "overlay", "slots": [], "params": []}
         reason = "This line is too short."
         for name, catalog, reasons, suggestions, expected in (
-                ("grey", [spec], {"callout": reason}, {}, "The Callout card doesn't fit this line: " + reason),
-                ("grey-no-stop", [spec], {"callout": reason[:-1]}, {}, "The Callout card doesn't fit this line: " + reason),
-                ("missing", [], {}, {}, "This line's graphic isn't available any more. Open Fix the words and pick another, or press Remove scene."),
+                ("grey", [spec], {"callout": reason}, {}, "The Key words label card doesn't fit this line: " + reason),
+                ("grey-no-stop", [spec], {"callout": reason[:-1]}, {}, "The Key words label card doesn't fit this line: " + reason),
+                ("missing", [], {}, {}, "This line's graphic isn't available any more. Open Fix the words and pick another, or press Take the graphic off."),
                 ("not-loaded", None, {"callout": reason}, {}, None),
                 ("suggested", [spec], {"callout": reason}, {"callout": {"id": "callout", "slots": {}}}, None),
-                ("no-reason", [spec], {"callout": "  "}, {}, "The Callout card doesn't fit this line's words or length. Open Fix the words and pick another, or press Remove scene."),
+                ("no-reason", [spec], {"callout": "  "}, {}, "The Key words label card doesn't fit this line's words or length. Open Fix the words and pick another, or press Take the graphic off."),
                 ("no-suggestions-file", [spec], {"callout": reason}, None, None),
                 ("no-suggestions-beat", [spec], {"callout": reason}, "missing", None)):
             def prepare(d):
@@ -2302,7 +2306,7 @@ def main():
                  "The number shown isn't a number yet."),
                 ("broll-start", "-1", "0", "Line 2: your clip needs a start time of zero seconds or more.",
                  "Your clip's start time isn't valid.")):
-            sr, before = focus_fixture("pending-" + kind)
+            sr, before = focus_fixture("pending-" + kind, lambda d: d["beats"][1].update(value=1))
             if kind == "broll-start":
                 # Supply a clip so the real B-roll controls can be exercised in this fixture.
                 write_json(sr / "broll/clips.json", {"clips": [{"ledger_id": "f01", "src": "broll/clip.mp4",
@@ -2333,6 +2337,8 @@ def main():
             for view in (reads[0], reads[2], reads[4]):
                 need(view["status"] == {"state": "error", "text": pending_message},
                      f"pending {kind} claimed saved: {view['status']}")
+            if kind == "value":
+                before["beats"][1]["value"] = None   # emptying the box, on the way to typing, saves "no number"
             need(reads[1]["json"] == before, "pending text changed the saved document")
             before["needs"] = "Keep this valid edit."
             need(reads[3]["json"] == before, "valid edit did not save while bad value was pending")
@@ -2480,7 +2486,7 @@ def main():
             {"do": "click", "sel": "#mask-delete-1"}, {"do": "click", "sel": "#mask-done"}, {"do": "click", "sel": "#done"},
             {"do": "click", "sel": tile("b_001")}, {"do": "read"},
             {"do": "click", "sel": "#hide-private-0"}, {"do": "click", "sel": "#mask-delete-0"}]
-            + privacy_send() + [{"do": "read"}])
+            + [{"do": "read"}] + privacy_send())   # the reminder is for before Send; after it, it goes
         need(shared[0]["privacy"]["boxes"][0]["position"] == [12, 34, 56, 10],
              "another beat did not edit the same clip's box")
         need(shared[1]["privacy"]["status"] == "2 areas hidden" and
