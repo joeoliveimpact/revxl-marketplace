@@ -9,6 +9,7 @@ PLUGIN = Path(__file__).resolve().parents[2] / "plugins" / "editor-superengine"
 RG = PLUGIN / "skills" / "reel-grade" / "scripts"
 sys.path[:0] = [str(RG), str(PLUGIN / "skills" / "_shared")]
 import bake_grade as bg  # noqa: E402
+import looks_sheet as ls  # noqa: E402
 import runtime as rt  # noqa: E402
 
 fails = []
@@ -65,6 +66,20 @@ with tempfile.TemporaryDirectory() as td:
     (reel / "grade.json").write_bytes(b'{"look":')
     rc, out = script(*measure)
     ck("a damaged grade.json is measured afresh", rc == 0 and load(reel / "grade.json")["look"]["id"] == "none", out[-400:])
+
+# ---- a neighbouring reel with a cut-off grade.json (G12a) ----------------------------------------------------------
+with tempfile.TemporaryDirectory() as td:
+    for name, text in (("mine", None), ("good", '{"look": {"id": "warm", "strength": 0.5}}'), ("torn", '{"look":')):
+        folder = Path(td) / "videos" / name
+        (folder / "raw").mkdir(parents=True)
+        (folder / "raw" / "take.mp4").write_bytes(b"same recording")
+        if text:
+            (folder / "grade.json").write_text(text, encoding="utf-8")   # written last, so it is the newest
+    try:
+        got = ls.preferred_look(Path(td) / "videos" / "mine")
+    except ValueError as e:
+        got = "crash: %s" % e
+    ck("a neighbour grade.json that doesn't parse is skipped", got[:2] == ("warm", 0.5), got)
 
 # ---- the skill's own steps -------------------------------------------------------------------------------------------
 skill = (PLUGIN / "skills" / "reel-grade" / "SKILL.md").read_text(encoding="utf-8")

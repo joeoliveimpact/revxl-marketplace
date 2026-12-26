@@ -163,7 +163,10 @@ def preferred_look(reel_dir):
     graded = [d / "grade.json" for d in reel_dir.parent.iterdir()
               if d != reel_dir and (d / "grade.json").is_file() and mine & recording(d)]
     for path in sorted(graded, key=lambda p: p.stat().st_mtime, reverse=True):
-        look = json.loads(path.read_text(encoding="utf-8")).get("look") or {}
+        try:
+            look = json.loads(path.read_text(encoding="utf-8")).get("look") or {}
+        except (OSError, ValueError):
+            continue   # a cut-off grade.json next door is no reason to stop this reel
         if look.get("id", "none") != "none" or look.get("tune"):
             return (look.get("id", "none"), float(look.get("strength", 1.0)),
                     "it's the same as your last reel from this recording", look.get("tune"), look.get("name"))
