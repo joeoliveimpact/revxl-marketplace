@@ -1579,6 +1579,17 @@ def main():
         need(shown[:4] == [True, "go", True, "Send again"], f"after Send the board must say to type go: {shown[:4]}")
         need(shown[4] == ["Just you", "Just you", "Just you", "Slowly move closer"], f"tile names: {shown[4]}")
         need(shown[5] == "Captions: Bold pop", f"caption row: {shown[5]}")
+        picks = load(sr / "work/auto-pick.json")   # no look chosen yet: the next step will ask, so the row says so
+        picks["reel"]["caption"] = None
+        write_json(sr / "work/auto-pick.json", picks)
+        row = [{"do": "eval", "js": "[document.querySelector('#captions-name').textContent, "
+                "document.querySelector('#captions-change').checkVisibility(), document.querySelector('#captions-change').textContent]"}]
+        unset = browse(url("beat-map", sr.name), open_focus() + row)[0]
+        need(unset[:2] == ["Captions: you pick them after you send", False],
+             f"a look nobody chose is shown as chosen, or a button leads to an empty page: {unset}")
+        write_json(sr / "work/look-picker.json", {"schema": 1})
+        ready = browse(url("beat-map", sr.name), open_focus() + row)[0]
+        need(ready == ["Captions: not picked yet", True, "Pick"], f"with the looks ready: {ready}")
         need(sent_again == [True, "sent"], f"a reopened board lost its Sent state: {sent_again}")
         sent = load(sr / "beat-map-selection.json")
         sys.path.insert(0, str(CANVAS))

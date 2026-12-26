@@ -14,13 +14,16 @@ Speak as [What the user hears](../../editor-start-here/references/what-the-user-
 
 ## No graphics
 
-If no custom motion scenes are planned, ask once: "No motion graphics on this one?"
+Graphics picked on the Beat Map are built in. When its Send has them and no look is locked on Sketches, run the
+command below without asking: the user has already chosen.
+
+Otherwise, if no custom motion scenes are planned, ask once: "No motion graphics on this one?"
 Built-in title cards alone do not require custom motion scenes. Only on a yes, and only if no review
 has been sent, record it with:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/motion_review.py" none --reel-dir "<reel folder>"`
 
-Never infer this choice from empty scenes. If the user changes their mind after a review Send and requests
+Never infer this choice from empty scenes alone. If the user changes their mind after a review Send and requests
 removing the custom scenes, archive those scene folders, `motion/review/` and the old Motion Send outside
 `motion/`, clear their `beat.scene` entries in both Beat Map files, then run `none`. Keep the archived notes.
 If the user later asks for graphics, `build` clears the obsolete

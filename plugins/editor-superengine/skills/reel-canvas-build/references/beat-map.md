@@ -49,7 +49,8 @@ A plan beat may also carry `check` (see `shows` below); leave it out unless the 
   For world scenes, follow [Build motion: Scene areas and the face](motion-build.md#scene-areas-and-the-face).
 - `value` is a number the beat's scene would show, and only one the user says in those words.
   Otherwise `null`.
-- `shows` and `why`: one plain line each, what would be on screen and why it helps that line.
+- `shows` and `why`: one short plain line each, what would be on screen and why it helps that line. The picks in
+  section 2 replace them.
   Describe only what the chosen layout can draw, respecting the user's full-screen choice linked in section 3.
   Without that choice, add `check` for an unresolved layout decision: one plain line saying what the
   layout does. The board flags it for the user.
@@ -79,7 +80,9 @@ in `<reel folder>/work/line-jobs.json`, one entry per beat id, using the line's 
 `{"b_001": "hook", "b_004": {"job": "list", "card": ["Slow pages", "No prices"]}}`
 
 Jobs: `hook`, `question`, `contrast`, `list`, `number`, `show` (points at something), `emphasis`, `cta`, `plain`.
-`card` is optional wording for a card, made only of words said on that line; other words are refused. Give one
+`card` is optional wording for a card, made only of words said on that line; other words are refused. A card is
+read without the rest of the sentence, so give one only when the words make sense alone. `number` is for a figure
+worth seeing big (40, 30 percent), not the "one" in "more than one account". Give a card
 wherever fewer words read better big: up to 3 points for a `list`, the two things for a `contrast` (the wrong one
 first), a short headline for the `hook`, two to five key words elsewhere. A missing entry gets a job from simple
 rules. Then:
@@ -139,6 +142,14 @@ Then tell the user, in plain words, what changed, by line number: lines whose la
 `proposed`, their notes (`notes`; an empty note only marks a line as their own pick), the marked words, and `needs` (what they need from you). `sent_at` is when they sent it.
 Act on the notes, or ask about any you can't act on yet.
 A beat that still carries `check` and whose layout equals the proposed layout was left as planned.
+
+Then go on to the preview:
+
+1. Graphics picked here are built in. With no look locked on Sketches there is nothing for Build motion or Motion
+   review to do: record that as [Build motion: No graphics](motion-build.md#no-graphics) says.
+2. With no caption look chosen, invoke `editor-superengine:reel-captions`. Its look page can be drawn only now
+   that the Beat Map is sent.
+3. Make the preview as [build.md](build.md) section 2 says.
 
 ## 5. Sketches and opening directions
 

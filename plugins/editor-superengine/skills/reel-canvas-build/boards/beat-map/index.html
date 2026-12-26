@@ -353,7 +353,7 @@ const invalidBroll = new Map();   // unfinished start text, kept in memory per b
 const maskRanges = new Map(), maskPositions = new Map(); // unfinished text, never saved
 const invalid = new Map();   // unfinished number text, never written into doc
 let focusIndex = null, moreOpen = false, fixOpen = false, clipOpen = false, seen = new Set(), seenSig = "";
-let lines = [], auto = null, faces = null, cutSegs = [], captionPick = "clean", sheetError = null, sentDoc = null, strip = null, built = false, wantPictures = false, masterUrl = null;
+let lines = [], auto = null, faces = null, cutSegs = [], captionPick = null, looksReady = false, sheetError = null, sentDoc = null, strip = null, built = false, wantPictures = false, masterUrl = null;
 
 function sketch(layout) {
   const valid = Object.hasOwn(LAYOUT_BOXES, layout);
@@ -1871,11 +1871,14 @@ function renderStrongBeats() {
 // ---- the rest of the page ----
 const CAPTION_NAMES = {clean: "Clean", "bold-pop": "Bold pop", boxed: "Boxed", karaoke: "Karaoke", "outline-caps": "Outline caps", none: "No captions"};
 function renderCaptions() {
-  $("#captions-name").textContent = "Captions: " + (CAPTION_NAMES[captionPick] || captionPick);
+  $("#captions-name").textContent = "Captions: " + (CAPTION_NAMES[captionPick] || captionPick ||
+    (looksReady ? "not picked yet" : "you pick them after you send"));
   const thumb = lines[0] && pictureOf(lines[0].main);
   $("#captions-thumb").replaceChildren(...(thumb ? [el("img", {src: thumb, alt: ""})] : []));
   $("#captions-thumb").hidden = !thumb;
   const link = $("#captions-change");
+  link.textContent = captionPick ? "Change" : "Pick";
+  link.hidden = !looksReady;   // the look page is empty until Claude has drawn the looks
   link.href = "../look-picker/?reel=" + encodeURIComponent(new URLSearchParams(location.search).get("reel"));
   link.onclick = e => {
     let tab = null;
@@ -2106,10 +2109,12 @@ async function init() {
     ["scenes/catalog.json", "scenes/suggest.json", "scenes/why.json", "sketches.state.json", "sketches-selection.json", "beat-map.config.json", "work/cuts.json", "sound/placement.json"].map(reelJson));
   const [picks, sentCopy, review, looks] = await Promise.all(
     ["work/auto-pick.json", "beat-map-selection.json", "motion/review/review.json", "look-picker-selection.json"].map(reelJson));
+  looksReady = !!await reelJson("work/look-picker.json");
   auto = picks && Array.isArray(picks.beats) ? picks : null;
   sentDoc = sentCopy ? canonical(sentCopy) : null;
   built = !!review;
-  captionPick = looks?.caption_style?.style || auto?.reel?.caption || doc.caption_style?.style || "clean";
+  // null: no look chosen yet. The pictures use Clean, and the step after Send asks which one.
+  captionPick = looks?.caption_style?.style || auto?.reel?.caption || doc.caption_style?.style || null;
   const speed = Number(cuts?.speed || 1);
   masterUrl = mediaUrl("work/renders/master-" + (speed.toFixed(2) + "x").replace(".", "") + ".mp4");
   cutSegs = Array.isArray(cuts?.segments) ? cuts.segments : [];
