@@ -61,7 +61,7 @@
   .tile-words span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
   .tile-name { display: block; margin-top: 6px; font-size: 14px; line-height: 1.3; }
   .tile.flagged .pic { box-shadow: inset 0 0 0 2px var(--warn); }
-  .strong-beat-mark { position: absolute; top: 0; height: 5px; width: 14px; background: var(--accent); z-index: 2; }
+  .strong-beat-mark { position: absolute; top: 0; height: 5px; width: 14px; transform: translateX(-50%); background: var(--accent); z-index: 2; }
 
   .row { display: flex; align-items: center; gap: 12px; margin: 20px 0 0; padding: 12px 0; border-top: 1px solid var(--line); }
   .row > .grow { flex: 1; min-width: 0; }
@@ -1932,8 +1932,8 @@ async function init() {
   strongBeatTimes = Array.isArray(times) ? times : [];
   // "No steady beat" only when beat-sync was on and the grid was refused; beat-sync off (or unknown) says nothing.
   strongBeatNote = !placement?.bed ? null : !placement.bed.beat
-    ? (placement.bed.beat_sync === true ? "No steady beat in the music, so no strong-beat suggestions." : null)
-    : "No standout kick in the part of the song this reel plays.";
+    ? (placement.bed.beat_sync === true ? "The music has no steady pulse, so there are no ideas for big hits." : null)
+    : "No big hit in the part of the song this reel plays.";
   transitionCuts = (cuts?.segments || []).slice(1).map(s => s.out_in_f).filter(Number.isInteger);
   holdCuts = (cuts?.segments || []).map(s => s.out_in_f).filter(Number.isInteger);
   transitionTotal = cuts?.segments?.at(-1)?.out_out_f ?? null;
