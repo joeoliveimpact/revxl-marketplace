@@ -1652,6 +1652,168 @@ def main():
         saved = load(sr / "beat-map.state.json")["edit_style"]["moves"]["word_punches"]
         need(saved["picks"] == [5], f"a save spread the engine's one-word zoom to every stressed word: {saved}")
 
+    # ---- a card never lands on the face or under Instagram's buttons ----
+    HEAD = [0.09, 0.14, 0.86, 0.59]                      # the head box the face step measured, as fractions
+    LOW, ON_FACE = [278, 1100, 742, 1251], [278, 483, 742, 634]   # card boxes: under the face, across the mouth
+    SPECS = [{"id": "callout", "title": "Callout", "category": "callout", "kind": "overlay",
+              "slots": [{"name": "text", "maxChars": 32}], "params": [{"name": "dy", "type": "number", "min": -1400, "max": 1400, "default": 0}]},
+             {"id": "list", "title": "List", "category": "list", "kind": "overlay",
+              "slots": [{"name": n, "maxChars": 34} for n in ("title", "item1", "item2", "item3")],
+              "params": [{"name": "dy", "type": "number", "min": -1400, "max": 1400, "default": 0}]}]
+
+    def card(text, dy=None):
+        return {"id": "callout", "slots": {"text": text}, "params": {} if dy is None else {"dy": dy}}
+
+    def card_fixture(name):
+        """b_001: the user's own card with no place (the engine drew it on the mouth). b_002: Claude's card, placed."""
+        sr, doc = storyboard_fixture(name)
+        write_json(sr / "work/anchors.json", {"schema": 1, "fps": FPS, "segments": [
+            {"seg": i, "samples": [{"f": f, "x": .45, "y": .22, "box": HEAD}]} for i, f in enumerate((40, 180))]})
+        write_json(sr / "scenes/catalog.json", SPECS)
+        write_json(sr / "scenes/suggest.json", {b["id"]: {"callout": card("wins")} for b in doc["beats"]})
+        picks = load(sr / "work/auto-pick.json")
+        rows = {r["beat_id"]: r for r in picks["beats"]}
+        for bid, scene, box in (("b_001", card("wins"), ON_FACE), ("b_002", card("wins", 501), LOW)):
+            beat = next(b for b in doc["beats"] if b["id"] == bid)
+            beat["scene"] = scene
+            entry = dict(rows[bid]["alts"][0], option="label", name="Key words label", kind="card", scene=scene, card_box=box,
+                         camera=None, preview=rows[bid]["alts"][0]["preview"])
+            rows[bid]["alts"] = [a for a in [rows[bid]["pick"], *rows[bid]["alts"]] if a["option"] != "label"][:3]
+            rows[bid].update(pick=entry, user=bid == "b_001")
+            if bid == "b_002":
+                doc["proposed"][bid]["pick"] = {k: beat[k] for k in ("layout", "value", "scene", "broll")}
+        write_json(sr / "work/auto-pick.json", picks)
+        write_json(sr / "beat-map.state.json", doc)
+        return sr, doc
+
+    PICTURES = ("[...document.querySelectorAll('#storyboard .tile')].map(t => ({beat: t.dataset.beat, "
+                "src: decodeURIComponent(t.querySelector('.pic img')?.getAttribute('src') || ''), "
+                "note: t.querySelector('.placing')?.textContent || ''}))")
+
+    def on_face(sr, beat, box):
+        """The card box against the face box, with the placer's own face band."""
+        sys.path.insert(0, str(CANVAS))
+        import placer
+        head = load(sr / "work/anchors.json")["segments"][0]["samples"][0]["box"]
+        band = placer.face_band([head[0] * 1080, head[1] * 1920, head[2] * 1080, head[3] * 1920])
+        return placer.hits(box, band, placer.CAPTION_PAD)
+
+    def card_picture_case():
+        sr, doc = card_fixture("card-pictures")
+        need(on_face(sr, "b_001", ON_FACE) and not on_face(sr, "b_002", LOW), "the fixture's boxes are not what they claim")
+        view = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": PICTURES},
+            {"do": "click", "sel": tile("b_001")}, {"do": "eval", "js": "document.querySelector('#current').textContent"}])
+        tiles = {t["beat"]: t for t in view[0]}
+        rows = {r["beat_id"]: r for r in load(sr / "work/auto-pick.json")["beats"]}
+        for bid, t in tiles.items():
+            for entry in [rows[bid]["pick"], *rows[bid]["alts"]]:
+                if entry["card_box"] and entry["preview"] in t["src"]:
+                    need(not on_face(sr, bid, entry["card_box"]), f"{bid} shows a picture with a card across the face: {t}")
+        need(tiles["b_001"]["note"] == "Claude will place this" and "b_001-label" not in tiles["b_001"]["src"],
+             f"a card on the face is still pictured: {tiles['b_001']}")
+        need(tiles["b_002"]["note"] == "" and "b_002-label" in tiles["b_002"]["src"], f"Claude's placed card lost its picture: {tiles['b_002']}")
+        need("Claude will place this" in view[1], f"the panel does not say so: {view[1]}")
+
+    def card_place_case():
+        sr, before = card_fixture("card-places")
+        words, move = '#fix textarea[data-slot="text"]', '#fix input[data-param="dy"]'
+        sent = lambda: {b["id"]: b for b in load(sr / "beat-map.state.json")["beats"]}
+        def line(bid, *steps):
+            return [{"do": "click", "sel": tile(bid)}, {"do": "click", "sel": "#fix > summary"}, *steps,
+                    {"do": "click", "sel": "#done"}, {"do": "waitState", "state": "saved", "change": True}]
+        def after(*steps):
+            browse(url("beat-map", sr.name), open_focus() + list(steps))
+            return sent()
+        dy = lambda b: (b["scene"] or {}).get("params", {}).get("dy")
+
+        got = after(*line("b_002", {"do": "set", "sel": words, "value": "A much longer set of words here"}))
+        need(dy(got["b_002"]) is None, f"changed words kept the old place: {got['b_002']['scene']}")
+        need(dy(got["b_001"]) is None and got["b_001"]["scene"] == before["beats"][0]["scene"], "an untouched line changed")
+        got = after(*line("b_002", {"do": "set", "sel": words, "value": "wins"}))
+        need(dy(got["b_002"]) == 501, f"the engine's own words did not get its place back: {got['b_002']['scene']}")
+        got = after(*line("b_002", {"do": "click", "sel": '#fix .layout-choice[data-layout="split"]'}))
+        need(dy(got["b_002"]) is None, f"a layout change kept the old place: {got['b_002']['scene']}")
+        got = after(*line("b_002", {"do": "click", "sel": '#fix .layout-choice[data-layout="full"]'}))
+        need(dy(got["b_002"]) == 501, f"back to the engine's layout lost its place: {got['b_002']['scene']}")
+
+        got = after(*line("b_002", {"do": "set", "sel": move, "value": "-100"}))   # up onto the mouth
+        need(dy(got["b_002"]) in (None, 501), f"a hand move put the card on the face: {got['b_002']['scene']}")
+        got = after(*line("b_002", {"do": "set", "sel": move, "value": "1200"}))   # under the buttons
+        need(dy(got["b_002"]) in (None, 501), f"a hand move put the card under the buttons: {got['b_002']['scene']}")
+        got = after(*line("b_002", {"do": "set", "sel": move, "value": "520"}))
+        need(dy(got["b_002"]) == 520, f"a safe hand move was not kept: {got['b_002']['scene']}")
+
+        got = after(*line("b_002", {"do": "click", "sel": "#fix .remove-scene"}, {"do": "click", "sel": "#fix .add-scene"},
+                          {"do": "click", "sel": '#fix .scene-choice[data-scene="callout"]'}))
+        need(dy(got["b_002"]) in (None, 501), f"See every graphic kept a place: {got['b_002']['scene']}")
+
+        # A zoom moves the face, so a place worked out without it is handed back to the engine.
+        got = after({"do": "select", "sel": "#camera-move", "value": "push"}, {"do": "waitState", "state": "saved", "change": True})
+        need(dy(got["b_002"]) is None, f"a zoom change kept the old place: {got['b_002']['scene']}")
+
+        sr, before = card_fixture("card-clip")
+        doc = load(sr / "beat-map.state.json")
+        beat = doc["beats"][1]
+        beat["broll"] = {"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": beat["end_f"] - beat["start_f"],
+                         "fit": "cover", "ledger_id": "f01"}
+        write_json(sr / "beat-map.state.json", doc)
+        browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_002")},
+            {"do": "click", "sel": 'input[name=broll-1][value=""]'}, {"do": "click", "sel": "#done"},
+            {"do": "waitState", "state": "saved", "change": True}])
+        got = {b["id"]: b for b in load(sr / "beat-map.state.json")["beats"]}
+        need(got["b_002"]["broll"] is None and dy(got["b_002"]) in (None, 501), f"clip removed: {got['b_002']}")
+
+    def plain_names_case():
+        sr, doc = card_fixture("plain-names")
+        doc["beats"][2]["scene"] = {"id": "list", "slots": {"title": "", "item1": "First, cut", "item2": "the silence", "item3": ""},
+                                    "params": {}}
+        write_json(sr / "beat-map.state.json", doc)
+        shown = ("(() => { const fix = document.querySelector('#fix'); const seen = [...fix.querySelectorAll('label, p, h3, button, span')]"
+                 ".filter(e => e.checkVisibility()).map(e => e.textContent.trim()); return {seen, "
+                 "counters: [...fix.querySelectorAll('.slot-count')].filter(e => e.checkVisibility()).length, "
+                 "number: !!fix.querySelector('input[name=value]')}; })()")
+        view = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_003")},
+            {"do": "click", "sel": "#fix > summary"}, {"do": "eval", "js": shown},
+            {"do": "set", "sel": '#fix textarea[data-slot="item1"]', "value": "x" * 30}, {"do": "eval", "js": shown}])
+        first, near = view
+        for raw in ("title", "item1", "item2", "item3", "dy", "List", "Callout", "Number shown", "Remove scene"):
+            need(raw not in first["seen"], f"the raw name {raw!r} is on screen: {first['seen']}")
+        for plain_name in ("Heading", "First point", "Second point", "Third point", "Move it up or down", "Take the graphic off"):
+            need(plain_name in first["seen"], f"{plain_name!r} is missing: {first['seen']}")
+        need(first["counters"] == 0 and near["counters"] == 1, f"counters show only near the limit: {first['counters']} {near['counters']}")
+        need(not first["number"], "an empty number box shows on a graphic with no number")
+
+    def after_send_case():
+        sr, doc = storyboard_fixture("after-send")
+        doc = load(sr / "beat-map.state.json")
+        beat = doc["beats"][1]
+        beat["broll"] = {"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": beat["end_f"] - beat["start_f"],
+                         "fit": "cover", "ledger_id": "f01"}
+        write_json(sr / "beat-map.state.json", doc)
+        remind = "document.querySelector('#privacy-reminder').checkVisibility()"
+        view = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": remind}, {"do": "click", "sel": "#send"},
+            {"do": "waitState", "state": "sent"}, {"do": "eval", "js": remind},
+            {"do": "eval", "js": "(navigator.clipboard.writeText = async t => { window.__copied = t; }, 0)"},
+            {"do": "click", "sel": "#copy-go"}, {"do": "eval", "js": "[window.__copied, document.querySelector('#go-word').textContent]"}])
+        need(view[0] is True and view[1] is False, f"the private-details line: before {view[0]}, after Send {view[1]}")
+        need(view[3] == ["Go ahead with my Beat Map Send for after-send", "go"], f"Copy gives {view[3]}")
+
+    def first_screen_case():
+        sr, doc = storyboard_fixture("first-screen")
+        doc = load(sr / "beat-map.state.json")
+        beat = doc["beats"][1]
+        beat["broll"] = {"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": beat["end_f"] - beat["start_f"],
+                         "fit": "cover", "ledger_id": "f01"}
+        write_json(sr / "beat-map.state.json", doc)
+        seen = ("(() => { const bar = document.querySelector('.bar').getBoundingClientRect().top; return "
+                "[...document.querySelectorAll('#storyboard .tile')].filter(t => t.querySelector('.tile-name')"
+                ".getBoundingClientRect().bottom <= bar && t.querySelector('.pic').getBoundingClientRect().top < bar - 20).length; })()")
+        size = "parseFloat(getComputedStyle(document.querySelector('.tile-words')).fontSize)"
+        view = browse(url("beat-map", sr.name), open_focus() + [{"do": "viewport", "width": 420, "height": 860},
+            {"do": "eval", "js": seen}, {"do": "eval", "js": size}])
+        need(view[0] >= 4, f"only {view[0]} tiles show with their names on the first screen")
+        need(view[1] >= 13, f"the words on the pictures got smaller: {view[1]}px")
+
     def states_case():
         sr, _ = storyboard_fixture("state-no-picks")
         (sr / "work/auto-pick.json").unlink()
@@ -2322,6 +2484,11 @@ def main():
         case("picking Claude's choice again gives the line back", back_to_claude_case)
         case("a save keeps the engine's one-word zoom", word_zoom_case)
         case("states: no picks yet, nothing to pick, broken picture, changed cut", states_case)
+        case("cards: no picture shows a card box across the face box", card_picture_case)
+        case("cards: no change on the board leaves a card on the face or under the buttons", card_place_case)
+        case("plain names in Fix the words; counters near the limit; no empty number box", plain_names_case)
+        case("after Send: no private-details line; Copy gives the side panel's words", after_send_case)
+        case("first screen at 420: four tiles with their names", first_screen_case)
         case("beatmap_reel_scene: cover checkbox and Send", reel_scene_cover_case)
         case("beatmap_reel_scene: wrong beat refuses Send", reel_scene_refusal_case)
         case("beatmap_reel_scene: deleted folder refuses Send", lambda: reel_scene_refusal_case(True))
