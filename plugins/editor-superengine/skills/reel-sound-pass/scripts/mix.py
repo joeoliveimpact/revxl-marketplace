@@ -24,7 +24,7 @@ clean-up is used, and the output says so.
 Delivered file: <reel>/sound/final.mp4, replaced only by a mix that passed every check.
 Exit 0 done, 1 stopped by a check, 2 bad input, 3 Auphonic without --yes.
 """
-import argparse, json, math, re, subprocess, sys
+import argparse, contextlib, json, math, os, re, subprocess, sys
 from pathlib import Path
 
 import numpy as np
@@ -196,8 +196,10 @@ def run(a):
 
     target, tp_max = master_audio.TARGET_I, master_audio.TP_MAX
     md5_in = video_md5(picture)
-    final, partial = sound / "final.mp4", sound / "final.partial.mp4"
+    # named per run: an older one may be a finished mix that a locked final.mp4 kept out
+    final, partial = sound / "final.mp4", sound / ("final.%d.partial.mp4" % os.getpid())
     report = {"voice": mode, "voice_regain_db": round(regain, 2), "kept_stretches": len(kept), "cues": len(placement["cues"]), "passes": []}
+    finished = False
     try:
         for attempt in (1, 2):
             m = master_audio.master(sound / "premaster.wav", sound / "master.wav", target, tp_max)
@@ -223,10 +225,20 @@ def run(a):
             report["mix_check"] = chk
             report["pass"] = chk["pass"]
         if report["pass"]:                     # only a mix that passed every check takes the last good one's place
-            partial.replace(final)
+            finished = True                    # from here rt.promote() keeps the file until final.mp4 is whole
+            try:
+                rt.promote(partial, final)     # final.mp4 may be playing: Windows won't rename over it
+            except OSError as e:
+                write_json(report_path, dict(report, **{"pass": False}))
+                print(e)
+                return 1
             report["final"] = final.name
+            for old in sound.glob("final*.partial.mp4"):
+                with contextlib.suppress(OSError):
+                    old.unlink()
     finally:
-        partial.unlink(missing_ok=True)
+        if not finished:
+            partial.unlink(missing_ok=True)
     write_json(sound / "mix-report.json", report)
     g = report["passes"][-1]["gate"]
     if not report["pass"]:
