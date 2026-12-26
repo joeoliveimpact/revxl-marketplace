@@ -159,6 +159,9 @@ def main():
             edl.append(dict(src_in=round(s0, 6), src_out=round(s1, 6)))
             hold.append(f"{s0:.6f}:{s1:.6f}")
             continue
+        # cuts.json ends on whole frames, so a word can outlast its piece by part of a millisecond; an edge inside
+        # a word reads as a straddle to gaps.py, which drops the word once a mark has trimmed the pause before it
+        s1 = max([s1] + [w["end"] for w in said if s0 < w["start"] < s1 < w["end"] < s1 + 1 / fps])
         t0 = s0
         for c0, c1 in cuts_s:
             if c1 <= t0 or c0 >= s1:

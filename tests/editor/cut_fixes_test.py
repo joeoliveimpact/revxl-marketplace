@@ -302,6 +302,31 @@ def recut_sign_off(scratch):
     ck("re-cut: a refused Cut Send leaves the Tweak Send", p.returncode != 0 and (d / "tweak-selection.json").is_file())
 
 
+@case
+def silence_trim_keeps_word(scratch):
+    """A mark in the pause before a word never drops it, even when the cut's last frame ends 0.3 ms inside it."""
+    import gaps
+    d = t.reel(scratch, [("We", .5, .9), ("and", 1.265, 1.567), ("we", 1.567, 1.958)])
+    em = read(d / "work/edit_map.json")
+    cin = gaps.board_cuts(em)["w_0001"]
+    f0 = int(cin * 30)
+    segs = [dict(src_in_f=12, src_out_f=30, out_in_f=0, out_out_f=18),
+            dict(src_in_f=f0, src_out_f=47, out_in_f=18, out_out_f=18 + 47 - f0)]   # 47 / 30 = 1.566667
+    edl = [dict(src_in=.4, src_out=1.0), dict(src_in=cin, src_out=1.567)]
+    cuts = dict(fps=30, speed=1.0, segments=segs)
+    write(d / "work/cuts.json", cuts)
+    write(d / "work/edl.json", edl)
+    write(d / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[
+        dict(id=w["id"], w=w["word"], t=round(w["out_start"], 3)) for w in word_map.build(cuts, em, edl)["words"]]))
+    to = .6 + (cin + .02 - f0 / 30)   # the pause before "and", past its board cut time
+    write(d / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=.59, b=round(to, 3))]))
+    p = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work"], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    spans = t.gaps(d, printed(p))
+    ck("trim: the word after the trimmed pause still plays", any(a <= 1.266 and b >= 1.566 for a, b in spans),
+       (cin, spans, p.stdout))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
