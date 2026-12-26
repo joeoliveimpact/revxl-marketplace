@@ -645,7 +645,7 @@ def blockers(R, cand):
     # few frames past its cut, and if the next line gets a slow zoom there, that check counts the whole zoom.
     beat, ctxs = cand["beat"], [cand["ctx"]]
     over = [i for i, (a, _) in enumerate(R["segs"]) if beat["start_f"] < a < beat["end_f"]]
-    if R["movable"] and over:
+    if R["movable"] and R["es"]["style"] == "punch-in" and over:  # slow zooms only exist with punch-ins
         es = with_moves(R["es"], [{"move": "push", "segments": over}])
         keys, tweens, _ = styles.build(cand["plan"], styles.check_style(es, "reel", len(R["words"])))
         ctxs.append(dict(cand["ctx"], track=dict(cand["ctx"]["track"], keys=keys, tweens=tweens)))
