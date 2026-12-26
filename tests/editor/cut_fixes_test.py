@@ -5,7 +5,7 @@ strikes and the old ear-pass sign-off.
 usage: python tests/editor/cut_fixes_test.py <scratch-dir> [--case NAME]
 Prints PASS/FAIL per check; exit 0 only when no checks fail.
 """
-import argparse, array, contextlib, io, json, math, shlex, subprocess, sys, tempfile, wave
+import argparse, array, contextlib, io, json, math, os, shlex, subprocess, sys, tempfile, wave
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -683,7 +683,7 @@ def grade_for_other_recordings(scratch):
     render.footage_guard = lambda *a: None
     said = "colour was picked for other recordings, so it comes again after the ear pass"
 
-    def go(cut_takes, grade_takes):
+    def go(cut_takes, grade_takes, picked_on_this_cut=False):
         reel = Path(tempfile.mkdtemp(prefix="regrade-", dir=scratch))
         work = reel / "work"
         cube = reel / "look.cube"
@@ -700,6 +700,8 @@ def grade_for_other_recordings(scratch):
             write(work / ("take%s" % n) / "probe.json", dict(fps_flag="-fps_mode"))
         write(work / "probe.json", dict(fps_flag="-fps_mode"))
         write(work / "cuts.json", cuts)
+        cut_at = (work / "cuts.json").stat().st_mtime + (5 if picked_on_this_cut else -5)
+        os.utime(reel / "grade.json", (cut_at, cut_at))
         text = stub_render(render, work, 30 * len(segs), "--grade", reel / "grade.json")
         graph = (work / "_graph-master-100x.txt").read_text(encoding="utf-8")
         return said in text, "lut3d" in graph, (reel / "grade-choice.json").exists(), text
@@ -713,6 +715,10 @@ def grade_for_other_recordings(scratch):
         told, burned, choice, text = go(cut_takes, grade_takes)
         ck("grade, %s: %s" % (label, "burned in" if fits else "left out, colour offered again"),
            (told, burned, choice) == (not fits, fits, fits), (told, burned, choice, text))
+    # the match between recordings was refused, so the pick was saved without them: asked for again it would never end
+    told, burned, choice, text = go(["1", "2"], None, picked_on_this_cut=True)
+    ck("grade, picked on this very cut without a match: burned in, not asked for again", (told, burned, choice) ==
+       (False, True, True), (told, burned, choice, text))
 
 
 @case
