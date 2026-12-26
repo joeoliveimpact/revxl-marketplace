@@ -10,6 +10,8 @@ SCENES = P / "scenes"
 sys.path.insert(0, str(P / "skills/reel-canvas-build/scripts"))
 import placer  # noqa: E402
 import three_d_placement  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from overlay_face_check import line_number  # noqa: E402
 
 PHASE = "pre"
 VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
@@ -183,16 +185,16 @@ def region_problems(reel_ctx, beat, spec, head_box, number=1):
     clear = three_d_placement.clear_places(spec, head_box)
     if place not in clear:
         if not clear:
-            return [f"This shot is too tight for the 3D card on beat {number}."]
-        return [f"The 3D card would cover your eyes or mouth on beat {number}."]
+            return [f"This shot is too tight for the 3D card on line {number}."]
+        return [f"The 3D card would cover your eyes or mouth on line {number}."]
     return []
 
 
 def region_advice(spec, head_box):
     clear = three_d_placement.clear_places(spec, head_box)
     if clear:
-        return (f'On the Beat Map, set the 3D card\'s "place" to "{clear[0]}" on that beat, then Send.')
-    return 'On the Beat Map, open that beat and press "Remove scene", or pick another card.'
+        return (f'On the Beat Map, set the 3D card\'s "Where it sits" to "{clear[0]}" on that line, then Send.')
+    return 'On the Beat Map, tap that line and press "Take the graphic off", or pick another card.'
 
 
 def run(ctx):
@@ -211,7 +213,7 @@ def run(ctx):
             continue
 
         def add(check, level, msg, advice=None):
-            row = dict(check=check, level=level, msg=msg, where=f"Beat {beat.get('id', '?')}")
+            row = dict(check=check, level=level, msg=msg, where=f"Line {line_number(ctx.get('beats') or [], number)}")
             if ctx.get("fps") is not None and ctx["fps"] > 0:
                 row["at"] = float(beat.get("start_f", 0) / ctx["fps"])
             if advice is not None:
@@ -259,6 +261,6 @@ def run(ctx):
             add("3d-head-band", "warn", "The face position isn't known yet, so the card's spot can't be confirmed. "
                 "Check its position against the speaker before rendering.")
         elif valid_place:
-            for problem in region_problems(ctx, beat, spec, head, number):
+            for problem in region_problems(ctx, beat, spec, head, line_number(ctx.get("beats") or [], number)):
                 add("3d-head-band", "block", problem, region_advice(spec, head))
     return rows

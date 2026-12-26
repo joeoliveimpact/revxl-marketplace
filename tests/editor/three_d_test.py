@@ -163,13 +163,13 @@ def data_checks():
         ck("top band clears measured face", mod.run(top) == [])
         board = (P / "skills/reel-canvas-build/boards/beat-map/index.html").read_text(encoding="utf-8")
         remove = re.search(r'class: "remove-scene", text: "([^"]+)"', board)[1]
-        ck("place advice uses the board's param label", 'text: param.name +' in board
-           and "place" in spec["params"])
+        ck("place advice uses the board's param label", 'text: paramName(param.name) +' in board
+           and 'place: "Where it sits"' in board and "place" in spec["params"])
         for place in ("top", "bottom"):
             tight = fixture(root / ("tight-" + place), place, head=(0, 386, 1080, 1692))
             found = mod.run(tight)
-            message = "This shot is too tight for the 3D card on beat 1."
-            advice = f'On the Beat Map, open that beat and press "{remove}", or pick another card.'
+            message = "This shot is too tight for the 3D card on line 1."
+            advice = f'On the Beat Map, tap that line and press "{remove}", or pick another card.'
             ck(place + ": both places hit, one block with truthful removal advice", len(found) == 1
                and found[0]["check"] == "3d-head-band" and found[0]["level"] == "block"
                and found[0]["msg"] == message and found[0]["advice"] == advice, str(found))
@@ -181,8 +181,8 @@ def data_checks():
         high = fixture(root / "high", "top", head=(200, 150, 880, 700))
         found = mod.run(high)
         ck("high head: top directs you only to clear bottom", len(found) == 1
-           and found[0]["msg"] == "The 3D card would cover your eyes or mouth on beat 1."
-           and found[0]["advice"] == 'On the Beat Map, set the 3D card\'s "place" to "bottom" on that beat, then Send.', str(found))
+           and found[0]["msg"] == "The 3D card would cover your eyes or mouth on line 1."
+           and found[0]["advice"] == 'On the Beat Map, set the 3D card\'s "Where it sits" to "bottom" on that line, then Send.', str(found))
         high["beats"][0]["scene"]["params"]["place"] = "bottom"
         ck("high head: chosen bottom is clear", mod.run(high) == [])
         # Hair/chin alone must not block: only the shared eyes-and-mouth band counts.
@@ -207,7 +207,7 @@ def data_checks():
             r["check"] == "3d-head-band" and r["module"] == "three_d_check" for r in report["checks"]))
         ck("3D has a single face-check owner", sum(r["check"] == "3d-head-band" and r["level"] == "block"
            for r in report["checks"]) == 1 and not any(r["check"] == "card-on-face" for r in report["checks"]))
-        ck("rows name the beat and start time", all(r["where"] == "Beat glass" and r["at"] == 0 for r in rows))
+        ck("rows name the beat and start time", all(r["where"] == "Line 1" and r["at"] == 0 for r in rows))
     ck("region function rejects overlap", bool(mod.region_problems({}, {"scene": {"params": {"place": "bottom"}}},
                                                                      spec, (400, 1200, 680, 1400))))
 
