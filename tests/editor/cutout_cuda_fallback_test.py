@@ -20,7 +20,7 @@ def ck(name, ok, detail=""):
         fails.append(name)
 
 
-def run(td, fail_at=None, error=None, earlier=None):
+def run(td, fail_at=None, error=None, earlier=None, player=False):
     """One cutout() on stubs. fail_at: "load" or "matte" raises error on the card. -> facts."""
     src, out = td / "src.mp4", td / "matte" / "cutout.mov"
     src.write_bytes(b"full")
@@ -49,10 +49,11 @@ def run(td, fail_at=None, error=None, earlier=None):
             mock.patch.multiple(cutout.fps, probe_fps=lambda v: "30/1", is_vfr=lambda v: False,
                                 frame_count=lambda v: 10 if Path(v).read_bytes() == b"full" else 4), \
             mock.patch.dict(sys.modules, torch=types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True))), \
-            contextlib.redirect_stdout(said):
+            contextlib.redirect_stdout(said), \
+            (open(out, "rb") if player else contextlib.nullcontext()):   # Windows: no rename over an open file
         try:
             got = cutout.cutout(src, out, "rvm", td / "tmp")
-        except RuntimeError as e:
+        except (RuntimeError, OSError, cutout.CutoutError) as e:
             got = str(e)
     left = sorted(p.name for p in out.parent.iterdir())
     return dict(tried=tried, got=got, said=said.getvalue(), left=left, wrote=wrote, out=out)
@@ -87,6 +88,20 @@ for name, fail_at, message in (("the model won't load", "load", "size mismatch")
         r = run(Path(d), fail_at, RuntimeError(message), earlier=b"full, last run")
         ck("a re-run where " + name + " keeps the finished cutout from before",
            r["left"] == ["cutout.mov"] and r["out"].read_bytes() == b"full, last run", (r["got"], r["left"]))
+
+# a finished cutout that a player has open (F7)
+with tempfile.TemporaryDirectory() as d:
+    r = run(Path(d), earlier=b"full, last run", player=True)
+    ck("an open cutout.mov still gets the new cutout", isinstance(r["got"], dict) and r["out"].read_bytes() == b"full"
+       and r["left"] == ["cutout.mov"], (r["got"], r["left"]))
+with tempfile.TemporaryDirectory() as d:
+    def stuck(part, out):
+        raise OSError(f"{Path(out).name} couldn't be replaced. The finished file is kept as {Path(part).name}.")
+    with mock.patch.object(cutout.runtime, "promote", stuck), mock.patch.object(cutout.os, "replace", stuck):
+        r = run(Path(d), earlier=b"full, last run")
+    kept = [p for p in r["left"] if p.endswith(".partial.mov")]
+    ck("when it can't be replaced at all, the finished cutout is kept and named", len(kept) == 1 and kept[0] in str(r["got"])
+       and (r["out"].parent / kept[0]).read_bytes() == b"full", (r["got"], r["left"]))
 
 # ---- setup: the card check runs a real convolution -------------------------------------------------------------------
 torch, vision = mock.MagicMock(), mock.MagicMock()
