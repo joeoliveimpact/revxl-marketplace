@@ -174,6 +174,70 @@ def take_two_only(scratch):
            and all(s["take"] == 2 and s["src_in_f"] >= 80 for s in cuts["segments"]), (q.stderr, cuts))
 
 
+@case
+def render_swap(scratch):
+    """C6: a render that fails, is cancelled or comes out short leaves the last good master alone."""
+    import render
+    d = Path(tempfile.mkdtemp(prefix="render-", dir=scratch))
+    work = d / "work"
+    write(work / "probe.json", dict(fps_flag="-fps_mode"))
+    write(work / "cuts.json", dict(fps=30, speed=1.0, segments=[dict(src_in_f=0, src_out_f=30, out_in_f=0, out_out_f=30)]))
+    renders = work / "renders"
+    renders.mkdir()
+    master, scrub = renders / "master-100x.mp4", renders / "scrub-100x.mp4"
+    real = (render.subprocess.Popen, render.count_frames)
+    render.FFMPEG, render.find_tools, render.gpu.h264 = "ffmpeg", lambda: None, lambda *a: []
+    render.sample_rate = lambda *a: 48000
+    render.probe_out = lambda p: dict(format=dict(duration="1"), streams=[{}])
+    render.review_page.write = lambda *a: "page"
+    seen = []
+
+    def go(fail=None, frames=30):
+        """One render; `fail` names the output ffmpeg dies on ("cancel": the user stops it)."""
+        def popen(cmd, **kw):
+            out = Path(cmd[-1])
+            seen.append((sorted(p.name for p in renders.glob("master-*.mp4")), sorted(p.name for p in renders.glob("*.mp4"))))
+            out.write_bytes(b"NEW")
+            if fail == "cancel":
+                raise KeyboardInterrupt
+            return real[0]([sys.executable, "-c", "raise SystemExit(%d)" % bool(fail and fail in out.name)], **kw)
+        render.subprocess.Popen, render.count_frames = popen, lambda p: frames
+        sys.argv = ["render.py", str(work), "raw.mp4", "--master", "--scrub"]
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                render.main()
+            return "ok"
+        except (SystemExit, KeyboardInterrupt) as e:
+            return type(e).__name__
+        finally:
+            render.subprocess.Popen = real[0]
+
+    def fresh():
+        master.write_bytes(b"GOOD"); scrub.write_bytes(b"GOOD")
+        seen.clear()
+
+    for label, kw in (("a failed encode", dict(fail="master")), ("a failed scrub copy", dict(fail="scrub")),
+                      ("a cancelled render", dict(fail="cancel")), ("a short render", dict(frames=29))):
+        fresh()
+        (renders / "master-115x.mp4.partial").write_bytes(b"left by a killed render")
+        got = go(**kw)
+        ck("render: %s leaves the good files" % label, got != "ok" and master.read_bytes() == b"GOOD"
+           and scrub.read_bytes() == b"GOOD", (got, master.read_bytes(), scrub.read_bytes()))
+        ck("render: %s leaves no partial" % label, sorted(p.name for p in renders.iterdir())
+           == ["master-100x.mp4", "scrub-100x.mp4"], [p.name for p in renders.iterdir()])
+        ck("render: %s: no reader sees a half file as a cut" % label,
+           seen and all(a == ["master-100x.mp4"] and b == ["master-100x.mp4", "scrub-100x.mp4"] for a, b in seen), seen)
+    fresh()
+    got = go()
+    ck("render: a good render replaces both", got == "ok" and master.read_bytes() == b"NEW" and scrub.read_bytes() == b"NEW"
+       and len(list(renders.iterdir())) == 2, (got, list(renders.iterdir())))
+    fresh()
+    with open(master, "rb"):   # the Tweak Board is playing it
+        got = go()
+    ck("render: a master that is being played is still replaced", got == "ok" and master.read_bytes() == b"NEW"
+       and len(list(renders.iterdir())) == 2, (got, master.read_bytes(), list(renders.iterdir())))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
