@@ -113,6 +113,38 @@ def title():
     ck("with no room anywhere the title stays in its usual place", box is None, box)
 
 
+def board_list():
+    import scene_fill
+    words = "Three things: slow pages, no prices, no photos.".split()
+    beat = {"id": "b_001", "start_f": 0, "end_f": 135, "value": None, "scene": None,
+            "speech_anchor": {"w0": 0, "w1": len(words) - 1}}
+    with tempfile.TemporaryDirectory() as tmp:
+        reel = Path(tmp)
+        (reel / "work").mkdir()
+        bare = [s for s in LOOKS if scene_fill.suggest(s, beat, words, 30, reel=reel) is not None]
+        ck("the board's card list never fills a new look from the line's words in order", not bare, bare)
+        fill = lambda stage, dy: {"id": "point-cards", "slots": {"title": "", "item1": "Slow pages",  # noqa: E731
+                                                                 "item2": "No prices", "item3": ""},
+                                  "params": dict({"dy": dy}, **({"stage": stage} if stage else {}))}
+        (reel / "work/auto-pick.json").write_text(json.dumps({"beats": [{
+            "beat_id": "b_001", "line": " ".join(words), "pick": {"scene": None}, "alts": [{"scene": fill("dark", 0)}],
+            "more": [{"scene": fill(None, 52)}]}]}), encoding="utf-8")
+        got = scene_fill.suggest("point-cards", beat, words, 30, reel=reel)
+        ck("it offers Claude's own fill, with the card placed below the face", got == fill(None, 52), got)
+        ck("a card the line already holds is never flagged as not fitting", scene_fill.suggest(
+            "point-cards", dict(beat, scene=fill("light", 0)), words, 30, reel=reel) == fill("light", 0))
+
+
+def marks():
+    ck("a line that counts its things gets numbered cards", bool(auto_pick.COUNTS.search("Three things"))
+       and bool(auto_pick.COUNTS.search("2 quick wins")) and not auto_pick.COUNTS.search("Slow pages, no prices")
+       and not auto_pick.COUNTS.search("I checked 40 local business sites"))
+    badges = auto_pick.CAMERA_MARKS
+    ck("a camera choice carries a plain label, not marks that look like part of the video",
+       "Zooms in slowly" in badges["push"] and "Jumps closer" in badges["word_punch"]
+       and "evenodd" not in badges["push"])
+
+
 def picks():
     catalog = json.loads((SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"))
     options = {o["id"]: o for o in catalog["options"]}
@@ -147,7 +179,7 @@ def picks():
         {(options[a].get("look", a), options[a].get("params", {}).get("stage")) for a in alts}) == 3, alts)
 
 
-for name, test in (("scenes", scenes), ("window", window), ("captions", captions), ("title", title), ("picks", picks)):
+for name, test in (("scenes", scenes), ("window", window), ("captions", captions), ("title", title), ("board list", board_list), ("marks", marks), ("picks", picks)):
     run(name, test)
 print(f"{len(fails)} failed")
 sys.exit(1 if fails else 0)

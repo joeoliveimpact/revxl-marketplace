@@ -59,6 +59,8 @@ MOVE_KEYS = ("push", "ken_burns", "reframe", "word_punches", "ratchet")
 # Space kept between a card and the face or the caption: just over what compose's own face check allows.
 GAP = placer.CAPTION_PAD + 2
 # Words a number's short label stops before (or starts after).
+# "Three things", "2 quick wins": the line counts what it lists, so its cards are numbered.
+COUNTS = re.compile(r"\b(two|three|four|five|six|seven|[2-7])\s+(?:\w+\s+)?\w{3,}s\b", re.I)
 # ... nor to start or end a few big words with.
 DULL = frozenset("a an the of to in on at for with and or but had has have just very really".split())
 BREAKS = frozenset("and or but so because since when that who which last next this every in on at for to with "
@@ -253,6 +255,8 @@ def _fill(R, option, line, beat):
             slots = {"title": title, **{f"item{i + 1}": found[i] if i < len(found) else "" for i in range(3)}}
             slots = {k: v[:1].upper() + v[1:] for k, v in slots.items()}
             said = [_heard_at(R, line, text) for text in found]
+            if COUNTS.search(title or line["text"]):
+                option = dict(option, params=dict(option.get("params", {}), badge="number"))
     elif kind == "versus":
         pair = _versus(line["text"], line["card"])
         if pair:
@@ -597,6 +601,16 @@ def look(R, line, cand):
     text = " ".join(beat["speech_anchor"]["text"].split())
     if start == 0 and beat["scene"] is None and beat["broll"] is None and len(text) <= compose.HOOK_MAX_CHARS:
         hooks = [compose.plain_hook(text, beat, R["rate"], R["items"], R["total"])]
+    # A still with closed eyes makes a good choice look broken: take the frame from the whole line.
+    # Not the last half second (the pause there is where people blink, and the next cut's zoom can start).
+    own = max(start, end - round(R["rate"] / 2))
+    if move == "word_punch":
+        frame = eyes_open(R, beat, frame, min(end - 1, frame + 4), frame)
+    elif move == "push":
+        frame = eyes_open(R, beat, max(start, end - round(R["rate"] * 1.5)), max(start, end - round(R["rate"] * 0.4)), frame)
+    else:
+        last = min(own, hooks[0]["end_f"] - 5) if hooks else own  # the opening still shows the plain title
+        frame = eyes_open(R, beat, start + 3, last, frame)
     if hooks:
         compose.clear_plain_hooks(hooks, ctx)  # the same move the render makes, so captions go below it
         placer.set_hook_stills(ctx, hooks)
@@ -610,11 +624,11 @@ def look(R, line, cand):
         compose.hook_captions(doc, hooks)
     compose.quiet_captions(doc, beats, R["reel"])
     chunk = next((c for c in doc["chunks"] if c["start_f"] <= frame < c["end_f"]), None)
-    if chunk is None:
+    if chunk is None and not hooks:  # an opening still says the words itself: never jump past it to a caption
         chunk = next((c for c in doc["chunks"] if start <= c["start_f"] < end), None)
     if chunk is not None:
         if move != "word_punch" or not chunk["start_f"] <= frame < chunk["end_f"]:
-            frame = min(max(frame, chunk["start_f"] + 9), chunk["end_f"] - 1, end - 1)
+            frame = min(max(frame, chunk["start_f"] + 2), chunk["end_f"] - 1, end - 1)
         chunk = dict(chunk, i=0)
         if doc["style"]["style"] != "none":
             chunk["box"] = placer.place(ctx, chunk["start_f"], chunk["end_f"] - 1,
@@ -644,10 +658,10 @@ def free_spans(region, blocked):
 
 
 def blockers(R, cand):
-    # The face over the whole line, zooms included, as the render's own face check reads it: a line often runs a
-    # few frames past its cut, and if the next line gets a slow zoom there, that check counts the whole zoom.
+    # The face over the whole line, zooms included, as the render's own face check reads it. Also with a slow zoom
+    # on every cut the line touches: the user may keep one, and the check counts a zoom even a few frames into it.
     beat, ctxs = cand["beat"], [cand["ctx"]]
-    over = [i for i, (a, _) in enumerate(R["segs"]) if beat["start_f"] < a < beat["end_f"]]
+    over = [i for i, (a, e) in enumerate(R["segs"]) if a < beat["end_f"] and beat["start_f"] < e]
     if R["movable"] and R["es"]["style"] == "punch-in" and over:  # slow zooms only exist with punch-ins
         es = with_moves(R["es"], [{"move": "push", "segments": over}])
         keys, tweens, _ = styles.build(cand["plan"], styles.check_style(es, "reel", len(R["words"])))
@@ -849,25 +863,18 @@ def matching(options, beat):
 
 
 # ---- the pictures --------------------------------------------------------------------------------------------
-def _marks(inner):
-    return ('<svg width="1080" height="1920" viewBox="0 0 1080 1920" style="position:absolute;left:0;top:0;'
-            f'z-index:800;fill:none;stroke-linecap:round;stroke-linejoin:round">{inner}</svg>')
+def _badge(words):
+    """A label on the picture, never in the video: the picture itself is where the zoom ends."""
+    return ('<div style="position:absolute;left:36px;top:44px;z-index:800;display:flex;align-items:center;gap:22px;'
+            'padding:22px 40px 22px 30px;border-radius:999px;background:rgba(10,12,18,0.86);border:3px solid #ffffff;'
+            'font-family:Inter,sans-serif;font-weight:800;font-size:52px;line-height:1.2;color:#ffffff">'
+            '<svg width="60" height="60" viewBox="0 0 60 60" style="fill:none;stroke:#ffffff;stroke-width:6;'
+            'stroke-linecap:round"><circle cx="25" cy="25" r="19"/><path d="M39 39l15 15M17 25h16M25 17v16"/></svg>'
+            f'{words}</div>')
 
 
-# Drawn on the picture only, never in the video. Slow: the frame closing in, with arrows pointing inward. Jump:
-# the closer picture itself, with bright corners.
-CAMERA_MARKS = {
-    "push": _marks(
-        '<path fill="#000" fill-opacity=".66" stroke="none" fill-rule="evenodd" '
-        'd="M0 0H1080V1920H0ZM120 214V1706H960V214Z"/><rect x="120" y="214" width="840" height="1492" rx="28" '
-        'stroke="#fff" stroke-width="10"/><path stroke="#fff" stroke-width="20" '
-        'd="M24 52 104 174M104 174 44 160M104 174 110 112M1056 52 976 174M976 174 1036 160M976 174 970 112'
-        'M24 1868 104 1746M104 1746 44 1760M104 1746 110 1808M1056 1868 976 1746M976 1746 1036 1760M976 1746 970 1808"/>'),
-    "word_punch": _marks(
-        '<path stroke="#000" stroke-width="46" d="M60 300V60H300M780 60H1020V300M1020 1620V1860H780M300 1860H60V1620"/>'
-        '<path stroke="#FFE14D" stroke-width="26" '
-        'd="M60 300V60H300M780 60H1020V300M1020 1620V1860H780M300 1860H60V1620"/>'),
-}
+CAMERA_MARKS = {"push": _badge("Zooms in slowly"), "word_punch": _badge("Jumps closer")}
+
 
 def page_for(R, line, cand):
     """compose's own page for this choice, with stills where the videos go: (html, {media name: how to make it})."""
@@ -900,6 +907,65 @@ def page_for(R, line, cand):
     if move:
         html = html.replace("</body>", CAMERA_MARKS[move] + "\n</body>")
     return html, media
+
+
+def iris_show(strip):
+    """How open the eyes in a tight strip are: an open eye has a small dark round iris that stands out from its
+    surround, a closed one only a thin line of lashes. The weaker of the two eyes counts."""
+    import numpy
+    a = strip.astype("float64")
+    k = max(3, round(a.shape[1] * 0.07))  # about an iris across
+
+    def means(x, n):  # every n-by-n patch's mean
+        t = numpy.pad(x.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+        return (t[n:, n:] - t[:-n, n:] - t[n:, :-n] + t[:-n, :-n]) / (n * n)
+    eyes = []
+    for half in (a[:, :a.shape[1] // 2], a[:, a.shape[1] // 2:]):
+        big = means(half, 2 * k + 1)
+        small = means(half, k)[(k + 1) // 2:, (k + 1) // 2:][:big.shape[0], :big.shape[1]]
+        eyes.append(float(((big - small) / big.clip(1)).max()) if big.size else 0.0)
+    return min(eyes)
+
+
+def frame_size(video):
+    out = subprocess.run([str(rt.tool("ffprobe")), "-v", "error", "-select_streams", "v:0", "-show_entries",
+                          "stream=width,height", "-of", "csv=p=0", str(video)], capture_output=True, text=True,
+                         check=True, timeout=60, env=rt.python_env()).stdout
+    width, height = (int(v) for v in out.strip().split(",")[:2])
+    return width, height
+
+
+def eyes_open(R, beat, lo, hi, frame):
+    """The calmest frame from lo to hi with the eyes most likely open (the colour step's finder), else `frame`.
+    The finder reads each line once; every choice on that line takes its best moment in its own range."""
+    if hi - lo < 3 or not R.get("anchors"):
+        return frame
+    first, last = beat["start_f"] + 3, beat["end_f"] - 3
+    if first not in R.setdefault("calm", {}):
+        try:
+            sys.path.insert(0, str(HERE.parents[1] / "reel-grade" / "scripts"))
+            import looks_sheet
+            R["size"] = R.get("size") or frame_size(R["master"])
+            width, height = R["size"]
+            doc = json.loads((R["reel"] / styles.ANCHORS).read_text(encoding="utf-8"))
+            at = min((p for seg in doc["segments"] for p in seg["samples"]), key=lambda p: abs(p["f"] - first))
+            x, y, top = at["x"], at["y"], (at.get("box") or [0, at["y"] - 0.07])[1]
+            # A strip round the two eyes only, placed from the top of the head and the head's middle.
+            head_part = max(0.03, y - top)
+            tall = int(min(0.45 * head_part, 0.2) * height)
+            wide = int(min(2.0 * head_part * height, width))
+            eyes = (y + 0.7 * head_part) * height
+            box = (wide, tall, int(min(max(0, x * width - wide / 2), width - wide)),
+                   int(min(max(0, eyes - tall / 2), height - tall)))
+            found = looks_sheet.calm_frames(R["master"], box, width, start=float(first / R["rate"]),
+                                            span=float((last - first + 1) / R["rate"]), openness=iris_show,
+                                            apart=0.3, keep=60)
+            R["calm"][first] = [first + round(t * R["rate"]) for t in found]
+        except (ImportError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            if not R["calm"]:
+                say(f"note: couldn't look for open eyes, so pictures use the usual moments ({error}).")
+            R["calm"][first] = []  # a picture from the usual moment is still a picture
+    return next((f for f in R["calm"][first] if lo <= f <= hi), frame)
 
 
 def pictures(R, chosen):
@@ -1139,11 +1205,11 @@ def finish(R, original, result):
     if doc != original:
         beat_schema.validate_beat_map(doc, R["words"])
         (reel / mbm.OUT_NAME).write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+    (reel / OUT).write_bytes((json.dumps(result, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     try:  # today's board offers a card only when this list has it
         scene_fill.write_catalog(reel, doc["beats"], R["words"], doc["fps"])
     except Exception:
         say("note: the board's card list couldn't be refreshed; the picks are fine.")
-    (reel / OUT).write_bytes((json.dumps(result, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
 def main(argv=None):

@@ -20,7 +20,7 @@
       html, body { width: 1080px; height: 1920px; overflow: hidden; }
       #marker-words { position: relative; width: 1080px; height: 1920px; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #2457F5; --on: #ffffff; }
       #marker-words .area { position: absolute; left: 60px; top: 950px; width: 900px; height: 440px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
-      #marker-words .card { position: relative; width: 860px; border-radius: 44px; background: linear-gradient(180deg, #FFFDF8 0%, #F3EDE1 100%); box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.95), 0 8px 0 -2px #CBC2AF, 0 14px 26px rgba(8, 6, 18, 0.42), 0 28px 48px -14px rgba(8, 6, 18, 0.45); }
+      #marker-words .card { position: relative; width: 860px; border-radius: 44px; background: linear-gradient(180deg, #FFFDF8 0%, #F3EDE1 100%); box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.95), 0 8px 0 -2px #CBC2AF, 0 5px 10px rgba(6, 4, 14, 0.46), 0 34px 80px rgba(6, 4, 14, 0.42); }
       #marker-words .fit { overflow-wrap: normal; text-wrap: balance; }
       #marker-words .st { display: none; position: absolute; }
       #marker-words .back { left: 0; top: 0; width: 1080px; height: 1920px; }
@@ -31,23 +31,27 @@
       #marker-words.light .bg { background: linear-gradient(165deg, #F4F0E7 0%, #E6E0D3 55%, #CFC8B8 100%); }
       #marker-words.light .glow { background: radial-gradient(closest-side, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0)); }
       #marker-words.light .frame { top: 776px; height: 1118px; border-color: #FFFFFF; box-shadow: 0 16px 30px rgba(30, 22, 10, 0.24), 0 60px 120px -20px rgba(30, 22, 10, 0.55), inset 0 6px 18px rgba(0, 0, 0, 0.35); }
+      #marker-words.light .card { box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.95), 0 8px 0 -2px #CBC2AF, 0 5px 10px rgba(30, 22, 10, 0.14), 0 30px 64px rgba(30, 22, 10, 0.2); }
       #marker-words.dark { color: #ffffff; }
       #marker-words.dark .card { color: #121419; }
-      #marker-words.dark .back { clip-path: path(evenodd, "M0 0H1080V1920H0Z M100 120H980A60 60 0 0 1 1040 180V840A60 60 0 0 1 980 900H100A60 60 0 0 1 40 840V180A60 60 0 0 1 100 120Z"); }
-      #marker-words.dark .bg { background: linear-gradient(170deg, #262C3B 0%, #151924 55%, #0F121A 100%); }
-      #marker-words.dark .glow { top: 540px; height: 1300px; background: radial-gradient(closest-side, rgba(120, 140, 200, 0.42), rgba(120, 140, 200, 0)); }
-      #marker-words.dark .frame { top: 106px; height: 808px; border-color: #E9EBF2; box-shadow: 0 20px 36px rgba(0, 0, 0, 0.55), 0 60px 130px -10px rgba(0, 0, 0, 0.85), inset 0 6px 18px rgba(0, 0, 0, 0.4); }
+      #marker-words.dark .back { clip-path: path(evenodd, "M0 0H1080V1920H0Z M94 50H986A64 64 0 0 1 1050 114V886A64 64 0 0 1 986 950H94A64 64 0 0 1 30 886V114A64 64 0 0 1 94 50Z"); }
+      #marker-words.dark .bg { background: linear-gradient(172deg, #2B3245 0%, #1A1F2E 50%, #0D0F17 100%); }
+      #marker-words.dark .glow { top: 690px; height: 1100px; background: radial-gradient(closest-side, rgba(128, 150, 225, 0.5), rgba(128, 150, 225, 0)); }
+      #marker-words .floor, #marker-words .rise { display: none; position: absolute; }
+      #marker-words.dark .floor { display: block; left: -540px; top: 1470px; width: 2160px; height: 760px; transform: perspective(620px) rotateX(56deg); transform-origin: 50% 0; background: repeating-linear-gradient(90deg, rgba(160, 182, 255, 0.24) 0px, rgba(160, 182, 255, 0.24) 3px, rgba(160, 182, 255, 0) 3px, rgba(160, 182, 255, 0) 135px), repeating-linear-gradient(0deg, rgba(160, 182, 255, 0.24) 0px, rgba(160, 182, 255, 0.24) 3px, rgba(160, 182, 255, 0) 3px, rgba(160, 182, 255, 0) 135px); -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, #000000 22%, #000000 55%, rgba(0, 0, 0, 0) 92%); }
+      #marker-words.dark .rise { display: block; left: -200px; top: 1420px; width: 1480px; height: 760px; opacity: 0.44; background: radial-gradient(closest-side, var(--accent), rgba(0, 0, 0, 0)); }
+      #marker-words.dark .frame { left: 16px; top: 36px; width: 1048px; height: 928px; border-radius: 78px; border-color: #E9EBF2; box-shadow: 0 24px 40px rgba(0, 0, 0, 0.6), 0 60px 130px -10px rgba(0, 0, 0, 0.85), inset 0 6px 18px rgba(0, 0, 0, 0.4); }
       #marker-words.light .area { top: 222px; height: 524px; justify-content: center; }
-      #marker-words.dark .area { top: 932px; height: 534px; justify-content: center; }
+      #marker-words.dark .area { top: 1004px; height: 466px; justify-content: flex-end; }
       #marker-words .tilt { width: 860px; }
       #marker-words .words { display: block; width: 860px; text-align: center; font-size: 128px; line-height: 1.52; letter-spacing: -0.028em; color: #121419; }
-      #marker-words .strip { padding: 2px 34px 8px; border-radius: 14px; background: #FFFDF6; box-decoration-break: clone; -webkit-box-decoration-break: clone; box-shadow: 0 8px 0 -2px #CBC2AF, 0 14px 26px rgba(8, 6, 18, 0.42), 0 28px 48px -14px rgba(8, 6, 18, 0.45); }
+      #marker-words .strip { padding: 2px 34px 8px; border-radius: 14px; background: #FFFDF6; box-decoration-break: clone; -webkit-box-decoration-break: clone; box-shadow: 0 8px 0 -2px #CBC2AF, 0 5px 10px rgba(6, 4, 14, 0.46), 0 34px 80px rgba(6, 4, 14, 0.42); }
       #marker-words .ink { box-decoration-break: clone; -webkit-box-decoration-break: clone; background-repeat: no-repeat; background-position: 0 82%; }
     </style>
   </head>
   <body>
     <div id="marker-words" data-composition-id="marker-words" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
-      <div class="st back"><div class="bg plate"></div><div class="glow plate"></div></div>
+      <div class="st back"><div class="bg plate"></div><div class="glow plate"></div><div class="rise plate"></div><div class="floor plate"></div></div>
       <div class="st frame plate"></div>
       <div class="area"><div class="tilt"><div class="words fit"><span class="strip plate"><span class="ink plate" data-slot="words"></span></span></div></div></div>
     </div>
@@ -97,7 +101,7 @@
         const rgb = [1, 3, 5].map((i) => parseInt(String(v.accent).slice(i, i + 2), 16)).join(", ");
         const tone = lum(v.accent) > 0.4 ? 0.85 : 0.34;
         ink.style.backgroundImage = "linear-gradient(rgba(" + rgb + ", " + tone + "), rgba(" + rgb + ", " + tone + "))";
-        fit(words, stage === "chest" ? 136 : 170, 70, () => words.offsetHeight > (stage === "chest" ? 390 : 500));
+        fit(words, stage === "chest" ? 136 : 170, 70, () => words.offsetHeight > (stage === "chest" ? 390 : stage === "dark" ? 450 : 500));
         pop(tilt, 0, { rotation: 4 });
         tl.fromTo(tilt, { rotation: 0 }, { rotation: -2.2, duration: 0.3, ease: "power2.out", immediateRender: false }, 0.46);
         tl.fromTo(ink, { backgroundSize: "0% 46%" }, { backgroundSize: "100% 46%", duration: 0.45, ease: "power2.inOut" }, Math.max(0.3, at(v.t1) - 0.1));
