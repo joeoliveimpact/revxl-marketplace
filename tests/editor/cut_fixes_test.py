@@ -478,6 +478,70 @@ def wrong_old_board(scratch):
     ck("old board: a Send with no fingerprints is carried as before", p.returncode == 0 and wrote, p.stdout + p.stderr)
 
 
+@case
+def stale_master(scratch):
+    """X new 1: a master left from the cut before (its re-render cancelled or failed) is never taken for this cut."""
+    import render
+    sys.path.insert(0, str(P / "skills/reel-sound-pass/scripts"))
+    sys.path.insert(0, str(P / "skills/reel-canvas-build/scripts"))
+    import _media, compose
+    line = "the video on disk is from the cut before this one; render it again"
+    d, p, _ = on_cut(scratch, lambda words: [])          # a sign-off Send, its gap step still to run
+    work, master = d / "work", d / "work/renders/master-100x.mp4"
+    frames = read(work / "cuts.json")["segments"][-1]["out_out_f"]
+    real = render.subprocess.Popen
+    render.FFMPEG, render.find_tools, render.gpu.h264 = "ffmpeg", lambda: None, lambda *a: []
+    render.sample_rate, render.review_page.write = lambda *a: 48000, lambda *a: "page"
+    render.probe_out, render.count_frames = lambda p: dict(format=dict(duration="1"), streams=[{}]), lambda p: frames
+
+    def popen(cmd, **kw):
+        Path(cmd[-1]).write_bytes(b"VIDEO")
+        return real([sys.executable, "-c", "pass"], **kw)
+    render.subprocess.Popen, sys.argv = popen, ["render.py", str(work), "raw.mp4", "--master"]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            render.main()
+    finally:
+        render.subprocess.Popen = real
+
+    write(d / "beat-map-selection.json", dict(fps=30, beats=[]))
+    write(work / "tx-cut.json", dict(words=[]))
+    compose.beat_schema.load_words = lambda p: []
+    compose.beat_schema.validate_beat_map = lambda *a: None
+    compose.beat_schema.DEFAULT_WORDS = "work/tx-cut.json"
+    compose.check_reel_scenes = lambda *a: None
+
+    def readers():
+        """What each of the three says about the master."""
+        got = {}
+        q = run(S / "make_tweaks.py", ["--cut", master, "--work", work, "--config", d / "cut-board.config.json",
+                                       "--take", "1", "--version", "v2", "-o", d], d)
+        got["make_tweaks"] = q.stdout + q.stderr
+        _media.frame_count = lambda p: frames
+        for name, f in (("sound", lambda: _media.cut_picture(d)), ("compose", lambda: compose.load_inputs(d))):
+            try:
+                f()
+                got[name] = "ok"
+            except Exception as e:
+                got[name] = " ".join(getattr(e, "lines", None) or map(str, e.args))
+        return got
+
+    t.gaps(d, printed(p))
+    ck("stale: a no-mark sign-off leaves the master current", not any(line in v for v in readers().values()), readers())
+    cuts = read(work / "cuts.json")
+    cuts["segments"][0]["src_in_f"] += 1
+    cuts["segments"][0]["src_out_f"] += 1
+    write(work / "cuts.json", cuts)                      # a re-cut, same length, and no render after it
+    got = readers()
+    for name in got:
+        ck("stale: %s stops on the master of the cut before" % name, line in got[name]
+           and "Traceback" not in got[name], got[name][-300:])
+    for stamp in master.parent.glob("*.cut"):
+        stamp.unlink()
+    ck("stale: a master with no record (0.2.4) is used as before", not any(line in v for v in readers().values()),
+       readers())
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")

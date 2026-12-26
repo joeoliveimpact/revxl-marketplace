@@ -130,6 +130,8 @@ def cut_picture(reel, video=None):
         cut = max(masters, key=lambda p: p.stat().st_mtime_ns, default=None)
     if cut is None or not cut.is_file():
         raise PictureError("Couldn't find the reel folder or its cut video. Check the reel name, then try again.", 2)
+    if rt.stale_cut(cut, cuts):
+        raise PictureError(rt.STALE_CUT)
     if audition and audition.resolve() != cut.resolve() and frame_count(audition) != frame_count(cut):
         raise PictureError("The preview and the cut have different lengths, so the sound can't be lined up. "
                            "Remake the preview, then mix again.")

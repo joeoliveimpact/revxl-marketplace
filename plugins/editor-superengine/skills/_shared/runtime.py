@@ -287,6 +287,20 @@ def cut_fingerprint(cuts):
     return hashlib.sha256(json.dumps([cuts.get("fps"), cuts.get("speed", 1.0), segs]).encode("utf-8")).hexdigest()
 
 
+STALE_CUT = "the video on disk is from the cut before this one; render it again"
+
+
+def stale_cut(video, cuts):
+    """True when the record render.py keeps beside a master says it was made from another cut than `cuts`
+    (work/cuts.json): a re-cut whose render was cancelled or failed keeps the old video. No record (made before
+    0.2.5), or cuts that can't be read: False."""
+    record = Path(video).with_suffix(".cut")
+    try:
+        return record.is_file() and record.read_text(encoding="utf-8").strip() != cut_fingerprint(cuts)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def promote(part, out):
     """Move a finished, checked file over the last good one. Windows won't replace a file a player has open, so wait a
     moment, then write over it where it is. The finished file is kept until that copy is whole; if it can't be made,

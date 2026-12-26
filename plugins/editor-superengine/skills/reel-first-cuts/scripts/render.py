@@ -459,11 +459,13 @@ def main():
     except BaseException:   # failed or cancelled: the last good files stay as they were
         discard(part for _, part, _ in results)
         raise
-    for _, part, out in results:   # outside the try: a swap that fails keeps the new render on disk
+    for kind, part, out in results:   # outside the try: a swap that fails keeps the new render on disk
         try:
             rt.promote(part, out)
         except OSError as e:
             die(str(e))
+        if kind == "master":   # which cut this video is: rt.stale_cut reads it
+            out.with_suffix(".cut").write_text(rt.cut_fingerprint(cuts), encoding="utf-8")
     discard(outdir.glob("*.partial"))   # only now, with this render in place
     page = review_page.write(work, a.raw, results[-1][2], segs, speed)
     print("review page: %s" % page)
