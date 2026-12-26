@@ -21,7 +21,8 @@ clean-up is used, and the output says so.
   7. F-4 gate on the delivered file: stereo, -14 +-0.5 LUFS, <= -1.0 dBTP, video stream unchanged. Outside the
      window: one corrective pass of 5-7; still outside: exit 1 with the numbers.
   8. mix_check.py on the delivered file when there are cues. Everything lands in <reel>/sound/mix-report.json.
-Delivered file: <reel>/sound/final.mp4. Exit 0 done, 1 stopped by a check, 2 bad input, 3 Auphonic without --yes.
+Delivered file: <reel>/sound/final.mp4, replaced only by a mix that passed every check.
+Exit 0 done, 1 stopped by a check, 2 bad input, 3 Auphonic without --yes.
 """
 import argparse, json, math, re, subprocess, sys
 from pathlib import Path
@@ -195,31 +196,35 @@ def run(a):
     md5_in = video_md5(picture)
     final, partial = sound / "final.mp4", sound / "final.partial.mp4"
     report = {"voice": mode, "voice_regain_db": round(regain, 2), "kept_stretches": len(kept), "cues": len(placement["cues"]), "passes": []}
-    for attempt in (1, 2):
-        m = master_audio.master(sound / "premaster.wav", sound / "master.wav", target, tp_max)
-        mux(picture, sound / "master.wav", partial)
-        ok, nums, problems = master_audio.gate(partial)
-        same = video_md5(partial) == md5_in
-        if not same:
-            problems.append("the picture changed")
-        report["passes"].append({"master": m, "gate": nums, "problems": problems})
-        if ok and same:
-            break
-        if attempt == 2 or not same:
-            write_json(sound / "mix-report.json", dict(report, **{"pass": False}))
-            partial.unlink()
-            print("The delivered file failed the sound check: %s. Nothing was delivered." % "; ".join(problems))
-            return 1
-        target += master_audio.TARGET_I - nums["integrated_lufs"]          # one corrective static gain
-        if nums["true_peak_dbtp"] > master_audio.TP_MAX:
-            tp_max -= nums["true_peak_dbtp"] - master_audio.TP_MAX + 0.1
-    partial.replace(final)
-    report.update(final=final.name, video_md5=md5_in, **{"pass": True})
+    try:
+        for attempt in (1, 2):
+            m = master_audio.master(sound / "premaster.wav", sound / "master.wav", target, tp_max)
+            mux(picture, sound / "master.wav", partial)
+            ok, nums, problems = master_audio.gate(partial)
+            same = video_md5(partial) == md5_in
+            if not same:
+                problems.append("the picture changed")
+            report["passes"].append({"master": m, "gate": nums, "problems": problems})
+            if ok and same:
+                break
+            if attempt == 2 or not same:
+                write_json(sound / "mix-report.json", dict(report, **{"pass": False}))
+                print("The delivered file failed the sound check: %s. Nothing was delivered." % "; ".join(problems))
+                return 1
+            target += master_audio.TARGET_I - nums["integrated_lufs"]          # one corrective static gain
+            if nums["true_peak_dbtp"] > master_audio.TP_MAX:
+                tp_max -= nums["true_peak_dbtp"] - master_audio.TP_MAX + 0.1
+        report.update(video_md5=md5_in, **{"pass": True})
 
-    if placement["cues"]:
-        chk = mix_check.check(final, sound / "voice-mixed.wav", sound)
-        report["mix_check"] = chk
-        report["pass"] = chk["pass"]
+        if placement["cues"]:
+            chk = mix_check.check(partial, sound / "voice-mixed.wav", sound)
+            report["mix_check"] = chk
+            report["pass"] = chk["pass"]
+        if report["pass"]:                     # only a mix that passed every check takes the last good one's place
+            partial.replace(final)
+            report["final"] = final.name
+    finally:
+        partial.unlink(missing_ok=True)
     write_json(sound / "mix-report.json", report)
     g = report["passes"][-1]["gate"]
     if not report["pass"]:
