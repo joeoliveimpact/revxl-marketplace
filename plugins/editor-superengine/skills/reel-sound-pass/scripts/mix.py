@@ -143,6 +143,10 @@ def run(a):
               "was mixed. Check that the right microphone was recording." % (db, QUIET_DB))
         return 1
 
+    report_path = reel / "sound" / "mix-report.json"
+    if report_path.is_file():          # from here the sound files change: stopped halfway, the old mix no longer counts
+        write_json(report_path, {"pass": False})
+
     if music_pick.pick(reel, workspace()[0]):                  # keeps music.json current, then the licence check
         blocks = [r["msg"] for r in licence_rows.music({"reel_dir": reel, "fps": None, "cuts": None, "beats": None,
                                                      "render": None}) if r["level"] == "block"]

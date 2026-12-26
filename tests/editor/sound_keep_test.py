@@ -180,7 +180,27 @@ def case_bake_cancel(root):
     ck("bake_cancel: the next bake writes it again", code == 0 and placement.is_file(), said)
 
 
-CASES = {"first_send": case_first_send, "bake_cancel": case_bake_cancel, "late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
+def case_mix_cancel(root):
+    report = lambda: json.loads((root / "sound/mix-report.json").read_text(encoding="utf-8"))
+    final = root / "sound/final.mp4"
+    send(root)
+    run(root, mix.main, "--voice", "free")
+    good = final.read_bytes()
+    with patch.object(mix, "recording_loudness", return_value=-90.0):   # stops before anything changes
+        run(root, mix.main, "--voice", "free")
+    ck("mix_cancel: a mix refused at the door keeps the passing report", report()["pass"] is True, report())
+    send(root, gain=-3)
+    with patch.object(mix, "clean_voice", side_effect=KeyboardInterrupt):     # cancelled after the bake
+        try:
+            run(root, mix.main, "--voice", "free")
+        except KeyboardInterrupt:
+            pass
+    ck("mix_cancel: a mix cancelled after its bake no longer says the old final.mp4 passed",
+       report()["pass"] is False and final.read_bytes() == good, (report().get("pass"), final.read_bytes() == good))
+
+
+CASES = {"first_send": case_first_send, "bake_cancel": case_bake_cancel, "mix_cancel": case_mix_cancel,
+         "late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
 
 
 def main():
