@@ -184,7 +184,9 @@ def main():
                     c["src_out"] = min(c["src_out"], w["start"])
                 if w["start"] < s0 < w["end"] and w["end"] - s0 < 1 / fps + word_map.EPS:
                     c["src_in"] = max(c["src_in"], w["end"])
-    if cuts_s and not any(word_map.kept_in(w, c["src_in"], c["src_out"], fps) for c in edl for w in said):
+    board = {w.get("id") for w in cfg["words"]}   # the words the user saw: at least one has to be left
+    if cuts_s and board and not any(w["id"] in board and word_map.kept_in(w, c["src_in"], c["src_out"], fps)
+                                    for c in edl for w in said):
         print("REFUSED: your marks cut every word, so no reel would be left. Remove a cut mark, then press Send again.",
               file=sys.stderr)
         sys.exit(3)
