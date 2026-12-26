@@ -1745,7 +1745,7 @@ def main():
 
         got = after(*line("b_002", {"do": "click", "sel": "#fix .remove-scene"}, {"do": "click", "sel": "#fix .add-scene"},
                           {"do": "click", "sel": '#fix .scene-choice[data-scene="callout"]'}))
-        need(dy(got["b_002"]) in (None, 501), f"See every graphic kept a place: {got['b_002']['scene']}")
+        need(dy(got["b_002"]) in (None, 501, 520), f"See every graphic took an unchecked place: {got['b_002']['scene']}")
 
         # A zoom moves the face, so a place worked out without it is handed back to the engine.
         got = after({"do": "select", "sel": "#camera-move", "value": "push"}, {"do": "waitState", "state": "saved", "change": True})

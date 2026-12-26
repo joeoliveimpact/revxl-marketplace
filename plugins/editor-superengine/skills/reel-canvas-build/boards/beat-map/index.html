@@ -11,8 +11,9 @@
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
          color-scheme: dark; }
-  main { max-width: 1100px; margin: 0 auto; padding: 16px 16px 190px; min-width: 0; overflow-wrap: anywhere; }
-  h1 { font-size: 19px; line-height: 1.3; margin: 0 0 4px; text-wrap: balance; }
+  main { max-width: 1100px; margin: 0 auto; padding: 10px 16px 190px; min-width: 0; overflow-wrap: anywhere; }
+  h1 { font-size: 19px; line-height: 1.3; margin: 0 0 2px; text-wrap: balance; }
+  #intro { margin: 0; }
   h2 { font-size: 16px; margin: 20px 0 8px; }
   h3 { font-size: 15px; margin: 18px 0 8px; }
   p { margin: 0 0 8px; }
@@ -42,25 +43,31 @@
   .advanced-controls { margin: 8px 0; }
 
   /* the storyboard */
-  #storyboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; list-style: none; margin: 14px 0 0; padding: 0; }
+  #storyboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; list-style: none; margin: 8px 0 0; padding: 0; }
   @media (min-width: 700px) { #storyboard { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } }
   #storyboard li { min-width: 0; }
   .tile { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; border-radius: 12px; }
+  .tile .pic { aspect-ratio: 5 / 8; }
+  .tile-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .pic { display: block; position: relative; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 12px; background: #262a34; }
   .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .pic .nopic { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8px;
                 text-align: center; color: var(--muted); font-size: 12px; font-weight: 400; }
   .tile:hover .pic { box-shadow: inset 0 0 0 2px #7d879c; }
-  .tl-number { position: absolute; top: 8px; left: 8px; min-width: 28px; height: 28px; padding: 0 6px; border-radius: 8px;
-               display: flex; align-items: center; justify-content: center; background: #14161be6; font-size: 14px; z-index: 1; }
+  .tl-number { flex: none; align-self: flex-start; min-width: 22px; height: 20px; padding: 0 5px; border-radius: 6px; display: flex;
+               align-items: center; justify-content: center; background: #2c313c; font-size: 13px; }
   .badge { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border-radius: 6px; background: var(--warn); color: #241a00;
            font-size: 12px; font-weight: 700; z-index: 1; }
   .tile .badge + .badge { top: 40px; }
   .tile-words { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 10px 10px; z-index: 1;
                 background: linear-gradient(#0000, #000c 34%, #000e); color: #fff; font-size: 13px; line-height: 1.35; }
   .tile-words span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-  .tile-name { display: block; margin-top: 6px; font-size: 14px; line-height: 1.3; }
+  .tile-name { min-width: 0; font-size: 14px; line-height: 1.3; }
   .tile.flagged .pic { box-shadow: inset 0 0 0 2px var(--warn); }
+  .placing { position: absolute; left: 8px; right: 8px; top: 8px; padding: 3px 6px; border-radius: 6px; background: #14161be6;
+             color: #fff; font-size: 12px; font-weight: 600; text-align: center; z-index: 1; }
+  .badge ~ .placing { top: 40px; }
+  .current .placing { font-size: 11px; top: 4px; left: 4px; right: 4px; }
   .strong-beat-mark { position: absolute; top: 0; height: 5px; width: 14px; transform: translateX(-50%); background: var(--accent); z-index: 2; }
 
   .row { display: flex; align-items: center; gap: 12px; margin: 20px 0 0; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -86,7 +93,6 @@
   #status[data-state=saved], #sent-panel:not([hidden]) ~ #status[data-state=sent] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   #status[data-state=error] { color: var(--bad); }
   #status[data-state=sent] { color: #8fe0b0; font-weight: 600; }
-  #sent-panel:not([hidden]) ~ #privacy-reminder { display: none; }
   #privacy-reminder { font-size: 12.5px; line-height: 1.4; margin-bottom: 6px; color: #f3d998; }
   #sent-panel p { margin-bottom: 4px; }
   #sent-panel .copyrow { justify-content: center; }
@@ -349,7 +355,7 @@ const invalidBroll = new Map();   // unfinished start text, kept in memory per b
 const maskRanges = new Map(), maskPositions = new Map(); // unfinished text, never saved
 const invalid = new Map();   // unfinished number text, never written into doc
 let focusIndex = null, moreOpen = false, fixOpen = false, clipOpen = false, seen = new Set(), seenSig = "";
-let lines = [], auto = null, cutSegs = [], captionPick = "clean", sheetError = null, sentDoc = null, strip = null, built = false, wantPictures = false, masterUrl = null;
+let lines = [], auto = null, faces = null, cutSegs = [], captionPick = "clean", sheetError = null, sentDoc = null, strip = null, built = false, wantPictures = false, masterUrl = null;
 
 function sketch(layout) {
   const valid = Object.hasOwn(LAYOUT_BOXES, layout);
@@ -395,15 +401,15 @@ function flagReason(b) {
   if (seen.has(b.id)) return null;
   if (b.scene && sceneCatalogLoaded) {
     const spec = sceneSpec(b.scene.id, b.id);
-    if (!spec) return "This line's graphic isn't available any more. Open Fix the words and pick another, or press Remove scene.";
+    if (!spec) return "This line's graphic isn't available any more. Open Fix the words and pick another, or press Take the graphic off.";
     const suggestions = sceneSuggestions[b.id];
     if (suggestions && typeof suggestions === "object" && !suggestions[b.scene.id]) {
       const reason = sceneReasons[b.id]?.[b.scene.id];
       if (typeof reason === "string" && reason.trim()) {
         const text = reason.trimEnd();
-        return "The " + sceneTitle(spec) + " card doesn't fit this line: " + text + (text.endsWith(".") ? "" : ".");
+        return "The " + graphicName(spec) + " card doesn't fit this line: " + text + (text.endsWith(".") ? "" : ".");
       }
-      return "The " + sceneTitle(spec) + " card doesn't fit this line's words or length. Open Fix the words and pick another, or press Remove scene.";
+      return "The " + graphicName(spec) + " card doesn't fit this line's words or length. Open Fix the words and pick another, or press Take the graphic off.";
     }
   }
   const p = doc.proposed?.[b.id];
@@ -473,8 +479,24 @@ function sceneTitle(scene) {
   const words = scene.id.replace(/^hf-/, "").replace(/-/g, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
-const SLOT_NAMES = {title: "Title", text: "Words on screen", label: "Words with the number", stat: "The number", keyword: "Word to comment"};
-function slotName(name) { return SLOT_NAMES[name] || name.replace(/^item(\d+)$/, "Point $1"); }
+const SLOT_NAMES = {title: "Heading", headline: "Heading", kicker: "Small line above", text: "The words", label: "Words with the number",
+  stat: "The number", keyword: "Word to comment", action: "What to do", action_line: "What to do", button_label: "Button words",
+  handle: "Your @name", name: "Name", role: "Job", company: "Business", quote: "The quote", attribution: "Who said it", caption: "Small line"};
+const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"];
+function slotName(name) {
+  const m = /^(item|label|value)([1-6])$/.exec(name);
+  if (m) return ORDINALS[m[2] - 1] + " point" + (m[1] === "value" ? "'s number" : "");
+  return SLOT_NAMES[name] || name;
+}
+const PARAM_NAMES = {dy: "Move it up or down", y: "Move it up or down", top: "How far down it starts", place: "Where it sits",
+  value: "The number", from: "Count starts at", decimals: "Decimal places", max: "Top of the scale", size: "Size", height: "How tall it is",
+  align: "Line up", entrance: "How it arrives", sweep: "Light-up time", scrim: "Dim behind it", count: "How many points",
+  seed: "Sparkle pattern", mode: "How it is drawn", glow: "Glow", dust: "Sparkles"};
+function paramName(name) { return PARAM_NAMES[name] || name; }
+// The picks engine's names (catalog/options.json), so a graphic is called the same everywhere.
+const GRAPHIC_NAMES = {callout: "Key words label", list: "Points appear", "cta-reminder": "Comment reminder", "stat-card": "Big number card",
+  counter: "Number counts up", "hf-hook-title": "Big headline", "hf-callout": "Words light up"};
+function graphicName(s) { return GRAPHIC_NAMES[s.id] || sceneTitle(s); }
 function refreshScenes() {
   document.querySelectorAll(".scene-controls").forEach((e) => e.replaceWith(sceneControls(e.dataset.beat)));
   reminderNote();
@@ -492,7 +514,7 @@ function sceneControls(beat) {
     const choice = el("button", {type: "button", class: "scene-choice", "data-scene": item.id});
     const url = mediaUrl(item.preview);
     if (url) choice.append(el("img", {src: url, alt: sceneTitle(item) + " preview"}));
-    choice.append(el("span", {text: sceneTitle(item)}));
+    choice.append(el("span", {text: graphicName(item)}));
     if (!available[item.id]) {
       choice.disabled = true;
       choice.append(el("span", {text: sceneReasons[beat]?.[item.id] || "doesn't fit this line's words or length"}));
@@ -508,14 +530,14 @@ function sceneControls(beat) {
   if (!ordered.length) wrap.append(el("p", {class: "none", text: "Graphics aren't ready yet. Ask Claude to prepare them."}));
   if (!fill && sketchScenes[beat] && sceneSpec(sketchScenes[beat].id, beat)) {
     const use = el("button", {type: "button", class: "use-sketch-scene",
-      text: sceneTitle(sceneSpec(sketchScenes[beat].id, beat)) + " - picked in Sketches"});
+      text: graphicName(sceneSpec(sketchScenes[beat].id, beat)) + " - picked in Sketches"});
     use.addEventListener("click", () => {
       b.scene = JSON.parse(JSON.stringify(sketchScenes[beat])); refreshScenes(); edited();
     });
     wrap.append(use);
   }
   if (fill) {
-    wrap.append(el("p", {text: sceneTitle(spec || fill)}));
+    wrap.append(el("p", {text: graphicName(spec || fill)}));
     const cover = el("input", {type: "checkbox", "data-cover-face": beat});
     cover.checked = b.cover_face === true;
     cover.addEventListener("change", () => {
@@ -536,6 +558,7 @@ function sceneControls(beat) {
         function showCount() {
           const n = Array.from(input.value).length, bad = n > slot.maxChars;
           count.textContent = n + " / " + slot.maxChars;
+          count.hidden = n < slot.maxChars * .8;
           count.classList.toggle("bad", bad); input.classList.toggle("bad", bad);
           input.setAttribute("aria-invalid", String(bad));
         }
@@ -567,15 +590,28 @@ function sceneControls(beat) {
         control.addEventListener(param.enum ? "change" : "input", () => {
           if (locked) return;
           if (!fill.params) fill.params = {};
+          const warn = wrap.querySelector('[data-warn="' + param.name + '"]');
+          if (param.name === "dy" && control.value.trim() !== "" && control.checkValidity()) {
+            const why = moveCard(b, Number(control.value));
+            warn.textContent = why; warn.hidden = !why;
+            control.classList.remove("bad"); control.setAttribute("aria-invalid", "false"); edited(); return;
+          }
+          if (warn && param.name === "place") {
+            const clear = clearCard(CARD_3D[param.enum[Number(control.value)]], b);
+            warn.textContent = clear ? "" : "That place would cover your face, so it isn't used."; warn.hidden = clear;
+            if (!clear) { control.value = String(param.enum.indexOf(fill.params.place ?? param.default)); return; }
+          }
           fill.params[param.name] = param.enum ? param.enum[Number(control.value)] :
             (control.value.trim() === "" ? null : Number(control.value));
           const bad = !control.checkValidity() || fill.params[param.name] == null;
           control.classList.toggle("bad", bad); control.setAttribute("aria-invalid", String(bad)); edited();
         });
-        wrap.append(el("label", {class: "block", for: id, text: param.name + (locked ? " (from the number for this line)" : "")}), control);
+        wrap.append(el("label", {class: "block", for: id, text: paramName(param.name) + (locked ? " (from the number for this line)" : "")}), control);
+        if (param.name === "dy" || (param.name === "place" && spec.category === "3d"))
+          wrap.append(el("p", {class: "err", "data-warn": param.name, role: "status", hidden: ""}));
       }
     }
-    const remove = el("button", {type: "button", class: "remove-scene", text: "Remove scene"});
+    const remove = el("button", {type: "button", class: "remove-scene", text: "Take the graphic off"});
     remove.addEventListener("click", () => { b.scene = null; refreshScenes(); edited(); });
     wrap.append(remove);
   }
@@ -731,7 +767,7 @@ function maskProblem() {
 }
 function privacyStatus() {
   const placed = doc.beats.filter(b => b.broll).map(b => b.broll.ledger_id);
-  $("#privacy-reminder").hidden = !placed.length || placed.some(id => clipMasks(id).length);
+  $("#privacy-reminder").hidden = isSent() || !placed.length || placed.some(id => clipMasks(id).length);
   document.querySelectorAll(".mask-status").forEach(status => {
     const count = clipMasks(status.dataset.clip).length;
     status.textContent = count ? count + (count === 1 ? " area hidden" : " areas hidden") : "";
@@ -915,6 +951,7 @@ function brollControls(b, i) {
   const offered = brollClips.map(c => [c.ledger_id, clipName(c), c]);
   if (b.broll && !brollClips.some(c => c.ledger_id === b.broll.ledger_id))
     offered.push([b.broll.ledger_id, "Saved clip (add it again to change it)", null]);
+  if (b.broll) offered.push(["", "No clip", null]);
   let picked = b.broll?.ledger_id || "";
   for (const [id, name, clip] of offered) {
     const radio = el("input", {type: "radio", name: "broll-" + i, value: id, "data-key": "clip-" + b.id + "-" + id});
@@ -1187,10 +1224,10 @@ function reminderNote() {
   if (!card) {
     hint.textContent = "The reminder card isn't ready. Ask Claude to prepare the graphics, then open " + path + ".";
   } else if (!sceneSuggestions[beat.id]?.[card.id]) {
-    hint.textContent = "Open " + path + ". The " + sceneTitle(card) +
+    hint.textContent = "Open " + path + ". The " + graphicName(card) +
       " card is greyed out. " + (sceneReasons[beat.id]?.[card.id] || "Ask Claude to prepare a reminder card that fits this line, then update this board.");
   } else {
-    hint.textContent = "To put your reminder on screen, open " + path + ", then choose " + sceneTitle(card) + ".";
+    hint.textContent = "To put your reminder on screen, open " + path + ", then choose " + graphicName(card) + ".";
   }
   hint.hidden = false;
 }
@@ -1319,20 +1356,19 @@ function cameraOf(beat) {
   if (Array.isArray(moves.push?.segments) && lineSegments(beat).some(i => moves.push.segments.includes(i))) return "push";
   return moves.word_punches?.picks?.some(w => a.w0 <= w && w <= a.w1) ? "word_punch" : null;
 }
-const looks = x => canonical([x.layout, x.scene ? [x.scene.id, x.scene.slots, x.scene.params || {}] : null,
+// A card's up/down place (dy) is not part of what it is: the same card with or without it is the same choice.
+const unplaced = params => Object.fromEntries(Object.entries(params || {}).filter(([k]) => k !== "dy"));
+const looks = x => canonical([x.layout, x.scene ? [x.scene.id, x.scene.slots, unplaced(x.scene.params)] : null,
   x.broll ? [x.broll.ledger_id, x.broll.in, x.broll.fit] : null]);
 function entryOf(beat) {
   const want = looks(beat), camera = cameraOf(beat);
   return picksFor(beat).list.find(e => looks(e) === want && (e.camera?.move || null) === camera) || null;
 }
-// The picks engine's names (catalog/options.json), for a line it hasn't been run on.
-const GRAPHIC_NAMES = {callout: "Key words label", list: "Points appear", "cta-reminder": "Comment reminder", "stat-card": "Big number card",
-  counter: "Number counts up", "hf-hook-title": "Big headline", "hf-callout": "Words light up"};
 function nameOf(beat) {
   const entry = entryOf(beat);
   if (entry) return entry.name;
   if (beat.broll) return "Your clip";
-  if (beat.scene) return GRAPHIC_NAMES[beat.scene.id] || sceneTitle(sceneSpec(beat.scene.id, beat.id) || beat.scene);
+  if (beat.scene) return graphicName(sceneSpec(beat.scene.id, beat.id) || beat.scene);
   if (beat.layout !== "full") return LAYOUT_NAME[beat.layout] || "Nothing picked yet";
   const camera = cameraOf(beat);
   return camera === "push" ? "Slowly move closer" : camera === "word_punch" ? "Jump closer on one word" : "Just you";
@@ -1407,6 +1443,93 @@ function justMe(beat) {
     {option: "just-me", kind: "you", layout: "full", scene: null, broll: null, camera: null});
 }
 
+// ---- where a card may sit ----
+const SAFE_BOX = [60, 220, 960, 1470];   // clear of Instagram's buttons (ig-safe-zones.py)
+const CARD_3D = {top: [96, 283, 927, 751], bottom: [98, 1117, 927, 1458]};   // scenes/glass-card-3d/scene.json
+const loadedPlace = new Map(), handPlaced = new Map();
+// Eyes and mouth while this line plays, on the finished picture: placer.face_band, mapped into the layout.
+function faceBand(beat) {
+  const segments = faces?.segments || [];
+  const mine = new Set(cutSegs.map((s, i) => s.out_in_f < beat.end_f && s.out_out_f > beat.start_f ? i : null));
+  let boxes = segments.filter(s => mine.has(s.seg)).flatMap(s => s.samples.map(p => p.box));
+  if (!boxes.length) boxes = segments.flatMap(s => s.samples.map(p => p.box));
+  boxes = boxes.filter(b => Array.isArray(b) && b.length === 4);
+  if (!boxes.length) return null;
+  const x0 = Math.min(...boxes.map(b => b[0])) * 1080, y0 = Math.min(...boxes.map(b => b[1])) * 1920;
+  const x1 = Math.max(...boxes.map(b => b[2])) * 1080, y1 = Math.max(...boxes.map(b => b[3])) * 1920;
+  const band = [x0, y0 + .15 * (y1 - y0), x1, y0 + .75 * (y1 - y0)];
+  const [bx, by, bw, bh] = LAYOUT_BOXES[beat.layout]?.face || LAYOUT_BOXES.full.face;
+  const cover = Math.max(bw / 1080, bh / 1920), dx = (bw - 1080 * cover) / 2, dy = (bh - 1920 * cover) / 2;
+  return [Math.max(bx, bx + band[0] * cover + dx), Math.max(by, by + band[1] * cover + dy),
+          Math.min(bx + bw, bx + band[2] * cover + dx), Math.min(by + bh, by + band[3] * cover + dy)];
+}
+// True only when this card box is known to be clear; no face data means not known.
+function clearCard(box, beat) {
+  if (!box || box[0] < SAFE_BOX[0] || box[1] < SAFE_BOX[1] || box[2] > SAFE_BOX[2] || box[3] > SAFE_BOX[3]) return false;
+  if (beat.broll && beat.layout === "full" && beat.broll.fit === "cover") return true;   // their face is off screen
+  const f = faceBand(beat), pad = 8;
+  return !!f && (box[2] + pad <= f[0] || box[0] >= f[2] + pad || box[3] + pad <= f[1] || box[1] >= f[3] + pad);
+}
+const dyOf = scene => scene?.params?.dy || 0;
+function setDy(scene, dy) {
+  if (dyOf(scene) === dy) return;
+  if (dy) scene.params = {...scene.params, dy};
+  else delete scene.params.dy;
+}
+// The zoom settings for the whole reel: a zoom moves the face, so a place worked out under other ones is stale.
+function reelZoom(es) {
+  const m = es?.moves || {};
+  return canonical([es?.style || "", es?.punch_scale ?? 1.12, !!m.opening_settle, !!m.follow_cam, m.ratchet || null,
+    m.ken_burns || null, m.reframe || null, m.push?.segments === "all"]);
+}
+const zoomNow = () => reelZoom(doc.edit_style || auto?.reel?.edit_style);
+const placeKey = beat => canonical([looks(beat), zoomNow(), cameraOf(beat)]);
+function engineCard(beat) {
+  if (!auto || zoomNow() !== reelZoom(auto.reel?.edit_style)) return null;
+  const want = looks(beat), camera = cameraOf(beat);
+  return picksFor(beat).list.find(e => e.scene && looks(e) === want && (e.camera?.move || null) === camera) || null;
+}
+/* A card keeps a place only while it is the card that place was worked out for: the one this board opened with, or
+   the picks engine's own. Anything else is sent with no dy, and the render puts it clear of the face itself. */
+function placeCards() {
+  for (const b of doc.beats) {
+    if (!b.scene) continue;
+    const key = placeKey(b);
+    if (handPlaced.get(b.id) === key) continue;
+    const was = loadedPlace.get(b.id);
+    let dy = was?.key === key ? was.dy : null;
+    if (dy === null) {
+      const entry = engineCard(b);
+      dy = entry && clearCard(entry.card_box, b) ? dyOf(entry.scene) : 0;
+    }
+    setDy(b.scene, dy);
+  }
+}
+// A number typed into "Move it up or down" is kept only when the card is known to stay clear there.
+function moveCard(beat, dy) {
+  const entry = engineCard(beat), box = entry?.card_box, shift = entry ? dy - dyOf(entry.scene) : 0;
+  if (dy && !(box && clearCard([box[0], box[1] + shift, box[2], box[3] + shift], beat))) {
+    handPlaced.delete(beat.id);
+    return box ? "That would cover your face or sit under Instagram's buttons, so it isn't used. Claude will place it."
+      : "Claude can't check that spot from here. Leave it at 0 and Claude will place it.";
+  }
+  setDy(beat.scene, dy);
+  handPlaced.set(beat.id, placeKey(beat));
+  return "";
+}
+// Is this choice's picture true: its card, if it has one, known to be clear of the face?
+function cardShown(entry, beat) {
+  return !entry.scene || clearCard(entry.card_box, {...beat, layout: entry.layout || "full", broll: entry.broll});
+}
+function pictureOf(beat) {
+  const entry = entryOf(beat);
+  if (!entry?.preview || !cardShown(entry, beat) || (beat.scene && dyOf(beat.scene) !== dyOf(entry.scene))) return null;
+  return mediaUrl(entry.preview);
+}
+// A graphic the board has no true picture of. Built full-screen graphics (reel-...) are not cards.
+const willPlace = beat => !!beat.scene && !beat.scene.id.startsWith("reel-") && !pictureOf(beat);
+const placingNote = () => el("span", {class: "placing", text: "Claude will place this"});
+
 // ---- pictures. A missing or broken one becomes a still of the user's own cut at that moment. ----
 const stillCache = new Map(), stillQueue = [];
 let stillBusy = false;
@@ -1453,8 +1576,8 @@ async function takeStills() {
   } catch (e) { stillQueue.length = 0; masterUrl = null; stillBusy = false; }  // no video: the plain placeholder stays
 }
 
-function copyBox(phrase, wordId, buttonId) {
-  const button = el("button", {type: "button", text: "Copy", "aria-label": "Copy " + phrase});
+function copyBox(phrase, wordId, buttonId, copied = phrase) {
+  const button = el("button", {type: "button", text: "Copy", "aria-label": "Copy " + copied});
   if (buttonId) button.id = buttonId;
   const word = el("code", {text: phrase});
   if (wordId) word.id = wordId;
@@ -1462,11 +1585,11 @@ function copyBox(phrase, wordId, buttonId) {
     const done = () => { button.textContent = "Copied"; setTimeout(() => { button.textContent = "Copy"; }, 2000); };
     const byHand = () => {
       const box = el("textarea", {"aria-hidden": "true"});
-      box.value = phrase; button.after(box); box.select();
+      box.value = copied; button.after(box); box.select();
       try { document.execCommand("copy"); done(); } catch (e) { /* the words stay on screen to type */ }
       box.remove();
     };
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(phrase).then(done, byHand); else byHand();
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(copied).then(done, byHand); else byHand();
   });
   return el("div", {class: "copyrow"}, word, button);
 }
@@ -1477,25 +1600,26 @@ function strongBeatsOn(line) {
     line.main.start_f <= t * doc.fps && t * doc.fps < line.main.end_f);
 }
 function tile(line, i) {
-  const b = line.main, entry = entryOf(b), flagged = [b, ...line.extras].some(flagReason);
+  const b = line.main, flagged = [b, ...line.extras].some(flagReason);
   const changed = [b, ...line.extras].some(isChanged), onTop = line.extras.some(x => x.scene || x.broll);
   const name = nameOf(b) + (onTop ? ", with a card on top" : ""), hits = strongBeatsOn(line);
-  const url = entry?.preview ? mediaUrl(entry.preview) : null;
-  const sig = canonical([i, url, name, flagged, changed, !!b.broll, said(b), hits, b.start_f, b.end_f]);
+  const url = pictureOf(b), placing = willPlace(b);
+  const sig = canonical([i, url, placing, name, flagged, changed, !!b.broll, said(b), hits, b.start_f, b.end_f]);
   return {sig, make() {
     const button = el("button", {type: "button", class: "tile tl-beat" + (flagged ? " flagged" : ""), "data-beat": b.id,
       "aria-label": "Line " + (i + 1) + ": " + said(b) + " On screen: " + name + "." + (flagged ? " Please check this line." : "") +
         (changed ? " You changed this." : "") + hits.map(t => " Big music hit at " + t.toFixed(2) + " seconds.").join(""),
       "aria-haspopup": "dialog"});
     const pic = picture(url, b);
-    pic.append(el("span", {class: "tl-number", text: String(i + 1)}));
+    if (placing) pic.append(placingNote());
     if (changed || b.broll) pic.append(el("span", {class: "badge", text: changed ? "Changed" : "Your clip"}));
     if (flagged) pic.append(el("span", {class: "badge flag-dot", text: "Check"}));
     pic.append(el("span", {class: "tile-words"}, el("span", {text: said(b)})));
     for (const t of hits) pic.append(el("span", {class: "strong-beat-mark", "aria-hidden": "true", "data-time-s": t,
       style: "left:" + (100 * (t * doc.fps - b.start_f) / (b.end_f - b.start_f)) + "%", title: STRONG_BEAT_LABEL,
       "aria-label": t.toFixed(2) + " s: " + STRONG_BEAT_LABEL}));
-    button.append(pic, el("span", {class: "tile-name", text: name}));
+    button.append(el("span", {class: "tile-head"}, el("span", {class: "tl-number", text: String(i + 1)}),
+      el("span", {class: "tile-name", text: name})), pic);
     button.addEventListener("click", () => openLine(i));
     return el("li", {}, button);
   }};
@@ -1514,7 +1638,7 @@ function renderBoard() {
     while (list.children.length > lines.length) list.lastChild.remove();
   }
   const flags = lines.filter(l => [l.main, ...l.extras].some(flagReason)).length;
-  $("#intro").textContent = (auto ? "Claude picked a picture for every line. Tap one to change it." :
+  $("#intro").textContent = (auto ? "Claude picked one for every line. Tap to change." :
     "Tap a line to choose what's on screen while you say it.") +
     (flags ? " " + flags + (flags === 1 ? " line says Check: please look at it." : " lines say Check: please look at them.") : "");
 }
@@ -1545,7 +1669,8 @@ function sheetClosed() {
 }
 function choiceButton(beat, entry) {
   const button = el("button", {type: "button", class: "choice", "data-option": entry.option, "data-key": "choice-" + beat.id + "-" + entry.option},
-    entry.preview ? picture(mediaUrl(entry.preview), beat) : el("span", {class: "pic"}, el("span", {class: "nopic", text: "No picture yet"})),
+    entry.preview && cardShown(entry, beat) ? picture(mediaUrl(entry.preview), beat) :
+      el("span", {class: "pic"}, el("span", {class: "nopic", text: entry.scene ? "Claude will place this" : "No picture yet"})),
     el("span", {text: entry.name}));
   button.title = entry.description || "";
   button.addEventListener("click", () => choose(beat, entry));
@@ -1556,10 +1681,12 @@ function currentBlock(b) {
   const changed = isChanged(b);
   const why = changed || a?.user ? "Your pick." : a && entry?.option === a.pick.option ? "Claude's pick. " + a.why :
     a ? "Your pick." : [p.shows && "Claude's plan: " + p.shows, p.why].filter(Boolean).map(t => t.replace(/[.\s]+$/, "") + ".").join(" ");
+  const later = willPlace(b) ? "Claude will place this when you send." :
+    !entry && (b.broll || b.layout !== "full") ? "Claude draws this one when you send." : "";
   return el("div", {class: "current", id: "current", tabindex: "-1", "data-key": "current"},
-    picture(entry?.preview ? mediaUrl(entry.preview) : null, b),
+    picture(pictureOf(b), b),
     el("div", {}, el("h3", {text: nameOf(b)}), el("p", {class: "muted small", text: why}),
-      el("p", {class: "muted small", text: !entry && (b.scene || b.broll || b.layout !== "full") ? "Claude draws this one when you send." : ""})));
+      el("p", {class: "muted small", text: later})));
 }
 function numberControl(b, i) {
   const val = el("input", {name: "value", id: "value-" + i, type: "text", inputmode: "decimal", autocomplete: "off"});
@@ -1586,6 +1713,13 @@ function numberControl(b, i) {
   if (invalid.has(b.id)) { err.hidden = false; val.setAttribute("aria-invalid", "true"); }
   return [el("label", {class: "block", for: val.id, text: "Number shown"}), val, err];
 }
+// The number box, only where a number means something: the graphic shows one, or the line says one.
+function takesNumber(b) {
+  if (b.value != null || invalid.has(b.id)) return true;
+  if (!b.scene) return /\d/.test(said(b));
+  const spec = sceneSpec(b.scene.id, b.id);
+  return ["counter", "stat-card"].includes(spec?.category) || "stat" in (b.scene.slots || {});
+}
 function wordsAndGraphic(b, i) {
   const picker = el("div", {role: "group", "aria-label": "Where you sit on screen, line " + lineNo(b), class: "layout-picker"});
   for (const [layout, name] of LAYOUTS) {
@@ -1597,7 +1731,7 @@ function wordsAndGraphic(b, i) {
     picker.append(choice);
   }
   const zoomed = doc.edit_style?.style === "punch-in" && b.layout !== "full";
-  return [...numberControl(b, i), sceneControls(b.id), el("h3", {text: "Where you sit on screen"}),
+  return [...(takesNumber(b) ? numberControl(b, i) : []), sceneControls(b.id), el("h3", {text: "Where you sit on screen"}),
     ...(zoomed ? [el("p", {class: "muted small", text: "With zooms between cuts, you fill the screen on every line. To use this, open More options under your lines and choose Change where you sit on screen."})] : []),
     picker];
 }
@@ -1674,6 +1808,10 @@ function refreshSheet() {
   const line = lines[focusIndex];
   if (!line || !$("#current")) return;
   $("#current").replaceWith(currentBlock(line.main));
+  for (const input of document.querySelectorAll('#focus input[data-param="dy"]')) {
+    const b = doc.beats.find(x => x.id === input.closest(".scene-controls").dataset.beat);
+    if (b?.scene && input !== document.activeElement) input.value = dyOf(b.scene);
+  }
   $("#focus").classList.toggle("changed", isChanged(line.main));
   $("#focus > .flag-reason")?.remove();
   const reason = flagReason(line.main);
@@ -1694,9 +1832,9 @@ function renderStrongBeats() {
 const CAPTION_NAMES = {clean: "Clean", "bold-pop": "Bold pop", boxed: "Boxed", karaoke: "Karaoke", "outline-caps": "Outline caps", none: "No captions"};
 function renderCaptions() {
   $("#captions-name").textContent = "Captions: " + (CAPTION_NAMES[captionPick] || captionPick);
-  const first = lines[0]?.main, entry = first && entryOf(first);
-  $("#captions-thumb").replaceChildren(...(entry?.preview ? [el("img", {src: mediaUrl(entry.preview), alt: ""})] : []));
-  $("#captions-thumb").hidden = !entry?.preview;
+  const thumb = lines[0] && pictureOf(lines[0].main);
+  $("#captions-thumb").replaceChildren(...(thumb ? [el("img", {src: thumb, alt: ""})] : []));
+  $("#captions-thumb").hidden = !thumb;
   const link = $("#captions-change");
   link.href = "../look-picker/?reel=" + encodeURIComponent(new URLSearchParams(location.search).get("reel"));
   link.onclick = e => {
@@ -1731,6 +1869,7 @@ function staleCut() {
 }
 function updateBar() {
   const sent = isSent();
+  privacyStatus();
   $("#sent-panel").hidden = !sent;
   $("#send-next").hidden = sent;
   $("#send-next").textContent = auto?.nothing_to_pick && !wantPictures ? "Next: Claude makes your preview." :
@@ -1750,9 +1889,10 @@ function bindEditStyle() {
 function render() {
   doc.beats = (doc.beats || []).slice().sort((a, b) => a.start_f - b.start_f);
   computeLines();
+  loadEditStyle();
+  for (const b of doc.beats) if (b.scene) loadedPlace.set(b.id, {key: placeKey(b), dy: dyOf(b.scene)});
   privacyStatus();
   loadSeen();
-  loadEditStyle();
   bindEditStyle();
   renderLoops();
   renderReminderHolds();
@@ -1760,7 +1900,9 @@ function render() {
   renderStart();   // before the storyboard: its one still is wanted first
   renderBoard();
   renderCaptions();
-  $("#go-row").replaceChildren(copyBox("go", "go-word", "copy-go"));
+  // Copy takes the side panel's sentence, so a pasted line says which Send it means; "go" is enough to type.
+  const reel = new URLSearchParams(location.search).get("reel");
+  $("#go-row").replaceChildren(copyBox("go", "go-word", "copy-go", "Go ahead with my Beat Map Send for " + reel));
   const stale = staleCut();
   $("#stale").hidden = !stale;
   if (stale) $("#stale").replaceChildren(el("span", {text: "Your cut changed after this was made. Type this in the chat:"}),
@@ -1781,7 +1923,7 @@ function edited(saveChange = true) {
   if (!saveChange) { renderBoard(); refreshSheet(); setStatus("error", pendingValueProblem()); return; }
   const early = doc.loops && forbidden.test(JSON.stringify(doc.loops)) ?
     "Use honest trial-reel wording in your open questions." : reminderWordingProblem();
-  if (!early) readEditStyle();
+  if (!early) { readEditStyle(); placeCards(); }
   renderBoard(); refreshSheet(); updateBar();
   if (early) { clearTimeout(timer); setStatus("error", early); return; }
   const mine = ++seq;
@@ -1857,6 +1999,7 @@ async function send() {
   await checkReelScenes();
   clearTimeout(timer);
   readEditStyle();
+  placeCards();
   const bad = problem();
   if (bad) {
     const n = Number(bad.match(/\bline (\d+)\b/i)?.[1]);
@@ -1930,6 +2073,7 @@ async function init() {
   const speed = Number(cuts?.speed || 1);
   masterUrl = mediaUrl("work/renders/master-" + (speed.toFixed(2) + "x").replace(".", "") + ".mp4");
   cutSegs = Array.isArray(cuts?.segments) ? cuts.segments : [];
+  faces = await reelJson("work/anchors.json");
   const times = placement?.bed?.beat?.big_hits_s;
   strongBeatTimes = Array.isArray(times) ? times : [];
   // "No steady beat" only when beat-sync was on and the grid was refused; beat-sync off (or unknown) says nothing.
