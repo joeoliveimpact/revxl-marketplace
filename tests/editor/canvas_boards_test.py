@@ -1684,7 +1684,10 @@ def main():
                 doc["proposed"][bid]["pick"] = {k: beat[k] for k in ("layout", "value", "scene", "broll")}
         stage = dict(rows["b_003"]["alts"][0], option="x-stage", name="Number on a dark screen", kind="layout", layout="full",
                      scene={"id": "callout", "slots": {"text": "wins"}, "params": {"stage": "dark"}}, camera=None, card_box=None)
-        rows["b_003"]["more"] = [stage]
+        bare = dict(rows["b_003"]["alts"][0], preview=None, card_box=None, scene=None)
+        rows["b_003"]["more"] = [stage, dict(bare, option="x-you", name="Just you", kind="you", camera=None),
+                                 dict(bare, option="x-zoom", name="Jump closer on one word", kind="camera",
+                                      camera={"move": "word_punch", "word": 9})]
         write_json(sr / "work/auto-pick.json", picks)
         write_json(sr / "beat-map.state.json", doc)
         return sr, doc
@@ -1719,6 +1722,11 @@ def main():
         seen = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_003")},
             {"do": "eval", "js": "document.querySelector('#fix .choice[data-option=\\\"x-stage\\\"]')?.innerHTML || ''"}])[0]
         need("<img" in seen and "Claude will place" not in seen, f"a full-screen choice lost its picture: {seen}")
+        also = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_003")},
+            {"do": "eval", "js": "[...document.querySelectorAll('#fix .choice')].map(c => [c.textContent, c.querySelector('.nopic')?.textContent || ''])"}])[0]
+        need(not any("Just you" in c[0] for c in also), f"'Just you' is offered again under Also fits: {also}")
+        need(any(c[0].endswith("Jump closer on one word") and c[1] != "No picture yet" for c in also),
+             f"a zoom choice with no picture shows a blank box: {also}")
 
     def card_place_case():
         sr, before = card_fixture("card-places")
@@ -1827,6 +1835,23 @@ def main():
             need(plain_name in first["seen"], f"{plain_name!r} is missing: {first['seen']}")
         need(first["counters"] == 0 and near["counters"] == 1, f"counters show only near the limit: {first['counters']} {near['counters']}")
         need(not first["number"], "an empty number box shows on a graphic with no number")
+        # The new looks' own fields (versus, big number, headline): words and settings, never their code names.
+        looks = {"id": "versus", "category": "callout", "kind": "overlay",
+                 "slots": [{"name": n, "maxChars": 30} for n in ("no", "yes", "question", "words", "key", "ask", "reward")],
+                 "params": [{"name": n, "type": "number", "default": 1} for n in ("t1", "t2", "t3")] + [
+                     {"name": "stage", "type": "string", "enum": ["chest", "light", "dark"], "default": "chest"},
+                     {"name": "card", "type": "string", "enum": ["paper", "dark", "colour"], "default": "paper"}]}
+        write_json(sr / "scenes/catalog.json", [*SPECS, looks])
+        doc["beats"][3]["scene"] = {"id": "versus", "slots": {"no": "a", "yes": "b"}, "params": {}}
+        write_json(sr / "beat-map.state.json", doc)
+        view = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_005")},
+            {"do": "click", "sel": "#fix > summary"}, {"do": "eval", "js": "[...document.querySelectorAll('#fix label, #fix option')]"
+             ".map(e => e.tagName === 'LABEL' && e.querySelector('input,select') ? e.textContent.trim() : e.textContent.trim())"}])[0]
+        for raw in ("no", "yes", "question", "words", "key", "ask", "reward", "t1", "t2", "t3", "stage", "card", "chest", "paper"):
+            need(raw not in view, f"the raw name {raw!r} is on screen: {view}")
+        for plain_name in ("The wrong one", "The right one", "First part lands at (seconds)", "Background", "Card colour",
+                           "A card over you", "Dark screen, you in a window"):
+            need(plain_name in view, f"{plain_name!r} is missing: {view}")
 
     def after_send_case():
         sr, doc = storyboard_fixture("after-send")

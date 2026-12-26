@@ -481,7 +481,9 @@ function sceneTitle(scene) {
 }
 const SLOT_NAMES = {title: "Heading", headline: "Heading", kicker: "Small line above", text: "The words", label: "Words with the number",
   stat: "The number", keyword: "Word to comment", action: "What to do", action_line: "What to do", button_label: "Button words",
-  handle: "Your @name", name: "Name", role: "Job", company: "Business", quote: "The quote", attribution: "Who said it", caption: "Small line"};
+  handle: "Your @name", name: "Name", role: "Job", company: "Business", quote: "The quote", attribution: "Who said it", caption: "Small line",
+  key: "Key word", no: "The wrong one", yes: "The right one", question: "The question", words: "The words",
+  ask: "What you ask", reward: "What they get"};
 const ORDINALS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth"];
 function slotName(name) {
   const m = /^(item|label|value)([1-6])$/.exec(name);
@@ -491,11 +493,16 @@ function slotName(name) {
 const PARAM_NAMES = {dy: "Move it up or down", y: "Move it up or down", top: "How far down it starts", place: "Where it sits",
   value: "The number", from: "Count starts at", decimals: "Decimal places", max: "Top of the scale", size: "Size", height: "How tall it is",
   align: "Line up", entrance: "How it arrives", sweep: "Light-up time", scrim: "Dim behind it", count: "How many points",
-  seed: "Sparkle pattern", mode: "How it is drawn", glow: "Glow", dust: "Sparkles"};
+  seed: "Sparkle pattern", mode: "How it is drawn", glow: "Glow", dust: "Sparkles", stage: "Background", card: "Card colour",
+  t1: "First part lands at (seconds)", t2: "Second part lands at (seconds)", t3: "Third part lands at (seconds)"};
 function paramName(name) { return PARAM_NAMES[name] || name; }
+const OPTION_NAMES = {stage: {chest: "A card over you", light: "Light screen, you in a window", dark: "Dark screen, you in a window"},
+  card: {paper: "Light", dark: "Dark", colour: "Your colour"}};
 // The picks engine's names (catalog/options.json), so a graphic is called the same everywhere.
 const GRAPHIC_NAMES = {callout: "Key words label", list: "Points appear", "cta-reminder": "Comment reminder", "stat-card": "Big number card",
-  counter: "Number counts up", "hf-hook-title": "Big headline", "hf-callout": "Words light up"};
+  counter: "Number counts up", "hf-hook-title": "Big headline", "hf-callout": "Words light up", "big-headline": "Big headline",
+  "big-number": "Huge number", "point-cards": "A card for each point", versus: "Cross one out", "search-box": "Search box",
+  "marker-words": "Key words on paper", "comment-box": "Comment box"};
 function graphicName(s) { return GRAPHIC_NAMES[s.id] || sceneTitle(s); }
 function refreshScenes() {
   document.querySelectorAll(".scene-controls").forEach((e) => e.replaceWith(sceneControls(e.dataset.beat)));
@@ -577,7 +584,7 @@ function sceneControls(beat) {
         const control = el(param.enum ? "select" : "input", {id, "data-param": param.name});
         const value = Object.hasOwn(fill.params || {}, param.name) ? fill.params[param.name] : param.default;
         if (param.enum) {
-          param.enum.forEach((v, i) => control.append(el("option", {value: String(i), text: String(v)})));
+          param.enum.forEach((v, i) => control.append(el("option", {value: String(i), text: OPTION_NAMES[param.name]?.[v] || String(v)})));
           control.value = String(param.enum.indexOf(value));
         } else {
           control.type = "number"; control.step = "any";
@@ -1669,6 +1676,7 @@ function sheetClosed() {
 }
 function choiceButton(beat, entry) {
   const button = el("button", {type: "button", class: "choice", "data-option": entry.option, "data-key": "choice-" + beat.id + "-" + entry.option},
+    !entry.scene && !entry.broll && !entry.preview ? picture(null, beat) :
     entry.preview && cardShown(entry, beat) ? picture(mediaUrl(entry.preview), beat) :
       el("span", {class: "pic"}, el("span", {class: "nopic", text: entry.scene ? "Claude will place this" : "No picture yet"})),
     el("span", {text: entry.name}));
@@ -1780,7 +1788,7 @@ function renderSheet(focusKey) {
   if (clipOpen || invalidBroll.has(b.id)) clips.append(brollControls(b, i));
   parts.push(el("div", {class: "two"}, me, own), clips);
 
-  const also = (a?.more || []).filter(e => list.includes(e) && e !== entry);
+  const also = (a?.more || []).filter(e => list.includes(e) && e !== entry && e.kind !== "you");
   const fix = el("details", {id: "fix"}, el("summary", {text: "Fix the words, or see all that fit"}), ...wordsAndGraphic(b, i));
   if (also.length) fix.append(el("h3", {text: "Also fits this line"}), el("div", {class: "choices"}, ...also.map(e => choiceButton(b, e))));
   fix.open = fixOpen;
