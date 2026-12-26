@@ -1430,6 +1430,7 @@ function choose(beat, entry) {
   beat.broll = clone(entry.broll);
   if (!beat.scene) delete beat.cover_face;
   invalid.delete(beat.id); invalidBroll.delete(beat.id);
+  loadedPlace.delete(beat.id); handPlaced.delete(beat.id);   // picked afresh: the picks engine's place, not an old one
   dropMisfit(beat);
   setCamera(beat, entry.camera || null);
   // "Just you", or a new graphic: cards that were lying on top of this line go.

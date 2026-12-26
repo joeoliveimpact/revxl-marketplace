@@ -1806,6 +1806,16 @@ def main():
         got = after({"do": "select", "sel": "#camera-move", "value": "push"}, {"do": "waitState", "state": "saved", "change": True})
         need(dy(got["b_002"]) is None, f"a zoom change kept the old place: {got['b_002']['scene']}")
 
+        sr, before = card_fixture("card-again")   # the board opens on a bad saved place; picking the card again drops it
+        doc = load(sr / "beat-map.state.json")
+        doc["beats"][1]["scene"]["params"]["dy"] = 300
+        write_json(sr / "beat-map.state.json", doc)
+        browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_002")},
+            {"do": "click", "sel": "#just-me"}, {"do": "click", "sel": '#others .choice[data-option="label"]'},
+            {"do": "click", "sel": "#done"}, {"do": "waitState", "state": "saved", "change": True}])
+        got = {b["id"]: b for b in load(sr / "beat-map.state.json")["beats"]}
+        need(dy(got["b_002"]) == 501, f"picking the card again kept the old bad place: {got['b_002']['scene']}")
+
         sr, before = card_fixture("card-clip")
         doc = load(sr / "beat-map.state.json")
         beat = doc["beats"][1]
