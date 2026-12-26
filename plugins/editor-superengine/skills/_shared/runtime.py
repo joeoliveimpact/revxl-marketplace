@@ -301,6 +301,21 @@ def stale_cut(video, cuts):
         return False
 
 
+def record_masters(work, cuts):
+    """Call before work/cuts.json becomes `cuts`. A master made before 0.2.5 has no record, so a cancelled render would
+    leave it looking current: each one gets the record of the cut being replaced. The same cut re-written: nothing."""
+    try:
+        old = cut_fingerprint(json.loads((Path(work) / "cuts.json").read_text(encoding="utf-8")))
+        if old == cut_fingerprint(cuts):
+            return
+    except (OSError, ValueError, KeyError, TypeError):
+        return   # no earlier cut to name
+    for video in (Path(work) / "renders").glob("master-*.mp4"):
+        record = video.with_suffix(".cut")
+        if not record.exists():
+            record.write_text(old, encoding="utf-8")
+
+
 def promote(part, out):
     """Move a finished, checked file over the last good one. Windows won't replace a file a player has open, so wait a
     moment, then write over it where it is. The finished file is kept until that copy is whole; if it can't be made,

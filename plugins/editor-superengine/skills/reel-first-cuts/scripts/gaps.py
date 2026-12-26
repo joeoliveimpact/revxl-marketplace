@@ -521,6 +521,7 @@ def write_cuts(work, cuts):
     """work/cuts.json, and work/segments.json derived from it (seconds, 6 dp): the 0.1.0 path's view."""
     fps = cuts["fps"]
     segs = [[round(s["src_in_f"] / fps, 6), round(s["src_out_f"] / fps, 6)] for s in cuts["segments"]]
+    rt.record_masters(work, cuts)
     (Path(work) / "cuts.json").write_text(json.dumps(cuts, indent=1), encoding="utf-8")
     (Path(work) / "segments.json").write_text(json.dumps(segs, indent=1), encoding="utf-8")
     return segs
