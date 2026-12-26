@@ -316,6 +316,21 @@ def record_masters(work, cuts):
             record.write_text(old, encoding="utf-8")
 
 
+def fits_cut(grade, reel_dir):
+    """False when work/cuts.json plays other recordings than the grade (grade.json's object) was made for: a re-cut in
+    between."""
+    def several(ids):   # the recordings, when there is more than one to tell apart; else nothing
+        return set(ids) if len(set(ids)) > 1 else set()
+
+    try:
+        cuts = json.loads((Path(reel_dir) / "work/cuts.json").read_text(encoding="utf-8"))
+        now = [str(s.get("take", 1)) for s in cuts["segments"]] if cuts.get("takes") else []
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True   # no cut to compare with
+    then = grade.get("takes")
+    return several(now) == several(then if isinstance(then, dict) else [])
+
+
 def promote(part, out):
     """Move a finished, checked file over the last good one. Windows won't replace a file a player has open, so wait a
     moment, then write over it where it is. The finished file is kept until that copy is whole; if it can't be made,
