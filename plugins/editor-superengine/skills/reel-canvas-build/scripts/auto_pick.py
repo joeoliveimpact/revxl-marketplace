@@ -147,13 +147,18 @@ def _phrase(tokens, marked, limit):
     return text[0].upper() + text[1:] if b > a and len(text) <= limit else None
 
 
+def _filler(text):
+    """"... all that kind of stuff": words that say nothing when they stand alone on screen."""
+    return re.search(r"\b(stuff|things?|whatever|that)\W*$", text, re.I) is not None
+
+
 def _key_words(line, limit=32):
     """A few words worth putting on screen: Claude's wording, else a whole clause, else the marked words."""
     if isinstance(line["card"], str) and len(line["card"]) <= limit:
         return line["card"]
     if _keyword(line["text"]):
         return "Comment " + _keyword(line["text"])
-    clauses = [c for c in _clauses(line["text"]) if len(c) <= limit and len(c.split()) > 1]
+    clauses = [c for c in _clauses(line["text"]) if len(c) <= limit and len(c.split()) > 1 and not _filler(c)]
     if line["marks"]:
         marked = _trim(line["tokens"][min(line["marks"])])
         return next((c for c in clauses if marked in c), None) or _phrase(line["tokens"], line["marks"], limit)
@@ -211,7 +216,7 @@ def _words(line):
     tail = clauses[-1].split()[-4:] if clauses else []
     while tail and tail[0].lower() in STOPS | DULL:
         tail = tail[1:]
-    return " ".join(tail) if len(tail) >= 2 and len(" ".join(tail)) <= 32 else None
+    return " ".join(tail) if len(tail) >= 2 and len(" ".join(tail)) <= 32 and not _filler(tail[-1]) else None
 
 
 def _versus(text, card):

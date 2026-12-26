@@ -174,6 +174,9 @@ def picks():
        [key("Drop fix in the comments, and I'll send it."), key("Type GUIDE below."), key("Comment the word recipe and go."),
         key("Comment GUIDE and I will send it.")] == ["FIX", "GUIDE", "RECIPE", "GUIDE"],
        [key("Drop fix in the comments, and I'll send it."), key("Comment the word recipe and go.")])
+    said = "And they say, I prompt it for chicken recipes, gift ideas, all that kind of stuff."
+    big = auto_pick._words({"text": said, "tokens": said.split(), "marks": {}, "card": None})
+    ck("filler is never put up in big words", big is None or "stuff" not in big, big)
     ck("asking for thoughts is not a word to comment", [key("Drop it in the comments."), key("Leave your thoughts below."),
        key("Tell me in the comments what you think.")] == [None, None, None])
     ck("that line is read as a call to act", auto_pick._rule_job(3, {"text": "Drop fix in the comments.", "marks": {}}) == "cta")
