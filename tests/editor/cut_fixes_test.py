@@ -394,6 +394,24 @@ def two_brushes(scratch):
         ck("brush: %s" % label, set(lost) == gone, (lost, spans))
 
 
+@case
+def marks_never_sign_off(scratch):
+    """X3, G3: a Send with marks that takes nothing out says so and has the user asked; it is never the sign-off."""
+    for label, start, length in (("a mark under a frame", .1, .02), ("a brush of two frames", .01, .07),
+                                 ("a mark too small to register", .1, .002)):
+        d, p, before = on_cut(scratch, lambda words: [dict(type="cut", a=round(words[1]["out_start"] + start, 3),
+                                                           b=round(words[1]["out_start"] + start + length, 3))])
+        lines = p.stdout.strip().splitlines()
+        ck("%s: says nothing was cut" % label, p.returncode == 0 and "Nothing to cut, carried on" in p.stdout,
+           p.stdout + p.stderr)
+        ck("%s: never calls it the sign-off" % label, "This is the sign-off" not in p.stdout, p.stdout)
+        ck("%s: ends by asking the user" % label, lines and "ask" in lines[-1] and "user" in lines[-1], lines[-1:])
+        ck("%s: still writes the command" % label, any(x.startswith("<editor python>") for x in lines)
+           and (d / "work/edl.json").is_file(), p.stdout)
+    d, p, _ = on_cut(scratch, lambda words: [dict(type="note", a=.5, text="nice")])
+    ck("a note is not the sign-off either", "This is the sign-off" not in p.stdout, p.stdout)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")

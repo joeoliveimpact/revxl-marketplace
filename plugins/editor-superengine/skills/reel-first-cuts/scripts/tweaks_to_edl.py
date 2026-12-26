@@ -152,9 +152,11 @@ def main():
             if d1 - d0 > 0.005:
                 cuts_s.append([d0, d1])
                 touched.add(k)
-    if brushed and not cuts_s and not protect:   # carry on like a Send without marks
-        print("Nothing to cut, carried on: your marks only touched part of "
-              + ", ".join(f"'{w}'" for w in brushed.values()) + ". To cut a word, cover at least half of it.")
+    no_cut = any(m.get("type") == "cut" for m in sel.get("marks", [])) and not cuts_s and not protect
+    if no_cut:   # carry on, but the user asked for something: it is never the sign-off
+        print("Nothing to cut, carried on: your marks "
+              + (f"only touched part of {', '.join(repr(w) for w in brushed.values())}" if brushed
+                 else "are too small to take anything out") + ". To cut a word, cover at least half of it.")
     else:
         for word in brushed.values():
             print(f"Kept '{word}': your mark only touched part of it")
@@ -273,8 +275,10 @@ def main():
     if abs(new_speed - speed) > 1e-9:
         print(f"Speed changes from {speed}x to {new_speed}x, so this is not the sign-off: run the command above, "
               "then Stages 3 to 8, render included.")
-    elif not (cuts_s or protect or notes):
+    elif not sel.get("marks"):
         print("This is the sign-off: nothing changes. Run the command above, then go on to colour; don't re-render.")
+    if no_cut:
+        print("Nothing was cut: tell the user, and ask whether the cut is right as it is before going on.")
 
 
 if __name__ == "__main__":
