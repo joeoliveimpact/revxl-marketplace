@@ -117,7 +117,7 @@ A line said twice in different words shows Keep first / Keep second / Keep both:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/selection_to_edl.py" cut-selection.json cut-board.config.json`
 
-It writes `work/edl.json` with each cut's take and prints the gaps.py command (takes.py for a mixed ruling);
+It writes `work/edl.json` with each cut's take and prints the gaps.py command (takes.py unless every pick is take 1);
 Stage 4 runs that line. `REFUSED` (exit 3: word times drifted over 80 ms, or a stale board): rebuild the board and ask for a new Send.
 
 ### 3 · ⛔ Boundary audit + map check — HARD FAIL

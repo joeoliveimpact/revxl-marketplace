@@ -171,7 +171,8 @@ def main():
     label = f"take {take}" if len(takes) == 1 else "takes " + ", ".join(map(str, sorted(takes)))
     print(f"{label} · {len(edl)} cuts · {dur:.1f}s of speech before gaps · source {src}")
     join = default_ms / 1000.0
-    cmd = (f'<editor python> -X utf8 -I {GAPS if len(takes) == 1 else TAKES} "{work.as_posix()}" '
+    single = takes == {1}   # gaps.py alone reads work/ as take 1; any other recording goes through takes.py
+    cmd = (f'<editor python> -X utf8 -I {GAPS if single else TAKES} "{work.as_posix()}" '
            f'--edl "{(work / "edl.json").as_posix()}" '
            f"--internal {join:.3f} --join {join:.3f} --beat-join {max(join, 0.32):.3f}")
     import saved_style
@@ -179,7 +180,7 @@ def main():
     if nudge is not None:
         nudge = min(150, max(0, nudge))
         cmd += f" --nudge {nudge / 1000:.3f}"
-    if len(takes) == 1:
+    if single:
         cmd += f' --words "{(reel_dir / cfg["takes"][str(take)]["edit_map"]).as_posix()}"'
     else:
         for n in sorted(takes):
@@ -188,7 +189,7 @@ def main():
     if sel.get("beat_ms") is not None:
         cmd += f" --beat {sel['beat_ms'] / 1000.0:.3f}"
     cmd += f" --speed {sel.get('speed', 1.0)}"
-    ranges = protect.get(take, []) if len(takes) == 1 else [f"{n}:{p}" for n in sorted(takes) for p in protect.get(n, [])]
+    ranges = protect.get(take, []) if single else [f"{n}:{p}" for n in sorted(takes) for p in protect.get(n, [])]
     if ranges:
         cmd += " --protect " + ",".join(ranges)
     if ending:

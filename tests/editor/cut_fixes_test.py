@@ -143,6 +143,37 @@ def speed_only(scratch):
     ck("sign-off: never said of a Send that cuts", "This is the sign-off" not in p.stdout, p.stdout + p.stderr)
 
 
+@case
+def take_two_only(scratch):
+    """C2: every pick from take 2 prints the takes.py command, and that command cuts take 2."""
+    d = t.reel(scratch, [("We", .5, .7), ("tested", .75, 1.1), ("it.", 1.15, 1.4)])
+    second = t.reel(scratch, [("We", 3.0, 3.2), ("tested", 3.25, 3.6), ("it.", 3.65, 3.9)])
+    (second / "work").rename(d / "work/take2")
+    for sub in ("work", "work/take2"):
+        write(d / sub / "probe.json", dict(read(d / "work/probe.json"), fps=dict(measured_fps=30.0)))
+    (d / "script.md").write_text("We tested it.\n", encoding="utf-8")
+    takes = []
+    for n, sub in ((1, "work"), (2, "work/take2")):
+        takes += ["--take", "%d:%s:%s" % (n, d / sub / "edit_map.json", d / sub / "tx.16k.wav")]
+    p = run(S / "make_board.py", ["--script", d / "script.md", *takes, "--shots", d / "shots.json",
+                                  "--reel", "syn", "-o", d], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    cfg = read(d / "cut-board.config.json")
+    sel = t.send(d, cfg)
+    for ln, l in zip(cfg["lines"], sel["lines"]):
+        l["pick"] = next(j for j, a in enumerate(ln["attempts"]) if a["take"] == 2)
+    write(d / "cut-selection.json", sel)
+    p = run(S / "selection_to_edl.py", [d / "cut-selection.json", d / "cut-board.config.json"], d)
+    assert p.returncode == 0, p.stdout + p.stderr
+    line = printed(p)
+    ck("take 2 only: prints takes.py for take 2", 'takes.py"' in line and '--take "2:' in line and "--words" not in line, line)
+    if 'takes.py"' in line:
+        q = run(S / "takes.py", shlex.split(line.split('takes.py"', 1)[1]), d)
+        cuts = read(d / "work/cuts.json") if q.returncode == 0 else {}
+        ck("take 2 only: the cut names take 2", q.returncode == 0 and set(cuts.get("takes", {})) == {"2"}
+           and all(s["take"] == 2 and s["src_in_f"] >= 80 for s in cuts["segments"]), (q.stderr, cuts))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("scratch")
