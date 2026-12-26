@@ -86,7 +86,7 @@ module.exports = async (page, browser, job, options) => {
   await page.waitForNetworkIdle({idleTime:100});
   await kept();
   await check("document.body.dataset.boardview==='full' && __frame.contentDocument.activeElement.id==='needs'", "Reload stole focus or Full view");
-  await page.waitForResponse(r => r.url().endsWith('/editor/hub/hub-data.json'), {timeout:17000});
+  await page.waitForResponse(r => r.url().includes('/editor/hub/hub-data.json'), {timeout:17000});
   await page.waitForNetworkIdle({idleTime:100});
   await kept();
   await check("document.body.dataset.boardview==='full' && __frame.contentDocument.activeElement.id==='needs'", "timer stole focus or Full view");
