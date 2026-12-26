@@ -16,6 +16,7 @@ const FILES = ['tests/node/guard-forge.test.mjs', 'tests/node/guard-standard.tes
 const HARVEST = ['tests/node/harvest.test.mjs', 'tests/node/wsse-contract.test.mjs'];
 const REVIEW = ['review-approvals', 'review-words-signer'].map((f) => `tests/node/${f}.test.mjs`); // the review of 12.24.26
 const REVIEW_HARVEST = ['tests/node/review-harvest.test.mjs'];
+const COLD = ['tests/node/cold-reader.test.mjs']; // the cold reader pass of 12.25.26
 const NEW = ['owner-cards', 'who-approves', 'pane-approver', 'signed-cards'].map((f) => `tests/node/${f}.test.mjs`);
 
 const T = {
@@ -1147,13 +1148,13 @@ MUTATIONS.push(
     edits: [["core/harvest.mjs", "const eol = depth ? text.indexOf('\\n', start) : -1;", "const eol = -1;"]], expect: ["B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block","B14 second re-check: a <private> that opens anywhere in a line and is not closed there hides the lines after it, up to its end tag or to the end","B14 re-check: lines inside a <private> block that spans lines are no lessons; the lines around it still are","B14 second re-check: every line between an outer <private> and its own end tag is hidden, however many blocks are inside or whatever word follows it"] },
   { name: "second re-check: a <private> block ends at the first end tag", files: REVIEW_HARVEST,
     edits: [["core/harvest.mjs", "depth && --depth === 0", "depth && (depth = 0) === 0"]], expect: ["B14 second re-check: a line that starts with <private> and never closes hides everything after it, also after an earlier closed block","B14 second re-check: every line between an outer <private> and its own end tag is hidden, however many blocks are inside or whatever word follows it"] },
-  { name: 'cold reader M4: the question about a note holds only its title', files: ['tests/node/cold-reader.test.mjs'],
+  { name: 'cold reader M4: the question about a note holds only its title', files: COLD,
     edits: [['adapters/chat.mjs', '${c.sha.slice(0, 12)})? It says: ${words(c.text)} [fz:', '${c.sha.slice(0, 12)})? [fz:']], expect: ["M4: the question about one note holds the note itself, so it can't be answered unseen; a long one is cut and says so; private text and a false tag stay out"] },
-  { name: "cold reader M4: a tag in the note's own text comes before the real one", files: ['tests/node/cold-reader.test.mjs'],
+  { name: "cold reader M4: a tag in the note's own text comes before the real one", files: COLD,
     edits: [['adapters/chat.mjs', ".replace(/\\[fz:/gi, '[fz ')", '']], expect: ["M4: the question about one note holds the note itself, so it can't be answered unseen; a long one is cut and says so; private text and a false tag stay out"] },
-  { name: 'cold reader M5: a move-in taken back stays in the promote record', files: ['tests/node/cold-reader.test.mjs'],
+  { name: 'cold reader M5: a move-in taken back stays in the promote record', files: COLD,
     edits: [['core/importer.mjs', 'undoPromote(snapshotDir, { force, roots, ledger })', 'undoPromote(snapshotDir, { force, roots })']], expect: ['M5: taking back a move-in puts the note on the list again, and promote prints the whole undo command'] },
-  { name: 'cold reader M3: a reference guide is checked for the old address forms only', files: ['tests/node/cold-reader.test.mjs'],
+  { name: 'cold reader M3: a reference guide is checked for the old address forms only', files: COLD,
     edits: [['core/schema.mjs', ", ['street address', STREET_WIDE]", '']], expect: ['M3: a reference guide is checked for more forms of an address and for seven-digit phone numbers; other spokes are not', 'M3: a job log brought into a running-log reference guide waits for the owner when it holds an address; the texts and the card say the check knows common forms only'] },
   { name: 'private: a <private> block ends at the first end tag, also when another block is inside it', files: REVIEW,
     edits: [['core/notes.mjs', 'else if (depth && !--depth)', 'else if (depth && !(depth = 0))']], expect: ['private: a <private> block with another one inside it is hidden up to its own end tag, in the shared function, at the local signer and in the n8n workflow'] },
@@ -1164,7 +1165,7 @@ MUTATIONS.push(
 function copyPlugin() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-mutation-'));
   // tests/fixtures (the fake engine) and server/ (the local engine worker) too: without them the baseline is red (premortem F3).
-  for (const d of ['core', 'adapters', 'hooks', 'lib', 'cli', 'signer', 'viewer', 'server', 'py', 'config', 'references', 'skills', 'agents', 'tests/node', 'tests/fixtures', '.claude-plugin']) if (fs.existsSync(path.join(PLUGIN, d))) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
+  for (const d of ['core', 'adapters', 'hooks', 'lib', 'cli', 'signer', 'viewer', 'server', 'py', 'config', 'references', 'skills', 'agents', 'tests/node', 'tests/fixtures', '.claude-plugin', 'README.md']) if (fs.existsSync(path.join(PLUGIN, d))) fs.cpSync(path.join(PLUGIN, d), path.join(dir, d), { recursive: true });
   return dir;
 }
 
@@ -1191,7 +1192,7 @@ const report = (name, want, got) => {
 // baseline always runs). A mutation whose expect is 'measure' prints the set it turned red instead of checking it.
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const base = copyPlugin();
-try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW, ...REVIEW_HARVEST])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
+try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW, ...REVIEW_HARVEST, ...COLD])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
 for (const m of MUTATIONS.filter((x) => !only || new RegExp(only).test(x.name))) {
   const dir = copyPlugin();
   try {
