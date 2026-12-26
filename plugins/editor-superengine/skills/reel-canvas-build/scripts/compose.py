@@ -419,7 +419,7 @@ def hook_record(inp):
     opening = next((h for h in inp["hooks"] if h["start_f"] == 0), None)
     if opening is not None:
         return dict(schema=1, kind="plain", text=opening["text"], start_f=0, end_f=opening["end_f"],
-                    box=list(placer.hook_still(opening["text"], 0, opening["end_f"])[2]),
+                    box=list(placer.hook_still(opening["text"], 0, opening["end_f"], opening.get("box"))[2]),
                     spoken=opening["spoken"], words_shown=opening["word_count"] if opening["spoken"] else 0)
     first = next((b for b in inp["beats"] if b["start_f"] == 0 and b.get("scene")), None)
     if first is not None and first["scene"]["id"] == "hf-hook-title":
@@ -477,6 +477,24 @@ def plain_hook(text, first, rate, words, total):
         end = min(limit, max(minimum,
                              round(Fraction(str(words[count - 1]["end"])) * rate)))
     return dict(text=text, start_f=0, end_f=end, spoken=spoken, word_count=count, shown_words=[])
+
+
+def clear_plain_hooks(hooks, ctx):
+    """Move a plain hook title that would lie across the face to below the chin (above the head when there's no
+    room below), inside the safe zone. A title already clear of the face stays where it is."""
+    import placer
+    for hook in hooks:
+        if "box" in hook or hook["end_f"] <= hook["start_f"]:
+            continue
+        x0, y0, x1, y1 = placer.hook_still(hook["text"], hook["start_f"], hook["end_f"])[2]
+        band = placer.face_band(placer.visible_head_box_at(ctx, hook["start_f"], hook["end_f"] - 1))
+        if band is None or not placer.hits((x0, y0, x1, y1), band):
+            continue
+        height = y1 - y0
+        for top in (band[3] + placer.UNDER_HEAD_GAP, band[1] - placer.UNDER_HEAD_GAP - height):
+            if placer.SAFE[1] <= top and top + height <= placer.SAFE[3]:
+                hook["box"] = [x0, round(top), x1, round(top + height)]
+                break
 
 
 def hook_captions(doc, hooks):
@@ -1731,7 +1749,8 @@ def main_html(inp, w, h, scene_files, layers="all"):
                     if inp["hook_f"] else [])
     for i, hook in enumerate(hooks):
         hid = "hook" if hook["start_f"] == 0 else f"hook-{i}"
-        layers.append(f'      <div id="{hid}" class="plain-hook" style="opacity: 0; visibility: hidden">'
+        moved = f"; top: {hook['box'][1] * s:.1f}px" if hook.get("box") else ""
+        layers.append(f'      <div id="{hid}" class="plain-hook" style="opacity: 0; visibility: hidden{moved}">'
                       f'{html.escape(hook["text"])}</div>')
         imm = "true" if hook["start_f"] == 0 else "false"
         tl.append(f'        tl.set("#{hid}", {{ xPercent: -50, autoAlpha: 1, immediateRender: {imm} }}, '
@@ -1887,6 +1906,11 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
             band_notes.extend(broll_bands.measure(reel, inp["beats"]))
             ctx = placer.load_ctx(reel)
         title_notes = plan(inp, hook_text, track["spans"] + list(extra_spans or []), ctx=ctx)
+        if inp["hooks"]:
+            try:
+                clear_plain_hooks(inp["hooks"], ctx or placer.load_ctx(reel))
+            except ValueError:
+                pass  # no face or style to read: the title keeps its usual place
         baked = baked_spans(track, inp["beats"], inp["total"]) if layers != "all" else []
         require_baked_master(reel, baked, inp["total"], inp["rate"])
         footage_licences(inp, tier)

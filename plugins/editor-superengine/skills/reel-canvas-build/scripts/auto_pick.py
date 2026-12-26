@@ -597,6 +597,9 @@ def look(R, line, cand):
     text = " ".join(beat["speech_anchor"]["text"].split())
     if start == 0 and beat["scene"] is None and beat["broll"] is None and len(text) <= compose.HOOK_MAX_CHARS:
         hooks = [compose.plain_hook(text, beat, R["rate"], R["items"], R["total"])]
+    if hooks:
+        compose.clear_plain_hooks(hooks, ctx)  # the same move the render makes, so captions go below it
+        placer.set_hook_stills(ctx, hooks)
     scene = beat["scene"]
     if scene and scene["id"] in ("hf-hook-title", "hf-callout") and cand.get("box"):
         shown = compose.placement_hooks({"hooks": [], "beats": [dict(beat, scene=dict(scene, params=cand["params"]))],

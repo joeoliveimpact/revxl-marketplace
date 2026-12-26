@@ -90,6 +90,29 @@ def captions():
     ck("captions come back when the card is told to keep them", len(doc["chunks"]) == 1)
 
 
+def title():
+    from fractions import Fraction
+
+    def moved(head):
+        ctx = {"track": {"total_f": 90, "keys": [{"f": 0}], "tweens": []}, "segments": [(0, 90)], "boxes": {0: head},
+               "median_box": head, "layouts": {"full": (0, 0, 1080, 1920)}, "fps": Fraction(30), "stills": [],
+               "notes": []}
+        hook = dict(text="Your website is quietly losing you customers.", start_f=0, end_f=60)
+        compose.clear_plain_hooks([hook], ctx)
+        return hook.get("box"), placer.face_band(head)
+
+    box, band = moved((100, 250, 950, 1160))
+    ck("a title across the face goes below the chin, with the usual gap, above the buttons",
+       box and box[1] >= band[3] + placer.UNDER_HEAD_GAP - 1 and box[3] <= placer.SAFE[3], (box, band))
+    box, _ = moved((300, 700, 780, 1300))
+    ck("a title already clear of the face stays where it is", box is None, box)
+    box, band = moved((100, 215, 980, 1700))
+    ck("on a tight shot with no room below, it goes above the face",
+       box and box[1] >= placer.SAFE[1] and box[3] <= band[1], (box, band))
+    box, _ = moved((0, 200, 1080, 1900))
+    ck("with no room anywhere the title stays in its usual place", box is None, box)
+
+
 def picks():
     catalog = json.loads((SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"))
     options = {o["id"]: o for o in catalog["options"]}
@@ -124,7 +147,7 @@ def picks():
         {(options[a].get("look", a), options[a].get("params", {}).get("stage")) for a in alts}) == 3, alts)
 
 
-for name, test in (("scenes", scenes), ("window", window), ("captions", captions), ("picks", picks)):
+for name, test in (("scenes", scenes), ("window", window), ("captions", captions), ("title", title), ("picks", picks)):
     run(name, test)
 print(f"{len(fails)} failed")
 sys.exit(1 if fails else 0)
