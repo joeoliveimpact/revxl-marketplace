@@ -156,7 +156,31 @@ def case_first_send(root):
        code == 0 and sel.st_mtime_ns > placement.st_mtime_ns, (code, sel.st_mtime_ns - placement.st_mtime_ns))
 
 
-CASES = {"first_send": case_first_send, "late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
+def case_bake_cancel(root):
+    send(root)
+    run(root, bake.main)
+    placement = root / "sound/placement.json"
+    send(root, gain=-3)
+    real, done = bake.shutil.copyfile, []
+
+    def cancelled(src, dst):
+        if done:
+            raise KeyboardInterrupt                           # one stem is already new
+        done.append(dst)
+        return real(src, dst)
+
+    with patch.object(bake.shutil, "copyfile", cancelled):
+        try:
+            run(root, bake.main)
+        except KeyboardInterrupt:
+            pass
+    ck("bake_cancel: a bake stopped mid-copy leaves no placement.json claiming the stems",
+       len(done) == 1 and not placement.exists(), (len(done), placement.exists()))
+    code, said = run(root, bake.main)
+    ck("bake_cancel: the next bake writes it again", code == 0 and placement.is_file(), said)
+
+
+CASES = {"first_send": case_first_send, "bake_cancel": case_bake_cancel, "late_send": case_late_send, "mix_keep": case_mix_keep, "bake_keep": case_bake_keep, "unreadable": case_unreadable}
 
 
 def main():

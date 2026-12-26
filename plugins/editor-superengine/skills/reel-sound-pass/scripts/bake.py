@@ -168,6 +168,7 @@ def stems(reel, picture, sel, dur, fps, N, out, stage):
                              **(bed_info or {})),
                  "cues": place}
     (out / "cues").mkdir(exist_ok=True)
+    (out / "placement.json").unlink(missing_ok=True)    # a copy cut short must not sit under the old placement
     for f in sorted(stage.rglob("*")):     # copied over, not renamed: an editor may hold a stem open
         if f.is_file():
             shutil.copyfile(f, out / f.relative_to(stage))
