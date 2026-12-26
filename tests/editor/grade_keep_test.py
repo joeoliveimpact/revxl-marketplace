@@ -66,5 +66,10 @@ with tempfile.TemporaryDirectory() as td:
     rc, out = script(*measure)
     ck("a damaged grade.json is measured afresh", rc == 0 and load(reel / "grade.json")["look"]["id"] == "none", out[-400:])
 
+# ---- the skill's own steps -------------------------------------------------------------------------------------------
+skill = (PLUGIN / "skills" / "reel-grade" / "SKILL.md").read_text(encoding="utf-8")
+row = next(line for line in skill.splitlines() if line.startswith('| "none" or "A" |'))
+ck("pick A still renders when the recordings were just matched", "1b" in row, row)
+
 print("grade_keep " + ("ok" if not fails else "%d FAILED" % len(fails)))
 sys.exit(1 if fails else 0)

@@ -64,7 +64,7 @@ Look at `videos/<reel>/grade/choices.jpg` first: eyes shut or mouth mid-word, ru
 | a letter | `--pick` it, then step 4 |
 | "B a bit warmer" / "cooler" | add `--temp 0.1` / `--temp -0.1` |
 | "half", "D half" | `--pick <the suggested letter, or D> --half` |
-| "none" or "A" | `--pick A`; step 4 only if an earlier grade is already in the video |
+| "none" or "A" | `--pick A`; step 4 only if the recordings were matched in 1b (the match is not in the video yet) or an earlier grade is already in it |
 | "skip" | `--skip` instead of `--pick`, and never raise colour for this reel again |
 | "open the Grade Board" | the Grade Board, below |
 | anything unclear | one question |
