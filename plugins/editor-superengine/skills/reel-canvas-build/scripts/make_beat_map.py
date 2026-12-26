@@ -257,10 +257,14 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
     for beat in old_beats:
         anchor = beat.get("speech_anchor")
         new = None
+        entry = proposed.get(beat.get("id")) if isinstance(beat.get("id"), str) else None
+        picked = entry.get("pick") if isinstance(entry, dict) else None
+        # A layout Claude picked says nothing about whether this was an extra card.
+        card = beat.get("layout") == "overlay" and not (isinstance(picked, dict) and picked.get("layout") == "overlay")
         if isinstance(anchor, dict) and all(k in anchor for k in ("w0", "w1", "text")):
             for i, candidate in enumerate(doc["beats"]):
                 if (i not in used and candidate["speech_anchor"] == anchor
-                        and (candidate["layout"] == "overlay") == (beat.get("layout") == "overlay")):
+                        and (candidate["layout"] == "overlay") == card):
                     new = candidate
                     used.add(i)
                     if isinstance(beat.get("id"), str):
@@ -273,7 +277,13 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
         bid = beat.get("id")
         original = proposed.get(bid, {}) if isinstance(bid, str) else {}
         original = original if isinstance(original, dict) else {}
-        picks = [(key, beat[key]) for key in ("scene", "broll", "transition") if beat.get(key) is not None]
+        claude = original.get("pick") if isinstance(original.get("pick"), dict) else {}
+        if claude:
+            if new is not None and beat_schema.users_choice(beat, original):
+                doc["proposed"][new["id"]]["pick"] = copy.deepcopy(claude)  # so a removed card stays removed
+            original = dict(original, **claude)
+        picks = [(key, beat[key]) for key in ("scene", "broll", "transition")
+                 if beat.get(key) is not None and beat[key] != claude.get(key)]
         picks += [(key, beat[key]) for key in ("layout", "value")
                   if key in beat and beat[key] != original.get(key)]
         if isinstance(bid, str) and bid in notes:

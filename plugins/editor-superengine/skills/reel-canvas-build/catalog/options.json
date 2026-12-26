@@ -1,0 +1,36 @@
+{
+ "version": "1",
+ "default_edit_style": "punch-in",
+ "graphics_share": {"low": 0, "medium": 0.4, "high": 0.7},
+ "options": [
+  {"id": "just-me", "name": "Just you", "line": "Your face and your words, with no extra graphics.", "kind": "you", "level": "low", "opens": true},
+  {"id": "move-in", "name": "Slowly move closer", "line": "The picture drifts in toward your face while you talk.", "kind": "camera", "level": "medium", "edit_style": "punch-in", "move": "push", "opens": true},
+  {"id": "snap-closer", "name": "Jump closer on one word", "line": "The picture jumps in on your strongest word, then back.", "kind": "camera", "level": "medium", "edit_style": "punch-in", "move": "word_punch", "needs": "stress", "offer_only": true},
+  {"id": "headline", "name": "Big headline", "line": "Your face, with your opening words in big letters.", "kind": "card", "level": "medium", "scene": "hf-hook-title", "fill": "headline", "opens": true, "first_only": true},
+  {"id": "label", "name": "Key words label", "line": "Your face, with a small label holding your key words.", "kind": "card", "level": "medium", "scene": "callout", "fill": "label"},
+  {"id": "sentence", "name": "Words light up", "line": "Your face, with your sentence lighting up word by word.", "kind": "card", "level": "medium", "scene": "hf-callout", "fill": "sentence"},
+  {"id": "count-up", "name": "Number counts up", "line": "Your face, with your number counting up beside you.", "kind": "card", "level": "medium", "scene": "counter", "fill": "number"},
+  {"id": "big-number", "name": "Big number card", "line": "Your face, with your number shown big on a card.", "kind": "card", "level": "medium", "scene": "stat-card", "fill": "number"},
+  {"id": "points", "name": "Points appear", "line": "Your face, with your points appearing one by one.", "kind": "card", "level": "medium", "scene": "list", "fill": "points"},
+  {"id": "comment", "name": "Comment reminder", "line": "Your face, with a note saying which word to comment.", "kind": "card", "level": "medium", "scene": "cta-reminder", "fill": "comment"},
+  {"id": "number-top", "name": "Number above you", "line": "Your number on top, you underneath.", "kind": "layout", "level": "medium", "edit_style": "layout-switch", "layout": "split", "scene": "stat-card", "fill": "number"},
+  {"id": "number-below", "name": "Number below you", "line": "You on top, your number counting up underneath.", "kind": "layout", "level": "medium", "edit_style": "layout-switch", "layout": "stack", "scene": "counter", "fill": "number"},
+  {"id": "words-top", "name": "Key words above you", "line": "Your key words on top, you underneath.", "kind": "layout", "level": "medium", "edit_style": "layout-switch", "layout": "split", "scene": "callout", "fill": "label"},
+  {"id": "points-below", "name": "Points below you", "line": "You on top, your points underneath.", "kind": "layout", "level": "medium", "edit_style": "layout-switch", "layout": "stack", "scene": "list", "fill": "points"},
+  {"id": "small-you", "name": "You in the corner", "line": "Your points on a dark screen, with you in a small window.", "kind": "layout", "level": "medium", "edit_style": "layout-switch", "layout": "pip", "scene": "list", "fill": "points"},
+  {"id": "panel", "name": "Words on a low panel", "line": "Your face, with your key words on a panel lower down.", "kind": "layout", "level": "medium", "edit_style": "layout-switch", "layout": "overlay", "scene": "callout", "fill": "label"},
+  {"id": "your-clip", "name": "Your own clip", "line": "Your clip fills the screen while your voice keeps going.", "kind": "clip", "level": "medium"}
+ ],
+ "jobs": {
+  "hook": {"label": "Grabs attention", "why": "This is your first line, so it has to make sense the moment the video starts.", "prefer": ["headline", "just-me", "move-in"]},
+  "number": {"label": "Says a number", "why": "You say a number here, and people remember one they can see.", "prefer": ["number-top", "number-below", "big-number", "count-up", "label"]},
+  "list": {"label": "Lists things", "why": "You list a few things, so they can land one at a time.", "prefer": ["points-below", "points", "small-you", "label"]},
+  "cta": {"label": "Asks them to act", "why": "You ask people to do something, so the words stay on screen.", "prefer": ["comment", "words-top", "label", "panel", "sentence"]},
+  "show": {"label": "Shows something", "why": "You point at something, so it helps to show it.", "prefer": ["your-clip", "words-top", "label", "sentence"]},
+  "contrast": {"label": "Compares two things", "why": "You set one thing against another, so seeing the words helps.", "prefer": ["sentence", "words-top", "label"]},
+  "question": {"label": "Asks a question", "why": "A question on screen gives people a second to answer it.", "prefer": ["sentence", "label", "move-in"]},
+  "emphasis": {"label": "Makes a point", "why": "This is a point to lean on.", "prefer": ["snap-closer", "label", "move-in"]},
+  "plain": {"label": "Keeps talking", "why": "A connecting line: your face carries it best.", "prefer": ["just-me", "move-in", "snap-closer"]}
+ },
+ "fallbacks": ["just-me", "move-in", "snap-closer", "label", "sentence"]
+}
