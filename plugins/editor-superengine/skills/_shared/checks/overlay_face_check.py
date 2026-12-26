@@ -82,8 +82,7 @@ def run(ctx):
         if head is not None and placer.hits(entry["box"], placer.face_band(head), placer.CAPTION_PAD):
             advice = f'On the Beat Map, tap line {line} and press "Take the graphic off", or pick another card'
             if (scene.get("params") or {}).get("dy", 0) != 0:
-                advice += (', or set "Move it up or down" back to 0 on that line '
-                           'so the card can be moved for you')
+                advice += ', or press "Just me on screen" and pick it again so Claude places it'
             rows.append(dict(check="card-on-face", level="block",
                 msg=f"The {compose.scene_title(scene['id'], reel)} card covers your eyes or mouth on line {line}.",
                 advice=advice + ".",

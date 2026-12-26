@@ -1507,19 +1507,20 @@ function placeCards() {
     setDy(b.scene, dy);
   }
 }
-// Where one press of Up (-1) or Down (1) would put the card: a step, or what is left of one, still known to be
-// clear of the face and of Instagram's buttons. null: no room that way, or a card this board can't measure.
+// The card this board may move by hand: the picks engine measured it and found the height it must stay in (span),
+// with the face as big as any zoom makes it. The board's own face box doesn't know the zooms, so it can't say.
+const movable = beat => { const e = engineCard(beat); return e?.card_box && e.span ? e : null; };
+// Where one press of Up (-1) or Down (1) would put the card: a step, or what is left of one. null: no room that way.
 function nextPlace(beat, way) {
-  const entry = engineCard(beat), box = entry?.card_box;
-  if (!box) return null;
-  for (const step of [80, 40, 20, 10]) {
-    const dy = dyOf(beat.scene) + way * step, shift = dy - dyOf(entry.scene);
-    if (clearCard([box[0], box[1] + shift, box[2], box[3] + shift], beat)) return dy;
-  }
-  return null;
+  const entry = movable(beat);
+  if (!entry) return null;
+  const [, top, , bottom] = entry.card_box, shift = dyOf(beat.scene) - dyOf(entry.scene);
+  const room = way < 0 ? top + shift - entry.span[0] : entry.span[1] - (bottom + shift);
+  const step = Math.min(80, Math.floor(room));
+  return step >= 10 ? dyOf(beat.scene) + way * step : null;
 }
 function moveControl(beat) {
-  if (!engineCard(beat)?.card_box)
+  if (!movable(beat))
     return el("p", {class: "muted small move-control", text: "Claude places this one so it stays off your face."});
   const up = el("button", {type: "button", "data-move": "up", text: "Up"});
   const down = el("button", {type: "button", "data-move": "down", text: "Down"});

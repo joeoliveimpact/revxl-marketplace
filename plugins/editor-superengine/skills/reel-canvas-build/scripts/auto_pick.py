@@ -735,6 +735,9 @@ def settle(R, line, cand):
     dy = card_dy(box, cand["beat"]["layout"], blocked, band)
     if dy is None or not -1400 <= dy <= 1400:
         return False
+    # How far up and down it may go by hand: the clear height it sits in, zooms and captions counted.
+    cand["span"] = next(([a, b] for a, b in free_spans(REGIONS[cand["beat"]["layout"]], blocked)
+                         if a <= box[1] + dy and box[3] + dy <= b), None)
     if dy:
         cand["dy"] = dy
         cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = dy
@@ -1061,8 +1064,8 @@ def find_face(R):
     return anchors
 
 
-def entry(line, option_id, option, beat, camera, preview, box):
-    return {"option": option_id, "name": option["name"], "description": option["line"], "kind": option["kind"],
+def entry(line, option_id, option, beat, camera, preview, box, span=None):
+    return {"span": span, "option": option_id, "name": option["name"], "description": option["line"], "kind": option["kind"],
             "layout": beat["layout"], "value": beat["value"], "scene": beat["scene"], "broll": beat["broll"],
             "camera": camera, "transition": None, "preview": preview, "card_box": box,
             "problem": None if preview else "There is no picture for this one yet."}
@@ -1178,10 +1181,10 @@ def run(reel, level, want_pictures=True):
 
     for line in lines:
         lid = line["id"]
-        shown = [entry(line, o, c["option"], c["beat"], c["camera"], made.get((lid, o)), c.get("box"))
+        shown = [entry(line, o, c["option"], c["beat"], c["camera"], made.get((lid, o)), c.get("box"), c.get("span"))
                  for o, c in rows[lid]]
         kept = {o for o, _ in rows[lid]}
-        more = [dict(entry(line, o, c["option"], c["beat"], c["camera"], None, c.get("box")), problem=None)
+        more = [dict(entry(line, o, c["option"], c["beat"], c["camera"], None, c.get("box"), c.get("span")), problem=None)
                 for o, c in safe[lid].items() if o not in kept]
         if lid not in owned:
             _, cand = rows[lid][0]

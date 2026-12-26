@@ -1691,7 +1691,9 @@ def main():
         for bid, scene, box in (("b_001", card("wins"), ON_FACE), ("b_002", card("wins", 501), LOW)):
             beat = next(b for b in doc["beats"] if b["id"] == bid)
             beat["scene"] = scene
+            # span: the free height the picks engine found, zooms counted, which is less than the face box alone says
             entry = dict(rows[bid]["alts"][0], option="label", name="Key words label", kind="card", scene=scene, card_box=box,
+                         span=[1000, 1470],
                          camera=None, preview=rows[bid]["alts"][0]["preview"])
             rows[bid]["alts"] = [a for a in [rows[bid]["pick"], *rows[bid]["alts"]] if a["option"] != "label"][:3]
             rows[bid].update(pick=entry, user=bid == "b_001")
@@ -1785,7 +1787,7 @@ def main():
         high = dy(got["b_002"])
         need(high is not None and high < 501 and not on_face(sr, "b_002", at(high)),
              f"Up did not stop short of the face: {got['b_002']['scene']}")
-        need(on_face(sr, "b_002", at(high - 80)), f"Up stopped well before the face: {high}")
+        need(1000 <= at(high)[1] < 1020, f"Up does not stop where the picks engine says the card must: {at(high)}")
         got = after(*line("b_002", press(down)))
         low = dy(got["b_002"])
         need(low is not None and low > high and at(low)[3] <= 1470, f"Down went under Instagram's buttons: {low}")

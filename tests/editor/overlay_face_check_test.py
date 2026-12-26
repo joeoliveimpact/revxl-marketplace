@@ -101,12 +101,11 @@ def main():
             measured([80, 1150, 600, 1320])
             found = overlay.run(ctx)
             ck(f"explicit dy {dy}: reset advice only for non-zero moves", len(found) == 1 and
-               (f'or set "{reset_label}" back to 0 on that line so the card can be moved for you.'
+               (', or press "Just me on screen" and pick it again so Claude places it.'
                 in found[0]["advice"]) == (dy != 0), found)
             if dy != 0:
-                quoted = re.search(r'or set "([^"]+)" back to 0', found[0]["advice"]) if len(found) == 1 else None
-                ck("reset advice quotes the board-rendered number control", quoted is not None and
-                   quoted.group(1) == reset_label and "Move it up or down" in board, found)
+                ck("reset advice names a button the board has", 'text: "Just me on screen"' in board and
+                   reset_label == "Move it up or down" and "back to 0" not in found[0]["advice"], found)
         del scene["params"]["dy"]
         measured([80, 250, 600, 420])
         ck("clear box", overlay.run(ctx) == [])
