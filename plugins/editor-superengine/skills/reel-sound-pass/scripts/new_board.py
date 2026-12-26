@@ -34,7 +34,7 @@ from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from _media import decode, loudness, probe, find_picture, cut_picture, ffmpeg, workspace, write_json, write_wav  # noqa: E402
+from _media import decode, loudness, probe, find_picture, cut_picture, ffmpeg, workspace, write_json, write_wav, rt  # noqa: E402
 from level_sfx import peak_dbfs  # noqa: E402
 import measure_sfx, make_waveforms, music_fit, music_pick  # noqa: E402
 from prefill_cues import never_use, never_used  # noqa: E402
@@ -201,7 +201,10 @@ def main(argv=None):
                                            [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in c["segments"]]]
             except (OSError, ValueError, KeyError, TypeError, AttributeError):
                 pass                                          # no cut list: the board goes by the file's size
-        except (ValueError, OSError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError):
+        except (ValueError, OSError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError) as e:
+            if str(e) == rt.STALE_CUT:                        # never a board on the sound of the cut before
+                print("Sound Board not built: %s." % e)
+                return 1
             cut = reel / rel                                  # no usable cut master: the picture's own sound
         voice = decode(cut)
         cfg["voice_peak_dbfs"] = peak_dbfs(voice)
