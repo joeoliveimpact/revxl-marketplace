@@ -51,6 +51,10 @@ CATALOG = HERE.parent / "catalog" / "options.json"
 JOBS_IN, OUT, PREVIEWS = "work/line-jobs.json", "work/auto-pick.json", "work/previews"
 LEVELS = ("low", "medium", "high")
 GRAPHIC = ("card", "layout", "clip")  # kinds that put something beside or over the speaker
+# Never the word to comment: "drop it below", "comment if you want it".
+NOT_A_WORD = frozenset("below and the your if what it that this them one yours something thoughts answer".split())
+# The reason shown for "Just you" on a line whose job would have suited a graphic.
+PLAIN_WHY = "Your face carries this one: a graphic on every line gets tiring."
 # Which lines get the graphics first when there are more than the level allows.
 PRIORITY = ("show", "cta", "list", "number", "hook", "contrast", "question", "emphasis")
 # Where a card may sit (y from, y to), per layout: Instagram's safe box, cut to the layout's card area.
@@ -105,9 +109,21 @@ def _points(text, card):
     return parts[:3]
 
 
+def _ask(text):
+    """(the verb, the word to comment, where the asking ends) of a "comment WORD" line or a "drop WORD in the
+    comments" one, else None."""
+    said = "[\"'“]?([A-Za-z0-9]{2,16})[\"'”]?"
+    m = (re.search(r"\b(comment)\s+(?:the\s+word\s+)?" + said, text, re.I)
+         or re.search(r"\b(drop|type|write|leave|put)\s+(?:the\s+word\s+)?" + said
+                      + r"\s+(?:(?:down\s+)?in\s+the\s+comments|(?:down\s+)?below)\b", text, re.I))
+    if not m or m.group(2).lower() in NOT_A_WORD:
+        return None
+    return m.group(1), m.group(2).upper(), m.end()
+
+
 def _keyword(text):
-    m = re.search(r"\bcomment\s+[\"'“]?([A-Za-z0-9]{2,16})", text, re.I)
-    return m.group(1).upper() if m and m.group(1).lower() not in ("below", "and", "the", "your", "if", "what") else None
+    ask = _ask(text)
+    return ask[1] if ask else None
 
 
 def _phrase(tokens, marked, limit):
@@ -272,11 +288,11 @@ def _fill(R, option, line, beat):
         if text:
             slots = {"words": text}
             said = [_heard_at(R, line, text)]
-    elif kind == "comment" and _keyword(line["text"]):
-        m = re.search(r"\b(comment)\s+[\"'“]?([A-Za-z0-9]{2,16})[\"'”]?", line["text"], re.I)
-        reward = _trim(re.sub(r"^\s*(?:and|then|so)\b", "", _trim(line["text"][m.end():]), flags=re.I))
-        slots = {"ask": m.group(1), "keyword": m.group(2).upper(), "reward": reward if len(reward) <= 44 else ""}
-        said = [_heard_at(R, line, m.group(2))]
+    elif kind == "comment" and _ask(line["text"]):
+        verb, word, end = _ask(line["text"])
+        reward = _trim(re.sub(r"^\s*(?:and|then|so)\b", "", _trim(line["text"][end:]), flags=re.I))
+        slots = {"ask": verb, "keyword": word, "reward": reward if len(reward) <= 44 else ""}
+        said = [_heard_at(R, line, word)]
     if not slots:
         return None
     params = dict(option.get("params", {}))
@@ -288,7 +304,7 @@ def _rule_job(index, line):
     text, marks = line["text"].lower(), set(line["marks"].values())
     if index == 0:
         return "hook"
-    if "cta" in marks or re.search(r"\bcomment\b|\bfollow\b|link in|\bdm me\b|\bsave this\b|\bshare this\b", text):
+    if "cta" in marks or _ask(text) or re.search(r"\bcomment\b|\bfollow\b|link in|\bdm me\b|\bsave this\b|\bshare this\b", text):
         return "cta"
     if _points(line["text"], None):
         return "list"
@@ -1196,8 +1212,9 @@ def propose(proposed, line, option, beat, alts, catalog):
 def record(line, catalog, user, pick, alts):
     job = catalog["jobs"][line["job"]]
     return {"beat_id": line["id"], "line": line["text"], "job": line["job"], "job_label": job["label"],
-            "job_source": line["job_source"], "user": user,
-            "why": "You chose this one." if user else job["why"], "pick": pick, "alts": alts}
+            "job_source": line["job_source"], "user": user, "pick": pick, "alts": alts,
+            "why": "You chose this one." if user else
+            PLAIN_WHY if pick["kind"] == "you" and line["job"] != "plain" else job["why"]}
 
 
 def finish(R, original, result):

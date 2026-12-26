@@ -99,16 +99,22 @@ def title():
                "notes": []}
         hook = dict(text="Your website is quietly losing you customers.", start_f=0, end_f=60)
         compose.clear_plain_hooks([hook], ctx)
+        moved.hook = hook
         return hook.get("box"), placer.face_band(head)
 
     box, band = moved((100, 250, 950, 1160))
     ck("a title across the face goes below the chin, with the usual gap, above the buttons",
        box and box[1] >= band[3] + placer.UNDER_HEAD_GAP - 1 and box[3] <= placer.SAFE[3], (box, band))
+    box, band = moved((100, 250, 950, 1160))
+    ck("a moved title sits where captions sit (the lowest safe spot) when that is clear of the face",
+       box and 0 <= placer.SAFE[3] - box[3] <= 10 and box[1] >= band[3], (box, band))
+    ck("a moved title is marked for its bolder, backed look", moved.hook.get("moved") is True, moved.hook)
     box, _ = moved((300, 700, 780, 1300))
     ck("a title already clear of the face stays where it is", box is None, box)
+    ck("and keeps its old look", "moved" not in moved.hook, moved.hook)
     box, band = moved((0, 200, 1080, 1600))
     ck("a tight shot with no full gap puts it at the bottom of the safe zone, under the chin",
-       box and abs(box[3] - placer.SAFE[3]) <= 1 and box[1] >= band[1] + .8 * (band[3] - band[1]), (box, band))
+       box and 0 <= placer.SAFE[3] - box[3] <= 10 and box[1] >= band[1] + .8 * (band[3] - band[1]), (box, band))
     box, band = moved((100, 300, 980, 1700))
     ck("on a tight shot with no room below, it goes above the face",
        box and box[1] >= placer.SAFE[1] and box[3] <= band[1], (box, band))
@@ -157,7 +163,20 @@ def picks():
        words("People don't read your page, they scan it."))
     ck("'this, not that' puts the wrong one first", words("Show a price, not a form.") == ["a form", "Show a price"],
        words("Show a price, not a form."))
+    line = {"id": "b", "text": "x", "job": "emphasis", "job_source": "claude"}
+    why = auto_pick.record(line, catalog, False, {"kind": "you"}, [])["why"]
+    ck("a line left plain is not explained as if it had a graphic", why == auto_pick.PLAIN_WHY, why)
+    ck("a line with a graphic keeps its job's reason", auto_pick.record(line, catalog, False, {"kind": "card"}, [])["why"]
+       == catalog["jobs"]["emphasis"]["why"])
     ck("a line with no 'not' is not a comparison", words("Your price and your phone number.") is None)
+    key = auto_pick._keyword
+    ck("'drop WORD in the comments' asks for that word, as 'comment WORD' does",
+       [key("Drop fix in the comments, and I'll send it."), key("Type GUIDE below."), key("Comment the word recipe and go."),
+        key("Comment GUIDE and I will send it.")] == ["FIX", "GUIDE", "RECIPE", "GUIDE"],
+       [key("Drop fix in the comments, and I'll send it."), key("Comment the word recipe and go.")])
+    ck("asking for thoughts is not a word to comment", [key("Drop it in the comments."), key("Leave your thoughts below."),
+       key("Tell me in the comments what you think.")] == [None, None, None])
+    ck("that line is read as a call to act", auto_pick._rule_job(3, {"text": "Drop fix in the comments.", "marks": {}}) == "cta")
 
     jobs = ["hook", "number", "plain", "list", "contrast", "question", "emphasis", "number", "show", "emphasis",
             "emphasis", "cta"]

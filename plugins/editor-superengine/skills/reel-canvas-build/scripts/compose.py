@@ -288,7 +288,7 @@ def world_face_slots(beats, reel=None):
 def world_face_context(inp):
     """Read-only drawn geometry, when this reel has a style track to draw."""
     reel = inp.get("reel_dir")
-    if reel is None or not (Path(reel) / styles.TRACK).is_file():
+    if reel is None or not ((Path(reel) / styles.TRACK).is_file() and (Path(reel) / styles.SEND).is_file()):
         return None
     import placer
     try:
@@ -480,9 +480,10 @@ def plain_hook(text, first, rate, words, total):
 
 
 def clear_plain_hooks(hooks, ctx):
-    """Move a plain hook title that would lie across the face to below the chin: with the usual gap, or on a tight
-    shot as low as the safe zone allows while still under it; else above the head. A title already clear of the
-    face stays where it is."""
+    """Move a plain hook title that would lie across the face to below the chin: where captions sit (the lowest safe
+    spot) when that is under it, else with the usual gap, or on a tight shot as low as the safe zone allows while
+    still under it; else above the head. A moved title is marked for its bolder, backed look, since it lies over
+    hands and desk; a title already clear of the face stays where and as it is."""
     import placer
     for hook in hooks:
         if "box" in hook or hook["end_f"] <= hook["start_f"]:
@@ -492,11 +493,13 @@ def clear_plain_hooks(hooks, ctx):
         if band is None or not placer.hits((x0, y0, x1, y1), band):
             continue
         height = y1 - y0
-        lowest = placer.SAFE[3] - height
-        for top in (band[3] + placer.UNDER_HEAD_GAP, lowest if lowest >= band[3] - .15 * (band[3] - band[1]) else -1,
+        lowest = placer.SAFE[3] - height - 10  # the backing paints a little outside the words
+        under = band[3] + placer.UNDER_HEAD_GAP
+        for top in (lowest if lowest >= under else -1, under,
+                    lowest if lowest >= band[3] - .15 * (band[3] - band[1]) else -1,
                     band[1] - placer.UNDER_HEAD_GAP - height):
             if placer.SAFE[1] <= top and top + height <= placer.SAFE[3]:
-                hook["box"] = [x0, round(top), x1, round(top + height)]
+                hook.update(box=[x0, round(top), x1, round(top + height)], moved=True)
                 break
 
 
@@ -1755,8 +1758,11 @@ def main_html(inp, w, h, scene_files, layers="all"):
     for i, hook in enumerate(hooks):
         hid = "hook" if hook["start_f"] == 0 else f"hook-{i}"
         moved = f"; top: {hook['box'][1] * s:.1f}px" if hook.get("box") else ""
-        layers.append(f'      <div id="{hid}" class="plain-hook" style="opacity: 0; visibility: hidden{moved}">'
-                      f'{html.escape(hook["text"])}</div>')
+        words, look = html.escape(hook["text"]), "plain-hook"
+        if hook.get("moved"):
+            words, look = f"<span>{words}</span>", "plain-hook moved"
+        layers.append(f'      <div id="{hid}" class="{look}" style="opacity: 0; visibility: hidden{moved}">'
+                      f'{words}</div>')
         imm = "true" if hook["start_f"] == 0 else "false"
         tl.append(f'        tl.set("#{hid}", {{ xPercent: -50, autoAlpha: 1, immediateRender: {imm} }}, '
                   f'{ts(hook["start_f"], rate)});')

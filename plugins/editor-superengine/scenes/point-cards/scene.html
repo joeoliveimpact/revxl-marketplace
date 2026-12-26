@@ -141,6 +141,8 @@
         rows.forEach((r, i) => {
           const t = Math.max(0, times[i] - 0.2);
           pop(r, t, { x: -80 });
+          // the empty place goes once its card sits on it (a card stepping back would show it round the edges)
+          tl.fromTo(r.parentNode.querySelector(".ghost"), { opacity: 1 }, { opacity: 0, duration: 0.16, immediateRender: false }, t + 0.3);
           tl.fromTo(r, { scale: 1 }, { scale: 1.038, duration: 0.2, ease: "power2.out", immediateRender: false }, t + 0.46);
           if (i < rows.length - 1) {
             const next = Math.max(t + 0.66, times[i + 1] - 0.2);

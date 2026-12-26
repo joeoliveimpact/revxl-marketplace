@@ -212,6 +212,33 @@ def check_picks(label, reel, result):
     ck(f"{label}: the picks pass the renderer's checks", ok, detail)
 
 
+def ghost_slots(out, reel):
+    """A point card's dashed empty place: there before the card lands, gone once the card sits on it."""
+    import compose
+    import auto_pick
+    from fractions import Fraction
+    work = out / "ghost"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir()
+    slots = {"title": "", "item1": "Slow pages", "item2": "No prices", "item3": ""}
+    beat = {"id": "b_001", "start_f": 30, "end_f": 150, "layout": "full",
+            "scene": {"id": "point-cards", "slots": slots, "params": {"stage": "light", "t1": 0.5, "t2": 1.5}}}
+    proj = work / "proj"
+    compose.scene_project(proj, beat, Fraction(30), reel)
+    page = (proj / "index.html").read_text(encoding="utf-8")
+    (proj / "bare.html").write_bytes(page.replace('<i class="ghost plate"></i>', "").encode("utf-8"))
+    variables = {**slots, "stage": "light", "t1": 0.5, "t2": 1.5, "badge": "bar", "accent": "#2457F5",
+                 "font": "Inter", "dy": 0}
+    jobs = [{"html": str(proj / f"{name}.html"), "sid": "point-cards", "seconds": seconds, "variables": variables,
+             "out": str(work / f"{name}-{seconds}.png")} for name in ("index", "bare") for seconds in (0.0, 3.5)]
+    made = auto_pick.snap({"tmp": work}, jobs, None)
+    if not ck("the point cards draw", len(made) == 4):
+        return
+    same = lambda s: (work / f"index-{s}.png").read_bytes() == (work / f"bare-{s}.png").read_bytes()  # noqa: E731
+    ck("an empty place shows before its card lands", not same(0.0))
+    ck("no dashed outline is left behind a card that has landed", same(3.5))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out")
@@ -243,6 +270,7 @@ def main():
     if anchors.is_file():
         shutil.copy2(anchors, out / "anchors.json")
     check_picks("punch-ins", reel, result)
+    ghost_slots(out, reel)
 
     code, said, again, took = pick(reel)
     print(f"info: second run {took:.0f} s")
@@ -253,6 +281,11 @@ def main():
     code, said, other, _ = pick(fresh, "--no-pictures")
     ck("a second reel with the same words gets the same picks", code == 0 and choices(other) == choices(result),
        said[-400:])
+
+    # A track left from an earlier look at the reel, with no Send yet (a plan rebuilt, say): pictures still draw.
+    (fresh / "work" / "scale_track.json").write_text("{}", encoding="utf-8")
+    code, said, _, _ = pick(fresh)
+    ck("an old zoom file with no Send loses no picture", code == 0 and "Couldn't make the picture" not in said, said[-600:])
 
     # A user's own pick survives: line 3 gets their number card, line 2's card is removed by them.
     doc = read(reel)
