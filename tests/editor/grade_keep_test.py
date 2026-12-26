@@ -153,6 +153,15 @@ with tempfile.TemporaryDirectory() as td:
     g, out = after((), (2,))
     ck("one recording, whatever its number, keeps the grade", g["look"]["id"] == "warm", out[-200:])
 
+    # two recordings whose match was refused: the pick is saved without them, and it was made on this very cut
+    cut(reel, 1, 2)
+    (reel / "grade.json").unlink()
+    script(*measure)
+    script(*measure, "--look", "warm")
+    rc, out = script(*measure)
+    ck("asking again keeps a colour picked on this cut without a match", rc == 0
+       and load(reel / "grade.json")["look"]["id"] == "warm", out[-300:])
+
     # 2 -> 1, then the Grade Board and the chat pick
     after((1, 2), ())
     cfg = load(reel / "grade" / "grade-config.json")

@@ -379,9 +379,7 @@ def main():
             doc = json.loads(g.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             doc = None   # grade_filter says what is wrong with it
-        # a pick newer than the cut was made on it (its match may have been refused): dropping that would ask for ever
-        if (isinstance(doc, dict) and not rt.fits_cut(doc, reel)
-                and g.stat().st_mtime_ns < (work / "cuts.json").stat().st_mtime_ns):
+        if isinstance(doc, dict) and rt.grade_outdated(doc, g, reel):
             print("note: colour was picked for other recordings, so it comes again after the ear pass")
             for name in ("grade-choice.json", "grade-selection.json"):   # either one reads as "colour is done"
                 if (g.parent / name).is_file():

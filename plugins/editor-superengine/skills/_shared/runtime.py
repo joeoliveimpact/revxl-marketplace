@@ -331,6 +331,14 @@ def fits_cut(grade, reel_dir):
     return several(now) == several(then if isinstance(then, dict) else [])
 
 
+def grade_outdated(grade, path, reel_dir):
+    """True when the grade saved at `path` belongs to an earlier cut with other recordings. One saved after
+    work/cuts.json was picked on this very cut (its match may have been refused), so it stays."""
+    if fits_cut(grade, reel_dir):
+        return False
+    return Path(path).stat().st_mtime_ns < (Path(reel_dir) / "work/cuts.json").stat().st_mtime_ns
+
+
 def promote(part, out):
     """Move a finished, checked file over the last good one. Windows won't replace a file a player has open, so wait a
     moment, then write over it where it is. The finished file is kept until that copy is whole; if it can't be made,

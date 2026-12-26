@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import subprocess
 import sys
 from datetime import datetime
@@ -82,7 +83,10 @@ def cut_frame(reel_dir, video, t, out):
         sys.path.insert(0, str(HERE.parents[1] / "reel-first-cuts" / "scripts"))
         import render
         cuts = json.loads(cuts_file.read_text(encoding="utf-8"))
-        left = t * cuts["fps"] * cuts.get("speed", 1.0)   # recording frames into the cut
+        # the joined source frame the render shows at t, by the rule in takes.py lookup()
+        out_f = math.ceil(t * cuts["fps"] - 1e-6)
+        left = min(sum(s["src_out_f"] - s["src_in_f"] for s in cuts["segments"]) - 1,
+                   math.ceil((out_f + .5) * cuts.get("speed", 1.0)) - 1)
         for seg in cuts["segments"]:
             length = seg["src_out_f"] - seg["src_in_f"]
             if left < length:
@@ -92,7 +96,7 @@ def cut_frame(reel_dir, video, t, out):
         entry = (cuts.get("takes") or {}).get(take)
         probe = json.loads((reel_dir / (entry or {}).get("work", "work") / "probe.json").read_text(encoding="utf-8"))
         src = reel_dir / (entry["raw"] if entry else probe["input"])   # an absolute path stays itself
-        at = max(0.0, (seg["src_in_f"] + min(int(left), length - 1) - 0.5) / cuts["fps"])
+        at = max(0.0, (seg["src_in_f"] + left - 0.5) / cuts["fps"])
         crop = reel_dir / "work/crop.json"
         crop = json.loads(crop.read_text(encoding="utf-8")) if crop.is_file() and (not entry or take == "1") else None
         chain.append(render.conform(probe.get("video"), crop))
@@ -272,7 +276,7 @@ def main():
           f" · face frame {face['file']}")
     print(f"  -> {out / 'grade-config.json'}")
     kept = saved_grade(reel_dir) if a.look is None and a.strength is None else None
-    if kept and not fits_cut(kept, reel_dir):
+    if kept and rt.grade_outdated(kept, reel_dir / "grade.json", reel_dir):
         print("  -> the saved grade was made for different recordings than this cut uses, so colour starts fresh")
         kept = None
     if kept:   # asking about colour again must not wipe what the user approved

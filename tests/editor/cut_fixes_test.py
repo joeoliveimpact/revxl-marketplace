@@ -638,6 +638,16 @@ def ask_first(scratch):
     q = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work", "--as-is"], d)
     ck("ask first: with a new speed, --as-is renders it and is not the sign-off", "--speed 1.15" in q.stdout
        and "not the sign-off" in q.stdout and "This is the sign-off" not in q.stdout, q.stdout + q.stderr)
+    # the user sends new marks while Claude is asking; their yes was to keeping the cut, not to these
+    d, p, _ = on_cut(scratch, lambda words: [
+        dict(type="cut", a=round(words[1]["out_start"] + .01, 3), b=round(words[1]["out_start"] + .06, 3))])
+    edl, sent = (d / "work/edl.json").read_bytes(), read(d / "tweak-selection.json")
+    word = read(d / "tweak-board.config.json")["words"][1]
+    sent["marks"] = [dict(type="cut", a=round(word["t"] - .01, 3), b=round(word["t"] + 1.0, 3))]
+    (d / "tweak-selection.json").write_text(json.dumps(sent), encoding="utf-8")
+    q = run(S / "tweaks_to_edl.py", [d / "tweak-selection.json", d / "work", "--as-is"], d)
+    ck("ask first: --as-is never applies newer marks that do cut", q.returncode == 3 and "without --as-is" in q.stderr
+       and (d / "work/edl.json").read_bytes() == edl and not (d / "work/tweak-cuts.json").exists(), q.stdout + q.stderr)
 
 
 @case

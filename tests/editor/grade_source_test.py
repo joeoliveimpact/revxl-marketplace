@@ -109,6 +109,18 @@ with tempfile.TemporaryDirectory() as td:
     ck("recording 2's frame carries its match and no look", near(reel / "grade" / "grade-f75.jpg", want),
        (box(reel / "grade" / "grade-f75.jpg").round(1).tolist(), want.round(1).tolist()))
 
+    # sped up, the render's frame 6 is joined source frame 7, the first of recording 2 (takes.py lookup)
+    import make_grade
+    clip(other, red=40)
+    fast = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))
+    fast.update(speed=1.15)
+    fast["segments"][0]["src_out_f"] = 7
+    (reel / "work" / "cuts.json").write_text(json.dumps(fast), encoding="utf-8")
+    (reel / "grade.json").unlink()
+    make_grade.cut_frame(reel, master, 0.6, reel / "grade" / "fast.jpg")
+    ck("sped up, the picture is the frame the render shows", near(reel / "grade" / "fast.jpg", (SKIN[0] + 40, *SKIN[1:])),
+       box(reel / "grade" / "fast.jpg").round(1).tolist())
+
     raw.unlink()
     rc, out = script(*measure)
     ck("a missing recording stops with a plain line", rc == 1 and "recording behind this cut" in out and "Traceback" not in out,
