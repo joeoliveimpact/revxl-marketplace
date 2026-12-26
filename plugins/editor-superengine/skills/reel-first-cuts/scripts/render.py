@@ -466,7 +466,8 @@ def main():
             die(str(e))
         if kind == "master":   # which cut this video is: rt.stale_cut reads it
             out.with_suffix(".cut").write_text(rt.cut_fingerprint(cuts), encoding="utf-8")
-    discard(outdir.glob("*.partial"))   # only now, with this render in place
+    for _, _, out in results:   # only now, and only for what was replaced: another speed may hold a finished one
+        discard(outdir.glob(out.name + "*.partial"))
     page = review_page.write(work, a.raw, results[-1][2], segs, speed)
     print("review page: %s" % page)
     print()
