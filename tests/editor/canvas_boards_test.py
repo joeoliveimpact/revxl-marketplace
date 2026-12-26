@@ -710,15 +710,15 @@ def scene_fill_case():
 
     for end_f, duration in ((30, "1 second;"), (31, "1 second;"), (37, "1.2 seconds;")):
         why = reason("counter", dict(beat, end_f=end_f), words, "too short", duration,
-                     "2 seconds to 6 seconds", "Pick another card, or ask Claude to change this beat's length.")
+                     "2 seconds to 6 seconds", "Pick another card, or ask Claude to change this line's length.")
         need("Move the beat's edges" not in why, "card points at missing timing controls")
     reason("counter", dict(beat, end_f=240), words, "too long", "8 seconds", "2 seconds to 6 seconds")
     reason("hf-list", dict(beat, end_f=60), words, "too short", "2 seconds;", "3 seconds to 10 seconds")
     for missing in (None, float("inf"), True):
-        reason("counter", dict(beat, value=missing), words, "No number is set", "47", '"Number shown" on the Beat Map', "Send", "rebuild")
+        reason("counter", dict(beat, value=missing), words, "No number is set", "47", '"Number shown"', "Send", "rebuild")
     reason("counter", dict(beat, value=None), ["three"] * len(words), "needs a number you say", '"three"',
-           '"Number shown" on the Beat Map', "setting it alone will not enable")
-    reason("counter", dict(beat, value=48), words, "48", "must match a number you say", '"Number shown" on the Beat Map')
+           '"Number shown"', "setting it alone will not enable")
+    reason("counter", dict(beat, value=48), words, "48", "must match a number you say", '"Number shown"')
     for spoken, shown in (("1,234,567", "1234567"), ("12.5", "12.5"), ("0.0000001", "0.0000001")):
         why = reason("counter", dict(beat, value=None, speech_anchor={"w0": 0, "w1": 0}), [spoken], shown)
         need("e+" not in why and "e-" not in why, "spoken number uses scientific notation")
@@ -787,8 +787,8 @@ def scene_fill_case():
         need(counter is not None and counter["params"] == {"value": 47}, "said counter missing or wrong")
         need(scene_fill.suggest("counter", dict(beat, value=48), words, FPS) is None, "unsaid counter accepted")
         for item in cat:
-            if item["category"] != "stat-card":
-                continue
+            if item["category"] != "stat-card" or any(x["name"] == "quiet" for x in item["params"]):
+                continue   # the new looks are filled only from Claude's picks (looks_test.py)
             need(scene_fill.suggest(item["id"], dict(beat, value=48), words, FPS) is None,
                  "unsaid stat-card accepted")
             fill = scene_fill.suggest(item["id"], beat, words, FPS)
@@ -1741,7 +1741,9 @@ def main():
 
     def card_place_case():
         sr, before = card_fixture("card-places")
-        words, move = '#fix textarea[data-slot="text"]', '#fix input[data-param="dy"]'
+        words = '#fix textarea[data-slot="text"]'
+        up, down = '#fix button[data-move="up"]', '#fix button[data-move="down"]'
+        press = lambda sel: {"do": "eval", "js": f"(() => {{ for (let n = 0; n < 40; n++) document.querySelector('{sel}').click(); return 1; }})()"}
         sent = lambda: {b["id"]: b for b in load(sr / "beat-map.state.json")["beats"]}
         def line(bid, *steps):
             return [{"do": "click", "sel": tile(bid)}, {"do": "click", "sel": "#fix > summary"}, *steps,
@@ -1761,16 +1763,31 @@ def main():
         got = after(*line("b_002", {"do": "click", "sel": '#fix .layout-choice[data-layout="full"]'}))
         need(dy(got["b_002"]) == 501, f"back to the engine's layout lost its place: {got['b_002']['scene']}")
 
-        got = after(*line("b_002", {"do": "set", "sel": move, "value": "-100"}))   # up onto the mouth
-        need(dy(got["b_002"]) in (None, 501), f"a hand move put the card on the face: {got['b_002']['scene']}")
-        got = after(*line("b_002", {"do": "set", "sel": move, "value": "1200"}))   # under the buttons
-        need(dy(got["b_002"]) in (None, 501), f"a hand move put the card under the buttons: {got['b_002']['scene']}")
-        got = after(*line("b_002", {"do": "set", "sel": move, "value": "520"}))
-        need(dy(got["b_002"]) == 520, f"a safe hand move was not kept: {got['b_002']['scene']}")
+        raw = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_002")},
+            {"do": "click", "sel": "#fix > summary"}, {"do": "eval", "js":
+            "[!!document.querySelector('#fix input[data-param=\\\"dy\\\"]'), "
+            "[...document.querySelectorAll('#fix button[data-move]')].map(b => b.textContent)]"}])[0]
+        need(raw == [False, ["Up", "Down"]], f"moving a card is not two plain buttons: {raw}")
+        def at(shift):   # the card's box with this place: the engine drew it at dy 501
+            return [LOW[0], LOW[1] + shift - 501, LOW[2], LOW[3] + shift - 501]
+        got = after(*line("b_002", press(up)))
+        high = dy(got["b_002"])
+        need(high is not None and high < 501 and not on_face(sr, "b_002", at(high)),
+             f"Up did not stop short of the face: {got['b_002']['scene']}")
+        need(on_face(sr, "b_002", at(high - 80)), f"Up stopped well before the face: {high}")
+        got = after(*line("b_002", press(down)))
+        low = dy(got["b_002"])
+        need(low is not None and low > high and at(low)[3] <= 1470, f"Down went under Instagram's buttons: {low}")
+        need(at(low)[3] > 1390, f"Down stopped well before the buttons: {low}")
+        stuck = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile("b_002")},
+            {"do": "click", "sel": "#fix > summary"}, {"do": "eval", "js": f"document.querySelector('{down}').disabled"}])[0]
+        need(stuck is True, "Down is still pressable at the limit")
+        got = after(*line("b_002", press(up)))
+        need(dy(got["b_002"]) == high, f"the card moved past the face on the second go: {dy(got['b_002'])}")
 
         got = after(*line("b_002", {"do": "click", "sel": "#fix .remove-scene"}, {"do": "click", "sel": "#fix .add-scene"},
                           {"do": "click", "sel": '#fix .scene-choice[data-scene="callout"]'}))
-        need(dy(got["b_002"]) in (None, 501, 520), f"See every graphic took an unchecked place: {got['b_002']['scene']}")
+        need(dy(got["b_002"]) in (None, 501, high), f"See every graphic took an unchecked place: {got['b_002']['scene']}")
 
         # A zoom moves the face, so a place worked out without it is handed back to the engine.
         got = after({"do": "select", "sel": "#camera-move", "value": "push"}, {"do": "waitState", "state": "saved", "change": True})
@@ -1886,12 +1903,27 @@ def main():
         beat["broll"] = {"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": beat["end_f"] - beat["start_f"],
                          "fit": "cover", "ledger_id": "f01"}
         write_json(sr / "beat-map.state.json", doc)
+        (sr / "work/renders").mkdir(parents=True, exist_ok=True)   # the cut is solid red: a still of it says so
+        p = run([rt.tool("ffmpeg"), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=270x480:r=30:d=10",
+                 "-pix_fmt", "yuv420p", sr / "work/renders/master-100x.mp4"], None)
+        red = ("(() => { const i = document.querySelector('#storyboard .tile[data-beat=b_002] .pic img'); "
+               "const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); "
+               "g.drawImage(i, i.naturalWidth / 2, i.naturalHeight / 2, 1, 1, 0, 0, 1, 1); "
+               "const [r, gr, b] = g.getImageData(0, 0, 1, 1).data; return r > 200 && gr < 60 && b < 60; })()")
+        shows = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "waitFn", "js": "!!document.querySelector('#storyboard .tile[data-beat=b_002] .pic img')"},
+            {"do": "eval", "js": red}])
+        need(shows[0] is False, "a line with your own clip is pictured as you talking, not as the clip")
         seen = ("(() => { const bar = document.querySelector('.bar').getBoundingClientRect().top; return "
                 "[...document.querySelectorAll('#storyboard .tile')].filter(t => t.querySelector('.tile-name')"
                 ".getBoundingClientRect().bottom <= bar && t.querySelector('.pic').getBoundingClientRect().top < bar - 20).length; })()")
         size = "parseFloat(getComputedStyle(document.querySelector('.tile-words')).fontSize)"
+        under = ("[...document.querySelectorAll('#storyboard .tile')].map(t => { const w = t.querySelector('.said'), "
+                 "r = w.getBoundingClientRect(), p = t.querySelector('.pic').getBoundingClientRect(); return "
+                 "[r.top >= p.bottom - 1, Math.round(r.height / parseFloat(getComputedStyle(w).lineHeight))]; })")
         view = browse(url("beat-map", sr.name), open_focus() + [{"do": "viewport", "width": 420, "height": 860},
-            {"do": "eval", "js": seen}, {"do": "eval", "js": size}])
+            {"do": "eval", "js": seen}, {"do": "eval", "js": size}, {"do": "eval", "js": under}])
+        need(all(clear and lines <= 2 for clear, lines in view[2]), f"a line's words cover its picture or run long: {view[2]}")
         need(view[0] >= 4, f"only {view[0]} tiles show with their names on the first screen")
         need(view[1] >= 13, f"the words on the pictures got smaller: {view[1]}px")
 

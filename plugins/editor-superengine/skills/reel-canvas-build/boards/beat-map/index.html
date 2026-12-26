@@ -47,7 +47,6 @@
   @media (min-width: 700px) { #storyboard { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } }
   #storyboard li { min-width: 0; }
   .tile { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; border-radius: 12px; }
-  .tile .pic { aspect-ratio: 5 / 8; }
   .tile-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .pic { display: block; position: relative; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 12px; background: #262a34; }
   .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -59,10 +58,9 @@
   .badge { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border-radius: 6px; background: var(--warn); color: #241a00;
            font-size: 12px; font-weight: 700; z-index: 1; }
   .tile .badge + .badge { top: 40px; }
-  .tile-words { position: absolute; left: 0; right: 0; bottom: 0; padding: 28px 10px 10px; z-index: 1;
-                background: linear-gradient(#0000, #000c 34%, #000e); color: #fff; font-size: 13px; line-height: 1.35; }
-  .tile-words .placing { position: static; display: block; margin-bottom: 4px; }
-  .tile-words .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+  .tile-words { display: block; margin-top: 4px; color: var(--muted); font-weight: 400; font-size: 13px; line-height: 1.35; }
+  .tile .pic > .placing { top: auto; bottom: 8px; }
+  .tile-words .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .tile-name { min-width: 0; font-size: 14px; line-height: 1.3; }
   .tile.flagged .pic { box-shadow: inset 0 0 0 2px var(--warn); }
   .placing { position: absolute; left: 8px; right: 8px; top: 8px; padding: 3px 6px; border-radius: 6px; background: #14161be6;
@@ -580,6 +578,10 @@ function sceneControls(beat) {
       }
       for (const param of spec.params) {
         if (param.name === "accent" || param.name === "font" || (!param.enum && param.type !== "number")) continue;
+        if (param.name === "dy") {   // a full light or dark screen has nothing to move
+          if (!fullScreen(fill)) wrap.append(el("p", {class: "block", text: paramName("dy")}), moveControl(b));
+          continue;
+        }
         const id = "scene-field-" + (++sceneFieldId);
         const control = el(param.enum ? "select" : "input", {id, "data-param": param.name});
         const value = Object.hasOwn(fill.params || {}, param.name) ? fill.params[param.name] : param.default;
@@ -598,11 +600,6 @@ function sceneControls(beat) {
           if (locked) return;
           if (!fill.params) fill.params = {};
           const warn = wrap.querySelector('[data-warn="' + param.name + '"]');
-          if (param.name === "dy" && control.value.trim() !== "" && control.checkValidity()) {
-            const why = moveCard(b, Number(control.value));
-            warn.textContent = why; warn.hidden = !why;
-            control.classList.remove("bad"); control.setAttribute("aria-invalid", "false"); edited(); return;
-          }
           if (warn && param.name === "place") {
             const clear = clearCard(CARD_3D[param.enum[Number(control.value)]], b);
             warn.textContent = clear ? "" : "That place would cover your face, so it isn't used."; warn.hidden = clear;
@@ -614,7 +611,7 @@ function sceneControls(beat) {
           control.classList.toggle("bad", bad); control.setAttribute("aria-invalid", String(bad)); edited();
         });
         wrap.append(el("label", {class: "block", for: id, text: paramName(param.name) + (locked ? " (from the number for this line)" : "")}), control);
-        if (param.name === "dy" || (param.name === "place" && spec.category === "3d"))
+        if (param.name === "place" && spec.category === "3d")
           wrap.append(el("p", {class: "err", "data-warn": param.name, role: "status", hidden: ""}));
       }
     }
@@ -1510,17 +1507,34 @@ function placeCards() {
     setDy(b.scene, dy);
   }
 }
-// A number typed into "Move it up or down" is kept only when the card is known to stay clear there.
-function moveCard(beat, dy) {
-  const entry = engineCard(beat), box = entry?.card_box, shift = entry ? dy - dyOf(entry.scene) : 0;
-  if (dy && !(box && clearCard([box[0], box[1] + shift, box[2], box[3] + shift], beat))) {
-    handPlaced.delete(beat.id);
-    return box ? "That would cover your face or sit under Instagram's buttons, so it isn't used. Claude will place it."
-      : "Claude can't check that spot from here. Leave it at 0 and Claude will place it.";
+// Where one press of Up (-1) or Down (1) would put the card: a step, or what is left of one, still known to be
+// clear of the face and of Instagram's buttons. null: no room that way, or a card this board can't measure.
+function nextPlace(beat, way) {
+  const entry = engineCard(beat), box = entry?.card_box;
+  if (!box) return null;
+  for (const step of [80, 40, 20, 10]) {
+    const dy = dyOf(beat.scene) + way * step, shift = dy - dyOf(entry.scene);
+    if (clearCard([box[0], box[1] + shift, box[2], box[3] + shift], beat)) return dy;
   }
-  setDy(beat.scene, dy);
-  handPlaced.set(beat.id, placeKey(beat));
-  return "";
+  return null;
+}
+function moveControl(beat) {
+  if (!engineCard(beat)?.card_box)
+    return el("p", {class: "muted small move-control", text: "Claude places this one so it stays off your face."});
+  const up = el("button", {type: "button", "data-move": "up", text: "Up"});
+  const down = el("button", {type: "button", "data-move": "down", text: "Down"});
+  for (const [button, way] of [[up, -1], [down, 1]]) {
+    button.disabled = nextPlace(beat, way) === null;
+    button.addEventListener("click", () => {
+      const dy = nextPlace(beat, way);
+      if (dy === null) return;
+      setDy(beat.scene, dy);
+      handPlaced.set(beat.id, placeKey(beat));
+      edited();
+    });
+  }
+  return el("div", {class: "move-control"}, el("div", {class: "two"}, up, down),
+    ...(up.disabled && down.disabled ? [el("p", {class: "muted small", text: "There's no other clear spot for it."})] : []));
 }
 // A light or dark screen fills the frame with you in a window of its own (auto_pick.full_screen).
 const fullScreen = scene => ["light", "dark"].includes(scene?.params?.stage);
@@ -1530,12 +1544,17 @@ function cardShown(entry, beat) {
 }
 function pictureOf(beat) {
   const entry = entryOf(beat);
-  if (!entry?.preview || !cardShown(entry, beat) || (beat.scene && dyOf(beat.scene) !== dyOf(entry.scene))) return null;
+  if (!entry?.preview || !cardShown(entry, beat) || (beat.scene && dyOf(beat.scene) !== dyOf(entry.scene) && !movedByHand(beat))) return null;
   return mediaUrl(entry.preview);
 }
 // A graphic the board has no true picture of. Built full-screen graphics (reel-...) are not cards.
 const willPlace = beat => !!beat.scene && !beat.scene.id.startsWith("reel-") && !pictureOf(beat);
-const placingNote = () => el("span", {class: "placing", text: "Claude will place this"});
+// Moved by hand: the picture still shows the old spot, and says so.
+function movedByHand(beat) {
+  const entry = beat.scene && entryOf(beat);
+  return !!entry?.scene && dyOf(beat.scene) !== 0 && dyOf(beat.scene) !== dyOf(entry.scene);
+}
+const placingNote = beat => el("span", {class: "placing", text: beat && movedByHand(beat) ? "Moved: see it in your video" : "Claude will place this"});
 
 // ---- pictures. A missing or broken one becomes a still of the user's own cut at that moment. ----
 const stillCache = new Map(), stillQueue = [];
@@ -1548,14 +1567,17 @@ function picture(url, beat) {
   pic.append(img);
   return pic;
 }
+// A still is of what the line shows: your own clip when it has one, else the cut.
+const stillKey = beat => beat.broll ? canonical([beat.id, beat.broll.src, beat.broll.in, beat.broll.fit]) : beat.id;
 function stillInto(pic, beat) {
-  if (stillCache.has(beat.id)) { pic.prepend(el("img", {src: stillCache.get(beat.id), alt: ""})); return; }
+  const have = stillCache.get(stillKey(beat));
+  if (have) { pic.prepend(el("img", {src: have, alt: ""})); return; }
   pic.prepend(el("span", {class: "nopic", text: "No picture yet"}));
   stillQueue.push([pic, beat]);
   takeStills();
 }
 async function takeStills() {
-  if (stillBusy || !masterUrl) return;
+  if (stillBusy) return;
   stillBusy = true;
   const video = el("video", {preload: "auto", playsinline: ""});
   video.muted = true;
@@ -1564,23 +1586,27 @@ async function takeStills() {
     video.addEventListener(event, () => { clearTimeout(timer); ok(); }, {once: true});
     video.addEventListener("error", () => { clearTimeout(timer); fail(); }, {once: true});
   });
-  try {
-    const loaded = until("loadeddata"); video.src = masterUrl; await loaded;
-    while (stillQueue.length) {
-      const [pic, beat] = stillQueue.shift();
-      if (!stillCache.has(beat.id)) {
+  let open = null;
+  while (stillQueue.length) {
+    const [pic, beat] = stillQueue.shift(), clip = beat.broll, key = stillKey(beat);
+    const url = clip ? mediaUrl(clip.src) : masterUrl;
+    if (!url) continue;   // the plain placeholder stays
+    try {
+      if (!stillCache.has(key)) {
+        if (open !== url) { open = null; const loaded = until("loadeddata"); video.src = url; await loaded; open = url; }
         const seeked = until("seeked");
-        video.currentTime = (beat.start_f + (beat.end_f - beat.start_f) * .6) / doc.fps;
+        video.currentTime = ((clip ? clip.in : beat.start_f) + (beat.end_f - beat.start_f) * .6) / doc.fps;
         await seeked;
         const canvas = el("canvas", {width: "270", height: "480"});
-        canvas.getContext("2d").drawImage(video, 0, 0, 270, 480);
-        stillCache.set(beat.id, canvas.toDataURL("image/jpeg", .8));
+        const w = video.videoWidth, h = video.videoHeight;
+        const size = (clip?.fit === "blur-fill" ? Math.min : Math.max)(270 / w, 480 / h);
+        canvas.getContext("2d").drawImage(video, (270 - w * size) / 2, (480 - h * size) / 2, w * size, h * size);
+        stillCache.set(key, canvas.toDataURL("image/jpeg", .8));
       }
-      const note = pic.querySelector(".nopic");
-      if (note) note.replaceWith(el("img", {src: stillCache.get(beat.id), alt: ""}));
-    }
-    stillBusy = false;
-  } catch (e) { stillQueue.length = 0; masterUrl = null; stillBusy = false; }  // no video: the plain placeholder stays
+      pic.querySelector(".nopic")?.replaceWith(el("img", {src: stillCache.get(key), alt: ""}));
+    } catch (e) { if (!clip) masterUrl = null; }  // no video: the plain placeholder stays
+  }
+  stillBusy = false;
 }
 
 function copyBox(phrase, wordId, buttonId, copied = phrase) {
@@ -1610,8 +1636,8 @@ function tile(line, i) {
   const b = line.main, flagged = [b, ...line.extras].some(flagReason);
   const changed = [b, ...line.extras].some(isChanged), onTop = line.extras.some(x => x.scene || x.broll);
   const name = nameOf(b) + (onTop ? ", with a card on top" : ""), hits = strongBeatsOn(line);
-  const url = pictureOf(b), placing = willPlace(b);
-  const sig = canonical([i, url, placing, name, flagged, changed, !!b.broll, said(b), hits, b.start_f, b.end_f]);
+  const url = pictureOf(b), placing = willPlace(b) || movedByHand(b);
+  const sig = canonical([i, url, placing, movedByHand(b), name, flagged, changed, b.broll && stillKey(b), said(b), hits, b.start_f, b.end_f]);
   return {sig, make() {
     const button = el("button", {type: "button", class: "tile tl-beat" + (flagged ? " flagged" : ""), "data-beat": b.id,
       "aria-label": "Line " + (i + 1) + ": " + said(b) + " On screen: " + name + "." + (flagged ? " Please check this line." : "") +
@@ -1620,12 +1646,13 @@ function tile(line, i) {
     const pic = picture(url, b);
     if (changed || b.broll) pic.append(el("span", {class: "badge", text: changed ? "Changed" : "Your clip"}));
     if (flagged) pic.append(el("span", {class: "badge flag-dot", text: "Check"}));
-    pic.append(el("span", {class: "tile-words"}, ...(placing ? [placingNote()] : []), el("span", {class: "said", text: said(b)})));
+    if (placing) pic.append(placingNote(b));
     for (const t of hits) pic.append(el("span", {class: "strong-beat-mark", "aria-hidden": "true", "data-time-s": t,
       style: "left:" + (100 * (t * doc.fps - b.start_f) / (b.end_f - b.start_f)) + "%", title: STRONG_BEAT_LABEL,
       "aria-label": t.toFixed(2) + " s: " + STRONG_BEAT_LABEL}));
     button.append(el("span", {class: "tile-head"}, el("span", {class: "tl-number", text: String(i + 1)}),
-      el("span", {class: "tile-name", text: name})), pic);
+      el("span", {class: "tile-name", text: name})), pic,
+      el("span", {class: "tile-words"}, el("span", {class: "said", text: said(b)})));
     button.addEventListener("click", () => openLine(i));
     return el("li", {}, button);
   }};
@@ -1688,7 +1715,8 @@ function currentBlock(b) {
   const changed = isChanged(b);
   const why = changed || a?.user ? "Your pick." : a && entry === a.pick ? "Claude's pick. " + a.why :
     a ? "Your pick." : [p.shows && "Claude's plan: " + p.shows, p.why].filter(Boolean).map(t => t.replace(/[.\s]+$/, "") + ".").join(" ");
-  const later = willPlace(b) ? "Claude will place this when you send." :
+  const later = movedByHand(b) ? "Moved. The picture shows the old spot; your video shows the new one." :
+    willPlace(b) ? "Claude will place this when you send." :
     !entry && (b.broll || b.layout !== "full") ? "Claude draws this one when you send." : "";
   return el("div", {class: "current", id: "current", tabindex: "-1", "data-key": "current"},
     picture(pictureOf(b), b),
@@ -1815,9 +1843,14 @@ function refreshSheet() {
   const line = lines[focusIndex];
   if (!line || !$("#current")) return;
   $("#current").replaceWith(currentBlock(line.main));
-  for (const input of document.querySelectorAll('#focus input[data-param="dy"]')) {
-    const b = doc.beats.find(x => x.id === input.closest(".scene-controls").dataset.beat);
-    if (b?.scene && input !== document.activeElement) input.value = dyOf(b.scene);
+  // New words or a new screen change what can be moved; a pressed button keeps the keyboard's place.
+  for (const control of document.querySelectorAll("#focus .move-control")) {
+    const b = doc.beats.find(x => x.id === control.closest(".scene-controls").dataset.beat);
+    if (!b?.scene) continue;
+    const held = control.contains(document.activeElement) ? document.activeElement.dataset.move : null;
+    const fresh = moveControl(b);
+    control.replaceWith(fresh);
+    if (held) fresh.querySelector('[data-move="' + held + '"]:not([disabled])')?.focus();
   }
   $("#focus").classList.toggle("changed", isChanged(line.main));
   $("#focus > .flag-reason")?.remove();

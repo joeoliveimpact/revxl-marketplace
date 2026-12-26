@@ -123,7 +123,7 @@ def _picked(scene_id, beat, words, reel):
     best = next((s for s in found[:1] if found and entry["pick"].get("scene") == s), None)
     best = best or next((s for s in found if "stage" not in s.get("params", {})), found[0] if found else None)
     if best is None:
-        return None, "Claude didn't offer this card for this line. Ask Claude to pick again."
+        return None, "Not offered for this line. Ask Claude if you want it."
     return best, None
 
 
@@ -138,9 +138,9 @@ def _suggest(scene_id, beat, words, fps, head=None, reel=None):
     seconds = (beat["end_f"] - beat["start_f"]) / fps
     if not spec["dur"][0] <= seconds <= spec["dur"][1]:
         length = "short" if seconds < spec["dur"][0] else "long"
-        return None, (f"This beat is too {length} at {_duration(seconds)}; this card needs "
+        return None, (f"This line is too {length} at {_duration(seconds)}; this card needs "
                       f"{_duration(spec['dur'][0])} to {_duration(spec['dur'][1])}. "
-                      "Pick another card, or ask Claude to change this beat's length.")
+                      "Pick another card, or ask Claude to change this line's length.")
     anchor = beat["speech_anchor"]
     w0, w1 = anchor["w0"], anchor["w1"]
     if not (isinstance(w0, int) and isinstance(w1, int) and 0 <= w0 <= w1 < len(words)):
@@ -151,18 +151,18 @@ def _suggest(scene_id, beat, words, fps, head=None, reel=None):
     number_scene = spec["category"] in (*scene_check.NUMBER_SCENES, "stat")
     value = beat.get("value")
     heard_numbers = scene_check.numbers(" ".join(heard))
-    rebuild = " Then Send and ask Claude to rebuild the scene choices."
+    rebuild = " Then Send and ask Claude to rebuild the graphic choices."
     if number_scene and (not isinstance(value, (int, float)) or isinstance(value, bool)
                          or not math.isfinite(value)):
         if heard_numbers:
-            return None, (f'No number is set on this beat. Set "Number shown" on the Beat Map for this beat to '
+            return None, (f'No number is set on this line. Set "Number shown" for this line to '
                           f'{_plain_number(heard_numbers[0][0])}, a number you say here.' + rebuild)
-        return None, ('This card needs a number you say in this beat. Numbers said as words, like "three", '
-                      'are not picked up. Set "Number shown" on the Beat Map to the number; setting it alone will not enable this card. '
+        return None, ('This card needs a number you say on this line. Numbers said as words, like "three", '
+                      'are not picked up. Set "Number shown" to the number; setting it alone will not enable this card. '
                       'Ask Claude to check the spoken number in the transcript.' + rebuild)
     if number_scene and not scene_check.said(value, heard_numbers):
-        return None, (f'The number set, {_plain_number(value)}, must match a number you say in this beat. '
-                      'Change "Number shown" on the Beat Map or pick another card.' + rebuild)
+        return None, (f'The number set, {_plain_number(value)}, must match a number you say on this line. '
+                      'Change "Number shown" or pick another card.' + rebuild)
     # Keep a stat's big-number slot as the actual number said, rather than a prefix of the sentence.
     stat_text = None
     if spec["category"] in ("stat-card", "stat"):
