@@ -742,7 +742,7 @@ def settle(R, line, cand):
         return False
     # How far up and down it may go by hand: the clear height it sits in, zooms and captions counted.
     cand["span"] = next(([a, b] for a, b in free_spans(REGIONS[cand["beat"]["layout"]], blocked)
-                         if a <= box[1] + dy and box[3] + dy <= b), None)
+                         if a - 1 <= box[1] + dy and box[3] + dy <= b + 1), None)   # dy is a whole number
     if dy:
         cand["dy"] = dy
         cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = dy

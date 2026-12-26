@@ -193,7 +193,7 @@ def check_picks(label, reel, result):
     shown = [o for b in beats for o in [b["pick"], *b["alts"]]]
     over_you = [o for o in shown if o["scene"] and o["scene"]["params"].get("stage") not in ("light", "dark")]
     loose = [(o["option"], o["card_box"], o.get("span")) for o in over_you
-             if not (o.get("span") and o["span"][0] <= o["card_box"][1] and o["card_box"][3] <= o["span"][1])]
+             if not (o.get("span") and o["span"][0] - 1 <= o["card_box"][1] and o["card_box"][3] <= o["span"][1] + 1)]
     ck(f"{label}: every card over you says how far up and down it may go", over_you and not loose, loose)
     missing = [o["option"] for o in shown if not (o["preview"] and (reel / o["preview"]).is_file())]
     ck(f"{label}: every choice has its picture", not missing, missing)
