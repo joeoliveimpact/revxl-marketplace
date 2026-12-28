@@ -55,7 +55,7 @@ description: >
 
 Server: the spoke lands in the live brain.json; then rerun the installer as in `${CLAUDE_PLUGIN_ROOT}/references/server-install.md` sections 3 and 4 (dry run, the owner's yes, `--apply`) so the service serves it.
 
-If the spoke holds **rules agents must follow**, offer rule files: "Want your agents to get these rules as files they read every session, once approved?" On a yes: `<fz> config set spokes.<name>.outputs '[{"kind":"claude-rules","dir":".claude/rules"}]'`. It replaces the whole outputs list (keep what `outputs` of that spoke in `.claude/revxl/fewzhun.json`, or brain.json, holds); a server needs an absolute `dir`. On a server a rule reaches those files only after it is approved, the owner says yes to pushing the agent's clone, the sync runs and the next loop (within 15 minutes) writes it; say so plainly. Other kinds: `${CLAUDE_PLUGIN_ROOT}/references/rule-outputs.md`.
+If the spoke holds **rules agents must follow**, offer rule files: "Want your agents to get these rules as files they read every session, once approved?" On a yes: `<fz> config set spokes.<name>.outputs '[{"kind":"claude-rules","dir":".claude/rules"}]'`. It replaces the whole outputs list (keep what `outputs` of that spoke in `.claude/revxl/fewzhun.json` holds; on a server read `sudo -n cat <etc>/brain.json`); a server needs an absolute `dir`. On a server a rule reaches those files only after it is approved, the owner says yes to pushing the agent's clone, the sync runs and the next loop (within 15 minutes) writes it; say so plainly. Other kinds: `${CLAUDE_PLUGIN_ROOT}/references/rule-outputs.md`.
 
 ## 3. Material into drafts
 

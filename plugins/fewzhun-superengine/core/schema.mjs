@@ -1,7 +1,7 @@
 // schema.mjs: note types (a per-install list), the default folder per type, and the note check
 // ported from the server's py/notecheck.py `check`. Node 20+, standard library only.
-import { BODY_RULES, CONTACT_RULES, DIGITS_RULE, PHONE_LOCAL, PHONE_RUN, PHONE_SEVEN, STREET, STREET_WIDE, mask, withoutContacts } from './scan.mjs';
-import { LEAVES_HEADER, STATUSES, privateLeavesHeader } from './notes.mjs';
+import { BODY_RULES, CONTACT_RULES, DIGITS_RULE, IN_PRIVATE, PHONE_LOCAL, PHONE_RUN, PHONE_SEVEN, STREET, STREET_WIDE, mask, withoutContacts } from './scan.mjs';
+import { HEADER_RULE, STATUSES, blankPrivate, privateHeaderOdd, stripPrivate } from './notes.mjs';
 
 // The union of the server's and the desktop plugin's lists. An install overrides it with config `types`.
 export const DEFAULT_TYPES = ['rule', 'fact', 'process', 'system', 'decision', 'lesson', 'daily', 'person', 'summary', 'note', 'tip'];
@@ -81,16 +81,22 @@ const pyRepr = (v) => (v === undefined ? 'None' : `'${v}'`);
 // kept), as "<where>: <rule>: ...<what>...". Fields Fewzhun fills with codes are not read for a bare run of digits.
 const CODES = ['id', 'sources', 'harvest_key', 'related', 'supersedes', 'superseded_by'];
 const RUN = new RegExp(PHONE_RUN.source); // without the g flag, which would remember its place
-// In a numbers section a long figure is allowed, so there ten digits are a phone number only right after a word that says so.
-const RUN_SAID = new RegExp(String.raw`(?<=\b(?:call|phone|tel|telephone|cell|mobile|text|ring|fax|dial|whatsapp|contact)\b[^\d\n$\u20ac\u00a3]{0,25})(?:${PHONE_RUN.source})`, 'i');
+// In the text: not in a link, and not right after a word that says it is another kind of number.
+const RUN_TEXT = new RegExp(String.raw`(?<![/=#&]|\b(?:sku|ref|part|model|code|item|invoice|order|serial|batch|account|id|case|ticket|tracking|upc|isbn)\b(?:[ .]{0,2}(?:no|nr|number)\b)?[ .:#]{0,3})(?:${PHONE_RUN.source})`, 'i');
+// Right after a word that says it is a phone number, also one with a leading 0 or one break. The only form looked for in a
+// numbers section, where a long figure is allowed.
+const RUN_SAID = new RegExp(String.raw`(?<=\b(?:call(?:ed)?|phones?|ph|tel|telephone|cell|mobile|text|sms|ring|fax|dial|whatsapp|contact|office|hotline|direct line|reach (?:us|me|him|her|them|out))\b[^\n$\u20ac\u00a3]{0,25})(?:${PHONE_RUN.source}|(?<![\d+])(?:0\d{9,10}|\d{3}-\d{7})(?!\d))`, 'i');
 const EMAIL = /[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}/; // letters after the last dot, so a source ref ("notes@12.24.26") is none
 export function contactsIn(note) {
-  const t = String(note).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
-  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(t);
+  const t = String(note).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/[\u2010-\u2015\u2212]/g, '-'); // any dash is one
+  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(t); const open = blankPrivate(t, ' ');
+  const flat = (s) => s.replace(/\\[nrt]/g, '  '); // a line break inside a header value is written \n
+  const part = (x, header) => (header ? (m ? flat(x.slice(4, 4 + m[1].length)) : '') : m ? x.slice(t.length - m[2].length) : x).split('\n');
   const out = []; let section = null; let key = 'frontmatter';
-  const look = (where, line, run) => { for (const [rname, rx] of [['email', EMAIL], ...BODY_RULES.filter(([r]) => r === 'phone'), ['phone', PHONE_LOCAL], ['phone', PHONE_SEVEN], ['street address', STREET], ['street address', STREET_WIDE], ...(run ? [['phone', run]] : [])]) { const mm = rx.exec(line); if (mm) { out.push(`${where}: ${rname}: ...${mask(mm[0], { personal: true }).slice(0, 30)}...`); return; } } };
-  for (const line of (m ? m[1] : '').split('\n')) { key = /^([^\s:][^:]*):/.exec(line)?.[1] ?? key; look(key, line, CODES.includes(key) ? null : RUN); }
-  (m ? m[2] : t).split('\n').forEach((line, i) => { section = sectionName(line) ?? section; look(`body:${i + 1}`, line, inSections(section, [NUMBERS_SECTION]) ? RUN_SAID : RUN); });
+  const look = (where, line, shown, runs) => { for (const [rname, rx] of [['email', EMAIL], ...BODY_RULES.filter(([r]) => r === 'phone'), ['phone', PHONE_LOCAL], ['phone', PHONE_SEVEN], ['street address', STREET], ['street address', STREET_WIDE], ...runs.map((r) => ['phone', r])]) { if (!rx.test(line)) continue; const mm = rx.exec(shown); out.push(`${where}: ${rname}: ${mm ? `...${mask(mm[0], { personal: true }).slice(0, 30)}...` : IN_PRIVATE}`); return; } };
+  const heads = part(open, true); const texts = part(open, false);
+  part(t, true).forEach((line, i) => { key = /^([^\s:][^:]*):/.exec(line)?.[1] ?? key; look(key, line, heads[i], CODES.includes(key) ? [] : [RUN]); });
+  part(t, false).forEach((line, i) => { section = sectionName(line) ?? section; look(`body:${i + 1}`, line, texts[i], inSections(section, [NUMBERS_SECTION]) ? [RUN_SAID] : [RUN_SAID, RUN_TEXT]); });
   return out;
 }
 
@@ -102,7 +108,7 @@ export function checkNote(note, name, { refs = refRx(), status = 'draft', schema
   const [fm, body] = splitNote(note);
   if (fm === null) return ['frontmatter: missing or malformed'];
   const fails = REQUIRED.filter((k) => !(k in fm)).map((k) => `missing field: ${k}`);
-  if (privateLeavesHeader(note)) fails.push(`frontmatter: ${LEAVES_HEADER}`);
+  if (privateHeaderOdd(note)) fails.push(`frontmatter: ${HEADER_RULE}`);
   if (!ID_RX.test(name) || name.length > 60) fails.push(`bad id ${pyRepr(name.slice(0, 40))}`);
   if (stripQ(fm.id ?? '') !== name) fails.push(`id '${fm.id ?? 'None'}' does not match the file name '${name}'`);
   if (/[[,]/.test(fm.applies_to ?? '')) fails.push('applies_to must be a single value');
@@ -118,28 +124,28 @@ export function checkNote(note, name, { refs = refRx(), status = 'draft', schema
     if (!schema.applies_to.includes(fm.applies_to)) fails.push(`applies_to ${pyRepr(fm.applies_to)}`);
   }
   if (!SOT.includes(fm.sot_policy)) fails.push(`sot_policy ${pyRepr(fm.sot_policy)}`);
-  const scan = [['title', fm.title ?? ''], ['tags', fm.tags ?? ''], ['aliases', fm.aliases ?? '']];
+  const scan = ['title', 'tags', 'aliases'].map((k) => [k, fm[k] ?? '', false, blankPrivate(fm[k] ?? '', ' ')]); const open = blankPrivate(body, ' ').split('\n');
   let inConflict = false; let section = null;
   body.split('\n').forEach((line, i) => {
     inConflict = line.startsWith('> [!conflict]') || (inConflict && line.startsWith('>'));
     section = sectionName(line) ?? section;
     // Long digit runs are numbers in a Numbers & benchmarks section (bare runs elsewhere still block).
-    scan.push([`body:${i + 1}`, line, inSections(section, [NUMBERS_SECTION])]);
+    scan.push([`body:${i + 1}`, line, inSections(section, [NUMBERS_SECTION]), open[i]]);
     // A question that is the note's own content passes: the Hook section, or a quoted line (a quote
     // block, a line that opens with a quote mark, or a question inside a quote left open to the end).
     const s = line.trimEnd();
     const quoted = /^\s*>/.test(s) || /^\s*(?:[-*+]\s+|\d+[.)]\s+)?(?:\[[a-z0-9_-]+\]\s*)*[*_]*["\u201C]/.test(s) || (s.match(/"/g) || []).length % 2 === 1 || s.lastIndexOf('\u201C') > s.lastIndexOf('\u201D');
     if (line.trimEnd().endsWith('?') && !inConflict && !quoted && !inSections(section, ['Hook'])) fails.push(`body:${i + 1}: question copied into note`);
   });
-  for (const [where, text0, numbers] of scan) {
-    const text = text0.replace(new RegExp(refs.source, 'g'), ''); // exact source refs are allowed anywhere
+  for (const [where, text0, numbers, open0] of scan) {
+    const [text, shown] = [text0, open0].map((t) => t.replace(new RegExp(refs.source, 'g'), '')); // exact source refs are allowed anywhere
     for (const [rname, rx] of BODY_RULES) {
       if ((numbers && rname === DIGITS_RULE) || ((contacts || personal) && CONTACT_RULES.includes(rname)) || (personal && rname === 'street address')) continue; // personal: contactsIn looks for these
-      const mm = rx.exec(contacts && rname === DIGITS_RULE ? withoutContacts(text) : text);
-      if (mm) fails.push(`${where}: ${rname}: ...${mask(mm[0]).slice(0, 30)}...`);
+      const [hit, mm] = [text, shown].map((t) => rx.exec(contacts && rname === DIGITS_RULE ? withoutContacts(t) : t));
+      if (hit) fails.push(`${where}: ${rname}: ${mm ? `...${mask(mm[0]).slice(0, 30)}...` : IN_PRIVATE}`);
     }
   }
-  return personal ? [...fails, ...contactsIn(note)] : fails;
+  return (personal ? [...fails, ...contactsIn(note)] : fails).map(stripPrivate); // a wrong id, type or source is quoted above
 }
 
 // The fields every note Fewzhun writes must carry, status explicitly. fm = parseNote(...).fm. [] = OK.

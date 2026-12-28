@@ -57,7 +57,8 @@ const LESSONS = '.lessons'; // the gate's own index: a mirror folder no spoke ca
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
 
 // <workspace>/.claude/workspace.yml (block or flow style), failing closed: a reason to skip, or null.
-// Harvest only on WSSE's layout 2 or higher, and only when privacy.feed_fewzhun is absent or a bare true.
+// Harvest only on WSSE's layout 2 or higher, and only when privacy.feed_fewzhun is absent, or true wherever it is said: one
+// "no", or a form this does not read, is no permission (0.2.5 final review).
 export function fence(workspace) {
   let text;
   try { text = fs.readFileSync(path.join(workspace, '.claude', 'workspace.yml'), 'utf8'); } catch { return 'no .claude/workspace.yml here (not a workspace-superengine layout 2 workspace)'; }
@@ -66,26 +67,13 @@ export function fence(workspace) {
   const top = (k) => { const l = lines.find((x) => new RegExp(`^(["']?)${k}\\1\\s*:`).test(x)); return l === undefined ? undefined : l.slice(l.indexOf(':') + 1); };
   const layout = top('layout');
   if (!/^\d+$/.test(bare(layout ?? '')) || Number(bare(layout)) < 2) return 'workspace.yml has no layout 2 or higher';
-  const priv = top('privacy');
-  let feed;
-  if (priv !== undefined) {
-    const v = bare(priv);
-    if (v === '') { // block style: the indented lines under it
-      const at = lines.findIndex((x) => /^(["']?)privacy\1\s*:/.test(x));
-      for (const l of lines.slice(at + 1)) {
-        if (/^\s*#/.test(l)) continue; // a comment line never ends the block (EGM S-S6: it hid a feed_fewzhun: false below it)
-        if (l.trim() && !/^\s/.test(l)) break;
-        const m = /^\s+(["']?)feed_fewzhun\1\s*:(.*)$/.exec(l);
-        if (m) feed = bare(m[2]);
-      }
-    } else if (/^\{.*\}$/.test(v)) {
-      const m = /[{,]\s*(["']?)feed_fewzhun\1\s*:\s*([^,}]*)/.exec(v);
-      if (m) feed = bare(m[2]);
-    } else return 'the privacy block in workspace.yml does not parse';
-  }
-  // Named somewhere, in a form this does not read: that is no permission (0.2.5 final review: a quoted name was missed).
-  if (feed === undefined && lines.some((l) => /feed_fewzhun/.test(l.replace(/(^|\s)#.*$/, '')))) return 'feed_fewzhun in workspace.yml is written in a way the harvest does not read; write it as a line "  feed_fewzhun: false" (or true) under "privacy:"';
-  if (feed !== undefined && feed !== 'true') return `privacy.feed_fewzhun is ${feed || 'empty'}: the harvest runs only when it is absent or true`;
+  const priv = bare(top('privacy') ?? '');
+  if (priv && !/^\{.*\}$/.test(priv)) return 'the privacy block in workspace.yml does not parse';
+  const text1 = lines.map((l) => l.replace(/(^|\s)#.*$/, '')).join('\n');
+  const said = [...text1.matchAll(/(["']?)feed[-_ ]?fewzhun\1[ \t]*:([^,}\n]*)/gi)].map((m) => bare(m[2]));
+  if (said.length !== (text1.match(/feed[-_ ]?fewzhun/gi) || []).length) return 'feed_fewzhun in workspace.yml is written in a way the harvest does not read; write it as a line "  feed_fewzhun: false" (or true) under "privacy:"';
+  const feed = said.find((v) => v !== 'true');
+  if (feed !== undefined) return `privacy.feed_fewzhun is ${feed || 'empty'}: the harvest runs only when it is absent or true`;
   return null;
 }
 
@@ -98,9 +86,9 @@ const LABEL_RX = /^(decision|finding|fix)\s*:\s*/i;
 // A line without its <private> text, and without the mark that stands for it elsewhere: two lines with nothing else in
 // common but that mark are not alike.
 const shown = (t) => stripPrivate(t).split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim();
-// "8/2" is not "8*2", with or without spaces; "and/or" and **bold** stay plain words.
-const sign = (c) => new RegExp(` \\${c} |(?<=[\\p{L}\\d)])\\${c}(?=[\\d(])|(?<=\\d)\\${c}(?=\\p{L})`, 'gu');
-const [OVER, TIMES] = [sign('/'), sign('*')];
+// "8/2" is not "8*2", with or without spaces; "and/or", *stressed* and **bold** stay plain words.
+const OVER = / \/ |(?<=[\d)%]) ?\/ ?(?=[\p{L}\d($.-])|(?<=\p{L}) ?\/ ?(?=[\d($])/gu;
+const TIMES = / \* |(?<=[\p{L}\d)%])\*(?=[\p{L}\d($.-])|(?<=[\d)%]) ?\* ?(?=[\d($.-])/gu;
 const keyText = (t) => t.toLowerCase().replace(LABEL_RX, '').replace(/!=/g, '\u2260').replace(/>=/g, '\u2265').replace(/<=/g, '\u2264').replace(/(?<![^\s(=<>])-(?=[\d.])/g, '\u2212')
   .replace(/(?<=\d)\.(?=\d)/g, '\u00b7').replace(/(?<=\p{L})#/gu, '\u266f').replace(OVER, '\u00f7').replace(TIMES, '\u00d7')
   .replace(/[^\p{L}\p{N}<>=\u2264\u2265\u2260\u2248~%+\u2212$\u20ac\u00a3\u00a5\u00b7\u266f\u00f7\u00d7]+/gu, ' ').replace(/ ?([<>=\u2264\u2265\u2260\u2248~%+\u2212$\u20ac\u00a3\u00a5\u00f7\u00d7]) ?/g, '$1').trim();
@@ -114,8 +102,9 @@ const key024 = (s, text) => { const plain = text.toLowerCase().replace(LABEL_RX,
 // opens. A block on one line stays (shown takes it out). A tag in quotes or backticks only names the tag. One followed by the
 // word "tag" may do either: an end tag closes the last sure block first, and takes such a one only when none is left. One that
 // nothing closes only names the tag: that hides nothing but the rest of its own line (shown).
-function withoutBlocks(text) {
-  const tags = [...text.matchAll(/(["'`])<\/?private>\1|<(\/?)private>(?=([ \t]+tags?\b)?)/gi)].filter((m) => !m[1]);
+const tagsIn = (text) => [...text.matchAll(/(["'`])<\/?private>\1|<(\/?)private>(?=([ \t]+tags?\b)?)/gi)].filter((m) => !m[1]);
+// -> [[start, end]] in order, none overlapping; end Infinity: never closed.
+function privateParts(tags) {
   const open = []; const parts = [];
   for (const m of tags) {
     if (!m[2]) { open.push(m); continue; }
@@ -123,17 +112,21 @@ function withoutBlocks(text) {
     if (o) parts.push([o.index, m.index + m[0].length]);
   }
   for (const o of open) if (!o[3]) parts.push([o.index, Infinity]);
-  let out = ''; let at = 0;
-  for (const [start, end] of joined(parts)) {
+  return parts.sort((a, b) => a[0] - b[0]).reduce((all, p) => { const last = all.at(-1); if (last && p[0] < last[1]) last[1] = Math.max(last[1], p[1]); else all.push([...p]); return all; }, []);
+}
+function withoutBlocks(text) {
+  const tags = tagsIn(text); let out = ''; let at = 0; let t = 0;
+  for (const [start, end] of privateParts(tags)) {
     if (end === Infinity) { const eol = text.indexOf('\n', start); return out + text.slice(at, eol < 0 ? undefined : eol); }
     const block = text.slice(start, end); const breaks = block.split('\n').length - 1;
-    const inner = tags.some((t) => t.index > start && t.index + t[0].length < end);
+    while (tags[t].index <= start) t++;
+    const inner = tags[t].index + tags[t][0].length < end; // the next tag is not its own end tag
     out += text.slice(at, start) + (breaks || inner ? `\u0000${'\n'.repeat(breaks)}\u0000` : block); at = end;
   }
   return out + text.slice(at);
 }
-// Overlapping [start, end] pairs as one each, in order.
-const joined = (parts) => parts.sort((a, b) => a[0] - b[0]).reduce((all, p) => { const last = all.at(-1); if (last && p[0] < last[1]) last[1] = Math.max(last[1], p[1]); else all.push([...p]); return all; }, []);
+// One line without its private parts; a tag it only names hides nothing here.
+const outside = (line) => privateParts(tagsIn(line)).reduceRight((s, [a, b]) => `${s.slice(0, a)} ${b === Infinity ? '' : s.slice(b)}`, line);
 
 // One summary's candidate bullets: [{ section, text, rule, lasting, unconfirmed, suggested, was (the text without those two
 // marks) }]; .retracts = the texts of its "retracts:" lines. Top-level "- " lines only. Left out: a line with no words
@@ -151,7 +144,7 @@ export function itemsOf(body) {
     if (gone) items.retracts.push(gone[1]);
     if (gone || /^none[\s.!]*$/i.test(text) || /^closes\s*:/i.test(text) || /\[fz:/.test(text)) continue;
     const tagged = ['Decisions', 'Findings'].includes(section);
-    const tags = tagged ? [...stripPrivate(text).matchAll(TAG_RX)].map((m) => m[1].toLowerCase()) : [];
+    const tags = tagged ? [...outside(text).matchAll(TAG_RX)].map((m) => m[1].toLowerCase()) : [];
     if (tagged) text = text.replace(TAG_RX, ' ');
     text = text.replace(/\s+/g, ' ').trim();
     const bare = text.replace(TAG_RX, '');

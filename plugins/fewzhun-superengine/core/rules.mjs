@@ -57,7 +57,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { LEAVES_HEADER, PRIVATE_REMOVED, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, privateLeavesHeader, publicNote, writeFileAtomic } from './notes.mjs';
+import { HEADER_RULE, PRIVATE_REMOVED, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, privateHeaderOdd, publicNote, writeFileAtomic } from './notes.mjs';
 import { isValidId } from './ids.mjs';
 import { VOUCHED, decisionIndex, latestDecision, noteSha, readRows, signedStatements, signingRequired, unverifiedApprovals, withLock } from './approvals.mjs';
 import { promotePaths } from './promote.mjs';
@@ -161,7 +161,7 @@ export function spokeRules(cfg, spoke, opts = {}) {
     if (String(fm.type ?? '').trim().toLowerCase() !== 'rule' || !isVisible(fm, 'curated')) continue;
     const id = String(fm.id ?? '').trim();
     if (!isValidId(id)) { problems.push(`${rel} is an active rule without a valid id`); continue; }
-    if (privateLeavesHeader(text)) { notInForce.push({ id, rel, reason: LEAVES_HEADER }); continue; }
+    if (privateHeaderOdd(text)) { notInForce.push({ id, rel, reason: HEADER_RULE }); continue; }
     const sha = noteSha(text);
     const f = inForce(cfg, id, sha, text, promoted, opts);
     if (!f) {

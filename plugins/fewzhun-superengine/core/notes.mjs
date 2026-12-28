@@ -273,27 +273,34 @@ export function hidePrivate(text, mark) {
   return out + t.slice(at);
 }
 export const stripPrivate = (text) => hidePrivate(text, PRIVATE_REMOVED);
-// The same text with every character of its private parts blanked and every line still in its place: for code that looks for
-// words (terms, labels, tags), which must not find the ones in a private part, nor those of the mark that stands for it.
-export function blankPrivate(text) {
+// The same text with every character of its private parts blanked (NUL, or `blank`) and every line still in its place: for code that
+// looks for words (terms, labels, tags), which must not find the ones in a private part, nor those of the mark that stands for it.
+export function blankPrivate(text, blank = '\0') {
   const t = String(text); let out = ''; let at = 0;
-  for (const [from, to] of privateRanges(t)) { out += t.slice(at, from) + t.slice(from, to).replace(/[^\r\n]/g, '\0'); at = to; }
+  for (const [from, to] of privateRanges(t)) { out += t.slice(at, from) + t.slice(from, to).replace(/[^\r\n]/g, blank); at = to; }
   return out + t.slice(at);
 }
 // A note as anyone but its owner may see it: the private parts come out of the whole text FIRST, then it is read. Read first,
 // a part that opens in the header and closes in the text would show here and not on the signer's card (0.2.5 final review).
 const HIDDEN = '\uE000'; // while the header is read: "title: [private ...]" would read as a list
+const mapText = (v, fn) => (typeof v === 'string' ? fn(v) : Array.isArray(v) ? v.map((x) => mapText(x, fn)) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mapText(x, fn)])) : v);
+export const shownValue = (v) => mapText(v, stripPrivate); // a value (a report, a list) without the private parts of its texts
 export function publicNote(text) {
-  const back = (v) => (typeof v === 'string' ? v.split(HIDDEN).join(PRIVATE_REMOVED) : Array.isArray(v) ? v.map(back) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])) : v);
+  const back = (v) => mapText(v, (s) => stripPrivate(s.split(HIDDEN).join(PRIVATE_REMOVED))); // stripped again: "\u003cprivate" is a tag only once read
   const n = parseNote(hidePrivate(normalize(String(text)), HIDDEN));
   return { ...n, fm: back(n.fm), body: back(n.body) };
 }
-// Whether a private part opens in the header and is not closed there. Such a note is refused (checkNote) and never a rule.
-export function privateLeavesHeader(text) {
-  const t = normalize(String(text)); const n = parseNote(t); const head = t.length - n.body.length;
-  return n.hasFrontmatter && privateRanges(t.slice(0, head)).some(([, to]) => to === head);
+// Whether a private part of the header is anything but a part of ONE value. Over whole lines, several list items or the end of
+// the header it hides fields that still take effect (what the note replaces, that it is a rule), and the code that reads the
+// fields one by one takes its words for public. Such a note is refused (checkNote), never a rule, and not taken in by an import.
+export function privateHeaderOdd(text) {
+  const t = normalize(String(text)); const n = parseNote(t);
+  if (!n.hasFrontmatter) return false;
+  const inValues = []; mapText(Object.values(n.fm), (v) => { for (const [a, b] of privateRanges(v)) inValues.push(v.slice(a, b)); return v; });
+  return inValues.length !== privateRanges(t.slice(0, t.length - n.body.length)).length || inValues.some((p) => !/<\/private>$/i.test(p));
 }
-export const LEAVES_HEADER = 'a <private> part opens in the header and is not closed there; close it before the --- line that ends the header';
+// No tag in these words: a reason is itself shown without its private parts.
+export const HEADER_RULE = 'a private part in the header must open and close inside one value; put anything else that is private in the text below the header';
 export const isPrivatePath = (rel) => String(rel).replace(/\\/g, '/').split('/').slice(0, -1).some((s) => s.toLowerCase() === 'private');
 // Frontmatter pii / private / sensitive: true. The import skips such a note; the mirror and search hide it.
 export const isPrivateNote = (fm) => [fm.pii, fm.private, fm.sensitive].some((v) => v === true || v === 'true');

@@ -49,7 +49,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { POLICIES, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, noteDate, parseDate, parseNote, publicNote, removeField, renderFrontmatter, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { HEADER_RULE, POLICIES, hidePrivate, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, noteDate, parseDate, parseNote, privateHeaderOdd, publicNote, removeField, renderFrontmatter, setField, shownValue, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, contactsIn, folderFor, noteRules, refRx, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
@@ -226,9 +226,12 @@ function typeGuess(fm, rel, types) {
   }
   return { type: types.includes('note') ? 'note' : types[0], from: 'default' };
 }
-const titleOf = (fm, body, rel) => String(fm.title ?? '').trim() || (/^#\s+(.+)$/m.exec(body)?.[1] || '').trim() || path.posix.basename(rel).replace(/\.md$/i, '');
+// A heading's private words stay out: they would be public in the title.
+const titleOf = (fm, body, rel) => String(fm.title ?? '').trim() || (/^#\s+(.+)$/m.exec(hidePrivate(body, ' '))?.[1] || '').replace(/\s+/g, ' ').trim() || path.posix.basename(rel).replace(/\.md$/i, '');
 const generatedMark = (fm, text) => ['generated', 'generated_by', 'generated_from'].some((k) => fm[k] !== undefined && fm[k] !== false && fm[k] !== 'false')
   || /GENERATED/.test(text.slice(0, 600));
+// "<name>: <value>" of every value in an entry, however deep.
+const wordsOf = (v) => Object.entries(v).flatMap(([k, x]) => (x && typeof x === 'object' ? wordsOf(x) : [`${Array.isArray(v) ? '-' : `${k}:`} ${x}`]));
 const lossyOf = (fields) => Object.entries(fields).filter(([, v]) => typeof v === 'number' || v === null).map(([k, v]) => `${k} (${v === null ? 'null is dropped' : 'a number comes back as text'})`);
 
 // opts: { paths: [folder | registry.json, ...], spoke, policy, vouched (file), vouchedBy, apply, key
@@ -288,30 +291,31 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   // Why a note may not go straight into a reference guide (0.2.5 review): a contact in it, or a person --people names. Such
   // a note waits as a draft; the notes that pass the approval cards are looked at there.
   const reference = sp.use === 'reference'; let unasked = 0; const held = [];
-  const personIn = (text) => {
+  const personIn = (text, file) => {
     if (!reference) return null;
-    const contact = contactsIn(text)[0]; const found = contact ? [] : namesInNote(text, people || []);
+    const contact = contactsIn(text)[0]; const found = contact ? [] : namesInNote(text, people || [], file);
     return contact ? `note check: ${contact}` : found.length ? `people's names in it: ${found.join(', ')}` : null;
   };
-  // The status a note gets, and why. fm = its frontmatter now; ids = the ids it may be vouched under; all = what personIn reads.
-  const statusFor = (fm, text, id, ids, all = text) => {
+  // The status a note gets, and why. fm = its frontmatter now; ids = the ids it may be vouched under; all = the note as it
+  // will be (with the id and title it gets): what is scanned and looked through for people; file = its path, for their names.
+  const statusFor = (fm, text, id, ids, all = text, file = '') => {
     const st = low(fm.status);
     if (st === 'superseded' || st === 'conflict' || !['', 'null', '~'].includes(low(fm.superseded_by))) return { status: st === 'conflict' ? 'conflict' : 'superseded', approval: 'not shown' };
     if (fm.enforce === false || low(fm.enforce) === 'false') return { status: 'draft', approval: 'queue (enforce: false)' };
     if (policy === 'log') {
       if (st === 'draft') return { status: 'draft', approval: 'queue' };
       // A scan flag is asked one by one, as in a curated spoke: a draft is hidden in a log spoke too.
-      const hit = threats(text, gates)[0];
+      const hit = threats(all, gates)[0];
       if (hit) return { status: 'draft', approval: 'queue (scan flag)', asked: `scan: ${hit}` };
-      const who = personIn(all);
+      const who = personIn(all, file);
       return who ? { status: 'draft', approval: 'queue (personal information, in a reference guide)', asked: who } : { status: 'active', approval: 'not needed (log spoke)' };
     }
     if (st === 'active' && latestDecision(id, noteSha(text), cfg, opts)?.decision === 'approve') return { status: 'active', approval: 'already approved' };
     if (ids.some((x) => vouch.ids.has(x))) {
       // A vouch covers the approval, not the scan: a flagged note is asked one by one like any other.
-      const hit = threats(text, gates)[0];
+      const hit = threats(all, gates)[0];
       if (hit) return { status: 'draft', approval: 'queue (vouched, but scan-flagged)', asked: `scan: ${hit}` };
-      const who = personIn(all);
+      const who = personIn(all, file);
       return who ? { status: 'draft', approval: 'queue (vouched, but personal information, in a reference guide)', asked: who } : { status: 'active', approval: 'vouched' };
     }
     return { status: 'draft', approval: 'queue' };
@@ -334,7 +338,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   // A content spoke's v1 notes: the topic slug as id, a youtube source ref, captured_at as last_verified,
   // distill or source as type, wiki_articles as related.
   const content = sp.profile === 'content';
-  const topicId = (fm) => (content && String(fm.topic ?? '').trim() ? slug(String(fm.topic)) : null);
+  const topicId = (fm) => { const t = hidePrivate(fm.topic ?? '', ' ').trim(); return content && t ? slug(t) : null; };
   const fromTopic = (id, base) => id === base || (/-\d+$/.test(id) && base.startsWith(id.replace(/-\d+$/, '')));
   const contentFields = (text, fm, id, mapped) => {
     let out = text;
@@ -404,6 +408,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     if (text === null) { report.push({ path: rel, action: 'skip', reason: 'cannot be read' }); continue; }
     const note = parseNote(text);
     if (isPrivatePath(rel) || isPrivateNote(note.fm)) { skipped.private.push(rel); report.push({ path: rel, action: 'skip', private: true, reason: 'private (left as it is, never read further)' }); continue; }
+    if (privateHeaderOdd(text)) { report.push({ path: rel, action: 'skip', reason: HEADER_RULE }); continue; }
     if (/^\s*(<!--\s*)?GENERATED by Fewzhun/.test(note.body)) { report.push({ path: rel, action: 'skip', reason: 'a file Fewzhun generated' }); continue; }
     if (registries.length && generatedMark(note.fm, text)) { report.push({ path: rel, action: 'skip', reason: 'marked as generated from a registry; the registry in this run is imported instead' }); continue; }
     items.push({ rel, below, text, note });
@@ -457,7 +462,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
         mapped.tags = `${tagged.unknown.length} not a term -> tag_candidates`;
       }
       if (content) out = contentFields(out, fm, id, mapped);
-      const s = statusFor(fm, text, id, [id, String(fm.id ?? '').trim()].filter(Boolean), out); // out: with the id and title it gets, from its file name too
+      const s = statusFor(fm, text, id, [id, String(fm.id ?? '').trim()].filter(Boolean), out, rel);
       if (fm.enforce !== undefined) mapped.enforce = `status ${s.status}`;
       if (low(fm.status) !== s.status || typeof fm.status !== 'string') out = setField(out, 'status', s.status);
       // A vouched note is marked, so search leaves it out until a person approves the vouch.
@@ -465,12 +470,12 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       if (s.status === 'draft') out = fillForPromote(out, parseNote(out).fm, id, type);
       const blocks = s.status === 'draft' ? checkNote(out, id, { refs: refRx(null), status: 'draft', schema, ...noteRules(sp) }) : [];
       const entry = { path: rel, action: out === text ? 'unchanged' : 'adopt', group: 'in', why_in: place.reason, id, id_kept: kept, type, type_from: from, status_before: fm.status ?? null, status: s.status,
-        approval: s.approval, mapped, tag_candidates: tt.candidates, scan: threats(out, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) };
+        approval: s.approval, mapped: shownValue(mapped), tag_candidates: shownValue(tt.candidates), scan: threats(out, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) };
       report.push(entry);
       if (reference && !Array.isArray(people) && s.status === 'active' && (s.approval === 'vouched' || (policy === 'log' && out !== text))) unasked++; // one already in stays as it is
       if (s.status === 'draft') held.push(id);
       if (out !== text) changes.push({ rel, before: Buffer.from(text, 'utf8'), after: out });
-      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(out), spoke, ...cardTitle(out) });
+      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(out), spoke, path: rel, ...cardTitle(out) });
       if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(out), spoke, path: rel, text: out, entry });
       // Jev sees the note only when its type is a guess (no field, folder or content mapping fixed it).
       if (out !== text && from === 'default') { const p = publicNote(out); shadowWork.push({ id, title: titleOf(p.fm, p.body, rel), body: p.body, type }); }
@@ -495,7 +500,8 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       taken.add(id);
       const keep = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null));
       const bodyText = ['text', 'rule', 'description', 'statement', 'summary', 'verbatim_quote'].map((f) => fields[f]).find((v) => typeof v === 'string' && v.trim()) || title;
-      const whole = `${renderFrontmatter({ id, type: 'rule', title, status: 'active', [key]: k, ...keep })}${bodyText.trim()}\n`; // the note itself: scanned, and looked through for names
+      // Every word of the entry, line breaks as they are: scanned, and looked through for people.
+      const whole = `---\nid: ${id}\ntitle: ${title.replace(/\s+/g, ' ')}\n---\n${k}\n${wordsOf(keep).join('\n')}\n`;
       const s = statusFor({}, whole, id, [id, k]);
       const fmFields = { id, type: 'rule', title, status: s.status, [key]: k, ...keep, ...(s.approval === 'vouched' ? { vouched_by: vouchedBy.trim() } : {}) };
       if (s.status === 'draft') Object.assign(fmFields, { aliases: [], sot_policy: 'strict', applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: day, last_verified: day, confidence: 'medium', tags: [], ...keep });
@@ -506,11 +512,11 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       if (fs.existsSync(path.join(vault, rel))) { report.push({ path: label, action: 'skip', id, reason: `${rel} already exists; never overwritten` }); continue; }
       const blocks = s.status === 'draft' ? checkNote(text, id, { refs: refRx(null), status: 'draft', schema, ...noteRules(sp) }) : [];
       report.push({ path: label, action: 'create', group: 'in', why_in: 'an entry of a rule registry', file: rel, id, id_kept: false, type: 'rule', type_from: 'registry', status_before: null, status: s.status, approval: s.approval,
-        mapped: { [key]: k }, tag_candidates: [], lossy: lossyOf(fields), scan: threats(text, gates), would_block_at_promote: blocks });
+        mapped: { [key]: k }, tag_candidates: [], lossy: lossyOf(fields), scan: threats(whole, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) });
       if (reference && !Array.isArray(people) && s.status === 'active') unasked++;
       if (s.status === 'draft') held.push(id);
       changes.push({ rel, before: null, after: text });
-      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(text), spoke, ...cardTitle(text) });
+      if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(text), spoke, path: rel, ...cardTitle(text) });
       if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(text), spoke, path: rel, text, entry: report[report.length - 1] });
     }
     const inWs = relOf(cfg.workspace || vault, reg.file);

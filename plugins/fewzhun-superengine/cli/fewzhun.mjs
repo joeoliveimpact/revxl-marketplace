@@ -25,7 +25,7 @@ import { DECLINE_WARNING, jevOn, jevStatus, recordDecline } from '../core/jev.mj
 import { decide, exportForTune, lintQuestions, logNormal, shadowFile } from '../core/decide.mjs';
 import { DB_FILE, dataDir, engineReindex, enginePath, installEngine, mirrorDir, workDir } from '../core/engine.mjs';
 import { canonTerms, readTerms, termsPath, writeTerms } from '../core/terms.mjs';
-import { KEEP_OFFLINE, onlineOnly, parseNote, stripPrivate } from '../core/notes.mjs';
+import { HEADER_RULE, KEEP_OFFLINE, onlineOnly, parseNote, privateHeaderOdd, stripPrivate } from '../core/notes.mjs';
 import { keyFingerprint } from '../core/signed.mjs';
 import { slug } from '../core/ids.mjs';
 import { todayIn } from '../core/promote.mjs';
@@ -464,6 +464,7 @@ async function cmdDraft({ flags }) {
   }
   const raw = flags.file ? (() => { try { return fs.readFileSync(flags.file, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.file} (${e.code || e.message})`); } })() : readStdin();
   const { fm, body, hasFrontmatter } = parseNote(raw);
+  if (privateHeaderOdd(raw)) throw refuse(HEADER_RULE);
   const d = { title: flags.title ?? fm.title, type: flags.type ?? fm.type, spoke: flags.spoke, id: flags.id ?? fm.id, source: flags.source ?? fm.sources, tags: flags.tags ?? fm.tags,
     supersedes: flags.supersedes ?? fm.supersedes, aliases: fm.aliases, sot_policy: fm.sot_policy, applies_to: fm.applies_to, confidence: fm.confidence, body: hasFrontmatter ? body : raw, people: peopleOf(flags) };
   const r = await writeDraft(cfg, d, { terms, apply: !flags['dry-run'], ...opts });
@@ -523,7 +524,7 @@ const changeLine = (c, grants = []) => {
   const what = `${CHANGE_NAME[c.kind] || 'setting change'} ${c.id}`;
   if (!c.ok) return `${what}: not applied: ${c.reason}`;
   if (c.kind === 'guard_override') { const g = grants.find((x) => x.id === c.id); return `${what}: ${c.decision !== 'approve' ? 'rejected; the call stays blocked' : g ? grantLine(g) : 'approved, but it does not match a card this install sent, so the call stays blocked'}`; }
-  if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}${c.changed ? `; but ${EDITED(c.changed)}` : ''}`;
+  if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}${c.changed ? `; but ${EDITED(c, 'telegram')}` : ''}`;
   return `${what}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}`;
 };
 // Cards the signer did not take, or did not confirm: one line, with what to do next. again = how to send them later.
@@ -648,6 +649,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     }
     let now = cfg; // who may approve, and every setting, as the answers before this one left them (0.2.5 final review)
     const res = got.map((d) => {
+      if (signingRequired(now)) return { id: d.id, ok: false, reason: 'an answer before this one turned signed approvals on, so it counts for nothing here; ask again, through the signer' };
       // An owner card answered in Telegram (sent there because nobody at this computer can answer) is applied, not logged as a note.
       const req = name === 'telegram' ? readRequest(cfg, d.nonce, opts) : null;
       if (!['config_change', 'build', 'vouch'].includes(req?.kind)) return { id: d.id, ...record(now, d, opts) };
@@ -656,7 +658,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
       if (r.settings) now = reloadConfig(now);
       return { id: d.id, ...r };
     });
-    const lines = res.map((r) => (r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}${r.row.changed ? `; but ${EDITED(r.row.changed)}` : ''}` : `refused: ${r.id}: ${r.reason}`));
+    const lines = res.map((r) => (r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}${r.row.changed ? `; but ${EDITED(r.row)}` : ''}` : `refused: ${r.id}: ${r.reason}`));
     for (const p of got.problems || []) lines.push(p.pr !== undefined ? `skipped PR ${p.pr}: ${p.reason}` : `${p.what}: ${p.reason}`);
     const ok = res.every((r) => r.ok) && !(name === 'telegram' && (got.problems || []).length); // a refused tap is a block; an open PR is not
     return { code: ok ? EXIT.ok : EXIT.blocked, data: { decisions: res, problems: got.problems || [] }, text: lines.join('\n') || 'no new decisions' };

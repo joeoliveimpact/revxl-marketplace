@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { blankPrivate, isPrivateNote, isPrivatePath, listNotes, parseNote, privateLeavesHeader, publicNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { blankPrivate, isPrivateNote, isPrivatePath, listNotes, parseNote, privateHeaderOdd, publicNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { mask } from './scan.mjs';
 import { NO_LABEL_SECTIONS, inSections, labelSections, sectionName } from './schema.mjs';
 import { slug, uniqueId } from './ids.mjs';
@@ -303,7 +303,8 @@ export function stageCandidates(cfg, spoke, { vocabulary = [], ...opts } = {}) {
     let fm;
     try { fm = parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm; } catch { continue; }
     if (flagged(fm)) continue;
-    for (const w of asList(fm.tag_candidates)) { const k = norm(w); if (!k) continue; const e = seen.get(k) || { word: w.trim(), files: new Set() }; e.files.add(rel); seen.set(k, e); }
+    // A term is shown, so a candidate with a private part is none.
+    for (const w of asList(fm.tag_candidates)) { const k = norm(w); if (!k || /<\/?private>/i.test(w)) continue; const e = seen.get(k) || { word: w.trim(), files: new Set() }; e.files.add(rel); seen.set(k, e); }
   }
   const known = new Set(vocabulary.flatMap((t) => [t.id, t.term, ...(t.aliases || [])]).map(norm));
   const staged = readJson(path.join(dir, 'terms-staged.json')) || { v: 1, spoke, staged_at: new Date().toISOString(), terms: [], merges: [] };
@@ -365,7 +366,7 @@ export function proposeLabels(cfg, spoke, { terms, links = {}, ...opts } = {}) {
     try { buf = fs.readFileSync(path.join(cfg.vault, rel)); } catch { continue; }
     const text = buf.toString('utf8');
     const note = parseNote(text);
-    if (flagged(note.fm) || privateLeavesHeader(text)) continue; // the second: its text would be read as public
+    if (flagged(note.fm) || privateHeaderOdd(text)) continue; // the second: its private words would be read as public
     const labelled = labelBody(note.body, terms, labelSections(cfg.spokes[spoke]));
     let after = text.slice(0, text.length - note.body.length) + labelled.body;
     const have = asList(note.fm.tags);

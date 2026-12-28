@@ -18,7 +18,7 @@ import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug } from './ids.mjs';
 import { canonicalTags, lineLabels, tagsFor } from './terms.mjs';
 import { STOP, sameStem } from './search.mjs';
-import { openOwnerItem, stagedDrafts, stagedSpoke, stagingDir, withLock } from './approvals.mjs';
+import { editedSince, openOwnerItem, stagedDrafts, stagedSpoke, stagingDir, withLock } from './approvals.mjs';
 import { ARCHIVE_DIR, lineThreats, todayIn } from './promote.mjs';
 import { claudeRun, padOf, priceOf } from './claude.mjs';
 import { stepModel } from './config.mjs';
@@ -139,7 +139,7 @@ export function elsewhere(cfg, spoke, type) {
 // looked for in it (namesInNote). Left out, the build card says the note was not checked for names.
 // -> { ok, id, path, text, problems, threats, written, jev: [shadow ids], advice } or { ok: false, refused }.
 export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true, jev = {}, shadow: ask = [], repeats = false, ...opts } = {}) {
-  const refused = (why) => ({ ok: false, refused: why });
+  const refused = (why) => ({ ok: false, refused: stripPrivate(why) });
   const title = String(d.title ?? '').replace(/\s+/g, ' ').trim();
   if (!title) return refused('a draft needs a title');
   const raw = String(d.body ?? '').replace(/\r\n/g, '\n').trim();
@@ -245,15 +245,16 @@ const nameRx = (name, flags) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[
 // line is read, nested ones too.
 const SMALL = new Set('van von de der den del della di da du la le el al bin ibn dos das y e'.split(' '));
 const FIXED = ['type', 'status', 'sot_policy', 'applies_to', 'confidence', 'title'];
-export function namesInNote(text, people) {
+// file: the note's path, which every search hit shows.
+export function namesInNote(text, people, file = '') {
   const plain = (s) => String(s ?? '').replace(/[\u2018\u2019]/g, "'").normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
   const shown = plain(stripPrivate(text)); // private parts never leave the note, so they are not on a card
   const { fm, body } = parseNote(shown);
-  let key = ''; const lines = (/^---\n([\s\S]*?)\n---/.exec(normalize(shown))?.[1] ?? '').split('\n').map((l) => { key = /^([^\s:-][^:]*):/.exec(l)?.[1] ?? key; return [key, l]; });
+  let key = ''; const lines = (/^---\n([\s\S]*?)\n---/.exec(normalize(shown))?.[1] ?? '').split('\n').map((l) => { key = /^([^\s:-][^:]*):/.exec(l)?.[1] ?? key; return [key, l.replace(/\\[nrt]/g, '  ')]; }); // a line break in a value is written \n
   const take = (keys, on) => lines.filter(([k]) => keys.includes(k) === on).map(([, l]) => l).join('\n');
   const anywhere = ['tags', 'tag_candidates', 'aliases', 'sources'];
   const fields = take(anywhere, true);
-  const prose = `${fm.title ?? ''}\n${take([...anywhere, ...FIXED, 'id'], false)}\n${body}`;
+  const prose = `${fm.title ?? ''}\n${take([...anywhere, ...FIXED, 'id'], false)}\n${body}\n${plain(file).replace(/\.md$/i, '').replace(/[\\/_.-]+/g, ' ')}`;
   const id = `-${fm.id ?? ''}-`; const title = `-${slug(fm.title)}-`;
   // An id holds only a to z and digits: a name with none of those (another alphabet) can't be in one, and slug() would call it "note".
   const hasId = (w) => /[a-z0-9]/i.test(w) && id.includes(`-${slug(w)}-`);
@@ -285,7 +286,7 @@ function namesAdvice(text, people) {
 export function namesLine(cfg, note, opts = {}) {
   if (cfg.spokes?.[note.spoke]?.use !== 'reference') return '';
   const known = readPeople(cfg, note.spoke, opts);
-  const found = namesInNote(note.text, Object.values(known).flat());
+  const found = namesInNote(note.text, Object.values(known).flat(), note.path);
   if (found.length) return `This spoke is a reference guide, and people's names are still in it: ${found.join(', ')}. Reject this if they should not be there.`;
   return Object.hasOwn(known, note.id) ? '' : "This spoke is a reference guide, and this note was not checked for people's names.";
 }
@@ -360,6 +361,15 @@ export function openBuild(cfg, { spoke, plan, notes }, opts = {}) {
   if (!notes.length) throw new Error('a build needs at least one note');
   const sample = notes.slice(0, SAMPLE).map((n) => { const t = stripPrivate(normalize(n.text)); return { id: n.id, text: t.length > 1500 ? `${t.slice(0, 1500)}\n[... cut for the sample]` : t }; });
   return openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, notes, opts).replace(/\s+/g, ' '), notes: notes.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke, ...cardTitle(n.text) })), sample }, opts);
+}
+
+// A vouched list just got its yes: the notes on it that were edited since it was made go on a build card of their own, with
+// their text as it is now. -> { changed: [ids], again: the card's id } for the closed row, or {}.
+export function askEdited(cfg, item, opts = {}) {
+  const notes = editedSince(cfg, item.notes, opts); if (!notes.length) return {};
+  const flagged = notes.filter((n) => lineThreats(normalize(n.text), cfg).length).map((n) => n.id);
+  const plan = `${notes.length} note(s) from the list ${item.by} vouched for were edited after the list was made, so the yes to it was not about this text${flagged.length ? `. The safety scan flagged ${flagged.join(', ')}: read it closely` : ''}`;
+  return { changed: notes.map((n) => n.id), again: openBuild(cfg, { spoke: notes[0].spoke, plan, notes }, opts).id };
 }
 
 // ---------- drafts from material (the one model call here) ----------

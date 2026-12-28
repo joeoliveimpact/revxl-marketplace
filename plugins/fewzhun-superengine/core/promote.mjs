@@ -29,9 +29,9 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { inFolders, listNotes, normalize, parseNote, setField, writeFileAtomic } from './notes.mjs';
+import { blankPrivate, inFolders, listNotes, normalize, parseNote, setField, writeFileAtomic } from './notes.mjs';
 import { checkNote, folderFor, noteRules, refRx, typesOf } from './schema.mjs';
-import { scan, secretReasons } from './scan.mjs';
+import { scan, secretReasons, unquoted } from './scan.mjs';
 import { canonicalTags, tagsFor } from './terms.mjs';
 import { isValidId } from './ids.mjs';
 import { latestDecision, noteSha, readRows, stagedDrafts, stagedSpoke, stagingDir, withLock } from './approvals.mjs';
@@ -61,10 +61,11 @@ export function todayIn(cfg, now = new Date()) {
 // Threat-scan reasons with line numbers, plus the secret-path gate's (py/promote.py line_threats).
 export function lineThreats(text, cfg = {}) {
   const hosts = cfg.harvest?.known_hosts || ['github.com'];
-  const out = [];
-  String(text).split('\n').forEach((l, i) => { for (const r of scan(l, hosts)) out.push(`line ${i + 1}: ${r}`); });
-  if (!out.length) out.push(...scan(text, hosts));
-  return [...out, ...secretReasons(text, cfg.harvest?.secret_patterns || [])];
+  const t = String(text); const shown = blankPrivate(t, ' '); const lines = shown.split('\n'); const out = [];
+  t.split('\n').forEach((l, i) => { for (const r of unquoted(t, scan(l, hosts), () => scan(lines[i], hosts))) out.push(`line ${i + 1}: ${r}`); });
+  if (!out.length) out.push(...unquoted(t, scan(t, hosts), () => scan(shown, hosts)));
+  const secret = (x) => secretReasons(x, cfg.harvest?.secret_patterns || []);
+  return [...out, ...unquoted(t, secret(t), () => secret(shown))];
 }
 
 // ---------- git, as the repo's owner (a root caller runs it as the owner, as py/promote.py did) ----------

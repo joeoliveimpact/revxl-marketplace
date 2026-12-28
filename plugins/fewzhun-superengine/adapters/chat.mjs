@@ -16,9 +16,10 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, editedSince, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
 import { reloadConfig } from '../core/config.mjs';
+import { askEdited } from '../core/draft.mjs';
 import { publicNote, stripPrivate } from '../core/notes.mjs';
 
 export const name = 'chat';
@@ -180,10 +181,10 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
   if (cardHides(item, rows)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id}: ${OUTDATED}` }; }
   if (rows.some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
   if (rows.some((r) => r.id === req.id && (r.stale || r.unsent))) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was closed before this answer, so nothing was recorded; propose it again` }; }
-  const changed = decision === 'approve' && item.kind === 'vouch' ? editedSince(cfg, item.notes, opts) : [];
+  const edited = decision === 'approve' && item.kind === 'vouch' ? askEdited(cfg, item, opts) : {};
   if (decision === 'approve') {
     try {
-      if (item.kind === 'vouch') recordVouched(cfg, item.notes.filter((n) => !changed.includes(n.id)), { by: item.by, listFile: null, listSha: item.list_sha }, opts);
+      if (item.kind === 'vouch') recordVouched(cfg, item.notes.filter((n) => !edited.changed?.includes(n.id)), { by: item.by, listFile: null, listSha: item.list_sha }, opts);
       else if (item.kind === 'build') recordBuild(cfg, item, who.approver, { nonce, receipt, channel }, opts);
       else if (item.kind === 'config_change') applyChange({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item);
       else if (item.kind === 'pane_approver') { addPaneApprover({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item); registerPaneKey(cfg, item, opts); }
@@ -193,7 +194,7 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
     }
   }
   closeRequest(cfg, nonce, opts);
-  const row = { id: req.id, sha: req.sha, decision, channel, approver_id: who.approver.id, approver_name: who.approver.name, nonce, receipt, ...(changed.length ? { changed } : {}) };
+  const row = { id: req.id, sha: req.sha, decision, channel, approver_id: who.approver.id, approver_name: who.approver.name, nonce, receipt, ...edited };
   closeOwnerItem(cfg, row, opts);
   return { ok: true, row, change: true, ...(decision === 'approve' && ['config_change', 'pane_approver'].includes(item.kind) ? { settings: true } : {}) };
 }

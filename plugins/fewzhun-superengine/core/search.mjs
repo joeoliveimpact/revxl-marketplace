@@ -214,14 +214,15 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     const text = stripPrivate(raw);
     const note = parseNote(text);
     // pii / private / sensitive in frontmatter: the flags the import skips, hidden here too.
-    if (!isVisible(note.fm, sp.policy) || isPrivateNote(note.fm)) return null;
+    const own = parseNote(raw).fm; // its header as written: a private part must hide no status, flag or vouched_by from this check
+    if ([note.fm, own].some((f) => !isVisible(f, sp.policy) || isPrivateNote(f))) return null;
     const fm = note.fm;
     const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
     if (sp.policy === 'curated' && retired.size && retired.has(`${str(fm.id)}\0${crypto.createHash('sha256').update(normalize(raw)).digest('hex')}`)) return null;
     // A vouched import (vouched_by, written by the importer) counts once a person approves the vouch: some
     // version of the note has an approval in force. Rejected or still waiting: hidden.
     // ponytail: builds the decision index per vouched hit; cache it per search if vouched hits get common.
-    if (str(fm.vouched_by) && ![...decisionIndex(cfg, { env }).values()].some((d) => d.id === str(fm.id) && d.decision === 'approve')) return null;
+    if (str(own.vouched_by) && ![...decisionIndex(cfg, { env }).values()].some((d) => d.id === str(fm.id) && d.decision === 'approve')) return null;
     return { rel: r, text, fm, id: str(fm.id) || path.posix.basename(r).replace(/\.md$/i, ''), title: str(fm.title), type: str(fm.type), status: str(fm.status), ...(away ? { last_copy: true } : {}) };
   }
 

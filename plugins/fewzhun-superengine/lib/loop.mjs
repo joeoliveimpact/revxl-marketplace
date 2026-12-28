@@ -19,8 +19,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { loadConfig } from '../core/config.mjs';
-import { EDITED, OUTDATED, cardHides, closeOwnerItem, closedOwnerItems, editedSince, inOrder, noteSha, ownerItemText, readOwnerItem, signedStatements, signingRequired } from '../core/approvals.mjs';
+import { loadConfig, reloadConfig } from '../core/config.mjs';
+import { askEdited } from '../core/draft.mjs';
+import { EDITED, OUTDATED, cardHides, closeOwnerItem, closedOwnerItems, inOrder, noteSha, ownerItemText, readOwnerItem, signedStatements, signingRequired } from '../core/approvals.mjs';
 import { applyChange } from '../core/spoke.mjs';
 import { promote } from '../core/promote.mjs';
 import { generateRules } from '../core/rules.mjs';
@@ -39,9 +40,9 @@ export function applySignedChanges(cfg, opts = {}) {
   const closed = new Set(rows.filter((r) => r.decision || !r.outdated).map((r) => r.id)); // closed as outdated only: a late approval still gets its answer below
   const latest = new Map();
   for (const s of inOrder(signedStatements(cfg, opts))) if (s.stmt.kind !== 'note') latest.set(s.stmt.note_id, s);
-  const out = [];
+  const out = []; let valid = null; // after an applied setting: the statements that still verify (it can drop a key)
   for (const [id, { stmt }] of latest) {
-    if (closed.has(id)) continue;
+    if (closed.has(id) || (valid && !valid.has(stmt.nonce))) continue;
     const item = readOwnerItem(cfg, id, opts);
     const row = { id, sha: stmt.note_sha, kind: stmt.kind, decision: stmt.decision, channel: stmt.channel, approver_id: stmt.approver_id, approver_name: stmt.approver_name, epoch: stmt.epoch, seq: stmt.seq };
     // A stored copy that is gone or edited: nothing is applied, and the item is closed with the reason, so it
@@ -56,9 +57,13 @@ export function applySignedChanges(cfg, opts = {}) {
         out.push({ id, ok: false, kind: stmt.kind, reason: e.message }); continue;
       }
     }
-    const changed = stmt.kind === 'vouch' && stmt.decision === 'approve' ? editedSince(cfg, item.notes, opts) : [];
-    closeOwnerItem(cfg, { ...row, applied: stmt.kind === 'config_change' && stmt.decision === 'approve', ...(changed.length ? { changed } : {}) }, opts);
-    out.push({ id, ok: true, decision: stmt.decision, key: item.key ?? null, kind: stmt.kind, ...(changed.length ? { changed } : {}) });
+    const edited = stmt.kind === 'vouch' && stmt.decision === 'approve' ? askEdited(cfg, item, opts) : {};
+    closeOwnerItem(cfg, { ...row, applied: stmt.kind === 'config_change' && stmt.decision === 'approve', ...edited }, opts);
+    out.push({ id, ok: true, decision: stmt.decision, key: item.key ?? null, kind: stmt.kind, ...edited });
+    if (stmt.kind === 'config_change' && stmt.decision === 'approve') {
+      try { cfg = reloadConfig(cfg); } catch { break; } // a config that does not load: whoever called says so
+      valid = new Set(signedStatements(cfg, opts).map((s) => s.stmt.nonce));
+    }
   }
   return out;
 }
@@ -92,7 +97,7 @@ export async function runLoop(cfg, { reindex = defaultReindex, ...opts } = {}) {
       if (!step('pull', !got.problems.length, got.problems.length ? `stale, the rule files were left as they were: ${got.problems.map((p) => `${p.what}: ${p.reason}`).join('; ')}` : `${got.signed.added.length} new statement(s)`)) break run;
       changes = applySignedChanges(cfg, opts);
       const bad = changes.filter((c) => !c.ok);
-      if (changes.length) step('settings', !bad.length, changes.map((c) => (c.ok ? `${c.id} ${c.decision}${c.changed ? ` (${EDITED(c.changed)})` : ''}` : `${c.id} not applied: ${c.reason}`)).join('; '));
+      if (changes.length) step('settings', !bad.length, changes.map((c) => (c.ok ? `${c.id} ${c.decision}${c.changed ? ` (${EDITED(c, 'telegram')})` : ''}` : `${c.id} not applied: ${c.reason}`)).join('; '));
       if (changes.some((c) => c.ok && c.kind === 'config_change' && c.decision === 'approve')) {
         try { cfg = loadConfig({ env: { ...(opts.env || process.env), FEWZHUN_CONFIG: cfg.file } }); } catch (e) { step('settings', false, `the config does not load after the change: ${e.message}`); break run; }
       }

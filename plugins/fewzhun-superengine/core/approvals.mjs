@@ -33,7 +33,7 @@ import crypto from 'node:crypto';
 import { CHANNELS } from './config.mjs';
 import { dataDir, workDir } from './engine.mjs';
 import { isValidId } from './ids.mjs';
-import { PRIVATE_REMOVED, inFolders, listNotes, normalize, parseNote, publicNote, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { PRIVATE_REMOVED, inFolders, listNotes, normalize, parseNote, placeholders, publicNote, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { folderFor } from './schema.mjs';
 import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
@@ -406,7 +406,8 @@ export function decisionIndex(cfg, opts = {}) {
         if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha && !cardHides(item, closed)) {
           // A No to the one card decides no single note: each is asked on its own then. A No after a yes takes that yes back.
           if (s.stmt.decision === 'approve') took.add(item.id); else if (!took.has(item.id)) continue;
-          const edited = closed.find((r) => r.id === item.id && r.changed)?.changed ?? [];
+          // Pulled but not applied yet (applySignedChanges closes it): looked at now, so an edited note never shows in between.
+          const done = closed.find((r) => r.id === item.id && r.decision); const edited = done ? done.changed ?? [] : item.kind === 'vouch' ? editedSince(cfg, item.notes, opts).map((n) => n.id) : [];
           for (const n of item.notes) if (!edited.includes(n.id)) all.push({ ...fromStatement(s), id: n.id, sha: n.sha, [s.stmt.kind === 'vouch' ? 'vouched' : 'build']: s.stmt.note_id });
         }
       }
@@ -560,23 +561,21 @@ export function pending(cfg, opts = {}) {
 // one row each, channel import:vouched, the person named as the approver, the list file's sha256 as
 // the receipt. Never counted for a draft (the notes are written active); kept so who vouched is on record.
 export const VOUCHED = 'import:vouched';
-// The notes of a vouched list that no longer hold the version on it: edited before the owner's yes, so the yes is not about
-// their text and they stay out of search until the list is asked for again. An edit after the yes counts, as for any active
-// note (search trusts the file). shortcut: an online-only note is never opened, so it counts as unchanged.
-export function editedSince(cfg, notes, opts = {}) {
-  const want = new Map(notes.map((n) => [n.id, n.sha])); const same = new Set(); const edited = new Set();
-  for (const spoke of new Set(notes.map((n) => n.spoke))) {
-    const folders = cfg.spokes?.[spoke]?.folders; if (!folders) continue;
-    for (const rel of listNotes(cfg.vault, folders, opts)) {
-      let text;
-      try { text = fs.readFileSync(path.join(cfg.vault, rel), 'utf8'); } catch { continue; }
-      const id = String(parseNote(text).fm.id ?? '').trim();
-      if (want.has(id)) (noteSha(text) === want.get(id) ? same : edited).add(id);
-    }
-  }
-  return [...edited].filter((id) => !same.has(id));
+// The notes of a vouched list that no longer hold the version on it: edited before the owner's yes, so that yes is not about
+// their text. They stay out of search and get a card of their own (draft.mjs askEdited). An edit after the yes counts, as for
+// any active note (search trusts the file). Read where the import wrote them: on a server the agent's clone.
+// shortcut: a note that is online-only, moved or gone, or on a list from before 0.2.5 (no path), counts as unchanged.
+// -> [{ id, spoke, path, sha, text }] as they are now.
+export function editedSince(cfg, notes, { cloudOnly = placeholders, ...opts } = {}) {
+  const root = notesRoot(cfg); const listed = notes.filter((n) => typeof n.path === 'string'); let away = [];
+  try { away = cloudOnly(root, listed.map((n) => n.path), opts); } catch { /* cannot tell: read them */ }
+  return listed.flatMap((n) => {
+    if (away.includes(n.path)) return [];
+    try { const text = fs.readFileSync(path.join(root, n.path), 'utf8'); const sha = noteSha(text); return sha === n.sha ? [] : [{ id: n.id, spoke: n.spoke, path: n.path, sha, text }]; } catch { return []; }
+  });
 }
-export const EDITED = (ids) => `${ids.join(', ')} ${ids.length === 1 ? 'was' : 'were'} edited after the list was made, so ${ids.length === 1 ? 'it stays' : 'they stay'} out of search; run the same import again to ask for ${ids.length === 1 ? 'it' : 'them'}`;
+// What an answer adds for them. row = the closed list ({ changed: ids, again: the id of their own card }).
+export const EDITED = ({ changed: ids, again }, channel = 'chat') => `${ids.join(', ')} ${ids.length === 1 ? 'was' : 'were'} edited after the list was made, so ${ids.length === 1 ? 'it waits' : 'they wait'} for a yes to the new text on a card of ${ids.length === 1 ? 'its' : 'their'} own (${again}): fewzhun approvals send --channel ${channel} --id ${again}`;
 export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) {
   if (!(typeof by === 'string' && by.trim())) throw new Error('a vouched import needs the name of the person who vouched (--vouched-by)');
   const p = approvalPaths(cfg, opts);
