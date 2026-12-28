@@ -31,7 +31,7 @@
       "type": "number",
       "default": 660,
       "min": 340,
-      "max": 680,
+      "max": 672,
       "hint": "the middle of the tag, across"
     },
     "y": {

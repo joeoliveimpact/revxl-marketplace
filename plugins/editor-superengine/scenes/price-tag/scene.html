@@ -53,9 +53,9 @@
       #price-tag .paper { position: absolute; left: 0; top: 0; width: 560px; height: 400px; background: linear-gradient(168deg, #FFFDF4, #F8EED7 60%, #EBDCBC); clip-path: path("M200 12Q210 0 226 0H334Q350 0 360 12L540 118Q560 132 560 156V366Q560 400 526 400H34Q0 400 0 366V156Q0 132 20 118Z"); filter: url(#fibre); }
       #price-tag .rimline { position: absolute; left: 26px; top: 150px; width: 508px; height: 224px; border-radius: 22px; border: 5px solid var(--accent); }
       #price-tag .eye { position: absolute; left: 246px; top: 32px; width: 68px; height: 68px; border-radius: 50%; background: #5A3420; border: 14px solid #D8A55C; box-shadow: 0 3px 4px rgba(60, 24, 8, 0.5); }
-      #price-tag .words { position: absolute; left: 44px; top: 152px; width: 472px; height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-      #price-tag .price { display: block; width: 472px; white-space: nowrap; line-height: 0.96; letter-spacing: -0.055em; color: var(--accent); }
-      #price-tag .small { display: block; width: 472px; white-space: nowrap; margin-top: 2px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; color: #2A1D14; }
+      #price-tag .words { position: absolute; left: 52px; top: 152px; width: 456px; height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #price-tag .price { display: block; width: 456px; white-space: nowrap; line-height: 0.96; letter-spacing: -0.055em; color: var(--accent); }
+      #price-tag .small { display: block; width: 456px; white-space: nowrap; margin-top: 2px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; color: #2A1D14; }
     </style>
   </head>
   <body>
@@ -129,7 +129,7 @@
           for (let n = 0; n < 7; n += 1) put(q(".stalks"), `left:${118 + rnd(-24, 24)}px;top:${980 + rnd(-40, 30)}px;transform:rotate(${-42 + n * 14}deg)`, "stalk");
         }
         // The cord runs up out of the picture (or to the rail), so the tag really hangs from something.
-        const x = place ? 680 : Number(v.x), y = (place ? 1040 : Number(v.y)) + (Number(v.dy) || 0);
+        const x = place ? 672 : Number(v.x), y = (place ? 1040 : Number(v.y)) + (Number(v.dy) || 0);
         const top = y - 200, long = place ? top - 150 : top + 120;
         swing.style.left = (x - 280) + "px";
         swing.style.top = top + "px";
@@ -140,11 +140,12 @@
         if (v.small) fit(small, 46, 28); else small.style.display = "none";
         fit(price, v.small ? 148 : 212, 40);
         // It drops in on its cord, swings, and is still as the price is said.
-        gsap.set(swing, { transformOrigin: `280px ${-long}px` });
+        const pivot = (place ? 690 : Number(v.y) - 80); // the same swing wherever the tag is moved to
+        gsap.set(swing, { transformOrigin: `280px ${-pivot}px` });
         const t0 = Math.max(0, at(v.t1) - 0.72);
         tl.fromTo(swing, { y: -y - 420 }, { y: 0, duration: 0.34, ease: "power3.out" }, t0);
-        tl.fromTo(q(".words"), { opacity: 0 }, { opacity: 1, duration: 0.05, ease: "none" }, t0 + 0.24);
-        [[8, -4.5, 0.4], [-4.5, 2, 0.34], [2, 0, 0.34]].reduce((t, [a, b, d]) => {
+        tl.fromTo(q(".words"), { opacity: 0 }, { opacity: 1, duration: 0.05, ease: "none" }, t0 + 0.26);
+        [[6, -3.4, 0.4], [-3.4, 1.6, 0.34], [1.6, 0, 0.34]].reduce((t, [a, b, d]) => {
           tl.fromTo(swing, { rotation: a }, { rotation: b, duration: d, ease: "sine.inOut", immediateRender: t === t0 }, t);
           return t + d;
         }, t0);
