@@ -251,9 +251,10 @@ def you_face(beat, reel):
         doc = json.loads((Path(reel) / styles.ANCHORS).read_text(encoding="utf-8"))
         samples = [p for seg in doc["segments"] for p in seg["samples"]]
         samples = [p for p in samples if beat["start_f"] <= p["f"] < beat["end_f"]] or samples
-        # The anchor's y is the middle of the head; its box starts at the top of the hair.
-        values = [(p["x"], p["box"][1], 2.2 * (p["y"] - p["box"][1])) if p.get("box")
-                  else (p["x"], p["y"] - .08, .18) for p in samples]
+        # The anchor's box starts at the top of the hair; its y is about forehead height, so the chin is some 3.8
+        # times that far down (measured on real footage: hair top 305 px, anchor 413, chin 800).
+        values = [(p["x"], p["box"][1], 3.8 * (p["y"] - p["box"][1])) if p.get("box")
+                  else (p["x"], p["y"] - .06, .23) for p in samples]
         fx, top, tall = (sorted(v)[len(v) // 2] for v in zip(*values))
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         raise Stop(1, "✗ The face step hasn't run on this cut (work/anchors.json), so the cutout can't be placed. "
@@ -2007,7 +2008,7 @@ def main_html(inp, w, h, scene_files, layers="all"):
         sides = (f"-webkit-mask-image: linear-gradient(90deg, {'transparent 0, #000 6%' if left else '#000 0'}, "
                  f"{'#000 94%, transparent 100%' if right < 100 else '#000 100%'})")
         low = min(h, y + fh) - y
-        bottom = f"-webkit-mask-image: linear-gradient(180deg, #000 {low - 300 * s:g}px, transparent {low:g}px)"
+        bottom = f"-webkit-mask-image: linear-gradient(180deg, #000 {low - 420 * s:g}px, transparent {low:g}px)"
         layers.append(f'<div id="you-{i}" class="band" style="z-index: {Z_YOU}; opacity: 0; visibility: hidden{clip_path}">'
                       f'<div class="you-cut" style="left: {x:g}px; top: {y:g}px; width: {fw:g}px; height: {fh:g}px">'
                       f'<div style="{sides}"><div style="{bottom}">'
