@@ -93,7 +93,7 @@ All paths below are relative to `<reel folder>`. Owners and picker/trial writes 
 |---|---|---|---|
 | Cut Board | `cut-selection.json` | reel-first-cuts | `work/cuts.json`, `work/edl.json` |
 | Tweak Board | `tweak-selection.json` | reel-first-cuts | same as Cut |
-| Beat Map | `beat-map-selection.json` | reel-canvas-build | `sketches.state.json` |
+| Beat Map (lines may be marked Change: draw those again first, beat-map.md section 6) | `beat-map-selection.json` | reel-canvas-build | `sketches.state.json` |
 | Sketches | `sketches-selection.json` | reel-canvas-build | none |
 | Motion review | `motion-review-selection.json` | reel-canvas-build | `motion/review/review.json` |
 | Sound Board | `sound-selection.json` | reel-sound-pass | `sound/placement.json` |

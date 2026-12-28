@@ -30,6 +30,17 @@ Run from the client's workspace:
 
 If setup is missing, invoke `editor-superengine:editor-doctor`. If there is no cut, invoke `editor-superengine:reel-first-cuts`. An unreadable clip is skipped with its name; ask for a readable copy.
 
+## A picture for a line
+
+A Beat Map line may wait for a picture (the board's **Add my own** and **Make one with AI** send the user to the chat).
+
+- **Add my own:** put their file in `videos/<reel>/broll/`, run the ingest above, then run `auto_pick.py` again as
+  reel-canvas-build's beat-map.md section 6 says. Name the file after what it shows (`kitchen-before.jpg`) or list it
+  under that line's `files`.
+- **Make one with AI:** this is a request, not a yes. Follow "Generate a clip" below, price and yes included. Write the
+  prompt with `higgsfield-superengine:image-prompting` (a still) or `higgsfield-superengine:video-prompting` (a clip).
+  An AI picture never goes on a line with a number, a price or a review: it would look like proof.
+
 Open the hub at `board=beat-map`, Full view, using `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md`. If the reel needs its first Beat Map, follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md`; preserve an existing one. Per beat, pick B-roll (or None), Fit (Cover or Blurred fill), and Starts at in seconds. The board saves whole frames and refuses clips shorter than the beat. Loading keeps saved picks unchanged. Before the client presses Send, ask: "Does any of your B-roll show private details, like names, emails, money, messages or notifications?" Never answer for them or guess from the clip. If yes, have them open **Hide private details** on that clip and cover each spot with a Blur or Solid black box, for the whole clip or From and To. Boxes follow the clip into every beat, preview and final; a render that can't apply them stops instead of showing them. Then have the client press Send once. Read `beat-map-selection.json`, then invoke `editor-superengine:reel-canvas-build` for the preview and the final after the client's OK.
 
 ## Generate a clip
