@@ -562,20 +562,28 @@ export function pending(cfg, opts = {}) {
 // the receipt. Never counted for a draft (the notes are written active); kept so who vouched is on record.
 export const VOUCHED = 'import:vouched';
 // The notes of a vouched list that no longer hold the version on it: edited before the owner's yes, so that yes is not about
-// their text. They stay out of search and get a card of their own (draft.mjs askEdited). An edit after the yes counts, as for
-// any active note (search trusts the file). Read where the import wrote them: on a server the agent's clone.
-// shortcut: a note that is online-only, moved or gone, or on a list from before 0.2.5 (no path), counts as unchanged.
-// -> [{ id, spoke, path, sha, text }] as they are now.
+// their text. They stay out of search and are drafts again (draft.mjs backToDraft). An edit after the yes counts, as for any
+// active note (search trusts the file). Read where the import wrote them: on a server the agent's clone. One that is not at
+// its path any more is looked for by its id in the spoke's folders; one found nowhere is not covered either (text null).
+// shortcut: a note that is online-only, or on a list from before 0.2.5 (no path), counts as unchanged.
+// -> [{ id, path, text }] as they are now.
 export function editedSince(cfg, notes, { cloudOnly = placeholders, ...opts } = {}) {
   const root = notesRoot(cfg); const listed = notes.filter((n) => typeof n.path === 'string'); let away = [];
   try { away = cloudOnly(root, listed.map((n) => n.path), opts); } catch { /* cannot tell: read them */ }
   return listed.flatMap((n) => {
     if (away.includes(n.path)) return [];
-    try { const text = fs.readFileSync(path.join(root, n.path), 'utf8'); const sha = noteSha(text); return sha === n.sha ? [] : [{ id: n.id, spoke: n.spoke, path: n.path, sha, text }]; } catch { return []; }
+    const at = (rel) => { try { const text = fs.readFileSync(path.join(root, rel), 'utf8'); return String(parseNote(text).fm.id ?? '').trim() === n.id || rel === n.path ? { id: n.id, path: rel, text } : null; } catch { return null; } };
+    let now = at(n.path);
+    if (!now) for (const rel of listNotes(root, cfg.spokes?.[n.spoke]?.folders ?? [], { cloudOnly, ...opts })) if ((now = at(rel))) break;
+    return now && noteSha(now.text) === n.sha ? [] : [now ?? { id: n.id, path: n.path, text: null }];
   });
 }
-// What an answer adds for them. row = the closed list ({ changed: ids, again: the id of their own card }).
-export const EDITED = ({ changed: ids, again }, channel = 'chat') => `${ids.join(', ')} ${ids.length === 1 ? 'was' : 'were'} edited after the list was made, so ${ids.length === 1 ? 'it waits' : 'they wait'} for a yes to the new text on a card of ${ids.length === 1 ? 'its' : 'their'} own (${again}): fewzhun approvals send --channel ${channel} --id ${again}`;
+// What an answer adds for them. row = the closed list ({ changed: every id the yes does not cover, gone: those found nowhere }).
+export const EDITED = ({ changed, gone = [] }) => {
+  const ids = changed.filter((id) => !gone.includes(id)); const one = ids.length === 1;
+  return [...(ids.length ? [`${ids.join(', ')} ${one ? 'was' : 'were'} edited after the list was made, so this yes does not cover ${one ? 'it: it is a draft again and waits' : 'them: they are drafts again and wait'} for a yes of ${one ? 'its' : 'their'} own (fewzhun approvals pending)`] : []),
+    ...(gone.length ? [`${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in the spoke's folders any more, so this yes does not cover ${gone.length === 1 ? 'it' : 'them'}`] : [])].join('; ');
+};
 export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) {
   if (!(typeof by === 'string' && by.trim())) throw new Error('a vouched import needs the name of the person who vouched (--vouched-by)');
   const p = approvalPaths(cfg, opts);

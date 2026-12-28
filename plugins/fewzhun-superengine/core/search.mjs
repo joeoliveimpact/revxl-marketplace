@@ -183,7 +183,7 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     if (typeof h.scores?.semantic !== 'number') return shared > 0 || (qd.length > 0 && qd.some((d) => numberWords(all).has(d)));
     return shared > 0 && (h.scores.semantic >= floor || shared >= 2);
   };
-  let retired = new Set(); // read again at each search and read
+  let retired = new Set(); let approved = null; // read again at each search and read (approved: only when a vouched note is met)
   // Whether a note is online-only now. Only one the last reindex found so, with nothing of it on the disk, is worth asking
   // about: the check starts a program on Windows, so it is made once, for all of them (a small file here has no blocks either).
   let gone = null;
@@ -221,8 +221,7 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     if (sp.policy === 'curated' && retired.size && retired.has(`${str(fm.id)}\0${crypto.createHash('sha256').update(normalize(raw)).digest('hex')}`)) return null;
     // A vouched import (vouched_by, written by the importer) counts once a person approves the vouch: some
     // version of the note has an approval in force. Rejected or still waiting: hidden.
-    // ponytail: builds the decision index per vouched hit; cache it per search if vouched hits get common.
-    if (str(own.vouched_by) && ![...decisionIndex(cfg, { env }).values()].some((d) => d.id === str(fm.id) && d.decision === 'approve')) return null;
+    if (str(own.vouched_by) && !(approved ??= new Set([...decisionIndex(cfg, { env }).values()].filter((d) => d.decision === 'approve').map((d) => d.id))).has(str(fm.id))) return null;
     return { rel: r, text, fm, id: str(fm.id) || path.posix.basename(r).replace(/\.md$/i, ''), title: str(fm.title), type: str(fm.type), status: str(fm.status), ...(away ? { last_copy: true } : {}) };
   }
 
@@ -321,7 +320,7 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
     const denied = want.find((s) => !allowed.includes(s));
     if (denied || !want.length) return { ok: false, code: 'not_allowed', error: `spoke not allowed: ${denied || '(none allowed)'}`, allowed };
     const n = Math.min(Math.max(1, Math.floor(Number(limit)) || 6), MAX_LIMIT);
-    retired = readRetired(cfg, env);
+    retired = readRetired(cfg, env); approved = null;
     const qt = [...new Set(qs.flatMap(tokens))];
     const qd = qt.length ? [] : [...new Set(qs.flatMap((q) => [...numberWords(q)]))]; // a question of numbers only
     const settled = await settleAll(want, (s) => searchSpoke(s, qs, n, mode, qt, tags, qd), engine ? want.length : SPOKES_AT_ONCE);
@@ -358,7 +357,7 @@ export function createSearch(cfg, { engine, today, env, cloudOnly } = {}) {
   function read(rel, { reader, spoke } = {}) {
     let allowed = [];
     try { allowed = allowedSpokes(cfg, reader); } catch { /* no reader on a server: nothing */ }
-    retired = readRetired(cfg, env);
+    retired = readRetired(cfg, env); approved = null;
     for (const s of spoke ? allowed.filter((x) => x === spoke) : allowed) {
       const n = load(rel, s);
       if (n) return { ok: true, spoke: s, id: n.id, path: n.rel, title: n.title || n.id, type: n.type, status: n.status, date: noteDate(n.fm), text: n.text, ...(n.last_copy ? { last_copy: true } : {}) };

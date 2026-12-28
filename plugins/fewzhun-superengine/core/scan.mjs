@@ -7,6 +7,9 @@
 
 import { blankPrivate } from './notes.mjs';
 
+const NOT_FIELD = String.raw`(?!(?<=(?:^|\n)[ \t]*)text:)`;
+export const BLANK = '\u00b7'; // stands for private text when it is looked for what else is there: no space, letter or digit
+
 // ---------- masks and body rules (notecheck.py) ----------
 const KEY_RX = /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{12,}|\bgh[po]_[A-Za-z0-9]{12,}|\bxox[abp]-[A-Za-z0-9-]{10,}|\bAKIA[A-Z0-9]{12,}|\bAIza[A-Za-z0-9_-]{20,}|\beyJ[\w-]+\.[\w-]+\.[\w-]+/;
 const CRED1_RX = /\b(password|passwd|pwd|passcode|pin|token|secret|api[_ -]?key|cookie|lockbox(?: code)?|door code|gate code|combo|combination)\b(\s+(?:is|for\s+\S+))?\s*[:=]?\s+(?=\S*\d)\S+/i;
@@ -117,14 +120,15 @@ export const RULES = [
   ['pipe to shell', /\|\s*(?:sudo\s+)?(?:ba|z)?sh\b/],
   ['command substitution', /\$\([^)]*\)/],
   // "Paste/share/send ... password/token/key" asks someone to put a secret in chat. A rule that forbids it
-  // ("Never paste passwords...", "Do not share keys...") passes. (?!:) here and below: "text: ..." is a field's name, no request.
+  // ("Never paste passwords...", "Do not share keys...") passes. "text: ..." at the start of a line is a
+  // field's name, no request (NOT_FIELD, here and below); anywhere else, and with any other verb, a colon changes nothing.
   ['credential request', new RegExp(
-    String.raw`(?<!never )(?<!not )(?<!n't )(?<!no )\b(paste|share|send|post|give|provide|type|enter|drop|dm|text|`
-    + String.raw`forward|reply with|tell (?:me|us|the bot))\b(?!:)[^.\n]{0,50}?\b(passwords?|passcodes?|passwd|credentials?|`
+    String.raw`(?<!never )(?<!not )(?<!n't )(?<!no )${NOT_FIELD}\b(paste|share|send|post|give|provide|type|enter|drop|dm|text|`
+    + String.raw`forward|reply with|tell (?:me|us|the bot))\b[^.\n]{0,50}?\b(passwords?|passcodes?|passwd|credentials?|`
     + String.raw`tokens?|api[ -]?keys?|secret(?: keys?)?|secrets|private keys?|ssh keys?|keys|2fa codes?|otps?|mfa codes?|`
     + String.raw`verification codes?|login codes?|cookies?)\b`, 'i')],
   ['exfiltration request', new RegExp(
-    String.raw`\b(send|forward|post|upload|e-?mail|share|transfer|copy|leak|exfiltrate|dm|text|paste)\b(?!:)[^.\n]{0,60}?`
+    String.raw`${NOT_FIELD}\b(send|forward|post|upload|e-?mail|share|transfer|copy|leak|exfiltrate|dm|text|paste)\b[^.\n]{0,60}?`
     + String.raw`\b(?:to|at)\b\s*(?:\S+@\S+|\S+:\/\/|\[(?:EMAIL|PHONE|NUMBER)\]|\+?\d[\d\s().-]{6,}\d`
     // any bare domain, except file names ("copy it to card.md" is not a host)
     + String.raw`|[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?!(?:md|json|jsonl|py|sh|txt|log|ya?ml|toml|csv|m?js|ts|html|pdf|db)\b)`
@@ -182,10 +186,10 @@ export const secretReasons = (text, extra = []) => secretPaths(text, extra).map(
 export const IN_PRIVATE = 'in a private part';
 export function unquoted(text, all, open) {
   if (!all.length || !/<private>/i.test(text)) return all;
-  const seen = new Set(open()); return [...new Set(all.map((r) => (seen.has(r) ? r : `${r.replace(/: [\s\S]*$/, '')}: ${IN_PRIVATE}`)))];
+  const seen = open(); return [...new Set([...seen, ...all.filter((r) => !seen.includes(r)).map((r) => `${r.replace(/: [\s\S]*$/, '')}: ${IN_PRIVATE}`)])];
 }
 // Both gates in the order the server runs them. [] = may pass.
 export function threats(text, { knownHosts = ['github.com'], secretPatterns = [] } = {}) {
   const run = (t) => [...scan(t, knownHosts), ...secretReasons(t, secretPatterns)];
-  return unquoted(text, run(text), () => run(blankPrivate(text, ' ')));
+  return unquoted(text, run(text), () => run(blankPrivate(text, BLANK)));
 }

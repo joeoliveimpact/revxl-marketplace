@@ -31,7 +31,7 @@ function scalar(v) {
     try { return JSON.parse(s); } catch { /* fall through */ }
   }
   if (s.startsWith('[') && s.endsWith(']')) {
-    return s.slice(1, -1).split(',').map((x) => x.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+    return splitList(s.slice(1, -1)).map((x) => x.replace(/^['"]|['"]$/g, '')).filter(Boolean);
   }
   if (s.startsWith("'") && s.endsWith("'")) return s.slice(1, -1).replace(/''/g, "'");
   if (s === 'true') return true;
@@ -280,6 +280,14 @@ export function blankPrivate(text, blank = '\0') {
   for (const [from, to] of privateRanges(t)) { out += t.slice(at, from) + t.slice(from, to).replace(/[^\r\n]/g, blank); at = to; }
   return out + t.slice(at);
 }
+// A list written as one text, split at its commas; a private part with commas in it stays one item, tags and all, so no piece
+// of it passes for public. listOf: the same for a value that may be a list already.
+export function splitList(v) {
+  const s = String(v); const out = []; let at = 0;
+  for (const m of blankPrivate(s).matchAll(/,/g)) { out.push(s.slice(at, m.index)); at = m.index + 1; }
+  return [...out, s.slice(at)].map((x) => x.trim()).filter(Boolean);
+}
+export const listOf = (v) => (Array.isArray(v) ? v.map(String) : v == null || v === '' ? [] : splitList(v));
 // A note as anyone but its owner may see it: the private parts come out of the whole text FIRST, then it is read. Read first,
 // a part that opens in the header and closes in the text would show here and not on the signer's card (0.2.5 final review).
 const HIDDEN = '\uE000'; // while the header is read: "title: [private ...]" would read as a list
@@ -290,17 +298,19 @@ export function publicNote(text) {
   const n = parseNote(hidePrivate(normalize(String(text)), HIDDEN));
   return { ...n, fm: back(n.fm), body: back(n.body) };
 }
-// Whether a private part of the header is anything but a part of ONE value. Over whole lines, several list items or the end of
-// the header it hides fields that still take effect (what the note replaces, that it is a rule), and the code that reads the
+// Whether a private part of the header is more than a part of ONE line and ONE value. Over whole lines, several list items or
+// the end of the header it hides fields that still take effect (what the note replaces, that it is a rule), and the code that reads the
 // fields one by one takes its words for public. Such a note is refused (checkNote), never a rule, and not taken in by an import.
 export function privateHeaderOdd(text) {
   const t = normalize(String(text)); const n = parseNote(t);
   if (!n.hasFrontmatter) return false;
+  const head = t.slice(0, t.length - n.body.length); const parts = privateRanges(head).map(([a, b]) => head.slice(a, b)); const open = (p) => !/<\/private>$/i.test(p);
   const inValues = []; mapText(Object.values(n.fm), (v) => { for (const [a, b] of privateRanges(v)) inValues.push(v.slice(a, b)); return v; });
-  return inValues.length !== privateRanges(t.slice(0, t.length - n.body.length)).length || inValues.some((p) => !/<\/private>$/i.test(p));
+  // More of them in the values than in the text: one was written in escapes ("\u003cprivate"), and is a tag only once read.
+  return parts.some((p) => p.includes('\n') || open(p)) || inValues.some(open) || inValues.length > parts.length;
 }
 // No tag in these words: a reason is itself shown without its private parts.
-export const HEADER_RULE = 'a private part in the header must open and close inside one value; put anything else that is private in the text below the header';
+export const HEADER_RULE = 'a private part in the header must open and close on one line, inside one value; put anything else that is private in the text below the header';
 export const isPrivatePath = (rel) => String(rel).replace(/\\/g, '/').split('/').slice(0, -1).some((s) => s.toLowerCase() === 'private');
 // Frontmatter pii / private / sensitive: true. The import skips such a note; the mirror and search hide it.
 export const isPrivateNote = (fm) => [fm.pii, fm.private, fm.sensitive].some((v) => v === true || v === 'true');

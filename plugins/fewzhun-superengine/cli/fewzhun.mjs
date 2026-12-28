@@ -25,7 +25,7 @@ import { DECLINE_WARNING, jevOn, jevStatus, recordDecline } from '../core/jev.mj
 import { decide, exportForTune, lintQuestions, logNormal, shadowFile } from '../core/decide.mjs';
 import { DB_FILE, dataDir, engineReindex, enginePath, installEngine, mirrorDir, workDir } from '../core/engine.mjs';
 import { canonTerms, readTerms, termsPath, writeTerms } from '../core/terms.mjs';
-import { HEADER_RULE, KEEP_OFFLINE, onlineOnly, parseNote, privateHeaderOdd, stripPrivate } from '../core/notes.mjs';
+import { HEADER_RULE, KEEP_OFFLINE, listOf, onlineOnly, parseNote, privateHeaderOdd, stripPrivate } from '../core/notes.mjs';
 import { keyFingerprint } from '../core/signed.mjs';
 import { slug } from '../core/ids.mjs';
 import { todayIn } from '../core/promote.mjs';
@@ -115,7 +115,7 @@ function parse(argv) {
   }
   return { pos, flags };
 }
-const list = (v) => (v == null || v === true ? [] : String(v).split(',').map((x) => x.trim()).filter(Boolean));
+const list = (v) => (v === true ? [] : listOf(v));
 // --people "Dana Reyes,Omar Haddad" or --people none (a reference spoke's name check, core/draft.mjs); left out = nobody looked.
 const peopleOf = (flags) => (flags.people === undefined ? undefined : list(flags.people).filter((x) => x.toLowerCase() !== 'none'));
 const readStdin = () => { try { return fs.readFileSync(0, 'utf8'); } catch { return ''; } };
@@ -524,7 +524,7 @@ const changeLine = (c, grants = []) => {
   const what = `${CHANGE_NAME[c.kind] || 'setting change'} ${c.id}`;
   if (!c.ok) return `${what}: not applied: ${c.reason}`;
   if (c.kind === 'guard_override') { const g = grants.find((x) => x.id === c.id); return `${what}: ${c.decision !== 'approve' ? 'rejected; the call stays blocked' : g ? grantLine(g) : 'approved, but it does not match a card this install sent, so the call stays blocked'}`; }
-  if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}${c.changed ? `; but ${EDITED(c, 'telegram')}` : ''}`;
+  if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}${c.changed ? `; but ${EDITED(c)}` : ''}`;
   return `${what}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}`;
 };
 // Cards the signer did not take, or did not confirm: one line, with what to do next. again = how to send them later.

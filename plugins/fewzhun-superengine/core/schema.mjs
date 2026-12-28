@@ -1,6 +1,6 @@
 // schema.mjs: note types (a per-install list), the default folder per type, and the note check
 // ported from the server's py/notecheck.py `check`. Node 20+, standard library only.
-import { BODY_RULES, CONTACT_RULES, DIGITS_RULE, IN_PRIVATE, PHONE_LOCAL, PHONE_RUN, PHONE_SEVEN, STREET, STREET_WIDE, mask, withoutContacts } from './scan.mjs';
+import { BLANK, BODY_RULES, CONTACT_RULES, DIGITS_RULE, IN_PRIVATE, PHONE_LOCAL, PHONE_RUN, PHONE_SEVEN, STREET, STREET_WIDE, mask, withoutContacts } from './scan.mjs';
 import { HEADER_RULE, STATUSES, blankPrivate, privateHeaderOdd, stripPrivate } from './notes.mjs';
 
 // The union of the server's and the desktop plugin's lists. An install overrides it with config `types`.
@@ -81,15 +81,15 @@ const pyRepr = (v) => (v === undefined ? 'None' : `'${v}'`);
 // kept), as "<where>: <rule>: ...<what>...". Fields Fewzhun fills with codes are not read for a bare run of digits.
 const CODES = ['id', 'sources', 'harvest_key', 'related', 'supersedes', 'superseded_by'];
 const RUN = new RegExp(PHONE_RUN.source); // without the g flag, which would remember its place
-// In the text: not in a link, and not right after a word that says it is another kind of number.
-const RUN_TEXT = new RegExp(String.raw`(?<![/=#&]|\b(?:sku|ref|part|model|code|item|invoice|order|serial|batch|account|id|case|ticket|tracking|upc|isbn)\b(?:[ .]{0,2}(?:no|nr|number)\b)?[ .:#]{0,3})(?:${PHONE_RUN.source})`, 'i');
+// In the text: not in a link, and not right after a word that says it is another kind of number ("Order 234...", but "To order: 212..." is a phone).
+const RUN_TEXT = new RegExp(String.raw`(?<![/=#&]|\b(?:sku|ref|part|model|code|item|invoice|po|customer|serial|batch|account|id|case|ticket|tracking|upc|isbn)\b(?:[ .]{0,2}(?:no|nr|number)\b)?[ .:#]{0,3}|(?<!\bto )\border\b(?: (?:no|nr|number)\b\.?)?[ #]{0,2})(?:${PHONE_RUN.source})`, 'i');
 // Right after a word that says it is a phone number, also one with a leading 0 or one break. The only form looked for in a
 // numbers section, where a long figure is allowed.
 const RUN_SAID = new RegExp(String.raw`(?<=\b(?:call(?:ed)?|phones?|ph|tel|telephone|cell|mobile|text|sms|ring|fax|dial|whatsapp|contact|office|hotline|direct line|reach (?:us|me|him|her|them|out))\b[^\n$\u20ac\u00a3]{0,25})(?:${PHONE_RUN.source}|(?<![\d+])(?:0\d{9,10}|\d{3}-\d{7})(?!\d))`, 'i');
 const EMAIL = /[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}/; // letters after the last dot, so a source ref ("notes@12.24.26") is none
 export function contactsIn(note) {
   const t = String(note).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/[\u2010-\u2015\u2212]/g, '-'); // any dash is one
-  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(t); const open = blankPrivate(t, ' ');
+  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(t); const open = blankPrivate(t, BLANK);
   const flat = (s) => s.replace(/\\[nrt]/g, '  '); // a line break inside a header value is written \n
   const part = (x, header) => (header ? (m ? flat(x.slice(4, 4 + m[1].length)) : '') : m ? x.slice(t.length - m[2].length) : x).split('\n');
   const out = []; let section = null; let key = 'frontmatter';
@@ -116,7 +116,7 @@ export function checkNote(note, name, { refs = refRx(), status = 'draft', schema
   for (const k of ['source_date', 'last_verified']) {
     if (k in fm && !/^['"]?\d{4}-\d{2}-\d{2}['"]?$/.test(fm[k])) fails.push(`${k} must be YYYY-MM-DD`);
   }
-  const srcs = listItems(fm.sources ?? '');
+  const srcs = listItems(stripPrivate(fm.sources ?? '')); // stripped before it is split at its commas
   if (!srcs.length) fails.push('no sources');
   for (const s of srcs) if (!fullmatch(refs, s)) fails.push(`source not in ref format: ${s.slice(0, 60)}`);
   if (schema) {
@@ -124,7 +124,7 @@ export function checkNote(note, name, { refs = refRx(), status = 'draft', schema
     if (!schema.applies_to.includes(fm.applies_to)) fails.push(`applies_to ${pyRepr(fm.applies_to)}`);
   }
   if (!SOT.includes(fm.sot_policy)) fails.push(`sot_policy ${pyRepr(fm.sot_policy)}`);
-  const scan = ['title', 'tags', 'aliases'].map((k) => [k, fm[k] ?? '', false, blankPrivate(fm[k] ?? '', ' ')]); const open = blankPrivate(body, ' ').split('\n');
+  const scan = ['title', 'tags', 'aliases'].map((k) => [k, fm[k] ?? '', false, blankPrivate(fm[k] ?? '', BLANK)]); const open = blankPrivate(body, BLANK).split('\n');
   let inConflict = false; let section = null;
   body.split('\n').forEach((line, i) => {
     inConflict = line.startsWith('> [!conflict]') || (inConflict && line.startsWith('>'));

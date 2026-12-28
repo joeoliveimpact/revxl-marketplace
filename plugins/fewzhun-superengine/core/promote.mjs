@@ -29,9 +29,9 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { blankPrivate, inFolders, listNotes, normalize, parseNote, setField, writeFileAtomic } from './notes.mjs';
+import { blankPrivate, inFolders, listNotes, listOf, normalize, parseNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { checkNote, folderFor, noteRules, refRx, typesOf } from './schema.mjs';
-import { scan, secretReasons, unquoted } from './scan.mjs';
+import { BLANK, scan, secretReasons, unquoted } from './scan.mjs';
 import { canonicalTags, tagsFor } from './terms.mjs';
 import { isValidId } from './ids.mjs';
 import { latestDecision, noteSha, readRows, stagedDrafts, stagedSpoke, stagingDir, withLock } from './approvals.mjs';
@@ -61,7 +61,7 @@ export function todayIn(cfg, now = new Date()) {
 // Threat-scan reasons with line numbers, plus the secret-path gate's (py/promote.py line_threats).
 export function lineThreats(text, cfg = {}) {
   const hosts = cfg.harvest?.known_hosts || ['github.com'];
-  const t = String(text); const shown = blankPrivate(t, ' '); const lines = shown.split('\n'); const out = [];
+  const t = String(text); const shown = blankPrivate(t, BLANK); const lines = shown.split('\n'); const out = [];
   t.split('\n').forEach((l, i) => { for (const r of unquoted(t, scan(l, hosts), () => scan(lines[i], hosts))) out.push(`line ${i + 1}: ${r}`); });
   if (!out.length) out.push(...unquoted(t, scan(t, hosts), () => scan(shown, hosts)));
   const secret = (x) => secretReasons(x, cfg.harvest?.secret_patterns || []);
@@ -137,11 +137,11 @@ function prepare(cfg, repo, notes, n, id, d, { day, terms, taken }) {
   let text = normalize(n.text);
   for (const [k, v] of Object.entries(on)) text = setField(text, k, String(v).replaceAll('{today}', day));
   const note = parseNote(text);
-  const have = Array.isArray(note.fm.tags) ? note.fm.tags.map(String) : String(note.fm.tags ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const have = listOf(note.fm.tags);
   // tags = canonical term ids only; a tag that is not a term moves to tag_candidates (never dropped).
   const tags = tagsFor(note, terms);
   if (tags.join('\0') !== have.join('\0')) text = setField(text, 'tags', tags);
-  const candHave = Array.isArray(note.fm.tag_candidates) ? note.fm.tag_candidates.map(String) : String(note.fm.tag_candidates ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const candHave = listOf(note.fm.tag_candidates);
   const cands = [...new Set([...candHave, ...canonicalTags(have, terms).unknown])];
   if (cands.join('\0') !== candHave.join('\0')) text = setField(text, 'tag_candidates', cands);
   const { fm } = parseNote(text);
@@ -246,7 +246,7 @@ export function promote(cfg, { repo, apply = false, terms = [], today, staging, 
     if (d.signed) d = { ...d, spoke: (n.staged ? stagedSpoke(cfg, n.fm, id) : n.spokes[0]) ?? null }; // the spoke is not signed: where the draft sits
     if (done.has(`${id}\0${sha}`)) { report.push({ kind: 'skipped', id, path: n.rel, why: 'already promoted' }); continue; }
     let p;
-    try { p = prepare(cfg, repo, notes, n, id, d, { day, terms, taken }); } catch (e) { report.push({ kind: 'blocked', id, path: n.rel, why: e.message.slice(0, 600) }); continue; }
+    try { p = prepare(cfg, repo, notes, n, id, d, { day, terms, taken }); } catch (e) { report.push({ kind: 'blocked', id, path: n.rel, why: stripPrivate(e.message).slice(0, 600) }); continue; }
     if (!p) { report.push({ kind: 'skipped', id, path: n.rel, why: 'already in the repo, identical' }); continue; }
     const clash = p.changes.find((c) => claimed.has(c.rel));
     if (clash) { report.push({ kind: 'blocked', id, path: n.rel, why: `${clash.rel} is also changed by another note in this run` }); continue; }

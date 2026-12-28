@@ -20,7 +20,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { loadConfig, reloadConfig } from '../core/config.mjs';
-import { askEdited } from '../core/draft.mjs';
+import { backToDraft } from '../core/draft.mjs';
 import { EDITED, OUTDATED, cardHides, closeOwnerItem, closedOwnerItems, inOrder, noteSha, ownerItemText, readOwnerItem, signedStatements, signingRequired } from '../core/approvals.mjs';
 import { applyChange } from '../core/spoke.mjs';
 import { promote } from '../core/promote.mjs';
@@ -57,7 +57,7 @@ export function applySignedChanges(cfg, opts = {}) {
         out.push({ id, ok: false, kind: stmt.kind, reason: e.message }); continue;
       }
     }
-    const edited = stmt.kind === 'vouch' && stmt.decision === 'approve' ? askEdited(cfg, item, opts) : {};
+    const edited = stmt.kind === 'vouch' && stmt.decision === 'approve' ? backToDraft(cfg, item, opts) : {};
     closeOwnerItem(cfg, { ...row, applied: stmt.kind === 'config_change' && stmt.decision === 'approve', ...edited }, opts);
     out.push({ id, ok: true, decision: stmt.decision, key: item.key ?? null, kind: stmt.kind, ...edited });
     if (stmt.kind === 'config_change' && stmt.decision === 'approve') {
@@ -97,7 +97,7 @@ export async function runLoop(cfg, { reindex = defaultReindex, ...opts } = {}) {
       if (!step('pull', !got.problems.length, got.problems.length ? `stale, the rule files were left as they were: ${got.problems.map((p) => `${p.what}: ${p.reason}`).join('; ')}` : `${got.signed.added.length} new statement(s)`)) break run;
       changes = applySignedChanges(cfg, opts);
       const bad = changes.filter((c) => !c.ok);
-      if (changes.length) step('settings', !bad.length, changes.map((c) => (c.ok ? `${c.id} ${c.decision}${c.changed ? ` (${EDITED(c, 'telegram')})` : ''}` : `${c.id} not applied: ${c.reason}`)).join('; '));
+      if (changes.length) step('settings', !bad.length, changes.map((c) => (c.ok ? `${c.id} ${c.decision}${c.changed ? ` (${EDITED(c)})` : ''}` : `${c.id} not applied: ${c.reason}`)).join('; '));
       if (changes.some((c) => c.ok && c.kind === 'config_change' && c.decision === 'approve')) {
         try { cfg = loadConfig({ env: { ...(opts.env || process.env), FEWZHUN_CONFIG: cfg.file } }); } catch (e) { step('settings', false, `the config does not load after the change: ${e.message}`); break run; }
       }

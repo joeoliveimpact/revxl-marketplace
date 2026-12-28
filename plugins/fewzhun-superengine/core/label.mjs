@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { blankPrivate, isPrivateNote, isPrivatePath, listNotes, parseNote, privateHeaderOdd, publicNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { blankPrivate, isPrivateNote, isPrivatePath, listNotes, listOf, parseNote, privateHeaderOdd, publicNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { mask } from './scan.mjs';
 import { NO_LABEL_SECTIONS, inSections, labelSections, sectionName } from './schema.mjs';
 import { slug, uniqueId } from './ids.mjs';
@@ -300,9 +300,9 @@ export function stageCandidates(cfg, spoke, { vocabulary = [], ...opts } = {}) {
   const seen = new Map(); // normalized word -> { word, files }
   for (const rel of listNotes(cfg.vault, cfg.spokes[spoke].folders, opts)) {
     if (isPrivatePath(rel)) continue;
-    let fm;
-    try { fm = parseNote(fs.readFileSync(path.join(cfg.vault, rel), 'utf8')).fm; } catch { continue; }
-    if (flagged(fm)) continue;
+    let fm; let text;
+    try { text = fs.readFileSync(path.join(cfg.vault, rel), 'utf8'); fm = parseNote(text).fm; } catch { continue; }
+    if (flagged(fm) || privateHeaderOdd(text)) continue;
     // A term is shown, so a candidate with a private part is none.
     for (const w of asList(fm.tag_candidates)) { const k = norm(w); if (!k || /<\/?private>/i.test(w)) continue; const e = seen.get(k) || { word: w.trim(), files: new Set() }; e.files.add(rel); seen.set(k, e); }
   }
@@ -350,7 +350,7 @@ export function labelBody(body, terms, sections = null) {
   return { body: out, changed: n, pairs };
 }
 
-const asList = (v) => (Array.isArray(v) ? v.map(String) : v == null || v === '' ? [] : String(v).split(',').map((x) => x.trim()).filter(Boolean));
+const asList = listOf;
 const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 // terms = the approved vocabulary. links = { "<rel>": ["<note id or path>", ...] } (optional): added

@@ -12,13 +12,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { PRIVATE_REMOVED, blankPrivate, inFolders, listNotes, normalize, parseNote, publicNote, renderFrontmatter, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { PRIVATE_REMOVED, blankPrivate, inFolders, listNotes, listOf, normalize, noteDate, parseNote, publicNote, removeField, renderFrontmatter, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { CONTENT_SECTIONS, CONTENT_TYPES, checkNote, contactsIn, folderFor, inSections, labelSections, noteRules, refRx, sectionName, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug } from './ids.mjs';
 import { canonicalTags, lineLabels, tagsFor } from './terms.mjs';
 import { STOP, sameStem } from './search.mjs';
-import { editedSince, openOwnerItem, stagedDrafts, stagedSpoke, stagingDir, withLock } from './approvals.mjs';
+import { editedSince, notesRoot, openOwnerItem, stagedDrafts, stagedSpoke, stagingDir, withLock } from './approvals.mjs';
 import { ARCHIVE_DIR, lineThreats, todayIn } from './promote.mjs';
 import { claudeRun, padOf, priceOf } from './claude.mjs';
 import { stepModel } from './config.mjs';
@@ -29,6 +29,7 @@ import { workDir } from './engine.mjs';
 export const APPLIES_TO = ['all-agents', 'humans', 'build'];
 export const STAGED_FROM = 51;
 const STRICT = ['rule', 'decision', 'person', 'fact', 'process'];
+const sotOf = (cfg, type) => cfg.harvest?.schema?.sot_policy?.[type] || (STRICT.includes(type) ? 'strict' : 'blended');
 const CONFIDENCE = ['low', 'medium', 'high'];
 // A confidence: low, medium or high, or a number from 0 to 1 (also as text, "0.9"). -> the value, or null.
 export function confidenceOf(v) {
@@ -72,7 +73,7 @@ export function distillAdvice(body, terms, { repeats = false } = {}) {
   return { missing, unknown, advice: [...(missing.length ? [`sections missing: ${missing.join(', ')}`] : []), ...(unknown.length ? [`inline labels that are not terms (kept, listed as tag candidates): ${unknown.join(', ')}`] : []),
     ...(rep ? [`${rep} line${rep === 1 ? ' repeats' : 's repeat'} an earlier line (say each thing once)`] : [])] };
 }
-const asList = (v) => (Array.isArray(v) ? v.map(String) : v == null || v === '' ? [] : String(v).split(',').map((x) => x.trim()).filter(Boolean));
+const asList = listOf;
 
 // The gate alone. req = { text, id, refs (source kinds, or null for any), status, schema: { types,
 // applies_to }, known_hosts, secret_patterns }. -> { ok, problems (note check), threats (scan + secret paths) }.
@@ -174,7 +175,7 @@ export async function writeDraft(cfg, d = {}, { terms = [], today, apply = true,
     if (!isValidId(sup)) return refused(`supersedes "${sup}" is not a note id; name the old note's id exactly`);
     if (!activeIn(cfg, sp, sup, opts)) return refused(`supersedes ${sup}: no active note with that id in spoke ${d.spoke} (supersede never guesses; check the id with search or read)`);
   }
-  const sot = d.sot_policy || cfg.harvest?.schema?.sot_policy?.[d.type] || (STRICT.includes(d.type) ? 'strict' : 'blended');
+  const sot = d.sot_policy || sotOf(cfg, d.type);
   const own = Object.keys(d.fields || {}).find((k) => ['id', 'type', 'title', 'status', 'tags', 'supersedes', 'superseded_by'].includes(k));
   if (own) return refused(`${own} is set by Fewzhun, not by extra fields`);
   const fields = {
@@ -334,7 +335,7 @@ export function buildSplit(cfg, drafts, jevFlags = new Map()) {
     const check = checkNote(normalize(d.text), d.id, { refs: refRx(null), status: 'draft', schema, ...noteRules(cfg.spokes?.[d.spoke]) });
     const scanned = lineThreats(normalize(d.text), cfg);
     const why = String(fm.type) === 'rule' && cfg.spokes?.[d.spoke]?.policy === 'curated' ? 'an agent rule'
-      : !unsetV(fm.supersedes) ? `it replaces ${fm.supersedes}`
+      : !unsetV(fm.supersedes) ? `it replaces ${stripPrivate(fm.supersedes)}`
         : String(fm.status).trim().toLowerCase() === 'conflict' || /^> \[!conflict\]/m.test(body) ? 'a conflict'
           : scanned.length ? `scan: ${scanned[0]}`
             : check.length ? `note check: ${check[0]}`
@@ -363,13 +364,29 @@ export function openBuild(cfg, { spoke, plan, notes }, opts = {}) {
   return openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, notes, opts).replace(/\s+/g, ' '), notes: notes.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke, ...cardTitle(n.text) })), sample }, opts);
 }
 
-// A vouched list just got its yes: the notes on it that were edited since it was made go on a build card of their own, with
-// their text as it is now. -> { changed: [ids], again: the card's id } for the closed row, or {}.
-export function askEdited(cfg, item, opts = {}) {
+// Adds the fields the note check needs at promote, where missing (a note an import queues, or one below).
+export function fillForPromote(cfg, text, id, type, day = todayIn(cfg)) {
+  const { fm } = parseNote(text);
+  const defaults = { aliases: [], sot_policy: sotOf(cfg, type), applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: noteDate(fm) || day, last_verified: day, confidence: 'medium', tags: [] };
+  for (const [k, v] of Object.entries(defaults)) if (!(k in fm)) text = setField(text, k, v);
+  return text;
+}
+// A vouched list just got its yes: a note on it that was edited since the list was made is not covered. It becomes an ordinary
+// draft, so it is asked on its own like any other: its whole text, at the version it has by then, on every channel, and a
+// rule or a flagged note as one. -> { changed: [ids], gone: [ids found nowhere] } for the closed row, or {}.
+export function backToDraft(cfg, item, opts = {}) {
   const notes = editedSince(cfg, item.notes, opts); if (!notes.length) return {};
-  const flagged = notes.filter((n) => lineThreats(normalize(n.text), cfg).length).map((n) => n.id);
-  const plan = `${notes.length} note(s) from the list ${item.by} vouched for were edited after the list was made, so the yes to it was not about this text${flagged.length ? `. The safety scan flagged ${flagged.join(', ')}: read it closely` : ''}`;
-  return { changed: notes.map((n) => n.id), again: openBuild(cfg, { spoke: notes[0].spoke, plan, notes }, opts).id };
+  for (const n of notes) {
+    if (n.text === null || String(parseNote(n.text).fm.status ?? '').trim().toLowerCase() !== 'active') continue;
+    const abs = path.join(notesRoot(cfg), n.path);
+    try { // a file that can't be written stays as it is: hidden, and not covered
+      const st = fs.statSync(abs);
+      writeFileAtomic(abs, fillForPromote(cfg, setField(removeField(n.text, 'vouched_by'), 'status', 'draft'), n.id, String(parseNote(n.text).fm.type ?? '')));
+      if (process.getuid?.() === 0) fs.chownSync(abs, st.uid, st.gid);
+    } catch { /* see above */ }
+  }
+  const gone = notes.filter((n) => n.text === null).map((n) => n.id);
+  return { changed: notes.map((n) => n.id), ...(gone.length ? { gone } : {}) };
 }
 
 // ---------- drafts from material (the one model call here) ----------
