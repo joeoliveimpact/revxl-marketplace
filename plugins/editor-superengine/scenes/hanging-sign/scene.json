@@ -1,0 +1,56 @@
+{
+  "id": "hanging-sign",
+  "category": "callout",
+  "kind": "takeover",
+  "layer": "behind",
+  "slots": {
+    "small": {
+      "maxChars": 14,
+      "default": "Step 2",
+      "hint": "the small line on top, as said; leave empty for one big word"
+    },
+    "word": {
+      "maxChars": 12,
+      "default": "Rest",
+      "required": true,
+      "hint": "the one big word, as said"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.7,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the big word is said; the sign hangs still then"
+    },
+    "back": {
+      "type": "string",
+      "default": "place",
+      "enum": [
+        "place",
+        "clear"
+      ],
+      "hint": "place = it paints its own backdrop; clear = your footage, photo or you show behind it"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#FFC163"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

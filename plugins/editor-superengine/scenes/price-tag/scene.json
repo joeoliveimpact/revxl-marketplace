@@ -1,0 +1,87 @@
+{
+  "id": "price-tag",
+  "category": "stat-card",
+  "kind": "overlay",
+  "slots": {
+    "price": {
+      "maxChars": 9,
+      "default": "$24",
+      "required": true,
+      "hint": "the price or short word as said; a price must be in the transcript"
+    },
+    "small": {
+      "maxChars": 16,
+      "default": "",
+      "hint": "a few words under it, as said; may stay empty"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.8,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the price is said; the tag hangs still then"
+    },
+    "x": {
+      "type": "number",
+      "default": 660,
+      "min": 340,
+      "max": 680,
+      "hint": "the middle of the tag, across"
+    },
+    "y": {
+      "type": "number",
+      "default": 690,
+      "min": 420,
+      "max": 1200,
+      "hint": "the middle of the tag, down"
+    },
+    "photo": {
+      "type": "image",
+      "default": "",
+      "hint": "the thing for sale, from the user"
+    },
+    "need": {
+      "type": "string",
+      "default": "What you sell",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "back": {
+      "type": "string",
+      "default": "clear",
+      "enum": [
+        "place",
+        "clear"
+      ],
+      "hint": "place = it paints its own backdrop; clear = your footage, photo or you show behind it"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#D6452B"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    },
+    "dy": {
+      "type": "number",
+      "default": 0,
+      "min": -1400,
+      "max": 1400,
+      "hint": "moves the card up (negative) or down, in pixels; set automatically to keep it off your face"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

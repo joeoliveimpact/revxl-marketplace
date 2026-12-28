@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "price", "type": "string", "label": "Price", "default": "$24"},
+  {"id": "small", "type": "string", "label": "Small line", "default": ""},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 0.8},
+  {"id": "x", "type": "number", "label": "Across", "default": 660},
+  {"id": "y", "type": "number", "label": "Down", "default": 690},
+  {"id": "photo", "type": "string", "label": "Product photo", "default": ""},
+  {"id": "need", "type": "string", "label": "Photo should show", "default": "What you sell"},
+  {"id": "back", "type": "string", "label": "Behind it", "default": "clear"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#D6452B"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false},
+  {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #price-tag { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #D6452B; --on: #ffffff; }
+      #price-tag i { font-style: normal; }
+      #price-tag .ph { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+      #price-tag .want { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #price-tag .want .dash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 6px dashed rgba(40, 32, 22, 0.42); border-radius: 34px; background: rgba(255, 253, 246, 0.72); }
+      #price-tag .want .pic { position: relative; display: block; width: 132px; height: 104px; border-radius: 20px; background: #FFFFFF; border: 7px solid #3B342B; overflow: hidden; }
+      #price-tag .want .sun { position: absolute; left: 20px; top: 16px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); }
+      #price-tag .want .hill { position: absolute; left: 0; bottom: 0; width: 118px; height: 58px; background: #3B342B; clip-path: polygon(0 100%, 34% 30%, 54% 66%, 74% 10%, 100% 62%, 100% 100%); }
+      #price-tag .want .here { position: relative; display: block; margin-top: 20px; font-size: 34px; line-height: 1.1; font-weight: 700; color: #5A5145; }
+      #price-tag .want .need { position: relative; display: block; margin-top: 8px; padding: 0 22px; font-size: 48px; line-height: 1.08; font-weight: 900; letter-spacing: -0.02em; color: #1D1812; overflow-wrap: anywhere; text-wrap: balance; }
+      #price-tag .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #E9C7C0; }
+      #price-tag .wall { position: absolute; left: -20px; top: -20px; width: 1120px; height: 1960px; background: linear-gradient(140deg, #F9E1DA, #EDC6BC 50%, #D79F95); filter: url(#linen); }
+      #price-tag .pane { position: absolute; width: 230px; height: 300px; background: rgba(255, 250, 230, 0.66); transform: skewY(18deg); filter: blur(10px); }
+      #price-tag .rail { position: absolute; left: -20px; top: 150px; width: 1120px; height: 30px; border-radius: 15px; background: linear-gradient(180deg, #F7DDA5, #C8924A 45%, #7D4F1E); box-shadow: 0 26px 18px rgba(110, 44, 34, 0.32); }
+      #price-tag .hook { position: absolute; top: 140px; width: 12px; height: 92px; border-radius: 6px; background: linear-gradient(90deg, #F2D08E, #96642A); box-shadow: 10px 16px 8px rgba(110, 44, 34, 0.3); }
+      #price-tag .shelf { position: absolute; left: -20px; top: 1392px; width: 1120px; height: 54px; background: linear-gradient(180deg, #E0A670, #B4743F 55%, #7E4A22); box-shadow: 0 40px 40px rgba(110, 44, 34, 0.42); }
+      #price-tag .vase { position: absolute; left: 60px; top: 1160px; width: 170px; height: 236px; border-radius: 40% 40% 34% 34% / 26% 26% 40% 40%; background: linear-gradient(90deg, #8FA999, #D2E0D2 38%, #6C8877); box-shadow: 40px 10px 24px rgba(110, 44, 34, 0.3); }
+      #price-tag .stalk { position: absolute; width: 46px; height: 220px; border-radius: 100% 0 100% 0; background: linear-gradient(160deg, #A6BC8C, #5E7F56); transform-origin: 50% 100%; }
+      #price-tag .books { position: absolute; border-radius: 6px; box-shadow: inset 0 -10px 12px rgba(60, 20, 10, 0.2); }
+      #price-tag .print { position: absolute; left: 92px; top: 250px; width: 700px; height: 860px; border-radius: 34px; background: #FFFDF8; transform: rotate(-3deg); box-shadow: 0 3px 0 #DCC9BE, 16px 26px 30px rgba(110, 44, 34, 0.3), 44px 76px 90px rgba(110, 44, 34, 0.38); }
+      #price-tag .shot { position: absolute; left: 22px; top: 22px; width: 656px; height: 816px; border-radius: 18px; overflow: hidden; background: linear-gradient(160deg, #FBEDE4, #E7C9BB); }
+      #price-tag .want { left: 40px; top: 70px; width: 576px; height: 420px; }
+      #price-tag .swing { position: absolute; width: 560px; }
+      #price-tag .cord { position: absolute; left: 276px; width: 8px; border-radius: 4px; background: repeating-linear-gradient(24deg, #F6E3C2 0 7px, #B88A55 7px 12px); box-shadow: 8px 8px 7px rgba(40, 14, 8, 0.32); }
+      #price-tag .loop { position: absolute; left: 248px; width: 64px; height: 110px; border-radius: 32px; border: 8px solid #E3C493; }
+      #price-tag .tag { position: absolute; left: 0; width: 560px; height: 400px; }
+      #price-tag .cut { position: absolute; left: 0; top: 0; width: 560px; height: 400px; filter: drop-shadow(0 4px 0 #B59B72) drop-shadow(0 9px 0 #A48A62) drop-shadow(18px 34px 26px rgba(40, 14, 8, 0.45)); }
+      #price-tag .paper { position: absolute; left: 0; top: 0; width: 560px; height: 400px; background: linear-gradient(168deg, #FFFDF4, #F8EED7 60%, #EBDCBC); clip-path: path("M200 12Q210 0 226 0H334Q350 0 360 12L540 118Q560 132 560 156V366Q560 400 526 400H34Q0 400 0 366V156Q0 132 20 118Z"); filter: url(#fibre); }
+      #price-tag .rimline { position: absolute; left: 26px; top: 150px; width: 508px; height: 224px; border-radius: 22px; border: 5px solid var(--accent); }
+      #price-tag .eye { position: absolute; left: 246px; top: 32px; width: 68px; height: 68px; border-radius: 50%; background: #5A3420; border: 14px solid #D8A55C; box-shadow: 0 3px 4px rgba(60, 24, 8, 0.5); }
+      #price-tag .words { position: absolute; left: 44px; top: 152px; width: 472px; height: 220px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #price-tag .price { display: block; width: 472px; white-space: nowrap; line-height: 0.96; letter-spacing: -0.055em; color: var(--accent); }
+      #price-tag .small { display: block; width: 472px; white-space: nowrap; margin-top: 2px; font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; color: #2A1D14; }
+    </style>
+  </head>
+  <body>
+    <div id="price-tag" data-composition-id="price-tag" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <filter id="linen" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.02 0.5" numOctaves="3" seed="2" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="0.7 0 0 0 0.17  0.7 0 0 0 0.17  0.7 0 0 0 0.17  0 0 0 0 1"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite><feBlend in2="SourceGraphic" mode="soft-light"></feBlend></filter>
+        <filter id="fibre" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.05 0.09" numOctaves="3" seed="6" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="0.7 0 0 0 0.18  0.7 0 0 0 0.18  0.7 0 0 0 0.18  0 0 0 0 1"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite><feBlend in2="SourceGraphic" mode="soft-light"></feBlend></filter>
+      </svg>
+      <div class="place plate"><i class="wall plate"></i><i class="pane plate" style="left:590px;top:330px"></i><i class="pane plate" style="left:840px;top:410px"></i><i class="pane plate" style="left:590px;top:660px"></i><i class="pane plate" style="left:840px;top:740px"></i>
+        <i class="rail plate"></i><div class="hooks"></div><div class="stalks"></div><i class="vase plate"></i>
+        <i class="books plate" style="left:640px;top:1348px;width:330px;height:46px;background:#4F7A74"></i><i class="books plate" style="left:668px;top:1306px;width:286px;height:42px;background:#F1E6D2"></i><i class="books plate" style="left:650px;top:1262px;width:300px;height:44px;background:#C8563A"></i>
+        <i class="shelf plate"></i><div class="print plate"><div class="shot plate"></div></div></div>
+      <div class="swing"><i class="cord plate"></i><i class="loop plate"></i><div class="tag"><div class="cut"><i class="paper plate"></i></div><i class="rimline plate"></i><i class="eye plate"></i><div class="words"><span class="price" data-slot="price"></span><span class="small" data-slot="small"></span></div></div></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("price-tag");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // The same numbers every time, so two renders match.
+        let seed = 29;
+        const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+        const put = (parent, css, cls) => { const i = document.createElement("i"); i.className = "plate" + (cls ? " " + cls : ""); i.style.cssText = css; parent.appendChild(i); return i; };
+        // A picture when there is one; until then a tidy stand-in that says which picture goes here.
+        const photo = (el, src, need, small) => {
+          el.textContent = "";
+          if (src) {
+            const im = document.createElement("img");
+            im.className = "ph"; im.alt = ""; im.src = src;
+            el.appendChild(im);
+            return;
+          }
+          const box = document.createElement("div");
+          box.className = "want" + (small ? " small" : "");
+          box.innerHTML = '<i class="plate dash"></i><i class="plate pic"><i class="plate sun"></i><i class="plate hill"></i></i><b class="here">Your photo here</b><span class="need"></span>';
+          box.querySelector(".need").textContent = need;
+          el.appendChild(box);
+        };
+        if (lum(v.accent) > 0.28) q(".price").style.color = "#1D1812"; // a pale colour would be lost on the paper
+        const place = v.back === "place", swing = q(".swing"), price = q(".price"), small = q(".small");
+        if (!place) q(".place").style.display = "none";
+        else {
+          photo(q(".shot"), v.photo, v.need);
+          [40, 930].forEach((x) => put(q(".hooks"), `left:${x}px`, "hook"));
+          for (let n = 0; n < 7; n += 1) put(q(".stalks"), `left:${118 + rnd(-24, 24)}px;top:${980 + rnd(-40, 30)}px;transform:rotate(${-42 + n * 14}deg)`, "stalk");
+        }
+        // The cord runs up out of the picture (or to the rail), so the tag really hangs from something.
+        const x = place ? 680 : Number(v.x), y = (place ? 1040 : Number(v.y)) + (Number(v.dy) || 0);
+        const top = y - 200, long = place ? top - 150 : top + 120;
+        swing.style.left = (x - 280) + "px";
+        swing.style.top = top + "px";
+        swing.style.height = "400px";
+        q(".cord").style.cssText = `top:${-long}px;height:${long - 30}px`;
+        q(".loop").style.top = "-52px";
+        q(".tag").style.top = "0px";
+        if (v.small) fit(small, 46, 28); else small.style.display = "none";
+        fit(price, v.small ? 148 : 212, 40);
+        // It drops in on its cord, swings, and is still as the price is said.
+        gsap.set(swing, { transformOrigin: `280px ${-long}px` });
+        const t0 = Math.max(0, at(v.t1) - 0.72);
+        tl.fromTo(swing, { y: -y - 420 }, { y: 0, duration: 0.34, ease: "power3.out" }, t0);
+        tl.fromTo(q(".words"), { opacity: 0 }, { opacity: 1, duration: 0.05, ease: "none" }, t0 + 0.24);
+        [[8, -4.5, 0.4], [-4.5, 2, 0.34], [2, 0, 0.34]].reduce((t, [a, b, d]) => {
+          tl.fromTo(swing, { rotation: a }, { rotation: b, duration: d, ease: "sine.inOut", immediateRender: t === t0 }, t);
+          return t + d;
+        }, t0);
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["price-tag"] = tl;
+      })();
+    </script>
+  </body>
+</html>

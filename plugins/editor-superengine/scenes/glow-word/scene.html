@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "word", "type": "string", "label": "Lit word", "default": "Day 1"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 0.8},
+  {"id": "back", "type": "string", "label": "Behind it", "default": "place"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#FFB547"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #glow-word { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #FFB547; --on: #ffffff; }
+      #glow-word i { font-style: normal; }
+      #glow-word .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #1C0608; }
+      #glow-word .cloth { position: absolute; left: -40px; top: 60px; width: 1160px; height: 1360px; background: repeating-linear-gradient(90deg, #3E060E 0, #8E1420 26px, #C62A34 46px, #8E1420 66px, #4A0810 92px, #2C040A 108px, #3E060E 116px); }
+      #glow-word .fold { position: absolute; top: 60px; width: 230px; height: 1380px; }
+      #glow-word .swag { position: absolute; top: -70px; width: 330px; height: 330px; border-radius: 0 0 165px 165px; background: repeating-radial-gradient(circle at 50% 0%, #4A0810 0 12px, #A41B27 26px, #CE3540 38px, #7E101B 54px, #4A0810 62px); box-shadow: 0 22px 26px rgba(12, 0, 2, 0.6); }
+      #glow-word .fringe { position: absolute; left: 0; bottom: -4px; width: 330px; height: 330px; border-radius: 0 0 165px 165px; border-bottom: 16px solid #E2A94A; }
+      #glow-word .beam { position: absolute; left: 90px; top: -140px; width: 900px; height: 1660px; background: linear-gradient(180deg, rgba(255, 240, 204, 0.62), rgba(255, 232, 180, 0.16) 78%, rgba(255, 232, 180, 0)); clip-path: polygon(44% 0, 56% 0, 100% 100%, 0 100%); }
+      #glow-word .soft { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; filter: blur(22px); }
+      #glow-word .lit { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; mix-blend-mode: screen; }
+      #glow-word .floor { position: absolute; left: -200px; top: 1330px; width: 1480px; height: 700px; background: linear-gradient(180deg, #A9683A, #6B391B 40%, #2C1409); filter: url(#boards); }
+      #glow-word .lines { position: absolute; left: -460px; top: 1330px; width: 2000px; height: 900px; background: repeating-linear-gradient(90deg, rgba(24, 8, 2, 0.75) 0 4px, rgba(24, 8, 2, 0) 4px 125px); transform: perspective(700px) rotateX(52deg); transform-origin: 50% 0; }
+      #glow-word .pool { position: absolute; left: 60px; top: 1330px; width: 960px; height: 330px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 236, 190, 0.85), rgba(255, 214, 150, 0)); }
+      #glow-word .corner { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; background: radial-gradient(70% 50% at 50% 38%, rgba(20, 2, 4, 0), rgba(20, 2, 4, 0.66) 100%), linear-gradient(180deg, rgba(10, 1, 2, 0.35), rgba(10, 1, 2, 0) 24%, rgba(10, 1, 2, 0) 66%, rgba(10, 1, 2, 0.7)); }
+      #glow-word .halo { mix-blend-mode: screen; position: absolute; left: -120px; top: 60px; width: 1320px; height: 940px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 82%, rgba(0, 0, 0, 0)), rgba(0, 0, 0, 0)); }
+      #glow-word .shadow { position: absolute; left: 0; top: 200px; width: 1080px; height: 640px; background: radial-gradient(closest-side, rgba(8, 4, 6, 0.74), rgba(8, 4, 6, 0)); }
+      #glow-word .hold { position: absolute; left: 80px; top: 270px; width: 860px; height: 470px; display: flex; align-items: center; justify-content: center; text-align: center; }
+      #glow-word .word { grid-area: 1 / 1; display: block; width: 860px; padding: 0 48px; line-height: 0.98; letter-spacing: -0.04em; text-transform: uppercase; }
+      #glow-word .both { display: grid; align-items: center; }
+      #glow-word .off { color: #5A2A22; -webkit-text-stroke: 5px #B98458; paint-order: stroke fill; text-shadow: 0 6px 0 rgba(20, 4, 4, 0.8); }
+      #glow-word .on { color: color-mix(in srgb, var(--accent) 16%, #FFFFFF); -webkit-text-stroke: 5px var(--accent); paint-order: stroke fill; text-shadow: 0 0 14px var(--accent), 0 0 26px var(--accent), 0 6px 0 color-mix(in srgb, var(--accent) 52%, #3A0A00); }
+    </style>
+  </head>
+  <body>
+    <div id="glow-word" data-composition-id="glow-word" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="boards" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.05 0.006" numOctaves="4" seed="14" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="2 0 0 0 -0.35  2 0 0 0 -0.35  2 0 0 0 -0.35  0 0 0 0 1"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite><feBlend in2="SourceGraphic" mode="soft-light"></feBlend></filter></svg>
+      <div class="place plate"><div class="cloth plate"></div><div class="floor plate"></div><div class="lines plate"></div><div class="folds"></div>
+        <div class="lit"><div class="pool plate"></div><div class="soft"><div class="beam plate"></div></div></div><div class="corner plate"></div></div>
+      <div class="shadow plate"></div><div class="halo plate"></div>
+      <div class="hold"><div class="both"><span class="word off" data-slot="word" aria-hidden="true"></span><span class="word on" data-slot="word"></span></div></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("glow-word");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // The same numbers every time, so two renders match.
+        let seed = 31;
+        const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+        const put = (parent, css, cls) => { const i = document.createElement("i"); i.className = "plate" + (cls ? " " + cls : ""); i.style.cssText = css; parent.appendChild(i); return i; };
+        // A dark saved colour would be lost here, so it is lifted toward white.
+        if (lum(v.accent) < 0.2) root.style.setProperty("--accent", "color-mix(in srgb, " + v.accent + " 62%, #FFFFFF)");
+        const place = v.back !== "clear";
+        if (!place) { q(".place").style.display = "none"; q(".hold").style.alignItems = "flex-start"; } else q(".shadow").style.display = "none";
+        const folds = q(".folds");
+        // Drawn-back curtains at both sides and a swagged top, all in heavy cloth.
+        [[-60, 1], [90, 0.92], [880, 0.92], [960, 1]].forEach(([x, k]) => put(folds, `left:${x}px;filter:brightness(${k});background:repeating-linear-gradient(90deg,#4A0810 0,#A81D29 20px,#D93B45 34px,#93131F 52px,#3A060D 74px);box-shadow:0 0 40px rgba(10,0,2,.8)`, "fold"));
+        [-70, 200, 470, 740, 1010].forEach((x) => { const s = put(folds, `left:${x - 60}px`, "swag"); put(s, "", "fringe"); });
+        const off = q(".off"), on = q(".on");
+        // Both copies share one cell, so the row must not hold them open while they shrink.
+        const size = () => {
+          let s = 300;
+          const set = () => { off.style.fontSize = on.style.fontSize = s + "px"; };
+          set();
+          while (s > 46 && (on.scrollWidth > on.clientWidth || on.offsetHeight > 420)) { s -= 2; set(); }
+          [off, on].forEach((el) => { el.style.overflowWrap = on.scrollWidth > on.clientWidth ? "anywhere" : "normal"; });
+        };
+        fitters.push(size); size();
+        // The letters hang there unlit, stutter once, and are on as the word is said.
+        const lit = at(v.t1);
+        const lamps = place ? [on, q(".halo"), q(".lit")] : [on, q(".halo")];
+        const full = [1, place ? 0.7 : 0.3, 1];
+        gsap.set(q(".halo"), { opacity: 0 });
+        lamps.forEach((el, n) => {
+          const k = full[n], dark = n === 2 ? 0.28 : 0;
+          tl.fromTo(el, { opacity: dark }, { opacity: k * 0.75, duration: 0.04, ease: "none" }, Math.max(0, lit - 0.2));
+          tl.fromTo(el, { opacity: k * 0.75 }, { opacity: Math.max(dark, k * 0.15), duration: 0.05, ease: "none", immediateRender: false }, Math.max(0.05, lit - 0.14));
+          tl.fromTo(el, { opacity: Math.max(dark, k * 0.15) }, { opacity: k, duration: 0.1, ease: "power2.out", immediateRender: false }, Math.max(0.11, lit - 0.04));
+        });
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["glow-word"] = tl;
+      })();
+    </script>
+  </body>
+</html>

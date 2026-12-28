@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "number", "type": "string", "label": "Number", "default": "1"},
+  {"id": "word", "type": "string", "label": "Word after it", "default": "drop"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 0.7},
+  {"id": "photo", "type": "string", "label": "Product photo", "default": ""},
+  {"id": "need", "type": "string", "label": "Photo should show", "default": "Your product up close"},
+  {"id": "back", "type": "string", "label": "Behind it", "default": "clear"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#0E7C86"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false},
+  {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #drop-callout { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #0E7C86; --on: #ffffff; }
+      #drop-callout i { font-style: normal; }
+      #drop-callout .ph { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+      #drop-callout .want { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #drop-callout .want .dash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 6px dashed rgba(40, 32, 22, 0.42); border-radius: 34px; background: rgba(255, 253, 246, 0.72); }
+      #drop-callout .want .pic { position: relative; display: block; width: 132px; height: 104px; border-radius: 20px; background: #FFFFFF; border: 7px solid #3B342B; overflow: hidden; }
+      #drop-callout .want .sun { position: absolute; left: 20px; top: 16px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); }
+      #drop-callout .want .hill { position: absolute; left: 0; bottom: 0; width: 118px; height: 58px; background: #3B342B; clip-path: polygon(0 100%, 34% 30%, 54% 66%, 74% 10%, 100% 62%, 100% 100%); }
+      #drop-callout .want .here { position: relative; display: block; margin-top: 20px; font-size: 34px; line-height: 1.1; font-weight: 700; color: #5A5145; }
+      #drop-callout .want .need { position: relative; display: block; margin-top: 8px; padding: 0 22px; font-size: 48px; line-height: 1.08; font-weight: 900; letter-spacing: -0.02em; color: #1D1812; overflow-wrap: anywhere; text-wrap: balance; }
+      #drop-callout .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #BFE9E6; }
+      #drop-callout .wall { position: absolute; left: 0; top: 0; width: 1080px; height: 1240px; background: radial-gradient(80% 70% at 24% 26%, #FFFFFF, #DDF5F0 40%, #A9DEDB 100%); }
+      #drop-callout .water { position: absolute; left: -60px; top: 1200px; width: 1200px; height: 780px; background: linear-gradient(180deg, #D7F7F1 0%, #7FD3D2 16%, #35A6AE 56%, #14727F 100%); filter: url(#ripple); }
+      #drop-callout .edge { position: absolute; left: 0; top: 1160px; width: 1080px; height: 130px; background: linear-gradient(180deg, rgba(222, 248, 243, 0), rgba(226, 250, 245, 0.95) 46%, rgba(222, 248, 243, 0)); }
+      #drop-callout .oval { position: absolute; border-radius: 50%; border: 5px solid rgba(255, 255, 255, 0.8); box-shadow: 0 4px 0 rgba(10, 90, 100, 0.22), inset 0 4px 0 rgba(10, 90, 100, 0.18); }
+      #drop-callout .rock { position: absolute; left: 380px; top: 1206px; width: 660px; height: 190px; border-radius: 50% 50% 46% 46% / 40% 40% 60% 60%; background: linear-gradient(180deg, #F7F3EA, #D5CFC2 40%, #8B9A98 100%); filter: url(#stone); }
+      #drop-callout .rockcast { position: absolute; left: 380px; top: 1330px; width: 690px; height: 90px; border-radius: 50%; background: rgba(6, 70, 82, 0.5); filter: blur(18px); }
+      #drop-callout .frame { position: absolute; left: 460px; top: 560px; width: 500px; height: 730px; border-radius: 250px 250px 26px 26px; background: #FFFFFF; box-shadow: 0 3px 0 #D2E4E1, 14px 26px 30px rgba(8, 76, 88, 0.3), 40px 70px 90px rgba(8, 76, 88, 0.36); }
+      #drop-callout .shot { position: absolute; left: 16px; top: 16px; width: 468px; height: 698px; border-radius: 234px 234px 14px 14px; overflow: hidden; background: linear-gradient(180deg, #F3FBF8, #C9E8E2); }
+      #drop-callout .want { left: 34px; top: 200px; width: 400px; height: 420px; }
+      #drop-callout .want .dash { background: rgba(255, 255, 255, 0.5); }
+      #drop-callout .cap { position: absolute; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #FFFFFF 0 9%, rgba(255, 255, 255, 0.6) 14%, rgba(120, 214, 214, 0.5) 46%, rgba(20, 130, 142, 0.6) 86%); box-shadow: 5px 9px 10px rgba(8, 86, 98, 0.32); }
+      #drop-callout .bead { position: absolute; left: 0; top: 0; width: 92px; height: 92px; border-radius: 0 50% 50% 50%; background: radial-gradient(circle at 60% 66%, color-mix(in srgb, var(--accent) 50%, #FFFFFF), var(--accent) 66%, color-mix(in srgb, var(--accent) 70%, #000000)); box-shadow: inset -8px -8px 14px rgba(255, 255, 255, 0.5); }
+      #drop-callout .hoop { position: absolute; border-radius: 50%; border: 16px solid var(--accent); }
+      #drop-callout .words { position: absolute; left: 92px; top: 236px; width: 816px; }
+      #drop-callout .number { display: block; white-space: nowrap; line-height: 0.8; letter-spacing: -0.06em; color: var(--accent); }
+      #drop-callout .word { display: block; white-space: nowrap; line-height: 1.05; letter-spacing: -0.04em; color: #0C2F38; }
+      #drop-callout .number { text-shadow: 0 5px 0 color-mix(in srgb, var(--accent) 56%, #000000), 0 18px 26px rgba(8, 76, 88, 0.32); }
+      #drop-callout.clear .number { color: #FFFFFF; text-shadow: 0 6px 0 color-mix(in srgb, var(--accent) 80%, #000000), 0 16px 26px rgba(0, 0, 0, 0.6); }
+      #drop-callout.clear .word { color: #FFFFFF; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.36), 0 12px 20px rgba(0, 0, 0, 0.62); }
+    </style>
+  </head>
+  <body>
+    <div id="drop-callout" data-composition-id="drop-callout" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <filter id="ripple" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.005 0.05" numOctaves="3" seed="7" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="3 0 0 0 -0.85  3 0 0 0 -0.85  3 0 0 0 -0.85  0 0 0 0 1"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite><feBlend in2="SourceGraphic" mode="soft-light"></feBlend></filter>
+        <filter id="stone" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.02 0.05" numOctaves="5" seed="10" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="1.6 0 0 0 -0.2  1.6 0 0 0 -0.2  1.6 0 0 0 -0.2  0 0 0 0 1"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite><feBlend in2="SourceGraphic" mode="soft-light"></feBlend></filter>
+      </svg>
+      <div class="place plate"><i class="wall plate"></i><i class="water plate"></i><i class="edge plate"></i><i class="rockcast plate"></i><i class="rock plate"></i>
+        <i class="oval plate" style="left:20px;top:1424px;width:620px;height:150px;opacity:.7"></i><i class="oval plate" style="left:110px;top:1448px;width:440px;height:102px;opacity:.85"></i><i class="oval plate" style="left:210px;top:1472px;width:240px;height:54px"></i>
+        <div class="frame plate"><div class="shot plate"></div></div><div class="beads"></div></div>
+      <div class="burst"></div>
+      <div class="fall"><i class="bead plate"></i></div>
+      <div class="words"><span class="number" data-slot="number"></span><span class="word" data-slot="word"></span></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("drop-callout");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // The same numbers every time, so two renders match.
+        let seed = 3;
+        const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+        const put = (parent, css, cls) => { const i = document.createElement("i"); i.className = "plate" + (cls ? " " + cls : ""); i.style.cssText = css; parent.appendChild(i); return i; };
+        // A picture when there is one; until then a tidy stand-in that says which picture goes here.
+        const photo = (el, src, need, small) => {
+          el.textContent = "";
+          if (src) {
+            const im = document.createElement("img");
+            im.className = "ph"; im.alt = ""; im.src = src;
+            el.appendChild(im);
+            return;
+          }
+          const box = document.createElement("div");
+          box.className = "want" + (small ? " small" : "");
+          box.innerHTML = '<i class="plate dash"></i><i class="plate pic"><i class="plate sun"></i><i class="plate hill"></i></i><b class="here">Your photo here</b><span class="need"></span>';
+          box.querySelector(".need").textContent = need;
+          el.appendChild(box);
+        };
+        const place = v.back === "place";
+        if (place && lum(v.accent) > 0.28) { q(".number").style.color = "#0C2F38"; q(".number").style.textShadow = "0 9px 0 " + v.accent + ", 0 18px 26px rgba(8, 76, 88, 0.32)"; }
+        if (!place) { root.classList.add("clear"); q(".place").style.display = "none"; }
+        else {
+          photo(q(".shot"), v.photo, v.need, true);
+          for (let n = 0; n < 26; n += 1) { const s = rnd(12, 46); put(q(".beads"), `left:${n % 3 ? rnd(20, 440) : rnd(960, 1060)}px;top:${rnd(740, 1180)}px;width:${s}px;height:${s}px`, "cap"); }
+        }
+        const words = q(".words"), number = q(".number"), word = q(".word");
+        const move = Number(v.dy) || 0;
+        words.style.top = (236 + move) + "px";
+        fit(number, 620, 100, v.number.length > 1 ? 320 : 440);
+        if (v.word) {
+          if (place) { word.style.whiteSpace = "normal"; word.style.width = "350px"; } // beside the product, never across it
+          fit(word, 150, 50, place ? 260 : 0);
+        } else word.style.display = "none";
+        // A short number stands left of the product; a long one runs across, above it.
+        word.style.marginTop = /[,;]/.test(v.number) ? "74px" : "38px";
+        const wide = Math.min(816, number.textContent.length * 170), cx = 92 + Math.min(wide, 420) / 2, cy = (v.number.length > 1 ? 390 : 440) + move;
+        const fall = q(".fall"), bead = q(".bead");
+        fall.style.cssText = `position:absolute;left:${cx - 46}px;top:${cy - 46}px`;
+        gsap.set(bead, { rotation: 45, scaleX: 0.92, scaleY: 0.92 });
+        const hoops = [0, 1].map((n) => put(q(".burst"), `left:${cx - 210}px;top:${cy - 210}px;width:420px;height:420px`, "hoop"));
+        gsap.set(hoops, { opacity: 0 });
+        // A drop falls, and where it lands the number springs out.
+        const hit = at(v.t1), down = Math.min(0.34, Math.max(0.1, hit - 0.06));
+        tl.fromTo(fall, { y: -cy - 120, scaleY: 1.5 }, { y: 0, scaleY: 1, duration: down, ease: "power2.in" }, Math.max(0, hit - 0.06 - down));
+        tl.fromTo(fall, { opacity: 1 }, { opacity: 0, duration: 0.04, ease: "none", immediateRender: false }, Math.max(down, hit - 0.06));
+        tl.fromTo(number, { opacity: 0 }, { opacity: 1, duration: 0.04, ease: "none" }, Math.max(0.05, hit - 0.06));
+        tl.fromTo(number, { scaleX: 0.86, scaleY: 0.3, transformOrigin: "0% 60%" }, { scaleX: 1, scaleY: 1, duration: 0.34, ease: "back.out(1.3)" }, Math.max(0.05, hit - 0.06));
+        hoops.forEach((h, n) => tl.fromTo(h, { scale: 0.2, opacity: 0.75 }, { scale: 1.5, opacity: 0, duration: 0.6, ease: "power2.out", immediateRender: false }, hit - 0.02 + n * 0.12));
+        tl.fromTo(word, { opacity: 0, y: -18 }, { opacity: 1, y: 0, duration: 0.2, ease: "power2.out" }, hit + 0.1);
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["drop-callout"] = tl;
+      })();
+    </script>
+  </body>
+</html>
