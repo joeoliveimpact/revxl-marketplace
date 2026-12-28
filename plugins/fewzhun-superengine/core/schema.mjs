@@ -1,7 +1,7 @@
 // schema.mjs: note types (a per-install list), the default folder per type, and the note check
 // ported from the server's py/notecheck.py `check`. Node 20+, standard library only.
 import { BODY_RULES, CONTACT_RULES, DIGITS_RULE, PHONE_LOCAL, PHONE_RUN, PHONE_SEVEN, STREET, STREET_WIDE, mask, withoutContacts } from './scan.mjs';
-import { STATUSES } from './notes.mjs';
+import { LEAVES_HEADER, STATUSES, privateLeavesHeader } from './notes.mjs';
 
 // The union of the server's and the desktop plugin's lists. An install overrides it with config `types`.
 export const DEFAULT_TYPES = ['rule', 'fact', 'process', 'system', 'decision', 'lesson', 'daily', 'person', 'summary', 'note', 'tip'];
@@ -81,14 +81,16 @@ const pyRepr = (v) => (v === undefined ? 'None' : `'${v}'`);
 // kept), as "<where>: <rule>: ...<what>...". Fields Fewzhun fills with codes are not read for a bare run of digits.
 const CODES = ['id', 'sources', 'harvest_key', 'related', 'supersedes', 'superseded_by'];
 const RUN = new RegExp(PHONE_RUN.source); // without the g flag, which would remember its place
+// In a numbers section a long figure is allowed, so there ten digits are a phone number only right after a word that says so.
+const RUN_SAID = new RegExp(String.raw`(?<=\b(?:call|phone|tel|telephone|cell|mobile|text|ring|fax|dial|whatsapp|contact)\b[^\d\n$\u20ac\u00a3]{0,25})(?:${PHONE_RUN.source})`, 'i');
 const EMAIL = /[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}/; // letters after the last dot, so a source ref ("notes@12.24.26") is none
 export function contactsIn(note) {
-  const t = String(note).replace(/\r\n/g, '\n');
+  const t = String(note).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(t);
-  const out = []; let key = 'frontmatter';
-  const look = (where, line, run) => { for (const [rname, rx] of [['email', EMAIL], ...BODY_RULES.filter(([r]) => r === 'phone'), ['phone', PHONE_LOCAL], ['phone', PHONE_SEVEN], ['street address', STREET], ['street address', STREET_WIDE], ...(run ? [['phone', RUN]] : [])]) { const mm = rx.exec(line); if (mm) { out.push(`${where}: ${rname}: ...${mask(mm[0], { personal: true }).slice(0, 30)}...`); return; } } };
-  for (const line of (m ? m[1] : '').split('\n')) { key = /^([^\s:][^:]*):/.exec(line)?.[1] ?? key; look(key, line, !CODES.includes(key)); }
-  (m ? m[2] : t).split('\n').forEach((line, i) => look(`body:${i + 1}`, line, false));
+  const out = []; let section = null; let key = 'frontmatter';
+  const look = (where, line, run) => { for (const [rname, rx] of [['email', EMAIL], ...BODY_RULES.filter(([r]) => r === 'phone'), ['phone', PHONE_LOCAL], ['phone', PHONE_SEVEN], ['street address', STREET], ['street address', STREET_WIDE], ...(run ? [['phone', run]] : [])]) { const mm = rx.exec(line); if (mm) { out.push(`${where}: ${rname}: ...${mask(mm[0], { personal: true }).slice(0, 30)}...`); return; } } };
+  for (const line of (m ? m[1] : '').split('\n')) { key = /^([^\s:][^:]*):/.exec(line)?.[1] ?? key; look(key, line, CODES.includes(key) ? null : RUN); }
+  (m ? m[2] : t).split('\n').forEach((line, i) => { section = sectionName(line) ?? section; look(`body:${i + 1}`, line, inSections(section, [NUMBERS_SECTION]) ? RUN_SAID : RUN); });
   return out;
 }
 
@@ -100,6 +102,7 @@ export function checkNote(note, name, { refs = refRx(), status = 'draft', schema
   const [fm, body] = splitNote(note);
   if (fm === null) return ['frontmatter: missing or malformed'];
   const fails = REQUIRED.filter((k) => !(k in fm)).map((k) => `missing field: ${k}`);
+  if (privateLeavesHeader(note)) fails.push(`frontmatter: ${LEAVES_HEADER}`);
   if (!ID_RX.test(name) || name.length > 60) fails.push(`bad id ${pyRepr(name.slice(0, 40))}`);
   if (stripQ(fm.id ?? '') !== name) fails.push(`id '${fm.id ?? 'None'}' does not match the file name '${name}'`);
   if (/[[,]/.test(fm.applies_to ?? '')) fails.push('applies_to must be a single value');

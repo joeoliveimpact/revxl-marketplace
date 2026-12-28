@@ -57,7 +57,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { LEAVES_HEADER, PRIVATE_REMOVED, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, privateLeavesHeader, publicNote, writeFileAtomic } from './notes.mjs';
 import { isValidId } from './ids.mjs';
 import { VOUCHED, decisionIndex, latestDecision, noteSha, readRows, signedStatements, signingRequired, unverifiedApprovals, withLock } from './approvals.mjs';
 import { promotePaths } from './promote.mjs';
@@ -79,7 +79,6 @@ const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const readText = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch { return null; } };
-const clean = (v) => (typeof v === 'string' ? stripPrivate(v) : v);
 
 export const NOT_IN_FORCE = 'active but never approved - not in force';
 // Promote's log rows; .versions = the "<id>\0<final_sha>" of every promoted note.
@@ -131,11 +130,11 @@ function inForce(cfg, id, sha, text, promoted, opts) {
     && latestDecision(id, r.sha, cfg, opts)?.decision === 'approve' && promotedFrom(r.draft_text, text, opts.termIds || []));
   return r ? { by: latestDecision(id, r.sha, cfg, opts), promoted: true } : null;
 }
-// A rule note as the outputs render it.
+// A rule note as the outputs render it: every field and the text without their private parts.
 function ruleOf(rel, text) {
-  const { fm, body } = parseNote(normalize(text));
+  const { fm, body } = publicNote(text);
   const id = String(fm.id ?? '').trim();
-  return { id, rel, sha: noteSha(text), title: stripPrivate(String(fm.title ?? '').trim()) || id, fm, body: stripPrivate(body).trim() };
+  return { id, rel, sha: noteSha(text), title: String(fm.title ?? '').trim() || id, fm, body: body.trim() };
 }
 const termIdsOf = (cfg) => { try { return readTerms(termsPath(cfg)).terms.map((t) => t.id); } catch { return []; } };
 
@@ -162,6 +161,7 @@ export function spokeRules(cfg, spoke, opts = {}) {
     if (String(fm.type ?? '').trim().toLowerCase() !== 'rule' || !isVisible(fm, 'curated')) continue;
     const id = String(fm.id ?? '').trim();
     if (!isValidId(id)) { problems.push(`${rel} is an active rule without a valid id`); continue; }
+    if (privateLeavesHeader(text)) { notInForce.push({ id, rel, reason: LEAVES_HEADER }); continue; }
     const sha = noteSha(text);
     const f = inForce(cfg, id, sha, text, promoted, opts);
     if (!f) {
@@ -191,7 +191,7 @@ export function activeRule(cfg, id) {
       const { fm } = parseNote(normalize(text));
       const ruleHere = String(fm.id ?? '').trim() === id && String(fm.type ?? '').trim().toLowerCase() === 'rule' && isVisible(fm, 'curated') && !isPrivateNote(fm);
       if (!ruleHere) continue;
-      return { id, sha: noteSha(text), spoke, path: rel, title: stripPrivate(String(fm.title ?? '').trim()) || id, text };
+      return { id, sha: noteSha(text), spoke, path: rel, title: String(publicNote(text).fm.title ?? '').trim() || id, text };
     }
   }
   return null;
@@ -266,10 +266,10 @@ function render(cfg, spoke, o, all) {
   for (const r of rules) {
     const k = r.fm[o.key];
     const key = typeof k === 'string' || typeof k === 'number' ? String(k).trim() : '';
-    if (!key) { warnings.push(`rule ${r.id} (${r.rel}) has no ${o.key}, so it is not in ${o.path}; add ${o.key} to that note`); continue; }
+    if (!key || key.includes(PRIVATE_REMOVED)) { warnings.push(`rule ${r.id} (${r.rel}) has no ${o.key}, so it is not in ${o.path}; add ${o.key} to that note`); continue; }
     if (byKey.has(key)) { problems.push(`${o.key} ${key} is on two rules (${owner.get(key).id}, ${r.id})`); continue; }
     const entry = { [o.key]: key };
-    for (const f of o.fields || []) if (f === 'body') entry.body = r.body; else if (Object.hasOwn(r.fm, f)) entry[f] = clean(r.fm[f]);
+    for (const f of o.fields || []) if (f === 'body') entry.body = r.body; else if (Object.hasOwn(r.fm, f)) entry[f] = r.fm[f];
     byKey.set(key, entry); owner.set(key, r);
   }
   const keyed = (o.header ?? 'none') === 'key';

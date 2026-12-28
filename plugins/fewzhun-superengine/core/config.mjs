@@ -374,6 +374,11 @@ export const ownerViewSha = (raw) => crypto.createHash('sha256').update(ownerVie
 export function loadConfig({ dir, env, exists, checkClaudeBin = false } = {}) {
   const found = findConfig({ dir, env, exists });
   if (!found) throw new Error(`no Fewzhun config found: set FEWZHUN_CONFIG, or add ${LOCAL_REL} to the workspace, or ${SERVER_FILE} on a server`);
+  return readFound(found, checkClaudeBin);
+}
+// The same install's config as it is on disk now: who may approve can change between two answers of one run.
+export const reloadConfig = (cfg) => readFound(cfg);
+function readFound(found, checkClaudeBin = false) {
   let text;
   try { text = fs.readFileSync(found.file, 'utf8'); } catch (e) { throw new Error(`${found.file}: cannot be read (${e.code || e.message})`); }
   let raw;

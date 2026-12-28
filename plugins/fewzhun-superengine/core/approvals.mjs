@@ -33,7 +33,7 @@ import crypto from 'node:crypto';
 import { CHANNELS } from './config.mjs';
 import { dataDir, workDir } from './engine.mjs';
 import { isValidId } from './ids.mjs';
-import { inFolders, listNotes, normalize, parseNote, writeFileAtomic } from './notes.mjs';
+import { PRIVATE_REMOVED, inFolders, listNotes, normalize, parseNote, publicNote, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { folderFor } from './schema.mjs';
 import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
@@ -398,12 +398,17 @@ export function decisionIndex(cfg, opts = {}) {
   let all;
   if (signingRequired(cfg)) {
     all = [];
-    const closed = closedOwnerItems(cfg, opts);
+    const closed = closedOwnerItems(cfg, opts); const took = new Set(); // the builds and lists with a yes so far
     for (const s of inOrder(signedStatements(cfg, opts))) {
       if (s.stmt.kind === 'note') all.push(fromStatement(s));
       else if (s.stmt.kind === 'vouch' || s.stmt.kind === 'build') {
         const item = readOwnerItem(cfg, s.stmt.note_id, opts);
-        if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha && !cardHides(item, closed)) for (const n of item.notes) all.push({ ...fromStatement(s), id: n.id, sha: n.sha, [s.stmt.kind === 'vouch' ? 'vouched' : 'build']: s.stmt.note_id });
+        if (item?.kind === s.stmt.kind && noteSha(ownerItemText(item)) === s.stmt.note_sha && !cardHides(item, closed)) {
+          // A No to the one card decides no single note: each is asked on its own then. A No after a yes takes that yes back.
+          if (s.stmt.decision === 'approve') took.add(item.id); else if (!took.has(item.id)) continue;
+          const edited = closed.find((r) => r.id === item.id && r.changed)?.changed ?? [];
+          for (const n of item.notes) if (!edited.includes(n.id)) all.push({ ...fromStatement(s), id: n.id, sha: n.sha, [s.stmt.kind === 'vouch' ? 'vouched' : 'build']: s.stmt.note_id });
+        }
       }
     }
   } else {
@@ -519,6 +524,7 @@ export function pending(cfg, opts = {}) {
     if (d?.decision === 'approve' && !onBuild.has(k) && !inAlready.has(k)) out.approved.push(id);
     return !!d || onBuild.has(k);
   };
+  const titled = (text, id) => String(publicNote(text).fm.title || id); // shown in lists, so without its private words
   const out = []; const seen = new Set(); out.noId = []; out.noSpoke = []; out.approved = []; const online = new Set();
   const root = notesRoot(cfg);
   for (const [spoke, sp] of Object.entries(cfg.spokes || {})) {
@@ -534,7 +540,7 @@ export function pending(cfg, opts = {}) {
       const id = String(fm.id ?? '').trim();
       if (!isValidId(id)) { out.noId.push(rel); continue; }
       const sha = noteSha(text);
-      if (!decided(id, sha)) out.push({ id, sha, spoke, path: rel, title: String(fm.title || id), text });
+      if (!decided(id, sha)) out.push({ id, sha, spoke, path: rel, title: titled(text, id), text });
     }
   }
   for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) {
@@ -544,7 +550,7 @@ export function pending(cfg, opts = {}) {
     const spoke = stagedSpoke(cfg, n.fm, id);
     if (!spoke) { out.noSpoke.push(n.rel); continue; }
     const sha = noteSha(n.text);
-    if (!decided(id, sha)) out.push({ id, sha, spoke, path: n.rel, title: String(n.fm.title || id), text: n.text, staged: true });
+    if (!decided(id, sha)) out.push({ id, sha, spoke, path: n.rel, title: titled(n.text, id), text: n.text, staged: true });
   }
   out.cloudOnly = [...online];
   return out;
@@ -554,6 +560,23 @@ export function pending(cfg, opts = {}) {
 // one row each, channel import:vouched, the person named as the approver, the list file's sha256 as
 // the receipt. Never counted for a draft (the notes are written active); kept so who vouched is on record.
 export const VOUCHED = 'import:vouched';
+// The notes of a vouched list that no longer hold the version on it: edited before the owner's yes, so the yes is not about
+// their text and they stay out of search until the list is asked for again. An edit after the yes counts, as for any active
+// note (search trusts the file). shortcut: an online-only note is never opened, so it counts as unchanged.
+export function editedSince(cfg, notes, opts = {}) {
+  const want = new Map(notes.map((n) => [n.id, n.sha])); const same = new Set(); const edited = new Set();
+  for (const spoke of new Set(notes.map((n) => n.spoke))) {
+    const folders = cfg.spokes?.[spoke]?.folders; if (!folders) continue;
+    for (const rel of listNotes(cfg.vault, folders, opts)) {
+      let text;
+      try { text = fs.readFileSync(path.join(cfg.vault, rel), 'utf8'); } catch { continue; }
+      const id = String(parseNote(text).fm.id ?? '').trim();
+      if (want.has(id)) (noteSha(text) === want.get(id) ? same : edited).add(id);
+    }
+  }
+  return [...edited].filter((id) => !same.has(id));
+}
+export const EDITED = (ids) => `${ids.join(', ')} ${ids.length === 1 ? 'was' : 'were'} edited after the list was made, so ${ids.length === 1 ? 'it stays' : 'they stay'} out of search; run the same import again to ask for ${ids.length === 1 ? 'it' : 'them'}`;
 export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) {
   if (!(typeof by === 'string' && by.trim())) throw new Error('a vouched import needs the name of the person who vouched (--vouched-by)');
   const p = approvalPaths(cfg, opts);
@@ -837,11 +860,11 @@ export function legacyUnnamed(cfg, opts = {}) {
 // The shadow row ids ride on the request, so the person's decision is logged next to them (in the
 // install's default shadow log; jev = decide's options, also where that log lives).
 export async function buildCard(cfg, draft, { searcher, jev = {} } = {}) {
-  const { fm, body } = parseNote(draft.text);
-  const title = String(draft.title || fm.title || draft.id);
+  const { fm, body } = publicNote(draft.text); // the search below is a model too, and Jev another
+  const title = stripPrivate(draft.title || fm.title || draft.id);
   const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, title, text: draft.text, names: namesLine(cfg, draft, jev), closest: null, suggestion: null, shadow: [] };
   if (!searcher) return card;
-  const q = `${title} ${body}`.replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_QUERY);
+  const q = `${title} ${body}`.split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_QUERY);
   let res = null;
   try { res = q ? await searcher.search(q, { spokes: [draft.spoke], limit: 3 }) : null; } catch { res = null; }
   const hit = res?.ok ? res.hits.find((h) => h.id !== draft.id && h.path !== draft.path) : null;
@@ -862,7 +885,7 @@ export async function buildCard(cfg, draft, { searcher, jev = {} } = {}) {
 // The card as plain text: what a person reads before deciding. card.plain (the chat's card unless
 // --details): the title, spoke, note text and what it replaces; else the whole note, frontmatter too.
 export const cardText = (card) => {
-  const { fm, body } = parseNote(card.text);
+  const { fm, body } = publicNote(card.text);
   const sup = String(fm.supersedes ?? '').trim();
   return [...(card.plain ? [`${card.title}`, `spoke ${card.spoke}`, '', body.trim(), '', `Replaces: ${/^(|null|~)$/i.test(sup) ? 'nothing, it is a new note' : sup}`]
     : [`${card.title}`, `spoke ${card.spoke} | id ${card.id} | version ${card.sha.slice(0, 12)}`, '', card.text.replace(/\s+$/, '')]),

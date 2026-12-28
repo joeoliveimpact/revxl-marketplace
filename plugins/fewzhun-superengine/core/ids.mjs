@@ -1,6 +1,6 @@
 // ids.mjs: stable note ids. An id comes from the title once, is unique per install, is never reused
 // (archived ids count as taken), and survives a rename. Node 20+, standard library only.
-import { parseNote, setField } from './notes.mjs';
+import { hidePrivate, parseNote, setField } from './notes.mjs';
 import { ID_RX } from './schema.mjs';
 
 export const ID_MAX = 60;
@@ -25,7 +25,8 @@ export function uniqueId(base, taken = new Set()) {
   }
 }
 
-export const idFromTitle = (title, taken = new Set()) => uniqueId(slug(title), taken);
+// A title's <private> words stay out of the id: it is the file name, and shown everywhere.
+export const idFromTitle = (title, taken = new Set()) => uniqueId(slug(hidePrivate(title, ' ')), taken);
 
 const asList = (v) => (Array.isArray(v) ? v : v ? [v] : []).map(String);
 

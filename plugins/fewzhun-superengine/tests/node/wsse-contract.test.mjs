@@ -515,7 +515,7 @@ test('harvest: its own sameness threshold (premortem F9), a comment line never h
   try {
     fs.mkdirSync(path.join(dir, '.claude'));
     for (const [yml, open] of [['layout: 2\nprivacy:\n# owners: keep this off\n  feed_fewzhun: false\n', false], ['layout: 2\nprivacy:\n  # a note\n  feed_fewzhun: true\n', true],
-      ['layout: 2\nprivacy:\n# note\nother: 1\n  feed_fewzhun: false\n', true]]) {
+      ['layout: 2\nprivacy:\n# note\nother: 1\n  feed_fewzhun: false\n', false], ['layout: 2\nprivacy:\n# note\nother: 1\n  feed_something: false\n', true]]) { // named where it is not read: no permission (0.2.5 final review)
       fs.writeFileSync(path.join(dir, '.claude', 'workspace.yml'), yml);
       assert.equal(fence(dir) === null, open, yml);
     }

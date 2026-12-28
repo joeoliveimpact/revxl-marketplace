@@ -49,7 +49,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { POLICIES, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, noteDate, parseDate, parseNote, removeField, renderFrontmatter, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { POLICIES, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, noteDate, parseDate, parseNote, publicNote, removeField, renderFrontmatter, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, contactsIn, folderFor, noteRules, refRx, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
@@ -457,7 +457,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
         mapped.tags = `${tagged.unknown.length} not a term -> tag_candidates`;
       }
       if (content) out = contentFields(out, fm, id, mapped);
-      const s = statusFor(fm, text, id, [id, String(fm.id ?? '').trim()].filter(Boolean));
+      const s = statusFor(fm, text, id, [id, String(fm.id ?? '').trim()].filter(Boolean), out); // out: with the id and title it gets, from its file name too
       if (fm.enforce !== undefined) mapped.enforce = `status ${s.status}`;
       if (low(fm.status) !== s.status || typeof fm.status !== 'string') out = setField(out, 'status', s.status);
       // A vouched note is marked, so search leaves it out until a person approves the vouch.
@@ -473,7 +473,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       if (s.approval === 'vouched') vouchedRows.push({ id, sha: noteSha(out), spoke, ...cardTitle(out) });
       if (s.status === 'draft' && policy === 'curated') queued.push({ id, sha: noteSha(out), spoke, path: rel, text: out, entry });
       // Jev sees the note only when its type is a guess (no field, folder or content mapping fixed it).
-      if (out !== text && from === 'default') shadowWork.push({ id, title: titleOf(parseNote(out).fm, note.body, rel), body: note.body, type });
+      if (out !== text && from === 'default') { const p = publicNote(out); shadowWork.push({ id, title: titleOf(p.fm, p.body, rel), body: p.body, type }); }
     }
   }
 
@@ -494,10 +494,11 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const id = idFromTitle(isValidId(base) ? base : title, taken);
       taken.add(id);
       const keep = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== null));
-      const s = statusFor({}, '', id, [id, k], `---\n${Object.entries(keep).map(([f, v]) => `${f}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n')}\n---\n`);
+      const bodyText = ['text', 'rule', 'description', 'statement', 'summary', 'verbatim_quote'].map((f) => fields[f]).find((v) => typeof v === 'string' && v.trim()) || title;
+      const whole = `${renderFrontmatter({ id, type: 'rule', title, status: 'active', [key]: k, ...keep })}${bodyText.trim()}\n`; // the note itself: scanned, and looked through for names
+      const s = statusFor({}, whole, id, [id, k]);
       const fmFields = { id, type: 'rule', title, status: s.status, [key]: k, ...keep, ...(s.approval === 'vouched' ? { vouched_by: vouchedBy.trim() } : {}) };
       if (s.status === 'draft') Object.assign(fmFields, { aliases: [], sot_policy: 'strict', applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: day, last_verified: day, confidence: 'medium', tags: [], ...keep });
-      const bodyText = ['text', 'rule', 'description', 'statement', 'summary', 'verbatim_quote'].map((f) => fields[f]).find((v) => typeof v === 'string' && v.trim()) || title;
       const text = `${renderFrontmatter(fmFields)}${bodyText.trim()}\n`;
       const byType = [folderFor('rule', cfg), `${id}.md`].filter(Boolean).join('/');
       const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');

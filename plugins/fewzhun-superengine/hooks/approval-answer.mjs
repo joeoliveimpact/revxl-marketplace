@@ -11,7 +11,7 @@ import path from 'node:path';
 async function answer(input) {
   const { loadConfig } = await import('../core/config.mjs');
   const { workDir } = await import('../core/engine.mjs');
-  const { requestWorkspace } = await import('../core/approvals.mjs');
+  const { EDITED, requestWorkspace } = await import('../core/approvals.mjs');
   const { TAG_RX, answersFrom, fromHook } = await import('../adapters/chat.mjs');
   const tagged = answersFrom(input).filter((a) => TAG_RX.test(a.question));
   if (!tagged.length) return ['Fewzhun did not record an answer: the reply holds no answer to a Fewzhun question'];
@@ -29,7 +29,7 @@ async function answer(input) {
   // An answer that would add the person at this computer because Telegram refused: Telegram is asked once more first.
   const { recheck } = await import('../adapters/telegram.mjs');
   const asked = await recheck(cfg);
-  return fromHook(cfg, input, asked).map((r) => (r.ok ? `Fewzhun recorded: ${r.row.decision} ${r.row.id} (version ${r.row.sha.slice(0, 12)}) by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}.` : `Fewzhun did not record an answer: ${r.reason}`));
+  return fromHook(cfg, input, asked).map((r) => (r.ok ? `Fewzhun recorded: ${r.row.decision} ${r.row.id} (version ${r.row.sha.slice(0, 12)}) by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}.${r.row.changed ? ` But ${EDITED(r.row.changed)}.` : ''}` : `Fewzhun did not record an answer: ${r.reason}`));
 }
 
 async function main() {

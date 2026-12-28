@@ -12,11 +12,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { findConfig, loadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
+import { findConfig, loadConfig, reloadConfig, ownerView, ownerViewSha, stepModel } from '../core/config.mjs';
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { batchOf, buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, decisionIndex, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, quietHint, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
+import { EDITED, OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, decisionIndex, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, quietHint, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -25,7 +25,7 @@ import { DECLINE_WARNING, jevOn, jevStatus, recordDecline } from '../core/jev.mj
 import { decide, exportForTune, lintQuestions, logNormal, shadowFile } from '../core/decide.mjs';
 import { DB_FILE, dataDir, engineReindex, enginePath, installEngine, mirrorDir, workDir } from '../core/engine.mjs';
 import { canonTerms, readTerms, termsPath, writeTerms } from '../core/terms.mjs';
-import { KEEP_OFFLINE, onlineOnly, parseNote } from '../core/notes.mjs';
+import { KEEP_OFFLINE, onlineOnly, parseNote, stripPrivate } from '../core/notes.mjs';
 import { keyFingerprint } from '../core/signed.mjs';
 import { slug } from '../core/ids.mjs';
 import { todayIn } from '../core/promote.mjs';
@@ -460,7 +460,7 @@ async function cmdDraft({ flags }) {
     const lines = [...skips, estText, ...r.failed.map((f) => `failed, nothing written from it: ${f.name}: ${f.error}`), ...r.results.map(draftLine),
       ...r.held.map((h) => `not written: "${h.title}" is on the same subject as the waiting draft ${h.like}; approve or reject that one first`),
       ...(r.merged ? [`${r.merged} note(s) on a subject another note already had were merged into it`] : []), ...(r.advice || []).map((a) => `advice: ${a}`)];
-    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: lines.join('\n') };
+    return { code: r.ok ? EXIT.ok : EXIT.blocked, data: { ...r, results: r.results.map(asPrinted) }, text: lines.join('\n') };
   }
   const raw = flags.file ? (() => { try { return fs.readFileSync(flags.file, 'utf8'); } catch (e) { throw refuse(`cannot read ${flags.file} (${e.code || e.message})`); } })() : readStdin();
   const { fm, body, hasFrontmatter } = parseNote(raw);
@@ -468,7 +468,7 @@ async function cmdDraft({ flags }) {
     supersedes: flags.supersedes ?? fm.supersedes, aliases: fm.aliases, sot_policy: fm.sot_policy, applies_to: fm.applies_to, confidence: fm.confidence, body: hasFrontmatter ? body : raw, people: peopleOf(flags) };
   const r = await writeDraft(cfg, d, { terms, apply: !flags['dry-run'], ...opts });
   if (r.refused) throw refuse(r.refused);
-  return { code: r.ok ? EXIT.ok : EXIT.blocked, data: r, text: [draftLine(r), ...(r.advice || []).map((a) => `advice: ${a}`)].join('\n') };
+  return { code: r.ok ? EXIT.ok : EXIT.blocked, data: asPrinted(r), text: [draftLine(r), ...(r.advice || []).map((a) => `advice: ${a}`)].join('\n') };
 }
 // One owner item (a build) to a person once: the signer (signed approvals), else the chat's question box.
 async function askOnce(cfg, item, what) {
@@ -489,6 +489,8 @@ async function askOnce(cfg, item, what) {
   }
   return { blocked: true, lines: [`${what} on one approval (${item.id}); this server has no signer yet, so they wait for approval (the installer's team sets the signer up)`] };
 }
+// What a command prints goes into Claude's session: a draft's text without its private parts (the file keeps them).
+const asPrinted = (r) => (typeof r.text === 'string' ? { ...r, text: stripPrivate(r.text) } : r);
 const draftLine = (r) => (r.refused ? `refused: ${r.refused}` : r.ok
   ? `${r.written ? 'draft written' : 'draft passes (not written: --dry-run)'}: ${r.id} -> ${r.path}.${r.written ? ' It is in the approval queue (fewzhun approvals pending).' : ''}`
   : `blocked: ${r.id}: ${[...r.threats, ...r.problems].join('; ')}`);
@@ -521,7 +523,7 @@ const changeLine = (c, grants = []) => {
   const what = `${CHANGE_NAME[c.kind] || 'setting change'} ${c.id}`;
   if (!c.ok) return `${what}: not applied: ${c.reason}`;
   if (c.kind === 'guard_override') { const g = grants.find((x) => x.id === c.id); return `${what}: ${c.decision !== 'approve' ? 'rejected; the call stays blocked' : g ? grantLine(g) : 'approved, but it does not match a card this install sent, so the call stays blocked'}`; }
-  if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}`;
+  if (CHANGE_NAME[c.kind]) return `${what}: ${c.decision === 'approve' ? 'approved' : 'rejected'}${c.changed ? `; but ${EDITED(c.changed)}` : ''}`;
   return `${what}: ${c.decision === 'approve' ? `applied (${c.key})` : 'rejected, nothing changed'}`;
 };
 // Cards the signer did not take, or did not confirm: one line, with what to do next. again = how to send them later.
@@ -644,14 +646,17 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
       if (name !== 'telegram') throw e;
       return { code: EXIT.blocked, data: { ok: false, reason: e.message }, text: `the answers in Telegram could not be read (${e.message}); nothing was recorded, and a tap is not lost: try again` };
     }
+    let now = cfg; // who may approve, and every setting, as the answers before this one left them (0.2.5 final review)
     const res = got.map((d) => {
       // An owner card answered in Telegram (sent there because nobody at this computer can answer) is applied, not logged as a note.
       const req = name === 'telegram' ? readRequest(cfg, d.nonce, opts) : null;
-      if (!['config_change', 'build', 'vouch'].includes(req?.kind)) return { id: d.id, ...record(cfg, d, opts) };
+      if (!['config_change', 'build', 'vouch'].includes(req?.kind)) return { id: d.id, ...record(now, d, opts) };
       if (req.channel !== 'telegram' || req.id !== d.id || req.sha !== d.sha) return { id: d.id, ok: false, reason: 'the answer does not match the change that card was sent for' };
-      return { id: d.id, ...chat.answerChange(cfg, req, d.decision, d.nonce, d.receipt, { ...opts, user: String(d.approver_id) }, 'telegram') };
+      const r = chat.answerChange(now, req, d.decision, d.nonce, d.receipt, { ...opts, user: String(d.approver_id) }, 'telegram');
+      if (r.settings) now = reloadConfig(now);
+      return { id: d.id, ...r };
     });
-    const lines = res.map((r) => (r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}` : `refused: ${r.id}: ${r.reason}`));
+    const lines = res.map((r) => (r.ok ? `recorded: ${r.row.decision} ${r.row.id} by ${r.row.approver_name}${r.duplicate ? ' (already recorded)' : ''}${r.row.changed ? `; but ${EDITED(r.row.changed)}` : ''}` : `refused: ${r.id}: ${r.reason}`));
     for (const p of got.problems || []) lines.push(p.pr !== undefined ? `skipped PR ${p.pr}: ${p.reason}` : `${p.what}: ${p.reason}`);
     const ok = res.every((r) => r.ok) && !(name === 'telegram' && (got.problems || []).length); // a refused tap is a block; an open PR is not
     return { code: ok ? EXIT.ok : EXIT.blocked, data: { decisions: res, problems: got.problems || [] }, text: lines.join('\n') || 'no new decisions' };

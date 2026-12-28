@@ -4,7 +4,7 @@
 // Node 20+, standard library only.
 import fs from 'node:fs';
 import path from 'node:path';
-import { writeFileAtomic } from './notes.mjs';
+import { blankPrivate, writeFileAtomic } from './notes.mjs';
 
 export const TERM_ID_RX = /^[a-z0-9][a-z0-9_-]{0,59}$/;
 export const TERMS_REL = '.claude/revxl/fewzhun-terms.json';
@@ -90,7 +90,7 @@ export function tagsFor(note, terms, max = MAX_TAGS) {
   const fm = note.fm || {};
   const have = Array.isArray(fm.tags) ? fm.tags : String(fm.tags ?? '').split(',');
   const { tags } = canonicalTags(have, terms);
-  const text = `${fm.title ?? ''}\n${note.body ?? ''}`;
+  const text = `${blankPrivate(fm.title ?? '')}\n${blankPrivate(note.body ?? '')}`; // a tag is shown, so a term only a private part holds is none
   const low = text.toLowerCase();
   const byId = new Map(terms.map((t) => [t.id, t]));
   const found = termsIn(text, terms).filter((id) => !tags.includes(id)).map((id, i) => ({ id, i, n: countIn(low, byId.get(id)) }));

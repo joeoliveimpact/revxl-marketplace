@@ -259,15 +259,41 @@ export const inFolders = (rel, folders) => folders.some((f) => { const k = folde
 // model or the mirror apply these; listNotes still lists private/ notes (approve and promote need them).
 export const PRIVATE_REMOVED = '[private part removed]';
 // A block with another one inside it ends at its own end tag (0.2.5). The n8n signer carries the same lines (Store card).
-export function hidePrivate(text, mark) {
-  const t = String(text);
-  let out = ''; let at = 0; let depth = 0;
+// -> [[start, end]] of every private part; one that is never closed runs to the end.
+export function privateRanges(text) {
+  const t = String(text); const out = []; let depth = 0; let start = 0;
   for (const m of t.matchAll(/<(\/?)private>/gi)) {
-    if (!m[1]) { if (!depth++) out += t.slice(at, m.index) + mark; } else if (depth && !--depth) at = m.index + m[0].length;
+    if (!m[1]) { if (!depth++) start = m.index; } else if (depth && !--depth) out.push([start, m.index + m[0].length]);
   }
-  return depth ? out : out + t.slice(at);
+  return depth ? [...out, [start, t.length]] : out;
+}
+export function hidePrivate(text, mark) {
+  const t = String(text); let out = ''; let at = 0;
+  for (const [from, to] of privateRanges(t)) { out += t.slice(at, from) + mark; at = to; }
+  return out + t.slice(at);
 }
 export const stripPrivate = (text) => hidePrivate(text, PRIVATE_REMOVED);
+// The same text with every character of its private parts blanked and every line still in its place: for code that looks for
+// words (terms, labels, tags), which must not find the ones in a private part, nor those of the mark that stands for it.
+export function blankPrivate(text) {
+  const t = String(text); let out = ''; let at = 0;
+  for (const [from, to] of privateRanges(t)) { out += t.slice(at, from) + t.slice(from, to).replace(/[^\r\n]/g, '\0'); at = to; }
+  return out + t.slice(at);
+}
+// A note as anyone but its owner may see it: the private parts come out of the whole text FIRST, then it is read. Read first,
+// a part that opens in the header and closes in the text would show here and not on the signer's card (0.2.5 final review).
+const HIDDEN = '\uE000'; // while the header is read: "title: [private ...]" would read as a list
+export function publicNote(text) {
+  const back = (v) => (typeof v === 'string' ? v.split(HIDDEN).join(PRIVATE_REMOVED) : Array.isArray(v) ? v.map(back) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, back(x)])) : v);
+  const n = parseNote(hidePrivate(normalize(String(text)), HIDDEN));
+  return { ...n, fm: back(n.fm), body: back(n.body) };
+}
+// Whether a private part opens in the header and is not closed there. Such a note is refused (checkNote) and never a rule.
+export function privateLeavesHeader(text) {
+  const t = normalize(String(text)); const n = parseNote(t); const head = t.length - n.body.length;
+  return n.hasFrontmatter && privateRanges(t.slice(0, head)).some(([, to]) => to === head);
+}
+export const LEAVES_HEADER = 'a <private> part opens in the header and is not closed there; close it before the --- line that ends the header';
 export const isPrivatePath = (rel) => String(rel).replace(/\\/g, '/').split('/').slice(0, -1).some((s) => s.toLowerCase() === 'private');
 // Frontmatter pii / private / sensitive: true. The import skips such a note; the mirror and search hide it.
 export const isPrivateNote = (fm) => [fm.pii, fm.private, fm.sensitive].some((v) => v === true || v === 'true');

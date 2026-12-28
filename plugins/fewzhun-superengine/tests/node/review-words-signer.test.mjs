@@ -101,10 +101,10 @@ test('F4: a card names a note by its title when its id says nothing about it; a 
   const s = approvalsInstall({ approvers: [OWNER] }, { spokes: { tips: { folders: ['70-Tips'], policy: 'curated' } } });
   try {
     const notes = [];
-    for (const title of ['Πότε ανοίγουμε', 'Возврат <private>', '退款规则', 'Café hours', 'Late fee']) { const r = await writeDraft(s.cfg, { title, body: 'Text.', type: 'fact', spoke: 'tips' }, s.opts); notes.push({ id: r.id, sha: noteSha(r.text), spoke: 'tips', text: r.text }); }
+    for (const title of ['Πότε ανοίγουμε', 'Возврат <private>x</private>', '退款规则', 'Café hours', 'Late fee']) { const r = await writeDraft(s.cfg, { title, body: 'Text.', type: 'fact', spoke: 'tips' }, s.opts); notes.push({ id: r.id, sha: noteSha(r.text), spoke: 'tips', text: r.text }); }
     const item = openBuild(s.cfg, { spoke: 'tips', plan: 'p', notes }, s.opts);
     const line = item.text.split('\n').find((l) => l.startsWith('note '));
-    assert.match(line, /^note \(Πότε ανοίγουμε\), private \(Возврат\), note-2 \(退款规则\), cafe-hours, late-fee$/);
+    assert.match(line, /^note \(Πότε ανοίγουμε\), note-2 \(Возврат\), note-3 \(退款规则\), cafe-hours, late-fee$/);
     s.put('70-Tips/a.md', '---\ntitle: Συνταγή\nid: r-1\n---\nx\n'); s.put('l.txt', 'r-1\n');
     const v = await importBrain(s.cfg, { paths: ['70-Tips'], spoke: 'tips', policy: 'curated', vouched: path.join(s.ws, 'l.txt'), vouchedBy: 'Joe', apply: true, ...s.opts });
     assert.match(v.vouch.text, /^r-1 [0-9a-f]{64} \(Συνταγή\)$/m);

@@ -12,7 +12,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { PRIVATE_REMOVED, inFolders, listNotes, normalize, parseNote, renderFrontmatter, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { PRIVATE_REMOVED, blankPrivate, inFolders, listNotes, normalize, parseNote, publicNote, renderFrontmatter, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { CONTENT_SECTIONS, CONTENT_TYPES, checkNote, contactsIn, folderFor, inSections, labelSections, noteRules, refRx, sectionName, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug } from './ids.mjs';
@@ -67,7 +67,7 @@ export function distillAdvice(body, terms, { repeats = false } = {}) {
   const have = body.split('\n').map(sectionName).filter(Boolean);
   const missing = CONTENT_SECTIONS.filter((s) => !have.some((h) => inSections(h, [s])));
   const ids = new Set(terms.map((t) => t.id));
-  const unknown = [...new Set(body.split('\n').flatMap(lineLabels).filter((id) => !ids.has(id)))];
+  const unknown = [...new Set(blankPrivate(body).split('\n').flatMap(lineLabels).filter((id) => !ids.has(id)))];
   const rep = repeats ? repeatedLines(body) : 0;
   return { missing, unknown, advice: [...(missing.length ? [`sections missing: ${missing.join(', ')}`] : []), ...(unknown.length ? [`inline labels that are not terms (kept, listed as tag candidates): ${unknown.join(', ')}`] : []),
     ...(rep ? [`${rep} line${rep === 1 ? ' repeats' : 's repeat'} an earlier line (say each thing once)`] : [])] };
@@ -348,7 +348,7 @@ export const batchOf = (cfg, notes) => (cfg.approvals?.signing?.required === tru
 // What a card adds to a note's id: its title, when the id could not take it in (another alphabet gives "note", "note-2":
 // 0.2.5 review, an owner approved a list they could not read). -> { title } or {}.
 export function cardTitle(text) {
-  const t = stripPrivate(String(parseNote(text).fm.title ?? '')).split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim();
+  const t = String(publicNote(text).fm.title ?? '').split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim();
   const plain = t.normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
   return /[^\x00-\x7f]/.test(plain.replace(/[^\p{L}]/gu, '')) || (t && !/[a-z0-9]/i.test(plain)) ? { title: t.length > 80 ? `${t.slice(0, 80)}...` : t } : {};
 }

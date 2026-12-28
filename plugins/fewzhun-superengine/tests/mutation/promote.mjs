@@ -105,7 +105,7 @@ const MUTATIONS = [
     edits: [['core/rules.mjs', 'fs.writeFileSync(backup, cur);', 'void cur;']],
     expect: [R.hand, R.foreign] },
   { name: 'json: a rule without the key refuses the whole output',
-    edits: [['core/rules.mjs', 'if (!key) { warnings.push(', 'if (!key) { problems.push(']],
+    edits: [['core/rules.mjs', 'if (!key || key.includes(PRIVATE_REMOVED)) { warnings.push(', 'if (!key || key.includes(PRIVATE_REMOVED)) { problems.push(']],
     expect: [R.json] },
   { name: 'json: "body" not supported as a field',
     edits: [['core/rules.mjs', "if (f === 'body') entry.body = r.body; else if", 'if']],

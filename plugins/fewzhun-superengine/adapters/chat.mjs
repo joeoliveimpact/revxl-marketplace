@@ -16,12 +16,14 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, editedSince, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
-import { parseNote, stripPrivate } from '../core/notes.mjs';
+import { reloadConfig } from '../core/config.mjs';
+import { publicNote, stripPrivate } from '../core/notes.mjs';
 
 export const name = 'chat';
-export const TAG_RX = /\[fz:([A-Za-z0-9_-]{8,64})\]/;
+// The LAST tag of a question is the real one: a title or a blocked command can hold another before it.
+export const TAG_RX = /\[fz:([A-Za-z0-9_-]{8,64})\](?![\s\S]*\[fz:)/;
 export const OPTIONS = { approve: 'Approve', reject: 'Reject' };
 const opt2 = (yes, no) => [{ label: OPTIONS.approve, description: yes }, { label: OPTIONS.reject, description: no }];
 const ASK = {
@@ -39,8 +41,15 @@ const ASK = {
 // The note's own words, for the question itself: Claude does not always show the card first, and nobody should say yes to a
 // title (cold reader, 12.25.26). One line, no double quotes (answersFrom reads up to one), no tag but the real one.
 const IN_QUESTION = 1500;
+const noTag = (t) => t.replace(/\[fz:/gi, '[fz ');
+// What the card says besides the words, for the same reason (0.2.5 final review): the note it retires, that agents must
+// follow it, the names still in it. Nothing for an ordinary note.
+const facts = (c) => {
+  const { fm } = publicNote(c.text); const old = String(fm.supersedes ?? '').trim(); const one = (t) => noTag(t).replace(/["\s]+/g, ' ').slice(0, 300);
+  return [/^(|null|~)$/i.test(old) ? '' : `It replaces the note ${one(old)}, which is archived then. `, String(fm.type ?? '').trim().toLowerCase() === 'rule' ? 'It is a rule your agents must follow. ' : '', c.names ? `${one(c.names)} ` : ''].join('');
+};
 const words = (text) => {
-  const t = stripPrivate(parseNote(text).body).trim().replace(/\[fz:/gi, '[fz ').replace(/"/g, "'").replace(/\s*\n\s*/g, ' / ').replace(/[ \t]+/g, ' ');
+  const t = noTag(publicNote(text).body.trim()).replace(/"/g, "'").replace(/\s*\n\s*/g, ' / ').replace(/[ \t]+/g, ' ');
   return t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S*$/, '')} ... (cut here. If you have not seen the rest above, type 'show me' instead of answering)` : t;
 };
 
@@ -87,10 +96,10 @@ export function send(cards, cfg, opts = {}) {
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Build', multiSelect: false, options: ASK.build }] } };
     }
     if (!opts.details) c = { ...c, plain: true }; // the plain card (title, spoke, note text, what it replaces) unless --details
-    const title = stripPrivate(c.title).replace(/["\r\n]+/g, ' ').slice(0, 120);
+    const title = noTag(stripPrivate(c.title)).replace(/["\r\n]+/g, ' ').slice(0, 120);
     // A retire card (fewzhun approvals retire): the rule in force now; Reject takes it out of the rule files.
     const question = c.retire ? `Keep this rule in force, exactly as shown: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? Reject retires it. It says: ${words(c.text)} [fz:${nonce}]`
-      : `Approve this exact version of the note: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? It says: ${words(c.text)} [fz:${nonce}]`;
+      : `Approve this exact version of the note: ${title} (spoke ${c.spoke}, id ${c.id}, version ${c.sha.slice(0, 12)})? ${facts(c)}It says: ${words(c.text)} [fz:${nonce}]`;
     const options = c.retire ? ASK.retire : ASK.note;
     openRequest(cfg, c, 'chat', { nonce, extra: { question, options } }, opts);
     return { id: c.id, nonce, show: stripPrivate(cardText(c)), ask: { questions: [{ question, header: c.retire ? 'Retire' : 'Approve', multiSelect: false, options }] } };
@@ -125,6 +134,7 @@ export function fromHook(cfg, input, opts = {}) {
   for (const { question, answer } of answersFrom(input)) {
     const m = TAG_RX.exec(question);
     if (!m) continue;
+    if (res.some((r) => r.ok && r.settings)) cfg = reloadConfig(cfg); // an answer just before this one can have changed who may approve
     if (offHere(cfg)) { res.push({ nonce: m[1], ok: false, reason: OFF }); continue; }
     const decision = Object.keys(OPTIONS).find((k) => OPTIONS[k].toLowerCase() === answer.trim().toLowerCase());
     if (!decision) { res.push({ nonce: m[1], ok: false, reason: `the answer "${answer}" is neither Approve nor Reject; nothing was recorded` }); continue; }
@@ -170,9 +180,10 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
   if (cardHides(item, rows)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id}: ${OUTDATED}` }; }
   if (rows.some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
   if (rows.some((r) => r.id === req.id && (r.stale || r.unsent))) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was closed before this answer, so nothing was recorded; propose it again` }; }
+  const changed = decision === 'approve' && item.kind === 'vouch' ? editedSince(cfg, item.notes, opts) : [];
   if (decision === 'approve') {
     try {
-      if (item.kind === 'vouch') recordVouched(cfg, item.notes, { by: item.by, listFile: null, listSha: item.list_sha }, opts);
+      if (item.kind === 'vouch') recordVouched(cfg, item.notes.filter((n) => !changed.includes(n.id)), { by: item.by, listFile: null, listSha: item.list_sha }, opts);
       else if (item.kind === 'build') recordBuild(cfg, item, who.approver, { nonce, receipt, channel }, opts);
       else if (item.kind === 'config_change') applyChange({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item);
       else if (item.kind === 'pane_approver') { addPaneApprover({ file: cfg.file, mode: cfg.mode, workspace: cfg.workspace }, item); registerPaneKey(cfg, item, opts); }
@@ -182,7 +193,7 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
     }
   }
   closeRequest(cfg, nonce, opts);
-  const row = { id: req.id, sha: req.sha, decision, channel, approver_id: who.approver.id, approver_name: who.approver.name, nonce, receipt };
+  const row = { id: req.id, sha: req.sha, decision, channel, approver_id: who.approver.id, approver_name: who.approver.name, nonce, receipt, ...(changed.length ? { changed } : {}) };
   closeOwnerItem(cfg, row, opts);
-  return { ok: true, row, change: true };
+  return { ok: true, row, change: true, ...(decision === 'approve' && ['config_change', 'pane_approver'].includes(item.kind) ? { settings: true } : {}) };
 }

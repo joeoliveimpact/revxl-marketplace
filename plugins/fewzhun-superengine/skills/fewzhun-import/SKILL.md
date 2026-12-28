@@ -70,7 +70,7 @@ Unclear files: a line `the sorter (<model>) can read the N unclear file(s) for a
 
 The owner flips any file before approving: `--in <file>,...` takes files in, `--out <file>,...` leaves them out, with paths as the report prints them. A group name flips the whole group (`--in needs` takes every Needs your call file in). Run the dry run again with the flips until the owner is happy. The always-out skips never flip.
 
-A line `to rebuild the registry from the notes, add to spoke ... outputs: {...}` means the JSON rule file can be generated from the approved notes from now on. Offer it; on a yes: `<fz> config set spokes.<spoke>.outputs '[<that output, with path pointing at a NEW file>]'` (it replaces the whole list: keep the spoke's other outputs from `<fz> spoke list --json`). Warn first: "If anything else still writes that file, turn it off, or the two will keep overwriting each other."
+A line `to rebuild the registry from the notes, add to spoke ... outputs: {...}` means the JSON rule file can be generated from the approved notes from now on. Offer it; on a yes: `<fz> config set spokes.<spoke>.outputs '[<that output, with path pointing at a NEW file>]'` (it replaces the whole list: keep what `outputs` of that spoke in `.claude/revxl/fewzhun.json`, or brain.json, holds). Warn first: "If anything else still writes that file, turn it off, or the two will keep overwriting each other."
 
 ## 3. Apply, on the owner's yes
 

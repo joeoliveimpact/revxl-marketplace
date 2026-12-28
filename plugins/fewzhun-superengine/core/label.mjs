@@ -17,7 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { isPrivateNote, isPrivatePath, listNotes, parseNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { blankPrivate, isPrivateNote, isPrivatePath, listNotes, parseNote, privateLeavesHeader, publicNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { mask } from './scan.mjs';
 import { NO_LABEL_SECTIONS, inSections, labelSections, sectionName } from './schema.mjs';
 import { slug, uniqueId } from './ids.mjs';
@@ -326,20 +326,19 @@ export function stageCandidates(cfg, spoke, { vocabulary = [], ...opts } = {}) {
 // and the Relations and Coined ids blocks. sections (schema.mjs labelSections of the spoke; null =
 // every other line): only lines under those headings. pairs = the new labels per line ({ line: body
 // line index + 1, text, ids }), for the Jev shadow check; a line inside or touching a <private> part is
-// never in pairs (it must not reach a model).
+// never in pairs (it must not reach a model), and a term only the private part of a line names is no label
+// (a line that is all private keeps its labels: they are hidden with it).
 export function labelBody(body, terms, sections = null) {
-  let fence = false; let n = 0; let priv = false; const pairs = []; let section = null;
+  let fence = false; let n = 0; const pairs = []; let section = null; const shown = blankPrivate(body).split('\n');
   const out = body.split(/(?<=\n)/).map((piece, i) => {
     const eol = (/\r?\n$/.exec(piece) || [''])[0];
     const line = piece.slice(0, piece.length - eol.length);
-    const tags = [...line.matchAll(/<(\/?)private>/gi)];
-    const touchesPrivate = priv || tags.length > 0;
-    if (tags.length) priv = !tags[tags.length - 1][1];
+    const tagged = /<\/?private>/i.test(line); const touchesPrivate = tagged || shown[i].includes('\0');
     if (/^\s*(```|~~~)/.test(line)) { fence = !fence; return piece; }
     if (fence) return piece;
     if (/^ {0,3}#{1,6}[ 	]/.test(line)) { section = sectionName(line) ?? section; return piece; }
     if (inSections(section, NO_LABEL_SECTIONS) || (sections && !inSections(section, sections))) return piece;
-    const ids = termsIn(line, terms);
+    const ids = termsIn(tagged ? shown[i] : line, terms);
     const next = ids.length ? labelLine(line, ids) : line;
     if (next !== line) {
       n++;
@@ -366,7 +365,7 @@ export function proposeLabels(cfg, spoke, { terms, links = {}, ...opts } = {}) {
     try { buf = fs.readFileSync(path.join(cfg.vault, rel)); } catch { continue; }
     const text = buf.toString('utf8');
     const note = parseNote(text);
-    if (flagged(note.fm)) continue;
+    if (flagged(note.fm) || privateLeavesHeader(text)) continue; // the second: its text would be read as public
     const labelled = labelBody(note.body, terms, labelSections(cfg.spokes[spoke]));
     let after = text.slice(0, text.length - note.body.length) + labelled.body;
     const have = asList(note.fm.tags);
@@ -381,7 +380,7 @@ export function proposeLabels(cfg, spoke, { terms, links = {}, ...opts } = {}) {
     if (after === text) continue;
     items.push({ path: rel, before: sha256(buf), after_sha: sha256(Buffer.from(after, 'utf8')), after,
       changes: { tags: tags.filter((t) => !have.includes(t)), labelled_lines: labelled.changed, links: add },
-      title: String(note.fm.title ?? ''), labels: isPrivatePath(rel) ? [] : labelled.pairs.map((p) => ({ ...p, line: note.bodyLine + p.line - 1 })) });
+      title: String(publicNote(text).fm.title ?? ''), labels: isPrivatePath(rel) ? [] : labelled.pairs.map((p) => ({ ...p, line: note.bodyLine + p.line - 1 })) });
   }
   const created = new Date().toISOString();
   const batch = { v: 1, id: sha256(`${created}|${items.map((i) => `${i.path}:${i.after_sha}`).join(',')}`).slice(0, 16), spoke, vault: cfg.vault, created, items };
