@@ -102,16 +102,15 @@ On the first interaction with this skill in a session:
 
 1. Briefly introduce: "SocialCrawl provides a single API for 837 endpoints across 95 platform namespaces, plus a universal search covering up to 23 sources across 18 platforms. Let me verify your API key."
 2. Resolve the API key using the steps above. If the key is missing or a placeholder, stop here: say *"This needs a SocialCrawl key and I don't see one in this session"*, then open the `onboarding` skill.
-3. Tell the user you'll make a test call that costs 1 credit, then run it as one plain `curl`
-   (shown with the `file=ok` header; for `env=ok` use the env header from the table above):
+3. Check the key with the free balance call, as one plain `curl` (shown with the `file=ok` header; for
+   `env=ok` use the env header from the table above):
    ```bash
-   curl -s -H "x-api-key: $(cat ~/.config/socialcrawl/api_key)" -o /tmp/sc-first-use.json "https://www.socialcrawl.dev/v1/tiktok/profile?handle=tiktok"
+   curl -s -H "x-api-key: $(cat ~/.config/socialcrawl/api_key)" -o /tmp/sc-first-use.json "https://www.socialcrawl.dev/v1/credits/balance"
    ```
    (The header reads the key at call time, so it stays out of the transcript. **Never paste the
    key value into the command.**) Read `/tmp/sc-first-use.json` in a separate call.
-4. If successful, confirm the key works and show `credits_remaining` — on a cached answer it is
-   null (and `credits_used` 0): say the balance wasn't read on that call; `GET /v1/credits/balance`
-   is free. Then respond to whatever the user actually asked.
+4. If successful, confirm the key works and show `data.balance`. Then respond to whatever the user
+   actually asked.
 5. If it fails, report the error and help troubleshoot (see Error Handling below).
 <!-- canon-only:begin -->
 6. If `~/.claude/socialcrawl-superengine/.superengine` is absent, write it now with the Write
@@ -123,7 +122,8 @@ On the first interaction with this skill in a session:
 
 ## A search ask: places first
 
-**They named a platform → go straight to its own search.** No menu.
+**They named a platform to look on → go straight to its own search.** No menu. Instagram:
+`instagram/search/reels`; Reddit: `reddit/omni-search`.
 
 **They named none** ("just use SocialCrawl to search", "search what people think about X") **→ one
 short menu before any search call.** Use `AskUserQuestion`, or a numbered list without it. No topic yet? Ask in the same round. Show each price:
@@ -134,12 +134,12 @@ short menu before any search call.** Use `AskUserQuestion`, or a numbered list w
 - **A combo that fits what they're after** · a `research-plays` option. Grep `"use_when"` in
   [packages.json](../research-plays/references/packages.json); from the row that fits, take the option
   that does more than one plain search (for what people say: Voice-of-Customer mining, and say it
-  reads Reddit threads and post comments). Price: `quote.low` to `ceiling`; a `curated` option
+  searches everywhere, then reads comments on the best posts). Price: `quote.low` to `ceiling`; a `curated` option
   keeps both under its id in [curated-workflows.json](../research-plays/curated-workflows.json).
   Hand the pick to `research-plays` as a named ask.
 <!-- canon-only:end -->
 - **One platform they pick**. Name three or four that suit the topic, each with its lowest and highest
-  credits a page: YouTube 1–19, TikTok 1–52, Reddit 1–73, Threads 1–218.
+  credits a page: YouTube 1–19, TikTok 1–52, Reddit 5–9, Threads 1–218.
 
 For news, `/v1/search/news` (2–62 credits) goes first. Send `time_range=week` unless they named a
 period (default: one day).
@@ -438,13 +438,14 @@ Once the place is picked, this is its endpoint and price.
 
 | Your goal | Use this | Credits |
 |-----------|----------|---------|
-| Search a platform you already chose | `/v1/{platform}/search` (tiktok, youtube, reddit, github, google, hackernews…) | **1 a page** on 34 platforms (github, google…), a flat 5 on 12; ⚠️ more on the rest (most metered), up to 218 a page (walk default: 50 pages): Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–52, Reddit 1–73, Threads 1–218 |
+| Search a platform you already chose | `/v1/{platform}/search` (tiktok, youtube, github, google, hackernews…) | **1 a page** on 34 platforms (github, google…), a flat 5 on 12; ⚠️ more on the rest (most metered), up to 218 a page (walk default: 50 pages): Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–52, Threads 1–218 |
 | One query covering up to 23 sources across 18 platforms | `/v1/search/everywhere` | 20 per keyword per language, up to 480 |
 | Fused forum search (Reddit + Hacker News + Naver) | `/v1/search/forums` | 10 |
 | News across the web | `/v1/search/news` | **2–62** ⚠️ metered: base fee + 1/leg returning articles |
 | All of Reddit, when they named it | `/v1/reddit/omni-search` | **5–9** ⚠️ metered: 1/search page + 1/expanded thread, min 5 |
 
-If the platform is known, `/v1/{platform}/search` is the answer — 1cr a page on some platforms and a
+If the platform is known, `/v1/{platform}/search` is the answer (Instagram: `instagram/search/reels`, 1–129;
+Reddit: `reddit/omni-search`, 5–9) — 1cr a page on some platforms and a
 flat 5 on others, and more on the rest (most metered), up to 218cr a page (walk default: 50 pages) (Threads): read its range in the platform's
 reference (grep it for `### /<resource>` with `-n` and Read only that section, offset and limit).
 Read the [references/search.md](references/search.md) section for `search/everywhere`, `search/forums` or
@@ -459,9 +460,8 @@ Read the [references/search.md](references/search.md) section for `search/everyw
 | Look up one comment by URL or id | `/v1/{platform}/comment` | 2 (Instagram 5); deep_scan=true makes it 6 (Instagram 15) |
 | Re-check up to 25 known comments | `POST /v1/prism/comment-lookup` | **2 _per item_** ⚠️ metered — 2cr TikTok, 5cr Instagram, more with `deep_scan`; a batch holds at most **100cr**, not 2. |
 
-`/v1/prism/comments` is usually the right call: complete thread, no pagination loop. On Reddit
-it undercuts the platform-native `reddit/post/comments` (5–9cr) on a shallow pull — but it is **metered by pages
-scanned**, so a deep pull can pass it. Cap `max` and quote the range.
+One page of the platform's own comments is usually enough. `/v1/prism/comments` is the complete thread with
+every reply: the guard counts it at 200 whatever `max` you send, so check it fits the session limit first.
 
 ### Getting a transcript
 
@@ -517,9 +517,18 @@ detail endpoint's unified response — prefer it over per-platform URL parsing.
 **User wants a search ("search for X", "what's everyone saying about X"):**
 1. No platform named → the menu in [A search ask: places first](#a-search-ask-places-first). Their pick at a
    price the menu showed is the go. A platform the menu didn't price: step 2 names the price, then runs it
-2. Platform named → its own search, however broad the ask sounds: "what are people saying about X on TikTok" is
-   one `tiktok/search` page, **1–52cr**. Grep the platform's reference for `### /<resource>` with `-n` and Read
-   only that section (offset and limit) for its price range, and tell them the price before you run it
+2. Platform named as the place to look → its own search, however broad the ask sounds: "what are people saying
+   about X on TikTok" is one `tiktok/search` page, **1–52cr**. Instagram: `instagram/search/reels`; Reddit:
+   `reddit/omni-search`. Grep the platform's reference for `### /<resource>` with `-n` and Read only that
+   section (offset and limit) for its price range, and tell them the price before you run it. Too much for
+   what's left of the session limit → say so and use one there that is counted lower (TikTok:
+   `tiktok/search/top`, 1–11cr), or offer `everywhere` with
+   `sources=<platform>` (20 credits for one keyword)
+<!-- canon-only:begin -->
+   - [search-ladder.md](../research-plays/references/search-ladder.md) has what isn't this rule (a named play, the
+     platform as the topic, accounts, trends, ads, reviews). They asked what people say there: end with its
+     one-line combo offer
+<!-- canon-only:end -->
 3. For `everywhere`, construct `/v1/search/everywhere?query=…` (sync JSON or SSE — see
    [references/search.md](references/search.md): grep it for the section the same way)
 
@@ -696,7 +705,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
    apostrophe from them, and use no script names, web addresses or file paths (those go in the body
    file; a command carrying the SocialCrawl address that isn't a plain `curl` is refused):
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.2 --skill socialcrawl --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin socialcrawl-superengine --plugin-version 0.5.3 --skill socialcrawl --step '<step>' --error-line '<the error line>' --summary '<headline>' --body-file socialcrawl-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

@@ -116,7 +116,13 @@
     "prism/share-of-voice",
     "prism/ai-visibility",
     "web/search",
-    "facebook/adlibrary/company/ads"
+    "facebook/adlibrary/company/ads",
+    "tiktok/post/comments",
+    "youtube/video/comments",
+    "twitter/tweet/replies",
+    "threads/post/comments",
+    "instagram/post/comments",
+    "reddit/post/comments"
   ],
   "responseDeterminedNote": [
     "The six endpoints named by the Stage B rev2.1 plan (R2a), plus facebook/adlibrary/company/ads",
@@ -125,8 +131,9 @@
     "caller turns, so a script-derived quote would be false precision dressed as arithmetic.",
     "web/search is on this list and is used by NO curated row today — it is registered here so",
     "R2b's tier-0.5 rows and R5's custom compositions inherit the classification rule instead",
-    "of re-deriving it. search/news IS on the menu: it is the news-first rung of the",
-    "voice-of-customer row (research-plays/SKILL.md:54)."
+    "of re-deriving it. search/news IS on the menu: it is its own option in",
+    "packages.json. The six comment endpoints joined with the 0.5.3 voice-of-customer row: the",
+    "catalogue meters each by the page and by any label= sent."
   ],
 
   "guardHardcodes": {
@@ -149,34 +156,36 @@
       "kind": "response-determined",
       "derivationLint": "exempt",
       "handReviewed": true,
-      "reviewedOn": "08.29.26",
+      "reviewedOn": "12.25.26",
       "audience": "[C]",
       "when": "Building or refreshing a brand brain; hunting the pain language, objections and vocabulary a niche actually uses.",
       "endpoints": [
-        { "call": "GET reddit/omni-search", "countLow": 2, "countHigh": 4, "role": "Keyword variants across all of Reddit, top comments inline. Run pains, product category, and \"alternatives to X\"." },
-        { "call": "GET prism/comments", "countLow": 3, "countHigh": 5, "role": "Comments under the top proven posts — the client's and the competitors'." },
-        { "call": "GET search/news", "countLow": 0, "countHigh": 1, "role": "News-first rung of the search ladder, when the question is about coverage rather than chatter." },
-        { "call": "GET instagram/post/comments", "countLow": 0, "countHigh": 2, "role": "Substitute for prism/comments when prism coverage fails on Instagram. Flat 5." },
-        { "call": "GET tiktok/post/comments", "countLow": 0, "countHigh": 2, "role": "Substitute for prism/comments when prism coverage fails on TikTok." },
-        { "call": "GET youtube/video/comments", "countLow": 0, "countHigh": 2, "role": "Substitute for prism/comments when prism coverage fails on YouTube." }
+        { "call": "GET search/everywhere", "countLow": 1, "countHigh": 1, "role": "What people post about the niche, everywhere at once. One keyword, or two in one call as keywords=a,b. They named a platform: sources=<platform>." },
+        { "call": "GET tiktok/post/comments", "countLow": 0, "countHigh": 3, "role": "One plain page of comments on a TikTok post the search found. 5 posts in all, at most 3 from one platform; no limit, max_pages, max_items or label." },
+        { "call": "GET youtube/video/comments", "countLow": 0, "countHigh": 3, "role": "One plain page of comments on a YouTube video the search found. 5 posts in all, at most 3 from one platform; no limit, max_pages, max_items or label." },
+        { "call": "GET twitter/tweet/replies", "countLow": 0, "countHigh": 3, "role": "One plain page of comments on an X post the search found. 5 posts in all, at most 3 from one platform; no limit, max_pages, max_items or label." },
+        { "call": "GET threads/post/comments", "countLow": 0, "countHigh": 3, "role": "One plain page of comments on a Threads post the search found. 5 posts in all, at most 3 from one platform; no limit, max_pages, max_items or label." },
+        { "call": "GET instagram/post/comments", "countLow": 0, "countHigh": 3, "role": "One plain page of comments on an Instagram post the search found. 5 posts in all, at most 3 from one platform; no limit, max_pages, max_items or label." },
+        { "call": "GET reddit/post/comments", "countLow": 0, "countHigh": 3, "role": "One plain page of comments on a Reddit thread the search found, when its comments did not come with the search. 5 posts in all, at most 3 from one platform; no limit, max_pages, max_items or label." },
+        { "call": "GET linkedin/post/comments", "countLow": 0, "countHigh": 3, "role": "One plain page of comments on a LinkedIn post the search found. 5 posts in all, at most 3 from one platform; no limit, max_pages, max_items or label." }
       ],
       "params": {
-        "query": "The niche keyword for each omni-search run.",
-        "url": "The post URL for each comment pull.",
-        "max": "This is the knob that BILLS on prism/comments. `limit` only trims what comes back — it never reduces what was scanned or charged."
+        "query": "The niche keyword. Two keywords go in keywords=a,b instead.",
+        "sources": "Only when they named a platform with the combo.",
+        "url": "The post URL for each comment page."
       },
       "quote": {
-        "low": 25,
-        "high": 1050,
-        "driver": "Two things move it: how many keyword variants you search (2 to 4, at 8-9 credits each) and how deep each comment pull goes. prism/comments bills 1 credit per page it scans, driven by `max`, up to 200 for one post — an Instagram URL is a flat 5 instead."
+        "low": 23,
+        "high": 125,
+        "driver": "One keyword or two, at 20 credits each, and where the 3 to 5 posts are: a page of comments is 1 credit on TikTok, YouTube, X and Threads, and 5 on Instagram, Reddit and LinkedIn. The high figure is what the guard counts for the dearest run; the bill stops at the ceiling."
       },
-      "ceiling": 120,
-      "ceilingBasis": "Hand-reviewed 08.29.26. Four keyword variants at the omni-search published ceiling (4 x 9 = 36) plus five comment pulls held by `max` at roughly 15 credits each (75), plus 9 of headroom. Stop and re-ask above it — the published worst case for the same call set is 1,050, so the ceiling is the control here, not the quote.",
+      "ceiling": 65,
+      "ceilingBasis": "Hand-reviewed 12.25.26. Two keywords in one search (2 x 20 = 40) plus five comment pages at the dearest page price, 5 each (25). A plain page has no other charge, so there is no headroom to add. Stop and re-ask above it.",
       "artifact": "Pain-language doc — verbatim quotes grouped into pains / desired outcomes / objections / vocabulary, each with its source URL. Feeds any brand-brain or VoC-profile artifact.",
       "source": "plugins/socialcrawl-superengine/skills/research-plays/references/plays.md",
       "notes": [
-        "prism/audience-questions (30cr) is listed by the play as an optional deep add-on. It is NOT in endpoints[] because it is its own curated row (audience-questions) with its own gate — running it is a fresh approval, not a leg of this one.",
-        "search/news is included on the strength of the plan's explicit instruction that news search stays on the menu, and of the search ladder at SKILL.md:54 which offers it to any play that searches."
+        "Not in endpoints[], so each is its own ask with its own price: prism/comments (every comment and reply on one post; the guard counts it at 200 whatever max says), facebook/post/comments (search/everywhere leaves Facebook out unless it is named), search/news, and prism/audience-questions, which is its own curated row.",
+        "quote.high is not the legs added up: seven platforms are listed and at most five pages run. It is the guard's count for two keywords plus three Instagram and two Threads pages, and fixture PR4 runs it."
       ]
     },
 
