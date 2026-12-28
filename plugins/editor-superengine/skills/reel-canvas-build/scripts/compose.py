@@ -2154,8 +2154,7 @@ def line_video(reel, beat, rate, scene_mov, out, env, work):
     shutil.copy2(P / "runtime" / "gsap" / "gsap.min.js", proj / "vendor" / "gsap.min.js")
     shutil.copytree(P / "runtime" / "fonts", proj / "fonts")
     (proj / "index.html").write_bytes(main_html(inp, *TIERS["preview"], scene_files, layers="overlay").encode("utf-8"))
-    hf_render(proj, out, env, f"line {beat['id']}", ["--fps", inp.get("fps") or fpsmod.parse_fps(str(rate)),
-                                                     *QUALITY["preview"]])
+    hf_render(proj, out, env, f"line {beat['id']}", ["--fps", fpsmod.parse_fps(str(rate)), *QUALITY["preview"]])
 
 
 def baked_spans(track, beats, total):

@@ -203,11 +203,21 @@ def cache(tmp):
     del cuts
 
 
+def skip(tmp):
+    import render_skip
+    r = reel(tmp / 'skip')
+    send = r / 'beat-map-selection.json'
+    send.write_text(json.dumps({'beats': [beat(broll=CLIP)]}), encoding='utf-8')
+    before = render_skip.fingerprint(r, 'preview', None, 'all')
+    send.write_text(json.dumps({'beats': [beat(broll=CLIP, you='front')]}), encoding='utf-8')
+    ck('a changed you renders again', before != render_skip.fingerprint(r, 'preview', None, 'all'))
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
-                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp)):
+                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

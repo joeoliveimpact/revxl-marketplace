@@ -56,6 +56,9 @@ Default to stack, split or pip. Build at the area's native size; never crop or s
   Never tick it yourself or suggest hiding the face unprompted. If a build needs it, ask once whether the
   user wants pip or that tick, then let the user choose on the Beat Map and Send.
 - `overlay` beats take no world scene, even with the tick. Choose another layout.
+- A full-area scene on a line with `you` needs no tick: `hidden` covers the speaker by choice, and on `front`,
+  `box` or `below` the scene must carry `"layer": "behind"` so the cutout stands in front of it (build.md, 7).
+  Motion review draws those lines with the cutout, footage and place exactly as the render does.
 
 ## Order of work
 
