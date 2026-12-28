@@ -1,7 +1,8 @@
 """The one validator for what the Beat Map and Sketches boards save (stdlib only).
 
 A beat is one stretch of the cut: {id, start_f, end_f, speech_anchor, layout, value,
-scene, broll, transition}, timed in output frames, with an optional boolean cover_face choice.
+scene, broll, transition}, timed in output frames, with an optional boolean cover_face choice and an
+optional `you` (how the speaker shows over footage or a graphic; absent = the camera picture as usual).
 Word marks [{w, mark}] tag words of the cut's word list (w = list position) as num, key, emph or cta. The beat map document
 (videos/<reel>/beat-map.state.json) holds the beats, marks, Claude's proposed picks and user
 notes; the sketches document (videos/<reel>/sketches.state.json) holds the rough preview, the
@@ -35,7 +36,10 @@ MARKS = ("num", "key", "emph", "cta")  # H-M20's fixed set, meanings below
 # emph = a word to stress (S6c word punches and S8 captions read emph/key as suggestions)
 # cta  = a call-to-action word
 BEAT_KEYS = ("id", "start_f", "end_f", "speech_anchor", "layout", "value", "scene", "broll", "transition")
-OPTIONAL_BEAT_KEYS = ("cover_face",)
+OPTIONAL_BEAT_KEYS = ("cover_face", "you")
+YOU = ("front", "box", "below", "hidden")
+YOU_SHOWN = ("front", "box", "below")  # these draw the speaker's cutout; "hidden" lets the pictures cover them
+PLACES = ("full", "top", "card")  # where footage sits; absent = full
 ANCHOR_KEYS = ("text", "w0", "w1")
 MARK_KEYS = ("w", "mark")
 MAP_KEYS = ("schema", "reel", "fps", "words", "beats", "word_marks", "proposed", "notes", "needs", "sent_at",
@@ -52,7 +56,7 @@ SKETCH_KEYS = ("id", "beat", "title", "media", "note")  # one per-beat preview
 SHOW_MAX = 60  # longest bad value quoted in a message, so one bad blob can't flood the output
 # scene is null or {id: non-empty str, slots: {str: str}, params?: {str: number|str|bool}}.
 # Scene files, transcript numbers and duration are checked by scene_check, independently of this shape.
-# broll is null or {src, in, out, fit, ledger_id}; frames are at the cut's fps.
+# broll is null or {src, in, out, fit, ledger_id, place?}; frames are at the cut's fps.
 # transition (G5) follows transitions.MENU; cut membership is checked at render time.
 
 
@@ -145,9 +149,11 @@ def broll_problems(broll, where="broll"):
     """A whole-frame source range; beat_problems checks its length against the beat."""
     if broll is None:
         return []
-    out = _keys(broll, ("src", "in", "out", "fit", "ledger_id"), where)
+    out = _keys(broll, ("src", "in", "out", "fit", "ledger_id", "place"), where, ("place",))
     if not isinstance(broll, dict):
         return out
+    if "place" in broll and broll["place"] not in PLACES:
+        out.append(f"{where}.place {_show(broll['place'])} is not a place for footage; use full, top or card")
     out += _rel_path_problems(broll.get("src"), where + ".src")
     for k in ("in", "out"):
         if not (_is_int(broll.get(k)) and broll[k] >= 0):
@@ -158,6 +164,33 @@ def broll_problems(broll, where="broll"):
         out.append(f"{where}.fit must be cover or blur-fill; pick one")
     if not (isinstance(broll.get("ledger_id"), str) and re.fullmatch(r"f\d{2,}", broll["ledger_id"])):
         out.append(f"{where}.ledger_id must name a footage row like f01; ingest the clip first")
+    return out
+
+
+def you_problems(beat, where="beat"):
+    """Combinations of `you` that can't work, from the beat alone (what a graphic covers is checked at render)."""
+    if "you" not in beat:
+        return []
+    you = beat["you"]
+    if you not in YOU:
+        return [f"{where}.you {_show(you)} is not a way to show yourself; use one of {', '.join(YOU)}, or leave it out"]
+    out = []
+    broll, scene = beat.get("broll"), beat.get("scene")
+    if beat.get("layout") != "full":
+        out.append(f"{where}: '{you}' works with the full layout only; set this line's layout to full")
+    if you == "below" and broll is None:
+        out.append(f"{where}: 'below' puts footage up top and you under it, so it needs footage; add footage or pick front or box")
+    elif you == "below" and isinstance(broll, dict) and broll.get("place") == "card":
+        out.append(f"{where}: 'below' needs the footage across the top; set the footage to top, or pick front or box for a card")
+    elif broll is None and scene is None:
+        out.append(f"{where}: there is nothing behind you on this line; add footage or a graphic" if you in YOU_SHOWN else
+                   f"{where}: nothing covers you on this line; add footage or a full screen graphic")
+    params = scene.get("params") if isinstance(scene, dict) else None
+    if isinstance(params, dict) and params.get("stage") in ("light", "dark"):
+        out.append(f"{where}: that graphic already puts you in a window; take '{you}' off or change the graphic's stage")
+    t = beat.get("transition")
+    if you in YOU_SHOWN and isinstance(t, dict) and transitions.MENU.get(t.get("type"), {}).get("kind") == "overlay":
+        out.append(f"{where}: a {t['type']} would move the picture out from under you; take the transition off this line")
     return out
 
 
@@ -201,6 +234,7 @@ def beat_problems(beat, words=None, *, where="beat", fps=None):
                     if _norm(a["text"]) != _norm(said):
                         out.append(f"{where}.speech_anchor.text {_show(a['text'])} does not match words "
                                    f"{a['w0']}..{a['w1']} {_show(said)}; use those words or fix w0/w1")
+    out += you_problems(b, where)
     if "layout" in b and b["layout"] not in LAYOUTS:
         out.append(f"{where}.layout {_show(b['layout'])} is not a layout; use one of {', '.join(LAYOUTS)}")
     if "value" in b and not (b["value"] is None or _is_num(b["value"])):
@@ -308,7 +342,8 @@ def users_choice(beat, proposed):
     pick = proposed.get("pick")
     if not isinstance(pick, dict):  # Claude's plan sets only the layout and number
         pick = {k: proposed.get(k, beat.get(k)) for k in ("layout", "value")}
-    return any(beat.get(k) != pick.get(k) for k in PICK_KEYS)
+    # `you` is compared on its own: PICK_KEYS are keys every pick has, and old picks have no `you`.
+    return any(beat.get(k) != pick.get(k) for k in PICK_KEYS + ("you",))
 
 
 def _note_value_problems(v, where):

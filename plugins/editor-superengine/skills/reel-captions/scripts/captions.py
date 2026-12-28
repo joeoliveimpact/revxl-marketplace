@@ -570,7 +570,8 @@ def plan(reel_dir, fps=None, *, _style=None, style_reel=None, render_beats=None,
                             "mark": mark, "punch": punch, "run": run_ids.get(i)})
         item = {"i": len(doc["chunks"]), **c, "text": " ".join(w["text"] for w in entries), "words": entries}
         if not STYLES[cs["style"]]["plate"] and any(
-                b.get("broll") is not None and b["start_f"] < c["end_f"] and c["start_f"] < b["end_f"]
+                (b.get("broll") is not None or b.get("you") in beat_schema.YOU_SHOWN)
+                and b["start_f"] < c["end_f"] and c["start_f"] < b["end_f"]
                 for b in beats):
             item["backing"] = True
         doc["chunks"].append(item)

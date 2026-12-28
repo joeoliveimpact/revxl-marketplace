@@ -8,6 +8,7 @@ import importlib.util
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -114,7 +115,7 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None):
     for src in sources:
         if not src.is_file() or (not ai and src.suffix.lower() not in VIDEOS | STILLS):
             continue
-        still = not ai and src.suffix.lower() in STILLS
+        still = src.suffix.lower() in STILLS
         if src.stem.casefold() in stems:
             print(f"skipped {src.name}: another clip has this name; give it a different name")
             continue
@@ -184,11 +185,21 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None):
             if any(c["ledger_id"] == ident for c in clips) and not ai:
                 print(f"reused {src.name}: the same clip is already in the picker")
                 continue
+            if still:  # the picture itself is listed too, so it can fill a graphic's picture slot
+                original = src
+                if ai:  # an AI picture may have been downloaded anywhere: keep a copy inside the reel
+                    original = dest / ("ai-" + request_sha256 + src.suffix.lower())
+                    if not original.is_file():
+                        shutil.copy2(src, original)
+                picture_id = footage_check.add(reel, original, role="broll", origin=row["origin"],
+                                               licence=row["licence"], job_id=job_id if ai else None)
+                listed = next(r for r in footage_check.rows(reel) if r["id"] == picture_id)
+                picture = footage_check.locate(reel, listed).resolve().relative_to(reel).as_posix()
             width, height = cutout.frame_size(logged)
             clip = dict(ledger_id=ident, src=rel, name=src.name, origin="ai" if ai else "own",
                         frames=fps.frame_count(logged), width=width, height=height)
             if still:
-                clip["still"] = True
+                clip.update(still=True, picture=picture, picture_id=picture_id)
             if ai:
                 clip.update(job_id=job_id, request_sha256=request_sha256)
             existing = next((i for i, c in enumerate(clips) if c["ledger_id"] == ident), None)

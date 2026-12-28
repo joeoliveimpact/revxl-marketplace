@@ -45,7 +45,11 @@ def run(ctx):
             continue
         spec = json.loads((compose.scene_check.scene_dir(scene["id"], reel) / "scene.json").read_text(encoding="utf-8"))
         line = line_number(beats, number)
+        if compose.scene_behind(beat, reel):
+            continue  # painted behind the cutout: it can't cover a face
         if spec["kind"] == "world":
+            if beat.get("you") == "hidden":
+                continue  # the user chose to be covered
             if beat.get("cover_face") is True:
                 rows.append(dict(check="world-face-exempt", level="pass",
                     msg=f"The {compose.scene_title(scene['id'], reel)} graphic on line {line} is exempt from the face check: you chose to hide yourself.",
