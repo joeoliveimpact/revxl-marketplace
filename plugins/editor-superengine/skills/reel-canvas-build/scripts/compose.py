@@ -2004,9 +2004,9 @@ def main_html(inp, w, h, scene_files, layers="all"):
             clip_path = (f"; clip-path: inset(0 {w - wx - ww:g}px {h - wy - wh:g}px {wx:g}px "
                          f"round 0 0 {r:g}px {r:g}px)")
         # Soft edges wherever the camera frame ends on screen, so nobody floats with a hard cut-off.
-        left, right = (6 if x > .5 else 0), (94 if x + fw < w - .5 else 100)
-        sides = (f"-webkit-mask-image: linear-gradient(90deg, {'transparent 0, #000 6%' if left else '#000 0'}, "
-                 f"{'#000 94%, transparent 100%' if right < 100 else '#000 100%'})")
+        left, right = x > .5, x + fw < w - .5
+        sides = (f"-webkit-mask-image: linear-gradient(90deg, {'transparent 0, #000 14%' if left else '#000 0'}, "
+                 f"{'#000 86%, transparent 100%' if right else '#000 100%'})")
         low = min(h, y + fh) - y
         bottom = f"-webkit-mask-image: linear-gradient(180deg, #000 {low - 420 * s:g}px, transparent {low:g}px)"
         layers.append(f'<div id="you-{i}" class="band" style="z-index: {Z_YOU}; opacity: 0; visibility: hidden{clip_path}">'
