@@ -62,11 +62,11 @@ At 1 credit this is one of the cheapest rungs on the search ladder. Use it when 
 is "what is being reported about X" rather than "what are people saying about X" — for the
 latter, with no platform named, offer the places menu in the skill body.
 
-### Prefer `/v1/search/news` for anything multi-market
+### `/v1/search/news` covers several countries at once
 
 `/v1/search/news` (2–62cr, metered) plans and fans one query across several Google News editions in a
-single call, localized per market. Broader coverage at a higher, metered price — so for anything that is not
-explicitly single-market, reach for that instead.
+single call, localized per market. Broader coverage at a higher, metered price: use it
+when they want several countries. When they named Google News, stay here.
 
 For a brand's earned-media footprint with outlet rollup and dedupe, `prism/earned-media`
 (25cr) is the composite version.

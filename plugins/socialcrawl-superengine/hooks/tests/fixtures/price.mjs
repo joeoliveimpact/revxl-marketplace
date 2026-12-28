@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { quote, legRange } from "../../price.mjs";
-import { COSTS, assert } from "../lib.mjs";
+import { COSTS, V1, session, assert } from "../lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CURATED = resolve(HERE, "..", "..", "..", "skills", "research-plays", "curated-workflows.json");
@@ -67,7 +67,8 @@ export default [
       // The reviewed figures as they stood at a8625f6. R10 re-derives every derivable row and
       // none of these.
       const reviewed = {
-        "voice-of-customer": [25, 1050, 120],
+        // 0.5.3: high is the guard's count for the dearest run the row allows (PR4 runs it).
+        "voice-of-customer": [23, 125, 65],
         "ai-visibility-audit": [20, 1605, 40],
         "share-of-voice": [80, 200, 200],
         // R18 (Q-f): company/ads turned metered on 10-06, so the row became response-determined;
@@ -98,6 +99,40 @@ export default [
           `${w.id}: the arithmetic equals the stored quote, so this fixture cannot tell a review from an overwrite`
         );
       }
+    },
+  },
+  {
+    id: "PR4-voice-of-customer-fits-the-automatic-limit",
+    desc: "0.5.3: the Voice-of-Customer combo starts on search everywhere, reads 3 to 5 platform comment pages, at most 3 from one platform, and its smallest and dearest runs both pass the guard whole at limits of 500 and 125; the dearest counts exactly quote.high and bills exactly the ceiling",
+    fn() {
+      const row = JSON.parse(readFileSync(CURATED, "utf8")).workflows.find((w) => w.id === "voice-of-customer");
+      const [first, ...pages] = row.endpoints;
+      assert(first.call === "GET search/everywhere" && first.countLow === 1 && first.countHigh === 1, `the combo opens on one search everywhere, read ${JSON.stringify(first)}`);
+      assert(pages.length >= 5 && pages.every((l) => /\/(?:comments|replies)$/.test(l.call) && !l.call.startsWith("GET prism/") && l.countLow === 0 && l.countHigh === 3),
+        `every other leg is a platform's own comment page, 0 to 3 times, read ${JSON.stringify(pages.map((l) => [l.call, l.countLow, l.countHigh]))}`);
+      const top = (l) => costs[l.call].range[1], base = (l) => costs[l.call].range[0];
+      const byTop = [...pages].sort((a, b) => top(b) - top(a));
+      const cheap = byTop.at(-1);
+      const runs = {
+        smallest: ["search/everywhere?query=a", cheap, cheap, cheap],
+        dearest: ["search/everywhere?keywords=a,b", byTop[0], byTop[0], byTop[0], byTop[1], byTop[1]],
+      };
+      for (const limit of [500, 125]) {
+        for (const [name, calls] of Object.entries(runs)) {
+          const s = session().budget({ sessionBudget: limit });
+          for (const [i, c] of calls.entries()) {
+            const path = typeof c === "string" ? c : `${c.call.slice(4)}?url=x`;
+            const r = s.run(`curl -s -H "x-api-key: $SOCIALCRAWL_API_KEY" -o /tmp/x.json "${V1}${path}"`);
+            assert(r.raw === "", `${name} run at a limit of ${limit}: call ${i + 1} (${path}) was refused\n${r.raw}`, r);
+          }
+          if (name === "dearest") assert(s.state().spent === row.quote.high, `the dearest run counts ${s.state().spent}, the row says ${row.quote.high}`);
+          s.cleanup();
+        }
+      }
+      // What the vendor charges: a plain page is the low end of its range, a keyword is 20.
+      const dear = Math.max(...pages.map(base)), low = Math.min(...pages.map(base));
+      assert(row.quote.low === 20 + 3 * low, `the smallest bill is ${20 + 3 * low}, the row says ${row.quote.low}`);
+      assert(row.ceiling === 40 + 5 * dear, `the dearest bill is ${40 + 5 * dear}, the row's ceiling is ${row.ceiling}`);
     },
   },
 ];

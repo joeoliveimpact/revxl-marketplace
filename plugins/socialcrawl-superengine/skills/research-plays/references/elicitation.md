@@ -19,7 +19,7 @@ without its cost is how a 2cr call becomes a surprise.
    **COVERAGE:** with no named subject we can only describe the category, never their actual
    content.
 3. **Platforms** — which platforms genuinely matter for this question?
-   **COST:** most known platforms land on `/v1/{platform}/search` at **1cr** (5cr on 12, including Weibo and Quora, metered up to 218cr a page on others; walk default: 50 pages) — the bottom rung of Ground rule 6. **LinkedIn, X and Facebook have no `{platform}/search`: they search
+   **COST:** most known platforms land on `/v1/{platform}/search` at **1cr** (5cr on 12, including Weibo and Quora, metered up to 218cr a page on others; walk default: 50 pages) — the bottom rung of Ground rule 6. **Instagram's own finds accounts, not posts: use `instagram/search/reels` (1–129cr a page). LinkedIn, X and Facebook have no `{platform}/search`: they search
    through `linkedin/search/posts` (1–56cr), `twitter/search/tweets` (1–9cr, 1 a page) and `facebook/search/posts` (1–17cr, 1 a page)**;
    Facebook's `marketplace/search` and `events/search` are 1cr but narrow, and Snapchat has no search at all. "Everywhere" is the sweep (20 per keyword per language, up to 480).
    **COVERAGE:** every platform dropped is a named blind spot; every one added is another rung.
@@ -132,13 +132,14 @@ or three priced options, the curated play leading when it fits, the strongest pr
 reaching where the curated play does not; the go paragraph in SKILL.md fires the last popup and
 its free-path fourth choice.
 
-**A "what are people saying" ask always gets the sweep.** (A plain search never reaches this menu: a
-platform they named gets its own search, and none named gets the places menu, both in the
-[socialcrawl skill](../../socialcrawl/SKILL.md#a-search-ask-places-first).) For a research ask the `people_saying` row in
-`packages.json` fits (what people say, feel or complain about a topic, brand or person, a named
-platform or not), the menu always lists `search-everywhere`, the universal search (one call, 20 per keyword per language, up to 480, covering up to 23 sources across 18 platforms), usually as the recommended first option; the deeper platform pulls
-(a named platform's own search or comments, Reddit, YouTube) come after it. Reddit is an option,
-never the default.
+**A "what are people saying" ask with no platform named always gets the sweep.** (One that names a
+platform to look on never reaches this menu: SKILL.md sends it to that platform's own search. A plain
+search with none named gets the places menu in the
+[socialcrawl skill](../../socialcrawl/SKILL.md#a-search-ask-places-first).) When the `people_saying` row in
+`packages.json` fits (what people say, feel or complain about a topic, brand or person), the menu always lists
+`search-everywhere`, the universal search (one call, 20 per keyword per language, up to 480, covering up to 23
+sources across 18 platforms), usually as the recommended first option; the deeper pulls (comments, Reddit,
+YouTube) come after it. Reddit is an option, never the default.
 
 **The menu is a set of options, not a ladder.** Show the tiers that could answer the question
 next to each other, each with its own price, so they can compare. Which one leads is the
