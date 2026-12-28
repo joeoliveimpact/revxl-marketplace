@@ -82,13 +82,13 @@ const pyRepr = (v) => (v === undefined ? 'None' : `'${v}'`);
 const CODES = ['id', 'sources', 'harvest_key', 'related', 'supersedes', 'superseded_by'];
 const RUN = new RegExp(PHONE_RUN.source); // without the g flag, which would remember its place
 // In the text: not in a link, and not right after a word that says it is another kind of number ("Order 234...", but "To order: 212..." is a phone).
-const RUN_TEXT = new RegExp(String.raw`(?<![/=#&]|\b(?:sku|ref|part|model|code|item|invoice|po|customer|serial|batch|account|id|case|ticket|tracking|upc|isbn)\b(?:[ .]{0,2}(?:no|nr|number)\b)?[ .:#]{0,3}|(?<!\bto )\border\b(?: (?:no|nr|number)\b\.?)?[ #]{0,2})(?:${PHONE_RUN.source})`, 'i');
+const RUN_TEXT = new RegExp(String.raw`(?<![/=#&]|\b(?:sku|ref|part|model|code|item|invoice|po|serial|batch|account|id|case|ticket|tracking|upc|isbn)\b(?:[ .]{0,2}(?:no|nr|number)\b)?[ .:#]{0,3}|(?<!\bto )\border\b(?: (?:no|nr|number)\b\.?)?[ #]{0,2})(?:${PHONE_RUN.source})`, 'i');
 // Right after a word that says it is a phone number, also one with a leading 0 or one break. The only form looked for in a
 // numbers section, where a long figure is allowed.
 const RUN_SAID = new RegExp(String.raw`(?<=\b(?:call(?:ed)?|phones?|ph|tel|telephone|cell|mobile|text|sms|ring|fax|dial|whatsapp|contact|office|hotline|direct line|reach (?:us|me|him|her|them|out))\b[^\n$\u20ac\u00a3]{0,25})(?:${PHONE_RUN.source}|(?<![\d+])(?:0\d{9,10}|\d{3}-\d{7})(?!\d))`, 'i');
 const EMAIL = /[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}/; // letters after the last dot, so a source ref ("notes@12.24.26") is none
 export function contactsIn(note) {
-  const t = String(note).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/[\u2010-\u2015\u2212]/g, '-'); // any dash is one
+  const t = String(note).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/(?<!\d)[\u2010-\u2015\u2212]/g, ' ').replace(/[\u2010-\u2015\u2212]/g, '-'); // any dash: between digits a hyphen, else a break
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(t); const open = blankPrivate(t, BLANK);
   const flat = (s) => s.replace(/\\[nrt]/g, '  '); // a line break inside a header value is written \n
   const part = (x, header) => (header ? (m ? flat(x.slice(4, 4 + m[1].length)) : '') : m ? x.slice(t.length - m[2].length) : x).split('\n');

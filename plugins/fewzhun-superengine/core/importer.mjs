@@ -49,14 +49,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { HEADER_RULE, POLICIES, hidePrivate, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, listOf, normalize, parseDate, parseNote, privateHeaderOdd, publicNote, removeField, renderFrontmatter, setField, shownValue, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { HEADER_RULE, POLICIES, hidePrivate, inFolders, isPrivateNote, isPrivatePath, isVisible, listNotes, listOf, normalize, noteDate, parseDate, parseNote, privateHeaderOdd, publicNote, removeField, renderFrontmatter, setField, shownValue, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { CONTENT_TYPES, DEFAULT_FOLDERS, checkNote, contactsIn, folderFor, noteRules, refRx, typesOf } from './schema.mjs';
 import { mask, threats } from './scan.mjs';
 import { idFromTitle, isValidId, slug, uniqueId } from './ids.mjs';
 import { canonicalTags } from './terms.mjs';
 import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems, readRows } from './approvals.mjs';
 import { ARCHIVE_DIR, promotePaths, todayIn, undoPromote } from './promote.mjs';
-import { APPLIES_TO, SAMPLE, askUse, batchOf, buildSplit, cardTitle, fillForPromote, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
+import { APPLIES_TO, SAMPLE, askUse, batchOf, buildSplit, cardTitle, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { outListFile, readOutList, workDir } from './engine.mjs';
 import { claudeRun, priceOf } from './claude.mjs';
@@ -66,6 +66,7 @@ const KEY_RX = /^[A-Za-z0-9_-]+$/;
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
 const low = (v) => String(v ?? '').trim().toLowerCase();
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const STRICT = ['rule', 'decision', 'person', 'fact', 'process'];
 const asList = listOf;
 const relOf = (vault, abs) => path.relative(vault, abs).split(path.sep).join('/');
 
@@ -297,14 +298,13 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   // The status a note gets, and why. fm = its frontmatter now; ids = the ids it may be vouched under; all = the note as it
   // will be (with the id and title it gets): what is scanned and looked through for people; file = its path, for their names.
   const statusFor = (fm, text, id, ids, all = text, file = '') => {
-    const scanned = () => [...threats(all, gates), ...threats(file.replace(/\.md$/i, '').replace(/[\\/_.-]+/g, ' '), gates)][0];
     const st = low(fm.status);
     if (st === 'superseded' || st === 'conflict' || !['', 'null', '~'].includes(low(fm.superseded_by))) return { status: st === 'conflict' ? 'conflict' : 'superseded', approval: 'not shown' };
     if (fm.enforce === false || low(fm.enforce) === 'false') return { status: 'draft', approval: 'queue (enforce: false)' };
     if (policy === 'log') {
       if (st === 'draft') return { status: 'draft', approval: 'queue' };
       // A scan flag is asked one by one, as in a curated spoke: a draft is hidden in a log spoke too.
-      const hit = scanned();
+      const hit = threats(all, gates)[0];
       if (hit) return { status: 'draft', approval: 'queue (scan flag)', asked: `scan: ${hit}` };
       const who = personIn(all, file);
       return who ? { status: 'draft', approval: 'queue (personal information, in a reference guide)', asked: who } : { status: 'active', approval: 'not needed (log spoke)' };
@@ -312,12 +312,19 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     if (st === 'active' && latestDecision(id, noteSha(text), cfg, opts)?.decision === 'approve') return { status: 'active', approval: 'already approved' };
     if (ids.some((x) => vouch.ids.has(x))) {
       // A vouch covers the approval, not the scan: a flagged note is asked one by one like any other.
-      const hit = scanned();
+      const hit = threats(all, gates)[0];
       if (hit) return { status: 'draft', approval: 'queue (vouched, but scan-flagged)', asked: `scan: ${hit}` };
       const who = personIn(all, file);
       return who ? { status: 'draft', approval: 'queue (vouched, but personal information, in a reference guide)', asked: who } : { status: 'active', approval: 'vouched' };
     }
     return { status: 'draft', approval: 'queue' };
+  };
+  // Adds the fields the note check needs at promote, where missing (queued notes only).
+  const sotFor = (t) => cfg.harvest?.schema?.sot_policy?.[t] || (STRICT.includes(t) ? 'strict' : 'blended');
+  const fillForPromote = (text, fm, id, type) => {
+    const defaults = { aliases: [], sot_policy: sotFor(type), applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: noteDate(fm) || day, last_verified: day, confidence: 'medium', tags: [] };
+    for (const [k, v] of Object.entries(defaults)) if (!(k in fm)) text = setField(text, k, v);
+    return text;
   };
   const topicTags = (fm, text) => {
     const topics = asList(fm.topic);
@@ -460,7 +467,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       if (low(fm.status) !== s.status || typeof fm.status !== 'string') out = setField(out, 'status', s.status);
       // A vouched note is marked, so search leaves it out until a person approves the vouch.
       if (s.approval === 'vouched' && String(fm.vouched_by ?? '') !== vouchedBy.trim()) out = setField(out, 'vouched_by', vouchedBy.trim());
-      if (s.status === 'draft') out = fillForPromote(cfg, out, id, type, day);
+      if (s.status === 'draft') out = fillForPromote(out, parseNote(out).fm, id, type);
       const blocks = s.status === 'draft' ? checkNote(out, id, { refs: refRx(null), status: 'draft', schema, ...noteRules(sp) }) : [];
       const entry = shownValue({ path: rel, action: out === text ? 'unchanged' : 'adopt', group: 'in', why_in: place.reason, id, id_kept: kept, type, type_from: from, status_before: fm.status ?? null, status: s.status,
         approval: s.approval, mapped, tag_candidates: tt.candidates, scan: threats(out, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) });

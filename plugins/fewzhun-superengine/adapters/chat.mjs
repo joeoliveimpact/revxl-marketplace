@@ -16,10 +16,9 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves every note to be asked one by one.
 import os from 'node:os';
-import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, editedSince, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
 import { reloadConfig } from '../core/config.mjs';
-import { backToDraft } from '../core/draft.mjs';
 import { publicNote, stripPrivate } from '../core/notes.mjs';
 
 export const name = 'chat';
@@ -181,7 +180,7 @@ export function answerChange(cfg, req, decision, nonce, receipt, opts, channel =
   if (cardHides(item, rows)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id}: ${OUTDATED}` }; }
   if (rows.some((r) => r.id === req.id && r.decision)) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was already decided; nothing was recorded` }; }
   if (rows.some((r) => r.id === req.id && (r.stale || r.unsent))) { closeRequest(cfg, nonce, opts); return { ok: false, reason: `${req.id} was closed before this answer, so nothing was recorded; propose it again` }; }
-  const edited = decision === 'approve' && item.kind === 'vouch' ? backToDraft(cfg, item, opts) : {};
+  const edited = decision === 'approve' && item.kind === 'vouch' ? editedSince(cfg, item.notes, opts) : {};
   if (decision === 'approve') {
     try {
       if (item.kind === 'vouch') recordVouched(cfg, item.notes.filter((n) => !edited.changed?.includes(n.id)), { by: item.by, listFile: null, listSha: item.list_sha }, opts);

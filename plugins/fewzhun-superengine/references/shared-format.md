@@ -2,7 +2,7 @@
 
 The shapes `core/` reads and writes: the format contract for anything that reads or writes Fewzhun's notes, approvals, rule files or logs. Fewzhun is its own plugin; workspace-superengine's skills call Fewzhun (its command line) when it is installed, and never carry a copy of `core/`.
 
-core sha256: `a9fef3f08545e9fb1985240c4c0cb4af6e4030e263736ffc5ea8157732b5f32a`
+core sha256: `78a6cef1cd06c8749cc442d3a64763d2e8434dc535d51bf6d37a6faee3de46b4`
 
 `node scripts/core-sha.mjs` computes it: every file under `core/`, sorted by its posix path, hashed as `path NUL content NUL`, with CRLF turned into LF first. `--write` puts the value above; `--check` (and a test) fails when `core/` changed and this line did not, so a change to the code behind these shapes always shows here.
 
@@ -28,7 +28,7 @@ Frontmatter, one `key: value` per line. A value that could be misread is JSON-qu
 | `related` | `[[links]]` (a label batch adds them; import maps a v1 `wiki_articles` here) |
 | `original_type` | the type a note had before import mapped it |
 | `enforce` | import reads `enforce: false` as "needs an approval" |
-| `vouched_by` | written by the importer on vouched notes only: the vouching person's name. Search hides the note until some version of its id has an approval in force. A yes covers the versions on the list: a note edited before it (with signed approvals: before the pull that brings it) is not covered and becomes a draft again, asked on its own (the closed item lists the ids in `changed`, and those found nowhere in `gone`) |
+| `vouched_by` | written by the importer on vouched notes only: the vouching person's name. Search hides the note until some version of its id has an approval in force. A yes covers the versions on the list: a note edited before it (with signed approvals: before the pull that brings it) is not covered: it stays hidden and waits in `approvals pending` like a draft, as every note does whose list got a No (the closed item lists the ids in `changed`, and those found nowhere in `gone`) |
 | `topic` | import reads it as a tag when it names a term, else as a tag candidate; in a content spoke it is the id source (see `build-and-content.md`) |
 | a rule key (e.g. `rule_id`) and any registry fields | kept as written; the json rules output rebuilds the registry from them |
 
