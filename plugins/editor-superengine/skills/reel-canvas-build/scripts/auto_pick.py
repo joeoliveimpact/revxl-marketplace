@@ -764,8 +764,7 @@ def candidate(R, line, option, why=None):
         frames = beat["end_f"] - beat["start_f"]
         free = [c for c in R["clips"] if c[2] >= frames and c[0]["id"] not in R["used_clips"]
                 and not (c[0].get("origin") == "ai" and scene_check.numbers(line["text"]))]
-        spare = free if line["files"] is None and line["asked"] else []  # unasked, a clip must be about the line
-        clip = next(iter([c for c in match(line, R["clips"]) if c in free] or spare), None)
+        clip = next((c for c in match(line, R["clips"]) if c in free), None)  # only a clip that is about the line
         if clip is None:
             return no("there's no clip for it yet")
         row, rel, _, fit, _ = clip
@@ -1190,8 +1189,9 @@ def choose(lines, safe, mine, catalog, level, resting):
             drawn = [o for o in found if o["kind"] in GRAPHIC]
             clip = None if line.get("asked") else next((o for o in drawn if o["kind"] == "clip"), None)
             # The job's order picks the look; which screen it sits on takes turns through the reel.
-            pick = clip or min((o for o in drawn if _look(o) == _look(drawn[0])), default=None, key=lambda o: (
-                used.get(o["id"], 0), used.get(("stage", _stage(o)), 0), list(safe[lid]).index(o["id"])))
+            pick = drawn[0] if drawn and drawn[0].get("idea") else clip or min(  # Claude's idea, screen and all
+                (o for o in drawn if _look(o) == _look(drawn[0])), default=None, key=lambda o: (
+                    used.get(o["id"], 0), used.get(("stage", _stage(o)), 0), list(safe[lid]).index(o["id"])))
         if pick is None:
             pick = next((o for o in found if o["kind"] not in GRAPHIC
                          and (o["id"] == "just-me" or used.get(o["id"], 0) < third)), None)
@@ -1635,12 +1635,13 @@ def run(reel, level, want_pictures=True):
             was[line["id"]] = old.get("was", []) + ([old["pick"]["option"]] if line["id"] in changed and old else [])
 
         def pickable(line, i, c):
-            # Their own picture first: a look still waiting for one isn't picked where another uses theirs.
-            have = c.get("waiting") and not c["option"].get("idea") and any(
-                x.get("ledger_id") and not x.get("waiting") for x in safe[line["id"]].values())
-            return not (have or c["option"].get("offer_only") or i in was[line["id"]]
+            # A stand-in only where the picture is truly the idea: Claude's own look, or a line where Claude said
+            # what picture proves it (and gave no other look, and none of theirs is here).
+            stand_in = c.get("waiting") and not c["option"].get("idea") and (
+                line["graphic"] or not line["picture"]
+                or any(x.get("ledger_id") and not x.get("waiting") for x in safe[line["id"]].values()))
+            return not (stand_in or c["option"].get("offer_only") or i in was[line["id"]]
                         or c["beat"].get("you") in CUTOUT and level != "high"
-                        or c.get("waiting") and not line["asked"]
                         or line["id"] in redo and i == "just-me")
 
         picks = choose(lines, {x["id"]: {i: c["option"] for i, c in safe[x["id"]].items() if pickable(x, i, c)}
@@ -1651,7 +1652,10 @@ def run(reel, level, want_pictures=True):
                 picks[line["id"]] = idea
         for line in lines:  # why Claude's own idea isn't the pick
             idea = next((i for i, c in safe[line["id"]].items() if c["option"].get("idea")), None)
-            if idea and line["id"] not in mine and picks.get(line["id"]) != idea and idea not in was[line["id"]]:
+            same = lambda a, b: all(a["beat"].get(k) == b["beat"].get(k) for k in ("layout", "scene", "broll", "you"))  # noqa: E731
+            chosen_one = safe[line["id"]].get(picks.get(line["id"]))
+            if (idea and line["id"] not in mine and picks.get(line["id"]) != idea and idea not in was[line["id"]]
+                    and not (chosen_one and same(chosen_one, safe[line["id"]][idea]))):  # the same picture is no news
                 reason = ("it cuts you out from your background, which takes minutes: Claude only does that by itself "
                           "at High" if safe[line["id"]][idea]["beat"].get("you") in CUTOUT and level != "high"
                           else "it would repeat the look or kind of picture next to it")
