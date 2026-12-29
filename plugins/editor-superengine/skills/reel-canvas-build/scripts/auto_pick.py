@@ -1199,7 +1199,10 @@ def unused(R, line, beat, waiting, theirs):
     shown = " ".join(beat_schema._norm(v) for v in (scene.get("slots") or {}).values() if isinstance(v, str))
     used = [u for u in [clip.get("src"), *(scene.get("params") or {}).values()]  # the pictures it shows
             if isinstance(u, str) and Path(u).suffix]
-    named = {Path(i[1]).name: i for i in [*R["photos"], *R["clips"]]} | {i[-1]: i for i in [*R["photos"], *R["clips"]]}
+    named = {}  # a name -> every item it means: an added still is both a photo and a clip
+    for item in [*R["photos"], *R["clips"]]:
+        for name in {Path(item[1]).name, item[-1]}:
+            named.setdefault(name, []).append(item)
     idea = str(beat.get("option", "")).startswith("idea-")
     no_graphic = ("it goes with a `graphic`, and this line's entry names none" if not line["graphic"]
                   else "the look picked for this line has no use for it")
@@ -1241,9 +1244,8 @@ def unused(R, line, beat, waiting, theirs):
             if key == "word" and not line["word"]:
                 continue  # said above: that word isn't on this line
             note(key, why if theirs else "the look picked for this line doesn't show it")
-    wanted = [named[f][1] for f in line["files"] or [] if f in named]
-    if wanted and not set(wanted) & set(used) and not any(
-            i[0]["id"] == clip.get("ledger_id") for i in named.values() if i[1] in wanted):
+    wanted = [i for f in line["files"] or [] for i in named.get(f) or named.get(Path(f).name) or []]
+    if wanted and not any(i[1] in used or i[0]["id"] == clip.get("ledger_id") for i in wanted):
         note("files", why)
     if "picture" in asked and not line["graphic"] and not any(used):
         note("picture", why)

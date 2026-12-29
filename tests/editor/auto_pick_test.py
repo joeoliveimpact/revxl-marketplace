@@ -543,7 +543,9 @@ def coldfix(out, take):
                   "you": "front", "back": "picture", "files": ["shop.png"]},
         # high in the picture, so the ring's word goes under it: onto the speaker's face unless it is moved
         "b_002": {"graphic": "ring-point", "you": "front", "back": "picture", "word": "checked", "files": ["page.png"],
-                  "params": {"x": 540, "y": 500, "size": 240}}}), encoding="utf-8")
+                  "params": {"x": 540, "y": 500, "size": 240}},
+        "b_003": {"graphic": "photo-stack", "slots": {"label1": "Same", "label2": "Problem"},
+                  "files": ["shop.png", "page.png"]}}), encoding="utf-8")
     code, said, result, _ = pick(reel, "--level", "high")
     if not ck("cold: auto_pick runs", code == 0 and result is not None, said[-900:]):
         return
@@ -554,6 +556,9 @@ def coldfix(out, take):
         ck(f"cold: the {sid} card clears your eyes and chin while you stand in front",
            (row["scene"] or {}).get("id") == sid and row.get("you") == "front" and row["card_box"]
            and not placer.hits(row["card_box"], face, placer.CAPTION_PAD), (row, face, said[-600:]))
+    ck("cold: their pictures shown in a graphic's boxes are not called unused",
+       (result["beats"][2]["pick"]["scene"] or {}).get("id") == "photo-stack" and "line 3's `files`" not in said,
+       (result["beats"][2]["pick"], said[-600:]))
     ck("cold: the time cutting you out takes is worked out and said, per line and in all",
        re.search(r"Cutting you out for \d+ lines? takes about \d+ (seconds|minutes)", said)
        and result["beats"][0]["pick"].get("slow", "").startswith("about ")
