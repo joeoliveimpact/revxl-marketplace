@@ -1866,7 +1866,8 @@ function currentBlock(b) {
     willPlace(b) ? "Claude will place this when you send." :
     !entry && (b.broll || b.layout !== "full") ? "Claude draws this one when you send." : "";
   const asked = a?.new && a.mark_note ? "You asked: " + a.mark_note : "";
-  const slow = entry?.slow ? "This one takes a few extra minutes to make: you're cut out from your background." : "";
+  const slow = entry?.slow ? "This one takes " + (typeof entry.slow === "string" ? entry.slow + " " : "") +
+    "longer to make: you're cut out from your background." : "";
   return el("div", {class: "current", id: "current", tabindex: "-1", "data-key": "current"},
     picture(pictureOf(b), b),
     el("div", {}, el("h3", {text: nameOf(b)}), el("p", {class: "muted small", text: why}),

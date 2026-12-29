@@ -41,6 +41,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "_shared" / "checks"))
 sys.path.insert(0, str(HERE.parents[1] / "reel-captions" / "scripts"))
 import compose  # noqa: E402  (also puts _shared and the plugin's scripts on the path)
+import cutout  # noqa: E402
 import placer  # noqa: E402
 import styles  # noqa: E402
 import captions  # noqa: E402
@@ -1741,8 +1742,8 @@ def entry(line, option_id, option, beat, camera, preview, box, span=None, waitin
         out["you"] = beat["you"]
     if face and box:  # the face a card lies over, so --check can read it
         out["face_box"] = [round(v) for v in face]
-    if out.get("you") in CUTOUT:
-        out["slow"] = True  # cutting the speaker out takes a few extra minutes
+    if out.get("you") in CUTOUT:  # the extra time the render needs to cut the speaker out
+        out["slow"] = cutout.estimate(beat["end_f"] - beat["start_f"])
     if waiting or option.get("pictures") or option.get("back") == "picture":
         out["picture"] = {"what": line.get("picture") or option.get("ask", "a picture for this line"), "have": not waiting}
     if waiting and real:  # the board offers no AI picture for this one
@@ -1916,8 +1917,9 @@ def run(reel, level, want_pictures=True):
             chosen_one = safe[line["id"]].get(picks.get(line["id"]))
             if (idea and line["id"] not in mine and picks.get(line["id"]) != idea and idea not in was[line["id"]]
                     and not (chosen_one and same(chosen_one, safe[line["id"]][idea]))):  # the same picture is no news
-                reason = ("it cuts you out from your background, which takes minutes: Claude only does that by itself "
-                          "at High" if safe[line["id"]][idea]["beat"].get("you") in CUTOUT and level != "high"
+                mine_ = safe[line["id"]][idea]["beat"]
+                reason = (f"it cuts you out from your background, which takes {cutout.estimate(mine_['end_f'] - mine_['start_f'])}"
+                          " more: Claude only does that by itself at High" if mine_.get("you") in CUTOUT and level != "high"
                           else repeats.get(line["id"], "another look suits this line better"))
                 say(f"note: line {line['n'] + 1}'s idea is offered, not picked: {reason}.")
         chosen, rows = [], {}
@@ -2004,6 +2006,10 @@ def run(reel, level, want_pictures=True):
         if any(x["id"] not in owned for x in lines):
             doc["edit_style"], result["wrote_style"] = es, True
     finish(R, original, result)
+    cut = [b for b, row in zip([x["beat"] for x in lines], result["beats"]) if row["pick"].get("you") in CUTOUT]
+    if cut:
+        say(f"Cutting you out for {len(cut)} line{'s' if len(cut) > 1 else ''} takes "
+            f"{cutout.estimate(sum(b['end_f'] - b['start_f'] for b in cut))} more when the video is made.")
     for message in [] if sent and not fresh else balance(result["beats"], level):
         say("balance: " + message)
     if waiting:

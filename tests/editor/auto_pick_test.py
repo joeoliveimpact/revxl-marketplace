@@ -554,6 +554,11 @@ def coldfix(out, take):
         ck(f"cold: the {sid} card clears your eyes and chin while you stand in front",
            (row["scene"] or {}).get("id") == sid and row.get("you") == "front" and row["card_box"]
            and not placer.hits(row["card_box"], face, placer.CAPTION_PAD), (row, face, said[-600:]))
+    ck("cold: the time cutting you out takes is worked out and said, per line and in all",
+       re.search(r"Cutting you out for \d+ lines? takes about \d+ (seconds|minutes)", said)
+       and result["beats"][0]["pick"].get("slow", "").startswith("about ")
+       and "few extra minutes" not in (SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"),
+       (said[-600:], result["beats"][0]["pick"].get("slow")))
     code, checked = py(SCRIPTS / "auto_pick.py", "--reel-dir", reel, "--check")
     ck("cold: --check says nothing about faces when they are clear", "over your face" not in checked, checked[-600:])
     doc = read(reel, "work/auto-pick.json")

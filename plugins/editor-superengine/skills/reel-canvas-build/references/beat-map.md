@@ -134,8 +134,8 @@ never fills them) and the lines still waiting for a picture, marking the ones on
 
 Run the same command without `--no-pictures`. It picks every line the user hasn't changed, saves
 `work/auto-pick.json` with up to three other choices, and draws each on their own frames with the render's pages.
-`--level low` is a plain talking video. **Cutouts** (`front`, `box`, `below`) take a few extra minutes; at Medium
-they are offered for the user to choose and picked by Claude only at High, so say the time when you mention one.
+`--level low` is a plain talking video. **Cutouts** (`front`, `box`, `below`) add time when the video is made; at
+Medium they are offered for the user to choose and picked by Claude only at High. Say the time the command prints.
 
 Then `<the same command> --check` flags what code can judge and lists every still. Give that list to a fresh helper
 (Agent tool): open every still at full size and report, by line, chopped hands, holes or hard edges in the cutout,
