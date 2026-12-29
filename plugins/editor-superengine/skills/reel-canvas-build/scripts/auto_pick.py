@@ -649,8 +649,11 @@ def _auto_fill(R, option, line, beat, spec):
 def _pictures(R, option, line, beat, spec, cand):
     """Put the user's pictures on this choice, or mark it as waiting for them. False = it can't be offered."""
     frames = beat["end_f"] - beat["start_f"]
-    # An AI picture never sits behind a number, a price or a review, as if it were proof.
-    proof = option.get("proof") or line["need"] == "review" or bool(scene_check.numbers(line["text"]))
+    # An AI picture never sits behind a number, a price, a review or a before and after, as if it were proof.
+    real = compose.real_only(cand["beat"], line["need"])
+    proof = real or option.get("proof") or bool(scene_check.numbers(line["text"]))
+    if real:
+        cand["real"] = real
     usable = lambda items: [i for i in items if not (proof and i[0].get("origin") == "ai")]  # noqa: E731
     cand["proof"] = bool(proof)
     boxes = [n for n, p in (spec or {}).get("params", {}).items() if p.get("type") == "image"]
@@ -777,7 +780,7 @@ def candidate(R, line, option, why=None):
     if kind == "clip":
         frames = beat["end_f"] - beat["start_f"]
         free = [c for c in R["clips"] if c[2] >= frames and c[0]["id"] not in R["used_clips"]
-                and not (c[0].get("origin") == "ai" and scene_check.numbers(line["text"]))]
+                and not (c[0].get("origin") == "ai" and cand["proof"])]
         clip = next((c for c in match(line, R["clips"]) if c in free), None)  # only a clip that is about the line
         if clip is None:
             return no("there's no clip for it yet")
@@ -1581,7 +1584,7 @@ def find_face(R):
     return anchors
 
 
-def entry(line, option_id, option, beat, camera, preview, box, span=None, waiting=False):
+def entry(line, option_id, option, beat, camera, preview, box, span=None, waiting=False, real=None):
     out = {"span": span, "option": option_id, "name": option["name"], "description": option["line"], "kind": option["kind"],
            "layout": beat["layout"], "value": beat["value"], "scene": beat["scene"], "broll": beat["broll"],
            "camera": camera, "transition": None, "preview": preview, "card_box": box,
@@ -1592,6 +1595,8 @@ def entry(line, option_id, option, beat, camera, preview, box, span=None, waitin
         out["slow"] = True  # cutting the speaker out takes a few extra minutes
     if waiting or option.get("pictures") or option.get("back") == "picture":
         out["picture"] = {"what": line.get("picture") or option.get("ask", "a picture for this line"), "have": not waiting}
+    if waiting and real:  # the board offers no AI picture for this one
+        out["picture"]["real"] = real
     if waiting:  # what gets built until the picture is here: just you
         out.update(waiting=True, layout="full", scene=None, broll=None, camera=None)
         out.pop("you", None)
@@ -1783,10 +1788,10 @@ def run(reel, level, want_pictures=True):
     for line in lines:
         lid = line["id"]
         shown = [entry(line, o, c["option"], c["beat"], c["camera"], made.get((lid, o)), c.get("box"), c.get("span"),
-                       c.get("waiting", False)) for o, c in rows[lid]]
+                       c.get("waiting", False), c.get("real")) for o, c in rows[lid]]
         kept = {o for o, _ in rows[lid]}
         more = [dict(entry(line, o, c["option"], c["beat"], c["camera"], None, c.get("box"), c.get("span"),
-                           c.get("waiting", False)), problem=None)
+                           c.get("waiting", False), c.get("real")), problem=None)
                 for o, c in safe[lid].items() if o not in kept]
         if lid not in owned:
             _, cand = rows[lid][0]
@@ -1807,6 +1812,7 @@ def run(reel, level, want_pictures=True):
         if want and lid not in owned:
             what = line["picture"] or want["option"].get("ask", "a picture for this line")
             waiting.append(f"line {line['n'] + 1} ({what}" + (
+                f"; {want['real']}: ask for them, never make them" if want.get("real") else
                 "; film or add this one: an AI picture would look like proof" if want.get("proof") else "") + ")"
                 + ("" if shown[0].get("waiting") else " [its look is offered, not picked]"))
         if was.get(lid):

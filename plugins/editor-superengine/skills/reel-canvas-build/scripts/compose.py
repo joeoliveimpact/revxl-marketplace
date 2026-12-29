@@ -1027,6 +1027,40 @@ def probe_inputs(inp):
     inp.update(fps=fps_s, rate=rate, total=total, cut_frames=[s["out_in_f"] for s in inp["cuts"]["segments"][1:]])
 
 
+# Proof is the user's own: an AI picture there would pass for the real thing.
+REAL_ONLY = {"before-after": "A before and after has to be your real photos",
+             "review": "A review has to be your real pictures"}
+
+
+def real_only(beat, need=None):
+    """Why this line's pictures must be the user's own (a before and after, a review), or None. need: the line's
+    planned need."""
+    sid = (beat.get("scene") or {}).get("id")
+    return REAL_ONLY.get({"split-reveal": "before-after", "review-card": "review"}.get(sid, need))
+
+
+def planned_needs(reel):
+    """{beat id: need} from the picks, so footage planned as proof is checked as proof."""
+    rows = (_json_or_none(Path(reel) / "work" / "auto-pick.json") or {}).get("beats") or []
+    return {r.get("beat_id"): r.get("need") for r in rows if isinstance(r, dict)}
+
+
+def ai_picture_problems(beats, reel):
+    """Lines whose graphic shows an AI picture where it would look like proof: a number, a before and after or a
+    review."""
+    needs, out = planned_needs(reel), []
+    for b in beats:
+        if not b.get("scene") or not any(row.get("origin") == "ai"
+                                         for _, row in scene_pictures(b["scene"], reel).values()):
+            continue
+        real = real_only(b, needs.get(b["id"]))
+        if real:
+            out.append(f"✗ beat {b['id']}: {real}: this picture was made with AI")
+        elif b.get("value") is not None or scene_spec(b["scene"]["id"], reel).get("category") in scene_check.NUMBER_SCENES:
+            out.append(f"✗ beat {b['id']}: an AI picture can't sit on a line that shows a number: it would look like proof")
+    return out
+
+
 def broll_plan(inp):
     """Integrity and proof checks block both tiers; placement suggestions are only notes."""
     clips = [b for b in inp["beats"] if b.get("broll")]
@@ -1040,6 +1074,7 @@ def broll_plan(inp):
     try:
         ledger = footage_check.rows(reel)
         resolved = footage_check.resolve_rows(reel, ledger)
+        needs = planned_needs(reel)
         for b in clips:
             clip = b["broll"]
             matches = [r for r, path in resolved if r.get("id") == clip["ledger_id"] and
@@ -1053,7 +1088,10 @@ def broll_plan(inp):
             if b.get("scene"):
                 spec = json.loads((scene_check.scene_dir(b["scene"]["id"], inp.get("reel_dir")) / "scene.json").read_text(encoding="utf-8"))
                 category = spec.get("category")
-            if row.get("origin") == "ai" and (b.get("value") is not None or category in scene_check.NUMBER_SCENES):
+            real = real_only(b, needs.get(b["id"])) if row.get("origin") == "ai" else None
+            if real:
+                problems.append(f"BLOCK beat {b['id']}: {real}: this clip was made with AI")
+            elif row.get("origin") == "ai" and (b.get("value") is not None or category in scene_check.NUMBER_SCENES):
                 problems.append(f"BLOCK beat {b['id']}: an AI clip can't sit on a beat that shows a number: it would look like proof")
             if clip["out"] > fpsmod.frame_count(reel / clip["src"]):
                 problems.append(f"BLOCK beat {b['id']}: the B-roll clip is too short for this source range")
@@ -1223,13 +1261,7 @@ def plan(inp, hook_text, extra_spans=None, *, ctx=None):
             opens.add(b["id"])
     bad = [f"✗ beat {b['id']}: {p}" for b in scened
            for p in scene_check.fill_problems(b["scene"].get("id"), b, words=inp["words"], reel=inp.get("reel_dir"))]
-    for b in scened:
-        if bad:
-            break
-        shown = scene_pictures(b["scene"], inp.get("reel_dir")).values()
-        if any(row.get("origin") == "ai" for _, row in shown) and (b.get("value") is not None
-                or scene_spec(b["scene"]["id"], inp.get("reel_dir")).get("category") in scene_check.NUMBER_SCENES):
-            bad.append(f"✗ beat {b['id']}: an AI picture can't sit on a line that shows a number: it would look like proof")
+    bad = bad or ai_picture_problems(scened, inp.get("reel_dir"))
     if bad:
         raise Stop(1, *bad, "Fix the scene on the Beat Map board and Send again; nothing was rendered.")
     specs = {b["scene"]["id"]: json.loads((scene_check.scene_dir(b["scene"]["id"], inp.get("reel_dir")) / "scene.json")

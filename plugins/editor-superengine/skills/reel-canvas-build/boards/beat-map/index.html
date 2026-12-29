@@ -1791,7 +1791,9 @@ function needBlock(i, entry) {
   const ai = el("button", {type: "button", "data-add": "ai", text: "Make one with AI"});
   own.addEventListener("click", () => openLine(i, {add: "own"}));
   ai.addEventListener("click", () => openLine(i, {add: "ai"}));
-  return el("div", {class: "need"}, el("p", {text: "Add: " + (entry.picture?.what || "a picture for this line")}), own, ai);
+  const real = entry.picture?.real;   // proof: only their own pictures, so no AI is offered
+  return el("div", {class: "need"}, el("p", {text: "Add: " + (entry.picture?.what || "a picture for this line")}),
+    ...(real ? [el("p", {class: "muted small", text: real + "."}), own] : [own, ai]));
 }
 function renderBoard() {
   const list = $("#storyboard");
@@ -1876,7 +1878,8 @@ function addBlock(b, entry) {
     ["ai", "Make one with AI", "make a picture for line " + n + " with AI",
       "This only asks Claude. Claude shows you the price first, and nothing is made or spent without your yes. Type:"]];
   const two = el("div", {class: "two"}), how = el("div", {});
-  for (const [way, name, phrase, words_] of ways) {
+  if (entry.picture?.real) block.append(el("p", {class: "muted small", text: entry.picture.real + "."}));
+  for (const [way, name, phrase, words_] of entry.picture?.real ? ways.slice(0, 1) : ways) {
     const button = el("button", {type: "button", "data-add": way, "data-key": "add-" + way, "aria-pressed": String(addPicture === way), text: name});
     button.addEventListener("click", () => { addPicture = way; renderSheet("add-" + way); });
     two.append(button);

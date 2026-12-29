@@ -371,12 +371,57 @@ def made_by(tmp):
        and "already listed as their own" in late.stdout, late.stdout + late.stderr)
 
 
+def proof(tmp):
+    """An AI picture is never proof: not in a before and after, not with a review (nor a number)."""
+    r = tmp / "proof"
+    (r / "broll/ingested").mkdir(parents=True)
+    (r / "work").mkdir()
+    for name, origin in (("ai.mp4", "ai"), ("own.mp4", "own"), ("ai.png", "ai"), ("own.png", "own")):
+        (r / "broll/ingested" / name).write_bytes(name.encode())
+        footage_check.add(r, r / "broll/ingested" / name, role="broll", origin=origin, licence=origin,
+                          job_id="job-1" if origin == "ai" else None)
+    ids = {Path(x["path"]).name: x["id"] for x in footage_check.rows(r)}
+    clip = lambda name: {"src": "broll/ingested/" + name, "in": 0, "out": 30, "fit": "cover", "ledger_id": ids[name]}
+    line = lambda sid=None, broll=None, **params: beat(start_f=90, end_f=120, broll=broll,
+                                                        scene=sid and {"id": sid, "slots": {}, "params": params})
+    needs = lambda need: (r / "work/auto-pick.json").write_text(
+        json.dumps({"beats": [{"beat_id": "b_001", "need": need}]}), encoding="utf-8")
+
+    def blocked(b):
+        real, compose.fpsmod.frame_count = compose.fpsmod.frame_count, lambda *a: 30
+        try:
+            compose.broll_plan({"reel_dir": r, "rate": 30, "total": 300, "cut_frames": [], "beats": [b]})
+            return ""
+        except compose.Stop as e:
+            return str(e)
+        finally:
+            compose.fpsmod.frame_count = real
+
+    pairs, review = "A before and after has to be your real photos", "A review has to be your real pictures"
+    ck("an AI clip under a before and after is blocked", pairs in blocked(line("split-reveal", clip("ai.mp4"))))
+    ck("an AI clip under a review card is blocked", review in blocked(line("review-card", clip("ai.mp4"))))
+    ck("an AI clip on an ordinary line is fine", blocked(line(broll=clip("ai.mp4"))) == "")
+    needs("before-after")
+    ck("an AI clip on a line planned as before and after is blocked", pairs in blocked(line(broll=clip("ai.mp4"))))
+    ck("your own clip there is fine", blocked(line(broll=clip("own.mp4"))) == "")
+    needs("review")
+    ck("an AI clip on a line planned as a review is blocked", review in blocked(line(broll=clip("ai.mp4"))))
+    (r / "work/auto-pick.json").unlink()
+    two = lambda name: line("split-reveal", before="broll/ingested/own.png", after="broll/ingested/" + name)
+    said = compose.ai_picture_problems([two("ai.png")], r)
+    ck("an AI picture inside a before and after is blocked", said and pairs in said[0], said)
+    ck("two of your own pictures are fine", compose.ai_picture_problems([two("own.png")], r) == [])
+    needs("review")
+    said = compose.ai_picture_problems([line("photo-stack", photo1="broll/ingested/ai.png")], r)
+    ck("an AI picture in any graphic on a review line is blocked", said and review in said[0], said)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

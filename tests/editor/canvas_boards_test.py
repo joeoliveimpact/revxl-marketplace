@@ -1704,6 +1704,7 @@ def main():
         row["pick"] = wait("clip-box", "Your picture, you in a small box", "a photo of the dough")
         # The same kind of waiting look, offered but not picked, on another line; and a look that places you.
         other["alts"] = [wait("phone", "On a phone", "a screenshot"), *other["alts"][:2]]
+        other["alts"][0]["picture"]["real"] = "A before and after has to be your real photos"
         stood = dict(wait("glow", "Lit word behind you", ""), kind="behind", you="front", slow=True, waiting=False,
                      scene={"id": "callout", "slots": {"text": "wins"}, "params": {}})
         del stood["picture"]
@@ -1721,6 +1722,8 @@ def main():
             {"do": "eval", "js": "document.querySelector('#add-picture code').textContent"}, {"do": "click", "sel": "#done"},
             {"do": "click", "sel": tile(c)}, {"do": "click", "sel": '#others .choice[data-option="phone"]'},
             {"do": "eval", "js": "[document.querySelector('#current h3').textContent, !!document.querySelector('#add-picture')]"},
+            {"do": "eval", "js": "[[...document.querySelectorAll('#add-picture button[data-add]')].map(b => b.textContent), "
+             "document.querySelector('#add-picture').textContent]"},
             {"do": "click", "sel": "#done"},
             {"do": "click", "sel": tile(d)}, {"do": "click", "sel": '#others .choice[data-option="glow"]'},
             {"do": "eval", "js": "document.querySelector('#current').textContent"}, {"do": "click", "sel": "#done"},
@@ -1731,7 +1734,9 @@ def main():
         need("price first" in reads[2] and "make a picture for line 1 with AI" in reads[2], f"the AI way: {reads[2]}")
         need(reads[3] == "add my picture for line 1", f"the own-picture words: {reads[3]}")
         need(reads[4] == ["On a phone", True], f"choosing a waiting look: {reads[4]}")
-        need("extra minutes" in reads[5], f"a cutout look must say it takes time: {reads[5]}")
+        need(reads[5][0] == ["Add my own"] and "has to be your real photos" in reads[5][1],
+             f"a line that needs real pictures offers no AI: {reads[5]}")
+        need("extra minutes" in reads[6], f"a cutout look must say it takes time: {reads[6]}")
         state = load(sr / "beat-map.state.json")
         beats = {x["id"]: x for x in state["beats"]}
         need(state["notes"].get(c) == "[keep=phone]" and beats[c]["scene"] is None and beats[c]["broll"] is None,

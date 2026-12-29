@@ -303,6 +303,7 @@ def planning(out, take):
     code, said = py(PLUGIN / "skills" / "reel-broll" / "scripts" / "broll_ingest.py", ai, "--ai", still,
                     "--job-id", "job-7", "--request", out / "request.json")
     (ai / "work" / "line-jobs.json").write_text(json.dumps({
+        "b_003": {"graphic": "split-reveal", "files": ["ai-old.png", "ai-new.png"]},
         "b_005": {"need": "screen", "graphic": "phone-demo", "word": "scan", "files": ["brain-search.png"]},
         "b_006": {"graphic": "glow-word", "you": "hidden", "back": "picture", "word": "first",
                   "picture": "a brain on a search bar", "files": ["brain-search.png"]},
@@ -317,6 +318,12 @@ def planning(out, take):
        (said[-300:], said2[-900:], rows.get("b_006", {}).get("pick")))
     ck("the missing pictures are listed before anything is drawn, with the ones only the user can supply",
        "an empty hammock at noon" in said2 and "40 shop windows" in said2 and "film or add" in said2, said2[-900:])
+    three = rows.get("b_003", {})
+    ck("AI pictures never make a before and after: the user's own two are asked for",
+       three["pick"].get("waiting") and "A before and after has to be your real photos" in said2
+       and three["picture"].get("real") == "A before and after has to be your real photos"
+       and not [o for o in [three["pick"], *three["alts"], *three["more"]] if "ai-" in json.dumps(o["scene"])],
+       (said2[-900:], three.get("pick")))
 
     reel = reel_of("planned")
     code, said, result = run(reel)
