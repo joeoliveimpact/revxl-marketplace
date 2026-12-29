@@ -2061,6 +2061,8 @@ def check_stills(reel):
             problems.append("has no still")
         if pick.get("waiting"):
             problems.append("is waiting for a picture: " + pick["picture"]["what"])
+        if scene.get("id") == "ring-point" and not {"x", "y", "size"} <= set(scene.get("params") or {}):
+            problems.append('circles nothing: give its ring a spot, "params": {"x": ..., "y": ..., "size": ...}')
         if pick.get("card_box") and pick.get("kind") == "card" and safe_zone_check.outside(pick["card_box"]):
             problems.append("has a card under Instagram's buttons")
         if pick.get("card_box") and pick.get("face_box") and placer.hits(pick["card_box"], pick["face_box"],

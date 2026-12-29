@@ -7,14 +7,17 @@ head of 45 s. The face step's answer is kept in <out_dir>/anchors-<cut>.json, so
 Prints PASS/FAIL per check; exit 0 = all passed.
 """
 import argparse
+import contextlib
 import copy
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -696,6 +699,17 @@ def quick():
     theirs = [o["id"] for o in catalog["options"] if re.search(
         r"\byour (own )?(clip|photo|picture|screenshot)", (o["name"] + " " + o["line"]).lower())]
     ck("no look calls a picture theirs: it may be an AI one", not theirs, theirs)
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "work").mkdir()
+        ring = lambda params: {"line": "Right here.", "pick": {"kind": "behind", "preview": "x.jpg",  # noqa: E731
+                                                              "scene": {"id": "ring-point", "slots": {}, "params": params}}}
+        (Path(tmp) / "work/auto-pick.json").write_text(json.dumps(
+            {"beats": [ring({"t1": 1}), ring({"x": 540, "y": 600, "size": 270})]}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out_:
+            code = auto_pick.check_stills(tmp)
+    said = out_.getvalue()
+    ck("--check flags a ring that was given no spot", code == 3 and "Line 1 circles nothing" in said
+       and "Line 2 circles" not in said, said)
     scores = auto_pick.line_scores({1: eyes(False), 2: eyes(True), 3: eyes(False)})
     ck("shut eyes score well under open ones", scores[2] < 0.8 * min(scores[1], scores[3]), scores)
     seen = {10: 0.20, 12: 0.55, 14: 0.56, 40: 0.30}
