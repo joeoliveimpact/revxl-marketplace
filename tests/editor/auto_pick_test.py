@@ -521,6 +521,44 @@ def ideas(out, take):
        (rows.get("b_003", {}).get("pick"), said[-600:]))
 
 
+# ---- what a cold run tripped on -------------------------------------------------------------------------------------
+def coldfix(out, take):
+    import compose
+    import placer
+    reel = make_reel(out, "cold", take)
+    (reel / "broll").mkdir(exist_ok=True)
+    for name, colour in (("shop.png", "0x2a3f55"), ("page.png", "0x39523a")):
+        ff("-f", "lavfi", "-i", f"color=c={colour}:s=1080x1920", "-frames:v", "1", reel / "broll" / name)
+    (reel / "work" / "probe.json").write_text(json.dumps({"input": "work/renders/master-100x.mp4"}), encoding="utf-8")
+    code, said = py(PLUGIN / "skills" / "reel-broll" / "scripts" / "broll_ingest.py", reel)
+    ck("cold: their picture is added", code == 0, said[-600:])
+    (reel / "work" / "line-jobs.json").write_text(json.dumps({
+        "b_001": {"job": "hook", "card": "Your website is losing you customers", "graphic": "big-headline",
+                  "you": "front", "back": "picture", "files": ["shop.png"]},
+        # high in the picture, so the ring's word goes under it: onto the speaker's face unless it is moved
+        "b_002": {"graphic": "ring-point", "you": "front", "back": "picture", "word": "checked", "files": ["page.png"],
+                  "params": {"x": 540, "y": 500, "size": 240}}}), encoding="utf-8")
+    code, said, result, _ = pick(reel, "--level", "high")
+    if not ck("cold: auto_pick runs", code == 0 and result is not None, said[-900:]):
+        return
+    beats = {b["id"]: b for b in read(reel)["beats"]}
+    for bid, sid in (("b_001", "big-headline"), ("b_002", "ring-point")):
+        row = next(r for r in result["beats"] if r["beat_id"] == bid)["pick"]
+        face = placer.face_band(compose.you_place("front", compose.you_face(beats[bid], reel))["head"])
+        ck(f"cold: the {sid} card clears your eyes and chin while you stand in front",
+           (row["scene"] or {}).get("id") == sid and row.get("you") == "front" and row["card_box"]
+           and not placer.hits(row["card_box"], face, placer.CAPTION_PAD), (row, face, said[-600:]))
+    code, checked = py(SCRIPTS / "auto_pick.py", "--reel-dir", reel, "--check")
+    ck("cold: --check says nothing about faces when they are clear", "over your face" not in checked, checked[-600:])
+    doc = read(reel, "work/auto-pick.json")
+    one = doc["beats"][0]["pick"]
+    one["card_box"] = one.get("face_box") or [300, 900, 700, 1100]
+    (reel / "work" / "auto-pick.json").write_text(json.dumps(doc), encoding="utf-8")
+    code, checked = py(SCRIPTS / "auto_pick.py", "--reel-dir", reel, "--check")
+    ck("cold: --check flags a graphic over your face", code == 3 and "Line 1 has a graphic over your face" in checked,
+       checked[-600:])
+
+
 # ---- quick checks: the mix of a reel, and open eyes in the stills -------------------------------------------------
 def eyes(shut):
     """A made-up eye strip: brows, then two open eyes (dark iris, light either side) or two shut ones."""
@@ -595,6 +633,7 @@ def main():
     ap.add_argument("--picks", action="store_true", help="everything but the planning checks")
     ap.add_argument("--ideas", action="store_true", help="only the idea rules (needs the engine and new graphics)")
     ap.add_argument("--quick", action="store_true", help="only the checks that draw nothing")
+    ap.add_argument("--cold", action="store_true", help="only what a cold run tripped on")
     a = ap.parse_args()
     out, take = Path(a.out), Path(a.out) / "take.mp4"
     out.mkdir(parents=True, exist_ok=True)
@@ -611,6 +650,10 @@ def main():
         print(f"{len(fails)} failed")
         return 1 if fails else 0
 
+    if a.cold:
+        coldfix(out, take)
+        print(f"{len(fails)} failed")
+        return 1 if fails else 0
     if a.planning:
         planning(out, take)
         print(f"{len(fails)} failed")
@@ -708,6 +751,7 @@ def main():
         planning(out, take)
         ideas(out, take)
         guide_examples(out, take)
+        coldfix(out, take)
     if a.sheet:
         sheet(out / "videos" / "twelve", result, Path(a.sheet))
     print(f"{len(fails)} failed")

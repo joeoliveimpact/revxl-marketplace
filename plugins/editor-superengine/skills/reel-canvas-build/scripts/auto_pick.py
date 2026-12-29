@@ -1047,6 +1047,33 @@ def card_dy(box, layout, blocked, band):
     return round(top - box[1])
 
 
+def over_you(R, cand):
+    """A card the render lays on top of your cutout (not behind you, not a whole picture): it must clear your face."""
+    beat = cand["beat"]
+    return bool(beat.get("you") in CUTOUT and beat["scene"] and R["anchors"] is not None
+                and not compose.scene_behind(beat, R["reel"])
+                and compose.scene_kind(beat["scene"], spec_of(R, beat["scene"]["id"])) == "overlay")
+
+
+def cutout_face(R, beat):
+    """Where your eyes to chin are when you are cut out: the same head the render's face check reads."""
+    return placer.face_band(compose.you_place(beat["you"], compose.you_face(beat, R["reel"]))["head"])
+
+
+def clear_of_you(R, cands, label=None):
+    """Move each card off your face, by the render's own rule, and draw it again: it may not move as one piece."""
+    moved = []
+    for cand in cands:
+        if not over_you(R, cand) or not cand.get("box"):
+            continue
+        cand["face"] = cutout_face(R, cand["beat"])
+        dy = compose.overlay_dy(cand["box"], cand["face"], placer.SAFE, explicit=cand["params"].get("dy", 0) != 0)
+        if dy is not None and "dy" in R["specs"][cand["beat"]["scene"]["id"]].get("params", {}):
+            cand["dy"] = cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = dy
+            moved.append((cand, cand["params"]))
+    draw_cards(R, moved, label)
+
+
 def full_screen(cand):
     """A choice that lays itself out (a full screen, a new graphic, their picture): no card to place off the face."""
     stage = ((cand["beat"]["scene"] or {}).get("params") or {}).get("stage")
@@ -1058,6 +1085,9 @@ def settle(R, line, cand):
     if cand["beat"].get("you") in CUTOUT and R["anchors"] is None:
         return False  # no face was found, so there's nobody to cut out
     look(R, line, cand)
+    if over_you(R, cand):
+        box = cand.get("box")
+        return bool(box) and not placer.hits(box, cand["face"], placer.CAPTION_PAD) and not safe_zone_check.outside(box)
     if cand["option"]["kind"] in NEW_KINDS:
         return True  # the render puts "you" and the graphic in their places
     band, cut_off = face_band(R, cand)
@@ -1071,7 +1101,7 @@ def settle(R, line, cand):
     box = cand.get("box")
     if not box or band is None:
         return False
-    blocked, _ = blockers(R, cand)
+    blocked, cand["face"] = blockers(R, cand)
     dy = card_dy(box, cand["beat"]["layout"], blocked, band)
     if dy is None or not -1400 <= dy <= 1400:
         return False
@@ -1113,7 +1143,9 @@ def candidates(R, lines):
         cand["params"], cand["png"], cand["box"] = dict(cand["beat"]["scene"]["params"]), None, None
     # A card over you is drawn now, to measure where it lands. A full screen needs no measuring: only the ones
     # that get a picture are drawn.
-    draw_cards(R, [(c, c["params"]) for _, c in carded if not full_screen(c)], "Trying cards on your video")
+    draw_cards(R, [(c, c["params"]) for _, c in carded if not full_screen(c) or over_you(R, c)],
+               "Trying cards on your video")
+    clear_of_you(R, [c for _, c in carded], "Moving cards off your face")
     for line in lines:
         keep = {}
         for option_id, cand in every[line["id"]].items():
@@ -1594,13 +1626,15 @@ def find_face(R):
     return anchors
 
 
-def entry(line, option_id, option, beat, camera, preview, box, span=None, waiting=False, real=None):
+def entry(line, option_id, option, beat, camera, preview, box, span=None, waiting=False, real=None, face=None):
     out = {"span": span, "option": option_id, "name": option["name"], "description": option["line"], "kind": option["kind"],
            "layout": beat["layout"], "value": beat["value"], "scene": beat["scene"], "broll": beat["broll"],
            "camera": camera, "transition": None, "preview": preview, "card_box": box,
            "problem": None if preview else "There is no picture for this one yet."}
     if beat.get("you"):
         out["you"] = beat["you"]
+    if face and box:  # the face a card lies over, so --check can read it
+        out["face_box"] = [round(v) for v in face]
     if out.get("you") in CUTOUT:
         out["slow"] = True  # cutting the speaker out takes a few extra minutes
     if waiting or option.get("pictures") or option.get("back") == "picture":
@@ -1724,7 +1758,10 @@ def run(reel, level, want_pictures=True):
                         draw_cards(R, [(cand, cand["params"])])
                         if cand["box"] is None:
                             raise ValueError("their card could not be drawn")
+                        clear_of_you(R, [cand])
                     look(R, line, cand)
+                    if beat["scene"] and not (beat.get("you") or beat["broll"] or full_screen(cand)):
+                        cand["face"] = blockers(R, cand)[1]
                 except (compose.Stop, placer.NoRoom, captions.Stop, styles.Stop, ValueError, OSError):
                     cand = dict(cand, frame=None)
                 mine[line["id"]] = options.get(option["id"], option)
@@ -1798,10 +1835,10 @@ def run(reel, level, want_pictures=True):
     for line in lines:
         lid = line["id"]
         shown = [entry(line, o, c["option"], c["beat"], c["camera"], made.get((lid, o)), c.get("box"), c.get("span"),
-                       c.get("waiting", False), c.get("real")) for o, c in rows[lid]]
+                       c.get("waiting", False), c.get("real"), c.get("face")) for o, c in rows[lid]]
         kept = {o for o, _ in rows[lid]}
         more = [dict(entry(line, o, c["option"], c["beat"], c["camera"], None, c.get("box"), c.get("span"),
-                           c.get("waiting", False), c.get("real")), problem=None)
+                           c.get("waiting", False), c.get("real"), c.get("face")), problem=None)
                 for o, c in safe[lid].items() if o not in kept]
         if lid not in owned:
             _, cand = rows[lid][0]
@@ -1913,6 +1950,9 @@ def check_stills(reel):
             problems.append("is waiting for a picture: " + pick["picture"]["what"])
         if pick.get("card_box") and pick.get("kind") == "card" and safe_zone_check.outside(pick["card_box"]):
             problems.append("has a card under Instagram's buttons")
+        if pick.get("card_box") and pick.get("face_box") and placer.hits(pick["card_box"], pick["face_box"],
+                                                                         placer.CAPTION_PAD):
+            problems.append("has a graphic over your face")
         if sum(len(t.split()) for t in texts) > 12:
             problems.append("has too many words to read on a phone")
         if any(len(w) > 14 for t in texts for w in t.split()):
