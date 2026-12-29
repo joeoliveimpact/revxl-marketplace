@@ -2489,12 +2489,12 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 band_notes.extend(broll_bands.measure(reel, inp["beats"]))
                 ctx = placer.load_ctx(reel, hook=(inp["hook_text"], inp["hook_f"]) if inp["hook_f"] else None)
             placer.set_hook_stills(ctx, doc["hooks"])
-            spec = captions.STYLES[doc["style"]["style"]]
+            cap_look = captions.STYLES[doc["style"]["style"]]
             placement_state = (list(ctx["notes"]), list(ctx["fallbacks"]) if "fallbacks" in ctx else None)
             bands = []
             for c in doc["chunks"]:
                 # Captions end exclusively; placer's public spans end inclusively.
-                c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
+                c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
                 bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
             while clear_callouts_from_captions(inp, ctx, bands, placement_state):
                 notes = doc["notes"] + ["The highlighted sentence didn't fit clear of your captions on this beat, so it was left out. "
@@ -2505,7 +2505,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 doc["hooks"] = placement_hooks(inp)
                 bands = []
                 for c in doc["chunks"]:
-                    c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
+                    c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
                     bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
             placement_notes = ctx["notes"] + placer.ghosts(ctx, bands)
             doc["notes"].extend(placement_notes)
@@ -2616,7 +2616,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                         ctx["fallbacks"] = list(placement_state[1])
                     bands = []
                     for c in doc["chunks"]:
-                        c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
+                        c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
                         bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
                     doc["notes"] = list(dict.fromkeys([n for n in doc["notes"] if n not in placement_notes]
                                                       + ctx["notes"] + placer.ghosts(ctx, bands)))
