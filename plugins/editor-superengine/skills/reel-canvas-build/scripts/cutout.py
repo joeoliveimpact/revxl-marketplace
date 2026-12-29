@@ -28,9 +28,10 @@ come from the clip (no 2160x3840@30 constants); the editor's own ffmpeg and env;
 frame-parity checks; the remove-background fallback; the hub code pinned to a commit and the weights fetched
 and sha256-checked by this script; TORCH_HOME under the editor's state folder; BT.709 tags with a BT.709
 conversion matrix (the old smpte170m tag is gone); RGB is the source picture inside the subject (RVM's fgr only
-in the edge band, 0 outside), so the cutout stands on its own. The --probe head A/B sheets are dropped.
+in the edge band, 0 outside), so the cutout stands on its own. The --probe head A/B sheets are dropped. The
+matte's faint outer tail is pulled in (tighten); no other levels on it.
 Kept: resnet50, downsample to 512 px on the short side, recurrent state carried frame to frame, edge band
-0.02 < alpha < 0.98, no levels on the matte.
+0.02 < alpha < 0.98.
 """
 import argparse
 import hashlib
@@ -43,6 +44,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from fractions import Fraction
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -84,6 +86,116 @@ def check_parity(src_frames, out_frames):
     if out_frames != src_frames:
         raise CutoutError(f"the cutout has {out_frames} frames but the clip it was made from has {src_frames}, "
                           f"so it would drift out of sync; it was deleted")
+
+
+# ---- a hard red light on the speaker -------------------------------------------------------------------------------
+# In the room a strong red light looks like the room; cut out over a neutral place it reads as sunburn. Only the cutout
+# is eased, on top of the reel's own grade, by one strength per line (measured on the face), so nothing flickers.
+LIGHT_OFF = "light.json"  # {"fix": "off"} in the reel folder
+
+
+def tighten(alpha):
+    """The matte's faint outer tail (a dark haze round the hair on a light picture) pulled in; .9 and up unchanged."""
+    import numpy as np
+    return np.where(alpha >= .9, alpha, .9 * np.clip((alpha - .2) / .7, 0, 1))
+
+
+def _hue_sat(rgb):
+    """(hue in -180..180, saturation 0..1, value 0..1) of 0-255 pixels."""
+    import numpy as np
+    c = np.asarray(rgb, dtype=float) / 255
+    top, low = c.max(-1), c.min(-1)
+    d = top - low
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    safe = np.where(d > 0, d, 1)
+    hue = np.where(top == r, 60 * (g - b) / safe, np.where(top == g, 60 * (b - r) / safe + 120,
+                                                           60 * (r - g) / safe + 240))
+    hue = np.where(d > 0, np.where(hue > 180, hue - 360, hue), 0)
+    return hue, np.where(top > 0, d / np.where(top > 0, top, 1), 0), top
+
+
+def skin_strength(rgb):
+    """0..1: how strong a red cast the skin in these face pixels has. Skin of any depth under ordinary light reads
+    hue 15 degrees or more; under a strong red light it reads under 10 and very saturated."""
+    import numpy as np
+    hue, sat, top = _hue_sat(rgb)
+    skin = (hue > -25) & (hue < 50) & (sat > .15) & (top > .2)
+    if skin.sum() < 200:
+        return 0.0
+    red = np.clip((15 - np.median(hue[skin])) / 6, 0, 1)
+    strong = np.clip((np.median(sat[skin]) - .45) / .12, 0, 1)
+    return round(float(red * strong) * 20) / 20
+
+
+def relight(rgb, strength):
+    """The approved correction on 0-255 pixels, skin colours only (a blue shirt, grey and the set stay as they are)."""
+    import numpy as np
+    rgb = np.asarray(rgb, dtype=float)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    k = np.clip((r - np.maximum(g, b)) / 70, 0, 1)
+    out = np.stack([r * (1 - .05 * k), g + k * (r - g) * .17, b + k * (r - b) * .05], -1)
+    hue = _hue_sat(rgb)[0]
+    w = strength * np.clip((hue + 25) / 15, 0, 1) * np.clip((55 - hue) / 20, 0, 1)
+    return np.clip(rgb + w[..., None] * (out - rgb), 0, 255)
+
+
+def light_on(reel):
+    try:
+        return json.loads((Path(reel) / LIGHT_OFF).read_text(encoding="utf-8")).get("fix") != "off"
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def line_light(master, start, end, face):
+    """This line's strength, from five frames of the cut; face = (centre x, head top, head height, body end) as
+    frame fractions. The stills and the video both ask here, so they match."""
+    import numpy as np
+    w, h = frame_size(master)
+    fx, top, tall = face[:3]
+    half = .2 * tall * h
+    x, y = max(0, int(fx * w - half)), max(0, int((top + .3 * tall) * h))
+    cw, ch = max(2, min(w - x, int(2 * half))), max(2, min(h - y, int(.45 * tall * h)))
+    rate = Fraction(fps.parse_fps(str(fps.probe_fps(master))))
+    step = max(1, (end - start) // 5)
+    got = subprocess.run([runtime.tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{float(max(0, start - .5) / rate):.4f}",
+                          "-i", str(master), "-an", "-vf", f"select=not(mod(n\\,{step})),crop={cw}:{ch}:{x}:{y}",
+                          "-fps_mode", "passthrough", "-frames:v", "5", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, timeout=600, env=runtime.python_env()).stdout
+    return skin_strength(np.frombuffer(got, np.uint8).reshape(-1, 3)) if got else 0.0
+
+
+def light_filter(strength, folder):
+    """The ffmpeg filter for that correction (rgb with alpha in, the same out), its .cube written into folder."""
+    import numpy as np
+    cube = Path(folder) / f"light-{round(strength * 100)}.cube"
+    if not cube.is_file():
+        i = np.arange(33 ** 3)
+        grid = np.stack([i % 33, i // 33 % 33, i // 33 ** 2], -1) * (255 / 32)
+        rows = relight(grid, strength) / 255
+        cube.parent.mkdir(parents=True, exist_ok=True)
+        cube.write_text("LUT_3D_SIZE 33\n" + "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows), "utf-8")
+    path = str(cube.resolve()).replace("\\", "/").replace(":", "\\:")
+    return f"format=gbrap12le,lut3d=file='{path}'"
+
+
+def relit(master, mov, first, start, end, strength):
+    """This line's cutout (frames first.. of mov) with the correction, kept beside the cut stretches."""
+    out = reel_of(master) / SPANS / f"{span_key(master, start, end)}-light{round(strength * 100)}.mov"
+    if not out.is_file():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        part = out.with_suffix(".part.mov")
+        rate = fps.probe_fps(master)
+        try:
+            ffmpeg(["-i", str(mov), "-vf", f"trim=start_frame={first}:end_frame={first + end - start},"
+                    f"setpts=N/(({rate})*TB),scale=in_color_matrix=bt709:in_range=tv,"
+                    f"{light_filter(strength, out.parent)},{BT709_VF},format=yuva444p10le",
+                    "-r", rate, *PRORES, str(part)], "correct the light on your cutout", out.with_suffix(".log"))
+            check_parity(end - start, fps.frame_count(part))
+            os.replace(part, out)
+        finally:
+            part.unlink(missing_ok=True)
+            out.with_suffix(".log").unlink(missing_ok=True)
+    return out
 
 
 def ffmpeg(args, what, log):
@@ -192,7 +304,7 @@ def rvm(model, dev, src, out, size, rate, tmp):
                 pic = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
                 x = torch.from_numpy(pic.copy()).to(dev).permute(2, 0, 1).float().div(255)[None]
                 fgr, pha, *rec = model(x, *rec, downsample_ratio=ds)
-                a = pha[0, 0].clamp(0, 1).cpu().numpy()
+                a = tighten(pha[0, 0].clamp(0, 1).cpu().numpy()).astype(np.float32)
                 rgb = np.zeros((h, w, 3), np.uint8)
                 inside, band = a >= EDGE_HI, (a > EDGE_LO) & (a < EDGE_HI)
                 rgb[inside] = pic[inside]

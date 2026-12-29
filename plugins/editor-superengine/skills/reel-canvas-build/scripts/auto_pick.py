@@ -1483,9 +1483,11 @@ def page_for(R, line, cand):
             beat["you"], compose.you_face(beat, R["reel"]))}}
     html = compose.main_html(inp, *compose.TIERS["master"], scene_files)
     html = html.replace('src="media/aroll.mp4"', f'src="media/{face}"')
-    if beat.get("you") in CUTOUT:
-        name = f"you-{frame}-{_sha(R['stamp'])}.png"
-        media[name] = ("you", frame)
+    if beat.get("you") in CUTOUT:  # the render's own light correction, so the still matches the video
+        light = cutout.line_light(R["master"], beat["start_f"], beat["end_f"], compose.you_face(beat, R["reel"])) \
+            if cutout.light_on(R["reel"]) else 0
+        name = f"you-{frame}-{_sha(R['stamp'], light)}.png"
+        media[name] = ("you", frame, light)
         html = html.replace(f'src="media/you-{frame}.mov"', f'src="media/{name}"')
         html = html.replace(f'src="media/you-{frame}-room.mp4"', f'src="media/{face}"')
     if beat["scene"]:
@@ -1620,10 +1622,10 @@ def eye_scores(R, beat):
 
 
 def cutout_stills(R, wanted, proj):
-    """wanted: {media name: frame}. The speaker cut out at just those frames: one short clip holding each frame and
+    """wanted: {media name: (frame, light strength)}. The speaker cut out at just those frames: one short clip holding each frame and
     the three before it, cut once and kept. A cutout that fails leaves its stills out."""
     ffmpeg = str(rt.tool("ffmpeg"))
-    frames = sorted({f for frame in wanted.values() for f in range(max(0, frame - 3), frame + 1)})
+    frames = sorted({f for frame, _ in wanted.values() for f in range(max(0, frame - 3), frame + 1)})
     src = R["out"] / "cards" / f"cut-{_sha(R['stamp'], frames)}.mp4"
     mov = src.with_suffix(".mov")
     try:
@@ -1638,9 +1640,10 @@ def cutout_stills(R, wanted, proj):
                                   env=rt.python_env())
             if said.returncode:
                 say(said.stdout.strip().splitlines()[-1] if said.stdout.strip() else "cutout failed")
-        for name, frame in wanted.items():
+        for name, (frame, light) in wanted.items():
+            eased = ",scale=in_color_matrix=bt709:in_range=tv," + cutout.light_filter(light, mov.parent) if light else ""
             subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(mov), "-vf",
-                            f"select=eq(n\\,{frames.index(frame)})", "-frames:v", "1", "-pix_fmt", "rgba",
+                            f"select=eq(n\\,{frames.index(frame)}){eased}", "-frames:v", "1", "-pix_fmt", "rgba",
                             str(proj / "media" / name)], check=True, timeout=300, env=rt.python_env())
     except (OSError, subprocess.SubprocessError):
         pass  # the stills that miss their cutout are left out, and said
@@ -1677,7 +1680,7 @@ def pictures(R, chosen):
                            check=True, timeout=600, env=rt.python_env())
             for i, frame in enumerate(frames, 1):
                 os.replace(proj / "media" / f"seq-{i}.jpg", proj / "media" / faces[frame])
-        cuts = {name: how[1] for name, how in media.items() if how[0] == "you"}
+        cuts = {name: how[1:] for name, how in media.items() if how[0] == "you"}
         if cuts:
             cutout_stills(R, cuts, proj)
         for name, how in media.items():

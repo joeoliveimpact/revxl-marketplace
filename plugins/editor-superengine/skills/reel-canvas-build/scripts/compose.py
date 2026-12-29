@@ -2136,6 +2136,7 @@ def main_html(inp, w, h, scene_files, layers="all"):
             raise Stop(1, f"✗ beat {b['id']}: the cutout for this line wasn't made; make the preview again.")
         styled.add("you")
         start, end, media = b["start_f"], b["end_f"], cut["media_start_f"]
+        room = cut.get("room_start_f", media)
         x, y, fw, fh = (v * s for v in cut["place"]["frame"])
         clip_path = ""
         if cut["place"]["window"]:  # the box: the camera picture in a window, the head breaking out of its top
@@ -2146,7 +2147,7 @@ def main_html(inp, w, h, scene_files, layers="all"):
                           f'height: {wh:g}px; border-radius: {r:g}px; box-shadow: 0 0 0 {6 * s:g}px #fff, '
                           f'0 {30 * s:g}px {60 * s:g}px rgba(0,0,0,0.65)"><div class="you-src" style="left: {x - wx:g}px; '
                           f'top: {y - wy:g}px; width: {fw:g}px; height: {fh:g}px">'
-                          + video(f"you-room-{i}", f"media/{cut['name']}-room.mp4", start, end, media, 901 + i * 2)
+                          + video(f"you-room-{i}", f"media/{cut['name']}-room.mp4", start, end, room, 901 + i * 2)
                           + '</div></div></div>')
             show(f"you-window-{i}", start, end)
             clip_path = (f"; clip-path: inset(0 {w - wx - ww:g}px {h - wy - wh:g}px {wx:g}px "
@@ -2279,11 +2280,17 @@ def prepare_you(reel, inp, beats, proj):
             raise Stop(1, "✗ Your cutout didn't come out; run it again.")
         mov, camera, first = files
         name = f"you-{safe_id(b['id'], i)}-{i}"
-        place = you_place(b["you"], you_face(b, reel))
+        face = you_face(b, reel)
+        place = you_place(b["you"], face)
+        light = cutout.line_light(master, b["start_f"], b["end_f"], face) if cutout.light_on(reel) else 0
+        # The box's window keeps its own frames of the camera picture, so only the cutout itself is swapped.
+        clip = first
+        if light:
+            mov, first = cutout.relit(master, mov, first, b["start_f"], b["end_f"], light), 0
         link_or_copy(mov, proj / "media" / (name + ".mov"))
         if place["window"]:
             link_or_copy(camera, proj / "media" / (name + "-room.mp4"))
-        inp.setdefault("you", {})[b["id"]] = dict(name=name, media_start_f=first, place=place)
+        inp.setdefault("you", {})[b["id"]] = dict(name=name, media_start_f=first, room_start_f=clip, place=place)
 
 
 def line_video(reel, beat, rate, scene_mov, out, env, work):

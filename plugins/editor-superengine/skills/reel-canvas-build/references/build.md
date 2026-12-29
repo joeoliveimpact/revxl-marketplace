@@ -196,6 +196,11 @@ estimate (run those renders with `run_in_background` when it says minutes). Each
 because it sizes the cutout. When the run lists frames to look at, open them at full size and tell the user what
 is wrong, if anything. A `cutout failed:` line says why.
 
+Filmed under a strong red light, your face would look sunburnt in front of a plain place, so the cutout's skin is eased
+automatically (on top of the reel's colour; normally lit faces are left alone, and a red shirt under that light may
+shift a little toward orange). If the user wants the light as filmed, write `{"fix": "off"}` to
+`<reel folder>/light.json`, then make the preview again.
+
 A whole-reel cutout is only worth making when the user will use most of it (it takes many minutes):
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/cutout.py" "<reel folder>/work/renders/master-<tag>.mp4" "<reel folder>/work/matte/cutout.mov"`

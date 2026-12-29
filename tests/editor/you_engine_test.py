@@ -496,12 +496,39 @@ def on_you(tmp):
         ck(f"{sid} takes the setting", spec["params"].get("on_you") and spec["params"]["on_you"]["default"] is False)
 
 
+def light(tmp):
+    """A strong red light on the speaker is eased on their skin, a normally lit face is left alone."""
+    import numpy as np
+    face = lambda rgb: cutout.skin_strength(np.tile(np.array(rgb, dtype=np.uint8), (30, 30, 1)))  # noqa: E731
+    for name, rgb in (("light skin", (225, 170, 140)), ("tan skin", (170, 118, 92)), ("dark skin", (112, 74, 52)),
+                      ("deep skin", (72, 47, 36))):
+        ck(f"normal light, {name}: left alone", face(rgb) == 0, face(rgb))
+    for name, rgb in (("light skin", (205, 92, 84)), ("tan skin", (150, 57, 46)), ("dark skin", (100, 36, 29))):
+        ck(f"red light, {name}: full correction", face(rgb) == 1, face(rgb))
+    ck("no skin to measure: left alone", face((60, 110, 200)) == 0)
+    after = lambda rgb, s=1.0: cutout.relight(np.array(rgb, dtype=float), s)  # noqa: E731
+    got = after((150, 57, 46))
+    ck("the approved correction on cast skin", np.allclose(got, (142.5, 72.81, 51.2), atol=0.5), str(got))
+    ck("blue shirt and grey untouched", np.allclose(after((110, 140, 190)), (110, 140, 190))
+       and np.allclose(after((128, 128, 128)), (128, 128, 128)))
+    red, lips = after((195, 30, 40)), after((150, 55, 66))
+    ck("a red shirt stays red and lips keep their colour", red[0] - max(red[1:]) > 100 and lips[0] - lips[1] > 60,
+       str((red, lips)))
+    ck("no strength, no change", np.allclose(after((150, 57, 46), 0), (150, 57, 46)))
+    ck("the reel's off switch", cutout.light_on(tmp) and not (
+        (tmp / "light.json").write_text('{"fix": "off"}', encoding="utf-8") and cutout.light_on(tmp)))
+    alpha = np.array([0.0, 0.15, 0.55, 0.95, 1.0])
+    soft = cutout.tighten(alpha)
+    ck("the matte's faint outer haze is pulled in, the solid cutout is not",
+       soft[0] == 0 and soft[1] == 0 and soft[2] < 0.55 and soft[3] == 0.95 and soft[4] == 1.0, str(soft))
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run
