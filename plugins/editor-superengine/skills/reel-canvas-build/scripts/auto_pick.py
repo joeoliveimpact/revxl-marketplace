@@ -70,6 +70,10 @@ VERDICT = frozenset({"myth", "fact", "wrong", "true", "false", "nope", "not", "t
 # A verdict that says "no" by itself may sit on a line that says no.
 SHOWS_NO = frozenset({"wrong", "myth", "false", "nope", "no", "not this"})
 NEGATORS = frozenset("not no never without nobody none nothing neither nor stop cannot".split())  # and any n't
+# What one line's entry in line-jobs.json may hold.
+ASKS = ("job", "need", "graphic", "you", "back", "place", "focus", "word", "picture", "files", "card", "slots",
+        "params", "given")
+ONE_OF = {"you": (*CUTOUT, "hidden"), "back": ("picture",), "place": ("top", "card"), "focus": beat_schema.FOCUS}
 # Words that carry no point of their own: a big word made only of these says nothing.
 GLUE = frozenset("""a an the and or but so to of in on at for with from by as if than that that's this these those it
     its it's is are was were be been being am i i'm i've me my mine we our us you you're your he she him her his they
@@ -433,6 +437,7 @@ def lines_of(R, asked):
         line["text"] = " ".join(line["tokens"])
         entry = asked.get(beat["id"])
         entry = {"job": entry} if isinstance(entry, str) else entry if isinstance(entry, dict) else {}
+        line["request"] = entry
         if entry.get("card") is not None:
             if _said_only(entry["card"], line["text"]):
                 line["card"] = entry["card"]
@@ -466,6 +471,8 @@ def lines_of(R, asked):
         line["asked"] = bool(need or line["graphic"]) and not line["move"]  # Claude thought this line through
         line["need"] = need or (_rule_need(line, R["catalog"]) if line["job"] not in ("hook", "cta") else None)
         lines.append(line)
+    for stray in sorted(set(asked) - {x["id"] for x in lines}):
+        say(f"note: line-jobs.json's `{stray}` isn't used: the reel has no line with that id.")
     return lines
 
 
@@ -735,7 +742,7 @@ def candidate(R, line, option, why=None):
             slack = round(R["rate"] / 2)
             if not inside or (abs(R["segs"][inside[0]][0] - beat["start_f"]) > slack
                               or abs(R["segs"][inside[-1]][1] - beat["end_f"]) > slack):
-                return no("its cuts aren't its own")
+                return no("this line shares a cut with the one next to it, and a slow zoom needs a cut of its own")
             cand["camera"] = {"move": "push", "segments": inside}
         else:
             word = next((line["w0"] + i for i, m in sorted(line["marks"].items(), key=lambda x: (x[1] != "emph", x[0]))
@@ -1138,7 +1145,9 @@ def candidates(R, lines):
             wanted.insert(0, idea_of(catalog, line))
         if line["you"]:
             wanted.sort(key=lambda o: (not o.get("idea"), o.get("you") != line["you"]))
-        found = {o["id"]: candidate(R, line, o, why if o.get("idea") else None) for o in wanted}
+        line["no_move"] = []
+        found = {o["id"]: candidate(R, line, o, why if o.get("idea") else line["no_move"] if o["id"] == line["move"]
+                                    else None) for o in wanted}
         every[line["id"]] = {i: c for i, c in found.items()
                              if c and (R["anchors"] is not None or not c["beat"]["scene"]
                                        or c["beat"].get("you") == "hidden")}
@@ -1170,6 +1179,64 @@ def candidates(R, lines):
                     "so it isn't offered.")
         every[line["id"]] = keep
     return every
+
+
+def unused(R, line, beat, waiting, theirs):
+    """One plain note for each thing asked for on this line that what's picked for it doesn't use."""
+    asked, scene, clip = line["request"], beat.get("scene") or {}, beat.get("broll") or {}
+    shown = " ".join(beat_schema._norm(v) for v in (scene.get("slots") or {}).values() if isinstance(v, str))
+    used = [clip.get("src"), *(scene.get("params") or {}).values()]
+    named = {Path(i[1]).name: i for i in [*R["photos"], *R["clips"]]} | {i[-1]: i for i in [*R["photos"], *R["clips"]]}
+    idea = str(beat.get("option", "")).startswith("idea-")
+    no_graphic = ("it goes with a `graphic`, and this line's entry names none" if not line["graphic"]
+                  else "the look picked for this line has no use for it")
+
+    def note(key, why):
+        say(f"note: line {line['n'] + 1}'s `{key}` isn't used: {why}.")
+
+    if line["move"] and beat.get("option") != line["move"]:
+        note("graphic", line["no_move"][0] if line["no_move"] else
+             "the line beside it has that zoom, or this level leaves it out")
+    for key, value in asked.items():
+        if key not in ASKS:
+            note(key, "line-jobs.json has no such key (" + ", ".join(ASKS) + ")")
+        elif key == "job" and value not in R["catalog"]["jobs"]:
+            note(key, f'"{value}" is not one of ' + ", ".join(R["catalog"]["jobs"]))
+        elif key in ONE_OF and value not in ONE_OF[key]:
+            note(key, f'"{value}" is not one of ' + ", ".join(ONE_OF[key]))
+        elif key == "files":
+            missing = [f for f in line["files"] or [] if f not in named and Path(f).name not in named]
+            if missing:
+                note(key, "no picture or clip of theirs is called " + ", ".join(missing)
+                     + " (add it with reel-broll)")
+    if theirs:
+        why = "they changed or sent this line themselves, so it stays as it is"
+    elif line["graphic"] and not idea:
+        return  # the idea as a whole was refused or passed over, and that was said with its reason
+    elif waiting:
+        return  # the line waits for its picture, and is listed as waiting
+    else:
+        why = no_graphic
+    for key, got in (("you", beat.get("you")), ("back", "picture" if any(used) else None),
+                     ("place", clip.get("place")), ("focus", clip.get("focus"))):
+        if key in asked and asked[key] in ONE_OF[key] and got != asked[key]:
+            note(key, why if key != "focus" or theirs or not line["graphic"]
+                 else "only `you: front` over a picture uses it")
+    for key in ("word", "card"):
+        texts = asked.get(key) if isinstance(asked.get(key), list) else [asked.get(key)]
+        if key in asked and not any(beat_schema._norm(t) in shown for t in texts if isinstance(t, str) and t.strip()):
+            if key == "word" and not line["word"]:
+                continue  # said above: that word isn't on this line
+            note(key, why)
+    wanted = [named[f][1] for f in line["files"] or [] if f in named]
+    if wanted and not set(wanted) & set(used) and not any(
+            i[0]["id"] == clip.get("ledger_id") for i in named.values() if i[1] in wanted):
+        note("files", why)
+    if "picture" in asked and not line["graphic"] and not any(used):
+        note("picture", why)
+    for key in ("slots", "params"):
+        if asked.get(key) and (theirs and not idea or not theirs and not line["graphic"]):
+            note(key, why)
 
 
 def redraw(R, chosen):
@@ -1833,6 +1900,10 @@ def run(reel, level, want_pictures=True):
         if want_pictures:
             redraw(R, [(line, o, c) for line, o, c in chosen if line["id"] not in owned or o != rows[line["id"]][0][0] or c.get("png") is None])
         made = pictures(R, chosen) if want_pictures else {}
+        for line in lines:  # nothing asked for is dropped without a word
+            first = rows[line["id"]][0]
+            beat = line["beat"] if line["id"] in owned else first[1]["beat"]
+            unused(R, line, dict(beat, option=first[0]), first[1].get("waiting"), line["id"] in owned)
     finally:
         compose.remove_tree(R["tmp"])
 

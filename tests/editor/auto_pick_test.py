@@ -596,7 +596,7 @@ def words_of(out, take):
        and stacked[0]["scene"]["slots"].get("label2") == "Gift ideas", (stacked, said[-900:]))
     note = lambda n, *words: any(r.startswith(f"note: line {n}") and all(w in r for w in words)  # noqa: E731
                                  for r in said.splitlines())
-    ck("cold: a slow zoom that can't run says why", note(3, "move-in", "cut"), said[-900:])
+    ck("cold: a slow zoom that can't run says why", note(3, "`graphic`", "cut"), said[-900:])
     for key in ("you", "back", "files", "picture", "colour"):
         ck(f"cold: an unused `{key}` is named, with why", note(4, f"`{key}`"), said[-900:])
     ck("cold: a line id that isn't on the reel is named", "b_099" in said, said[-900:])
