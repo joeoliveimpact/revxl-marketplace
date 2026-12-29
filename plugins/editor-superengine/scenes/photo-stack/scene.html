@@ -46,6 +46,7 @@
       #photo-stack .tape { position: absolute; left: 36%; top: -26px; width: 28%; height: 50px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, #FFFFFF), var(--accent)); opacity: 0.94; clip-path: polygon(0 0, 3% 12%, 0 25%, 3% 37%, 0 50%, 3% 62%, 0 75%, 3% 87%, 0 100%, 100% 100%, 97% 87%, 100% 75%, 97% 62%, 100% 50%, 97% 37%, 100% 25%, 97% 12%, 100% 0); }
       #photo-stack .pic-in { position: absolute; left: 5%; top: 5%; width: 90%; height: 74%; overflow: hidden; background: linear-gradient(160deg, #E9DFC9, #CDBE9F); box-shadow: inset 0 0 0 2px rgba(40, 20, 0, 0.18); }
       #photo-stack .label { position: absolute; left: 5%; top: 79%; width: 90%; height: 21%; display: flex; align-items: center; justify-content: center; }
+      #photo-stack .turned { position: absolute; left: 4%; top: 4%; width: 92%; height: 92%; box-shadow: inset 0 0 0 3px rgba(96, 72, 40, 0.14); background: repeating-linear-gradient(135deg, rgba(96, 72, 40, 0.07) 0 3px, rgba(96, 72, 40, 0) 3px 34px); }
       #photo-stack .label span { display: block; width: 100%; text-align: center; white-space: nowrap; line-height: 1; letter-spacing: -0.035em; color: #2A1D12; }
       #photo-stack .want { left: 5%; top: 6%; width: 90%; height: 88%; }
       #photo-stack .want .dash { border-width: 5px; border-radius: 20px; }
@@ -128,6 +129,8 @@
         const spots = three ? [[84, 236, 440, -6], [486, 452, 452, 5], [86, 786, 508, -4]] : [[88, 240, 500, -5], [408, 800, 524, 4]];
         const cards = [q("#p1"), q("#p2"), q("#p3")];
         if (!three) { cards.pop().style.display = "none"; q(".cup").style.display = "none"; }
+        // A first word that comes late: the prints wait face down on the table, and each turns over on its word.
+        const waiting = Number(v.t1) > 0.6;
         let last = 0;
         cards.forEach((card, n) => {
           const [x, y, w, tilt] = spots[n];
@@ -140,6 +143,17 @@
           // Each print is let go just before its word and is flat on the table as the word is said.
           const t = Math.max(last, at(v["t" + (n + 1)], 0.5 + (cards.length - 1 - n) * 0.3) - 0.3);
           last = t + 0.3;
+          if (waiting) {
+            const front = [...card.querySelectorAll(".pic-in, .label, .tape")], back = put(card, "", "turned");
+            const turn = t + 0.14, over = turn + 0.14;
+            gsap.set(card, { rotation: tilt });
+            gsap.set(front, { autoAlpha: 0 });
+            tl.fromTo(card, { scaleX: 1, scaleY: 1 }, { scaleX: 0.03, scaleY: 1.07, duration: 0.14, ease: "power2.in", immediateRender: false }, turn);
+            tl.set(back, { autoAlpha: 0 }, over);
+            tl.set(front, { autoAlpha: 1 }, over);
+            tl.fromTo(card, { scaleX: 0.03, scaleY: 1.07 }, { scaleX: 1, scaleY: 1, duration: 0.2, ease: "power2.out", immediateRender: false }, over);
+            return;
+          }
           tl.fromTo(card, { opacity: 0 }, { opacity: 1, duration: 0.03, ease: "none" }, t);
           tl.fromTo(card, { scale: 1.2, y: x < 300 ? 46 : 60, x: x < 300 ? 70 : -70, rotation: tilt + (tilt < 0 ? -9 : 9) },
             { scale: 1, y: 0, x: 0, rotation: tilt, duration: 0.42, ease: "power3.out" }, t);

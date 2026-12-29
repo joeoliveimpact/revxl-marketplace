@@ -32,12 +32,9 @@
       #glow-word .pool { position: absolute; left: 60px; top: 1330px; width: 960px; height: 330px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 236, 190, 0.85), rgba(255, 214, 150, 0)); }
       #glow-word .corner { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; background: radial-gradient(70% 50% at 50% 38%, rgba(20, 2, 4, 0), rgba(20, 2, 4, 0.66) 100%), linear-gradient(180deg, rgba(10, 1, 2, 0.35), rgba(10, 1, 2, 0) 24%, rgba(10, 1, 2, 0) 66%, rgba(10, 1, 2, 0.7)); }
       #glow-word .halo { mix-blend-mode: screen; position: absolute; left: -120px; top: 60px; width: 1320px; height: 940px; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 82%, rgba(0, 0, 0, 0)), rgba(0, 0, 0, 0)); }
-      #glow-word .shadow { position: absolute; left: 0; top: 200px; width: 1080px; height: 640px; background: radial-gradient(closest-side, rgba(8, 4, 6, 0.74), rgba(8, 4, 6, 0)); }
       #glow-word .hold { position: absolute; left: 80px; top: 270px; width: 860px; height: 470px; display: flex; align-items: center; justify-content: center; text-align: center; }
-      #glow-word .word { grid-area: 1 / 1; display: block; width: 860px; padding: 0 48px; line-height: 0.98; letter-spacing: -0.04em; text-transform: uppercase; }
-      #glow-word .both { display: grid; align-items: center; }
-      #glow-word .off { color: #5A2A22; -webkit-text-stroke: 5px #B98458; paint-order: stroke fill; text-shadow: 0 6px 0 rgba(20, 4, 4, 0.8); }
-      #glow-word .on { color: color-mix(in srgb, var(--accent) 16%, #FFFFFF); -webkit-text-stroke: 5px var(--accent); paint-order: stroke fill; text-shadow: 0 0 14px var(--accent), 0 0 26px var(--accent), 0 6px 0 color-mix(in srgb, var(--accent) 52%, #3A0A00); }
+      #glow-word .word { display: block; width: 860px; padding: 0 48px; line-height: 0.98; letter-spacing: -0.04em; text-transform: uppercase; }
+      #glow-word .on { color: color-mix(in srgb, var(--accent) 16%, #FFFFFF); -webkit-text-stroke: 5px var(--accent); paint-order: stroke fill; text-shadow: 0 0 14px var(--accent), 0 0 26px var(--accent), 0 6px 0 color-mix(in srgb, var(--accent) 52%, #3A0A00), 0 10px 18px rgba(0, 0, 0, 0.45); }
     </style>
   </head>
   <body>
@@ -45,8 +42,8 @@
       <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="boards" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.05 0.006" numOctaves="4" seed="14" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="2 0 0 0 -0.35  2 0 0 0 -0.35  2 0 0 0 -0.35  0 0 0 0 1"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite><feBlend in2="SourceGraphic" mode="soft-light"></feBlend></filter></svg>
       <div class="place plate"><div class="cloth plate"></div><div class="floor plate"></div><div class="lines plate"></div><div class="folds"></div>
         <div class="lit"><div class="pool plate"></div><div class="soft"><div class="beam plate"></div></div></div><div class="corner plate"></div></div>
-      <div class="shadow plate"></div><div class="halo plate"></div>
-      <div class="hold"><div class="both"><span class="word off" data-slot="word" aria-hidden="true"></span><span class="word on" data-slot="word"></span></div></div>
+      <div class="halo plate"></div>
+      <div class="hold"><span class="word on" data-slot="word"></span></div>
     </div>
     <script>
       (function () {
@@ -86,23 +83,15 @@
         // A dark saved colour would be lost here, so it is lifted toward white.
         if (lum(v.accent) < 0.2) root.style.setProperty("--accent", "color-mix(in srgb, " + v.accent + " 62%, #FFFFFF)");
         const place = v.back !== "clear";
-        if (!place) { q(".place").style.display = "none"; q(".hold").style.alignItems = "flex-start"; } else q(".shadow").style.display = "none";
+        if (!place) { q(".place").style.display = "none"; q(".hold").style.alignItems = "flex-start"; }
         const folds = q(".folds");
         // Drawn-back curtains at both sides and a swagged top, all in heavy cloth.
         [[-60, 1], [90, 0.92], [880, 0.92], [960, 1]].forEach(([x, k]) => put(folds, `left:${x}px;filter:brightness(${k});background:repeating-linear-gradient(90deg,#4A0810 0,#A81D29 20px,#D93B45 34px,#93131F 52px,#3A060D 74px);box-shadow:0 0 40px rgba(10,0,2,.8)`, "fold"));
         [-70, 200, 470, 740, 1010].forEach((x) => { const s = put(folds, `left:${x - 60}px`, "swag"); put(s, "", "fringe"); });
-        const off = q(".off"), on = q(".on");
-        // Both copies share one cell, so the row must not hold them open while they shrink.
-        const size = () => {
-          let s = 300;
-          const set = () => { off.style.fontSize = on.style.fontSize = s + "px"; };
-          set();
-          while (s > 46 && (on.scrollWidth > on.clientWidth || on.offsetHeight > 420)) { s -= 2; set(); }
-          [off, on].forEach((el) => { el.style.overflowWrap = on.scrollWidth > on.clientWidth ? "anywhere" : "normal"; });
-        };
-        fitters.push(size); size();
-        // The letters hang there unlit, stutter once, and are on as the word is said.
-        const lit = at(v.t1);
+        const on = q(".on");
+        fit(on, 300, 46, 420);
+        // Nothing until the word: the letters arrive with the light, stutter once, and stay on long enough to read.
+        const lit = at(v.t1, 0.9);
         const lamps = place ? [on, q(".halo"), q(".lit")] : [on, q(".halo")];
         const full = [1, place ? 0.7 : 0.3, 1];
         gsap.set(q(".halo"), { opacity: 0 });

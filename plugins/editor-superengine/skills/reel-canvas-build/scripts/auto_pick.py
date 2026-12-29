@@ -997,7 +997,7 @@ def look(R, line, cand):
     doc = captions.plan(R["reel"], fps=float(R["rate"]), _style=R["captions"], render_beats=beats, bm=bm)
     with contextlib.redirect_stdout(io.StringIO()):
         compose.hook_captions(doc, hooks)
-    compose.quiet_captions(doc, beats, R["reel"])
+    compose.quiet_captions(doc, beats, R["reel"], R["rate"])
     seen = eye_scores(R, beat) if R.get("anchors") else {}
     if seen:
         spans = [(c["start_f"], c["end_f"]) for c in doc["chunks"] if start <= c["start_f"] < end]

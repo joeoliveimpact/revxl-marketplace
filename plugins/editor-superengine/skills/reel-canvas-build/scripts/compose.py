@@ -724,24 +724,62 @@ def hook_captions(doc, hooks):
     return skipped
 
 
-def quiet_captions(doc, beats, reel=None):
-    """A card with quiet on says its line's words itself, so that line's captions stay off."""
-    quiet = [b for b in beats if (b.get("scene") or {}).get("id") and b.get("speech_anchor") and
-             (b["scene"].get("params") or {}).get("quiet",
-                                                  scene_params(b["scene"], reel).get("quiet", {}).get("default"))]
-    if not quiet:
-        return
+# A graphic's word arrives on t1 (a slot ending in a number: on that t), except these.
+SLOT_LANDS = {("phone-demo", "word"): "t2", ("split-reveal", "left"): None}
+
+
+def _plain_words(text):
+    return [t for t in (re.sub(r"[^\w$%]", "", w.lower()) for w in str(text).split()) if t]
+
+
+def shown_words(beat, chunks, params, spec, rate):
+    """The positions of the line's words that its graphic shows itself, exactly as said, while they are said."""
+    anchor, scene, found = beat["speech_anchor"], beat["scene"], set()
+    said = [(w, _plain_words(w["text"])) for c in chunks for w in c["words"] if anchor["w0"] <= w["w"] <= anchor["w1"]]
+    for name, text in (scene.get("slots") or {}).items():
+        want = _plain_words(text)
+        key = SLOT_LANDS.get((scene["id"], name), f"t{name[-1]}" if name[-1].isdigit() else "t1")
+        t = params.get(key, spec.get(key, {}).get("default", 0)) if key else 0
+        lands = beat["start_f"] + (float(t or 0) - 0.15) * float(rate)
+        for i in range(len(said) - len(want) + 1 if want else 0):
+            run = said[i:i + len(want)]
+            if [x for _, plain in run for x in plain] == want and run[0][0]["start_f"] >= lands:
+                found.update(w["w"] for w, _ in run)
+    return found
+
+
+def quiet_captions(doc, beats, reel=None, rate=30):
+    """A card with quiet on says its line's words itself, so that line's captions stay off. A graphic that shows
+    the very words being said (its big word, a label) keeps just those off, unless it is told quiet off."""
+    quiet, shown = [], set()
+    for b in beats:
+        scene = b.get("scene") or {}
+        if not (scene.get("id") and b.get("speech_anchor")):
+            continue
+        params, spec = scene.get("params") or {}, scene_params(scene, reel)
+        if params.get("quiet", spec.get("quiet", {}).get("default")):
+            quiet.append(b)
+        elif "quiet" in spec and "quiet" not in params:
+            shown |= shown_words(b, doc["chunks"], params, spec, rate)
     hidden = {w for b in quiet for w in range(b["speech_anchor"]["w0"], b["speech_anchor"]["w1"] + 1)}
+    if not hidden and not shown:
+        return
     kept = []
     for chunk in doc["chunks"]:
         words = [w for w in chunk["words"] if w["w"] not in hidden]
+        rest = [w for w in words if w["w"] not in shown]
+        # A word taken out of the middle would leave a sentence with a hole: then the caption stays whole.
+        if not rest or rest[-1]["w"] - rest[0]["w"] == len(rest) - 1:
+            words = rest
         if len(words) == len(chunk["words"]):
             kept.append(chunk)
             continue
-        doc["declared_drops"].extend({"w": w["w"], "why": "card"} for w in chunk["words"] if w["w"] in hidden)
+        left = {w["w"] for w in words}
+        doc["declared_drops"].extend({"w": w["w"], "why": "card"} for w in chunk["words"] if w["w"] not in left)
         if words:  # a caption that runs over the line's edge keeps the other line's words
-            first, last = words[0]["w"] == chunk["words"][0]["w"], words[-1]["w"] == chunk["words"][-1]["w"]
-            end = chunk["end_f"] if last else min(chunk["end_f"], min(
+            first = words[0]["w"] == chunk["words"][0]["w"]
+            over = chunk["words"][-1]["w"] in hidden  # it must not run on into a card that says the words itself
+            end = chunk["end_f"] if not over else min(chunk["end_f"], min(
                 b["start_f"] for b in quiet if b["start_f"] > words[-1]["start_f"]))
             kept.append(dict(chunk, words=words, w0=words[0]["w"], w1=words[-1]["w"], end_f=end,
                              start_f=chunk["start_f"] if first else words[0]["start_f"],
@@ -750,6 +788,39 @@ def quiet_captions(doc, beats, reel=None):
         chunk["i"] = i
     doc["chunks"] = kept
     doc["declared_drops"].sort(key=lambda d: d["w"])
+
+
+def place_captions(doc, beats, rate, place):
+    """Give every caption its box; place(first frame, last frame) finds one. A caption that runs over a cut never
+    moves before the cut: each side keeps its own place and it changes exactly on the cut. Returns the placed spans."""
+    cuts, out, todo = [b["start_f"] for b in beats[1:]], [], list(doc["chunks"])
+    while todo:
+        c = todo.pop(0)
+        cut = next((f for f in cuts if c["start_f"] < f < c["end_f"]), None)
+        if cut is not None:
+            if c["end_f"] - cut <= round(rate / 5) and all(w["start_f"] <= cut + 1 for w in c["words"]):
+                c["end_f"] = cut  # a last moment's hold past the cut is not worth a jump
+                c["words"] = [dict(w, start_f=min(w["start_f"], cut - 1)) for w in c["words"]]
+            elif cut - c["start_f"] <= 2:
+                c["start_f"] = cut
+                c["words"] = [dict(w, start_f=max(cut, w["start_f"])) for w in c["words"]]
+                todo.insert(0, c)
+                continue
+            else:
+                after = dict(c, start_f=cut, held=True)  # held: the same words, still up after the cut
+                before_box = place(c["start_f"], cut - 1)
+                if place(cut, c["end_f"] - 1) == before_box:
+                    c["box"] = before_box
+                    out.append(c)
+                    continue
+                c["end_f"] = cut
+                todo.insert(0, after)
+        c["box"] = place(c["start_f"], c["end_f"] - 1)
+        out.append(c)
+    for i, c in enumerate(out):
+        c["i"] = i
+    doc["chunks"] = out
+    return [dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]) for c in out]
 
 
 def hook_shown_positions(hooks, words):
@@ -2477,7 +2548,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 cs, _ = captions.pick_style(reel, remember=False, style_reel=style_reel)
                 result = captions.plan(reel, fps=inp["fps"], _style=cs, style_reel=style_reel, render_beats=inp["beats"])
             hook_captions(result, inp["hooks"])
-            quiet_captions(result, inp["beats"], reel)
+            quiet_captions(result, inp["beats"], reel, inp["rate"])
             return result
 
         doc = caption_plan()
@@ -2491,11 +2562,12 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
             placer.set_hook_stills(ctx, doc["hooks"])
             cap_look = captions.STYLES[doc["style"]["style"]]
             placement_state = (list(ctx["notes"]), list(ctx["fallbacks"]) if "fallbacks" in ctx else None)
-            bands = []
-            for c in doc["chunks"]:
-                # Captions end exclusively; placer's public spans end inclusively.
-                c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
-                bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
+
+            def settle(doc):
+                return place_captions(doc, inp["beats"], inp["rate"], lambda a, z: placer.place(
+                    ctx, a, z, captions.band_h(cap_look)))
+
+            bands = settle(doc)
             while clear_callouts_from_captions(inp, ctx, bands, placement_state):
                 notes = doc["notes"] + ["The highlighted sentence didn't fit clear of your captions on this beat, so it was left out. "
                                         "Shorten the sentence or pick another card."]
@@ -2503,10 +2575,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 doc = caption_plan()
                 doc["notes"] = list(dict.fromkeys(doc["notes"] + notes))
                 doc["hooks"] = placement_hooks(inp)
-                bands = []
-                for c in doc["chunks"]:
-                    c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
-                    bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
+                bands = settle(doc)
             placement_notes = ctx["notes"] + placer.ghosts(ctx, bands)
             doc["notes"].extend(placement_notes)
         doc["notes"].extend(band_notes)
@@ -2614,10 +2683,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                         ctx.pop("fallbacks", None)
                     else:
                         ctx["fallbacks"] = list(placement_state[1])
-                    bands = []
-                    for c in doc["chunks"]:
-                        c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
-                        bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
+                    bands = settle(doc)
                     doc["notes"] = list(dict.fromkeys([n for n in doc["notes"] if n not in placement_notes]
                                                       + ctx["notes"] + placer.ghosts(ctx, bands)))
                 captions.write(reel, doc)

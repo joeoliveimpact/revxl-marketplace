@@ -49,6 +49,8 @@
       #big-number .stat.pale { color: #121419; }
       #big-number .bar { display: none; width: 300px; height: 20px; margin: 6px auto 0; border-radius: 10px; background: var(--accent); }
       #big-number.light .bar, #big-number.dark .bar { display: block; }
+      /* a light brand colour can't carry the number's ink, so it shows as the bar under it */
+      #big-number.pale-accent .bar { display: block; }
       #big-number .label { margin-top: 12px; font-size: 66px; line-height: 1.14; font-weight: 800; width: 100%; }
       #big-number.light .card, #big-number.dark .card { background: transparent; box-shadow: none; }
       #big-number.light .label { margin-top: 24px; }
@@ -114,7 +116,7 @@
         const card = q(".card");
         const stat = q(".stat");
         const label = q(".label");
-        if (lum(v.accent) > 0.28) stat.classList.add("pale");
+        if (lum(v.accent) > 0.28) { stat.classList.add("pale"); root.classList.add("pale-accent"); }
         if (!v.label) label.style.display = "none";
         const said = String(v.stat);
         const m = said.match(/^(\D*)(\d[\d,]*(?:\.\d+)?)(.*)$/);
