@@ -537,6 +537,31 @@ def quick():
        auto_pick.open_frame(seen, 8, 13, 10, [(0, 100)]) == 12)
 
 
+def guide_examples(out, take):
+    """Every worked example in the guide's table is a usable idea: none is refused by the code."""
+    guide = (PLUGIN / "skills/reel-canvas-build/references/beat-map.md").read_text(encoding="utf-8")
+    table = guide.split("| Line | Picture | Big word | How |")[1].split("\n\n")[0]
+    rows = [[c.strip().strip('"`') for c in r.strip().strip("|").split("|")] for r in table.splitlines()[2:] if r]
+    lines = [("This is the opening line of the reel.", {}, 3.0)] + [(r[0], {}, 3.0) for r in rows]
+    jobs, picture_of = {}, {}
+    reel = make_reel(out, "guide", take, jobs=False, lines=lines)
+    import footage_check
+    for n, (line, what, word, how) in enumerate(rows, 2):
+        words = [w.strip(" `") for w in how.split(",")]
+        entry = {"graphic": words[0], "picture": what}
+        entry.update({"you": w for w in words[1:] if w in ("hidden", "front", "box", "below")})
+        if "back: picture" in how:
+            entry["back"] = "picture"
+        if word not in ("none",) and words[0] not in ("split-reveal",) and not word.endswith("%"):
+            entry["word"] = word
+        jobs[f"b_{n:03d}"] = entry
+    (reel / "work" / "line-jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
+    code, said, _, _ = pick(reel, "--level", "high", "--no-pictures")
+    refused = [r for r in said.splitlines() if "can't be used" in r]
+    ck(f"the guide's {len(rows)} worked examples are all usable ideas", code == 0 and len(rows) >= 8 and not refused,
+       (refused, said[-600:]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out")
@@ -558,6 +583,7 @@ def main():
         return 1 if fails else 0
     if a.ideas:
         ideas(out, take)
+        guide_examples(out, take)
         print(f"{len(fails)} failed")
         return 1 if fails else 0
 
@@ -660,6 +686,7 @@ def main():
     if not a.picks:
         planning(out, take)
         ideas(out, take)
+        guide_examples(out, take)
     if a.sheet:
         sheet(out / "videos" / "twelve", result, Path(a.sheet))
     print(f"{len(fails)} failed")
