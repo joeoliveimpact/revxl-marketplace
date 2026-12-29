@@ -440,8 +440,10 @@ def focus(tmp):
     move = lambda b: compose.focus_move(r, b)
     ck("no focus, or a subject already above the head, renders as before",
        move(line(None)) is None and move(line("top")) is None and move(line("middle", you="box")) is None)
-    for where, zoom, shift in (("middle", 1.5, -1104), ("bottom", 1.5, -1680)):
+    for where, zoom, shift in (("middle", 1, -576), ("bottom", 1.5, -1680)):
         ck(f"a {where} subject moves up to rest above the head", move(line(where)) == (zoom, shift), move(line(where)))
+    zoom, shift = move(line("middle"))  # a subject filling the picture's middle half starts 30% down
+    ck("a middle subject is never pushed partly off the top", .3 * 1920 * zoom + shift >= 0, (zoom, shift))
     got = move(line("middle", "wide", "f02"))
     ck("a wide photo is moved whole, never zoomed", got == (1, -510), got)
     face = (0.41, 0.146, 0.253, 0.692)
@@ -454,7 +456,7 @@ def focus(tmp):
 
     moved, plain = page(line("middle")), page(line(None))
     ck("the page moves that photo over a soft copy of itself",
-       "translate(0px, -1104px) scale(1.5)" in moved and "-back.mp4" in moved, moved[-1500:])
+       "translate(0px, -576px) scale(1)" in moved and "-back.mp4" in moved, moved[-1500:])
     ck("without focus the page has no move and no copy", "translate(0px" not in plain and "-back.mp4" not in plain)
     low = page(line("bottom"))
     ck("where the photo ends early it fades out, with no hard edge",

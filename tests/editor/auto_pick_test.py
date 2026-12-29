@@ -7,13 +7,17 @@ head of 45 s. The face step's answer is kept in <out_dir>/anchors-<cut>.json, so
 Prints PASS/FAIL per check; exit 0 = all passed.
 """
 import argparse
+import contextlib
 import copy
 import hashlib
+import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -376,9 +380,11 @@ def planning(out, take):
     ck("a graphic this editor doesn't have is simply not offered",
        not [o for r in rows.values() for o in every(r) if (o["scene"] or {}).get("id") == "no-such-graphic"]
        and "line 9's idea can't be used" in said, said[-800:])
-    fams = [FAMILY.get(r["pick"]["kind"], r["pick"]["kind"]) for r in result["beats"]]
-    ck("never three of one kind in a row", not [i for i in range(2, len(fams))
-       if fams[i] != "you" and fams[i] == fams[i - 1] == fams[i - 2]], fams)
+    import auto_pick
+    fams = [auto_pick.sort_of(dict(r["pick"], scene=(r["pick"]["scene"] or {}).get("id"))) for r in result["beats"]]
+    ck("never three of one sort in a row", not [i for i in range(2, len(fams))
+       if FAMILY.get(result["beats"][i]["pick"]["kind"], "") != "you"
+       and fams[i] == fams[i - 1] == fams[i - 2]], fams)
     looks = [(r["pick"]["scene"] or {}).get("id", r["pick"]["option"]) for r in result["beats"]]
     ck("no graphic twice in a row", not [i for i in range(1, len(looks)) if looks[i] == looks[i - 1] != "just-me"], looks)
     mixed = [{FAMILY.get(a["kind"], a["kind"]) for a in r["alts"]} & {"full", "behind", "footage"} for r in result["beats"]]
@@ -389,7 +395,7 @@ def planning(out, take):
     ok, detail = renderable(reel)
     ck("the picks pass the renderer's checks", ok, detail)
     ck("an idea can name one of the picture looks",
-       any(o["option"].startswith("idea-") and o["name"] == "Your picture, you in a small box" for o in every(rows["b_010"])))
+       any(o["option"].startswith("idea-") and o["name"] == "A picture, you in a small box" for o in every(rows["b_010"])))
     ck("an empty list of pictures means none of theirs is used",
        not [o for o in every(rows["b_011"]) if o["scene"] and "kitchen" in json.dumps(o["scene"])], every(rows["b_011"]))
     code, checked, _ = run(reel, "--check")
@@ -494,7 +500,7 @@ def ideas(out, take):
         "b_002": {"job": "contrast", "card": ["dollar", "look"], "graphic": "versus"},
         "b_003": {"graphic": "big-word", "you": "front", "word": "agent"},
         "b_004": {"job": "contrast", "card": ["work", "personal"]},
-        "b_005": {"graphic": "glow-word", "you": "front", "word": "without you"},
+        "b_005": {"graphic": "glow-word", "you": "front", "word": "can't happen"},
         "b_006": {"job": "emphasis", "card": "get back"},
         "b_007": {"graphic": "stamp", "word": "Gmail"},
         "b_008": {"graphic": "stamp", "word": "fired"}})
@@ -519,6 +525,138 @@ def ideas(out, take):
     ck("a verdict stamp that shows the no is allowed",
        code == 0 and rows["b_003"]["pick"]["scene"] and rows["b_003"]["pick"]["scene"]["slots"]["word"] == "Wrong",
        (rows.get("b_003", {}).get("pick"), said[-600:]))
+
+
+# ---- what a cold run tripped on -------------------------------------------------------------------------------------
+def coldfix(out, take):
+    import compose
+    import placer
+    reel = make_reel(out, "cold", take)
+    (reel / "broll").mkdir(exist_ok=True)
+    for name, colour in (("shop.png", "0x2a3f55"), ("page.png", "0x39523a")):
+        ff("-f", "lavfi", "-i", f"color=c={colour}:s=1080x1920", "-frames:v", "1", reel / "broll" / name)
+    (reel / "work" / "probe.json").write_text(json.dumps({"input": "work/renders/master-100x.mp4"}), encoding="utf-8")
+    code, said = py(PLUGIN / "skills" / "reel-broll" / "scripts" / "broll_ingest.py", reel)
+    ck("cold: their picture is added", code == 0, said[-600:])
+    (reel / "work" / "line-jobs.json").write_text(json.dumps({
+        "b_001": {"job": "hook", "card": "Your website is losing you customers", "graphic": "big-headline",
+                  "you": "front", "back": "picture", "files": ["shop.png"]},
+        # high in the picture, so the ring's word goes under it: onto the speaker's face unless it is moved
+        "b_002": {"graphic": "ring-point", "you": "front", "back": "picture", "word": "checked", "files": ["page.png"],
+                  "params": {"x": 540, "y": 500, "size": 240}},
+        "b_003": {"graphic": "photo-stack", "slots": {"label1": "Same", "label2": "Problem"},
+                  "files": ["shop.png", "page.png"]}}), encoding="utf-8")
+    code, said, result, _ = pick(reel, "--level", "high")
+    if not ck("cold: auto_pick runs", code == 0 and result is not None, said[-900:]):
+        return
+    beats = {b["id"]: b for b in read(reel)["beats"]}
+    for bid, sid in (("b_001", "big-headline"), ("b_002", "ring-point")):
+        row = next(r for r in result["beats"] if r["beat_id"] == bid)["pick"]
+        face = placer.face_band(compose.you_place("front", compose.you_face(beats[bid], reel))["head"])
+        ck(f"cold: the {sid} card clears your eyes and chin while you stand in front",
+           (row["scene"] or {}).get("id") == sid and row.get("you") == "front" and row["card_box"]
+           and not placer.hits(row["card_box"], face, placer.CAPTION_PAD), (row, face, said[-600:]))
+    ck("cold: their pictures shown in a graphic's boxes are not called unused",
+       (result["beats"][2]["pick"]["scene"] or {}).get("id") == "photo-stack" and "line 3's `files`" not in said,
+       (result["beats"][2]["pick"], said[-600:]))
+    ck("cold: the time cutting you out takes is worked out and said, per line and in all",
+       re.search(r"Cutting you out for \d+ lines? takes about \d+ (seconds|minutes)", said)
+       and result["beats"][0]["pick"].get("slow", "").startswith("about ")
+       and "few extra minutes" not in (SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"),
+       (said[-600:], result["beats"][0]["pick"].get("slow")))
+    code, checked = py(SCRIPTS / "auto_pick.py", "--reel-dir", reel, "--check")
+    ck("cold: --check says nothing about faces when they are clear", "over your face" not in checked, checked[-600:])
+    doc = read(reel, "work/auto-pick.json")
+    one = doc["beats"][0]["pick"]
+    one["card_box"] = one.get("face_box") or [300, 900, 700, 1100]
+    (reel / "work" / "auto-pick.json").write_text(json.dumps(doc), encoding="utf-8")
+    code, checked = py(SCRIPTS / "auto_pick.py", "--reel-dir", reel, "--check")
+    ck("cold: --check flags a graphic over your face", code == 3 and "Line 1 has a graphic over your face" in checked,
+       checked[-600:])
+    words_of(out, take)
+    retired(out, reel)
+
+
+def retired(out, reel):
+    """A replaced picture is retired: off the board and out of the picks, its files left where they are."""
+    ingest = PLUGIN / "skills" / "reel-broll" / "scripts" / "broll_ingest.py"
+    for name, colour in (("old-robot", "0x553355"), ("new-robot", "0x335555")):
+        made = out / f"{name}.png"
+        ff("-f", "lavfi", "-i", f"color=c={colour}:s=1080x1920", "-frames:v", "1", made)
+        code, said = py(ingest, reel, "--ai", made, "--made-by", "comfyui")
+        assert code == 0, said
+    listed = lambda: {c["name"]: c for c in read(reel, "broll/clips.json")["clips"]}  # noqa: E731
+    old, mine = listed()["old-robot.png"], listed()["shop.png"]
+    code, said = py(ingest, reel, "--retire", "shop.png")
+    ck("cold: their own picture is never retired", code == 1 and "theirs" in said and not listed()["shop.png"].get("retired"),
+       said[-400:])
+    state = read(reel)
+    state["beats"][2]["broll"] = {"src": old["src"], "in": 0, "out": 90, "fit": "cover", "ledger_id": old["ledger_id"]}
+    (reel / "beat-map.state.json").write_text(json.dumps(state), encoding="utf-8")
+    code, said = py(ingest, reel, "--retire", "old-robot.png")
+    ck("cold: a picture a line shows is not retired, and the line is named",
+       code == 1 and "line 3" in said and not listed()["old-robot.png"].get("retired"), said[-400:])
+    state["beats"][2]["broll"] = None
+    (reel / "beat-map.state.json").write_text(json.dumps(state), encoding="utf-8")
+    (reel / "work" / "auto-pick.json").unlink()
+    code, said = py(ingest, reel, "--retire", "old-robot.png", "new-nothing.png")
+    ck("cold: an unused AI picture is retired by name, and a name it doesn't know is said",
+       code == 1 and listed()["old-robot.png"].get("retired") and "new-nothing.png" in said
+       and (reel / old["src"]).is_file() and (reel / old["picture"]).is_file(), said[-400:])
+    (reel / "work" / "line-jobs.json").write_text(json.dumps(
+        {"b_003": {"graphic": "clip-card", "files": ["old-robot.png"]}}), encoding="utf-8")
+    code, said, result, _ = pick(reel, "--level", "high", "--no-pictures")
+    ck("cold: a retired picture is offered nowhere, and asking for it is answered",
+       code == 0 and old["src"] not in json.dumps(result["beats"]) and old["picture"] not in json.dumps(result["beats"])
+       and "old-robot.png" in said, said[-600:])
+
+
+def words_of(out, take):
+    """What Claude asked for in line-jobs.json: used, or said why not."""
+    lines = [("Sales went up 38 percent this year.", {}, 3.0),
+             ("And they say, I prompt it for chicken recipes, gift ideas, all that kind of stuff.", {}, 5.0),
+             ("Oh, you're cute.", {}, 3.0),
+             ("Lots of back and forth.", {}, 3.0),
+             ("It's just me now.", {}, 3.0),
+             ("It can't happen without you.", {}, 3.0)]
+    reel = make_reel(out, "cold-words", take, jobs=False, lines=lines)
+    cuts = read(reel, "work/cuts.json")  # one cut over lines 3 and 4: neither has its own to push in on
+    three, four = cuts["segments"][2:4]
+    three.update(src_out_f=four["src_out_f"], out_out_f=four["out_out_f"])
+    del cuts["segments"][3]
+    (reel / "work" / "cuts.json").write_text(json.dumps(cuts), encoding="utf-8")
+    picture(reel, "broll/chicken.png", "0x7a5c43")
+    picture(reel, "broll/presents.png", "0x335555")
+    (reel / "work" / "line-jobs.json").write_text(json.dumps({
+        "b_002": {"graphic": "photo-stack", "slots": {"label1": "Recipes", "label2": "Gift ideas"},
+                  "files": ["chicken.png", "presents.png"]},
+        "b_003": {"graphic": "move-in"},
+        "b_004": {"you": "front", "back": "picture", "picture": "a ping-pong table", "files": ["ping-pong.png"],
+                  "colour": "red"},
+        "b_005": {"graphic": "glow-word", "word": "just me", "you": "hidden"},
+        "b_006": {"graphic": "glow-word", "word": "without you", "you": "hidden"},
+        "b_001": {"job": "hook", "back": "picture"},
+        "b_099": {"graphic": "stamp"}}), encoding="utf-8")
+    code, said, result, _ = pick(reel, "--level", "high", "--no-pictures")
+    if not ck("cold: auto_pick runs on the asked-for words", code == 0 and result is not None, said[-900:]):
+        return
+    every = lambda r: [r["pick"], *r["alts"], *r["more"]]  # noqa: E731
+    rows = {r["beat_id"]: r for r in result["beats"]}
+    stacked = [o for o in every(rows["b_002"]) if (o["scene"] or {}).get("id") == "photo-stack"]
+    ck("cold: labels given box by box are taken when the line says them",
+       stacked and stacked[0]["scene"]["slots"].get("label1") == "Recipes"
+       and stacked[0]["scene"]["slots"].get("label2") == "Gift ideas", (stacked, said[-900:]))
+    note = lambda n, *words: any(r.startswith(f"note: line {n}") and all(w in r for w in words)  # noqa: E731
+                                 for r in said.splitlines())
+    ck("cold: a slow zoom that can't run says why", note(3, "`graphic`", "cut"), said[-900:])
+    for key in ("you", "back", "files", "picture", "colour"):
+        ck(f"cold: an unused `{key}` is named, with why", note(4, f"`{key}`"), said[-900:])
+    ck("cold: a picture asked for behind a card that shows none is named",
+       (rows["b_001"]["pick"]["scene"] or {}).get("params") and note(1, "`back`"), (rows["b_001"]["pick"], said[-900:]))
+    ck("cold: a line id that isn't on the reel is named", "b_099" in said, said[-900:])
+    ck("cold: \"Just me\" and \"Without you\" are big words",
+       all(any((o["scene"] or {}).get("id") == "glow-word" for o in every(rows[b])) for b in ("b_005", "b_006")),
+       said[-900:])
 
 
 # ---- quick checks: the mix of a reel, and open eyes in the stills -------------------------------------------------
@@ -552,6 +690,45 @@ def quick():
              row("camera"), row("footage"), row("you"), row("card", "comment-box")]
     ck("a well mixed reel is told nothing", auto_pick.balance(mixed, "medium") == [], auto_pick.balance(mixed, "medium"))
     ck("Low is never told off", auto_pick.balance(thin, "low") == [])
+    line = {"text": "It isn't just me, you get back to happen without us."}
+    ok = [w for w in ("Just me", "Without you", "Not us") if auto_pick.word_problem({"text": w + "."}, w) is None]
+    refused = [w for w in ("it isn't just", "get back", "happen without") if auto_pick.word_problem(line, w)]
+    ck("a person with a little word is a big word; glue alone still isn't",
+       len(ok) == 3 and len(refused) == 3, (ok, refused))
+    catalog = json.loads((SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"))
+    lines = [{"id": f"b{n}", "job": "plain", "asked": True} for n in (1, 2, 3)]
+    ideas_of = lambda kind, you: {f"b{n}": {f"idea-{sid}": {"id": f"idea-{sid}", "kind": kind, "scene": sid,  # noqa: E731
+                                                            "you": you, "look": sid, "idea": True},
+                                            "just-me": {"id": "just-me", "kind": "you"}}
+                                  for n, sid in ((1, "stamp"), (2, "glow-word"), (3, "big-word"))}
+    picked = auto_pick.choose(lines, ideas_of("footage", "hidden"), {}, catalog, "high", set())
+    ck("three full pictures with three different graphics are three pictures",
+       list(picked.values()) == ["idea-stamp", "idea-glow-word", "idea-big-word"], picked)
+    why = {}
+    picked = auto_pick.choose(lines, ideas_of("card", None), {}, catalog, "high", set(), why)
+    ck("three cards over you in a row are still refused, naming the lines and the rule",
+       picked["b3"] == "just-me" and why["b3"].startswith("lines 1 and 2 are cards over you") and "three" in why["b3"],
+       (picked, why))
+    theirs = [o["id"] for o in catalog["options"] if re.search(
+        r"\byour (own )?(clip|photo|picture|screenshot)", (o["name"] + " " + o["line"]).lower())]
+    ck("no look calls a picture theirs: it may be an AI one", not theirs, theirs)
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "work").mkdir()
+        ring = lambda params: {"line": "Right here.", "pick": {"kind": "behind", "preview": "x.jpg",  # noqa: E731
+                                                              "scene": {"id": "ring-point", "slots": {}, "params": params}}}
+        (Path(tmp) / "work/auto-pick.json").write_text(json.dumps(
+            {"beats": [ring({"t1": 1}), ring({"x": 540, "y": 600, "size": 270})]}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out_:
+            code = auto_pick.check_stills(tmp)
+    said = out_.getvalue()
+    ck("--check flags a ring that was given no spot", code == 3 and "Line 1 circles nothing" in said
+       and "Line 2 circles" not in said, said)
+    guide = (PLUGIN / "skills/reel-canvas-build/references/beat-map.md").read_text(encoding="utf-8")
+    room = guide.split("## 4. Get the pictures")[1].split("## 5.")[0]
+    missing = [w for w in ("glow-word", "big-word", "stamp", "hanging-sign", "rising-bars", "ring-point", "route-map",
+                           "headline", "`front`", "`box`", "`below`", "`card`", "middle half", "dark fringe")
+               if w not in room]
+    ck("before any picture is made, the guide says which area each look keeps", not missing, missing)
     scores = auto_pick.line_scores({1: eyes(False), 2: eyes(True), 3: eyes(False)})
     ck("shut eyes score well under open ones", scores[2] < 0.8 * min(scores[1], scores[3]), scores)
     seen = {10: 0.20, 12: 0.55, 14: 0.56, 40: 0.30}
@@ -595,6 +772,7 @@ def main():
     ap.add_argument("--picks", action="store_true", help="everything but the planning checks")
     ap.add_argument("--ideas", action="store_true", help="only the idea rules (needs the engine and new graphics)")
     ap.add_argument("--quick", action="store_true", help="only the checks that draw nothing")
+    ap.add_argument("--cold", action="store_true", help="only what a cold run tripped on")
     a = ap.parse_args()
     out, take = Path(a.out), Path(a.out) / "take.mp4"
     out.mkdir(parents=True, exist_ok=True)
@@ -611,6 +789,10 @@ def main():
         print(f"{len(fails)} failed")
         return 1 if fails else 0
 
+    if a.cold:
+        coldfix(out, take)
+        print(f"{len(fails)} failed")
+        return 1 if fails else 0
     if a.planning:
         planning(out, take)
         print(f"{len(fails)} failed")
@@ -708,6 +890,7 @@ def main():
         planning(out, take)
         ideas(out, take)
         guide_examples(out, take)
+        coldfix(out, take)
     if a.sheet:
         sheet(out / "videos" / "twelve", result, Path(a.sheet))
     print(f"{len(fails)} failed")

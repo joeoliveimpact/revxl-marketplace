@@ -1692,6 +1692,21 @@ def main():
         need(reads[3][0] == ids, f"after the Send every line is back: {reads[3]}")
         need(load(sr / "beat-map-selection.json")["notes"] == doc["notes"], "the locked lines changed on Send")
 
+    def ai_picture_case():
+        sr, doc, ids = plain("ai-picture")
+        clips = load(sr / "broll/clips.json")
+        clips["clips"][0].update(origin="ai", still=True)
+        write_json(sr / "broll/clips.json", clips)
+        beat = doc["beats"][0]
+        beat["broll"] = {"src": clips["clips"][0]["src"], "in": 0, "out": beat["end_f"] - beat["start_f"],
+                         "fit": "cover", "ledger_id": "f01"}
+        doc["proposed"][beat["id"]]["pick"]["broll"] = beat["broll"]  # Claude's own line, not their change
+        write_json(sr / "beat-map.state.json", doc)
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js":
+            f"[document.querySelector('{tile(ids[0])} .badge').textContent, "
+            f"document.querySelector('{tile(ids[0])}').getAttribute('aria-label')]"}])
+        need(reads[0][0] == "AI picture" and "On screen: AI picture." in reads[0][1], f"an AI picture's tile: {reads[0]}")
+
     def waiting_case():
         sr, doc, ids = carded("waiting")
         picks = load(sr / "work/auto-pick.json")
@@ -1701,11 +1716,11 @@ def main():
             "preview": row["pick"]["preview"], "card_box": None, "problem": None, "waiting": True,
             "picture": {"what": what, "have": False}}
         row["alts"] = [row["pick"], *row["alts"][:2]]
-        row["pick"] = wait("clip-box", "Your picture, you in a small box", "a photo of the dough")
+        row["pick"] = wait("clip-box", "A picture, you in a small box", "a photo of the dough")
         # The same kind of waiting look, offered but not picked, on another line; and a look that places you.
         other["alts"] = [wait("phone", "On a phone", "a screenshot"), *other["alts"][:2]]
         other["alts"][0]["picture"]["real"] = "A before and after has to be your real photos"
-        stood = dict(wait("glow", "Lit word behind you", ""), kind="behind", you="front", slow=True, waiting=False,
+        stood = dict(wait("glow", "Lit word behind you", ""), kind="behind", you="front", slow="about 2 minutes", waiting=False,
                      scene={"id": "callout", "slots": {"text": "wins"}, "params": {}})
         del stood["picture"]
         picks["beats"][3]["alts"] = [stood, *picks["beats"][3]["alts"][:2]]
@@ -1729,14 +1744,14 @@ def main():
             {"do": "eval", "js": "document.querySelector('#current').textContent"}, {"do": "click", "sel": "#done"},
             {"do": "waitState", "state": "saved", "change": True}], viewport={"width": 390, "height": 844})
         need(reads[0] == ["Needs a picture", "Add: a photo of the dough", ["Add my own", "Make one with AI"],
-                          "Your picture, you in a small box"], f"a waiting line's card: {reads[0]}")
+                          "A picture, you in a small box"], f"a waiting line's card: {reads[0]}")
         need(reads[1] == {"fits": True, "small": []}, f"at 390 px: {reads[1]}")
         need("price first" in reads[2] and "make a picture for line 1 with AI" in reads[2], f"the AI way: {reads[2]}")
         need(reads[3] == "add my picture for line 1", f"the own-picture words: {reads[3]}")
         need(reads[4] == ["On a phone", True], f"choosing a waiting look: {reads[4]}")
         need(reads[5][0] == ["Add my own"] and "has to be your real photos" in reads[5][1],
              f"a line that needs real pictures offers no AI: {reads[5]}")
-        need("extra minutes" in reads[6], f"a cutout look must say it takes time: {reads[6]}")
+        need("about 2 minutes longer to make" in reads[6], f"a cutout look must say how long it takes: {reads[6]}")
         state = load(sr / "beat-map.state.json")
         beats = {x["id"]: x for x in state["beats"]}
         need(state["notes"].get(c) == "[keep=phone]" and beats[c]["scene"] is None and beats[c]["broll"] is None,
@@ -2768,6 +2783,7 @@ def main():
         case("marks: Keep, Change with a note, Drop; 390 px; reload and Send carry them", marks_case)
         case("marks: a board saved before them opens and sends as before", old_notes_case)
         case("second round: only the redrawn lines, marked New; the rest stay locked", second_round_case)
+        case("an AI picture says so, never \"your clip\"", ai_picture_case)
         case("waiting pictures: the card says what to add, two ways, and nothing is built without it", waiting_case)
         case("change a line: picture, just me, own clip, see all and fix the words; reload keeps all", change_case)
         case("picking Claude's choice again gives the line back", back_to_claude_case)

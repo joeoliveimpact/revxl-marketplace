@@ -62,6 +62,60 @@ def hold_frames(reel, rate):
     return round(10 * rate)
 
 
+def used_by(reel, clip):
+    """The lines (numbers) that show this picture or ask for it by name."""
+    def read(rel):
+        try:
+            return json.loads((reel / rel).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    marks = [json.dumps(clip[k]) for k in ("ledger_id", "src", "picture", "picture_id") if clip.get(k)]
+    shows = lambda part: any(m in json.dumps(part) for m in marks)  # noqa: E731
+    lines, ids = set(), []
+    for rel in ("beat-map.state.json", "beat-map-selection.json"):
+        beats = read(rel).get("beats", [])
+        ids = ids or [b.get("id") for b in beats]
+        lines |= {n for n, b in enumerate(beats, 1) if shows([b.get("broll"), b.get("scene")])}
+    lines |= {n for n, row in enumerate(read("work/auto-pick.json").get("beats", []), 1)
+              if shows([row["pick"].get("broll"), row["pick"].get("scene")])}
+    for bid, entry in read("work/line-jobs.json").items():
+        files = entry.get("files") if isinstance(entry, dict) else None
+        if clip["name"] in [Path(str(f)).name for f in files or []] and bid in ids:
+            lines.add(ids.index(bid) + 1)
+    return sorted(lines)
+
+
+def save_clips(out, doc):
+    tmp = out.with_suffix(".json.tmp")
+    tmp.write_bytes((json.dumps(doc, indent=1) + "\n").encode("utf-8"))
+    os.replace(tmp, out)
+
+
+def retire(reel, names):
+    """Take replaced AI pictures off the board and out of the picks. No file and no ledger row is removed."""
+    out = reel / "broll" / "clips.json"
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    code = 0
+    for name in names:
+        found = [c for c in doc["clips"] if Path(name).name in (c["name"], Path(c["src"]).name)]
+        lines = sorted({n for c in found for n in used_by(reel, c)})
+        if not found:
+            why = "no clip or picture has that name"
+        elif any(c.get("origin") != "ai" for c in found):
+            why = "it is theirs, not one AI made; they take it out of the broll folder themselves"
+        elif lines:
+            why = "it is still on line " + ", ".join(map(str, lines)) + "; give that line another picture first"
+        else:
+            for c in found:
+                c["retired"] = True
+            print(f"retired {name}: off the board and out of the picks; its files stay where they are")
+            continue
+        print(f"not retired {name}: {why}")
+        code = 1
+    save_clips(out, doc)
+    return code
+
+
 def reuse(reel, request_sha256):
     try:
         clips = json.loads((reel / "broll/clips.json").read_text(encoding="utf-8"))["clips"]
@@ -77,6 +131,13 @@ def reuse(reel, request_sha256):
                     matches[0].get("origin") == "ai" and clip.get("job_id") and
                     matches[0].get("job_id") == clip["job_id"] and path.is_file() and
                     footage_check.digest(path) == matches[0]["sha256"]):
+                if clip.pop("retired", None):  # asked for again: back on the board
+                    out = reel / "broll" / "clips.json"
+                    doc = json.loads(out.read_text(encoding="utf-8"))
+                    for c in doc["clips"]:
+                        if c["ledger_id"] == clip["ledger_id"]:
+                            c.pop("retired", None)
+                    save_clips(out, doc)
                 print(f"reuse: {clip['ledger_id']} {clip['src']} (job {clip['job_id']})")
                 return 0
     except (OSError, ValueError, KeyError, TypeError):
@@ -229,9 +290,7 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None, made_by=None):
                 partial.unlink(missing_ok=True)
     if ai and failed:
         return 1
-    tmp = out.with_suffix(".json.tmp")
-    tmp.write_bytes((json.dumps({"fps": float(rate), "clips": clips}, indent=1) + "\n").encode("utf-8"))
-    os.replace(tmp, out)
+    save_clips(out, {"fps": float(rate), "clips": clips})
     print(f"Ready: {len(clips)} B-roll clips. Pick them on the Beat Map tab, then Send.")
     return 0
 
@@ -243,6 +302,7 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--ai", type=Path)
     mode.add_argument("--reuse", type=Path)
+    mode.add_argument("--retire", nargs="+", metavar="NAME", help="replaced AI pictures no line uses")
     ap.add_argument("--job-id")
     ap.add_argument("--request", type=Path)
     ap.add_argument("--made-by", help="with --ai: the other tool that made it")
@@ -271,6 +331,8 @@ def main():
                 print("the request file could not be read; restore it and try again")
                 return 1
         reel = Path(args.reel_dir).resolve()
+        if args.retire is not None:
+            return retire(reel, args.retire)
         if args.reuse is not None:
             return reuse(reel, request_sha256)
         job_id = args.job_id

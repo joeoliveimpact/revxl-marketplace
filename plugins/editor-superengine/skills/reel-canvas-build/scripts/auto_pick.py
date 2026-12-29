@@ -41,6 +41,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / "_shared" / "checks"))
 sys.path.insert(0, str(HERE.parents[1] / "reel-captions" / "scripts"))
 import compose  # noqa: E402  (also puts _shared and the plugin's scripts on the path)
+import cutout  # noqa: E402
 import placer  # noqa: E402
 import styles  # noqa: E402
 import captions  # noqa: E402
@@ -70,6 +71,10 @@ VERDICT = frozenset({"myth", "fact", "wrong", "true", "false", "nope", "not", "t
 # A verdict that says "no" by itself may sit on a line that says no.
 SHOWS_NO = frozenset({"wrong", "myth", "false", "nope", "no", "not this"})
 NEGATORS = frozenset("not no never without nobody none nothing neither nor stop cannot".split())  # and any n't
+# What one line's entry in line-jobs.json may hold.
+ASKS = ("job", "need", "graphic", "you", "back", "place", "focus", "word", "picture", "files", "card", "slots",
+        "params", "given")
+ONE_OF = {"you": (*CUTOUT, "hidden"), "back": ("picture",), "place": ("top", "card"), "focus": beat_schema.FOCUS}
 # Words that carry no point of their own: a big word made only of these says nothing.
 GLUE = frozenset("""a an the and or but so to of in on at for with from by as if than that that's this these those it
     its it's is are was were be been being am i i'm i've me my mine we our us you you're your he she him her his they
@@ -78,6 +83,8 @@ GLUE = frozenset("""a an the and or but so to of in on at for with from by as if
     about without not no isn't don't doesn't can can't will would could should may might must there there's here what
     when who why how which some all any lot lots one thing things stuff way more most much many other another now then
     still yet ever never up down out off over into around""".split())
+# A little word that limits or denies, next to a person, is the point of its line: "Just me", "Without you".
+PEOPLE, LIMITS = frozenset("me you us them".split()), frozenset("without no not never only just".split())
 CAMERA_IDEAS = ("move-in", "snap-closer")  # "graphic" values that ask for a camera move, not a graphic
 # The older cards of words: a reel holds only a few of them.
 OLD_CARDS = frozenset({"marker-words", "point-cards", "versus", "search-box", "big-number"})
@@ -343,7 +350,8 @@ def negated(text, shown):
 def word_problem(line, shown):
     """Why this can't be the big word on this line, or None."""
     words = beat_schema._norm(shown).split()
-    if words and " ".join(words) not in SHOWS_NO and all(w in GLUE for w in words):
+    if words and " ".join(words) not in SHOWS_NO and all(w in GLUE for w in words) and not (
+            PEOPLE & set(words) and LIMITS & set(words)):
         return f'"{shown}" is only glue words; the big word should be the point of the line'
     if negated(line["text"], shown):
         return (f'the line says the opposite of "{shown}"; show the no (a stamp such as Wrong or Not this, or the '
@@ -430,6 +438,7 @@ def lines_of(R, asked):
         line["text"] = " ".join(line["tokens"])
         entry = asked.get(beat["id"])
         entry = {"job": entry} if isinstance(entry, str) else entry if isinstance(entry, dict) else {}
+        line["request"] = entry
         if entry.get("card") is not None:
             if _said_only(entry["card"], line["text"]):
                 line["card"] = entry["card"]
@@ -463,6 +472,8 @@ def lines_of(R, asked):
         line["asked"] = bool(need or line["graphic"]) and not line["move"]  # Claude thought this line through
         line["need"] = need or (_rule_need(line, R["catalog"]) if line["job"] not in ("hook", "cta") else None)
         lines.append(line)
+    for stray in sorted(set(asked) - {x["id"] for x in lines}):
+        say(f"note: line-jobs.json's `{stray}` isn't used: the reel has no line with that id.")
     return lines
 
 
@@ -484,6 +495,15 @@ def match(line, items):
     return sorted(found, key=lambda i: (order(i), -len(want & _tokens(i[-1]))))
 
 
+def retired_of(reel):
+    """Ledger ids of the pictures retired with broll_ingest --retire: the picks never see them again."""
+    try:
+        clips = json.loads((reel / "broll" / "clips.json").read_text(encoding="utf-8"))["clips"]
+        return {c[k] for c in clips if c.get("retired") for k in ("ledger_id", "picture_id") if c.get(k)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def photos_of(R):
     """The user's photos with a footage ledger row (broll_ingest lists every picture they add, and AI ones):
     (row, path inside the reel, name)."""
@@ -493,10 +513,11 @@ def photos_of(R):
         names = {c["picture"]: c["name"] for c in clips if c.get("picture")}
     except (OSError, ValueError, KeyError, TypeError):
         names = {}
+    gone = retired_of(reel)
     try:
         for row, path in footage_check.resolve_rows(reel, footage_check.rows(reel)):
             path = Path(path)
-            if (row.get("role") == "broll" and path.suffix.lower() in IMAGES and path.is_file()
+            if (row.get("role") == "broll" and row["id"] not in gone and path.suffix.lower() in IMAGES and path.is_file()
                     and footage_check.digest(path) == row["sha256"]):
                 rel = path.resolve().relative_to(reel.resolve()).as_posix()
                 out.append((row, rel, names.get(rel, path.name)))
@@ -517,9 +538,10 @@ def clips_of(R):
             (reel / "broll" / "clips.json").read_text(encoding="utf-8"))["clips"]}
     except (OSError, ValueError, KeyError, TypeError):
         names = {}
+    gone = retired_of(reel)
     for row, path in found:
         try:
-            if row.get("role") != "broll" or Path(path).suffix.lower() in IMAGES:
+            if row.get("role") != "broll" or row["id"] in gone or Path(path).suffix.lower() in IMAGES:
                 continue
             rel = Path(path).resolve().relative_to(reel.resolve()).as_posix()
             size = next(s for s in compose.streams(path) if s.get("codec_type") == "video")
@@ -609,7 +631,10 @@ def _auto_fill(R, option, line, beat, spec):
         base, index = m.group(1), int(m.group(2) or 0)
         role = next((r for r, names in ROLES.items() if base in names), None)
         room, text = slot["maxChars"], ""
-        if role == "word":
+        own = line["idea_slots"].get(name) if option.get("idea") else None  # Claude named this box itself
+        if isinstance(own, str):
+            text = own
+        elif role == "word":
             text = word
         elif role == "unit":
             text = label.split()[0] if label else ""
@@ -621,7 +646,7 @@ def _auto_fill(R, option, line, beat, spec):
             text = next((q for q in [*quotes, *clauses] if len(q) <= room), "")
         elif role in ("before", "after"):
             text = role.capitalize()
-        if len(text) > room:
+        if len(text) > room and not isinstance(own, str):  # their own wording is refused for length, not dropped
             text = ""
         if slot.get("required") and not text:
             return None, "it needs words this line doesn't say"
@@ -729,7 +754,7 @@ def candidate(R, line, option, why=None):
             slack = round(R["rate"] / 2)
             if not inside or (abs(R["segs"][inside[0]][0] - beat["start_f"]) > slack
                               or abs(R["segs"][inside[-1]][1] - beat["end_f"]) > slack):
-                return no("its cuts aren't its own")
+                return no("this line shares a cut with the one next to it, and a slow zoom needs a cut of its own")
             cand["camera"] = {"move": "push", "segments": inside}
         else:
             word = next((line["w0"] + i for i, m in sorted(line["marks"].items(), key=lambda x: (x[1] != "emph", x[0]))
@@ -1047,6 +1072,33 @@ def card_dy(box, layout, blocked, band):
     return round(top - box[1])
 
 
+def over_you(R, cand):
+    """A card the render lays on top of your cutout (not behind you, not a whole picture): it must clear your face."""
+    beat = cand["beat"]
+    return bool(beat.get("you") in CUTOUT and beat["scene"] and R["anchors"] is not None
+                and not compose.scene_behind(beat, R["reel"])
+                and compose.scene_kind(beat["scene"], spec_of(R, beat["scene"]["id"])) == "overlay")
+
+
+def cutout_face(R, beat):
+    """Where your eyes to chin are when you are cut out: the same head the render's face check reads."""
+    return placer.face_band(compose.you_place(beat["you"], compose.you_face(beat, R["reel"]))["head"])
+
+
+def clear_of_you(R, cands, label=None):
+    """Move each card off your face, by the render's own rule, and draw it again: it may not move as one piece."""
+    moved = []
+    for cand in cands:
+        if not over_you(R, cand) or not cand.get("box"):
+            continue
+        cand["face"] = cutout_face(R, cand["beat"])
+        dy = compose.overlay_dy(cand["box"], cand["face"], placer.SAFE, explicit=cand["params"].get("dy", 0) != 0)
+        if dy is not None and "dy" in R["specs"][cand["beat"]["scene"]["id"]].get("params", {}):
+            cand["dy"] = cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = dy
+            moved.append((cand, cand["params"]))
+    draw_cards(R, moved, label)
+
+
 def full_screen(cand):
     """A choice that lays itself out (a full screen, a new graphic, their picture): no card to place off the face."""
     stage = ((cand["beat"]["scene"] or {}).get("params") or {}).get("stage")
@@ -1058,6 +1110,9 @@ def settle(R, line, cand):
     if cand["beat"].get("you") in CUTOUT and R["anchors"] is None:
         return False  # no face was found, so there's nobody to cut out
     look(R, line, cand)
+    if over_you(R, cand) and not cand.get("waiting"):  # a stand-in is just you until the picture (and its spot) is in
+        box = cand.get("box")
+        return bool(box) and not placer.hits(box, cand["face"], placer.CAPTION_PAD) and not safe_zone_check.outside(box)
     if cand["option"]["kind"] in NEW_KINDS:
         return True  # the render puts "you" and the graphic in their places
     band, cut_off = face_band(R, cand)
@@ -1071,7 +1126,7 @@ def settle(R, line, cand):
     box = cand.get("box")
     if not box or band is None:
         return False
-    blocked, _ = blockers(R, cand)
+    blocked, cand["face"] = blockers(R, cand)
     dy = card_dy(box, cand["beat"]["layout"], blocked, band)
     if dy is None or not -1400 <= dy <= 1400:
         return False
@@ -1102,7 +1157,9 @@ def candidates(R, lines):
             wanted.insert(0, idea_of(catalog, line))
         if line["you"]:
             wanted.sort(key=lambda o: (not o.get("idea"), o.get("you") != line["you"]))
-        found = {o["id"]: candidate(R, line, o, why if o.get("idea") else None) for o in wanted}
+        line["no_move"] = []
+        found = {o["id"]: candidate(R, line, o, why if o.get("idea") else line["no_move"] if o["id"] == line["move"]
+                                    else None) for o in wanted}
         every[line["id"]] = {i: c for i, c in found.items()
                              if c and (R["anchors"] is not None or not c["beat"]["scene"]
                                        or c["beat"].get("you") == "hidden")}
@@ -1113,7 +1170,9 @@ def candidates(R, lines):
         cand["params"], cand["png"], cand["box"] = dict(cand["beat"]["scene"]["params"]), None, None
     # A card over you is drawn now, to measure where it lands. A full screen needs no measuring: only the ones
     # that get a picture are drawn.
-    draw_cards(R, [(c, c["params"]) for _, c in carded if not full_screen(c)], "Trying cards on your video")
+    draw_cards(R, [(c, c["params"]) for _, c in carded if not full_screen(c) or over_you(R, c)],
+               "Trying cards on your video")
+    clear_of_you(R, [c for _, c in carded], "Moving cards off your face")
     for line in lines:
         keep = {}
         for option_id, cand in every[line["id"]].items():
@@ -1132,6 +1191,67 @@ def candidates(R, lines):
                     "so it isn't offered.")
         every[line["id"]] = keep
     return every
+
+
+def unused(R, line, beat, waiting, theirs):
+    """One plain note for each thing asked for on this line that what's picked for it doesn't use."""
+    asked, scene, clip = line["request"], beat.get("scene") or {}, beat.get("broll") or {}
+    shown = " ".join(beat_schema._norm(v) for v in (scene.get("slots") or {}).values() if isinstance(v, str))
+    used = [u for u in [clip.get("src"), *(scene.get("params") or {}).values()]  # the pictures it shows
+            if isinstance(u, str) and Path(u).suffix]
+    named = {}  # a name -> every item it means: an added still is both a photo and a clip
+    for item in [*R["photos"], *R["clips"]]:
+        for name in {Path(item[1]).name, item[-1]}:
+            named.setdefault(name, []).append(item)
+    idea = str(beat.get("option", "")).startswith("idea-")
+    no_graphic = ("it goes with a `graphic`, and this line's entry names none" if not line["graphic"]
+                  else "the look picked for this line has no use for it")
+
+    def note(key, why):
+        say(f"note: line {line['n'] + 1}'s `{key}` isn't used: {why}.")
+
+    if line["move"] and beat.get("option") != line["move"]:
+        note("graphic", line["no_move"][0] if line["no_move"] else
+             "the line beside it has that zoom, or this level leaves it out")
+    for key, value in asked.items():
+        if key not in ASKS:
+            note(key, "line-jobs.json has no such key (" + ", ".join(ASKS) + ")")
+        elif key == "job" and value not in R["catalog"]["jobs"]:
+            note(key, f'"{value}" is not one of ' + ", ".join(R["catalog"]["jobs"]))
+        elif key in ONE_OF and value not in ONE_OF[key]:
+            note(key, f'"{value}" is not one of ' + ", ".join(ONE_OF[key]))
+        elif key == "files":
+            missing = [f for f in line["files"] or [] if f not in named and Path(f).name not in named]
+            if missing:
+                note(key, "no picture or clip of theirs is called " + ", ".join(missing)
+                     + " (add it with reel-broll)")
+    if theirs:
+        why = "they changed or sent this line themselves, so it stays as it is"
+    elif line["graphic"] and not idea:
+        return  # the idea as a whole was refused or passed over, and that was said with its reason
+    elif waiting:
+        return  # the line waits for its picture, and is listed as waiting
+    else:
+        why = no_graphic
+    for key, got in (("you", beat.get("you")), ("back", "picture" if any(used) else None),
+                     ("place", clip.get("place")), ("focus", clip.get("focus"))):
+        if key in asked and asked[key] in ONE_OF[key] and got != asked[key]:
+            note(key, why if key != "focus" or theirs or not line["graphic"]
+                 else "only `you: front` over a picture uses it")
+    for key in ("word", "card"):
+        texts = asked.get(key) if isinstance(asked.get(key), list) else [asked.get(key)]
+        if key in asked and not any(beat_schema._norm(t) in shown for t in texts if isinstance(t, str) and t.strip()):
+            if key == "word" and not line["word"]:
+                continue  # said above: that word isn't on this line
+            note(key, why if theirs else "the look picked for this line doesn't show it")
+    wanted = [i for f in line["files"] or [] for i in named.get(f) or named.get(Path(f).name) or []]
+    if wanted and not any(i[1] in used or i[0]["id"] == clip.get("ledger_id") for i in wanted):
+        note("files", why)
+    if "picture" in asked and not line["graphic"] and not any(used):
+        note("picture", why)
+    for key in ("slots", "params"):
+        if asked.get(key) and (theirs and not idea or not theirs and not line["graphic"]):
+            note(key, why)
 
 
 def redraw(R, chosen):
@@ -1159,7 +1279,18 @@ def _stage(option):
     return option.get("params", {}).get("stage", "chest")
 
 
-def choose(lines, safe, mine, catalog, level, resting):
+# The kinds of picture, as a note names them.
+KINDS = {"over": "cards over you", "full": "full screens", "behind": "graphics behind you", "footage": "pictures"}
+
+
+def sort_of(option):
+    """What a viewer takes for the same picture again. Cards over you are all alike; anything bigger is told apart
+    by the graphic on it and where you are, so a stamped photo and one with a lit word are two pictures."""
+    kind = family(option)
+    return kind if kind == "over" else (kind, option.get("scene"), option.get("you"))
+
+
+def choose(lines, safe, mine, catalog, level, resting, why=None):
     """{line id: option id} for the lines that are Claude's. mine: {line id: option} the user's own.
     safe: {line id: {option id: option}} in preference order. resting: options that may follow themselves.
     The lines Claude gave a need or an idea, the jobs in must_show and a line that has its own clip are never left
@@ -1194,13 +1325,18 @@ def choose(lines, safe, mine, catalog, level, resting):
     chosen = {i: mine[line["id"]] for i, line in enumerate(lines) if line["id"] in mine}
     third = max(1, len(lines) // 3)
 
-    def tired(i, option):  # it would repeat the look next door, or make three of one kind in a row
-        near = [chosen[j] for j in (i - 1, i + 1) if j in chosen and chosen[j]["id"] not in resting]
-        if {option["id"], _look(option)} & ({o["id"] for o in near} | {_look(o) for o in near}):
-            return True
-        kind = family(option)
-        return kind != "you" and any(all(j in chosen and family(chosen[j]) == kind for j in two)
-                                     for two in ((i - 2, i - 1), (i - 1, i + 1), (i + 1, i + 2)))
+    def tired(i, option):
+        """Why this would repeat what's beside it: the same graphic next door, or a third of one sort in a row."""
+        for j in (i - 1, i + 1):
+            near = chosen.get(j)
+            if near and near["id"] not in resting and {option["id"], _look(option)} & {near["id"], _look(near)}:
+                return f"line {j + 1} next to it has the same graphic, and one never sits next to itself"
+        if family(option) != "you":
+            for two in ((i - 2, i - 1), (i - 1, i + 1), (i + 1, i + 2)):
+                if all(j in chosen and sort_of(chosen[j]) == sort_of(option) for j in two):
+                    return (f"lines {two[0] + 1} and {two[1] + 1} are {KINDS[family(option)]} too, and there are never "
+                            "three of those in a row")
+        return None
 
     # Graphic lines choose first: Claude's own words ahead of the rules', then by what matters most.
     order = sorted(range(len(lines)), key=lambda i: (
@@ -1209,7 +1345,13 @@ def choose(lines, safe, mine, catalog, level, resting):
         line, lid = lines[i], lines[i]["id"]
         if lid in mine:
             continue
-        found = [o for o in safe[lid].values() if not tired(i, o)]
+        found = []
+        for o in safe[lid].values():
+            reason = tired(i, o)
+            if not reason:
+                found.append(o)
+            elif o.get("idea") and why is not None:
+                why[lid] = reason
         pick = None
         if lid in graphic:
             drawn = [o for o in found if o["kind"] in GRAPHIC]
@@ -1594,15 +1736,17 @@ def find_face(R):
     return anchors
 
 
-def entry(line, option_id, option, beat, camera, preview, box, span=None, waiting=False, real=None):
+def entry(line, option_id, option, beat, camera, preview, box, span=None, waiting=False, real=None, face=None):
     out = {"span": span, "option": option_id, "name": option["name"], "description": option["line"], "kind": option["kind"],
            "layout": beat["layout"], "value": beat["value"], "scene": beat["scene"], "broll": beat["broll"],
            "camera": camera, "transition": None, "preview": preview, "card_box": box,
            "problem": None if preview else "There is no picture for this one yet."}
     if beat.get("you"):
         out["you"] = beat["you"]
-    if out.get("you") in CUTOUT:
-        out["slow"] = True  # cutting the speaker out takes a few extra minutes
+    if face and box and not waiting:  # the face a card lies over, so --check can read it
+        out["face_box"] = [round(v) for v in face]
+    if out.get("you") in CUTOUT:  # the extra time the render needs to cut the speaker out
+        out["slow"] = cutout.estimate(beat["end_f"] - beat["start_f"])
     if waiting or option.get("pictures") or option.get("back") == "picture":
         out["picture"] = {"what": line.get("picture") or option.get("ask", "a picture for this line"), "have": not waiting}
     if waiting and real:  # the board offers no AI picture for this one
@@ -1724,7 +1868,10 @@ def run(reel, level, want_pictures=True):
                         draw_cards(R, [(cand, cand["params"])])
                         if cand["box"] is None:
                             raise ValueError("their card could not be drawn")
+                        clear_of_you(R, [cand])
                     look(R, line, cand)
+                    if beat["scene"] and not (beat.get("you") or beat["broll"] or full_screen(cand)):
+                        cand["face"] = blockers(R, cand)[1]
                 except (compose.Stop, placer.NoRoom, captions.Stop, styles.Stop, ValueError, OSError):
                     cand = dict(cand, frame=None)
                 mine[line["id"]] = options.get(option["id"], option)
@@ -1749,31 +1896,35 @@ def run(reel, level, want_pictures=True):
                         or c["beat"].get("you") in CUTOUT and level != "high"
                         or line["id"] in redo and i == "just-me")
 
+        repeats = {}  # line id -> why its idea would repeat what's beside it
         picks = choose(lines, {x["id"]: {i: c["option"] for i, c in safe[x["id"]].items() if pickable(x, i, c)}
-                               for x in lines}, mine, catalog, level, resting)
+                               for x in lines}, mine, catalog, level, resting, repeats)
         for line in lines:  # a Change they asked for comes before variety: Claude's new idea is what they see
             idea = next((i for i, c in safe[line["id"]].items() if c["option"].get("idea") and pickable(line, i, c)), None)
             if idea and line["id"] in redo and line["id"] not in mine:
                 picks[line["id"]] = idea
+        # A clip or a photo is used once: the first line that took it keeps it.
+        taken = {i: None for i in placed}
+        for line in lines:
+            cand = safe[line["id"]].get(picks.get(line["id"]))
+            if cand and cand.get("ledger_id") and not cand.get("waiting") and line["id"] not in mine:
+                if cand["ledger_id"] in taken:
+                    picks[line["id"]] = "just-me"
+                    repeats[line["id"]] = "its picture is already on " + (
+                        f"line {taken[cand['ledger_id']]}" if taken[cand["ledger_id"]] else "another line")
+                else:
+                    taken[cand["ledger_id"]] = line["n"] + 1
         for line in lines:  # why Claude's own idea isn't the pick
             idea = next((i for i, c in safe[line["id"]].items() if c["option"].get("idea")), None)
             same = lambda a, b: all(a["beat"].get(k) == b["beat"].get(k) for k in ("layout", "scene", "broll", "you"))  # noqa: E731
             chosen_one = safe[line["id"]].get(picks.get(line["id"]))
             if (idea and line["id"] not in mine and picks.get(line["id"]) != idea and idea not in was[line["id"]]
                     and not (chosen_one and same(chosen_one, safe[line["id"]][idea]))):  # the same picture is no news
-                reason = ("it cuts you out from your background, which takes minutes: Claude only does that by itself "
-                          "at High" if safe[line["id"]][idea]["beat"].get("you") in CUTOUT and level != "high"
-                          else "it would repeat the look or kind of picture next to it")
+                mine_ = safe[line["id"]][idea]["beat"]
+                reason = (f"it cuts you out from your background, which takes {cutout.estimate(mine_['end_f'] - mine_['start_f'])}"
+                          " more: Claude only does that by itself at High" if mine_.get("you") in CUTOUT and level != "high"
+                          else repeats.get(line["id"], "another look suits this line better"))
                 say(f"note: line {line['n'] + 1}'s idea is offered, not picked: {reason}.")
-        # A clip or a photo is used once: the first line that took it keeps it.
-        taken = set(placed)
-        for line in lines:
-            cand = safe[line["id"]].get(picks.get(line["id"]))
-            if cand and cand.get("ledger_id") and not cand.get("waiting") and line["id"] not in mine:
-                if cand["ledger_id"] in taken:
-                    picks[line["id"]] = "just-me"
-                taken.add(cand["ledger_id"])
-
         chosen, rows = [], {}
         for line in lines:
             lid, found = line["id"], safe[line["id"]]
@@ -1790,6 +1941,10 @@ def run(reel, level, want_pictures=True):
         if want_pictures:
             redraw(R, [(line, o, c) for line, o, c in chosen if line["id"] not in owned or o != rows[line["id"]][0][0] or c.get("png") is None])
         made = pictures(R, chosen) if want_pictures else {}
+        for line in lines:  # nothing asked for is dropped without a word
+            first = rows[line["id"]][0]
+            beat = line["beat"] if line["id"] in owned else first[1]["beat"]
+            unused(R, line, dict(beat, option=first[0]), first[1].get("waiting"), line["id"] in owned)
     finally:
         compose.remove_tree(R["tmp"])
 
@@ -1798,10 +1953,10 @@ def run(reel, level, want_pictures=True):
     for line in lines:
         lid = line["id"]
         shown = [entry(line, o, c["option"], c["beat"], c["camera"], made.get((lid, o)), c.get("box"), c.get("span"),
-                       c.get("waiting", False), c.get("real")) for o, c in rows[lid]]
+                       c.get("waiting", False), c.get("real"), c.get("face")) for o, c in rows[lid]]
         kept = {o for o, _ in rows[lid]}
         more = [dict(entry(line, o, c["option"], c["beat"], c["camera"], None, c.get("box"), c.get("span"),
-                           c.get("waiting", False), c.get("real")), problem=None)
+                           c.get("waiting", False), c.get("real"), c.get("face")), problem=None)
                 for o, c in safe[lid].items() if o not in kept]
         if lid not in owned:
             _, cand = rows[lid][0]
@@ -1854,6 +2009,10 @@ def run(reel, level, want_pictures=True):
         if any(x["id"] not in owned for x in lines):
             doc["edit_style"], result["wrote_style"] = es, True
     finish(R, original, result)
+    cut = [b for b, row in zip([x["beat"] for x in lines], result["beats"]) if row["pick"].get("you") in CUTOUT]
+    if cut:
+        say(f"Cutting you out for {len(cut)} line{'s' if len(cut) > 1 else ''} takes "
+            f"{cutout.estimate(sum(b['end_f'] - b['start_f'] for b in cut))} more when the video is made.")
     for message in [] if sent and not fresh else balance(result["beats"], level):
         say("balance: " + message)
     if waiting:
@@ -1911,8 +2070,13 @@ def check_stills(reel):
             problems.append("has no still")
         if pick.get("waiting"):
             problems.append("is waiting for a picture: " + pick["picture"]["what"])
+        if scene.get("id") == "ring-point" and not {"x", "y", "size"} <= set(scene.get("params") or {}):
+            problems.append('circles nothing: give its ring a spot, "params": {"x": ..., "y": ..., "size": ...}')
         if pick.get("card_box") and pick.get("kind") == "card" and safe_zone_check.outside(pick["card_box"]):
             problems.append("has a card under Instagram's buttons")
+        if pick.get("card_box") and pick.get("face_box") and placer.hits(pick["card_box"], pick["face_box"],
+                                                                         placer.CAPTION_PAD):
+            problems.append("has a graphic over your face")
         if sum(len(t.split()) for t in texts) > 12:
             problems.append("has too many words to read on a phone")
         if any(len(w) > 14 for t in texts for w in t.split()):

@@ -102,11 +102,13 @@ def cockpit_rules(plugin_root=rt.PLUGIN_ROOT):
             if match[6]:
                 stage["rule"]["applied"] = ast.literal_eval(match[6])
             if alternative:
-                other = re.fullmatch(r" in: ('[^']+'), match: /(.+)/([i]*) }", alternative[0])
+                other = re.fullmatch(r" in: ('[^']+'), match: /(.+)/([i]*)(?:, after: ('[^']+'))? }", alternative[0])
                 if not other:
                     raise ValueError(f"Unrecognised Cockpit alternative rule for {name}")
                 stage["rule"]["or"] = {"in": ast.literal_eval(other[1]), "pattern": other[2],
                                        "ignore_case": "i" in other[3], "video": False}
+                if other[4]:
+                    stage["rule"]["or"]["after"] = ast.literal_eval(other[4])
         stages.append(stage)
     block = text.split("export const SENDS:", 1)[1].split("= [", 1)[1].split("\n]", 1)[0]
     sends = []
@@ -195,25 +197,28 @@ def stage_done(rule, folders, reel):
         value = obj.get(rule["property"]) if isinstance(obj, dict) else None
         done = value is not None if rule["test"] == "not-null" else bool(value)
         return done or "or" in rule and stage_done(rule["or"], folders, reel)
-    if "or" in rule and stage_done(rule["or"], folders, reel):
-        return True
     pattern = re.compile(rule["pattern"], re.I if rule["ignore_case"] else 0)
-    for path in folders[rule["in"]]:
-        if pattern.search(path.name):
-            if "applied" in rule:
-                at = mtime(path)
-                applied = [mtime(p) for rel in rule["applied"]
-                           for p in folders.get(rel.split("/", 1)[0] if "/" in rel else "root", []) if p == reel / rel]
-                if at is None or not any(t is not None and t >= at for t in applied):
-                    continue
-            if not rule["video"]:
-                return True
-            if path.stat().st_size:
-                try:
-                    if any(s.get("codec_type") == "video" for s in video_info(path).get("streams", [])):
-                        return True
-                except ValueError:  # Cockpit probe unknown counts as done, a successful no-video does not
+    found = [p for p in folders[rule["in"]] if pattern.search(p.name)]
+    if not found and "or" in rule:  # it stands in only when the rule has no file at all (logic.ts isDone)
+        return stage_done(rule["or"], folders, reel)
+    if "after" in rule:  # only a file no older than that one counts (and that one must be there)
+        since = mtime(reel / rule["after"])
+        found = [p for p in found if since is not None and (mtime(p) or 0) >= since]
+    for path in found:
+        if "applied" in rule:
+            at = mtime(path)
+            applied = [mtime(p) for rel in rule["applied"]
+                       for p in folders.get(rel.split("/", 1)[0] if "/" in rel else "root", []) if p == reel / rel]
+            if at is None or not any(t is not None and t >= at for t in applied):
+                continue
+        if not rule["video"]:
+            return True
+        if path.stat().st_size:
+            try:
+                if any(s.get("codec_type") == "video" for s in video_info(path).get("streams", [])):
                     return True
+            except ValueError:  # Cockpit probe unknown counts as done, a successful no-video does not
+                return True
     return False
 
 

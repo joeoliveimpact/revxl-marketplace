@@ -96,7 +96,7 @@ export const BOARD_NAME: Readonly<Record<BoardId, string>> = {
  *  `notOlderThan`: its file is at least as new as the named reel-relative review, if present.
  *  An unreadable primary JSON or an unknown absence blocks the alternative. `never`: no artifact. */
 export type Rule =
-  | { in: Folder; match: RegExp; video?: true; applied?: readonly string[]; or?: { in: Folder; match: RegExp } }
+  | { in: Folder; match: RegExp; video?: true; applied?: readonly string[]; or?: { in: Folder; match: RegExp; after?: string } }
   | { json: string; when: (v: Record<string, unknown>) => boolean; notOlderThan?: string;
       or?: { json: string; when: (v: Record<string, unknown>) => boolean } }
   | { never: true }
@@ -128,7 +128,7 @@ export const STAGES: readonly Stage[] = [
     head: 'Record your take', sub: "Put the recording in this reel's raw folder.", baton: 'record' },
   { name: 'Cut', short: 'Cut', rule: { in: 'work', match: /^(cuts|edl)\.json$/ }, action: 'cut', board: 'cut',
     head: 'Review the cut', sub: 'Pick the takes on the Cut Board, then press Send.' },
-  { name: 'Ear pass', short: 'Ear', rule: { in: 'root', match: /^tweak-selection\.json$/, applied: ['work/cuts.json', 'work/edl.json'] }, action: 'tweak', board: 'tweak',
+  { name: 'Ear pass', short: 'Ear', rule: { in: 'root', match: /^tweak-selection\.json$/, applied: ['work/cuts.json', 'work/edl.json'], or: { in: 'root', match: /^beat-map\.state\.json$/, after: 'work/cuts.json' } }, action: 'tweak', board: 'tweak',
     head: 'Do the ear pass', sub: 'Play the cut at ship speed, then press Send.' },
   { name: 'Grade', short: 'Grade', optional: true, rule: { in: 'root', match: /^grade-(choice|selection)\.json$/ }, action: 'grade', board: 'grade',
     head: 'Grade the picture', sub: 'Optional: pick a colour in chat or on the Grade Board.' },
@@ -170,10 +170,13 @@ export function isDone(rule: Rule, r: ReelIn): boolean {
       && mtimeAt(r, rule.json)! >= (mtimeAt(r, rule.notOlderThan) ?? -Infinity))
     return (j.status === 'ok' && isRecord(j.value) && rule.when(j.value) && fresh) || !!rule.or && isDone(rule.or, r)
   }
-  return filesIn(r, rule.in).some(x => rule.match.test(x.name)
-    && (!rule.applied || rule.applied.some(p => (mtimeAt(r, p) ?? -Infinity) >= x.mtimeMs))
+  // `or` stands in only when the rule has no file at all: an ear pass still waiting on its recut stays open, and a
+  // reel signed off without the Tweak Board is past it once its Beat Map is built from this cut (no older than `after`).
+  const found = filesIn(r, rule.in).filter(x => rule.match.test(x.name))
+  return found.some(x => (!rule.applied || rule.applied.some(p => (mtimeAt(r, p) ?? -Infinity) >= x.mtimeMs))
     && (!rule.video || (x.size > 0 && r.probe[x.name] !== 'novideo')))
-    || !!rule.or && filesIn(r, rule.or.in).some(x => rule.or!.match.test(x.name))
+    || !found.length && !!rule.or && filesIn(r, rule.or.in).some(x => rule.or!.match.test(x.name)
+      && (!rule.or!.after || x.mtimeMs >= (mtimeAt(r, rule.or!.after) ?? Infinity)))
 }
 
 // ---------------------------------------------------------------- sends ------

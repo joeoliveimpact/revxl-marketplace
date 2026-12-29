@@ -267,6 +267,24 @@ def two_starts_checks(td):
     return 1
 
 
+def copied_workspace_checks(td):
+    """A copied workspace carries the first one's .board-server.json: it must never open the first one's boards."""
+    first = workspace(td, "ws-first", free_port())
+    p, port = start(first, "--grace", "60")
+    copy = td / "ws-copy"
+    shutil.copytree(first, copy, ignore=shutil.ignore_patterns("*.tmp"))
+    (copy / "videos" / "reel-1" / "mine.txt").write_bytes(b"the copy's own")
+    p2, port2 = start(copy, "--grace", "60")
+    assert port2 != port, "the copy was handed the first workspace's server"
+    assert req(port2, "GET", "/videos/reel-1/mine.txt")[0] == 200 and req(port, "GET", "/videos/reel-1/mine.txt")[0] == 404
+    p3, port3 = start(copy)
+    assert port3 == port2 and wait_exit(p3, 15) == 0, "the copy reuses its own server"
+    for q in (p, p2):
+        q.kill()
+        q.wait(10)
+    return 1
+
+
 def foreign_port_checks(td):
     """Another program on 0.0.0.0 at the port a cut-off server held: never bind 127.0.0.1 over it."""
     ws = workspace(td, "ws-foreign", free_port())
@@ -431,7 +449,7 @@ def main():
     with tempfile.TemporaryDirectory() as t:
         td = Path(t)
         try:
-            n += server_checks(td) + port_busy_checks(td) + two_starts_checks(td) + foreign_port_checks(td) + idle_checks(td) + sync_checks(td) + junction_checks(td)
+            n += server_checks(td) + port_busy_checks(td) + two_starts_checks(td) + foreign_port_checks(td) + copied_workspace_checks(td) + idle_checks(td) + sync_checks(td) + junction_checks(td)
         finally:
             for p in procs:
                 if p.poll() is None:

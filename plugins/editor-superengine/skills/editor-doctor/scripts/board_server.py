@@ -313,7 +313,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         route, _, query = self.path.partition("?")
         if route == "/heartbeat":
             self.server.touch()
-            return self._json({"ok": True, "id": self.server.id})
+            return self._json({"ok": True, "id": self.server.id, "root": str(self.server.root)})
         parts = urllib.parse.unquote(route).split("/")
         if len(parts) != 4 or parts[:2] != ["", "videos"] or parts[3] not in ("__state", "__save"):
             self.send_error(404, "No such endpoint")
@@ -379,15 +379,18 @@ class _Bounded:
         self.fh.close()
 
 
-def live_server(info_path):
-    """URL of a running server for this workspace (proved by its heartbeat id), else None."""
+def live_server(info_path, root):
+    """URL of a running server for this workspace, else None: its heartbeat must give the file's id and serve `root`
+    (a copied workspace carries the first one's file, and must not open the first one's boards)."""
     try:
         info = json.loads(info_path.read_text(encoding="utf-8"))
         base = f"http://127.0.0.1:{int(info['port'])}"
         req = urllib.request.Request(base + "/heartbeat", data=b"{}", method="POST",
                                      headers={"Origin": base, "Content-Type": "application/json"})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3) as r:  # never a proxy
-            return info["url"] if json.loads(r.read()).get("id") == info["id"] else None
+            said = json.loads(r.read())
+        same = os.path.normcase(str(said.get("root"))) == os.path.normcase(str(root))
+        return info["url"] if said.get("id") == info["id"] and same else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -460,7 +463,7 @@ def main(argv=None):
     except OSError as e:
         print(f"✗ Editor boards: another start is still busy: {e}", flush=True)
         return 1
-    url = live_server(info_path)
+    url = live_server(info_path, root)
     if url:
         refresh_hub(root)
         lock.close()

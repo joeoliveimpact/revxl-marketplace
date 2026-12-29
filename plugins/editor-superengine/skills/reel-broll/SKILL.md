@@ -46,6 +46,9 @@ The Beat Map's ideas come first (reel-canvas-build's beat-map.md section 3); pic
   `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-broll/scripts/broll_ingest.py" "<reel folder>" --ai "<downloaded file>" --job-id "<request_id>" --request "<request json>"`
   Save each download under the name in the line's `files`. Then draw the stills.
 - **Make one with AI** on the board is a request for one line, not a yes: the same steps, for that line.
+- **A picture you replaced** and no line uses is retired, so it leaves the board and the picks:
+  `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-broll/scripts/broll_ingest.py" "<reel folder>" --retire "<name>" "<name>"`.
+  AI ones only, by the name it was added under. No file is deleted; theirs they take out of `broll/` themselves.
 
 Open the hub at `board=beat-map`, Full view, using `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md`. If the reel needs its first Beat Map, follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md`; preserve an existing one. Per beat, pick B-roll (or None), Fit (Cover or Blurred fill), and Starts at in seconds. The board saves whole frames and refuses clips shorter than the beat. Loading keeps saved picks unchanged. Before the client presses Send, ask: "Does any of your B-roll show private details, like names, emails, money, messages or notifications?" Never answer for them or guess from the clip. If yes, have them open **Hide private details** on that clip and cover each spot with a Blur or Solid black box, for the whole clip or From and To. Boxes follow the clip into every beat, preview and final; a render that can't apply them stops instead of showing them. Then have the client press Send once. Read `beat-map-selection.json`, then invoke `editor-superengine:reel-canvas-build` for the preview and the final after the client's OK.
 

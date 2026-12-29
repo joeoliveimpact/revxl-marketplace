@@ -1424,10 +1424,15 @@ function entryOf(beat) {
   const want = looks(beat), camera = cameraOf(beat);
   return picksFor(beat).list.find(e => looks(e) === want && (e.camera?.move || null) === camera) || null;
 }
+// An AI picture says it is one; only their own is "Your clip".
+function brollName(beat) {
+  const clip = brollClips.find((c) => c.ledger_id === beat.broll.ledger_id);
+  return clip?.origin === "ai" ? (clip.still ? "AI picture" : "AI clip") : "Your clip";
+}
 function nameOf(beat) {
   const entry = entryOf(beat);
   if (entry) return entry.name;
-  if (beat.broll) return "Your clip";
+  if (beat.broll) return brollName(beat);
   if (beat.scene) return graphicName(sceneSpec(beat.scene.id, beat.id) || beat.scene);
   if (beat.layout !== "full") return LAYOUT_NAME[beat.layout] || "Nothing picked yet";
   const camera = cameraOf(beat);
@@ -1737,7 +1742,7 @@ function tile(line, i) {
     const pic = picture(url, b);
     if (fresh) pic.append(el("span", {class: "badge fresh", text: "New"}));
     else if (waiting) pic.append(el("span", {class: "badge", text: "Needs a picture"}));
-    else if (changed || b.broll) pic.append(el("span", {class: "badge", text: changed ? "Changed" : "Your clip"}));
+    else if (changed || b.broll) pic.append(el("span", {class: "badge", text: changed ? "Changed" : brollName(b)}));
     if (flagged) pic.append(el("span", {class: "badge flag-dot", text: "Check"}));
     if (placing) pic.append(placingNote(b));
     for (const t of hits) pic.append(el("span", {class: "strong-beat-mark", "aria-hidden": "true", "data-time-s": t,
@@ -1861,7 +1866,8 @@ function currentBlock(b) {
     willPlace(b) ? "Claude will place this when you send." :
     !entry && (b.broll || b.layout !== "full") ? "Claude draws this one when you send." : "";
   const asked = a?.new && a.mark_note ? "You asked: " + a.mark_note : "";
-  const slow = entry?.slow ? "This one takes a few extra minutes to make: you're cut out from your background." : "";
+  const slow = entry?.slow ? "This one takes " + (typeof entry.slow === "string" ? entry.slow + " " : "") +
+    "longer to make: you're cut out from your background." : "";
   return el("div", {class: "current", id: "current", tabindex: "-1", "data-key": "current"},
     picture(pictureOf(b), b),
     el("div", {}, el("h3", {text: nameOf(b)}), el("p", {class: "muted small", text: why}),
@@ -2302,7 +2308,7 @@ async function init() {
   sceneCatalog = Array.isArray(catalog) ? catalog : [];
   await checkReelScenes();
   const clips = await reelJson("broll/clips.json");
-  brollClips = clips && Array.isArray(clips.clips) ? clips.clips : [];
+  brollClips = clips && Array.isArray(clips.clips) ? clips.clips.filter((c) => !c.retired) : [];
   sceneSuggestions = suggestions && typeof suggestions === "object" ? suggestions : {};
   sceneReasons = reasons && typeof reasons === "object" ? reasons : {};
   sketchScenes = {...((sketchesSend && sketchesSend.scenes) || {}), ...((sketchesState && sketchesState.scenes) || {})};
