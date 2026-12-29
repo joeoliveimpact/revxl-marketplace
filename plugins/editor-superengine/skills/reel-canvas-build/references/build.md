@@ -180,6 +180,9 @@ A Beat Map line may carry `you` (absent = the camera picture as usual). It needs
 - A scene.json with `"layer": "behind"` is painted behind the cutout on `front`, `box` and `below` lines; on any
   other line it stays in front. Back to front: camera, footage, graphics behind, cutout or box, graphics in front,
   captions.
+- On `front` and `below` a desk shot shows at about its own size with the body running off the bottom, under a dark
+  shade. A photo, or a clip much wider than its place, fills it: cropped when little is lost, else whole over a
+  blurred copy of itself. Never black bars.
 - A look with a `back` param decides what it covers by it, whatever its kind: `place` paints the whole frame (so
   `hidden` needs no footage), `clear` covers nothing.
 - A picture slot is a param `{"type": "image", "default": ""}` (the page declares it as a `string` variable).

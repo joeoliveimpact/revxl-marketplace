@@ -101,8 +101,6 @@ def geometry(tmp):
                 ck(f"{name} box: head breaks out of the top, chin inside, window covered",
                    y0 < wy < y1 <= wy + wh and x <= wx and x + w >= wx + ww and y <= wy and y + h >= wy + wh,
                    (g["head"], g["window"], g["frame"]))
-            else:
-                ck(f"{name} {you}: the body reaches the bottom of the screen", y + h >= 1919.5, g["frame"])
             if you == "below":
                 ck(f"{name} below: the head overlaps the footage's edge", y0 < compose.TOP_H < y1, g["head"])
     try:
@@ -255,11 +253,75 @@ def looks(tmp):
         scene_check.SCENES = real
 
 
+def size(tmp):
+    """front and below show a desk shot about its own size, body running off the bottom (the approved stills)."""
+    shots = {"desk A": (0.41, 0.146, 0.212, 0.555), "desk B": (0.41, 0.156, 0.226, 0.590),
+             "tight close-up": (0.45, 0.06, 0.19, 0.80), "far shot": (0.47, 0.42, 0.455, 0.60)}
+    for name, (x, top, y, bottom) in shots.items():
+        r = tmp / ("size-" + name.replace(" ", "-"))
+        (r / "work").mkdir(parents=True)
+        (r / "work/anchors.json").write_text(json.dumps({"schema": 1, "fps": 30, "segments": [{"seg": 0, "samples": [
+            {"f": 40, "x": x, "y": y, "box": [0.09, top, 0.85, bottom]}]}]}), encoding="utf-8")
+        face = compose.you_face(beat(you="front", broll=CLIP), r)
+        for you in ("front", "below"):
+            g = compose.you_place(you, face)
+            x0, y0, x1, y1 = g["head"]
+            fx, fy, fw, fh = g["frame"]
+            what = (g["head"], g["frame"], g.get("foot"))
+            ck(f"{name} {you}: head and chin safe, chin 1340 or above", 60 <= x0 < x1 <= 960 and 220 <= y0 and y1 <= 1340.5, what)
+            if you == "front":
+                ck(f"{name} front: the graphic's room (220 to 760) stays clear", y0 >= 760, what)
+            else:
+                ck(f"{name} below: the head overlaps the footage's edge", y0 < compose.TOP_H < y1, what)
+            if name != "far shot":
+                ck(f"{name} {you}: the body runs off the bottom", g.get("foot", 0) >= 1919.5, what)
+                ck(f"{name} {you}: a head as big as the stills (440 to 560)", 439 <= y1 - y0 <= 561, what)
+            if name.startswith("desk"):
+                ck(f"{name} {you}: about its own size, covering the screen's sides",
+                   0.95 <= fw / 1080 <= 1.15 and fx <= 0.5 and fx + fw >= 1079.5, what)
+
+
+def fill(tmp):
+    """A still used behind the user fills the frame: cover when little is lost, else a blurred copy, never black."""
+    import runtime as rt
+    spec = importlib.util.spec_from_file_location("broll_ingest", PLUGIN / "skills/reel-broll/scripts/broll_ingest.py")
+    ingest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ingest)
+    ffmpeg = str(rt.tool("ffmpeg"))
+    run = lambda *a: subprocess.run([ffmpeg, "-v", "error", "-y", *a], capture_output=True, check=True,
+                                    env=rt.python_env()).stdout
+    r = tmp / "fill"
+    (r / "work").mkdir(parents=True)
+    (r / "broll").mkdir()
+    run("-f", "lavfi", "-i", "color=c=gray:s=320x568:d=1:r=30", "-pix_fmt", "yuv420p", str(r / "RAW.mp4"))
+    (r / "work/probe.json").write_text(json.dumps({"input": "RAW.mp4"}), encoding="utf-8")
+    (r / "work/cuts.json").write_text(json.dumps({"fps": 30, "speed": 1.0, "segments": [
+        {"src_in_f": 0, "src_out_f": 30, "out_in_f": 0, "out_out_f": 30}]}), encoding="utf-8")
+    for name, shape, color in (("square", "900x900", "c86432"), ("wide", "1600x900", "3264c8"),
+                               ("tall", "900x1200", "64c832"), ("phone", "1080x1900", "c8c832")):
+        run("-f", "lavfi", "-i", f"color=c=0x{color}:s={shape}", "-frames:v", "1", str(r / f"broll/{name}.png"))
+    ingest.ingest(r)
+    for name, shape in (("square", "fill"), ("wide", "fill"), ("tall", "cover"), ("phone", "cover")):
+        clip = r / f"broll/ingested/{name}.mp4"
+        gray = run("-i", str(clip), "-frames:v", "1", "-vf", "scale=108:192,format=gray", "-f", "rawvideo", "-")
+        edges = gray[:108] + gray[-108:] + gray[::108] + gray[107::108]
+        ck(f"{name} photo: no black bars", len(gray) == 108 * 192 and min(edges) > 40, min(edges, default=None))
+        ck(f"{name} photo: the ingest says how it was fitted", any(
+            c.get("name") == f"{name}.png" and c.get("framing") == shape
+            for c in json.loads((r / "broll/clips.json").read_text(encoding="utf-8"))["clips"]))
+    ck("a wide clip behind the user is filled, not cropped to a sliver",
+       compose.back_fit(dict(beat(you="front", broll=CLIP)), (1920, 1080)) == "blur-fill")
+    ck("a near tall clip behind the user still covers",
+       compose.back_fit(dict(beat(you="front", broll=CLIP)), (1080, 1350)) == "cover")
+    ck("a wide clip on a line without you renders as before",
+       compose.back_fit(beat(broll=CLIP), (1920, 1080)) == "cover")
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
-                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp)):
+                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

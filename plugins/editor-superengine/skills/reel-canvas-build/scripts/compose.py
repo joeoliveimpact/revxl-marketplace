@@ -102,6 +102,9 @@ PLATE_Z = Z_SCENE - 1        # a layout's card plate sits on the scene band's fl
 Z_BEHIND, Z_BOX, Z_YOU = 210, 288, 290  # graphics behind the speaker, the box window, the cutout (3D cards: 300+)
 TOP_H = 1010                        # footage "top" (and "you: below") fills the frame down to here
 CARD = (170, 270, 680, 580)         # footage "card": a tilted card up top
+CHIN = 1320                         # front and below: the chin stays above this, so captions fit under it
+RUN_OFF = 1950                      # front and below: the body ends past the bottom edge, so the elbows rest off it
+SHADE = "linear-gradient(180deg, rgba(0,0,0,0) 70%, rgba(0,0,0,0.65) 83%, rgba(0,0,0,0.96) 93%)"
 BOX_WINDOW = (300, 930, 420, 390)   # "you: box": the small window the head breaks out of
 
 
@@ -256,44 +259,52 @@ def scene_behind(beat, reel=None):
 
 
 def you_face(beat, reel):
-    """(face centre x, head top, head height) as frame fractions, from the reel's measured face anchors over this
-    line (the whole reel's when the line has none)."""
+    """(face centre x, head top, head height, body end) as frame fractions, from the reel's measured face anchors over
+    this line (the whole reel's when the line has none). The body ends where the desk or the frame cuts it off."""
     try:
         doc = json.loads((Path(reel) / styles.ANCHORS).read_text(encoding="utf-8"))
         samples = [p for seg in doc["segments"] for p in seg["samples"]]
         samples = [p for p in samples if beat["start_f"] <= p["f"] < beat["end_f"]] or samples
         # The anchor's box starts at the top of the hair; its y is about forehead height, so the chin is some 3.8
-        # times that far down (measured on real footage: hair top 305 px, anchor 413, chin 800).
-        values = [(p["x"], p["box"][1], 3.8 * (p["y"] - p["box"][1])) if p.get("box")
-                  else (p["x"], p["y"] - .06, .23) for p in samples]
-        fx, top, tall = (sorted(v)[len(v) // 2] for v in zip(*values))
+        # times that far down (measured on real footage: hair top 305 px, anchor 413, chin 800). The box ends at
+        # three quarters of the way from the hair to where the body ends.
+        values = [(p["x"], p["box"][1], 3.8 * (p["y"] - p["box"][1]),
+                   p["box"][1] + (p["box"][3] - p["box"][1]) / .75) if p.get("box")
+                  else (p["x"], p["y"] - .06, .23, 1.0) for p in samples]
+        fx, top, tall, foot = (sorted(v)[len(v) // 2] for v in zip(*values))
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         raise Stop(1, "✗ The face step hasn't run on this cut (work/anchors.json), so the cutout can't be placed. "
                       "Run the face step, then render again.") from None
-    return fx, top, min(max(tall, .06), .45)
+    tall = min(max(tall, .06), .45)
+    return fx, top, tall, min(max(foot, top + tall), 1.0)
 
 
 def you_place(you, face):
     """Where the cutout goes on the 1080x1920 grid: the whole camera frame's rect [x, y, w, h], the drawn head box
-    [x0, y0, x1, y1] and, for "box", its window. Sized from the measured face, so a close-up shrinks and a wide
-    desk shot grows, and the head and chin stay inside Instagram's safe area."""
-    fx, top, tall = face
+    [x0, y0, x1, y1], where the body ends, and for "box" its window. front and below show a desk shot at about its
+    own size with the body running off the bottom; the head stays 440 to 560 px tall (a close-up shrinks, a far
+    shot grows) and the chin above CHIN."""
+    fx, top, tall, foot = face
     native = tall * 1920
+    span = (foot - top) * 1920  # hair to where the body ends, at the camera's size
     if you == "box":
         wx, wy, ww, wh = BOX_WINDOW
         s = max(min(min(max(native, 250), 320) / native, 1.35), (ww + 40) / 1080)
         head_top = wy - .25 * s * native  # the hair breaks out above the window
     else:
-        low, high = (330, 440) if you == "front" else (300, 400)
-        anchor, share = (1230, 1.0) if you == "front" else (TOP_H, .4)  # front: the chin; below: over the edge
-        s = min(min(max(native, low), high) / native, 1.35)
-        # never so small that the body stops short of the bottom of the screen
-        s = max(s, (1920 - anchor) / ((1 - top) * 1920 - share * native))
-        head_top = anchor - share * s * native
+        s = (RUN_OFF - 800) / span  # the approved stills: hair near y 800, the body running off the bottom
+        if span > native:  # big enough to reach down there with the chin still above CHIN
+            s = max(s, (RUN_OFF - CHIN) / (span - native))
+        s = min(max(s, min(440 / native, 1.35)), min(560 / native, 1.35))
+        head = s * native
+        # front keeps the graphic's room above (y 220 to 760) clear; below overlaps the footage's edge
+        high, low = ((760, CHIN - head) if you == "front"
+                     else (min(TOP_H - .4 * head, CHIN - head), min(CHIN - head, TOP_H - .2 * head)))
+        head_top = min(max(RUN_OFF - s * span, high), low)
     head, w, h = s * native, 1080 * s, 1920 * s
     half = .4 * head
     x = 510 - fx * w  # the middle of the safe area (60 to 960)
-    if w >= 1080:  # cover the screen's sides when the head still stays in the safe area
+    if w >= 1079:  # cover the screen's sides when the head still stays in the safe area
         clamped = min(0, max(1080 - w, x))
         if 60 + half <= clamped + fx * w <= 960 - half:
             x = clamped
@@ -302,7 +313,31 @@ def you_place(you, face):
     cx = x + fx * w
     return dict(frame=[round(v, 2) for v in (x, head_top - top * h, w, h)],
                 head=[round(v, 2) for v in (cx - half, head_top, cx + half, head_top + head)],
-                window=list(BOX_WINDOW) if you == "box" else None)
+                foot=round(head_top + s * span, 2), window=list(BOX_WINDOW) if you == "box" else None)
+
+
+def back_fit(beat, size):
+    """How a clip behind the user fills its place: cropped to cover when little is lost, else whole over a blurred
+    copy of itself (never black). Only a line with `you` or a placed clip changes; any other renders as before."""
+    clip = beat["broll"]
+    place = "top" if beat.get("you") == "below" else clip.get("place", "full")
+    if clip["fit"] != "cover" or not (beat.get("you") or place != "full"):
+        return clip["fit"]
+    _, _, w, h = (0, 0, 1080, TOP_H) if place == "top" else CARD if place == "card" else (0, 0, 1080, 1920)
+    # only a clip much WIDER than its place loses its subject to the crop; a tall one keeps its middle
+    return "cover" if (w / h) / (size[0] / size[1]) >= .7 else "blur-fill"
+
+
+def fill_back(reel, beat):
+    """The beat with back_fit's choice; call it before main_html and before linking the line's media."""
+    clip = beat.get("broll")
+    if not clip or not (beat.get("you") or clip.get("place", "full") != "full"):
+        return beat
+    try:
+        size = cutout.frame_size(Path(reel) / clip["src"])
+    except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError):
+        return beat  # the footage checks name a clip that can't be read
+    return dict(beat, broll=dict(clip, fit=back_fit(beat, size)))
 
 
 def you_slots(beats, reel):
@@ -1302,8 +1337,9 @@ def picture_source(reel, path, row):
         width, height = cutout.frame_size(path)
         fit = min(1080 / width, 1920 / height)
         out = masked.with_suffix(".png")
-        rc, _, err = ffmpeg("-y", "-i", masked, "-frames:v", "1", "-vf",
-                            f"crop={int(width * fit) // 2 * 2}:{int(height * fit) // 2 * 2}", out)
+        whole = "null" if clip.get("framing") == "cover" else (
+            f"crop={int(width * fit) // 2 * 2}:{int(height * fit) // 2 * 2}")
+        rc, _, err = ffmpeg("-y", "-i", masked, "-frames:v", "1", "-vf", whole, out)
         if rc:
             raise ValueError(tail(err))
         return out
@@ -2025,18 +2061,27 @@ def main_html(inp, w, h, scene_files, layers="all"):
             show(f"you-window-{i}", start, end)
             clip_path = (f"; clip-path: inset(0 {w - wx - ww:g}px {h - wy - wh:g}px {wx:g}px "
                          f"round 0 0 {r:g}px {r:g}px)")
+        # A body that runs off the bottom gets the stills' dark shade there; one that stops higher fades out, so
+        # nobody floats.
+        runs_off = bool(not cut["place"]["window"] and cut["place"]["foot"] * s >= h - 1)
+        low = min(h, cut["place"]["foot"] * s)
         # Soft edges wherever the camera frame ends on screen, so nobody floats with a hard cut-off.
         left, right = x > .5, x + fw < w - .5
-        sides = (f"-webkit-mask-image: linear-gradient(90deg, {'transparent 0, #000 14%' if left else '#000 0'}, "
-                 f"{'#000 86%, transparent 100%' if right else '#000 100%'})")
-        low = min(h, y + fh) - y
-        bottom = f"-webkit-mask-image: linear-gradient(180deg, #000 {low - 420 * s:g}px, transparent {low:g}px)"
+        sides = (f"-webkit-mask-image: linear-gradient(90deg, {'transparent 0, #000 11%' if left else '#000 0'}, "
+                 f"{'#000 89%, transparent 100%' if right else '#000 100%'})")
+        low -= y
+        bottom = "" if runs_off else (
+            f"-webkit-mask-image: linear-gradient(180deg, #000 {low - 320 * s:g}px, transparent {low:g}px)")
         layers.append(f'<div id="you-{i}" class="band" style="z-index: {Z_YOU}; opacity: 0; visibility: hidden{clip_path}">'
                       f'<div class="you-cut" style="left: {x:g}px; top: {y:g}px; width: {fw:g}px; height: {fh:g}px">'
                       f'<div style="{sides}"><div style="{bottom}">'
                       + video(f"you-cut-{i}", f"media/{cut['name']}.mov", start, end, media, 900 + i * 2)
                       + '</div></div></div></div>')
         show(f"you-{i}", start, end)
+        if runs_off:
+            layers.append(f'<div id="you-shade-{i}" class="band" style="z-index: {Z_YOU}; background: {SHADE}; '
+                          f'opacity: 0; visibility: hidden"></div>')
+            show(f"you-shade-{i}", start, end)
     if "placed" in styled:
         slot_css += (".band.broll-placed video { width: 100%; height: 100%; }\n"
                      ".band video.placed-back { transform: scale(1.15); }\n")
@@ -2157,6 +2202,7 @@ def line_video(reel, beat, rate, scene_mov, out, env, work):
     reel, proj = Path(reel), work / "line"
     (proj / "media").mkdir(parents=True)
     n = beat["end_f"] - beat["start_f"]
+    beat = fill_back(reel, beat)
     line = dict(beat, start_f=0, end_f=n, transition=None)
     doc = next((d for d in (_json_or_none(reel / SEND), _json_or_none(reel / "beat-map.state.json")) if d), {})
     cuts = _json_or_none(reel / "work/cuts.json") or {}
@@ -2265,6 +2311,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
     # Check every private area before rendering any scene, plate or final output.
     broll_inputs = {b["id"]: masked_broll(reel, inp, b) for b in inp["beats"]
                     if b.get("broll") and layers in ("all", "overlay")}
+    inp["beats"] = [fill_back(reel, b) for b in inp["beats"]]
     try:
         check_word_params(inp["beats"], inp["rate"], reel)
     except ValueError as error:

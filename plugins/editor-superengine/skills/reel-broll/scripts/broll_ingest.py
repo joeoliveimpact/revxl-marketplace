@@ -40,6 +40,19 @@ VIDEOS = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".mp
 STILLS = {".png", ".jpg", ".jpeg", ".webp"}
 
 
+def still_framing(width, height):
+    """(how, filter) to make a picture a 1080x1920 clip with no black anywhere: cropped to cover when little is lost,
+    else whole over a blurred, darker copy of itself."""
+    shape = (width / height) / (9 / 16)
+    cover = "scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos,crop=1080:1920"
+    if min(shape, 1 / shape) >= .7:
+        return "cover", cover
+    return "fill", ("split=2[back][front];"
+                    f"[back]{cover},gblur=sigma=40,eq=brightness=-0.15[under];"
+                    "[front]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos[top];"
+                    "[under][top]overlay=(W-w)/2:(H-h)/2")
+
+
 def hold_frames(reel, rate):
     state = reel / "beat-map.state.json"
     if state.is_file():
@@ -151,8 +164,7 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None):
                                      (info.get("format") or {}).get("duration", 0))
                 if not math.isfinite(duration) or duration <= 0:
                     raise ValueError("the video duration could not be read")
-                framing = (["scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos",
-                            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black"] if still else
+                framing = ([still_framing(*cutout.frame_size(src))[1]] if still else
                            ["scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos"])
                 filters = [f"fps={rate}", *framing, "setsar=1", *render.tonemap(facts), cutout.BT709_VF]
                 fd, temp_name = tempfile.mkstemp(prefix=".broll-", suffix=".mp4", dir=dest)
@@ -199,7 +211,8 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None):
             clip = dict(ledger_id=ident, src=rel, name=src.name, origin="ai" if ai else "own",
                         frames=fps.frame_count(logged), width=width, height=height)
             if still:
-                clip.update(still=True, picture=picture, picture_id=picture_id)
+                clip.update(still=True, picture=picture, picture_id=picture_id,
+                            framing=still_framing(*cutout.frame_size(src))[0])
             if ai:
                 clip.update(job_id=job_id, request_sha256=request_sha256)
             existing = next((i for i, c in enumerate(clips) if c["ledger_id"] == ident), None)
