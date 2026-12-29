@@ -2307,7 +2307,7 @@ async function init() {
   sceneCatalog = Array.isArray(catalog) ? catalog : [];
   await checkReelScenes();
   const clips = await reelJson("broll/clips.json");
-  brollClips = clips && Array.isArray(clips.clips) ? clips.clips : [];
+  brollClips = clips && Array.isArray(clips.clips) ? clips.clips.filter((c) => !c.retired) : [];
   sceneSuggestions = suggestions && typeof suggestions === "object" ? suggestions : {};
   sceneReasons = reasons && typeof reasons === "object" ? reasons : {};
   sketchScenes = {...((sketchesSend && sketchesSend.scenes) || {}), ...((sketchesState && sketchesState.scenes) || {})};

@@ -561,6 +561,41 @@ def coldfix(out, take):
     ck("cold: --check flags a graphic over your face", code == 3 and "Line 1 has a graphic over your face" in checked,
        checked[-600:])
     words_of(out, take)
+    retired(out, reel)
+
+
+def retired(out, reel):
+    """A replaced picture is retired: off the board and out of the picks, its files left where they are."""
+    ingest = PLUGIN / "skills" / "reel-broll" / "scripts" / "broll_ingest.py"
+    for name, colour in (("old-robot", "0x553355"), ("new-robot", "0x335555")):
+        made = out / f"{name}.png"
+        ff("-f", "lavfi", "-i", f"color=c={colour}:s=1080x1920", "-frames:v", "1", made)
+        code, said = py(ingest, reel, "--ai", made, "--made-by", "comfyui")
+        assert code == 0, said
+    listed = lambda: {c["name"]: c for c in read(reel, "broll/clips.json")["clips"]}  # noqa: E731
+    old, mine = listed()["old-robot.png"], listed()["shop.png"]
+    code, said = py(ingest, reel, "--retire", "shop.png")
+    ck("cold: their own picture is never retired", code == 1 and "theirs" in said and not listed()["shop.png"].get("retired"),
+       said[-400:])
+    state = read(reel)
+    state["beats"][2]["broll"] = {"src": old["src"], "in": 0, "out": 90, "fit": "cover", "ledger_id": old["ledger_id"]}
+    (reel / "beat-map.state.json").write_text(json.dumps(state), encoding="utf-8")
+    code, said = py(ingest, reel, "--retire", "old-robot.png")
+    ck("cold: a picture a line shows is not retired, and the line is named",
+       code == 1 and "line 3" in said and not listed()["old-robot.png"].get("retired"), said[-400:])
+    state["beats"][2]["broll"] = None
+    (reel / "beat-map.state.json").write_text(json.dumps(state), encoding="utf-8")
+    (reel / "work" / "auto-pick.json").unlink()
+    code, said = py(ingest, reel, "--retire", "old-robot.png", "new-nothing.png")
+    ck("cold: an unused AI picture is retired by name, and a name it doesn't know is said",
+       code == 1 and listed()["old-robot.png"].get("retired") and "new-nothing.png" in said
+       and (reel / old["src"]).is_file() and (reel / old["picture"]).is_file(), said[-400:])
+    (reel / "work" / "line-jobs.json").write_text(json.dumps(
+        {"b_003": {"graphic": "clip-card", "files": ["old-robot.png"]}}), encoding="utf-8")
+    code, said, result, _ = pick(reel, "--level", "high", "--no-pictures")
+    ck("cold: a retired picture is offered nowhere, and asking for it is answered",
+       code == 0 and old["src"] not in json.dumps(result["beats"]) and old["picture"] not in json.dumps(result["beats"])
+       and "old-robot.png" in said, said[-600:])
 
 
 def words_of(out, take):

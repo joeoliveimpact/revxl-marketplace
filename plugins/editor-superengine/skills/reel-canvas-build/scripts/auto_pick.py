@@ -494,6 +494,15 @@ def match(line, items):
     return sorted(found, key=lambda i: (order(i), -len(want & _tokens(i[-1]))))
 
 
+def retired_of(reel):
+    """Ledger ids of the pictures retired with broll_ingest --retire: the picks never see them again."""
+    try:
+        clips = json.loads((reel / "broll" / "clips.json").read_text(encoding="utf-8"))["clips"]
+        return {c[k] for c in clips if c.get("retired") for k in ("ledger_id", "picture_id") if c.get(k)}
+    except (OSError, ValueError, KeyError, TypeError):
+        return set()
+
+
 def photos_of(R):
     """The user's photos with a footage ledger row (broll_ingest lists every picture they add, and AI ones):
     (row, path inside the reel, name)."""
@@ -503,10 +512,11 @@ def photos_of(R):
         names = {c["picture"]: c["name"] for c in clips if c.get("picture")}
     except (OSError, ValueError, KeyError, TypeError):
         names = {}
+    gone = retired_of(reel)
     try:
         for row, path in footage_check.resolve_rows(reel, footage_check.rows(reel)):
             path = Path(path)
-            if (row.get("role") == "broll" and path.suffix.lower() in IMAGES and path.is_file()
+            if (row.get("role") == "broll" and row["id"] not in gone and path.suffix.lower() in IMAGES and path.is_file()
                     and footage_check.digest(path) == row["sha256"]):
                 rel = path.resolve().relative_to(reel.resolve()).as_posix()
                 out.append((row, rel, names.get(rel, path.name)))
@@ -527,9 +537,10 @@ def clips_of(R):
             (reel / "broll" / "clips.json").read_text(encoding="utf-8"))["clips"]}
     except (OSError, ValueError, KeyError, TypeError):
         names = {}
+    gone = retired_of(reel)
     for row, path in found:
         try:
-            if row.get("role") != "broll" or Path(path).suffix.lower() in IMAGES:
+            if row.get("role") != "broll" or row["id"] in gone or Path(path).suffix.lower() in IMAGES:
                 continue
             rel = Path(path).resolve().relative_to(reel.resolve()).as_posix()
             size = next(s for s in compose.streams(path) if s.get("codec_type") == "video")
