@@ -1484,8 +1484,11 @@ def page_for(R, line, cand):
     html = compose.main_html(inp, *compose.TIERS["master"], scene_files)
     html = html.replace('src="media/aroll.mp4"', f'src="media/{face}"')
     if beat.get("you") in CUTOUT:  # the render's own light correction, so the still matches the video
-        light = cutout.line_light(R["master"], beat["start_f"], beat["end_f"], compose.you_face(beat, R["reel"])) \
-            if cutout.light_on(R["reel"]) else 0
+        seen, key = R.setdefault("light", {}), (beat["start_f"], beat["end_f"])
+        if key not in seen:
+            seen[key] = cutout.line_light(R["master"], *key, compose.you_face(beat, R["reel"])) \
+                if cutout.light_on(R["reel"]) else 0
+        light = seen[key]
         name = f"you-{frame}-{_sha(R['stamp'], light)}.png"
         media[name] = ("you", frame, light)
         html = html.replace(f'src="media/you-{frame}.mov"', f'src="media/{name}"')
