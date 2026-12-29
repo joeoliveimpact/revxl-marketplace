@@ -145,10 +145,28 @@ def cuts():
     got = run(42, 80, [42, 45, 47])
     ck("a caption held well past a cut changes place exactly on the cut",
        got == [(42, 50, 225, False), (50, 80, 1335, True)], got)
+    held_passes()
     got = run(48, 70, [48, 55, 60])
     ck("a caption starting just before a cut starts on it", got == [(50, 70, 1335, False)], got)
     got = run(60, 80, [60, 65, 70])
     ck("a caption inside one line is left alone", got == [(60, 80, 1335, False)], got)
+
+
+def held_passes():
+    """The caption check accepts the second half of a caption held over a cut."""
+    import caption_check
+    doc, n = said("told it to")
+    compose.place_captions(doc, [{"start_f": 0}, {"start_f": 15}], 30, lambda a, b: (60, 225 + a, 960, 360 + a))
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "work"
+        work.mkdir()
+        dump = lambda name, value: (work / name).write_text(json.dumps(value), encoding="utf-8")  # noqa: E731
+        dump("captions.json", doc)
+        dump("edit_map.cut.json", {"words": [{"word": w, "start": i / 3} for i, w in enumerate("told it to".split())]})
+        dump("cuts.json", {"fps": 30, "segments": [{"out_out_f": 30}]})
+        rows = caption_check.run({"reel_dir": tmp})
+    ck("the second half of a held caption passes the caption check", len(doc["chunks"]) == 2 and not rows,
+       (doc["chunks"], rows))
 
 
 def title():
