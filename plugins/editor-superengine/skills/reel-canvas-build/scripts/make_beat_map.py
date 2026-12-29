@@ -282,7 +282,7 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
             if new is not None and beat_schema.users_choice(beat, original):
                 doc["proposed"][new["id"]]["pick"] = copy.deepcopy(claude)  # so a removed card stays removed
             original = dict(original, **claude)
-        picks = [(key, beat[key]) for key in ("scene", "broll", "transition")
+        picks = [(key, beat[key]) for key in ("scene", "broll", "transition", "you")
                  if beat.get(key) is not None and beat[key] != claude.get(key)]
         picks += [(key, beat[key]) for key in ("layout", "value")
                   if key in beat and beat[key] != original.get(key)]
@@ -293,7 +293,7 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
         total += 1
         carried = False
         for key, value in picks:
-            name = {"broll": "B-roll", "value": "number"}.get(key, key)
+            name = {"broll": "B-roll", "value": "number", "you": "place on screen"}.get(key, key)
             reason = None
             if new is None:
                 anchor = beat.get("speech_anchor", {})
@@ -313,11 +313,13 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
                     del doc["notes"][new["id"]]
                     reason = _carry_reason(problems[0])
             else:
-                before = new[key]
+                had, before = key in new, new.get(key)
                 new[key] = copy.deepcopy(value)
                 problems = beat_schema.beat_problems(new, words, fps=fps)
                 if problems:
                     new[key] = before
+                    if not had:
+                        del new[key]
                     reason = _carry_reason(problems[0])
             if reason:
                 lost.append(f"Couldn't keep your {name} on {_pick_label(beat)}: {reason}.")

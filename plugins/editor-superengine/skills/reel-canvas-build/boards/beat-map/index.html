@@ -63,6 +63,20 @@
   .tile-words .said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   .tile-name { min-width: 0; font-size: 14px; line-height: 1.3; }
   .tile.flagged .pic { box-shadow: inset 0 0 0 2px var(--warn); }
+  /* Keep, Change, Drop under each line, and what a line still needs */
+  .marks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
+  .marks button { min-width: 0; padding: 0 2px; font-size: 13px; }
+  .marks button[aria-pressed=true] { border-color: var(--coral); background: #3a2620; box-shadow: inset 0 0 0 1px var(--coral); }
+  .mark-note { margin-top: 6px; }
+  .mark-note textarea { min-height: 72px; font-size: 14px; }
+  .mark-note label { margin: 0 0 4px; font-size: 13px; }
+  li.dropped .pic { opacity: .55; }
+  .need { margin-top: 6px; font-size: 13px; line-height: 1.35; }
+  .need p { margin: 0 0 4px; color: #f3d998; }
+  .need button { display: block; width: 100%; margin-top: 4px; padding: 6px; font-size: 13px; }
+  .badge.fresh { background: #8fe0b0; color: #06230f; }
+  #show-all { margin-top: 10px; width: 100%; }
+
   .placing { position: absolute; left: 8px; right: 8px; top: 8px; padding: 3px 6px; border-radius: 6px; background: #14161be6;
              color: #fff; font-size: 12px; font-weight: 600; text-align: center; z-index: 1; }
   .current .placing { font-size: 11px; top: 4px; left: 4px; right: 4px; }
@@ -218,6 +232,7 @@
       <p id="intro" class="muted"></p>
       <div id="ask-pictures" hidden></div>
       <ol id="storyboard"></ol>
+      <button type="button" id="show-all" hidden></button>
     </section>
 
     <div id="captions-row" class="row">
@@ -524,6 +539,10 @@ function sceneControls(beat) {
       choice.disabled = true;
       choice.append(el("span", {text: sceneReasons[beat]?.[item.id] || "doesn't fit this line's words or length"}));
     } else choice.addEventListener("click", () => {
+      // A graphic that places you (a full screen, behind you) comes with that place.
+      const planned = picksFor(b).list.find(e => e.scene?.id === item.id && e.you);
+      if (planned) { choose(b, planned); return; }
+      delete b.you;
       b.scene = JSON.parse(JSON.stringify(available[item.id]));
       refreshScenes(); edited();
     });
@@ -577,6 +596,7 @@ function sceneControls(beat) {
         slots.append(el("label", {class: "block", for: id, text: slotName(slot.name)}), input, count);
       }
       for (const param of spec.params) {
+        if (param.type === "image") continue;   // the user's picture: Claude places it
         if (param.name === "accent" || param.name === "font" || (!param.enum && param.type !== "number")) continue;
         if (param.name === "dy") {   // a full light or dark screen has nothing to move
           if (!fullScreen(fill)) wrap.append(el("p", {class: "block", text: paramName("dy")}), moveControl(b));
@@ -1005,12 +1025,16 @@ function brollControls(b, i) {
         invalidBroll.set(b.id, start.value); showError(); edited(false); return;
       }
       const from = Math.round(seconds * doc.fps);
-      b.broll = {src: clip.src, in: from, out: from + b.end_f - b.start_f, fit: fit.value, ledger_id: clip.ledger_id};
+      const place = b.broll?.place;
+      b.broll = {src: clip.src, in: from, out: from + b.end_f - b.start_f, fit: fit.value, ledger_id: clip.ledger_id,
+        ...(place ? {place} : {})};
     }
     invalidBroll.delete(b.id); showError();
     if (chosen === true) {
       // A clip fills the screen for the line, as the picks engine writes it.
-      if (b.broll) { b.layout = "full"; b.scene = null; delete b.cover_face; setCamera(b, null); }
+      // In a look that places you, the new picture just takes the old one's spot.
+      if (b.broll && !b.you) { b.layout = "full"; b.scene = null; delete b.cover_face; setCamera(b, null); }
+      if (!b.broll && b.you) { delete b.you; b.scene = null; }
       dropMisfit(b); claim(b); lookAt(b);
       enabled(); edited(); renderSheet("clip-" + b.id + "-" + picked);
       return;
@@ -1344,6 +1368,33 @@ const plain = s => String(s).toLowerCase().replace(/’/g, "'").replace(/[^\p{L}
 const said = b => String(b.speech_anchor?.text || "").trim();
 function isSent() { return sentDoc !== null && canonical(doc) === sentDoc; }
 
+// ---- Keep, Change, Drop. A mark sits at the start of the line's note: "[change] what to change\nyour own note". ----
+const TAG = /^\[(keep|change|drop)(?:=([a-z0-9-]+))?\] ?/;
+function readNote(id) {
+  const raw = doc.notes?.[id], note = typeof raw === "string" ? raw : "", m = TAG.exec(note);
+  if (!m) return {mark: null, want: null, change: "", other: note, has: typeof raw === "string"};
+  let rest = note.slice(m[0].length), change = "";
+  if (m[1] === "change") {
+    const cut = rest.indexOf("\n");
+    change = cut < 0 ? rest : rest.slice(0, cut);
+    rest = cut < 0 ? "" : rest.slice(cut + 1);
+  }
+  return {mark: m[1], want: m[2] || null, change, other: rest, has: true};
+}
+function writeNote(id, {mark, want, change, other}) {
+  doc.notes = doc.notes || {};
+  if (!mark) {
+    if (other) doc.notes[id] = other; else delete doc.notes[id];
+    return;
+  }
+  const tag = "[" + mark + (want ? "=" + want : "") + "]";
+  const rest = mark === "change" ? (change || "").replace(/\n/g, " ") + (other ? "\n" + other : "") : other || "";
+  doc.notes[id] = rest ? tag + " " + rest : tag;
+}
+const row = beat => auto?.beats.find(x => x.beat_id === beat.id) || null;
+const plainBeat = b => b.layout === "full" && !b.scene && !b.broll && !b.you && !cameraOf(b);
+const redrawn = () => !doc.sent_at && !!auto?.beats.some(x => x.new);   // a new round: they look at the New ones
+
 // ---- what a line shows ----
 function picksFor(beat) {
   const a = auto?.beats.find(x => x.beat_id === beat.id);
@@ -1361,9 +1412,15 @@ function cameraOf(beat) {
 }
 // A card's up/down place (dy) is not part of what it is: the same card with or without it is the same choice.
 const unplaced = params => Object.fromEntries(Object.entries(params || {}).filter(([k]) => k !== "dy"));
-const looks = x => canonical([x.layout, x.scene ? [x.scene.id, x.scene.slots, unplaced(x.scene.params)] : null,
-  x.broll ? [x.broll.ledger_id, x.broll.in, x.broll.fit] : null]);
+const looks = x => canonical([x.layout, x.you || null, x.scene ? [x.scene.id, x.scene.slots, unplaced(x.scene.params)] : null,
+  x.broll ? [x.broll.ledger_id, x.broll.in, x.broll.fit, x.broll.place || null] : null]);
 function entryOf(beat) {
+  // A look waiting for a picture is built as "just you", so the note says which one they chose.
+  const chosen = readNote(beat.id).want;
+  if (chosen && plainBeat(beat)) {
+    const e = picksFor(beat).list.find(e => e.option === chosen && e.waiting);
+    if (e) return e;
+  }
   const want = looks(beat), camera = cameraOf(beat);
   return picksFor(beat).list.find(e => looks(e) === want && (e.camera?.move || null) === camera) || null;
 }
@@ -1381,7 +1438,8 @@ function isChanged(b) {
   const p = doc.proposed && doc.proposed[b.id];
   if (!p) return false;
   const pick = p.pick || {layout: p.layout, value: p.value};
-  return doc.notes?.[b.id] === "" || ["layout", "value", "scene", "broll"].some(k => k in pick && canonical(b[k]) !== canonical(pick[k]));
+  return doc.notes?.[b.id] === "" ||
+    ["layout", "value", "scene", "broll", "you"].some(k => (k in pick || k === "you") && canonical(b[k]) !== canonical(pick[k]));
 }
 /* A line the user picked for stays theirs on the next engine run. The beat fields show that by themselves; a change
    of zoom alone doesn't, so it leaves an empty note (auto_pick.py treats any note entry as the user's line). */
@@ -1424,6 +1482,10 @@ function stressZoom(w, on) {
   savedWordMoves.word_punches = {...punches, picks: on ? [...picks, w].sort((a, b) => a - b) : picks};
 }
 function choose(beat, entry) {
+  // Picking another look answers any mark on the line. A waiting one is remembered in the note.
+  const note = readNote(beat.id), chosen = entry.waiting && entry !== picksFor(beat).a?.pick ? entry.option : null;
+  if (note.mark || chosen) writeNote(beat.id, {mark: chosen ? "keep" : null, want: chosen, other: note.other});
+  if (entry.you) beat.you = entry.you; else delete beat.you;
   beat.layout = entry.layout || "full";
   if (entry.value !== undefined) beat.value = entry.value;
   beat.scene = clone(entry.scene);
@@ -1442,8 +1504,31 @@ function choose(beat, entry) {
   edited();
   renderSheet("current");
 }
-function justMe(beat) {
-  choose(beat, picksFor(beat).list.find(e => e.kind === "you") || {kind: "you", layout: "full", scene: null, broll: null, camera: null});
+const justMeEntry = beat => picksFor(beat).list.find(e => e.kind === "you" && !e.camera) ||
+  {kind: "you", layout: "full", scene: null, broll: null, camera: null};
+function justMe(beat) { choose(beat, justMeEntry(beat)); }
+const dropped = new Map();   // what a dropped line had, so Keep puts it back
+function setMarkOn(line, mark) {
+  const b = line.main, note = readNote(b.id), was = note.mark;
+  const next = was === mark ? null : mark;
+  if (next === "drop") {
+    dropped.set(b.id, clone({beat: {layout: b.layout, value: b.value, scene: b.scene, broll: b.broll, you: b.you}, camera: cameraOf(b)}));
+    const entry = justMeEntry(b);
+    Object.assign(b, {layout: "full", scene: null, broll: null});
+    delete b.you; delete b.cover_face;
+    setCamera(b, entry.camera || null);
+    for (const x of line.extras) { x.scene = null; x.broll = null; delete x.cover_face; dropMisfit(x); }
+    dropMisfit(b);
+  } else if (was === "drop") {
+    const had = dropped.get(b.id), claudes = picksFor(b).a?.pick;
+    if (had) {
+      Object.assign(b, {layout: had.beat.layout, value: had.beat.value, scene: had.beat.scene, broll: had.beat.broll});
+      if (had.beat.you) b.you = had.beat.you; else delete b.you;
+    } else if (claudes) choose(b, claudes);
+  }
+  writeNote(b.id, {mark: next, change: note.change, other: note.other, want: next === "keep" ? note.want : null});
+  lookAt(b);
+  edited();
 }
 
 // ---- where a card may sit ----
@@ -1540,9 +1625,10 @@ function moveControl(beat) {
 }
 // A light or dark screen fills the frame with you in a window of its own (auto_pick.full_screen).
 const fullScreen = scene => ["light", "dark"].includes(scene?.params?.stage);
+const ownLayout = e => ["full", "behind", "footage"].includes(e.kind);   // the render places you and the graphic
 // Is this choice's picture true: its card, if it has one, known to be clear of the face?
 function cardShown(entry, beat) {
-  return !entry.scene || fullScreen(entry.scene) || clearCard(entry.card_box, {...beat, layout: entry.layout || "full", broll: entry.broll});
+  return !entry.scene || ownLayout(entry) || fullScreen(entry.scene) || clearCard(entry.card_box, {...beat, layout: entry.layout || "full", broll: entry.broll});
 }
 function pictureOf(beat) {
   const entry = entryOf(beat);
@@ -1639,14 +1725,19 @@ function tile(line, i) {
   const changed = [b, ...line.extras].some(isChanged), onTop = line.extras.some(x => x.scene || x.broll);
   const name = nameOf(b) + (onTop ? ", with a card on top" : ""), hits = strongBeatsOn(line);
   const url = pictureOf(b), placing = willPlace(b) || movedByHand(b);
-  const sig = canonical([i, url, placing, movedByHand(b), name, flagged, changed, b.broll && stillKey(b), said(b), hits, b.start_f, b.end_f]);
+  const note = readNote(b.id), entry = entryOf(b), waiting = note.mark !== "drop" && entry?.waiting ? entry : null;
+  const fresh = !!row(b)?.new && !doc.sent_at, hidden = redrawn() && !row(b)?.new && !showAll;
+  const sig = canonical([i, url, placing, movedByHand(b), name, flagged, changed, b.broll && stillKey(b), said(b), hits, b.start_f,
+    b.end_f, note.mark, fresh, hidden, waiting && [waiting.option, waiting.picture]]);
   return {sig, make() {
     const button = el("button", {type: "button", class: "tile tl-beat" + (flagged ? " flagged" : ""), "data-beat": b.id,
       "aria-label": "Line " + (i + 1) + ": " + said(b) + " On screen: " + name + "." + (flagged ? " Please check this line." : "") +
         (changed ? " You changed this." : "") + hits.map(t => " Big music hit at " + t.toFixed(2) + " seconds.").join(""),
       "aria-haspopup": "dialog"});
     const pic = picture(url, b);
-    if (changed || b.broll) pic.append(el("span", {class: "badge", text: changed ? "Changed" : "Your clip"}));
+    if (fresh) pic.append(el("span", {class: "badge fresh", text: "New"}));
+    else if (waiting) pic.append(el("span", {class: "badge", text: "Needs a picture"}));
+    else if (changed || b.broll) pic.append(el("span", {class: "badge", text: changed ? "Changed" : "Your clip"}));
     if (flagged) pic.append(el("span", {class: "badge flag-dot", text: "Check"}));
     if (placing) pic.append(placingNote(b));
     for (const t of hits) pic.append(el("span", {class: "strong-beat-mark", "aria-hidden": "true", "data-time-s": t,
@@ -1656,8 +1747,51 @@ function tile(line, i) {
       el("span", {class: "tile-name", text: name})), pic,
       el("span", {class: "tile-words"}, el("span", {class: "said", text: said(b)})));
     button.addEventListener("click", () => openLine(i));
-    return el("li", {}, button);
+    const li = el("li", {class: note.mark === "drop" ? "dropped" : ""}, button);
+    if (waiting) li.append(needBlock(i, waiting));
+    li.append(markRow(line, i, note));
+    li.hidden = hidden;
+    return li;
   }};
+}
+let showAll = false;
+function markRow(line, i, note) {
+  const b = line.main, box = el("div", {class: "mark-note"});
+  const buttons = [["keep", "Keep"], ["change", "Change"], ["drop", "Drop"]].map(([mark, word]) => {
+    const button = el("button", {type: "button", "data-mark": mark, "data-line": b.id, "aria-pressed": String(note.mark === mark),
+      "aria-label": word + " line " + (i + 1), text: word});
+    button.addEventListener("click", () => {
+      setMarkOn(line, mark);
+      const after = document.querySelector('.marks button[data-line="' + CSS.escape(b.id) + '"][data-mark="' + mark + '"]');
+      (mark === "change" && document.querySelector('#why-' + CSS.escape(b.id)) || after)?.focus();
+    });
+    return button;
+  });
+  if (note.mark === "change") {
+    const text = el("textarea", {id: "why-" + b.id, rows: "2"});
+    text.value = note.change;
+    text.addEventListener("input", () => {
+      writeNote(b.id, {mark: "change", change: text.value, other: readNote(b.id).other});
+      // Saved as they type; the board is not redrawn, so the cursor stays where it is.
+      updateBar();
+      const mine = ++seq;
+      setStatus("saving", "Saving…");
+      clearTimeout(timer);
+      timer = setTimeout(() => save(mine), 400);
+    });
+    box.append(el("label", {for: text.id, text: "What should be different?"}), text);
+  }
+  const wrap = el("div", {}, el("div", {class: "marks", role: "group", "aria-label": "Line " + (i + 1)}, ...buttons));
+  if (note.mark === "change") wrap.append(box);
+  return wrap;
+}
+// A line still waiting for the user's picture: what to film or add, and the two ways to get it.
+function needBlock(i, entry) {
+  const own = el("button", {type: "button", "data-add": "own", text: "Add my own"});
+  const ai = el("button", {type: "button", "data-add": "ai", text: "Make one with AI"});
+  own.addEventListener("click", () => openLine(i, {add: "own"}));
+  ai.addEventListener("click", () => openLine(i, {add: "ai"}));
+  return el("div", {class: "need"}, el("p", {text: "Add: " + (entry.picture?.what || "a picture for this line")}), own, ai);
 }
 function renderBoard() {
   const list = $("#storyboard");
@@ -1673,15 +1807,19 @@ function renderBoard() {
     while (list.children.length > lines.length) list.lastChild.remove();
   }
   const flags = lines.filter(l => [l.main, ...l.extras].some(flagReason)).length;
-  $("#intro").textContent = (auto ? "Claude picked one for every line. Tap to change." :
-    "Tap a line to choose what's on screen while you say it.") +
+  const again = redrawn(), count = again ? lines.filter(l => row(l.main)?.new).length : 0;
+  $("#show-all").hidden = !again;
+  $("#show-all").textContent = showAll ? "Show only the new ones" : "Show all " + lines.length + " lines";
+  $("#intro").textContent = (again ? "Claude drew " + count + (count === 1 ? " line" : " lines") + " again, marked New. " +
+    "Keep or change, then press Looks right, send." : auto ? "Claude picked one for every line. Keep, change or drop each one. " +
+    "Tap a picture to swap it." : "Tap a line to choose what's on screen while you say it.") +
     (flags ? " " + flags + (flags === 1 ? " line says Check: please look at it." : " lines say Check: please look at them.") : "");
 }
 
 // ---- the panel for one line ----
 function openLine(i, opts = {}) {
   const sheet = $("#sheet");
-  focusIndex = i; sheetError = opts.error || null;
+  focusIndex = i; sheetError = opts.error || null; addPicture = opts.add || null;
   if (opts.open) fixOpen = moreOpen = true;
   clipOpen = !!lines[i].main.broll;
   $("#focus").replaceChildren();
@@ -1720,10 +1858,32 @@ function currentBlock(b) {
   const later = movedByHand(b) ? "Moved. The picture shows the old spot; your video shows the new one." :
     willPlace(b) ? "Claude will place this when you send." :
     !entry && (b.broll || b.layout !== "full") ? "Claude draws this one when you send." : "";
+  const asked = a?.new && a.mark_note ? "You asked: " + a.mark_note : "";
+  const slow = entry?.slow ? "This one takes a few extra minutes to make: you're cut out from your background." : "";
   return el("div", {class: "current", id: "current", tabindex: "-1", "data-key": "current"},
     picture(pictureOf(b), b),
     el("div", {}, el("h3", {text: nameOf(b)}), el("p", {class: "muted small", text: why}),
-      el("p", {class: "muted small", text: later})));
+      ...[asked, slow, later].filter(Boolean).map(t => el("p", {class: "muted small", text: t}))));
+}
+let addPicture = null;   // "own" or "ai": which way of adding a picture is open in the panel
+function addBlock(b, entry) {
+  const n = lineNo(b);
+  const block = el("section", {id: "add-picture"}, el("h3", {text: "This line needs a picture"}),
+    el("p", {text: "Add " + (entry.picture?.what || "a picture for this line") + "."}),
+    el("p", {class: "muted small", text: "Until it's here, this line is built as just you."}));
+  const ways = [["own", "Add my own", "add my picture for line " + n,
+      "Drop your photo or clip into the chat, then type:"],
+    ["ai", "Make one with AI", "make a picture for line " + n + " with AI",
+      "This only asks Claude. Claude shows you the price first, and nothing is made or spent without your yes. Type:"]];
+  const two = el("div", {class: "two"}), how = el("div", {});
+  for (const [way, name, phrase, words_] of ways) {
+    const button = el("button", {type: "button", "data-add": way, "data-key": "add-" + way, "aria-pressed": String(addPicture === way), text: name});
+    button.addEventListener("click", () => { addPicture = way; renderSheet("add-" + way); });
+    two.append(button);
+    if (addPicture === way) how.append(el("p", {class: "muted small", text: words_}), copyBox(phrase));
+  }
+  block.append(two, how);
+  return block;
 }
 function numberControl(b, i) {
   const val = el("input", {name: "value", id: "value-" + i, type: "text", inputmode: "decimal", autocomplete: "off"});
@@ -1774,12 +1934,11 @@ function wordsAndGraphic(b, i) {
 }
 function noteControl(b, i) {
   const note = el("textarea", {name: "note", id: "note-" + i, rows: "2"});
-  note.value = (doc.notes && doc.notes[b.id]) || "";
+  note.value = readNote(b.id).other;
   note.addEventListener("input", () => {
-    doc.notes = doc.notes || {};
-    if (note.value.trim() !== "") doc.notes[b.id] = note.value;
-    else {
-      delete doc.notes[b.id];
+    const had = readNote(b.id), other = note.value.trim() !== "" ? note.value : "";
+    writeNote(b.id, {...had, other});
+    if (!had.mark && !other) {
       const {a} = picksFor(b);
       if (a && entryOf(b) !== a.pick) doc.notes[b.id] = "";  // still the user's own line
     }
@@ -1804,11 +1963,12 @@ function renderSheet(focusKey) {
   const reason = flagReason(b);
   if (reason) parts.push(el("p", {class: "flag-reason", text: "Please check: " + reason}));
   parts.push(el("p", {class: "quote", text: "\u201c" + said(b) + "\u201d"}), currentBlock(b));
+  if (entry?.waiting) parts.push(addBlock(b, entry));
 
   const others = list.filter(e => e !== entry && e.kind !== "you" && !(a?.more || []).includes(e)).slice(0, 3);
   if (others.length) parts.push(el("h3", {text: "Or one of these"}),
     el("div", {class: "choices", id: "others"}, ...others.map(e => choiceButton(b, e))));
-  const alone = b.layout === "full" && !b.scene && !b.broll && !cameraOf(b);
+  const alone = plainBeat(b) && !entry?.waiting;
   const me = el("button", {type: "button", id: "just-me", "data-key": "just-me", "aria-pressed": String(alone), text: "Just me on screen"});
   me.addEventListener("click", () => justMe(b));
   const own = el("button", {type: "button", id: "own-clip", "data-key": "own-clip", "aria-expanded": String(clipOpen), text: "My own clip"});
@@ -1917,7 +2077,10 @@ function updateBar() {
   privacyStatus();
   $("#sent-panel").hidden = !sent;
   $("#send-next").hidden = sent;
-  $("#send-next").textContent = auto?.nothing_to_pick && !wantPictures ? "Next: Claude makes your preview." :
+  const changes = lines.filter(l => readNote(l.main.id).mark === "change").length;
+  $("#send-next").textContent = changes ? "You marked " + changes + (changes === 1 ? " line" : " lines") +
+    " Change. Claude draws " + (changes === 1 ? "it" : "them") + " again and shows you before building." :
+    auto?.nothing_to_pick && !wantPictures ? "Next: Claude makes your preview." :
     "Next: Claude builds these into your video. Then you watch them move.";
   $("#send-label").textContent = sent ? "Send again" : "Looks right, send";
   sendBtn.classList.toggle("again", sent);
@@ -1959,6 +2122,7 @@ function render() {
   $("#done").addEventListener("click", closeSheet);
   sheet.addEventListener("close", sheetClosed);
   sheet.addEventListener("click", e => { if (e.target === sheet) closeSheet(); });  // the dimmed part
+  $("#show-all").addEventListener("click", () => { showAll = !showAll; renderBoard(); });
   $("#want-pictures").addEventListener("click", () => { wantPictures = true; renderStart(); updateBar(); $("#lines-h").setAttribute("tabindex", "-1"); $("#lines-h").focus(); });
   updateBar();
 }

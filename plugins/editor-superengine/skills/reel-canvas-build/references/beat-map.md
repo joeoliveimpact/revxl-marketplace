@@ -1,194 +1,215 @@
-# Beat Map and Sketches: plan what's on screen, then let the user pick
+# Beat Map and Sketches: plan each line, draw it, let the user mark it
 
 ## Contents
 - What you need first
 - 1. Plan the beats
 - 2. Build the beat map file
-- 3. Open the Beat Map
-- 4. Read what the user sent
-- 5. Sketches and opening directions
+- 3. Think of a picture for each line
+- 4. Get the pictures, one ask
+- 5. Draw the stills and check them
+- 6. Open the Beat Map
+- 7. Read what the user sent
+- 8. Sketches and opening directions
 - The saved shapes
 
-```text
-Beat Map progress:
-- [ ] 1 Beat plan written
-- [ ] 2 `✓ Beat map ready`
-- [ ] 3 Beat Map open in the Browser pane
-- [ ] 4 The user's Send checked and summarised
-- [ ] 5 Sketches checked and open, when a direction is still open
-```
-
-A `✗` from step 2: fix the plan and run step 2 again. A `✗` from a check in step 4 or 5: fix that file and run the
-check again. A new cut: return to step 1, then follow [Build motion: After a recut or Beat Map change](motion-build.md#after-a-recut-or-beat-map-change) for scene locks and timing. User changes on the board need no new Beat Map file: act on them in step 4; changed scene timing or area still needs Build motion.
+Go through the steps in order. A `✗` means fix that file and run it again. A new cut: return to step 1, then follow [Build motion: After a recut or Beat Map change](motion-build.md#after-a-recut-or-beat-map-change) for scene locks and timing. Board changes need no new beat map file (step 7).
 
 The scripts live in `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/`.
 
 ## What you need first
 
-The signed-off cut's word list `<reel folder>/work/edit_map.cut.json` and its frame list
-`<reel folder>/work/cuts.json`. Both come from the Cut Board in `editor-superengine:reel-first-cuts`.
-If either is missing, the cut isn't signed off yet: say so and go there first.
+The signed-off cut's `<reel folder>/work/edit_map.cut.json` (words) and `work/cuts.json` (frames), from the Cut Board
+in `editor-superengine:reel-first-cuts`. Missing means the cut isn't signed off: say so and go there first.
 
 ## 1. Plan the beats
 
-Read the cut's words (`words[i].word`; `i` is the word's number, counted from 0 in list order). Then,
-with the Write tool, put the plan in `<reel folder>/work/beat-plan.json`:
+Read the cut's words (`words[i].word`, `i` counted from 0). Write `<reel folder>/work/beat-plan.json`:
 
 `{"beats": [{"w0": 0, "w1": 11, "layout": "full", "value": null, "shows": "...", "why": "..."}], "word_marks": [{"w": 4, "mark": "num"}]}`
 
-A plan beat may also carry `check` (see `shows` below); leave it out unless the user has a decision to make on that beat.
-
-- A beat is one stretch with one look on screen, usually one line or one idea. List the beats in
-  speaking order; `w0`/`w1` are its first and last word. The beats cover the whole cut: the first
-  starts at frame 0 and each runs until the next one starts.
-- Layouts keep the user visible by default; full-screen scene choices follow the rule linked in section 3. `full`: the face fills the screen; `split`: graphic on the
-  top half, the face on the bottom half; `stack`: the face on top, graphic below;
-  `pip` (picture-in-picture): graphic fills the screen, the face in a small box at the top right;
-  `overlay`: the face fills the screen with a card over the lower part, on top of the other beats for just
-  its own words. Propose layouts; the user changes any they don't like. Without a world scene, alternative layouts show only with **Layout switches** (style.md).
-  For world scenes, follow [Build motion: Scene areas and the face](motion-build.md#scene-areas-and-the-face).
-- `value` is a number the beat's scene would show, and only one the user says in those words.
-  Otherwise `null`.
-- `shows` and `why`: one short plain line each, what would be on screen and why it helps that line. The picks in
-  section 2 replace them.
-  Describe only what the chosen layout can draw, respecting the user's full-screen choice linked in section 3.
-  Without that choice, add `check` for an unresolved layout decision: one plain line saying what the
-  layout does. The board flags it for the user.
-  For example: `"check": "Stack keeps your face on top and gives this graphic room below. Is that the layout you want?"`
-- `word_marks`, one mark per word: `num` a number said aloud, `key` a key word of the line, `emph` a
-  word to stress, `cta` the call to action. Zoom punches and captions later read `emph` and `key` as
-  suggestions only.
-- Ask the user in the chat for anything you need from them (a logo, a photo). The board's
-  `needs` box is theirs: what they need from you.
+- A beat is one stretch with one look, usually one line. In speaking order, covering the whole cut: `w0`/`w1` are
+  its first and last word, the first starts at frame 0 and each runs until the next.
+- Layouts keep the user visible (full-screen choices follow the rule linked in section 6): `full` the face fills
+  the screen, `split` graphic on top, `stack` face on top, `pip` face in a small box, `overlay` a card over the face
+  for just its own words. Without a world scene, alternative layouts show only with **Layout switches** (style.md);
+  for world scenes see [Build motion: Scene areas and the face](motion-build.md#scene-areas-and-the-face).
+- `value`: a number said in those words, else `null`. `shows` and `why` are one plain line each. Add
+  `check` only for a layout decision the user must make, e.g.
+  `"check": "Stack keeps your face on top and gives this graphic room below. Is that the layout you want?"`
+- `word_marks`: `num` a number said aloud, `key` a key word, `emph` a word to stress, `cta` the call to action.
 
 ## 2. Build the beat map file
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/make_beat_map.py" --reel-dir "<reel folder>" --plan "<reel folder>/work/beat-plan.json"`
 
-It turns word numbers into frames, checks every beat, and saves the beat map file. `✓ Beat map ready` means
-done. A `✗` line names what to fix in the plan; fix it and run it again. If the reel already has a
-beat map file, it refuses, because the user's edits are in it: ask the user before adding `--replace`,
-which keeps the old one beside the new one, keeps picks on beats whose words did not change and your
-"Anything you need from Claude?" text, and lists any it could not keep. If the Beat Map is open, reload the hub at that board (the same address)
-straight after a replace: an open board still holds the old beat map file and would save it back over the new one.
+`✓ Beat map ready` means done. If a beat map file exists it refuses, because the user's edits are in it: ask before
+adding `--replace` (it keeps the old file, picks on unchanged words and their note to you, and lists what it
+couldn't keep). If the board is open, reload it straight after, or it saves the old map back.
 
-### Pick for every line
+## 3. Think of a picture for each line
 
-Do this before the board opens (an open board saves its old copy over the picks). First write what job each line does
-in `<reel folder>/work/line-jobs.json`, one entry per beat id, using the line's words, its marks and the lines around it:
+Do this before the board opens. **Your idea is what gets drawn.** The script invents no words: a line with no
+idea gets a fact it says (number, list, question, comment word) or just the user. First open their photos and
+clips in `<reel folder>/broll/`.
 
-`{"b_001": "hook", "b_004": {"job": "list", "card": ["Slow pages", "No prices"]}}`
+**Think in things.** Ask of every line, abstract ones too: what real thing or place would a stranger recognise as
+this line? The picture carries the meaning; the big word names it.
 
-Jobs: `hook`, `question`, `contrast`, `list`, `number`, `show` (points at something), `emphasis`, `cta`, `plain`.
-`card` is optional wording for a card, made only of words said on that line; other words are refused. A card is
-read without the rest of the sentence, so give one only when the words make sense alone. `number` is for a figure
-worth seeing big (40, 30 percent), not the "one" in "more than one account". Give a card
-wherever fewer words read better big: up to 3 points for a `list`, the two things for a `contrast` (the wrong one
-first), a short headline for the `hook`, two to five key words elsewhere. A missing entry gets a job from simple
-rules. Then:
+| Line | Picture | Big word | How |
+|---|---|---|---|
+| "Just a Google search with brains." | a brain sitting on a search bar | brains | `glow-word`, hidden, `back: picture` |
+| "Lots of back and forth." | a ping-pong table seen from one end | Back & forth | `glow-word`, front, `back: picture` |
+| "An assistant with hands." | gloved hands reaching out of a laptop, each holding a task | Hands | `glow-word`, hidden, `back: picture` |
+| "You teach it once." | one light switch flipped on | Once | `stamp`, `back: picture` |
+| "The time you get back." | an empty hammock at noon (or an hourglass running upward) | Time | `big-word`, front, `back: picture` |
+| "Harder to manage people." | a desk buried in sticky notes | none | `clip-box` |
+| "We redid this kitchen in nine days." | their before and after photos | Before, After | `split-reveal`, hidden |
+| "Sales went up 38 percent." | rising bars in an evening city | 38% | `rising-bars`, front |
+| "This is the cushion in your knee." | their knee picture | Cushion | `ring-point`, front, `back: picture` |
+| "You can book in ten seconds." | their booking screenshot | Book | `phone-demo`, hidden |
 
-`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/auto_pick.py" --reel-dir "<reel folder>" --level medium`
+Every idea passes all five:
+1. Cover the words: the picture alone tells a stranger what the line says.
+2. Read on its own it is still true: no dropped "not", no half of a pair.
+3. The big word is the point, one to three words: never glue words, never picked for length.
+4. The place suits this business and this line.
+5. One thing to look at.
 
-It puts a pick on every line the user hasn't changed (a line they changed, noted or Sent stays theirs), saves
-`work/auto-pick.json` (the pick, three other choices where the words allow them, everything else that fits in
-`more`, a reason, and a picture of the pick and the three) and prints what couldn't be offered. The looks: a headline
-card, a huge number, a card per point, one thing crossed out for the other, a typed search box, key words on paper, a
-comment box, and most of them again full screen with the user in a window. A card that says the words keeps the
-captions off its line (its `quiet` setting). The first line, lists, numbers and calls to action never stay plain;
-`--level low` is a plain talking video (nothing to pick) and `high` allows graphics on more lines. Names, order and
-shares are in `catalog/options.json`. It also runs the face step when that is missing; slow zooms are offered only
-with punch-ins. Run it again after the plan is rebuilt.
+| Line | Bad idea | Why |
+|---|---|---|
+| "Before you spend a dollar, see what it does." | "DOLLAR" lit up | a loose word (3) |
+| "That's not an agent." | "AGENT" huge over a lake | says the opposite (2); wrong place (4) |
+| "Work and personal accounts, in one spot." | "work" crossed out | half a pair (2) |
+| "It can't happen without you." | "HAPPEN WITHOUT" | glue words, nothing to see (1, 3) |
 
-## 3. Open the Beat Map
+A graphic with no picture of theirs brings its own backdrop, so test 4 applies to it: `stamp` a paper page,
+`photo-stack` a table, `review-card` a bright room, `phone-demo` a coral studio, `rising-bars` an evening city,
+`hanging-sign` a brick shop wall, `glow-word` a stage curtain, `big-word` sky over water, `route-map` a town.
+
+**The mix, at Medium and High.** At least half the graphics are full screen, behind the user or their footage. The
+older word cards (key words on paper, points, crossed-out pair, search box, number cards, and their light or dark
+screens): at most 2 a reel at High, 3 at Medium, never two in a row, not counting the opening headline and the
+comment box. Never more than three plain lines in a row. A line too weak for a picture takes a camera move
+(`"graphic": "move-in"`), not a word card.
+
+Write `<reel folder>/work/line-jobs.json`, one entry per beat id:
+
+`{"b_001": "hook", "b_004": {"word": "brains", "picture": "a brain sitting on a search bar", "graphic": "glow-word", "you": "hidden", "back": "picture", "files": ["brain-search.png"]}}`
+
+| Key | What to put |
+|---|---|
+| `job` | `hook`, `question`, `contrast`, `list`, `number`, `show`, `emphasis`, `cta`, `plain` |
+| `need` | `before-after`, `steps`, `product`, `place`, `money`, `review`, `screen`, `story`, `myth`, `how-it-works` |
+| `graphic` | a folder in `${CLAUDE_PLUGIN_ROOT}/scenes/` (its `scene.json` names the boxes and their room), `clip-top`, `clip-box` or `clip-card` for a picture alone, or `move-in` |
+| `you`, `back`, `place` | `hidden`, `front`, `box` or `below`; `"back": "picture"` puts their picture behind the graphic; `top` or `card` |
+| `word` | the big word, said on the line |
+| `picture`, `files` | what proves the line, and which of their files show it (`[]`: none; left out, matched by name) |
+| `card` | a headline, up to 3 `list` points, key words, or a `contrast` pair (the rejected one first) |
+| `slots`, `params`, `given` | a graphic's other boxes and settings; numbers, prices, ratings or quotes the user told you |
+
+Refused, with the reason: a word or number neither said nor in `given`, a glue-word big word, a word the line says
+no to (a `Wrong` or `Not this` stamp or the crossed-out word shows the no), and crossing out one of two things
+joined by "and".
+
+## 4. Get the pictures, one ask
+
+Ideas first, pictures second, stills last. Run
+`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/auto_pick.py" --reel-dir "<reel folder>" --level medium --no-pictures`
+(it draws no stills). It prints `note:` lines (fix those ideas), `balance:` lines (think those lines again; it
+never fills them) and the lines still waiting for a picture, marking the ones only the user can supply. Then:
+
+1. Add what they already have with `editor-superengine:reel-broll`, including pictures another tool handed over,
+   with their AI note.
+2. Send ONE short list: each line, what its picture shows, "film or add this" or "I can make it with AI", and one
+   total price for the AI ones. Their app, work, people and products are theirs to film; so is anything behind a
+   number, price or review.
+3. They answer once: yes, some, or no. Make the approved ones as reel-broll's "Stills for a reel" says. Nothing is
+   made or spent without that yes.
+4. For a no, give the line a graphic with its own backdrop that passes the tests, or just the user.
+
+## 5. Draw the stills and check them
+
+Run the same command without `--no-pictures`. It picks every line the user hasn't changed, saves
+`work/auto-pick.json` with up to three other choices, and draws each on their own frames with the render's pages.
+`--level low` is a plain talking video. **Cutouts** (`front`, `box`, `below`) take a few extra minutes; at Medium
+they are offered for the user to choose and picked by Claude only at High, so say the time when you mention one.
+
+Then `<the same command> --check` flags what code can judge and lists every still. Give that list to a fresh helper
+(Agent tool): open every still at full size and report, by line, chopped hands, holes or hard edges in the cutout,
+covered faces, closed eyes, words that clash or can't be read small, and pictures that fail section 3's tests. Fix,
+draw again and have the fixed ones looked at before the board opens.
+
+## 6. Open the Beat Map
 
 World-scene areas and the full-screen tick follow [Build motion: Scene areas and the face](motion-build.md#scene-areas-and-the-face).
 
-Start the boards (`${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md`), then open the Beat Map inside the hub:
-`{url}editor/hub/?reel=<reel>&board=beat-map&view=full` with `Claude_Browser:preview_start`.
-The board is called **What's on screen**. It is a storyboard: one numbered picture per spoken line, with the choice's name under it.
-Say "line 4" to the user, matching those numbers; a card lying over a line is part of that line. **Looks right, send** is always at the bottom.
-Tapping a picture opens the line: Claude's pick and why, up to three others, **Just me on screen**, **My own clip**,
-**Fix the words, or see all that fit** (number shown, the words on the graphic, **See every graphic**, **Remove scene**, where they sit)
-and **More options** (word marks, how it comes in, a note). **More options** under the storyboard holds the zooms,
-open questions, the reminder and quiet stretches, big music hits and "Tell Claude something". Changes save as they go.
-Tell the user: look at the pictures, tap any you want to change, then press Looks right, send, and type go.
+Start the boards (`${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md`), then open
+`{url}editor/hub/?reel=<reel>&board=beat-map&view=full` with `Claude_Browser:preview_start`. The board is **What's on
+screen**, one numbered picture per line; say "line 4" to match. Tell them: **Keep**, **Change** (say what) or
+**Drop** (just you) on each line, or just press **Looks right, send**, which keeps every unmarked line; then type go.
+Tapping a picture swaps the look, their clip, the words (**Fix the words, or see all that fit**) or, under **More
+options**, marks, how it comes in and a note. A line still waiting for a picture has **Add my own** and **Make one
+with AI** (this only asks you: follow reel-broll).
 Before Send, ask whether any B-roll shows private details (names, emails, money, messages, notifications); if yes, the user taps that line and opens **Hide private details**. Never answer for them.
 
-A line tagged **Check** has a reason at the top of its panel. Opening it and pressing **Done** clears a review reason; a line with
-nothing picked, a bad number or a bad clip start stays tagged until fixed. A new cut blocks Send until the beat map is rebuilt (step 1).
-The clips under **My own clip** come from `broll/clips.json`.
-
-**See every graphic** lists thumbnails, suggestions first, filled from that line's cut words in `scenes/suggest.json`; `scenes/why.json` explains why grey ones don't fit.
-After the user changes **Number shown**, rebuild the choices with `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/scene_fill.py" catalog --reel-dir "<reel folder>"`.
-The 3D card's choices depend on the face position: refresh with the same command after the face step; shots too tight for either place grey the card, and a clear place is suggested to keep the card box off the eyes and mouth.
-The words on a graphic keep their character limits and its values their bounds. A counter's value comes from **Number shown**.
-A look picked in Sketches is offered beside **See every graphic**; New reel scenes from the locked look are placed in both maps by Build motion's `place` step.
-The render reads the Beat Map Send (`beat-map-selection.json`).
+A line tagged **Check** says why in its panel. A new cut blocks Send until the map is rebuilt (step 1). After they
+change **Number shown**, rebuild the graphic choices with
+`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/scene_fill.py" catalog --reel-dir "<reel folder>"`
+(`scenes/why.json` says why a greyed one doesn't fit; it also refreshes the 3D card's places). The render reads the
+Beat Map Send (`beat-map-selection.json`).
 
 ### Editing style
 
-Under **More options**, **Zooms**: choose **Zoom in and out between cuts** (punch-ins) or **Change where you sit on screen** (layout switches).
-Zooms also offers zooms on words marked stress, a slow zoom and, under **More zoom settings**, the level, a settle at the start and following the face.
-**Claude asks before the preview** leaves this reel's choice open; the style picked for this reel at its start, if any, still applies, otherwise follow [Build motion: Before building](motion-build.md#before-building).
-Custom saved settings stay as set until that control changes. See [style.md](style.md) for the rules.
+Under **More options**, **Zooms**: punch-ins or layout switches, zooms on stressed words, a slow zoom and more.
+**Claude asks before the preview** leaves it open; the style picked at this reel's start still applies, otherwise
+follow [Build motion: Before building](motion-build.md#before-building). Custom settings stay until that control
+changes. See [style.md](style.md).
 
-## 4. Read what the user sent
+## 7. Read what the user sent
 
-The user types **go** after pressing Send. Send saves `<reel folder>/beat-map-selection.json`. Check it first:
+The user types **go** after Send. Check the file:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/beat_schema.py" check "<reel folder>/beat-map-selection.json"`
 
-Then tell the user, in plain words, what changed, by line number: lines whose layout, number, graphic or clip differs from
-`proposed`, their notes (`notes`; an empty note only marks a line as their own pick), the marked words, and `needs` (what they need from you). `sent_at` is when they sent it.
-Act on the notes, or ask about any you can't act on yet.
-A beat that still carries `check` and whose layout equals the proposed layout was left as planned.
+A line's note may start with its mark: `[keep]`, `[drop]`, or `[change]` and what they want different; no mark is
+Keep. Rewrite each Changed line's entry to answer it (name a `graphic` when they asked for a look), then run
+section 5's command again, same `--level`, after every Send:
 
-Then go on to the preview:
+- `✓ Drawn again: ...`: only Changed lines (and lines whose picture arrived) were redrawn, the rest are locked.
+  Check them, reload the board and ask them to look at the **New** lines and Send again. Build nothing until then.
+- `✓ Everything they sent is kept`: go on to the preview.
+- `Still waiting for a picture: ...`: ask, or say those lines will be just them, and get their answer first.
 
-1. Graphics picked here are built in. With no look locked on Sketches there is nothing for Build motion or Motion
-   review to do: record that as [Build motion: No graphics](motion-build.md#no-graphics) says.
-2. With no caption look chosen, invoke `editor-superengine:reel-captions`. Its look page can be drawn only now
-   that the Beat Map is sent.
+Then tell them by line number what will be on screen, and act on `needs` and their notes. Then:
+
+1. Graphics picked here are built in. With no look locked on Sketches, record [Build motion: No graphics](motion-build.md#no-graphics).
+2. With no caption look chosen, invoke `editor-superengine:reel-captions` (its look page needs this Send).
 3. Make the preview as [build.md](build.md) section 2 says.
 
-## 5. Sketches and opening directions
+## 8. Sketches and opening directions
 
-The Sketches board shows rough sketches per beat and 2 to 4 directions for an open decision (most often
-the opening look); the user picks one direction and leaves notes. Make the sketches and direction
-frames with the design loop (`${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/design-loop.md`),
-save them inside the reel folder, then write `<reel folder>/sketches.state.json` with the Write tool
-(shape below) and check it:
+Rough sketches per beat and 2 to 4 directions for an open decision, usually the opening. Make them with the design loop ([design-loop.md](design-loop.md)), save them in the reel folder, write
+`<reel folder>/sketches.state.json` and check it:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/beat_schema.py" check-sketches "<reel folder>/sketches.state.json" --beat-map "<reel folder>/beat-map.state.json"`
 
-Once it passes, if the Sketches board is open, reload the hub at that board (the same address) straight after writing sketches, so it doesn't save its
-old copy over yours.
-
-Open Sketches inside the hub: `{url}editor/hub/?reel=<reel>&board=sketches&view=full`. Its Send saves `<reel folder>/sketches-selection.json`:
-read `pick` (the chosen direction) and every `note`. When the user presses Lock this look,
-`locked_at` is set in `sketches.state.json` at once (it reaches `sketches-selection.json` only on their next Send).
-The look is now locked. Claude builds the reel's scenes in [Build motion](motion-build.md); the user reviews
-them on the Motion review board before the voice-only preview and the Sound Board. Do not offer new
-directions unless the user unlocks the look. When there's more to show, add it to the page.
+Open `{url}editor/hub/?reel=<reel>&board=sketches&view=full` (reload it if it was open). Its Send saves
+`sketches-selection.json`: read `pick` and every `note`. **Lock this look** sets `locked_at` in
+`sketches.state.json` at once; build it in [Build motion](motion-build.md), and offer no new directions unless they
+unlock.
 
 ## The saved shapes
 
-`beat_schema.py` holds the checks; these are what the boards save. The board pages themselves live in
-`boards/beat-map/` and `boards/sketches/` (the board server copies them into the workspace).
+`beat_schema.py` holds the checks.
 
-- **Beat map file** (`beat-map.state.json`, and `beat-map-selection.json` on Send): `schema` 1, `reel`,
-  `fps`, `words` (`work/edit_map.cut.json`), `beats`, `word_marks`, `proposed` (your picks per beat:
-  `layout`, `value`, `shows`, `why`, and optional `check`), `notes` (the user's, per beat), `needs`, `sent_at` (`null`, or
-  the time of the last Send).
-- **Beat:** `{id, start_f, end_f, speech_anchor: {text, w0, w1}, layout, value, scene, broll, transition, cover_face?}`.
-  Frames are the cut's frames at `fps`; `end_f` is where the next beat starts. `scene` is `null` or
-  `{id, slots: {<name>: "<text>"}, params?: {<name>: <number|string|bool>}}`; every slot is given,
-  with `""` to leave it empty. Scene-specific limits, transcript numbers and duration are checked before render.
-  `broll` is `null` or `{src, in, out, fit, ledger_id}` from reel-broll: source frames at the cut's fps,
-  `out - in == end_f - start_f`, fit `cover` or `blur-fill`. Pick it in the Beat Map tab and Send once.
-  `transition` is `null` (a hard cut) or an object as in transitions.md.
-- **Sketches** (`sketches.state.json`, and `sketches-selection.json` on Send): `schema` 1, `reel`,
-  `rough` (a whole-reel rough video, or `null`), `directions` (`{id, name, why, frames, note}`),
-  `pick` (a direction id, or `null`), `sketches` (`{id, beat, title, media, note}`; `beat` is a beat
-  id), `note`, `sent_at`, `locked_at` (`null`, or when the user locked the pick), and optional
-  `scenes: {<beat id>: <scene object>}` with the same scene shape. Every file path is relative to the reel folder.
+- **Beat map file** (`beat-map.state.json`, `beat-map-selection.json` on Send): `schema` 1, `reel`, `fps`, `words`,
+  `beats`, `word_marks`, `proposed` (`layout`, `value`, `shows`, `why`, optional `check`), `notes` (their mark and
+  words), `needs`, `sent_at`.
+- **Beat:** `{id, start_f, end_f, speech_anchor: {text, w0, w1}, layout, value, scene, broll, transition, you?, cover_face?}`.
+  `scene` is `null` or `{id, slots, params?}` with every slot given (`""` leaves it empty); `broll` is `null` or
+  `{src, in, out, fit, ledger_id, place?}` with `out - in == end_f - start_f`; `transition` as in transitions.md.
+- **Picks** (`work/auto-pick.json`): per line `pick`, `alts`, `more`, `why`, and `need`, `picture`, `mark`,
+  `mark_note`, `new` where they apply.
+- **Sketches** (`sketches.state.json`, `sketches-selection.json` on Send): `schema` 1, `reel`, `rough`,
+  `directions` (`{id, name, why, frames, note}`), `pick`, `sketches` (`{id, beat, title, media, note}`), `note`,
+  `sent_at`, `locked_at`, optional `scenes: {<beat id>: <scene>}`. Paths are relative to the reel folder.

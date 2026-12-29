@@ -1,5 +1,5 @@
 {
- "version": "2",
+ "version": "3",
  "default_edit_style": "punch-in",
  "graphics_share": {"low": 0, "medium": 0.4, "high": 0.7},
  "must_show": {"low": [], "medium": ["hook", "list", "number", "cta"], "high": ["hook", "list", "number", "cta", "show", "contrast", "question"]},
@@ -25,8 +25,38 @@
   {"id": "words-light", "name": "Key words, light screen", "line": "Your key words big on a light screen, with you in a window below.", "kind": "layout", "look": "words", "level": "medium", "scene": "marker-words", "fill": "words", "params": {"stage": "light"}},
   {"id": "words-dark", "name": "Key words, dark screen", "line": "You in a window up top, your key words big on a dark screen.", "kind": "layout", "look": "words", "level": "medium", "scene": "marker-words", "fill": "words", "params": {"stage": "dark"}},
   {"id": "comment", "name": "Comment box", "line": "A comment box types your word and presses send.", "kind": "card", "look": "comment", "level": "medium", "scene": "comment-box", "fill": "comment"},
-  {"id": "your-clip", "name": "Your own clip", "line": "Your clip fills the screen while your voice keeps going.", "kind": "clip", "level": "medium"}
+  {"id": "your-clip", "name": "Your own clip", "line": "Your clip fills the screen while your voice keeps going.", "kind": "clip", "level": "medium"},
+  {"id": "before-after", "name": "Before and after", "line": "A full screen that wipes from your before photo to your after photo.", "kind": "full", "level": "medium", "scene": "split-reveal", "fill": "auto", "you": "hidden", "pictures": 2, "ask": "a photo from before and one from after, taken from the same spot"},
+  {"id": "stamp", "name": "Stamp one word", "line": "A full screen with one big word stamped on it.", "kind": "full", "level": "medium", "scene": "stamp", "fill": "auto", "you": "hidden", "back": "maybe"},
+  {"id": "photo-pile", "name": "Your photos, one by one", "line": "Two or three of your photos land one at a time, each with a label.", "kind": "full", "level": "medium", "scene": "photo-stack", "fill": "auto", "you": "hidden", "pictures": 2, "ask": "two or three photos, oldest first"},
+  {"id": "review", "name": "A review card", "line": "The words of the review on a big card, full screen.", "kind": "full", "level": "medium", "scene": "review-card", "fill": "auto", "you": "hidden", "proof": true},
+  {"id": "phone", "name": "On a phone", "line": "Your screenshot on a big phone, full screen.", "kind": "full", "level": "medium", "scene": "phone-demo", "fill": "auto", "you": "hidden", "pictures": 1, "ask": "a screenshot of what people see on their phone"},
+  {"id": "drop", "name": "Huge number by your product", "line": "Your product filling the screen with one huge number beside it.", "kind": "full", "level": "medium", "scene": "drop-callout", "fill": "auto", "you": "hidden", "back": "picture", "requires": "number", "proof": true, "ask": "a close photo of your product"},
+  {"id": "cutaway", "name": "A look inside", "line": "Your photo full screen with one lit word over it.", "kind": "full", "level": "medium", "scene": "glow-word", "fill": "auto", "you": "hidden", "back": "picture", "ask": "a photo of the place or thing you mean, well lit"},
+  {"id": "price-tag", "name": "A price tag", "line": "A big tag with the price or a short word on it.", "kind": "full", "level": "medium", "scene": "price-tag", "fill": "auto", "you": "hidden", "back": "picture", "requires": "price", "proof": true, "ask": "a photo of what you're selling"},
+  {"id": "bars", "name": "Rising bars behind you", "line": "Bars climb behind you and your number lands on top. Takes a few extra minutes: you're cut out from your background.", "kind": "behind", "level": "medium", "scene": "rising-bars", "fill": "auto", "you": "front", "requires": "number", "proof": true},
+  {"id": "sign", "name": "Hanging sign behind you", "line": "A sign hangs behind you with your step on it. Takes a few extra minutes: you're cut out from your background.", "kind": "behind", "level": "medium", "scene": "hanging-sign", "fill": "auto", "you": "front", "back": "maybe", "ask": "a photo of the place you work"},
+  {"id": "glow", "name": "Lit word behind you", "line": "One big lit word glows behind you. Takes a few extra minutes: you're cut out from your background.", "kind": "behind", "level": "medium", "scene": "glow-word", "fill": "auto", "you": "front", "back": "maybe", "ask": "a photo that sets the scene for this line"},
+  {"id": "big-word", "name": "Huge word behind your head", "line": "One huge word sits behind you and your head covers part of it. Takes a few extra minutes: you're cut out from your background.", "kind": "behind", "level": "medium", "scene": "big-word", "fill": "auto", "you": "front", "back": "maybe", "ask": "a photo of the place you're talking about"},
+  {"id": "ring", "name": "Circle the spot", "line": "A ring finds the spot on your picture while you stand in front. Takes a few extra minutes: you're cut out from your background.", "kind": "behind", "level": "medium", "scene": "ring-point", "fill": "auto", "you": "front", "back": "picture", "ask": "a picture that shows the part you're talking about"},
+  {"id": "route", "name": "A map behind you", "line": "A map with a pin and the way there, behind you. Takes a few extra minutes: you're cut out from your background.", "kind": "behind", "level": "medium", "scene": "route-map", "fill": "auto", "you": "front"},
+  {"id": "number-photo", "name": "Number over your picture", "line": "Your picture fills the screen with your number huge on it.", "kind": "footage", "level": "medium", "scene": "big-number", "fill": "number", "you": "hidden", "back": "picture", "ask": "a photo or clip of the thing the number is about"},
+  {"id": "clip-top", "name": "Your picture up top, you below", "line": "Your clip or photo fills the top and you stand below it. Takes a few extra minutes: you're cut out from your background.", "kind": "footage", "level": "medium", "you": "below", "place": "top", "back": "picture", "ask": "a photo or short clip that shows what you're saying"},
+  {"id": "clip-box", "name": "Your picture, you in a small box", "line": "Your clip or photo fills the screen and your head pops out of a small box. Takes a few extra minutes: you're cut out from your background.", "kind": "footage", "level": "medium", "you": "box", "back": "picture", "ask": "a photo or short clip of you doing it, or of the thing itself"},
+  {"id": "clip-card", "name": "Your picture on a tilted card", "line": "Your clip or photo on a tilted card up top, with you in front. Takes a few extra minutes: you're cut out from your background.", "kind": "footage", "level": "medium", "you": "front", "place": "card", "back": "picture", "ask": "a close photo of the thing you're talking about"}
  ],
+ "needs": {
+  "before-after": {"label": "Before and after", "why": "You talk about a change, so seeing both sides proves it.", "prefer": ["before-after", "clip-top", "photo-pile", "versus-light", "versus"]},
+  "steps": {"label": "A step", "why": "This is one step of how to do it, so the step stays on screen.", "prefer": ["sign", "clip-box", "points-dark", "points-light", "points", "your-clip"]},
+  "product": {"label": "Your product", "why": "You talk about something you sell, so people should see it.", "prefer": ["drop", "clip-card", "price-tag", "your-clip"]},
+  "place": {"label": "A place", "why": "You name a place, so seeing it puts people there.", "prefer": ["big-word", "route", "clip-box", "clip-top", "your-clip"]},
+  "money": {"label": "Money or a result", "why": "Money lands harder when people see the figure.", "prefer": ["number-photo", "bars", "number", "price-tag", "number-light", "number-dark"]},
+  "review": {"label": "What someone said", "why": "Someone else's words carry more than yours.", "prefer": ["review", "your-clip", "words", "words-light"]},
+  "screen": {"label": "Something on a screen", "why": "You mention something on a screen, so show the screen.", "prefer": ["phone", "clip-top", "your-clip", "search"]},
+  "story": {"label": "Your story", "why": "This is your story, so a picture of the time brings it to life.", "prefer": ["photo-pile", "glow", "your-clip", "clip-box"]},
+  "myth": {"label": "A myth", "why": "You correct something people believe, so the verdict stands out.", "prefer": ["stamp", "versus-light", "versus", "versus-dark"]},
+  "how-it-works": {"label": "How it works", "why": "You explain how something works, so pointing at it helps.", "prefer": ["cutaway", "ring", "clip-box", "drop", "your-clip"]}
+ },
  "jobs": {
   "hook": {"label": "Grabs attention", "why": "This is your first line, so it has to make sense the moment the video starts.", "prefer": ["headline", "headline-dark", "headline-colour", "move-in", "just-me"]},
   "number": {"label": "Says a number", "why": "You say a number here, and people remember one they can see.", "prefer": ["number", "number-light", "number-dark", "words"]},
@@ -38,5 +68,5 @@
   "emphasis": {"label": "Makes a point", "why": "This is a point to lean on.", "prefer": ["words", "words-dark", "words-light", "snap-closer", "move-in"]},
   "plain": {"label": "Keeps talking", "why": "A connecting line: your face carries it best.", "prefer": ["just-me", "move-in", "words", "words-light", "words-dark"]}
  },
- "fallbacks": ["just-me", "move-in", "words", "words-light", "words-dark", "snap-closer"]
+ "fallbacks": ["just-me", "move-in", "words", "words-light", "words-dark", "snap-closer", "glow", "big-word", "clip-top", "clip-box"]
 }

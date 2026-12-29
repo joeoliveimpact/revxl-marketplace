@@ -1603,6 +1603,146 @@ def main():
         need(rc == 0, out)
         preflight(sr, sent)
 
+    # ---- Keep, Change, Drop, waiting pictures, and the second round -------------------------------------------
+    def mark(beat, what):
+        return {"do": "click", "sel": f'.marks button[data-line="{beat}"][data-mark="{what}"]'}
+
+    def carded(name):
+        """The storyboard fixture with a graphic as line 2's pick, so dropping and keeping have something to move."""
+        sr, doc = storyboard_fixture(name)
+        picks = load(sr / "work/auto-pick.json")
+        row = picks["beats"][1]
+        row["pick"], row["alts"] = row["alts"][1], [row["pick"], row["alts"][0], row["alts"][2]]
+        doc["beats"][1].update(scene=row["pick"]["scene"])
+        doc["proposed"][row["beat_id"]]["pick"]["scene"] = row["pick"]["scene"]
+        write_json(sr / "work/auto-pick.json", picks)
+        write_json(sr / "beat-map.state.json", doc)
+        return sr, doc, [r["beat_id"] for r in picks["beats"]]
+
+    PRESSED = ("[...document.querySelectorAll('.marks button[aria-pressed=true]')].map(b => b.dataset.line + ':' + b.dataset.mark)")
+    NARROW = """(() => ({fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      small: [...document.querySelectorAll('button, textarea, summary')].filter(e => e.checkVisibility()
+        && !e.closest('dialog:not([open])')).map(e => [e.textContent.slice(0, 16), e.getBoundingClientRect().height,
+        e.getBoundingClientRect().width]).filter(x => x[1] < 43.5 || x[2] < 43.5)}))()"""
+
+    def marks_case():
+        sr, before, ids = carded("marks")
+        a, b, c = ids[0], ids[1], ids[2]
+        reads = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "eval", "js": "[...document.querySelectorAll('.marks')].map(m => [...m.children].map(x => x.textContent).join())"},
+            mark(c, "change"), {"do": "type", "sel": f"#why-{c}", "text": "make it warmer"},
+            mark(b, "drop"), mark(a, "keep"), {"do": "waitState", "state": "saved", "change": True},
+            {"do": "eval", "js": "document.querySelector('#send-next').textContent"},
+            {"do": "eval", "js": NARROW},
+            {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
+            {"do": "eval", "js": f"[{PRESSED}, document.querySelector('#why-{c}').value]"},
+            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}], viewport={"width": 390, "height": 844})
+        buttons, coming, narrow, again = reads[0], reads[1], reads[2], reads[3]
+        need(buttons == ["Keep,Change,Drop"] * len(ids), f"every line needs the three marks: {buttons}")
+        need("1 line" in coming and "Change" in coming, f"the bar must say what happens to a Changed line: {coming}")
+        need(narrow == {"fits": True, "small": []}, f"at 390 px: {narrow}")
+        need(sorted(again[0]) == sorted([f"{a}:keep", f"{b}:drop", f"{c}:change"]) and again[1] == "make it warmer",
+             f"marks lost on reload: {again}")
+        sent = load(sr / "beat-map-selection.json")
+        need(sent["notes"] == {a: "[keep]", b: "[drop]", c: "[change] make it warmer"}, f"marks sent: {sent['notes']}")
+        beats = {x["id"]: x for x in sent["beats"]}
+        need(beats[b]["scene"] is None and beats[b]["broll"] is None, f"Drop must leave just you: {beats[b]}")
+        rc, out = check("check", sr / "beat-map-selection.json")
+        need(rc == 0, out)
+        # Keep after Drop puts the line's look back; pressing a mark again takes it off.
+        browse(url("beat-map", sr.name), open_focus() + [mark(b, "keep"), mark(a, "keep"),
+               {"do": "waitState", "state": "saved", "change": True}])
+        state = load(sr / "beat-map.state.json")
+        back = next(x for x in state["beats"] if x["id"] == b)
+        need(back["scene"] == before["beats"][1]["scene"] and state["notes"][b] == "[keep]" and a not in state["notes"],
+             f"Keep after Drop: {back['scene']}, notes {state['notes']}")
+
+    def plain(name):
+        sr, doc = storyboard_fixture(name)
+        return sr, doc, [r["beat_id"] for r in load(sr / "work/auto-pick.json")["beats"]]
+
+    def old_notes_case():
+        sr, doc, ids = plain("old-notes")
+        doc["notes"] = {ids[0]: "keep this one simple"}
+        write_json(sr / "beat-map.state.json", doc)
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": PRESSED},
+            {"do": "click", "sel": tile(ids[0])}, {"do": "click", "sel": "#more > summary"},
+            {"do": "eval", "js": "document.querySelector('#focus textarea[name=note]').value"},
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}])
+        need(reads[:2] == [[], "keep this one simple"], f"a board saved before the marks: {reads[:2]}")
+        need(load(sr / "beat-map-selection.json")["notes"] == doc["notes"], "an old note changed on Send")
+
+    def second_round_case():
+        sr, doc, ids = plain("second-round")
+        picks = load(sr / "work/auto-pick.json")
+        picks["beats"][2].update(new=True, mark="change", mark_note="make it warmer")
+        write_json(sr / "work/auto-pick.json", picks)
+        doc["notes"] = {i: "[keep]" for i in ids if i != ids[2]}
+        write_json(sr / "beat-map.state.json", doc)
+        seen = ("[[...document.querySelectorAll('#storyboard li')].filter(e => e.checkVisibility())"
+                ".map(e => e.querySelector('.tile').dataset.beat), document.querySelector('.badge.fresh')?.textContent || null]")
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": seen},
+            {"do": "click", "sel": tile(ids[2])}, {"do": "eval", "js": "document.querySelector('#current').textContent"},
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#show-all"}, {"do": "eval", "js": seen},
+            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"},
+            {"do": "eval", "js": seen}], viewport={"width": 390, "height": 844})
+        need(reads[0] == [[ids[2]], "New"], f"the second round shows only the redrawn line: {reads[0]}")
+        need("You asked: make it warmer" in reads[1], f"the panel must say what they asked: {reads[1]}")
+        need(reads[2][0] == ids, f"Show all lines: {reads[2]}")
+        need(reads[3][0] == ids, f"after the Send every line is back: {reads[3]}")
+        need(load(sr / "beat-map-selection.json")["notes"] == doc["notes"], "the locked lines changed on Send")
+
+    def waiting_case():
+        sr, doc, ids = carded("waiting")
+        picks = load(sr / "work/auto-pick.json")
+        row, other = picks["beats"][0], picks["beats"][2]
+        wait = lambda option, name, what: {"option": option, "name": name, "description": name, "kind": "footage",
+            "layout": "full", "value": None, "scene": None, "broll": None, "camera": None, "transition": None,
+            "preview": row["pick"]["preview"], "card_box": None, "problem": None, "waiting": True,
+            "picture": {"what": what, "have": False}}
+        row["alts"] = [row["pick"], *row["alts"][:2]]
+        row["pick"] = wait("clip-box", "Your picture, you in a small box", "a photo of the dough")
+        # The same kind of waiting look, offered but not picked, on another line; and a look that places you.
+        other["alts"] = [wait("phone", "On a phone", "a screenshot"), *other["alts"][:2]]
+        stood = dict(wait("glow", "Lit word behind you", ""), kind="behind", you="front", slow=True, waiting=False,
+                     scene={"id": "callout", "slots": {"text": "wins"}, "params": {}})
+        del stood["picture"]
+        picks["beats"][3]["alts"] = [stood, *picks["beats"][3]["alts"][:2]]
+        write_json(sr / "work/auto-pick.json", picks)
+        a, c, d = ids[0], ids[2], ids[3]
+        need_at = "document.querySelector('#storyboard li:first-child')"
+        reads = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "eval", "js": f"[{need_at}.querySelector('.badge').textContent, {need_at}.querySelector('.need p').textContent, "
+             f"[...{need_at}.querySelectorAll('.need button')].map(b => b.textContent), {need_at}.querySelector('.tile-name').textContent]"},
+            {"do": "eval", "js": NARROW},
+            {"do": "click", "sel": "#storyboard li:first-child .need button[data-add=ai]"},
+            {"do": "eval", "js": "document.querySelector('#add-picture').textContent"},
+            {"do": "click", "sel": '#add-picture button[data-add="own"]'},
+            {"do": "eval", "js": "document.querySelector('#add-picture code').textContent"}, {"do": "click", "sel": "#done"},
+            {"do": "click", "sel": tile(c)}, {"do": "click", "sel": '#others .choice[data-option="phone"]'},
+            {"do": "eval", "js": "[document.querySelector('#current h3').textContent, !!document.querySelector('#add-picture')]"},
+            {"do": "click", "sel": "#done"},
+            {"do": "click", "sel": tile(d)}, {"do": "click", "sel": '#others .choice[data-option="glow"]'},
+            {"do": "eval", "js": "document.querySelector('#current').textContent"}, {"do": "click", "sel": "#done"},
+            {"do": "waitState", "state": "saved", "change": True}], viewport={"width": 390, "height": 844})
+        need(reads[0] == ["Needs a picture", "Add: a photo of the dough", ["Add my own", "Make one with AI"],
+                          "Your picture, you in a small box"], f"a waiting line's card: {reads[0]}")
+        need(reads[1] == {"fits": True, "small": []}, f"at 390 px: {reads[1]}")
+        need("price first" in reads[2] and "make a picture for line 1 with AI" in reads[2], f"the AI way: {reads[2]}")
+        need(reads[3] == "add my picture for line 1", f"the own-picture words: {reads[3]}")
+        need(reads[4] == ["On a phone", True], f"choosing a waiting look: {reads[4]}")
+        need("extra minutes" in reads[5], f"a cutout look must say it takes time: {reads[5]}")
+        state = load(sr / "beat-map.state.json")
+        beats = {x["id"]: x for x in state["beats"]}
+        need(state["notes"].get(c) == "[keep=phone]" and beats[c]["scene"] is None and beats[c]["broll"] is None,
+             f"a waiting choice is built as just you and remembered: {state['notes']}, {beats[c]}")
+        need(beats[d].get("you") == "front", f"a look that places you: {beats[d]}")
+        browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile(d)},
+               {"do": "click", "sel": "#just-me"}, {"do": "click", "sel": "#done"},
+               {"do": "waitState", "state": "saved", "change": True}])
+        need("you" not in next(x for x in load(sr / "beat-map.state.json")["beats"] if x["id"] == d),
+             "Just me must take the place-you choice off")
+
     def change_case():
         sr, before = storyboard_fixture("change")
         def pick(beat, what):
@@ -1864,7 +2004,8 @@ def main():
         need(set(saved["notes"]) == {"b_005"} and "push" not in (saved["edit_style"].get("moves") or {}),
              f"renamed options changed what the board does: {saved['notes']} {saved['edit_style']}")
         board = (PLUGIN / "skills/reel-canvas-build/boards/beat-map/index.html").read_text(encoding="utf-8")
-        by_id = re.search(r'\.option\s*[!=]==|\boption:\s*"', board)
+        # Comparing with an id the engine itself wrote (a waiting choice, kept in the note) still survives a rename.
+        by_id = re.search(r'\.option\s*[!=]==\s*["\'`]|\boption:\s*"', board)
         need(not by_id, f"the board still goes by an option id: {by_id and by_id[0]}")
 
     def plain_names_case():
@@ -2619,6 +2760,10 @@ def main():
         case("storyboard: one numbered tile per line, a card on top joins it, tap opens the panel", timeline_case)
         case("storyboard at 375, 420 and 1100: columns, main button always visible, 44 px targets", storyboard_layout_case)
         case("one press sends; say go; reopened board; Send passes the schema and compose", one_press_case)
+        case("marks: Keep, Change with a note, Drop; 390 px; reload and Send carry them", marks_case)
+        case("marks: a board saved before them opens and sends as before", old_notes_case)
+        case("second round: only the redrawn lines, marked New; the rest stay locked", second_round_case)
+        case("waiting pictures: the card says what to add, two ways, and nothing is built without it", waiting_case)
         case("change a line: picture, just me, own clip, see all and fix the words; reload keeps all", change_case)
         case("picking Claude's choice again gives the line back", back_to_claude_case)
         case("a save keeps the engine's one-word zoom", word_zoom_case)

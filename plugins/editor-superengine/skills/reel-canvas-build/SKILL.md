@@ -38,7 +38,7 @@ For B-roll asks, invoke `editor-superengine:reel-broll` first.
 
 | The user wants | Read |
 |---|---|
-| The plan and picks: what's on screen for each line, the layout per beat, numbers and key words marked, or picks on rough sketches and opening directions (the Beat Map and Sketches boards), or a scene (a ready-made graphic such as a title card, counter, list or end card) on a beat | `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md` |
+| The plan and picks: what each line needs to show, drawn on their own frames for them to Keep, Change or Drop (the Beat Map board), rough sketches and opening directions (the Sketches board), or a ready-made graphic on a line | `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md` |
 | Punch-ins on jump cuts or layout switches, a zoom on a word, the camera following their face | `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/style.md`, then `motion.md` in the same folder for the moves |
 | Their saved styles: save this reel's choices as a style, list, rename, make one the default, delete or restore one, Auto edit on or off | ${CLAUDE_PLUGIN_ROOT}/skills/_shared/references/saved-styles.md |
 | A transition at a cut or on a graphic (flash, whip, zoom, glitch, fade, push, wipe or shader), picked on the Beat Map | `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/transitions.md` |
