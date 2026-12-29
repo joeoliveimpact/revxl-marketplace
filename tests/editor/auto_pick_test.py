@@ -1,12 +1,15 @@
 """Heavy: Claude's pick for every line of a made-up 12-line reel, with a preview picture for each.
 
 usage: python -X utf8 -I tests/editor/auto_pick_test.py <out_dir> <take.mp4> [--sheet <png>]
+The full run's four parts draw their own reels, so they run side by side (one to three at once, by free memory),
+each in <out_dir>/<part>.
 Requires EDITOR_SE_HOME (ffmpeg, node, chrome, hyperframes' puppeteer). <take.mp4> is a 1080x1920 30 fps talking
 head of 45 s. The face step's answer is kept in <out_dir>/anchors-<cut>.json, so each cut pays for it once.
 --sheet also saves the contact sheet (every line: the pick and three others, with the words).
 Prints PASS/FAIL per check; exit 0 = all passed.
 """
 import argparse
+import concurrent.futures
 import contextlib
 import copy
 import hashlib
@@ -763,6 +766,36 @@ def guide_examples(out, take):
        (refused, said[-600:]))
 
 
+PARTS = ("picks", "planning", "ideas", "cold")  # the longest first; together they are the whole test
+
+
+def side_by_side(a):
+    """Run every part in its own process and folder, as many at once as the free memory holds."""
+    import heavy_job
+    workers = max(1, min(3, (heavy_job.free_ram_mb() or 0) // 2500))
+    print(f"info: {len(PARTS)} parts, {workers} at a time", flush=True)
+
+    def one(part):
+        cmd = [sys.executable, "-X", "utf8", "-I", __file__, str(Path(a.out) / part), a.take, "--" + part, "--part"]
+        if part == "picks" and a.sheet:
+            cmd += ["--sheet", a.sheet]
+        t0 = time.perf_counter()
+        p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        return part, p, time.perf_counter() - t0
+
+    with concurrent.futures.ThreadPoolExecutor(workers) as pool:
+        for part, p, took in pool.map(one, PARTS):
+            lines = p.stdout.splitlines()
+            if lines and re.fullmatch(r"\d+ failed", lines[-1]):
+                lines.pop()
+            print("\n".join(lines + p.stderr.splitlines()), flush=True)
+            bad = [row for row in lines if row.startswith("FAIL ")]
+            if p.returncode and not bad:
+                ck(f"the {part} part runs to its end", False, f"exit {p.returncode}")
+            fails.extend(bad)
+            print(f"info: the {part} part took {took:.0f} s", flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out")
@@ -773,13 +806,15 @@ def main():
     ap.add_argument("--ideas", action="store_true", help="only the idea rules (needs the engine and new graphics)")
     ap.add_argument("--quick", action="store_true", help="only the checks that draw nothing")
     ap.add_argument("--cold", action="store_true", help="only what a cold run tripped on")
+    ap.add_argument("--part", action="store_true", help=argparse.SUPPRESS)  # started by the full run
     a = ap.parse_args()
     out, take = Path(a.out), Path(a.out) / "take.mp4"
     out.mkdir(parents=True, exist_ok=True)
     if not take.is_file():
         shutil.copy2(a.take, take)
 
-    quick()
+    if not a.part:
+        quick()
     if a.quick:
         print(f"{len(fails)} failed")
         return 1 if fails else 0
@@ -795,6 +830,11 @@ def main():
         return 1 if fails else 0
     if a.planning:
         planning(out, take)
+        print(f"{len(fails)} failed")
+        return 1 if fails else 0
+
+    if not (a.picks or a.part):
+        side_by_side(a)
         print(f"{len(fails)} failed")
         return 1 if fails else 0
 
@@ -886,11 +926,6 @@ def main():
     ck("at Low there is nothing to pick", code == 0 and result3["nothing_to_pick"] is True and
        all(b["pick"]["option"] == "just-me" and not b["alts"] for b in result3["beats"]), said[-400:])
 
-    if not a.picks:
-        planning(out, take)
-        ideas(out, take)
-        guide_examples(out, take)
-        coldfix(out, take)
     if a.sheet:
         sheet(out / "videos" / "twelve", result, Path(a.sheet))
     print(f"{len(fails)} failed")
