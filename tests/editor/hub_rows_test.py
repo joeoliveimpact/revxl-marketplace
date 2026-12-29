@@ -376,6 +376,19 @@ class HubRowsTest(unittest.TestCase):
         with patch.object(hub.Path, "stat", busy):
             self.assertFalse(hub.stage_done(rule, {}, self.reel))
 
+    def test_a_reel_with_a_beat_map_is_past_the_ear_pass(self):
+        (self.reel / "RAW.mp4").write_bytes(b"")
+        (self.reel / "work").mkdir()
+        (self.reel / "work" / "cuts.json").write_bytes(b"{}")
+        self.assertEqual(self.row()["stage"], "Ear pass")
+        (self.reel / "beat-map.state.json").write_bytes(b'{"sent_at": null}')  # signed off some other way
+        self.assertEqual(self.row()["stage"], "Beat map")
+        selection = self.reel / "tweak-selection.json"  # marks sent and not cut yet: the ear pass is open again
+        selection.write_bytes(b"{}")
+        os.utime(self.reel / "work" / "cuts.json", (100, 100))
+        os.utime(selection, (200, 200))
+        self.assertEqual(self.row()["stage"], "Ear pass")
+
     def test_ear_pass_requires_an_applied_selection(self):
         (self.reel / "RAW.mp4").write_bytes(b"")
         (self.reel / "work").mkdir()
