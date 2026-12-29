@@ -608,7 +608,7 @@ def retired(out, reel):
 
 def words_of(out, take):
     """What Claude asked for in line-jobs.json: used, or said why not."""
-    lines = [("This is the opening line of the reel.", {}, 3.0),
+    lines = [("Sales went up 38 percent this year.", {}, 3.0),
              ("And they say, I prompt it for chicken recipes, gift ideas, all that kind of stuff.", {}, 5.0),
              ("Oh, you're cute.", {}, 3.0),
              ("Lots of back and forth.", {}, 3.0),
@@ -630,6 +630,7 @@ def words_of(out, take):
                   "colour": "red"},
         "b_005": {"graphic": "glow-word", "word": "just me", "you": "hidden"},
         "b_006": {"graphic": "glow-word", "word": "without you", "you": "hidden"},
+        "b_001": {"job": "hook", "back": "picture"},
         "b_099": {"graphic": "stamp"}}), encoding="utf-8")
     code, said, result, _ = pick(reel, "--level", "high", "--no-pictures")
     if not ck("cold: auto_pick runs on the asked-for words", code == 0 and result is not None, said[-900:]):
@@ -645,6 +646,8 @@ def words_of(out, take):
     ck("cold: a slow zoom that can't run says why", note(3, "`graphic`", "cut"), said[-900:])
     for key in ("you", "back", "files", "picture", "colour"):
         ck(f"cold: an unused `{key}` is named, with why", note(4, f"`{key}`"), said[-900:])
+    ck("cold: a picture asked for behind a card that shows none is named",
+       (rows["b_001"]["pick"]["scene"] or {}).get("params") and note(1, "`back`"), (rows["b_001"]["pick"], said[-900:]))
     ck("cold: a line id that isn't on the reel is named", "b_099" in said, said[-900:])
     ck("cold: \"Just me\" and \"Without you\" are big words",
        all(any((o["scene"] or {}).get("id") == "glow-word" for o in every(rows[b])) for b in ("b_005", "b_006")),

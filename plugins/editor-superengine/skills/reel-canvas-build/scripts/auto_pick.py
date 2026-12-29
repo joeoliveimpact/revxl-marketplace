@@ -1197,7 +1197,8 @@ def unused(R, line, beat, waiting, theirs):
     """One plain note for each thing asked for on this line that what's picked for it doesn't use."""
     asked, scene, clip = line["request"], beat.get("scene") or {}, beat.get("broll") or {}
     shown = " ".join(beat_schema._norm(v) for v in (scene.get("slots") or {}).values() if isinstance(v, str))
-    used = [clip.get("src"), *(scene.get("params") or {}).values()]
+    used = [u for u in [clip.get("src"), *(scene.get("params") or {}).values()]  # the pictures it shows
+            if isinstance(u, str) and Path(u).suffix]
     named = {Path(i[1]).name: i for i in [*R["photos"], *R["clips"]]} | {i[-1]: i for i in [*R["photos"], *R["clips"]]}
     idea = str(beat.get("option", "")).startswith("idea-")
     no_graphic = ("it goes with a `graphic`, and this line's entry names none" if not line["graphic"]

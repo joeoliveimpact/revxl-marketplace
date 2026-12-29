@@ -1720,7 +1720,7 @@ def main():
         # The same kind of waiting look, offered but not picked, on another line; and a look that places you.
         other["alts"] = [wait("phone", "On a phone", "a screenshot"), *other["alts"][:2]]
         other["alts"][0]["picture"]["real"] = "A before and after has to be your real photos"
-        stood = dict(wait("glow", "Lit word behind you", ""), kind="behind", you="front", slow=True, waiting=False,
+        stood = dict(wait("glow", "Lit word behind you", ""), kind="behind", you="front", slow="about 2 minutes", waiting=False,
                      scene={"id": "callout", "slots": {"text": "wins"}, "params": {}})
         del stood["picture"]
         picks["beats"][3]["alts"] = [stood, *picks["beats"][3]["alts"][:2]]
@@ -1751,7 +1751,7 @@ def main():
         need(reads[4] == ["On a phone", True], f"choosing a waiting look: {reads[4]}")
         need(reads[5][0] == ["Add my own"] and "has to be your real photos" in reads[5][1],
              f"a line that needs real pictures offers no AI: {reads[5]}")
-        need("extra minutes" in reads[6], f"a cutout look must say it takes time: {reads[6]}")
+        need("about 2 minutes longer to make" in reads[6], f"a cutout look must say how long it takes: {reads[6]}")
         state = load(sr / "beat-map.state.json")
         beats = {x["id"]: x for x in state["beats"]}
         need(state["notes"].get(c) == "[keep=phone]" and beats[c]["scene"] is None and beats[c]["broll"] is None,
