@@ -180,6 +180,8 @@ A Beat Map line may carry `you` (absent = the camera picture as usual). It needs
 - A scene.json with `"layer": "behind"` is painted behind the cutout on `front`, `box` and `below` lines; on any
   other line it stays in front. Back to front: camera, footage, graphics behind, cutout or box, graphics in front,
   captions.
+- A look with a `back` param decides what it covers by it, whatever its kind: `place` paints the whole frame (so
+  `hidden` needs no footage), `clear` covers nothing.
 - A picture slot is a param `{"type": "image", "default": ""}` (the page declares it as a `string` variable).
   Its value is a path inside the reel folder that is in the footage list; reel-broll's ingest lists every picture
   put in `broll/`. The page gets `./assets/<name>`. Areas hidden on the picture's clip stay hidden on it, and an

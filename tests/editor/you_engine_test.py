@@ -6,6 +6,7 @@ Prints PASS/FAIL per check; exit 0 only if all pass. No tools or models: synthet
 """
 import importlib.util
 import json
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -213,11 +214,52 @@ def skip(tmp):
     ck('a changed you renders again', before != render_skip.fingerprint(r, 'preview', None, 'all'))
 
 
+def looks(tmp):
+    """The stock looks with a `back` setting: "place" paints the whole frame, "clear" covers nothing."""
+    shipped, real = PLUGIN / 'scenes', scene_check.SCENES
+    scene_check.SCENES = tmp / 'looks'
+    try:
+        specs = {}
+        for sid in ('stamp', 'drop-callout', 'ring-point', 'price-tag', 'rising-bars', 'big-word', 'split-reveal'):
+            path = shipped / sid / 'scene.json'
+            text = (path.read_bytes() if path.is_file() else subprocess.run(
+                ['git', '-C', str(PLUGIN), 'show', f'editor-superengine/026-scenes:plugins/editor-superengine/scenes/{sid}/scene.json'],
+                capture_output=True, check=True).stdout).decode('utf-8')
+            (scene_check.SCENES / sid).mkdir(parents=True)
+            (scene_check.SCENES / sid / 'scene.json').write_text(text, encoding='utf-8')
+            specs[sid] = json.loads(text)
+        r = reel(tmp / 'looks-reel')
+        line = lambda sid, you=None, broll=None, **params: dict(
+            beat(scene={'id': sid, 'slots': {}, 'params': params}, broll=broll), **({'you': you} if you else {}))
+        covered = lambda b: compose.picture_covers([b], 30, opaque_only=True, reel=r)
+        why = lambda b: compose.you_problem(b, specs[b['scene']['id']], r)
+        for sid in ('stamp', 'drop-callout', 'ring-point', 'price-tag'):
+            ck(f'{sid} place: hidden is fine with no footage', why(line(sid, 'hidden', back='place')) is None,
+               why(line(sid, 'hidden', back='place')))
+            ck(f'{sid} place: covers the speaker', covered(line(sid, back='place')) == [(30, 60, 'full-frame scenes')],
+               covered(line(sid, back='place')))
+            ck(f'{sid} clear: hidden without footage refused', 'nothing covers you' in (why(line(sid, 'hidden')) or ''))
+            ck(f'{sid} clear: covers nothing', covered(line(sid)) == [], covered(line(sid)))
+            ck(f'{sid} place: in front of you it would cover you',
+               'covers the whole screen' in (why(line(sid, 'front', CLIP, back='place')) or ''))
+        for sid in ('rising-bars', 'big-word'):  # takeover by kind, their own place by default
+            ck(f'{sid}: its place covers by default', covered(line(sid)) == [(30, 60, 'full-frame scenes')])
+            ck(f'{sid} clear: covers nothing', covered(line(sid, back='clear')) == [], covered(line(sid, back='clear')))
+            ck(f'{sid} clear: hidden without footage refused',
+               'nothing covers you' in (why(line(sid, 'hidden', back='clear')) or ''))
+            ck(f'{sid} clear: front needs footage', 'nothing behind you' in (why(line(sid, 'front', back='clear')) or ''))
+            ck(f'{sid}: front stands in its place', why(line(sid, 'front')) is None)
+        ck('a full screen look without the setting still covers', covered(line('split-reveal'))
+           == [(30, 60, 'full-frame scenes')])
+    finally:
+        scene_check.SCENES = real
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
-                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp)):
+                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

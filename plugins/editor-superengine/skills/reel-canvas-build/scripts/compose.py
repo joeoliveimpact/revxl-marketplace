@@ -238,6 +238,17 @@ def scene_spec(sid, reel=None):
     return json.loads((scene_check.scene_dir(sid, reel) / "scene.json").read_text(encoding="utf-8"))
 
 
+def scene_kind(scene, spec):
+    """"takeover" when the graphic paints the whole frame, else "overlay". A look with a `back` setting decides by
+    it ("place" paints its own backdrop, "clear" covers nothing), whatever its kind says."""
+    back = (spec.get("params") or {}).get("back")
+    if back:
+        return "takeover" if (scene.get("params") or {}).get("back", back.get("default")) == "place" else "overlay"
+    if spec["kind"] == "world":
+        return "takeover" if spec.get("area") == "full" else "overlay"
+    return spec["kind"]
+
+
 def scene_behind(beat, reel=None):
     """True when the line's graphic is painted behind the cutout. Without a cutout it stays in front, as before."""
     return bool(you_shown(beat) and beat.get("scene")
@@ -306,7 +317,7 @@ def you_problem(beat, spec, reel=None):
     you = beat.get("you")
     if not you:
         return None
-    whole = spec["kind"] == "takeover" or spec.get("kind") == "world" and spec.get("area") == "full"
+    whole = scene_kind(beat["scene"], spec) == "takeover"
     if you == "hidden":
         return None if beat.get("broll") or whole else (
             "nothing covers you on this line: add footage or a full screen graphic, or show yourself another way")
@@ -685,6 +696,17 @@ def build_spans(beats, kinds, hook_f, extra_spans=None, *, reel=None):
     overlay + extra_spans (the editing style's moves from styles.py, so they face the same VES-1 check)."""
     mapped = {sid: "takeover" if kind == "world" else kind for sid, kind in kinds.items()}
     spans = effect_gate.spans_from_beats(beats, 0, scene_kind=mapped)
+    for beat in beats:  # a look with a `back` setting covers the frame by it, not by its kind
+        if not beat.get("scene"):
+            continue
+        try:
+            spec = scene_spec(beat["scene"]["id"], reel)
+        except (OSError, ValueError):
+            continue  # the kinds given stand
+        if "back" in (spec.get("params") or {}):
+            for span in spans:
+                if span.get("id") == beat["id"] and span["layer"] in ("takeover", "overlay"):
+                    span["layer"] = scene_kind(beat["scene"], spec)
     for beat in beats:  # a graphic the speaker stands in front of takes nothing over, and gets no underlay
         if you_shown(beat):
             for span in spans:
@@ -2362,7 +2384,9 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 hf_render(sproj, mov, env, f"scene {sid} (beat {b['id']})",
                           ["--format", "mov", "--fps", inp["fps"], "--strict-variables", "--variables-file", vf,
                            "--frames-cache-dir", cache])
-                kind = json.loads((scene_check.scene_dir(sid, reel) / "scene.json").read_text(encoding="utf-8"))["kind"]
+                spec = scene_spec(sid, reel)
+                # A look with a `back` setting is a card or a whole picture by it: face checks follow that.
+                kind = scene_kind(b["scene"], spec) if "back" in (spec.get("params") or {}) else spec["kind"]
                 box = measure_scene_box(mov, env)
                 if scene_behind(b, reel):
                     kind = "behind"  # meant to be overlapped: no face check, no moving, no obstacle for cards

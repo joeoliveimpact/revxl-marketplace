@@ -66,7 +66,8 @@ def run(ctx):
                     at=float(beat["start_f"] / (ctx.get("fps") or 25))))
             continue
         # A full-screen look paints the whole frame and puts you in a window above it, so nothing covers you.
-        if spec["kind"] != "overlay" or compose.window_name(beat, reel):
+        kind = compose.scene_kind(scene, spec) if "back" in (spec.get("params") or {}) else spec["kind"]
+        if kind != "overlay" or compose.window_name(beat, reel):
             continue
         # 3d-head-band owns every 3D card, even with a measured box: one block per card.
         if spec.get("category") == "3d":
