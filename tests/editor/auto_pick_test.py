@@ -557,6 +557,52 @@ def coldfix(out, take):
     code, checked = py(SCRIPTS / "auto_pick.py", "--reel-dir", reel, "--check")
     ck("cold: --check flags a graphic over your face", code == 3 and "Line 1 has a graphic over your face" in checked,
        checked[-600:])
+    words_of(out, take)
+
+
+def words_of(out, take):
+    """What Claude asked for in line-jobs.json: used, or said why not."""
+    lines = [("This is the opening line of the reel.", {}, 3.0),
+             ("And they say, I prompt it for chicken recipes, gift ideas, all that kind of stuff.", {}, 5.0),
+             ("Oh, you're cute.", {}, 3.0),
+             ("Lots of back and forth.", {}, 3.0),
+             ("It's just me now.", {}, 3.0),
+             ("It can't happen without you.", {}, 3.0)]
+    reel = make_reel(out, "cold-words", take, jobs=False, lines=lines)
+    cuts = read(reel, "work/cuts.json")  # one cut over lines 3 and 4: neither has its own to push in on
+    three, four = cuts["segments"][2:4]
+    three.update(src_out_f=four["src_out_f"], out_out_f=four["out_out_f"])
+    del cuts["segments"][3]
+    (reel / "work" / "cuts.json").write_text(json.dumps(cuts), encoding="utf-8")
+    picture(reel, "broll/chicken.png", "0x7a5c43")
+    picture(reel, "broll/presents.png", "0x335555")
+    (reel / "work" / "line-jobs.json").write_text(json.dumps({
+        "b_002": {"graphic": "photo-stack", "slots": {"label1": "Recipes", "label2": "Gift ideas"},
+                  "files": ["chicken.png", "presents.png"]},
+        "b_003": {"graphic": "move-in"},
+        "b_004": {"you": "front", "back": "picture", "picture": "a ping-pong table", "files": ["ping-pong.png"],
+                  "colour": "red"},
+        "b_005": {"graphic": "glow-word", "word": "just me", "you": "hidden"},
+        "b_006": {"graphic": "glow-word", "word": "without you", "you": "hidden"},
+        "b_099": {"graphic": "stamp"}}), encoding="utf-8")
+    code, said, result, _ = pick(reel, "--level", "high", "--no-pictures")
+    if not ck("cold: auto_pick runs on the asked-for words", code == 0 and result is not None, said[-900:]):
+        return
+    every = lambda r: [r["pick"], *r["alts"], *r["more"]]  # noqa: E731
+    rows = {r["beat_id"]: r for r in result["beats"]}
+    stacked = [o for o in every(rows["b_002"]) if (o["scene"] or {}).get("id") == "photo-stack"]
+    ck("cold: labels given box by box are taken when the line says them",
+       stacked and stacked[0]["scene"]["slots"].get("label1") == "Recipes"
+       and stacked[0]["scene"]["slots"].get("label2") == "Gift ideas", (stacked, said[-900:]))
+    note = lambda n, *words: any(r.startswith(f"note: line {n}") and all(w in r for w in words)  # noqa: E731
+                                 for r in said.splitlines())
+    ck("cold: a slow zoom that can't run says why", note(3, "move-in", "cut"), said[-900:])
+    for key in ("you", "back", "files", "picture", "colour"):
+        ck(f"cold: an unused `{key}` is named, with why", note(4, f"`{key}`"), said[-900:])
+    ck("cold: a line id that isn't on the reel is named", "b_099" in said, said[-900:])
+    ck("cold: \"Just me\" and \"Without you\" are big words",
+       all(any((o["scene"] or {}).get("id") == "glow-word" for o in every(rows[b])) for b in ("b_005", "b_006")),
+       said[-900:])
 
 
 # ---- quick checks: the mix of a reel, and open eyes in the stills -------------------------------------------------

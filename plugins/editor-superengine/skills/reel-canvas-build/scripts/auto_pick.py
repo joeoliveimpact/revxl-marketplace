@@ -609,7 +609,10 @@ def _auto_fill(R, option, line, beat, spec):
         base, index = m.group(1), int(m.group(2) or 0)
         role = next((r for r, names in ROLES.items() if base in names), None)
         room, text = slot["maxChars"], ""
-        if role == "word":
+        own = line["idea_slots"].get(name) if option.get("idea") else None  # Claude named this box itself
+        if isinstance(own, str):
+            text = own
+        elif role == "word":
             text = word
         elif role == "unit":
             text = label.split()[0] if label else ""
@@ -621,7 +624,7 @@ def _auto_fill(R, option, line, beat, spec):
             text = next((q for q in [*quotes, *clauses] if len(q) <= room), "")
         elif role in ("before", "after"):
             text = role.capitalize()
-        if len(text) > room:
+        if len(text) > room and not isinstance(own, str):  # their own wording is refused for length, not dropped
             text = ""
         if slot.get("required") and not text:
             return None, "it needs words this line doesn't say"
