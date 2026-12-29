@@ -371,7 +371,8 @@ def focus_move(reel, beat):
     at = (1920 - tall) / 2 + FOCUS_AT[clip["focus"]] * tall
     if at <= 480:
         return None
-    zoom = 1.5 if tall >= 1700 else 1  # zooming a wide picture would cut its sides off
+    # Zooming a wide picture would cut its sides off; zooming onto a middle subject would push its top off screen.
+    zoom = 1.5 if tall >= 1700 and clip["focus"] != "middle" else 1
     return zoom, round(480 - zoom * at)
 
 
