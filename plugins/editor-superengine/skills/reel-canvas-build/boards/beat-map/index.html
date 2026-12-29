@@ -964,7 +964,7 @@ function openMasks(clip, opener) {
   renderRows(); panel.showModal(); sizePicture(); add.focus();
 }
 
-function clipName(c) { return c.name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|mpg|mpeg|mxf|mts|m2ts)$/i, "") + (c.origin === "ai" ? " (made by AI)" : ""); }
+function clipName(c) { return c.name.replace(/\.(mp4|mov|m4v|mkv|webm|avi|mpg|mpeg|mxf|mts|m2ts|png|jpe?g|webp|heic)$/i, "") + (c.origin === "ai" ? " (made by AI)" : ""); }
 
 function brollControls(b, i) {
   const wrap = el("div", {class: "broll-controls"});
