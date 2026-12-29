@@ -636,6 +636,11 @@ def quick():
              row("camera"), row("footage"), row("you"), row("card", "comment-box")]
     ck("a well mixed reel is told nothing", auto_pick.balance(mixed, "medium") == [], auto_pick.balance(mixed, "medium"))
     ck("Low is never told off", auto_pick.balance(thin, "low") == [])
+    line = {"text": "It isn't just me, you get back to happen without us."}
+    ok = [w for w in ("Just me", "Without you", "Not us") if auto_pick.word_problem({"text": w + "."}, w) is None]
+    refused = [w for w in ("it isn't just", "get back", "happen without") if auto_pick.word_problem(line, w)]
+    ck("a person with a little word is a big word; glue alone still isn't",
+       len(ok) == 3 and len(refused) == 3, (ok, refused))
     scores = auto_pick.line_scores({1: eyes(False), 2: eyes(True), 3: eyes(False)})
     ck("shut eyes score well under open ones", scores[2] < 0.8 * min(scores[1], scores[3]), scores)
     seen = {10: 0.20, 12: 0.55, 14: 0.56, 40: 0.30}

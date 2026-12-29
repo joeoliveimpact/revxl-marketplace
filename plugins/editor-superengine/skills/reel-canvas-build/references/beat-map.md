@@ -108,7 +108,8 @@ Write `<reel folder>/work/line-jobs.json`, one entry per beat id:
 | `card` | a headline, up to 3 `list` points, key words, or a `contrast` pair (the rejected one first) |
 | `slots`, `params`, `given` | a graphic's other boxes and settings; numbers, prices, ratings or quotes the user told you |
 
-Refused, with the reason: a word or number neither said nor in `given`, a glue-word big word, a word the line says
+Refused, with the reason: a word or number neither said nor in `given`, a glue-word big word (`Just me`, `Without you`: a
+little word counts next to a person), a word the line says
 no to (a `Wrong` or `Not this` stamp or the crossed-out word shows the no), and crossing out one of two things
 joined by "and".
 

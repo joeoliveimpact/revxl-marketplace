@@ -78,6 +78,8 @@ GLUE = frozenset("""a an the and or but so to of in on at for with from by as if
     about without not no isn't don't doesn't can can't will would could should may might must there there's here what
     when who why how which some all any lot lots one thing things stuff way more most much many other another now then
     still yet ever never up down out off over into around""".split())
+# A little word that limits or denies, next to a person, is the point of its line: "Just me", "Without you".
+PEOPLE, LIMITS = frozenset("me you us them".split()), frozenset("without no not never only just".split())
 CAMERA_IDEAS = ("move-in", "snap-closer")  # "graphic" values that ask for a camera move, not a graphic
 # The older cards of words: a reel holds only a few of them.
 OLD_CARDS = frozenset({"marker-words", "point-cards", "versus", "search-box", "big-number"})
@@ -343,7 +345,8 @@ def negated(text, shown):
 def word_problem(line, shown):
     """Why this can't be the big word on this line, or None."""
     words = beat_schema._norm(shown).split()
-    if words and " ".join(words) not in SHOWS_NO and all(w in GLUE for w in words):
+    if words and " ".join(words) not in SHOWS_NO and all(w in GLUE for w in words) and not (
+            PEOPLE & set(words) and LIMITS & set(words)):
         return f'"{shown}" is only glue words; the big word should be the point of the line'
     if negated(line["text"], shown):
         return (f'the line says the opposite of "{shown}"; show the no (a stamp such as Wrong or Not this, or the '
