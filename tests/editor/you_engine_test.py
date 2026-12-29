@@ -461,6 +461,25 @@ def focus(tmp):
        "calc(100% - 200px)" in low and "calc(100% - 200px)" not in plain)
 
 
+def recut(tmp):
+    """A face file from another cut, even a newer one, is measured again: never a crash, never "no face"."""
+    import auto_pick
+    r = tmp / "recut"
+    (r / "work").mkdir(parents=True)
+    master = r / "work/master.mp4"
+    master.write_bytes(b"x")
+    face = lambda f: (r / "work/anchors.json").write_text(json.dumps({"segments": [{"seg": 0, "samples": [
+        {"f": f, "x": .5, "y": .2}]}]}), encoding="utf-8")
+    face(900)  # a sample outside the new cut's only segment
+    ran, real = [], auto_pick.subprocess.run
+    auto_pick.subprocess.run = lambda cmd, **k: (ran.append(cmd), face(10))
+    try:
+        got = auto_pick.find_face({"reel": r, "master": master, "segs": [(0, 90)]})
+    finally:
+        auto_pick.subprocess.run = real
+    ck("a face file from another cut is measured again", len(ran) == 1 and got and got[0][0][0] == 10, (ran, got))
+
+
 def on_you(tmp):
     """A small look laid straight on the speaker is told so, and then stays compact and moves as one piece."""
     declared = {"on_you": {"type": "boolean", "default": False}}
@@ -480,7 +499,7 @@ def main():
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: on_you(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

@@ -1571,16 +1571,23 @@ def pictures(R, chosen):
 
 # ---- run -----------------------------------------------------------------------------------------------------
 def find_face(R):
-    """The face step's samples (run it when missing or older than the cut); None when there's no face."""
+    """The face step's samples (run it when missing, older than the cut or from another cut); None when there's no
+    face."""
     path = R["reel"] / styles.ANCHORS
-    if not path.is_file() or path.stat().st_mtime_ns < R["master"].stat().st_mtime_ns:
+
+    def read():
+        try:
+            return styles.load_anchors(R["reel"], R["segs"])
+        except styles.Stop:
+            return None
+    anchors = None
+    if path.is_file() and path.stat().st_mtime_ns >= R["master"].stat().st_mtime_ns:
+        anchors = read()
+    if anchors is None:
         say("Finding your face in the video (once per cut)...")
         subprocess.run([sys.executable, "-X", "utf8", "-I", str(HERE / "face_crop.py"), "anchors",
                         "--reel-dir", str(R["reel"])], timeout=1800)
-    try:
-        anchors = styles.load_anchors(R["reel"], R["segs"])
-    except styles.Stop:
-        anchors = None
+        anchors = read()
     if not anchors or not any(anchors.values()):
         say("note: your face couldn't be found, so nothing is offered that could cover it.")
         return None

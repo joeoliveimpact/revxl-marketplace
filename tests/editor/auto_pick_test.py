@@ -2,12 +2,13 @@
 
 usage: python -X utf8 -I tests/editor/auto_pick_test.py <out_dir> <take.mp4> [--sheet <png>]
 Requires EDITOR_SE_HOME (ffmpeg, node, chrome, hyperframes' puppeteer). <take.mp4> is a 1080x1920 30 fps talking
-head of 45 s. The face step's answer is kept in <out_dir>/anchors.json, so only the first run pays for it.
+head of 45 s. The face step's answer is kept in <out_dir>/anchors-<cut>.json, so each cut pays for it once.
 --sheet also saves the contact sheet (every line: the pick and three others, with the words).
 Prints PASS/FAIL per check; exit 0 = all passed.
 """
 import argparse
 import copy
+import hashlib
 import json
 import os
 import shutil
@@ -103,16 +104,26 @@ def make_reel(out, name, take, jobs=True, lines=None):
     footage_check.add(reel, clip, role="broll", origin="own", licence="own")
     if jobs:
         dump("work/line-jobs.json", JOBS)
-    cache = out / "anchors.json"
+    cache = face_cache(reel)
     if cache.is_file():
         shutil.copy2(cache, reel / "work" / "anchors.json")
     return reel
+
+
+def face_cache(reel):
+    """Face positions belong to one cut: only a reel cut at the same places may reuse them."""
+    segs = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))["segments"]
+    key = hashlib.sha1(json.dumps(segs).encode("utf-8")).hexdigest()[:10]
+    return reel.parent.parent / f"anchors-{key}.json"  # <out_dir>/videos/<reel>
 
 
 def pick(reel, *args):
     t0 = time.perf_counter()
     code, said = py(SCRIPTS / "auto_pick.py", "--reel-dir", reel, *args)
     took = time.perf_counter() - t0
+    anchors = reel / "work" / "anchors.json"
+    if anchors.is_file() and not face_cache(reel).is_file():
+        shutil.copy2(anchors, face_cache(reel))
     path = reel / "work" / "auto-pick.json"
     result = json.loads(path.read_text(encoding="utf-8")) if code == 0 and path.is_file() else None
     return code, said, result, took
@@ -622,9 +633,6 @@ def main():
     ck("the whole reel's pictures in a few minutes at most (face step and cutout stills included)", took < 300, f"{took:.0f} s")
     if not ck("auto_pick runs", code == 0 and result is not None, said[-800:]):
         return 1
-    anchors = reel / "work" / "anchors.json"
-    if anchors.is_file():
-        shutil.copy2(anchors, out / "anchors.json")
     check_picks("punch-ins", reel, result)
     ghost_slots(out, reel)
 
