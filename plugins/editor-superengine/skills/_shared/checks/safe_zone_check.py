@@ -65,6 +65,6 @@ def run(ctx):
                      f"Your small face box on beat {number} sits over the graphic at the top right (x {x}-{x + w}, "
                      f"y {y}-{y + h}), lower than before. Check the preview; rebuild the graphic if it covers anything.")
         entry = compose.matching_scene_box(entries, beat["id"], scene) if scene else None
-        if entry and entry["box"] is not None and outside(entry["box"]):
+        if entry and entry["box"] is not None and outside(entry["box"]) and not compose.scene_behind(beat, reel):
             warn("card-outside-safe-zone", f"The card on beat {number} reaches under Instagram's buttons.")
     return rows

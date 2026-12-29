@@ -8,7 +8,7 @@
 - 4. Make the final video
 - 5. What the render does
 - 6. Transition notes and B-roll at render
-- 7. The cutout
+- 7. You over pictures: the cutout, placed footage, graphics behind, picture slots
 
 ```text
 Render progress:
@@ -164,15 +164,42 @@ Own-clip B-roll comes from reel-broll and the Beat Map Send. Before rendering, t
 the clip's bytes and source intervals; AI footage cannot accompany a number. Missing footage licences warn
 on previews and refuse the Master, even without music. B-roll is muted at layer 200, under scenes and captions.
 
-## 7. The cutout
+## 7. You over pictures: the cutout, placed footage, graphics behind, picture slots
 
-Cuts the speaker out of the background, for later looks that put graphics behind them. Run it only when a look
-the user picked puts graphics behind the speaker (none of the built looks does yet), with `run_in_background`
-(it can take many minutes). `master-<tag>.mp4` is the cut's own full-size render from reel-first-cuts
-(not the final video), in `<reel folder>/work/renders/`;
-`<tag>` is the cut's speed with the dot dropped, e.g. `master-100x.mp4` at normal speed, `master-115x.mp4` at 1.15x:
+A Beat Map line may carry `you` (absent = the camera picture as usual). It needs the full layout.
+
+| `you` | Picture | Needs |
+|---|---|---|
+| `front` | your cutout stands in front, lower in the frame | footage, or a full-frame graphic that goes behind |
+| `box` | a small outlined window, your head breaking out of its top | the same |
+| `below` | footage across the top, you below with your head over its edge | footage (not a card) |
+| `hidden` | footage or a graphic covers you | footage or a full-frame graphic |
+
+- `broll.place`: `full` (absent), `top`, or `card` (a tilted card up top). Placed footage sits on a blurred copy
+  of itself.
+- A scene.json with `"layer": "behind"` is painted behind the cutout on `front`, `box` and `below` lines; on any
+  other line it stays in front. Back to front: camera, footage, graphics behind, cutout or box, graphics in front,
+  captions.
+- On `front` and `below` a desk shot shows at about its own size with the body running off the bottom, under a dark
+  shade. A photo, or a clip much wider than its place, fills it: cropped when little is lost, else whole over a
+  blurred copy of itself. Never black bars.
+- A look with a `back` param decides what it covers by it, whatever its kind: `place` paints the whole frame (so
+  `hidden` needs no footage), `clear` covers nothing.
+- A picture slot is a param `{"type": "image", "default": ""}` (the page declares it as a `string` variable).
+  Its value is a path inside the reel folder that is in the footage list; reel-broll's ingest lists every picture
+  put in `broll/`. The page gets `./assets/<name>`. Areas hidden on the picture's clip stay hidden on it, and an
+  AI picture can't sit on a line that shows a number.
+
+The preview and Master cut the speaker out themselves, only for the frames that need it, after printing a time
+estimate (run those renders with `run_in_background` when it says minutes). Each stretch is cached in
+`work/matte/spans/` for this exact cut; a re-cut makes new ones. The face step (`anchors.json`) must have run,
+because it sizes the cutout. When the run lists frames to look at, open them at full size and tell the user what
+is wrong, if anything. A `cutout failed:` line says why.
+
+A whole-reel cutout is only worth making when the user will use most of it (it takes many minutes):
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/cutout.py" "<reel folder>/work/renders/master-<tag>.mp4" "<reel folder>/work/matte/cutout.mov"`
 
-It uses RVM (a model made for cutting out people) when the editor has it ready, otherwise the backup method. A
-`cutout failed:` line says why; the last line is a JSON summary.
+`master-<tag>.mp4` is the cut's own full-size render (not the final video); `<tag>` is the cut's speed with the
+dot dropped, e.g. `master-100x.mp4`, `master-115x.mp4`. Later renders of the same cut reuse it.
+It uses RVM (a model made for cutting out people) when the editor has it ready, otherwise the backup method.

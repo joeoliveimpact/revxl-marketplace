@@ -1,5 +1,6 @@
 """Build the Motion review cards, or apply the user's Send. Scenes run one at a time."""
 import argparse
+import base64
 import contextlib
 import copy
 import hashlib
@@ -254,6 +255,11 @@ def build_media(reel, entry, work):
         fill = sr.fills(spec, sid)[0]
         fill.update(beat["scene"].get("slots", {}))
         fill.update(beat["scene"].get("params", {}))
+        for name, (path, _) in compose.scene_pictures(beat["scene"], reel).items():
+            # a data: address works in every check project, which copies only the page
+            data = (project / "assets" / compose.picture_name(name, path)).read_bytes()
+            kind = "jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else path.suffix.lower()[1:]
+            fill[name] = f"data:image/{kind};base64," + base64.b64encode(data).decode("ascii")
         selected = work / "selected-check"
         selected.mkdir()
         sr.scene_test(sid, selected, env, log, False, "review", scenes_dir=reel / "motion",
@@ -279,6 +285,12 @@ def build_media(reel, entry, work):
         if not masters:
             raise ValueError("The cut has no master picture; build the cut before Motion review.")
         master = max(masters, key=lambda p: p.stat().st_mtime_ns)
+        loop = review / (sid + "-loop.mp4")
+        clip = beat.get("broll") or {}
+        if beat.get("you") or clip.get("place", "full") != "full":
+            # your cutout, the footage and its place: only the render's own page draws them right
+            compose.line_video(reel, beat, rate, mov, loop, env, work)
+            return under_buttons(selected / sid / "index.html", spec, fill, frames, rate, env)
         x, y, w, h = compose.world_area(spec.get("area", "full"))
         duration = compose.ts(beat["end_f"] - beat["start_f"], rate)
         # Native 1080 geometry first, then downsample the whole composite. Never squeeze an area scene.
@@ -299,7 +311,7 @@ def build_media(reel, entry, work):
         run_media(["-ss", str(entry["start_s"]), "-i", master, "-i", mov, "-filter_complex", filters,
                    "-map", "[out]", "-t", duration, "-r", compose.fpsmod.parse_fps(str(rate)),
                    "-frames:v", str(beat["end_f"] - beat["start_f"]), "-an", *gpu.h264(23, "medium"), "-pix_fmt", "yuv420p",
-                   "-movflags", "+faststart", review / (sid + "-loop.mp4")])
+                   "-movflags", "+faststart", loop])
         return under_buttons(selected / sid / "index.html", spec, fill, frames, rate, env)
     finally:
         sr.kill_warm()

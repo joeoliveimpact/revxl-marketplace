@@ -8,6 +8,7 @@ import importlib.util
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,19 @@ render = first_cuts("render")
 probe = first_cuts("probe")
 VIDEOS = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".mpg", ".mpeg"}
 STILLS = {".png", ".jpg", ".jpeg", ".webp"}
+
+
+def still_framing(width, height):
+    """(how, filter) to make a picture a 1080x1920 clip with no black anywhere: cropped to cover when little is lost,
+    else whole over a blurred, darker copy of itself."""
+    shape = (width / height) / (9 / 16)
+    cover = "scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos,crop=1080:1920"
+    if min(shape, 1 / shape) >= .7:
+        return "cover", cover
+    return "fill", ("split=2[back][front];"
+                    f"[back]{cover},gblur=sigma=40,eq=brightness=-0.15[under];"
+                    "[front]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos[top];"
+                    "[under][top]overlay=(W-w)/2:(H-h)/2")
 
 
 def hold_frames(reel, rate):
@@ -114,7 +128,7 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None):
     for src in sources:
         if not src.is_file() or (not ai and src.suffix.lower() not in VIDEOS | STILLS):
             continue
-        still = not ai and src.suffix.lower() in STILLS
+        still = src.suffix.lower() in STILLS
         if src.stem.casefold() in stems:
             print(f"skipped {src.name}: another clip has this name; give it a different name")
             continue
@@ -150,8 +164,7 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None):
                                      (info.get("format") or {}).get("duration", 0))
                 if not math.isfinite(duration) or duration <= 0:
                     raise ValueError("the video duration could not be read")
-                framing = (["scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos",
-                            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black"] if still else
+                framing = ([still_framing(*cutout.frame_size(src))[1]] if still else
                            ["scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos"])
                 filters = [f"fps={rate}", *framing, "setsar=1", *render.tonemap(facts), cutout.BT709_VF]
                 fd, temp_name = tempfile.mkstemp(prefix=".broll-", suffix=".mp4", dir=dest)
@@ -184,11 +197,22 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None):
             if any(c["ledger_id"] == ident for c in clips) and not ai:
                 print(f"reused {src.name}: the same clip is already in the picker")
                 continue
+            if still:  # the picture itself is listed too, so it can fill a graphic's picture slot
+                original = src
+                if ai:  # an AI picture may have been downloaded anywhere: keep a copy inside the reel
+                    original = dest / ("ai-" + request_sha256 + src.suffix.lower())
+                    if not original.is_file():
+                        shutil.copy2(src, original)
+                picture_id = footage_check.add(reel, original, role="broll", origin=row["origin"],
+                                               licence=row["licence"], job_id=job_id if ai else None)
+                listed = next(r for r in footage_check.rows(reel) if r["id"] == picture_id)
+                picture = footage_check.locate(reel, listed).resolve().relative_to(reel).as_posix()
             width, height = cutout.frame_size(logged)
             clip = dict(ledger_id=ident, src=rel, name=src.name, origin="ai" if ai else "own",
                         frames=fps.frame_count(logged), width=width, height=height)
             if still:
-                clip["still"] = True
+                clip.update(still=True, picture=picture, picture_id=picture_id,
+                            framing=still_framing(*cutout.frame_size(src))[0])
             if ai:
                 clip.update(job_id=job_id, request_sha256=request_sha256)
             existing = next((i for i, c in enumerate(clips) if c["ledger_id"] == ident), None)

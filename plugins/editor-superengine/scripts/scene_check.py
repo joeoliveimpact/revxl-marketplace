@@ -16,7 +16,11 @@ needs to render it:
                           full keeps 220 <= y0 < y1 <= 1470, suggested [1320, 1470]; text stays out at holds
                slots    = {<name>: {maxChars: int >= 1, default: sample text, required?: boolean, hint?}}: the words a beat fills in
                dur      = [min_s, max_s], 0 < min <= max
-               params   = {<name>: {type: number|string|boolean|color, default, min?, max?, maxChars?, enum?, hint?, word?}}
+               layer    = optional "behind": on a line that shows the speaker's cutout, it is painted behind them
+               params   = {<name>: {type: number|string|boolean|color|image, default, min?, max?, maxChars?, enum?, hint?, word?}}
+                          image = a picture slot, default "" (the scene draws its own "Your photo here"); a fill
+                          gives a path inside the reel folder that has a footage ledger row, and the scene gets
+                          ./assets/<name>
                           word = optional cut-word id (w_0013) on a reel scene's numeric t1, t2, ... param;
                           shape only here; compose and Motion review check its time against work/word_map.json
                           enum = the only values a fill may give: a non-empty list of the param's type, holding
@@ -95,7 +99,7 @@ sys.path.insert(0, str(P / "skills" / "editor-doctor" / "scripts"))
 sys.path.insert(0, str(P / "skills" / "reel-canvas-build" / "scripts"))
 from win_encoding import ensure_utf8_output  # noqa: E402
 from offline_selftest import REMOTE, INLINE_SCRIPT, GSAP_MARKS  # noqa: E402  (the S1c offline rules, reused)
-from beat_schema import load_words, SchemaError  # noqa: E402  (S3/S6a transcript word lists)
+from beat_schema import load_words, SchemaError, safe_relpath  # noqa: E402  (S3/S6a transcript word lists)
 import bundled_fonts  # noqa: E402
 
 SCENES = P / "scenes"
@@ -108,7 +112,8 @@ CATEGORIES = ("lower-third", "callout", "counter", "list", "quote", "stat-card",
 KINDS = ("overlay", "takeover", "world")
 REEL_ID = re.compile(r"reel-[a-z0-9][a-z0-9-]{0,58}")
 SCENE_ID = re.compile(r"[a-z0-9][a-z0-9-]*")
-PARAM_TYPES = ("number", "string", "boolean", "color")
+PARAM_TYPES = ("number", "string", "boolean", "color", "image")
+PICTURES = (".png", ".jpg", ".jpeg", ".webp")
 NUMBER_SCENES = ("counter", "stat-card")  # categories that show a number, so VES-3 f applies
 ALLOW = "registry-allow.json"
 ENTRY_KEYS = ("id", "category", "source", "tag", "tag_commit", "files", "ours_sha256", "changed", "licence",
@@ -191,15 +196,45 @@ def display(params):
     return f"{params.get('prefix', '')}{params['value']:,.{d}f}{params.get('suffix', '')}"
 
 
+# ---- picture slots ---------------------------------------------------------------------------------------
+def picture_file(reel, rel):
+    """(the picture, its footage row) for an image param's value: a file inside the reel folder, in the footage list,
+    with the bytes it was listed with. ValueError with the plain reason otherwise."""
+    sys.path.insert(0, str(P / "skills" / "_shared" / "checks"))
+    import footage_check
+    if not safe_relpath(rel):
+        raise ValueError(f"the picture {show(rel)} must be a file inside the reel folder")
+    reel = Path(reel).resolve()
+    path = (reel / rel).resolve()
+    if not path.is_relative_to(reel):
+        raise ValueError(f"the picture {show(rel)} points outside the reel folder; it must be inside the reel folder")
+    if path.suffix.lower() not in PICTURES:
+        raise ValueError(f"the picture {path.name} is not a PNG, JPG or WebP picture")
+    if not path.is_file():
+        raise ValueError(f"the picture {path.name} is missing from the reel folder")
+    want = footage_check.normalized(path)
+    rows = [r for r, clip in footage_check.resolve_rows(reel, footage_check.rows(reel))
+            if footage_check.normalized(clip) == want]
+    if not rows:
+        raise ValueError(f"the picture {path.name} is not in the footage list yet; add it with the footage step")
+    digest = footage_check.digest(path)
+    good = [r for r in rows if r.get("sha256") == digest]
+    if not good:
+        raise ValueError(f"the picture {path.name} changed after it was added; put the original back or add it again")
+    return path, good[-1]
+
+
 # ---- check: one scene folder ---------------------------------------------------------------------------
 def spec_problems(sid, spec):
     if not isinstance(spec, dict):
         return ["scene.json is not a JSON object"]
     out = [f"scene.json is missing {k}" for k in KEYS if k not in spec]
     out += [f"scene.json has an unknown key {show(k)}; the keys are {', '.join(KEYS)}"
-            for k in spec if k not in KEYS + WORLD_KEYS]
+            for k in spec if k not in KEYS + WORLD_KEYS + ("layer",)]
     if out:
         return out
+    if "layer" in spec and spec.get("category") != "3d" and spec["layer"] != "behind":
+        out.append('layer must be "behind", or left out')
     if spec["id"] != sid:
         out.append(f"scene.json id {show(spec['id'])} is not the folder name {show(sid)}")
     reel_scene = sid.startswith("reel-")
@@ -270,6 +305,8 @@ def spec_problems(sid, spec):
                 out.append(f"{show(name)} is both a slot and a param; rename one")
             if not isinstance(p, dict) or p.get("type") not in PARAM_TYPES:
                 out.append(f"param {show(name)} needs a type: {', '.join(PARAM_TYPES)}")
+            elif p.get("type") == "image" and p.get("default") != "":
+                out.append(f'param {show(name)} is a picture slot, so its default must be ""')
             elif "default" not in p or value_problem(name, {k: x for k, x in p.items() if k != "enum"}, p["default"]):
                 out.append(f"param {show(name)} needs a default of its own type and range")
             elif "enum" in p:
@@ -301,6 +338,8 @@ def value_problem(name, p, v):
             return f"param {name} must be text, not {show(v)}"
         if "maxChars" in p and len(v) > p["maxChars"]:
             return f"param {name} is {len(v)} characters; it fits {p['maxChars']} at most"
+    elif t == "image" and not (v == "" or safe_relpath(v)):
+        return f"param {name} must be a picture inside the reel folder, or empty, not {show(v)}"
     elif t == "color" and not (isinstance(v, str) and HEX.fullmatch(v)):
         return f"param {name} must be a hex colour like #4f8cff, not {show(v)}"
     if isinstance(p.get("enum"), list) and v not in p["enum"]:
@@ -604,7 +643,7 @@ def html_problems(sid, spec, html):
             out.append(f"{show(name)} is in scene.json but not declared in data-composition-variables")
         for name in sorted((slots | params) & set(decl)):
             want = spec["slots"][name] if name in slots else spec["params"][name]
-            wtype = "string" if name in slots else want.get("type")
+            wtype = "string" if name in slots or want.get("type") == "image" else want.get("type")  # HyperFrames has no image type
             if decl[name].get("type") != wtype or decl[name].get("default") != want.get("default"):
                 out.append(f"variable {show(name)} is declared as {decl[name].get('type')} {show(decl[name].get('default'))}"
                            f" but scene.json says {wtype} {show(want.get('default'))}")
@@ -1118,6 +1157,14 @@ def fill_problems(sid, fill, scenes=None, words=None, reel=None):
             why = value_problem(name, p, v)
             if why:
                 out.append(why)
+    for name, v in params.items():
+        if (spec["params"].get(name) or {}).get("type") == "image" and isinstance(v, str) and v and safe_relpath(v):
+            try:
+                if reel is None:
+                    raise ValueError(f"picture slot {name} needs the reel folder to check it (--reel)")
+                picture_file(reel, v)
+            except (OSError, ValueError) as e:
+                out.append(str(e))
     if out:
         return out
     merged = {k: p["default"] for k, p in spec["params"].items()}

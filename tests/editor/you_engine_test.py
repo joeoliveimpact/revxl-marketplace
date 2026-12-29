@@ -1,0 +1,346 @@
+#!/usr/bin/env python3
+"""The `you` beat key, placed footage, behind graphics and picture slots: the rules, without rendering.
+
+usage: <editor python> -X utf8 -I tests/editor/you_engine_test.py
+Prints PASS/FAIL per check; exit 0 only if all pass. No tools or models: synthetic reel folders only.
+"""
+import importlib.util
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PLUGIN = Path(__file__).resolve().parents[2] / "plugins" / "editor-superengine"
+SCRIPTS = PLUGIN / "skills" / "reel-canvas-build" / "scripts"
+FIXTURES = Path(__file__).resolve().parent / "fixtures" / "you"
+for d in (PLUGIN / "scripts", PLUGIN / "skills" / "_shared", PLUGIN / "skills" / "_shared" / "checks", SCRIPTS):
+    sys.path.insert(0, str(d))
+fails = []
+
+
+def ck(name, ok, detail=""):
+    print(("PASS " if ok else "FAIL ") + name + (f"  [{detail}]" if detail and not ok else ""))
+    if not ok:
+        fails.append(name)
+
+
+def has(problems, text):
+    return any(text in p for p in problems)
+
+
+import beat_schema  # noqa: E402
+import compose  # noqa: E402
+import cutout  # noqa: E402
+import footage_check  # noqa: E402
+import placer  # noqa: E402
+import scene_check  # noqa: E402
+
+CLIP = {"src": "broll/ingested/own.mp4", "in": 0, "out": 30, "fit": "cover", "ledger_id": "f01"}
+BEAT = {"id": "b_001", "start_f": 30, "end_f": 60, "speech_anchor": {"text": "go", "w0": 0, "w1": 0},
+        "layout": "full", "value": None, "scene": None, "broll": None, "transition": None}
+
+
+def beat(**k):
+    return dict(BEAT, **k)
+
+
+def schema():
+    ok = lambda **k: beat_schema.beat_problems(beat(**k))  # noqa: E731
+    ck("old beat without you is unchanged", ok() == [] and ok(broll=CLIP) == [])
+    for you in ("front", "box", "below", "hidden"):
+        ck(f"you {you} on footage", ok(you=you, broll=CLIP) == [], ok(you=you, broll=CLIP))
+    ck("unknown you", has(ok(you="side", broll=CLIP), "front, box, below, hidden".split(",")[0]))
+    ck("below without footage", has(ok(you="below", scene={"id": "x", "slots": {}}), "needs footage"))
+    ck("front with nothing behind", has(ok(you="front"), "nothing behind you"))
+    ck("hidden with nothing over you", has(ok(you="hidden"), "nothing covers you"))
+    ck("you needs the full layout", has(ok(you="front", broll=CLIP, layout="pip"), "full layout"))
+    ck("you with a window stage", has(ok(you="front", scene={"id": "x", "slots": {}, "params": {"stage": "dark"}}),
+                                      "already puts you in a window"))
+    fade = {"type": "fade", "edge": "in", "dur_frames": 4}
+    ck("you with a moving transition", has(ok(you="front", broll=CLIP, transition=fade), "take the transition off"))
+    for place in ("full", "top", "card"):
+        ck(f"footage place {place}", ok(broll=dict(CLIP, place=place)) == [])
+    ck("unknown place", has(ok(broll=dict(CLIP, place="side")), "full, top or card"))
+    ck("below with a card", has(ok(you="below", broll=dict(CLIP, place="card")), "across the top"))
+    ck("changing only you counts as the user's choice",
+       beat_schema.users_choice(beat(broll=CLIP, you="front"),
+                                {"pick": {k: beat(broll=CLIP)[k] for k in beat_schema.PICK_KEYS}}))
+    ck("no you anywhere: not the user's choice",
+       not beat_schema.users_choice(beat(broll=CLIP), {"pick": {k: beat(broll=CLIP)[k]
+                                                                for k in beat_schema.PICK_KEYS}}))
+
+
+def reel(root, you_beats=(), tall=(0.226, 0.156)):
+    """A reel folder with face anchors, a footage ledger with one picture, and the fixture reel scenes."""
+    (root / "work/renders").mkdir(parents=True)
+    y, top = tall
+    (root / "work/anchors.json").write_text(json.dumps({"schema": 1, "fps": 30, "segments": [{"seg": 0, "samples": [
+        {"f": f, "x": 0.41, "y": y, "box": [0.09, top, 0.85, 0.59]} for f in (40, 50)]}]}), encoding="utf-8")
+    (root / "broll").mkdir()
+    (root / "broll/photo.png").write_bytes(b"\x89PNG\r\n\x1a\nnot really")
+    footage_check.add(root, root / "broll/photo.png", role="broll", origin="own", licence="own")
+    if (FIXTURES / "motion").is_dir():
+        import shutil
+        shutil.copytree(FIXTURES / "motion", root / "motion")
+    return root
+
+
+def geometry(tmp):
+    for name, tall in (("tight close-up", (0.30, 0.10)), ("wide desk", (0.47, 0.42)), ("usual", (0.226, 0.156))):
+        r = reel(tmp / name.replace(" ", "-"), tall=tall)
+        face = compose.you_face(beat(you="front", broll=CLIP), r)
+        for you in ("front", "box", "below"):
+            g = compose.you_place(you, face)
+            x0, y0, x1, y1 = g["head"]
+            x, y, w, h = g["frame"]
+            ck(f"{name} {you}: head and chin inside the safe area",
+               60 <= x0 < x1 <= 960 and 220 <= y0 < y1 <= 1470, g["head"])
+            if you == "box":
+                wx, wy, ww, wh = g["window"]
+                ck(f"{name} box: head breaks out of the top, chin inside, window covered",
+                   y0 < wy < y1 <= wy + wh and x <= wx and x + w >= wx + ww and y <= wy and y + h >= wy + wh,
+                   (g["head"], g["window"], g["frame"]))
+            if you == "below":
+                ck(f"{name} below: the head overlaps the footage's edge", y0 < compose.TOP_H < y1, g["head"])
+    try:
+        compose.you_face(beat(you="front", broll=CLIP), tmp / "nowhere")
+        ck("no face anchors stops plainly", False)
+    except compose.Stop as e:
+        ck("no face anchors stops plainly", "face step" in e.lines[0], e.lines)
+
+
+def rules(tmp):
+    r = reel(tmp / "rules")
+    stock = lambda **k: compose.you_problem(k.pop("b"), k, r)  # noqa: E731
+    over = {"kind": "overlay"}
+    full = {"kind": "takeover"}
+    behind = dict(over, layer="behind")
+    b = beat(you="front", scene={"id": "x", "slots": {}})
+    ck("front, small graphic, no footage: nothing behind", "nothing behind you" in (stock(b=b, **behind) or ""))
+    ck("front, full graphic in front: covers you", "covers the whole screen" in (stock(b=b, **full) or ""))
+    ck("front, full graphic behind: fine", stock(b=b, **dict(full, layer="behind")) is None)
+    ck("hidden, small graphic, no footage: not covered",
+       "nothing covers you" in (stock(b=dict(b, you="hidden"), **over) or ""))
+    ck("hidden, full graphic: fine", stock(b=dict(b, you="hidden"), **full) is None)
+    ck("front, small graphic in front of footage: fine", stock(b=dict(b, broll=CLIP), **over) is None)
+
+
+def covers(tmp):
+    clip_beat = beat(broll=CLIP)
+    ck("footage without you still counts as cover",
+       compose.picture_covers([clip_beat], 30, opaque_only=True) == [(30, 60, "B-roll")])
+    ck("footage with you in front does not hide the face",
+       compose.picture_covers([dict(clip_beat, you="front")], 30, opaque_only=True) == [])
+    ck("hand-off still treats it as covered",
+       compose.picture_covers([dict(clip_beat, you="front")], 30) == [(30, 60, "your cutout")]
+       or (30, 60, "your cutout") in compose.picture_covers([dict(clip_beat, you="front")], 30))
+    ck("hidden stays a cover", compose.picture_covers([dict(clip_beat, you="hidden")], 30, opaque_only=True)
+       == [(30, 60, "B-roll")])
+
+
+def placing(tmp):
+    r = reel(tmp / "placing")
+    b = beat(you="front", broll=CLIP)
+    head = compose.you_place("front", compose.you_face(b, r))["head"]
+    ctx = {"reel_dir": r, "median_box": (100, 300, 900, 1100), "segments": [(0, 90)], "boxes": {},
+           "track": {"keys": [{"f": 0, "layout": "full"}], "tweens": [], "total_f": 90},
+           "layouts": {"full": (0, 0, 1080, 1920)}, "world_slots": [], "beats": [b],
+           "you_slots": [(30, 60, head)], "fps": 30, "broll_bands": {}}
+    got = placer.head_box_at(ctx, 30, 59)
+    ck("placer uses the cutout's head on a you line", all(abs(a - c) < 0.01 for a, c in zip(got, head)), got)
+    ck("placer keeps the camera head elsewhere", placer.head_box_at(ctx, 0, 29) == (100, 300, 900, 1100))
+    ck("the speaker is not hidden on a you line", not placer.speaker_hidden(ctx, 30, 59))
+    ck("the speaker is on screen on a you line", placer.speaker_spans(ctx, 30, 59) == [(30, 59)])
+
+
+def pictures(tmp):
+    r = reel(tmp / "pictures")
+    path, row = scene_check.picture_file(r, "broll/photo.png")
+    ck("a logged picture resolves", path == (r / "broll/photo.png").resolve() and row["id"].startswith("f"))
+    for value, text in (("../outside.png", "inside the reel"), ("C:/x.png", "inside the reel"),
+                        ("broll/missing.png", "missing")):
+        try:
+            scene_check.picture_file(r, value)
+            ck(f"picture {value} refused", False)
+        except ValueError as e:
+            ck(f"picture {value} refused", text in str(e), str(e))
+    (r / "broll/other.png").write_bytes(b"other")
+    try:
+        scene_check.picture_file(r, "broll/other.png")
+        ck("unlogged picture refused", False)
+    except ValueError as e:
+        ck("unlogged picture refused", "footage list" in str(e), str(e))
+    (r / "broll/photo.png").write_bytes(b"changed")
+    try:
+        scene_check.picture_file(r, "broll/photo.png")
+        ck("changed picture refused", False)
+    except ValueError as e:
+        ck("changed picture refused", "changed" in str(e), str(e))
+    ck("image param: empty or a plain path", scene_check.value_problem("p", {"type": "image"}, "") is None
+       and scene_check.value_problem("p", {"type": "image"}, "broll/a.png") is None
+       and scene_check.value_problem("p", {"type": "image"}, "../a.png") is not None
+       and scene_check.value_problem("p", {"type": "image"}, 3) is not None)
+    for sid in ("reel-test-word", "reel-test-photo"):
+        probs = scene_check.scene_problems(FIXTURES / "motion" / sid)
+        ck(f"fixture {sid} passes the scene check", probs == [], probs)
+
+
+def cache(tmp):
+    r = reel(tmp / "cache")
+    master = r / "work/renders/master-100x.mp4"
+    master.write_bytes(b"first cut")
+    cuts = {"fps": 30, "speed": 1.0, "segments": []}
+    a = cutout.span_key(master, 30, 60)
+    ck("the same cut and frames reuse one cutout", a == cutout.span_key(master, 30, 60))
+    ck("other frames: another cutout", a != cutout.span_key(master, 30, 61))
+    master.with_suffix(".cut").write_text("abc", encoding="utf-8")
+    b = cutout.span_key(master, 30, 60)
+    ck("a new cut record: another cutout", a != b)
+    master.write_bytes(b"second cut, longer")
+    ck("a re-made master: another cutout", b != cutout.span_key(master, 30, 60))
+    del cuts
+
+
+def skip(tmp):
+    import render_skip
+    r = reel(tmp / 'skip')
+    send = r / 'beat-map-selection.json'
+    send.write_text(json.dumps({'beats': [beat(broll=CLIP)]}), encoding='utf-8')
+    before = render_skip.fingerprint(r, 'preview', None, 'all')
+    send.write_text(json.dumps({'beats': [beat(broll=CLIP, you='front')]}), encoding='utf-8')
+    ck('a changed you renders again', before != render_skip.fingerprint(r, 'preview', None, 'all'))
+
+
+def looks(tmp):
+    """The stock looks with a `back` setting: "place" paints the whole frame, "clear" covers nothing."""
+    shipped, real = PLUGIN / 'scenes', scene_check.SCENES
+    scene_check.SCENES = tmp / 'looks'
+    try:
+        specs = {}
+        for sid in ('stamp', 'drop-callout', 'ring-point', 'price-tag', 'rising-bars', 'big-word', 'split-reveal'):
+            path = shipped / sid / 'scene.json'
+            text = (path.read_bytes() if path.is_file() else subprocess.run(
+                ['git', '-C', str(PLUGIN), 'show', f'editor-superengine/026-scenes:plugins/editor-superengine/scenes/{sid}/scene.json'],
+                capture_output=True, check=True).stdout).decode('utf-8')
+            (scene_check.SCENES / sid).mkdir(parents=True)
+            (scene_check.SCENES / sid / 'scene.json').write_text(text, encoding='utf-8')
+            specs[sid] = json.loads(text)
+        r = reel(tmp / 'looks-reel')
+        line = lambda sid, you=None, broll=None, **params: dict(
+            beat(scene={'id': sid, 'slots': {}, 'params': params}, broll=broll), **({'you': you} if you else {}))
+        covered = lambda b: compose.picture_covers([b], 30, opaque_only=True, reel=r)
+        why = lambda b: compose.you_problem(b, specs[b['scene']['id']], r)
+        for sid in ('stamp', 'drop-callout', 'ring-point', 'price-tag'):
+            ck(f'{sid} place: hidden is fine with no footage', why(line(sid, 'hidden', back='place')) is None,
+               why(line(sid, 'hidden', back='place')))
+            ck(f'{sid} place: covers the speaker', covered(line(sid, back='place')) == [(30, 60, 'full-frame scenes')],
+               covered(line(sid, back='place')))
+            ck(f'{sid} clear: hidden without footage refused', 'nothing covers you' in (why(line(sid, 'hidden')) or ''))
+            ck(f'{sid} clear: covers nothing', covered(line(sid)) == [], covered(line(sid)))
+            ck(f'{sid} place: in front of you it would cover you',
+               'covers the whole screen' in (why(line(sid, 'front', CLIP, back='place')) or ''))
+        for sid in ('rising-bars', 'big-word'):  # takeover by kind, their own place by default
+            ck(f'{sid}: its place covers by default', covered(line(sid)) == [(30, 60, 'full-frame scenes')])
+            ck(f'{sid} clear: covers nothing', covered(line(sid, back='clear')) == [], covered(line(sid, back='clear')))
+            ck(f'{sid} clear: hidden without footage refused',
+               'nothing covers you' in (why(line(sid, 'hidden', back='clear')) or ''))
+            ck(f'{sid} clear: front needs footage', 'nothing behind you' in (why(line(sid, 'front', back='clear')) or ''))
+            ck(f'{sid}: front stands in its place', why(line(sid, 'front')) is None)
+        ck('a full screen look without the setting still covers', covered(line('split-reveal'))
+           == [(30, 60, 'full-frame scenes')])
+    finally:
+        scene_check.SCENES = real
+
+
+def size(tmp):
+    """front and below show a desk shot about its own size, body running off the bottom (the approved stills)."""
+    shots = {"desk A": (0.41, 0.146, 0.212, 0.555), "desk B": (0.41, 0.156, 0.226, 0.590),
+             "tight close-up": (0.45, 0.06, 0.19, 0.80), "far shot": (0.47, 0.42, 0.455, 0.60)}
+    for name, (x, top, y, bottom) in shots.items():
+        r = tmp / ("size-" + name.replace(" ", "-"))
+        (r / "work").mkdir(parents=True)
+        (r / "work/anchors.json").write_text(json.dumps({"schema": 1, "fps": 30, "segments": [{"seg": 0, "samples": [
+            {"f": 40, "x": x, "y": y, "box": [0.09, top, 0.85, bottom]}]}]}), encoding="utf-8")
+        face = compose.you_face(beat(you="front", broll=CLIP), r)
+        for you in ("front", "below"):
+            g = compose.you_place(you, face)
+            x0, y0, x1, y1 = g["head"]
+            fx, fy, fw, fh = g["frame"]
+            what = (g["head"], g["frame"], g.get("foot"))
+            ck(f"{name} {you}: head and chin safe, chin 1340 or above", 60 <= x0 < x1 <= 960 and 220 <= y0 and y1 <= 1340.5, what)
+            if you == "front":
+                ck(f"{name} front: the graphic's room (220 to 760) stays clear", y0 >= 760, what)
+            else:
+                ck(f"{name} below: the head overlaps the footage's edge", y0 < compose.TOP_H < y1, what)
+            if name != "far shot":
+                ck(f"{name} {you}: the body runs off the bottom (into the dark shade)", g.get("foot", 0) >= .95 * 1920, what)
+                ck(f"{name} {you}: a head as big as the stills (440 to 560)", 439 <= y1 - y0 <= 561, what)
+            if name.startswith("desk"):
+                ck(f"{name} {you}: about its own size, covering the screen's sides",
+                   0.95 <= fw / 1080 <= 1.15 and fx <= 0.5 and fx + fw >= 1079.5, what)
+
+
+def captions_fit(tmp):
+    """Captions stay under the chin: every caption look's band fits between the chin and the safe bottom."""
+    sys.path.insert(0, str(PLUGIN / "skills/reel-captions/scripts"))
+    import captions
+    face = (0.41, 0.146, 0.253, 0.692)
+    for you in ("front", "below"):
+        head = compose.you_place(you, face)["head"]
+        for name, spec in captions.STYLES.items():
+            top = placer.SAFE[3] - captions.band_h(spec)
+            ck(f"{you}: {name} captions fit under the chin", head[3] + placer.CAPTION_PAD <= top, (head[3], top))
+
+
+def fill(tmp):
+    """A still used behind the user fills the frame: cover when little is lost, else a blurred copy, never black."""
+    import runtime as rt
+    spec = importlib.util.spec_from_file_location("broll_ingest", PLUGIN / "skills/reel-broll/scripts/broll_ingest.py")
+    ingest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ingest)
+    ffmpeg = str(rt.tool("ffmpeg"))
+    run = lambda *a: subprocess.run([ffmpeg, "-v", "error", "-y", *a], capture_output=True, check=True,
+                                    env=rt.python_env()).stdout
+    r = tmp / "fill"
+    (r / "work").mkdir(parents=True)
+    (r / "broll").mkdir()
+    run("-f", "lavfi", "-i", "color=c=gray:s=320x568:d=1:r=30", "-pix_fmt", "yuv420p", str(r / "RAW.mp4"))
+    (r / "work/probe.json").write_text(json.dumps({"input": "RAW.mp4"}), encoding="utf-8")
+    (r / "work/cuts.json").write_text(json.dumps({"fps": 30, "speed": 1.0, "segments": [
+        {"src_in_f": 0, "src_out_f": 30, "out_in_f": 0, "out_out_f": 30}]}), encoding="utf-8")
+    for name, shape, color in (("square", "900x900", "c86432"), ("wide", "1600x900", "3264c8"),
+                               ("tall", "900x1200", "64c832"), ("phone", "1080x1900", "c8c832")):
+        run("-f", "lavfi", "-i", f"color=c=0x{color}:s={shape}", "-frames:v", "1", str(r / f"broll/{name}.png"))
+    ingest.ingest(r)
+    for name, shape in (("square", "fill"), ("wide", "fill"), ("tall", "cover"), ("phone", "cover")):
+        clip = r / f"broll/ingested/{name}.mp4"
+        gray = run("-i", str(clip), "-frames:v", "1", "-vf", "scale=108:192,format=gray", "-f", "rawvideo", "-")
+        edges = gray[:108] + gray[-108:] + gray[::108] + gray[107::108]
+        ck(f"{name} photo: no black bars", len(gray) == 108 * 192 and min(edges) > 40, min(edges, default=None))
+        ck(f"{name} photo: the ingest says how it was fitted", any(
+            c.get("name") == f"{name}.png" and c.get("framing") == shape
+            for c in json.loads((r / "broll/clips.json").read_text(encoding="utf-8"))["clips"]))
+    ck("a wide clip behind the user is filled, not cropped to a sliver",
+       compose.back_fit(dict(beat(you="front", broll=CLIP)), (1920, 1080)) == "blur-fill")
+    ck("a near tall clip behind the user still covers",
+       compose.back_fit(dict(beat(you="front", broll=CLIP)), (1080, 1350)) == "cover")
+    ck("a wide clip on a line without you renders as before",
+       compose.back_fit(beat(broll=CLIP), (1920, 1080)) == "cover")
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
+                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp)):
+            try:
+                test()
+            except Exception as e:  # a missing function fails its group, not the whole run
+                ck(f"group crashed: {type(e).__name__}: {e}", False)
+    print(f"{len(fails)} failed")
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,4 @@
+{"id": "reel-test-photo", "category": "reel-test-photo", "kind": "takeover", "layer": "behind",
+ "slots": {"label": {"maxChars": 12, "default": "Ten years", "hint": "a few words"}},
+ "dur": [0.5, 20], "params": {"photo": {"type": "image", "default": ""}},
+ "source": "editor-superengine test fixture", "licence": "own"}

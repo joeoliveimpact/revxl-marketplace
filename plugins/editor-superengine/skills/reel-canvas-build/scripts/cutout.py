@@ -12,6 +12,11 @@ when the run ends, and the folder too when it is then empty. The output gets its
 exactly as many frames as the clip it was matted from; a run that fails leaves an earlier finished cutout as it was.
 Last stdout line: one JSON summary.
 
+  <editor python> -X utf8 -I cutout.py --spans <cut master> <start>-<end> [...]
+cuts the speaker out of only those frames (end not included) for the lines that show them over pictures. Each is
+kept in work/matte/spans/ under a name made of the master's `.cut` record, size and time plus the frames, so a new
+cut never reuses an old one; a whole-reel cutout made from this same master (work/matte/cutout.mov) is used instead.
+
 After every cutout (and with --check) each frame is compared with the camera picture and suspect frames are listed to
 look at full size: a part that may be missing (a chopped hand), a hole, or a loose bit (a smudge). It never changes
 the cutout. Limits: it misses a lost part that sits where the speaker usually is, that looks like the background (a
@@ -147,14 +152,20 @@ def fetch_weights(path):
                           "(it downloads afresh), and if this repeats, send the setup report")
 
 
+_MODELS = {}  # one load per process: --spans cuts several stretches
+
+
 def load_rvm(dev):
     """(model, device): the pinned hub code with the checked weights, under TORCH_HOME."""
     hub = Path(os.environ["TORCH_HOME"]) / "hub"
+    if dev in _MODELS:
+        return _MODELS[dev], dev
     fetch_weights(hub / "checkpoints" / "rvm_resnet50.pth")
     import torch
     torch.hub.set_dir(str(hub))
     model = torch.hub.load(HUB_REPO, "resnet50", pretrained=True, trust_repo=True, skip_validation=True)
-    return model.to(dev).eval(), dev
+    _MODELS[dev] = model.to(dev).eval()
+    return _MODELS[dev], dev
 
 
 def rvm(model, dev, src, out, size, rate, tmp):
@@ -381,8 +392,9 @@ def check_cutout(src, mov):
     return ranges(found)
 
 
-def report_check(src, mov):
-    """check_cutout() in plain words; a failed check never fails the cutout."""
+def report_check(src, mov, offset=0):
+    """check_cutout() in plain words; a failed check never fails the cutout. offset = the clip's first frame in the
+    reel, so a cut stretch names reel frames."""
     try:
         found = check_cutout(src, mov)
     except Exception as e:  # advice only: the cutout itself is already made and frame-checked
@@ -391,13 +403,13 @@ def report_check(src, mov):
     if found:
         print("Look at these frames at full size, camera against cutout (frames from 0):")
         for a, b, why in found:
-            print(f"  {a}-{b}: {why}")
+            print(f"  {a + offset}-{b + offset}: {why}")
     else:
         print("The cutout check flagged nothing. It can miss things, so still look at the hand gestures.")
     return found
 
 
-def cutout(src, out, engine, tmp_root):
+def cutout(src, out, engine, tmp_root, offset=0):
     src, out = Path(src), Path(out)
     if not src.is_file():
         raise CutoutError(f"{src} doesn't exist")
@@ -444,7 +456,7 @@ def cutout(src, out, engine, tmp_root):
             raise CutoutError(str(e)) from None
         for old in out.parent.glob(f"{out.stem}.*.partial.mov"):
             old.unlink(missing_ok=True)
-        found = report_check(matted, out)
+        found = report_check(matted, out, offset)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         try:
@@ -455,6 +467,85 @@ def cutout(src, out, engine, tmp_root):
     print(f"info: {engine} on {dev}: {n} frames in {secs:.1f} s ({n / secs if secs else 0:.2f} fps){cpu_note}")
     return {"engine": engine, "device": dev, "src_frames": src_frames, "frames": n, "cfr_converted": cfr,
             "seconds": round(secs, 2), "out": str(out), "suspects": found}
+
+
+# ---- only the stretches that show the speaker over pictures -----------------------------------------------------------
+SPANS = "work/matte/spans"
+WHOLE = "work/matte/cutout.mov"
+GPU_FPS, CPU_FPS = 8, .4  # rough frames a second, for the estimate only
+
+
+def master_id(master):
+    """Which cut this master is: its `.cut` record (when it has one), size and time."""
+    master = Path(master)
+    record = master.with_suffix(".cut")
+    st = master.stat()
+    text = record.read_text(encoding="utf-8").strip() if record.is_file() else ""
+    return hashlib.sha256(f"{text}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8")).hexdigest()[:12]
+
+
+def span_key(master, start, end):
+    return f"{master_id(master)}-{start}-{end}"
+
+
+def reel_of(master):
+    return Path(master).resolve().parents[2]  # <reel>/work/renders/master-<tag>.mp4
+
+
+def whole_record(mov):
+    return Path(mov).with_suffix(".master")
+
+
+def span_files(master, start, end):
+    """(cutout .mov, the camera clip it was made from, that clip's first frame for this stretch) once ready, else None."""
+    reel, ident = reel_of(master), master_id(master)
+    whole = reel / WHOLE
+    record = whole_record(whole)
+    if whole.is_file() and record.is_file() and record.read_text(encoding="utf-8").strip() == ident:
+        return whole, Path(master), start
+    base = reel / SPANS / span_key(master, start, end)
+    mov, src = base.with_suffix(".mov"), base.with_suffix(".mp4")
+    return (mov, src, 0) if mov.is_file() and src.is_file() else None
+
+
+def estimate(frames):
+    secs = frames / (GPU_FPS if torch_ready() and __import__("torch").cuda.is_available() else CPU_FPS)
+    return f"about {max(1, round(secs / 60))} minutes" if secs >= 90 else f"about {max(10, round(secs, -1)):.0f} seconds"
+
+
+def cut_spans(master, spans, engine="auto"):
+    """Make every missing stretch [(start, end)] (frames of the cut, end not included)."""
+    master = Path(master)
+    reel, ident = reel_of(master), master_id(master)
+    todo = [(a, b) for a, b in sorted(set(spans)) if span_files(master, a, b) is None]
+    if not todo:
+        return
+    folder = reel / SPANS
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.iterdir():  # stretches of an earlier cut are never used again
+        if old.is_file() and not old.name.startswith(ident + "-"):
+            old.unlink(missing_ok=True)
+    frames = sum(b - a for a, b in todo)
+    print(f"Cutting you out of the background for {len(todo)} part{'s' if len(todo) != 1 else ''} of the reel "
+          f"({frames} frames): {estimate(frames)}.", flush=True)
+    rate = fps.probe_fps(master)
+    tmp = reel / "work" / "render-tmp"
+    for a, b in todo:
+        base = folder / span_key(master, a, b)
+        src, part = base.with_suffix(".mp4"), base.with_suffix(".part.mp4")
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            ffmpeg(["-i", str(master), "-map", "0:v:0", "-an", "-sn", "-dn",
+                    "-vf", f"trim=start_frame={a}:end_frame={b},setpts=N/(({rate})*TB),{BT709_VF}", "-r", rate,
+                    *gpu.h264(8, "fast"), "-pix_fmt", "yuv420p", *TAGS, str(part)],
+                   "take that part of your video", base.with_suffix(".log"))
+            if fps.frame_count(part) != b - a:
+                raise CutoutError(f"frames {a}-{b} of the cut came out the wrong length")
+            os.replace(part, src)
+        finally:
+            part.unlink(missing_ok=True)
+            base.with_suffix(".log").unlink(missing_ok=True)
+        cutout(src, base.with_suffix(".mov"), engine, tmp, offset=a)
 
 
 def selftest_check():
@@ -519,10 +610,20 @@ def main(argv=None):
     ap.add_argument("--engine", choices=("auto", "rvm", "remove-background"), default="auto")
     ap.add_argument("--tmp", help="scratch folder (default <out>/../../render-tmp); cleaned up afterwards")
     ap.add_argument("--check", action="store_true", help="only list suspect frames of an existing cutout (out)")
+    ap.add_argument("--spans", nargs="+", metavar="START-END",
+                    help="with src = the cut master: cut out only these frames, cached in work/matte/spans")
     ap.add_argument("--selftest", action="store_true", help="run the built-in checks (no torch, no ffmpeg) and exit")
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()
+    if a.spans:
+        try:
+            spans = [tuple(map(int, v.split("-"))) for v in a.spans]
+            cut_spans(a.src, spans, a.engine)
+        except (CutoutError, fps.FpsError, KeyError, OSError, ValueError) as e:
+            print(f"cutout failed: {str(e).strip(chr(39))}")
+            return 1
+        return 0
     if not (a.src and a.out):
         ap.print_help()
         return 2
@@ -530,6 +631,9 @@ def main(argv=None):
         return 1 if report_check(a.src, a.out) is None else 0
     try:
         summary = cutout(a.src, a.out, a.engine, Path(a.tmp) if a.tmp else default_tmp(a.out))
+        master = Path(a.src).resolve()
+        if master.name.startswith("master-") and master.parent.name == "renders":  # reusable for stretches
+            whole_record(a.out).write_text(master_id(master), encoding="utf-8")
     except (CutoutError, fps.FpsError, KeyError) as e:
         print(f"cutout failed: {str(e).strip(chr(39))}")
         return 1

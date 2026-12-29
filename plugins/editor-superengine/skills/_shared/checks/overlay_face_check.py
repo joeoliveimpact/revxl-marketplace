@@ -45,7 +45,11 @@ def run(ctx):
             continue
         spec = json.loads((compose.scene_check.scene_dir(scene["id"], reel) / "scene.json").read_text(encoding="utf-8"))
         line = line_number(beats, number)
+        if compose.scene_behind(beat, reel):
+            continue  # painted behind the cutout: it can't cover a face
         if spec["kind"] == "world":
+            if beat.get("you") == "hidden":
+                continue  # the user chose to be covered
             if beat.get("cover_face") is True:
                 rows.append(dict(check="world-face-exempt", level="pass",
                     msg=f"The {compose.scene_title(scene['id'], reel)} graphic on line {line} is exempt from the face check: you chose to hide yourself.",
@@ -62,7 +66,8 @@ def run(ctx):
                     at=float(beat["start_f"] / (ctx.get("fps") or 25))))
             continue
         # A full-screen look paints the whole frame and puts you in a window above it, so nothing covers you.
-        if spec["kind"] != "overlay" or compose.window_name(beat, reel):
+        kind = compose.scene_kind(scene, spec) if "back" in (spec.get("params") or {}) else spec["kind"]
+        if kind != "overlay" or compose.window_name(beat, reel):
             continue
         # 3d-head-band owns every 3D card, even with a measured box: one block per card.
         if spec.get("category") == "3d":

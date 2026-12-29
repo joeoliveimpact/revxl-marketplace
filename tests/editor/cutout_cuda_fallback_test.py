@@ -45,7 +45,7 @@ def run(td, fail_at=None, error=None, earlier=None, player=False):
 
     said, got = io.StringIO(), None
     with mock.patch.multiple(cutout, torch_ready=lambda: True, load_rvm=load, rvm=rvm, frame_size=lambda v: (8, 8),
-                             report_check=lambda a, b: []), \
+                             report_check=lambda a, b, offset=0: []), \
             mock.patch.multiple(cutout.fps, probe_fps=lambda v: "30/1", is_vfr=lambda v: False,
                                 frame_count=lambda v: 10 if Path(v).read_bytes() == b"full" else 4), \
             mock.patch.dict(sys.modules, torch=types.SimpleNamespace(cuda=types.SimpleNamespace(is_available=lambda: True))), \

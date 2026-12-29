@@ -20,6 +20,9 @@ has no scene; the VES-1 effect gate before anything renders; `hyperframes lint` 
 stream muxed by stream copy: the sound pass's mix when it passed on this exact cut, else the cut's own sound.
 compose.py ok is the only writer of work/render-ok.json; master refuses without an OK of the latest preview.
 The picked caption look sits above the picture and scenes, clear of the speaker's head where space allows.
+A line with `you` front, box or below also gets the speaker's cutout (cutout.py, only those frames, cached), placed
+from the measured face anchors. Paint order, back to front: camera picture, footage, graphics that belong behind,
+cutout or box, graphics in front, captions.
 """
 import argparse
 import copy
@@ -63,6 +66,7 @@ import fps as fpsmod  # noqa: E402
 import styles  # noqa: E402  (S6c: the editing style's plan)
 import scene_check  # noqa: E402  (P/scripts: the G2-a scene contract)
 import licence_rows  # noqa: E402  (G4's licence check, as mix.py imports it)
+import cutout  # noqa: E402
 import footage_check  # noqa: E402
 import check as qa_check  # noqa: E402
 import mix_approval  # noqa: E402
@@ -95,6 +99,13 @@ QA_SHORT_HOOK_ADVICE = "Shorten the hook to one line, or use your opening words 
 TEMPLATE = SKILL / "templates" / "render" / "index.html"
 LAYOUTS = SKILL / "layouts"  # split, stack, pip, overlay; "full" is the whole frame with no card
 PLATE_Z = Z_SCENE - 1        # a layout's card plate sits on the scene band's floor, under the beat's own scene
+Z_BEHIND, Z_BOX, Z_YOU = 210, 288, 290  # graphics behind the speaker, the box window, the cutout (3D cards: 300+)
+TOP_H = 1010                        # footage "top" (and "you: below") fills the frame down to here
+CARD = (170, 270, 680, 580)         # footage "card": a tilted card up top
+CHIN = 1300                         # front and below: the chin stays above this; the tallest caption band fits under
+RUN_OFF = 1950                      # front and below: the body ends past the bottom edge, so the elbows rest off it
+SHADE = "linear-gradient(180deg, rgba(0,0,0,0) 70%, rgba(0,0,0,0.65) 83%, rgba(0,0,0,0.96) 93%)"
+BOX_WINDOW = (300, 930, 420, 390)   # "you: box": the small window the head breaks out of
 
 
 class Stop(Exception):
@@ -221,6 +232,146 @@ def _window(name, s):
             "clip": f"inset({inset} round {radius * s:g}px)"}
 
 
+def you_shown(beat):
+    """True when this line draws the speaker's cutout (front, box or below)."""
+    return beat.get("you") in beat_schema.YOU_SHOWN
+
+
+def scene_spec(sid, reel=None):
+    return json.loads((scene_check.scene_dir(sid, reel) / "scene.json").read_text(encoding="utf-8"))
+
+
+def scene_kind(scene, spec):
+    """"takeover" when the graphic paints the whole frame, else "overlay". A look with a `back` setting decides by
+    it ("place" paints its own backdrop, "clear" covers nothing), whatever its kind says."""
+    back = (spec.get("params") or {}).get("back")
+    if back:
+        return "takeover" if (scene.get("params") or {}).get("back", back.get("default")) == "place" else "overlay"
+    if spec["kind"] == "world":
+        return "takeover" if spec.get("area") == "full" else "overlay"
+    return spec["kind"]
+
+
+def scene_behind(beat, reel=None):
+    """True when the line's graphic is painted behind the cutout. Without a cutout it stays in front, as before."""
+    return bool(you_shown(beat) and beat.get("scene")
+                and scene_spec(beat["scene"]["id"], reel).get("layer") == "behind")
+
+
+def you_face(beat, reel):
+    """(face centre x, head top, head height, body end) as frame fractions, from the reel's measured face anchors over
+    this line (the whole reel's when the line has none). The body ends where the desk or the frame cuts it off."""
+    try:
+        doc = json.loads((Path(reel) / styles.ANCHORS).read_text(encoding="utf-8"))
+        samples = [p for seg in doc["segments"] for p in seg["samples"]]
+        samples = [p for p in samples if beat["start_f"] <= p["f"] < beat["end_f"]] or samples
+        # The anchor's box starts at the top of the hair; its y is about forehead height, so the chin is some 3.8
+        # times that far down (measured on real footage: hair top 305 px, anchor 413, chin 800). The box ends at
+        # three quarters of the way from the hair to where the body ends.
+        values = [(p["x"], p["box"][1], 3.8 * (p["y"] - p["box"][1]),
+                   p["box"][1] + (p["box"][3] - p["box"][1]) / .75) if p.get("box")
+                  else (p["x"], p["y"] - .06, .23, 1.0) for p in samples]
+        fx, top, tall, foot = (sorted(v)[len(v) // 2] for v in zip(*values))
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        raise Stop(1, "✗ The face step hasn't run on this cut (work/anchors.json), so the cutout can't be placed. "
+                      "Run the face step, then render again.") from None
+    tall = min(max(tall, .06), .45)
+    return fx, top, tall, min(max(foot, top + tall), 1.0)
+
+
+def you_place(you, face):
+    """Where the cutout goes on the 1080x1920 grid: the whole camera frame's rect [x, y, w, h], the drawn head box
+    [x0, y0, x1, y1], where the body ends, and for "box" its window. front and below show a desk shot at about its
+    own size with the body running off the bottom; the head stays 440 to 540 px tall (a close-up shrinks, a far
+    shot grows) and the chin above CHIN."""
+    fx, top, tall, foot = face
+    native = tall * 1920
+    span = (foot - top) * 1920  # hair to where the body ends, at the camera's size
+    if you == "box":
+        wx, wy, ww, wh = BOX_WINDOW
+        s = max(min(min(max(native, 250), 320) / native, 1.35), (ww + 40) / 1080)
+        head_top = wy - .25 * s * native  # the hair breaks out above the window
+    else:
+        s = (RUN_OFF - 800) / span  # the approved stills: hair near y 800, the body running off the bottom
+        if span > native:  # big enough to reach down there with the chin still above CHIN
+            s = max(s, (RUN_OFF - CHIN) / (span - native))
+        s = min(max(s, min(440 / native, 1.35)), min(540 / native, 1.35))
+        head = s * native
+        # front keeps the graphic's room above (y 220 to 760) clear; below overlaps the footage's edge
+        high, low = ((760, CHIN - head) if you == "front"
+                     else (min(TOP_H - .4 * head, CHIN - head), min(CHIN - head, TOP_H - .2 * head)))
+        head_top = min(max(RUN_OFF - s * span, high), low)
+    head, w, h = s * native, 1080 * s, 1920 * s
+    half = .4 * head
+    x = 510 - fx * w  # the middle of the safe area (60 to 960)
+    if w >= 1079:  # cover the screen's sides when the head still stays in the safe area
+        clamped = min(0, max(1080 - w, x))
+        if 60 + half <= clamped + fx * w <= 960 - half:
+            x = clamped
+    if you == "box":
+        x = min(wx, max(wx + ww - w, x))
+    cx = x + fx * w
+    return dict(frame=[round(v, 2) for v in (x, head_top - top * h, w, h)],
+                head=[round(v, 2) for v in (cx - half, head_top, cx + half, head_top + head)],
+                foot=round(head_top + s * span, 2), window=list(BOX_WINDOW) if you == "box" else None)
+
+
+def back_fit(beat, size):
+    """How a clip behind the user fills its place: cropped to cover when little is lost, else whole over a blurred
+    copy of itself (never black). Only a line with `you` or a placed clip changes; any other renders as before."""
+    clip = beat["broll"]
+    place = "top" if beat.get("you") == "below" else clip.get("place", "full")
+    if clip["fit"] != "cover" or not (beat.get("you") or place != "full"):
+        return clip["fit"]
+    _, _, w, h = (0, 0, 1080, TOP_H) if place == "top" else CARD if place == "card" else (0, 0, 1080, 1920)
+    # only a clip much WIDER than its place loses its subject to the crop; a tall one keeps its middle
+    return "cover" if (w / h) / (size[0] / size[1]) >= .7 else "blur-fill"
+
+
+def fill_back(reel, beat):
+    """The beat with back_fit's choice; call it before main_html and before linking the line's media."""
+    clip = beat.get("broll")
+    if not clip or not (beat.get("you") or clip.get("place", "full") != "full"):
+        return beat
+    try:
+        size = cutout.frame_size(Path(reel) / clip["src"])
+    except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError):
+        return beat  # the footage checks name a clip that can't be read
+    return dict(beat, broll=dict(clip, fit=back_fit(beat, size)))
+
+
+def you_slots(beats, reel):
+    """[(start_f, end_f, drawn head box)] for every line that shows the cutout: the face checks and caption placing
+    use these instead of the camera picture's head."""
+    return [(b["start_f"], b["end_f"], tuple(you_place(b["you"], you_face(b, reel))["head"]))
+            for b in beats if you_shown(b)]
+
+
+def you_problem(beat, spec, reel=None):
+    """Why this line's `you` can't work with its graphic, or None. The beat-only rules are beat_schema's."""
+    you = beat.get("you")
+    if not you:
+        return None
+    whole = scene_kind(beat["scene"], spec) == "takeover"
+    if you == "hidden":
+        return None if beat.get("broll") or whole else (
+            "nothing covers you on this line: add footage or a full screen graphic, or show yourself another way")
+    if whole and spec.get("layer") != "behind":
+        return ("that graphic covers the whole screen in front of you; pick a graphic that goes behind you, "
+                "or set this line to hidden")
+    if not beat.get("broll") and not whole:
+        return "there is nothing behind you on this line: add footage, or a full picture that goes behind you"
+    return None
+
+
+def cut_out(start, end, holes):
+    """[start, end) minus the hole spans, as [(start, end)]."""
+    pieces = [(start, end)]
+    for a, e in holes:
+        pieces = [(lo, hi) for s, t in pieces for lo, hi in ((s, min(t, a)), (max(s, e), t)) if lo < hi]
+    return pieces
+
+
 def layout(name, s):
     """A layout at scale s (render width / 1080): {box [x, y, w, h], radius, shadow, z, plate (markup)}."""
     if name.startswith("window|"):
@@ -303,6 +454,10 @@ def world_face_context(inp):
 def world_area_problem(beat, spec, reel=None, *, ctx=None):
     """Area compatibility, including the explicit user choice; overlay never takes a world."""
     area, name = spec["area"], beat["layout"]
+    # "hidden" is the user's own choice to be covered; a graphic behind the cutout covers nobody.
+    if area == "full" and name == "full" and (beat.get("you") == "hidden"
+                                              or you_shown(beat) and spec.get("layer") == "behind"):
+        return None
     fits = (name != "overlay" and
             (area == "full" and (beat.get("cover_face") is True or name == "pip")
              or area == name and area in ("stack", "split")))
@@ -576,6 +731,22 @@ def build_spans(beats, kinds, hook_f, extra_spans=None, *, reel=None):
     overlay + extra_spans (the editing style's moves from styles.py, so they face the same VES-1 check)."""
     mapped = {sid: "takeover" if kind == "world" else kind for sid, kind in kinds.items()}
     spans = effect_gate.spans_from_beats(beats, 0, scene_kind=mapped)
+    for beat in beats:  # a look with a `back` setting covers the frame by it, not by its kind
+        if not beat.get("scene"):
+            continue
+        try:
+            spec = scene_spec(beat["scene"]["id"], reel)
+        except (OSError, ValueError):
+            continue  # the kinds given stand
+        if "back" in (spec.get("params") or {}):
+            for span in spans:
+                if span.get("id") == beat["id"] and span["layer"] in ("takeover", "overlay"):
+                    span["layer"] = scene_kind(beat["scene"], spec)
+    for beat in beats:  # a graphic the speaker stands in front of takes nothing over, and gets no underlay
+        if you_shown(beat):
+            for span in spans:
+                if span.get("id") == beat["id"] and span["layer"] == "takeover":
+                    span["layer"] = "overlay"
     for beat in beats:
         scene = beat.get("scene")
         if scene and kinds.get(scene["id"]) == "world":
@@ -613,6 +784,11 @@ def picture_covers(beats, fps=None, *, opaque_only=False, reel=None):
                 end -= fade
             if start < end:
                 covers.append((start, end, "full-frame scenes"))
+    shown = [(b["start_f"], b["end_f"]) for b in beats if you_shown(b)]
+    if shown:  # their face is on screen there; a hand-off proof still counts it as covered
+        covers = [(a, e, label) for start, end, label in covers for a, e in cut_out(start, end, shown)]
+        if not opaque_only:
+            covers += [(a, e, "your cutout") for a, e in shown]
     return covers
 
 
@@ -912,7 +1088,11 @@ def masked_broll(reel, inp, b):
 
 
 def footage_licences(inp, tier):
-    rows = licence_rows.footage({"reel_dir": inp["reel_dir"], "cuts": inp["cuts"], "beats": inp["beats"]})
+    reel = inp["reel_dir"]
+    pictures = [{"broll": {"src": path.relative_to(Path(reel).resolve()).as_posix(), "ledger_id": row["id"]}}
+                for b in inp["beats"] if b.get("scene")
+                for path, row in scene_pictures(b["scene"], reel).values()]
+    rows = licence_rows.footage({"reel_dir": reel, "cuts": inp["cuts"], "beats": inp["beats"] + pictures})
     blocks = [r["msg"] for r in rows if r["level"] == "block"]
     if blocks and tier == "master":
         raise Stop(1, *["BLOCK " + m for m in blocks], "The Master wasn't made; complete the footage licence rows first.")
@@ -1003,6 +1183,15 @@ def plan(inp, hook_text, extra_spans=None, *, ctx=None):
     except ValueError as error:
         raise Stop(1, str(error)) from None
     broll_plan(inp)
+    for b in beats:
+        if not b.get("you"):
+            continue
+        if you_shown(b):
+            you_face(b, inp.get("reel_dir"))  # stops here, before anything renders, when the face step hasn't run
+        if b.get("scene"):
+            problem = you_problem(b, scene_spec(b["scene"]["id"], inp.get("reel_dir")), inp.get("reel_dir"))
+            if problem:
+                raise Stop(1, f"✗ beat {b['id']}: {problem}.")
     # --- G5 transitions (VES-1) ---
     try:
         transitions.plan(inp)
@@ -1034,6 +1223,13 @@ def plan(inp, hook_text, extra_spans=None, *, ctx=None):
             opens.add(b["id"])
     bad = [f"✗ beat {b['id']}: {p}" for b in scened
            for p in scene_check.fill_problems(b["scene"].get("id"), b, words=inp["words"], reel=inp.get("reel_dir"))]
+    for b in scened:
+        if bad:
+            break
+        shown = scene_pictures(b["scene"], inp.get("reel_dir")).values()
+        if any(row.get("origin") == "ai" for _, row in shown) and (b.get("value") is not None
+                or scene_spec(b["scene"]["id"], inp.get("reel_dir")).get("category") in scene_check.NUMBER_SCENES):
+            bad.append(f"✗ beat {b['id']}: an AI picture can't sit on a line that shows a number: it would look like proof")
     if bad:
         raise Stop(1, *bad, "Fix the scene on the Beat Map board and Send again; nothing was rendered.")
     specs = {b["scene"]["id"]: json.loads((scene_check.scene_dir(b["scene"]["id"], inp.get("reel_dir")) / "scene.json")
@@ -1081,7 +1277,9 @@ def plan(inp, hook_text, extra_spans=None, *, ctx=None):
     problems += [f"BLOCK {p}" for p in effect_gate.check(spans, inp["cut_frames"], inp["fps"], inp["total"])]
     if problems:
         raise Stop(1, *problems, "Nothing was rendered; fix these on the Beat Map board and Send again.")
-    inp["under"] = effect_gate.underlay(spans, inp["fps"])
+    shown = [(b["start_f"], b["end_f"]) for b in beats if you_shown(b)]
+    inp["under"] = [dict(u, start_f=a, end_f=e) for u in effect_gate.underlay(spans, inp["fps"])
+                    for a, e in cut_out(u["start_f"], u["end_f"], shown)]
     return title_notes
 
 
@@ -1092,6 +1290,69 @@ def scene_params(scene, reel=None):
         return spec.get("params") or {}
     except (OSError, ValueError, AttributeError):
         return {}
+
+
+def scene_pictures(scene, reel=None):
+    """{param: (picture, its footage row)} for the scene's filled picture slots; ValueError with the plain reason."""
+    out = {}
+    for name, param in scene_params(scene, reel).items():
+        value = (scene.get("params") or {}).get(name, "")
+        if param.get("type") == "image" and value:
+            if reel is None:
+                raise ValueError("A picture slot needs the reel folder.")
+            out[name] = scene_check.picture_file(reel, value)
+    return out
+
+
+def picture_name(name, path):
+    return f"pic-{name}{path.suffix.lower()}"
+
+
+def scene_variables(beat, reel=None):
+    """What the scene's page is given: its slots and params, each filled picture slot as ./assets/<name>."""
+    scene = beat["scene"]
+    values = {**scene.get("slots", {}), **(scene.get("params") or {})}
+    for name, (path, _) in scene_pictures(scene, reel).items():
+        values[name] = "./assets/" + picture_name(name, path)
+    return values
+
+
+def picture_source(reel, path, row):
+    """The picture as a graphic may show it: private areas hidden on its still clip stay hidden on the picture."""
+    reel = Path(reel)
+    doc = next((d for d in (_json_or_none(reel / SEND), _json_or_none(reel / "beat-map.state.json")) if d), {})
+    masks = doc.get("broll_masks") or {}
+    if not any(masks.values()):
+        return path
+    clips = (_json_or_none(reel / "broll/clips.json") or {}).get("clips", [])
+    clip = next((c for c in clips if c.get("picture_id") == row["id"]), None)
+    boxes = masks.get(clip["ledger_id"]) if clip else None
+    if not boxes:
+        return path
+    try:
+        masked = broll_mask.masked_copy(reel, clip["src"], boxes)
+        if broll_mask.check(reel, clip["src"], boxes, masked):
+            raise ValueError("private areas could not be verified")
+        # The still clip is the picture fitted into 1080x1920: take its first frame without the black bars.
+        width, height = cutout.frame_size(path)
+        fit = min(1080 / width, 1920 / height)
+        out = masked.with_suffix(".png")
+        whole = "null" if clip.get("framing") == "cover" else (
+            f"crop={int(width * fit) // 2 * 2}:{int(height * fit) // 2 * 2}")
+        rc, _, err = ffmpeg("-y", "-i", masked, "-frames:v", "1", "-vf", whole, out)
+        if rc:
+            raise ValueError(tail(err))
+        return out
+    except Exception:
+        raise Stop(1, f"Couldn't hide the private areas on the picture {path.name}, so nothing was rendered. "
+                      "Re-open Hide private details on that clip, or ask Claude to check it.") from None
+
+
+def _json_or_none(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def scene_fill(scene):
@@ -1616,6 +1877,22 @@ def scene_project(dst, beat, rate, reel=None):
     return result
 
 
+# ---- picture slots: copy each filled picture next to the page ----
+_p_scene_project = scene_project
+
+
+def scene_project(dst, beat, rate, reel=None):
+    result = _p_scene_project(dst, beat, rate, reel)
+    for name, (path, row) in scene_pictures(beat["scene"], reel).items():
+        source = picture_source(reel, path, row)
+        (dst / "assets").mkdir(exist_ok=True)
+        target = dst / "assets" / picture_name(name, path)
+        shutil.copy2(source, target)
+        if source == path and footage_check.digest(target) != row["sha256"]:
+            raise Stop(1, f"✗ The picture {path.name} changed while it was being copied; run it again.")
+    return result
+
+
 def safe_id(bid, i):
     return bid if re.fullmatch(r"[A-Za-z0-9_-]+", bid) else f"beat-{i}"
 
@@ -1657,8 +1934,41 @@ def main_html(inp, w, h, scene_files, layers="all"):
               f'data-duration="{ts(inp["total"], rate)}" data-track-index="0" muted playsinline preload="auto" '
               f'style="width: 100%; height: 100%"></video></div></div>'] if which in ("all", "aroll") else []
     tl = []
+    styled = set()  # CSS a reel only needs when it places footage or draws the cutout
+
+    def show(element, start, end):
+        tl.append(f'        tl.set("#{element}", {{ autoAlpha: 1, immediateRender: {"true" if start == 0 else "false"} }}, '
+                  f'{at(start, rate)});')
+        if end < inp["total"]:
+            tl.append(f'        tl.set("#{element}", {{ autoAlpha: 0, immediateRender: false }}, {at(end, rate)});')
+
+    def video(vid, src, start, end, media_start, track_index, css="", style=""):
+        return (f'<video id="{vid}" class="clip{css}" src="{src}" data-start="{ts(start, rate)}" '
+                f'data-duration="{ts(end - start, rate)}" data-media-start="{ts(media_start, rate)}" '
+                f'data-track-index="{track_index}" muted {style}playsinline preload="auto"></video>')
+
     for i, b in enumerate(b for b in inp.get("beats", []) if b.get("broll")):
         clip, name = b["broll"], broll_name(b, i)
+        place = "top" if b.get("you") == "below" else clip.get("place", "full")
+        if place != "full":  # a placed clip sits on a blurred copy of itself, never on flat black
+            styled.add("placed")
+            track_index = len(scene_files) + 1 + i * 2
+            layers.append('<div class="band" style="z-index: 200">' + video(
+                name + "-back", f"media/{name}-back.mp4", b["start_f"], b["end_f"], clip["in"], track_index,
+                " broll-back placed-back") + '</div>')
+            x, y, pw, ph = (0, 0, 1080, TOP_H) if place == "top" else CARD
+            frame = (f"border-bottom: {10 * s:g}px solid #fff; box-shadow: 0 {24 * s:g}px {60 * s:g}px rgba(0,0,0,0.6)"
+                     if place == "top" else
+                     f"border: {12 * s:g}px solid #fff; border-radius: {44 * s:g}px; transform: rotate(-4deg); "
+                     f"box-shadow: 0 {60 * s:g}px {100 * s:g}px rgba(0,0,0,0.75)")
+            fit = "contain" if clip["fit"] == "blur-fill" else "cover"
+            layers.append(f'<div id="place-{i}" class="band broll-placed" style="z-index: 200; left: {x * s:g}px; '
+                          f'top: {y * s:g}px; width: {pw * s:g}px; height: {ph * s:g}px; overflow: hidden; {frame}; '
+                          f'opacity: 0; visibility: hidden">' + video(
+                name, f"media/{name}.mp4", b["start_f"], b["end_f"], clip["in"], track_index + 1,
+                style=f'style="object-fit: {fit}" ') + '</div>')
+            show(f"place-{i}", b["start_f"], b["end_f"])
+            continue
         videos = []
         fits = ("broll-back", "broll-front") if clip["fit"] == "blur-fill" else ("",)
         for j, css in enumerate(fits):
@@ -1722,12 +2032,66 @@ def main_html(inp, w, h, scene_files, layers="all"):
             scene_style = (f'style="left: {x * s:g}px; top: {y * s:g}px; width: {sw * s:g}px; '
                            f'height: {sh * s:g}px; object-fit: fill" ')
         z = scene_z(b, i, inp.get("reel_dir"))
+        if scene_behind(b, inp.get("reel_dir")):
+            z = Z_BEHIND + i
         if z >= Z_PIP:
             raise Stop(1, "✗ This reel has more scenes than the scene layer holds; use fewer scenes.")
         layers.append(f'      <div class="band" style="z-index: {z}"><video id="scene-{name}" class="clip" '
                       f'src="media/{name}.mov" data-start="{ts(b["start_f"], rate)}" '
                       f'data-duration="{ts(b["end_f"] - b["start_f"], rate)}" data-track-index="{i + 1}" muted '
                       f'{scene_style}playsinline preload="auto"></video></div>')
+    for i, b in enumerate(b for b in inp.get("beats", []) if you_shown(b)):
+        cut = inp.get("you", {}).get(b["id"])
+        if cut is None:
+            raise Stop(1, f"✗ beat {b['id']}: the cutout for this line wasn't made; make the preview again.")
+        styled.add("you")
+        start, end, media = b["start_f"], b["end_f"], cut["media_start_f"]
+        x, y, fw, fh = (v * s for v in cut["place"]["frame"])
+        clip_path = ""
+        if cut["place"]["window"]:  # the box: the camera picture in a window, the head breaking out of its top
+            wx, wy, ww, wh = (v * s for v in cut["place"]["window"])
+            r = 38 * s
+            layers.append(f'<div id="you-window-{i}" class="band" style="z-index: {Z_BOX}; opacity: 0; visibility: hidden">'
+                          f'<div class="you-window" style="left: {wx:g}px; top: {wy:g}px; width: {ww:g}px; '
+                          f'height: {wh:g}px; border-radius: {r:g}px; box-shadow: 0 0 0 {6 * s:g}px #fff, '
+                          f'0 {30 * s:g}px {60 * s:g}px rgba(0,0,0,0.65)"><div class="you-src" style="left: {x - wx:g}px; '
+                          f'top: {y - wy:g}px; width: {fw:g}px; height: {fh:g}px">'
+                          + video(f"you-room-{i}", f"media/{cut['name']}-room.mp4", start, end, media, 901 + i * 2)
+                          + '</div></div></div>')
+            show(f"you-window-{i}", start, end)
+            clip_path = (f"; clip-path: inset(0 {w - wx - ww:g}px {h - wy - wh:g}px {wx:g}px "
+                         f"round 0 0 {r:g}px {r:g}px)")
+        # A body that runs off the bottom gets the stills' dark shade there; one that stops higher fades out, so
+        # nobody floats.
+        runs_off = bool(not cut["place"]["window"] and cut["place"]["foot"] * s >= .95 * h)  # inside the dark shade
+        low = min(h, cut["place"]["foot"] * s)
+        # Soft edges wherever the camera frame ends on screen, so nobody floats with a hard cut-off.
+        left, right = x > .5, x + fw < w - .5
+        sides = (f"-webkit-mask-image: linear-gradient(90deg, {'transparent 0, #000 11%' if left else '#000 0'}, "
+                 f"{'#000 89%, transparent 100%' if right else '#000 100%'})")
+        low -= y
+        bottom = "" if runs_off else (
+            f"-webkit-mask-image: linear-gradient(180deg, #000 {low - 320 * s:g}px, transparent {low:g}px)")
+        layers.append(f'<div id="you-{i}" class="band" style="z-index: {Z_YOU}; opacity: 0; visibility: hidden{clip_path}">'
+                      f'<div class="you-cut" style="left: {x:g}px; top: {y:g}px; width: {fw:g}px; height: {fh:g}px">'
+                      f'<div style="{sides}"><div style="{bottom}">'
+                      + video(f"you-cut-{i}", f"media/{cut['name']}.mov", start, end, media, 900 + i * 2)
+                      + '</div></div></div></div>')
+        show(f"you-{i}", start, end)
+        if runs_off:
+            layers.append(f'<div id="you-shade-{i}" class="band" style="z-index: {Z_YOU}; background: {SHADE}; '
+                          f'opacity: 0; visibility: hidden"></div>')
+            show(f"you-shade-{i}", start, end)
+    if "placed" in styled:
+        slot_css += (".band.broll-placed video { width: 100%; height: 100%; }\n"
+                     ".band video.placed-back { transform: scale(1.15); }\n")
+    if "you" in styled:
+        slot_css += (f".band .you-cut {{ position: absolute; filter: drop-shadow(0 {24 * s:g}px {40 * s:g}px "
+                     "rgba(0,0,0,0.55)); }\n"
+                     ".band .you-cut div { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }\n"
+                     ".band .you-window, .band .you-src { position: absolute; }\n"
+                     ".band .you-window { overflow: hidden; }\n"
+                     ".band .you-cut video, .band .you-src video { width: 100%; height: 100%; }\n")
     for k, u in enumerate(inp["under"]):
         el, n = f'"#underlay-{k}"', u["end_f"] - u["start_f"]
         f = min(FADE_F, n // 2)
@@ -1802,6 +2166,64 @@ def main_html(inp, w, h, scene_files, layers="all"):
     if "{{" in out:
         raise ValueError("the render template has an unfilled field")
     return out
+
+
+def prepare_you(reel, inp, beats, proj):
+    """Cut the speaker out of just the lines that show them (cached per frames of this cut) and link the media the
+    page needs into proj/media; records inp["you"][line id] for main_html."""
+    shown = [(i, b) for i, b in enumerate(b for b in beats if you_shown(b))]
+    if not shown:
+        return
+    master = inp["master"]
+    missing = [f"{b['start_f']}-{b['end_f']}" for _, b in shown
+               if cutout.span_files(master, b["start_f"], b["end_f"]) is None]
+    if missing:
+        sys.stdout.flush()
+        code = subprocess.run([sys.executable, "-X", "utf8", "-I", str(HERE / "cutout.py"), str(master),
+                               "--spans", *missing], env=rt.python_env()).returncode
+        if code:
+            raise Stop(1, "✗ Cutting you out of the background failed (the line above says why); run it again.")
+    for i, b in shown:
+        files = cutout.span_files(master, b["start_f"], b["end_f"])
+        if files is None:
+            raise Stop(1, "✗ Your cutout didn't come out; run it again.")
+        mov, camera, first = files
+        name = f"you-{safe_id(b['id'], i)}-{i}"
+        place = you_place(b["you"], you_face(b, reel))
+        link_or_copy(mov, proj / "media" / (name + ".mov"))
+        if place["window"]:
+            link_or_copy(camera, proj / "media" / (name + "-room.mp4"))
+        inp.setdefault("you", {})[b["id"]] = dict(name=name, media_start_f=first, place=place)
+
+
+def line_video(reel, beat, rate, scene_mov, out, env, work):
+    """One line as the render draws it (footage, graphic, cutout; no captions or camera moves), for Motion review:
+    720x1280, frame for frame with the line."""
+    reel, proj = Path(reel), work / "line"
+    (proj / "media").mkdir(parents=True)
+    n = beat["end_f"] - beat["start_f"]
+    beat = fill_back(reel, beat)
+    line = dict(beat, start_f=0, end_f=n, transition=None)
+    doc = next((d for d in (_json_or_none(reel / SEND), _json_or_none(reel / "beat-map.state.json")) if d), {})
+    cuts = _json_or_none(reel / "work/cuts.json") or {}
+    master = reel / "work" / "renders" / f"master-{('%.2fx' % cuts['speed']).replace('.', '')}.mp4"
+    inp = dict(rate=rate, total=n, beats=[line], under=[], hook_f=0, hooks=[], captions=None, reel_dir=reel,
+               track={"keys": [], "tweens": [], "style": {}}, master=master, bm=doc)
+    scene_files = []
+    if scene_mov is not None:
+        link_or_copy(scene_mov, proj / "media" / "scene.mov")
+        scene_files.append((line, "scene"))
+    if beat.get("broll"):
+        source = masked_broll(reel, inp, line)
+        link_or_copy(source, proj / "media" / (broll_name(line, 0) + ".mp4"))
+        if beat["broll"].get("fit") == "blur-fill" or beat["broll"].get("place", "full") != "full" or beat.get("you") == "below":
+            link_or_copy(source, proj / "media" / (broll_name(line, 0) + "-back.mp4"))
+    prepare_you(reel, inp, [beat], proj)
+    (proj / "vendor").mkdir()
+    shutil.copy2(P / "runtime" / "gsap" / "gsap.min.js", proj / "vendor" / "gsap.min.js")
+    shutil.copytree(P / "runtime" / "fonts", proj / "fonts")
+    (proj / "index.html").write_bytes(main_html(inp, *TIERS["preview"], scene_files, layers="overlay").encode("utf-8"))
+    hf_render(proj, out, env, f"line {beat['id']}", ["--fps", fpsmod.parse_fps(str(rate)), *QUALITY["preview"]])
 
 
 def baked_spans(track, beats, total):
@@ -1889,6 +2311,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
     # Check every private area before rendering any scene, plate or final output.
     broll_inputs = {b["id"]: masked_broll(reel, inp, b) for b in inp["beats"]
                     if b.get("broll") and layers in ("all", "overlay")}
+    inp["beats"] = [fill_back(reel, b) for b in inp["beats"]]
     try:
         check_word_params(inp["beats"], inp["rate"], reel)
     except ValueError as error:
@@ -2003,13 +2426,17 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 sproj = tmp / "scenes" / name_i
                 scene_project(sproj, b, inp["rate"], reel)
                 vf = tmp / "scenes" / f"{name_i}.vars.json"
-                vf.write_bytes(json.dumps({**b["scene"]["slots"], **(b["scene"].get("params") or {})}).encode("utf-8"))
+                vf.write_bytes(json.dumps(scene_variables(b, reel)).encode("utf-8"))
                 mov = proj / "media" / f"{name_i}.mov"
                 hf_render(sproj, mov, env, f"scene {sid} (beat {b['id']})",
                           ["--format", "mov", "--fps", inp["fps"], "--strict-variables", "--variables-file", vf,
                            "--frames-cache-dir", cache])
-                kind = json.loads((scene_check.scene_dir(sid, reel) / "scene.json").read_text(encoding="utf-8"))["kind"]
+                spec = scene_spec(sid, reel)
+                # A look with a `back` setting is a card or a whole picture by it: face checks follow that.
+                kind = scene_kind(b["scene"], spec) if "back" in (spec.get("params") or {}) else spec["kind"]
                 box = measure_scene_box(mov, env)
+                if scene_behind(b, reel):
+                    kind = "behind"  # meant to be overlapped: no face check, no moving, no obstacle for cards
                 measured_boxes[str(b["id"])] = scene_box_entry(source_scenes[str(b["id"])], b["scene"], box, kind)
                 write_scene_boxes(boxes_path, measured_boxes)
                 got, want = fpsmod.frame_count(mov), b["end_f"] - b["start_f"]
@@ -2034,7 +2461,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                             vf = tmp / "scenes" / f"{name_i}.vars.json"
                             mov = proj / "media" / f"{name_i}.mov"
                             b["scene"].setdefault("params", {})["dy"] = dy
-                            vf.write_bytes(json.dumps({**b["scene"]["slots"], **b["scene"]["params"]}).encode("utf-8"))
+                            vf.write_bytes(json.dumps(scene_variables(b, reel)).encode("utf-8"))
                             moved_cache = cache / (name_i + "-dy")
                             moved_cache.mkdir()
                             mov.unlink()
@@ -2073,9 +2500,12 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
             if layers in ("all", "aroll"):
                 link_or_copy(inp["master"], proj / "media" / "aroll.mp4")
             for i, b in enumerate(b for b in inp["beats"] if b.get("broll") and layers in ("all", "overlay")):
-                names = [broll_name(b, i)] + ([broll_name(b, i) + "-back"] if b["broll"]["fit"] == "blur-fill" else [])
+                placed = b.get("you") == "below" or b["broll"].get("place", "full") != "full"
+                names = [broll_name(b, i)] + ([broll_name(b, i) + "-back"] if placed or b["broll"]["fit"] == "blur-fill" else [])
                 for n in names:
                     link_or_copy(broll_inputs[b["id"]], proj / "media" / (n + ".mp4"))
+            if layers in ("all", "overlay"):
+                prepare_you(reel, inp, inp["beats"], proj)
             (proj / "vendor").mkdir()
             shutil.copy2(P / "runtime" / "gsap" / "gsap.min.js", proj / "vendor" / "gsap.min.js")
             # --- G5 transitions (VES-1) ---
