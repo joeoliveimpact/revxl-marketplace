@@ -308,7 +308,7 @@ def planning(out, take):
                   "picture": "a brain on a search bar", "files": ["brain-search.png"]},
         "b_010": {"graphic": "glow-word", "you": "front", "back": "picture", "word": "afternoon",
                   "picture": "an empty hammock at noon"},
-        "b_002": {"graphic": "cutaway", "back": "picture", "picture": "40 shop windows", "files": []}}), encoding="utf-8")
+        "b_002": {"graphic": "cutaway", "back": "picture", "word": "sites", "picture": "40 shop windows", "files": []}}), encoding="utf-8")
     code2, said2, got = run(ai, "--no-pictures")
     rows = {r["beat_id"]: r for r in (got or {}).get("beats", [])}
     ck("an AI still is found by the name it was saved under, behind you and in a picture box",
