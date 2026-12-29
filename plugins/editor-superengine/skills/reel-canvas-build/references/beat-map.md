@@ -102,6 +102,7 @@ Write `<reel folder>/work/line-jobs.json`, one entry per beat id:
 | `need` | `before-after`, `steps`, `product`, `place`, `money`, `review`, `screen`, `story`, `myth`, `how-it-works` |
 | `graphic` | a folder in `${CLAUDE_PLUGIN_ROOT}/scenes/` (its `scene.json` names the boxes and their room), `clip-top`, `clip-box` or `clip-card` for a picture alone, or `move-in` |
 | `you`, `back`, `place` | `hidden`, `front`, `box` or `below`; `"back": "picture"` puts their picture behind the graphic; `top` or `card` |
+| `focus` | with `front` over a picture: `top`, `middle` or `bottom`, where its subject sits, so it moves above the head |
 | `word` | the big word, said on the line |
 | `picture`, `files` | what proves the line, and which of their files show it (`[]`: none; left out, matched by name) |
 | `card` | a headline, up to 3 `list` points, key words, or a `contrast` pair (the rejected one first) |
@@ -118,11 +119,10 @@ Ideas first, pictures second, stills last. Run
 (it draws no stills). It prints `note:` lines (fix those ideas), `balance:` lines (think those lines again; it
 never fills them) and the lines still waiting for a picture, marking the ones only the user can supply. Then:
 
-1. Add what they already have with `editor-superengine:reel-broll`, including pictures another tool handed over,
-   with their AI note.
+1. Add what they already have with `editor-superengine:reel-broll`, and another tool's pictures as AI.
 2. Send ONE short list: each line, what its picture shows, "film or add this" or "I can make it with AI", and one
    total price for the AI ones. Their app, work, people and products are theirs to film; so is anything behind a
-   number, price or review.
+   number, price, review or before and after.
 3. They answer once: yes, some, or no. Make the approved ones as reel-broll's "Stills for a reel" says. Nothing is
    made or spent without that yes.
 4. For a no, give the line a graphic with its own backdrop that passes the tests, or just the user.

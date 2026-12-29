@@ -329,11 +329,177 @@ def fill(tmp):
        compose.back_fit(beat(broll=CLIP), (1920, 1080)) == "cover")
 
 
+def made_by(tmp):
+    """A picture or clip another tool made: no Higgsfield job, the file's own hash stands for the request."""
+    import hashlib
+    import runtime as rt
+    script = PLUGIN / "skills/reel-broll/scripts/broll_ingest.py"
+    r = tmp / "made"
+    (r / "work").mkdir(parents=True)
+    ffmpeg = str(rt.tool("ffmpeg"))
+    run = lambda *a: subprocess.run([ffmpeg, "-v", "error", "-y", *a], check=True, env=rt.python_env())
+    run("-f", "lavfi", "-i", "color=c=gray:s=320x568:d=1:r=30", "-pix_fmt", "yuv420p", str(r / "RAW.mp4"))
+    (r / "work/probe.json").write_text(json.dumps({"input": "RAW.mp4"}), encoding="utf-8")
+    (r / "work/cuts.json").write_text(json.dumps({"fps": 30, "speed": 1.0, "segments": [
+        {"src_in_f": 0, "src_out_f": 30, "out_in_f": 0, "out_out_f": 30}]}), encoding="utf-8")
+    picture = tmp / "from-another-tool.png"
+    run("-f", "lavfi", "-i", "color=c=0x6a4a8a:s=1080x1920", "-frames:v", "1", str(picture))
+    py = lambda *a: subprocess.run([sys.executable, "-X", "utf8", "-I", str(script), str(r), *a],
+                                   capture_output=True, text=True, encoding="utf-8", timeout=600)
+    done = py("--ai", str(picture), "--made-by", "midjourney")
+    sha = hashlib.sha256(picture.read_bytes()).hexdigest()
+    ck("another tool's picture is added with no job or request", done.returncode == 0, done.stdout + done.stderr)
+    rows = footage_check.rows(r)
+    ai = [x for x in rows if x["origin"] == "ai"]
+    ck("its rows say AI, name the tool and carry an id from the file",
+       len(ai) == 2 and {x["licence"] for x in ai} == {"ai: midjourney"}
+       and {x.get("job_id") for x in ai} == {f"midjourney-{sha[:12]}"}, rows)
+    ck("the file's hash names the prepared clip", (r / f"broll/ingested/ai-{sha}.mp4").is_file())
+    again = py("--reuse", str(picture))
+    ck("the same file is reused", again.returncode == 0 and "reuse:" in again.stdout, again.stdout + again.stderr)
+    both = py("--ai", str(picture), "--made-by", "midjourney", "--job-id", "x")
+    ck("a job id and a made-by tool together are refused", both.returncode == 1, both.stdout)
+    bare = py("--ai", str(picture), "--made-by", " ")
+    ck("an empty tool name is refused", bare.returncode == 1, bare.stdout)
+    # Put in the broll folder and scanned first, it is listed as their own: adding it as AI must not leave it so.
+    other = r / "broll/handed-over.png"
+    other.parent.mkdir(exist_ok=True)
+    run("-f", "lavfi", "-i", "color=c=0x228866:s=1080x1920", "-frames:v", "1", str(other))
+    py()
+    late = py("--ai", str(other), "--made-by", "midjourney")
+    ck("a file already listed as theirs is refused in plain words", late.returncode == 1
+       and "already listed as their own" in late.stdout, late.stdout + late.stderr)
+
+
+def proof(tmp):
+    """An AI picture is never proof: not in a before and after, not with a review (nor a number)."""
+    r = tmp / "proof"
+    (r / "broll/ingested").mkdir(parents=True)
+    (r / "work").mkdir()
+    for name, origin in (("ai.mp4", "ai"), ("own.mp4", "own"), ("ai.png", "ai"), ("own.png", "own")):
+        (r / "broll/ingested" / name).write_bytes(name.encode())
+        footage_check.add(r, r / "broll/ingested" / name, role="broll", origin=origin, licence=origin,
+                          job_id="job-1" if origin == "ai" else None)
+    ids = {Path(x["path"]).name: x["id"] for x in footage_check.rows(r)}
+    clip = lambda name: {"src": "broll/ingested/" + name, "in": 0, "out": 30, "fit": "cover", "ledger_id": ids[name]}
+    line = lambda sid=None, broll=None, **params: beat(start_f=90, end_f=120, broll=broll,
+                                                        scene=sid and {"id": sid, "slots": {}, "params": params})
+    needs = lambda need: (r / "work/auto-pick.json").write_text(
+        json.dumps({"beats": [{"beat_id": "b_001", "need": need}]}), encoding="utf-8")
+
+    def blocked(b):
+        real, compose.fpsmod.frame_count = compose.fpsmod.frame_count, lambda *a: 30
+        try:
+            compose.broll_plan({"reel_dir": r, "rate": 30, "total": 300, "cut_frames": [], "beats": [b]})
+            return ""
+        except compose.Stop as e:
+            return str(e)
+        finally:
+            compose.fpsmod.frame_count = real
+
+    pairs, review = "A before and after has to be your real photos", "A review has to be your real pictures"
+    ck("an AI clip under a before and after is blocked", pairs in blocked(line("split-reveal", clip("ai.mp4"))))
+    ck("an AI clip under a review card is blocked", review in blocked(line("review-card", clip("ai.mp4"))))
+    ck("an AI clip on an ordinary line is fine", blocked(line(broll=clip("ai.mp4"))) == "")
+    needs("before-after")
+    ck("an AI clip on a line planned as before and after is blocked", pairs in blocked(line(broll=clip("ai.mp4"))))
+    ck("your own clip there is fine", blocked(line(broll=clip("own.mp4"))) == "")
+    needs("review")
+    ck("an AI clip on a line planned as a review is blocked", review in blocked(line(broll=clip("ai.mp4"))))
+    (r / "work/auto-pick.json").unlink()
+    two = lambda name: line("split-reveal", before="broll/ingested/own.png", after="broll/ingested/" + name)
+    said = compose.ai_picture_problems([two("ai.png")], r)
+    ck("an AI picture inside a before and after is blocked", said and pairs in said[0], said)
+    ck("two of your own pictures are fine", compose.ai_picture_problems([two("own.png")], r) == [])
+    needs("review")
+    said = compose.ai_picture_problems([line("photo-stack", photo1="broll/ingested/ai.png")], r)
+    ck("an AI picture in any graphic on a review line is blocked", said and review in said[0], said)
+
+
+def focus(tmp):
+    """The photo behind a front speaker slides and grows so its subject rests above the head."""
+    import runtime as rt
+    r = tmp / "focus"
+    (r / "broll/ingested").mkdir(parents=True)
+    ffmpeg = str(rt.tool("ffmpeg"))
+    for name, shape in (("tall", "1080x1920"), ("wide", "1600x900")):
+        for out in (f"broll/{name}.png", f"broll/ingested/{name}.mp4"):
+            size = shape if out.endswith("png") else "1080x1920"
+            subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=gray:s={size}", "-frames:v", "1",
+                            "-pix_fmt", "yuv420p", str(r / out)], check=True, env=rt.python_env())
+    (r / "broll/clips.json").write_text(json.dumps({"fps": 30, "clips": [
+        {"ledger_id": "f01", "framing": "cover", "picture": "broll/tall.png"},
+        {"ledger_id": "f02", "framing": "fill", "picture": "broll/wide.png"}]}), encoding="utf-8")
+    clip = lambda name, ident, **k: dict(src=f"broll/ingested/{name}.mp4", **{"in": 0, "out": 30},
+                                         fit="cover", ledger_id=ident, **k)
+    line = lambda where, name="tall", ident="f01", you="front": beat(you=you, broll=clip(
+        name, ident, **({"focus": where} if where else {})))
+    ok = lambda b: beat_schema.beat_problems(b)
+    ck("focus is top, middle or bottom", ok(line("middle")) == [] and ok(line("bottom")) == []
+       and has(ok(line("left")), "focus"), (ok(line("middle")), ok(line("left"))))
+    move = lambda b: compose.focus_move(r, b)
+    ck("no focus, or a subject already above the head, renders as before",
+       move(line(None)) is None and move(line("top")) is None and move(line("middle", you="box")) is None)
+    for where, zoom, shift in (("middle", 1.5, -1104), ("bottom", 1.5, -1680)):
+        ck(f"a {where} subject moves up to rest above the head", move(line(where)) == (zoom, shift), move(line(where)))
+    got = move(line("middle", "wide", "f02"))
+    ck("a wide photo is moved whole, never zoomed", got == (1, -510), got)
+    face = (0.41, 0.146, 0.253, 0.692)
+
+    def page(b):
+        inp = dict(rate=30, total=60, beats=[dict(b, start_f=0, end_f=60)], under=[], hook_f=0, hooks=[],
+                   captions=None, reel_dir=r, track={"keys": [], "tweens": [], "style": {}},
+                   you={"b_001": {"name": "you-0", "media_start_f": 0, "place": compose.you_place("front", face)}})
+        return compose.main_html(inp, 1080, 1920, [], layers="overlay")
+
+    moved, plain = page(line("middle")), page(line(None))
+    ck("the page moves that photo over a soft copy of itself",
+       "translate(0px, -1104px) scale(1.5)" in moved and "-back.mp4" in moved, moved[-1500:])
+    ck("without focus the page has no move and no copy", "translate(0px" not in plain and "-back.mp4" not in plain)
+    low = page(line("bottom"))
+    ck("where the photo ends early it fades out, with no hard edge",
+       "calc(100% - 200px)" in low and "calc(100% - 200px)" not in plain)
+
+
+def recut(tmp):
+    """A face file from another cut, even a newer one, is measured again: never a crash, never "no face"."""
+    import auto_pick
+    r = tmp / "recut"
+    (r / "work").mkdir(parents=True)
+    master = r / "work/master.mp4"
+    master.write_bytes(b"x")
+    face = lambda f: (r / "work/anchors.json").write_text(json.dumps({"segments": [{"seg": 0, "samples": [
+        {"f": f, "x": .5, "y": .2}]}]}), encoding="utf-8")
+    face(900)  # a sample outside the new cut's only segment
+    ran, real = [], auto_pick.subprocess.run
+    auto_pick.subprocess.run = lambda cmd, **k: (ran.append(cmd), face(10))
+    try:
+        got = auto_pick.find_face({"reel": r, "master": master, "segs": [(0, 90)]})
+    finally:
+        auto_pick.subprocess.run = real
+    ck("a face file from another cut is measured again", len(ran) == 1 and got and got[0][0][0] == 10, (ran, got))
+
+
+def on_you(tmp):
+    """A small look laid straight on the speaker is told so, and then stays compact and moves as one piece."""
+    declared = {"on_you": {"type": "boolean", "default": False}}
+    scene = {"id": "stamp", "slots": {}, "params": {"back": "clear"}}
+    for name, extra, want in (("on the speaker", {}, True), ("over footage", {"broll": CLIP}, False),
+                              ("with you placed", {"you": "hidden", "broll": CLIP}, False)):
+        got = compose.on_speaker(dict(beat(scene=scene), **extra), declared)
+        ck(f"{name}: told it sits on the speaker = {want}", got["scene"]["params"].get("on_you", False) is want, got)
+    ck("a look without the setting is left alone", compose.on_speaker(beat(scene=scene), {})["scene"] == scene)
+    for sid in ("stamp", "ring-point", "price-tag", "drop-callout"):
+        spec = json.loads((PLUGIN / "scenes" / sid / "scene.json").read_text(encoding="utf-8"))
+        ck(f"{sid} takes the setting", spec["params"].get("on_you") and spec["params"]["on_you"]["default"] is False)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
-                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp)):
+                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

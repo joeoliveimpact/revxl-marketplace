@@ -35,11 +35,10 @@ If setup is missing, invoke `editor-superengine:editor-doctor`. If there is no c
 The Beat Map's ideas come first (reel-canvas-build's beat-map.md section 3); pictures second; stills last.
 
 - **Their own:** put the file in `videos/<reel>/broll/`, run the ingest above and name it after what it shows
-  (`brain-search.jpg`) or list it under that line's `files`. A picture another tool handed over with its AI note is
-  AI: add it with `--ai` as below, never as their own. Without a job id and request file the ingest can't take it
-  yet: say so.
-- **Stills for a reel, one ask.** Collect every missing picture AI may make (never one behind a number, price or
-  review, and never a stand-in for their app, work, people or products). For each, write the prompt with
+  (`brain-search.jpg`) or list it under that line's `files`. A picture or clip another tool made is AI, never
+  their own: keep it out of `broll/` and add it with the ingest's `--ai "<file>" --made-by <tool>`.
+- **Stills for a reel, one ask.** Collect every missing picture AI may make (never one behind a number, price,
+  review or before and after, and never a stand-in for their app, work, people or products). For each, write the prompt with
   `higgsfield-superengine:image-prompting` and let `higgsfield-superengine:hf-generate` write its request and price
   it, submitting nothing. Then send one message: each line, what its picture shows, what they should film or add
   themselves, and one total "about $X" for the rest. They answer once: yes, some, or no. Only what they said yes to

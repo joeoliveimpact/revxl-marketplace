@@ -85,7 +85,7 @@ def reuse(reel, request_sha256):
     return 1
 
 
-def ingest(reel, ai=None, job_id=None, request_sha256=None):
+def ingest(reel, ai=None, job_id=None, request_sha256=None, made_by=None):
     cuts = reel / "work" / "cuts.json"
     if not cuts.is_file():
         print("cut the reel first")
@@ -183,7 +183,8 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None):
                     raise ValueError("the prepared clip's frame count does not match its duration")
                 os.replace(partial, dst)
                 ident = footage_check.add(reel, dst, role="broll", origin="ai" if ai else "own",
-                                          licence="ai: higgsfield (client's own plan)" if ai else "own",
+                                          licence=("ai: " + made_by if made_by else
+                                                   "ai: higgsfield (client's own plan)") if ai else "own",
                                           job_id=job_id if ai else None)
             row = next(r for r in footage_check.rows(reel) if r["id"] == ident)
             # Byte deduplication must never present own footage as AI, or attach another job's id.
@@ -244,17 +245,25 @@ def main():
     mode.add_argument("--reuse", type=Path)
     ap.add_argument("--job-id")
     ap.add_argument("--request", type=Path)
+    ap.add_argument("--made-by", help="with --ai: the other tool that made it")
     args = ap.parse_args()
     try:
+        made_by = None
+        if args.made_by is not None:
+            made_by = " ".join(args.made_by.split())
+            if args.ai is None or not made_by or args.job_id or args.request is not None:
+                print("name the tool with --ai and --made-by alone; a job id and request file are for Higgsfield")
+                return 1
         if args.ai is not None:
-            if not args.job_id or not args.job_id.strip() or args.request is None:
-                print("adding an AI clip needs both its job id and request file")
+            if not made_by and (not args.job_id or not args.job_id.strip() or args.request is None):
+                print("adding an AI clip needs both its job id and request file, or --made-by for another tool's")
                 return 1
             if not args.ai.is_file():
                 print("the downloaded AI clip is missing; restore it before adding it")
                 return 1
         request_sha256 = None
-        request = args.reuse if args.reuse is not None else args.request
+        # Another tool hands over no request: the file itself stands for it.
+        request = args.reuse if args.reuse is not None else args.ai if made_by else args.request
         if request is not None:
             try:
                 request_sha256 = hashlib.sha256(request.read_bytes()).hexdigest()
@@ -264,7 +273,14 @@ def main():
         reel = Path(args.reel_dir).resolve()
         if args.reuse is not None:
             return reuse(reel, request_sha256)
-        return ingest(reel, args.ai, args.job_id, request_sha256)
+        job_id = args.job_id
+        if made_by:
+            if any(r.get("sha256") == request_sha256 and r.get("origin") != "ai" for r in footage_check.rows(reel)):
+                print("this file is already listed as their own, so it can't be added as AI; take it out of the "
+                      "footage list first")
+                return 1
+            job_id = f"{made_by}-{request_sha256[:12]}"
+        return ingest(reel, args.ai, job_id, request_sha256, made_by)
     except (OSError, ValueError, KeyError, TypeError):
         print("The B-roll step could not read the reel or its footage ledger; check them and try again.")
         return 1

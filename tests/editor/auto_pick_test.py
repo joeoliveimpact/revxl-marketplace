@@ -2,12 +2,13 @@
 
 usage: python -X utf8 -I tests/editor/auto_pick_test.py <out_dir> <take.mp4> [--sheet <png>]
 Requires EDITOR_SE_HOME (ffmpeg, node, chrome, hyperframes' puppeteer). <take.mp4> is a 1080x1920 30 fps talking
-head of 45 s. The face step's answer is kept in <out_dir>/anchors.json, so only the first run pays for it.
+head of 45 s. The face step's answer is kept in <out_dir>/anchors-<cut>.json, so each cut pays for it once.
 --sheet also saves the contact sheet (every line: the pick and three others, with the words).
 Prints PASS/FAIL per check; exit 0 = all passed.
 """
 import argparse
 import copy
+import hashlib
 import json
 import os
 import shutil
@@ -103,16 +104,26 @@ def make_reel(out, name, take, jobs=True, lines=None):
     footage_check.add(reel, clip, role="broll", origin="own", licence="own")
     if jobs:
         dump("work/line-jobs.json", JOBS)
-    cache = out / "anchors.json"
+    cache = face_cache(reel)
     if cache.is_file():
         shutil.copy2(cache, reel / "work" / "anchors.json")
     return reel
+
+
+def face_cache(reel):
+    """Face positions belong to one cut: only a reel cut at the same places may reuse them."""
+    segs = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))["segments"]
+    key = hashlib.sha1(json.dumps(segs).encode("utf-8")).hexdigest()[:10]
+    return reel.parent.parent / f"anchors-{key}.json"  # <out_dir>/videos/<reel>
 
 
 def pick(reel, *args):
     t0 = time.perf_counter()
     code, said = py(SCRIPTS / "auto_pick.py", "--reel-dir", reel, *args)
     took = time.perf_counter() - t0
+    anchors = reel / "work" / "anchors.json"
+    if anchors.is_file() and not face_cache(reel).is_file():
+        shutil.copy2(anchors, face_cache(reel))
     path = reel / "work" / "auto-pick.json"
     result = json.loads(path.read_text(encoding="utf-8")) if code == 0 and path.is_file() else None
     return code, said, result, took
@@ -303,9 +314,12 @@ def planning(out, take):
     code, said = py(PLUGIN / "skills" / "reel-broll" / "scripts" / "broll_ingest.py", ai, "--ai", still,
                     "--job-id", "job-7", "--request", out / "request.json")
     (ai / "work" / "line-jobs.json").write_text(json.dumps({
+        "b_003": {"graphic": "split-reveal", "files": ["ai-old.png", "ai-new.png"]},
         "b_005": {"need": "screen", "graphic": "phone-demo", "word": "scan", "files": ["brain-search.png"]},
         "b_006": {"graphic": "glow-word", "you": "hidden", "back": "picture", "word": "first",
                   "picture": "a brain on a search bar", "files": ["brain-search.png"]},
+        "b_007": {"graphic": "glow-word", "you": "front", "back": "picture", "word": "price", "focus": "middle",
+                  "files": ["brain-search.png"]},
         "b_010": {"graphic": "glow-word", "you": "front", "back": "picture", "word": "afternoon",
                   "picture": "an empty hammock at noon"},
         "b_002": {"graphic": "cutaway", "back": "picture", "word": "sites", "picture": "40 shop windows", "files": []}}), encoding="utf-8")
@@ -315,8 +329,18 @@ def planning(out, take):
        code == 0 and code2 == 0 and rows["b_006"]["pick"]["broll"] and rows["b_006"]["pick"]["broll"]["src"].startswith("broll/ingested/ai-")
        and (rows["b_005"]["pick"]["scene"] or {}).get("params", {}).get("screen", "").startswith("broll/ingested/ai-"),
        (said[-300:], said2[-900:], rows.get("b_006", {}).get("pick")))
+    seven = [o for o in [rows["b_007"]["pick"], *rows["b_007"]["alts"], *rows["b_007"]["more"]]
+             if o["option"].startswith("idea-")]
+    ck("where Claude says the subject sits goes with the picture behind you",
+       seven and (seven[0]["broll"] or {}).get("focus") == "middle", rows["b_007"])
     ck("the missing pictures are listed before anything is drawn, with the ones only the user can supply",
        "an empty hammock at noon" in said2 and "40 shop windows" in said2 and "film or add" in said2, said2[-900:])
+    three = rows.get("b_003", {})
+    ck("AI pictures never make a before and after: the user's own two are asked for",
+       three["pick"].get("waiting") and "A before and after has to be your real photos" in said2
+       and three["picture"].get("real") == "A before and after has to be your real photos"
+       and not [o for o in [three["pick"], *three["alts"], *three["more"]] if "ai-" in json.dumps(o["scene"])],
+       (said2[-900:], three.get("pick")))
 
     reel = reel_of("planned")
     code, said, result = run(reel)
@@ -609,9 +633,6 @@ def main():
     ck("the whole reel's pictures in a few minutes at most (face step and cutout stills included)", took < 300, f"{took:.0f} s")
     if not ck("auto_pick runs", code == 0 and result is not None, said[-800:]):
         return 1
-    anchors = reel / "work" / "anchors.json"
-    if anchors.is_file():
-        shutil.copy2(anchors, out / "anchors.json")
     check_picks("punch-ins", reel, result)
     ghost_slots(out, reel)
 

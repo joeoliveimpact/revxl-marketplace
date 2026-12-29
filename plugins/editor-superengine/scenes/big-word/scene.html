@@ -30,7 +30,7 @@
       #big-word .tallone { border-radius: 50% 50% 40% 40% / 70% 70% 20% 20%; }
       #big-word .near { position: absolute; left: 0; top: 1180px; width: 1080px; height: 740px; background: linear-gradient(180deg, rgba(6, 36, 54, 0), rgba(6, 36, 54, 0.62)); }
       #big-word .slit { position: absolute; left: 0; top: 0; width: 1080px; height: 962px; overflow: hidden; }
-      #big-word .hold { position: absolute; left: 60px; top: 330px; width: 900px; height: 600px; display: flex; align-items: flex-end; justify-content: center; }
+      #big-word .hold { position: absolute; left: 60px; top: 220px; width: 900px; height: 590px; display: flex; align-items: flex-end; justify-content: center; }
       #big-word .word { display: block; white-space: nowrap; line-height: 0.74; letter-spacing: -0.02em; text-transform: uppercase; color: #FFFFFF; text-shadow: 0 7px 0 var(--accent), 0 12px 20px rgba(8, 54, 96, 0.34); }
       #big-word.clear .word { text-shadow: 0 7px 0 var(--accent), 0 12px 20px rgba(0, 0, 0, 0.5); }
     </style>
@@ -105,7 +105,10 @@
           let s = 330;
           word.style.fontSize = s + "px";
           while (s > 50 && word.scrollWidth > 820) { s -= 2; word.style.fontSize = s + "px"; }
-          gsap.set(word, { scaleY: Math.min(2.2, 430 / (s * 0.727)), transformOrigin: "50% 86%" });
+          const sy = Math.min(2.2, 430 / (s * 0.727));
+          gsap.set(word, { scaleY: sy, transformOrigin: "50% 99%" });
+          // Your hair starts about y 760: the letters stand on a line just under it, so only their feet are covered.
+          q(".hold").style.height = 760 + Math.min(55, 0.14 * s * 0.727 * sy) - 220 + "px";
         };
         fitters.push(size); size();
         // It rises from behind the land and stops on the word.

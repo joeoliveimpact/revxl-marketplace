@@ -22,7 +22,7 @@
       #route-map i { font-style: normal; }
       #route-map .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #DDE9EA; }
       #route-map .cam { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; perspective: 1500px; perspective-origin: 50% 20%; }
-      #route-map .city { position: absolute; left: -560px; top: 120px; width: 2200px; height: 2200px; transform-style: preserve-3d; }
+      #route-map .city { position: absolute; left: -560px; top: -80px; width: 2200px; height: 2200px; transform-style: preserve-3d; }
       #route-map .ground { position: absolute; left: 0; top: 0; width: 2200px; height: 2200px; background: #F6F3EA; }
       #route-map .river { position: absolute; left: -300px; top: 1030px; width: 2900px; height: 128px; background: linear-gradient(180deg, #58B7C8, #8AD8DD 50%, #4FA9BE); border: 14px solid #FFFFFF; transform: rotate(-17deg); }
       #route-map .park { position: absolute; border-radius: 18px; background: #A9CF86; }
@@ -32,12 +32,12 @@
       #route-map .leg { position: absolute; background: var(--accent); border-radius: 19px; box-shadow: 0 0 0 9px #FFFFFF, 8px 16px 14px rgba(40, 50, 60, 0.45); }
       #route-map .home { position: absolute; border-radius: 50%; background: #FFFFFF; border: 16px solid var(--accent); box-shadow: 0 0 0 9px #FFFFFF, 6px 14px 14px rgba(40, 50, 60, 0.4); }
       #route-map .pulse { position: absolute; border-radius: 50%; border: 12px solid var(--accent); }
-      #route-map .haze { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; background: linear-gradient(180deg, #CFE4EC 0%, #E4EFF0 20%, rgba(232, 240, 238, 0.86) 27%, rgba(236, 240, 236, 0) 43%, rgba(30, 60, 74, 0) 62%, rgba(20, 44, 58, 0.34) 100%); }
+      #route-map .haze { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; background: linear-gradient(180deg, #CFE4EC 0%, #E4EFF0 20%, rgba(232, 240, 238, 0.86) 24%, rgba(236, 240, 236, 0) 36%, rgba(30, 60, 74, 0) 62%, rgba(20, 44, 58, 0.34) 100%); }
       #route-map .pin { position: absolute; width: 176px; height: 226px; }
       #route-map .drop { position: absolute; left: 0; top: 0; width: 176px; height: 176px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: linear-gradient(60deg, color-mix(in srgb, var(--accent) 70%, #000000), var(--accent) 45%, color-mix(in srgb, var(--accent) 66%, #FFFFFF)); box-shadow: inset 0 0 0 8px rgba(255, 255, 255, 0.35), -14px 14px 24px rgba(30, 40, 50, 0.4); }
       #route-map .eye { position: absolute; left: 50px; top: 50px; width: 76px; height: 76px; border-radius: 50%; background: #FFFFFF; box-shadow: inset 4px 8px 10px rgba(80, 20, 0, 0.3); }
       #route-map .foot { position: absolute; left: 48px; top: 200px; width: 90px; height: 28px; border-radius: 50%; background: rgba(30, 40, 50, 0.5); filter: blur(8px); }
-      #route-map .words { position: absolute; left: 88px; top: 246px; width: 832px; color: #16232C; }
+      #route-map .words { position: absolute; left: 88px; top: 246px; width: 540px; color: #16232C; }
       #route-map .number { display: block; white-space: nowrap; line-height: 0.84; letter-spacing: -0.055em; text-shadow: 0 5px 0 rgba(255, 255, 255, 0.9), 0 16px 22px rgba(30, 60, 74, 0.24); }
       #route-map .unit { display: block; margin-top: 14px; white-space: nowrap; line-height: 1.05; letter-spacing: -0.035em; color: color-mix(in srgb, var(--accent) 86%, #000000); }
       #route-map.clear .words { color: #FFFFFF; }
@@ -93,7 +93,7 @@
         gsap.set(city, { rotationX: 56, rotationZ: -16, transformOrigin: "50% 42%" });
         // The way there runs along the streets: up, across, up again. Blocks keep clear of it and of the river.
         const S = 170, R = 27;
-        const legs = [[4, 12, 4, 8], [4, 8, 8, 8], [8, 8, 8, 5]];
+        const legs = [[4, 6, 8, 6], [8, 6, 8, 4]];
         const px = (n) => n * S;
         gsap.set([flat, blocks, route], { transformStyle: "preserve-3d" });
         const wet = (x, y) => Math.abs(y - (1095 - (x - 1150) * 0.306)) < 136;
@@ -124,11 +124,11 @@
           const el = put(route, `left:${x - W / 2}px;top:${y - W / 2}px;width:${Math.abs(px(x1) - px(x0)) + W}px;height:${Math.abs(px(y1) - px(y0)) + W}px`, "leg");
           return [el, x0 === x1 ? "Y" : "X", Math.abs(x1 - x0) + Math.abs(y1 - y0)];
         });
-        put(route, `left:${px(4) - 48}px;top:${px(12) - 48}px;width:96px;height:96px`, "home");
-        const pulse = put(route, `left:${px(8) - 130}px;top:${px(5) - 130}px;width:260px;height:260px`, "pulse");
+        put(route, `left:${px(4) - 48}px;top:${px(6) - 48}px;width:96px;height:96px`, "home");
+        const pulse = put(route, `left:${px(8) - 130}px;top:${px(4) - 130}px;width:260px;height:260px`, "pulse");
         gsap.set(pulse, { z: 60 });
         // Where the end of the route sits on screen, so the pin's tip stands on it.
-        const end = put(route, `position:absolute;left:${px(8)}px;top:${px(5)}px;width:1px;height:1px`, "");
+        const end = put(route, `position:absolute;left:${px(8)}px;top:${px(4)}px;width:1px;height:1px`, "");
         const spot = clear ? { left: 760, top: 660 } : end.getBoundingClientRect(), home = root.getBoundingClientRect();
         const pin = q(".pin");
         pin.style.left = Math.round(spot.left - home.left - 88) + "px";
@@ -142,7 +142,7 @@
         const all = lines.reduce((n, l) => n + l[2], 0);
         lines.forEach(([el, way, n], k) => {
           const d = run * n / all;
-          tl.fromTo(el, { ["scale" + way]: 0, transformOrigin: way === "Y" ? "50% 100%" : "0% 50%" }, { ["scale" + way]: 1, duration: d, ease: k === 0 ? "power1.in" : k === 2 ? "power1.out" : "none" }, t);
+          tl.fromTo(el, { ["scale" + way]: 0, transformOrigin: way === "Y" ? "50% 100%" : "0% 50%" }, { ["scale" + way]: 1, duration: d, ease: k === 0 ? "power1.in" : k === lines.length - 1 ? "power1.out" : "none" }, t);
           tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.03, ease: "none" }, t);
           t += d;
         });

@@ -11,6 +11,7 @@
   {"id": "accent", "type": "color", "label": "Accent", "default": "#FF4B33"},
   {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
   {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false},
+  {"id": "on_you", "type": "boolean", "label": "Lies on you", "default": false},
   {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
 ]'>
   <head>
@@ -108,20 +109,23 @@
         const place = v.back === "place";
         if (!place) q(".place").style.display = "none";
         else { photo(q(".shot"), v.photo, v.need); if (v.photo) q(".board").style.display = "none"; }
-        const size = Number(v.size), r = size / 2;
+        // Straight on you, ring and word are one compact piece that moves together off your face.
+        const onYou = !!v.on_you && !place;
+        const size = onYou ? Math.min(Number(v.size), 220) : Number(v.size), r = size / 2;
         // The ring and its word stay inside the safe part of the picture.
-        const cx = Math.max(60 + r, Math.min(960 - r, Number(v.x))), cy = Math.max(220 + r, Math.min(1470 - r, Number(v.y)));
+        const cx = Math.max(60 + r, Math.min(960 - r, Number(v.x)));
+        const cy = Math.max(220 + r, Math.min(1470 - r, Number(v.y))) + (onYou ? Number(v.dy) || 0 : 0);
         const ring = q(".ring"), aim = q(".aim"), rod = q(".rod"), label = q(".label"), chip = q(".chip"), word = q(".word");
         ring.style.cssText = `left:${-r}px;top:${-r}px;width:${size}px;height:${size}px`;
         // The word goes above the ring when there is room, else under it.
-        const above = cy - r - 60 - 180 >= 226;
+        const above = !onYou && cy - r - 60 - 180 >= 226;
         // Moving the card moves the word only: the ring stays on its spot, and the rod reaches between them.
-        const wy = (above ? cy - r - 60 - 176 : cy + r + 60) + (Number(v.dy) || 0);
+        const wy = onYou ? cy + r + 24 : (above ? cy - r - 60 - 176 : cy + r + 60) + (Number(v.dy) || 0);
         label.style.top = wy + "px";
         label.style.height = "176px";
         label.style.alignItems = above ? "flex-end" : "flex-start";
         const sit = () => {
-          let s = 128;
+          let s = onYou ? 92 : 128;
           word.style.fontSize = s + "px";
           while (s > 48 && word.scrollWidth > 780) { s -= 2; word.style.fontSize = s + "px"; }
           const w = chip.offsetWidth;
@@ -134,8 +138,11 @@
         // The ring looks for the spot, finds it on the word, and then the word comes up.
         const land = Math.max(0.4, at(v.t1, 0.8)), from = Math.max(0, land - 0.8), go = land - from;
         const wide = cx < 540 ? 1 : -1;
-        tl.fromTo(aim, { x: cx + wide * 300, y: cy + 330, scale: 1.7 }, { x: cx + wide * 120, y: cy - 60, scale: 1.45, duration: go * 0.55, ease: "power2.inOut" }, from);
-        tl.fromTo(aim, { x: cx + wide * 120, y: cy - 60, scale: 1.45 }, { x: cx, y: cy, scale: 1, duration: go * 0.45, ease: "power3.inOut", immediateRender: false }, from + go * 0.55);
+        if (onYou) tl.fromTo(aim, { x: cx, y: cy, scale: 0.6 }, { x: cx, y: cy, scale: 1, duration: go, ease: "power3.out" }, from); // no travel across your face
+        else {
+          tl.fromTo(aim, { x: cx + wide * 300, y: cy + 330, scale: 1.7 }, { x: cx + wide * 120, y: cy - 60, scale: 1.45, duration: go * 0.55, ease: "power2.inOut" }, from);
+          tl.fromTo(aim, { x: cx + wide * 120, y: cy - 60, scale: 1.45 }, { x: cx, y: cy, scale: 1, duration: go * 0.45, ease: "power3.inOut", immediateRender: false }, from + go * 0.55);
+        }
         tl.fromTo(ring, { opacity: 0 }, { opacity: 1, duration: 0.12, ease: "none" }, from);
         tl.fromTo(rod, { opacity: 0 }, { opacity: 1, duration: 0.05, ease: "none" }, land + 0.02);
         tl.fromTo(chip, { opacity: 0 }, { opacity: 1, duration: 0.06, ease: "none" }, land + 0.04);

@@ -11,6 +11,7 @@
   {"id": "accent", "type": "color", "label": "Accent", "default": "#D6452B"},
   {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
   {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false},
+  {"id": "on_you", "type": "boolean", "label": "Lies on you", "default": false},
   {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
 ]'>
   <head>
@@ -130,7 +131,8 @@
         }
         // The cord runs up out of the picture (or to the rail), so the tag really hangs from something.
         const x = place ? 672 : Number(v.x), y = (place ? 1040 : Number(v.y)) + (Number(v.dy) || 0);
-        const top = y - 200, long = place ? top - 150 : top + 120;
+        const onYou = !!v.on_you && !place; // straight on you: a smaller tag with no long cord, popping in where it hangs
+        const top = y - 200, long = place ? top - 150 : onYou ? 40 : top + 120;
         swing.style.left = (x - 280) + "px";
         swing.style.top = top + "px";
         swing.style.height = "400px";
@@ -143,9 +145,12 @@
         const pivot = (place ? 690 : Number(v.y) - 80); // the same swing wherever the tag is moved to
         gsap.set(swing, { transformOrigin: `280px ${-pivot}px` });
         const t0 = Math.max(0, at(v.t1) - 0.72);
-        tl.fromTo(swing, { y: -y - 420 }, { y: 0, duration: 0.34, ease: "power3.out" }, t0);
+        if (onYou) {
+          gsap.set(swing, { transformOrigin: "280px 200px" });
+          tl.fromTo(swing, { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 0.8, duration: 0.34, ease: "power3.out" }, t0);
+        } else tl.fromTo(swing, { y: -y - 420 }, { y: 0, duration: 0.34, ease: "power3.out" }, t0);
         tl.fromTo(q(".words"), { opacity: 0 }, { opacity: 1, duration: 0.05, ease: "none" }, t0 + 0.26);
-        [[6, -3.4, 0.4], [-3.4, 1.6, 0.34], [1.6, 0, 0.34]].reduce((t, [a, b, d]) => {
+        if (!onYou) [[6, -3.4, 0.4], [-3.4, 1.6, 0.34], [1.6, 0, 0.34]].reduce((t, [a, b, d]) => {
           tl.fromTo(swing, { rotation: a }, { rotation: b, duration: d, ease: "sine.inOut", immediateRender: t === t0 }, t);
           return t + d;
         }, t0);
