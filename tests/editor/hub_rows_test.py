@@ -383,6 +383,10 @@ class HubRowsTest(unittest.TestCase):
         self.assertEqual(self.row()["stage"], "Ear pass")
         (self.reel / "beat-map.state.json").write_bytes(b'{"sent_at": null}')  # signed off some other way
         self.assertEqual(self.row()["stage"], "Beat map")
+        os.utime(self.reel / "beat-map.state.json", (50, 50))  # an older map, from before a new cut
+        os.utime(self.reel / "work" / "cuts.json", (60, 60))
+        self.assertEqual(self.row()["stage"], "Ear pass")
+        os.utime(self.reel / "beat-map.state.json", (70, 70))
         selection = self.reel / "tweak-selection.json"  # marks sent and not cut yet: the ear pass is open again
         selection.write_bytes(b"{}")
         os.utime(self.reel / "work" / "cuts.json", (100, 100))
