@@ -197,8 +197,10 @@ def check_picks(label, reel, result):
     ck(f"{label}: every card over you says how far up and down it may go", over_you and not loose, loose)
     missing = [o["option"] for o in shown if not (o["preview"] and (reel / o["preview"]).is_file())]
     ck(f"{label}: every choice has its picture", not missing, missing)
-    ck(f"{label}: every line offers three other choices", all(len(b["alts"]) == 3 for b in beats),
-       [len(b["alts"]) for b in beats])
+    # A line with no words from Claude has no word looks to offer, so it may have only two others.
+    ck(f"{label}: every line offers other choices, three where Claude gave it words",
+       all(len(b["alts"]) == 3 if "card" in (JOBS.get(b["beat_id"]) if isinstance(JOBS.get(b["beat_id"]), dict) else {})
+           else 2 <= len(b["alts"]) <= 3 for b in beats), [len(b["alts"]) for b in beats])
     extra = [m for b in beats for m in b["more"]]
     ck(f"{label}: everything else that fits is listed, without a picture or a problem",
        extra and all(m["preview"] is None and m["problem"] is None for m in extra)
@@ -250,7 +252,8 @@ PLANNED = {
     "b_003": {"job": "plain", "graphic": "big-word", "you": "front", "word": "problem"},  # a cutout idea
     "b_004": {"job": "list", "card": ["Slow pages", "No prices", "No photos"]},
     # No screenshot yet: Claude names the one it asked for, so their booking clip isn't used in its place.
-    "b_005": {"need": "screen", "picture": "a screenshot of your page on a phone", "files": ["page-screenshot.png"]},
+    "b_005": {"need": "screen", "graphic": "phone-demo", "word": "scan", "picture": "a screenshot of your page on a phone",
+              "files": ["page-screenshot.png"]},
     "b_006": {"graphic": "glow-word", "you": "hidden", "word": "first"},
     "b_007": {"graphic": "split-reveal", "files": ["kitchen-before.png", "kitchen-after.png"]},
     "b_008": {"job": "number", "graphic": "rising-bars", "slots": {"number": "99"}},  # a number nobody said
@@ -332,7 +335,8 @@ def planning(out, take):
     looks = [(r["pick"]["scene"] or {}).get("id", r["pick"]["option"]) for r in result["beats"]]
     ck("no graphic twice in a row", not [i for i in range(1, len(looks)) if looks[i] == looks[i - 1] != "just-me"], looks)
     mixed = [{FAMILY.get(a["kind"], a["kind"]) for a in r["alts"]} & {"full", "behind", "footage"} for r in result["beats"]]
-    ck("alternatives differ in kind where they fit", sum(len(m) >= 2 for m in mixed) >= 4, mixed)
+    # New looks need Claude's word, so only the lines that have one can offer every kind.
+    ck("alternatives differ in kind where they fit", sum(len(m) >= 2 for m in mixed) >= 3, mixed)
     ck("the beat map still passes its own check",
        not beat_schema.beat_map_problems(read(reel), beat_schema.load_words(reel / "work/edit_map.cut.json")))
     ok, detail = renderable(reel)
