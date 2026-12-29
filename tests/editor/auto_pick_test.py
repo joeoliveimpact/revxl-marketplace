@@ -295,6 +295,29 @@ def planning(out, take):
         picture(reel, "photos/ai-new.png", "0x335555", "ai")
         return reel
 
+    ai = reel_of("planned-ai")
+    (ai / "work" / "probe.json").write_text(json.dumps({"input": "work/renders/master-100x.mp4"}), encoding="utf-8")
+    still = out / "brain-search.png"
+    ff("-f", "lavfi", "-i", "color=c=0x6a4a8a:s=1080x1920", "-frames:v", "1", still)
+    (out / "request.json").write_text("{}", encoding="utf-8")
+    code, said = py(PLUGIN / "skills" / "reel-broll" / "scripts" / "broll_ingest.py", ai, "--ai", still,
+                    "--job-id", "job-7", "--request", out / "request.json")
+    (ai / "work" / "line-jobs.json").write_text(json.dumps({
+        "b_005": {"need": "screen", "graphic": "phone-demo", "word": "scan", "files": ["brain-search.png"]},
+        "b_006": {"graphic": "glow-word", "you": "hidden", "back": "picture", "word": "first",
+                  "picture": "a brain on a search bar", "files": ["brain-search.png"]},
+        "b_010": {"graphic": "glow-word", "you": "front", "back": "picture", "word": "afternoon",
+                  "picture": "an empty hammock at noon"},
+        "b_002": {"graphic": "cutaway", "back": "picture", "picture": "40 shop windows", "files": []}}), encoding="utf-8")
+    code2, said2, got = run(ai, "--no-pictures")
+    rows = {r["beat_id"]: r for r in (got or {}).get("beats", [])}
+    ck("an AI still is found by the name it was saved under, behind you and in a picture box",
+       code == 0 and code2 == 0 and rows["b_006"]["pick"]["broll"] and rows["b_006"]["pick"]["broll"]["src"].startswith("broll/ingested/ai-")
+       and (rows["b_005"]["pick"]["scene"] or {}).get("params", {}).get("screen", "").startswith("broll/ingested/ai-"),
+       (said[-300:], said2[-900:], rows.get("b_006", {}).get("pick")))
+    ck("the missing pictures are listed before anything is drawn, with the ones only the user can supply",
+       "an empty hammock at noon" in said2 and "40 shop windows" in said2 and "film or add" in said2, said2[-900:])
+
     reel = reel_of("planned")
     code, said, result = run(reel)
     print(said)
@@ -474,6 +497,46 @@ def ideas(out, take):
        (rows.get("b_003", {}).get("pick"), said[-600:]))
 
 
+# ---- quick checks: the mix of a reel, and open eyes in the stills -------------------------------------------------
+def eyes(shut):
+    """A made-up eye strip: brows, then two open eyes (dark iris, light either side) or two shut ones."""
+    import numpy
+    a = numpy.full((45, 135), 120.0)
+    y, x = numpy.mgrid[0:45, 0:135]
+    for cx in (40, 95):
+        a[5:9, cx - 14:cx + 14] = 55  # brow
+        if shut:
+            a[21:24, cx - 11:cx + 11] = 40  # the lashes: one dark line
+            a[17:18, cx - 7:cx + 7] = 80    # a creased lid
+        else:
+            a[((x - cx) / 11.0) ** 2 + ((y - 22) / 5.5) ** 2 <= 1] = 190
+            a[(x - cx) ** 2 + (y - 22) ** 2 <= 16] = 30
+    return a
+
+
+def quick():
+    import auto_pick
+    row = lambda kind, sid=None: {"pick": {"kind": kind, "scene": {"id": sid} if sid else None}}  # noqa: E731
+    thin = [row("card", "big-headline"), row("you"), row("you"), row("camera"), row("you"), row("you"),
+            row("card", "marker-words"), row("layout", "point-cards"), row("card", "versus"), row("card", "search-box"),
+            row("full", "split-reveal")]
+    said = " | ".join(auto_pick.balance(thin, "high"))
+    ck("a long run of plain lines is named, with the lines", "plain" in said and "2, 3, 4, 5, 6" in said, said)
+    ck("too many word cards, and two in a row, are named", "word cards" in said and "7 and 8" in said, said)
+    ck("too few full screen, behind or footage looks are named", "half" in said, said)
+    mixed = [row("card", "big-headline"), row("full", "stamp"), row("you"), row("card", "point-cards"), row("behind"),
+             row("camera"), row("footage"), row("you"), row("card", "comment-box")]
+    ck("a well mixed reel is told nothing", auto_pick.balance(mixed, "medium") == [], auto_pick.balance(mixed, "medium"))
+    ck("Low is never told off", auto_pick.balance(thin, "low") == [])
+    scores = auto_pick.line_scores({1: eyes(False), 2: eyes(True), 3: eyes(False)})
+    ck("shut eyes score well under open ones", scores[2] < 0.8 * min(scores[1], scores[3]), scores)
+    seen = {10: 0.20, 12: 0.55, 14: 0.56, 40: 0.30}
+    ck("a blink where the still wanted to be loses to open eyes elsewhere on the line",
+       auto_pick.open_frame(seen, 38, 50, 40, []) in (12, 14), auto_pick.open_frame(seen, 38, 50, 40, []))
+    ck("an open frame in the wanted range wins, under a caption",
+       auto_pick.open_frame(seen, 8, 13, 10, [(0, 100)]) == 12)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out")
@@ -482,12 +545,17 @@ def main():
     ap.add_argument("--planning", action="store_true", help="only the planning checks")
     ap.add_argument("--picks", action="store_true", help="everything but the planning checks")
     ap.add_argument("--ideas", action="store_true", help="only the idea rules (needs the engine and new graphics)")
+    ap.add_argument("--quick", action="store_true", help="only the checks that draw nothing")
     a = ap.parse_args()
     out, take = Path(a.out), Path(a.out) / "take.mp4"
     out.mkdir(parents=True, exist_ok=True)
     if not take.is_file():
         shutil.copy2(a.take, take)
 
+    quick()
+    if a.quick:
+        print(f"{len(fails)} failed")
+        return 1 if fails else 0
     if a.ideas:
         ideas(out, take)
         print(f"{len(fails)} failed")

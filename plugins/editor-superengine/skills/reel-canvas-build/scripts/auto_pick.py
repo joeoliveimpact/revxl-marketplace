@@ -78,6 +78,10 @@ GLUE = frozenset("""a an the and or but so to of in on at for with from by as if
     about without not no isn't don't doesn't can can't will would could should may might must there there's here what
     when who why how which some all any lot lots one thing things stuff way more most much many other another now then
     still yet ever never up down out off over into around""".split())
+CAMERA_IDEAS = ("move-in", "snap-closer")  # "graphic" values that ask for a camera move, not a graphic
+# The older cards of words: a reel holds only a few of them.
+OLD_CARDS = frozenset({"marker-words", "point-cards", "versus", "search-box", "big-number"})
+CARD_ROOM = {"medium": 3, "high": 2}
 # A line whose need is to prove something: it gets a graphic as early as numbers and lists do.
 PROOF = ("money", "review", "before-after", "screen", "product")
 # What a ready graphic's text box is for, read from its name (split-reveal's "left", price-tag's "price", ...).
@@ -442,6 +446,9 @@ def lines_of(R, asked):
                     you=text_of("you") if text_of("you") in (*CUTOUT, "hidden") else "", place=text_of("place"),
                     back=text_of("back"), idea_slots=entry.get("slots") if isinstance(entry.get("slots"), dict) else {},
                     idea_params=entry.get("params") if isinstance(entry.get("params"), dict) else {}, word="")
+        line["move"] = line["graphic"] if line["graphic"] in CAMERA_IDEAS else ""
+        if line["move"]:
+            line["graphic"] = ""
         line["wrote"] = bool(line["graphic"] or line["card"] is not None or text_of("word"))  # Claude gave words
         if text_of("word"):
             if truth_problem(line, [text_of("word")], None):
@@ -452,7 +459,7 @@ def lines_of(R, asked):
         if need and need not in R["catalog"]["needs"]:
             say(f"note: line {line['n'] + 1}'s need \"{need}\" isn't one of: {', '.join(R['catalog']['needs'])}.")
             need = ""
-        line["asked"] = bool(need or line["graphic"])  # Claude thought this line through
+        line["asked"] = bool(need or line["graphic"]) and not line["move"]  # Claude thought this line through
         line["need"] = need or (_rule_need(line, R["catalog"]) if line["job"] not in ("hook", "cta") else None)
         lines.append(line)
     return lines
@@ -480,12 +487,18 @@ def photos_of(R):
     """The user's photos with a footage ledger row (broll_ingest lists every picture they add, and AI ones):
     (row, path inside the reel, name)."""
     reel, out = R["reel"], []
+    try:  # an AI still is kept under its own name; the clip list remembers what it was saved as
+        clips = json.loads((reel / "broll" / "clips.json").read_text(encoding="utf-8"))["clips"]
+        names = {c["picture"]: c["name"] for c in clips if c.get("picture")}
+    except (OSError, ValueError, KeyError, TypeError):
+        names = {}
     try:
         for row, path in footage_check.resolve_rows(reel, footage_check.rows(reel)):
             path = Path(path)
             if (row.get("role") == "broll" and path.suffix.lower() in IMAGES and path.is_file()
                     and footage_check.digest(path) == row["sha256"]):
-                out.append((row, path.resolve().relative_to(reel.resolve()).as_posix(), path.name))
+                rel = path.resolve().relative_to(reel.resolve()).as_posix()
+                out.append((row, rel, names.get(rel, path.name)))
     except (OSError, ValueError, KeyError):
         pass
     return out
@@ -639,6 +652,7 @@ def _pictures(R, option, line, beat, spec, cand):
     # An AI picture never sits behind a number, a price or a review, as if it were proof.
     proof = option.get("proof") or line["need"] == "review" or bool(scene_check.numbers(line["text"]))
     usable = lambda items: [i for i in items if not (proof and i[0].get("origin") == "ai")]  # noqa: E731
+    cand["proof"] = bool(proof)
     boxes = [n for n, p in (spec or {}).get("params", {}).items() if p.get("type") == "image"]
     want = option.get("pictures", 0)
     found = usable(match(line, R["photos"]))[:len(boxes)]
@@ -930,13 +944,13 @@ def look(R, line, cand):
     # A still with closed eyes makes a good choice look broken: take the frame from the whole line.
     # Not the last half second (the pause there is where people blink, and the next cut's zoom can start).
     own = max(start, end - round(R["rate"] / 2))
+    # Where the still would like to be; open eyes anywhere on the line come first.
     if move == "word_punch":
-        frame = eyes_open(R, beat, frame, min(end - 1, frame + 4), frame)
+        lo, hi = frame, min(end - 1, frame + 4)
     elif move == "push":
-        frame = eyes_open(R, beat, max(start, end - round(R["rate"] * 1.5)), max(start, end - round(R["rate"] * 0.4)), frame)
+        lo, hi = max(start, end - round(R["rate"] * 1.5)), max(start, end - round(R["rate"] * 0.4))
     else:
-        last = min(own, hooks[0]["end_f"] - 5) if hooks else own  # the opening still shows the plain title
-        frame = eyes_open(R, beat, start + 3, last, frame)
+        lo, hi = start + 3, min(own, hooks[0]["end_f"] - 5) if hooks else own  # the opening shows the plain title
     if hooks:
         compose.clear_plain_hooks(hooks, ctx)  # the same move the render makes, so captions go below it
         placer.set_hook_stills(ctx, hooks)
@@ -949,11 +963,15 @@ def look(R, line, cand):
     with contextlib.redirect_stdout(io.StringIO()):
         compose.hook_captions(doc, hooks)
     compose.quiet_captions(doc, beats, R["reel"])
+    seen = eye_scores(R, beat) if R.get("anchors") else {}
+    if seen:
+        spans = [(c["start_f"], c["end_f"]) for c in doc["chunks"] if start <= c["start_f"] < end]
+        frame = open_frame(seen, lo, hi, frame, spans)
     chunk = next((c for c in doc["chunks"] if c["start_f"] <= frame < c["end_f"]), None)
     if chunk is None and not hooks:  # an opening still says the words itself: never jump past it to a caption
         chunk = next((c for c in doc["chunks"] if start <= c["start_f"] < end), None)
     if chunk is not None:
-        if move != "word_punch" or not chunk["start_f"] <= frame < chunk["end_f"]:
+        if not seen and (move != "word_punch" or not chunk["start_f"] <= frame < chunk["end_f"]):
             frame = min(max(frame, chunk["start_f"] + 2), chunk["end_f"] - 1, end - 1)
         chunk = dict(chunk, i=0)
         if doc["style"]["style"] != "none":
@@ -1070,6 +1088,8 @@ def candidates(R, lines):
         job, need = catalog["jobs"][line["job"]]["prefer"], catalog["needs"].get(line["need"], {}).get("prefer", [])
         # Claude's need leads; a need the rules guessed only adds choices after the job's own.
         order = dict.fromkeys(need + job + catalog["fallbacks"] if line["asked"] else job + catalog["fallbacks"] + need)
+        if line["move"]:
+            order = dict.fromkeys([line["move"], *order])
         wanted = [options[i] for i in order if i in options]
         why = []
         if line["graphic"]:
@@ -1155,7 +1175,7 @@ def choose(lines, safe, mine, catalog, level, resting):
     asked = [line for line in lines if line.get("asked") and offers(line, False)]
     must = asked + [line for line in lines if line["job"] in catalog["must_show"][level] and offers(line, False)]
     for line in must + sorted(lines, key=rank):
-        if line["id"] in graphic or line["job"] == "plain" and not line.get("asked"):
+        if line["id"] in graphic or line["job"] == "plain" and not line.get("asked") or line.get("move"):
             continue
         # Their own clip doesn't count against the share; on a line Claude thought through, its order decides first.
         if offers(line, True) and not (line.get("asked") and offers(line, False)):
@@ -1192,6 +1212,8 @@ def choose(lines, safe, mine, catalog, level, resting):
             pick = drawn[0] if drawn and drawn[0].get("idea") else clip or min(  # Claude's idea, screen and all
                 (o for o in drawn if _look(o) == _look(drawn[0])), default=None, key=lambda o: (
                     used.get(o["id"], 0), used.get(("stage", _stage(o)), 0), list(safe[lid]).index(o["id"])))
+        if line.get("move"):
+            pick = next((o for o in found if o["id"] == line["move"]), None)
         if pick is None:
             pick = next((o for o in found if o["kind"] not in GRAPHIC
                          and (o["id"] == "just-me" or used.get(o["id"], 0) < third)), None)
@@ -1200,6 +1222,45 @@ def choose(lines, safe, mine, catalog, level, resting):
         used[pick["id"]] = used.get(pick["id"], 0) + 1
         used[("stage", _stage(pick))] = used.get(("stage", _stage(pick)), 0) + 1
     return picks
+
+
+def balance(rows, level):
+    """Plain sentences for where a reel's mix misses its targets, so Claude thinks those lines again. Nothing is
+    ever filled by itself. rows: the picks file's lines."""
+    if level == "low":
+        return []
+    kinds = []
+    for row in rows:
+        pick = row["pick"]
+        sid = (pick.get("scene") or {}).get("id")
+        kinds.append("plain" if pick["kind"] in ("you", "camera") else
+                     "fixed" if sid in ("big-headline", "comment-box") else  # the opening and the ask's own box
+                     "rich" if pick["kind"] in (*NEW_KINDS, "clip") else
+                     "card" if sid in OLD_CARDS else "other")
+    listed = lambda lines: ", ".join(map(str, lines))  # noqa: E731
+    of = lambda *wanted: [n for n, kind in enumerate(kinds, 1) if kind in wanted]  # noqa: E731
+    out, run, long = [], [], []
+    for n, kind in enumerate([*kinds, "end"], 1):
+        if kind == "plain":
+            run.append(n)
+            continue
+        if len(run) > 3:
+            long += run
+        run = []
+    if long:
+        out.append(f"{len(of('plain'))} lines are still plain, too many in a row: add ideas for lines {listed(long)}.")
+    rich, graphics = of("rich"), of("rich", "card", "other")
+    if len(rich) * 2 < len(graphics):
+        out.append(f"Only {len(rich)} of {len(graphics)} graphics are full screen, behind you or their pictures, and at "
+                   f"least half should be: think again about lines {listed(of('card', 'other'))}.")
+    cards, room = of("card"), CARD_ROOM.get(level, 3)
+    if len(cards) > room:
+        out.append(f"{len(cards)} word cards, and {level.title()} has room for {room}: find a thing or a place for "
+                   f"lines {listed(cards)}.")
+    for a, b in zip(cards, cards[1:]):
+        if b == a + 1:
+            out.append(f"Lines {a} and {b} are word cards back to back: give one of them another idea.")
+    return out
 
 
 def alternatives(safe, pick):
@@ -1322,24 +1383,6 @@ def stand_in(R):
         snap(R, [{"html": str(page), "sid": "main", "out": str(out), "seconds": 0}], None)
 
 
-def iris_show(strip):
-    """How open the eyes in a tight strip are: an open eye has a small dark round iris that stands out from its
-    surround, a closed one only a thin line of lashes. The weaker of the two eyes counts."""
-    import numpy
-    a = strip.astype("float64")
-    k = max(3, round(a.shape[1] * 0.07))  # about an iris across
-
-    def means(x, n):  # every n-by-n patch's mean
-        t = numpy.pad(x.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
-        return (t[n:, n:] - t[:-n, n:] - t[n:, :-n] + t[:-n, :-n]) / (n * n)
-    eyes = []
-    for half in (a[:, :a.shape[1] // 2], a[:, a.shape[1] // 2:]):
-        big = means(half, 2 * k + 1)
-        small = means(half, k)[(k + 1) // 2:, (k + 1) // 2:][:big.shape[0], :big.shape[1]]
-        eyes.append(float(((big - small) / big.clip(1)).max()) if big.size else 0.0)
-    return min(eyes)
-
-
 def frame_size(video):
     out = subprocess.run([str(rt.tool("ffprobe")), "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=width,height", "-of", "csv=p=0", str(video)], capture_output=True, text=True,
@@ -1348,37 +1391,84 @@ def frame_size(video):
     return width, height
 
 
-def eyes_open(R, beat, lo, hi, frame):
-    """The calmest frame from lo to hi with the eyes most likely open (the colour step's finder), else `frame`.
-    The finder reads each line once; every choice on that line takes its best moment in its own range."""
-    if hi - lo < 3 or not R.get("anchors"):
-        return frame
-    first, last = beat["start_f"] + 3, beat["end_f"] - 3
-    if first not in R.setdefault("calm", {}):
+def eye_map(strip):
+    """(how much each spot of a strip looks like an open eye's iris, the iris size): dark through its whole height,
+    with something lighter on BOTH sides. A shut eye is one dark line, so it has dark on both sides."""
+    import numpy
+    a = strip.astype("float64")
+    k = max(4, round(a.shape[1] * 0.06))  # about an iris across
+    h = k // 2
+    table = numpy.pad(a.cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    means = lambda n, m: (table[n:, m:] - table[:-n, m:] - table[n:, :-m] + table[:-n, :-m]) / (n * m)  # noqa: E731
+    wide, half = means(k, k), means(h, k)
+    dark = numpy.maximum(half[:wide.shape[0]], half[k - h:k - h + wide.shape[0]])  # its top half and its bottom half
+    d = max(2, round(k * 1.2))
+    left, right, dark = wide[:, :-2 * d], wide[:, 2 * d:], dark[:, d:-d]
+    return (numpy.minimum(left, right) - dark) / ((left + right) / 2).clip(1), k
+
+
+def line_scores(strips):
+    """{frame: how open both eyes look} for one line's eye strips, {frame: grey picture}, all one size. The eyes' row
+    is where the clearest frames show them, so a brow or a nostril can't stand in on a shut frame."""
+    import numpy
+    maps = {f: eye_map(strip) for f, strip in strips.items()}
+    if not maps:
+        return {}
+
+    def both(m, rows):  # the weaker of the two eyes counts
+        middle = m.shape[1] // 2
+        return float(min(m[rows, :middle].max(), m[rows, middle:].max()))
+    clear = sorted(maps.values(), key=lambda v: -both(v[0], slice(None)))[:max(3, len(maps) // 2)]
+    row = int(numpy.median([numpy.unravel_index(m.argmax(), m.shape)[0] for m, _ in clear]))
+    return {f: both(m, slice(max(0, row - k), row + k + 1)) for f, (m, k) in maps.items()}
+
+
+def open_frame(scores, lo, hi, want, spans):
+    """The frame for a still: one of the line's most open-eyed, the nearest to `want`; in lo..hi and under a caption
+    (spans) when one of those is as open. No scores: `want`."""
+    if not scores:
+        return want
+    good = [f for f, v in scores.items() if v >= 0.97 * max(scores.values())]
+    said = lambda f: any(a <= f < b for a, b in spans)  # noqa: E731
+    for test in (lambda f: lo <= f <= hi and said(f), said, lambda f: lo <= f <= hi, lambda f: True):
+        pool = [f for f in good if test(f)]
+        if pool:
+            return min(pool, key=lambda f: abs(f - want))
+
+
+def eye_scores(R, beat):
+    """line_scores over every other frame of this line (read once per line, kept)."""
+    seen = R.setdefault("eyes", {})
+    if beat["start_f"] not in seen:
         try:
-            sys.path.insert(0, str(HERE.parents[1] / "reel-grade" / "scripts"))
-            import looks_sheet
+            import numpy
             R["size"] = R.get("size") or frame_size(R["master"])
-            width, height = R["size"]
+            width, height = R["size"][0] // 2, R["size"][1] // 2  # half size is plenty
             doc = json.loads((R["reel"] / styles.ANCHORS).read_text(encoding="utf-8"))
-            at = min((p for seg in doc["segments"] for p in seg["samples"]), key=lambda p: abs(p["f"] - first))
-            x, y, top = at["x"], at["y"], (at.get("box") or [0, at["y"] - 0.07])[1]
-            # A strip round the two eyes only, placed from the top of the head and the head's middle.
-            head_part = max(0.03, y - top)
-            tall = int(min(0.45 * head_part, 0.2) * height)
-            wide = int(min(2.0 * head_part * height, width))
-            eyes = (y + 0.7 * head_part) * height
-            box = (wide, tall, int(min(max(0, x * width - wide / 2), width - wide)),
-                   int(min(max(0, eyes - tall / 2), height - tall)))
-            found = looks_sheet.calm_frames(R["master"], box, width, start=float(first / R["rate"]),
-                                            span=float((last - first + 1) / R["rate"]), openness=iris_show,
-                                            apart=0.3, keep=60)
-            R["calm"][first] = [first + round(t * R["rate"]) for t in found]
-        except (ImportError, OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
-            if not R["calm"]:
+            samples = [p for seg in doc["segments"] for p in seg["samples"]]
+            mine = [p for p in samples if beat["start_f"] <= p["f"] < beat["end_f"]] or samples
+            top = lambda p: (p.get("box") or [0, p["y"] - 0.07])[1]  # noqa: E731
+            head = sorted(max(0.03, p["y"] - top(p)) for p in mine)[len(mine) // 2]  # top of the head to its middle
+            tall, wide = int(0.9 * head * height), int(min(2.0 * head * height, width))
+            first, last = beat["start_f"] + 1, beat["end_f"] - 1
+            raw = subprocess.run(
+                [str(rt.tool("ffmpeg")), "-v", "error", "-nostdin", "-ss", f"{float((first - 0.5) / R['rate']):.4f}",
+                 "-i", str(R["master"]), "-an", "-vf", f"select=not(mod(n\\,2)),scale={width}:{height},format=gray",
+                 "-vsync", "0", "-frames:v", str((last - first + 1) // 2), "-f", "rawvideo", "-"],
+                capture_output=True, check=True, timeout=300, env=rt.python_env()).stdout
+            pictures_ = numpy.frombuffer(raw, numpy.uint8)[:len(raw) // (width * height) * width * height]
+            strips = {}
+            for i, picture in enumerate(pictures_.reshape(-1, height, width)):
+                at = min(samples, key=lambda p: abs(p["f"] - (first + 2 * i)))
+                x = int(min(max(0, at["x"] * width - wide / 2), width - wide))
+                y = int(min(max(0, (at["y"] + 0.15 * head) * height), height - tall))
+                strips[first + 2 * i] = picture[y:y + tall, x:x + wide]
+            seen[beat["start_f"]] = line_scores(strips)
+        except (ImportError, OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError) as error:
+            if not seen:
                 say(f"note: couldn't look for open eyes, so pictures use the usual moments ({error}).")
-            R["calm"][first] = []  # a picture from the usual moment is still a picture
-    return next((f for f in R["calm"][first] if lo <= f <= hi), frame)
+            seen[beat["start_f"]] = {}  # a picture from the usual moment is still a picture
+    return seen[beat["start_f"]]
 
 
 def cutout_stills(R, wanted, proj):
@@ -1640,7 +1730,7 @@ def run(reel, level, want_pictures=True):
             stand_in = c.get("waiting") and not c["option"].get("idea") and (
                 line["graphic"] or not line["picture"]
                 or any(x.get("ledger_id") and not x.get("waiting") for x in safe[line["id"]].values()))
-            return not (stand_in or c["option"].get("offer_only") or i in was[line["id"]]
+            return not (stand_in or c["option"].get("offer_only") and i != line["move"] or i in was[line["id"]]
                         or c["beat"].get("you") in CUTOUT and level != "high"
                         or line["id"] in redo and i == "just-me")
 
@@ -1711,8 +1801,14 @@ def run(reel, level, want_pictures=True):
         if "picture" in shown[0]:
             row["picture"] = dict(shown[0]["picture"], **({"ledger_id": rows[lid][0][1]["ledger_id"]}
                                                           if rows[lid][0][1].get("ledger_id") else {}))
-        if shown[0].get("waiting"):
-            waiting.append(f"line {line['n'] + 1} ({shown[0]['picture']['what']})")
+        # The picture this line's pick waits for, or Claude's idea where the level only offers it.
+        want = rows[lid][0][1] if shown[0].get("waiting") else next(
+            (c for c in safe[lid].values() if c["option"].get("idea") and c.get("waiting")), None)
+        if want and lid not in owned:
+            what = line["picture"] or want["option"].get("ask", "a picture for this line")
+            waiting.append(f"line {line['n'] + 1} ({what}" + (
+                "; film or add this one: an AI picture would look like proof" if want.get("proof") else "") + ")"
+                + ("" if shown[0].get("waiting") else " [its look is offered, not picked]"))
         if was.get(lid):
             row["was"] = was[lid]
         if lid in fresh or old.get("new") and not sent:
@@ -1742,6 +1838,8 @@ def run(reel, level, want_pictures=True):
         if any(x["id"] not in owned for x in lines):
             doc["edit_style"], result["wrote_style"] = es, True
     finish(R, original, result)
+    for message in [] if sent and not fresh else balance(result["beats"], level):
+        say("balance: " + message)
     if waiting:
         say("Still waiting for a picture (built as just you until then): " + "; ".join(waiting) + ".")
     if fresh:
@@ -1786,7 +1884,8 @@ def finish(R, original, result):
 def check_stills(reel):
     """What code can judge on each line's still, and the stills for a fresh pair of eyes. Exit 3 when flagged."""
     reel = Path(reel).resolve()
-    picks = mbm._read_json(reel / OUT, "picks file", "run auto_pick first")["beats"]
+    doc = mbm._read_json(reel / OUT, "picks file", "run auto_pick first")
+    picks = doc["beats"]
     flagged = 0
     for n, row in enumerate(picks, 1):
         pick, problems = row["pick"], []
@@ -1805,6 +1904,8 @@ def check_stills(reel):
         flagged += bool(problems and not pick.get("waiting"))
         for problem in problems:
             say(f"Line {n} {problem}.")
+    for message in balance(picks, doc.get("level", "medium")):
+        say("balance: " + message)
     say("Stills to look over at full size:")
     for n, row in enumerate(picks, 1):
         if row["pick"].get("preview"):
