@@ -11,6 +11,7 @@ import copy
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -391,7 +392,7 @@ def planning(out, take):
     ok, detail = renderable(reel)
     ck("the picks pass the renderer's checks", ok, detail)
     ck("an idea can name one of the picture looks",
-       any(o["option"].startswith("idea-") and o["name"] == "Your picture, you in a small box" for o in every(rows["b_010"])))
+       any(o["option"].startswith("idea-") and o["name"] == "A picture, you in a small box" for o in every(rows["b_010"])))
     ck("an empty list of pictures means none of theirs is used",
        not [o for o in every(rows["b_011"]) if o["scene"] and "kitchen" in json.dumps(o["scene"])], every(rows["b_011"]))
     code, checked, _ = run(reel, "--check")
@@ -657,6 +658,9 @@ def quick():
     ck("three cards over you in a row are still refused, naming the lines and the rule",
        picked["b3"] == "just-me" and why["b3"].startswith("lines 1 and 2 are cards over you") and "three" in why["b3"],
        (picked, why))
+    theirs = [o["id"] for o in catalog["options"] if re.search(
+        r"\byour (own )?(clip|photo|picture|screenshot)", (o["name"] + " " + o["line"]).lower())]
+    ck("no look calls a picture theirs: it may be an AI one", not theirs, theirs)
     scores = auto_pick.line_scores({1: eyes(False), 2: eyes(True), 3: eyes(False)})
     ck("shut eyes score well under open ones", scores[2] < 0.8 * min(scores[1], scores[3]), scores)
     seen = {10: 0.20, 12: 0.55, 14: 0.56, 40: 0.30}
