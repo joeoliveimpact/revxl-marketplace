@@ -252,6 +252,15 @@ def scene_kind(scene, spec):
     return spec["kind"]
 
 
+def on_speaker(beat, declared):
+    """The beat, its graphic told it lies straight on the speaker (no footage, no cutout) when it has the setting:
+    it then keeps compact and moves as one piece, so it fits off their face."""
+    if "on_you" not in declared or beat.get("broll") or beat.get("you"):
+        return beat
+    scene = beat["scene"]
+    return dict(beat, scene=dict(scene, params=dict(scene.get("params") or {}, on_you=True)))
+
+
 def scene_behind(beat, reel=None):
     """True when the line's graphic is painted behind the cutout. Without a cutout it stays in front, as before."""
     return bool(you_shown(beat) and beat.get("scene")
@@ -1256,6 +1265,9 @@ def plan(inp, hook_text, extra_spans=None, *, ctx=None):
                 except (ValueError, TypeError):
                     b.pop("_font_face", None)
             print_notes(inp, notes)
+        if isinstance(b["scene"].get("params", {}), dict):
+            b["scene"] = on_speaker(b, declared)["scene"]
+            params = b["scene"].get("params", {})
         if b["start_f"] == 0 and isinstance(params, dict) and "entrance" in declared:
             b["scene"] = dict(b["scene"], params=dict(params, entrance="none"))
             opens.add(b["id"])

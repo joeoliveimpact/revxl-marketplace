@@ -7,6 +7,7 @@
   {"id": "accent", "type": "color", "label": "Accent", "default": "#DF2A33"},
   {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
   {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false},
+  {"id": "on_you", "type": "boolean", "label": "Lies on you", "default": false},
   {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
 ]'>
   <head>
@@ -96,16 +97,17 @@
         q(".area").style.top = (base + (Number(v.dy) || 0)) + "px";
         fit(claim, 112, 44, 330);
         // One letter or ten, the word keeps inside the stamp.
-        const size = () => { let s = 280; word.style.fontSize = s + "px"; while (s > 60 && word.scrollWidth > 660) { s -= 2; word.style.fontSize = s + "px"; } };
+        const onYou = !!v.on_you && !place; // straight on you: a smaller hit with no ring, so it fits off your face
+        const size = () => { let s = onYou ? 220 : 280; word.style.fontSize = s + "px"; while (s > 60 && word.scrollWidth > 660) { s -= 2; word.style.fontSize = s + "px"; } };
         word.style.maxWidth = "none";
         fitters.push(size); size();
         // Down it comes: the hit is on the word, then it sits still.
         const hit = at(v.t1);
         tl.fromTo(mark, { opacity: 0 }, { opacity: 1, duration: 0.05, ease: "none" }, Math.max(0, hit - 0.16));
-        tl.fromTo(mark, { scale: 1.3, rotation: -3 }, { scale: 0.95, rotation: -8, duration: 0.16, ease: "power3.in" }, Math.max(0, hit - 0.16));
+        tl.fromTo(mark, { scale: onYou ? 1.08 : 1.3, rotation: -3 }, { scale: 0.95, rotation: -8, duration: 0.16, ease: "power3.in" }, Math.max(0, hit - 0.16));
         tl.fromTo(mark, { scale: 0.95 }, { scale: 1, duration: 0.3, ease: "power2.out", immediateRender: false }, Math.max(0.16, hit));
         tl.fromTo(q(".ring"), { scale: 0.55, opacity: 0.9, rotation: -8 }, { scale: 1.45, opacity: 0, duration: 0.42, ease: "power2.out", immediateRender: false }, Math.max(0.16, hit));
-        gsap.set(q(".ring"), { opacity: 0 });
+        gsap.set(q(".ring"), { opacity: 0, display: onYou ? "none" : "block" });
         if (place) {
           tl.fromTo(page, { scale: 1, rotation: -1.5 }, { scale: 0.985, rotation: -1.9, duration: 0.05, ease: "none" }, Math.max(0.16, hit));
           tl.fromTo(page, { scale: 0.985, rotation: -1.9 }, { scale: 1, rotation: -1.5, duration: 0.34, ease: "power2.out", immediateRender: false }, Math.max(0.21, hit + 0.05));

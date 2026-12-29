@@ -416,12 +416,26 @@ def proof(tmp):
     ck("an AI picture in any graphic on a review line is blocked", said and review in said[0], said)
 
 
+def on_you(tmp):
+    """A small look laid straight on the speaker is told so, and then stays compact and moves as one piece."""
+    declared = {"on_you": {"type": "boolean", "default": False}}
+    scene = {"id": "stamp", "slots": {}, "params": {"back": "clear"}}
+    for name, extra, want in (("on the speaker", {}, True), ("over footage", {"broll": CLIP}, False),
+                              ("with you placed", {"you": "hidden", "broll": CLIP}, False)):
+        got = compose.on_speaker(dict(beat(scene=scene), **extra), declared)
+        ck(f"{name}: told it sits on the speaker = {want}", got["scene"]["params"].get("on_you", False) is want, got)
+    ck("a look without the setting is left alone", compose.on_speaker(beat(scene=scene), {})["scene"] == scene)
+    for sid in ("stamp", "ring-point", "price-tag", "drop-callout"):
+        spec = json.loads((PLUGIN / "scenes" / sid / "scene.json").read_text(encoding="utf-8"))
+        ck(f"{sid} takes the setting", spec["params"].get("on_you") and spec["params"]["on_you"]["default"] is False)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: on_you(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

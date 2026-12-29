@@ -9,6 +9,7 @@
   {"id": "accent", "type": "color", "label": "Accent", "default": "#0E7C86"},
   {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
   {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false},
+  {"id": "on_you", "type": "boolean", "label": "Lies on you", "default": false},
   {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
 ]'>
   <head>
@@ -126,10 +127,11 @@
         const words = q(".words"), number = q(".number"), word = q(".word");
         const move = Number(v.dy) || 0;
         words.style.top = (236 + move) + "px";
-        fit(number, 620, 100, v.number.length > 1 ? 320 : 440);
+        const onYou = !!v.on_you && !place; // straight on you: the number alone, smaller, so it fits off your face
+        fit(number, onYou ? 300 : 620, 100, onYou ? 230 : v.number.length > 1 ? 320 : 440);
         if (v.word) {
           if (place) { word.style.whiteSpace = "normal"; word.style.width = "350px"; } // beside the product, never across it
-          fit(word, 150, 50, place ? 260 : 0);
+          fit(word, onYou ? 96 : 150, 50, place ? 260 : 0);
         } else word.style.display = "none";
         // A short number stands left of the product; a long one runs across, above it.
         word.style.marginTop = /[,;]/.test(v.number) ? "74px" : "38px";
@@ -140,6 +142,7 @@
         const hoops = [0, 1].map((n) => put(q(".burst"), `left:${cx - 210}px;top:${cy - 210}px;width:420px;height:420px`, "hoop"));
         gsap.set(hoops, { opacity: 0 });
         // A drop falls, and where it lands the number springs out.
+        if (onYou) [fall, ...hoops].forEach((el) => { el.style.display = "none"; }); // nothing crosses your face
         const hit = at(v.t1), down = Math.min(0.34, Math.max(0.1, hit - 0.06));
         tl.fromTo(fall, { y: -cy - 120, scaleY: 1.5 }, { y: 0, scaleY: 1, duration: down, ease: "power2.in" }, Math.max(0, hit - 0.06 - down));
         tl.fromTo(fall, { opacity: 1 }, { opacity: 0, duration: 0.04, ease: "none", immediateRender: false }, Math.max(down, hit - 0.06));

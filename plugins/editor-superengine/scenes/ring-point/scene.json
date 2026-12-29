@@ -76,6 +76,11 @@
       "default": false,
       "hint": "on = the graphic says the words, so the captions stay off this line"
     },
+    "on_you": {
+      "type": "boolean",
+      "default": false,
+      "hint": "set by the render when it lies straight on the speaker: it then keeps compact and clear of the face"
+    },
     "dy": {
       "type": "number",
       "default": 0,
