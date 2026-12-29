@@ -462,7 +462,7 @@ def lines_of(R, asked):
         text_of = lambda key: entry[key].strip() if isinstance(entry.get(key), str) else ""  # noqa: E731
         listed = lambda key: [x for x in entry[key] if isinstance(x, str) and x.strip()] if isinstance(  # noqa: E731
             entry.get(key), list) else []
-        line.update(given=listed("given"), files=listed("files"), picture=text_of("picture"), graphic=text_of("graphic"),
+        line.update(given=listed("given"), files=listed("files") if "files" in entry else None, picture=text_of("picture"), graphic=text_of("graphic"),
                     you=text_of("you") if text_of("you") in (*CUTOUT, "hidden") else "", place=text_of("place"),
                     back=text_of("back"), idea_slots=entry.get("slots") if isinstance(entry.get("slots"), dict) else {},
                     idea_params=entry.get("params") if isinstance(entry.get("params"), dict) else {}, word="")
@@ -489,7 +489,7 @@ def _tokens(text):
 def match(line, items):
     """The user's pictures for this line, best first: the ones Claude named, else those whose file name shares a
     word with the line or with what would prove it. items: [(ledger row, path in the reel, ...)], "name" last."""
-    if line["files"]:
+    if line["files"] is not None:  # Claude named them; an empty list means none of theirs fits
         named = [next((i for i in items if Path(f).name in (i[-1], Path(i[1]).name) or f == i[1]), None)
                  for f in line["files"]]
         return [i for i in named if i]
@@ -699,7 +699,8 @@ def _pictures(R, option, line, beat, spec, cand):
             cand["beat"]["broll"] = {"src": "work/previews/stand-in.png", "in": 0, "out": frames, "fit": "cover",
                                      "ledger_id": "f00", **extra}
     if "back" in declared and "back" not in line["idea_params"]:  # its own backdrop, or clear over their footage
-        params["back"] = "clear" if cand["beat"]["broll"] else "place"
+        # "place" paints the whole frame; over their footage, or as a card over you, the graphic stays clear.
+        params["back"] = "clear" if cand["beat"]["broll"] or not cand["beat"].get("you") else "place"
     return True
 
 
@@ -776,7 +777,7 @@ def candidate(R, line, option, why=None):
         frames = beat["end_f"] - beat["start_f"]
         free = [c for c in R["clips"] if c[2] >= frames and c[0]["id"] not in R["used_clips"]
                 and not (c[0].get("origin") == "ai" and scene_check.numbers(line["text"]))]
-        clip = next(iter([c for c in match(line, R["clips"]) if c in free] or ([] if line["files"] else free)), None)
+        clip = next(iter([c for c in match(line, R["clips"]) if c in free] or (free if line["files"] is None else [])), None)
         if clip is None:
             return no("there's no clip for it yet")
         row, rel, _, fit, _ = clip
@@ -795,7 +796,10 @@ def candidate(R, line, option, why=None):
 def idea_of(catalog, line):
     """Claude's own idea for this line as a choice: any graphic, what's behind it and where "you" are."""
     sid, you = line["graphic"], line["you"]
-    like = next((o for o in catalog["options"] if o.get("scene") == sid and (not you or o.get("you") == you)), None)
+    like = next((o for o in catalog["options"] if o["id"] == sid), None)  # "clip-box": their picture alone
+    if like:
+        sid = like.get("scene")
+    like = like or next((o for o in catalog["options"] if o.get("scene") == sid and (not you or o.get("you") == you)), None)
     like = like or next((o for o in catalog["options"] if o.get("scene") == sid), {})
     you = you or like.get("you", "")
     back = "picture" if line["back"] == "picture" or line["place"] else like.get("back")
@@ -803,8 +807,10 @@ def idea_of(catalog, line):
             else "footage" if you else like.get("kind", "card"))
     stamp = _sha(sid, you, line["place"], back, json.dumps([line["idea_slots"], line["idea_params"]], sort_keys=True))
     out = dict(like, id="idea-" + stamp[:8], name=like.get("name", "Claude's idea"), kind=kind, level="medium",
-               scene=sid, fill=like.get("fill", "auto"), idea=True, opens=True, look=sid,
+               idea=True, opens=True, look=sid or like["id"],
                line=line["picture"] or like.get("line", "Claude's idea for this line."))
+    if sid:
+        out.update(scene=sid, fill=like.get("fill", "auto"))
     for key, value in (("you", you), ("back", back)):
         out.pop(key, None)
         if value:
@@ -1163,7 +1169,8 @@ def choose(lines, safe, mine, catalog, level, resting):
     for line in must + sorted(lines, key=rank):
         if line["id"] in graphic or line["job"] == "plain" and not line.get("asked"):
             continue
-        if offers(line, True) and not line.get("asked"):  # their own clip doesn't count against the share
+        # Their own clip doesn't count against the share; on a line Claude thought through, its order decides first.
+        if offers(line, True) and not (line.get("asked") and offers(line, False)):
             graphic.add(line["id"])
         elif offers(line, False) and (line in must or slots > 0):
             graphic.add(line["id"])
@@ -1640,13 +1647,20 @@ def run(reel, level, want_pictures=True):
             was[line["id"]] = old.get("was", []) + ([old["pick"]["option"]] if line["id"] in changed and old else [])
 
         def pickable(line, i, c):
-            return not (c["option"].get("offer_only") or i in was[line["id"]]
+            # Their own picture first: a look still waiting for one isn't picked where another uses theirs.
+            have = c.get("waiting") and not c["option"].get("idea") and any(
+                x.get("ledger_id") and not x.get("waiting") for x in safe[line["id"]].values())
+            return not (have or c["option"].get("offer_only") or i in was[line["id"]]
                         or c["beat"].get("you") in CUTOUT and level != "high"
                         or c.get("waiting") and not line["asked"]
                         or line["id"] in redo and i == "just-me")
 
         picks = choose(lines, {x["id"]: {i: c["option"] for i, c in safe[x["id"]].items() if pickable(x, i, c)}
                                for x in lines}, mine, catalog, level, resting)
+        for line in lines:  # a Change they asked for comes before variety: Claude's new idea is what they see
+            idea = next((i for i, c in safe[line["id"]].items() if c["option"].get("idea") and pickable(line, i, c)), None)
+            if idea and line["id"] in redo and line["id"] not in mine:
+                picks[line["id"]] = idea
         for line in lines:  # why Claude's own idea isn't the pick
             idea = next((i for i, c in safe[line["id"]].items() if c["option"].get("idea")), None)
             if idea and line["id"] not in mine and picks.get(line["id"]) != idea and idea not in was[line["id"]]:

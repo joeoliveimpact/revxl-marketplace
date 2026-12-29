@@ -84,9 +84,9 @@ Then write `<reel folder>/work/line-jobs.json`, one entry per beat id:
 | `need` | what the line has to show: `before-after`, `steps`, `product`, `place`, `money`, `review`, `screen`, `story`, `myth`, `how-it-works`. Leave it out when the face is enough |
 | `word` | the one big word, said on the line |
 | `picture` | in plain words, what would prove this line |
-| `files` | which of their pictures show it |
+| `files` | which of their pictures show it (`[]`: none of them does). Left out, pictures are matched by file name |
 | `card` | wording for a card: up to 3 points for a `list`, the two things for a `contrast` (wrong one first), a short headline for the `hook` |
-| `graphic`, `you`, `back`, `place`, `slots`, `params` | your own idea: any graphic in `${CLAUDE_PLUGIN_ROOT}/scenes/` (read its `scene.json` for the box names), how they show (`hidden`, `front`, `box`, `below`), `"back": "picture"` for their clip behind, `place` `top` or `card` |
+| `graphic`, `you`, `back`, `place`, `slots`, `params` | your own idea: any graphic in `${CLAUDE_PLUGIN_ROOT}/scenes/` (read its `scene.json` for the box names) or `clip-top`, `clip-box`, `clip-card` for their picture alone, how they show (`hidden`, `front`, `box`, `below`), `"back": "picture"` for their clip behind, `place` `top` or `card` |
 | `given` | numbers, prices, ratings or quotes the user told you, in their words |
 
 Words on screen are said on the line, and a number, price, rating or quote is said or in `given`; anything else
@@ -148,7 +148,8 @@ The user types **go** after Send. Check the file first:
 
 Each line's note may start with their mark: `[keep]`, `[drop]`, or `[change]` followed by what they want
 different. No mark is Keep. For every `[change]`, rewrite that line's entry in `line-jobs.json` to answer the
-note. Then run section 3's `auto_pick.py` again, after every Send:
+note (give a `graphic` when they asked for a certain look). Then run section 3's `auto_pick.py` again, with the
+same `--level`, after every Send:
 
 - `✓ Drawn again: ...`: only Changed lines (and lines whose picture just arrived) were redrawn. Kept lines are
   locked. Check the new stills (section 4), reload the board and ask them to look at the lines marked **New** and

@@ -249,11 +249,14 @@ PLANNED = {
     "b_002": {"graphic": "split-reveal", "files": ["ai-old.png", "ai-new.png"]},  # AI pictures behind a number
     "b_003": {"job": "plain", "graphic": "big-word", "you": "front", "word": "problem"},  # a cutout idea
     "b_004": {"job": "list", "card": ["Slow pages", "No prices", "No photos"]},
-    "b_005": {"need": "screen", "picture": "a screenshot of your page on a phone"},  # no screenshot yet
+    # No screenshot yet: Claude names the one it asked for, so their booking clip isn't used in its place.
+    "b_005": {"need": "screen", "picture": "a screenshot of your page on a phone", "files": ["page-screenshot.png"]},
     "b_006": {"graphic": "glow-word", "you": "hidden", "word": "first"},
     "b_007": {"graphic": "split-reveal", "files": ["kitchen-before.png", "kitchen-after.png"]},
     "b_008": {"job": "number", "graphic": "rising-bars", "slots": {"number": "99"}},  # a number nobody said
     "b_009": {"graphic": "no-such-graphic"},  # not in this editor
+    "b_010": {"graphic": "clip-box"},  # their picture alone, by the look's own name
+    "b_011": {"graphic": "split-reveal", "picture": "the kitchen before and after", "files": []},  # none of theirs fits
     "b_012": {"job": "cta"},
 }
 FAMILY = {"card": "over", "layout": "full", "clip": "footage", "you": "you", "camera": "you"}
@@ -334,6 +337,10 @@ def planning(out, take):
        not beat_schema.beat_map_problems(read(reel), beat_schema.load_words(reel / "work/edit_map.cut.json")))
     ok, detail = renderable(reel)
     ck("the picks pass the renderer's checks", ok, detail)
+    ck("an idea can name one of the picture looks",
+       any(o["option"].startswith("idea-") and o["name"] == "Your picture, you in a small box" for o in every(rows["b_010"])))
+    ck("an empty list of pictures means none of theirs is used",
+       not [o for o in every(rows["b_011"]) if o["scene"] and "kitchen" in json.dumps(o["scene"])], every(rows["b_011"]))
     code, checked, _ = run(reel, "--check")
     ck("--check lists every still and what still needs a picture",
        code in (0, 3) and checked.count("  line ") == 12 and "waiting for a picture" in checked, checked[-900:])
@@ -358,6 +365,9 @@ def planning(out, take):
 
     sent = send({"b_004": "[change] put them on a sign\nkeep it short", "b_006": "[keep]", "b_007": "[drop]"})
     was = {r["beat_id"]: r for r in result["beats"]}
+    # Claude answers the note with a look the lines next to it would normally rule out.
+    (reel / "work" / "line-jobs.json").write_text(json.dumps(dict(
+        PLANNED, b_004={"job": "list", "graphic": "words", "card": "slow pages"})), encoding="utf-8")
     code, said, round2 = run(reel)
     rows = {r["beat_id"]: r for r in round2["beats"]}
     now = read(reel)
@@ -367,6 +377,7 @@ def planning(out, take):
        rows["b_004"].get("new") is True and rows["b_004"]["mark"] == "change"
        and "sign" in rows["b_004"]["mark_note"] and "keep it short" in rows["b_004"]["mark_note"]
        and rows["b_004"]["pick"]["option"] != was["b_004"]["pick"]["option"]
+       and rows["b_004"]["pick"]["option"].startswith("idea-")
        and [r for r in rows.values() if r.get("new")] == [rows["b_004"]], rows["b_004"])
     ck("kept and dropped lines are locked, and the board waits for a Send again",
        now["sent_at"] is None and now["notes"]["b_006"].startswith("[keep]") and now["notes"]["b_007"].startswith("[drop]")
