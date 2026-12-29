@@ -157,26 +157,33 @@ def marks():
 def picks():
     catalog = json.loads((SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"))
     options = {o["id"]: o for o in catalog["options"]}
-    words = lambda t: auto_pick._versus(t, None)  # noqa: E731
-    ck("'not this, that' is split into its two things",
-       words("People don't read your page, they scan it.") == ["read your page", "they scan it"],
-       words("People don't read your page, they scan it."))
-    ck("'this, not that' puts the wrong one first", words("Show a price, not a form.") == ["a form", "Show a price"],
-       words("Show a price, not a form."))
-    line = {"id": "b", "text": "x", "job": "emphasis", "job_source": "claude"}
+    def said(text, fill="versus", card=None):
+        """The words a crossed-out pair or a paper card would show on this line, else None."""
+        line = {"text": text, "tokens": text.split(), "marks": {}, "card": card, "word": "", "w0": 0}
+        got = auto_pick._fill({"items": [{}] * len(line["tokens"])}, {"scene": fill, "fill": fill}, line, {})
+        return got and got[0]["slots"]
+    no_form = "Show a price, not a form."
+    ck("a pair Claude wrote is taken when the line rejects one of the two",
+       said(no_form, card=["a form", "a price"]) == {"no": "a form", "yes": "a price"}
+       and not auto_pick.joined(no_form, "a form", "a price"), said(no_form, card=["a form", "a price"]))
+    ck("a pair the line puts together is refused",
+       auto_pick.joined("You get to mix work and personal accounts.", "work", "personal")
+       and auto_pick.joined("Both your email, your calendar.", "email", "calendar"))
+    ck("the rules never invent a pair", said("People don't read your page, they scan it.") is None
+       and said(no_form) is None)
+    line = {"id": "b", "text": "x", "job": "emphasis", "job_source": "claude", "asked": False, "need": None}
     why = auto_pick.record(line, catalog, False, {"kind": "you"}, [])["why"]
     ck("a line left plain is not explained as if it had a graphic", why == auto_pick.PLAIN_WHY, why)
     ck("a line with a graphic keeps its job's reason", auto_pick.record(line, catalog, False, {"kind": "card"}, [])["why"]
        == catalog["jobs"]["emphasis"]["why"])
-    ck("a line with no 'not' is not a comparison", words("Your price and your phone number.") is None)
     key = auto_pick._keyword
     ck("'drop WORD in the comments' asks for that word, as 'comment WORD' does",
        [key("Drop fix in the comments, and I'll send it."), key("Type GUIDE below."), key("Comment the word recipe and go."),
         key("Comment GUIDE and I will send it.")] == ["FIX", "GUIDE", "RECIPE", "GUIDE"],
        [key("Drop fix in the comments, and I'll send it."), key("Comment the word recipe and go.")])
-    said = "And they say, I prompt it for chicken recipes, gift ideas, all that kind of stuff."
-    big = auto_pick._words({"text": said, "tokens": said.split(), "marks": {}, "card": None})
-    ck("filler is never put up in big words", big is None or "stuff" not in big, big)
+    filler = "And they say, I prompt it for chicken recipes, gift ideas, all that kind of stuff."
+    big = said(filler, fill="words")
+    ck("filler is never put up in big words", big is None, big)
     ck("asking for thoughts is not a word to comment", [key("Drop it in the comments."), key("Leave your thoughts below."),
        key("Tell me in the comments what you think.")] == [None, None, None])
     ck("that line is read as a call to act", auto_pick._rule_job(3, {"text": "Drop fix in the comments.", "marks": {}}) == "cta")
