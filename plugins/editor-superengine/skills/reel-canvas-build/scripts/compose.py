@@ -102,7 +102,7 @@ PLATE_Z = Z_SCENE - 1        # a layout's card plate sits on the scene band's fl
 Z_BEHIND, Z_BOX, Z_YOU = 210, 288, 290  # graphics behind the speaker, the box window, the cutout (3D cards: 300+)
 TOP_H = 1010                        # footage "top" (and "you: below") fills the frame down to here
 CARD = (170, 270, 680, 580)         # footage "card": a tilted card up top
-CHIN = 1320                         # front and below: the chin stays above this, so captions fit under it
+CHIN = 1300                         # front and below: the chin stays above this; the tallest caption band fits under
 RUN_OFF = 1950                      # front and below: the body ends past the bottom edge, so the elbows rest off it
 SHADE = "linear-gradient(180deg, rgba(0,0,0,0) 70%, rgba(0,0,0,0.65) 83%, rgba(0,0,0,0.96) 93%)"
 BOX_WINDOW = (300, 930, 420, 390)   # "you: box": the small window the head breaks out of
@@ -282,7 +282,7 @@ def you_face(beat, reel):
 def you_place(you, face):
     """Where the cutout goes on the 1080x1920 grid: the whole camera frame's rect [x, y, w, h], the drawn head box
     [x0, y0, x1, y1], where the body ends, and for "box" its window. front and below show a desk shot at about its
-    own size with the body running off the bottom; the head stays 440 to 560 px tall (a close-up shrinks, a far
+    own size with the body running off the bottom; the head stays 440 to 540 px tall (a close-up shrinks, a far
     shot grows) and the chin above CHIN."""
     fx, top, tall, foot = face
     native = tall * 1920
@@ -295,7 +295,7 @@ def you_place(you, face):
         s = (RUN_OFF - 800) / span  # the approved stills: hair near y 800, the body running off the bottom
         if span > native:  # big enough to reach down there with the chin still above CHIN
             s = max(s, (RUN_OFF - CHIN) / (span - native))
-        s = min(max(s, min(440 / native, 1.35)), min(560 / native, 1.35))
+        s = min(max(s, min(440 / native, 1.35)), min(540 / native, 1.35))
         head = s * native
         # front keeps the graphic's room above (y 220 to 760) clear; below overlaps the footage's edge
         high, low = ((760, CHIN - head) if you == "front"
@@ -2063,7 +2063,7 @@ def main_html(inp, w, h, scene_files, layers="all"):
                          f"round 0 0 {r:g}px {r:g}px)")
         # A body that runs off the bottom gets the stills' dark shade there; one that stops higher fades out, so
         # nobody floats.
-        runs_off = bool(not cut["place"]["window"] and cut["place"]["foot"] * s >= h - 1)
+        runs_off = bool(not cut["place"]["window"] and cut["place"]["foot"] * s >= .95 * h)  # inside the dark shade
         low = min(h, cut["place"]["foot"] * s)
         # Soft edges wherever the camera frame ends on screen, so nobody floats with a hard cut-off.
         left, right = x > .5, x + fw < w - .5

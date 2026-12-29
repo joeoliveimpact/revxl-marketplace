@@ -274,11 +274,23 @@ def size(tmp):
             else:
                 ck(f"{name} below: the head overlaps the footage's edge", y0 < compose.TOP_H < y1, what)
             if name != "far shot":
-                ck(f"{name} {you}: the body runs off the bottom", g.get("foot", 0) >= 1919.5, what)
+                ck(f"{name} {you}: the body runs off the bottom (into the dark shade)", g.get("foot", 0) >= .95 * 1920, what)
                 ck(f"{name} {you}: a head as big as the stills (440 to 560)", 439 <= y1 - y0 <= 561, what)
             if name.startswith("desk"):
                 ck(f"{name} {you}: about its own size, covering the screen's sides",
                    0.95 <= fw / 1080 <= 1.15 and fx <= 0.5 and fx + fw >= 1079.5, what)
+
+
+def captions_fit(tmp):
+    """Captions stay under the chin: every caption look's band fits between the chin and the safe bottom."""
+    sys.path.insert(0, str(PLUGIN / "skills/reel-captions/scripts"))
+    import captions
+    face = (0.41, 0.146, 0.253, 0.692)
+    for you in ("front", "below"):
+        head = compose.you_place(you, face)["head"]
+        for name, spec in captions.STYLES.items():
+            top = placer.SAFE[3] - captions.band_h(spec)
+            ck(f"{you}: {name} captions fit under the chin", head[3] + placer.CAPTION_PAD <= top, (head[3], top))
 
 
 def fill(tmp):
@@ -321,7 +333,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
-                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp)):
+                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run
