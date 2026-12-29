@@ -1110,7 +1110,7 @@ def settle(R, line, cand):
     if cand["beat"].get("you") in CUTOUT and R["anchors"] is None:
         return False  # no face was found, so there's nobody to cut out
     look(R, line, cand)
-    if over_you(R, cand):
+    if over_you(R, cand) and not cand.get("waiting"):  # a stand-in is just you until the picture (and its spot) is in
         box = cand.get("box")
         return bool(box) and not placer.hits(box, cand["face"], placer.CAPTION_PAD) and not safe_zone_check.outside(box)
     if cand["option"]["kind"] in NEW_KINDS:
@@ -1239,7 +1239,7 @@ def unused(R, line, beat, waiting, theirs):
         if key in asked and not any(beat_schema._norm(t) in shown for t in texts if isinstance(t, str) and t.strip()):
             if key == "word" and not line["word"]:
                 continue  # said above: that word isn't on this line
-            note(key, why)
+            note(key, why if theirs else "the look picked for this line doesn't show it")
     wanted = [named[f][1] for f in line["files"] or [] if f in named]
     if wanted and not set(wanted) & set(used) and not any(
             i[0]["id"] == clip.get("ledger_id") for i in named.values() if i[1] in wanted):
@@ -1740,7 +1740,7 @@ def entry(line, option_id, option, beat, camera, preview, box, span=None, waitin
            "problem": None if preview else "There is no picture for this one yet."}
     if beat.get("you"):
         out["you"] = beat["you"]
-    if face and box:  # the face a card lies over, so --check can read it
+    if face and box and not waiting:  # the face a card lies over, so --check can read it
         out["face_box"] = [round(v) for v in face]
     if out.get("you") in CUTOUT:  # the extra time the render needs to cut the speaker out
         out["slow"] = cutout.estimate(beat["end_f"] - beat["start_f"])

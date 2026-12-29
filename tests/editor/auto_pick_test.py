@@ -500,7 +500,7 @@ def ideas(out, take):
         "b_002": {"job": "contrast", "card": ["dollar", "look"], "graphic": "versus"},
         "b_003": {"graphic": "big-word", "you": "front", "word": "agent"},
         "b_004": {"job": "contrast", "card": ["work", "personal"]},
-        "b_005": {"graphic": "glow-word", "you": "front", "word": "without you"},
+        "b_005": {"graphic": "glow-word", "you": "front", "word": "can't happen"},
         "b_006": {"job": "emphasis", "card": "get back"},
         "b_007": {"graphic": "stamp", "word": "Gmail"},
         "b_008": {"graphic": "stamp", "word": "fired"}})
