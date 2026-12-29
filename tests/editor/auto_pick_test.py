@@ -376,9 +376,11 @@ def planning(out, take):
     ck("a graphic this editor doesn't have is simply not offered",
        not [o for r in rows.values() for o in every(r) if (o["scene"] or {}).get("id") == "no-such-graphic"]
        and "line 9's idea can't be used" in said, said[-800:])
-    fams = [FAMILY.get(r["pick"]["kind"], r["pick"]["kind"]) for r in result["beats"]]
-    ck("never three of one kind in a row", not [i for i in range(2, len(fams))
-       if fams[i] != "you" and fams[i] == fams[i - 1] == fams[i - 2]], fams)
+    import auto_pick
+    fams = [auto_pick.sort_of(dict(r["pick"], scene=(r["pick"]["scene"] or {}).get("id"))) for r in result["beats"]]
+    ck("never three of one sort in a row", not [i for i in range(2, len(fams))
+       if FAMILY.get(result["beats"][i]["pick"]["kind"], "") != "you"
+       and fams[i] == fams[i - 1] == fams[i - 2]], fams)
     looks = [(r["pick"]["scene"] or {}).get("id", r["pick"]["option"]) for r in result["beats"]]
     ck("no graphic twice in a row", not [i for i in range(1, len(looks)) if looks[i] == looks[i - 1] != "just-me"], looks)
     mixed = [{FAMILY.get(a["kind"], a["kind"]) for a in r["alts"]} & {"full", "behind", "footage"} for r in result["beats"]]
@@ -641,6 +643,20 @@ def quick():
     refused = [w for w in ("it isn't just", "get back", "happen without") if auto_pick.word_problem(line, w)]
     ck("a person with a little word is a big word; glue alone still isn't",
        len(ok) == 3 and len(refused) == 3, (ok, refused))
+    catalog = json.loads((SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"))
+    lines = [{"id": f"b{n}", "job": "plain", "asked": True} for n in (1, 2, 3)]
+    ideas_of = lambda kind, you: {f"b{n}": {f"idea-{sid}": {"id": f"idea-{sid}", "kind": kind, "scene": sid,  # noqa: E731
+                                                            "you": you, "look": sid, "idea": True},
+                                            "just-me": {"id": "just-me", "kind": "you"}}
+                                  for n, sid in ((1, "stamp"), (2, "glow-word"), (3, "big-word"))}
+    picked = auto_pick.choose(lines, ideas_of("footage", "hidden"), {}, catalog, "high", set())
+    ck("three full pictures with three different graphics are three pictures",
+       list(picked.values()) == ["idea-stamp", "idea-glow-word", "idea-big-word"], picked)
+    why = {}
+    picked = auto_pick.choose(lines, ideas_of("card", None), {}, catalog, "high", set(), why)
+    ck("three cards over you in a row are still refused, naming the lines and the rule",
+       picked["b3"] == "just-me" and why["b3"].startswith("lines 1 and 2 are cards over you") and "three" in why["b3"],
+       (picked, why))
     scores = auto_pick.line_scores({1: eyes(False), 2: eyes(True), 3: eyes(False)})
     ck("shut eyes score well under open ones", scores[2] < 0.8 * min(scores[1], scores[3]), scores)
     seen = {10: 0.20, 12: 0.55, 14: 0.56, 40: 0.30}

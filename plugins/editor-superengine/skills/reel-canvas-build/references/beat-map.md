@@ -89,7 +89,9 @@ A graphic with no picture of theirs brings its own backdrop, so test 4 applies t
 **The mix, at Medium and High.** At least half the graphics are full screen, behind the user or their footage. The
 older word cards (key words on paper, points, crossed-out pair, search box, number cards, and their light or dark
 screens): at most 2 a reel at High, 3 at Medium, never two in a row, not counting the opening headline and the
-comment box. Never more than three plain lines in a row. A line too weak for a picture takes a camera move
+comment box. Never more than three plain lines in a row. The picks also keep variety: a graphic never sits next to
+itself, and never three of one sort in a row (every card over the user is one sort; a full screen, behind or footage
+picture is told apart by its graphic and where the user is). A line too weak for a picture takes a camera move
 (`"graphic": "move-in"`), not a word card.
 
 Write `<reel folder>/work/line-jobs.json`, one entry per beat id:

@@ -1264,7 +1264,18 @@ def _stage(option):
     return option.get("params", {}).get("stage", "chest")
 
 
-def choose(lines, safe, mine, catalog, level, resting):
+# The kinds of picture, as a note names them.
+KINDS = {"over": "cards over you", "full": "full screens", "behind": "graphics behind you", "footage": "pictures"}
+
+
+def sort_of(option):
+    """What a viewer takes for the same picture again. Cards over you are all alike; anything bigger is told apart
+    by the graphic on it and where you are, so a stamped photo and one with a lit word are two pictures."""
+    kind = family(option)
+    return kind if kind == "over" else (kind, option.get("scene"), option.get("you"))
+
+
+def choose(lines, safe, mine, catalog, level, resting, why=None):
     """{line id: option id} for the lines that are Claude's. mine: {line id: option} the user's own.
     safe: {line id: {option id: option}} in preference order. resting: options that may follow themselves.
     The lines Claude gave a need or an idea, the jobs in must_show and a line that has its own clip are never left
@@ -1299,13 +1310,18 @@ def choose(lines, safe, mine, catalog, level, resting):
     chosen = {i: mine[line["id"]] for i, line in enumerate(lines) if line["id"] in mine}
     third = max(1, len(lines) // 3)
 
-    def tired(i, option):  # it would repeat the look next door, or make three of one kind in a row
-        near = [chosen[j] for j in (i - 1, i + 1) if j in chosen and chosen[j]["id"] not in resting]
-        if {option["id"], _look(option)} & ({o["id"] for o in near} | {_look(o) for o in near}):
-            return True
-        kind = family(option)
-        return kind != "you" and any(all(j in chosen and family(chosen[j]) == kind for j in two)
-                                     for two in ((i - 2, i - 1), (i - 1, i + 1), (i + 1, i + 2)))
+    def tired(i, option):
+        """Why this would repeat what's beside it: the same graphic next door, or a third of one sort in a row."""
+        for j in (i - 1, i + 1):
+            near = chosen.get(j)
+            if near and near["id"] not in resting and {option["id"], _look(option)} & {near["id"], _look(near)}:
+                return f"line {j + 1} next to it has the same graphic, and one never sits next to itself"
+        if family(option) != "you":
+            for two in ((i - 2, i - 1), (i - 1, i + 1), (i + 1, i + 2)):
+                if all(j in chosen and sort_of(chosen[j]) == sort_of(option) for j in two):
+                    return (f"lines {two[0] + 1} and {two[1] + 1} are {KINDS[family(option)]} too, and there are never "
+                            "three of those in a row")
+        return None
 
     # Graphic lines choose first: Claude's own words ahead of the rules', then by what matters most.
     order = sorted(range(len(lines)), key=lambda i: (
@@ -1314,7 +1330,13 @@ def choose(lines, safe, mine, catalog, level, resting):
         line, lid = lines[i], lines[i]["id"]
         if lid in mine:
             continue
-        found = [o for o in safe[lid].values() if not tired(i, o)]
+        found = []
+        for o in safe[lid].values():
+            reason = tired(i, o)
+            if not reason:
+                found.append(o)
+            elif o.get("idea") and why is not None:
+                why[lid] = reason
         pick = None
         if lid in graphic:
             drawn = [o for o in found if o["kind"] in GRAPHIC]
@@ -1859,12 +1881,24 @@ def run(reel, level, want_pictures=True):
                         or c["beat"].get("you") in CUTOUT and level != "high"
                         or line["id"] in redo and i == "just-me")
 
+        repeats = {}  # line id -> why its idea would repeat what's beside it
         picks = choose(lines, {x["id"]: {i: c["option"] for i, c in safe[x["id"]].items() if pickable(x, i, c)}
-                               for x in lines}, mine, catalog, level, resting)
+                               for x in lines}, mine, catalog, level, resting, repeats)
         for line in lines:  # a Change they asked for comes before variety: Claude's new idea is what they see
             idea = next((i for i, c in safe[line["id"]].items() if c["option"].get("idea") and pickable(line, i, c)), None)
             if idea and line["id"] in redo and line["id"] not in mine:
                 picks[line["id"]] = idea
+        # A clip or a photo is used once: the first line that took it keeps it.
+        taken = {i: None for i in placed}
+        for line in lines:
+            cand = safe[line["id"]].get(picks.get(line["id"]))
+            if cand and cand.get("ledger_id") and not cand.get("waiting") and line["id"] not in mine:
+                if cand["ledger_id"] in taken:
+                    picks[line["id"]] = "just-me"
+                    repeats[line["id"]] = "its picture is already on " + (
+                        f"line {taken[cand['ledger_id']]}" if taken[cand["ledger_id"]] else "another line")
+                else:
+                    taken[cand["ledger_id"]] = line["n"] + 1
         for line in lines:  # why Claude's own idea isn't the pick
             idea = next((i for i, c in safe[line["id"]].items() if c["option"].get("idea")), None)
             same = lambda a, b: all(a["beat"].get(k) == b["beat"].get(k) for k in ("layout", "scene", "broll", "you"))  # noqa: E731
@@ -1873,17 +1907,8 @@ def run(reel, level, want_pictures=True):
                     and not (chosen_one and same(chosen_one, safe[line["id"]][idea]))):  # the same picture is no news
                 reason = ("it cuts you out from your background, which takes minutes: Claude only does that by itself "
                           "at High" if safe[line["id"]][idea]["beat"].get("you") in CUTOUT and level != "high"
-                          else "it would repeat the look or kind of picture next to it")
+                          else repeats.get(line["id"], "another look suits this line better"))
                 say(f"note: line {line['n'] + 1}'s idea is offered, not picked: {reason}.")
-        # A clip or a photo is used once: the first line that took it keeps it.
-        taken = set(placed)
-        for line in lines:
-            cand = safe[line["id"]].get(picks.get(line["id"]))
-            if cand and cand.get("ledger_id") and not cand.get("waiting") and line["id"] not in mine:
-                if cand["ledger_id"] in taken:
-                    picks[line["id"]] = "just-me"
-                taken.add(cand["ledger_id"])
-
         chosen, rows = [], {}
         for line in lines:
             lid, found = line["id"], safe[line["id"]]
