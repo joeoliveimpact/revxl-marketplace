@@ -32,6 +32,7 @@ LOOKS = ("split-reveal", "stamp", "photo-stack", "review-card", "phone-demo", "d
 NUMBERS = ("drop-callout", "rising-bars", "route-map", "price-tag")  # their words must be said on the line
 PICTURES = {"split-reveal": 2, "photo-stack": 3, "phone-demo": 1, "drop-callout": 1, "ring-point": 1, "price-tag": 1}
 SAFE = (60, 220, 960, 1470)
+HEAD_TOP = 760  # where the engine puts a front speaker's hair
 fails = []
 
 
@@ -122,15 +123,22 @@ def shots(ids):
             box = None
             if out.exists():
                 with Image.open(out) as im:
-                    box = im.convert("RGBA").getchannel("A").getbbox()
+                    alpha = im.convert("RGBA").getchannel("A")
+                    if sid == "big-word":  # the letters themselves, not their soft shadow
+                        alpha = alpha.point(lambda a: 255 if a >= 128 else 0)
+                    box = alpha.getbbox()
             groups.setdefault((sid, what), []).append((when, last, box and [2 * v for v in box]))
         for (sid, what), seen in groups.items():
             out = [(when, box) for when, _, box in seen if box and not (
                 box[0] >= SAFE[0] and box[1] >= SAFE[1] and box[2] <= SAFE[2] and box[3] <= SAFE[3])]
             ck(f"{sid}, {what}: the words stay clear of Instagram's buttons in all {len(seen)} moments", not out, out[:2])
             ck(f"{sid}, {what}: the words are there to read at the end", all(box for _, last, box in seen if last))
-            if sid in BEHIND:  # big-word is the one the head overlaps, on purpose
-                low = [(when, box) for when, last, box in seen if last and box and box[3] > (980 if sid == "big-word" else 780)]
+            if sid == "big-word":  # the head (top about y 760) covers only the foot of the word, never its middle
+                hid = [(when, box) for when, last, box in seen
+                       if last and box and not 0 <= box[3] - HEAD_TOP <= .25 * (box[3] - box[1])]
+                ck(f"{sid}, {what}: the head just overlaps the word's lower edge", not hid, hid[:2])
+            elif sid in BEHIND:
+                low = [(when, box) for when, last, box in seen if last and box and box[3] > 780]
                 ck(f"{sid}, {what}: there is room for the speaker below", not low, low[:2])
 
 
