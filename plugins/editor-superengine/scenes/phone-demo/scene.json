@@ -1,0 +1,59 @@
+{
+  "id": "phone-demo",
+  "category": "callout",
+  "kind": "takeover",
+  "slots": {
+    "word": {
+      "maxChars": 14,
+      "default": "Booked",
+      "required": true,
+      "hint": "the one short thing it does, as said"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the phone or app is named; the phone stands still then"
+    },
+    "t2": {
+      "type": "number",
+      "default": 1.6,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the short word is said; it lands on the phone then"
+    },
+    "screen": {
+      "type": "image",
+      "default": "",
+      "hint": "a screenshot from the user's own app, site or booking page"
+    },
+    "need": {
+      "type": "string",
+      "default": "Your booking page",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#1F9D5B"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

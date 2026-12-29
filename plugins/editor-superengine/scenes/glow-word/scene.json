@@ -1,0 +1,51 @@
+{
+  "id": "glow-word",
+  "category": "callout",
+  "kind": "takeover",
+  "layer": "behind",
+  "slots": {
+    "word": {
+      "maxChars": 12,
+      "default": "Day 1",
+      "required": true,
+      "hint": "the one word that lights up, as said"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.8,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the word is said; the letters light up then"
+    },
+    "back": {
+      "type": "string",
+      "default": "place",
+      "enum": [
+        "place",
+        "clear"
+      ],
+      "hint": "place = it paints its own backdrop; clear = your footage, photo or you show behind it"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#FFB547"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}
