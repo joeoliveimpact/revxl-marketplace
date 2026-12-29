@@ -69,41 +69,77 @@ straight after a replace: an open board still holds the old beat map file and wo
 
 ## 3. Think about each line, then draw it
 
-Do this before the board opens. The idea comes from that line and that business, not from a menu.
+Do this before the board opens. **Your written idea is what gets drawn.** The script invents no words: a line you
+write no idea for gets a fact it really says (its number, its list, its question, the comment word) or just the user.
 
 **Look at their pictures first.** Open each photo and clip in `<reel folder>/broll/` (add new ones with
 `editor-superengine:reel-broll`), so you know what each one shows.
 
+**One idea per line, tested before you write it:**
+
+1. Cover the words: does the picture alone tell a stranger what the line says?
+2. Read on its own, is it still true? No dropped "not", no half of a pair.
+3. Is the big word the point of the line, one to three words? Never glue words, never a word picked for its length.
+4. Is the place right for this business and this line (a lawyer's desk, a bakery)?
+5. Is there one thing to look at?
+
+No idea passes? Write `{"job": "plain"}`: just the user with a camera move is a good answer, not a failure.
+
+| Line | need | Picture | Big word | User |
+|---|---|---|---|---|
+| "We redid this kitchen in nine days." | before-after | `split-reveal`, their two photos | Before, After | hidden |
+| "It stays warm even in the snow." | how-it-works | their house cut open, lit inside | Warm | hidden |
+| "Sugar makes kids hyper? Myth." | myth | `stamp` over their candy photo | Myth | hidden |
+| "We opened this shop in 1978." | story | `photo-stack`, shop then and today | 1978 | hidden |
+| "You can book in ten seconds." | screen | `phone-demo`, their booking screenshot | Book | hidden |
+| "Then give the dough one hour to rest." | steps | `hanging-sign` in the bakery | Rest | front |
+| "This is the cushion in your knee." | how-it-works | `ring-point` on their knee picture | Cushion | front |
+| "Sales went up 38 percent." | money | `rising-bars` | 38% | front |
+| "Ten years of dirt, gone." | before-after | `clip-top`: their patio half washed | none | below |
+
+| Line | Bad idea | Why it fails |
+|---|---|---|
+| "Before you spend a dollar, see what it does." | "DOLLAR" lit up | a loose word; the point is what it does (3) |
+| "That's not an agent." | "AGENT" huge over a lake | says the opposite (2); the lake is nowhere near the point (4) |
+| "Work and personal accounts, in one spot." | "work" crossed out | half a pair: they want both (2) |
+| "A search can't happen without you." | "HAPPEN WITHOUT" | glue words (3); nothing to see (1) |
+
+A graphic with no picture of theirs brings its own backdrop, so test 4 applies to it: `stamp` a paper page,
+`photo-stack` a table, `review-card` a bright room, `phone-demo` a coral studio, `rising-bars` an evening city,
+`hanging-sign` a brick shop wall, `glow-word` a stage curtain, `big-word` sky over water (places and travel only),
+`route-map` a town. Where that is wrong, put their picture behind (`"back": "picture"`) or choose another.
+
 Then write `<reel folder>/work/line-jobs.json`, one entry per beat id:
 
-`{"b_001": "hook", "b_004": {"job": "list", "card": ["Slow pages", "No prices"], "need": "steps", "word": "prices", "picture": "their price page on a phone", "graphic": "phone-demo", "files": ["prices.png"]}}`
+`{"b_001": "hook", "b_004": {"need": "steps", "word": "prices", "picture": "their price page on a phone", "graphic": "phone-demo", "files": ["prices.png"]}}`
 
 | Key | What to put |
 |---|---|
 | `job` | `hook`, `question`, `contrast`, `list`, `number`, `show`, `emphasis`, `cta`, `plain` |
 | `need` | what the line has to show: `before-after`, `steps`, `product`, `place`, `money`, `review`, `screen`, `story`, `myth`, `how-it-works`. Leave it out when the face is enough |
-| `word` | the one big word, said on the line |
+| `word` | the big word, said on the line |
 | `picture` | in plain words, what would prove this line |
 | `files` | which of their pictures show it (`[]`: none of them does). Left out, pictures are matched by file name |
-| `card` | wording for a card: up to 3 points for a `list`, the two things for a `contrast` (wrong one first), a short headline for the `hook` |
-| `graphic`, `you`, `back`, `place`, `slots`, `params` | your own idea: any graphic in `${CLAUDE_PLUGIN_ROOT}/scenes/` (read its `scene.json` for the box names) or `clip-top`, `clip-box`, `clip-card` for their picture alone, how they show (`hidden`, `front`, `box`, `below`), `"back": "picture"` for their clip behind, `place` `top` or `card` |
+| `card` | wording for a card: a short headline, up to 3 points for a `list`, key words, or the two things for a `contrast` (the rejected one first) |
+| `graphic`, `you`, `back`, `place`, `slots`, `params` | your idea: a graphic in `${CLAUDE_PLUGIN_ROOT}/scenes/` (read its `scene.json` for the box names) or `clip-top`, `clip-box`, `clip-card` for their picture alone, how they show (`hidden`, `front`, `box`, `below`), `"back": "picture"` for their clip behind, `place` `top` or `card` |
 | `given` | numbers, prices, ratings or quotes the user told you, in their words |
 
-Words on screen are said on the line, and a number, price, rating or quote is said or in `given`; anything else
-is refused with the reason. Give graphics to about half the lines at Medium; no graphic, kind of picture or big
-word should repeat on neighbouring lines. A missing entry gets a job and a need from simple rules. Then:
+The script refuses, with the reason: a word or number that isn't said or in `given`, a big word made of glue words,
+a word the line says no to (unless the look shows the no: a `Wrong` or `Not this` stamp, the word crossed out), and
+crossing out one of two things the line joins with "and". Give the first line, numbers, lists, proof and the ask
+their ideas first; no look or kind of picture repeats next door. Then:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/auto_pick.py" --reel-dir "<reel folder>" --level medium`
 
-It picks every line the user hasn't changed, saves `work/auto-pick.json` with up to three other choices of
-different kinds, and draws each with the render's own pages on their own frames. Read its `note:` lines and fix
-the idea they name. `--level low` is a plain talking video; `high` allows more graphics.
+It picks every line the user hasn't changed, saves `work/auto-pick.json` with up to three other choices, and draws
+each with the render's own pages on their own frames. Read its `note:` lines and fix the idea they name.
+`--level low` is a plain talking video; `high` allows more graphics.
 
 - **Cutouts** (`front`, `box`, `below`) take a few extra minutes to make. At Medium they are offered for the user
   to choose, and Claude picks them itself only at High. Say the time when you mention one.
 - **A line waiting for a picture** shows a stand-in and is built as just the user. Its card on the board says
-  what to film or add, with **Add my own** and **Make one with AI**. AI pictures: follow reel-broll, which shows
-  the price and waits for a yes. Never make or spend without it.
+  what to film or add, with **Add my own** and **Make one with AI**. Ask only for a picture the idea truly needs.
+  AI pictures: follow reel-broll, which shows the price and waits for a yes. Never make or spend without it.
 
 ## 4. Check the stills before the user sees them
 
@@ -112,7 +148,7 @@ the idea they name. `--level low` is a plain talking video; `high` allows more g
 It flags what code can judge and lists every still's path with its words. Give that list to a fresh helper
 (Agent tool) with this job: open every still at full size and report, by line number, a chopped hand or finger, a
 hole or hard edge in the cutout, a covered face, words that clash, are cut off or are unreadable small, and any
-picture that doesn't prove its line. Fix what it finds (change that line's entry, run section 3 again) and have
+picture that fails one of section 3's five tests. Fix what it finds (change that line's entry, run section 3 again) and have
 the fixed stills looked at again. Then open the board.
 
 ## 5. Open the Beat Map: Keep, Change, Drop

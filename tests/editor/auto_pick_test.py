@@ -67,14 +67,14 @@ def py(script, *args):
     return p.returncode, p.stdout + p.stderr
 
 
-def make_reel(out, name, take, jobs=True):
+def make_reel(out, name, take, jobs=True, lines=None):
     """A fresh 12-line reel. jobs=False: no line-jobs file, so the plain rules decide."""
     reel = out / "videos" / name
     shutil.rmtree(reel, ignore_errors=True)
     (reel / "work" / "renders").mkdir(parents=True)
     os.link(take, reel / "work" / "renders" / "master-100x.mp4")
     words, segs, beats, marks, start = [], [], [], [], 0
-    for text, line_marks, seconds in LINES:
+    for text, line_marks, seconds in lines or LINES:
         frames, tokens = round(seconds * 30), text.split()
         step = (seconds - 0.3) / len(tokens)
         w0 = len(words)
@@ -404,6 +404,72 @@ def planning(out, take):
        and read(reel)["sent_at"] is None, (five, said[-900:]))
 
 
+# ---- ideas: the rules invent no words, and code refuses the ones that lie -----------------------------------------
+BAD = [
+    ("What would an AI agent actually do for you?", {}, 3.5),
+    ("Before you spend a dollar on one, look.", {4: "key"}, 3.5),
+    ("That's not an agent.", {3: "emph"}, 3.0),
+    ("You get to mix work and personal accounts.", {4: "key"}, 3.5),
+    ("A search can't happen without you involved.", {3: "emph"}, 3.5),
+    ("That depends on the time you get back.", {6: "emph"}, 3.5),
+    ("It isn't just Gmail, it's your Drive.", {3: "key"}, 3.5),
+    ("I fired my whole staff.", {1: "emph"}, 3.0),
+]
+SAFE_FILLS = {None, "number", "points", "search", "comment", "headline"}
+
+
+def ideas(out, take):
+    catalog = json.loads((SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"))
+    fills = {o["id"]: o.get("fill") for o in catalog["options"]}
+
+    def run(reel, jobs):
+        if jobs is not None:
+            (reel / "work" / "line-jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
+        code, said, result, _ = pick(reel, "--level", "high", "--no-pictures")
+        rows = {r["beat_id"]: r for r in (result or {}).get("beats", [])}
+        return code, said, rows
+
+    every = lambda r: [r["pick"], *r["alts"], *r["more"]]  # noqa: E731
+    scened = lambda r, sid: [o for o in every(r) if (o["scene"] or {}).get("id") == sid]  # noqa: E731
+
+    bare = make_reel(out, "bad-bare", take, jobs=False, lines=BAD)
+    code, said, rows = run(bare, None)
+    made_up = sorted({(k, o["option"]) for k, r in rows.items() for o in every(r) if fills.get(o["option"]) not in SAFE_FILLS})
+    ck("with no words from Claude, nothing invents big words, stamps, key words or crossed-out pairs",
+       code == 0 and not made_up, (made_up or said[-600:]))
+
+    reel = make_reel(out, "bad-ideas", take, jobs=False, lines=BAD)
+    code, said, rows = run(reel, {
+        "b_002": {"job": "contrast", "card": ["dollar", "look"], "graphic": "versus"},
+        "b_003": {"graphic": "big-word", "you": "front", "word": "agent"},
+        "b_004": {"job": "contrast", "card": ["work", "personal"]},
+        "b_005": {"graphic": "glow-word", "you": "front", "word": "without you"},
+        "b_006": {"job": "emphasis", "card": "get back"},
+        "b_007": {"graphic": "stamp", "word": "Gmail"},
+        "b_008": {"graphic": "stamp", "word": "fired"}})
+    if not ck("ideas: auto_pick runs", code == 0 and rows, said[-900:]):
+        return
+    ck("a huge word the line says it isn't is refused, and said why",
+       not scened(rows["b_003"], "big-word") or "agent" not in json.dumps(scened(rows["b_003"], "big-word")),
+       scened(rows["b_003"], "big-word"))
+    ck("the note says the line says the opposite", "line 3's idea can't be used" in said and "opposite" in said, said[-900:])
+    ck("two things joined by \"and\" are never crossed out",
+       not [o for o in every(rows["b_004"]) if (o["scene"] or {}).get("id") == "versus"],
+       [o["option"] for o in every(rows["b_004"])])
+    ck("only glue words are never the big word",
+       "line 5's idea can't be used" in said and "glue" in said
+       and not [o for o in every(rows["b_006"]) if "get back" in json.dumps(o["scene"] or {}).lower()], said[-900:])
+    ck("a stamp on the word the line sets aside is refused too", "line 7's idea can't be used" in said, said[-900:])
+    ck("a stamp may show the plain word when the line says it",
+       rows["b_008"]["pick"]["scene"] and rows["b_008"]["pick"]["scene"]["slots"]["word"].lower() == "fired",
+       rows["b_008"]["pick"])
+    code, said, rows = run(make_reel(out, "bad-verdict", take, jobs=False, lines=BAD),
+                           {"b_003": {"graphic": "stamp", "word": "wrong"}})
+    ck("a verdict stamp that shows the no is allowed",
+       code == 0 and rows["b_003"]["pick"]["scene"] and rows["b_003"]["pick"]["scene"]["slots"]["word"] == "Wrong",
+       (rows.get("b_003", {}).get("pick"), said[-600:]))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("out")
@@ -411,11 +477,17 @@ def main():
     ap.add_argument("--sheet")
     ap.add_argument("--planning", action="store_true", help="only the planning checks")
     ap.add_argument("--picks", action="store_true", help="everything but the planning checks")
+    ap.add_argument("--ideas", action="store_true", help="only the idea rules (needs the engine and new graphics)")
     a = ap.parse_args()
     out, take = Path(a.out), Path(a.out) / "take.mp4"
     out.mkdir(parents=True, exist_ok=True)
     if not take.is_file():
         shutil.copy2(a.take, take)
+
+    if a.ideas:
+        ideas(out, take)
+        print(f"{len(fails)} failed")
+        return 1 if fails else 0
 
     if a.planning:
         planning(out, take)
@@ -515,6 +587,7 @@ def main():
 
     if not a.picks:
         planning(out, take)
+        ideas(out, take)
     if a.sheet:
         sheet(out / "videos" / "twelve", result, Path(a.sheet))
     print(f"{len(fails)} failed")

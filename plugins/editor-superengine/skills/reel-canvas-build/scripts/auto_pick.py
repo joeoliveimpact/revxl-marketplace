@@ -10,8 +10,9 @@ Reads beat-map.state.json, the cut, and optionally work/line-jobs.json, which Cl
                               "picture": "their price page", "graphic": "hanging-sign", "you": "front"}}
 "job" is one of catalog/options.json's jobs and "need" one of its needs. "card" and "word" use only words said on
 that line. "graphic" (any scene), "you", "place", "slots", "params" are Claude's own idea for the line; "files" names
-the user's pictures for it and "given" holds numbers or quotes the user gave. All optional: a line without an entry
-gets a job and a need from simple rules.
+the user's pictures for it and "given" holds numbers or quotes the user gave. All optional. Words on screen are
+Claude's: on a line with no card, word or graphic the rules only repeat a complete fact (a number with its label, a
+real list, the comment word, a question, the whole first line) or leave just the user.
 Writes work/auto-pick.json, the picks into beat-map.state.json (only on lines the user hasn't changed) and one
 picture per choice under work/previews/pick/. Code only refuses what can't work: the level, the editing style, a
 number or word that isn't said, nothing under Instagram's buttons or over the face, a graphic this editor doesn't
@@ -65,7 +66,20 @@ IMAGES = (".png", ".jpg", ".jpeg", ".webp")
 TAG = re.compile(r"^\[(keep|change|drop)(?:=([a-z0-9-]+))?\] ?")
 # Words a graphic may show that aren't claims: the two labels of a before and after, and a verdict on a myth.
 STRUCTURAL = frozenset({"before", "after"})
-VERDICT = frozenset({"myth", "fact", "wrong", "true", "false"})
+VERDICT = frozenset({"myth", "fact", "wrong", "true", "false", "nope", "not", "this"})
+# A verdict that says "no" by itself may sit on a line that says no.
+SHOWS_NO = frozenset({"wrong", "myth", "false", "nope", "no", "not this"})
+NEGATORS = frozenset("not no never without nobody none nothing neither nor stop cannot".split())  # and any n't
+# Words that carry no point of their own: a big word made only of these says nothing.
+GLUE = frozenset("""a an the and or but so to of in on at for with from by as if than that that's this these those it
+    its it's is are was were be been being am i i'm i've me my mine we our us you you're your he she him her his they
+    them their do does did done doing have has had get gets got getting go goes going went make makes made come comes
+    came happen happens take takes put give say says said see just really very actually even only also too back again
+    about without not no isn't don't doesn't can can't will would could should may might must there there's here what
+    when who why how which some all any lot lots one thing things stuff way more most much many other another now then
+    still yet ever never up down out off over into around""".split())
+# A line whose need is to prove something: it gets a graphic as early as numbers and lists do.
+PROOF = ("money", "review", "before-after", "screen", "product")
 # What a ready graphic's text box is for, read from its name (split-reveal's "left", price-tag's "price", ...).
 ROLES = {"word": ("word", "big", "title", "headline", "stamp", "keyword"),
          "small": ("small", "kicker", "line", "sub", "eyebrow", "caption", "text", "words", "claim"),
@@ -79,21 +93,19 @@ NOT_A_WORD = frozenset("below and the your if what it that this them one yours s
 # The reason shown for "Just you" on a line whose job would have suited a graphic.
 PLAIN_WHY = "Your face carries this one: a graphic on every line gets tiring."
 # Which lines get the graphics first when there are more than the level allows.
-PRIORITY = ("show", "cta", "list", "number", "hook", "contrast", "question", "emphasis")
+PRIORITY = ("hook", "number", "list", "show", "cta", "contrast", "question", "emphasis")
 # Where a card may sit (y from, y to), per layout: Instagram's safe box, cut to the layout's card area.
 REGIONS = {"full": (220, 1470), "split": (220, 960), "stack": (858, 1470), "pip": (220, 1470), "overlay": (1280, 1470)}
 MOVE_KEYS = ("push", "ken_burns", "reframe", "word_punches", "ratchet")
 # Space kept between a card and the face or the caption: just over what compose's own face check allows.
 GAP = placer.CAPTION_PAD + 2
-# Words a number's short label stops before (or starts after).
 # "Three things", "2 quick wins": the line counts what it lists, so its cards are numbered.
 COUNTS = re.compile(r"\b(two|three|four|five|six|seven|[2-7])\s+(?:\w+\s+)?\w{3,}s\b", re.I)
-# ... nor to start or end a few big words with.
+# Words that tell nothing when a picture is matched to a line by its file name.
 DULL = frozenset("a an the of to in on at for with and or but had has have just very really".split())
+# Words a number's short label stops before (or starts after).
 BREAKS = frozenset("and or but so because since when that who which last next this every in on at for to with "
                    "of by from then than".split())
-# ... and a marked word is not stretched into these.
-STOPS = BREAKS | frozenset("i you it they we he she me them is are was".split())
 
 
 class Fail(Exception):
@@ -149,52 +161,12 @@ def _keyword(text):
     return ask[1] if ask else None
 
 
-def _phrase(tokens, marked, limit):
-    """The first marked words, stretched to at least two so a label never reads as a stray word."""
-    if not marked:
-        return None
-    a = b = min(marked)
-    while b + 1 in marked:
-        b += 1
-
-    def ends(i):
-        return tokens[i].endswith((".", ",", "?", "!", ";", ":"))
-
-    if a == b:
-        while (b + 1 < len(tokens) and not ends(b) and b - a < 3 and _trim(tokens[b + 1]).lower() not in STOPS
-               and len(" ".join(tokens[a:b + 2])) <= limit):
-            b += 1
-    if a == b and a and not ends(a - 1):
-        a -= 1
-    text = _trim(" ".join(tokens[a:b + 1]))
-    return text[0].upper() + text[1:] if b > a and len(text) <= limit else None
-
-
-def _filler(text):
-    """"... all that kind of stuff": words that say nothing when they stand alone on screen."""
-    return re.search(r"\b(stuff|things?|whatever|that)\W*$", text, re.I) is not None
-
-
-def _key_words(line, limit=32):
-    """A few words worth putting on screen: Claude's wording, else a whole clause, else the marked words."""
-    if isinstance(line["card"], str) and len(line["card"]) <= limit:
-        return line["card"]
-    if _keyword(line["text"]):
-        return "Comment " + _keyword(line["text"])
-    clauses = [c for c in _clauses(line["text"]) if len(c) <= limit and len(c.split()) > 1 and not _filler(c)]
-    if line["marks"]:
-        marked = _trim(line["tokens"][min(line["marks"])])
-        return next((c for c in clauses if marked in c), None) or _phrase(line["tokens"], line["marks"], limit)
-    return clauses[-1] if clauses else None
-
-
 def _headline(line, limit=44):
+    """Claude's headline, else the whole line when it fits: never a piece of it."""
     if isinstance(line["card"], str) and len(line["card"]) <= limit:
         return line["card"]
-    for text in (_trim(line["text"]), *_clauses(line["text"])[:1]):
-        if len(text) <= limit and len(text.split()) > 1:
-            return text
-    return None
+    text = _trim(line["text"])
+    return text if len(text) <= limit and len(text.split()) > 1 else None
 
 
 def _number(line, value):
@@ -230,32 +202,6 @@ def _number(line, value):
     return value, prefix + m.group(0) + ("%" if percent else ""), label
 
 
-def _words(line):
-    """Two to five words worth putting up big: Claude's wording or a clause, else how the line ends."""
-    text = _key_words(line)
-    if text and 2 <= len(text.split()) <= 5:
-        return _trim(text)
-    clauses = _clauses(line["text"])
-    tail = clauses[-1].split()[-4:] if clauses else []
-    while tail and tail[0].lower() in STOPS | DULL:
-        tail = tail[1:]
-    return " ".join(tail) if len(tail) >= 2 and len(" ".join(tail)) <= 32 and not _filler(tail[-1]) else None
-
-
-def _versus(text, card):
-    """[the wrong thing, the right one] of a "not this, that" line, else None."""
-    if isinstance(card, list) and len(card) == 2:
-        return card
-    parts = [p for p in (_trim(p) for p in re.split(r"[,;:—]|\.\s|\s+but\s+|\s+instead\s+", text)) if p]
-    if len(parts) != 2:
-        return None
-    first, second = parts
-    if second.lower().startswith("not "):
-        return [second[4:], first]
-    no = re.match(r"^.*?\b(?:don['’]?t|doesn['’]?t|not|never|stop|isn['’]?t|aren['’]?t|won['’]?t|no)\b\s+(.+)$", first, re.I)
-    return [no.group(1), second] if no else None
-
-
 def _heard_at(R, line, text, end=False):
     """Seconds into the line when these words start (end: stop) being said; None when they can't be found."""
     want = beat_schema._norm(text).split()
@@ -284,7 +230,7 @@ def _fill(R, option, line, beat):
             slots = {"title": title, "key": key[:24]}
     elif kind == "number":
         found = _number(line, value)
-        if found:
+        if found and (found[2] or line["wrote"]):  # a bare number with no label isn't a fact
             value, written, label = found
             if len(written) <= 8:
                 slots = {"stat": written, "label": label}
@@ -302,7 +248,7 @@ def _fill(R, option, line, beat):
             if COUNTS.search(title or line["text"]):
                 option = dict(option, params=dict(option.get("params", {}), badge="number"))
     elif kind == "versus":
-        pair = _versus(line["text"], line["card"])
+        pair = line["card"] if isinstance(line["card"], list) and len(line["card"]) == 2 else None
         if pair:
             slots = {"no": pair[0], "yes": pair[1]}
             said = [_heard_at(R, line, text) for text in pair]
@@ -312,8 +258,8 @@ def _fill(R, option, line, beat):
             slots = {"question": asked[-1].strip()}
             said = [_heard_at(R, line, asked[-1], end=True)]
     elif kind == "words":
-        text = _words(line)
-        if text:
+        text = line["card"] if isinstance(line["card"], str) else line["word"]
+        if text and len(text) <= 32:
             slots = {"words": text}
             said = [_heard_at(R, line, text)]
     elif kind == "comment" and _ask(line["text"]):
@@ -366,14 +312,6 @@ def _rule_need(line, catalog):
     return None
 
 
-def _big_word(line, room):
-    """The one word worth putting up huge: a marked one, else the longest telling word of the line that fits."""
-    marked = [_trim(line["tokens"][i]) for i, m in sorted(line["marks"].items(), key=lambda x: (x[1] != "emph", x[0]))
-              if m in ("emph", "key")]
-    words = marked + sorted((_trim(t) for t in line["tokens"]), key=len, reverse=True)
-    return next((w for w in words if 2 < len(w) <= room and w.lower() not in STOPS | DULL and not w[0].isdigit()), "")
-
-
 def read_note(note):
     """(mark, the look they asked to keep, what to change, their own note) from one line's note."""
     note = note if isinstance(note, str) else ""
@@ -385,11 +323,49 @@ def read_note(note):
     return m.group(1), m.group(2), change.strip(), other
 
 
+def negated(text, shown):
+    """True when every time the line says these words it is saying no to them ("That's not an agent")."""
+    wanted = beat_schema._norm(shown).split()
+    if not wanted or " ".join(wanted) in SHOWS_NO or any(w in NEGATORS or w.endswith("n't") for w in wanted):
+        return False
+    said = []
+    for clause in re.split(r"[.,;:!?—]+", text):
+        words = beat_schema._norm(clause).split()
+        said += [any(w in NEGATORS or w.endswith("n't") for w in words[max(0, i - 3):i])
+                 for i, w in enumerate(words) if w == wanted[0]]
+    return bool(said) and all(said)
+
+
+def word_problem(line, shown):
+    """Why this can't be the big word on this line, or None."""
+    words = beat_schema._norm(shown).split()
+    if words and " ".join(words) not in SHOWS_NO and all(w in GLUE for w in words):
+        return f'"{shown}" is only glue words; the big word should be the point of the line'
+    if negated(line["text"], shown):
+        return (f'the line says the opposite of "{shown}"; show the no (a stamp such as Wrong or Not this, or the '
+                "word crossed out)")
+    return None
+
+
+def joined(text, one, two):
+    """True when the line puts both things together ("work and personal"), so neither may be crossed out."""
+    said = beat_schema._norm(text)
+    if "both" in said.split():
+        return True
+    a, b = beat_schema._norm(one), beat_schema._norm(two)
+    i, j = said.find(a), said.find(b)
+    if i < 0 or j < 0:
+        return False
+    between = said[i + len(a):j] if i < j else said[j + len(b):i]
+    return bool({"and", "plus"} & set(between.split()))
+
+
 def truth_problem(line, texts, need):
     """A plain reason these words can't go on screen: only what the line says, or the user gave, is shown."""
     spoken = " ".join([line["text"], *line["given"]])
     heard = scene_check.numbers(spoken)
-    words = set(beat_schema._norm(spoken).split()) | STRUCTURAL | (VERDICT if need == "myth" else set())
+    no = need == "myth" or any(w in NEGATORS or w.endswith("n't") for w in beat_schema._norm(spoken).split())
+    words = set(beat_schema._norm(spoken).split()) | STRUCTURAL | (VERDICT if no else set())
     for text in texts:
         for value, _ in scene_check.numbers(text):
             if not scene_check.said(value, heard):
@@ -466,6 +442,7 @@ def lines_of(R, asked):
                     you=text_of("you") if text_of("you") in (*CUTOUT, "hidden") else "", place=text_of("place"),
                     back=text_of("back"), idea_slots=entry.get("slots") if isinstance(entry.get("slots"), dict) else {},
                     idea_params=entry.get("params") if isinstance(entry.get("params"), dict) else {}, word="")
+        line["wrote"] = bool(line["graphic"] or line["card"] is not None or text_of("word"))  # Claude gave words
         if text_of("word"):
             if truth_problem(line, [text_of("word")], None):
                 say(f"note: line {line['n'] + 1}'s big word isn't said there, so the line's own words are used.")
@@ -607,13 +584,10 @@ def _auto_fill(R, option, line, beat, spec):
         return None, "no number is said on this line"
     if need_number == "price" and not (heard and written.startswith("$")) and not re.search(r"\bprice\b", line["text"], re.I):
         return None, "no price is said on this line"
-    word = line["word"] or (written if need_number else "")
-    if option["scene"] == "stamp" and not line["word"] and line["need"] == "myth":
-        said = set(beat_schema._norm(line["text"]).split())
-        word = next((w.capitalize() for w in ("myth", "wrong", "false") if w in said), "Myth")
+    word = line["word"] or (line["card"] if isinstance(line["card"], str) else "") or (written if need_number else "")
     card = line["card"] if isinstance(line["card"], list) else None
     points = card or _points(line["text"], None) or []
-    quotes = [g for g in line["given"] if len(g.split()) > 2]
+    quotes = [g for g in line["given"] if len(g.split()) > 2]  # or the line's own words, for a review they read
     clauses = sorted(_clauses(line["text"]), key=len, reverse=True)
     slots, said = {}, []
     for name, slot in spec["slots"].items():
@@ -622,12 +596,9 @@ def _auto_fill(R, option, line, beat, spec):
         role = next((r for r, names in ROLES.items() if base in names), None)
         room, text = slot["maxChars"], ""
         if role == "word":
-            text = word if word and len(word) <= room else _big_word(line, room)
+            text = word
         elif role == "unit":
             text = label.split()[0] if label else ""
-        elif role == "small":
-            text = _key_words(line, room) or ""
-            text = "" if text.lower() == word.lower() else text
         elif role == "number":
             text = written
         elif role == "label":
@@ -722,6 +693,8 @@ def candidate(R, line, option, why=None):
         return no("it isn't for this line")
     if kind in GRAPHIC and line["carded"]:
         return no("a card already lies over this line")
+    if option.get("fill") in ("words", "versus", "auto") and not line["wrote"]:
+        return no("it needs Claude's own words for this line")
     cand = {"option": option, "camera": None, "beat": dict(
         copy.deepcopy(beat), layout=option.get("layout", "full"), scene=None, broll=None, transition=None)}
     cand["beat"].pop("you", None)
@@ -759,6 +732,20 @@ def candidate(R, line, option, why=None):
         if option.get("idea"):
             scene["slots"].update({k: v for k, v in line["idea_slots"].items() if isinstance(v, str)})
             scene["params"].update(line["idea_params"])
+        big = []
+        if option["fill"] == "words":
+            big = [scene["slots"]["words"]]
+        elif option["fill"] == "versus":
+            if joined(line["text"], scene["slots"]["no"], scene["slots"]["yes"]):
+                return no("the line puts both of those together, so neither gets crossed out")
+            big = [scene["slots"]["yes"]]
+        elif option["fill"] == "auto":
+            big = [v for k, v in scene["slots"].items() if v and re.sub(r"[_-]?\d*$", "", k.lower()) in ROLES["word"]]
+            if any(len(v.split()) > 3 for v in big):
+                return no("the big word is one to three words")
+        problem = next(filter(None, (word_problem(line, v) for v in big)), None)
+        if problem:
+            return no(problem)
         seconds = (beat["end_f"] - beat["start_f"]) / R["rate"]
         if not spec["dur"][0] <= seconds <= spec["dur"][1]:
             return no("this line is too short or too long for it")
@@ -777,7 +764,8 @@ def candidate(R, line, option, why=None):
         frames = beat["end_f"] - beat["start_f"]
         free = [c for c in R["clips"] if c[2] >= frames and c[0]["id"] not in R["used_clips"]
                 and not (c[0].get("origin") == "ai" and scene_check.numbers(line["text"]))]
-        clip = next(iter([c for c in match(line, R["clips"]) if c in free] or (free if line["files"] is None else [])), None)
+        spare = free if line["files"] is None and line["asked"] else []  # unasked, a clip must be about the line
+        clip = next(iter([c for c in match(line, R["clips"]) if c in free] or spare), None)
         if clip is None:
             return no("there's no clip for it yet")
         row, rel, _, fit, _ = clip
@@ -1150,15 +1138,16 @@ def choose(lines, safe, mine, catalog, level, resting):
     """{line id: option id} for the lines that are Claude's. mine: {line id: option} the user's own.
     safe: {line id: {option id: option}} in preference order. resting: options that may follow themselves.
     The lines Claude gave a need or an idea, the jobs in must_show and a line that has its own clip are never left
-    plain; other lines get graphics up to the level's share. No look follows itself, never three of one kind in a
-    row, and cards over you take turns with full screens."""
+    plain; other lines get graphics up to the level's share. The first line, numbers, lists, proof and the ask choose
+    first. No look follows itself and never three of one kind in a row."""
     cap = math.floor(catalog["graphics_share"][level] * len(lines) + .5)
     slots = cap - sum(o["kind"] in GRAPHIC and o["kind"] != "clip" for o in mine.values())
     graphic = set()
 
-    def rank(line):  # by job; among numbers, a percentage or a price first
-        job = PRIORITY.index(line["job"]) if line["job"] in PRIORITY else len(PRIORITY)
-        return job, not re.search(r"[%$]|\bpercent\b", line.get("text", ""))
+    def rank(line):  # by job, proof with them; among numbers, a percentage or a price first
+        job = "show" if line.get("need") in PROOF and line["job"] not in PRIORITY[:3] else line["job"]
+        at = PRIORITY.index(job) if job in PRIORITY else len(PRIORITY)
+        return at, not re.search(r"[%$]|\bpercent\b", line.get("text", ""))
 
     def offers(line, clip):
         return line["id"] not in mine and any(
@@ -1176,26 +1165,26 @@ def choose(lines, safe, mine, catalog, level, resting):
             graphic.add(line["id"])
             slots -= 1
 
-    picks, used, previous, history = {}, {}, {}, []
+    picks, used = {}, {}
+    chosen = {i: mine[line["id"]] for i, line in enumerate(lines) if line["id"] in mine}
     third = max(1, len(lines) // 3)
-    for i, line in enumerate(lines):
-        lid = line["id"]
+
+    def tired(i, option):  # it would repeat the look next door, or make three of one kind in a row
+        near = [chosen[j] for j in (i - 1, i + 1) if j in chosen and chosen[j]["id"] not in resting]
+        if {option["id"], _look(option)} & ({o["id"] for o in near} | {_look(o) for o in near}):
+            return True
+        kind = family(option)
+        return kind != "you" and any(all(j in chosen and family(chosen[j]) == kind for j in two)
+                                     for two in ((i - 2, i - 1), (i - 1, i + 1), (i + 1, i + 2)))
+
+    # Graphic lines choose first: Claude's own words ahead of the rules', then by what matters most.
+    order = sorted(range(len(lines)), key=lambda i: (
+        (0, not lines[i].get("wrote"), rank(lines[i]), i) if lines[i]["id"] in graphic else (1, False, (0, False), i)))
+    for i in order:
+        line, lid = lines[i], lines[i]["id"]
         if lid in mine:
-            previous = mine[lid]
-            history.append(previous)
             continue
-        after = mine.get(lines[i + 1]["id"]) if i + 1 < len(lines) else None
-        near = [o for o in (previous, after) if o and o["id"] not in resting]
-        avoid = {o["id"] for o in near} | {o["look"] for o in near if o.get("look")}
-        ahead = [family(mine[x["id"]]) for x in lines[i + 1:i + 3] if x["id"] in mine]
-        a1 = ahead[0] if after else None
-        a2 = ahead[1] if after and len(ahead) > 1 else None
-        behind = [family({"kind": previous.get("kind", "you")})]
-        behind.append(family(history[-2]) if len(history) > 1 else None)
-        p1, p2 = behind
-        tired = {f for f, g in ((p1, p2), (p1, a1), (a1, a2)) if f and f == g and f != "you"}
-        found = [o for o in safe[lid].values()
-                 if o["id"] not in avoid and _look(o) not in avoid and family(o) not in tired]
+        found = [o for o in safe[lid].values() if not tired(i, o)]
         pick = None
         if lid in graphic:
             drawn = [o for o in found if o["kind"] in GRAPHIC]
@@ -1207,8 +1196,7 @@ def choose(lines, safe, mine, catalog, level, resting):
             pick = next((o for o in found if o["kind"] not in GRAPHIC
                          and (o["id"] == "just-me" or used.get(o["id"], 0) < third)), None)
         pick = pick or safe[lid].get("just-me") or {"id": "just-me", "kind": "you"}
-        picks[lid], previous = pick["id"], pick
-        history.append(pick)
+        picks[lid], chosen[i] = pick["id"], pick
         used[pick["id"]] = used.get(pick["id"], 0) + 1
         used[("stage", _stage(pick))] = used.get(("stage", _stage(pick)), 0) + 1
     return picks
