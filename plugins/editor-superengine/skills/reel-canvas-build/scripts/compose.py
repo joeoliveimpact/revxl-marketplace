@@ -798,8 +798,9 @@ def place_captions(doc, beats, rate, place):
         c = todo.pop(0)
         cut = next((f for f in cuts if c["start_f"] < f < c["end_f"]), None)
         if cut is not None:
-            if c["end_f"] - cut <= round(rate / 5) and all(w["start_f"] < cut for w in c["words"]):
+            if c["end_f"] - cut <= round(rate / 5) and all(w["start_f"] <= cut + 1 for w in c["words"]):
                 c["end_f"] = cut  # a last moment's hold past the cut is not worth a jump
+                c["words"] = [dict(w, start_f=min(w["start_f"], cut - 1)) for w in c["words"]]
             elif cut - c["start_f"] <= 2:
                 c["start_f"] = cut
                 c["words"] = [dict(w, start_f=max(cut, w["start_f"])) for w in c["words"]]

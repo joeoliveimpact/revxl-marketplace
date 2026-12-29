@@ -142,6 +142,9 @@ def cuts():
 
     got = run(42, 52, [42, 45, 47])
     ck("a caption's short tail past a cut ends on the cut and keeps its place", got == [(42, 50, 225, False)], got)
+    got = run(42, 52, [42, 45, 50])
+    ck("a last word said right on the cut doesn't make the caption jump for two frames",
+       got == [(42, 50, 225, False)], got)
     got = run(42, 80, [42, 45, 47])
     ck("a caption held well past a cut changes place exactly on the cut",
        got == [(42, 50, 225, False), (50, 80, 1335, True)], got)
