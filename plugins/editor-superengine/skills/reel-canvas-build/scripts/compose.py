@@ -1041,7 +1041,7 @@ def real_only(beat, need=None):
 
 def planned_needs(reel):
     """{beat id: need} from the picks, so footage planned as proof is checked as proof."""
-    rows = (_json_or_none(Path(reel) / "work" / "auto-pick.json") or {}).get("beats") or []
+    rows = ((_json_or_none(Path(reel) / "work" / "auto-pick.json") if reel else None) or {}).get("beats") or []
     return {r.get("beat_id"): r.get("need") for r in rows if isinstance(r, dict)}
 
 
