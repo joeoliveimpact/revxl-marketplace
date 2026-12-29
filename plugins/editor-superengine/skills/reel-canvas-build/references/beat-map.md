@@ -1,25 +1,16 @@
 # Beat Map and Sketches: plan each line, draw it, let the user mark it
 
-## Contents
-- What you need first
-- 1. Plan the beats
-- 2. Build the beat map file
-- 3. Think of a picture for each line
-- 4. Get the pictures, one ask
-- 5. Draw the stills and check them
-- 6. Open the Beat Map
-- 7. Read what the user sent
-- 8. Sketches and opening directions
-- The saved shapes
+Contents: what you need first; 1 plan the beats; 2 build the file; 3 think of pictures; 4 get them; 5 draw and check;
+6 open the board; 7 read what they sent; 8 sketches; the saved shapes.
 
-Go through the steps in order. A `✗` means fix that file and run it again. A new cut: return to step 1, then follow [Build motion: After a recut or Beat Map change](motion-build.md#after-a-recut-or-beat-map-change) for scene locks and timing. Board changes need no new beat map file (step 7).
+Go through the steps in order. A `✗` means fix that file and run it again. A new cut: step 1, then [Build motion: After a recut or Beat Map change](motion-build.md#after-a-recut-or-beat-map-change). Board changes need no new beat map file (step 7).
 
 The scripts live in `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/`.
 
 ## What you need first
 
-The signed-off cut's `<reel folder>/work/edit_map.cut.json` (words) and `work/cuts.json` (frames), from the Cut Board
-in `editor-superengine:reel-first-cuts`. Missing means the cut isn't signed off: say so and go there first.
+The signed-off cut's `<reel folder>/work/edit_map.cut.json` and `work/cuts.json`. Missing means the cut isn't signed
+off: say so and go to `editor-superengine:reel-first-cuts`.
 
 ## 1. Plan the beats
 
@@ -48,9 +39,8 @@ couldn't keep). If the board is open, reload it straight after, or it saves the 
 
 ## 3. Think of a picture for each line
 
-Do this before the board opens. **Your idea is what gets drawn.** The script invents no words: a line with no
-idea gets a fact it says (number, list, question, comment word) or just the user. First open their photos and
-clips in `<reel folder>/broll/`.
+**Your idea is what gets drawn.** The script invents no words: a line with no idea gets a fact it says (number, list,
+question, comment word) or just the user. First open their photos and clips in `<reel folder>/broll/`.
 
 **Think in things.** Ask of every line, abstract ones too: what real thing or place would a stranger recognise as
 this line? The picture carries the meaning; the big word names it.
@@ -58,11 +48,9 @@ this line? The picture carries the meaning; the big word names it.
 | Line | Picture | Big word | How |
 |---|---|---|---|
 | "Just a Google search with brains." | a brain sitting on a search bar | brains | `glow-word`, hidden, `back: picture` |
-| "Lots of back and forth." | a ping-pong table seen from one end | Back & forth | `glow-word`, front, `back: picture` |
 | "An assistant with hands." | gloved hands reaching out of a laptop, each holding a task | Hands | `glow-word`, hidden, `back: picture` |
 | "You teach it once." | one light switch flipped on | Once | `stamp`, `back: picture` |
 | "The time you get back." | an empty hammock at noon (or an hourglass running upward) | Time | `big-word`, front, `back: picture` |
-| "Harder to manage people." | a desk buried in sticky notes | none | `clip-box` |
 | "We redid this kitchen in nine days." | their before and after photos | Before, After | `split-reveal`, hidden |
 | "Sales went up 38 percent." | rising bars in an evening city | 38% | `rising-bars`, front |
 | "This is the cushion in your knee." | their knee picture | Cushion | `ring-point`, front, `back: picture` |
@@ -79,20 +67,17 @@ Every idea passes all five:
 |---|---|---|
 | "Before you spend a dollar, see what it does." | "DOLLAR" lit up | a loose word (3) |
 | "That's not an agent." | "AGENT" huge over a lake | says the opposite (2); wrong place (4) |
-| "Work and personal accounts, in one spot." | "work" crossed out | half a pair (2) |
 | "It can't happen without you." | "HAPPEN WITHOUT" | glue words, nothing to see (1, 3) |
 
-A graphic with no picture of theirs brings its own backdrop, so test 4 applies to it: `stamp` a paper page,
-`photo-stack` a table, `review-card` a bright room, `phone-demo` a coral studio, `rising-bars` an evening city,
-`hanging-sign` a brick shop wall, `glow-word` a stage curtain, `big-word` sky over water, `route-map` a town.
+With no picture of theirs a graphic draws its own place (paper page, curtain, evening city, brick wall, sky, town):
+test 4 applies to that too.
 
 **The mix, at Medium and High.** At least half the graphics are full screen, behind the user or their footage. The
 older word cards (key words on paper, points, crossed-out pair, search box, number cards, and their light or dark
 screens): at most 2 a reel at High, 3 at Medium, never two in a row, not counting the opening headline and the
-comment box. Never more than three plain lines in a row. The picks also keep variety: a graphic never sits next to
-itself, and never three of one sort in a row (every card over the user is one sort; a full screen, behind or footage
-picture is told apart by its graphic and where the user is). A line too weak for a picture takes a camera move
-(`"graphic": "move-in"`), not a word card.
+comment box. Never more than three plain lines in a row, one graphic never twice running, and never three of one sort
+running (cards over the user are one sort; bigger pictures differ by graphic and where the user is). A line too weak
+for a picture takes a camera move (`"graphic": "move-in"`), not a word card.
 
 Write `<reel folder>/work/line-jobs.json`, one entry per beat id:
 
@@ -104,11 +89,11 @@ Write `<reel folder>/work/line-jobs.json`, one entry per beat id:
 | `need` | `before-after`, `steps`, `product`, `place`, `money`, `review`, `screen`, `story`, `myth`, `how-it-works` |
 | `graphic` | a folder in `${CLAUDE_PLUGIN_ROOT}/scenes/` (its `scene.json` names the boxes and their room), `clip-top`, `clip-box` or `clip-card` for a picture alone, or `move-in` |
 | `you`, `back`, `place` | `hidden`, `front`, `box` or `below`; `"back": "picture"` puts their picture behind the graphic; `top` or `card` |
-| `focus` | with `front` over a picture, where its subject is: `top` leaves the picture put; `middle` slides it up (its top 30% leaves the screen); `bottom` slides and grows it (over half leaves) |
+| `focus` | with `front` over a picture, where its subject is: `top` stays put; `middle` slides up (top 30% leaves the screen); `bottom` slides and grows (top half leaves) |
 | `word` | the big word, said on the line |
 | `picture`, `files` | what proves the line, and which of their files show it (`[]`: none; left out, matched by name) |
 | `card` | a headline, up to 3 `list` points, key words, or a `contrast` pair (the rejected one first) |
-| `slots`, `params`, `given` | a graphic's other boxes and settings; numbers, prices, ratings or quotes the user told you. `ring-point` needs `params` `x`, `y`, `size` (pixels of 1080x1920, on the spot in their picture) or it circles nothing |
+| `slots`, `params`, `given` | a graphic's other boxes and settings; numbers, prices, ratings or quotes the user told you. `ring-point` circles nothing without `params` `x`, `y`, `size` (pixels of 1080x1920) |
 
 Refused, with the reason: a word or number neither said nor in `given`, a glue-word big word (`Just me`, `Without you`: a
 little word counts next to a person), a word the line says
@@ -117,7 +102,25 @@ joined by "and".
 
 ## 4. Get the pictures, one ask
 
-Ideas first, pictures second, stills last. Run
+Ideas first, pictures second, stills last. **Every picture leaves room.** Before you ask for or make one, keep these
+areas empty and calm (fractions of the frame, x then y, measured on a desk shot):
+
+| Look | It keeps |
+|---|---|
+| `glow-word` | .10-.90, .14-.40, and dark there |
+| `big-word` | .10-.85, .28-.43 |
+| `stamp` | .10-.86, .28-.48 |
+| `hanging-sign` | .11-.86, .15-.42, ropes to the top |
+| `rising-bars` | number .09-.67, .14-.29; bars .30-.82 across |
+| `route-map` | number .07-.40, .13-.33; pin .62-.78, .24-.35 |
+| `ring-point` | your `x`, `y`, the word above it (below near the top) |
+| a headline or card with `front` | .07-.89, .20-.42 (it moves above the head) |
+| the user, `front` or `below` | head .21-.67, .40-.68; body full width from .50 down |
+| the user, `box` | window .28-.67, .48-.69, head from .44 |
+| picture `top` (and `below`) | fills y 0-.53, showing only its middle half (.24-.76) |
+| picture `card` | a tilted card .16-.79, .14-.44, showing only its middle (.26-.74) |
+
+Behind the user use mid or dark pictures: a light one leaves a dark fringe in their hair. Then run
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/auto_pick.py" --reel-dir "<reel folder>" --level medium --no-pictures`
 (it draws no stills). It prints `note:` lines (fix those ideas), `balance:` lines (think those lines again; it
 never fills them) and the lines still waiting for a picture, marking the ones only the user can supply. Then:
@@ -144,15 +147,14 @@ draw again and have the fixed ones looked at before the board opens.
 
 ## 6. Open the Beat Map
 
-World-scene areas and the full-screen tick follow [Build motion: Scene areas and the face](motion-build.md#scene-areas-and-the-face).
+World-scene areas and the full-screen tick: the link in section 1.
 
 Start the boards (`${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md`), then open
 `{url}editor/hub/?reel=<reel>&board=beat-map&view=full` with `Claude_Browser:preview_start`. The board is **What's on
 screen**, one numbered picture per line; say "line 4" to match. Tell them: **Keep**, **Change** (say what) or
 **Drop** (just you) on each line, or just press **Looks right, send**, which keeps every unmarked line; then type go.
-Tapping a picture swaps the look, their clip, the words (**Fix the words, or see all that fit**) or, under **More
-options**, marks, how it comes in and a note. A line still waiting for a picture has **Add my own** and **Make one
-with AI** (this only asks you: follow reel-broll).
+Tapping a picture swaps the look, clip or words; **More options** has marks, how it comes in and a note. A line waiting
+for a picture has **Add my own** and **Make one with AI** (this only asks you: follow reel-broll).
 Before Send, ask whether any B-roll shows private details (names, emails, money, messages, notifications); if yes, the user taps that line and opens **Hide private details**. Never answer for them.
 
 A line tagged **Check** says why in its panel. A new cut blocks Send until the map is rebuilt (step 1). After they
@@ -163,10 +165,8 @@ Beat Map Send (`beat-map-selection.json`).
 
 ### Editing style
 
-Under **More options**, **Zooms**: punch-ins or layout switches, zooms on stressed words, a slow zoom and more.
-**Claude asks before the preview** leaves it open; the style picked at this reel's start still applies, otherwise
-follow [Build motion: Before building](motion-build.md#before-building). Custom settings stay until that control
-changes. See [style.md](style.md).
+**Zooms** under **More options** set the editing style ([style.md](style.md)). **Claude asks before the preview** keeps the
+style picked at this reel's start, else follow [Build motion: Before building](motion-build.md#before-building).
 
 ## 7. Read what the user sent
 
@@ -191,28 +191,22 @@ Then tell them by line number what will be on screen, and act on `needs` and the
 
 ## 8. Sketches and opening directions
 
-Rough sketches per beat and 2 to 4 directions for an open decision, usually the opening. Make them with the design loop ([design-loop.md](design-loop.md)), save them in the reel folder, write
-`<reel folder>/sketches.state.json` and check it:
+Sketches per beat and 2 to 4 directions for an open decision, usually the opening ([design-loop.md](design-loop.md)),
+saved in the reel folder. Write `<reel folder>/sketches.state.json` and check it:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/beat_schema.py" check-sketches "<reel folder>/sketches.state.json" --beat-map "<reel folder>/beat-map.state.json"`
 
 Open `{url}editor/hub/?reel=<reel>&board=sketches&view=full` (reload it if it was open). Its Send saves
 `sketches-selection.json`: read `pick` and every `note`. **Lock this look** sets `locked_at` in
-`sketches.state.json` at once; build it in [Build motion](motion-build.md), and offer no new directions unless they
-unlock.
+`sketches.state.json` at once; build it in Build motion and offer no new directions unless they unlock.
 
 ## The saved shapes
 
-`beat_schema.py` holds the checks.
+`beat_schema.py` holds the checks and the whole beat map file (`beat-map.state.json`, `beat-map-selection.json` on
+Send).
 
-- **Beat map file** (`beat-map.state.json`, `beat-map-selection.json` on Send): `schema` 1, `reel`, `fps`, `words`,
-  `beats`, `word_marks`, `proposed` (`layout`, `value`, `shows`, `why`, optional `check`), `notes` (their mark and
-  words), `needs`, `sent_at`.
-- **Beat:** `{id, start_f, end_f, speech_anchor: {text, w0, w1}, layout, value, scene, broll, transition, you?, cover_face?}`.
-  `scene` is `null` or `{id, slots, params?}` with every slot given (`""` leaves it empty); `broll` is `null` or
-  `{src, in, out, fit, ledger_id, place?}` with `out - in == end_f - start_f`; `transition` as in transitions.md.
-- **Picks** (`work/auto-pick.json`): per line `pick`, `alts`, `more`, `why`, and `need`, `picture`, `mark`,
-  `mark_note`, `new` where they apply.
+- **Beat:** `scene` is `null` or `{id, slots, params?}` with every slot given (`""` leaves it empty); `broll` is `null`
+  or `{src, in, out, fit, ledger_id, place?}` with `out - in == end_f - start_f`; `transition` as in transitions.md.
 - **Sketches** (`sketches.state.json`, `sketches-selection.json` on Send): `schema` 1, `reel`, `rough`,
   `directions` (`{id, name, why, frames, note}`), `pick`, `sketches` (`{id, beat, title, media, note}`), `note`,
   `sent_at`, `locked_at`, optional `scenes: {<beat id>: <scene>}`. Paths are relative to the reel folder.

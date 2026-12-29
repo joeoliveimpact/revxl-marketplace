@@ -715,6 +715,12 @@ def quick():
     said = out_.getvalue()
     ck("--check flags a ring that was given no spot", code == 3 and "Line 1 circles nothing" in said
        and "Line 2 circles" not in said, said)
+    guide = (PLUGIN / "skills/reel-canvas-build/references/beat-map.md").read_text(encoding="utf-8")
+    room = guide.split("## 4. Get the pictures")[1].split("## 5.")[0]
+    missing = [w for w in ("glow-word", "big-word", "stamp", "hanging-sign", "rising-bars", "ring-point", "route-map",
+                           "headline", "`front`", "`box`", "`below`", "`card`", "middle half", "dark fringe")
+               if w not in room]
+    ck("before any picture is made, the guide says which area each look keeps", not missing, missing)
     scores = auto_pick.line_scores({1: eyes(False), 2: eyes(True), 3: eyes(False)})
     ck("shut eyes score well under open ones", scores[2] < 0.8 * min(scores[1], scores[3]), scores)
     seen = {10: 0.20, 12: 0.55, 14: 0.56, 40: 0.30}
