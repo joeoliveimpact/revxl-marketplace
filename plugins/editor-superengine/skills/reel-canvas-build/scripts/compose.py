@@ -349,6 +349,39 @@ def fill_back(reel, beat):
     return dict(beat, broll=dict(clip, fit=back_fit(beat, size)))
 
 
+FOCUS_AT = {"top": .2, "middle": .55, "bottom": .75}  # how far down the picture the subject sits
+
+
+def focus_move(reel, beat):
+    """(zoom, shift down on the 1080x1920 grid) that rests the subject of the picture behind a front speaker above
+    the head, about y 480; None = leave it where it is."""
+    clip = beat.get("broll") or {}
+    if beat.get("you") != "front" or clip.get("focus") not in FOCUS_AT or clip.get("place", "full") != "full":
+        return None
+    try:  # how tall the picture itself stands in the frame: a wide one sits whole in the middle
+        shot = Path(reel) / clip["src"]
+        if clip["fit"] == "cover":  # a still was fitted on the way in; its own record says how
+            entry = next((c for c in (_json_or_none(Path(reel) / "broll" / "clips.json") or {}).get("clips", [])
+                          if c.get("ledger_id") == clip["ledger_id"]), {})
+            shot = Path(reel) / entry["picture"] if entry.get("framing") == "fill" else None
+        width, height = cutout.frame_size(shot) if shot else (1080, 1920)
+    except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError, TypeError):
+        return None
+    tall = min(1920, 1080 * height / width)
+    at = (1920 - tall) / 2 + FOCUS_AT[clip["focus"]] * tall
+    if at <= 480:
+        return None
+    zoom = 1.5 if tall >= 1700 else 1  # zooming a wide picture would cut its sides off
+    return zoom, round(480 - zoom * at)
+
+
+def two_copies(reel, beat):
+    """True when the line's clip is drawn twice: once soft behind, once on top."""
+    clip = beat["broll"]
+    return (clip["fit"] == "blur-fill" or clip.get("place", "full") != "full" or beat.get("you") == "below"
+            or focus_move(reel, beat) is not None)
+
+
 def you_slots(beats, reel):
     """[(start_f, end_f, drawn head box)] for every line that shows the cutout: the face checks and caption placing
     use these instead of the camera picture's head."""
@@ -2014,15 +2047,27 @@ def main_html(inp, w, h, scene_files, layers="all"):
             show(f"place-{i}", b["start_f"], b["end_f"])
             continue
         videos = []
-        fits = ("broll-back", "broll-front") if clip["fit"] == "blur-fill" else ("",)
+        move = focus_move(inp.get("reel_dir"), b)
+        fits = ("broll-back", "broll-front") if clip["fit"] == "blur-fill" else ("broll-back", "") if move else ("",)
+        if move:
+            styled.add("placed")  # the soft copy is grown a little, so its blurred edges stay off screen
         for j, css in enumerate(fits):
             # every <video> needs an id (HyperFrames finds media by id; without one it renders frozen), and the
             # blurred back plate reads its own copy so the two never look like one duplicated media entry
             vid = name + ("-back" if css == "broll-back" else "")
+            if move and css == "broll-back":
+                css += " placed-back"
             videos.append(f'<video id="{vid}" class="clip {css}" src="media/{vid}.mp4" '
                           f'data-start="{ts(b["start_f"], rate)}" data-duration="{ts(b["end_f"] - b["start_f"], rate)}" '
                           f'data-media-start="{ts(clip["in"], rate)}" data-track-index="{len(scene_files) + 1 + i * 2 + j}" '
                           f'muted playsinline preload="auto"></video>')
+        if move:  # the subject slides up, above the speaker's head
+            zoom, down = move
+            fade = (f"; -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - {200 * s:g}px), transparent)"
+                    if clip["fit"] == "cover" and 1920 * zoom + down < 1920 else "")
+            videos[-1] = (f'<div style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; '
+                          f'transform-origin: 50% 0; transform: translate(0px, {down * s:g}px) scale({zoom:g}){fade}">'
+                          f'{videos[-1]}</div>')
         layers.append('<div class="band" style="z-index: 200">' + "".join(videos) + '</div>')
     for k in track["keys"]:  # a key = the whole a-roll state, set hard on its frame
         t, imm = at(k["f"], rate), "true" if k["f"] == 0 else "false"
@@ -2260,7 +2305,7 @@ def line_video(reel, beat, rate, scene_mov, out, env, work):
     if beat.get("broll"):
         source = masked_broll(reel, inp, line)
         link_or_copy(source, proj / "media" / (broll_name(line, 0) + ".mp4"))
-        if beat["broll"].get("fit") == "blur-fill" or beat["broll"].get("place", "full") != "full" or beat.get("you") == "below":
+        if two_copies(reel, line):
             link_or_copy(source, proj / "media" / (broll_name(line, 0) + "-back.mp4"))
     prepare_you(reel, inp, [beat], proj)
     (proj / "vendor").mkdir()
@@ -2544,8 +2589,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
             if layers in ("all", "aroll"):
                 link_or_copy(inp["master"], proj / "media" / "aroll.mp4")
             for i, b in enumerate(b for b in inp["beats"] if b.get("broll") and layers in ("all", "overlay")):
-                placed = b.get("you") == "below" or b["broll"].get("place", "full") != "full"
-                names = [broll_name(b, i)] + ([broll_name(b, i) + "-back"] if placed or b["broll"]["fit"] == "blur-fill" else [])
+                names = [broll_name(b, i)] + ([broll_name(b, i) + "-back"] if two_copies(reel, b) else [])
                 for n in names:
                     link_or_copy(broll_inputs[b["id"]], proj / "media" / (n + ".mp4"))
             if layers in ("all", "overlay"):

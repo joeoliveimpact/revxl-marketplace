@@ -39,6 +39,7 @@ BEAT_KEYS = ("id", "start_f", "end_f", "speech_anchor", "layout", "value", "scen
 OPTIONAL_BEAT_KEYS = ("cover_face", "you")
 YOU = ("front", "box", "below", "hidden")
 YOU_SHOWN = ("front", "box", "below")  # these draw the speaker's cutout; "hidden" lets the pictures cover them
+FOCUS = ("top", "middle", "bottom")  # where the subject sits in the picture behind a front speaker
 PLACES = ("full", "top", "card")  # where footage sits; absent = full
 ANCHOR_KEYS = ("text", "w0", "w1")
 MARK_KEYS = ("w", "mark")
@@ -149,11 +150,13 @@ def broll_problems(broll, where="broll"):
     """A whole-frame source range; beat_problems checks its length against the beat."""
     if broll is None:
         return []
-    out = _keys(broll, ("src", "in", "out", "fit", "ledger_id", "place"), where, ("place",))
+    out = _keys(broll, ("src", "in", "out", "fit", "ledger_id", "place", "focus"), where, ("place", "focus"))
     if not isinstance(broll, dict):
         return out
     if "place" in broll and broll["place"] not in PLACES:
         out.append(f"{where}.place {_show(broll['place'])} is not a place for footage; use full, top or card")
+    if "focus" in broll and broll["focus"] not in FOCUS:
+        out.append(f"{where}.focus {_show(broll['focus'])} is not where a subject sits; use top, middle or bottom")
     out += _rel_path_problems(broll.get("src"), where + ".src")
     for k in ("in", "out"):
         if not (_is_int(broll.get(k)) and broll[k] >= 0):

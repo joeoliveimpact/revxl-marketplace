@@ -444,7 +444,8 @@ def lines_of(R, asked):
             entry.get(key), list) else []
         line.update(given=listed("given"), files=listed("files") if "files" in entry else None, picture=text_of("picture"), graphic=text_of("graphic"),
                     you=text_of("you") if text_of("you") in (*CUTOUT, "hidden") else "", place=text_of("place"),
-                    back=text_of("back"), idea_slots=entry.get("slots") if isinstance(entry.get("slots"), dict) else {},
+                    back=text_of("back"), focus=text_of("focus") if text_of("focus") in beat_schema.FOCUS else "",
+                    idea_slots=entry.get("slots") if isinstance(entry.get("slots"), dict) else {},
                     idea_params=entry.get("params") if isinstance(entry.get("params"), dict) else {}, word="")
         line["move"] = line["graphic"] if line["graphic"] in CAMERA_IDEAS else ""
         if line["move"]:
@@ -686,6 +687,8 @@ def _pictures(R, option, line, beat, spec, cand):
             cand["waiting"] = True
             cand["beat"]["broll"] = {"src": "work/previews/stand-in.png", "in": 0, "out": frames, "fit": "cover",
                                      "ledger_id": "f00", **extra}
+    if line["focus"] and cand["beat"]["broll"] and cand["beat"].get("you") == "front":
+        cand["beat"]["broll"]["focus"] = line["focus"]
     if "back" in declared and "back" not in line["idea_params"]:  # its own backdrop, or clear over their footage
         # "place" paints the whole frame; over their footage, or as a card over you, the graphic stays clear.
         params["back"] = "clear" if cand["beat"]["broll"] or not cand["beat"].get("you") else "place"

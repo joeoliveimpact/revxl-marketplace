@@ -307,6 +307,8 @@ def planning(out, take):
         "b_005": {"need": "screen", "graphic": "phone-demo", "word": "scan", "files": ["brain-search.png"]},
         "b_006": {"graphic": "glow-word", "you": "hidden", "back": "picture", "word": "first",
                   "picture": "a brain on a search bar", "files": ["brain-search.png"]},
+        "b_007": {"graphic": "glow-word", "you": "front", "back": "picture", "word": "price", "focus": "middle",
+                  "files": ["brain-search.png"]},
         "b_010": {"graphic": "glow-word", "you": "front", "back": "picture", "word": "afternoon",
                   "picture": "an empty hammock at noon"},
         "b_002": {"graphic": "cutaway", "back": "picture", "word": "sites", "picture": "40 shop windows", "files": []}}), encoding="utf-8")
@@ -316,6 +318,10 @@ def planning(out, take):
        code == 0 and code2 == 0 and rows["b_006"]["pick"]["broll"] and rows["b_006"]["pick"]["broll"]["src"].startswith("broll/ingested/ai-")
        and (rows["b_005"]["pick"]["scene"] or {}).get("params", {}).get("screen", "").startswith("broll/ingested/ai-"),
        (said[-300:], said2[-900:], rows.get("b_006", {}).get("pick")))
+    seven = [o for o in [rows["b_007"]["pick"], *rows["b_007"]["alts"], *rows["b_007"]["more"]]
+             if o["option"].startswith("idea-")]
+    ck("where Claude says the subject sits goes with the picture behind you",
+       seven and (seven[0]["broll"] or {}).get("focus") == "middle", rows["b_007"])
     ck("the missing pictures are listed before anything is drawn, with the ones only the user can supply",
        "an empty hammock at noon" in said2 and "40 shop windows" in said2 and "film or add" in said2, said2[-900:])
     three = rows.get("b_003", {})

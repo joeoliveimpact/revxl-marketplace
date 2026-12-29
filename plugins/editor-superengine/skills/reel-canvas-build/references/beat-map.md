@@ -102,6 +102,7 @@ Write `<reel folder>/work/line-jobs.json`, one entry per beat id:
 | `need` | `before-after`, `steps`, `product`, `place`, `money`, `review`, `screen`, `story`, `myth`, `how-it-works` |
 | `graphic` | a folder in `${CLAUDE_PLUGIN_ROOT}/scenes/` (its `scene.json` names the boxes and their room), `clip-top`, `clip-box` or `clip-card` for a picture alone, or `move-in` |
 | `you`, `back`, `place` | `hidden`, `front`, `box` or `below`; `"back": "picture"` puts their picture behind the graphic; `top` or `card` |
+| `focus` | with `front` over a picture: `top`, `middle` or `bottom`, where its subject sits, so it moves above the head |
 | `word` | the big word, said on the line |
 | `picture`, `files` | what proves the line, and which of their files show it (`[]`: none; left out, matched by name) |
 | `card` | a headline, up to 3 `list` points, key words, or a `contrast` pair (the rejected one first) |
