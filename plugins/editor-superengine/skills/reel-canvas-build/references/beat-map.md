@@ -118,11 +118,10 @@ Ideas first, pictures second, stills last. Run
 (it draws no stills). It prints `note:` lines (fix those ideas), `balance:` lines (think those lines again; it
 never fills them) and the lines still waiting for a picture, marking the ones only the user can supply. Then:
 
-1. Add what they already have with `editor-superengine:reel-broll`, including pictures another tool handed over,
-   with their AI note.
+1. Add what they already have with `editor-superengine:reel-broll`, and another tool's pictures as AI.
 2. Send ONE short list: each line, what its picture shows, "film or add this" or "I can make it with AI", and one
    total price for the AI ones. Their app, work, people and products are theirs to film; so is anything behind a
-   number, price or review.
+   number, price, review or before and after.
 3. They answer once: yes, some, or no. Make the approved ones as reel-broll's "Stills for a reel" says. Nothing is
    made or spent without that yes.
 4. For a no, give the line a graphic with its own backdrop that passes the tests, or just the user.

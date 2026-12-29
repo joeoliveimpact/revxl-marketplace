@@ -329,11 +329,54 @@ def fill(tmp):
        compose.back_fit(beat(broll=CLIP), (1920, 1080)) == "cover")
 
 
+def made_by(tmp):
+    """A picture or clip another tool made: no Higgsfield job, the file's own hash stands for the request."""
+    import hashlib
+    import runtime as rt
+    script = PLUGIN / "skills/reel-broll/scripts/broll_ingest.py"
+    r = tmp / "made"
+    (r / "work").mkdir(parents=True)
+    ffmpeg = str(rt.tool("ffmpeg"))
+    run = lambda *a: subprocess.run([ffmpeg, "-v", "error", "-y", *a], check=True, env=rt.python_env())
+    run("-f", "lavfi", "-i", "color=c=gray:s=320x568:d=1:r=30", "-pix_fmt", "yuv420p", str(r / "RAW.mp4"))
+    (r / "work/probe.json").write_text(json.dumps({"input": "RAW.mp4"}), encoding="utf-8")
+    (r / "work/cuts.json").write_text(json.dumps({"fps": 30, "speed": 1.0, "segments": [
+        {"src_in_f": 0, "src_out_f": 30, "out_in_f": 0, "out_out_f": 30}]}), encoding="utf-8")
+    picture = tmp / "from-another-tool.png"
+    run("-f", "lavfi", "-i", "color=c=0x6a4a8a:s=1080x1920", "-frames:v", "1", str(picture))
+    py = lambda *a: subprocess.run([sys.executable, "-X", "utf8", "-I", str(script), str(r), *a],
+                                   capture_output=True, text=True, encoding="utf-8", timeout=600)
+    done = py("--ai", str(picture), "--made-by", "midjourney")
+    sha = hashlib.sha256(picture.read_bytes()).hexdigest()
+    ck("another tool's picture is added with no job or request", done.returncode == 0, done.stdout + done.stderr)
+    rows = footage_check.rows(r)
+    ai = [x for x in rows if x["origin"] == "ai"]
+    ck("its rows say AI, name the tool and carry an id from the file",
+       len(ai) == 2 and {x["licence"] for x in ai} == {"ai: midjourney"}
+       and {x.get("job_id") for x in ai} == {f"midjourney-{sha[:12]}"}, rows)
+    ck("the file's hash names the prepared clip", (r / f"broll/ingested/ai-{sha}.mp4").is_file())
+    again = py("--reuse", str(picture))
+    ck("the same file is reused", again.returncode == 0 and "reuse:" in again.stdout, again.stdout + again.stderr)
+    both = py("--ai", str(picture), "--made-by", "midjourney", "--job-id", "x")
+    ck("a job id and a made-by tool together are refused", both.returncode == 1, both.stdout)
+    bare = py("--ai", str(picture), "--made-by", " ")
+    ck("an empty tool name is refused", bare.returncode == 1, bare.stdout)
+    # Put in the broll folder and scanned first, it is listed as their own: adding it as AI must not leave it so.
+    other = r / "broll/handed-over.png"
+    other.parent.mkdir(exist_ok=True)
+    run("-f", "lavfi", "-i", "color=c=0x228866:s=1080x1920", "-frames:v", "1", str(other))
+    py()
+    late = py("--ai", str(other), "--made-by", "midjourney")
+    ck("a file already listed as theirs is refused in plain words", late.returncode == 1
+       and "already listed as their own" in late.stdout, late.stdout + late.stderr)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
-                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp)):
+                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
+                     lambda: made_by(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run
