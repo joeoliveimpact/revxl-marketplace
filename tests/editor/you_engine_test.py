@@ -535,12 +535,27 @@ def light(tmp):
        soft[0] == 0 and soft[1] == 0 and soft[2] < 0.55 and soft[3] == 0.95 and soft[4] == 1.0, str(soft))
 
 
+def lands(tmp):
+    """A graphic whose words aren't all said still lands early enough to be read."""
+    import auto_pick
+    spec = json.loads((PLUGIN / "scenes/stamp/scene.json").read_text(encoding="utf-8"))
+    said = "not just copy and pasting crap".split()
+    R = {"rate": 30, "items": {i: {"start": .1 + .2 * i, "end": .2 + .2 * i} for i in range(len(said))}}
+    line = {"text": " ".join(said), "tokens": said, "w0": 0, "beat": beat(start_f=0, end_f=48), "word": "Not this",
+            "card": None, "given": [], "idea_slots": {}, "marks": {}}
+    t1 = lambda word: auto_pick._auto_fill(R, {"scene": "stamp"}, dict(line, word=word), line["beat"],  # noqa: E731
+                                           spec)[0][0]["params"].get("t1")
+    ck("part of the words said: it lands on the first of them", t1("Not this") == .1, t1("Not this"))
+    ck("none of the words said: it still lands early", t1("Never") is not None and t1("Never") <= .6, t1("Never"))
+    ck("all said: on the word, as before", t1("crap") == 1.1, t1("crap"))
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

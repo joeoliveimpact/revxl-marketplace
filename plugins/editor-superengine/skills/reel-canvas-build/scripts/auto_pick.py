@@ -655,8 +655,12 @@ def _auto_fill(R, option, line, beat, spec):
         return None, "it needs words this line doesn't say"
     for text in (written, *slots.values()):
         if text:
-            said.append(_heard_at(R, line, text))
+            when = _heard_at(R, line, text)
+            said.append(_heard_at(R, line, text.split()[0]) if when is None else when)
     params = dict(option.get("params", {}))
+    if "t1" in spec["params"] and (not said or said[0] is None):  # its words are never said: land early, to be read
+        length = float((beat["end_f"] - beat["start_f"]) / R["rate"])
+        params["t1"] = round(min(spec["params"]["t1"]["default"], .3 * length), 2)
     for name, p in spec["params"].items():
         if re.fullmatch(r"t[1-9]", name) and int(name[1]) <= len(said) and said[int(name[1]) - 1] is not None:
             params[name] = said[int(name[1]) - 1]
