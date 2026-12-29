@@ -1709,6 +1709,17 @@ def placement_hooks(inp):
     return hooks
 
 
+def graphic_obstacles(scene_files, measured):
+    """[(start_f, end_f, box)] for graphics that draw words or a card on part of the picture: captions go elsewhere.
+    A graphic over half the picture or more is the picture itself."""
+    found = []
+    for b, _ in scene_files:
+        box = measured[str(b["id"])]["box"]
+        if box and (box[2] - box[0]) * (box[3] - box[1]) < 1080 * 1920 / 2:
+            found.append((b["start_f"], b["end_f"], box))
+    return found
+
+
 def clear_callouts_from_captions(inp, ctx, bands, placement_state=None):
     """If captions have no clear spot, leave out their overlapping sentence card."""
     import placer
@@ -2575,10 +2586,14 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                             print(f"note: The {scene_title(sid, reel)} card would have covered your face on beat {number}, "
                                   f"so it was moved {'up' if dy < 0 else 'down'}.")
             inp["scene_boxes"] = measured_boxes
-            if any(b["scene"]["id"] in ("hf-hook-title", "hf-callout") for b, _ in scene_files):
-                # These two cards already act as caption obstacles; use their real bounds now.
-                doc["hooks"] = placement_hooks(inp)
-                placer.set_hook_stills(ctx, doc["hooks"])
+            hf_cards = any(b["scene"]["id"] in ("hf-hook-title", "hf-callout") for b, _ in scene_files)
+            graphics = graphic_obstacles(scene_files, measured_boxes) if doc["chunks"] else []
+            if hf_cards or graphics:
+                # Captions are placed again, now that every graphic's real bounds are known.
+                if hf_cards:
+                    doc["hooks"] = placement_hooks(inp)
+                    placer.set_hook_stills(ctx, doc["hooks"])
+                ctx["graphics"] = graphics
                 if doc["chunks"]:
                     ctx["notes"] = list(placement_state[0])
                     if placement_state[1] is None:

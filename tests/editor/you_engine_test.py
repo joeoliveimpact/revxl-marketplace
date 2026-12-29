@@ -152,6 +152,18 @@ def placing(tmp):
     ck("placer keeps the camera head elsewhere", placer.head_box_at(ctx, 0, 29) == (100, 300, 900, 1100))
     ck("the speaker is not hidden on a you line", not placer.speaker_hidden(ctx, 30, 59))
     ck("the speaker is on screen on a you line", placer.speaker_spans(ctx, 30, 59) == [(30, 59)])
+    # A big word said in a graphic is not covered by the caption of the same words.
+    lines = [beat(scene={"id": "big-word", "slots": {}}), beat(id="b_002", start_f=60, end_f=90,
+                                                                scene={"id": "photo-stack", "slots": {}})]
+    boxes = {"b_001": {"box": [100, 1300, 960, 1600], "kind": "overlay"},
+             "b_002": {"box": [0, 0, 1080, 1920], "kind": "takeover"}}
+    found = compose.graphic_obstacles([(x, "n") for x in lines], boxes)
+    ck("a word graphic keeps captions off it, a whole-picture one does not", found == [(30, 60, [100, 1300, 960, 1600])],
+       str(found))
+    clear = dict(ctx, stills=[], notes=[], fallbacks=[], hooks=[], beats=[], you_slots=[], graphics=found)
+    got = placer.place(clear, 30, 59)
+    ck("the caption moves off the word", not placer.hits(got, found[0][2]), str(got))
+    ck("and only while the word is up", placer.place(clear, 60, 89) == placer.place(dict(clear, graphics=[]), 60, 89))
 
 
 def pictures(tmp):

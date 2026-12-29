@@ -503,6 +503,7 @@ def place(ctx, start_f, end_f, band_h=134):
     hook = active_hook(ctx, start_f)
     stills = [box for a, e, box, label in ctx["stills"]
               if (hook is not None or label == "highlighted sentence") and start_f < e and end_f >= a]
+    stills += [box for a, e, box in ctx.get("graphics", ()) if start_f < e and end_f >= a]
     x0, top, x1, bottom = SAFE
     last_y = bottom - band_h
     if last_y >= top:
@@ -545,7 +546,8 @@ def place(ctx, start_f, end_f, band_h=134):
                 clear_stills.append((overlap, -y, box))
         overlap, _, box = min(clear_stills or covered)
         if not clear_stills:
-            note = (f"Captions from {_seconds(ctx, start_f, end_f)} overlap the hook title; "
+            what = "the hook title" if hook is not None else "a graphic"
+            note = (f"Captions from {_seconds(ctx, start_f, end_f)} overlap {what}; "
                     + compose.caption_advice(caption_cause(ctx, start_f, end_f)))
             if note not in ctx["notes"]:
                 ctx["notes"].append(note)
