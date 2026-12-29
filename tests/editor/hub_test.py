@@ -1201,7 +1201,7 @@ def case_broll(p):
     seeded = read(d / "beat-map.state.json")
     heard = beat_schema.load_words(d / beat_schema.DEFAULT_WORDS)
     clip = dict(fixture.privacy_clip_fixture(d), name="My own clip.mov")
-    short = dict(clip, src="broll/ingested/short.mp4", ledger_id="f02", name="Too short.mov", frames=1)
+    short = dict(clip, src="broll/ingested/short.mp4", ledger_id="f02", name="Too short.png", frames=1)
     ai = dict(clip, src="broll/ingested/ai.mp4", ledger_id="f03", name="Garden.mp4", origin="ai",
               job_id="test-123", request_sha256="a" * 64)
     write(d / "broll/clips.json", {"fps": fixture.FPS, "clips": [clip, short, ai]})
@@ -1209,18 +1209,24 @@ def case_broll(p):
     length = seeded["beats"][0]["end_f"] - seeded["beats"][0]["start_f"]
     expected = {"src": clip["src"], "in": start, "out": start + length, "fit": "blur-fill", "ledger_id": "f01"}
 
-    def open_map():
+    def open_map():  # the storyboard: tap the line, then My own clip
         return [click('#tab-beat-map'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
                 {"do": "eval", "js": "document.querySelector('#panel iframe').scrollIntoView({block:'end'}), 0"},
-                {"do": "frame", "sel": "#panel iframe", "wait": "#board:not([hidden]) #broll-0"},
-                click('#more > summary')]
+                {"do": "frame", "sel": "#panel iframe", "wait": "#board:not([hidden]) #storyboard .tile"},
+                click('#storyboard .tile[data-beat="b_001"]'),
+                {"do": "waitFn", "js": "!!document.querySelector('#own-clip')"},
+                {"do": "eval", "js": "document.querySelector('#clip-panel > *') || "
+                                     "document.querySelector('#own-clip').click(), 0"}]
 
     def set_value(sel, value):
         return {"do": "set", "sel": sel, "value": value}
 
+    def pick(ledger_id):
+        return click(f'#clip-panel label.clip:has(input[value="{ledger_id}"])')
+
     def sent(actions):
         (d / "beat-map-selection.json").unlink(missing_ok=True)
-        p.browse(open_map() + actions + [click('#send'),
+        p.browse(open_map() + actions + [click('#close'), click('#send'),
                  {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='sent'"}])
         need((d / "beat-map-selection.json").is_file(), "Beat Map Send missing")
         doc = read(d / "beat-map-selection.json")
@@ -1229,7 +1235,7 @@ def case_broll(p):
 
     def pick_check():
         write(d / "beat-map.state.json", seeded)
-        doc = sent([set_value('#broll-0', 'f01'), set_value('#broll-fit-0', 'blur-fill'),
+        doc = sent([pick('f01'), set_value('#broll-fit-0', 'blur-fill'),
                     set_value('#broll-start-0', '0.2'), click('#hide-private-0'),
                     click('#mask-add'), click('#mask-done')])
         need(doc["beats"][0].get("broll") == expected, f"B-roll Send differs: {doc['beats'][0].get('broll')}")
@@ -1239,37 +1245,37 @@ def case_broll(p):
         need(read(d / "beat-map.state.json").get("broll_masks") == doc["broll_masks"],
              "hub iframe hidden box not saved in state")
 
-    labels = p.browse(open_map() + [{"do": "eval", "js":
-        "JSON.stringify(Array.from(document.querySelector('#broll-0').options, o => o.textContent))"}])[-1]
-    need(labels == ["None", "My own clip", "Too short", "Garden (AI)"],
-         f"AI option label differs: {labels}")
-    ai_doc = sent([set_value('#broll-0', 'f03')])
+    names = "JSON.stringify(Array.from(document.querySelectorAll('#clip-panel label.clip'), o => o.textContent))"
+    labels = p.browse(open_map() + [{"do": "eval", "js": names}])[-1]
+    need(labels == ["My own clip", "Too short", "Garden (made by AI)"], f"clip names differ: {labels}")
+    ai_doc = sent([pick('f03')])
     need(ai_doc["beats"][0]["broll"] == {"src": ai["src"], "in": 0, "out": length,
          "fit": "cover", "ledger_id": "f03"}, "AI picker did not send its ledger id")
     pick_check()
-    restored = p.browse(open_map() + [{"do": "eval", "js": "JSON.stringify({clip:document.querySelector('#broll-0').value,"
+    restored = p.browse(open_map() + [{"do": "eval", "js": "JSON.stringify({clip:document.querySelector('#clip-panel input:checked').value,"
         "fit:document.querySelector('#broll-fit-0').value,start:document.querySelector('#broll-start-0').value})"}])[-1]
     need(restored == {"clip": "f01", "fit": "blur-fill", "start": "0.2"}, f"B-roll controls not restored: {restored}")
     need(sent([])["beats"][0]["broll"] == expected, "loading changed saved B-roll")
     (d / "beat-map-selection.json").unlink()
-    p.browse(open_map() + [set_value('#broll-0', 'f02'), click('#send'),
+    p.browse(open_map() + [pick('f02'), click('#close'), click('#send'),
              {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='error' && "
-              "document.querySelector('#status').textContent.includes('B-roll clip is too short')"}])
+              "document.querySelector('#status').textContent.includes('Line 1: your clip is too short') && "
+              "document.querySelector('.sheet-error')"}])
     need(not (d / "beat-map-selection.json").exists(), "short B-roll was sent")
-    need(sent([set_value('#broll-0', '')])["beats"][0]["broll"] is None, "None did not clear B-roll")
+    need(sent([pick('')])["beats"][0]["broll"] is None, "No clip did not clear B-roll")
     with p.mutant("../beat-map/index.html", "body: JSON.stringify(doc)",
                   "body: JSON.stringify({...doc, beats: doc.beats.map(b => ({...b, broll: null}))})"):
         p.bites(pick_check, "Beat Map drops B-roll from Send")
     # A saved choice survives an unrelated edit even when the catalog is absent.
     pick_check()
     (d / "broll/clips.json").unlink()
-    p.browse(open_map() + [{"do": "waitFn", "js": "document.querySelector('#broll-0').disabled && "
-        "document.querySelector('#broll-0').options.length===1 && "
-        "document.querySelector('#broll-0').selectedIndex===0 && "
-        "document.querySelector('#broll-0').textContent.includes('No clips yet. Ask Claude to add your own clips.') && "
-        "!document.querySelector('#broll-0').textContent.includes('videos/') && "
-        "!document.querySelector('#broll-0').textContent.includes('broll/')"}])
-    need(sent([set_value('#note-0', 'Keep my saved clip')])["beats"][0]["broll"] == expected,
+    p.browse(open_map() + [{"do": "waitFn", "js": "document.querySelector('#broll-fit-0').disabled && "
+        "document.querySelector('#clip-panel input:checked').value==='f01' && "
+        "document.querySelector('#clip-panel').textContent.includes('Saved clip (add it again to change it)') && "
+        "document.querySelector('#clip-panel').textContent.includes('use this on line 1') && "
+        "!document.querySelector('#clip-panel').textContent.includes('videos/') && "
+        "!document.querySelector('#clip-panel').textContent.includes('broll/')"}])
+    need(sent([click('#more > summary'), set_value('#note-0', 'Keep my saved clip')])["beats"][0]["broll"] == expected,
          "missing catalog changed saved B-roll")
 
 

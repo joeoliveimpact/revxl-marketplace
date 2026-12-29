@@ -99,6 +99,7 @@ QA_SHORT_HOOK_ADVICE = "Shorten the hook to one line, or use your opening words 
 TEMPLATE = SKILL / "templates" / "render" / "index.html"
 LAYOUTS = SKILL / "layouts"  # split, stack, pip, overlay; "full" is the whole frame with no card
 PLATE_Z = Z_SCENE - 1        # a layout's card plate sits on the scene band's floor, under the beat's own scene
+DRIFT = 1.05  # how far a still picture pushes in over its line
 Z_BEHIND, Z_BOX, Z_YOU = 210, 288, 290  # graphics behind the speaker, the box window, the cutout (3D cards: 300+)
 TOP_H = 1010                        # footage "top" (and "you: below") fills the frame down to here
 CARD = (170, 270, 680, 580)         # footage "card": a tilted card up top
@@ -1709,6 +1710,17 @@ def placement_hooks(inp):
     return hooks
 
 
+def graphic_obstacles(scene_files, measured):
+    """[(start_f, end_f, box)] for graphics that draw words or a card on part of the picture: captions go elsewhere.
+    A graphic over half the picture or more is the picture itself."""
+    found = []
+    for b, _ in scene_files:
+        box = measured[str(b["id"])]["box"]
+        if box and (box[2] - box[0]) * (box[3] - box[1]) < 1080 * 1920 / 2:
+            found.append((b["start_f"], b["end_f"], box))
+    return found
+
+
 def clear_callouts_from_captions(inp, ctx, bands, placement_state=None):
     """If captions have no clear spot, leave out their overlapping sentence card."""
     import placer
@@ -2014,6 +2026,19 @@ def main_html(inp, w, h, scene_files, layers="all"):
     tl = []
     styled = set()  # CSS a reel only needs when it places footage or draws the cutout
 
+    stills = {c.get("ledger_id") for c in (_json_or_none(Path(inp.get("reel_dir") or ".") / "broll/clips.json")
+                                           or {}).get("clips", []) if c.get("still")}
+
+    def drift(i, b, content):
+        """A still picture never sits dead still: a slow push in, which can't uncover an edge."""
+        if b["broll"].get("ledger_id") not in stills:
+            return content
+        secs_ = secs(us(b["end_f"], rate) - us(b["start_f"], rate))
+        tl.append(f'        tl.fromTo("#drift-{i}", {{ scale: 1 }}, {{ scale: {DRIFT}, duration: {secs_}, ease: "none", '
+                  f'immediateRender: false }}, {at(b["start_f"], rate)});')
+        return (f'<div id="drift-{i}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%">'
+                f'{content}</div>')
+
     def show(element, start, end):
         tl.append(f'        tl.set("#{element}", {{ autoAlpha: 1, immediateRender: {"true" if start == 0 else "false"} }}, '
                   f'{at(start, rate)});')
@@ -2042,9 +2067,9 @@ def main_html(inp, w, h, scene_files, layers="all"):
             fit = "contain" if clip["fit"] == "blur-fill" else "cover"
             layers.append(f'<div id="place-{i}" class="band broll-placed" style="z-index: 200; left: {x * s:g}px; '
                           f'top: {y * s:g}px; width: {pw * s:g}px; height: {ph * s:g}px; overflow: hidden; {frame}; '
-                          f'opacity: 0; visibility: hidden">' + video(
+                          f'opacity: 0; visibility: hidden">' + drift(i, b, video(
                 name, f"media/{name}.mp4", b["start_f"], b["end_f"], clip["in"], track_index + 1,
-                style=f'style="object-fit: {fit}" ') + '</div>')
+                style=f'style="object-fit: {fit}" ')) + '</div>')
             show(f"place-{i}", b["start_f"], b["end_f"])
             continue
         videos = []
@@ -2069,7 +2094,7 @@ def main_html(inp, w, h, scene_files, layers="all"):
             videos[-1] = (f'<div style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; '
                           f'transform-origin: 50% 0; transform: translate(0px, {down * s:g}px) scale({zoom:g}){fade}">'
                           f'{videos[-1]}</div>')
-        layers.append('<div class="band" style="z-index: 200">' + "".join(videos) + '</div>')
+        layers.append('<div class="band" style="z-index: 200">' + drift(i, b, "".join(videos)) + '</div>')
     for k in track["keys"]:  # a key = the whole a-roll state, set hard on its frame
         t, imm = at(k["f"], rate), "true" if k["f"] == 0 else "false"
         tl.append(f'        tl.set("#aroll-move", {{ scale: {k["scale"]}, transformOrigin: "{origin(k["ox"], k["oy"])}", '
@@ -2136,6 +2161,7 @@ def main_html(inp, w, h, scene_files, layers="all"):
             raise Stop(1, f"✗ beat {b['id']}: the cutout for this line wasn't made; make the preview again.")
         styled.add("you")
         start, end, media = b["start_f"], b["end_f"], cut["media_start_f"]
+        room = cut.get("room_start_f", media)
         x, y, fw, fh = (v * s for v in cut["place"]["frame"])
         clip_path = ""
         if cut["place"]["window"]:  # the box: the camera picture in a window, the head breaking out of its top
@@ -2146,7 +2172,7 @@ def main_html(inp, w, h, scene_files, layers="all"):
                           f'height: {wh:g}px; border-radius: {r:g}px; box-shadow: 0 0 0 {6 * s:g}px #fff, '
                           f'0 {30 * s:g}px {60 * s:g}px rgba(0,0,0,0.65)"><div class="you-src" style="left: {x - wx:g}px; '
                           f'top: {y - wy:g}px; width: {fw:g}px; height: {fh:g}px">'
-                          + video(f"you-room-{i}", f"media/{cut['name']}-room.mp4", start, end, media, 901 + i * 2)
+                          + video(f"you-room-{i}", f"media/{cut['name']}-room.mp4", start, end, room, 901 + i * 2)
                           + '</div></div></div>')
             show(f"you-window-{i}", start, end)
             clip_path = (f"; clip-path: inset(0 {w - wx - ww:g}px {h - wy - wh:g}px {wx:g}px "
@@ -2279,11 +2305,17 @@ def prepare_you(reel, inp, beats, proj):
             raise Stop(1, "✗ Your cutout didn't come out; run it again.")
         mov, camera, first = files
         name = f"you-{safe_id(b['id'], i)}-{i}"
-        place = you_place(b["you"], you_face(b, reel))
+        face = you_face(b, reel)
+        place = you_place(b["you"], face)
+        light = cutout.line_light(master, b["start_f"], b["end_f"], face) if cutout.light_on(reel) else 0
+        # The box's window keeps its own frames of the camera picture, so only the cutout itself is swapped.
+        clip = first
+        if light:
+            mov, first = cutout.relit(master, mov, first, b["start_f"], b["end_f"], light), 0
         link_or_copy(mov, proj / "media" / (name + ".mov"))
         if place["window"]:
             link_or_copy(camera, proj / "media" / (name + "-room.mp4"))
-        inp.setdefault("you", {})[b["id"]] = dict(name=name, media_start_f=first, place=place)
+        inp.setdefault("you", {})[b["id"]] = dict(name=name, media_start_f=first, room_start_f=clip, place=place)
 
 
 def line_video(reel, beat, rate, scene_mov, out, env, work):
@@ -2457,12 +2489,12 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 band_notes.extend(broll_bands.measure(reel, inp["beats"]))
                 ctx = placer.load_ctx(reel, hook=(inp["hook_text"], inp["hook_f"]) if inp["hook_f"] else None)
             placer.set_hook_stills(ctx, doc["hooks"])
-            spec = captions.STYLES[doc["style"]["style"]]
+            cap_look = captions.STYLES[doc["style"]["style"]]
             placement_state = (list(ctx["notes"]), list(ctx["fallbacks"]) if "fallbacks" in ctx else None)
             bands = []
             for c in doc["chunks"]:
                 # Captions end exclusively; placer's public spans end inclusively.
-                c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
+                c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
                 bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
             while clear_callouts_from_captions(inp, ctx, bands, placement_state):
                 notes = doc["notes"] + ["The highlighted sentence didn't fit clear of your captions on this beat, so it was left out. "
@@ -2473,7 +2505,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 doc["hooks"] = placement_hooks(inp)
                 bands = []
                 for c in doc["chunks"]:
-                    c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
+                    c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
                     bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
             placement_notes = ctx["notes"] + placer.ghosts(ctx, bands)
             doc["notes"].extend(placement_notes)
@@ -2568,10 +2600,14 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                             print(f"note: The {scene_title(sid, reel)} card would have covered your face on beat {number}, "
                                   f"so it was moved {'up' if dy < 0 else 'down'}.")
             inp["scene_boxes"] = measured_boxes
-            if any(b["scene"]["id"] in ("hf-hook-title", "hf-callout") for b, _ in scene_files):
-                # These two cards already act as caption obstacles; use their real bounds now.
-                doc["hooks"] = placement_hooks(inp)
-                placer.set_hook_stills(ctx, doc["hooks"])
+            hf_cards = any(b["scene"]["id"] in ("hf-hook-title", "hf-callout") for b, _ in scene_files)
+            graphics = graphic_obstacles(scene_files, measured_boxes) if doc["chunks"] else []
+            if hf_cards or graphics:
+                # Captions are placed again, now that every graphic's real bounds are known.
+                if hf_cards:
+                    doc["hooks"] = placement_hooks(inp)
+                    placer.set_hook_stills(ctx, doc["hooks"])
+                ctx["graphics"] = graphics
                 if doc["chunks"]:
                     ctx["notes"] = list(placement_state[0])
                     if placement_state[1] is None:
@@ -2580,7 +2616,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                         ctx["fallbacks"] = list(placement_state[1])
                     bands = []
                     for c in doc["chunks"]:
-                        c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
+                        c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(cap_look))
                         bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
                     doc["notes"] = list(dict.fromkeys([n for n in doc["notes"] if n not in placement_notes]
                                                       + ctx["notes"] + placer.ghosts(ctx, bands)))

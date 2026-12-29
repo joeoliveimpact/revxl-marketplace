@@ -111,8 +111,11 @@
           q(".hold").style.height = 760 + Math.min(55, 0.14 * s * 0.727 * sy) - 220 + "px";
         };
         fitters.push(size); size();
-        // It rises from behind the land and stops on the word.
-        tl.fromTo(q(".hold"), { y: 640 }, { y: 0, duration: 0.62, ease: "power3.out" }, Math.max(0, at(v.t1) - 0.5));
+        // It rises from behind the land and stops on the word. With no land of its own (your picture shows), a rise
+        // out of an unseen line reads as a glitch: the whole word lifts and fades in instead.
+        const from = Math.max(0, at(v.t1) - 0.5);
+        if (clear) q(".hold").style.overflow = "visible";
+        tl.fromTo(q(".hold"), clear ? { y: 90, opacity: 0 } : { y: 640 }, { y: 0, ...(clear ? { opacity: 1 } : {}), duration: 0.62, ease: "power3.out" }, from);
         const family = JSON.stringify(v.font);
         Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
           .then(() => fitters.forEach((run) => run()));

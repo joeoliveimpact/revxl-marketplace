@@ -152,6 +152,18 @@ def placing(tmp):
     ck("placer keeps the camera head elsewhere", placer.head_box_at(ctx, 0, 29) == (100, 300, 900, 1100))
     ck("the speaker is not hidden on a you line", not placer.speaker_hidden(ctx, 30, 59))
     ck("the speaker is on screen on a you line", placer.speaker_spans(ctx, 30, 59) == [(30, 59)])
+    # A big word said in a graphic is not covered by the caption of the same words.
+    lines = [beat(scene={"id": "big-word", "slots": {}}), beat(id="b_002", start_f=60, end_f=90,
+                                                                scene={"id": "photo-stack", "slots": {}})]
+    boxes = {"b_001": {"box": [100, 1300, 960, 1600], "kind": "overlay"},
+             "b_002": {"box": [0, 0, 1080, 1920], "kind": "takeover"}}
+    found = compose.graphic_obstacles([(x, "n") for x in lines], boxes)
+    ck("a word graphic keeps captions off it, a whole-picture one does not", found == [(30, 60, [100, 1300, 960, 1600])],
+       str(found))
+    clear = dict(ctx, stills=[], notes=[], fallbacks=[], hooks=[], beats=[], you_slots=[], graphics=found)
+    got = placer.place(clear, 30, 59)
+    ck("the caption moves off the word", not placer.hits(got, found[0][2]), str(got))
+    ck("and only while the word is up", placer.place(clear, 60, 89) == placer.place(dict(clear, graphics=[]), 60, 89))
 
 
 def pictures(tmp):
@@ -496,12 +508,70 @@ def on_you(tmp):
         ck(f"{sid} takes the setting", spec["params"].get("on_you") and spec["params"]["on_you"]["default"] is False)
 
 
+def light(tmp):
+    """A strong red light on the speaker is eased on their skin, a normally lit face is left alone."""
+    import numpy as np
+    face = lambda rgb: cutout.skin_strength(np.tile(np.array(rgb, dtype=np.uint8), (30, 30, 1)))  # noqa: E731
+    for name, rgb in (("light skin", (225, 170, 140)), ("tan skin", (170, 118, 92)), ("dark skin", (112, 74, 52)),
+                      ("deep skin", (72, 47, 36))):
+        ck(f"normal light, {name}: left alone", face(rgb) == 0, face(rgb))
+    for name, rgb in (("light skin", (205, 92, 84)), ("tan skin", (150, 57, 46)), ("dark skin", (100, 36, 29))):
+        ck(f"red light, {name}: full correction", face(rgb) == 1, face(rgb))
+    ck("no skin to measure: left alone", face((60, 110, 200)) == 0)
+    after = lambda rgb, s=1.0: cutout.relight(np.array(rgb, dtype=float), s)  # noqa: E731
+    got = after((150, 57, 46))
+    ck("the approved correction on cast skin", np.allclose(got, (142.5, 72.81, 51.2), atol=0.5), str(got))
+    ck("blue shirt and grey untouched", np.allclose(after((110, 140, 190)), (110, 140, 190))
+       and np.allclose(after((128, 128, 128)), (128, 128, 128)))
+    red, lips = after((195, 30, 40)), after((150, 55, 66))
+    ck("a red shirt stays red and lips keep their colour", red[0] - max(red[1:]) > 100 and lips[0] - lips[1] > 60,
+       str((red, lips)))
+    ck("no strength, no change", np.allclose(after((150, 57, 46), 0), (150, 57, 46)))
+    ck("the reel's off switch", cutout.light_on(tmp) and not (
+        (tmp / "light.json").write_text('{"fix": "off"}', encoding="utf-8") and cutout.light_on(tmp)))
+    alpha = np.array([0.0, 0.15, 0.55, 0.95, 1.0])
+    soft = cutout.tighten(alpha)
+    ck("the matte's faint outer haze is pulled in, the solid cutout is not",
+       soft[0] == 0 and soft[1] == 0 and soft[2] < 0.55 and soft[3] == 0.95 and soft[4] == 1.0, str(soft))
+
+
+def lands(tmp):
+    """A graphic whose words aren't all said still lands early enough to be read."""
+    import auto_pick
+    spec = json.loads((PLUGIN / "scenes/stamp/scene.json").read_text(encoding="utf-8"))
+    said = "not just copy and pasting crap".split()
+    R = {"rate": 30, "items": {i: {"start": .1 + .2 * i, "end": .2 + .2 * i} for i in range(len(said))}}
+    line = {"text": " ".join(said), "tokens": said, "w0": 0, "beat": beat(start_f=0, end_f=48), "word": "Not this",
+            "card": None, "given": [], "idea_slots": {}, "marks": {}}
+    t1 = lambda word: auto_pick._auto_fill(R, {"scene": "stamp"}, dict(line, word=word), line["beat"],  # noqa: E731
+                                           spec)[0][0]["params"].get("t1")
+    ck("part of the words said: it lands on the first of them", t1("Not this") == .1, t1("Not this"))
+    ck("none of the words said: it still lands early", t1("Never") is not None and t1("Never") <= .6, t1("Never"))
+    ck("all said: on the word, as before", t1("crap") == 1.1, t1("crap"))
+
+
+def drift(tmp):
+    """A still picture pushes in slowly; a real clip is left as filmed. It only ever grows, so no edge shows."""
+    r = tmp / "drift"
+    (r / "broll").mkdir(parents=True)
+    (r / "broll/clips.json").write_text(json.dumps({"clips": [{"ledger_id": "f01", "still": True},
+                                                             {"ledger_id": "f02"}]}), encoding="utf-8")
+    lines = [beat(broll=CLIP), beat(id="b_002", start_f=60, end_f=90, broll=dict(CLIP, ledger_id="f02")),
+             beat(id="b_003", start_f=90, end_f=150, broll=dict(CLIP, place="card"))]
+    inp = {"rate": 30, "total": 150, "reel_dir": r, "beats": lines, "under": [], "hook_f": 0, "hook_text": None,
+           "hooks": [], "captions": None, "track": {"keys": [], "tweens": [], "style": {}}, "cut_frames": []}
+    page = compose.main_html(inp, 1080, 1920, [])
+    ck("a still picture drifts in", 'tl.fromTo("#drift-0", { scale: 1 }, { scale: 1.' in page)
+    ck("a still picture on a card drifts inside its frame", 'tl.fromTo("#drift-2"' in page)
+    ck("a filmed clip does not", "drift-1" not in page)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp), lambda: drift(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run
