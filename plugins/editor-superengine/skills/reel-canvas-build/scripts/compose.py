@@ -99,6 +99,7 @@ QA_SHORT_HOOK_ADVICE = "Shorten the hook to one line, or use your opening words 
 TEMPLATE = SKILL / "templates" / "render" / "index.html"
 LAYOUTS = SKILL / "layouts"  # split, stack, pip, overlay; "full" is the whole frame with no card
 PLATE_Z = Z_SCENE - 1        # a layout's card plate sits on the scene band's floor, under the beat's own scene
+DRIFT = 1.05  # how far a still picture pushes in over its line
 Z_BEHIND, Z_BOX, Z_YOU = 210, 288, 290  # graphics behind the speaker, the box window, the cutout (3D cards: 300+)
 TOP_H = 1010                        # footage "top" (and "you: below") fills the frame down to here
 CARD = (170, 270, 680, 580)         # footage "card": a tilted card up top
@@ -2025,6 +2026,19 @@ def main_html(inp, w, h, scene_files, layers="all"):
     tl = []
     styled = set()  # CSS a reel only needs when it places footage or draws the cutout
 
+    stills = {c.get("ledger_id") for c in (_json_or_none(Path(inp.get("reel_dir") or ".") / "broll/clips.json")
+                                           or {}).get("clips", []) if c.get("still")}
+
+    def drift(i, b, content):
+        """A still picture never sits dead still: a slow push in, which can't uncover an edge."""
+        if b["broll"].get("ledger_id") not in stills:
+            return content
+        secs_ = secs(us(b["end_f"], rate) - us(b["start_f"], rate))
+        tl.append(f'        tl.fromTo("#drift-{i}", {{ scale: 1 }}, {{ scale: {DRIFT}, duration: {secs_}, ease: "none", '
+                  f'immediateRender: false }}, {at(b["start_f"], rate)});')
+        return (f'<div id="drift-{i}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%">'
+                f'{content}</div>')
+
     def show(element, start, end):
         tl.append(f'        tl.set("#{element}", {{ autoAlpha: 1, immediateRender: {"true" if start == 0 else "false"} }}, '
                   f'{at(start, rate)});')
@@ -2053,9 +2067,9 @@ def main_html(inp, w, h, scene_files, layers="all"):
             fit = "contain" if clip["fit"] == "blur-fill" else "cover"
             layers.append(f'<div id="place-{i}" class="band broll-placed" style="z-index: 200; left: {x * s:g}px; '
                           f'top: {y * s:g}px; width: {pw * s:g}px; height: {ph * s:g}px; overflow: hidden; {frame}; '
-                          f'opacity: 0; visibility: hidden">' + video(
+                          f'opacity: 0; visibility: hidden">' + drift(i, b, video(
                 name, f"media/{name}.mp4", b["start_f"], b["end_f"], clip["in"], track_index + 1,
-                style=f'style="object-fit: {fit}" ') + '</div>')
+                style=f'style="object-fit: {fit}" ')) + '</div>')
             show(f"place-{i}", b["start_f"], b["end_f"])
             continue
         videos = []
@@ -2080,7 +2094,7 @@ def main_html(inp, w, h, scene_files, layers="all"):
             videos[-1] = (f'<div style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; '
                           f'transform-origin: 50% 0; transform: translate(0px, {down * s:g}px) scale({zoom:g}){fade}">'
                           f'{videos[-1]}</div>')
-        layers.append('<div class="band" style="z-index: 200">' + "".join(videos) + '</div>')
+        layers.append('<div class="band" style="z-index: 200">' + drift(i, b, "".join(videos)) + '</div>')
     for k in track["keys"]:  # a key = the whole a-roll state, set hard on its frame
         t, imm = at(k["f"], rate), "true" if k["f"] == 0 else "false"
         tl.append(f'        tl.set("#aroll-move", {{ scale: {k["scale"]}, transformOrigin: "{origin(k["ox"], k["oy"])}", '

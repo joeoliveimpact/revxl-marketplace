@@ -550,12 +550,28 @@ def lands(tmp):
     ck("all said: on the word, as before", t1("crap") == 1.1, t1("crap"))
 
 
+def drift(tmp):
+    """A still picture pushes in slowly; a real clip is left as filmed. It only ever grows, so no edge shows."""
+    r = tmp / "drift"
+    (r / "broll").mkdir(parents=True)
+    (r / "broll/clips.json").write_text(json.dumps({"clips": [{"ledger_id": "f01", "still": True},
+                                                             {"ledger_id": "f02"}]}), encoding="utf-8")
+    lines = [beat(broll=CLIP), beat(id="b_002", start_f=60, end_f=90, broll=dict(CLIP, ledger_id="f02")),
+             beat(id="b_003", start_f=90, end_f=150, broll=dict(CLIP, place="card"))]
+    inp = {"rate": 30, "total": 150, "reel_dir": r, "beats": lines, "under": [], "hook_f": 0, "hook_text": None,
+           "hooks": [], "captions": None, "track": {"keys": [], "tweens": [], "style": {}}, "cut_frames": []}
+    page = compose.main_html(inp, 1080, 1920, [])
+    ck("a still picture drifts in", 'tl.fromTo("#drift-0", { scale: 1 }, { scale: 1.' in page)
+    ck("a still picture on a card drifts inside its frame", 'tl.fromTo("#drift-2"' in page)
+    ck("a filmed clip does not", "drift-1" not in page)
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp), lambda: drift(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run
