@@ -88,6 +88,67 @@ def captions():
     doc = {"chunks": [chunk(3, 4)], "declared_drops": []}
     compose.quiet_captions(doc, beats)
     ck("captions come back when the card is told to keep them", len(doc["chunks"]) == 1)
+    shown()
+    cuts()
+
+
+def said(*groups):
+    """Caption chunks of real words, ten frames each."""
+    n, chunks = 0, []
+    for group in groups:
+        entries = [{"w": n + i, "text": t, "start_f": (n + i) * 10} for i, t in enumerate(group.split())]
+        chunks.append({"i": len(chunks), "w0": n, "w1": n + len(entries) - 1, "start_f": n * 10,
+                       "end_f": (n + len(entries)) * 10, "words": entries, "text": group})
+        n += len(entries)
+    return {"chunks": chunks, "declared_drops": []}, n
+
+
+def shown():
+    def run(word, t1, *groups, **params):
+        doc, n = said(*groups)
+        beat = {"id": "b", "start_f": 0, "end_f": n * 10, "speech_anchor": {"w0": 0, "w1": n - 1},
+                "scene": {"id": "stamp", "slots": {"word": word}, "params": {"t1": t1, **params}}}
+        compose.quiet_captions(doc, [beat], rate=30)
+        return [c["text"] for c in doc["chunks"]], [d["w"] for d in doc["declared_drops"]]
+
+    got = run("Chatbot", 0.6, "That's a chatbot,")
+    ck("the word a graphic shows is not said again in the caption", got == (["That's a"], [2]), got)
+    got = run("Break down", 0, "let's break down", "what it does")
+    ck("two shown words go together", got == (["let's", "what it does"], [1, 2]), got)
+    got = run("I don't know", 0, "I don't know.")
+    ck("a caption the graphic says in full stays off", got == ([], [0, 1, 2]), got)
+    got = run("Fired", 0, "I fired my")
+    ck("a shown word in the middle of a caption stays, so no sentence gets a hole", got == (["I fired my"], []), got)
+    got = run("Once", 2.0, "do it once,")
+    ck("a word said before the graphic shows it keeps its caption", got == (["do it once,"], []), got)
+    got = run("Once", 0, "do it once,", quiet=False)
+    ck("captions stay when the graphic is told to keep them", got == (["do it once,"], []), got)
+    got = run("Not this", 0, "and pasting crap.")
+    ck("words the graphic doesn't show keep their caption", got == (["and pasting crap."], []), got)
+
+
+def cuts():
+    beats = [{"id": "a", "start_f": 0, "end_f": 50}, {"id": "b", "start_f": 50, "end_f": 200}]
+    top, low = (60, 225, 960, 360), (60, 1335, 960, 1470)
+    where = lambda a, b: top if b < 50 else low  # one box for both sides has to be the low one  # noqa: E731
+
+    def run(start, end, words):
+        chunk = {"i": 0, "w0": 0, "w1": len(words) - 1, "start_f": start, "end_f": end, "text": "told it to",
+                 "words": [{"w": i, "text": "x", "start_f": f} for i, f in enumerate(words)]}
+        doc = {"chunks": [chunk]}
+        bands = compose.place_captions(doc, beats, 30, where)
+        ck("every placed caption is reported", len(bands) == len(doc["chunks"]))
+        return [(c["start_f"], c["end_f"], c["box"][1], bool(c.get("held"))) for c in doc["chunks"]]
+
+    got = run(42, 52, [42, 45, 47])
+    ck("a caption's short tail past a cut ends on the cut and keeps its place", got == [(42, 50, 225, False)], got)
+    got = run(42, 80, [42, 45, 47])
+    ck("a caption held well past a cut changes place exactly on the cut",
+       got == [(42, 50, 225, False), (50, 80, 1335, True)], got)
+    got = run(48, 70, [48, 55, 60])
+    ck("a caption starting just before a cut starts on it", got == [(50, 70, 1335, False)], got)
+    got = run(60, 80, [60, 65, 70])
+    ck("a caption inside one line is left alone", got == [(60, 80, 1335, False)], got)
 
 
 def title():

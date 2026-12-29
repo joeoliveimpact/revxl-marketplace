@@ -740,6 +740,8 @@ def layer(doc, boxes, s, t):
         target = dict(spec["pop"]["to"])
         if c["start_f"] == 0:
             tl.append(f'tl.set({el}, {_js(target)[:-1]}, immediateRender: true}}, {t(0)});')
+        elif c.get("held"):  # already up before the cut: no second pop
+            tl.append(f'tl.set({el}, {_js(target)}, {t(c["start_f"])});')
         else:
             frames = min(spec["pop"]["frames"], c["end_f"] - c["start_f"])
             start = {key: value * s if key == "y" else value for key, value in spec["pop"]["from"].items()}

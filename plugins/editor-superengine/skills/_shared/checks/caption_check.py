@@ -171,7 +171,10 @@ def run(ctx):
         if (isinstance(first_position, int) and not isinstance(first_position, bool)
                 and 0 <= first_position < len(words)):
             anchors.append(words[first_position]["start"])
-        if _number(start) and any(abs(start / fps - anchor) > allowance + 1e-9 for anchor in anchors):
+        before = chunks[index - 1] if index else None
+        held = (chunk.get("held") is True and isinstance(before, dict) and before.get("end_f") == start
+                and [w.get("w") for w in before.get("words", [])] == [w.get("w") for w in entries])
+        if not held and _number(start) and any(abs(start / fps - anchor) > allowance + 1e-9 for anchor in anchors):
             hit("caption-time", "A caption starts too far from its first spoken word. Restore its time from the transcript.")
         for entry in entries:
             position, frame = entry.get("w"), entry.get("start_f")
