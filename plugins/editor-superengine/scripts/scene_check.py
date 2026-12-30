@@ -142,7 +142,8 @@ GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "syst
                  "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"}
 FONT_KEYWORDS = {"inherit", "initial", "unset", "revert"}
 # Group 1 is what puts a number below zero: a minus stuck to it (not the dash of a range or a name) or the word.
-NUM = re.compile(r"((?<![\w.,\-\u2212])[-\u2212](?=\$?\d)\$?|\b(?:minus|negative)\s+(?=\$?\d)\$?)?"
+NUM = re.compile(r"((?<![\w.,\-\u2212])[-\u2212](?=[$\u00a3\u20ac]?\d)[$\u00a3\u20ac]?"
+                 r"|\b(?:minus|negative)\s+(?=[$\u00a3\u20ac]?\d)[$\u00a3\u20ac]?)?"
                  r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(thousand|million|billion|bn|k|m|b)(?![a-z]))?", re.I)
 SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9, "billion": 1e9}
 HEX = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})", re.I)

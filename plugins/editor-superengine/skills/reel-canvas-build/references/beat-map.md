@@ -93,7 +93,7 @@ Write `<reel folder>/work/line-jobs.json`, one entry per beat id:
 | `word` | the big word, said on the line |
 | `picture`, `files` | what proves the line, and which of their files show it (`[]`: none; left out, matched by name) |
 | `card` | a headline, up to 3 `list` points, key words, or a `contrast` pair (the rejected one first) |
-| `slots`, `params`, `given` | a graphic's other boxes and settings. `given`: numbers, prices, and a customer's words and rating, as the user told you; a review card is never filled from the user's own talking. `ring-point` circles nothing without `params` `x`, `y`, `size` (pixels of 1080x1920) |
+| `slots`, `params`, `given`, `quote` | a graphic's other boxes and settings. `given`: numbers, prices (as money: `$20 a visit`) and a star rating, as the user told you. `quote`: a customer's own words; a review card shows nothing else. `ring-point` circles nothing without `params` `x`, `y`, `size` (pixels of 1080x1920) |
 
 Refused, with the reason: a word or number neither said nor in `given`, a glue-word big word (`Just me`, `Without you`: a
 little word counts next to a person), a word the line says

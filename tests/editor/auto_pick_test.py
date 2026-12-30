@@ -869,6 +869,68 @@ def eyes(shut):
     return a
 
 
+# Real spoken lines and what a card that shows `shown` may do with each:
+# "card" = the card is offered and the captions stay off; "no" = the card is refused (it would drop the limit), so
+# the captions stay; "captions" = not sure enough to refuse, so the card is offered and the captions stay on.
+SPOKEN = (
+    ("card", "It's $49 and you don't need a contract.", "$49"),
+    ("card", "We did 50 kitchens and never missed a deadline.", "50 kitchens"),
+    ("card", "Save 30% and don't miss this.", "30%"),
+    ("card", "It's $4.50 so you could grab two.", "$4.50"),
+    ("card", "We helped 200 owners who didn't have a website.", "200 owners"),
+    ("card", "We helped 200 owners that didn't have a website.", "200 owners"),
+    ("card", "Book in 10 seconds so you don't lose leads.", "10 seconds"),
+    ("card", "We booked 50 appointments.", "50 appointments"),
+    ("card", "We don't run ads, we booked 50 appointments.", "50 appointments"),
+    ("card", "If you don't post you still pay 50 dollars.", "50 dollars"),
+    ("card", "No matter what, we answer within 5 minutes.", "5 minutes"),
+    ("card", "Don't miss 50 dollars off today.", "50 dollars off"),
+    ("card", "You won't believe we booked 50 appointments.", "50 appointments"),
+    ("card", "With no contract you pay 49 dollars.", "49 dollars"),
+    ("card", "We serve 12 towns and we never charge a trip fee.", "12 towns"),
+    ("card", "Every roof comes with a 25 year warranty, no questions asked.", "25 year warranty"),
+    ("card", "Our lunch special is $12 and it isn't going anywhere.", "$12"),
+    ("card", "You get 3 sessions for $99 and you don't pay until the end.", "$99"),
+    ("card", "We've sold 40 homes this year without one open house.", "40 homes"),
+    ("card", "Dinner for 2 is $60 and you can't beat that.", "$60"),
+    ("card", "You can't beat $49 for a full detail.", "$49"),
+    ("card", "Nobody beats our $15 haircut.", "$15"),
+    ("card", "No contract just $49 a month.", "$49"),
+    ("card", "There's no deposit, just $500 when we finish.", "$500"),
+    ("card", "We answer in 5 minutes, not 5 days.", "5 minutes"),
+    ("card", "I've never missed a closing in 20 years.", "20 years"),
+    ("card", "We run 6 classes a day and you don't have to book.", "6 classes"),
+    ("card", "Your first 30 days are free, no card needed.", "30 days"),
+    ("card", "We fixed 300 phones last month and not one came back.", "300 phones"),
+    ("card", "It takes 15 minutes and it doesn't hurt.", "15 minutes"),
+    ("card", "We cater for 500 guests without breaking a sweat.", "500 guests"),
+    ("card", "Grab a $5 taco before we run out.", "$5"),
+    ("card", "We've done 900 lawns and you won't find a brown patch.", "900 lawns"),
+    ("card", "In May we booked 50 parties.", "50 parties"),
+    ("card", "We may move. We serve 12 towns.", "12 towns"),
+    ("card", "We never cut corners on a $900 roof.", "never cut corners"),
+    ("no", "We don't guarantee 50 bookings.", "50 bookings"),
+    ("no", "50 bookings is not promised.", "50 bookings"),
+    ("no", "You may get up to 50 bookings.", "50 bookings"),
+    ("no", "Save up to 30% on your bill.", "30%"),
+    ("no", "50 bookings in a month is not something we promise.", "50 bookings"),
+    ("no", "We don't guarantee 50 bookings with no contract.", "50 bookings with no contract"),
+    ("no", "We do not promise that you will ever see 50 bookings.", "50 bookings"),
+    ("no", "Nobody here can honestly offer you 50 bookings.", "50 bookings"),
+    ("no", "You could make $5,000 a month.", "$5,000"),
+    ("no", "Losing 20 pounds in a week isn't realistic.", "20 pounds"),
+    ("no", "$900 a month in savings is not typical.", "$900"),
+    ("no", "50 bookings, not guaranteed.", "50 bookings"),
+    ("no", "There's no guarantee you'll sell in 30 days.", "30 days"),
+    ("no", "We can't promise you'll lose 10 pounds.", "10 pounds"),
+    ("no", "I never said we'd get you 100 leads.", "100 leads"),
+    ("no", "This won't get you 10,000 followers.", "10,000 followers"),
+    ("captions", "We booked 50 appointments, but results aren't typical.", "50 appointments"),
+    ("captions", "$99 isn't much for a brand new website.", "$99"),
+    ("captions", "We got 50 bookings in May, no promises for June.", "50 bookings"),
+    ("card", "We don't guarantee 50 bookings.", "50 bookings not guaranteed"),
+)
+
 # ---- nothing on screen says what the user didn't -----------------------------------------------------------------
 def truth():
     """Nothing is drawn: each line goes through lines_of and candidate, as a run does."""
@@ -928,18 +990,18 @@ def truth():
     got = shown(narration, "idea", graphic="review-card", slots={"quote": "we open the shop"})
     ck("nor when Claude names the words itself", got is None, got)
     said = "Best haircut of my life"
-    got = idea(narration, "review-card", given=[said])
+    got = idea(narration, "review-card", quote=said)
     ck("a quote the user gave is shown", bool(got) and got["slots"]["quote"] == said, got)
 
-    stars = lambda line, given, **asked: (shown(line, "idea", graphic="review-card", given=given, **asked)  # noqa: E731
+    stars = lambda line, given, **asked: (shown(line, "idea", graphic="review-card", given=given, quote=said, **asked)  # noqa: E731
                                           or {"params": {}})["params"].get("stars")
-    got = stars("In 5 minutes people leave reviews.", [said], params={"stars": 5})
+    got = stars("In 5 minutes people leave reviews.", [], params={"stars": 5})
     ck("a number on the line is not a star rating", got == 0, got)
-    ck("the rating the user gave is used as given", stars(narration, [said, "4.8 stars"]) == 4.8)
-    ck("4.8 out of 5 stars is 4.8, never 5", stars(narration, [said, "4.8 out of 5 stars"]) == 4.8,
-       stars(narration, [said, "4.8 out of 5 stars"]))
-    ck("4.85 stars is never read as 5", stars(narration, [said, "4.85 stars"]) == 4.85,
-       stars(narration, [said, "4.85 stars"]))
+    ck("the rating the user gave is used as given", stars(narration, ["4.8 stars"]) == 4.8)
+    ck("4.8 out of 5 stars is 4.8, never 5", stars(narration, ["4.8 out of 5 stars"]) == 4.8,
+       stars(narration, ["4.8 out of 5 stars"]))
+    ck("4.85 stars is never read as 5", stars(narration, ["4.85 stars"]) == 4.85,
+       stars(narration, ["4.85 stars"]))
 
     for text in ("Our price changed 3 times this year.", "Ask about the price of our 2 plans."):
         got = idea(text, "price-tag")
@@ -975,6 +1037,63 @@ def truth():
        keeps("Will it get you more clients? I don't know.", {"title": "Will it get you more clients?", "key": "clients"}) == 0)
     ck("a card that says the no itself keeps them off",
        keeps("We don't guarantee bookings.", {"title": "We don't guarantee bookings", "key": "bookings"}) == 0)
+
+    for want, text, words in SPOKEN:
+        left = _captions_left(compose, text, {"stat": words, "label": ""})
+        got = "no" if compose.loses_the_no(text, words) else "captions" if left else "card"
+        ck(f"{want}: {text}", got == want, got)
+    got = shown("We don't guarantee 50 bookings with no contract.", "number")
+    ck("a \"no contract\" on the card doesn't stand for the \"don't guarantee\"", got is None, got)
+    got = shown("50 bookings is not promised.", "number")
+    ck("a number card says \"not promised\" or isn't offered", got is None or "not promised" in got["slots"]["label"], got)
+    for text in ("It's $49 and you don't need a contract.", "We did 50 kitchens and never missed a deadline.",
+                 "Save 30% and don't miss this.", "It's $4.50 so you could grab two."):
+        ck(f"a number card on an ordinary line: {text}", shown(text, "number") is not None)
+
+    got = shown("We lost \u2212\u00a340 on every order.", "number")
+    ck("pounds below zero keep their sign", bool(got) and got["slots"]["stat"] == "\u2212\u00a340", got)
+    ck("minus and a pound sign is below zero", [v for v, _ in scene_check.numbers("-\u00a340 and minus \u20ac5")]
+       == [-40, -5], scene_check.numbers("-\u00a340 and minus \u20ac5"))
+
+    # A price tag holds an amount of money: said as money, or given as one.
+    for slot, text, given in (("$3", "We offer 3 plans.", []), ("3", "We offer 3 plans.", []),
+                              ("$20", "I lost 20 pounds and I feel great.", []),
+                              ("$50", "We offer 50 flavours.", ["we open at 7"]),
+                              ("$3", "It costs you 3 hours every week.", [])):
+        got = idea(text, "price-tag", slots={"price": slot}, given=given)
+        ck(f"a count is never a price, even in the price box: {slot} for {text}", got is None, got)
+    got = shown("We offer 3 plans.", "headline", n=0, card="$3 plans")
+    ck("a money sign can't be put on a count", got is None, got)
+    for slot, text, given in (("$49", "It costs 49 dollars.", []), ("$20", "We charge 20 a visit.", ["20 dollars"]),
+                              ("$49", "A cut is 49 with us.", ["49"]), ("$49", "A cut is 49.", ["the price is 49"]),
+                              ("\u00a340", "A cut is 40 pounds.", []), ("$49", "The price is 49.", []),
+                              ("$5,000", "Kitchens start at $5k.", []), ("Free", "The quote is free.", []),
+                              ("$49", "It's 49 a month.", [])):
+        got = idea(text, "price-tag", slots={"price": slot}, given=given)
+        ck(f"a price said or given as money is on the tag: {slot} for {text}", bool(got)
+           and got["slots"]["price"] == slot, got)
+
+    # A customer's words have their own mark: nothing in "given" is ever shown as a review.
+    shop = "Come see the shop on Main Street."
+    for given in (["20 dollars per visit"], ["open since my dad ran it"]):
+        got = idea(shop, "review-card", given=given)
+        ck(f"a price or a fact is never a customer review: {given[0]}", got is None, got)
+    for words in ("Highly recommended!", "Loved it", "Five stars", "Worth every one of the 20 dollars"):
+        got = idea(shop, "review-card", quote=words)
+        ck(f"a real short quote works: {words}", bool(got) and got["slots"]["quote"] == words, got)
+    got = idea(shop, "review-card", quote="Worth every penny of the $900")
+    ck("a price inside a customer's own words is theirs", bool(got), got)
+    got = idea(shop, "review-card", quote=["Highly recommended!"], given=["4.8 stars"])
+    ck("the rating still comes from given", bool(got) and got["params"]["stars"] == 4.8, got)
+    for asked in ({"graphic": "review-card"}, {"need": "review"}):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            auto_pick.lines_of({"doc": {"beats": [{"id": "b_002", "layout": "full", "start_f": 0, "end_f": 90,
+                                                   "speech_anchor": {"w0": 0, "w1": 1}}], "word_marks": []},
+                                "words": ["Come", "in."], "catalog": catalog},
+                               {"b_002": dict(asked, given=["Best haircut of my life"])})
+        ck(f"an older plan's quote in \"given\" is asked about: {list(asked)[0]}",
+           '"quote"' in said.getvalue() and "Best haircut" in said.getvalue(), said.getvalue())
 
 
 def _captions_left(compose, text, slots):
