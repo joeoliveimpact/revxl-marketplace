@@ -1230,7 +1230,7 @@ _TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 _BIG = "hundred|thousand|million|billion"
 SPELLED_IDIOM = re.compile(
     rf"\b(?:a|one) (?:{_BIG})(?: and one)? (?:things|reasons|ways|questions|different)\b|\b(?:thanks a|one in a) (?:{_BIG})\b"
-    rf"|\b(?:a|one) (?:{_BIG}) times\b(?! (?:more|as|better|faster|less)\b)|\b(?:a|one) hundred percent\b"
+    rf"|\b(?:a|one) (?:{_BIG}) times\b(?! (?:more|as|better|faster|less)\b)|\b(?:a|one) hundred percent\b(?! (?:of|off|more)\b)"
     rf"|\bfifty[ -]fifty\b|\btwenty[ -]four[ /-]seven\b"
     rf"|\b(?:in|since) (?:nineteen|twenty)[ -](?:{_TENS}|{_TEENS})(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?\b",
     re.I)

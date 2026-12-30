@@ -443,7 +443,7 @@ def proof(tmp):
     for text in ("Sales went up forty percent.", "It costs two hundred dollars.", "Save five bucks today.",
                  "You get ten times more calls.", "We took fifty bookings.", "We have a hundred clients.",
                  "Twenty-five families trust us.", "Thousands of people ask.", "We made a million dollars.",
-                 "We are one hundred percent sold out of forty seats."):
+                 "We are one hundred percent sold out of forty seats.", "A hundred percent of clients come back."):
         ck(f"a spelled-out number keeps AI off: {text}", number in blocked(says(text, broll=clip("ai.mp4"))),
            blocked(says(text, broll=clip("ai.mp4"))))
     for text in ("That's the one thing.", "It's just two of us.", "Wait a second.", "I have a million things to do.",
@@ -469,7 +469,8 @@ def proof(tmp):
              "Thousands of people.", "One thing.", "Two of us.", "A second.", "A million things to do.", "First.",
              "Their twenties.", "Nine to five.", "Thanks a million.", "One hundred percent sure.",
              "A thousand times.", "A hundred times more.", "Twenty four seven.", "In nineteen ninety.",
-             "In twenty five minutes.", "Two hundred percent growth."]
+             "In twenty five minutes.", "Two hundred percent growth.",
+             "A hundred percent of clients."]
     got = subprocess.run([str(rt.tool("node")), "-e", js + f"\nconsole.log(JSON.stringify({json.dumps(cases)}.map(saysNumber)))"],
                          capture_output=True, text=True).stdout if js else ""
     want = [compose.says_number(t) for t in cases] if hasattr(compose, "says_number") else None
