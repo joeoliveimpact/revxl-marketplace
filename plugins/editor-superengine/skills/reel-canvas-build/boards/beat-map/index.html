@@ -50,6 +50,7 @@
   .tile-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
   .pic { display: block; position: relative; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 12px; background: #262a34; }
   .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .pic .hid { position: absolute; background: #000; }
   .pic .nopic { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 8px;
                 text-align: center; color: var(--muted); font-size: 12px; font-weight: 400; }
   .tile:hover .pic { box-shadow: inset 0 0 0 2px #7d879c; }
@@ -793,7 +794,30 @@ function maskProblem() {
   }
   return null;
 }
+// A clip's hidden areas where they fall in a W by H picture that shows the clip w by h, scaled by size and centred.
+function hiddenRects(id, w, h, W, H, size) {
+  return clipMasks(id).map(b => [(W - w * size) / 2 + b.x * w * size, (H - h * size) / 2 + b.y * h * size,
+    b.w * w * size, b.h * h * size]);
+}
+// The same areas laid over a clip's small picture in the picker, which is cropped to fill its 9 by 16 box.
+function coverHidden(pic, clip) {
+  pic.querySelectorAll(".hid").forEach(e => e.remove());
+  const w = clip.width || 1080, h = clip.height || 1920;
+  pic.append(...hiddenRects(clip.ledger_id, w, h, 9, 16, Math.max(9 / w, 16 / h)).map(([x, y, bw, bh]) =>
+    el("i", {class: "hid", style: `left:${x / .09}%;top:${y / .16}%;width:${bw / .09}%;height:${bh / .16}%`})));
+}
+// A picture drawn before an area was hidden still shows it, so the board doesn't use it.
+function showsHidden(entry) {
+  const values = Object.values({...entry.scene?.slots, ...entry.scene?.params});
+  return allClips.filter(c => c.ledger_id === entry.broll?.ledger_id || c.picture && values.includes(c.picture))
+    .some(c => clipMasks(c.ledger_id).some(box =>
+      !(entry.hidden?.[c.ledger_id] || []).some(had => canonical(had) === canonical(box))));
+}
 function privacyStatus() {
+  document.querySelectorAll(".clip .pic[data-clip]").forEach(pic => {
+    const clip = allClips.find(c => c.ledger_id === pic.dataset.clip);
+    if (clip) coverHidden(pic, clip);
+  });
   const placed = doc.beats.filter(b => b.broll).map(b => b.broll.ledger_id);
   $("#privacy-reminder").hidden = isSent() || !placed.length || placed.some(id => clipMasks(id).length);
   document.querySelectorAll(".mask-status").forEach(status => {
@@ -995,6 +1019,8 @@ function brollControls(b, i) {
       const video = el("video", {src: url + "#t=0.1", preload: "metadata", playsinline: "", "aria-hidden": "true", tabindex: "-1"});
       video.muted = true;
       pic.append(video);
+      pic.dataset.clip = clip.ledger_id;
+      coverHidden(pic, clip);
     }
     grid.append(el("label", {class: "clip"}, radio, pic, el("span", {text: name})));
   }
@@ -1712,7 +1738,7 @@ function cardShown(entry, beat) {
 }
 function pictureOf(beat) {
   const entry = entryOf(beat);
-  if (!entry?.preview || !cardShown(entry, beat) || (beat.scene && dyOf(beat.scene) !== dyOf(entry.scene) && !movedByHand(beat))) return null;
+  if (!entry?.preview || showsHidden(entry) || !cardShown(entry, beat) || (beat.scene && dyOf(beat.scene) !== dyOf(entry.scene) && !movedByHand(beat))) return null;
   return mediaUrl(entry.preview);
 }
 // A graphic the board has no true picture of. Built full-screen graphics (reel-...) are not cards.
@@ -1736,7 +1762,8 @@ function picture(url, beat) {
   return pic;
 }
 // A still is of what the line shows: your own clip when it has one, else the cut.
-const stillKey = beat => beat.broll ? canonical([beat.id, beat.broll.src, beat.broll.in, beat.broll.fit]) : beat.id;
+const stillKey = beat => beat.broll ?
+  canonical([beat.id, beat.broll.src, beat.broll.in, beat.broll.fit, clipMasks(beat.broll.ledger_id)]) : beat.id;
 function stillInto(pic, beat) {
   const have = stillCache.get(stillKey(beat));
   if (have) { pic.prepend(el("img", {src: have, alt: ""})); return; }
@@ -1768,7 +1795,9 @@ async function takeStills() {
         const canvas = el("canvas", {width: "270", height: "480"});
         const w = video.videoWidth, h = video.videoHeight;
         const size = (clip?.fit === "blur-fill" ? Math.min : Math.max)(270 / w, 480 / h);
-        canvas.getContext("2d").drawImage(video, (270 - w * size) / 2, (480 - h * size) / 2, w * size, h * size);
+        const draw = canvas.getContext("2d");
+        draw.drawImage(video, (270 - w * size) / 2, (480 - h * size) / 2, w * size, h * size);
+        if (clip) hiddenRects(clip.ledger_id, w, h, 270, 480, size).forEach(rect => draw.fillRect(...rect));
         stillCache.set(key, canvas.toDataURL("image/jpeg", .8));
       }
       pic.querySelector(".nopic")?.replaceWith(el("img", {src: stillCache.get(key), alt: ""}));
@@ -1925,7 +1954,7 @@ function sheetClosed() {
 function choiceButton(beat, entry) {
   const button = el("button", {type: "button", class: "choice", "data-option": entry.option, "data-key": "choice-" + beat.id + "-" + entry.option},
     !entry.scene && !entry.broll && !entry.preview ? picture(null, beat) :
-    entry.preview && cardShown(entry, beat) ? picture(mediaUrl(entry.preview), beat) :
+    entry.preview && !showsHidden(entry) && cardShown(entry, beat) ? picture(mediaUrl(entry.preview), beat) :
       el("span", {class: "pic"}, el("span", {class: "nopic", text: entry.scene ? "Claude will place this" : "No picture yet"})),
     el("span", {text: entry.name}));
   button.title = entry.description || "";

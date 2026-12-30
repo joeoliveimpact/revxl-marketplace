@@ -338,11 +338,18 @@ def back_fit(beat, size):
     return "cover" if (w / h) / (size[0] / size[1]) >= .7 else "blur-fill"
 
 
+def in_reel(reel, path):
+    """A project file may only point inside its own reel: asked before the path is ever opened."""
+    return path.resolve().is_relative_to(Path(reel).resolve())
+
+
 def fill_back(reel, beat):
     """The beat with back_fit's choice; call it before main_html and before linking the line's media."""
     clip = beat.get("broll")
     if not clip or not (beat.get("you") or clip.get("place", "full") != "full"):
         return beat
+    if not in_reel(reel, Path(reel) / clip["src"]):
+        return beat  # nothing outside the reel is opened; the footage checks name it
     try:
         size = cutout.frame_size(Path(reel) / clip["src"])
     except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError):
@@ -367,8 +374,8 @@ def focus_move(reel, beat):
             shot = None
             if entry.get("framing") == "fill":
                 shot = Path(reel) / entry["picture"]
-                if not shot.resolve().is_relative_to(Path(reel).resolve()):
-                    return None
+        if shot and not in_reel(reel, shot):
+            return None
         width, height = cutout.frame_size(shot) if shot else (1080, 1920)
     except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError, TypeError):
         return None
@@ -1593,16 +1600,27 @@ def scene_variables(beat, reel=None):
     return values
 
 
+def hidden_areas(reel):
+    """{clip id: [areas]} hidden in their last Send or on the board since: once hidden, no new picture shows it."""
+    out = {}
+    for name in (SEND, "beat-map.state.json"):
+        for ident, boxes in ((_json_or_none(Path(reel) / name) or {}).get("broll_masks") or {}).items():
+            have = out.setdefault(ident, [])
+            have += [box for box in boxes if box not in have]
+    return out
+
+
+def picture_hidden(reel, row):
+    """(the still clip made from this picture, the areas hidden on that clip)."""
+    clips = (_json_or_none(Path(reel) / "broll/clips.json") or {}).get("clips", [])
+    clip = next((c for c in clips if c.get("picture_id") == row["id"]), None)
+    return clip, hidden_areas(reel).get(clip["ledger_id"]) if clip else None
+
+
 def picture_source(reel, path, row):
     """The picture as a graphic may show it: private areas hidden on its still clip stay hidden on the picture."""
     reel = Path(reel)
-    doc = next((d for d in (_json_or_none(reel / SEND), _json_or_none(reel / "beat-map.state.json")) if d), {})
-    masks = doc.get("broll_masks") or {}
-    if not any(masks.values()):
-        return path
-    clips = (_json_or_none(reel / "broll/clips.json") or {}).get("clips", [])
-    clip = next((c for c in clips if c.get("picture_id") == row["id"]), None)
-    boxes = masks.get(clip["ledger_id"]) if clip else None
+    clip, boxes = picture_hidden(reel, row)
     if not boxes:
         return path
     # A picture is one frame shown for as long as the graphic likes, so every hidden area stays hidden on all of it.
@@ -2540,7 +2558,8 @@ def line_video(reel, beat, rate, scene_mov, out, env, work):
     cuts = _json_or_none(reel / "work/cuts.json") or {}
     master = reel / "work" / "renders" / f"master-{('%.2fx' % cuts['speed']).replace('.', '')}.mp4"
     inp = dict(rate=rate, total=n, beats=[line], under=[], hook_f=0, hooks=[], captions=None, reel_dir=reel,
-               track={"keys": [], "tweens": [], "style": {}}, master=master, bm=doc)
+               track={"keys": [], "tweens": [], "style": {}}, master=master,
+               bm=dict(doc, broll_masks=hidden_areas(reel)))
     scene_files = []
     if scene_mov is not None:
         link_or_copy(scene_mov, proj / "media" / "scene.mov")
