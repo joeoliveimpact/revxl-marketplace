@@ -364,11 +364,13 @@ let sceneCatalog = [], sceneSuggestions = {}, sceneReasons = {}, sketchScenes = 
 let sceneCatalogLoaded = false;
 let missingReelScenes = new Set();
 let brollClips = [];
+let allClips = [], retired = new Set();   // retired AI pictures keep their names; they are just not offered
 const invalidBroll = new Map();   // unfinished start text, kept in memory per beat
 const maskRanges = new Map(), maskPositions = new Map(); // unfinished text, never saved
 const invalid = new Map();   // unfinished number text, never written into doc
 let focusIndex = null, moreOpen = false, fixOpen = false, clipOpen = false, seen = new Set(), seenSig = "";
 let lines = [], auto = null, faces = null, cutSegs = [], captionPick = null, looksReady = false, sheetError = null, sentDoc = null, strip = null, built = false, wantPictures = false, masterUrl = null;
+let cutsDoc = null, base = null, seenPicks = null;   // the cut, and the draft and picks as this page last knew them
 
 function sketch(layout) {
   const valid = Object.hasOwn(LAYOUT_BOXES, layout);
@@ -996,7 +998,7 @@ function brollControls(b, i) {
   const status = el("span", {class: "mask-status", "data-clip": b.broll?.ledger_id || "", "aria-live": "polite"});
   const hide = el("button", {id: "hide-private-" + i, type: "button", text: "Hide private details"});
   hide.addEventListener("click", () => {
-    const clip = brollClips.find(c => c.ledger_id === b.broll?.ledger_id);
+    const clip = allClips.find(c => c.ledger_id === b.broll?.ledger_id);
     if (clip) openMasks(clip, hide);
   });
   start.setAttribute("aria-describedby", err.id);
@@ -1011,7 +1013,7 @@ function brollControls(b, i) {
     el("label", {for: start.id, text: "Starts at (seconds into the clip)"}), start, err);
   const enabled = () => {
     fit.disabled = start.disabled = !b.broll || !brollClips.length;
-    hide.hidden = !brollClips.some(c => c.ledger_id === b.broll?.ledger_id);
+    hide.hidden = !allClips.some(c => c.ledger_id === b.broll?.ledger_id);
     status.dataset.clip = b.broll?.ledger_id || "";
     const count = clipMasks(status.dataset.clip).length;
     status.textContent = count ? count + (count === 1 ? " area hidden" : " areas hidden") : "";
@@ -1025,16 +1027,16 @@ function brollControls(b, i) {
         invalidBroll.set(b.id, start.value); showError(); edited(false); return;
       }
       const from = Math.round(seconds * doc.fps);
-      const place = b.broll?.place;
+      const place = b.broll?.place, focus = b.broll?.ledger_id === clip.ledger_id && b.broll.focus;   // this picture's
       b.broll = {src: clip.src, in: from, out: from + b.end_f - b.start_f, fit: fit.value, ledger_id: clip.ledger_id,
-        ...(place ? {place} : {})};
+        ...(place ? {place} : {}), ...(focus ? {focus} : {})};
     }
     invalidBroll.delete(b.id); showError();
     if (chosen === true) {
       // A clip fills the screen for the line, as the picks engine writes it.
       // In a look that places you, the new picture just takes the old one's spot.
       if (b.broll && !b.you) { b.layout = "full"; b.scene = null; delete b.cover_face; setCamera(b, null); }
-      if (!b.broll && b.you) { delete b.you; b.scene = null; }
+      if (!b.broll && b.you && !paintsAll(b)) { delete b.you; b.scene = null; }
       dropMisfit(b); claim(b); lookAt(b);
       enabled(); edited(); renderSheet("clip-" + b.id + "-" + picked);
       return;
@@ -1086,6 +1088,8 @@ function transitionProblem() {
         return at + "how it comes in needs exactly one cut and must fit inside the video. Pick another cut or make it shorter.";
       if (used.has(c)) return at + "two lines come in on the same cut. Keep one.";
       used.add(c);
+    } else if (youShown(b)) {
+      return at + "that way of coming in would move the picture out from under you. Set how it comes in to Just cuts in.";
     } else if (t.at_cut_frame !== null || !["in", "out", "both"].includes(t.edge) ||
                !(b.layout === "overlay" || b.scene || b.broll) || (t.type === "shader" && !b.scene))
       return at + "this way of coming in needs a card or a clip on the line (a special effect needs a graphic).";
@@ -1106,7 +1110,8 @@ function transitionControls(b, i) {
   const wrap = el("div", {class: "transition-controls"});
   const type = el("select", {name: "transition", id: "transition-" + i});
   type.append(el("option", {value: "", text: "Just cuts in"}));
-  transitionAllowed().filter(t => TRANSITION_MENU[t]).forEach(t => type.append(el("option", {value: t, text: TRANSITION_NAMES[t] || t})));
+  transitionAllowed().filter(t => TRANSITION_MENU[t] && !(youShown(b) && TRANSITION_MENU[t].kind !== "cut"))
+    .forEach(t => type.append(el("option", {value: t, text: TRANSITION_NAMES[t] || t})));
   if (b.transition && ![...type.options].some(o => o.value === b.transition.type))
     type.append(el("option", {value:b.transition.type, text:"Saved choice (not in this list)"}));
   type.value = b.transition?.type || "";
@@ -1369,7 +1374,7 @@ const said = b => String(b.speech_anchor?.text || "").trim();
 function isSent() { return sentDoc !== null && canonical(doc) === sentDoc; }
 
 // ---- Keep, Change, Drop. A mark sits at the start of the line's note: "[change] what to change\nyour own note". ----
-const TAG = /^\[(keep|change|drop)(?:=([a-z0-9-]+))?\] ?/;
+const TAG = /^\[(keep|change|drop)(?:=([a-z0-9_-]+))?\] ?/;
 function readNote(id) {
   const raw = doc.notes?.[id], note = typeof raw === "string" ? raw : "", m = TAG.exec(note);
   if (!m) return {mark: null, want: null, change: "", other: note, has: typeof raw === "string"};
@@ -1400,7 +1405,8 @@ function picksFor(beat) {
   const a = auto?.beats.find(x => x.beat_id === beat.id);
   if (!a?.pick || plain(a.line) !== plain(said(beat))) return {a: null, list: []};
   const had = new Set(), what = e => canonical([e.name, e.kind, looks(e), e.camera?.move || null]);
-  return {a, list: [a.pick, ...(a.alts || []), ...(a.more || [])].filter(e => e && !had.has(what(e)) && had.add(what(e)))};
+  const gone = e => retired.has(e.broll?.ledger_id) || Object.values(e.scene?.params || {}).some(v => retired.has(v));
+  return {a, list: [a.pick, ...(a.alts || []), ...(a.more || [])].filter(e => e && !gone(e) && !had.has(what(e)) && had.add(what(e)))};
 }
 function lineSegments(beat) {
   return cutSegs.map((s, i) => [(s.out_in_f + s.out_out_f) / 2, i]).filter(([mid]) => beat.start_f <= mid && mid < beat.end_f).map(([, i]) => i);
@@ -1426,7 +1432,7 @@ function entryOf(beat) {
 }
 // An AI picture says it is one; only their own is "Your clip".
 function brollName(beat) {
-  const clip = brollClips.find((c) => c.ledger_id === beat.broll.ledger_id);
+  const clip = allClips.find((c) => c.ledger_id === beat.broll.ledger_id);
   return clip?.origin === "ai" ? (clip.still ? "AI picture" : "AI clip") : "Your clip";
 }
 function nameOf(beat) {
@@ -1456,9 +1462,31 @@ function claim(beat) {
 }
 function dropMisfit(b) {
   const t = b.transition, spec = t && TRANSITION_MENU[t.type];
-  if (spec && spec.kind !== "cut" && (!(b.layout === "overlay" || b.scene || b.broll) || (t.type === "shader" && !b.scene)))
+  if (spec && spec.kind !== "cut" && (youShown(b) || !(b.layout === "overlay" || b.scene || b.broll) || (t.type === "shader" && !b.scene)))
     b.transition = null;
 }
+const youShown = b => ["front", "box", "below"].includes(b.you);
+// beat_schema.you_problems and compose.you_problem, as the board needs them.
+function paintsAll(b) {
+  const spec = b.scene && sceneSpec(b.scene.id, b.id);
+  if (!spec) return false;
+  const back = spec.params.find(p => p.name === "back");
+  if (back) return (b.scene.params?.back ?? back.default) === "place";
+  return spec.kind === "world" ? spec.area === "full" : spec.kind === "takeover";
+}
+function youBroken(b) {
+  if (!b.you) return false;
+  if (b.layout !== "full" || ["light", "dark"].includes(b.scene?.params?.stage)) return true;
+  if (b.you === "below" && (!b.broll || b.broll.place === "card")) return true;
+  if (!b.broll && !b.scene) return true;
+  const spec = b.scene && sceneSpec(b.scene.id, b.id);
+  if (!spec) return false;
+  const whole = paintsAll(b);
+  if (b.you === "hidden") return !b.broll && !whole;
+  return whole && !!spec.layer && spec.layer !== "behind" || !b.broll && !whole;
+}
+// A change that leaves no way to be where they were (graphic off, another layout) puts them back to normal.
+function fitYou() { for (const b of doc.beats) if (youBroken(b)) delete b.you; }
 // The zoom the picks engine set for one line lives in edit_style.moves, the way auto_pick.with_moves writes it.
 function setCamera(beat, camera) {
   if (!doc.edit_style && !camera) return;
@@ -1512,12 +1540,29 @@ function choose(beat, entry) {
 const justMeEntry = beat => picksFor(beat).list.find(e => e.kind === "you" && !e.camera) ||
   {kind: "you", layout: "full", scene: null, broll: null, camera: null};
 function justMe(beat) { choose(beat, justMeEntry(beat)); }
-const dropped = new Map();   // what a dropped line had, so Keep puts it back
+// What a dropped line had, so taking Drop back puts all of it back, after a reload too. Kept under its words as well:
+// when the map is made again the same id can be another sentence.
+let dropped = null;
+const dropKey = () => "beat-map-dropped:" + new URLSearchParams(location.search).get("reel");
+function droppedLines() {
+  if (!dropped) { try { dropped = JSON.parse(localStorage.getItem(dropKey())); } catch (e) { /* blocked storage */ } dropped ||= {}; }
+  return dropped;
+}
+// The zoom on this line, in the form setCamera takes.
+function cameraChoice(b) {
+  const move = cameraOf(b), moves = doc.edit_style?.moves || {}, a = b.speech_anchor || {};
+  if (move === "push") return {move, segments: lineSegments(b).filter(i => moves.push.segments.includes(i))};
+  return move && {move, word: moves.word_punches.picks.find(w => a.w0 <= w && w <= a.w1)};
+}
 function setMarkOn(line, mark) {
   const b = line.main, note = readNote(b.id), was = note.mark;
   const next = was === mark ? null : mark;
+  const key = b.id + "|" + said(b);
   if (next === "drop") {
-    dropped.set(b.id, clone({beat: {layout: b.layout, value: b.value, scene: b.scene, broll: b.broll, you: b.you}, camera: cameraOf(b)}));
+    const had = x => ({id: x.id, scene: x.scene, broll: x.broll, you: x.you, cover_face: x.cover_face, transition: x.transition});
+    droppedLines()[key] = clone({beat: {...had(b), layout: b.layout, value: b.value}, camera: cameraChoice(b),
+      extras: line.extras.map(had)});
+    try { localStorage.setItem(dropKey(), JSON.stringify(dropped)); } catch (e) { /* kept while the page is open */ }
     const entry = justMeEntry(b);
     Object.assign(b, {layout: "full", scene: null, broll: null});
     delete b.you; delete b.cover_face;
@@ -1525,13 +1570,20 @@ function setMarkOn(line, mark) {
     for (const x of line.extras) { x.scene = null; x.broll = null; delete x.cover_face; dropMisfit(x); }
     dropMisfit(b);
   } else if (was === "drop") {
-    const had = dropped.get(b.id), claudes = picksFor(b).a?.pick;
+    const had = droppedLines()[key], claudes = picksFor(b).a?.pick;
     if (had) {
-      Object.assign(b, {layout: had.beat.layout, value: had.beat.value, scene: had.beat.scene, broll: had.beat.broll});
-      if (had.beat.you) b.you = had.beat.you; else delete b.you;
+      const put = (x, was) => {
+        Object.assign(x, {scene: was.scene ?? null, broll: was.broll ?? null, transition: was.transition ?? null});
+        for (const k of ["you", "cover_face"]) if (was[k]) x[k] = was[k]; else delete x[k];
+      };
+      put(b, had.beat);
+      Object.assign(b, {layout: had.beat.layout, value: had.beat.value ?? null});
+      setCamera(b, had.camera || null);
+      for (const was of had.extras) { const x = line.extras.find(x => x.id === was.id); if (x) put(x, was); }
     } else if (claudes) choose(b, claudes);
   }
   writeNote(b.id, {mark: next, change: note.change, other: note.other, want: next === "keep" ? note.want : null});
+  if (was === "drop" && !next) claim(b);   // a zoom of their own alone leaves no trace in the line's fields
   lookAt(b);
   edited();
 }
@@ -2074,7 +2126,15 @@ function renderStart() {
     "Claude hasn't made the pictures yet. To get them, type this in the chat:"}), copyBox(phrase));
 }
 function staleCut() {
-  const moved = doc.beats.some(b => {
+  // The cut this map was made on (beat_schema.cut_stamp); a map from before that is judged by when its lines start.
+  const now = cutsDoc && {speed: cutsDoc.speed ?? 1, segments: cutSegs.map(s => [s.take ?? 1, s.src_in_f ?? null, s.src_out_f ?? null])};
+  const first = doc.beats.find(b => b.layout !== "overlay");
+  const late = b => {
+    const at = wordSpans?.[b.speech_anchor?.w0]?.start;
+    return b !== first && Number.isFinite(at) && Math.abs(b.start_f - at * doc.fps) > .2 * doc.fps;
+  };
+  const recut = doc.cut ? !!now && canonical(doc.cut) !== canonical(now) : doc.beats.some(late);
+  const moved = recut || doc.beats.some(b => {
     const a = b.speech_anchor;
     if (transitionTotal != null && b.end_f > transitionTotal) return true;
     return !!words && !!a && (a.w1 >= words.length || plain(a.text) !== plain(words.slice(a.w0, a.w1 + 1).join(" ")));
@@ -2139,6 +2199,7 @@ function render() {
 function edited(saveChange = true) {
   privacyStatus();
   if (!saveChange) { renderBoard(); refreshSheet(); setStatus("error", pendingValueProblem()); return; }
+  fitYou();
   const early = doc.loops && forbidden.test(JSON.stringify(doc.loops)) ?
     "Use honest trial-reel wording in your open questions." : reminderWordingProblem();
   if (!early) { readEditStyle(); placeCards(); }
@@ -2150,9 +2211,37 @@ function edited(saveChange = true) {
   timer = setTimeout(() => save(mine), 400);
 }
 
+// Claude may draw lines again while this page is open. Saving the page whole would put the old picks back, so only
+// what was changed here goes into the new draft.
+function withMine(disk) {
+  for (const b of doc.beats) {
+    const i = disk.beats.findIndex(x => x.id === b.id && plain(said(x)) === plain(said(b)));
+    if (i < 0) continue;
+    const note = doc.notes?.[b.id], marked = note !== base.notes?.[b.id];
+    // A choice made here wins; so does Keep or Drop: they said yes to what they saw, not to the new drawing.
+    if (canonical(b) !== canonical(base.beats.find(x => x.id === b.id)) || marked && !/^\[change/.test(note || ""))
+      disk.beats[i] = b;
+    if (!marked) continue;
+    disk.notes ||= {};
+    if (note === undefined) delete disk.notes[b.id]; else disk.notes[b.id] = note;
+  }
+  for (const k of ["needs", "word_marks", "edit_style", "caption_style", "broll_masks", "transitions", "cta_reminder", "holds", "loops"])
+    if (canonical(doc[k]) !== canonical(base[k])) disk[k] = doc[k];
+  return disk;
+}
+async function redrawnSince() {
+  const picks = await reelJson("work/auto-pick.json");
+  if (!picks || canonical(picks) === seenPicks) return false;
+  const disk = await bc.load();
+  if (disk) await bc.save(withMine(disk));
+  setStatus("error", "Claude drew lines again while this page was open. Your changes are saved: reload the page to see the new ones.");
+  return true;
+}
 async function save(mine) {
   readEditStyle();
-  const r = await bc.save(doc);
+  if (await redrawnSince()) return;
+  const saving = clone(doc), r = await bc.save(doc);
+  if (r.ok) base = saving;
   if (mine !== seq) return;   // a newer edit is on its way
   if (r.ok) setStatus("saved", "All changes saved.");
   else setStatus("error", "Couldn't save just now. Your work is kept in this browser. Try again in a moment; if it keeps failing, tell Claude.");
@@ -2217,6 +2306,7 @@ async function send() {
   await checkReelScenes();
   clearTimeout(timer);
   readEditStyle();
+  fitYou();
   placeCards();
   const bad = problem();
   if (bad) {
@@ -2230,6 +2320,7 @@ async function send() {
     setStatus("error", bad); sendBtn.disabled = false; return;
   }
   sendBtn.disabled = true;
+  if (await redrawnSince()) { sendBtn.disabled = false; return; }   // nothing old is ever sent
   ++seq;
   setStatus("saving", "Sending…");
   try {
@@ -2293,6 +2384,7 @@ async function init() {
   const speed = Number(cuts?.speed || 1);
   masterUrl = mediaUrl("work/renders/master-" + (speed.toFixed(2) + "x").replace(".", "") + ".mp4");
   cutSegs = Array.isArray(cuts?.segments) ? cuts.segments : [];
+  cutsDoc = cutSegs.length ? cuts : null;
   faces = await reelJson("work/anchors.json");
   const times = placement?.bed?.beat?.big_hits_s;
   strongBeatTimes = Array.isArray(times) ? times : [];
@@ -2308,12 +2400,15 @@ async function init() {
   sceneCatalog = Array.isArray(catalog) ? catalog : [];
   await checkReelScenes();
   const clips = await reelJson("broll/clips.json");
-  brollClips = clips && Array.isArray(clips.clips) ? clips.clips.filter((c) => !c.retired) : [];
+  allClips = clips && Array.isArray(clips.clips) ? clips.clips : [];
+  brollClips = allClips.filter((c) => !c.retired);
+  retired = new Set(allClips.filter(c => c.retired).flatMap(c => [c.ledger_id, c.src, c.picture]).filter(Boolean));
   sceneSuggestions = suggestions && typeof suggestions === "object" ? suggestions : {};
   sceneReasons = reasons && typeof reasons === "object" ? reasons : {};
   sketchScenes = {...((sketchesSend && sketchesSend.scenes) || {}), ...((sketchesState && sketchesState.scenes) || {})};
   $("#board").hidden = false;
   render();
+  base = clone(doc); seenPicks = canonical(picks);
   // The privacy reminder and the sent note can make the fixed bar taller on a narrow screen.
   new ResizeObserver(() => {
     $("main").style.paddingBottom = ($(".bar").offsetHeight + 24) + "px";

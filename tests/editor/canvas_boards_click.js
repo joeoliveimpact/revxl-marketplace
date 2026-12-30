@@ -14,6 +14,7 @@
 //   {do: "read"}                  push the DOM facts below onto reads
 //   {do: "readJson", path}        snapshot a saved JSON file after a completed save
 //   {do: "readExists", path}      snapshot whether a file exists
+//   {do: "writeJson", path, json} write a file while the page stays open (another program's work)
 // Prints {reads, errors} as JSON. On a timeout or error: also {error, last} and exit code 1.
 "use strict";
 const fs = require("fs");
@@ -177,6 +178,8 @@ function readPage() {
         out.reads.push(await page.evaluate(readPage));
       } else if (a.do === "readJson") {
         out.reads.push({json:JSON.parse(fs.readFileSync(a.path, 'utf8'))});
+      } else if (a.do === "writeJson") {
+        fs.writeFileSync(a.path, JSON.stringify(a.json));
       } else if (a.do === "readExists") {
         out.reads.push({exists:fs.existsSync(a.path)});
       } else if (a.do === "key") {

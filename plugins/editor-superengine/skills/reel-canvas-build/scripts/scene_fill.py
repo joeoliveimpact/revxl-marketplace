@@ -52,6 +52,9 @@ def catalog(reel=None, beats=()):
         spec = json.loads((folder / "scene.json").read_text(encoding="utf-8"))
         if spec["category"] == "cover-title": continue
         item = {k: spec[k] for k in ("id", "kind", "category", "dur")}
+        item["layer"] = spec.get("layer", "front")   # the board needs these to know what may go with "you"
+        if spec["kind"] == "world":
+            item["area"] = spec.get("area")
         item["slots"] = [{"name": n, "maxChars": s["maxChars"]} for n, s in spec["slots"].items()]
         item["params"] = [dict(name=n, **{k: p[k] for k in ("type", "min", "max", "enum", "default") if k in p})
                           for n, p in spec["params"].items()]
