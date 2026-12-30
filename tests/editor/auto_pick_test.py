@@ -563,14 +563,22 @@ def marks(out, take):
     def rebuilt_after_send():
         reel = copy_of("rebuilt")
         press_send(reel, {"b_004": "[change] put it on a sign"})
+        pick(reel, "--no-pictures")
+        press_send(reel, {"b_002": "[change] bigger"}, "2026-12-30T11:00:00Z")
+        words = read(reel, "work/edit_map.cut.json")
+        words["words"][0]["word"] = "The"   # heard again: line 1 says something else now
+        (reel / "work/edit_map.cut.json").write_text(json.dumps(words), encoding="utf-8")
         code, said = py(SCRIPTS / "make_beat_map.py", "--reel-dir", reel, "--plan", reel / "plan.json", "--replace")
-        code, said2, _, _ = pick(reel, "--no-pictures")
+        code, said2, result, _ = pick(reel, "--no-pictures")
         ck("G4: a sent Change is still drawn after the map is rebuilt",
-           code == 0 and "Drawn again: line 4" in said2 and "b_004" not in read(reel)["notes"], said + said2[-600:])
-        type_on_board(reel, "b_004", "[change] something else now")
-        was = beat(reel, "b_004")
+           code == 0 and "Drawn again: line 2" in said2 and "b_002" not in read(reel)["notes"], said + said2[-600:])
+        new = [r["beat_id"] for r in (result or {}).get("beats", []) if r.get("new")]
+        ck("after a rebuild, New is what they haven't seen: the changed words and the redraw, not the round they sent",
+           new == ["b_001", "b_002"], new)
+        type_on_board(reel, "b_002", "[change] something else now")
+        was = beat(reel, "b_002")
         code, said3, _, _ = pick(reel, "--no-pictures")
-        ck("and a new Change on that line waits for its own Send", beat(reel, "b_004") == was, said3[-500:])
+        ck("and a new Change on that line waits for its own Send", beat(reel, "b_002") == was, said3[-500:])
 
     def saved_while_drawing(during, name):
         """Run the picks in this process and have the board save something half way through."""

@@ -1892,14 +1892,20 @@ def run(reel, level, want_pictures=True):
     unsent = not_in_send(doc, send, lines)
     owned = {x["id"] for x in lines if x["id"] not in changed and (
         sent or x["id"] in doc["notes"] or beat_schema.users_choice(x["beat"], proposed.get(x["id"])))}
-    before = {b["beat_id"]: b for b in previous.get("beats", []) if any(
-        x["id"] == b["beat_id"] and b.get("line", "").split() == x["text"].split() for x in lines)}
+    before, rows_ = {}, previous.get("beats", [])   # what each line showed last time
+    for x in lines:   # by its words: a line cut or added before it renumbers it
+        same = [b for b in rows_ if b.get("line", "").split() == x["text"].split()]
+        hit = next((b for b in same if b["beat_id"] == x["id"]), same[0] if len(same) == 1 else None)
+        if hit:
+            before[x["id"]] = hit
+    unread = not sent and send is None   # nothing Sent since the last round: what was New still is
+    unseen = {x["id"] for x in lines if rows_ and x["id"] not in before}   # other words since: not shown to them yet
     for line in lines:
         if notes[line["id"]][0] == "drop":  # just them: no graphic, no picture, no card on top
             line["beat"].update(layout="full", scene=None, broll=None)
             line["beat"].pop("you", None)
     # They asked for something else, so something is drawn, and it stays drawn until their next Send.
-    redo = changed | {i for i, b in before.items() if b.get("new") and not sent}
+    redo = changed | {i for i, b in before.items() if b.get("new") and b.get("mark") == "change" and unread}
     for line in lines:
         if line["id"] in redo:
             line["asked"] = True
@@ -2104,8 +2110,10 @@ def run(reel, level, want_pictures=True):
             row["was"] = was[lid]
         if had.get(lid):
             row["had"] = had[lid]
-        if lid in fresh or old.get("new") and not sent:
+        if lid in fresh or old.get("new") and old.get("mark") == "change" and unread:
             row.update(new=True, mark="change", mark_note=" ".join(filter(None, [mark_note, other])) or old.get("mark_note", ""))
+        elif fresh and lid in unseen or old.get("new") and unread:   # the board shows only New: these belong there
+            row["new"] = True
         elif sent:
             row["mark"] = mark or "keep"
         elif old.get("mark"):
