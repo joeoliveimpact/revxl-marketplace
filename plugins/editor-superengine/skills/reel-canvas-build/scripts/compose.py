@@ -4042,6 +4042,9 @@ def main(argv=None):
     except HeavyJobError as s:
         print(str(s))
         return 1
+    except cutout.CutoutError as s:
+        print(f"✗ {s}")
+        return 1
     except Stop as s:
         if a.cmd == "layers":
             print(" ".join(s.lines))

@@ -772,12 +772,79 @@ def desk_light(tmp):
     ck("a long reel's pictures can all be asked for at once", frames_picked(240)[0] == 240, frames_picked(240))
 
 
+def light_failures(tmp):
+    """A failing light correction says something plain, never crashes, and leaves nothing half made behind."""
+    import contextlib
+    import io
+    import subprocess
+    from unittest.mock import patch
+    face = (.5, .2, .3, 1.0)
+
+    def measure(**broken):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            try:
+                with patch.multiple(cutout, **broken) if broken else contextlib.nullcontext():
+                    return cutout.line_light(tmp / "missing.mp4", 0, 30, face), said.getvalue()
+            except Exception as error:  # noqa: BLE001
+                return type(error).__name__, str(error)
+
+    def slow(*a, **k):
+        raise subprocess.TimeoutExpired("ffmpeg", 600)
+    for name, broken in (("a video that can't be read", {}), ("a measure that takes too long", {"frame_size": slow})):
+        got, said = measure(**broken)
+        ck(f"light: {name} is said, never a crash", got == 0 and "light" in said, (got, said))
+    home = tmp / "cubes" / "work" / "renders"
+    home.mkdir(parents=True)
+    master = home / "master-100x.mp4"
+    master.write_bytes(b"not a video")
+    with patch.object(cutout.fps, "frame_count", lambda p: 30), contextlib.redirect_stdout(io.StringIO()):
+        try:
+            cutout.relit_camera(master, 1.0)
+            said = ""
+        except cutout.CutoutError as error:
+            said = str(error)
+    ck("light: a correction that fails says what it was and how to go on", "light on your face" in said
+       and "as filmed" in said and "ffmpeg" not in said.split("(")[0], said)
+
+    def broken_render(*a, **k):
+        raise cutout.CutoutError(said or "x")
+    with patch.object(compose, "render", broken_render), contextlib.redirect_stdout(io.StringIO()) as out_:
+        try:
+            code = compose.main(["preview", "--reel-dir", str(tmp)])
+        except Exception as error:  # noqa: BLE001
+            code = type(error).__name__
+    ck("light: the video step ends on that plain line, not a crash", code == 1 and (said or "x") in out_.getvalue(),
+       (code, out_.getvalue()))
+    spans = home.parent / "matte" / "spans"
+    spans.mkdir(parents=True, exist_ok=True)
+    (spans / "light-100.cube").write_text("LUT", encoding="utf-8")
+    (spans / "oldcut-0-9.mov").write_bytes(b"x")
+    with patch.object(cutout.fps, "probe_fps", lambda p: "30"), patch.object(cutout.fps, "frame_count", lambda p: 9), \
+            patch.object(cutout, "ffmpeg", lambda args, *a: Path(args[-1]).write_bytes(b"x")), \
+            patch.object(cutout, "cutout", lambda *a, **k: None), contextlib.redirect_stdout(io.StringIO()):
+        cutout.cut_spans(master, [(0, 9)])
+    ck("light: a new cutout clears the old cut's pieces but keeps the colour table",
+       (spans / "light-100.cube").is_file() and not (spans / "oldcut-0-9.mov").is_file(),
+       [p.name for p in spans.iterdir()])
+    half = tmp / "half"
+
+    def stopped(path, text, *a, **k):
+        path.write_bytes(text[:20].encode())
+        raise OSError("disk full")
+    with patch.object(Path, "write_text", stopped):
+        try:
+            cutout.light_filter(1.0, half)
+        except OSError:
+            pass
+    ck("light: a half written colour table is never used", not (half / "light-100.cube").is_file())
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: private(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp), lambda: drift(tmp), lambda: light_paths(tmp), lambda: desk_light(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: private(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp), lambda: drift(tmp), lambda: light_paths(tmp), lambda: desk_light(tmp), lambda: light_failures(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run
