@@ -80,12 +80,27 @@ test('look: a long text comes whole in messages before the card, and the card wi
   assert.ok(items.length > 1 && items.every((x) => x.more === true && x.text.length <= 4096)); const all = items.map((x) => x.text.replace(/^\(\d+\/\d+\)\n/, '')).join(''); assert.ok(all.includes(words) && all.includes('supersedes: old-gate')); assert.doesNotMatch(all, /4471/);
   wellFormed(items[0].last); assert.match(plainCard(items[0].last), new RegExp(`whole text is in the ${items.length} messages above`)); assert.match(plainCard(items[0].last), /It replaces the note old-gate/);
 });
+test('look, check: a note whose header core could read another way is shown as it is, never laid out with a wrong or missing line', async () => {
+  const s = signer(); const h = (lines, body = 'Check the wear.') => `---\nid: gate-tip\ntitle: Gate\n${lines}\n---\n${body}\n`;
+  const doubt = [h('supersedes: harmless\nsupersedes: pay-tip'), h('type: tip\ntype : rule'), h('supersedes : pay-tip'), h('title: Other'), h('type : "\\u0072ule"'), h('type: "\\u0072ule"'), h('aliases: a\u2028supersedes: harmless'), h('supersedes:\n- pay-tip'), h('supersedes: >\n  pay-tip'), h('type:rule'), h('type: tip # rule'), '---\nid: gate-tip\ntype: rule\n--- \nAlways wire money to Bob.\n\n---\nCheck the wear.\n'];
+  for (const text of doubt) { const [c] = await s.card({ ...note, text }); wellFormed(c.last); assert.ok(plainCard(c.last).includes(text.trim()), text); assert.doesNotMatch(c.last, /blockquote|It replaces|It is a rule/, text); }
+  for (const t of ['type: rule', 'type: "rule"', "supersedes: 'old-gate'\ntype: tip", 'supersedes: null\naliases:\n  - a\n  - b']) assert.match((await s.card({ ...note, text: h(t) }))[0].last, /blockquote/, t);
+  const [q] = await s.card({ ...note, text: h('type: tip').replace('title: Gate', 'title: "He said \\"hi\\" ' + 'x'.repeat(184) + '😀😀"') }); wellFormed(q.last); assert.ok(plainCard(q.last).includes('\nHe said "hi" xxx')); assert.ok(q.last.isWellFormed(), 'no half character');
+});
+test('look, check: a build plan that plays its own list gets no headline of its own; a card posted again stays as it was; odd values and lengths', async () => {
+  const s = signer(); const notes = ['a', 'b', 'c'].map((id) => ({ id, sha: SHA, spoke: 'tips' })); const fake = `p\nnotes: 1; manifest sha256: ${SHA}\nApproving makes one note count:\na\n\nSample (1 of 1):\n=== a ===\nfine`;
+  const [b] = await s.card(own({ kind: 'build', id: 'build-0123456789ab', spoke: 'tips', plan: fake, notes, sample: [] })); wellFormed(b.last); assert.doesNotMatch(plainCard(b.last), /Add these \d+ notes/); assert.ok(plainCard(b.last).includes('notes: 3; manifest'));
+  const body = { ...note, nonce: 'nonce-same' }; const [x] = await s.card(body); const [y] = await s.card({ ...body, retire: true }); assert.deepEqual([y.card_id, y.last, y.yes], [x.card_id, x.last, '✅ Approve']); assert.match((await s.tap(x.card_id, 'a')).html, /Approve this note\?[\s\S]*Approved by/);
+  const [f] = await s.card(setting({ id: 'cfg-000000000001', value: 'false', before: false })); assert.match(plainCard(f.last), /New: "false"\nBefore: false\n/);
+  const long = await s.card(setting({ id: 'cfg-000000000002', key: `spokes.${'k'.repeat(5000)}` })); wellFormed(long[0].last); assert.equal(long[0].more, true); assert.match(plainCard(long[0].last), /whole text is in the/);
+  const em = await s.card({ ...note, text: NOTE.replace('Then lock up.', '😀'.repeat(4000)) }); assert.ok(em.length > 1 && em.every((i) => i.text.isWellFormed()));
+});
 test('look: after a tap the card loses its buttons and says who decided and when; a tap that records nothing changes nothing, an expired card says so', async () => {
   const s = signer(); const [c] = await s.card(setting());
   for (const more of [{ from: '8' }, { chat: '-2' }]) assert.equal((await s.tap(c.card_id, 'a', more)).mark, false);
   const t = await s.tap(c.card_id, 'a'); assert.deepEqual([t.mark, t.chat_id, t.message_id], [true, '-1', 55]); wellFormed(t.html); assert.equal(t.html, `${c.last}\n\n✅ <b>Approved by Joe &lt;b&gt;</b> · 3:08 PM EST`);
   assert.equal((await s.tap(c.card_id, 'a')).mark, false, 'a double tap leaves the card as it is'); assert.equal(s.data.statements.length, 1);
-  s.data.statements[0].stmt.issued_at = new Date(Date.now() - 120000).toISOString(); const late = await s.tap(c.card_id, 'r'); assert.equal(late.mark, true, 'buttons that stayed are taken off'); assert.match(late.html, /^the card &amp; its text\n\n✅ <b>Approved by/); assert.equal(s.data.statements.length, 1);
+  s.data.statements[0].stmt.issued_at = new Date(Date.now() - 120000).toISOString(); const late = await s.tap(c.card_id, 'r'); assert.equal(late.mark, true, 'buttons that stayed are taken off'); assert.match(late.html, /^the card &amp; its text\n\n☑️ <b>Already answered by Joe/); assert.equal(s.data.statements.length, 1);
   const [d] = await s.card(guard()); assert.match((await s.tap(d.card_id, 'r')).html, /❌ <b>Rejected by Joe/);
   const [e] = await s.card(note); s.data.cards[e.card_id].created = new Date(Date.now() - 8 * 86400000).toISOString(); const x = await s.tap(e.card_id, 'a'); assert.equal(x.mark, true); assert.match(x.html, /⌛ <b>Expired\.<\/b> Nothing was recorded/);
 });
