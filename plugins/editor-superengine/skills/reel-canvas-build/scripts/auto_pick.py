@@ -2149,8 +2149,8 @@ def run(reel, level, want_pictures=True):
         say(f"They changed line{'s' if len(unsent) > 1 else ''} {', '.join(map(str, unsent))} after their last Send, "
             "so that isn't in it: ask them to press Send again, then run this again.")
     elif sent and waiting:
-        say("✓ Their Send is saved as it is. Before building, ask for the pictures still missing (above), or say those "
-            "lines will be just them.")
+        say("✓ Everything they sent is kept as it is. Before building, ask for the pictures still missing (above), or "
+            "say those lines will be just them.")
     elif sent:
         say("✓ Everything they sent is kept as it is: go on and build it.")
     else:
