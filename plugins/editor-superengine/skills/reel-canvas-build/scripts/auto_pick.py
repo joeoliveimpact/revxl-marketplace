@@ -70,7 +70,6 @@ STRUCTURAL = frozenset({"before", "after"})
 VERDICT = frozenset({"myth", "fact", "wrong", "true", "false", "nope", "not", "this"})
 # A verdict that says "no" by itself may sit on a line that says no.
 SHOWS_NO = frozenset({"wrong", "myth", "false", "nope", "no", "not this"})
-NEGATORS = frozenset("not no never without nobody none nothing neither nor stop cannot".split())  # and any n't
 # What one line's entry in line-jobs.json may hold.
 ASKS = ("job", "need", "graphic", "you", "back", "place", "focus", "word", "picture", "files", "card", "slots",
         "params", "given")
@@ -139,10 +138,6 @@ def _trim(text):
     return text.strip().strip(",.;:—–-\"'“” ").strip()
 
 
-def _clauses(text):
-    return [c for c in (_trim(c) for c in re.split(r"[,;:?!—]|\.(?:\s|$)", text)) if c]
-
-
 def _points(text, card):
     """The points of a line that lists things, else None."""
     if isinstance(card, list):
@@ -194,7 +189,8 @@ def _number(line, value):
     else:
         return None
     before, after = line["text"][:m.start()], line["text"][m.end():]
-    prefix = "$" if before.endswith("$") else ""
+    prefix = before[-1] if before.endswith(("$", "£", "€")) else ""
+    written = re.sub(r"^(?:minus|negative)\s+", "-", m.group(0), flags=re.I)
     percent = re.match(r"\s*(%|percent\b)", after, re.I)
     after = after[percent.end():] if percent else after
     label = []
@@ -210,7 +206,7 @@ def _number(line, value):
                 break
             label.insert(0, word)
     label = line["card"] if isinstance(line["card"], str) and len(line["card"]) <= 30 else _trim(" ".join(label))
-    return value, prefix + m.group(0) + ("%" if percent else ""), label
+    return value, prefix + written + ("%" if percent else ""), label
 
 
 def _heard_at(R, line, text, end=False):
@@ -335,16 +331,16 @@ def read_note(note):
 
 
 def negated(text, shown):
-    """True when every time the line says these words it is saying no to them ("That's not an agent")."""
+    """True when every time the line says one of these words it is saying no to it ("That's not an agent")."""
     wanted = beat_schema._norm(shown).split()
-    if not wanted or " ".join(wanted) in SHOWS_NO or any(w in NEGATORS or w.endswith("n't") for w in wanted):
+    if not wanted or " ".join(wanted) in SHOWS_NO or compose.says_no(shown):
         return False
-    said = []
-    for clause in re.split(r"[.,;:!?—]+", text):
-        words = beat_schema._norm(clause).split()
-        said += [any(w in NEGATORS or w.endswith("n't") for w in words[max(0, i - 3):i])
-                 for i, w in enumerate(words) if w == wanted[0]]
-    return bool(said) and all(said)
+    clauses = [beat_schema._norm(c).split() for c in compose.CLAUSE.split(text)]
+    for key in [w for w in wanted if w not in GLUE] or wanted[:1]:
+        said = [compose.under_no(words, i) for words in clauses for i, w in enumerate(words) if w == key]
+        if said and all(said):
+            return True
+    return False
 
 
 def word_problem(line, shown):
@@ -376,7 +372,7 @@ def truth_problem(line, texts, need):
     """A plain reason these words can't go on screen: only what the line says, or the user gave, is shown."""
     spoken = " ".join([line["text"], *line["given"]])
     heard = scene_check.numbers(spoken)
-    no = need == "myth" or any(w in NEGATORS or w.endswith("n't") for w in beat_schema._norm(spoken).split())
+    no = need == "myth" or any(w in compose.NEGATORS or w.endswith("n't") for w in beat_schema._norm(spoken).split())
     words = set(beat_schema._norm(spoken).split()) | STRUCTURAL | (VERDICT if no else set())
     for text in texts:
         for value, _ in scene_check.numbers(text):
@@ -610,6 +606,19 @@ def spec_of(R, sid):
     return R["specs"][sid]
 
 
+# A star rating as written: "4.8 stars", "4.8 out of 5 stars", "4.8-star"; never the 5 of "out of 5" or of "4.85".
+STARS = re.compile(r"(?<![\d./])(\d(?:\.\d+)?)(?:\s*(?:/|out of)\s*(?:5|five))?[\s-]*stars?\b", re.I)
+
+
+def _rating(texts):
+    return next((float(m.group(1)) for m in map(STARS.search, texts) if m), None)
+
+
+def _money(line, written):
+    return bool(re.search(r"[$£€]", written)) or bool(written) and bool(
+        re.search(re.escape(written.lstrip("-")) + r"\s*(?:dollars?|bucks?)\b", line["text"], re.I))
+
+
 def _auto_fill(R, option, line, beat, spec):
     """((scene, value), None) for a ready graphic from this line's own words, or (None, a plain reason).
     Picture boxes are filled by candidate()."""
@@ -618,13 +627,16 @@ def _auto_fill(R, option, line, beat, spec):
     need_number = option.get("requires")
     if need_number == "number" and not heard:
         return None, "no number is said on this line"
-    if need_number == "price" and not (heard and written.startswith("$")) and not re.search(r"\bprice\b", line["text"], re.I):
-        return None, "no price is said on this line"
+    if need_number == "price" and not _money(line, written):
+        own_price = option.get("idea") and isinstance(line["idea_slots"].get("price"), str)
+        if not own_price and not re.search(r"\bprice\b", line["text"], re.I):
+            return None, "no price is said on this line"
+        written = ""  # "3 times" is never a price
     word = line["word"] or (line["card"] if isinstance(line["card"], str) else "") or (written if need_number else "")
     card = line["card"] if isinstance(line["card"], list) else None
     points = card or _points(line["text"], None) or []
-    quotes = [g for g in line["given"] if len(g.split()) > 2]  # or the line's own words, for a review they read
-    clauses = sorted(_clauses(line["text"]), key=len, reverse=True)
+    # A customer's words come only from "given": the user's own narration is never a review.
+    quotes = [g for g in line["given"] if len(STARS.sub(" ", g).split()) > 2]
     slots, said = {}, []
     for name, slot in spec["slots"].items():
         m = re.match(r"(.*?)[_-]?(\d*)$", name.lower())
@@ -643,11 +655,13 @@ def _auto_fill(R, option, line, beat, spec):
         elif role == "label":
             text = (points[index - 1] if 0 < index <= len(points) else "") if index else (label or "")
         elif role == "quote":
-            text = next((q for q in [*quotes, *clauses] if len(q) <= room), "")
+            text = next((q for q in quotes if len(q) <= room), "")
         elif role in ("before", "after"):
             text = role.capitalize()
         if len(text) > room and not isinstance(own, str):  # their own wording is refused for length, not dropped
             text = ""
+        if role == "quote" and not (text and any(beat_schema._norm(text) in beat_schema._norm(q) for q in quotes)):
+            return None, "it shows a customer's own words, and none were given for this line"
         if slot.get("required") and not text:
             return None, "it needs words this line doesn't say"
         slots[name] = text[:1].upper() + text[1:]
@@ -665,8 +679,7 @@ def _auto_fill(R, option, line, beat, spec):
         if re.fullmatch(r"t[1-9]", name) and int(name[1]) <= len(said) and said[int(name[1]) - 1] is not None:
             params[name] = said[int(name[1]) - 1]
         elif name in NUMBER_PARAMS and p.get("type") == "number":
-            given = next((float(m.group(1)) for g in line["given"]
-                          for m in [re.search(r"(\d(?:\.\d)?)\s*(?:/\s*5\s*)?stars?", g, re.I)] if m), None)
+            given = _rating(line["given"])
             if name in ("rating", "stars"):
                 params[name] = given or 0
             elif heard:
@@ -681,7 +694,7 @@ def _pictures(R, option, line, beat, spec, cand):
     frames = beat["end_f"] - beat["start_f"]
     # An AI picture never sits behind a number, a price, a review or a before and after, as if it were proof.
     real = compose.real_only(cand["beat"], line["need"])
-    proof = real or option.get("proof") or bool(scene_check.numbers(line["text"]))
+    proof = real or option.get("proof")
     if real:
         cand["real"] = real
     usable = lambda items: [i for i in items if not (proof and i[0].get("origin") == "ai")]  # noqa: E731
@@ -781,6 +794,9 @@ def candidate(R, line, option, why=None):
         if option.get("idea"):
             scene["slots"].update({k: v for k, v in line["idea_slots"].items() if isinstance(v, str)})
             scene["params"].update(line["idea_params"])
+        for key in {"rating", "stars"} & set(scene["params"]):  # only a rating the user said or gave
+            if scene["params"][key] not in (_rating(line["given"]), _rating([line["text"]])):
+                scene["params"][key] = _rating(line["given"]) or 0
         big = []
         if option["fill"] == "words":
             big = [scene["slots"]["words"]]
@@ -795,6 +811,11 @@ def candidate(R, line, option, why=None):
         problem = next(filter(None, (word_problem(line, v) for v in big)), None)
         if problem:
             return no(problem)
+        # Words lifted off a line may not lose its "no": "We don't guarantee 50 bookings" is never "50 bookings".
+        lifted = list(scene["slots"].values()) if option["fill"] in ("headline", "number", "points") else [
+            v for k, v in scene["slots"].items() if re.sub(r"[_-]?\d*$", "", k.lower()) in ROLES["number"]]
+        if compose.loses_the_no(line["text"], " ".join(v for v in lifted if v)):
+            return no("the line doesn't claim that outright, and the graphic would drop the \"not\" or \"up to\"")
         seconds = (beat["end_f"] - beat["start_f"]) / R["rate"]
         if not spec["dur"][0] <= seconds <= spec["dur"][1]:
             return no("this line is too short or too long for it")
@@ -1987,7 +2008,8 @@ def run(reel, level, want_pictures=True):
         if want and lid not in owned:
             what = line["picture"] or want["option"].get("ask", "a picture for this line")
             waiting.append(f"line {line['n'] + 1} ({what}" + (
-                f"; {want['real']}: ask for them, never make them" if want.get("real") else
+                f"; {want['real']}: ask for them, never make them"
+                if want.get("real") not in (None, compose.NUMBER_REAL) else
                 "; film or add this one: an AI picture would look like proof" if want.get("proof") else "") + ")"
                 + ("" if shown[0].get("waiting") else " [its look is offered, not picked]"))
         if was.get(lid):

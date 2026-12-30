@@ -117,6 +117,8 @@ def _filters(boxes, width, height):
 
 def masked_copy(reel, src_rel, boxes):
     source = Path(reel) / src_rel
+    if not source.resolve().is_relative_to(Path(reel).resolve()):  # a clip list may not point outside the reel
+        raise MaskError(RETRY)
     if not boxes:
         return source
     _valid(boxes)

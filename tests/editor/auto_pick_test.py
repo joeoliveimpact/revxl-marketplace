@@ -679,8 +679,129 @@ def eyes(shut):
     return a
 
 
+# ---- nothing on screen says what the user didn't -----------------------------------------------------------------
+def truth():
+    """Nothing is drawn: each line goes through lines_of and candidate, as a run does."""
+    import auto_pick
+    catalog = json.loads((SCRIPTS.parent / "catalog" / "options.json").read_text(encoding="utf-8"))
+    options = {o["id"]: o for o in catalog["options"]}
+
+    def offered(text, option, n=1, **asked):
+        """(the choice as built, or None; the line)"""
+        tokens = text.split()
+        with tempfile.TemporaryDirectory() as tmp:
+            beat = {"id": "b_002", "start_f": 90, "end_f": 210, "layout": "full", "value": None, "scene": None,
+                    "broll": None, "transition": None,
+                    "speech_anchor": {"text": text, "w0": 0, "w1": len(tokens) - 1}}
+            R = {"catalog": catalog, "doc": {"beats": [beat], "word_marks": []}, "words": tokens, "level": "high",
+                 "es": {"style": catalog["default_edit_style"]}, "movable": True, "specs": {}, "reel": Path(tmp),
+                 "photos": [], "clips": [], "used_clips": set(), "rate": 30,
+                 "items": [{"start": 3 + i * .3, "end": 3.2 + i * .3} for i in range(len(tokens))]}
+            with contextlib.redirect_stdout(io.StringIO()):
+                line = auto_pick.lines_of(R, {"b_002": asked})[0]
+                line["n"] = n
+                cand = auto_pick.candidate(R, line, auto_pick.idea_of(catalog, line) if option == "idea"
+                                           else options[option])
+        return (cand and cand["beat"]["scene"]), line
+
+    shown = lambda text, option, **asked: offered(text, option, **asked)[0]  # noqa: E731
+    idea = lambda text, graphic, **asked: shown(text, "idea", graphic=graphic, **asked)  # noqa: E731
+    for text in ("We don't guarantee 50 bookings.", "We do not promise that you will ever see 50 bookings.",
+                 "Nobody here can honestly offer you 50 bookings.", "You may get up to 50 bookings.",
+                 "50 bookings in a month is not something we promise."):
+        got = shown(text, "number")
+        ck(f"no number card takes the no off: {text}", got is None, got)
+    for text in ("We booked 50 appointments.", "We don't run ads, we booked 50 appointments.",
+                 "If you don't post you still pay 50 dollars.", "No matter what, we answer within 5 minutes.",
+                 "Don't miss 50 dollars off today.", "You won't believe we booked 50 appointments.",
+                 "With no contract you pay 49 dollars.", "We may move. We serve 12 towns.",
+                 "You pay 49 dollars no contract needed."):
+        ck(f"a number card where the no is elsewhere or absent: {text}", shown(text, "number") is not None)
+    got = shown("We don't guarantee 50 bookings.", "headline", n=0, card="Guarantee 50 bookings")
+    ck("a headline can't cut the no out of the line", got is None, got)
+
+    for text, want in (("Growth was \u221212% this quarter.", "\u221212%"), ("Sales went -12% this quarter.", "-12%"),
+                       ("It was minus 12 degrees outside.", "-12"), ("We lost -$40 on every single order.", "-$40")):
+        got = shown(text, "number")
+        ck(f"a figure below zero keeps its sign: {want}", bool(got) and got["slots"]["stat"] == want, got)
+    import scene_check
+    ck("a range or a name with a dash is not below zero",
+       [v for v, _ in scene_check.numbers("10-12 people, COVID-19, top-5, $20-$30")] == [10, 12, 19, 5, 20, 30],
+       scene_check.numbers("10-12 people, COVID-19, top-5, $20-$30"))
+    ck("a card with the sign dropped is refused", bool(scene_check.fill_problems(
+        "big-number", {"id": "big-number", "slots": {"stat": "12%", "label": "this quarter"}, "params": {}},
+        words="Growth was -12% this quarter.".split())))
+
+    narration = "We read every review before we open the shop."
+    got = idea(narration, "review-card")
+    ck("the user's own narration never becomes a customer review", got is None, got)
+    got = shown(narration, "idea", graphic="review-card", slots={"quote": "we open the shop"})
+    ck("nor when Claude names the words itself", got is None, got)
+    said = "Best haircut of my life"
+    got = idea(narration, "review-card", given=[said])
+    ck("a quote the user gave is shown", bool(got) and got["slots"]["quote"] == said, got)
+
+    stars = lambda line, given, **asked: (shown(line, "idea", graphic="review-card", given=given, **asked)  # noqa: E731
+                                          or {"params": {}})["params"].get("stars")
+    got = stars("In 5 minutes people leave reviews.", [said], params={"stars": 5})
+    ck("a number on the line is not a star rating", got == 0, got)
+    ck("the rating the user gave is used as given", stars(narration, [said, "4.8 stars"]) == 4.8)
+    ck("4.8 out of 5 stars is 4.8, never 5", stars(narration, [said, "4.8 out of 5 stars"]) == 4.8,
+       stars(narration, [said, "4.8 out of 5 stars"]))
+    ck("4.85 stars is never read as 5", stars(narration, [said, "4.85 stars"]) == 4.85,
+       stars(narration, [said, "4.85 stars"]))
+
+    for text in ("Our price changed 3 times this year.", "Ask about the price of our 2 plans."):
+        got = idea(text, "price-tag")
+        ck(f"a count is never a price: {text}", got is None, got)
+    for text, want in (("The whole cut is $49 today.", "$49"), ("The price is 49 dollars.", "49"),
+                       ("The price is \u00a340 today.", "\u00a340")):
+        got = idea(text, "price-tag")
+        ck(f"a said price is on the tag: {want}", bool(got) and got["slots"]["price"] == want, got)
+
+    no = auto_pick.negated
+    for text, word in (("I don't think this is an agent.", "agent"), ("You should never have to chase leads.", "leads"),
+                       ("We are not in the business of selling hype.", "hype"),
+                       ("I never once told anyone you need a website.", "website"),
+                       ("Don't let anyone talk you into buying followers.", "followers"),
+                       ("It isn't just Gmail.", "Gmail"), ("That's not an agent.", "agent"), ("You should never have to chase leads.", "chase")):
+        ck(f"the no reaches \"{word}\": {text}", no(text, word))
+    for text, word in (("If you don't have a website you need one today.", "need"),
+                       ("It's not cheap but it works.", "works"), ("We never cut corners because roofs matter.", "roofs"),
+                       ("I'm not a coach I'm a chef.", "chef"), ("No matter the weather we deliver.", "deliver"),
+                       ("Stop by our shop on Main Street.", "shop"), ("Don't you want more clients?", "clients"),
+                       ("When you don't post you lose leads.", "leads"), ("Not sure? Book a call.", "call"),
+                       ("That's not an agent. That's a chatbot,", "chatbot"),
+                       ("We don't do phones, we fix laptops.", "laptops")):
+        ck(f"a no from another part leaves \"{word}\" alone: {text}", not no(text, word))
+
+    import compose
+    keeps = lambda text, slots: _captions_left(compose, text, slots)  # noqa: E731
+    ck("a card that drops the no keeps the captions on",
+       keeps("We don't guarantee 50 bookings.", {"stat": "50", "label": "bookings"}) == 5)
+    ck("a card on a plain line still keeps them off",
+       keeps("We booked 50 appointments.", {"stat": "50", "label": "appointments"}) == 0)
+    ck("a \"no\" about something else leaves a card's captions off",
+       keeps("Will it get you more clients? I don't know.", {"title": "Will it get you more clients?", "key": "clients"}) == 0)
+    ck("a card that says the no itself keeps them off",
+       keeps("We don't guarantee bookings.", {"title": "We don't guarantee bookings", "key": "bookings"}) == 0)
+
+
+def _captions_left(compose, text, slots):
+    """How many of the line's words still get captions under a card that asks for them off."""
+    words = [{"w": i, "text": t, "start_f": i * 9, "end_f": i * 9 + 8} for i, t in enumerate(text.split())]
+    doc = {"chunks": [{"words": words, "w0": 0, "w1": len(words) - 1, "start_f": 0, "end_f": len(words) * 9,
+                       "text": text}], "declared_drops": []}
+    sid = "big-number" if "stat" in slots else "big-headline"
+    beat = {"start_f": 0, "speech_anchor": {"text": text, "w0": 0, "w1": len(words) - 1},
+            "scene": {"id": sid, "slots": slots, "params": {}}}
+    compose.quiet_captions(doc, [beat])
+    return sum(len(c["words"]) for c in doc["chunks"])
+
+
 def quick():
     import auto_pick
+    truth()
     row = lambda kind, sid=None: {"pick": {"kind": kind, "scene": {"id": sid} if sid else None}}  # noqa: E731
     thin = [row("card", "big-headline"), row("you"), row("you"), row("camera"), row("you"), row("you"),
             row("card", "marker-words"), row("layout", "point-cards"), row("card", "versus"), row("card", "search-box"),

@@ -70,6 +70,11 @@ def contract(sid):
     ck(f"{sid}: only the neutral lettering", "Montserrat" not in html and "italic" not in html.lower())
     if sid == "review-card":
         ck("review-card: no stars unless the user gave them", params["stars"]["default"] == 0)
+        import runtime as rt
+        line = next((x.strip() for x in html.splitlines() if x.strip().startswith("const given =")), "")
+        got = subprocess.run([str(rt.tool("node")), "-e", "const v = {stars: 4.8};\n" + line.split(", fills")[0]
+                              + ";\nconsole.log(given)"], capture_output=True, text=True).stdout.strip()
+        ck("review-card: a 4.8 rating fills 4.8 stars, never five", got == "4.8", got or line)
 
 
 def shots(ids):

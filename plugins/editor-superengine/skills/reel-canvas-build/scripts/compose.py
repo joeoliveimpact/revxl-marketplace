@@ -364,7 +364,11 @@ def focus_move(reel, beat):
         if clip["fit"] == "cover":  # a still was fitted on the way in; its own record says how
             entry = next((c for c in (_json_or_none(Path(reel) / "broll" / "clips.json") or {}).get("clips", [])
                           if c.get("ledger_id") == clip["ledger_id"]), {})
-            shot = Path(reel) / entry["picture"] if entry.get("framing") == "fill" else None
+            shot = None
+            if entry.get("framing") == "fill":
+                shot = Path(reel) / entry["picture"]
+                if not shot.resolve().is_relative_to(Path(reel).resolve()):
+                    return None
         width, height = cutout.frame_size(shot) if shot else (1080, 1920)
     except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError, TypeError):
         return None
@@ -724,6 +728,70 @@ def hook_captions(doc, hooks):
     return skipped
 
 
+# ---- a "no" on a line: the picks and the captions both read it here -------------------------------------------
+NEGATORS = frozenset("not no never without nobody none nothing neither nor stop cannot".split())  # and any n't
+# Pairs that look like a no and aren't one: "stop by our shop", "no matter the weather".
+NOT_A_NO = frozenset(tuple(p.split()) for p in (
+    "no matter", "not only", "why not", "no wonder", "no problem", "no worries", "no doubt", "stop by", "stop in",
+    "one stop", "non stop", "bus stop", "nothing beats", "nothing like", "nothing better", "don't miss", "can't miss",
+    "don't forget", "can't wait", "can't believe", "won't believe", "wouldn't believe", "couldn't believe"))
+CLAUSE = re.compile(r"(?<!\d)[.,]|[.,](?!\d)|[;:!?\u2014]+")  # not the point or comma inside a number
+# A no doesn't reach past one of these, or past a new "I", "we", "they" (or "you" after a side clause or "and").
+TURNS = frozenset("but because though although whereas unless instead".split())
+SUBJECTS = frozenset("i we they he she i'm i've i'll we're we've we'll they're they'll he's she's it's that's "
+                     "you're you'll you've".split())
+CARRIES = frozenset("""think thought believe say said saying mean guarantee guarantees guaranteed promise promises
+    promised claim claiming want wants need needs know tell tells told feel suppose let get help make give bring
+    that if how what whether""".split())  # "I don't think we...", "we can't promise you..." stay one thought
+SIDE = frozenset("if when unless because since with without until while whenever after before".split())
+MAYBE = re.compile(r"\b(?:[Uu]p to|may|might|could)\b")  # lower-case "may": May is a month
+
+
+def _is_no(words, j):
+    w, after = words[j], words[j + 1] if j + 1 < len(words) else ""
+    if w not in NEGATORS and not w.endswith("n't"):
+        return False
+    if (w, after) in NOT_A_NO or (j and (words[j - 1], w) in NOT_A_NO):
+        return False
+    return not (j == 0 and w.endswith("n't") and after in ("you", "we", "it", "they", "this", "that"))  # asks
+
+
+def under_no(words, i):
+    """True when words[i] sits under a "no" said earlier in the same clause (words: one clause, _norm'ed)."""
+    side = next((w for w in words if w not in ("and", "so", "but", "now", "well")), "") in SIDE
+    for j in range(i):
+        if _is_no(words, j) and not any(
+                words[k] in TURNS or words[k - 1] not in CARRIES and (
+                    words[k] in SUBJECTS or words[k] in ("you", "it") and (side or words[k - 1] in ("and", "or")))
+                for k in range(j + 2, i + 1)):
+            return True
+    return False
+
+
+def says_no(text):
+    return any(_is_no(words, j) for words in (beat_schema._norm(c).split() for c in CLAUSE.split(text))
+               for j in range(len(words)))
+
+
+def loses_the_no(line, shown):
+    """True when these on-screen words alone claim what the line denies or limits ("50 bookings" off "We don't
+    guarantee 50 bookings"). A "no" about something else on the line doesn't count."""
+    if says_no(shown):
+        return False
+    clauses = [(c, beat_schema._norm(c).split()) for c in CLAUSE.split(line)]
+    for key in (w for w in beat_schema._norm(shown).split() if len(w) > 2 or w[0].isdigit()):
+        said = [(c, words, i) for c, words in clauses for i, w in enumerate(words) if w == key]
+        if not said:
+            continue
+        if all(under_no(words, i) for _, words, i in said):
+            return True
+        if key[0].isdigit() and not MAYBE.search(shown) and any(  # "up to 50", "50 is not promised"
+                MAYBE.search(c[:c.replace(",", "").find(key)]) or any(
+                    w in ("not", "never") or w.endswith("n't") for w in words[i + 1:]) for c, words, i in said):
+            return True
+    return False
+
+
 # A graphic's word arrives on t1 (a slot ending in a number: on that t), except these.
 SLOT_LANDS = {("phone-demo", "word"): "t2", ("split-reveal", "left"): None}
 
@@ -758,7 +826,10 @@ def quiet_captions(doc, beats, reel=None, rate=30):
             continue
         params, spec = scene.get("params") or {}, scene_params(scene, reel)
         if params.get("quiet", spec.get("quiet", {}).get("default")):
-            quiet.append(b)
+            # A card may not stand alone over "We don't guarantee 50 bookings": then the captions stay on.
+            if not loses_the_no(b["speech_anchor"].get("text", ""),
+                                " ".join(str(v) for v in (scene.get("slots") or {}).values())):
+                quiet.append(b)
         elif "quiet" in spec and "quiet" not in params:
             shown |= shown_words(b, doc["chunks"], params, spec, rate)
     hidden = {w for b in quiet for w in range(b["speech_anchor"]["w0"], b["speech_anchor"]["w1"] + 1)}
@@ -1145,19 +1216,52 @@ def probe_inputs(inp):
 # Proof is the user's own: an AI picture there would pass for the real thing.
 REAL_ONLY = {"before-after": "A before and after has to be your real photos",
              "review": "A review has to be your real pictures"}
+NUMBER_REAL = "A line with a number needs your real pictures (an AI one would look like proof)"
+# Digits that claim nothing: a year, "24/7", "1st", "3D". The board keeps the same list (saysNumber).
+NOT_A_CLAIM = re.compile(
+    r"\b(?:in|since|year|january|february|march|april|may|june|july|august|september|october|november|december|"
+    r"spring|summer|fall|autumn|winter)\s+(?:19|20)\d\d\b(?!\s+(?!was\b|is\b|this\b|his\b|its\b|has\b)[a-z]{3,}s\b)"
+    r"|\b24/7\b|\b\d+(?:st|nd|rd|th)\b|\b3-?d\b", re.I)
+# Spelled out: any number before percent or money, two or more "times", and twenty and up as an amount. Not "one thing",
+# "two of us", "first", "twenties" or "nine to five"; the sayings below are taken out first.
+_TEENS = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+_SMALL = "two|three|four|five|six|seven|eight|nine|" + _TEENS
+_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+_BIG = "hundred|thousand|million|billion"
+SPELLED_IDIOM = re.compile(
+    rf"\b(?:a|one) (?:{_BIG})(?: and one)? (?:things|reasons|ways|questions|different)\b|\b(?:thanks a|one in a) (?:{_BIG})\b"
+    rf"|\b(?:a|one) (?:{_BIG}) times\b(?! (?:more|as|better|faster|less)\b)|\b(?:a|one) hundred percent\b(?! (?:of|off|more)\b)"
+    rf"|\bfifty[ -]fifty\b|\btwenty[ -]four[ /-]seven\b"
+    rf"|\b(?:in|since) (?:nineteen|twenty)[ -](?:{_TENS}|{_TEENS})(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?\b",
+    re.I)
+SPELLED = re.compile(
+    rf"\b(?:zero|one|{_SMALL}|{_TENS}|{_BIG})[ -](?:percent|per cent|dollars?|bucks?)\b"
+    rf"|\b(?:{_SMALL}|{_TENS}|{_BIG})[ -]times\b|\b(?:{_TENS}|(?:{_BIG})s?)\b", re.I)
+
+
+def says_number(text):
+    return bool(scene_check.numbers(NOT_A_CLAIM.sub(" ", text)) or SPELLED.search(SPELLED_IDIOM.sub(" ", text)))
 
 
 def real_only(beat, need=None):
-    """Why this line's pictures must be the user's own (a before and after, a review), or None. need: the line's
-    planned need."""
+    """Why this line's pictures must be the user's own (a before and after, a review, a number), or None. need: the
+    line's planned need. The picks, the board and the render all go by this."""
     sid = (beat.get("scene") or {}).get("id")
-    return REAL_ONLY.get({"split-reveal": "before-after", "review-card": "review"}.get(sid, need))
+    return REAL_ONLY.get({"split-reveal": "before-after", "review-card": "review"}.get(sid, need)) or (
+        NUMBER_REAL if beat.get("value") is not None
+        or says_number((beat.get("speech_anchor") or {}).get("text", "")) else None)
 
 
 def planned_needs(reel):
-    """{beat id: need} from the picks, so footage planned as proof is checked as proof."""
-    rows = ((_json_or_none(Path(reel) / "work" / "auto-pick.json") if reel else None) or {}).get("beats") or []
-    return {r.get("beat_id"): r.get("need") for r in rows if isinstance(r, dict)}
+    """{beat id: need} from the picks and Claude's line list, so footage planned as proof is checked as proof."""
+    if not reel:
+        return {}
+    rows = (_json_or_none(Path(reel) / "work" / "auto-pick.json") or {}).get("beats") or []
+    needs = {r.get("beat_id"): r.get("need") for r in rows if isinstance(r, dict)}
+    asked = _json_or_none(Path(reel) / "work" / "line-jobs.json")
+    needs.update({k: v["need"] for k, v in (asked if isinstance(asked, dict) else {}).items()
+                  if isinstance(v, dict) and v.get("need") in REAL_ONLY})
+    return needs
 
 
 def ai_picture_problems(beats, reel):
@@ -1479,6 +1583,8 @@ def picture_source(reel, path, row):
     boxes = masks.get(clip["ledger_id"]) if clip else None
     if not boxes:
         return path
+    # A picture is one frame shown for as long as the graphic likes, so every hidden area stays hidden on all of it.
+    boxes = [{k: v for k, v in box.items() if k not in ("from", "to")} for box in boxes]
     try:
         masked = broll_mask.masked_copy(reel, clip["src"], boxes)
         if broll_mask.check(reel, clip["src"], boxes, masked):
