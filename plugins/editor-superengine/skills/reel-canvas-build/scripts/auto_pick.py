@@ -1272,7 +1272,7 @@ def redraw(R, chosen):
     boxes = [c["box"] for c in need]
     draw_cards(R, [(c, c["params"]) for c in need], "Drawing your cards")
     for cand, box in zip(need, boxes):
-        cand["box"] = box
+        cand["box"] = box and (cand["box"] or box)  # as measured there; a full screen never measured has none
 
 
 # ---- the picks -----------------------------------------------------------------------------------------------
@@ -1665,6 +1665,12 @@ def cutout_stills(R, wanted, proj):
         pass  # the stills that miss their cutout are left out, and said
 
 
+def whole_jpg(path):
+    """The still is there and was written to its end."""
+    data = path.read_bytes() if path.is_file() else b""
+    return data[:2] == b"\xff\xd8" and data.rstrip(b"\0")[-2:] == b"\xff\xd9"
+
+
 def pictures(R, chosen):
     """chosen: [(line, option id, candidate)] -> {(line id, option id): path inside the reel, or None}."""
     ffmpeg = str(rt.tool("ffmpeg"))
@@ -1678,7 +1684,7 @@ def pictures(R, chosen):
             continue
         path = R["out"] / "pick" / f"{line['id']}-{option_id}-{_sha(html)}.jpg"
         out[line["id"], option_id] = path.relative_to(R["reel"]).as_posix()
-        if not path.is_file():
+        if not whole_jpg(path):
             todo.append((line, option_id, cand, path, html))
             media.update(needs)
     def draw():
@@ -2085,13 +2091,15 @@ def check_stills(reel):
         pick, problems = row["pick"], []
         scene = pick.get("scene") or {}
         texts = [t for t in (scene.get("slots") or {}).values() if t]
-        if not pick.get("preview"):
+        if not (pick.get("preview") and whole_jpg(reel / pick["preview"])):
             problems.append("has no still")
         if pick.get("waiting"):
             problems.append("is waiting for a picture: " + pick["picture"]["what"])
         if scene.get("id") == "ring-point" and not {"x", "y", "size"} <= set(scene.get("params") or {}):
             problems.append('circles nothing: give its ring a spot, "params": {"x": ..., "y": ..., "size": ...}')
-        if pick.get("card_box") and pick.get("kind") == "card" and safe_zone_check.outside(pick["card_box"]):
+        # A card, or anything lying over you (it has a face box). A full picture's backdrop may run to the edges.
+        if (pick.get("card_box") and (pick.get("kind") == "card" or pick.get("face_box"))
+                and safe_zone_check.outside(pick["card_box"])):
             problems.append("has a card under Instagram's buttons")
         if pick.get("card_box") and pick.get("face_box") and placer.hits(pick["card_box"], pick["face_box"],
                                                                          placer.CAPTION_PAD):

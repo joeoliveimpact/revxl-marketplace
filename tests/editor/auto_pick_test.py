@@ -788,6 +788,39 @@ def stills_match():
            (cand["frame"], landed, chunk))
 
 
+def checks_measure():
+    """--check reads the card where it really is, and a still that isn't there."""
+    from unittest.mock import patch
+    import auto_pick
+    card = {"beat": {"scene": {"id": "price-tag"}}, "option": {"fill": "auto"}, "dy": 40, "box": [1, 2, 3, 4],
+            "params": {}}
+    whole = {"beat": {"scene": {"id": "stamp", "params": {"stage": "dark"}}}, "option": {"fill": "auto"}, "box": None,
+             "params": {}}
+    with patch.object(auto_pick, "draw_cards", lambda R, pairs, label=None: [c.update(box=[5, 6, 7, 8])
+                                                                           for c, _ in pairs]):
+        auto_pick.redraw({}, [(None, None, card), (None, None, whole)])
+    ck("a moved card keeps the box that was measured after the move", card["box"] == [5, 6, 7, 8], card["box"])
+    ck("a full screen that was never measured gets no card box", whole["box"] is None, whole["box"])
+    with tempfile.TemporaryDirectory() as tmp:
+        reel = Path(tmp)
+        (reel / "work").mkdir()
+        (reel / "good.jpg").write_bytes(b"\xff\xd8\xff\xe0 picture \xff\xd9")
+        (reel / "cut.jpg").write_bytes(b"\xff\xd8\xff\xe0 pict")
+        row = lambda **pick: {"line": "x", "pick": dict({"preview": "good.jpg", "kind": "footage"}, **pick)}  # noqa: E731
+        rows = [row(preview="gone.jpg"), row(preview="cut.jpg"),
+                row(card_box=[100, 1300, 900, 1700], face_box=[400, 300, 700, 600]),
+                row(card_box=[0, 0, 1000, 1500])]  # a whole picture's backdrop may run to the edges
+        (reel / "work/auto-pick.json").write_text(json.dumps({"beats": rows}), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as out_:
+            code = auto_pick.check_stills(reel)
+    said = out_.getvalue()
+    ck("--check flags a still that is gone or cut off", code == 3 and "Line 1 has no still" in said
+       and "Line 2 has no still" in said, said)
+    ck("--check flags a card over you that sits under the buttons, whatever its kind",
+       "Line 3 has a card under" in said, said)
+    ck("--check lets a full picture's backdrop run to the edges", "Line 4" not in said.split("Stills to look")[0], said)
+
+
 def compose_of(auto_pick):
     return auto_pick.compose
 
@@ -867,6 +900,7 @@ def main():
     if not a.part:
         quick()
         stills_match()
+        checks_measure()
     if a.quick:
         print(f"{len(fails)} failed")
         return 1 if fails else 0
