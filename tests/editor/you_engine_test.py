@@ -667,6 +667,12 @@ def desk_light(tmp):
        list(eased_[1].values()) == [("face", 40, 0.9)] and eased_[0] != plain[0], eased_[1])
     ck("a desk still of any other reel is the same as before",
        list(plain[1]) == [f"face-40-{auto_pick._sha('s')}.jpg"], plain[1])
+    def frames_picked(n):  # a long reel asks for hundreds of frames at once
+        got = subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "color=s=16x16:d=10:r=30", "-vf",
+                              "select='" + auto_pick._picked(list(range(n))) + "'", "-f", "framecrc", "-"],
+                             capture_output=True, text=True, timeout=120)
+        return sum(not line.startswith("#") for line in got.stdout.splitlines()), got.stderr[-200:]
+    ck("a long reel's pictures can all be asked for at once", frames_picked(240)[0] == 240, frames_picked(240))
 
 
 def main():

@@ -1643,6 +1643,14 @@ def eye_scores(R, beat):
     return seen[beat["start_f"]]
 
 
+def _picked(frames):
+    """ffmpeg's select test for exactly these frames, paired up: a flat a+b+c... is refused past 100."""
+    if len(frames) == 1:
+        return f"eq(n,{frames[0]})"
+    half = len(frames) // 2
+    return f"({_picked(frames[:half])}+{_picked(frames[half:])})"
+
+
 def cutout_stills(R, wanted, proj):
     """wanted: {media name: (frame, light strength)}. The speaker cut out at just those frames: one short clip holding each frame and
     the three before it, cut once and kept. A cutout that fails leaves its stills out."""
@@ -1654,7 +1662,7 @@ def cutout_stills(R, wanted, proj):
         if not mov.is_file():
             say("Cutting you out for the pictures that need it...")
             subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-y", "-i", str(R["master"]), "-an", "-vf",
-                            "select='" + "+".join(f"eq(n,{f})" for f in frames) + f"',setpts=N/(({R['rate']})*TB)",
+                            "select='" + _picked(frames) + f"',setpts=N/(({R['rate']})*TB)",
                             "-r", str(R["rate"]), "-pix_fmt", "yuv420p", "-crf", "14", str(src)],
                            check=True, timeout=900, env=rt.python_env())
             said = subprocess.run([sys.executable, "-X", "utf8", "-I", str(HERE / "cutout.py"), str(src), str(mov)],
@@ -1706,7 +1714,7 @@ def pictures(R, chosen):
             eased = (",scale=in_color_matrix=bt709:in_range=tv," + cutout.light_filter(light, R["out"] / "cards")
                      if light else "")
             subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(R["master"]), "-vf",
-                            "select='" + "+".join(f"eq(n,{f})" for f in frames) + "'" + eased, "-vsync", "0",
+                            "select='" + _picked(frames) + "'" + eased, "-vsync", "0",
                             "-frames:v", str(len(frames)), "-q:v", "3", str(proj / "media" / "seq-%d.jpg")],
                            check=True, timeout=600, env=rt.python_env())
             for i, frame in enumerate(frames, 1):
