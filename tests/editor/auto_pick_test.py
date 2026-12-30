@@ -901,6 +901,8 @@ def words_of(out, take):
     three.update(src_out_f=four["src_out_f"], out_out_f=four["out_out_f"])
     del cuts["segments"][3]
     (reel / "work" / "cuts.json").write_text(json.dumps(cuts), encoding="utf-8")
+    (reel / "beat-map.state.json").write_text(json.dumps(   # the map was made on this cut
+        dict(read(reel), cut=beat_schema.cut_stamp(cuts))), encoding="utf-8")
     picture(reel, "broll/chicken.png", "0x7a5c43")
     picture(reel, "broll/presents.png", "0x335555")
     (reel / "work" / "line-jobs.json").write_text(json.dumps({
