@@ -535,6 +535,27 @@ def light(tmp):
        soft[0] == 0 and soft[1] == 0 and soft[2] < 0.55 and soft[3] == 0.95 and soft[4] == 1.0, str(soft))
 
 
+def light_paths(tmp):
+    """The light correction loads from any folder name, with the real ffmpeg; a measure that fails says so."""
+    import contextlib
+    import io
+    import subprocess
+    from unittest.mock import patch
+    for name in ("Joe's Reels", "a [new], one; O'Brien"):
+        folder = tmp / name
+        vf = "scale=in_color_matrix=bt709:in_range=tv," + cutout.light_filter(1.0, folder)
+        got = subprocess.run([str(cutout.runtime.tool("ffmpeg")), "-v", "error", "-nostdin", "-f", "lavfi", "-i",
+                              "color=c=0x963930:s=64x64:d=0.1,format=rgba", "-vf", vf, "-frames:v", "1",
+                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60)
+        ck(f"light correction loads from a folder called {name}", got.returncode == 0 and got.stdout[1:2] > bytes([64]),
+           got.stderr.decode("utf-8", "replace")[-300:])
+    with patch.object(cutout, "frame_size", lambda v: (640, 360)), patch.object(cutout.fps, "probe_fps", lambda v: "30"), \
+            contextlib.redirect_stdout(io.StringIO()) as said:
+        got = cutout.line_light(tmp / "missing.mp4", 0, 30, (.5, .2, .3, 1.0))
+    ck("a light measure that fails is said, not taken as normal light", got == 0 and "light" in said.getvalue(),
+       (got, said.getvalue()))
+
+
 def lands(tmp):
     """A graphic whose words aren't all said still lands early enough to be read."""
     import auto_pick
@@ -571,7 +592,7 @@ def main():
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp), lambda: drift(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: light_paths(tmp), lambda: lands(tmp), lambda: drift(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

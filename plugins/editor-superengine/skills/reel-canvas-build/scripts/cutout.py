@@ -160,8 +160,11 @@ def line_light(master, start, end, face):
     got = subprocess.run([runtime.tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{float(max(0, start - .5) / rate):.4f}",
                           "-i", str(master), "-an", "-vf", f"select=not(mod(n\\,{step})),crop={cw}:{ch}:{x}:{y}",
                           "-fps_mode", "passthrough", "-frames:v", "5", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                         capture_output=True, timeout=600, env=runtime.python_env()).stdout
-    return skin_strength(np.frombuffer(got, np.uint8).reshape(-1, 3)) if got else 0.0
+                         capture_output=True, timeout=600, env=runtime.python_env())
+    if got.returncode:  # not the same as normal light; the video is still made, with its colour as filmed
+        print("note: couldn't check the light on your face for one part, so its colour is left as filmed.", flush=True)
+        return 0.0
+    return skin_strength(np.frombuffer(got.stdout, np.uint8).reshape(-1, 3)) if got.stdout else 0.0
 
 
 def light_filter(strength, folder):
@@ -174,8 +177,11 @@ def light_filter(strength, folder):
         rows = relight(grid, strength) / 255
         cube.parent.mkdir(parents=True, exist_ok=True)
         cube.write_text("LUT_3D_SIZE 33\n" + "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows), "utf-8")
-    path = str(cube.resolve()).replace("\\", "/").replace(":", "\\:")
-    return f"format=gbrap12le,lut3d=file='{path}'"
+    # ffmpeg unescapes a filter argument twice (the graph, then the option); quotes can't hold an apostrophe
+    path = str(cube.resolve()).replace("\\", "/")
+    path = re.sub(r"([\\':])", r"\\\1", path)
+    path = re.sub(r"([\\'\[\],;])", r"\\\1", path)
+    return f"format=gbrap12le,lut3d=file={path}"
 
 
 def relit(master, mov, first, start, end, strength):
