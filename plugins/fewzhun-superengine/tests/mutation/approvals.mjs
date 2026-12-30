@@ -1318,6 +1318,8 @@ MUTATIONS.push(
     edits: [["core/importer.mjs", "      if (s.status === 'draft' || s.approval === 'vouched') Object.assign(fmFields,", "      if (s.status === 'draft') Object.assign(fmFields,"]], expect: ["re-check, P8: an entry of a JSON rule list edited before the yes stays out too, and other notes stay as they are"] },
   { name: "fifth check: the answer says how to bring a private note in", files: FINAL,
     edits: [["core/approvals.mjs", "if (isPrivatePath(rel) || isPrivateNote(fm)) secret.add(id); ", ""]], expect: ["fifth check, P8: a plain note with no fields of its own can be asked for as the answer says; one that is private now is named as private, with no such advice"] },
+  { name: "sixth check: an entry's own vouched_by replaces the import's mark", files: FINAL,
+    edits: [["core/importer.mjs", "fmFields.vouched_by = vouchedBy.trim();", "fmFields.vouched_by ??= vouchedBy.trim();"]], expect: ["sixth check, P8: an entry's own vouched_by never replaces the import's mark: hidden before a yes and after a No"] },
   { name: "fourth check: two hyphens after a number hide it", files: FINAL,
     edits: [["core/schema.mjs", "|(?<=\\S)--+(?=\\S)/g", "/g"]], expect: ["re-check, D1: more ways to write a phone number; order numbers and links are none"] },
   { name: "fourth check: the No button of a vouched list promises a question for each note", files: FINAL,

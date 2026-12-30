@@ -504,8 +504,9 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       // Every word of the entry, line breaks as they are: scanned, and looked through for people.
       const whole = `---\nid: ${id}\ntitle: ${title.replace(/\s+/g, ' ')}\n${['tags', 'tag_candidates', 'aliases', 'sources'].filter((f) => f in keep).map((f) => `${f}: ${JSON.stringify(keep[f])}\n`).join('')}---\n${k}\n${wordsOf(keep).join('\n')}\n`;
       const s = statusFor({}, whole, id, [id, k]);
-      const fmFields = { id, type: 'rule', title, status: s.status, [key]: k, ...keep, ...(s.approval === 'vouched' ? { vouched_by: vouchedBy.trim() } : {}) };
+      const fmFields = { id, type: 'rule', title, status: s.status, [key]: k, ...keep };
       if (s.status === 'draft' || s.approval === 'vouched') Object.assign(fmFields, { aliases: [], sot_policy: 'strict', applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: day, last_verified: day, confidence: 'medium', tags: [], ...keep });
+      if (s.approval === 'vouched') fmFields.vouched_by = vouchedBy.trim(); // last: search hides the note by it, whatever the entry says
       const text = `${renderFrontmatter(fmFields)}${bodyText.trim()}\n`;
       const byType = [folderFor('rule', cfg), `${id}.md`].filter(Boolean).join('/');
       const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');

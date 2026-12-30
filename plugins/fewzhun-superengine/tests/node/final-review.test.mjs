@@ -363,6 +363,12 @@ test('fifth check, P8: a plain note with no fields of its own can be asked for a
   const said = s.answer(s.cli(['approvals', 'send', '--channel', 'chat', '--json']).json.find((x) => x.id.startsWith('vouch')).ask); assert.match(said, /rate was edited after the list was made/); assert.match(said, /(flag, away|away, flag) are private now, so they stay out of search/);
   swap('rate', /^status: active$/m, 'status: draft'); s.answer(send(s, 'rate').ask); const done = s.cli(['promote', '--apply']); assert.equal(createSearch(s.cfg(), s.opts).read('70-Tips/rate.md', { spoke: 'tips' }).ok, true, done.out);
 }));
+test('sixth check, P8: an entry\'s own vouched_by never replaces the import\'s mark: hidden before a yes and after a No', () => using(cliWs({ approvers: [OWNER] }, { spokes: { rules: { folders: ['80-Rules'], policy: 'curated' } } }), (s) => {
+  s.put('rules.json', JSON.stringify({ blank: { rule: 'Greet people.', vouched_by: '' }, other: { rule: 'Smile.', vouched_by: 'Someone' } })); const list = s.put('v.txt', 'blank\nother\n');
+  const r = s.cli(['import', 'rules.json', '--spoke', 'rules', '--policy', 'curated', '--vouched', list, '--vouched-by', 'Dana', '--apply']); assert.equal(r.code, 0, r.out);
+  const ok = () => ['blank', 'other'].map((id) => createSearch(s.cfg(), s.opts).read(`80-Rules/${id}.md`, { spoke: 'rules' }).ok); for (const id of ['blank', 'other']) assert.match(fs.readFileSync(path.join(s.ws, `80-Rules/${id}.md`), 'utf8'), /^vouched_by: "?Dana"?$/m);
+  assert.deepEqual(ok(), [false, false]); s.answer(s.cli(['approvals', 'send', '--channel', 'chat', '--json']).json.find((x) => x.id.startsWith('vouch')).ask, 'Reject'); assert.deepEqual(ok(), [false, false]);
+}));
 test('re-check, P9: after an approved change the statements are checked again: a key it dropped signs nothing more, and once signing is on an unsigned answer counts for nothing', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'fz-final-')); const [K1, K2] = [newKeyPair(), newKeyPair()];
   try {
