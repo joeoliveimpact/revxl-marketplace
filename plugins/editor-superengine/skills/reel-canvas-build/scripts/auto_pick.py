@@ -402,15 +402,18 @@ def last_send(reel):
 
 
 def sent_changes(doc, send, lines, notes):
-    """The lines marked Change that they have actually sent. With no Send file, the draft's own sent_at speaks."""
+    """The lines marked Change that they have actually sent: one edited since waits for its own Send. With no Send
+    file, the draft's own sent_at speaks."""
     marked = [x for x in lines if notes[x["id"]][0] == "change"]
     if send is None:
         return {x["id"] for x in marked} if doc["sent_at"] else set()
-    said_no = {bid for bid, note in (send.get("notes") or {}).items() if read_note(note)[0] == "change"}
+    said_no = {bid: note for bid, note in (send.get("notes") or {}).items() if read_note(note)[0] == "change"}
     if doc["sent_at"] == send.get("sent_at"):   # the same round, so the same line ids
-        return {x["id"] for x in marked if x["id"] in said_no}
-    words = {beat_schema._norm(b["speech_anchor"]["text"]) for b in send["beats"] if b.get("id") in said_no}
-    return {x["id"] for x in marked if beat_schema._norm(x["text"]) in words}   # the map was built again since
+        return {x["id"] for x in marked if said_no.get(x["id"]) == doc["notes"][x["id"]]}
+    words = {(beat_schema.said_key(b["speech_anchor"]["text"]), said_no[b["id"]])
+             for b in send["beats"] if b.get("id") in said_no}
+    return {x["id"] for x in marked   # the map was built again since
+            if (beat_schema.said_key(x["text"]), doc["notes"][x["id"]]) in words}
 
 
 def not_in_send(doc, send, lines):
@@ -438,19 +441,28 @@ def set_aside(reel):
 
 
 def keep_theirs(reel, base, ours):
-    """Anything they saved while this run was drawing stays; the rest of the redraw goes in beside it."""
+    """Anything they saved while this run was drawing stays; the rest of the redraw goes in beside it. Returns the
+    draft to write and the lines where theirs replaced what was drawn."""
     disk = mbm._read_json(reel / mbm.OUT_NAME, "beat map", "build the beat map again")
     if disk == base:
-        return ours
+        return ours, set()
     if disk.get("sent_at") != base.get("sent_at"):
         raise Fail("They pressed Send while I was drawing, so nothing was changed: run this again.")
     if [b.get("id") for b in disk.get("beats", [])] != [b["id"] for b in base["beats"]]:
         raise Fail("The Beat Map was made again while I was drawing, so nothing was changed: run this again.")
     out = copy.deepcopy(ours)
     marked = {bid for bid in {*base["notes"], *disk["notes"]} if disk["notes"].get(bid) != base["notes"].get(bid)}
-    # A choice made meanwhile wins; so does Keep or Drop: they said yes to what they saw, not to the new drawing.
-    out["beats"] = [now if now != was or was["id"] in marked and read_note(disk["notes"].get(was["id"]))[0] != "change"
-                    else mine for was, now, mine in zip(base["beats"], disk["beats"], out["beats"])]
+    # A choice made meanwhile wins; so does Keep or Drop: they said yes to what they saw, not to the new drawing. A
+    # card the page only slid up or down (dy) is no choice, so it doesn't stop a redraw.
+    bare = lambda b: dict(b, scene=b.get("scene") and dict(b["scene"], params={  # noqa: E731
+        k: v for k, v in b["scene"].get("params", {}).items() if k != "dy"}))
+    out["beats"] = [now if mine == was or bare(now) != bare(was)
+                    or was["id"] in marked and read_note(disk["notes"].get(was["id"]))[0] != "change" else mine
+                    for was, now, mine in zip(base["beats"], disk["beats"], out["beats"])]
+    theirs = {b["id"] for b, mine in zip(out["beats"], ours["beats"]) if b != mine}
+    for bid in theirs:   # what Claude last put there is the look they were seeing, not the one they never saw
+        if bid in base.get("proposed", {}):
+            out["proposed"][bid] = base["proposed"][bid]
     for bid in marked:
         out["notes"].pop(bid, None)
         if bid in disk["notes"]:
@@ -460,7 +472,7 @@ def keep_theirs(reel, base, ours):
             out.pop(key, None)
             if key in disk:
                 out[key] = disk[key]
-    return out
+    return out, theirs
 
 
 def camera_now(R, beat, before):
@@ -495,10 +507,21 @@ def load(reel):
     doc = mbm._read_json(reel / mbm.OUT_NAME, "beat map", "build the beat map first")
     words = beat_schema.load_words(reel / beat_schema.DEFAULT_WORDS)
     data = mbm._read_json(reel / beat_schema.DEFAULT_WORDS, "word list", "transcribe the cut again")
-    beat_schema.validate_beat_map(doc, words)
     cuts = mbm._read_json(reel / "work/cuts.json", "cut list", "make the cut again")
     fps, total = mbm._total_frames(cuts, reel / "work/cuts.json")
     mbm._check_fresh(data, cuts, fps, total)
+    # Before the map's own check: after a word cut that one only says which words no longer match.
+    try:
+        recut = (doc["cut"] != beat_schema.cut_stamp(cuts) if "cut" in doc else
+                 beat_schema.off_their_words(doc["beats"], data["words"], fps) or any(
+                     beat_schema.said_key(b["speech_anchor"]["text"]) != beat_schema.said_key(" ".join(
+                         words[b["speech_anchor"]["w0"]:b["speech_anchor"]["w1"] + 1])) for b in doc["beats"]))
+    except (KeyError, TypeError, AttributeError):
+        recut = False   # a broken map: the check below says what's wrong with it
+    if recut:
+        raise Fail("The cut changed after this Beat Map was made, so its lines would show the wrong moments; update the "
+                   "Beat Map for the new cut first (make_beat_map.py --replace).")
+    beat_schema.validate_beat_map(doc, words)
     master = reel / "work/renders" / f"master-{('%.2fx' % cuts['speed']).replace('.', '')}.mp4"
     if not master.is_file():
         raise Fail("The cut video is missing; make the cut first.")
@@ -2057,7 +2080,7 @@ def run(reel, level, want_pictures=True):
                         filled.add(line["id"])
                     continue
                 option = matching(options, beat) or YOURS
-                if old and all(beat.get(k) == old.get(k) for k in ("layout", "scene", "broll", "you")) and not old.get("waiting"):
+                if old and looks(beat, None) == looks(old, None) and not old.get("waiting"):   # a trimmed clip is it
                     option = options.get(old["option"]) or {"id": old["option"], "name": old["name"],
                                                             "line": old["description"], "kind": old["kind"]}
                 cand = {"option": option, "beat": copy.deepcopy(beat), "camera": camera_now(R, beat, next(
@@ -2236,7 +2259,7 @@ def run(reel, level, want_pictures=True):
     if camera or not theirs:
         if any(x["id"] not in owned for x in lines):
             doc["edit_style"], result["wrote_style"] = es, True
-    finish(R, original, result)
+    finish(R, original, result, fresh, before)
     kept = set_aside(reel) if fresh else None
     if kept:
         say(f"Their earlier Send is set aside (kept as {kept}): nothing is built until they press Send again.")
@@ -2251,9 +2274,16 @@ def run(reel, level, want_pictures=True):
     if fresh:
         say(f"✓ Drawn again: line{'s' if len(fresh) > 1 else ''} "
             + ", ".join(str(x['n'] + 1) for x in lines if x['id'] in fresh) + ". The board shows them as New.")
+        edited = [x["n"] + 1 for x in lines if x["n"] + 1 in unsent and notes[x["id"]][0] == "change"]
+        if edited:
+            say(f"They wrote a Change on line{'s' if len(edited) > 1 else ''} {', '.join(map(str, edited))} after their "
+                "last Send, so it isn't drawn yet: it is as they wrote it, and their next Send carries it.")
     elif unsent:
         say(f"They changed line{'s' if len(unsent) > 1 else ''} {', '.join(map(str, unsent))} after their last Send, "
             "so that isn't in it: ask them to press Send again, then run this again.")
+    elif sent and send is not None and compose.hides_more(original, send):
+        say("They hid something on a clip after their last Send, so it isn't in it: ask them to press Send again. "
+            "Nothing can be built until then.")
     elif sent and waiting:
         say("✓ Everything they sent is kept as it is. Before building, ask for the pictures still missing (above), or "
             "say those lines will be just them.")
@@ -2281,12 +2311,30 @@ def record(line, catalog, user, pick, alts):
             catalog["needs"][line["need"]]["why"] if line["asked"] and line["need"] else job["why"]}
 
 
-def finish(R, original, result):
+def finish(R, original, result, fresh=frozenset(), before=None):
+    """Write the draft and the picks. `fresh` loses the lines they chose for while this run drew: those stay as they
+    have them, and are not shown as drawn again."""
     doc, reel = R["doc"], R["reel"]
     if doc != original:
-        doc = keep_theirs(reel, original, doc)
-        beat_schema.validate_beat_map(doc, R["words"])
-        (reel / mbm.OUT_NAME).write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+        doc, theirs = keep_theirs(reel, original, doc)
+        lost = fresh & theirs
+        for i, row in enumerate(result["beats"]):
+            if row["beat_id"] not in lost:
+                continue
+            old = dict((before or {}).get(row["beat_id"]) or row, beat_id=row["beat_id"])
+            old.pop("new", None)
+            old.pop("mark_note", None)
+            mark = read_note(doc["notes"].get(row["beat_id"]))[0]
+            result["beats"][i] = dict(old, mark=mark) if mark else old
+        if lost:
+            fresh -= lost
+            say("They chose for themselves while I drew, so this is as they have it: line "
+                + ", ".join(str(i + 1) for i, row in enumerate(result["beats"]) if row["beat_id"] in lost) + ".")
+        if lost and not fresh:   # nothing drawn is left, so their board and their Send stand as they are
+            doc = mbm._read_json(reel / mbm.OUT_NAME, "beat map", "build the beat map again")
+        else:
+            beat_schema.validate_beat_map(doc, R["words"])
+            (reel / mbm.OUT_NAME).write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     (reel / OUT).write_bytes((json.dumps(result, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     try:  # today's board offers a card only when this list has it
         scene_fill.write_catalog(reel, doc["beats"], R["words"], doc["fps"])
