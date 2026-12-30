@@ -426,6 +426,80 @@ def proof(tmp):
     needs("review")
     said = compose.ai_picture_problems([line("photo-stack", photo1="broll/ingested/ai.png")], r)
     ck("an AI picture in any graphic on a review line is blocked", said and review in said[0], said)
+    (r / "work/auto-pick.json").unlink()
+
+    number = "A line with a number needs your real pictures"
+    says = lambda text, **k: dict(line(**k), speech_anchor={"text": text, "w0": 0, "w1": len(text.split()) - 1})  # noqa: E731
+    for text in ("We serve 12 towns.", "It costs $49.", "Sales went up 38 percent.", "In 2019 sales doubled."):
+        ck(f"an AI clip behind a said number is blocked: {text}", number in blocked(says(text, broll=clip("ai.mp4"))),
+           blocked(says(text, broll=clip("ai.mp4"))))
+    said = compose.ai_picture_problems([says("We serve 12 towns.", sid="glow-word", image="x")], r)
+    said = compose.ai_picture_problems([says("It costs $49.", sid="photo-stack", photo1="broll/ingested/ai.png")], r)
+    ck("an AI picture in a graphic on a said number is blocked", said and number in said[0], said)
+    for text in ("One thing before we start.", "Give me a second.", "Just the two of us.", "We opened in 2019.",
+                 "Back in 2019, we had one van.", "We answer 24/7.", "Our 1st shop."):
+        ck(f"an ordinary line keeps its AI clip: {text}", blocked(says(text, broll=clip("ai.mp4"))) == "",
+           blocked(says(text, broll=clip("ai.mp4"))))
+    ck("your own clip behind a number is fine", blocked(says("We serve 12 towns.", broll=clip("own.mp4"))) == "")
+    (r / "work/line-jobs.json").write_text(json.dumps({"b_001": {"need": "review"}}), encoding="utf-8")
+    ck("a review Claude marked after the picks is checked as one", review in blocked(line(broll=clip("ai.mp4"))))
+    (r / "work/line-jobs.json").unlink()
+
+    # The board keeps the same rule in its own words: the two must agree.
+    import runtime as rt
+    board = (SCRIPTS.parent / "boards/beat-map/index.html").read_text(encoding="utf-8")
+    start = board.find("const NOT_A_CLAIM")
+    js = board[start:board.find("\n", board.find("const saysNumber", start))] if start >= 0 else ""
+    cases = ["We serve 12 towns.", "It costs $49.", "In 2019 sales doubled.", "One thing before we start.",
+             "Just the two of us.", "We opened in 2019.", "Back in 2019, we had one van.", "We answer 24/7.",
+             "Our 1st shop.", "Since 2020 this has been true.", "A 3D printer.", "Summer 2024 is booked."]
+    got = subprocess.run([str(rt.tool("node")), "-e", js + f"\nconsole.log(JSON.stringify({json.dumps(cases)}.map(saysNumber)))"],
+                         capture_output=True, text=True).stdout if js else ""
+    want = [compose.says_number(t) for t in cases] if hasattr(compose, "says_number") else None
+    ck("the board and the render agree on what a number is", bool(got) and json.loads(got) == want, (got, want))
+
+
+def private(tmp):
+    """A private area hidden for part of a still's clip stays hidden on the picture; nothing outside the reel is read."""
+    import broll_mask
+    import runtime as rt
+    from PIL import Image
+    r = tmp / "private"
+    (r / "broll/ingested").mkdir(parents=True)
+    ffmpeg = str(rt.tool("ffmpeg"))
+    png, still = r / "broll/shot.png", r / "broll/ingested/shot.mp4"
+    Image.new("RGB", (1080, 1920), "white").save(png)
+    subprocess.run([ffmpeg, "-v", "error", "-y", "-loop", "1", "-i", str(png), "-frames:v", "60", "-r", "30",
+                    "-pix_fmt", "yuv420p", str(still)], check=True)
+    footage_check.add(r, png, role="broll", origin="own", licence="own")
+    row = footage_check.rows(r)[-1]
+    listed = lambda src, **k: (r / "broll/clips.json").write_text(json.dumps({"clips": [  # noqa: E731
+        dict({"ledger_id": "f09", "picture_id": row["id"], "src": src, "framing": "cover"}, **k)]}), encoding="utf-8")
+    listed("broll/ingested/shot.mp4")
+    (r / "beat-map.state.json").write_text(json.dumps({"broll_masks": {"f09": [
+        {"x": .25, "y": .25, "w": .5, "h": .1, "kind": "fill", "from": 1, "to": 2}]}}), encoding="utf-8")
+    shown = compose.picture_source(r, png, row)
+    with Image.open(shown) as im:
+        pixel = im.convert("L").getpixel((im.width // 2, round(im.height * .3)))
+    ck("an area hidden from one second on is hidden on the picture from the start", pixel < 40, pixel)
+
+    outside = tmp / "outside.mp4"
+    outside.write_bytes(still.read_bytes())
+    for src in ("../outside.mp4", str(outside)):
+        listed(src)
+        try:
+            compose.picture_source(r, png, row)
+            ck(f"a clip outside the reel is never read: {src[:14]}", False, "it was read")
+        except compose.Stop:
+            ck(f"a clip outside the reel is never read: {src[:14]}", True)
+    seen, real = [], compose.cutout.frame_size
+    compose.cutout.frame_size = lambda p: seen.append(Path(p).resolve()) or real(p)
+    try:
+        listed("broll/ingested/shot.mp4", ledger_id="f01", framing="fill", picture="../outside.mp4")
+        compose.focus_move(r, {"you": "front", "broll": dict(CLIP, focus="bottom")})
+    finally:
+        compose.cutout.frame_size = real
+    ck("nor measured for the move behind you", outside.resolve() not in seen, seen)
 
 
 def focus(tmp):
@@ -571,7 +645,7 @@ def main():
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp), lambda: drift(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: private(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp), lambda: drift(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

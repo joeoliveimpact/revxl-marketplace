@@ -1706,6 +1706,17 @@ def main():
             f"[document.querySelector('{tile(ids[0])} .badge').textContent, "
             f"document.querySelector('{tile(ids[0])}').getAttribute('aria-label')]"}])
         need(reads[0][0] == "AI picture" and "On screen: AI picture." in reads[0][1], f"an AI picture's tile: {reads[0]}")
+        # A line with a number: AI ones aren't offered, the one already there is explained, and Send says why not.
+        doc["beats"][0]["value"] = doc["beats"][1]["value"] = 12
+        write_json(sr / "beat-map.state.json", doc)
+        picks = "[...document.querySelectorAll('#focus .broll-controls input[type=radio]')].map(x => x.value)"
+        note = "document.querySelector('#focus .ai-off')?.textContent || ''"
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "click", "sel": tile(ids[1])},
+            {"do": "click", "sel": "#own-clip"}, {"do": "eval", "js": picks}, {"do": "eval", "js": note},
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "error"},
+            {"do": "eval", "js": "document.querySelector('#status').textContent"}])
+        need(reads[0] == [] and "aren't offered" in reads[1], f"an AI clip is offered behind a number: {reads[:2]}")
+        need("Line 1" in reads[2] and "made with AI" in reads[2], f"Send must say why it can't go: {reads[2]}")
 
     def waiting_case():
         sr, doc, ids = carded("waiting")

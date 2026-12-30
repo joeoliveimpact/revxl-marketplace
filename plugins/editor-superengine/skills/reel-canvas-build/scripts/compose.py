@@ -364,7 +364,11 @@ def focus_move(reel, beat):
         if clip["fit"] == "cover":  # a still was fitted on the way in; its own record says how
             entry = next((c for c in (_json_or_none(Path(reel) / "broll" / "clips.json") or {}).get("clips", [])
                           if c.get("ledger_id") == clip["ledger_id"]), {})
-            shot = Path(reel) / entry["picture"] if entry.get("framing") == "fill" else None
+            shot = None
+            if entry.get("framing") == "fill":
+                shot = Path(reel) / entry["picture"]
+                if not shot.resolve().is_relative_to(Path(reel).resolve()):
+                    return None
         width, height = cutout.frame_size(shot) if shot else (1080, 1920)
     except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError, TypeError):
         return None
@@ -1564,6 +1568,8 @@ def picture_source(reel, path, row):
     boxes = masks.get(clip["ledger_id"]) if clip else None
     if not boxes:
         return path
+    # A picture is one frame shown for as long as the graphic likes, so every hidden area stays hidden on all of it.
+    boxes = [{k: v for k, v in box.items() if k not in ("from", "to")} for box in boxes]
     try:
         masked = broll_mask.masked_copy(reel, clip["src"], boxes)
         if broll_mask.check(reel, clip["src"], boxes, masked):
