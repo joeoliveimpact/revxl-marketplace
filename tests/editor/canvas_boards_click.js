@@ -178,6 +178,8 @@ function readPage() {
         out.reads.push(await page.evaluate(readPage));
       } else if (a.do === "readJson") {
         out.reads.push({json:JSON.parse(fs.readFileSync(a.path, 'utf8'))});
+      } else if (a.do === "screenshot") {
+        await page.screenshot({path: a.path, fullPage: !!a.full});
       } else if (a.do === "writeJson") {
         fs.writeFileSync(a.path, JSON.stringify(a.json));
       } else if (a.do === "readExists") {

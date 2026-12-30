@@ -2836,7 +2836,12 @@ def main():
         redrawn["notes"] = {a: "[keep]"}
         again["beats"][1].update(new=True, mark="change", pick=dict(again["beats"][1]["pick"],
                                                                      scene=redrawn["beats"][1]["scene"]))
+        noted = copy.deepcopy(picks)
+        noted["beats"][0]["mark"] = "keep"   # a run that drew nothing again still rewrites the picks file
+        quiet = {"do": "waitState", "state": "saved", "change": True}
         reads = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "writeJson", "path": str(sr / "work/auto-pick.json"), "json": noted},
+            mark(b, "keep"), quiet, mark(b, "keep"), quiet,
             {"do": "writeJson", "path": str(sr / "beat-map.state.json"), "json": redrawn},
             {"do": "writeJson", "path": str(sr / "work/auto-pick.json"), "json": again},
             mark(c, "change"), {"do": "type", "sel": f"#why-{c}", "text": "warmer"},

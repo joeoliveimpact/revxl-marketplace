@@ -370,7 +370,9 @@ const maskRanges = new Map(), maskPositions = new Map(); // unfinished text, nev
 const invalid = new Map();   // unfinished number text, never written into doc
 let focusIndex = null, moreOpen = false, fixOpen = false, clipOpen = false, seen = new Set(), seenSig = "";
 let lines = [], auto = null, faces = null, cutSegs = [], captionPick = null, looksReady = false, sheetError = null, sentDoc = null, strip = null, built = false, wantPictures = false, masterUrl = null;
-let cutsDoc = null, base = null, seenPicks = null;   // the cut, and the draft and picks as this page last knew them
+let cutsDoc = null, base = null, outdated = false;   // the cut; the draft as this page last had it; changed by someone else
+let ours = [];                                        // the drafts this page has read or written, newest last
+const known = d => { ours = [...ours.slice(-5), canonical(d)]; };
 
 function sketch(layout) {
   const valid = Object.hasOwn(LAYOUT_BOXES, layout);
@@ -2211,8 +2213,8 @@ function edited(saveChange = true) {
   timer = setTimeout(() => save(mine), 400);
 }
 
-// Claude may draw lines again while this page is open. Saving the page whole would put the old picks back, so only
-// what was changed here goes into the new draft.
+// Claude may draw lines again, or remake the plan, while this page is open. Saving the page whole would put the old
+// lines back, so from then on only what was changed here goes into the new draft.
 function withMine(disk) {
   for (const b of doc.beats) {
     const i = disk.beats.findIndex(x => x.id === b.id && plain(said(x)) === plain(said(b)));
@@ -2229,18 +2231,20 @@ function withMine(disk) {
     if (canonical(doc[k]) !== canonical(base[k])) disk[k] = doc[k];
   return disk;
 }
-async function redrawnSince() {
-  const picks = await reelJson("work/auto-pick.json");
-  if (!picks || canonical(picks) === seenPicks) return false;
-  const disk = await bc.load();
+async function changedElsewhere() {
+  const disk = await reelJson("beat-map.state.json");
+  if (!outdated && (!disk || ours.includes(canonical(disk)))) return false;
+  outdated = true;
   if (disk) await bc.save(withMine(disk));
-  setStatus("error", "Claude drew lines again while this page was open. Your changes are saved: reload the page to see the new ones.");
+  setStatus("error", "Claude changed this while the page was open. Your changes are saved: reload the page to see the new one.");
   return true;
 }
 async function save(mine) {
   readEditStyle();
-  if (await redrawnSince()) return;
-  const saving = clone(doc), r = await bc.save(doc);
+  if (await changedElsewhere()) return;
+  const saving = clone(doc);
+  known(saving);
+  const r = await bc.save(saving);
   if (r.ok) base = saving;
   if (mine !== seq) return;   // a newer edit is on its way
   if (r.ok) setStatus("saved", "All changes saved.");
@@ -2320,11 +2324,12 @@ async function send() {
     setStatus("error", bad); sendBtn.disabled = false; return;
   }
   sendBtn.disabled = true;
-  if (await redrawnSince()) { sendBtn.disabled = false; return; }   // nothing old is ever sent
+  if (await changedElsewhere()) { sendBtn.disabled = false; return; }   // nothing old is ever sent
   ++seq;
   setStatus("saving", "Sending…");
   try {
     doc.sent_at = new Date().toISOString();
+    known(doc);
     const s = await bc.save(doc);
     if (!s.ok) { setStatus("error", "Couldn't save just now. Your work is kept in this browser. Try again in a moment; if it keeps failing, tell Claude."); return; }
     const r = await fetch(reelUrl() + "__save?board=beat-map&name=beat-map-selection.json",
@@ -2360,6 +2365,7 @@ async function init() {
     sendBtn.querySelector("[data-loading]").remove();
     return;
   }
+  known(doc);
   const p = encPath(doc.words);
   if (p) {
     try {
@@ -2408,7 +2414,7 @@ async function init() {
   sketchScenes = {...((sketchesSend && sketchesSend.scenes) || {}), ...((sketchesState && sketchesState.scenes) || {})};
   $("#board").hidden = false;
   render();
-  base = clone(doc); seenPicks = canonical(picks);
+  base = clone(doc);
   // The privacy reminder and the sent note can make the fixed bar taller on a narrow screen.
   new ResizeObserver(() => {
     $("main").style.paddingBottom = ($(".bar").offsetHeight + 24) + "px";
