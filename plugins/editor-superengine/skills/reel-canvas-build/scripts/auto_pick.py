@@ -894,6 +894,8 @@ def card_job(R, cand, params, seconds):
     page = (folder / "scene.html").read_text(encoding="utf-8")
     declared = R["specs"][sid].get("params", {})
     brand, _ = compose.brand_params({"params": declared}, page, params, R["brand"])
+    # the render's own rule: straight on the speaker it is drawn compact, so measure and show that one
+    brand = compose.on_speaker(dict(beat, scene=dict(beat["scene"], params=brand)), declared)["scene"]["params"]
     variables = {**{k: v["default"] for k, v in declared.items()}, **brand, **beat["scene"]["slots"]}
     if beat["start_f"] == 0 and "entrance" in declared:
         variables["entrance"] = "none"  # compose.plan does the same: the opening scene is complete at frame 0
@@ -966,8 +968,10 @@ def look(R, line, cand):
     start, end = beat["start_f"], beat["end_f"]
     move = (cand["camera"] or {}).get("move")
     frame = 0 if start == 0 else start + int((end - start) * 0.6)
+    landed = start  # from here on the still's graphic is what the video shows
     if beat["scene"] is not None:
         frame = start + round(rest_at(cand, float((end - start) / R["rate"])) * R["rate"])
+        landed = min(frame, end - 1)
     if move == "push":
         frame = end - 2
     elif move == "word_punch":
@@ -976,6 +980,7 @@ def look(R, line, cand):
     text = " ".join(beat["speech_anchor"]["text"].split())
     if start == 0 and beat["scene"] is None and beat["broll"] is None and len(text) <= compose.HOOK_MAX_CHARS:
         hooks = [compose.plain_hook(text, beat, R["rate"], R["items"], R["total"])]
+    frame = max(frame, landed)
     # A still with closed eyes makes a good choice look broken: take the frame from the whole line.
     # Not the last half second (the pause there is where people blink, and the next cut's zoom can start).
     own = max(start, end - round(R["rate"] / 2))
@@ -999,15 +1004,17 @@ def look(R, line, cand):
         compose.hook_captions(doc, hooks)
     compose.quiet_captions(doc, beats, R["reel"], R["rate"])
     seen = eye_scores(R, beat) if R.get("anchors") else {}
+    seen = {f: v for f, v in seen.items() if f >= landed}  # open eyes, but never before the graphic has landed
     if seen:
         spans = [(c["start_f"], c["end_f"]) for c in doc["chunks"] if start <= c["start_f"] < end]
         frame = open_frame(seen, lo, hi, frame, spans)
     chunk = next((c for c in doc["chunks"] if c["start_f"] <= frame < c["end_f"]), None)
     if chunk is None and not hooks:  # an opening still says the words itself: never jump past it to a caption
-        chunk = next((c for c in doc["chunks"] if start <= c["start_f"] < end), None)
+        chunk = next((c for c in doc["chunks"] if start <= c["start_f"] < end and c["end_f"] > landed), None)
     if chunk is not None:
-        if not seen and (move != "word_punch" or not chunk["start_f"] <= frame < chunk["end_f"]):
-            frame = min(max(frame, chunk["start_f"] + 2), chunk["end_f"] - 1, end - 1)
+        up = chunk["start_f"] <= frame < chunk["end_f"]  # a still never shows a caption that isn't up then
+        if not up or not seen and move != "word_punch":
+            frame = min(max(frame, chunk["start_f"] + 2, landed), chunk["end_f"] - 1, end - 1)
         chunk = dict(chunk, i=0)
         if doc["style"]["style"] != "none":
             chunk["box"] = placer.place(ctx, chunk["start_f"], chunk["end_f"] - 1,
@@ -1477,6 +1484,8 @@ def page_for(R, line, cand):
     scene_files = []
     if beat["scene"]:
         shown = dict(beat, scene=dict(beat["scene"], params=cand["params"]))
+    shown = compose.fill_back(R["reel"], shown)  # the render's own fit for a wide clip behind you or up top
+    if beat["scene"]:
         scene_files = [(shown, "card")]
     inp = {"rate": R["rate"], "total": R["total"], "reel_dir": R["reel"], "beats": [shown], "under": [],
            "hook_f": cand["hooks"][0]["end_f"] if cand["hooks"] else 0, "hook_text": None, "hooks": cand["hooks"],

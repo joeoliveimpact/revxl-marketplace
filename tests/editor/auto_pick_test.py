@@ -741,6 +741,57 @@ def quick():
        auto_pick.open_frame(seen, 8, 13, 10, [(0, 100)]) == 12)
 
 
+def stills_match():
+    """A board still is what the video shows: the graphic's on-you shape, a wide clip's blurred fit, one moment."""
+    from fractions import Fraction
+    from unittest.mock import patch
+    import auto_pick
+    with tempfile.TemporaryDirectory() as tmp:
+        reel = Path(tmp)
+        spec = json.loads((PLUGIN / "scenes/price-tag/scene.json").read_text(encoding="utf-8"))
+        R = {"reel": reel, "rate": Fraction(30), "specs": {"price-tag": spec}, "brand": {}, "out": reel, "tmp": reel,
+             "total": 120, "segs": [(0, 120)], "stamp": "s", "doc": {"beats": []}}
+        beat = {"id": "b", "start_f": 0, "end_f": 120, "layout": "full", "broll": None,
+                "speech_anchor": {"text": "one price", "w0": 0, "w1": 1},
+                "scene": {"id": "price-tag", "slots": {"price": "$24"}, "params": {"t1": 3.0}}}
+        _, job = auto_pick.card_job(R, {"beat": beat}, {"t1": 3.0}, 3.8)
+        ck("a card straight on the speaker is drawn in the shape the video uses",
+           job["variables"].get("on_you") is True, job["variables"])
+        (reel / "a.mp4").write_bytes(b"x")
+        wide = dict(beat, you="hidden", scene=None,
+                    broll={"src": "a.mp4", "in": 0, "out": 120, "fit": "cover", "ledger_id": "f01"})
+        seen = []
+        cand = {"beat": wide, "frame": 10, "hooks": [], "captions": {}, "track": {}, "camera": None}
+        with patch.object(compose_of(auto_pick), "main_html", lambda inp, *a: seen.append(inp) or ""), \
+                patch.object(compose_of(auto_pick), "masked_broll", lambda *a: reel / "a.mp4"), \
+                patch.object(compose_of(auto_pick).cutout, "frame_size", lambda p: (1920, 1080)):
+            auto_pick.page_for(R, {}, cand)
+        ck("a wide clip behind you is fitted in the still as it is in the video",
+           seen[0]["beats"][0]["broll"]["fit"] == "blur-fill", seen[0]["beats"][0]["broll"])
+        said = [{"i": 0, "start_f": 0, "end_f": 40}, {"i": 1, "start_f": 100, "end_f": 120}]
+        cand = {"beat": beat, "camera": None, "option": {"fill": "auto"}, "box": None,
+                "params": beat["scene"]["params"]}
+        R.update(es={}, words=[], starts=[], anchors={"some": 1}, captions={})
+        with patch.object(auto_pick.styles, "build", lambda *a: ([], [], None)), \
+                patch.object(auto_pick.styles, "check_style", lambda *a: {}), \
+                patch.object(auto_pick.placer, "load_ctx", lambda *a, **k: {}), \
+                patch.object(auto_pick.placer, "place", lambda *a: (60, 1300, 960, 1400)), \
+                patch.object(auto_pick.captions, "plan",
+                             lambda *a, **k: {"style": {"style": "clean"}, "chunks": list(said)}), \
+                patch.object(compose_of(auto_pick), "quiet_captions", lambda *a: None), \
+                patch.object(auto_pick, "eye_scores", lambda *a: {10: 1.0, 116: 0.9}):
+            auto_pick.look(R, {}, cand)
+        chunk = cand["captions"]["chunks"][0]
+        landed = round(auto_pick.rest_at(cand, 4.0) * 30)
+        ck("the still's moment is one where the graphic is finished and its caption is up",
+           cand["frame"] >= landed and chunk["start_f"] <= cand["frame"] < chunk["end_f"],
+           (cand["frame"], landed, chunk))
+
+
+def compose_of(auto_pick):
+    return auto_pick.compose
+
+
 def guide_examples(out, take):
     """Every worked example in the guide's table is a usable idea: none is refused by the code."""
     guide = (PLUGIN / "skills/reel-canvas-build/references/beat-map.md").read_text(encoding="utf-8")
@@ -815,6 +866,7 @@ def main():
 
     if not a.part:
         quick()
+        stills_match()
     if a.quick:
         print(f"{len(fails)} failed")
         return 1 if fails else 0
