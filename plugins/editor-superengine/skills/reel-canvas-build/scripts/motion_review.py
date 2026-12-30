@@ -98,7 +98,8 @@ def place(reel):
     base = next((doc for doc in docs if isinstance(doc, dict) and isinstance(doc.get("beats"), list)), None)
     if base is None:
         raise ValueError("The Beat Map is missing; make the Beat Map first.")
-    docs = [copy.deepcopy(base) if doc is None else doc for doc in docs]
+    # Only the files that are there are written: placing must never make a Send nobody pressed.
+    paths, docs = map(list, zip(*[(path, doc) for path, doc in zip(paths, docs) if doc is not None]))
     for doc in docs:
         if not isinstance(doc, dict) or not isinstance(doc.get("beats"), list):
             raise ValueError("The Beat Map cannot be read; make the Beat Map again.")
@@ -120,10 +121,14 @@ def place(reel):
     # Check every scene before writing either document; retain fills only for the same scene.
     words = scene_fill.load_words(reel / "work/edit_map.cut.json")
     rate = float(Fraction(str(base["fps"])))
+    dropped = set()
     for doc in docs:
+        notes = doc.get("notes") if isinstance(doc.get("notes"), dict) else {}
         for beat in doc["beats"]:
             sid = placed.get(beat["id"])
-            if sid:
+            if sid and str(notes.get(beat["id"])).startswith("[drop]"):   # they asked for just them on this line
+                dropped.add((beat["id"], sid))
+            elif sid:
                 old = beat.get("scene") or {}
                 if old.get("id") != sid:
                     old = {}
@@ -141,8 +146,10 @@ def place(reel):
                     raise ValueError(f"The scene on beat {beat['id']} needs fixing: {'; '.join(problems)}")
     for path, doc in zip(paths, docs):
         write_json(path, doc, preserve_mtime=path.name == "beat-map-selection.json")
-    scene_fill.write_catalog(reel, docs[1]["beats"], words, rate)
-    print(f"Placed {len(placed)} scenes on the Beat Map.")
+    scene_fill.write_catalog(reel, docs[-1]["beats"], words, rate)
+    for bid, sid in sorted(dropped):
+        print(f"{sid} was not put back: the user dropped the graphic on beat {bid}.")
+    print(f"Placed {len(placed) - len(dropped)} scenes on the Beat Map.")
     return 0
 
 
