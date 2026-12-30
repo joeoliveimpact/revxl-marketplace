@@ -33,7 +33,7 @@ import crypto from 'node:crypto';
 import { CHANNELS } from './config.mjs';
 import { dataDir, workDir } from './engine.mjs';
 import { isValidId } from './ids.mjs';
-import { PRIVATE_REMOVED, inFolders, isVisible, listNotes, normalize, parseNote, placeholders, publicNote, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { PRIVATE_REMOVED, inFolders, listNotes, normalize, parseNote, placeholders, publicNote, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { folderFor } from './schema.mjs';
 import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
@@ -516,12 +516,7 @@ export function stagedSpoke(cfg, fm, id) {
 export function pending(cfg, opts = {}) {
   const idx = opts.decisions || decisionIndex(cfg, opts);
   // A draft on an open build item at that version waits on the build's one approval instead.
-  const onCard = (kind) => new Set(ownerItems(cfg, opts).filter((it) => it.kind === kind).flatMap((it) => it.notes.map((n) => `${n.id}\u0000${n.sha}`)));
-  const onBuild = onCard('build');
-  // A vouched note that no yes covers (its list got a No, or it was edited before the yes) is active but hidden (search.mjs),
-  // so it waits here like a draft. Not while its list is open, and not once any version of it was approved.
-  const onList = onCard('vouch'); const counts = new Set([...idx.values()].filter((d) => d.decision === 'approve').map((d) => d.id));
-  const uncovered = (fm, id, sha) => isVisible(fm, 'curated') && !!String(fm.vouched_by ?? '').trim() && !counts.has(id) && !onList.has(`${id}\u0000${sha}`);
+  const onBuild = new Set(ownerItems(cfg, opts).filter((it) => it.kind === 'build').flatMap((it) => it.notes.map((n) => `${n.id}\u0000${n.sha}`)));
   // Not approved yet: a note on a build that is still open (rows of a yes that was cut off), or a staged draft promote has
   // moved in (it stays in staging for the record).
   const inAlready = new Set(readRows(path.join(workDir(cfg, opts), 'status', 'promoted.jsonl')).map((r) => `${r.id}\u0000${r.sha}`));
@@ -541,9 +536,11 @@ export function pending(cfg, opts = {}) {
       seen.add(rel);
       let text;
       try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch { continue; }
-      const { fm } = parseNote(text); const id = String(fm.id ?? '').trim(); const sha = noteSha(text);
-      if (String(fm.status ?? '').trim().toLowerCase() !== 'draft' && !(isValidId(id) && uncovered(fm, id, sha))) continue;
+      const { fm } = parseNote(text);
+      if (String(fm.status ?? '').trim().toLowerCase() !== 'draft') continue;
+      const id = String(fm.id ?? '').trim();
       if (!isValidId(id)) { out.noId.push(rel); continue; }
+      const sha = noteSha(text);
       if (!decided(id, sha)) out.push({ id, sha, spoke, path: rel, title: titled(text, id), text });
     }
   }
@@ -565,8 +562,8 @@ export function pending(cfg, opts = {}) {
 // the receipt. Never counted for a draft (the notes are written active); kept so who vouched is on record.
 export const VOUCHED = 'import:vouched';
 // The notes of a vouched list that no longer hold the version on it: edited before the owner's yes, so that yes is not about
-// their text. They stay as they are, out of search, and are asked for one by one (pending). An edit after the yes counts, as
-// for any active note (search trusts the file). Read where the import wrote them: on a server the agent's clone. One that is
+// their text. They stay as they are, out of search, and the answer names them (EDITED); nothing asks for them by itself (Joe,
+// 12.30.26): status: draft makes one an ordinary draft. An edit after the yes counts, as for any active note (search trusts the file). Read where the import wrote them: on a server the agent's clone. One that is
 // not at its path any more is looked for by its id in the spoke's folders; one found nowhere is not covered either.
 // shortcut: a note that is online-only, or on a list from before 0.2.5 (no path), counts as unchanged.
 // -> { changed: [ids], gone: [those found nowhere] } for the closed list, or {}.
@@ -591,7 +588,7 @@ export function editedSince(cfg, notes, { cloudOnly = placeholders, ...opts } = 
 // What an answer adds for them. row = the closed list ({ changed: every id the yes does not cover, gone: those found nowhere }).
 export const EDITED = ({ changed, gone = [] }) => {
   const ids = changed.filter((id) => !gone.includes(id)); const one = ids.length === 1;
-  return [...(ids.length ? [`${ids.join(', ')} ${one ? 'was' : 'were'} edited after the list was made, so this yes does not cover ${one ? 'it: it stays out of search and waits' : 'them: they stay out of search and wait'} for a yes of ${one ? 'its' : 'their'} own (fewzhun approvals pending)`] : []),
+  return [...(ids.length ? [`${ids.join(', ')} ${one ? 'was' : 'were'} edited after the list was made, so this yes does not cover ${one ? 'it: unless it was approved before, it stays out of search. To ask for it, set status: draft in it' : 'them: unless approved before, they stay out of search. To ask for one, set status: draft in it'}; it then waits for a yes of its own`] : []),
     ...(gone.length ? [`${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in the spoke's folders any more, so this yes does not cover ${gone.length === 1 ? 'it' : 'them'}`] : [])].join('; ');
 };
 export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) {

@@ -14,7 +14,7 @@
 // vouched import list (fewzhun import --vouched --apply, local): Approve records each listed version as
 // approved by import:vouched, under the vouching person's name. So is a build (one approval for an
 // initial build or import): Approve records each listed version as approved in the chat, by the person
-// who answered; Reject leaves every note to be asked one by one.
+// who answered; Reject leaves the notes of a build to be asked one by one, and those of a vouched list out of search.
 import os from 'node:os';
 import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, editedSince, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
@@ -32,7 +32,7 @@ const ASK = {
   first_none: opt2('Yes: this login may approve here from now on', 'No: nobody can approve here yet'),
   first_here: opt2('Yes, I am the owner: add this computer', 'No: change nothing, and do not ask again here'),
   guard_override: opt2('Allow exactly this call, once', 'Keep it blocked'),
-  vouch: opt2('These versions were approved before Fewzhun', 'They wait for approval one by one'),
+  vouch: opt2('These versions were approved before Fewzhun', 'They stay out of search; status: draft in one asks for it'),
   pane_approver: opt2('The pane\'s buttons record decisions as this person, until it is taken back', 'Nothing is added; a pane approved here before keeps working'),
   build: opt2('These versions count as approved; promote then publishes them', 'Each note waits to be asked one by one'),
   retire: opt2('Keep the rule in force', 'Retire it: agents stop getting it at the next rules run'),

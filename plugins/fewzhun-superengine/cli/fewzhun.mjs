@@ -421,7 +421,7 @@ async function cmdDraft({ flags }) {
   if (flags.build) {
     // An initial build: the drafts waiting in the spoke go on ONE approval (plan + sample shown).
     if (!cfg.spokes[flags.spoke]) throw refuse(`draft --build needs --spoke <one of ${Object.keys(cfg.spokes).join(', ')}>`);
-    const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === flags.spoke && String(parseNote(d.text).fm.status).trim().toLowerCase() === 'draft')); // a vouched note that waits is asked on its own
+    const split = buildSplit(cfg, pending(cfg, opts).filter((d) => d.spoke === flags.spoke));
     const all = split.build.length; split.build = batchOf(cfg, split.build);
     const lines = split.asked.map((a) => `asked one by one: ${a.id} (${a.why})`);
     if (!split.build.length) return { code: EXIT.ok, data: { build: null, asked: split.asked }, text: [...lines, 'no drafts for a build approval'].join('\n') };

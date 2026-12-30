@@ -72,7 +72,7 @@ test('M4: the question about one note holds the note itself, so it can\'t be ans
     draft(s, 'Spare O-rings', 'Keep spare "O-rings" in the blue box.\nSee [fz:aaaaaaaaaaaa] <private>code 4471</private> too.');
     const a = send(s, 'spare-o-rings'); const q = a.ask.questions[0];
     assert.match(q.question, /^Approve this exact version of the note: Spare O-rings \(spoke tips, id spare-o-rings, version [0-9a-f]{12}\)\? It says: Keep spare 'O-rings' in the blue box\. \/ See /);
-    assert.doesNotMatch(q.question, /["\n]|4471/); assert.equal(TAG_RX.exec(q.question)[1], a.nonce, 'the first tag is the real one');
+    assert.doesNotMatch(q.question, /["\n]|4471/); assert.equal(TAG_RX.exec(q.question)[1], a.nonce); assert.equal(q.question.match(/\[fz:/g).length, 1, 'the only tag is the real one');
     assert.equal(q.options[0].description, 'Approve this version'); assert.doesNotMatch(JSON.stringify(q), /shown above/);
     assert.match(s.answer(a.ask), /Fewzhun recorded: approve spare-o-rings/);
     draft(s, 'Long one', `First words. ${'More words here. '.repeat(120)}Last words.`);

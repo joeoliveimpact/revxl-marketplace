@@ -88,7 +88,7 @@ const RUN_TEXT = new RegExp(String.raw`(?<![/=#&]|\b(?:sku|ref|part|model|code|i
 const RUN_SAID = new RegExp(String.raw`(?<=\b(?:call(?:ed)?|phones?|ph|tel|telephone|cell|mobile|text|sms|ring|fax|dial|whatsapp|contact|office|hotline|direct line|reach (?:us|me|him|her|them|out))\b[^\n$\u20ac\u00a3]{0,25})(?:${PHONE_RUN.source}|(?<![\d+])(?:0\d{9,10}|\d{3}-\d{7})(?!\d))`, 'i');
 const EMAIL = /[\w.+-]+@(?:[\w-]+\.)+[A-Za-z]{2,}/; // letters after the last dot, so a source ref ("notes@12.24.26") is none
 export function contactsIn(note) {
-  const t = String(note).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/(?<!\d)[\u2010-\u2015\u2212]/g, ' ').replace(/[\u2010-\u2015\u2212]/g, '-'); // any dash: between digits a hyphen, else a break
+  const t = String(note).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/(?<!\d)[\u2010-\u2015\u2212]|[\u2010-\u2015\u2212](?!\d)|(?<=\S)--+(?=\S)/g, ' ').replace(/[\u2010-\u2015\u2212]/g, '-'); // any dash: between two digits a hyphen, else a break; -- is a long dash
   const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(t); const open = blankPrivate(t, BLANK);
   const flat = (s) => s.replace(/\\[nrt]/g, '  '); // a line break inside a header value is written \n
   const part = (x, header) => (header ? (m ? flat(x.slice(4, 4 + m[1].length)) : '') : m ? x.slice(t.length - m[2].length) : x).split('\n');
