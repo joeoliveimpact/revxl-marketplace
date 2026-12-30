@@ -2902,6 +2902,112 @@ def main():
                 "[document.querySelector('#sent-panel').checkVisibility(), document.querySelector('#status').dataset.state]"}])
             need(panel[0] == [False, "error"], f"'Sent, type go' over the board's own cut warning: {panel}")
 
+    # ---- council 2: only what was changed on the page joins a newer draft, and never more than is true -----------
+    PAUSE = {"do": "eval", "js": "new Promise(r => setTimeout(r, 900))"}
+    STATUS = {"do": "eval", "js": "document.querySelector('#status').textContent"}
+    SHOTS = os.environ.get("EDITOR_SE_TEST_SHOTS")
+    shot = lambda name: [{"do": "screenshot", "path": str(Path(SHOTS) / name)}] if SHOTS else []  # noqa: E731
+
+    def sent_page_case():
+        sr, doc, ids = plain("sent-page")
+        b, c = ids[1], ids[2]
+        redrawn = copy.deepcopy(doc)
+        redrawn["beats"][1]["scene"] = {"id": "callout", "slots": {"text": "next"}, "params": {}}
+        # Send before the draft's own save has run, then Claude's redraw, then another click on the same page.
+        reads = browse(url("beat-map", sr.name), open_focus() + [
+            mark(b, "change"), {"do": "type", "sel": f"#why-{b}", "text": "make it a sign"},
+            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"},
+            {"do": "writeJson", "path": str(sr / "beat-map.state.json"), "json": redrawn},
+            mark(c, "keep"), {"do": "waitState", "state": "error"}, PAUSE, STATUS])
+        state = load(sr / "beat-map.state.json")
+        need(state["beats"][1]["scene"] == redrawn["beats"][1]["scene"] and state["notes"] == {c: "[keep]"},
+             f"the sent Change came back over the redraw: {state['notes']} {state['beats'][1]['scene']}")
+        need("Your changes are saved" in reads[-1], reads[-1])
+
+    def rebuilt_page_case():
+        sr, doc, ids = plain("rebuilt-page")
+        a, b, c, d = ids[:4]
+        new = copy.deepcopy(doc)   # line 1 is gone, the rest move up a number and start earlier
+        new["beats"] = new["beats"][1:]
+        for i, beat in enumerate(new["beats"], 1):
+            beat.update(id=f"b_00{i}", start_f=beat["start_f"] - 20, end_f=beat["end_f"] - 25)
+        new["proposed"] = {f"b_00{i}": doc["proposed"][x] for i, x in enumerate((b, c, d), 1)}
+        new["word_marks"], new["notes"] = [], {}
+        new["cut"] = {"speed": 1.0, "segments": [[1, 30, 270]]}
+        reads = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "writeJson", "path": str(sr / "beat-map.state.json"), "json": new},
+            mark(c, "keep"), {"do": "waitState", "state": "error"}, PAUSE, STATUS,
+            mark(a, "change"), {"do": "type", "sel": f"#why-{a}", "text": "warmer"}, PAUSE,
+            mark(d, "change"), {"do": "type", "sel": f"#why-{d}", "text": "a stamp"}, PAUSE, STATUS,
+            *shot("rebuilt-page.png")])
+        said = [r for r in reads if isinstance(r, str)]   # the pauses read nothing
+        state = load(sr / "beat-map.state.json")
+        need([(x["id"], x["start_f"], x["end_f"], x["speech_anchor"]) for x in state["beats"]] ==
+             [(x["id"], x["start_f"], x["end_f"], x["speech_anchor"]) for x in new["beats"]],
+             f"old timing, words or numbers were written into the new cut: {state['beats']}")
+        need(state["notes"] == {"b_002": "[keep]", "b_003": "[change] a stamp"} and state["cut"] == new["cut"],
+             f"the marks did not follow their words: {state['notes']}")
+        need("Your changes are saved" in said[0], said[0])
+        need("Not saved" in said[1] and "line 1" in said[1] and "Three big wins" in said[1]
+             and "Your changes are saved" not in said[1], said[1])
+
+    def drop_renumbered_case():
+        sr, doc, ids = plain("drop-renumbered")
+        a = ids[0]
+        first = doc["beats"][0]
+        first.update(scene={"id": "callout", "slots": {"text": "wins"}, "params": {}}, cover_face=True,
+                     broll={"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": first["end_f"] - first["start_f"],
+                            "fit": "cover", "ledger_id": "f01"})
+        write_json(sr / "beat-map.state.json", doc)
+        browse(url("beat-map", sr.name), open_focus() + [mark(a, "drop"),
+               {"do": "waitState", "state": "saved", "change": True}], profile="drop-renumbered")
+        # A rebuild: the same sentences under new numbers, the first one 6 frames shorter.
+        state = load(sr / "beat-map.state.json")
+        picks = load(sr / "work/auto-pick.json")
+        new = {x["id"]: f"b_1{n}" for n, x in enumerate(state["beats"], 10)}
+        for x in state["beats"]:
+            x["id"] = new[x["id"]]
+        state["beats"][0]["end_f"] -= 6
+        state["notes"] = {new[k]: v for k, v in state["notes"].items()}
+        state["proposed"] = {new[k]: v for k, v in state["proposed"].items()}
+        for row in picks["beats"]:
+            row["beat_id"] = new[row["beat_id"]]
+        write_json(sr / "beat-map.state.json", state)
+        write_json(sr / "work/auto-pick.json", picks)
+        browse(url("beat-map", sr.name), open_focus() + [mark(new[a], "keep"),
+               {"do": "waitState", "state": "saved", "change": True}], profile="drop-renumbered")
+        back = load(sr / "beat-map.state.json")["beats"][0]
+        need(back["scene"] == first["scene"] and back.get("cover_face") is True,
+             f"taking Drop back after a rebuild lost their look: {back}")
+        need(back["broll"] and back["broll"]["out"] - back["broll"]["in"] == back["end_f"] - back["start_f"],
+             f"the clip that came back does not fit the line: {back['broll']}")
+
+    def claude_list_case():
+        sr, doc, ids = plain("claude-list")
+        clips = load(sr / "broll/clips.json")
+        clips["clips"][0]["origin"] = "ai"
+        write_json(sr / "broll/clips.json", clips)
+        first = doc["beats"][0]
+        first["broll"] = {"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": first["end_f"] - first["start_f"],
+                          "fit": "cover", "ledger_id": "f01"}
+        write_json(sr / "beat-map.state.json", doc)
+        reads = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "writeJson", "path": str(sr / "work/line-jobs.json"), "json": {ids[0]: {"need": "review"}}},
+            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "error"}, STATUS,
+            {"do": "readExists", "path": str(sr / "beat-map-selection.json")}])
+        need("review" in reads[0] and not reads[1]["exists"], f"an AI clip on a review line was sent: {reads}")
+
+    def same_key_case():
+        sr, _, _ = plain("same-key")
+        sys.path[:0] = [str(CANVAS), str(PLUGIN / "scripts")]
+        import beat_schema
+        lines = ["We saved $50.", "We saved 50%", "We saved 50", "It's -5 out", "It's 5 out", "9-5, $4.50 or 4,500!",
+                 "Today... \u201cyou\u2019re\u201d \u2014 in!", "\u2212\u00a340 e-mail +2"]
+        got = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": f"{json.dumps(lines)}.map(plain)"}])[0]
+        need(got == [beat_schema.said_key(x) for x in lines], f"the board and the engine differ: {got} "
+             f"{[beat_schema.said_key(x) for x in lines]}")
+        need(len(set(got[:5])) == 5, got)
+
     S["A"] = free_port()
     S["B"] = free_port(S["A"])
     try:
@@ -2967,6 +3073,12 @@ def main():
         case("council: a retired picture is not offered; a later start keeps the subject's spot", retired_and_swapped_case)
         case("council: marks on a page left open during a redraw join the new draft; it is not sent", stale_page_case)
         case("council: a cut that only moved the timing is not sent", moved_cut_case)
+        case("council: after Send, the page's next click leaves Claude's redraw alone", sent_page_case)
+        case("council: a page left open over a rebuild adds only its marks, by words, and names what it can't",
+             rebuilt_page_case)
+        case("council: Drop taken back after lines are renumbered returns their look", drop_renumbered_case)
+        case("council: Claude's line list keeps AI pictures off a review line on the board too", claude_list_case)
+        case("council: the board and the engine tell sentences apart the same way", same_key_case)
         case("options renamed by the engine: the board behaves the same", no_option_ids_case)
         case("beatmap_reel_scene: cover checkbox and Send", reel_scene_cover_case)
         case("beatmap_reel_scene: wrong beat refuses Send", reel_scene_refusal_case)
