@@ -73,7 +73,7 @@ Look at `videos/<reel>/grade/choices.jpg` first: eyes shut or mouth mid-word, ru
 
 Auto edit (house-rules section 5): take the suggested letter yourself and go on.
 
-**Grade Board (on request).** `<editor python> -X utf8 -I "<scripts>/looks_sheet.py" --reel-dir videos/<reel>` makes the contact sheet of every look. Start the board server and open the Grade Board inside the hub (`board=grade-board`, Full view), as `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3 says; the user picks and presses Send. Then `<editor python> -X utf8 -I "<scripts>/grade_from_selection.py" --reel-dir videos/<reel>` bakes it and writes `grade.json`; exit 1 names the problem in one line. Say the pick in plain words (colour, strength, suggested fix on or off) and ask "Burn this grade into the video? Say yes to go ahead."
+**Grade Board (on request).** Not measured yet: do step 1 first, or the board opens empty. `<editor python> -X utf8 -I "<scripts>/looks_sheet.py" --reel-dir videos/<reel>` makes the contact sheet of every look. Start the board server and open the Grade Board inside the hub (`board=grade-board`, Full view), as `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3 says; the user picks and presses Send. Then `<editor python> -X utf8 -I "<scripts>/grade_from_selection.py" --reel-dir videos/<reel>` bakes it and writes `grade.json`; exit 1 names the problem in one line. Say the pick in plain words (colour, strength, suggested fix on or off) and ask "Burn this grade into the video? Say yes to go ahead."
 
 ### 4. Burn it in, only on a pick or a yes
 

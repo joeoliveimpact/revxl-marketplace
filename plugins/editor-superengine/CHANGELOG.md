@@ -11,9 +11,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   colour choices on your own footage, and one reply picks it. Choices look clearly different and
   keep skin natural on every recording. The Grade Board is still there when you ask for it.
 - **NVIDIA graphics cards**: on Windows with a recent NVIDIA card, the cutout and the video export
-  use it. Every other computer works as before, and a card that fails hands the job to the processor.
-- **Clear of Instagram's buttons**: one check covers cards, graphics, stills and your face, and the
-  small face box moved inside the safe area.
+  use it. Already set up? Say "check the editor's setup" once to turn it on (about a
+  2 GB download). Every other computer works as before, and a card that fails hands the job to the
+  processor.
+- **Clear of Instagram's buttons**: the small face box moved inside the safe area, and Claude is
+  warned when a card, a graphic or your face sits under a button.
 - **Cutout check**: every cutout lists frames that may have a lost hand, a hole or a smudge.
 - **Recording check**: it spots a camera that films slower than the file's frame rate.
 - **Sounds you never want**: name them in your never-use list and they are not picked again.
@@ -23,7 +25,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Order of steps**: cut, listen, colour, then what goes on screen, then sound.
 - **Sound effects**: one for each real thing that happens on screen, ending with its animation and
   kept under your voice. No booms by default.
-- **Boards**: panels can be resized, and boards that were open come back after a restart.
+- **Boards**: panels on the Tweak, Sound and Grade boards can be resized, and boards that were open
+  come back after a restart.
 - **Cockpit and hub**: they keep up by themselves and agree with each other. The status line is gone.
 - **Comment keyword**: saved for each reel, so one reel's word never lands on another.
 
