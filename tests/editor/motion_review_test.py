@@ -459,6 +459,22 @@ class ReviewTests(unittest.TestCase):
         self.assertIn("Placed 1 scene", said)
         self.assertIn("dropped", said)
 
+    def test_placing_never_puts_a_graphic_back_on_a_dropped_lines_extra_card(self):
+        self.two_scene_reel(sent=True)
+        for name in ("beat-map.state.json", "beat-map-selection.json"):
+            doc = json.loads((self.reel / name).read_bytes())
+            a, b = doc["beats"]   # the second scene now names a card lying over the dropped line
+            spare = dict(b, id="b_002", scene=None, layout="full", start_f=120, end_f=240)
+            doc["beats"] = [a, dict(spare, id="b_009"), dict(b, layout="overlay", scene=None, start_f=150, end_f=200)]
+            doc["notes"] = {"b_001": "[keep]", "b_009": "[drop]"}
+            self.write(name, doc)
+        said = self.place()
+        for name in ("beat-map.state.json", "beat-map-selection.json"):
+            beats = json.loads((self.reel / name).read_bytes())["beats"]
+            self.assertIsNone(beats[2]["scene"], name)
+            self.assertEqual(beats[0]["scene"]["id"], "reel-good-world", name)
+        self.assertIn("Placed 1 scene", said)
+
     def test_placing_before_a_send_makes_no_send(self):
         self.two_scene_reel(sent=False)
         self.place()
