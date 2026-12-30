@@ -766,9 +766,10 @@ def quiet_captions(doc, beats, reel=None, rate=30):
         return
     kept = []
     for chunk in doc["chunks"]:
-        words = [w for w in chunk["words"] if w["w"] not in hidden]
-        rest = [w for w in words if w["w"] not in shown]
         # A word taken out of the middle would leave a sentence with a hole: then the caption stays whole.
+        at = [k for k, w in enumerate(chunk["words"]) if w["w"] not in hidden]
+        words = [chunk["words"][k] for k in at] if not at or at[-1] - at[0] < len(at) else chunk["words"]
+        rest = [w for w in words if w["w"] not in shown]
         if not rest or rest[-1]["w"] - rest[0]["w"] == len(rest) - 1:
             words = rest
         if len(words) == len(chunk["words"]):
@@ -779,8 +780,8 @@ def quiet_captions(doc, beats, reel=None, rate=30):
         if words:  # a caption that runs over the line's edge keeps the other line's words
             first = words[0]["w"] == chunk["words"][0]["w"]
             over = chunk["words"][-1]["w"] in hidden  # it must not run on into a card that says the words itself
-            end = chunk["end_f"] if not over else min(chunk["end_f"], min(
-                b["start_f"] for b in quiet if b["start_f"] > words[-1]["start_f"]))
+            end = chunk["end_f"] if not over else min(  # no card starts later when the word times tie
+                [chunk["end_f"], *(b["start_f"] for b in quiet if b["start_f"] > words[-1]["start_f"])])
             kept.append(dict(chunk, words=words, w0=words[0]["w"], w1=words[-1]["w"], end_f=end,
                              start_f=chunk["start_f"] if first else words[0]["start_f"],
                              text=" ".join(w["text"] for w in words)))

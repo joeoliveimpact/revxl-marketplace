@@ -90,6 +90,26 @@ def captions():
     ck("captions come back when the card is told to keep them", len(doc["chunks"]) == 1)
     shown()
     cuts()
+    holes()
+
+
+def holes():
+    def quiet(w0, w1, start, doc):
+        beat = {"id": "q", "start_f": start, "end_f": 90, "speech_anchor": {"w0": w0, "w1": w1},
+                "scene": {"id": "big-number", "params": {}}}
+        compose.quiet_captions(doc, [beat])
+        return [c["text"] for c in doc["chunks"]], [d["w"] for d in doc["declared_drops"]]
+
+    doc, _ = said("five new")
+    doc["chunks"][0]["words"][0]["start_f"] = 10  # tied word times: the kept word starts as the card does
+    try:
+        got = quiet(1, 1, 10, doc)
+    except ValueError as error:
+        got = str(error)
+    ck("a kept word that starts as the card does never crashes the captions", got == (["five"], [1]), got)
+    doc, _ = said("we fix it")
+    got = quiet(1, 1, 10, doc)
+    ck("a card's word in the middle of a caption never leaves a hole", got == (["we fix it"], []), got)
 
 
 def said(*groups):
@@ -170,6 +190,25 @@ def held_passes():
         rows = caption_check.run({"reel_dir": tmp})
     ck("the second half of a held caption passes the caption check", len(doc["chunks"]) == 2 and not rows,
        (doc["chunks"], rows))
+    sys.path.insert(0, str(PLUGIN / "skills" / "pro-editor-handoff" / "scripts"))
+    import export_edit
+    from fractions import Fraction
+    export_edit.reel_rate = lambda reel: Fraction(30)  # no video here
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "work").mkdir()
+        (Path(tmp) / "work/captions.json").write_text(json.dumps(doc), encoding="utf-8")
+        export_edit.write_srt(Path(tmp), Path(tmp) / "c.srt")
+        srt = (Path(tmp) / "c.srt").read_text(encoding="utf-8")
+    ck("the editable captions file lists a held caption's words once", srt.count("told it to") == 1
+       and "00:00:00,000 --> 00:00:01,000" in srt, srt)
+    import captions
+    plan = {"style": {"style": "clean", "accent": "#ff0000", "mark_look": "marker"}, "notes": [], "chunks": [
+        {"i": 0, "start_f": 0, "end_f": 15, "text": "a b", "words": [
+            {"w": 0, "text": "a", "start_f": 0, "mark": None, "punch": False},
+            {"w": 1, "text": "b", "start_f": 20, "mark": "yellow", "punch": False}]}]}
+    _, _, tl = captions.layer(plan, [(100, 1200, 900, 1400)], 1, str)
+    bad = [row for row in tl if re.search(r"duration: (-|0[,}])", row)]
+    ck("a marker on a word said after the cut gets no backwards swipe", not bad, bad)
 
 
 def title():
