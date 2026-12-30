@@ -1,5 +1,14 @@
 # Changelog — socialcrawl-superengine
 
+## 0.5.3 - 2026-12-28
+
+- **Name a platform and Claude searches that platform, every time.** "What are people saying about standing desks on TikTok" now runs one TikTok search. Before, the research side offered search everywhere first, or a menu with no TikTok search on it. On Instagram it searches reels, because Instagram's own search only finds account names. If the search won't fit your session limit, Claude picks one there that does, or offers a search everywhere limited to that platform for 20 credits.
+- **The Voice-of-Customer combo fits a normal session limit.** It used to be counted at 618 credits or more, so no automatic limit let it finish in one go. It now searches everywhere once, then reads one page of comments on 3 to 5 of the posts it finds: 23 to 65 credits, counted at 125 at most. It no longer starts on Reddit. Every comment and reply on one post, and Facebook comments, are still there when you ask for them.
+- **Search news obeys the period you type.** End with "last month" or "past year" in the Search news box and it looks that far back. Before, it always covered one week.
+- **The key check on first use is free.** It was a 1-credit call; it now reads your balance, which costs nothing.
+- **One price everywhere.** The menu Claude shows with an OpenRouter key now gives each combo's price up to the point where it stops, the same as the pane.
+- **Discover says where it looks:** YouTube, Reddit, TikTok, X, Threads and news.
+
 ## 0.5.2 - 2026-12-24
 
 - **A plain search offers you places first.** Say "just use SocialCrawl to search" without naming a platform, and Claude now shows a short menu with prices: search everywhere (up to 23 sources across 18 platforms in one call), a combo that fits what you're after, or one platform you pick. Before, it often went straight to Reddit and never mentioned the combos. Name a platform and it still goes straight there.

@@ -1154,7 +1154,7 @@ const PK = { rows: [
   { id: 'free_web', options: [] },
   { id: 'own_account_health', options: [{ id: 'prism-post-stats', label: 'Current engagement for your post URLs', quote: { low: 1, high: 500 }, ceiling: 500 }] },
 ] }
-// voice-of-customer: quote.high 1,050, ceiling 120 (as the real row): a price from quote.high would show.
+// voice-of-customer: quote.high 1,050, ceiling 120 (as the real row was before 0.5.3): a price from quote.high would show.
 const CW = { workflows: [{ id: 'site-teardown', quote: { low: 2, high: 5 }, ceiling: 5 }, { id: 'voice-of-customer', quote: { low: 25, high: 1050 }, ceiling: 120 }] }
 const PLUGIN_FILES = (costs: unknown = COSTS, cw: unknown = CW) => ({ 'hooks/costs.json': JSON.stringify(costs),
   'skills/research-plays/references/packages.json': JSON.stringify(PK), 'skills/research-plays/curated-workflows.json': JSON.stringify(cw) })
@@ -1421,7 +1421,7 @@ describe('5b: the Combos section', () => {
     await ui.press({ key: 'people_saying:voice-of-customer' })
     expect(w.submits).toEqual([])
     const words = m3Nodes(await ui.find({ key: 'drawer-people_saying:voice-of-customer' })).filter(n => n.type === 'Text').map(textOf)
-    expect(words).toEqual(["Real quotes about a niche's problems, wants and objections, from Reddit threads and the comments under popular social posts.",
+    expect(words).toEqual(["Real quotes about a niche's problems, wants and objections, from a search of up to 18 places and the comments under 3 to 5 of the posts it finds.",
       surface === 'mobile' ? 'Niche or product: empty' : 'Niche or product', 'Claude asks for anything missing and shows the price before it runs.', '25–120 cr'])
     expect((await ui.findAll({ type: 'Button', key: 'people_saying:voice-of-customer' })).length).toBe(1)
     await ui.press({ key: 'people_saying:voice-of-customer' })

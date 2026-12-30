@@ -73,7 +73,7 @@ A GPU read that fails is never a change: `nvidia-smi` times out, exits non-zero,
 
 `STATUS engine-switch warn This workspace uses Spanish (es), so the transcription engine is switching to faster-whisper; this reinstalls about 1-3 GB once.`
 
-## GPU variant (NVIDIA speed-up, 0.2.4)
+## GPU variant (NVIDIA speed-up, 0.2.5)
 
 Code: `${CLAUDE_PLUGIN_ROOT}/skills/_shared/gpu.py` (the decision, the encoder arguments, the graphics setting) and `install.py` `gpu_variant()`. The choice is per computer (`state.json` `gpu`), not per workspace. `STATUS gpu-speedup ok <what the card speeds up>` reports it; it is never required.
 
