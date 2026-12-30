@@ -57,8 +57,8 @@ def hold_frames(reel, rate):
     state = reel / "beat-map.state.json"
     if state.is_file():
         beats = json.loads(state.read_text(encoding="utf-8")).get("beats", [])
-        if beats:
-            return max(b["end_f"] - b["start_f"] for b in beats)
+        if beats:   # never under 10 s: a line made longer by a new cut still holds its photo
+            return max(round(10 * rate), *(b["end_f"] - b["start_f"] for b in beats))
     return round(10 * rate)
 
 

@@ -207,7 +207,7 @@ def _remap_choice(value, old_ids, matches):
 def _said(beat):
     anchor = beat.get("speech_anchor")
     text = anchor.get("text") if isinstance(anchor, dict) else None
-    return beat_schema._norm(text) if isinstance(text, str) else ""
+    return beat_schema.said_key(text) if isinstance(text, str) else ""
 
 
 def _moved_word(w, pairs, count):
@@ -296,7 +296,20 @@ def _carry_zooms(old, doc, words, pairs):
     return lost
 
 
-def carry_picks(old, doc, words, fps, *, plan_has_marks=False, ids=None):
+def _fit_clip(broll, beat, frames):
+    """The same footage on a line that got shorter or longer: from where it started, or earlier in the clip when it runs
+    out; left as it was when the clip can't cover the line (the check then refuses it, and they're told)."""
+    if not (isinstance(broll, dict) and _whole(broll.get("in")) and _whole(broll.get("out"))):
+        return broll
+    n = beat["end_f"] - beat["start_f"]
+    have = frames.get(broll.get("ledger_id"), broll["out"])   # an unlisted clip holds at least what it played
+    if n > have:
+        return broll
+    start = min(broll["in"], have - n)
+    return dict(broll, **{"in": start, "out": start + n})
+
+
+def carry_picks(old, doc, words, fps, *, plan_has_marks=False, ids=None, frames=None):
     """Carry each independent choice, rolling back only the choice that fails validation."""
     old_beats = old.get("beats", [])
     old_beats = [b for b in old_beats if isinstance(b, dict)] if isinstance(old_beats, list) else []
@@ -341,6 +354,11 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False, ids=None):
         original = proposed.get(bid, {}) if isinstance(bid, str) else {}
         original = original if isinstance(original, dict) else {}
         claude = original.get("pick") if isinstance(original.get("pick"), dict) else {}
+        if new is not None:   # a trimmed pause changes the length, not the picture
+            if beat.get("broll"):
+                beat = dict(beat, broll=_fit_clip(beat["broll"], new, frames or {}))
+            if claude.get("broll"):
+                claude = dict(claude, broll=_fit_clip(claude["broll"], new, frames or {}))
         note = notes.get(bid) if isinstance(bid, str) else None
         tag = re.match(r"\[(keep|change|drop)", note) if isinstance(note, str) else None
         tag = tag.group(1) if tag else None
@@ -436,10 +454,11 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False, ids=None):
     return [f"Kept your picks on {kept} of {total} beats."] + lost
 
 
-def move_by_line(reel, old_beats, ids):
+def move_by_line(reel, old_beats, ids, new_beats):
     """Claude's picture ideas (work/line-jobs.json) and the last picks are filed under line numbers, and a new cut
     renumbers lines: each follows its sentence (`ids`, old number -> new). One whose sentence isn't there is kept
-    under "old:..." and named, never put on another."""
+    under "old:..." and named, never put on another. One that marked a review or a before and after leaves that
+    mark on the new lines holding most of its words, so they take no AI picture until Claude writes them again."""
     old = {b["id"]: b for b in old_beats if isinstance(b, dict) and isinstance(b.get("id"), str)}
 
     def read(rel):
@@ -471,6 +490,21 @@ def move_by_line(reel, old_beats, ids):
         if moved != jobs:
             write("work/line-jobs.json", moved)
     rows = picks.get("beats") if isinstance(picks, dict) else None
+    # A line whose words changed loses its idea, not its protection (compose.REAL_ONLY).
+    entries = [(r.get("beat_id"), r) for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    entries += list(jobs.items()) if isinstance(jobs, dict) else []
+    proof = {k: v["need"] for k, v in entries if k in old and k not in ids and isinstance(v, dict)
+             and v.get("need") in ("before-after", "review")}
+    stubs = {}
+    for key, need in proof.items():
+        spoken = set(_said(old[key]).split())
+        for beat in new_beats:
+            here = set(_said(beat).split())
+            if beat["id"] not in ids.values() and beat["layout"] != "overlay" and here and 2 * len(here & spoken) >= len(here):
+                stubs[beat["id"]] = {"need": need}
+    if stubs:
+        now = read("work/line-jobs.json")
+        write("work/line-jobs.json", dict(now if isinstance(now, dict) else {}, **stubs))
     if isinstance(rows, list):
         new = [dict(r, beat_id=ids.get(r.get("beat_id"), f"old:{r.get('beat_id')}"))
                if isinstance(r, dict) and not str(r.get("beat_id")).startswith("old:") else r for r in rows]
@@ -510,7 +544,12 @@ def run(reel_dir, plan_path, words_rel, cuts_rel, replace):
     doc = build_doc(reel, plan, words, data["words"], words_rel, words_path, fps, total)
     doc["cut"] = beat_schema.cut_stamp(cuts)
     if old is not None:
-        carried = carry_picks(old, doc, words, fps, plan_has_marks="word_marks" in plan, ids=ids)
+        try:
+            frames = {c["ledger_id"]: c["frames"] for c in
+                      json.loads((reel / "broll/clips.json").read_text(encoding="utf-8"))["clips"]}
+        except (OSError, ValueError, KeyError, TypeError):
+            frames = {}
+        carried = carry_picks(old, doc, words, fps, plan_has_marks="word_marks" in plan, ids=ids, frames=frames)
     beat_schema.validate_beat_map(doc, words)  # raises SchemaError before anything is written
     if out.exists():
         if not replace:
@@ -519,7 +558,7 @@ def run(reel_dir, plan_path, words_rel, cuts_rel, replace):
     out.write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     if replacing:
         beats = (old or {}).get("beats")
-        carried += move_by_line(reel, beats if isinstance(beats, list) else [], ids)
+        carried += move_by_line(reel, beats if isinstance(beats, list) else [], ids, doc["beats"])
     # Board-only recommendations stay outside the schema-validated choices and never count as a Send.
     saved = saved_style.load(reel)
     _, source = saved_style.resolve("edit_style.style", saved=saved)
