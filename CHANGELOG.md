@@ -4,6 +4,18 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.137] ... 2026-12-30
+
+### Added
+- **editor-superengine v0.2.5** ... colour comes right after the cut and is picked in chat from one picture; the Grade
+Board is there when you ask for it. The editor uses an NVIDIA graphics card when the computer has one. The boards come
+back by themselves after a restart, and their panels can be resized.
+
+### Fixed
+- **editor-superengine v0.2.5** ... words that went missing or came back after a cut, pauses that crept from one Tweak
+round to the next, and finished videos, sound mixes and colours lost when a later step failed. Sound effects sit under
+the voice, and graphics stay clear of Instagram's buttons.
+
 ## [0.1.136] ... 2026-12-28
 
 ### Changed

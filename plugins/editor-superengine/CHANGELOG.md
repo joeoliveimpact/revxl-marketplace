@@ -4,6 +4,44 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.5] — 2026-12-30
+
+### Added
+- **Colour in chat**: right after you sign off the cut, Claude shows one picture with up to four
+  colour choices on your own footage, and one reply picks it. Choices look clearly different and
+  keep skin natural on every recording. The Grade Board is still there when you ask for it.
+- **NVIDIA graphics cards**: on Windows with a recent NVIDIA card, the cutout and the video export
+  use it. Every other computer works as before, and a card that fails hands the job to the processor.
+- **Clear of Instagram's buttons**: one check covers cards, graphics, stills and your face, and the
+  small face box moved inside the safe area.
+- **Cutout check**: every cutout lists frames that may have a lost hand, a hole or a smudge.
+- **Recording check**: it spots a camera that films slower than the file's frame rate.
+- **Sounds you never want**: name them in your never-use list and they are not picked again.
+- A safe way to see and clear the space that old renders take up.
+
+### Changed
+- **Order of steps**: cut, listen, colour, then what goes on screen, then sound.
+- **Sound effects**: one for each real thing that happens on screen, ending with its animation and
+  kept under your voice. No booms by default.
+- **Boards**: panels can be resized, and boards that were open come back after a restart.
+- **Cockpit and hub**: they keep up by themselves and agree with each other. The status line is gone.
+- **Comment keyword**: saved for each reel, so one reel's word never lands on another.
+
+### Fixed
+- **Cutting**: a restarted line keeps words said only once, one-word lines are found, the last word
+  is no longer clipped, and an ending you keep stays kept.
+- **Tweak Board**: a mark never takes a word you did not mark, cuts no longer creep a little each
+  round, and marks that would cut nothing or everything are explained in plain words.
+- **Your finished work is safe**: a render, mix, cutout or colour match that fails or is cancelled
+  leaves the last good one in place. An approved colour survives being asked about again.
+- **After a re-cut**: a video, sound or word timing left from the cut before is refused, not used.
+- **Sends**: a new Send always shows as waiting until Claude reads it, and finished ones stop
+  showing as open.
+- **Sound Board**: sounds play on the first press, each volume handle shows the level you hear, and
+  sound from a preview no longer plays twice.
+- **Voice clean-up** keeps the stretches you marked as deliberate sounds.
+- Word timing no longer crashes on computers with an NVIDIA card.
+
 ## [0.2.4] — 2026-12-14
 
 ### Removed
