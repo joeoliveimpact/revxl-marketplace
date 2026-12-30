@@ -430,7 +430,7 @@ def proof(tmp):
 
     number = "A line with a number needs your real pictures"
     says = lambda text, **k: dict(line(**k), speech_anchor={"text": text, "w0": 0, "w1": len(text.split()) - 1})  # noqa: E731
-    for text in ("We serve 12 towns.", "It costs $49.", "Sales went up 38 percent.", "In 2019 sales doubled."):
+    for text in ("We serve 12 towns.", "It costs $49.", "Sales went up 38 percent.", "We are in 2000 homes."):
         ck(f"an AI clip behind a said number is blocked: {text}", number in blocked(says(text, broll=clip("ai.mp4"))),
            blocked(says(text, broll=clip("ai.mp4"))))
     said = compose.ai_picture_problems([says("We serve 12 towns.", sid="glow-word", image="x")], r)
@@ -443,13 +443,18 @@ def proof(tmp):
     for text in ("Sales went up forty percent.", "It costs two hundred dollars.", "Save five bucks today.",
                  "You get ten times more calls.", "We took fifty bookings.", "We have a hundred clients.",
                  "Twenty-five families trust us.", "Thousands of people ask.", "We made a million dollars.",
-                 "We are one hundred percent sold out of forty seats.", "A hundred percent of clients come back."):
+                 "We are one hundred percent sold out of forty seats.", "A hundred percent of clients come back.",
+                 "We refund a hundred percent.", "You get one hundred percent back.",
+                 "Yes, a hundred percent of clients come back.", "Yes, a hundred percent refund."):
         ck(f"a spelled-out number keeps AI off: {text}", number in blocked(says(text, broll=clip("ai.mp4"))),
            blocked(says(text, broll=clip("ai.mp4"))))
     for text in ("That's the one thing.", "It's just two of us.", "Wait a second.", "I have a million things to do.",
                  "Our first client.", "Most are in their twenties.", "Forget the nine to five.", "Thanks a million.",
                  "I'm one hundred percent sure.", "I've said it a thousand times.", "We're open twenty four seven.",
-                 "We started in nineteen ninety.", "Since twenty fifteen we bake here.", "It's one time only."):
+                 "We started in nineteen ninety.", "Since twenty fifteen we bake here.", "It's one time only.",
+                 "In 2020 things changed.", "In 2024 customers started calling.", "Since 2019 friends have asked me.",
+                 "In 2022 leads dried up.", "In 2020 sales doubled.", "I agree a hundred percent.",
+                 "A hundred percent, we do that.", "Yes, one hundred percent.", "We are a hundred percent behind you."):
         ck(f"an incidental number word keeps the AI clip: {text}", blocked(says(text, broll=clip("ai.mp4"))) == "",
            blocked(says(text, broll=clip("ai.mp4"))))
     ck("your own clip behind a number is fine", blocked(says("We serve 12 towns.", broll=clip("own.mp4"))) == "")
@@ -470,7 +475,10 @@ def proof(tmp):
              "Their twenties.", "Nine to five.", "Thanks a million.", "One hundred percent sure.",
              "A thousand times.", "A hundred times more.", "Twenty four seven.", "In nineteen ninety.",
              "In twenty five minutes.", "Two hundred percent growth.",
-             "A hundred percent of clients."]
+             "A hundred percent of clients.",
+             "We refund a hundred percent.", "I agree a hundred percent.", "A hundred percent, we do that.", "Agreed, one hundred percent.",
+             "Yes, one hundred percent.", "Is it worth it? A hundred percent.", "A hundred percent behind you.",
+             "Yes, a hundred percent refund.", "In 2020 things changed.", "In 2024 customers called.", "We are in 2000 homes.", "Since 2019 friends ask."]
     got = subprocess.run([str(rt.tool("node")), "-e", js + f"\nconsole.log(JSON.stringify({json.dumps(cases)}.map(saysNumber)))"],
                          capture_output=True, text=True).stdout if js else ""
     want = [compose.says_number(t) for t in cases] if hasattr(compose, "says_number") else None

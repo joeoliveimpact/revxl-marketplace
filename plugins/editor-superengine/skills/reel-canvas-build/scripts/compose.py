@@ -733,7 +733,7 @@ NEGATORS = frozenset("not no never without nobody none nothing neither nor stop 
 # Pairs that look like a no and aren't one: "stop by our shop", "no matter the weather".
 NOT_A_NO = frozenset(tuple(p.split()) for p in (
     "no matter", "not only", "why not", "no wonder", "no problem", "no worries", "no doubt", "stop by", "stop in",
-    "one stop", "non stop", "bus stop", "nothing beats", "nothing like", "nothing better", "don't miss", "can't miss",
+    "one stop", "non stop", "bus stop", "nothing beats", "nobody beats", "can't beat", "cannot beat", "nothing like", "nothing better", "don't miss", "can't miss",
     "don't forget", "can't wait", "can't believe", "won't believe", "wouldn't believe", "couldn't believe"))
 CLAUSE = re.compile(r"(?<!\d)[.,]|[.,](?!\d)|[;:!?\u2014]+")  # not the point or comma inside a number
 # A no doesn't reach past one of these, or past a new "I", "we", "they" (or "you" after a side clause or "and").
@@ -745,6 +745,9 @@ CARRIES = frozenset("""think thought believe say said saying mean guarantee guar
     that if how what whether""".split())  # "I don't think we...", "we can't promise you..." stay one thought
 SIDE = frozenset("if when unless because since with without until while whenever after before".split())
 MAYBE = re.compile(r"\b(?:[Uu]p to|may|might|could)\b")  # lower-case "may": May is a month
+HEDGE = re.compile(r"promis|guarant|typical|realistic|expect")  # the start of a word: "not promised", "no promises"
+# What is said after a number is about something else from one of these on: "$49 and you don't need a contract".
+JOINS = TURNS | frozenset("and or so because if when while who which that plus".split())
 
 
 def _is_no(words, j):
@@ -763,6 +766,8 @@ def under_no(words, i):
         if _is_no(words, j) and not any(
                 words[k] in TURNS or words[k - 1] not in CARRIES and (
                     words[k] in SUBJECTS or words[k] in ("you", "it") and (side or words[k - 1] in ("and", "or")))
+                or words[j] == "no" and words[k] in ("just", "only") and words[j + 1] not in ("way", "more")
+                and not HEDGE.match(words[j + 1])  # "no contract just $49"
                 for k in range(j + 2, i + 1)):
             return True
     return False
@@ -773,23 +778,52 @@ def says_no(text):
                for j in range(len(words)))
 
 
-def loses_the_no(line, shown):
+def _denies(words):
+    """A promise taken back in these words: "not ... guaranteed" or "no promises" (a "no" says only the next word)."""
+    return any(_is_no(words, j) and any(HEDGE.match(w) for w in (
+        words[j + 1:] if words[j] in ("not", "never", "cannot") or words[j].endswith("n't") else words[j + 1:j + 2]))
+        for j in range(len(words)))
+
+
+def loses_the_no(line, shown, unsure=False):
     """True when these on-screen words alone claim what the line denies or limits ("50 bookings" off "We don't
-    guarantee 50 bookings"). A "no" about something else on the line doesn't count."""
-    if says_no(shown):
-        return False
+    guarantee 50 bookings"). A "no" about something else on the line doesn't count. unsure=True is also True when it
+    might ("$99 isn't much"): a card is still offered then, but the captions stay on to say the rest."""
     clauses = [(c, beat_schema._norm(c).split()) for c in CLAUSE.split(line)]
-    for key in (w for w in beat_schema._norm(shown).split() if len(w) > 2 or w[0].isdigit()):
-        said = [(c, words, i) for c, words in clauses for i, w in enumerate(words) if w == key]
+    card = beat_schema._norm(shown).split()
+    carries = _denies(card)  # "50 bookings not guaranteed" says its own limit
+    for key in (w for w in card if len(w) > 2 or w[0].isdigit()):
+        said = [(n, i) for n, (_, words) in enumerate(clauses) for i, w in enumerate(words) if w == key]
         if not said:
             continue
-        if all(under_no(words, i) for _, words, i in said):
+        # The card keeps the "no" only when it stands before this same word there too.
+        if not carries and all(under_no(clauses[n][1], i) and not _span(clauses[n][1], i) for n, i in said) and not all(
+                under_no(card, j) for j, w in enumerate(card) if w == key):
             return True
-        if key[0].isdigit() and not MAYBE.search(shown) and any(  # "up to 50", "50 is not promised"
-                MAYBE.search(c[:c.replace(",", "").find(key)]) or any(
-                    w in ("not", "never") or w.endswith("n't") for w in words[i + 1:]) for c, words, i in said):
-            return True
+        if not key[0].isdigit():
+            continue
+        for n, i in said:
+            c, words = clauses[n]
+            before = " ".join([t for t in c.split() if beat_schema._norm(t)][:i])
+            if MAYBE.search(before) and not MAYBE.search(shown):  # "up to 50"
+                return True
+            tail = words[i + 1:]
+            after = clauses[n + 1][1] if n + 1 < len(clauses) else []
+            if after[:1] in (["not"], ["never"]) and _denies(after):  # "50 bookings, not guaranteed"
+                tail = tail + after
+            tail = tail[:next((j for j, w in enumerate(tail) if w in JOINS), len(tail))]
+            if not carries and (_denies(tail) or unsure and (  # "50 bookings is not promised"
+                    any(_denies(w) for _, w in clauses)
+                    or any(_is_no(tail, j) and (w in ("not", "never") or w.endswith("n't")) for j, w in enumerate(tail)))):
+                return True
     return False
+
+
+def _span(words, i):
+    """"I've never missed one in 20 years": the "never" is about what was done, not the years."""
+    k = i - (words[i] == "years")
+    return k > 0 and words[k - 1] == "in" and words[k].isdigit() and words[k + 1:k + 2] == ["years"] and (
+        "never" in words[:k])
 
 
 # A graphic's word arrives on t1 (a slot ending in a number: on that t), except these.
@@ -828,7 +862,7 @@ def quiet_captions(doc, beats, reel=None, rate=30):
         if params.get("quiet", spec.get("quiet", {}).get("default")):
             # A card may not stand alone over "We don't guarantee 50 bookings": then the captions stay on.
             if not loses_the_no(b["speech_anchor"].get("text", ""),
-                                " ".join(str(v) for v in (scene.get("slots") or {}).values())):
+                                " ".join(str(v) for v in (scene.get("slots") or {}).values()), unsure=True):
                 quiet.append(b)
         elif "quiet" in spec and "quiet" not in params:
             shown |= shown_words(b, doc["chunks"], params, spec, rate)
@@ -1242,7 +1276,8 @@ NUMBER_REAL = "A line with a number needs your real pictures (an AI one would lo
 # Digits that claim nothing: a year, "24/7", "1st", "3D". The board keeps the same list (saysNumber).
 NOT_A_CLAIM = re.compile(
     r"\b(?:in|since|year|january|february|march|april|may|june|july|august|september|october|november|december|"
-    r"spring|summer|fall|autumn|winter)\s+(?:19|20)\d\d\b(?!\s+(?!was\b|is\b|this\b|his\b|its\b|has\b)[a-z]{3,}s\b)"
+    r"spring|summer|fall|autumn|winter)\s+"
+    r"(?!(?:19|20)[05]0\s+(?!was\b|is\b|this\b|his\b|its\b|has\b)[a-z]{3,}s\b)(?:19|20)\d\d\b"  # "in 2000 homes"
     r"|\b24/7\b|\b\d+(?:st|nd|rd|th)\b|\b3-?d\b", re.I)
 # Spelled out: any number before percent or money, two or more "times", and twenty and up as an amount. Not "one thing",
 # "two of us", "first", "twenties" or "nine to five"; the sayings below are taken out first.
@@ -1252,7 +1287,9 @@ _TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 _BIG = "hundred|thousand|million|billion"
 SPELLED_IDIOM = re.compile(
     rf"\b(?:a|one) (?:{_BIG})(?: and one)? (?:things|reasons|ways|questions|different)\b|\b(?:thanks a|one in a) (?:{_BIG})\b"
-    rf"|\b(?:a|one) (?:{_BIG}) times\b(?! (?:more|as|better|faster|less)\b)|\b(?:a|one) hundred percent\b(?! (?:of|off|more)\b)"
+    rf"|\b(?:a|one) (?:{_BIG}) times\b(?! (?:more|as|better|faster|less)\b)"
+    rf"|\b(?:a|one) hundred percent\b(?=,? (?:sure|certain|positive|confident|agreed?|behind|committed|with you)\b)"
+    rf"|(?:^|[.!?] |\b(?:agreed?|yes|yeah),? )(?:a|one) hundred percent(?=[.!?,]|$)"
     rf"|\bfifty[ -]fifty\b|\btwenty[ -]four[ /-]seven\b"
     rf"|\b(?:in|since) (?:nineteen|twenty)[ -](?:{_TENS}|{_TEENS})(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?\b",
     re.I)
