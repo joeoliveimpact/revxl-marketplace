@@ -38,9 +38,10 @@
       #review-card .stage { position: absolute; left: 70px; top: 440px; width: 880px; height: 760px; display: flex; align-items: center; justify-content: center; }
       #review-card .card { position: relative; width: 860px; padding: 62px 58px 56px; border-radius: 52px; background: linear-gradient(170deg, #FFFFFF, #FFFAF0 60%, #F6EDDC); box-shadow: inset 0 3px 0 #FFFFFF, 0 3px 0 #D9CDB6, 0 10px 0 #C7B99E, 0 26px 34px rgba(18, 32, 22, 0.32), 0 90px 120px rgba(18, 32, 22, 0.42); }
       #review-card .mark { display: block; width: 116px; height: 84px; margin-bottom: 26px; background: var(--accent); clip-path: path("M0 48C0 18 16 4 46 0V20C32 23 26 30 26 40H46V84H0ZM64 48C64 18 80 4 110 0V20C96 23 90 30 90 40H110V84H64Z"); }
-      #review-card .stars { display: none; margin-bottom: 30px; height: 112px; }
+      #review-card .stars { display: none; margin-bottom: 30px; height: 112px; white-space: nowrap; }
       #review-card .star { position: relative; display: inline-block; width: 112px; height: 112px; margin-right: 14px; }
       #review-card .hole, #review-card .fill { position: absolute; left: 0; top: 0; width: 112px; height: 112px; clip-path: polygon(50% 2%, 64% 34%, 98% 37%, 72% 60%, 80% 94%, 50% 76%, 20% 94%, 28% 60%, 2% 37%, 36% 34%); }
+      #review-card .score { display: inline-block; height: 112px; line-height: 112px; vertical-align: top; font-size: 56px; letter-spacing: -0.03em; }
       #review-card .hole { background: #E8DFCD; }
       #review-card .fill { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 70%, #FFFFFF), var(--accent) 60%); }
       #review-card .quote { width: 744px; line-height: 1.04; letter-spacing: -0.04em; color: #1B1A17; text-wrap: balance; }
@@ -96,7 +97,7 @@
           [0.78, 0.7, 0.42].forEach((k, n) => put(c, `top:${60 + n * 62}px;width:${(w - 96) * k}px${n === 2 ? ";opacity:.6" : ""}`));
         });
         const card = q(".card"), quote = q(".quote"), who = q(".who"), stars = q(".stars");
-        const given = Math.max(0, Math.min(5, Math.round((Number(v.stars) || 0) * 2) / 2)), fills = [];
+        const given = Math.max(0, Math.min(5, Number(v.stars) || 0)), fills = [];  // as given: 4.8 is never 5
         if (given > 0) {
           q(".mark").style.display = "none";
           stars.style.display = "block";
@@ -105,6 +106,11 @@
             put(s, "", "hole");
             const part = Math.max(0, Math.min(1, given - n));
             if (part > 0) fills.push(put(put(s, `position:absolute;left:0;top:0;height:112px;overflow:hidden;width:${112 * part}px`), "", "fill"));
+          }
+          if (given % 0.5) {  // too close to a whole star to tell by eye, so the number is written too
+            const score = stars.appendChild(document.createElement("span"));
+            score.className = "score";
+            score.textContent = String(given);
           }
         }
         if (v.who) fit(who, 46, 28); else who.style.display = "none";
