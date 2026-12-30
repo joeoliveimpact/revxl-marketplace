@@ -278,7 +278,7 @@ curl "https://www.socialcrawl.dev/v1/search/news?query=<query>" \
 
 | Scope of the question | Endpoint | Credits |
 |----------------------|----------|---------|
-| One platform, named or implied | `/v1/{platform}/search` | 1 a page on 34 platforms; a flat 5 on 12; more on the rest (most metered), up to 218 a page (walk default: 50 pages) (Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–52, Reddit 1–73, Threads 1–218) |
+| One platform they named | `/v1/{platform}/search` (Instagram: `instagram/search/reels`, 1–129; Reddit: `reddit/omni-search`, 5–9) | 1 a page on 34 platforms; a flat 5 on 12; more on the rest (most metered), up to 218 a page (walk default: 50 pages) (Douyin 5–125, web 2–120, Xiaohongshu 5–100, TikTok 1–52, Threads 1–218) |
 | All of Reddit, top comments inline | `/v1/reddit/omni-search` | 5–9 (metered) |
 | News, localized across Google News editions | `/news` | 2–62 (metered) |
 | Discussion sites together (Reddit + Hacker News + Naver 지식iN/카페) | `/forums` | 10 |
@@ -286,15 +286,14 @@ curl "https://www.socialcrawl.dev/v1/search/news?query=<query>" \
 
 `/news` (2–62cr, metered: 2 + 1 per leg that returns articles, up to 14 on the default engine)
 plans one query across several Google News editions in a single call — dearer than
-`google_news/search` (1cr) but multi-market, so prefer it for anything not explicitly
-single-country. It covers **one day** unless you send `time_range`: send `week` unless they named a period.
+`google_news/search` (1cr) but multi-market. They named Google News → use that one. It covers **one day** unless you send `time_range`: send `week` unless they named a period.
 
 `/forums` (10cr) fits when the question spans discussion sites but does not need Instagram, TikTok or YouTube in the mix —
 it returns a fused ranked list with top comments inline on hero threads by default.
 
 `/everywhere` (20 per keyword per language, up to 480) is the planned, fused, reranked
-cross-platform result, and the first choice when no platform was named. When one was, its own
-search answers for less, even if the ask *sounds* broad: "what are people saying about X on
+cross-platform result, and the first choice when no platform was named. When one was, use its own
+search, even if the ask *sounds* broad: "what are people saying about X on
 TikTok" is one `tiktok/search` page, 1–52 credits.
 
 ## Endpoint
@@ -380,5 +379,5 @@ All numeric tunings are server-locked — clients can't tune them per-request.
 
 - **Pinterest is currently broken upstream** (verified live 2026-04-29) — returns empty `pins[]` for every query. Render the Pinterest section conditionally; don't surface as an error.
 - **Twitter (twitter-ai-search) frequently times out** at the 12s slow-source budget. Lands in `sources_failed` as a silent partial failure — render conditionally, don't show as an error toast.
-- **Truth Social and Bluesky aren't sources** — no `/search` endpoint upstream.
+- **Truth Social isn't a source** — no `/search` endpoint upstream.
 - **Streaming idempotency replay returns the sync envelope** if cached, otherwise 409.

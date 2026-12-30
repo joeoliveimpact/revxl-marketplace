@@ -939,11 +939,11 @@ const APPROVED: string[][] = [
   ["GET duckduckgo/search", "DuckDuckGo's first page of results, as seen in the US: title, link and snippet. A second view beside Google's.", "Search phrase", "best running shoes"],
   ["GET tavily/search", "A web search by Tavily, which understands full sentences. You get ranked web pages, not a written answer.", "Search phrase or question", "how do coaches use AI with clients"],
   ["GET perplexity/research", "A written answer to your question, researched on the live web by Perplexity, with its sources.", "Your question", "What were this week's biggest AI releases?"],
-  ["GET search/news", "News from the last week on a topic, from Google News, US edition: headline, publisher, link and time.", "News topic", "samsung galaxy launch"],
+  ["GET search/news", "News from the last week on a topic, from Google News, US edition: headline, publisher, link and time. End with \"last month\" or \"past year\" to look further back.", "News topic", "samsung galaxy launch"],
   ["GET search/forums", "What people say about a topic on Reddit and Hacker News together, with top comments.", "Topic", "airpods pro 3 battery"],
   ["GET search/everywhere", "One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.", "Topic", "AI for small business"],
   ["GET prism/creators", "Searches TikTok, Instagram and YouTube for creators who post about a topic. You get up to 20, scored, with why each one fits. Spends up to the cap shown.", "Topic", "home espresso"],
-  ["GET prism/discover", "Searches several platforms at once for posts about a topic and keeps up to 50 that fit. You get posts, not creators. Spends up to the cap shown.", "Topic", "electric cars"],
+  ["GET prism/discover", "Searches YouTube, Reddit, TikTok, X, Threads and news for posts about a topic and keeps up to 50 that fit. You get posts, not creators. Spends up to the cap shown.", "Topic", "electric cars"],
   ["GET prism/creator-card", "Looks up one handle on TikTok, Instagram, YouTube and X: followers, bio and verified badge on each.", "Handle", "@mrbeast"],
   ["GET prism/comments", "Up to about 1,000 comments on one post on TikTok, YouTube, Instagram, Facebook, Reddit, X, Threads, LinkedIn or Hacker News. Not every site includes replies.", "Post or video link", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
   ["GET prism/lookup", "Paste a link to one post, video or product and get its details. Works on 15 sites, including TikTok, Instagram, YouTube, X, LinkedIn, Reddit and Amazon. Not for profile links.", "Post, video or product link", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
@@ -972,7 +972,7 @@ const APPROVED_COMBOS: string[][] = [
   ["answer_with_sources:prism-answers", "Three AI answers compared", "Asks Perplexity, Grok and Tavily the same question and shows their answers side by side, where they agree and the sources they used.", "Your question", "What do business coaches charge per month?"],
   ["people_saying:search-forums", "Reddit and Hacker News threads", "What people say about a topic on Reddit and Hacker News, with top comments. Korean topics also search Naver.", "Topic", "airpods pro 3 battery"],
   ["people_saying:search-everywhere", "Search everywhere", "One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.", "Topic", "AI for small business"],
-  ["people_saying:voice-of-customer", "Voice of customer quotes", "Real quotes about a niche's problems, wants and objections, from Reddit threads and the comments under popular social posts.", "Niche or product", "online fitness coaching"],
+  ["people_saying:voice-of-customer", "Voice of customer quotes", "Real quotes about a niche's problems, wants and objections, from a search of up to 18 places and the comments under 3 to 5 of the posts it finds.", "Niche or product", "online fitness coaching"],
   ["people_saying:share-of-voice", "Share of voice, 2 to 5 brands", "Compares how much 2 to 5 brands are talked about on web pages and social platforms, and how people feel about each.", "2 to 5 brands, with commas", "Nike, Adidas, Puma"],
   ["people_saying:campaign-tracker", "Launch or campaign results", "Web mentions of a launch before, during and after it, likes and views on social platforms, and who spread it most.", "Hashtag or campaign phrase", "#ShareACoke"],
   ["people_saying:crisis-radar", "Crisis check", "Whether web mentions of a brand jumped on the last full day, and how negative they were. One check, not ongoing monitoring.", "Brand name", "Nike"],
@@ -1063,6 +1063,16 @@ test('0.5.1: an empty box is named, a second box is required too, and a start da
   for (const [day, ok] of [['2026-10-14', true], ['2026-10-15', true], ['2026-10-16', false], ['2027-01-01', false]] as const)
     expect(lib.requestOf(trends, 'Nike', day, at)).toEqual(ok ? { url: `${base}content_analysis/phrase-trends?keyword=Nike&date_from=${day}` } : { note: lib.FUTURE_DATE })
   expect(lib.requestOf(of('GET search/news'), 'electric cars')).toEqual({ url: `${base}search/news?query=electric%20cars&time_range=week` })
+  // 0.5.3: a period typed at the end is the range, not part of the topic. A topic that only looks like one goes out whole.
+  for (const [typed, query, range] of [
+    ['electric cars, last month', 'electric cars', 'month'], ['electric cars last month', 'electric cars', 'month'],
+    ['electric cars from the past year', 'electric cars', 'year'], ['electric cars - last month?', 'electric cars', 'month'],
+    ['electric cars since last year.', 'electric cars', 'year'], ['Electric cars, This Week ', 'Electric cars', 'week'],
+    ['electric cars, today', 'electric cars', 'day'], ['e-bikes in the last day', 'e-bikes', 'day'],
+    ...['USA Today', 'layoffs at USA Today', 'NBC This Week', 'The Last Day', 'the last year', 'in the past month', 'last year',
+      'this week in tech', 'cars of tomorrow, today show', 'inflation compared to last year', 'iPhone sales vs last year', 'USA-Today', 'electric cars'].map(x => [x, x, 'week']),
+  ] as [string, string, string][]) expect(lib.newsOf(typed)).toEqual({ query, range })
+  expect(lib.requestOf(of('GET search/news'), 'electric cars, last month')).toEqual({ url: `${base}search/news?query=electric%20cars&time_range=month` })
   // A phone, and the More platforms row, ask in words: the week goes with them.
   expect(lib.moreText({ call: 'GET search/news', key: 'search-news', price: '2–62 cr' }, '')).toContain(' Send time_range=week unless I named another period.')
   expect(lib.moreText({ call: 'GET search/forums', key: 'search-forums', price: '10–20 cr' }, '')).not.toContain('time_range')

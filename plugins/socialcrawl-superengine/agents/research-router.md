@@ -96,10 +96,12 @@ Two or three entries. Each is a curated row plus two extra fields:
 
 Rules the menu obeys:
 
-- **The curated play is option one whenever it fits the ask.**
-- **A `people_saying` ask always lists `search-everywhere`** (the universal search, `GET
+- **The curated play is option one whenever it fits the ask**, unless a `people_saying` ask names a platform to look on (next rule).
+- **A `people_saying` ask with no platform named always lists `search-everywhere`** (the universal search, `GET
   search/everywhere`, 20 per keyword per language, up to 480, up to 23 sources across 18 platforms), usually as option one, with the deeper
-  platform pulls after it — a named platform does not remove it. Reddit is an option, never the default.
+  platform pulls after it. When such an ask names a platform to look on, that platform's own search leads
+  (Instagram: `instagram/search/reels`; Reddit: `reddit/omni-search`) and `search-everywhere` is left out.
+  Reddit is an option, never the default.
 - **The strongest option is always present** — the one that best answers the question, whatever
   it costs. Cheapest is a rung on the ladder, never the recommendation by default.
 - **At least one option reaches a platform or an endpoint the curated play does not** touch, with

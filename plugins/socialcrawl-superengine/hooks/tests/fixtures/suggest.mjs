@@ -955,7 +955,7 @@ export default [
     fn() {
       const url = "https://www." + "social" + "crawl.dev/v1/instagram/profile?handle=nike";   // assembled, never one literal
       const p = `[SocialCrawl launcher] My pick from the Lookups tab, priced 1 cr: make exactly one SocialCrawl call, GET ${url}. Use one plain curl in the Bash tool with the API key header from the socialcrawl skill, save the reply with -o /tmp/sc-instagram-profile.json, then summarise it.`;
-      const c = '[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced 25–120 cr: run the research-plays option "Voice-of-Customer mining" (packages.json row people_saying, option voice-of-customer, curated voice-of-customer). Ask me only for what it can\'t run without, show the price gate, then run it.';
+      const c = '[SocialCrawl launcher] My pick from Combos on the Lookups tab, priced 23–65 cr: run the research-plays option "Voice-of-Customer mining" (packages.json row people_saying, option voice-of-customer, curated voice-of-customer). Ask me only for what it can\'t run without, show the price gate, then run it.';
       for (const q of [p, c]) assertSilent(ask(q, { roster: [] }), "a launcher prompt");
       killedBy(
         '\nif (prompt.startsWith("[SocialCrawl launcher]")) silent();',
@@ -1000,9 +1000,48 @@ export default [
       );
       const skill = readFileSync(join(dirname(HOOK), "..", "skills", "research-plays", "SKILL.md"), "utf8").replace(/\s+/g, " ");
       assert(
-        skill.includes('**A plain search** ("use SocialCrawl to search X", no goal) → the platform they named, searched directly, or with none named the [places menu](../socialcrawl/SKILL.md#a-search-ask-places-first).'),
+        /\*\*They named a platform to look on, and no play\*\*[^→]*→ that platform's own search, straight away/.test(skill) &&
+          skill.includes('**A plain search with none named** → the [places menu](../socialcrawl/SKILL.md#a-search-ask-places-first).'),
         "research-plays/SKILL.md no longer sends a named platform straight to its own search"
       );
+    },
+  },
+
+  // ---------------------------------------------------------------- S32: the same answer on every route
+  {
+    id: "S32-every-route-sends-a-named-platform-to-its-own-search",
+    desc: "0.5.3: 'what are people saying about X on TikTok' has one answer: the rule sits in research-plays before the Jev and rubric routes split, and jev-route.md, elicitation.md, research-router.md and the ladder agree with it",
+    fn() {
+      const flat = (...p) => readFileSync(join(dirname(HOOK), "..", ...p), "utf8").replace(/\s+/g, " ");
+      const skill = flat("skills", "research-plays", "SKILL.md"), refs = ["skills", "research-plays", "references"];
+      const rule = skill.indexOf("**They named a platform to look on, and no play**");
+      assert(rule > 0 && rule < skill.indexOf("[references/jev-route.md](references/jev-route.md)"), "the rule sits before the routes split");
+      const says = {
+        "SKILL.md: the question it covers": [skill, '"what are people saying about X" ask'],
+        "SKILL.md: the topic is not a place to look": [skill, "about TikTok Shop"],
+        "SKILL.md: elicitation gives way to it": [skill, "The exception: a named platform to search"],
+        "jev-route.md": [flat(...refs, "jev-route.md"), "a search ask that names a platform to look on"],
+        "elicitation.md": [flat(...refs, "elicitation.md"), "with no platform named"],
+        "research-router.md": [flat("agents", "research-router.md"), "that platform's own search leads"],
+        "ladder: a named play still runs": [flat(...refs, "search-ladder.md"), "a play they named (it runs, on that platform only)"],
+        "ladder: the combo offer": [flat(...refs, "search-ladder.md"), "offering the Voice-of-Customer combo there"],
+        "ladder: Instagram": [flat(...refs, "search-ladder.md"), "`instagram/search/reels`"],
+        "ladder: a search that won't fit": [flat(...refs, "search-ladder.md"), "`sources=<platform>`"],
+      };
+      for (const [where, [text, want]] of Object.entries(says)) assert(text.includes(want), `${where} does not say ${JSON.stringify(want)}`);
+      // Instagram's and Reddit's plain searches are the wrong calls. Every place that names a platform's own search names
+      // the right one, so undoing one place alone fails here (0.5.3 checker, finding 4).
+      const sc = flat("skills", "socialcrawl", "SKILL.md"), ladder = flat(...refs, "search-ladder.md"), router = flat("agents", "research-router.md");
+      const search = flat("skills", "socialcrawl", "references", "search.md"), plays = flat(...refs, "plays.md");
+      for (const [where, text, times] of [["socialcrawl/SKILL.md", sc, 3], ["search-ladder.md", ladder, 1], ["research-router.md", router, 1], ["search.md", search, 1]]) {
+        const pairs = [...text.matchAll(/Instagram(?::| →) `([^`]+)`.{0,160}?Reddit(?::| →) `([^`]+)`/g)].map((m) => m.slice(1).join(" + "));
+        assert(pairs.length === times && pairs.every((p) => p === "instagram/search/reels + reddit/omni-search"), `${where}: the calls for Instagram and Reddit, ${times} time(s), read ${JSON.stringify(pairs)}`);
+      }
+      assert(router.includes("`search-everywhere` is left out") && router.includes("unless a `people_saying` ask names a platform to look on"), "research-router.md keeps search everywhere on a named platform's menu");
+      assert(search.includes("They named Google News → use that one"), "search.md sends a named Google News to the dearer call");
+      assert(/1\. `GET \/v1\/search\/everywhere\?/.test(plays.split("## Voice-of-Customer mining")[1]), "plays.md: the combo no longer opens on search everywhere");
+      const row = JSON.parse(readFileSync(join(dirname(HOOK), "..", "skills", "research-plays", "curated-workflows.json"), "utf8")).workflows.find((w) => w.id === "voice-of-customer");
+      assert(row.endpoints.slice(1).every((l) => l.role.includes("5 posts in all, at most 3 from one platform; no limit, max_pages, max_items or label.")), "a comment leg lost its limits");
     },
   },
 ];

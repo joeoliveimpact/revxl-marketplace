@@ -423,7 +423,7 @@ export const ENDPOINTS: readonly Endpoint[] = [
     'Search phrase or question', 'how do coaches use AI with clients'),
   ep('Search', 'GET perplexity/research', 'Research (Perplexity)', 'query', 'A written answer to your question, researched on the live web by Perplexity, with its sources.',
     'Your question', "What were this week's biggest AI releases?"),
-  ep('Search', 'GET search/news', 'Search news', 'query', 'News from the last week on a topic, from Google News, US edition: headline, publisher, link and time.',
+  ep('Search', 'GET search/news', 'Search news', 'query', 'News from the last week on a topic, from Google News, US edition: headline, publisher, link and time. End with "last month" or "past year" to look further back.',
     'News topic', 'samsung galaxy launch'),
   ep('Search', 'GET search/forums', 'Search forums', 'query', 'What people say about a topic on Reddit and Hacker News together, with top comments.',
     'Topic', 'airpods pro 3 battery'),
@@ -431,7 +431,7 @@ export const ENDPOINTS: readonly Endpoint[] = [
     'Topic', 'AI for small business'),
   ep('Prism', 'GET prism/creators', 'Find creators', 'query', 'Searches TikTok, Instagram and YouTube for creators who post about a topic. You get up to 20, scored, with why each one fits. Spends up to the cap shown.',
     'Topic', 'home espresso'),
-  ep('Prism', 'GET prism/discover', 'Discover across platforms', 'query', 'Searches several platforms at once for posts about a topic and keeps up to 50 that fit. You get posts, not creators. Spends up to the cap shown.',
+  ep('Prism', 'GET prism/discover', 'Discover across platforms', 'query', 'Searches YouTube, Reddit, TikTok, X, Threads and news for posts about a topic and keeps up to 50 that fit. You get posts, not creators. Spends up to the cap shown.',
     'Topic', 'electric cars'),
   ep('Prism', 'GET prism/creator-card', 'Creator card', 'handle', 'Looks up one handle on TikTok, Instagram, YouTube and X: followers, bio and verified badge on each.',
     'Handle', '@mrbeast'),
@@ -1057,6 +1057,17 @@ const enc = (s: string) => encodeURIComponent(s).replace(/'/g, '%27')
 /** A real calendar day, written year-month-day. */
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().startsWith(s)
 
+/** A news search and the period typed at its end ("electric cars, last month"), as the vendor's time_range. With none
+ *  typed, a week: the vendor's own default is one day, which finds little on most topics. "last month" and "past year"
+ *  need no comma. "today", "this week" and "last day" do, or an "in" or "from": "USA Today" and "NBC This Week" are topics. */
+export function newsOf(t: string): { query: string; range: string } {
+  const m = /^(.*?[^\s,–—-])(\s*,\s*|\s+[–—-]\s+|\s+)((?:from|in|over|for|during|since)\s+)?(?:the\s+)?(?:(last|past|this)\s+(day|week|month|year)|today)[\s.?!]*$/i.exec(t)
+  const apart = m && (/[,–—-]/.test(m[2]!) || m[3])
+  const plain = m && /^(?:last|past)$/i.test(m[4] ?? '') && !/^day$/i.test(m[5]!)
+  if (!m || !(apart || plain) || /(?:^|\s)(?:the|a|an|in|from|over|for|during|since|to|vs\.?|versus|than|of|and|or)$/i.test(m[1]!)) return { query: t, range: 'week' }
+  return { query: m[1]!, range: (m[5] ?? 'day').toLowerCase() }
+}
+
 /** What a press asks for: the call's full URL (and post-stats' JSON body), or the note saying what to fill in. */
 export function requestOf(e: Endpoint, first: string, second = '', now?: number): { url: string; body?: string } | { note: string } {
   const url = BASE + pathOf(e.call)
@@ -1068,8 +1079,10 @@ export function requestOf(e: Endpoint, first: string, second = '', now?: number)
   if (e.also?.param === 'date_from' && !isDay(also)) return { note: BAD_DATE }
   if (e.also?.param === 'date_from' && now !== undefined && also > dayOf(new Date(now))) return { note: FUTURE_DATE }
   const flat = (v: string) => v.replace(/\s*\n\s*/g, ' ')   // a tall box can hold line breaks; a search is one line
-  // The vendor's own default is one day, which finds little on most topics.
-  if (e.call === 'GET search/news') return { url: `${url}?query=${enc(flat(t))}&time_range=week` }
+  if (e.call === 'GET search/news') {
+    const n = newsOf(flat(t))
+    return { url: `${url}?query=${enc(n.query)}&time_range=${n.range}` }
+  }
   const one = (param: string, v: string) => ({ url: `${url}?${param}=${enc(flat(v))}${e.also ? `&${e.also.param}=${enc(flat(also))}` : ''}` })
   if (e.kind === 'channel') return one(link ? 'url' : 'handle', t)
   if (e.kind === 'company') return /^\d+$/.test(t) ? one('pageId', t) : one('companyName', t)
@@ -1112,7 +1125,7 @@ export const COMBO_WORDS: Record<string, readonly [name: string, what: string, a
     'Topic', 'airpods pro 3 battery'],
   'people_saying:search-everywhere': ['Search everywhere', 'One search across up to 18 places, including Reddit, X, YouTube, TikTok, Instagram, Threads, LinkedIn, Pinterest, Quora and news, in one ranked list of up to 40.',
     'Topic', 'AI for small business'],
-  'people_saying:voice-of-customer': ['Voice of customer quotes', "Real quotes about a niche's problems, wants and objections, from Reddit threads and the comments under popular social posts.",
+  'people_saying:voice-of-customer': ['Voice of customer quotes', "Real quotes about a niche's problems, wants and objections, from a search of up to 18 places and the comments under 3 to 5 of the posts it finds.",
     'Niche or product', 'online fitness coaching'],
   'people_saying:share-of-voice': ['Share of voice, 2 to 5 brands', 'Compares how much 2 to 5 brands are talked about on web pages and social platforms, and how people feel about each.',
     '2 to 5 brands, with commas', 'Nike, Adidas, Puma'],

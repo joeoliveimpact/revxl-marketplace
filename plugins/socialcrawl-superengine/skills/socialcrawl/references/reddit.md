@@ -399,8 +399,8 @@ question, better — but quote `reddit/omni-search` at **5–9cr per keyword**, 
 `prism/comments` (2–200cr) returns every comment on the post with replies nested and paginates to
 completion, so it is usually more complete — but it is **metered at 1cr per internal page
 scanned (min 2), driven by `max` rather than `limit`**, so it is cheaper only on a shallow
-pull (measured live: **3cr**). Cap `max`, or use the native endpoint when you specifically
-want to control paging at a known flat price.
+pull (measured live: **3cr**). The guard counts it at 200 whatever `max` you send, so use the native
+endpoint unless they want every comment.
 
 ## Field Maps
 

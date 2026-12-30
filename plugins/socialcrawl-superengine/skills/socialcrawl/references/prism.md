@@ -1534,7 +1534,8 @@ confirm with the user first.
 > 2 ids in, 1 succeeded, `credits_used: 3` — exactly the single-row price, batch or not.
 
 `/comments` (2–200cr, 1 per page scanned, min 2) can beat `instagram/post/comments` (5–19cr) or `reddit/post/comments` (5–9cr) on a shallow pull,
-and returns the whole thread rather than one page — but it is metered by pages scanned, not a flat per-call price.
+and returns the whole thread rather than one page — but it is metered by pages scanned, not a flat per-call price,
+and the guard counts it at 200 whatever `max` you send. One page is enough → use the platform's own.
 
 `/handle-audit` (5–8cr, +1 per platform past 4) projects the data volume and credit cost of pulling a handle *before*
 you pull it. Spend it before any large sweep.
