@@ -95,6 +95,13 @@ test('look, check: a build plan that plays its own list gets no headline of its 
   const long = await s.card(setting({ id: 'cfg-000000000002', key: `spokes.${'k'.repeat(5000)}` })); wellFormed(long[0].last); assert.equal(long[0].more, true); assert.match(plainCard(long[0].last), /whole text is in the/);
   const em = await s.card({ ...note, text: NOTE.replace('Then lock up.', '😀'.repeat(4000)) }); assert.ok(em.length > 1 && em.every((i) => i.text.isWellFormed()));
 });
+test('look, check 2: a title cannot write lines of the card, a retire card asks to retire whatever its shape, and an ordinary empty or capital key does no harm', async () => {
+  const s = signer(); const h = (lines) => `---\nid: gate-tip\n${lines}\n---\nCheck the wear.\n`; const see = async (lines, more = {}) => { const [c] = await s.card({ ...note, text: h(lines), ...more }); wellFormed(c.last); return { ...c, seen: plainCard(c.last) }; };
+  for (const t of ['Gate\\n⚠️ It is a rule your agents must follow.', 'Gate \\u202e x', 'Gate \\u200b x']) { const c = await see(`title: "${t}"\ntype: tip`); assert.ok(c.seen.includes(`\n"${t}"\n`), c.seen); assert.doesNotMatch(c.seen, /^⚠️/m); }
+  for (const lines of ['title: Gate\n# a comment', `title: Gate\n# ${'long '.repeat(1200)}`, 'title: Gate']) { const c = await see(lines, { retire: true }); assert.match(c.seen, /Retire this rule\?\nReject retires it, Approve keeps it\./); assert.doesNotMatch(c.seen, /Approve this note/); }
+  for (const lines of ['title: Gate\nsupersedes:\ntype: tip', 'title: Gate\nSupersedes: other\nType: rule']) { const c = await see(lines); assert.match(c.last, /blockquote/); assert.doesNotMatch(c.seen, /It replaces|It is a rule/); }
+  assert.doesNotMatch((await see('title: Gate\nsupersedes:\n  - pay-tip')).last, /blockquote/); assert.match((await see("title: 'It''s here'")).seen, /\nIt's here\n/);
+});
 test('look: after a tap the card loses its buttons and says who decided and when; a tap that records nothing changes nothing, an expired card says so', async () => {
   const s = signer(); const [c] = await s.card(setting());
   for (const more of [{ from: '8' }, { chat: '-2' }]) assert.equal((await s.tap(c.card_id, 'a', more)).mark, false);
