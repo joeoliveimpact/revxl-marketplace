@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -512,6 +513,20 @@ def selftest():
         check("known: every one, with what became of it", len(known_lines(str(ws))) == 7 and any("answered: no" in k for k in known_lines(str(ws))))
         check("known, for the Stop hook: the newest notes only, and nothing at all once the time is up",
               len(known_lines(str(ws), newest=2, budget=60)) == 3 and known_lines(str(ws), newest=2, budget=-1) == [])
+        if os.name == "nt":
+            note("2026-12-10", "abababab", ["- SG-abababab-1 rule (said): Weigh the salt"])
+            x, was = item("SG-abababab-1"), md.read_bytes()
+
+            def press(*args):       # as the pane starts it on Windows (hookRun in hooks/mod/io.ts)
+                cmd = str(Path(__file__).resolve().parents[1] / "hooks" / "run-hook.cmd")
+                r = subprocess.run(["cmd.exe", "/d", "/c", cmd, "suggestions", *args], cwd=str(ws), timeout=60, capture_output=True,
+                                   env=dict(os.environ, CLAUDE_PROJECT_DIR=str(ws)), encoding="utf-8")
+                return json.loads(r.stdout or "{}")
+            r = press("settle", "-", x["id"], "yes", "--session", now, "--sha", x["sha"], "--kind", "memory", "--where", "workspace")
+            check("Windows, through run-hook.cmd: a yes arrives whole, with its kind and place",
+                  r.get("kind") == "memory" and r.get("where") == "workspace" and b"- Weigh the salt" in md.read_bytes())
+            r = press("undo", "-", x["id"], "--session", now)
+            check("Windows, through run-hook.cmd: undo takes it back", r.get("undone") is True and md.read_bytes() == was)
         yml.write_text("set_up_by: workspace-superengine\nlayout: 2\nprivacy: {redact_client_names: true}\n", encoding="utf-8")
         note("2026-12-11", "ffffffff", ["- SG-ffffffff-1 rule (said): Bill Acme monthly"])
         x = item("SG-ffffffff-1")

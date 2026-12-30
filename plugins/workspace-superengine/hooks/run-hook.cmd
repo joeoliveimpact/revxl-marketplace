@@ -27,7 +27,19 @@ if not defined GIT_BASH for /f "delims=" %%B in ('where bash 2^>nul ^| findstr /
 
 REM None found: skip the hook at once. The plugin still works, without what this hook adds.
 if not defined GIT_BASH exit /b 0
-"%GIT_BASH%" "%HOOK_DIR%%~1" %2 %3 %4 %5 %6 %7 %8 %9
+REM A batch file sees nine arguments at a time, so the first eight are kept and the rest shifted in: 16
+REM in all. No goto loop: with this file's Unix line endings cmd.exe can miss a label.
+set "HOOK_NAME=%~1"
+set HOOK_ARGS=%2 %3 %4 %5 %6 %7 %8 %9
+shift
+shift
+shift
+shift
+shift
+shift
+shift
+shift
+"%GIT_BASH%" "%HOOK_DIR%%HOOK_NAME%" %HOOK_ARGS% %2 %3 %4 %5 %6 %7 %8 %9
 exit /b %ERRORLEVEL%
 CMDBLOCK
 
