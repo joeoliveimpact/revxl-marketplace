@@ -2815,17 +2815,27 @@ def main():
         beat.update(broll={"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": beat["end_f"] - beat["start_f"],
                            "fit": "cover", "ledger_id": "f01", "focus": "top"}, you="front")
         doc["notes"] = {ids[2]: "[keep=my_look]"}
+        beat["scene"] = {"id": "glow-word", "slots": {"word": "reel"}, "params": {"back": "place"}}   # its own backdrop
         write_json(sr / "beat-map.state.json", doc)
+        sys.path[:0] = [str(CANVAS), str(PLUGIN / "scripts")]
+        import beat_schema, scene_fill
+        scene_fill.write_catalog(sr, doc["beats"], beat_schema.load_words(sr / beat_schema.DEFAULT_WORDS), FPS)
         reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": PRESSED},
             {"do": "click", "sel": tile(ids[0])},
             {"do": "eval", "js": "[...document.querySelectorAll('#others .choice')].map(e => e.dataset.option)"},
             {"do": "click", "sel": "#done"}, {"do": "click", "sel": tile(ids[1])},
             {"do": "set", "sel": "#broll-start-1", "value": "0.5"},
+            {"do": "waitState", "state": "saved", "change": True},
+            {"do": "readJson", "path": str(sr / "beat-map.state.json")},
+            {"do": "click", "sel": '#focus input[name="broll-1"][value=""]'},
             {"do": "waitState", "state": "saved", "change": True}])
         need(reads[0] == [f"{ids[2]}:keep"], f"a kept look with an underscore in its name: {reads[0]}")
         need(reads[1] and "idea-old" not in reads[1], f"a retired picture is still offered: {reads[1]}")
-        got = load(sr / "beat-map.state.json")["beats"][1]["broll"]
+        got = reads[2]["json"]["beats"][1]["broll"]
         need(got["in"] == 15 and got.get("focus") == "top", f"starting the clip later lost where the subject sits: {got}")
+        bare = load(sr / "beat-map.state.json")["beats"][1]
+        need(bare["broll"] is None and bare["scene"] == beat["scene"] and bare.get("you") == "front",
+             f"No clip took away a graphic that has its own backdrop: {bare}")
 
     def stale_page_case():
         sr, doc, ids = plain("stale-page")
