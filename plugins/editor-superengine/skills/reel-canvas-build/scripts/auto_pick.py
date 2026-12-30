@@ -907,7 +907,10 @@ def card_job(R, cand, params, seconds):
         given = compose.scene_variables(beat, R["reel"])
         variables.update({n: given[n] for n, p in declared.items() if p.get("type") == "image" and n in given})
         inside = [row["sha256"] for _, row in compose.scene_pictures(beat["scene"], R["reel"]).values()]
-    png = R["out"] / "cards" / (_sha(page, json.dumps(variables, sort_keys=True), inside, frames, seconds,
+    # A full screen has no card to keep off your face: measuring it over time would only cost minutes.
+    moves = not cand.get("placed") and (not full_screen(cand)
+                                        or bool(R.get("anchors") is not None and over_you(R, cand)))
+    png = R["out"] / "cards" / (_sha("moving" if moves else "still", page, json.dumps(variables, sort_keys=True), inside, frames, seconds,
                                      *([json.dumps(face, sort_keys=True)] if face else [])) + ".png")
     if png.is_file():
         return png, None
@@ -915,19 +918,28 @@ def card_job(R, cand, params, seconds):
     if not proj.is_dir():
         compose.scene_project(proj, dict(beat, scene=dict(beat["scene"], params=brand), _font_face=face),
                               R["rate"], R["reel"])
-    return png, {"html": str(proj / "index.html"), "sid": sid, "seconds": seconds, "out": str(png),
-                 "variables": variables}
+    last = float((frames - 1) / R["rate"])  # every tenth of a second it is on screen, and its last frame
+    times = [i / 10 for i in range(int(last * 10) + 1)] + [last]
+    job = {"html": str(proj / "index.html"), "sid": sid, "seconds": seconds, "out": str(png), "variables": variables}
+    if moves:
+        job.update(times=times, frames=str(png.with_name(png.stem + "-t%03d.png")))
+    return png, job
 
 
 def card_box(png):
-    """The visible pixels' box; None when nothing shows or it can't be measured (the card is then not offered)."""
+    """[the visible pixels' box where the still shows it, the box over its whole time on screen (what the render's
+    face check measures)]; [None, None] when nothing shows or it can't be measured (the card is then not offered)."""
     note = png.with_suffix(".json")
     if not note.is_file():
+        moving = png.with_name(png.stem + "-t000.png").is_file()
         try:
             box = compose.measure_scene_box(png, rt.python_env())
+            whole = compose.measure_scene_box(png.with_name(png.stem + "-t%03d.png"), rt.python_env()) if moving else box
         except compose.Stop:
-            return None
-        note.write_text(json.dumps(box), encoding="utf-8")
+            return [None, None]
+        note.write_text(json.dumps([box, whole]), encoding="utf-8")
+        for shot in png.parent.glob(png.stem + "-t*.png"):
+            shot.unlink()
     return json.loads(note.read_text(encoding="utf-8"))
 
 
@@ -941,7 +953,7 @@ def rest_at(cand, length):
 
 
 def draw_cards(R, pairs, label=None):
-    """pairs: [(cand, params)] -> sets cand["png"] and cand["box"] (None when it couldn't be drawn)."""
+    """pairs: [(cand, params)] -> sets cand["png"], cand["box"] and cand["whole"] (None when it couldn't be drawn)."""
     jobs, wanted = {}, []
     for cand, params in pairs:
         frames = cand["beat"]["end_f"] - cand["beat"]["start_f"]
@@ -954,7 +966,7 @@ def draw_cards(R, pairs, label=None):
     snap(R, list(jobs.values()), label)
     for cand, png in wanted:
         cand["png"] = png
-        cand["box"] = card_box(png) if png.is_file() else None
+        cand["box"], cand["whole"] = card_box(png) if png.is_file() else [None, None]
 
 
 # ---- is it safe to offer -------------------------------------------------------------------------------------
@@ -1062,11 +1074,14 @@ def blockers(R, cand):
     band = (min(b[0] for b in bands), min(b[1] for b in bands), max(b[2] for b in bands),
             max(b[3] for b in bands)) if bands else None
     out = [(c["box"][1] - GAP, c["box"][3] + GAP) for c in cand["captions"]["chunks"]]
+    # What the card does while it moves (a slam, a later row) must miss the face too: the render measures all of it.
+    box, whole = cand.get("box"), cand.get("whole")
+    up, down = (max(0, box[1] - whole[1]), max(0, whole[3] - box[3])) if box and whole else (0, 0)
     if cand["beat"]["layout"] == "pip":  # the small face window paints above the card
         _, y, _, h = compose.layout("pip", 1)["box"]
-        out.append((y - GAP, y + h + GAP))
+        out.append((y - GAP - down, y + h + GAP + up))
     elif band:
-        out.append((band[1] - GAP, band[3] + GAP))
+        out.append((band[1] - GAP - down, band[3] + GAP + up))
     return out, band
 
 
@@ -1107,7 +1122,8 @@ def clear_of_you(R, cands, label=None):
         if not over_you(R, cand) or not cand.get("box"):
             continue
         cand["face"] = cutout_face(R, cand["beat"])
-        dy = compose.overlay_dy(cand["box"], cand["face"], placer.SAFE, explicit=cand["params"].get("dy", 0) != 0)
+        dy = compose.overlay_dy(cand.get("whole") or cand["box"], cand["face"], placer.SAFE,
+                                explicit=cand["params"].get("dy", 0) != 0)
         if dy is not None and "dy" in R["specs"][cand["beat"]["scene"]["id"]].get("params", {}):
             cand["dy"] = cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = dy
             moved.append((cand, cand["params"]))
@@ -1127,7 +1143,8 @@ def settle(R, line, cand):
     look(R, line, cand)
     if over_you(R, cand) and not cand.get("waiting"):  # a stand-in is just you until the picture (and its spot) is in
         box = cand.get("box")
-        return bool(box) and not placer.hits(box, cand["face"], placer.CAPTION_PAD) and not safe_zone_check.outside(box)
+        return (bool(box) and not placer.hits(cand.get("whole") or box, cand["face"], placer.CAPTION_PAD)
+                and not safe_zone_check.outside(box))
     if cand["option"]["kind"] in NEW_KINDS:
         return True  # the render puts "you" and the graphic in their places
     band, cut_off = face_band(R, cand)
@@ -1274,6 +1291,8 @@ def redraw(R, chosen):
     need = [c for _, _, c in chosen if c["beat"]["scene"] and c["option"].get("fill")
             and (c.get("dy") or full_screen(c))]
     boxes = [c["box"] for c in need]
+    for c in need:
+        c["placed"] = True  # already measured over time where it was placed: this draws the picture only
     draw_cards(R, [(c, c["params"]) for c in need], "Drawing your cards")
     for cand, box in zip(need, boxes):
         cand["box"] = box and (cand["box"] or box)  # as measured there; a full screen never measured has none

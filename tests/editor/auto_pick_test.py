@@ -754,18 +754,18 @@ def stills_match():
         beat = {"id": "b", "start_f": 0, "end_f": 120, "layout": "full", "broll": None,
                 "speech_anchor": {"text": "one price", "w0": 0, "w1": 1},
                 "scene": {"id": "price-tag", "slots": {"price": "$24"}, "params": {"t1": 3.0}}}
-        _, job = auto_pick.card_job(R, {"beat": beat}, {"t1": 3.0}, 3.8)
+        _, job = auto_pick.card_job(R, {"beat": beat, "option": {"kind": "card"}}, {"t1": 3.0}, 3.8)
         ck("a card straight on the speaker is drawn in the shape the video uses",
            job["variables"].get("on_you") is True, job["variables"])
         R["brand"] = {"font": "Inter Black"}
-        heavy_png, job = auto_pick.card_job(R, {"beat": beat}, {"t1": 3.0}, 3.8)
+        heavy_png, job = auto_pick.card_job(R, {"beat": beat, "option": {"kind": "card"}}, {"t1": 3.0}, 3.8)
         page = Path(job["html"]).read_text(encoding="utf-8")
         ck("a saved heavy font is as heavy in the still as in the video",
            '#price-tag, #price-tag * { font-family: "Inter" !important; font-weight: 900' in page,
            re.findall(r"#price-tag \* \{[^}]*\}", page))
         R["brand"] = {"font": "Inter"}
         ck("and a different weight of it is a different still",
-           auto_pick.card_job(R, {"beat": beat}, {"t1": 3.0}, 3.8)[0] != heavy_png)
+           auto_pick.card_job(R, {"beat": beat, "option": {"kind": "card"}}, {"t1": 3.0}, 3.8)[0] != heavy_png)
         R["brand"] = {}
         (reel / "a.mp4").write_bytes(b"x")
         wide = dict(beat, you="hidden", scene=None,
@@ -829,6 +829,29 @@ def checks_measure():
     ck("--check flags a card over you that sits under the buttons, whatever its kind",
        "Line 3 has a card under" in said, said)
     ck("--check lets a full picture's backdrop run to the edges", "Line 4" not in said.split("Stills to look")[0], said)
+
+
+def moving_box():
+    """A card is kept off your face over its whole time on screen, not only where it rests in the still."""
+    from unittest.mock import patch
+    import auto_pick
+    with tempfile.TemporaryDirectory() as tmp:
+        png = Path(tmp) / "card.png"
+        png.write_bytes(b"x")
+        (Path(tmp) / "card-t000.png").write_bytes(b"x")
+        with patch.object(auto_pick.compose, "measure_scene_box",
+                          lambda p, env: [60, 940, 960, 1380] if "%" in str(p) else [70, 1000, 950, 1300]):
+            got = auto_pick.card_box(png)
+        ck("a card is measured at rest and over its whole time",
+           got == [[70, 1000, 950, 1300], [60, 940, 960, 1380]], got)
+    R = {"segs": [(0, 90)], "movable": False, "es": {"style": "plain"}}
+    cand = {"beat": {"layout": "full", "start_f": 0, "end_f": 90}, "ctx": {}, "captions": {"chunks": []},
+            "box": [70, 1000, 950, 1300], "whole": [60, 940, 960, 1380]}
+    with patch.object(auto_pick.placer, "visible_head_box_at", lambda *a: (0, 0, 1, 1)), \
+            patch.object(auto_pick.placer, "face_band", lambda head: (0, 300, 1080, 900)):
+        blocked, _ = auto_pick.blockers(R, cand)
+    ck("the face keeps the room the card uses while it moves",
+       blocked == [(300 - auto_pick.GAP - 80, 900 + auto_pick.GAP + 60)], blocked)
 
 
 def compose_of(auto_pick):
@@ -911,6 +934,7 @@ def main():
         quick()
         stills_match()
         checks_measure()
+        moving_box()
     if a.quick:
         print(f"{len(fails)} failed")
         return 1 if fails else 0
