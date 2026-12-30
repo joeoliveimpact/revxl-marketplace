@@ -4,6 +4,7 @@ const {pathToFileURL} = require('url');
 
 // --shots <puppeteer> <chrome> <jobs.json>: still pictures of seeked pages, one browser for all of them.
 // A job: {html, sid, seconds, out, scale, variables?}; a .png out keeps the alpha. One line per job.
+// {times, frames}: half-size alpha shots at those seconds too, into frames (a %03d path), to measure what moves.
 async function shots(puppeteerPath, chrome, jobsPath) {
   const {default: puppeteer} = await import(pathToFileURL(puppeteerPath).href);
   const browser = await puppeteer.launch({executablePath: chrome, headless: 'shell',
@@ -31,6 +32,22 @@ async function shots(puppeteerPath, chrome, jobsPath) {
         if (errors.length) throw new Error(errors.join('; '));
         const png = job.out.endsWith('.png');
         await page.screenshot({path: job.out, omitBackground: png, ...(png ? {} : {type: 'jpeg', quality: 82})});
+        if (job.times) await page.setViewport({width: 1080, height: 1920, deviceScaleFactor: 0.5});
+        const drawn = new Set();  // a moment that looks like one already shot is not shot again
+        for (const seconds of job.times || []) {
+          const state = await page.evaluate((id, at) => {
+            window.__timelines[id].pause().seek(at, false);
+            return Array.from(document.querySelectorAll('*'), el => {
+              const box = el.getBoundingClientRect(), css = getComputedStyle(el);
+              return [box.x | 0, box.y | 0, box.width | 0, box.height | 0, Math.round(css.opacity * 8),
+                css.visibility, css.clipPath, css.backgroundSize].join();
+            }).join(';');
+          }, job.sid, seconds);
+          if (drawn.has(state)) continue;
+          const path = job.frames.replace('%03d', String(drawn.size).padStart(3, '0'));
+          drawn.add(state);
+          await page.screenshot({path, omitBackground: true});
+        }
         console.log(`shot ${i} ok`);
       } catch (error) {
         console.log(`shot ${i} fail ${String(error).split('\n')[0]}`);

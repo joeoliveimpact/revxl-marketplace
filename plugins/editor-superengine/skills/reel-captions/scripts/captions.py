@@ -755,7 +755,7 @@ def layer(doc, boxes, s, t):
         for mid, start_f in swipes:
             if start_f == 0:
                 tl.append(f'tl.set("#{mid}", {{scaleX: 1, transformOrigin: "left center", immediateRender: true}}, {t(0)});')
-            else:
+            elif start_f < c["end_f"]:  # a word said after a cut split this caption never shows in this half
                 frames = min(spec["pop"]["frames"], c["end_f"] - start_f)
                 tl.append(f'tl.fromTo("#{mid}", {{scaleX: 0, transformOrigin: "left center"}}, '
                           f'{{scaleX: 1, duration: {t(frames)}, ease: "power2.out", immediateRender: false}}, {t(start_f)});')

@@ -1016,6 +1016,10 @@ def card_job(R, cand, params, seconds):
     page = (folder / "scene.html").read_text(encoding="utf-8")
     declared = R["specs"][sid].get("params", {})
     brand, _ = compose.brand_params({"params": declared}, page, params, R["brand"])
+    # the saved font's own weight and style, as compose.plan passes them: the family name alone draws a regular
+    face = saved_style.font_choice(R["brand"]["font"])[0] if "font" in brand and "font" not in params else None
+    # the render's own rule: straight on the speaker it is drawn compact, so measure and show that one
+    brand = compose.on_speaker(dict(beat, scene=dict(beat["scene"], params=brand)), declared)["scene"]["params"]
     variables = {**{k: v["default"] for k, v in declared.items()}, **brand, **beat["scene"]["slots"]}
     if beat["start_f"] == 0 and "entrance" in declared:
         variables["entrance"] = "none"  # compose.plan does the same: the opening scene is complete at frame 0
@@ -1025,25 +1029,39 @@ def card_job(R, cand, params, seconds):
         given = compose.scene_variables(beat, R["reel"])
         variables.update({n: given[n] for n, p in declared.items() if p.get("type") == "image" and n in given})
         inside = [row["sha256"] for _, row in compose.scene_pictures(beat["scene"], R["reel"]).values()]
-    png = R["out"] / "cards" / (_sha(page, json.dumps(variables, sort_keys=True), inside, frames, seconds) + ".png")
+    # A full screen has no card to keep off your face: measuring it over time would only cost minutes.
+    moves = not cand.get("placed") and (not full_screen(cand)
+                                        or bool(R.get("anchors") is not None and over_you(R, cand)))
+    png = R["out"] / "cards" / (_sha("moving" if moves else "still", page, json.dumps(variables, sort_keys=True), inside, frames, seconds,
+                                     *([json.dumps(face, sort_keys=True)] if face else [])) + ".png")
     if png.is_file():
         return png, None
-    proj = R["tmp"] / f"scene-{sid}-{frames}-{_sha(inside)}"
+    proj = R["tmp"] / f"scene-{sid}-{frames}-{_sha(inside, json.dumps(face, sort_keys=True))}"
     if not proj.is_dir():
-        compose.scene_project(proj, dict(beat, scene=dict(beat["scene"], params=brand)), R["rate"], R["reel"])
-    return png, {"html": str(proj / "index.html"), "sid": sid, "seconds": seconds, "out": str(png),
-                 "variables": variables}
+        compose.scene_project(proj, dict(beat, scene=dict(beat["scene"], params=brand), _font_face=face),
+                              R["rate"], R["reel"])
+    last = float((frames - 1) / R["rate"])  # every tenth of a second it is on screen, and its last frame
+    times = [i / 10 for i in range(int(last * 10) + 1)] + [last]
+    job = {"html": str(proj / "index.html"), "sid": sid, "seconds": seconds, "out": str(png), "variables": variables}
+    if moves:
+        job.update(times=times, frames=str(png.with_name(png.stem + "-t%03d.png")))
+    return png, job
 
 
 def card_box(png):
-    """The visible pixels' box; None when nothing shows or it can't be measured (the card is then not offered)."""
+    """[the visible pixels' box where the still shows it, the box over its whole time on screen (what the render's
+    face check measures)]; [None, None] when nothing shows or it can't be measured (the card is then not offered)."""
     note = png.with_suffix(".json")
     if not note.is_file():
+        moving = png.with_name(png.stem + "-t000.png").is_file()
         try:
             box = compose.measure_scene_box(png, rt.python_env())
+            whole = compose.measure_scene_box(png.with_name(png.stem + "-t%03d.png"), rt.python_env()) if moving else box
         except compose.Stop:
-            return None
-        note.write_text(json.dumps(box), encoding="utf-8")
+            return [None, None]
+        note.write_text(json.dumps([box, whole]), encoding="utf-8")
+        for shot in png.parent.glob(png.stem + "-t*.png"):
+            shot.unlink()
     return json.loads(note.read_text(encoding="utf-8"))
 
 
@@ -1057,7 +1075,7 @@ def rest_at(cand, length):
 
 
 def draw_cards(R, pairs, label=None):
-    """pairs: [(cand, params)] -> sets cand["png"] and cand["box"] (None when it couldn't be drawn)."""
+    """pairs: [(cand, params)] -> sets cand["png"], cand["box"] and cand["whole"] (None when it couldn't be drawn)."""
     jobs, wanted = {}, []
     for cand, params in pairs:
         frames = cand["beat"]["end_f"] - cand["beat"]["start_f"]
@@ -1070,7 +1088,7 @@ def draw_cards(R, pairs, label=None):
     snap(R, list(jobs.values()), label)
     for cand, png in wanted:
         cand["png"] = png
-        cand["box"] = card_box(png) if png.is_file() else None
+        cand["box"], cand["whole"] = card_box(png) if png.is_file() else [None, None]
 
 
 # ---- is it safe to offer -------------------------------------------------------------------------------------
@@ -1088,8 +1106,10 @@ def look(R, line, cand):
     start, end = beat["start_f"], beat["end_f"]
     move = (cand["camera"] or {}).get("move")
     frame = 0 if start == 0 else start + int((end - start) * 0.6)
+    landed = start  # from here on the still's graphic is what the video shows
     if beat["scene"] is not None:
         frame = start + round(rest_at(cand, float((end - start) / R["rate"])) * R["rate"])
+        landed = min(frame, end - 1)
     if move == "push":
         frame = end - 2
     elif move == "word_punch":
@@ -1098,6 +1118,7 @@ def look(R, line, cand):
     text = " ".join(beat["speech_anchor"]["text"].split())
     if start == 0 and beat["scene"] is None and beat["broll"] is None and len(text) <= compose.HOOK_MAX_CHARS:
         hooks = [compose.plain_hook(text, beat, R["rate"], R["items"], R["total"])]
+    frame = max(frame, landed)
     # A still with closed eyes makes a good choice look broken: take the frame from the whole line.
     # Not the last half second (the pause there is where people blink, and the next cut's zoom can start).
     own = max(start, end - round(R["rate"] / 2))
@@ -1121,15 +1142,17 @@ def look(R, line, cand):
         compose.hook_captions(doc, hooks)
     compose.quiet_captions(doc, beats, R["reel"], R["rate"])
     seen = eye_scores(R, beat) if R.get("anchors") else {}
+    seen = {f: v for f, v in seen.items() if f >= landed}  # open eyes, but never before the graphic has landed
     if seen:
         spans = [(c["start_f"], c["end_f"]) for c in doc["chunks"] if start <= c["start_f"] < end]
         frame = open_frame(seen, lo, hi, frame, spans)
     chunk = next((c for c in doc["chunks"] if c["start_f"] <= frame < c["end_f"]), None)
     if chunk is None and not hooks:  # an opening still says the words itself: never jump past it to a caption
-        chunk = next((c for c in doc["chunks"] if start <= c["start_f"] < end), None)
+        chunk = next((c for c in doc["chunks"] if start <= c["start_f"] < end and c["end_f"] > landed), None)
     if chunk is not None:
-        if not seen and (move != "word_punch" or not chunk["start_f"] <= frame < chunk["end_f"]):
-            frame = min(max(frame, chunk["start_f"] + 2), chunk["end_f"] - 1, end - 1)
+        up = chunk["start_f"] <= frame < chunk["end_f"]  # a still never shows a caption that isn't up then
+        if not up or not seen and move != "word_punch":
+            frame = min(max(frame, chunk["start_f"] + 2, landed), chunk["end_f"] - 1, end - 1)
         chunk = dict(chunk, i=0)
         if doc["style"]["style"] != "none":
             chunk["box"] = placer.place(ctx, chunk["start_f"], chunk["end_f"] - 1,
@@ -1173,11 +1196,14 @@ def blockers(R, cand):
     band = (min(b[0] for b in bands), min(b[1] for b in bands), max(b[2] for b in bands),
             max(b[3] for b in bands)) if bands else None
     out = [(c["box"][1] - GAP, c["box"][3] + GAP) for c in cand["captions"]["chunks"]]
+    # What the card does while it moves (a slam, a later row) must miss the face too: the render measures all of it.
+    box, whole = cand.get("box"), cand.get("whole")
+    up, down = (max(0, box[1] - whole[1]), max(0, whole[3] - box[3])) if box and whole else (0, 0)
     if cand["beat"]["layout"] == "pip":  # the small face window paints above the card
         _, y, _, h = compose.layout("pip", 1)["box"]
-        out.append((y - GAP, y + h + GAP))
+        out.append((y - GAP - down, y + h + GAP + up))
     elif band:
-        out.append((band[1] - GAP, band[3] + GAP))
+        out.append((band[1] - GAP - down, band[3] + GAP + up))
     return out, band
 
 
@@ -1211,6 +1237,15 @@ def cutout_face(R, beat):
     return placer.face_band(compose.you_place(beat["you"], compose.you_face(beat, R["reel"]))["head"])
 
 
+def swept(face, box, whole):
+    """The face as the resting box must miss it for the card to miss it over its whole time: a fly-in that starts
+    past the safe edge is no reason to stay on the face."""
+    if not whole:
+        return face
+    return (face[0] - (whole[2] - box[2]), face[1] - (whole[3] - box[3]),
+            face[2] + (box[0] - whole[0]), face[3] + (box[1] - whole[1]))
+
+
 def clear_of_you(R, cands, label=None):
     """Move each card off your face, by the render's own rule, and draw it again: it may not move as one piece."""
     moved = []
@@ -1218,7 +1253,8 @@ def clear_of_you(R, cands, label=None):
         if not over_you(R, cand) or not cand.get("box"):
             continue
         cand["face"] = cutout_face(R, cand["beat"])
-        dy = compose.overlay_dy(cand["box"], cand["face"], placer.SAFE, explicit=cand["params"].get("dy", 0) != 0)
+        dy = compose.overlay_dy(cand["box"], swept(cand["face"], cand["box"], cand.get("whole")), placer.SAFE,
+                                explicit=cand["params"].get("dy", 0) != 0)
         if dy is not None and "dy" in R["specs"][cand["beat"]["scene"]["id"]].get("params", {}):
             cand["dy"] = cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = dy
             moved.append((cand, cand["params"]))
@@ -1238,7 +1274,8 @@ def settle(R, line, cand):
     look(R, line, cand)
     if over_you(R, cand) and not cand.get("waiting"):  # a stand-in is just you until the picture (and its spot) is in
         box = cand.get("box")
-        return bool(box) and not placer.hits(box, cand["face"], placer.CAPTION_PAD) and not safe_zone_check.outside(box)
+        return (bool(box) and not placer.hits(cand.get("whole") or box, cand["face"], placer.CAPTION_PAD)
+                and not safe_zone_check.outside(box))
     if cand["option"]["kind"] in NEW_KINDS:
         return True  # the render puts "you" and the graphic in their places
     band, cut_off = face_band(R, cand)
@@ -1385,9 +1422,11 @@ def redraw(R, chosen):
     need = [c for _, _, c in chosen if c["beat"]["scene"] and c["option"].get("fill")
             and (c.get("dy") or full_screen(c))]
     boxes = [c["box"] for c in need]
+    for c in need:
+        c["placed"] = True  # already measured over time where it was placed: this draws the picture only
     draw_cards(R, [(c, c["params"]) for c in need], "Drawing your cards")
     for cand, box in zip(need, boxes):
-        cand["box"] = box
+        cand["box"] = box and (cand["box"] or box)  # as measured there; a full screen never measured has none
 
 
 # ---- the picks -----------------------------------------------------------------------------------------------
@@ -1599,6 +1638,8 @@ def page_for(R, line, cand):
     scene_files = []
     if beat["scene"]:
         shown = dict(beat, scene=dict(beat["scene"], params=cand["params"]))
+    shown = compose.fill_back(R["reel"], shown)  # the render's own fit for a wide clip behind you or up top
+    if beat["scene"]:
         scene_files = [(shown, "card")]
     inp = {"rate": R["rate"], "total": R["total"], "reel_dir": R["reel"], "beats": [shown], "under": [],
            "hook_f": cand["hooks"][0]["end_f"] if cand["hooks"] else 0, "hook_text": None, "hooks": cand["hooks"],
@@ -1778,6 +1819,12 @@ def cutout_stills(R, wanted, proj):
         pass  # the stills that miss their cutout are left out, and said
 
 
+def whole_jpg(path):
+    """The still is there and was written to its end."""
+    data = path.read_bytes() if path.is_file() else b""
+    return data[:2] == b"\xff\xd8" and data.rstrip(b"\0")[-2:] == b"\xff\xd9"
+
+
 def pictures(R, chosen):
     """chosen: [(line, option id, candidate)] -> {(line id, option id): path inside the reel, or None}."""
     ffmpeg = str(rt.tool("ffmpeg"))
@@ -1791,7 +1838,7 @@ def pictures(R, chosen):
             continue
         path = R["out"] / "pick" / f"{line['id']}-{option_id}-{_sha(html)}.jpg"
         out[line["id"], option_id] = path.relative_to(R["reel"]).as_posix()
-        if not path.is_file():
+        if not whole_jpg(path):
             todo.append((line, option_id, cand, path, html))
             media.update(needs)
     def draw():
@@ -2233,13 +2280,15 @@ def check_stills(reel):
         pick, problems = row["pick"], []
         scene = pick.get("scene") or {}
         texts = [t for t in (scene.get("slots") or {}).values() if t]
-        if not pick.get("preview"):
+        if not (pick.get("preview") and whole_jpg(reel / pick["preview"])):
             problems.append("has no still")
         if pick.get("waiting"):
             problems.append("is waiting for a picture: " + pick["picture"]["what"])
         if scene.get("id") == "ring-point" and not {"x", "y", "size"} <= set(scene.get("params") or {}):
             problems.append('circles nothing: give its ring a spot, "params": {"x": ..., "y": ..., "size": ...}')
-        if pick.get("card_box") and pick.get("kind") == "card" and safe_zone_check.outside(pick["card_box"]):
+        # A card, or anything lying over you (it has a face box). A full picture's backdrop may run to the edges.
+        if (pick.get("card_box") and (pick.get("kind") == "card" or pick.get("face_box"))
+                and safe_zone_check.outside(pick["card_box"])):
             problems.append("has a card under Instagram's buttons")
         if pick.get("card_box") and pick.get("face_box") and placer.hits(pick["card_box"], pick["face_box"],
                                                                          placer.CAPTION_PAD):
