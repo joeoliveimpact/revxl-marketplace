@@ -1392,7 +1392,7 @@ function realOnly(b) {
     "A line with a number needs your real pictures (an AI one would look like proof)" : null;
 }
 // An AI picture this line shows: its clip, or a picture inside its graphic.
-const showsAI = b => brollClips.some(c => c.origin === "ai" && (c.ledger_id === b.broll?.ledger_id ||
+const showsAI = b => allClips.some(c => c.origin === "ai" && (c.ledger_id === b.broll?.ledger_id ||
   (c.picture && Object.values(b.scene?.params || {}).includes(c.picture))));
 function isSent() { return sentDoc !== null && canonical(doc) === sentDoc; }
 

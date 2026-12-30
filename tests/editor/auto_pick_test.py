@@ -568,11 +568,15 @@ def marks(out, take):
         words = read(reel, "work/edit_map.cut.json")
         words["words"][0]["word"] = "The"   # heard again: line 1 says something else now
         (reel / "work/edit_map.cut.json").write_text(json.dumps(words), encoding="utf-8")
+        (reel / "work/line-jobs.json").write_text(json.dumps(dict(jobs, b_001={"job": "hook"})), encoding="utf-8")
         code, said = py(SCRIPTS / "make_beat_map.py", "--reel-dir", reel, "--plan", reel / "plan.json", "--replace")
         code, said2, result, _ = pick(reel, "--no-pictures")
         ck("G4: a sent Change is still drawn after the map is rebuilt",
            code == 0 and "Drawn again: line 2" in said2 and "b_002" not in read(reel)["notes"], said + said2[-600:])
         new = [r["beat_id"] for r in (result or {}).get("beats", []) if r.get("new")]
+        ck("a picture idea whose line now says something else is named by its words, at the rebuild and at the picks",
+           'idea for "Your website is quietly' in said and 'written for "Your website is quietly' in said2
+           and "no line with that id" not in said2, (said[-500:], said2[-900:]))
         ck("after a rebuild, New is what they haven't seen: the changed words and the redraw, not the round they sent",
            new == ["b_001", "b_002"], new)
         type_on_board(reel, "b_002", "[change] something else now")

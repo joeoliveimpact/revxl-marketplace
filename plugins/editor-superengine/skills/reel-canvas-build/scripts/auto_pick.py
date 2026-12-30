@@ -565,7 +565,12 @@ def lines_of(R, asked):
         line["need"] = need or (_rule_need(line, R["catalog"]) if line["job"] not in ("hook", "cta") else None)
         lines.append(line)
     for stray in sorted(set(asked) - {x["id"] for x in lines}):
-        say(f"note: line-jobs.json's `{stray}` isn't used: the reel has no line with that id.")
+        aside = asked[stray] if stray.startswith("old:") else None   # set aside by make_beat_map at a new cut
+        if isinstance(aside, dict):
+            say(f"note: the picture idea written for \"{aside.get('line', '')}\" isn't used: those words changed with "
+                f"the cut. Write it again under its new line in line-jobs.json, then take `{stray}` out.")
+        else:
+            say(f"note: line-jobs.json's `{stray}` isn't used: the reel has no line with that id.")
     return lines
 
 
