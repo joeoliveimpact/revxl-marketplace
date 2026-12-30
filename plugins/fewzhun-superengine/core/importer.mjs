@@ -319,7 +319,8 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     }
     return { status: 'draft', approval: 'queue' };
   };
-  // Adds the fields the note check needs at promote, where missing (queued notes only).
+  // Adds the fields the note check needs at promote, where missing (queued and vouched notes: one that is edited before the yes
+  // goes through promote too).
   const sotFor = (t) => cfg.harvest?.schema?.sot_policy?.[t] || (STRICT.includes(t) ? 'strict' : 'blended');
   const fillForPromote = (text, fm, id, type) => {
     const defaults = { aliases: [], sot_policy: sotFor(type), applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: noteDate(fm) || day, last_verified: day, confidence: 'medium', tags: [] };
@@ -467,7 +468,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       if (low(fm.status) !== s.status || typeof fm.status !== 'string') out = setField(out, 'status', s.status);
       // A vouched note is marked, so search leaves it out until a person approves the vouch.
       if (s.approval === 'vouched' && String(fm.vouched_by ?? '') !== vouchedBy.trim()) out = setField(out, 'vouched_by', vouchedBy.trim());
-      if (s.status === 'draft') out = fillForPromote(out, parseNote(out).fm, id, type);
+      if (s.status === 'draft' || s.approval === 'vouched') out = fillForPromote(out, parseNote(out).fm, id, type);
       const blocks = s.status === 'draft' ? checkNote(out, id, { refs: refRx(null), status: 'draft', schema, ...noteRules(sp) }) : [];
       const entry = shownValue({ path: rel, action: out === text ? 'unchanged' : 'adopt', group: 'in', why_in: place.reason, id, id_kept: kept, type, type_from: from, status_before: fm.status ?? null, status: s.status,
         approval: s.approval, mapped, tag_candidates: tt.candidates, scan: threats(out, gates), would_block_at_promote: blocks, ...(s.asked ? { asked: s.asked } : {}) });
@@ -504,7 +505,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const whole = `---\nid: ${id}\ntitle: ${title.replace(/\s+/g, ' ')}\n${['tags', 'tag_candidates', 'aliases', 'sources'].filter((f) => f in keep).map((f) => `${f}: ${JSON.stringify(keep[f])}\n`).join('')}---\n${k}\n${wordsOf(keep).join('\n')}\n`;
       const s = statusFor({}, whole, id, [id, k]);
       const fmFields = { id, type: 'rule', title, status: s.status, [key]: k, ...keep, ...(s.approval === 'vouched' ? { vouched_by: vouchedBy.trim() } : {}) };
-      if (s.status === 'draft') Object.assign(fmFields, { aliases: [], sot_policy: 'strict', applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: day, last_verified: day, confidence: 'medium', tags: [], ...keep });
+      if (s.status === 'draft' || s.approval === 'vouched') Object.assign(fmFields, { aliases: [], sot_policy: 'strict', applies_to: 'all-agents', sources: [`import:${id}@${day}`], source_date: day, last_verified: day, confidence: 'medium', tags: [], ...keep });
       const text = `${renderFrontmatter(fmFields)}${bodyText.trim()}\n`;
       const byType = [folderFor('rule', cfg), `${id}.md`].filter(Boolean).join('/');
       const first = String(sp.folders[0] ?? '').replace(/\\/g, '/').replace(/^\.\/?/, '').replace(/\/+$/, '');

@@ -33,7 +33,7 @@ import crypto from 'node:crypto';
 import { CHANNELS } from './config.mjs';
 import { dataDir, workDir } from './engine.mjs';
 import { isValidId } from './ids.mjs';
-import { PRIVATE_REMOVED, inFolders, listNotes, normalize, parseNote, placeholders, publicNote, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { PRIVATE_REMOVED, inFolders, isPrivateNote, isPrivatePath, listNotes, normalize, parseNote, placeholders, publicNote, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { folderFor } from './schema.mjs';
 import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
@@ -563,14 +563,14 @@ export function pending(cfg, opts = {}) {
 export const VOUCHED = 'import:vouched';
 // The notes of a vouched list that no longer hold the version on it: edited before the owner's yes, so that yes is not about
 // their text. They stay as they are, out of search, and the answer names them (EDITED); nothing asks for them by itself (Joe,
-// 12.30.26): status: draft makes one an ordinary draft. An edit after the yes counts, as for any active note (search trusts the file). Read where the import wrote them: on a server the agent's clone. One that is
-// not at its path any more is looked for by its id in the spoke's folders; one found nowhere is not covered either.
+// 12.30.26): status: draft makes one an ordinary draft. An edit after the yes counts, as for any active note (search trusts
+// the file). Read where the import wrote them: on a server the agent's clone. One that is not at its path any more is looked for by its id in the spoke's folders; one found nowhere is not covered either.
 // shortcut: a note that is online-only, or on a list from before 0.2.5 (no path), counts as unchanged.
-// -> { changed: [ids], gone: [those found nowhere] } for the closed list, or {}.
+// -> { changed: [ids], gone: [those found nowhere], private: [those private now] } for the closed list, or {}.
 export function editedSince(cfg, notes, { cloudOnly = placeholders, ...opts } = {}) {
-  const root = notesRoot(cfg); const listed = notes.filter((n) => typeof n.path === 'string'); let away = [];
+  const root = notesRoot(cfg); const listed = notes.filter((n) => typeof n.path === 'string'); let away = []; const secret = new Set();
   try { away = cloudOnly(root, listed.map((n) => n.path), opts); } catch { /* cannot tell: read them */ }
-  const at = (rel) => { try { const text = fs.readFileSync(path.join(root, rel), 'utf8'); return { id: String(parseNote(text).fm.id ?? '').trim(), sha: noteSha(text) }; } catch { return null; } };
+  const at = (rel) => { try { const text = fs.readFileSync(path.join(root, rel), 'utf8'); const { fm } = parseNote(text); const id = String(fm.id ?? '').trim(); if (isPrivatePath(rel) || isPrivateNote(fm)) secret.add(id); return { id, sha: noteSha(text) }; } catch { return null; } };
   const moved = new Map(); // spoke -> id -> the versions in its folders; read once, and only when a note is not where it was
   const shas = (n) => {
     const here = at(n.path); if (here?.id === n.id) return [here.sha];
@@ -583,12 +583,15 @@ export function editedSince(cfg, notes, { cloudOnly = placeholders, ...opts } = 
   };
   const changed = []; const gone = [];
   for (const n of listed) { if (away.includes(n.path)) continue; const s = shas(n); if (!s.includes(n.sha)) changed.push(n.id); if (!s.length) gone.push(n.id); }
-  return { ...(changed.length ? { changed } : {}), ...(gone.length ? { gone } : {}) };
+  const hidden = changed.filter((id) => secret.has(id));
+  return { ...(changed.length ? { changed } : {}), ...(gone.length ? { gone } : {}), ...(hidden.length ? { private: hidden } : {}) };
 }
-// What an answer adds for them. row = the closed list ({ changed: every id the yes does not cover, gone: those found nowhere }).
-export const EDITED = ({ changed, gone = [] }) => {
-  const ids = changed.filter((id) => !gone.includes(id)); const one = ids.length === 1;
-  return [...(ids.length ? [`${ids.join(', ')} ${one ? 'was' : 'were'} edited after the list was made, so this yes does not cover ${one ? 'it: unless it was approved before, it stays out of search. To ask for it, set status: draft in it' : 'them: unless approved before, they stay out of search. To ask for one, set status: draft in it'}; it then waits for a yes of its own`] : []),
+// What an answer adds for them. row = the closed list ({ changed: every id the yes does not cover, gone: those found nowhere,
+// private: those private now, with no word on how to bring them in }).
+export const EDITED = ({ changed, gone = [], private: hidden = [] }) => {
+  const ids = changed.filter((id) => !gone.includes(id) && !hidden.includes(id)); const one = ids.length === 1;
+  return [...(ids.length ? [`${ids.join(', ')} ${one ? 'was' : 'were'} edited after the list was made, so this yes does not cover ${one ? 'it: unless it was approved before, it stays out of search. To ask for it, set status: draft in it' : 'them: unless approved before, they stay out of search. To ask for one, set status: draft in it'}; it then needs a yes of its own and promote, like any draft`] : []),
+    ...(hidden.length ? [`${hidden.join(', ')} ${hidden.length === 1 ? 'is private now, so it stays' : 'are private now, so they stay'} out of search`] : []),
     ...(gone.length ? [`${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not in the spoke's folders any more, so this yes does not cover ${gone.length === 1 ? 'it' : 'them'}`] : [])].join('; ');
 };
 export function recordVouched(cfg, items, { by, listFile, listSha }, opts = {}) {
