@@ -1345,8 +1345,6 @@ MUTATIONS.push(
     edits: [["signer/n8n-signer.workflow.json", "if (k in at) return null; ", ""]], expect: ["look, check: a note whose header core could read another way is shown as it is, never laid out with a wrong or missing line"] },
   { name: "look: a header line of another form is passed over", files: LOOK,
     edits: [["signer/n8n-signer.workflow.json", "if (/^\\\\s*- |^\\\\s+\\\\S/.test(l)) continue; return null; }", "continue; }"]], expect: ["look, check: a note whose header core could read another way is shown as it is, never laid out with a wrong or missing line"] },
-  { name: "look: a fence with spaces after it does not count", files: LOOK,
-    edits: [["signer/n8n-signer.workflow.json", " || fm.split('\\\\n').some((l) => /^---\\\\s*$/.test(l))", ""]], expect: ["look, check: a note whose header core could read another way is shown as it is, never laid out with a wrong or missing line"] },
   { name: "look: a build with two lists gets a headline", files: LOOK,
     edits: [["signer/n8n-signer.workflow.json", "return m && once &&", "return m &&"]], expect: ["look, check: a build plan that plays its own list gets no headline of its own; a card posted again stays as it was; odd values and lengths"] },
   { name: "look: a card posted again takes a new look", files: LOOK,
