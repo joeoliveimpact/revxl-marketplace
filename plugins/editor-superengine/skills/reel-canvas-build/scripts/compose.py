@@ -1090,10 +1090,31 @@ def read_json(path, missing):
 
 
 # ---- inputs --------------------------------------------------------------------------------------------------
+def sent_for_another_cut(reel, bm):
+    """True when the Send was made on another cut than work/cuts.json plays: a graphic must not arrive over another
+    sentence. A Send from before the cut was kept in it is judged by its words and timing, and only when the cut list
+    is newer than it. Unreadable files answer False: the checks after this say what's wrong."""
+    try:
+        cuts = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))
+        if "cut" in bm:
+            return bm["cut"] != beat_schema.cut_stamp(cuts)
+        if (reel / "work" / "cuts.json").stat().st_mtime_ns <= (reel / SEND).stat().st_mtime_ns:
+            return False
+        heard = json.loads((reel / beat_schema.DEFAULT_WORDS).read_text(encoding="utf-8"))["words"]
+        said = lambda a: " ".join(w["word"].strip() for w in heard[a["w0"]:a["w1"] + 1])  # noqa: E731
+        return (any(beat_schema._norm(b["speech_anchor"]["text"]) != beat_schema._norm(said(b["speech_anchor"]))
+                    for b in bm["beats"]) or beat_schema.off_their_words(bm["beats"], heard, bm["fps"]))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def load_inputs(reel):
     if not reel.is_dir():
         raise Stop(2, f"✗ There's no reel folder at {reel}; point --reel-dir at videos/<reel>.")
     bm = read_json(reel / SEND, "✗ Send the Beat Map first: press Send on the Beat Map board, then run this again.")
+    if sent_for_another_cut(reel, bm):
+        raise Stop(1, "✗ Your cut changed after this Beat Map was sent. Update the Beat Map for the new cut, then "
+                      "press Send on it again.")
     try:
         words = beat_schema.load_words(reel / beat_schema.DEFAULT_WORDS)
         timed_words = read_json(reel / beat_schema.DEFAULT_WORDS, "The cut word list is missing.").get("words")
@@ -1115,12 +1136,6 @@ def load_inputs(reel):
         raise Stop(2, f"✗ The cut master work/renders/{master.name} is missing; make the cut first.")
     if rt.stale_cut(master, cuts):
         raise Stop(1, "✗ " + rt.STALE_CUT)
-    # A Send counts for the cut it was made on: a graphic must not arrive over another sentence.
-    if (bm["cut"] != beat_schema.cut_stamp(cuts) if "cut" in bm else
-            (reel / "work" / "cuts.json").stat().st_mtime_ns > (reel / SEND).stat().st_mtime_ns
-            and beat_schema.off_their_words(bm["beats"], timed_words, bm["fps"])):
-        raise Stop(1, "✗ Your cut changed after this Beat Map was sent. Update the Beat Map for the new cut, then "
-                      "press Send on it again.")
     check_reel_scenes(bm["beats"], reel)
     return {"bm": bm, "beats": bm["beats"], "words": words, "timed_words": timed_words,
             "cuts": cuts, "master": master, "reel_dir": reel}

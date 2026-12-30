@@ -296,7 +296,7 @@ def _carry_zooms(old, doc, words, pairs):
     return lost
 
 
-def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
+def carry_picks(old, doc, words, fps, *, plan_has_marks=False, ids=None):
     """Carry each independent choice, rolling back only the choice that fails validation."""
     old_beats = old.get("beats", [])
     old_beats = [b for b in old_beats if isinstance(b, dict)] if isinstance(old_beats, list) else []
@@ -332,6 +332,8 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
                 if isinstance(beat.get("id"), str):
                     matches[beat["id"]] = new
         pairs.append((beat, new))
+    if ids is not None:
+        ids.update({bid: new["id"] for bid, new in matches.items()})
 
     kept, total, lost = 0, 0, []
     for beat, new in pairs:
@@ -434,6 +436,49 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
     return [f"Kept your picks on {kept} of {total} beats."] + lost
 
 
+def move_by_line(reel, old_beats, ids):
+    """Claude's picture ideas (work/line-jobs.json) and the last picks are filed under line numbers, and a new cut
+    renumbers lines: each follows its sentence (`ids`, old number -> new). One whose sentence isn't there is kept
+    under "old:..." and named, never put on another."""
+    old = {b["id"]: b for b in old_beats if isinstance(b, dict) and isinstance(b.get("id"), str)}
+
+    def read(rel):
+        try:
+            return json.loads((reel / rel).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def write(rel, data):
+        (reel / rel).write_bytes((json.dumps(data, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    said, jobs, picks = [], read("work/line-jobs.json"), read("work/auto-pick.json")
+    if isinstance(jobs, dict):
+        moved = {k: v for k, v in jobs.items() if k.startswith("old:")}
+        for key, entry in jobs.items():
+            if key.startswith("old:"):
+                continue
+            if key in ids:
+                moved[ids[key]] = entry
+                continue
+            aside, n = f"old:{key}", 1
+            while aside in jobs or aside in moved:
+                n += 1
+                aside = f"old:{key}:{n}"
+            anchor = old.get(key, {}).get("speech_anchor") or {}
+            moved[aside] = {"line": " ".join(str(anchor.get("text", "")).split()), "entry": entry}
+            said.append(f"Couldn't keep the picture idea for {_pick_label(old.get(key, {}))}: the line's words changed. "
+                        "It is kept in work/line-jobs.json; write that line's entry again.")
+        if moved != jobs:
+            write("work/line-jobs.json", moved)
+    rows = picks.get("beats") if isinstance(picks, dict) else None
+    if isinstance(rows, list):
+        new = [dict(r, beat_id=ids.get(r.get("beat_id"), f"old:{r.get('beat_id')}"))
+               if isinstance(r, dict) and not str(r.get("beat_id")).startswith("old:") else r for r in rows]
+        if new != rows:
+            write("work/auto-pick.json", dict(picks, beats=new))
+    return said
+
+
 def _read_old_picks(path):
     try:
         old = json.loads(path.read_text(encoding="utf-8"))
@@ -459,17 +504,22 @@ def run(reel_dir, plan_path, words_rel, cuts_rel, replace):
     fps, total = _total_frames(cuts, cuts_path)
     _check_fresh(data, cuts, fps, total)
     out = reel / OUT_NAME
-    old, carried = _read_old_picks(out) if out.exists() and replace else (None, [])
+    replacing = out.exists() and replace
+    old, carried = _read_old_picks(out) if replacing else (None, [])
+    ids = {}
     doc = build_doc(reel, plan, words, data["words"], words_rel, words_path, fps, total)
     doc["cut"] = beat_schema.cut_stamp(cuts)
     if old is not None:
-        carried = carry_picks(old, doc, words, fps, plan_has_marks="word_marks" in plan)
+        carried = carry_picks(old, doc, words, fps, plan_has_marks="word_marks" in plan, ids=ids)
     beat_schema.validate_beat_map(doc, words)  # raises SchemaError before anything is written
     if out.exists():
         if not replace:
             raise Fail(REFUSE)
         os.replace(out, reel / PREV_NAME)
     out.write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
+    if replacing:
+        beats = (old or {}).get("beats")
+        carried += move_by_line(reel, beats if isinstance(beats, list) else [], ids)
     # Board-only recommendations stay outside the schema-validated choices and never count as a Send.
     saved = saved_style.load(reel)
     _, source = saved_style.resolve("edit_style.style", saved=saved)

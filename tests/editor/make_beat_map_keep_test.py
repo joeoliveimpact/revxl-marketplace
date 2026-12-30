@@ -383,6 +383,31 @@ class KeepPicks(unittest.TestCase):
         self.assertEqual(doc["notes"], {}, said)
         self.assertIn("Couldn't keep your note on \"Follow for more today\"", said)
 
+    def test_picture_ideas_move_with_their_sentence_not_their_number(self):
+        entry = lambda word: {"word": word, "need": "money"}  # noqa: E731
+        put(self.reel / "work/line-jobs.json", {"b_001": "hook", "b_002": entry("forty"), "b_003": entry("sign")})
+        put(self.reel / "work/auto-pick.json", {"beats": [{"beat_id": f"b_00{i}", "line": " ".join(self.words[a:a + 4]),
+                                                          "need": "money"} for i, a in ((1, 0), (2, 4), (3, 8))]})
+        for i in range(4):
+            self.recut(0)   # the whole first line is cut: every later line moves up a number
+        self.plan["beats"] = [{"w0": 0, "w1": 3, "layout": "split"}, {"w0": 4, "w1": 7, "layout": "stack"}]
+        doc, said = self.invoke()
+        jobs = json.loads((self.reel / "work/line-jobs.json").read_text(encoding="utf-8"))
+        self.assertEqual((jobs.get("b_001"), jobs.get("b_002"), "b_003" in jobs), (entry("forty"), entry("sign"), False),
+                         jobs)
+        self.assertEqual(jobs.get("old:b_001"), {"line": "Three big wins today", "entry": "hook"}, jobs)
+        self.assertIn('picture idea for "Three big wins today', said)
+        rows = json.loads((self.reel / "work/auto-pick.json").read_text(encoding="utf-8"))["beats"]
+        self.assertEqual([r["beat_id"] for r in rows], ["old:b_001", "b_001", "b_002"])
+
+    def test_a_picture_idea_whose_words_changed_is_set_aside_and_named(self):
+        put(self.reel / "work/line-jobs.json", {"b_002": {"word": "forty"}, "b_003": "cta"})
+        self.plan["beats"][1]["w1"] = 6
+        doc, said = self.invoke()
+        jobs = json.loads((self.reel / "work/line-jobs.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(jobs), ["b_003", "old:b_002"], jobs)
+        self.assertIn('picture idea for "We grew forty percent"', said)
+
     def test_a_send_from_before_a_new_cut_is_refused_at_render(self):
         sys.path.insert(0, str(SCRIPT.parent))
         import compose
@@ -412,6 +437,15 @@ class KeepPicks(unittest.TestCase):
                 with self.assertRaises(compose.Stop) as stop:
                     compose.load_inputs(self.reel)
                 self.assertIn("cut changed", str(stop.exception.lines))
+                # A word cut out instead: the same plain reason, not what no longer matches.
+                put(self.reel / schema.DEFAULT_WORDS, {"words": [
+                    {"word": w, "start": i * 0.5, "end": i * 0.5 + 0.4} for i, w in enumerate(self.words[1:])]})
+                cuts["segments"][0].update(src_out_f=165, out_out_f=165)
+                put(self.reel / "work/cuts.json", cuts)
+                with self.assertRaises(compose.Stop) as stop:
+                    compose.load_inputs(self.reel)
+                self.assertIn("cut changed", str(stop.exception.lines))
+                self.assertNotIn("does not match", str(stop.exception.lines))
 
 
 if __name__ == "__main__":

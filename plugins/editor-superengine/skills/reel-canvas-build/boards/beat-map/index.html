@@ -2144,7 +2144,7 @@ function staleCut() {
   return moved ? "Your cut changed after this was made. Type this in the chat: update the Beat Map for the new cut" : null;
 }
 function updateBar() {
-  const sent = isSent();
+  const sent = isSent() && !staleCut();   // never "type go" over a new cut
   privacyStatus();
   $("#sent-panel").hidden = !sent;
   $("#send-next").hidden = sent;
@@ -2419,7 +2419,7 @@ async function init() {
   new ResizeObserver(() => {
     $("main").style.paddingBottom = ($(".bar").offsetHeight + 24) + "px";
   }).observe($(".bar"));
-  const sceneBad = doc.beats.map(reelSceneProblem).find(Boolean);
+  const sceneBad = staleCut() || doc.beats.map(reelSceneProblem).find(Boolean);
   if (sceneBad) setStatus("error", sceneBad);
   else if (isSent()) setStatus("sent", "Sent " + new Date(doc.sent_at).toLocaleString() + ".");
   else setStatus("saved", "All changes saved.");

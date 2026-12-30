@@ -2870,8 +2870,10 @@ def main():
         for legacy in (False, True):
             sr, doc = focus_fixture(f"moved-{legacy}", (lambda d: d.pop("cut", None)) if legacy else None)
             need(legacy or "cut" in doc, "the map does not say which cut it was made on")
-            fine = browse(url("beat-map", sr.name), open_focus() + seen)[0]
+            fine = browse(url("beat-map", sr.name), open_focus() + seen + [{"do": "click", "sel": "#send"},
+                {"do": "waitState", "state": "sent"}])[0]
             need(not fine[0], f"a board on its own cut is called changed: {fine}")
+            (sr / "beat-map-selection.json").rename(sr / "sent-before-the-recut.json")
             # The pause moves from before line 2 to after it: same words, order and length.
             heard = load(sr / "work/edit_map.cut.json")
             for w in heard["words"][4:8]:
@@ -2884,6 +2886,10 @@ def main():
                 {"do": "waitState", "state": "error"}, {"do": "readExists", "path": str(sr / "beat-map-selection.json")}])
             need(stale[0][0] and not stale[1]["exists"],
                  f"{'an older' if legacy else 'a'} map was sent over a new cut: {stale}")
+            (sr / "sent-before-the-recut.json").rename(sr / "beat-map-selection.json")   # they had sent it before
+            panel = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js":
+                "[document.querySelector('#sent-panel').checkVisibility(), document.querySelector('#status').dataset.state]"}])
+            need(panel[0] == [False, "error"], f"'Sent, type go' over the board's own cut warning: {panel}")
 
     S["A"] = free_port()
     S["B"] = free_port(S["A"])
