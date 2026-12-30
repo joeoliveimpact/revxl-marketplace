@@ -42,6 +42,7 @@ It checks, in plain words:
 - picture size and whether the phone was upright (it reads the phone's rotation tag)
 - the real frame rate, and whether it's VFR (variable frame rate: the phone changes speed mid-clip). VFR is a note, not a problem: the editor evens it out.
 - freezes and repeated frames: the recorder dropped frames, so close other apps
+- a camera slower than the file's frame rate (it repeats frames while you move, which can read as a stutter at a cut): more light, and the same frame rate in the camera and the recording app. It can't see this on a perfectly still picture, so move your hands during the test
 - HDR: a note, the editor converts it
 - sound: none recorded is ✗; too loud is likely clipping (distortion that can't be fixed later); too quiet means move the mic closer
 - length: a test too short to judge
@@ -63,7 +64,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.4 --skill recording-preflight --step 'check' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill recording-preflight --step 'check' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

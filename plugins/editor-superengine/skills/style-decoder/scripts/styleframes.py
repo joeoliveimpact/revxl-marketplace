@@ -199,6 +199,15 @@ def pass_bursts(slug: str, src: str) -> None:
 
 # ---------------------------------------------------------------- measure
 
+def source_fps(video: str) -> float:
+    probe = subprocess.run(
+        [stylespec.tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
+         "stream=avg_frame_rate", "-of", "default=noprint_wrappers=1:nokey=1", video],
+        capture_output=True, text=True, timeout=30)
+    num, _, den = (probe.stdout.strip() or "0/1").partition("/")
+    return (int(num) / int(den)) if den and int(den) else 0.0
+
+
 def pass_captions(slug: str, src: str, y0: float = 33, y1: float = 72) -> None:
     """Thin caption-band strips at ~2/s across the whole runtime.
 
@@ -229,14 +238,17 @@ def pass_captions(slug: str, src: str, y0: float = 33, y1: float = 72) -> None:
     if not 0 <= y0 < y1 <= 100:
         sys.exit(f"caption band must satisfy 0 <= top < bottom <= 100, got {y0}-{y1}")
 
-    probe = subprocess.run(
-        [stylespec.tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-show_entries",
-         "stream=avg_frame_rate", "-of", "default=noprint_wrappers=1:nokey=1", video],
-        capture_output=True, text=True, timeout=30)
-    num, _, den = (probe.stdout.strip() or "0/1").partition("/")
-    fps = (int(num) / int(den)) if den and int(den) else 0.0
+    fps = source_fps(video)
     if fps <= 0:
         sys.exit("could not read source fps — cannot establish a caption timebase")
+    try:  # a second height band gets its own folder; it must not replace the first
+        with open(os.path.join(out, "timebase.json"), encoding="utf-8") as f:
+            first = json.load(f)["band_pct_of_height"]
+    except (OSError, ValueError, KeyError):
+        first = [y0, y1]
+    if first != [y0, y1]:
+        out = f"{out}_{y0:g}-{y1:g}"
+        os.makedirs(out, exist_ok=True)
     step = max(1, round(fps / 2))          # ~2 strips/sec, on exact frame indices
     interval = step / fps                  # the REAL spacing (0.5005s on 29.97fps)
 
@@ -264,7 +276,7 @@ def pass_captions(slug: str, src: str, y0: float = 33, y1: float = 72) -> None:
         f.write("\n")
 
     exact = "exact" if abs(interval - 0.5) < 1e-9 else f"{interval:.4f}s spacing (source {fps:.3f}fps)"
-    print(f"[captions] {n} band strips (y {y0}-{y1}%) -> captions/  "
+    print(f"[captions] {n} band strips (y {y0}-{y1}%) -> {os.path.basename(out)}/  "
           f"strip NNN = source frame (NNN-1)*{step}, t=(NNN-1)*{interval:.4f}s [{exact}]")
 
 
@@ -301,11 +313,13 @@ def pass_measure(slug: str, src: str) -> None:
         t0 = max(0.0, float(mb["t"]) - 0.1)
         win = float(mb.get("window_s", 0.75))
         fps = int(mb.get("fps", 12))
+        # The first source frame at or after each 1/fps slot: the fps filter lands up to half a slot late.
+        pick = f"select='isnan(prev_selected_t)+gt(floor(t*{fps}+0.001)\\,floor(prev_selected_t*{fps}+0.001))'"
         label = slug_label(mb.get("label", "x"))
         out = os.path.join(frames, f"mb_{label}_t{int(t0 * 1000)}_%02d.png")
         run_ffmpeg([stylespec.tool("ffmpeg"), "-hide_banner", "-loglevel", "error",
                     "-ss", f"{t0:.3f}", "-t", f"{win:.3f}", "-i", video,
-                    "-vf", f"fps={fps},scale=720:-2", "-y", out])
+                    "-vf", f"{pick},scale=720:-2", "-vsync", "0", "-y", out])
         n += 1
     print(f"[measure] fulfilled {n} request(s) from measure-request.json")
 

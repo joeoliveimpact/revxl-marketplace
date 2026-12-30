@@ -398,7 +398,9 @@ class HeavyJobTests(unittest.TestCase):
                 continue
             data = path.read_bytes().replace(b"\\", b"/")
             self.assertNotIn(b"C:/Work/_scratch", data, str(path))
-        self.assertEqual(shipped_lock_modules(P), ["skills/_shared/heavy_job.py"])
+        # board_server.py's lock is not a job queue: it only keeps two servers from starting at once in one workspace
+        self.assertEqual(shipped_lock_modules(P), ["skills/_shared/heavy_job.py",
+                                                   "skills/editor-doctor/scripts/board_server.py"])
         for relative in ("reel-canvas-build/scripts/compose.py", "reel-canvas-build/scripts/motion_review.py",
                          "reel-trials/scripts/trials.py"):
             self.assertIn("from heavy_job import", (P / "skills" / relative).read_text())

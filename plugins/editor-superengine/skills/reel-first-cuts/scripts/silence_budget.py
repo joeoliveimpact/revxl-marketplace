@@ -18,6 +18,9 @@ The silence threshold is the file's own: probe.json's calibrated silence floor
 cut's own level: 22 dB under the 90th percentile of its 50 ms windows, never below
 -55 dB (ported from Shorts Studio, MIT; see LICENSES/NOTICE). --noise overrides both.
 
+An ending kept on purpose (selection_to_edl.py --ending, recorded in work/ending.json) is left out of both the
+silence and the runtime, so the rest of the reel is judged as it would be without it.
+
 Exit 0 = within budget, 1 = over, 2 = could not measure.
 
 Notes
@@ -99,6 +102,26 @@ def duration(path):
         return 0.0
 
 
+def kept_ending(work):
+    """The spans, in cut seconds, of the ending kept on purpose that still close the cut; [] when none. A Tweak mark can
+    split that ending or cut the word before it, so every last piece inside the recorded range counts. ending.json
+    holds the recording's seconds; cuts.json maps them into the cut."""
+    try:
+        e = json.loads((work / 'ending.json').read_text(encoding='utf-8'))
+        c = json.loads((work / 'cuts.json').read_text(encoding='utf-8'))
+        fps, speed, spans = float(c['fps']), float(c['speed']), []
+        for s in reversed(c['segments']):
+            src_a, src_b = s['src_in_f'] / fps, s['src_out_f'] / fps
+            lo, hi = max(src_a, e['from']), min(src_b, e['to'])
+            if hi <= lo or s.get('take', 1) != e.get('take', s.get('take', 1)):
+                break
+            at = s['out_in_f'] / fps - src_a / speed
+            spans.insert(0, (at + lo / speed, at + hi / speed))
+        return spans
+    except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
+        return []
+
+
 def load_words(path):
     if not path or not os.path.exists(path):
         return []
@@ -164,11 +187,21 @@ def main():
         return 2
 
     words = load_words(a.words)
+    ending = kept_ending(Path(a.probe).parent if a.probe else Path(a.cut).resolve().parent.parent)
+    ending = [(e0, total if total - e1 < 0.05 else e1) for e0, e1 in ending if e0 < total]
+    left_out = sum(e1 - e0 for e0, e1 in ending)
+    if not 0 < left_out < total:
+        ending, left_out = [], 0.0
+    for e0, e1 in ending:
+        sil = [(x, b) for s0, s1 in sil for x, b in ((s0, min(s1, e0)), (max(s0, e1), s1)) if b > x]
+    counted = total - left_out
     quiet = sum(b - x for x, b in sil)
-    frac = quiet / total
+    frac = quiet / counted
 
     print('cut          %s' % os.path.basename(a.cut))
     print('runtime      %.2fs' % total)
+    if left_out:
+        print('kept ending  %.2fs, left out of the count' % left_out)
     print('threshold    %.1f dB, %s' % (a.noise, why))
     print('silence      %.2fs across %d gaps  (threshold %.1fdB, min %.2fs)'
           % (quiet, len(sil), a.noise, a.min_dur))
@@ -185,7 +218,7 @@ def main():
         print()
 
     if frac > a.budget:
-        over = (frac - a.budget) * total
+        over = (frac - a.budget) * counted
         print('RESULT: OVER BUDGET by %.2fs.' % over)
         print('  Tighten with gaps.py (--internal/--join default 0.150) and re-render.')
         print('  Trim from the MIDDLE of each silence so no verified boundary moves.')

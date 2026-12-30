@@ -130,6 +130,8 @@ export const STAGES: readonly Stage[] = [
     head: 'Review the cut', sub: 'Pick the takes on the Cut Board, then press Send.' },
   { name: 'Ear pass', short: 'Ear', rule: { in: 'root', match: /^tweak-selection\.json$/, applied: ['work/cuts.json', 'work/edl.json'] }, action: 'tweak', board: 'tweak',
     head: 'Do the ear pass', sub: 'Play the cut at ship speed, then press Send.' },
+  { name: 'Grade', short: 'Grade', optional: true, rule: { in: 'root', match: /^grade-(choice|selection)\.json$/ }, action: 'grade', board: 'grade',
+    head: 'Grade the picture', sub: 'Optional: pick a colour in chat or on the Grade Board.' },
   { name: 'Beat map', short: 'Beats', rule: { json: 'beat-map.state.json', when: s => s.sent_at != null }, action: 'beatmap', board: 'beatmap',
     head: 'Rule the beat map', sub: 'Set the beat plan on the Beat Map, then press Send.' },
   { name: 'Look', short: 'Look', rule: { json: 'sketches.state.json', when: s => !!s.locked_at, or: { json: 'beat-map.state.json', when: sentWithoutScenes } }, action: 'sketches', board: 'sketches',
@@ -138,8 +140,6 @@ export const STAGES: readonly Stage[] = [
     head: 'Build the motion', sub: 'Claude builds your graphics; review them on the Motion review board, then press Send.' },
   { name: 'Sound', short: 'Sound', rule: { in: 'root', match: /^sound-selection\.json$/, or: { in: 'sound', match: /^final\.mp4$/ } }, action: 'sound', board: 'sound',
     head: 'Review the sound', sub: 'Audition the cues on the Sound Board, then press Send.' },
-  { name: 'Grade', short: 'Grade', optional: true, rule: { in: 'root', match: /^grade-selection\.json$/ }, action: 'grade', board: 'grade',
-    head: 'Grade the picture', sub: 'Optional: grade on the Grade Board, then press Send.' },
   { name: 'Master', short: 'Master', rule: { in: 'renders', match: MASTER, video: true }, action: 'master',
     head: 'Render the master', sub: 'Every board is done. Render the final master.', baton: 'render the master' },
   { name: 'Post', short: 'Post', rule: { never: true }, action: 'post',
@@ -187,8 +187,8 @@ export const SENDS: readonly { file: string; board: BoardId; downstream: readonl
   { file: 'beat-map-selection.json', board: 'beatmap', downstream: ['sketches.state.json'] },   // reel-canvas-build beat-map.md
   { file: 'motion-review-selection.json', board: 'motionreview', downstream: ['motion/review/review.json'] },
   { file: 'sketches-selection.json', board: 'sketches', downstream: [] },
-  { file: 'sound-selection.json', board: 'sound', downstream: [] },
-  { file: 'grade-selection.json', board: 'grade', downstream: [] },
+  { file: 'sound-selection.json', board: 'sound', downstream: ['sound/placement.json'] },   // the bake
+  { file: 'grade-selection.json', board: 'grade', downstream: ['grade.json'] },
 ]
 export type OpenSend = { file: string; board: BoardId; mtimeMs: number }
 
@@ -197,9 +197,22 @@ const mtimeAt = (r: ReelIn, rel: string): number | undefined => {
   return filesIn(r, f).find(x => x.name === n)?.mtimeMs
 }
 
-/** A Send is open when it is newer than the workspace's baseline, than its ack (`acked['<reel>/<file>']`, S15b writes
- *  it) and than its newest downstream file. No baseline yet: nothing is open. Newest first. */
-export function openSends(r: ReelIn, baseline: number | undefined, acked: Record<string, unknown>): OpenSend[] {
+/** A Send this old is retired once the reel has moved past it: a later board's Send, or a finished render. Younger
+ *  Sends never retire this way, so a render or a later board can't hide one just made. Grade is out of the order:
+ *  it is offered early, so only its grade.json or a render settles it. */
+export const RETIRE_MS = 2 * 86_400_000
+const ORDER: readonly BoardId[] = ['cut', 'tweak', 'beatmap', 'sketches', 'motionreview', 'sound']
+
+function movedPast(r: ReelIn, board: BoardId): number {
+  const i = ORDER.indexOf(board)
+  const later = i < 0 ? [] : SENDS.filter(s => ORDER.indexOf(s.board) > i).map(s => mtimeAt(r, s.file) ?? -Infinity)
+  const renders = filesIn(r, 'renders').filter(x => /\.mp4$/i.test(x.name) && !/\.partial\.mp4$/i.test(x.name) && x.size > 0)
+  return Math.max(-Infinity, ...later, ...renders.map(x => x.mtimeMs))
+}
+
+/** A Send is open when it is newer than the workspace's baseline, than its ack (`acked['<reel>/<file>']`: it was read)
+ *  and than its newest downstream file, and (given `now`) is not retired. No baseline yet: nothing is open. Newest first. */
+export function openSends(r: ReelIn, baseline: number | undefined, acked: Record<string, unknown>, now?: number): OpenSend[] {
   if (baseline === undefined) return []
   return SENDS.flatMap(s => {
     const at = mtimeAt(r, s.file)
@@ -207,8 +220,63 @@ export function openSends(r: ReelIn, baseline: number | undefined, acked: Record
     const ack = acked[`${r.name}/${s.file}`]
     if (typeof ack === 'number' && at <= ack) return []
     const down = Math.max(-Infinity, ...s.downstream.map(d => mtimeAt(r, d) ?? -Infinity))
-    return at > down ? [{ file: s.file, board: s.board, mtimeMs: at }] : []
+    if (at <= down || (now !== undefined && now - at > RETIRE_MS && movedPast(r, s.board) > at)) return []
+    return [{ file: s.file, board: s.board, mtimeMs: at }]
   }).sort((a, b) => b.mtimeMs - a.mtimeMs)
+}
+
+// A shell command marks a Send only when it runs one of the editor's own consumer scripts on the exact path that
+// script takes. A wrong mark hides something just made; a missed one leaves a harmless reminder: unsure = no mark.
+/** Script -> the Send it reads, and the option naming the reel folder ('' = the first argument is the Send file). */
+const CONSUMERS: Readonly<Record<string, readonly [string, string]>> = {
+  'selection_to_edl.py': ['cut-selection.json', ''], 'tweaks_to_edl.py': ['tweak-selection.json', ''],
+  'bake.py': ['sound-selection.json', '--reel'], 'grade_from_selection.py': ['grade-selection.json', '--reel-dir'],
+}
+/** Cheap test made before any file is touched. */
+export const mayReadSend = (command: string) => /(selection_to_edl|tweaks_to_edl|grade_from_selection|bake)\.py/.test(command)
+
+export function sendsReadBy(command: string, root: string, videos: string, reels: readonly string[]): { reel: string; file: string }[] {
+  if (command.includes('<<')) return []   // a heredoc's lines are text, not commands
+  // The editor's Python is a quoted `$(...)` with quotes inside it; redirections like 2>&1 are not separators.
+  const text = command.replace(/"\$\(H=[\s\S]*?\/venv\/(?:Scripts\/python\.exe|bin\/python)"/g, 'python')
+    .replace(/\\\r?\n/g, ' ').replace(/\d?>&\d/g, ' ').trim()
+  const parts: { words: string[]; sep: string }[] = [{ words: [], sep: '' }]
+  for (const t of text.match(/&&|\|\||[;|&\n]|(?:"[^"]*"|'[^']*'|[^\s;|&"'])+/g) ?? []) {
+    if (/^(&&|\|\||[;|&\n])$/.test(t)) { parts[parts.length - 1]!.sep = t; parts.push({ words: [], sep: '' }) }
+    else parts[parts.length - 1]!.words.push(t.replace(/["']/g, '').replace(/\\/g, '/'))
+  }
+  const windows = /^[A-Za-z]:\//.test(root), key = (p: string) => (windows ? p.toLowerCase() : p)
+  return parts.flatMap(({ words }, i) => {
+    const comment = words.findIndex(w => w.startsWith('#')), w = comment < 0 ? words : words.slice(0, comment)
+    const at = w.findIndex(x => Object.hasOwn(CONSUMERS, x.slice(x.lastIndexOf('/') + 1)))
+    // The script must be what Python runs, and nothing after it may hide its failure (only `&&` keeps the status).
+    if (at < 1 || !/(^|\/)(py|python[0-9.]*)(\.exe)?$/i.test(w[0]!) || !w.slice(1, at).every(x => /^(-[IBuE3]|-X|utf8)$/.test(x))
+      || parts.slice(i).some(p => p.sep !== '' && p.sep !== '&&')) return []
+    const script = w[at]!.slice(w[at]!.lastIndexOf('/') + 1), [file, option] = CONSUMERS[script]!, args = w.slice(at + 1)
+    if (args.some(x => x === '-h' || x === '--help' || x === '--apply')) return []
+    const j = option ? args.findIndex(x => x === option || x.startsWith(option + '=')) : 0
+    const given = j < 0 ? undefined : !option ? args[0] : args[j] === option ? args[j + 1] : args[j]!.slice(option.length + 1)
+    if (!given || given.startsWith('-')) return []
+    let path = normPath(given.replace(/^(\.\/)+/, ''))
+    if (!/^([A-Za-z]:)?\//.test(path)) {
+      if (parts.slice(0, i).some(p => /^(cd|pushd|set-location)$/i.test(p.words[0] ?? ''))) return []   // relative to where?
+      path = `${root}/${path}`
+    }
+    return reels.filter(reel => key(path) === key(option ? `${videos}/${reel}` : `${videos}/${reel}/${file}`))
+      .map(reel => ({ reel, file }))
+  })
+}
+
+/** The prompt's Send lines: the newest few, then a count, so a workspace's history never floods every prompt. */
+export const BRIEF_MAX = 3
+export function sendBrief(sends: readonly (OpenSend & { reel: string })[]): string {
+  if (!sends.length) return ''
+  const sorted = [...sends].sort((a, b) => b.mtimeMs - a.mtimeMs), more = sorted.length - BRIEF_MAX
+  return [
+    'Open editor Sends. Nothing is acted on without the person\'s next message. Wait for their explicit go-ahead.',
+    ...sorted.slice(0, BRIEF_MAX).map(s => `${BOARD_NAME[s.board]} Send for ${s.reel}: "${fill(LABELS.send.phrase!, s.reel, BOARD_NAME[s.board])}"`),
+    ...(more > 0 ? [`Plus ${more} older open Send${more > 1 ? 's' : ''}, not listed.`] : []),
+  ].join('\n')
 }
 
 // ---------------------------------------------------------------- reel -------
@@ -232,7 +300,7 @@ export function reelOf(r: ReelIn, now: number, baseline: number | undefined, ack
   return {
     name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, done,
     cur: STAGES.findIndex((s, i) => !s.optional && !done[i]),   // Post is never done, so always found
-    sends: openSends(r, baseline, acked),
+    sends: openSends(r, baseline, acked, now),
     unread: [...Object.values(r.lists), ...Object.values(r.json)].some(x => x.status === 'unreadable'),
   }
 }
@@ -254,7 +322,7 @@ export const LABELS: Readonly<Record<ActionId, { label: string; phrase?: string 
   sketches: { label: 'Open Sketches', phrase: 'Open my Sketches for <reel>' },
   motionreview: { label: 'Open Motion review', phrase: 'Open my Motion review for <reel>' },
   sound: { label: 'Open Sound Board', phrase: 'Open my Sound Board for <reel>' },
-  grade: { label: 'Open Grade Board', phrase: 'Open my Grade Board for <reel>' },
+  grade: { label: 'Open Grade Board', phrase: 'Grade <reel>' },   // chat first; the board: the hub tab, or by name
   master: { label: 'Render the master', phrase: 'Render the master for <reel>' },
   post: { label: 'Write my caption', phrase: 'Write the post caption for <reel>' },
   send: { label: 'Use my Send', phrase: 'Go ahead with my <board> Send for <reel>' },

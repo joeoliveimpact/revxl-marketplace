@@ -79,6 +79,26 @@ class PictureError(ValueError):
         self.code = code
 
 
+class SendError(PictureError):
+    """Stops a script the way PictureError does: one plain line, its exit code."""
+
+
+def read_send(reel):
+    """The Sound Board's Send, {} when there is none. One that is there but can't be read stops the step: taken for
+    "no Send" it would ship voice only and delete the music row."""
+    path = Path(reel) / 'sound-selection.json'
+    if not path.exists():
+        return {}
+    try:
+        sent = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        sent = None
+    if not isinstance(sent, dict):
+        raise SendError("The Sound Board's Send can't be read, so nothing was changed. Press Send on the Sound Board "
+                        "again, then run this again.")
+    return sent
+
+
 def frame_count(path):
     """Exact stream metadata when available, else count packets without decoding."""
     command = [ffprobe(), '-v', 'error', '-select_streams', 'v:0']
@@ -110,6 +130,8 @@ def cut_picture(reel, video=None):
         cut = max(masters, key=lambda p: p.stat().st_mtime_ns, default=None)
     if cut is None or not cut.is_file():
         raise PictureError("Couldn't find the reel folder or its cut video. Check the reel name, then try again.", 2)
+    if rt.stale_cut(cut, cuts):
+        raise PictureError(rt.STALE_CUT)
     if audition and audition.resolve() != cut.resolve() and frame_count(audition) != frame_count(cut):
         raise PictureError("The preview and the cut have different lengths, so the sound can't be lined up. "
                            "Remake the preview, then mix again.")

@@ -1,6 +1,7 @@
 # The render: voice-only preview, sound, preview OK, final video
 
 ## Contents
+- Free up disk space
 - 1. Before rendering
 - 2. Make the preview
 - 3. Record the OK
@@ -24,6 +25,15 @@ A change request: return to the affected stage, then remake the preview. A `BLOC
 Renders can take a few minutes on a long reel: give each render's Bash call a 10-minute timeout.
 Motion review and the preview run one at a time; follow Build motion's queue and resource instructions.
 Do not launch a second job while the first is queued or running.
+
+## Free up disk space
+
+When a render stops for low disk space, or the user asks to clear the render cache, list it first:
+
+`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/render_cache.py" --reel-dir "<reel folder>"`
+
+Tell the user the sizes. On their yes, run the same line with `--clear`. It deletes only render
+leftovers, never a final, a preview or the cut; the next render takes a little longer.
 
 ## 1. Before rendering
 

@@ -21,6 +21,7 @@ import scene_fill
 
 compose, scene_check, rt = sr.compose, sr.compose.scene_check, sr.rt
 from heavy_job import heavy_job, HeavyJobError
+import gpu
 # Per render pass; the build lane replaces this rate after measuring a full run.
 SECONDS_PER_SCENE_SECOND = 5  # measured 11.16.26: 188 s for one 4.2 s scene, 11 passes (~4.1); rounded up
 
@@ -217,6 +218,20 @@ def caption_band_lines(reel, beat, rate, ranges):
     return lines
 
 
+def under_buttons(page, spec, fill, frames, rate, env):
+    """Warnings for anything a scene shows, pictures included, outside the Instagram safe box at its holds."""
+    if spec.get("kind") != "world" or not page.is_file():
+        return []
+    try:
+        times = [f / float(rate) for f in sr.hold_frames(spec, fill, frames, fps=rate)]
+        _, bad = compose._ig.check_page(page, rt.tool("chrome"), times, variables=fill, env=env,
+                                        area=compose.world_area(spec["area"]))
+    except Exception as error:  # a warning-only check never stops the build
+        return [f"safe zone not checked: {' '.join(str(error).split())}"]
+    return [f"safe zone {line}" if line.startswith("not measured") else f"under Instagram's buttons: {line}"
+            for line in bad]
+
+
 def build_media(reel, entry, work):
     sid = entry["scene"]
     edit_style = entry.get("_edit_style") or editing_style(reel)
@@ -283,8 +298,9 @@ def build_media(reel, entry, work):
         filters += "scale=720:1280:flags=lanczos,setsar=1[out]"
         run_media(["-ss", str(entry["start_s"]), "-i", master, "-i", mov, "-filter_complex", filters,
                    "-map", "[out]", "-t", duration, "-r", compose.fpsmod.parse_fps(str(rate)),
-                   "-frames:v", str(beat["end_f"] - beat["start_f"]), "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                   "-frames:v", str(beat["end_f"] - beat["start_f"]), "-an", *gpu.h264(23, "medium"), "-pix_fmt", "yuv420p",
                    "-movflags", "+faststart", review / (sid + "-loop.mp4")])
+        return under_buttons(selected / sid / "index.html", spec, fill, frames, rate, env)
     finally:
         sr.kill_warm()
         del sr.fails[before:]
@@ -344,7 +360,9 @@ def build(reel):
                         raise ValueError("; ".join(problems))
                     with tempfile.TemporaryDirectory(prefix="motion-review-") as tmp:
                         with contextlib.redirect_stdout(io.StringIO()):
-                            build_media(reel, entry, Path(tmp))
+                            warnings = build_media(reel, entry, Path(tmp))
+                    for line in warnings or []:
+                        print(f"{sid}: {line}")
                     spec = read(folder / "scene.json")
                     card = {k: entry[k] for k in ("scene", "beat", "start_s", "end_s")}
                     card.update(title=spec.get("title") or sid.replace("-", " "), built=spec["source"],
@@ -458,6 +476,7 @@ def style(reel, choice):
     if state is not None:
         state["edit_style"] = send["edit_style"]
         write_json(state_path, state)
+    print(f"Editing style saved for this reel: {choice}.")
     return 0
 
 

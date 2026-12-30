@@ -420,6 +420,7 @@ def check_encode_progress(plugin):
             "sys.stderr.write('fake ffmpeg tail\\n')\n"
             "sys.stderr.flush()\n"
             "time.sleep(0.6)\n"
+            "pathlib.Path(sys.argv[2]).touch()\n"
             "pathlib.Path(sys.argv[1]).touch()\n").encode("utf-8"))
         runner = root / "run_render.py"
         runner.write_bytes((
@@ -431,7 +432,7 @@ def check_encode_progress(plugin):
             "real_popen = subprocess.Popen\n"
             "def popen(cmd, *args, **kwargs):\n"
             "    if '-/filter_complex' in cmd:\n"
-            "        cmd = [sys.executable, '-u', fake, done]\n"
+            "        cmd = [sys.executable, '-u', fake, done, cmd[-1]]\n"
             "    return real_popen(cmd, *args, **kwargs)\n"
             "m.subprocess.Popen = popen\n"
             "m.FFMPEG = 'fake-ffmpeg'\n"

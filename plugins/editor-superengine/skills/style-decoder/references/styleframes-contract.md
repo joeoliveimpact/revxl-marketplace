@@ -12,7 +12,7 @@
 | `base` | `frames/base_NNNN_t<ms>.jpg` (512px, ≤2fps, ≤100 frames, budget by duration) | The frames Claude reads fully in the decode phase. Filenames carry ms timestamps, so they order without ffprobe. Held-out frames come from here. |
 | `cuts` | `cuts.json` + `pacing.json` | Scene-detect (`select='gt(scene,<style.scene_threshold>)'`, default 0.30) + shot stats: median/mean shot, cuts/10s, histogram, longest hold, hook-window cut count. |
 | `bursts` | `frames/hook_t<ms>.jpg` (0–3 s @ 0.25 s) + `frames/cut_NN_t<ms>.jpg` (±0.5 s @ 0.25 s around each candidate cut) | Hook analysis + in/out states around cuts. |
-| `captions` | `captions/cap_NNN.jpg` (thin band, 420px wide, ~2 strips/s) + `captions/timebase.json` | Recovering the **caption grouping rule**. The band is `--band-top`..`--band-bottom` % of frame height (defaults 33 and 72); move it when the captions sit elsewhere. `timebase.json` records the band. |
+| `captions` | `captions/cap_NNN.jpg` (thin band, 420px wide, ~2 strips/s) + `captions/timebase.json` | Recovering the **caption grouping rule**. The band is `--band-top`..`--band-bottom` % of frame height (defaults 33 and 72); move it when the captions sit elsewhere. `timebase.json` records the band. A second run with another band writes `captions_<top>-<bottom>/` beside it. |
 | `measure` | `frames/kf_*.png` (full-res) · `frames/crop_*.png` · `frames/mb_<label>_NN.png` (micro-bursts, 720px) | Precision layer: fonts/stroke/shadow/radii off full-res; animation duration + overshoot off micro-bursts. |
 
 Groups turn over about every 0.5 s, so a ~1fps base pass samples slower than the

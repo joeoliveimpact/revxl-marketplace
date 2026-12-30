@@ -31,6 +31,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
+from runtime import torch_dlls_first  # noqa: E402
 from win_encoding import ensure_utf8_output  # noqa: E402
 
 SR = 16000
@@ -86,10 +87,30 @@ def load_wav(path):
         return np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
 
 
+CPU_FALLBACK = "The graphics card couldn't run the word timing, so it ran on the processor instead (slower, same result)."
+
+
+def cuda_failure(e):
+    """True for a graphics-card (CUDA / cuDNN) failure; any other error must still stop the run."""
+    return re.search(r"cuda|cudnn|cublas", str(e), re.I) is not None
+
+
 def emissions(audio, chunk_s: float):
+    torch_dlls_first()
+    import torch
+    if torch.cuda.is_available():
+        try:
+            return emissions_on("cuda", audio, chunk_s)
+        except RuntimeError as e:  # includes torch.cuda.OutOfMemoryError
+            if not cuda_failure(e):
+                raise
+            print(CPU_FALLBACK, flush=True)
+    return emissions_on("cpu", audio, chunk_s)
+
+
+def emissions_on(dev, audio, chunk_s: float):
     import torch
     from transformers import Wav2Vec2ForCTC, Wav2Vec2Processor
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
     proc = Wav2Vec2Processor.from_pretrained("facebook/wav2vec2-base-960h")
     model = Wav2Vec2ForCTC.from_pretrained("facebook/wav2vec2-base-960h").to(dev).eval()
     vocab = proc.tokenizer.get_vocab()

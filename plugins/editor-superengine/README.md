@@ -10,7 +10,7 @@ _Demo placeholder. A walkthrough from a raw recording to the finished reel lands
 
 You record yourself talking. The editor sets up its own tools, checks your camera and mic before you film, and turns the recording into a tight spoken cut. You choose your lines and takes on the Cut Board, then fix anything you don't like on the Tweak Board. Once you sign the cut off, it adds what goes on screen (titles, lists, quotes, stat cards, end cards), captions, B-roll, colour, music and sound, and a cover. You watch a 720p preview first, and the final video is made only after you say it's good.
 
-Every choice is made on a board, where you can see and hear it, never from a description. Nothing that costs money runs without your yes. You never type a command: Claude runs everything and tells you in plain words what is happening. Your look can be saved as a style, so the next reel starts where the last one ended, and you can copy the editing style of a reel you like.
+Every choice is made on a board, where you can see and hear it, or from a picture in the chat, never from a description. Nothing that costs money runs without your yes. You never type a command: Claude runs everything and tells you in plain words what is happening. Your look can be saved as a style, so the next reel starts where the last one ended, and you can copy the editing style of a reel you like.
 
 ## Skills
 
@@ -39,7 +39,7 @@ Turns the raw recording into a finished spoken cut. You pick the lines and takes
 ### `reel-grade`
 **Say:** "grade this reel", "fix the colour", "make it warmer", "the skin looks off", "match the colour between my recordings".
 
-Sets the colour. The editor measures your footage, shows every colour option side by side on the Grade Board, and applies the one you pick only after you say yes. Optional.
+Sets the colour. The editor measures your footage, shows you one picture with up to four colour choices in the chat, and one reply picks it. The Grade Board, for fine-tuning, opens when you ask for it. Optional.
 
 ### `reel-canvas-build`
 **Say:** "plan what goes on screen", "add a scene", "lower third", "end card", "design the hook", "add a transition", "render it", "make the final video".
@@ -133,7 +133,7 @@ No MCP servers. No accounts are needed for the core editing path.
 | Skills | Yes | Not supported: the editor runs its own tools and local boards |
 | Agents | None shipped | None shipped |
 | Commands | None shipped as plugin commands; the Cockpit adds `/editor`, which opens its pane (optional, never needed) | n/a |
-| Hooks | The Editor Cockpit (a quick-menu pane, a progress band and a status line). It's a helper only; every skill works without it | n/a |
+| Hooks | The Editor Cockpit (a quick-menu pane and a progress band). It's a helper only; every skill works without it | n/a |
 
 ## Privacy
 

@@ -102,6 +102,8 @@ def main():
             die("%s is missing: %s" % (p.as_posix(), why))
     cb = (Path(a.work) / "cuts.json").read_bytes()
     cuts = json.loads(cb.decode("utf-8"))
+    if rt.stale_cut(a.cut, cuts):
+        die(rt.STALE_CUT)
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
     if str(a.take) not in cfg.get("takes", {}):
         die("take %s is not on this Cut Board (takes: %s)" % (a.take, ", ".join(cfg.get("takes", {})) or "none"))

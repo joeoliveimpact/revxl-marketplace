@@ -1695,7 +1695,7 @@ def c_pip_above(root):
     if not f:
         return ws
     n, s = 75, 720 / 1080
-    x, y, bw, bh = (v * s for v in (738, 28, 312, 555))
+    x, y, bw, bh = (v * s for v in (648, 220, 312, 555))
     cx, cy = round(x + bw / 2), round(y + bh / 2)
     inside = mean_rgb(grab(f, [n], "rgb24", crop=(cx - 40, cy - 60, 80, 120))[n])
     video = mean_rgb(grab(reel / "work" / "renders" / "master-100x.mp4", [n], "rgb24", scale=(720, 1280),

@@ -100,7 +100,8 @@ def case_silent(root, L):
     with patch.object(L, "own_loudness", side_effect=AssertionError("cached null must not be re-measured")):
         cached = L.level(root, rows, True)
         placement, p = baked(root, rows)
-    ck("silent: cached nulls are honored", cached == uncached == p)
+    vp = p["voice_peak_dbfs"]
+    ck("silent: cached nulls are honored", cached == uncached and p == dict(L.plan(rows, {r["file"]: hits[r["file"]]["max_m_lufs"] for r in rows}, True, vp)))
     ck("silent: baked quiet gains stay exactly as sent",
        [c["gain_db"] for c in placement["cues"][:2]] == [c["gain_db"] for c in rows[:2]])
     ck("silent: placement carries skipped booleans from the level plan",
@@ -108,7 +109,7 @@ def case_silent(root, L):
        and all(isinstance(c.get("skipped"), bool) for c in placement["cues"]))
     ck("silent: skipped rows have null own/wanted and no cap",
        all(c["skipped"] and c["own"] is None and c["wanted"] is None and not c["capped"] for c in p["cues"][:2]))
-    normal = L.plan(rows[2:], {rows[2]["file"]: hits[rows[2]["file"]]["max_m_lufs"]})
+    normal = L.plan(rows[2:], {rows[2]["file"]: hits[rows[2]["file"]]["max_m_lufs"]}, True, vp)
     ck("silent: normal cue is levelled with unchanged target", p["target"] == normal["target"]
        and p["cues"][2] == normal["cues"][0] and placement["cues"][2]["gain_db"] != rows[2]["gain_db"])
     all_quiet, quiet_plan = baked(root, rows[:2])
@@ -160,7 +161,10 @@ def case_by_hand(root, L):
     assert_by_hand_plan(rows, planned)
     ck("by_hand: explicit flag preserves default gain while sibling is levelled", True)
     placement, p = baked(root, rows)
-    ck("by_hand: bake uses the asserted plan", p == planned)
+    ck("by_hand: bake uses the asserted plan", p == L.plan(rows, own, True, p["voice_peak_dbfs"]))
+    ck("voice: every automatic effect peaks at least 10 dB under the voice", all(
+        c["by_hand"] or c["skipped"] or c["gain"] <= p["voice_peak_dbfs"] - 10 - r["source_peak_dbfs"] + 0.051
+        for c, r in zip(p["cues"], rows)))
     ck("by_hand: exact gain survives bake", placement["cues"][0]["gain_db"] == -7.25)
     ck("by_hand: default hand gain survives bake, automatic sibling is levelled",
        placement["cues"][3]["gain_db"] == rows[3]["gain_db"] and not placement["cues"][3]["auto"]
@@ -208,9 +212,11 @@ def case_auto_off(root, L):
     rows[1].update(gain_db=-4.125, gain_by_hand=True)
     rows[2].update(gain_db=-2)
     placement, p = baked(root, rows, auto_level=False)
-    ck("auto_off: every sent gain survives", [c["gain_db"] for c in placement["cues"]] == [c["gain_db"] for c in rows])
-    ck("auto_off: no cap or automatic flags", not p["auto_level"]
-       and all(not c["auto"] and not c["capped"] for c in placement["cues"]))
+    top = p["voice_peak_dbfs"] - 10                              # no matching, but a default stays under the voice
+    want = [r["gain_db"] if r["gain_by_hand"] else min(r["gain_db"], round(top - r["source_peak_dbfs"], 1)) for r in rows]
+    ck("auto_off: hand gains survive, defaults are only held under the voice",
+       [c["gain_db"] for c in placement["cues"]] == want, str((want, placement["cues"])))
+    ck("auto_off: nothing is flagged automatic", not p["auto_level"] and not any(c["auto"] for c in placement["cues"]))
 
 
 def case_parity(root, L):
@@ -346,10 +352,92 @@ def case_silent_msg(root, L):
                for beat in ("Skipped beat", "Masked beat")), text)
 
 
+def case_placed(root, L):
+    """An effect held at its level under the voice is never called masked; without that level it still is."""
+    sound = root / "sound"
+    (sound / "cues").mkdir(parents=True)
+    rng = np.random.default_rng(1)
+    voice = tone(3.0, 0.5)                                       # peak -6 dBFS
+    noise = lambda n, a: np.repeat(rng.uniform(-a, a, (n, 1)).astype(np.float32), 2, 1)
+    cue = noise(M.SR // 2, 0.158)                                # peak -16 dBFS: 10 dB under
+    final = voice.copy()
+    final[M.SR:M.SR + len(cue)] += cue + noise(len(cue), 0.137)  # other sound on top: correlation about 0.75
+    M.write_wav(sound / "cues/a.wav", cue)
+    M.write_wav(sound / "music.wav", np.zeros_like(voice))
+    M.write_wav(root / "final.wav", final)
+    M.write_wav(root / "voice.wav", voice)
+    row = dict(id="a", beat="Beat", file="cues/a.wav", start_sample=M.SR, lane=0, time=1.0, seconds=0.5, peak_dbfs=-16.0)
+    for top, want in ((-6.0, None), (None, "masked")):
+        write(sound / "placement.json", dict(lanes=1, bed=dict(file="music.wav"), voice=dict(peak_dbfs=top), cues=[row]))
+        r = mix_check.check(root / "final.wav", root / "voice.wav", sound)
+        c = r["cues"][0]
+        ck("placed: voice peak %s gives %s" % (top, want or "a pass, under the voice"),
+           c["corr"] < mix_check.WEAK_CORR and c.get("why") == want and r["pass"] == (want is None), c)
+
+
+def run_mix(root, sel, keep=None):
+    import mix
+    write(root / "sound-selection.json", sel)
+    if keep is not None:
+        write(root / "keep-sounds.json", keep)
+    out = io.StringIO()
+    with patch.object(mix, "workspace", return_value=(root, root.parent)), contextlib.redirect_stdout(out):
+        try:
+            code = mix.main(["--reel", root.name, "--voice", "free"])
+        except Exception as e:  # noqa: BLE001
+            code = "%s: %s" % (type(e).__name__, e)
+    return code, out.getvalue()
+
+
+def case_mix_says(root, L):
+    left = [dict(id="c1", beat="B", time=0.5, file="short.wav")] * 2
+    code, said = run_mix(root, dict(cues=[], undecided=left))
+    ck("mix: says how many undecided sounds are not in the mix", "2 sounds are still undecided" in said
+       and "not in this mix" in said, str((code, said)))
+
+
+def case_keep_bad(root, L):
+    keep = [{"start_s": 0.5, "end_s": 0.9, "label": "clicks"}, {"start_s": 2.0, "end_s": 1.0, "label": "backwards"},
+            {"start_s": 30, "end_s": 31, "label": "late"}, {"start_s": 1, "end_s": float("inf"), "label": "forever"},
+            {"start": 1}]
+    code, said = run_mix(root, dict(cues=[]), keep)
+    report = json.loads((root / "sound/mix-report.json").read_text(encoding="utf-8")) if code == 0 else {}
+    ck("keep: bad stretches are named, not crashed on, and only real ones are counted",
+       report.get("kept_stretches") == 1 and all(w in said for w in ("backwards", "late", "forever", "stretch 5")),
+       str((code, report.get("kept_stretches"), said)))
+
+
+def case_never(root, L):
+    import prefill_cues as P
+    (root / P.NEVER_USE).write_bytes(b"# a comment\nhit #2.wav\nwhoosh [soft].wav\nBoom*\n")
+    pats = P.never_use(root)
+    got = {n for n in ("hit.wav", "hit #2.wav", "whoosh [soft].wav", "whoosh s.wav", "boom-big.wav") if P.never_used(n, pats)}
+    ck("never: real file names match, and only those", got == {"hit #2.wav", "whoosh [soft].wav", "boom-big.wav"}, got)
+
+
+def case_off_cap(root, L):
+    rows = cues(root)
+    rows[1] = dict(rows[1], gain_db=2.0, gain_by_hand=True)
+    p = L.plan(rows, {r["file"]: -20.0 for r in rows}, False, -4.0)
+    peaks = [c["gain"] + r["source_peak_dbfs"] for c, r in zip(p["cues"], rows)]
+    ck("off: with matching off, default levels still sit 10 dB under the voice; a hand level wins",
+       max(peaks[0], peaks[2]) <= -13.9 and p["cues"][1]["gain"] == 2.0 and p["cues"][0]["capped"], str(peaks))
+
+
+def case_voice_cut(root, L):
+    import new_board
+    with patch.object(new_board, "workspace", return_value=(root, root.parent)), contextlib.redirect_stdout(io.StringIO()):
+        new_board.main(["--reel", root.name, "--bed-gain", "-18"])
+    got = json.loads((root / "config.json").read_text(encoding="utf-8")).get("voice_cut")
+    cut = root / "work/renders/master-fixture.mp4"
+    ck("voice: the board records which cut its voice came from",
+       got == {"url": "work/renders/master-fixture.mp4", "bytes": cut.stat().st_size}, str(got))
+
+
 def main():
     from win_encoding import ensure_utf8_output
     ensure_utf8_output()
-    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "measure"]
+    names = ["short", "silent", "silent_msg", "peaky", "by_hand", "mutant_flag", "old_send", "auto_off", "parity", "why", "placed", "mix_says", "keep_bad", "never", "off_cap", "voice_cut", "measure"]
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--case", choices=names + ["all"], default="all")
     a = ap.parse_args()

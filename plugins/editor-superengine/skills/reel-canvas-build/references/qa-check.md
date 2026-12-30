@@ -20,6 +20,10 @@ Afterward it also checks the finished picture and sound, including frame count,
 gaps, likely freezes, text placement and pacing. The discovered check modules
 write their findings to `work/qa.json`; the hub's Quality check shows them.
 
+- `face-box-outside`, `face-outside-safe-zone`, `card-outside-safe-zone`: a face box, your eyes or mouth, or a
+  card reaches outside x 60-960, y 220-1470, where Instagram's buttons sit. Full-width footage is not judged.
+- `face-box-over-graphic`: the small face box sits over a full-screen graphic (x 648-960, y 220-775);
+  look at the preview, and rebuild the graphic if the box hides anything.
 - `card-on-face`: measured overlay cards cover your eyes or mouth; missing or stale card boxes share `placement-not-judged` with captions until you make a preview.
 
 Without positions for every enabled caption, pre QA blocks with "placement not judged yet (make the preview)";

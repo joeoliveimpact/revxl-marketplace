@@ -60,6 +60,8 @@ def main():
     ap.add_argument("-o", "--work", default=None, help="default: the work folder next to the config")
     ap.add_argument("--allow-unhashed", action="store_true",
                     help="run a selection or config made before the word-list hash guard; says so in the output")
+    ap.add_argument("--ending", type=float, default=None,
+                    help="seconds to keep after the reel's last word (a wink, a look)")
     a = ap.parse_args()
     sel = json.loads(Path(a.selection).read_text(encoding="utf-8"))
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
@@ -69,7 +71,12 @@ def main():
     default_ms = sel.get("gap_default_ms", cfg["gap_default_ms"])
 
     kept = [l for l in sel["lines"] if not l.get("drop") and l.get("pick") is not None]
-    edl, protect = [], {}
+    edl, protect, maps = [], {}, {}
+    tail = set()   # the word ids kept by the line the reel ends on
+    for l in kept:
+        if l["id"] not in by_id or l["pick"] >= len(by_id[l["id"]]["attempts"]):
+            sys.exit(f"REFUSED: {l['id']} changed after you made your picks (the board was rebuilt). "
+                     "Open the Cut Board, pick that line again and press Send.")
     for l in kept:
         att = by_id[l["id"]]["attempts"][l["pick"]]
         pause = protect.setdefault(att["take"], [])
@@ -108,13 +115,21 @@ def main():
         island_after = {}
         for sv in sorted(att.get("silences", []), key=lambda sv: sv["a"]):
             island_after.setdefault(sv.get("after"), sv["a"])   # FIRST island after the word
+        tk = cfg["takes"][str(att["take"])]
+        if att["take"] not in maps:
+            em = json.loads((reel_dir / tk["edit_map"]).read_text(encoding="utf-8"))
+            maps[att["take"]] = {w["id"]: w["end"] for w in em["words"]}
         for seg in edl[n0:]:
             last = [w for w in att["words"] if w["i"] not in rm and seg["src_in"] <= w["cin"] < seg["src_out"]]
             if not last:
                 continue
+            end = maps[att["take"]].get(tk["words"][last[-1]["i"]].get("id"))
             isl = island_after.get(last[-1]["i"])
-            if isl is not None and seg["src_in"] < isl < seg["src_out"]:
+            if isl is not None and seg["src_in"] < isl < seg["src_out"] and (end is None or isl >= end - 0.06):
                 seg["src_out"] = round(isl, 3)
+            # the line's last word is never left past the cut (a board built with a pause placed before it)
+            if end is not None and last[-1] is att["words"][-1]:
+                seg["src_out"] = max(seg["src_out"], round(end, 3))
         # pause rulings inside the read
         for k, sv in enumerate(att.get("silences", [])):
             ms = l.get("sil", {}).get(j, {}).get(str(k), "default")
@@ -127,6 +142,8 @@ def main():
             pause.append(f"{so - 0.3:.3f}:{so + 0.05:.3f}:{cap_of(g.get('ms')):.3f}")
         for seg in edl[n0:]:
             seg["take"] = att["take"]
+        if len(edl) > n0:
+            tail = {tk["words"][w["i"]].get("id") for w in att["words"] if w["i"] not in rm}
 
     # A fully struck line plays nothing and needs no source guards.
     emitting = {seg["line"] for seg in edl}
@@ -140,16 +157,25 @@ def main():
             sys.exit(3)
         ruling_guard(cfg, sel, take, a.allow_unhashed)
 
+    ending = keep_ending(cfg, reel_dir, edl, a.ending, tail) if a.ending and a.ending > 0 else None
     work.mkdir(parents=True, exist_ok=True)
+    if ending:   # a Tweak round reads it, so the ending stays on
+        (work / "ending.json").write_text(json.dumps(ending), encoding="utf-8")
+    else:
+        (work / "ending.json").unlink(missing_ok=True)
     (work / "edl.json").write_bytes(json.dumps(edl, indent=1).encode("utf-8"))
     (work / "tweak-cuts.json").unlink(missing_ok=True)
+    sent = reel_dir / "tweak-selection.json"
+    if sent.is_file():   # an ear-pass Send on the old cut does not sign this one off
+        sent.replace(sent.with_name(sent.name + ".prev"))
     take = min(takes)
     src = cfg["takes"][str(take)]["wav"]
     dur = sum(c["src_out"] - c["src_in"] for c in edl)
     label = f"take {take}" if len(takes) == 1 else "takes " + ", ".join(map(str, sorted(takes)))
     print(f"{label} · {len(edl)} cuts · {dur:.1f}s of speech before gaps · source {src}")
     join = default_ms / 1000.0
-    cmd = (f'<editor python> -X utf8 -I {GAPS if len(takes) == 1 else TAKES} "{work.as_posix()}" '
+    single = takes == {1}   # gaps.py alone reads work/ as take 1; any other recording goes through takes.py
+    cmd = (f'<editor python> -X utf8 -I {GAPS if single else TAKES} "{work.as_posix()}" '
            f'--edl "{(work / "edl.json").as_posix()}" '
            f"--internal {join:.3f} --join {join:.3f} --beat-join {max(join, 0.32):.3f}")
     import saved_style
@@ -157,7 +183,7 @@ def main():
     if nudge is not None:
         nudge = min(150, max(0, nudge))
         cmd += f" --nudge {nudge / 1000:.3f}"
-    if len(takes) == 1:
+    if single:
         cmd += f' --words "{(reel_dir / cfg["takes"][str(take)]["edit_map"]).as_posix()}"'
     else:
         for n in sorted(takes):
@@ -166,11 +192,34 @@ def main():
     if sel.get("beat_ms") is not None:
         cmd += f" --beat {sel['beat_ms'] / 1000.0:.3f}"
     cmd += f" --speed {sel.get('speed', 1.0)}"
-    ranges = protect.get(take, []) if len(takes) == 1 else [f"{n}:{p}" for n in sorted(takes) for p in protect.get(n, [])]
+    ranges = protect.get(take, []) if single else [f"{n}:{p}" for n in sorted(takes) for p in protect.get(n, [])]
     if ranges:
         cmd += " --protect " + ",".join(ranges)
+    if ending:
+        cmd += f" --ending {ending['from']:.3f}:{ending['to']:.3f}"
     print(cmd)
     print("shots: " + (", ".join(f"{l['id']}={l['shot']}" for l in sel["lines"] if l.get("shot")) or "none"))
+
+
+def keep_ending(cfg, reel_dir, edl, seconds, kept):
+    """Lengthen the last piece past its last KEPT word and return that stretch for gaps.py --ending. It stops at the
+    end of the recording, and before any other word said after that one (struck, unresolved or another take) so
+    none comes back, but never before the kept word's own end."""
+    last = edl[-1]
+    em = json.loads((reel_dir / cfg["takes"][str(last["take"])]["edit_map"]).read_text(encoding="utf-8"))
+    word = max((w for w in em["words"] if w["id"] in kept and w["start"] < last["src_out"] and w["end"] > last["src_in"]),
+               key=lambda w: w["start"], default=None)
+    if word is None:   # the last piece is what is left of a line with every word struck
+        print("ending: nothing to keep, because the last piece has no kept word in it")
+        return
+    end = min([word["end"] + seconds, em["duration"]]
+              + [w["start"] for w in em["words"] if w["id"] != word["id"] and w["start"] >= word["start"]])
+    if end <= max(word["end"], last["src_out"]):
+        print(f"ending: nothing more to keep after '{word['word'].strip()}'")
+        return
+    last["src_out"] = round(end, 3)
+    print(f"ending: {end - word['end']:.2f}s kept after '{word['word'].strip()}'")
+    return {"from": round(word["end"] - 0.05, 3), "to": round(end, 3), "take": last["take"]}
 
 
 def ruling_guard(cfg, sel, take, allow_unhashed):

@@ -1,6 +1,6 @@
 ---
 name: editor-superengine:editor-start-here
-description: The router for editor-superengine. Use for "edit my reel", "where do I start with editing", "editor superengine", "what's next", "where am I with this reel", "start a new reel", "go ahead with my board Send", "act on my Send", or when it is not clear which editing skill an ask belongs to. Names the next move, says why, and invokes the skill that owns it.
+description: The router for editor-superengine. Use for "edit my reel", "where do I start with editing", "editor superengine", "what's next", "where am I with this reel", "start a new reel", "go ahead with my board Send", "act on my Send", "how do I start", "where do I put my footage", or when it is not clear which editing skill an ask belongs to. Names the next move, says why, and invokes the skill that owns it.
 ---
 
 # Editor superengine: start here
@@ -22,6 +22,19 @@ Every run returns, in this order:
   going on. Re-running is safe: the router refreshes progress and hands work to its owner.
 - One hand-off per ask. Once a skill has the work, don't route again unless the ask changes. In Auto edit, hand over every stage in turn (house-rules section 5).
 
+## How to start
+
+For "how do I start", "where do I put my footage", "is the editor switched on", "what happens after Send", or a
+first-time user, answer with the lines that fit, in plain words:
+
+- **Switched on:** type `/plugin` and check editor-superengine shows as installed and enabled; if it was just
+  switched on, start a new chat. "Is the editor ready" then checks the tools (editor-doctor).
+- **Start:** open Claude in the folder where the reels should live and say "Start a new reel".
+- **Raw footage:** bring the recording as it came off the camera or phone, not trimmed or exported from another
+  app. The editor makes the reel's folder and says where to drop it.
+- **After a Send:** nothing runs by itself. Come back to the chat and type "Go ahead with my Cut Board Send"
+  (naming the board just sent), or "What's next?".
+
 ## Pipeline order
 
 ```
@@ -29,7 +42,7 @@ recording-preflight      before recording: check the setup, test clip
    -> recording
    -> reel-first-cuts    the spoken edit (fixes a joined master first)
    -> PICTURE LOCK       the cut is signed off and the timeline stops moving
-   -> reel-grade   the colour (optional; before the visuals and the sound)
+   -> reel-grade   the colour, right after sign-off (skippable; before the Beat Map, captions and graphics)
    -> reel-canvas-build  plan: Beat Map, then lock the look on Sketches (cutaway clips come in through reel-broll)
    -> reel-captions      choose the words-on-video look, or no captions (needs the Beat Map Send)
    -> reel-canvas-build  Build motion; the user sends the Motion review
@@ -74,7 +87,7 @@ Follow `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/references/whats-next.md`
 | "cut this", "build the A-roll", "make a first pass", "tighten the gaps", "the pause after X drags", "speed it up", "did the cut clip a word", "two recordings", "several clips", "sync camera and mic", "make Shorts from this long recording" | `editor-superengine:reel-first-cuts` |
 | "grade this reel", "colour grade", "fix the colour", "make it warmer", "the skin looks off", "open the Grade Board", "match the colour between my recordings" | `editor-superengine:reel-grade` |
 | "add B-roll", "generate B-roll", "AI cutaway", "cutaway", "use my clip over ..." | `editor-superengine:reel-broll` |
-| "build the beat map", "plan what goes on screen", "add a scene", "lower third", "counter", "end card", "title card", "pick a layout", "punch-ins", "zoom in on that word", "layout switches", "follow my face", "slow push", "ken burns", "ratchet zoom", "design the hook", "motion comps", "comp the intro", "direction options", "ladder the blur", "will the Instagram buttons cover this", "render it", "build the motion", "build my graphics", "motion review", "no motion graphics", "make the final video", "export the reel", "add a transition", "whip", "glitch", "fade between" | `editor-superengine:reel-canvas-build` |
+| "build the beat map", "plan what goes on screen", "add a scene", "lower third", "counter", "end card", "title card", "pick a layout", "punch-ins", "zoom in on that word", "layout switches", "follow my face", "slow push", "ken burns", "ratchet zoom", "design the hook", "motion comps", "comp the intro", "direction options", "ladder the blur", "will the Instagram buttons cover this", "render it", "render the master", "build the motion", "build my graphics", "motion review", "no motion graphics", "make the final video", "export the reel", "add a transition", "whip", "glitch", "fade between" | `editor-superengine:reel-canvas-build` |
 | "sound pass", "add sound effects", "mix the sound", "master the audio", "clean up my voice", "run Auphonic", "add music", "pick a track" | `editor-superengine:reel-sound-pass` |
 | "Run QA for <reel>", "check my reel before I post" | `editor-superengine:reel-canvas-build` |
 | "a hand-off to another editor", "open this reel in Resolve", "editable timeline" | `editor-superengine:pro-editor-handoff` (only when configured `nle` is `resolve` or `mcp`) |

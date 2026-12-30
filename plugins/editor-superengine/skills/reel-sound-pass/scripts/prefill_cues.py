@@ -7,13 +7,17 @@ mark's w is the word's list position; start is cut time) and the sound library (
 the folder new_board.py copies from). Writes only --out: [{id, beat, short, why, time, candidates}], the shape
 new_board.py --cues takes. There is no state field, so every cue arrives on the board undecided.
 
-  - a transition at each beat start whose layout differs from the beat before it (none before 0.2 s);
-  - a hit at the start of each word marked num, key or emph;
+  - one cue per real on-screen event, never for a layout change alone (none before 0.2 s for the first two):
+    a transition at each beat's own transition; a hit where a new scene (graphic) appears; a hit at the start of
+    each word marked num or emph;
   - nothing at or after the closer's start (the last beat that isn't an overlay): the closer lands in silence;
-  - cues within 0.05 s of each other become one (a marked word wins over a transition);
+  - cues within 0.25 s of each other become one (a marked word, then a graphic, wins over a transition);
   - 2-3 candidates per cue, picked by the sound's name: transitions from whoosh/swoosh/swish/sweep/air sounds of
     0.6 s or less (measured), hits from hit/tick/tap/pop/click/thump/knock/bump/thud/impact sounds; a kind with
-    fewer than 2 is topped up from the rest of the library (transitions still 0.6 s or less).
+    fewer than 2 is topped up from the rest of the library (transitions still 0.6 s or less);
+  - big cinematic sounds (braam, boom) are never proposed, only picked by hand on the board;
+  - names listed in <paths.editor>/sound-never-use.txt are never proposed: one file name per line, with or without
+    the extension, * matches anything, a line starting with # is a comment. The user owns the file; none ships.
 Exit 0 written; 2 no Beat Map Send, or an empty library (one plain line, nothing written).
 """
 import argparse, json, re, sys
@@ -23,10 +27,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _media import workspace, write_json  # noqa: E402
 import measure_sfx  # noqa: E402
 
-HIT_MARKS = ("num", "key", "emph")
+HIT_MARKS = ("num", "emph")
+BIG_WORDS = ("braam", "boom")
+NEVER_USE = "sound-never-use.txt"
 TRANSITION_WORDS = ("whoosh", "swoosh", "swish", "sweep", "air")
 HIT_WORDS = ("hit", "tick", "tap", "pop", "click", "thump", "knock", "bump", "thud", "impact")
-MIN_T, MERGE_S, MAX_TRANSITION_S = 0.2, 0.05, 0.6
+MIN_T, MERGE_S, MAX_TRANSITION_S = 0.2, 0.25, 0.6
 CLOSER_SILENT = True        # no cue in the closer (the test turns it off to prove the rule bites)
 
 
@@ -37,13 +43,27 @@ def read_json(p):
         return None
 
 
-def library(folder):
-    """[(file name, measured seconds or None)] excluding the board's quiet masters."""
+def never_use(editor_dir):
+    """The user's never-use patterns, lower case; empty when they have no list."""
+    try:
+        text = (Path(editor_dir) / NEVER_USE).read_text(encoding="utf-8-sig")
+    except (OSError, ValueError):
+        return []
+    return [p for p in (line.strip().lower() for line in text.splitlines()) if p and not p.startswith("#")]
+
+
+def never_used(name, patterns):
+    names = (name.lower(), Path(name).stem.lower())        # only * is a wildcard: [ ] and ? are part of a name
+    return any(re.fullmatch(re.escape(p).replace(r"\*", ".*"), n) for p in patterns for n in names)
+
+
+def library(folder, never=()):
+    """[(file name, measured seconds or None)] excluding quiet masters and the user's never-use names."""
     folder = Path(folder)
     if not folder.is_dir():
         return []
     return [(f.name, measure_sfx.duration(f)) for f in sorted(folder.iterdir())
-            if f.is_file() and f.suffix.lower() in measure_sfx.SOUND_EXT
+            if f.is_file() and f.suffix.lower() in measure_sfx.SOUND_EXT and not never_used(f.name, never)
             and not measure_sfx.too_quiet(measure_sfx.levels(f, False)[0])]
 
 
@@ -63,29 +83,38 @@ def propose(sel, words, lib):
     beats = sorted((b for b in sel.get("beats") or [] if isinstance(b, dict)), key=lambda b: b.get("start_f", 0))
     solid = [b for b in beats if b.get("layout") != "overlay"] or beats
     closer = solid[-1]["start_f"] / fps if solid else float("inf")
-    raw = []                                                   # (time, is a mark, beat, short, why, kind)
-    for prev, b in zip(beats, beats[1:]):
-        t = b["start_f"] / fps
-        if b.get("layout") != prev.get("layout") and t >= MIN_T:
-            label = (b.get("speech_anchor") or {}).get("text") or b.get("id", "")
-            raw.append((t, False, label, "whoosh into the %s look" % b.get("layout"),
-                        "The look changes here (%s to %s)." % (prev.get("layout"), b.get("layout")), "transition"))
+    raw = []                                                   # (time, rank, beat, short, why, kind)
+    scene = None
+    for b in beats:
+        t = b.get("start_f", 0) / fps
+        label = (b.get("speech_anchor") or {}).get("text") or b.get("id", "")
+        move = b.get("transition")
+        if isinstance(move, dict) and move.get("type"):
+            at = (move.get("at_cut_frame") if isinstance(move.get("at_cut_frame"), int) else b.get("start_f", 0)) / fps
+            if at >= MIN_T:
+                raw.append((at, 0, label, "whoosh on the %s" % move["type"],
+                            "The picture moves here (%s)." % move["type"], "transition"))
+        shown = (b.get("scene") or {}).get("id")
+        if shown and shown != scene and t >= MIN_T:
+            raw.append((t, 1, label, "hit as the %s graphic lands" % shown, "A graphic appears here.", "hit"))
+        scene = shown
     for m in sel.get("word_marks") or []:
         w = m.get("w")
         if m.get("mark") in HIT_MARKS and isinstance(w, int) and 0 <= w < len(words) \
                 and isinstance(words[w].get("start"), (int, float)):
             word = words[w].get("word", "")
-            raw.append((float(words[w]["start"]), True, '"%s"' % word, "hit on %s" % word,
+            raw.append((float(words[w]["start"]), 2, '"%s"' % word, "hit on %s" % word,
                         "You marked this word (%s)." % m["mark"], "hit"))
     if CLOSER_SILENT:
         raw = [r for r in raw if r[0] < closer]
     kept = []
-    for r in sorted(raw, key=lambda r: (r[0], not r[1])):
+    for r in sorted(raw, key=lambda r: (r[0], -r[1])):
         if kept and r[0] - kept[-1][0] <= MERGE_S + 1e-9:
-            if r[1] and not kept[-1][1]:
+            if r[1] > kept[-1][1]:
                 kept[-1] = r
             continue
         kept.append(r)
+    lib = [(n, d) for n, d in lib if not _kind(n, BIG_WORDS)]
     trans = [n for n, d in lib if _kind(n, TRANSITION_WORDS) and d is not None and d <= MAX_TRANSITION_S]
     short = [n for n, d in lib if n not in trans and d is not None and d <= MAX_TRANSITION_S]
     hits = [n for n, _ in lib if _kind(n, HIT_WORDS)]
@@ -115,13 +144,13 @@ def main(argv=None):
     if not isinstance(sel, dict) or not isinstance(sel.get("beats"), list):
         print("There is no Beat Map Send for this reel yet, so the cues can't be pre-filled. Propose them by hand.")
         return 2
-    lib = library(a.sfx or editor_dir / "sound")
+    lib = library(a.sfx or editor_dir / "sound", never_use(editor_dir))
     if not lib:
         print("There are no sound effects in the library yet, so the cues can't be pre-filled.")
         return 2
     words = (read_json(reel / "work" / "edit_map.cut.json") or {}).get("words")
     if not isinstance(words, list):
-        print("The cut's word list isn't there, so only the look changes get cues (no marked words).")
+        print("The cut's word list isn't there, so only transitions and graphics get cues (no marked words).")
         words = []
     cues = propose(sel, [w if isinstance(w, dict) else {} for w in words], lib)
     write_json(a.out, cues)
