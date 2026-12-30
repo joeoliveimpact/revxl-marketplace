@@ -38,7 +38,7 @@ leftovers, never a final, a preview or the cut; the next render takes a little l
 ## 1. Before rendering
 
 - The user must have pressed Send on the Beat Map. If they haven't, open it
-  (`${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md`, section 3) and ask them to.
+  (`${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md`, section 6) and ask them to.
 - A caption look, or "no captions", must be chosen. If the preview stops with `ask: which caption look? …`,
   invoke `editor-superengine:reel-captions`, then come back to step 2.
 - Once every planned scene is ticked Leave it, the Motion review Send is the yes to make the voice-only
@@ -150,7 +150,7 @@ The hf-hook-title scene opens complete and sits clear of the eyes and mouth (abo
 
 - The cut's picture plays untouched underneath, and section 1's hook text opens the reel.
 - A beat that carries a scene gets it over its frames: a first-beat scene opens complete, and back-to-back
-  full-screen scenes get a dark panel between them. The user picks scenes with Add a scene on the Beat Map.
+  full-screen scenes get a dark panel between them. The user picks scenes with See every graphic on the Beat Map.
 - The sound is copied, never re-encoded: the finished sound when it was made on this cut, otherwise the cut's own.
 - If the user asks about quality: the picture is compressed twice in all since the camera, once for the cut
   and once here.

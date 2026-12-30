@@ -20,7 +20,7 @@ Read the cut's words (`words[i].word`, `i` counted from 0). Write `<reel folder>
 
 - A beat is one stretch with one look, usually one line. In speaking order, covering the whole cut: `w0`/`w1` are
   its first and last word, the first starts at frame 0 and each runs until the next.
-- Layouts keep the user visible (full-screen choices follow the rule linked in section 6): `full` the face fills
+- Layouts keep the user visible (full-screen choices follow the rule linked below): `full` the face fills
   the screen, `split` graphic on top, `stack` face on top, `pip` face in a small box, `overlay` a card over the face
   for just its own words. Without a world scene, alternative layouts show only with **Layout switches** (style.md);
   for world scenes see [Build motion: Scene areas and the face](motion-build.md#scene-areas-and-the-face).
