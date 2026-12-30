@@ -64,7 +64,7 @@ GRAPHIC = ("card", "layout", "clip", *NEW_KINDS)  # kinds that put something bes
 CUTOUT = ("front", "box", "below")  # where "you" need the speaker cut out of the background
 IMAGES = (".png", ".jpg", ".jpeg", ".webp")
 # The board's marks, kept at the start of a line's note: "[change] what to change\nthe user's other note".
-TAG = re.compile(r"^\[(keep|change|drop)(?:=([a-z0-9-]+))?\] ?")
+TAG = re.compile(r"^\[(keep|change|drop)(?:=([a-z0-9_-]+))?\] ?")
 # Words a graphic may show that aren't claims: the two labels of a before and after, and a verdict on a myth.
 STRUCTURAL = frozenset({"before", "after"})
 VERDICT = frozenset({"myth", "fact", "wrong", "true", "false", "nope", "not", "this"})
@@ -392,6 +392,102 @@ def _said_only(card, text):
                                for c in items)
 
 
+# ---- the draft, the Send, and what was saved meanwhile -------------------------------------------------------
+# The Send (compose.SEND) is what they approved: only it is built, and only its marks were asked for. The draft
+# (beat-map.state.json) is what's on their board now; nothing in it counts as sent until a Send holds it.
+def last_send(reel):
+    path = reel / compose.SEND
+    send = mbm._read_json(path, "Beat Map Send", "ask them to press Send again") if path.is_file() else None
+    return send if isinstance(send, dict) and isinstance(send.get("beats"), list) else None
+
+
+def sent_changes(doc, send, lines, notes):
+    """The lines marked Change that they have actually sent. With no Send file, the draft's own sent_at speaks."""
+    marked = [x for x in lines if notes[x["id"]][0] == "change"]
+    if send is None:
+        return {x["id"] for x in marked} if doc["sent_at"] else set()
+    said_no = {bid for bid, note in (send.get("notes") or {}).items() if read_note(note)[0] == "change"}
+    if doc["sent_at"] == send.get("sent_at"):   # the same round, so the same line ids
+        return {x["id"] for x in marked if x["id"] in said_no}
+    words = {beat_schema._norm(b["speech_anchor"]["text"]) for b in send["beats"] if b.get("id") in said_no}
+    return {x["id"] for x in marked if beat_schema._norm(x["text"]) in words}   # the map was built again since
+
+
+def not_in_send(doc, send, lines):
+    """Line numbers they changed after their last Send: the video is built from the Send, so these aren't in it."""
+    if send is None or not doc["sent_at"]:
+        return []
+    there = {b.get("id"): b for b in send["beats"]}
+    look = lambda b: [b.get(k) for k in ("layout", "value", "scene", "broll", "you")]  # noqa: E731
+    return [x["n"] + 1 for x in lines if x["id"] in there and (
+        doc["notes"].get(x["id"]) != (send.get("notes") or {}).get(x["id"])
+        or look(x["beat"]) != look(there[x["id"]]))]
+
+
+def set_aside(reel):
+    """Stop the last Send counting, and keep it: nothing is built until they Send again."""
+    send, n = reel / compose.SEND, 1
+    if not send.is_file():
+        return None
+    kept = reel / (compose.SEND + ".prev")
+    while kept.exists():
+        n += 1
+        kept = reel / f"{compose.SEND}.{n}.prev"
+    os.replace(send, kept)
+    return kept.name
+
+
+def keep_theirs(reel, base, ours):
+    """Anything they saved while this run was drawing stays; the rest of the redraw goes in beside it."""
+    disk = mbm._read_json(reel / mbm.OUT_NAME, "beat map", "build the beat map again")
+    if disk == base:
+        return ours
+    if disk.get("sent_at") != base.get("sent_at"):
+        raise Fail("They pressed Send while I was drawing, so nothing was changed: run this again.")
+    if [b.get("id") for b in disk.get("beats", [])] != [b["id"] for b in base["beats"]]:
+        raise Fail("The Beat Map was made again while I was drawing, so nothing was changed: run this again.")
+    out = copy.deepcopy(ours)
+    marked = {bid for bid in {*base["notes"], *disk["notes"]} if disk["notes"].get(bid) != base["notes"].get(bid)}
+    # A choice made meanwhile wins; so does Keep or Drop: they said yes to what they saw, not to the new drawing.
+    out["beats"] = [now if now != was or was["id"] in marked and read_note(disk["notes"].get(was["id"]))[0] != "change"
+                    else mine for was, now, mine in zip(base["beats"], disk["beats"], out["beats"])]
+    for bid in marked:
+        out["notes"].pop(bid, None)
+        if bid in disk["notes"]:
+            out["notes"][bid] = disk["notes"][bid]
+    for key in {*base, *disk} - {"beats", "notes"}:
+        if disk.get(key) != base.get(key):
+            out.pop(key, None)
+            if key in disk:
+                out[key] = disk[key]
+    return out
+
+
+def camera_now(R, beat, before):
+    """The zoom on a line of theirs as their board has it now; `before` (the last run's) when it has no say."""
+    es = R["doc"].get("edit_style")
+    if not isinstance(es, dict):
+        return before
+    moves = es.get("moves") or {}
+    chosen = (moves.get("push") or {}).get("segments")
+    own = [i for i, (a, e) in enumerate(R["segs"]) if beat["start_f"] <= (a + e) / 2 < beat["end_f"]
+           and isinstance(chosen, list) and i in chosen]
+    if own:
+        return {"move": "push", "segments": own}
+    w0, w1 = beat["speech_anchor"]["w0"], beat["speech_anchor"]["w1"]
+    word = next((w for w in (moves.get("word_punches") or {}).get("picks") or [] if w0 <= w <= w1), None)
+    return None if word is None else {"move": "word_punch", "word": word}
+
+
+def looks(shot, camera):
+    """What a choice shows, to tell a new one from the one they already had under the same name."""
+    scene, clip = shot.get("scene") or {}, shot.get("broll") or {}
+    return json.dumps([shot.get("layout"), shot.get("you"), scene.get("id"), scene.get("slots"),
+                       {k: v for k, v in (scene.get("params") or {}).items() if k != "dy"},
+                       [clip.get(k) for k in ("ledger_id", "in", "fit", "place", "focus")],
+                       (camera or {}).get("move")], sort_keys=True)
+
+
 # ---- the reel ------------------------------------------------------------------------------------------------
 def load(reel):
     if not reel.is_dir():
@@ -469,7 +565,12 @@ def lines_of(R, asked):
         line["need"] = need or (_rule_need(line, R["catalog"]) if line["job"] not in ("hook", "cta") else None)
         lines.append(line)
     for stray in sorted(set(asked) - {x["id"] for x in lines}):
-        say(f"note: line-jobs.json's `{stray}` isn't used: the reel has no line with that id.")
+        aside = asked[stray] if stray.startswith("old:") else None   # set aside by make_beat_map at a new cut
+        if isinstance(aside, dict):
+            say(f"note: the picture idea written for \"{aside.get('line', '')}\" isn't used: those words changed with "
+                f"the cut. Write it again under its new line in line-jobs.json, then take `{stray}` out.")
+        else:
+            say(f"note: line-jobs.json's `{stray}` isn't used: the reel has no line with that id.")
     return lines
 
 
@@ -1812,18 +1913,25 @@ def run(reel, level, want_pictures=True):
     lines = lines_of(R, asked if isinstance(asked, dict) else {})
     proposed = doc["proposed"]
     notes = {x["id"]: read_note(doc["notes"].get(x["id"])) for x in lines}
-    sent = doc["sent_at"]
-    changed = {i for i, (mark, *_) in notes.items() if mark == "change" and sent}  # only marks they've sent
+    sent, send = doc["sent_at"], last_send(reel)
+    changed = sent_changes(doc, send, lines, notes)   # only marks they've sent
+    unsent = not_in_send(doc, send, lines)
     owned = {x["id"] for x in lines if x["id"] not in changed and (
         sent or x["id"] in doc["notes"] or beat_schema.users_choice(x["beat"], proposed.get(x["id"])))}
-    before = {b["beat_id"]: b for b in previous.get("beats", []) if any(
-        x["id"] == b["beat_id"] and b.get("line", "").split() == x["text"].split() for x in lines)}
+    before, rows_ = {}, previous.get("beats", [])   # what each line showed last time
+    for x in lines:   # by its words: a line cut or added before it renumbers it
+        same = [b for b in rows_ if b.get("line", "").split() == x["text"].split()]
+        hit = next((b for b in same if b["beat_id"] == x["id"]), same[0] if len(same) == 1 else None)
+        if hit:
+            before[x["id"]] = hit
+    unread = not sent and send is None   # nothing Sent since the last round: what was New still is
+    unseen = {x["id"] for x in lines if rows_ and x["id"] not in before}   # other words since: not shown to them yet
     for line in lines:
         if notes[line["id"]][0] == "drop":  # just them: no graphic, no picture, no card on top
             line["beat"].update(layout="full", scene=None, broll=None)
             line["beat"].pop("you", None)
     # They asked for something else, so something is drawn, and it stays drawn until their next Send.
-    redo = changed | {i for i, b in before.items() if b.get("new") and not sent}
+    redo = changed | {i for i, b in before.items() if b.get("new") and b.get("mark") == "change" and unread}
     for line in lines:
         if line["id"] in redo:
             line["asked"] = True
@@ -1886,8 +1994,8 @@ def run(reel, level, want_pictures=True):
                 if old and all(beat.get(k) == old.get(k) for k in ("layout", "scene", "broll", "you")) and not old.get("waiting"):
                     option = options.get(old["option"]) or {"id": old["option"], "name": old["name"],
                                                             "line": old["description"], "kind": old["kind"]}
-                cand = {"option": option, "beat": copy.deepcopy(beat), "camera": next(
-                    (b["pick"]["camera"] for b in previous.get("beats", []) if b["beat_id"] == line["id"]), None)}
+                cand = {"option": option, "beat": copy.deepcopy(beat), "camera": camera_now(R, beat, next(
+                    (b["pick"]["camera"] for b in previous.get("beats", []) if b["beat_id"] == line["id"]), None))}
                 if beat["scene"]:
                     spec_of(R, beat["scene"]["id"])
                     if not R["specs"][beat["scene"]["id"]]:
@@ -1912,10 +2020,22 @@ def run(reel, level, want_pictures=True):
         # to every stressed word when it next saves).
         # Claude picks a cutout look only at High (it takes minutes to make) and a waiting one only on a line it
         # thought through. A changed line never gets back what it already had.
-        was = {}
+        was, had = {}, {}
         for line in lines:
             old = before.get(line["id"], {})
             was[line["id"]] = old.get("was", []) + ([old["pick"]["option"]] if line["id"] in changed and old else [])
+            had[line["id"]] = dict(old.get("had", {}))
+            if line["id"] in changed and old:
+                had[line["id"]][old["pick"]["option"]] = ("waiting" if old["pick"].get("waiting") else
+                                                          looks(old["pick"], old["pick"].get("camera")))
+
+        def again(lid, i, c):
+            """What they already turned down. The same name with other words or another picture is new."""
+            if i not in was[lid]:
+                return False
+            if had[lid].get(i) == "waiting":   # turned down with no picture: with one, it is new
+                return bool(c.get("waiting"))
+            return had[lid].get(i) in (None, looks(c["beat"], c["camera"]))
 
         def pickable(line, i, c):
             # A stand-in only where the picture is truly the idea: Claude's own look, or a line where Claude said
@@ -1923,7 +2043,7 @@ def run(reel, level, want_pictures=True):
             stand_in = c.get("waiting") and not c["option"].get("idea") and (
                 line["graphic"] or not line["picture"]
                 or any(x.get("ledger_id") and not x.get("waiting") for x in safe[line["id"]].values()))
-            return not (stand_in or c["option"].get("offer_only") and i != line["move"] or i in was[line["id"]]
+            return not (stand_in or c["option"].get("offer_only") and i != line["move"] or again(line["id"], i, c)
                         or c["beat"].get("you") in CUTOUT and level != "high"
                         or line["id"] in redo and i == "just-me")
 
@@ -1949,7 +2069,8 @@ def run(reel, level, want_pictures=True):
             idea = next((i for i, c in safe[line["id"]].items() if c["option"].get("idea")), None)
             same = lambda a, b: all(a["beat"].get(k) == b["beat"].get(k) for k in ("layout", "scene", "broll", "you"))  # noqa: E731
             chosen_one = safe[line["id"]].get(picks.get(line["id"]))
-            if (idea and line["id"] not in mine and picks.get(line["id"]) != idea and idea not in was[line["id"]]
+            if (idea and line["id"] not in mine and picks.get(line["id"]) != idea
+                    and not again(line["id"], idea, safe[line["id"]][idea])
                     and not (chosen_one and same(chosen_one, safe[line["id"]][idea]))):  # the same picture is no news
                 mine_ = safe[line["id"]][idea]["beat"]
                 reason = (f"it cuts you out from your background, which takes {cutout.estimate(mine_['end_f'] - mine_['start_f'])}"
@@ -2005,7 +2126,7 @@ def run(reel, level, want_pictures=True):
         # The picture this line's pick waits for, or Claude's idea where the level only offers it.
         want = rows[lid][0][1] if shown[0].get("waiting") else next(
             (c for c in safe[lid].values() if c["option"].get("idea") and c.get("waiting")), None)
-        if want and lid not in owned:
+        if want and (lid not in owned or shown[0].get("waiting") and mark != "drop"):   # kept is not the same as here
             what = line["picture"] or want["option"].get("ask", "a picture for this line")
             waiting.append(f"line {line['n'] + 1} ({what}" + (
                 f"; {want['real']}: ask for them, never make them"
@@ -2014,8 +2135,12 @@ def run(reel, level, want_pictures=True):
                 + ("" if shown[0].get("waiting") else " [its look is offered, not picked]"))
         if was.get(lid):
             row["was"] = was[lid]
-        if lid in fresh or old.get("new") and not sent:
+        if had.get(lid):
+            row["had"] = had[lid]
+        if lid in fresh or old.get("new") and old.get("mark") == "change" and unread:
             row.update(new=True, mark="change", mark_note=" ".join(filter(None, [mark_note, other])) or old.get("mark_note", ""))
+        elif fresh and lid in unseen or old.get("new") and unread:   # the board shows only New: these belong there
+            row["new"] = True
         elif sent:
             row["mark"] = mark or "keep"
         elif old.get("mark"):
@@ -2027,7 +2152,7 @@ def run(reel, level, want_pictures=True):
             lid, (mark, want, _, other) = line["id"], notes[line["id"]]
             if lid in fresh:
                 doc["notes"].pop(lid, None)
-            else:
+            elif sent and mark != "change":   # a Change they haven't sent yet stays as they wrote it
                 tag = "drop" if mark == "drop" else "keep" + (f"={want}" if want else "")
                 doc["notes"][lid] = f"[{tag}] {other}".rstrip()
         doc["sent_at"] = None
@@ -2041,6 +2166,9 @@ def run(reel, level, want_pictures=True):
         if any(x["id"] not in owned for x in lines):
             doc["edit_style"], result["wrote_style"] = es, True
     finish(R, original, result)
+    kept = set_aside(reel) if fresh else None
+    if kept:
+        say(f"Their earlier Send is set aside (kept as {kept}): nothing is built until they press Send again.")
     cut = [b for b, row in zip([x["beat"] for x in lines], result["beats"]) if row["pick"].get("you") in CUTOUT]
     if cut:
         say(f"Cutting you out for {len(cut)} line{'s' if len(cut) > 1 else ''} takes "
@@ -2052,6 +2180,12 @@ def run(reel, level, want_pictures=True):
     if fresh:
         say(f"✓ Drawn again: line{'s' if len(fresh) > 1 else ''} "
             + ", ".join(str(x['n'] + 1) for x in lines if x['id'] in fresh) + ". The board shows them as New.")
+    elif unsent:
+        say(f"They changed line{'s' if len(unsent) > 1 else ''} {', '.join(map(str, unsent))} after their last Send, "
+            "so that isn't in it: ask them to press Send again, then run this again.")
+    elif sent and waiting:
+        say("✓ Everything they sent is kept as it is. Before building, ask for the pictures still missing (above), or "
+            "say those lines will be just them.")
     elif sent:
         say("✓ Everything they sent is kept as it is: go on and build it.")
     else:
@@ -2079,6 +2213,7 @@ def record(line, catalog, user, pick, alts):
 def finish(R, original, result):
     doc, reel = R["doc"], R["reel"]
     if doc != original:
+        doc = keep_theirs(reel, original, doc)
         beat_schema.validate_beat_map(doc, R["words"])
         (reel / mbm.OUT_NAME).write_bytes((json.dumps(doc, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))
     (reel / OUT).write_bytes((json.dumps(result, indent=1, ensure_ascii=False) + "\n").encode("utf-8"))

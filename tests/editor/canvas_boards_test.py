@@ -772,6 +772,9 @@ def scene_fill_case():
         for item in cat:
             spec = load(scene_check.SCENES / item["id"] / "scene.json")
             want = {k: spec[k] for k in ("id", "kind", "category", "dur")}
+            want["layer"] = spec.get("layer", "front")
+            if spec["kind"] == "world":
+                want["area"] = spec.get("area")
             want["slots"] = [{"name": n, "maxChars": s["maxChars"]} for n, s in spec["slots"].items()]
             want["params"] = [dict(name=n, **{k: p[k] for k in ("type", "min", "max", "enum", "default") if k in p})
                               for n, p in spec["params"].items()]
@@ -2746,6 +2749,159 @@ def main():
         need(load(sr / "beat-map-selection.json")["broll_masks"]["f01"][0]["to"] == 3,
              "fixed range was not sent")
 
+    # ---- council 1: the board never loses a mark or a pick, and never sends what the render refuses ----------
+    def drop_back_case():
+        sr, doc, ids = plain("drop-back")
+        seeded = json.loads(S["seeded"])
+        card = next(b for b in seeded["beats"] if b["id"] == "b_004")
+        card["scene"] = {"id": "callout", "slots": {"text": "cut"}, "params": {}}
+        doc["beats"].insert(3, card)
+        doc["proposed"]["b_004"] = seeded["proposed"]["b_004"]
+        doc["beats"][0].update(scene={"id": "callout", "slots": {"text": "wins"}, "params": {}}, cover_face=True)
+        write_json(sr / "beat-map.state.json", doc)
+        a, c, d = ids[0], ids[2], ids[3]
+        saved = {"do": "waitState", "state": "saved", "change": True}
+        # Drop, reload, then Keep: all of it comes back, not only the graphic.
+        reads = browse(url("beat-map", sr.name), open_focus() + [mark(a, "drop"), mark(c, "drop"), mark(d, "drop"), saved,
+            {"do": "readJson", "path": str(sr / "beat-map.state.json")},
+            {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
+            mark(a, "keep"), mark(c, "keep"), mark(d, "keep"), saved])
+        mid = {x["id"]: x for x in reads[0]["json"]["beats"]}
+        need(mid[a]["scene"] is None and mid["b_004"]["scene"] is None, "Drop left something on the line")
+        state = load(sr / "beat-map.state.json")
+        now = {x["id"]: x for x in state["beats"]}
+        need(now[a]["scene"] == doc["beats"][0]["scene"] and now[a].get("cover_face") is True,
+             f"taking Drop back lost the whole-screen tick or the graphic: {now[a]}")
+        need(now["b_004"]["scene"] == card["scene"], f"the card on top did not come back: {now['b_004']}")
+        need(state["edit_style"]["moves"].get("push", {}).get("segments") == [1],
+             f"the zoom did not come back: {state['edit_style']}")
+
+    def you_rules_case():
+        sr, doc, ids = plain("you-rules")
+        a, b, c, d = ids[:4]
+        clip = lambda x: {"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": x["end_f"] - x["start_f"],
+                          "fit": "cover", "ledger_id": "f01"}
+        doc["beats"][0].update(scene={"id": "glow-word", "slots": {"word": "wins"}, "params": {}}, you="front")
+        doc["beats"][2].update(broll=clip(doc["beats"][2]), you="front")
+        doc["beats"][1].update(scene={"id": "glow-word", "slots": {"word": "reel"}, "params": {}}, you="front")
+        # A full screen that doesn't go behind you: only the render knew this one. Any change on the board clears it.
+        doc["beats"][3].update(scene={"id": "phone-demo", "slots": {"word": "follow"}, "params": {}}, you="front")
+        write_json(sr / "beat-map.state.json", doc)
+        sys.path[:0] = [str(CANVAS), str(PLUGIN / "scripts")]
+        import beat_schema, scene_fill   # the graphics the board knows about, as the real map build writes them
+        scene_fill.write_catalog(sr, doc["beats"], beat_schema.load_words(sr / beat_schema.DEFAULT_WORDS), FPS)
+        reads = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "click", "sel": tile(a)}, {"do": "click", "sel": '.layout-choice[data-layout="split"]'},
+            {"do": "click", "sel": "#done"},
+            {"do": "click", "sel": tile(b)}, {"do": "click", "sel": "#focus .remove-scene"}, {"do": "click", "sel": "#done"},
+            {"do": "click", "sel": tile(c)},
+            {"do": "eval", "js": "[...document.querySelector('#focus select[name=transition]').options].map(o => o.value)"},
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}])
+        need(not {"fade", "push", "wipe", "shader"} & set(reads[0]),
+             f"a way in that would move the picture from under them is offered: {reads[0]}")
+        sent = load(sr / "beat-map-selection.json")
+        beats = {x["id"]: x for x in sent["beats"]}
+        need("you" not in beats[a] and "you" not in beats[b], f"a place the video can't be made with: {beats}")
+        need(beats[c].get("you") == "front", f"a good one was taken away: {beats[c]}")
+        need("you" not in beats[d], f"a graphic in front that fills the screen kept you behind it: {beats[d]}")
+        rc, out = check("check", sr / "beat-map-selection.json")
+        need(rc == 0, out)
+        import compose
+        bad = [compose.you_problem(x, compose.scene_spec(x["scene"]["id"], sr), sr)
+               for x in sent["beats"] if x.get("you") and x.get("scene")]
+        need(not any(bad), f"the render would refuse what was sent: {bad}")
+
+    def retired_and_swapped_case():
+        sr, doc, ids = plain("retired")
+        clips = load(sr / "broll/clips.json")
+        clips["clips"].append(dict(clips["clips"][0], ledger_id="f02", src="broll/ingested/ai-old.mp4",
+                                   name="ai-old.png", origin="ai", still=True, retired=True))
+        write_json(sr / "broll/clips.json", clips)
+        picks = load(sr / "work/auto-pick.json")
+        row = picks["beats"][0]
+        row["alts"] = [dict(row["pick"], option="idea-old", name="A picture", kind="footage", broll={
+            "src": "broll/ingested/ai-old.mp4", "in": 0, "out": 30, "fit": "cover", "ledger_id": "f02"})] + row["alts"]
+        write_json(sr / "work/auto-pick.json", picks)
+        beat = doc["beats"][1]
+        beat.update(broll={"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": beat["end_f"] - beat["start_f"],
+                           "fit": "cover", "ledger_id": "f01", "focus": "top"}, you="front")
+        doc["notes"] = {ids[2]: "[keep=my_look]"}
+        beat["scene"] = {"id": "glow-word", "slots": {"word": "reel"}, "params": {"back": "place"}}   # its own backdrop
+        write_json(sr / "beat-map.state.json", doc)
+        sys.path[:0] = [str(CANVAS), str(PLUGIN / "scripts")]
+        import beat_schema, scene_fill
+        scene_fill.write_catalog(sr, doc["beats"], beat_schema.load_words(sr / beat_schema.DEFAULT_WORDS), FPS)
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": PRESSED},
+            {"do": "click", "sel": tile(ids[0])},
+            {"do": "eval", "js": "[...document.querySelectorAll('#others .choice')].map(e => e.dataset.option)"},
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": tile(ids[1])},
+            {"do": "set", "sel": "#broll-start-1", "value": "0.5"},
+            {"do": "waitState", "state": "saved", "change": True},
+            {"do": "readJson", "path": str(sr / "beat-map.state.json")},
+            {"do": "click", "sel": '#focus input[name="broll-1"][value=""]'},
+            {"do": "waitState", "state": "saved", "change": True}])
+        need(reads[0] == [f"{ids[2]}:keep"], f"a kept look with an underscore in its name: {reads[0]}")
+        need(reads[1] and "idea-old" not in reads[1], f"a retired picture is still offered: {reads[1]}")
+        got = reads[2]["json"]["beats"][1]["broll"]
+        need(got["in"] == 15 and got.get("focus") == "top", f"starting the clip later lost where the subject sits: {got}")
+        bare = load(sr / "beat-map.state.json")["beats"][1]
+        need(bare["broll"] is None and bare["scene"] == beat["scene"] and bare.get("you") == "front",
+             f"No clip took away a graphic that has its own backdrop: {bare}")
+
+    def stale_page_case():
+        sr, doc, ids = plain("stale-page")
+        a, b, c = ids[0], ids[1], ids[2]
+        picks = load(sr / "work/auto-pick.json")
+        redrawn, again = copy.deepcopy(doc), copy.deepcopy(picks)
+        redrawn["beats"][1]["scene"] = {"id": "callout", "slots": {"text": "next"}, "params": {}}
+        redrawn["notes"] = {a: "[keep]"}
+        again["beats"][1].update(new=True, mark="change", pick=dict(again["beats"][1]["pick"],
+                                                                     scene=redrawn["beats"][1]["scene"]))
+        noted = copy.deepcopy(picks)
+        noted["beats"][0]["mark"] = "keep"   # a run that drew nothing again still rewrites the picks file
+        quiet = {"do": "waitState", "state": "saved", "change": True}
+        reads = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "writeJson", "path": str(sr / "work/auto-pick.json"), "json": noted},
+            mark(b, "keep"), quiet, mark(b, "keep"), quiet,
+            {"do": "writeJson", "path": str(sr / "beat-map.state.json"), "json": redrawn},
+            {"do": "writeJson", "path": str(sr / "work/auto-pick.json"), "json": again},
+            mark(c, "change"), {"do": "type", "sel": f"#why-{c}", "text": "warmer"},
+            {"do": "waitState", "state": "error"}, {"do": "click", "sel": "#send"},
+            {"do": "eval", "js": "new Promise(r => setTimeout(() => r(document.querySelector('#status').textContent), 800))"},
+            {"do": "readExists", "path": str(sr / "beat-map-selection.json")}])
+        state = load(sr / "beat-map.state.json")
+        need(state["beats"][1]["scene"] == redrawn["beats"][1]["scene"],
+             f"a page left open put the old pick back over the redraw: {state['beats'][1]}")
+        need(state["notes"] == {a: "[keep]", c: "[change] warmer"}, f"the marks made meanwhile: {state['notes']}")
+        need("reload" in reads[0].lower() and not reads[1]["exists"], f"an old page was sent: {reads}")
+
+    def moved_cut_case():
+        seen = [{"do": "eval", "js": "[document.querySelector('#stale').checkVisibility(), "
+                                     "document.querySelector('#stale').textContent]"}]
+        for legacy in (False, True):
+            sr, doc = focus_fixture(f"moved-{legacy}", (lambda d: d.pop("cut", None)) if legacy else None)
+            need(legacy or "cut" in doc, "the map does not say which cut it was made on")
+            fine = browse(url("beat-map", sr.name), open_focus() + seen + [{"do": "click", "sel": "#send"},
+                {"do": "waitState", "state": "sent"}])[0]
+            need(not fine[0], f"a board on its own cut is called changed: {fine}")
+            (sr / "beat-map-selection.json").rename(sr / "sent-before-the-recut.json")
+            # The pause moves from before line 2 to after it: same words, order and length.
+            heard = load(sr / "work/edit_map.cut.json")
+            for w in heard["words"][4:8]:
+                w.update(start=round(w["start"] - 0.4, 3), end=round(w["end"] - 0.4, 3))
+            write_json(sr / "work/edit_map.cut.json", heard)
+            cuts = load(sr / "work/cuts.json")
+            cuts["segments"][0].update(src_in_f=12, src_out_f=132)
+            write_json(sr / "work/cuts.json", cuts)
+            stale = browse(url("beat-map", sr.name), open_focus() + seen + [{"do": "click", "sel": "#send"},
+                {"do": "waitState", "state": "error"}, {"do": "readExists", "path": str(sr / "beat-map-selection.json")}])
+            need(stale[0][0] and not stale[1]["exists"],
+                 f"{'an older' if legacy else 'a'} map was sent over a new cut: {stale}")
+            (sr / "sent-before-the-recut.json").rename(sr / "beat-map-selection.json")   # they had sent it before
+            panel = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js":
+                "[document.querySelector('#sent-panel').checkVisibility(), document.querySelector('#status').dataset.state]"}])
+            need(panel[0] == [False, "error"], f"'Sent, type go' over the board's own cut warning: {panel}")
+
     S["A"] = free_port()
     S["B"] = free_port(S["A"])
     try:
@@ -2806,6 +2962,11 @@ def main():
         case("after Send: no private-details line; Copy gives the side panel's words", after_send_case)
         case("first screen at 420: four tiles with their names", first_screen_case)
         case("zoom: a choice without one takes the line's zoom off", line_zoom_case)
+        case("council: Drop taken back returns the tick, the card and the zoom, after a reload too", drop_back_case)
+        case("council: the board never holds a place for you that the render refuses", you_rules_case)
+        case("council: a retired picture is not offered; a later start keeps the subject's spot", retired_and_swapped_case)
+        case("council: marks on a page left open during a redraw join the new draft; it is not sent", stale_page_case)
+        case("council: a cut that only moved the timing is not sent", moved_cut_case)
         case("options renamed by the engine: the board behaves the same", no_option_ids_case)
         case("beatmap_reel_scene: cover checkbox and Send", reel_scene_cover_case)
         case("beatmap_reel_scene: wrong beat refuses Send", reel_scene_refusal_case)

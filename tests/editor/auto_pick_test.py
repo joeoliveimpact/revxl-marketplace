@@ -464,6 +464,196 @@ def planning(out, take):
        and read(reel)["sent_at"] is None, (five, said[-900:]))
 
 
+# ---- the user's marks and Sends: the draft, the Send and a redraw (council 1) ------------------------------------
+def marks(out, take):
+    import concurrent.futures
+    import auto_pick
+    import compose
+    sign = {"need": "screen", "graphic": "phone-demo", "word": "first", "files": ["one.png"]}
+    jobs = {"b_004": {"job": "list"}, "b_005": {"need": "screen", "graphic": "phone-demo", "word": "scan", "files": []},
+            "b_006": sign}
+    base = make_reel(out, "marks", take, jobs=False, lines=LINES[:6])
+    (base / "work" / "line-jobs.json").write_text(json.dumps(jobs), encoding="utf-8")
+    picture(base, "broll/one.png", "0x6a4a8a")
+    picture(base, "broll/two.png", "0x2a6a5a")
+    code, said, result, _ = pick(base, "--no-pictures")
+    if not ck("marks: a first pick to start from", code == 0 and result, said[-900:]):
+        return
+    SEND = "beat-map-selection.json"
+
+    def copy_of(name):
+        reel = base.parent / name
+        shutil.rmtree(reel, ignore_errors=True)
+        shutil.copytree(base, reel)
+        return reel
+
+    def save(reel, doc, send=False):
+        """As the board writes: the draft on every change, the Send file too when they press Send."""
+        (reel / "beat-map.state.json").write_text(json.dumps(doc), encoding="utf-8")
+        if send:
+            (reel / SEND).write_text(json.dumps(doc), encoding="utf-8")
+        return doc
+
+    def press_send(reel, notes, at="2026-12-30T10:00:00Z"):
+        doc = read(reel)
+        doc["notes"].update(notes)
+        doc["sent_at"] = at
+        return save(reel, doc, send=True)
+
+    def type_on_board(reel, bid, note):
+        doc = read(reel)
+        doc["notes"][bid] = note
+        return save(reel, doc)
+
+    def beat(reel, bid):
+        return next(b for b in read(reel)["beats"] if b["id"] == bid)
+
+    def one_send():
+        """Send with everything unmarked and a zoom of their own, then type a Change without pressing Send again."""
+        reel = copy_of("unsent")
+        doc = press_send(reel, {})
+        word = beat(reel, "b_003")["speech_anchor"]["w0"]
+        doc["edit_style"] = {"style": "punch-in", "moves": {"word_punches": {
+            "preset": "dramatic", "shape": "eased", "picks": [word]}}}
+        save(reel, doc, send=True)
+        type_on_board(reel, "b_004", "[change] put it on a sign")
+        was = beat(reel, "b_004")
+        code, said, result, _ = pick(reel, "--no-pictures")
+        ck("C8: a Change typed after the Send is not acted on, and is still there",
+           code == 0 and beat(reel, "b_004") == was and read(reel)["notes"].get("b_004") == "[change] put it on a sign"
+           and "Drawn again" not in said, said[-500:])
+        ck("C8: and they are asked to press Send again, not told to build",
+           "go on and build" not in said and "press Send again" in said and "changed line 4 " in said, said[-500:])
+        ck("C11: a kept line still waiting for its picture is listed, not called ready to build",
+           "Still waiting for a picture" in said and "line 5 (" in said and "go on and build" not in said, said[-600:])
+        row = next(r for r in (result or {}).get("beats", []) if r["beat_id"] == "b_003")
+        ck("a redraw keeps the zoom they chose on the board, not the one from the last run",
+           row["pick"]["camera"] == {"move": "word_punch", "word": word}, row["pick"]["camera"])
+
+    def two_rounds():
+        reel = copy_of("rounds")
+        press_send(reel, {"b_004": "[change] put it on a sign"})
+        first_send = (reel / SEND).read_bytes()
+        code, said, _, _ = pick(reel, "--no-pictures")
+        kept = reel / (SEND + ".prev")
+        held = lambda f: f.read_bytes() if f.is_file() else None  # noqa: E731
+        ck("G5: a redraw sets the old Send aside, whole, so nothing builds until the next one",
+           code == 0 and not (reel / SEND).exists() and held(kept) == first_send and "set aside" in said, said[-500:])
+        had = next(r for r in read(base, "work/auto-pick.json")["beats"] if r["beat_id"] == "b_004")["pick"]
+        now = next(r for r in read(reel, "work/auto-pick.json")["beats"] if r["beat_id"] == "b_004")["pick"]
+        ck("a Change with nothing new from Claude still never gets the same look back",
+           auto_pick.looks(now, now.get("camera")) != auto_pick.looks(had, had.get("camera")), (had, now))
+        press_send(reel, {"b_005": "[change] use my screenshot", "b_006": "[change] the other picture"},
+                   "2026-12-30T11:00:00Z")
+        second_send = (reel / SEND).read_bytes()
+        picture(reel, "broll/three.png", "0xffffff")
+        (reel / "work" / "line-jobs.json").write_text(json.dumps(dict(
+            jobs, b_005=dict(jobs["b_005"], files=["three.png"]), b_006=dict(sign, files=["two.png"]))), encoding="utf-8")
+        code, said, result, _ = pick(reel, "--no-pictures")
+        screen = lambda bid: ((next(r for r in result["beats"] if r["beat_id"] == bid)["pick"]["scene"] or {})  # noqa: E731
+                              .get("params", {}).get("screen"))
+        ck("C12: the same look with the picture they asked for is drawn, not refused as the old one",
+           code == 0 and screen("b_006") == "broll/two.png", (screen("b_006"), said[-600:]))
+        ck("C12: a look they turned down with no picture comes back once the picture is there",
+           screen("b_005") == "broll/three.png", (screen("b_005"), said[-600:]))
+        ck("a second set-aside Send never writes over the first",
+           held(kept) == first_send and held(reel / (SEND + ".2.prev")) == second_send,
+           sorted(x.name for x in reel.iterdir()))
+
+    def rebuilt_after_send():
+        reel = copy_of("rebuilt")
+        press_send(reel, {"b_004": "[change] put it on a sign"})
+        pick(reel, "--no-pictures")
+        press_send(reel, {"b_002": "[change] bigger"}, "2026-12-30T11:00:00Z")
+        words = read(reel, "work/edit_map.cut.json")
+        words["words"][0]["word"] = "The"   # heard again: line 1 says something else now
+        (reel / "work/edit_map.cut.json").write_text(json.dumps(words), encoding="utf-8")
+        (reel / "work/line-jobs.json").write_text(json.dumps(dict(jobs, b_001={"job": "hook"})), encoding="utf-8")
+        code, said = py(SCRIPTS / "make_beat_map.py", "--reel-dir", reel, "--plan", reel / "plan.json", "--replace")
+        code, said2, result, _ = pick(reel, "--no-pictures")
+        ck("G4: a sent Change is still drawn after the map is rebuilt",
+           code == 0 and "Drawn again: line 2" in said2 and "b_002" not in read(reel)["notes"], said + said2[-600:])
+        new = [r["beat_id"] for r in (result or {}).get("beats", []) if r.get("new")]
+        ck("a picture idea whose line now says something else is named by its words, at the rebuild and at the picks",
+           'idea for "Your website is quietly' in said and 'written for "Your website is quietly' in said2
+           and "no line with that id" not in said2, (said[-500:], said2[-900:]))
+        ck("after a rebuild, New is what they haven't seen: the changed words and the redraw, not the round they sent",
+           new == ["b_001", "b_002"], new)
+        type_on_board(reel, "b_002", "[change] something else now")
+        was = beat(reel, "b_002")
+        code, said3, _, _ = pick(reel, "--no-pictures")
+        ck("and a new Change on that line waits for its own Send", beat(reel, "b_002") == was, said3[-500:])
+
+    def saved_while_drawing(during, name):
+        """Run the picks in this process and have the board save something half way through."""
+        reel = copy_of(name)
+        press_send(reel, {"b_004": "[change] put it on a sign"})
+        real = auto_pick.choose
+
+        def slow(*a, **k):
+            auto_pick.choose = real
+            during(reel)
+            return real(*a, **k)
+
+        auto_pick.choose = slow
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                code = auto_pick.main(["--reel-dir", str(reel), "--no-pictures"])
+        finally:
+            auto_pick.choose = real
+        return reel, code, buf.getvalue()
+
+    def redraw_race():
+        reel, code, said = saved_while_drawing(
+            lambda r: type_on_board(r, "b_002", "[change] typed while it drew"), "race")
+        now = read(reel)
+        ck("C10: a mark saved while the redraw ran is still there, and the redraw is too",
+           code == 0 and now["notes"].get("b_002") == "[change] typed while it drew" and "b_004" not in now["notes"]
+           and "Drawn again: line 4" in said, (now["notes"], said[-500:]))
+        seen = beat(base, "b_004")
+        reel, code, said = saved_while_drawing(lambda r: type_on_board(r, "b_004", "[keep]"), "race-keep")
+        ck("C10: Keep pressed while it drew keeps the look they were seeing, not the new one",
+           code == 0 and beat(reel, "b_004") == seen and read(reel)["notes"].get("b_004") == "[keep]",
+           (read(reel)["notes"], said[-500:]))
+        sent = {}
+
+        def again(r):
+            press_send(r, {"b_002": "[change] sent while it drew"}, "2026-12-30T12:00:00Z")
+            sent.update(send=(r / SEND).read_bytes(), draft=(r / "beat-map.state.json").read_bytes())
+
+        reel, code, said = saved_while_drawing(again, "race-send")
+        ck("C10: a Send pressed while the redraw ran is left exactly as it is, and it says to run again",
+           code == 1 and (reel / SEND).read_bytes() == sent["send"]
+           and (reel / "beat-map.state.json").read_bytes() == sent["draft"] and "again" in said, said[-500:])
+
+    def small():
+        sys.path.insert(0, str(PLUGIN / "skills" / "reel-broll" / "scripts"))
+        import broll_ingest
+        ck("a look id with an underscore is read", auto_pick.read_note("[keep=my_look] hi")[:2] == ("keep", "my_look"))
+        reel = copy_of("lines")
+        doc = read(reel)
+        over = dict(copy.deepcopy(doc["beats"][1]), id="b_099", layout="overlay")
+        doc["beats"].insert(2, over)
+        doc["beats"][4]["broll"] = {"src": "broll/ingested/booking-page.mp4", "in": 0, "out": 1, "fit": "cover",
+                                    "ledger_id": "f01"}   # the fourth line, fifth beat
+        save(reel, doc)
+        (reel / "work" / "auto-pick.json").write_text('{"beats": []}', encoding="utf-8")
+        clip = {"ledger_id": "f01", "src": "broll/ingested/booking-page.mp4", "name": "booking-page.mp4"}
+        ck("retiring a picture names the board's line numbers, an extra card not counted",
+           broll_ingest.used_by(reel, clip) == [4], broll_ingest.used_by(reel, clip))
+        (reel / "beat-map.state.json").unlink()
+        (reel / "work" / "line-jobs.json").write_text(json.dumps({"b_003": {"files": ["booking-page.mp4"]}}),
+                                                      encoding="utf-8")
+        ck("before there's a map, a picture the plan still asks for is not retired",
+           broll_ingest.used_by(reel, clip) == ["b_003 of the picture plan"], broll_ingest.used_by(reel, clip))
+
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        list(pool.map(lambda f: f(), (one_send, two_rounds, rebuilt_after_send)))
+    redraw_race()   # in this process: it swaps a function and catches what is printed
+    small()
+
+
 # ---- ideas: the rules invent no words, and code refuses the ones that lie -----------------------------------------
 BAD = [
     ("What would an AI agent actually do for you?", {}, 3.5),
@@ -887,7 +1077,7 @@ def guide_examples(out, take):
        (refused, said[-600:]))
 
 
-PARTS = ("picks", "planning", "ideas", "cold")  # the longest first; together they are the whole test
+PARTS = ("picks", "planning", "ideas", "cold", "marks")  # the longest first; together they are the whole test
 
 
 def side_by_side(a):
@@ -927,6 +1117,7 @@ def main():
     ap.add_argument("--ideas", action="store_true", help="only the idea rules (needs the engine and new graphics)")
     ap.add_argument("--quick", action="store_true", help="only the checks that draw nothing")
     ap.add_argument("--cold", action="store_true", help="only what a cold run tripped on")
+    ap.add_argument("--marks", action="store_true", help="only how the user's marks and Sends are kept")
     ap.add_argument("--part", action="store_true", help=argparse.SUPPRESS)  # started by the full run
     a = ap.parse_args()
     out, take = Path(a.out), Path(a.out) / "take.mp4"
@@ -947,6 +1138,10 @@ def main():
 
     if a.cold:
         coldfix(out, take)
+        print(f"{len(fails)} failed")
+        return 1 if fails else 0
+    if a.marks:
+        marks(out, take)
         print(f"{len(fails)} failed")
         return 1 if fails else 0
     if a.planning:

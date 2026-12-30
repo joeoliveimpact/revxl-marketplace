@@ -44,8 +44,8 @@ PLACES = ("full", "top", "card")  # where footage sits; absent = full
 ANCHOR_KEYS = ("text", "w0", "w1")
 MARK_KEYS = ("w", "mark")
 MAP_KEYS = ("schema", "reel", "fps", "words", "beats", "word_marks", "proposed", "notes", "needs", "sent_at",
-            "edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks")
-OPTIONAL_MAP_KEYS = ("edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks")  # Optional document choices; old Sends stay valid.
+            "edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks", "cut")
+OPTIONAL_MAP_KEYS = ("edit_style", "caption_style", "loops", "transitions", "cta_reminder", "holds", "broll_masks", "cut")  # Optional document choices; old Sends stay valid.
 PROPOSED_KEYS = ("layout", "value", "shows", "why")  # Claude's original pick per beat; the board highlights changes
 # check: a plain reason to review a beat. job/pick/alts: written by auto_pick.py. All absent in old files.
 OPTIONAL_PROPOSED_KEYS = ("check", "job", "pick", "alts")
@@ -446,6 +446,23 @@ def broll_masks_problems(masks):
                                     or not 0 <= box["from"] < box["to"]):
                 out.append(f"{where} must start at zero or later and before it ends; set its times again.")
     return out
+
+
+def cut_stamp(cuts):
+    """What a cut plays, as the Beat Map keeps it: the same cut written again matches, a re-cut doesn't."""
+    return {"speed": cuts.get("speed", 1.0),
+            "segments": [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in cuts["segments"]]}
+
+
+def off_their_words(beats, timed_words, fps):
+    """True when a line no longer starts where its first word is said: how a map made before `cut` was kept shows a
+    re-cut that only moved the timing. ponytail: 0.2 s slack for a word list transcribed again."""
+    first = next((b for b in beats if b.get("layout") != "overlay"), None)   # it starts at 0, whenever it is said
+    try:
+        return any(abs(b["start_f"] - timed_words[b["speech_anchor"]["w0"]]["start"] * fps) > 0.2 * fps
+                   for b in beats if b is not first)
+    except (KeyError, IndexError, TypeError):
+        return False
 
 
 def beat_map_problems(doc, words=None, timed_words=None):
