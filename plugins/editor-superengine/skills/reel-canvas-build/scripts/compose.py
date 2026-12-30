@@ -1118,7 +1118,7 @@ def load_inputs(reel):
     # A Send counts for the cut it was made on: a graphic must not arrive over another sentence.
     if (bm["cut"] != beat_schema.cut_stamp(cuts) if "cut" in bm else
             (reel / "work" / "cuts.json").stat().st_mtime_ns > (reel / SEND).stat().st_mtime_ns
-            and beat_schema.off_their_words(bm["beats"], timed_words, cuts["fps"])):
+            and beat_schema.off_their_words(bm["beats"], timed_words, bm["fps"])):
         raise Stop(1, "✗ Your cut changed after this Beat Map was sent. Update the Beat Map for the new cut, then "
                       "press Send on it again.")
     check_reel_scenes(bm["beats"], reel)
