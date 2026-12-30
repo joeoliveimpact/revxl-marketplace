@@ -27,6 +27,7 @@ sys.path.insert(0, str(HERE.parents[1] / "_shared"))
 sys.path.insert(0, str(HERE))
 from win_encoding import ensure_utf8_output  # noqa: E402
 import beat_schema  # noqa: E402
+import runtime as rt  # noqa: E402
 import saved_style  # noqa: E402
 
 OUT_NAME = "beat-map.state.json"
@@ -61,6 +62,16 @@ def _total_frames(cuts, path):
         raise Fail(f"The cut list {path} has no segments with out_out_f; re-run the cut step to rebuild it")
     # out_out_f is end-exclusive (the first frame after the segment), so the last one is the reel's frame count.
     return fps, int(max(s["out_out_f"] for s in segs))
+
+
+def _check_fresh(data, cuts, fps, total):
+    """A recut leaves the old word times behind. The stamp (transcribe_words.py) is exact; a list from before the
+    stamp is only caught when its length differs. ponytail: 0.1 s slack (measured gap on real reels: under 0.02 s)."""
+    stamp, dur = data.get("cut_sha256"), data.get("duration")
+    stale = stamp != rt.cut_fingerprint(cuts) if stamp else _num(dur) and abs(dur - total / fps) > 0.1
+    if stale:
+        raise Fail("The word times are from an older cut than the current one, so nothing was built; "
+                   "re-transcribe the new cut (cut check 1), then run this again")
 
 
 def _word_time(items, i, key, path):
@@ -362,6 +373,7 @@ def run(reel_dir, plan_path, words_rel, cuts_rel, replace):
     cuts = _read_json(cuts_path, "cut list", "re-run the cut step, or point --cuts at it")
     plan = _read_json(plan_path, "plan", "write the plan JSON first")
     fps, total = _total_frames(cuts, cuts_path)
+    _check_fresh(data, cuts, fps, total)
     out = reel / OUT_NAME
     old, carried = _read_old_picks(out) if out.exists() and replace else (None, [])
     doc = build_doc(reel, plan, words, data["words"], words_rel, words_path, fps, total)

@@ -12,6 +12,7 @@ sys.path.insert(0, str(HERE.parents[1] / "_shared"))
 sys.path.insert(0, str(HERE.parents[1] / "_shared/checks"))
 from win_encoding import ensure_utf8_output
 from cut_timing import GUARD_MS
+import runtime as rt
 import footage_check
 
 
@@ -69,6 +70,7 @@ def main():
     ap.add_argument("--speed", type=float, default=1.)
     ap.add_argument("--protect", default="")
     ap.add_argument("--hold", default="")
+    ap.add_argument("--ending", default="")
     a = ap.parse_args()
     work = Path(a.work).resolve()
     reel = work.parent
@@ -138,6 +140,8 @@ def main():
             cmd += ["--protect", ",".join(protected[n])]
         if a.hold:
             cmd += ["--hold", a.hold]
+        if a.ending and k == len(runs):   # the reel's last piece is in the last run
+            cmd += ["--ending", a.ending]
         p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
         if p.returncode:
             raise ValueError(next(iter((p.stderr or p.stdout).strip().splitlines()), "the gap step stopped"))
@@ -154,6 +158,7 @@ def main():
         offset = combined[-1]["out_out_f"] if combined else 0
     cuts = dict(fps=fps, speed=speed, segments=combined,
                 takes={n: {k: sources[n][k] for k in ("raw", "work")} for n in sorted(sources, key=int)})
+    rt.record_masters(work, cuts)
     (work / "cuts.json").write_bytes((json.dumps(cuts, indent=1) + "\n").encode("utf-8"))
     for name in ("gap-plan.txt", "listen.txt"):
         text = "\n\n".join("Take %s, run %d\n%s" % (n, k, (work / "runs" / ("r%02d" % k) / name).read_text(encoding="utf-8"))

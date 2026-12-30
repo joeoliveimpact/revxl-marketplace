@@ -13,9 +13,8 @@ Adding the same bytes again returns the existing ID. Use the logged path in the 
 
 Build one Cut Board with `--take N:edit_map.json:tx.16k.wav` for every take, as Stage 2 shows. The client may pick
 any line from any take. Each EDL cut carries its take; old cuts without it mean take 1. A one-take ruling on
-take 1 still prints gaps.py. A one-take ruling on any take but 1 still goes through takes.py: Claude runs
-`takes.py work/ --edl work/edl.json --take N:work/takeN:work/takeN/edit_map.json --speed <speed>`, so the cut
-lands in `work/`. A mixed ruling prints takes.py with one `--take N:folder:edit_map.json` per used take.
+take 1 still prints gaps.py. Every other ruling (another take alone, or mixed) prints takes.py with one
+`--take N:folder:edit_map.json` per used take, so the cut lands in `work/`.
 Keep its output in the reel's `work/`.
 
 Run the appropriate command, including pause protections, beat and speed. takes.py runs gaps.py separately on each
@@ -25,7 +24,9 @@ on each run with its own edit map: takes.py prints one `boundary_audit.py work/r
 line per run (run every one; each must exit 0) and removes any old `work/segments.json`. The word-map and map checks read the merged cuts and all used maps.
 
 A cut whose `work/cuts.json` has `takes` has no Tweak Board yet. Give the review page and the listening
-checklist at Stage 8. Take fixes back to the Cut Board (a new Send, then the printed takes.py), or rerun
+checklist at Stage 8. The hub stays on "Ear pass" for this kind of cut, so once the user says the cut is good, bring
+up colour yourself (`editor-superengine:reel-grade`), then go on with what goes on screen.
+Take fixes back to the Cut Board (a new Send, then the printed takes.py), or rerun
 takes.py with `--protect N:from:to:cap` / `--hold`. Never run make_tweaks.py or tweaks_to_edl.py on it.
 The client makes the picks; Claude runs the commands.
 

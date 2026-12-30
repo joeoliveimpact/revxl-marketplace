@@ -1124,7 +1124,7 @@ export default [
   }))),
   {
     id: "5b-A7-combos-real-files",
-    desc: "A7/A8/B8/B14: lib.ts's combosOf over the real packages.json and curated-workflows.json: 48 options keyed row:id (48 unique keys, 45 distinct ids), free_web with none, each price quote.low–ceiling from the option or its curated workflow, never quote.high (pins voice-of-customer 25–120 cr, ai-visibility-audit 20–40 cr); each Combos text names its row, option, curated id and price, and none of the guard's own words",
+    desc: "A7/A8/B8/B14: lib.ts's combosOf over the real packages.json and curated-workflows.json: 48 options keyed row:id (48 unique keys, 45 distinct ids), free_web with none, each price quote.low–ceiling from the option or its curated workflow, never quote.high (pins voice-of-customer 23–65 cr, ai-visibility-audit 20–40 cr); each Combos text names its row, option, curated id and price, and none of the guard's own words",
     fn() {
       const PK = join(HOOKS, "..", "skills", "research-plays", "references", "packages.json");
       const CW = join(HOOKS, "..", "skills", "research-plays", "curated-workflows.json");
@@ -1148,7 +1148,7 @@ export default [
         assert(got.text === text, `${r.id}:${o.id}: the Combos frame, read ${got.text}`);
         for (const w of FORBIDDEN) assert(!got.text.includes(w), `${r.id}:${o.id}: the text names ${w}`);
       }
-      for (const [k, want] of [["people_saying:voice-of-customer", "25–120 cr"], ["ai_visibility:ai-visibility-audit", "20–40 cr"]]) {
+      for (const [k, want] of [["people_saying:voice-of-customer", "23–65 cr"], ["ai_visibility:ai-visibility-audit", "20–40 cr"]]) {
         assert(opts.find((o) => o.key === k).price === want, `pin ${k}: ${want}, read ${opts.find((o) => o.key === k).price}`);
       }
     },

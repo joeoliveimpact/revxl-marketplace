@@ -34,7 +34,7 @@ Speak to the user the way `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/refere
 
 1. **Nothing that costs money runs without the user's yes.** Auphonic goes: the plan (step 3), the user's yes, then the mix with `mix.py --voice auphonic --yes` (step 4). Never run `auphonic.py run` yourself. Claude passes `--yes` only after the user said yes to the plan lines, in this conversation, for this voice track: a new plan and a new yes whenever the voice track was made again (a new cut, a new bake, a different `--video`).
 2. **The user's board picks rule.** Hand-set levels win; matching adjusts the rest to a common loudness,
-   peak-capped at -1 dBFS when the source peak is known. See `references/sound-board.md`. A suspicious pick gets a question, never a taste change.
+   each peak capped 10 dB under the voice's (never above -1 dBFS) when the source peak is known. See `references/sound-board.md`. A suspicious pick gets a question, never a taste change.
 3. **The picture is copied, never re-encoded.** The sound goes onto it last, and every check runs on the delivered file.
 4. **The Auphonic key never shows.** Not in a command, the chat, a file Claude writes or a report. Claude never reads the key file.
 
@@ -56,13 +56,13 @@ The Sound Board plays that preview to audition only; bake and mix always use the
 master's picture and voice on the same timeline, so the mix reaches the final master. If frame counts differ,
 remake the preview before mixing.
 
-Read the cut and propose cues: each a moment with 2-3 candidate sounds, more than should ship, so the user cuts rather than accepts. Write them as JSON (`[{id, beat, short, why, time, candidates:[files]}]`) with the Write tool, then:
+Read the cut and propose cues: one per real on-screen event (something appears, moves or is typed), never one for a layout change alone, each with 2-3 candidate sounds. Give a sound that runs with an animation `len` (the animation's length in seconds) so it stops with it, and `start_on_mark: true` when it should start at the cue's time (typing, scrolling) instead of landing its hit there. Lengths go in the cue file at setup, never after the Send. When the user says never to use a sound, add its file name as a line in `editor/sound-never-use.txt`, and never propose a name listed there. Write them as JSON (`[{id, beat, short, why, time, candidates:[files]}]`) with the Write tool, then:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/new_board.py" --reel <reel> --cues <cues.json> [--stops <stops.json>] [--bed <bed file>]`
 
-When the user sent the Beat Map (`videos/<reel>/beat-map-selection.json` exists), pre-fill the cues instead of writing them by hand: `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/prefill_cues.py" --reel <reel> --out <cues.json>` proposes a transition at each look change and a hit on each marked word, never in the closer. Review them (keep more than should ship), then pass them to `new_board.py --cues`; they arrive undecided.
+When the user sent the Beat Map (`videos/<reel>/beat-map-selection.json` exists), pre-fill the cues instead of writing them by hand: `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/prefill_cues.py" --reel <reel> --out <cues.json>` proposes a transition at each on-picture transition and a hit where a graphic appears or a number or stressed word is marked, never in the closer. Review them, add `len` where a sound runs with an animation, then pass them to `new_board.py --cues`; they arrive undecided.
 
-Start the board server and open the Sound Board inside the hub (`board=sound-board`, Full view), as `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3 says. The Sound Board names the picture (the preview filename, or first cut), without a time. The user auditions each cue against the picture, keeps or rejects, slides the music, sets stops and fades, then presses Send (it writes `sound-selection.json`; undecided cues are kept, never mixed).
+Start the board server and open the Sound Board inside the hub (`board=sound-board`, Full view), as `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3 says. The Sound Board names the picture (the preview filename, or first cut), without a time. The user auditions each cue against the picture, keeps or rejects, slides the music, sets stops and fades, then presses Send (it writes `sound-selection.json`; undecided cues are listed, never mixed). Play from start sounds every cue not rejected, over the cut's voice only.
 
 Taste tips to offer, never rules: keep it subtle; long swooshes and echo tails rarely help; let the closer land in silence; one sound per moment, not two doubled. The board shows these too, and never blocks a choice.
 
@@ -83,13 +83,17 @@ Free is the default (`voice_cleanup` in `editor/editor.config.json`). If the use
 
 ### 4. Mix
 
+Before mixing, read `undecided` in `videos/<reel>/sound-selection.json`. If it isn't empty, say how many sounds would be left out, ask whether to keep or drop them (keeping them is a click on the board and a new Send), and wait.
+
+If the user made a sound on purpose (mouth clicks, clock ticks, a wink), voice clean-up would remove it. Before mixing, write `videos/<reel>/keep-sounds.json` as `[{"start_s": 12.1, "end_s": 12.9, "label": "clock ticks"}]` (cut time): those stretches keep the recording as it was.
+
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/mix.py" --reel <reel> [--voice free|auphonic] [--yes] [--video "<audition file>"]`
 
 It stops on a nearly silent recording, then bakes the stems from the board's Send and cleans the voice.
 It keeps hand-set levels and matches the rest (`sound/levels.json` records the gains).
 It masters to -14 LUFS and a -1 dBTP peak, puts the sound on the picture, and checks the delivered file.
-If reel-first-cuts rendered again after the board was made (the cut master is newer than
-`videos/<reel>/config.json`), the cue times are stale. Tell the user and propose cues on the new cut.
+If the reel was cut again after the board was made (`videos/<reel>/work/cuts.json` is newer than
+`videos/<reel>/config.json`; a colour-only render doesn't count), the cue times are stale. Tell the user and propose cues on the new cut.
 Rebuild the board (Re-invoke guard) and wait for a new Send before mixing.
 `--video` checks an audition picture against the cut; it cannot replace a missing cut master or change what the board plays.
 
@@ -129,7 +133,7 @@ Tell the user what went wrong in plain words, and whether anything was charged o
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.4 --skill reel-sound-pass --step '<library, prefill, board, music, mix, auphonic or master>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill reel-sound-pass --step '<library, prefill, board, music, mix, auphonic or master>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the user the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

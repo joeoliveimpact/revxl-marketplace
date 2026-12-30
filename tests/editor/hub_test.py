@@ -1281,11 +1281,11 @@ def case_walk_polish(p):
     p.refresh()
     rows = p.browse([
         {"do": "eval", "js": "JSON.stringify({head:document.querySelector('#move h2').textContent,"
-         "hint:document.querySelector('#move .what').textContent,step:document.querySelectorAll('#steps small')[6].textContent})"},
+         "hint:document.querySelector('#move .what').textContent,step:document.querySelectorAll('#steps small')[7].textContent})"},
         {"do": "eval", "js": "current().sound_pass_ran=true;current().sound_voice_only=true;drawHead();"
-         "JSON.stringify(document.querySelectorAll('#steps small')[6].textContent)"},
+         "JSON.stringify(document.querySelectorAll('#steps small')[7].textContent)"},
         {"do": "eval", "js": "current().sound_pass_ran=false;current().sound_pack_installed=false;drawHead();"
-         "JSON.stringify(document.querySelectorAll('#steps small')[6].textContent)"}])
+         "JSON.stringify(document.querySelectorAll('#steps small')[7].textContent)"}])
     need("No sound pass yet" in rows[0]["hint"] and "starter pack" in rows[0]["hint"] and
          "voice only" not in rows[0]["hint"] and rows[0]["hint"] == rows[0]["step"], f"next sound pass: {rows[0]}")
     need(all("voice only" in text for text in rows[1:]), f"voice-only alternatives: {rows[1:]}")

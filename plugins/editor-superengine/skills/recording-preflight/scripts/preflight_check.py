@@ -6,6 +6,8 @@ Prints one ✓ / ⚠ / ✗ line per check, in plain words: picture size and orie
 real frame rate and VFR, freezes and repeated frames, HDR, sound present, peak and loudness, length.
 measure() reads every frame's own timestamp (showinfo, -fps_mode passthrough) and checksum, so a frame
 the recorder repeated to fill a gap counts as a repeat; a timestamp gap of 150 ms or more is a freeze.
+A camera slower than the file's rate pads it with near-copies (not bit-identical once encoded): padded()
+counts frames that barely change while the frames around them move. Detection and advice only.
 Exit 0 when nothing is ✗, else 1. --json is for Claude only.
 """
 import argparse, json, re, shutil, statistics as st, subprocess, sys, tempfile
@@ -22,6 +24,10 @@ MARK = {"ok": "✓", "warn": "⚠", "fail": "✗"}
 FREEZE_MS = 150
 REPEAT_SHARE = 0.01   # ponytail: more than 1% repeated frames = dropped frames; tune on real phone clips
 VFR_SHARE = 0.10      # more than 10% of gaps off the median by over 2 ms = variable frame rate
+# A near-copy: it changes under 40% as much as both neighbours, which move (mean gray difference over 0.6 of 255 at
+# 270 wide). Measured 12.25.26: two real 30 s takes 0 hits, the same takes padded 26->30 fps 77 and 117 hits.
+# ponytail: a perfectly still picture shows nothing, and two near-copies in a row are missed; tune on more cameras.
+NEAR_COPY, MOVING = 0.4, 0.6
 
 
 def find(name):
@@ -38,11 +44,18 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900)
 
 
+def padded(diffs):
+    """How many frames are near-copies of the one before while the picture around them moves."""
+    return sum(min(a, c) >= MOVING and b < NEAR_COPY * min(a, c) for a, b, c in zip(diffs, diffs[1:], diffs[2:]))
+
+
 def measure(ffmpeg, video):
     """Ported from the recording test bench: real fps, repeats, freezes from frame timestamps."""
     err = run([ffmpeg, "-hide_banner", "-i", str(video), "-map", "0:v:0", "-an",
-               "-vf", "showinfo", "-fps_mode", "passthrough", "-f", "null", "-"]).stderr
+               "-vf", "showinfo,scale=270:-2,format=gray,tblend=all_mode=difference,signalstats,"
+               "metadata=print:key=lavfi.signalstats.YAVG", "-fps_mode", "passthrough", "-f", "null", "-"]).stderr
     t, ck = [], []
+    diffs = [float(x) for x in re.findall(r"lavfi\.signalstats\.YAVG=([\d.]+)", err)]
     for line in err.splitlines():
         if "pts_time:" in line and "checksum:" in line:
             t.append(float(line.split("pts_time:")[1].split()[0]))
@@ -52,7 +65,7 @@ def measure(ffmpeg, video):
     gaps = [(b - a) * 1000 for a, b in zip(t, t[1:])]
     med = st.median(gaps)
     return {"fps": (len(t) - 1) / (t[-1] - t[0]), "frames": len(t),
-            "repeats": sum(a == b for a, b in zip(ck, ck[1:])),
+            "repeats": sum(a == b for a, b in zip(ck, ck[1:])), "padded": padded(diffs),
             "freezes": [round(t[i], 1) for i, g in enumerate(gaps) if g >= FREEZE_MS],
             "vfr": sum(abs(g - med) > 2 for g in gaps) / len(gaps) > VFR_SHARE}
 
@@ -100,7 +113,13 @@ def check(clip, ffmpeg, ffprobe):
             add("warn", "fps", f"About {m['fps']:.0f} frames a second, lower than usual. Set the camera to 30 fps.{vfr}")
         else:
             add("ok", "fps", f"About {m['fps']:.0f} frames a second.{vfr}")
-        if m["freezes"] or m["repeats"] > REPEAT_SHARE * m["frames"]:
+        if m["padded"] >= 3 and m["padded"] > REPEAT_SHARE * m["frames"]:
+            add("warn", "freezes", f"{m['padded']} frames just repeat the one before while you move (about one every "
+                                   f"{round(m['frames'] / m['padded'])}): the camera is slower than the file's frame "
+                                   "rate, so a cut can look like a stutter. Add more light (many cameras slow down "
+                                   "in the dark), set the camera and the recording app to the same frame rate, and "
+                                   "record again.")
+        elif m["freezes"] or m["repeats"] > REPEAT_SHARE * m["frames"]:
             add("warn", "freezes", f"The picture froze or repeated frames ({len(m['freezes'])} freeze(s), "
                                    f"{m['repeats']} repeated frame(s)): the recorder dropped frames. "
                                    "Close other apps and record again.")
@@ -148,6 +167,8 @@ def selftest(ffmpeg, ffprobe):
         "silent": (vid, None, None),
         "freeze": (vid, tone, "settb=1/1000,setpts='(N/30+if(gte(N,45),0.4,0))/TB'"),
         "vfr": (vid, tone, "settb=1/1000,setpts='(N/30+if(mod(N,2),0.01,0))/TB'"),
+        "slowcam": (vid, tone, "fps=26,fps=30"),
+        "still": ("color=gray:size=180x320:rate=30:duration={d}", tone, "noise=alls=8:allf=t"),
     }
     failed = []
     try:
@@ -175,6 +196,8 @@ def selftest(ffmpeg, ffprobe):
                 "silent": lv("audio") == "fail",
                 "freeze": lv("freezes") == "warn",
                 "vfr": "VFR" in res.get("fps", {}).get("text", ""),
+                "slowcam": lv("freezes") == "warn" and "slower than" in res["freezes"]["text"],
+                "still": lv("freezes") == "ok",
             }[name]
             if not ok:
                 failed.append(f"{name}: {list(res.values())}")

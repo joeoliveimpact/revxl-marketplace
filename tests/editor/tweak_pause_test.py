@@ -41,10 +41,10 @@ def case_pause(root):
             db[i] = -20
     write(work / "envelope.json", dict(win_s=.01, db=db))
     write(root / "tweak-board.config.json", dict(version="v1", edit_map="work/edit_map.json", words=[]))
-    # Touch the segment without imposing an explicit pause ruling on its internal gap.
-    write(root / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=.05, b=.1)]))
-
     def send():
+        # Touch the segment without imposing an explicit pause ruling on its internal gap. Written for every Send:
+        # a Cut Board run (below) sets the old one aside.
+        write(root / "tweak-selection.json", dict(version="v1", marks=[dict(type="cut", a=.05, b=.1)]))
         text = run("tweaks_to_edl.py", root / "tweak-selection.json", work)
         cmd = next(line for line in text.splitlines() if line.startswith("<editor python>"))
         args = shlex.split(cmd[cmd.index(' "' + work.as_posix() + '"'):])
@@ -74,6 +74,7 @@ def case_pause(root):
     sys.path.insert(0, str(SCRIPTS.parents[1] / "_shared"))
     import saved_style
     saved_style.save({"cut": {"nudge_ms": 40}}, "style-1")
+    saved_style.pick(root, "style-1")                         # a style only applies to a reel that picked it
     (work / "cuts.json").write_bytes(original)
     cmd, _, _ = send()
     assert "--nudge 0.040" in cmd

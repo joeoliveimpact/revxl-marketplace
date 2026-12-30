@@ -175,7 +175,7 @@ const msLabel = v => v === 'default' ? `default (${S.gap_default_ms} ms)` : v ==
 
 function seedRm(l){
   const rm={};
-  l.attempts.forEach((a,j)=>{ const ids=a.words.filter(w=>a.sub_retakes.some(sr=>w.s>=sr.src_from-0.01&&w.s<sr.src_to-0.01)).map(w=>w.i); if(ids.length) rm[String(j)]=ids; });
+  l.attempts.forEach((a,j)=>{ const ids=a.words.filter(w=>a.sub_retakes.some(sr=>w.i>=sr.drop_from&&w.i<sr.drop_to)).map(w=>w.i); if(ids.length) rm[String(j)]=ids; });
   return rm;
 }
 // reworded retakes (make_board's attempts[].review) are never struck by default; the client's keep is stored as rm,

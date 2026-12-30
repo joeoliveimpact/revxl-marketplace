@@ -91,7 +91,7 @@ class WorldSceneQA(unittest.TestCase):
         self.beats[0].update(layout="pip", cover_face=False)
         self.save_beats()
         write(self.reel / "work/scale_track.json", self.track)
-        self.caption([738, 28, 1050, 583])
+        self.caption([648, 220, 960, 775])
         self.assertTrue(any(r["check"] in ("word-covered", "caption-on-face") for r in self.rows()))
 
     def test_crossing_world_end_keeps_uncovered_face(self):

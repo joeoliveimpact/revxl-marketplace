@@ -20,7 +20,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from _media import workspace, write_json  # noqa: E402
+from _media import PictureError, read_send, workspace, write_json  # noqa: E402
 import cost_ask, measure_sfx, music_fit  # noqa: E402
 sys.path.insert(0, str(HERE.parents[1] / "_shared" / "checks"))
 from licence_rows import gaps, needs_attribution  # noqa: E402
@@ -138,7 +138,7 @@ def cmd_add_own(a):
 def pick(reel, editor_dir):
     """Writes reel/music.json (+ credits.txt) for the board's bed; returns the music row, or None without a bed."""
     reel = Path(reel)
-    b = ((read(reel / "sound-selection.json") or {}).get("bed") or {})
+    b = read_send(reel).get("bed") or {}
     mj, cr = reel / "music.json", reel / "credits.txt"
     if not b.get("file"):
         mj.unlink(missing_ok=True)
@@ -174,7 +174,11 @@ def cmd_pick(a):
     if not reel.is_dir():
         print("There is no reel folder named %s." % a.reel)
         return 2
-    m = pick(reel, editor_dir)
+    try:
+        m = pick(reel, editor_dir)
+    except PictureError as e:              # a Send that can't be read
+        print(e)
+        return e.code
     if not m:
         print("No music picked on the board, so the reel has no music row.")
         return 0

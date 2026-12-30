@@ -84,6 +84,8 @@ def reel_with_picture(scratch, ws, reel, seconds=8.0, audio_s=None):
     r = ws / "videos" / reel
     (r / "work").mkdir(parents=True)
     make_picture(r / "locked.mp4", voice_like(audio_s or seconds), seconds, scratch)
+    (r / "work" / "renders").mkdir()                          # since 0.2.3 the cut itself supplies picture and voice
+    shutil.copy2(r / "locked.mp4", r / "work" / "renders" / "master-100x.mp4")
     return r
 
 
@@ -744,6 +746,8 @@ def case_music_level(scratch):
         r = ws / "videos" / reel
         (r / "work").mkdir(parents=True)
         make_picture(r / "locked.mp4", voice_with_pauses(12.0, level), 12.0, scratch)
+        (r / "work" / "renders").mkdir()
+        shutil.copy2(r / "locked.mp4", r / "work" / "renders" / "master-100x.mp4")
         tx_cut(r)
         if reel != "reel-m":
             (r / "beds").mkdir()
@@ -1430,7 +1434,8 @@ def case_prefill(scratch):
     for name, x in (("whoosh-soft.wav", whoosh(0.4)), ("swoosh-fast.wav", whoosh(0.5, 3)),
                     ("sweep-long.wav", whoosh(1.2, 4)), ("air-puff.wav", whoosh(0.3, 5)),
                     ("hit-low.wav", tone(0.4, 90, 0.7, 5)), ("tick.wav", tone(0.2, 1800)),
-                    ("pop-a.wav", tone(0.15, 900)), ("chime.wav", tone(0.8, 1200, 0.4, 3))):
+                    ("pop-a.wav", tone(0.15, 900)), ("chime.wav", tone(0.8, 1200, 0.4, 3)), ("hit-braam.wav", tone(0.3, 60)),
+                    ("boom-big.wav", tone(0.3, 50)), ("pop-never.wav", tone(0.15, 900))):
         M.write_wav(lib / name, x * (0.7 / np.abs(x).max()))
     quiet_names = {"bump-low-quiet.wav", "check-ticks.wav", "click-mouse.wav", "whoosh-quiet.wav"}
     for name in quiet_names:
@@ -1441,8 +1446,13 @@ def case_prefill(scratch):
     cut_words(r, starts)
     w = {round(s, 2): i for i, s in enumerate(starts)}
     marks = [{"w": w[1.05], "mark": "num"}, {"w": w[4.0], "mark": "key"}, {"w": w[4.03], "mark": "emph"},
-             {"w": w[6.02], "mark": "key"}, {"w": w[12.8], "mark": "emph"}, {"w": w[13.3], "mark": "cta"}]
+             {"w": w[6.02], "mark": "emph"}, {"w": w[12.8], "mark": "emph"}, {"w": w[13.3], "mark": "cta"}]
     beat_map(r, 30, ["full", "split", "full", "pip", "full"], 90, marks)     # beats every 3 s, the closer at 12 s
+    bm = json.loads((r / "beat-map-selection.json").read_text(encoding="utf-8"))
+    bm["beats"][1]["transition"] = {"type": "zoom", "at_cut_frame": 90, "dur_frames": 5}      # 3 s
+    bm["beats"][2]["scene"] = {"id": "callout", "slots": {}}                                  # 6 s; 9 s: layout only
+    (r / "beat-map-selection.json").write_bytes(json.dumps(bm).encode())
+    (ws / "editor" / "sound-never-use.txt").write_bytes(b"# mine\nPop-Never\n")
     out = ws / "cues.json"
     before = sorted(f.relative_to(ws).as_posix() for f in ws.rglob("*"))
     p = script(ws, "prefill_cues.py", "--reel", "reel-p", "--out", out)
@@ -1462,10 +1472,13 @@ def case_prefill(scratch):
     def no_closer(cs):
         return not [c for c in cs if c["time"] >= 12.0]
 
-    ck("prefill: a cue at each of the 3 layout changes before the closer (3, 6, 9 s)",
-       all(len(at(t)) == 1 for t in (3.0, 6.0, 9.0)), [c["time"] for c in cues])
-    ck("prefill: ... the change at 6 s and the marked word 0.02 s later are one cue, the word's",
-       len(at(6.0)) == 1 and at(6.0)[0]["time"] == 6.02 and at(6.0)[0]["short"].startswith("hit"), at(6.0))
+    ck("prefill: a cue at the transition (3 s) and the new graphic (6 s), none for a layout change alone (9 s)",
+       len(at(3)) == 1 and len(at(6.02)) == 1 and not at(9), [c["time"] for c in cues])
+    ck("prefill: the graphic at 6 s and the marked word 0.02 s later are one cue, the word's",
+       len(at(6)) == 1 and at(6.02)[0]["short"].startswith("hit on"), at(6))
+    ck("prefill: braam, boom and never-use names are never proposed",
+       not {"hit-braam.wav", "boom-big.wav", "pop-never.wav"} & {n for c in cues for n in c["candidates"]},
+       [c["candidates"] for c in cues])
     ck("prefill: the two marks 0.03 s apart are one cue", len(at(4.015)) == 1, at(4.015))
     ck("prefill: the num mark has its hit", len(at(1.05)) == 1 and at(1.05)[0]["short"].startswith("hit"), at(1.05))
     ck("prefill: nothing at or after the closer's start (12 s)", no_closer(cues), [c["time"] for c in cues])

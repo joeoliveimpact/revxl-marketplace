@@ -19,6 +19,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import word_map  # noqa: E402
 
 
+def struck_times(work):
+    """{(line id, take): [start of each word the user struck]} from the reel's Cut Board ruling; None with no ruling."""
+    for p in list(work.resolve().parents)[:3]:
+        if (p / "cut-selection.json").is_file() and (p / "cut-board.config.json").is_file():
+            sel = json.loads((p / "cut-selection.json").read_text(encoding="utf-8"))
+            cfg = {ln["id"]: ln for ln in
+                   json.loads((p / "cut-board.config.json").read_text(encoding="utf-8"))["lines"]}
+            out = {}
+            for l in sel["lines"]:
+                atts = cfg.get(l["id"], {}).get("attempts", [])
+                if l.get("pick") is not None and l["pick"] < len(atts):
+                    att, rm = atts[l["pick"]], set((l.get("rm") or {}).get(str(l["pick"]), []))
+                    out[l["id"], att["take"]] = [w["s"] for w in att["words"] if w["i"] in rm]
+            return out
+    return None
+
+
 def main():
     ensure_utf8_output()
     ap = argparse.ArgumentParser()
@@ -106,7 +123,7 @@ def main():
             print("%s EDL found at %s: re-run Stage 4's gaps.py line with --hold %s for each flagged segment, "
                   "then run this audit again." % ("No" if not edl_p.exists() else "No readable", edl_p, ",".join(spans)))
         else:
-            holds, board_cuts = [], []
+            holds, board_cuts, struck = [], [], struck_times(W)
             for _, t in edges:
                 cut = next((c for c in edl if c["src_in"] + 0.15 < t < c["src_out"] - 0.15), None)
                 if cut is not None:
@@ -116,14 +133,21 @@ def main():
                 else:
                     cut = min(edl, key=lambda c: min(abs(c["src_in"] - t), abs(c["src_out"] - t))) if edl else {}
                     near = min(words, key=lambda w: min(abs(w["start"] - t), abs(w["end"] - t)), default=None)
-                    board_cuts.append((cut.get("line"), near["word"].strip() if near else None))
+                    mine = None if struck is None else struck.get((cut.get("line"), cut.get("take")))
+                    # ponytail: a struck word within 0.6 s makes the edge the user's; a line join is otherwise ours
+                    board_cuts.append((cut.get("line"), near["word"].strip() if near else None,
+                                       mine is None or any(abs(s - t) <= 0.6 for s in mine)))
             if holds:
                 print("To re-derive: re-run Stage 4's gaps.py line with these cuts held whole (append to any --hold already on it):")
                 print("  --hold " + ",".join(holds))
                 print("then run this audit again.")
-            for line, word in board_cuts:
+            for line, word, users in board_cuts:
                 label = "Line %s: " % line if line is not None else ""
                 speech = "the word '%s'" % word if word is not None else "speech"
+                if not users:
+                    print("%sthe editor's own cut where this line meets the next sits on %s (you cut nothing there). "
+                          "Listen to it on the review page before rendering." % (label, speech))
+                    continue
                 print("%sa cut the user made on the Cut Board sits on %s. "
                       "Put back the struck word next to it on the Cut Board and press Send again, "
                       "or keep this cut and listen to it on the review page before rendering." % (label, speech))

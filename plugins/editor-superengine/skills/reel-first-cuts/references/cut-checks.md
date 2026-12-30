@@ -43,15 +43,21 @@ else `editor/word-fixes.json`), or `--map <file>`:
   recomputed.
 - A word heard wrong in several reels belongs in `word-fixes.json`, not in `--at`.
 
-Before this check, ask the client the word viewers comment to get the freebie (for example "KILLED"). Save this reel's keyword(s) as `cta` in the word-fixes file, replacing any earlier reel's (an old keyword would read as missing). No keyword: skip the check and say so.
+Before this check, ask the user the word viewers comment to get the freebie (for example "KILLED"). The command below saves it for this reel only (`<reel>/cta.json`), so an earlier reel's keyword never carries over. No keyword: skip the check and say so.
 
-`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/fix_words.py" work/edit_map.cut.json --cta-check`
+`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/fix_words.py" work/edit_map.cut.json --cta-check --cta KEYWORD`
 
 Changes nothing: one line per `cta` keyword. Exit 1 = a keyword is missing from the cut. Chat-automation
 triggers are exact-match, so a missing or misheard keyword never fires: check whether it was cut (the
 board ruling) or misheard (add a fix), and tell the client which.
 
 ## 3. Repeats, restarts and retakes
+
+An ending the user kept on purpose after the last word (a wink, a look): run Stage 2's command again with
+`--ending <seconds to keep>`, then run the gaps.py line it prints and render again. Without it that stretch is
+trimmed as dead air. It stops at the end of the recording, and before any word you are not keeping. Do it before a Tweak Board round: this command starts the cut again from the Cut Board.
+
+`<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/selection_to_edl.py" cut-selection.json cut-board.config.json --ending 2`
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/repeat_check.py" work/edit_map.cut.json --audio work/renders/master-<speed>x.mp4`
 

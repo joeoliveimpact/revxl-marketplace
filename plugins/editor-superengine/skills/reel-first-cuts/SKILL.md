@@ -117,7 +117,7 @@ A line said twice in different words shows Keep first / Keep second / Keep both:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/selection_to_edl.py" cut-selection.json cut-board.config.json`
 
-It writes `work/edl.json` with each cut's take and prints the gaps.py command (takes.py for a mixed ruling);
+It writes `work/edl.json` with each cut's take and prints the gaps.py command (takes.py unless every pick is take 1);
 Stage 4 runs that line. `REFUSED` (exit 3: word times drifted over 80 ms, or a stale board): rebuild the board and ask for a new Send.
 
 ### 3 · ⛔ Boundary audit + map check — HARD FAIL
@@ -156,7 +156,7 @@ order, and act on each hit as it says.
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/silence_budget.py" work/renders/master-<speed>x.mp4 --probe work/probe.json --words work/cut/tx-cut.json`
 
 The share of the **rendered** cut where nobody talks: budget **12%**, exit 1 when over, the offending
-gaps ranked with the words either side. `silencedetect` logs at **info**: never pass it `-v error`. **Within budget is not approval.**
+gaps ranked with the words either side. An ending kept with `--ending` is not counted. `silencedetect` logs at **info**: never pass it `-v error`. **Within budget is not approval.**
 
 ### 8 · ⛔ Ear pass + Tweak Board — RULING
 A cut whose `work/cuts.json` has `takes` has no Tweak Board yet: follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/several-recordings.md`. Otherwise:
@@ -178,9 +178,15 @@ It maps the marks back to source time (exit 3 on a word time drifted over 80 ms)
 segments whole, carries the Cut Board's beat, writes `work/edl.json` and prints the next gaps.py
 command. Run it, then Stages 3 to 8 again.
 
-A Tweak Board Send with **no marks is the sign-off**. Still run `tweaks_to_edl.py` and the gaps.py command it
-prints (an empty Send gives back the cut's own `work/cuts.json`, which moves the hub past "Ear pass"), then
-go on to the next step. Don't re-render or open a new Tweak Board version.
+A Tweak Board Send with **no marks and the same speed is the sign-off**; `tweaks_to_edl.py` prints whether
+it is. For a sign-off, still run `tweaks_to_edl.py` and the gaps.py command it prints (this gives back the cut's
+own `work/cuts.json`, which moves the hub past "Ear pass"), then go on to the next step, colour first
+(`editor-superengine:reel-grade`, skippable). Don't re-render or open a new Tweak Board version. A speed change
+alone is not a sign-off: run Stages 3 to 8, render included. A Send with marks is never the sign-off. If it prints
+`Nothing to cut`, it wrote nothing: tell the user that line and ask whether the cut is right as it is. Only after
+their yes, run the same command with `--as-is`, then the gaps.py command it prints, and do what its last line says.
+`REFUSED` there means they sent new marks meanwhile: ask which they want, the new marks or the cut as it is. For the
+new marks, run it without `--as-is`; for the cut as it is, ask them to clear the marks and press Send.
 
 A complaint in plain words instead ("that pause drags"): **diagnose before fixing** and fix the
 mechanism, as `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/correction-loop.md` says. Loop
@@ -203,7 +209,7 @@ Tell the user what went wrong in plain words, and whether anything was charged o
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.4 --skill reel-first-cuts --step '<the stage that failed>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill reel-first-cuts --step '<the stage that failed>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the user the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

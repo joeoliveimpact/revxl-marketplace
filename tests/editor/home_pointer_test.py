@@ -13,7 +13,7 @@ import runtime as rt  # noqa: E402
 spec = importlib.util.spec_from_file_location("install", SK / "editor-doctor" / "scripts" / "install.py")
 ins = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ins)
-ins.Setup = lambda st, engine, repick=False: types.SimpleNamespace(go=lambda: None)  # the install itself, stubbed
+ins.Setup = lambda st, engine, repick=False, gpu=None: types.SimpleNamespace(go=lambda: None)  # the install itself, stubbed
 spec2 = importlib.util.spec_from_file_location("check_deps", SK / "editor-doctor" / "scripts" / "check_deps.py")
 cd = importlib.util.module_from_spec(spec2)
 spec2.loader.exec_module(cd)

@@ -40,7 +40,7 @@ GONE_FROM_T2 = 1                 # L02 is absent from take 2
 TABS = {"cut-board": ("Cut Board", ["cut"], 10), "beat-map": ("Beat Map", ["motion"], 20),
         "motion-review": ("Motion review", ["motion"], 35),
         "sketches": ("Sketches", ["motion"], 30), "tweak-board": ("Tweak Board", ["tweak"], 40),
-        "sound-board": ("Sound Board", ["sound"], 50), "grade-board": ("Grade Board", ["grade"], 60),
+        "sound-board": ("Sound Board", ["sound"], 50), "grade-board": ("Grade Board", ["grade"], 45),
         "look-picker": ("Look Picker", ["captions"], 70), "cover-picker": ("Cover Picker", ["cover"], 80),
         "trials": ("Trial reels", ["cover"], 90)}
 SOUND_LINE = ('"sound-board": {"skill": "reel-sound-pass", "template": "skills/reel-sound-pass/boards/sound-board", '

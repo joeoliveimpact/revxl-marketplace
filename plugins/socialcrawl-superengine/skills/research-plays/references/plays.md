@@ -18,21 +18,20 @@ name in ordinary chatter stays quiet. Free: one local file, no call out.
 **When:** building or refreshing a brand brain; hunting pain language, objections, and
 audience vocabulary for a niche.
 
-1. `GET /v1/reddit/omni-search?query=<niche keyword>` (**5–9cr each**, metered: 1cr per
-   search page + 1cr per successfully-expanded thread, min 5; failed threads refunded) —
-   threads across all of Reddit, subreddit attribution, top comments inline. Run 2–4
-   keyword variants (pains, product category, "alternatives to X"), each its own plain `curl`
-   call ([execution.md](execution.md) §1), never a loop. **Estimate: ~20–32cr
-   total** — say it before the first call.
-2. Comments under proven content: `GET /v1/prism/comments?url=<top post>` (**2–200cr each**,
-   metered: 1cr per internal page with a floor of 2, driven by `max=`, but an Instagram URL is
-   always 5cr) on the client's and competitors' top 3–5 posts. Say the running total.
-   Try prism first; fall back to platform-native (`instagram/post/comments` 5–19cr,
-   `tiktok/post/comments` 1–7cr, `youtube/video/comments` 1–5cr: the low figure is a page,
-   spam/toxic labels hold more) only if prism coverage fails
-   for that platform.
-3. Optional deep add-on (big gun): `prism/audience-questions` (30cr) — see
-   [big-guns.md](big-guns.md).
+1. `GET /v1/search/everywhere?query=<niche keyword>` (**20 per keyword per language, up to 480**):
+   what people post about the niche across up to 23 sources, with some top comments. One
+   keyword is 20cr. Two (a pain, "alternatives to X") go in one call as `keywords=a,b`, 40cr. They named a
+   platform → add `sources=<platform>` and stay on it.
+2. Pick the **3 to 5** posts with the most comments that fit the niche, **at most 3 from one platform** (so 3 when they named one).
+   Leave out a Reddit thread whose comments step 1 already brought back.
+3. One plain page of comments on each, its own `curl` ([execution.md](execution.md) §1), no `limit`,
+   `max_pages`, `max_items` or `label`. A plain page bills the low figure: `tiktok/post/comments` 1–7cr,
+   `youtube/video/comments` 1–5cr, `twitter/tweet/replies` 1–6cr, `threads/post/comments` 1–14cr,
+   `instagram/post/comments` 5–19cr, `reddit/post/comments` 5–9cr, `linkedin/post/comments` 5cr.
+   **23 to 65cr in all** (23 to 55 on one platform): say it before the first call, then the running total.
+4. Not in the combo, on their ask only, each priced first: every comment and reply on one post
+   (`prism/comments`, 2–200cr, always counted at 200), Facebook comments (`facebook/post/comments`, 1–55cr),
+   and the big gun `prism/audience-questions` (30cr, [big-guns.md](big-guns.md)).
 
 **Output:** a pain-language doc — verbatim quotes grouped by theme (pains / desired
 outcomes / objections / vocabulary), each with source URL. Feeds any brand-brain /

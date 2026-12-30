@@ -1,13 +1,22 @@
 """Cut the speaker out of a clip: a ProRes 4444 .mov with straight alpha, frame for frame with the clip.
 
   <editor python> -X utf8 -I cutout.py <src.mp4> <out.mov> [--engine auto|rvm|remove-background] [--tmp DIR]
+  <editor python> -X utf8 -I cutout.py --check <src.mp4> <cutout.mov>
   <editor python> -X utf8 -I cutout.py --selftest
 
 auto = RVM (RobustVideoMatting resnet50 on torch + torchvision) when this Python can import both, otherwise
-HyperFrames' remove-background (the backup method). A VFR clip is first converted to CFR at its average rate
-(HF-3) into --tmp (default <out>/../../render-tmp, i.e. work/render-tmp/); everything written there is deleted
-when the run ends, and the folder too when it is then empty. The output always has exactly as many frames as
-the clip it was matted from, or it is deleted. Last stdout line: one JSON summary.
+HyperFrames' remove-background (the backup method). When the graphics card can't run RVM (a CUDA, cuDNN or
+out-of-memory error), the whole clip is rerun on the processor. A VFR clip is first converted to CFR at its average
+rate (HF-3) into --tmp (default <out>/../../render-tmp, i.e. work/render-tmp/); everything written there is deleted
+when the run ends, and the folder too when it is then empty. The output gets its name only when it is whole and has
+exactly as many frames as the clip it was matted from; a run that fails leaves an earlier finished cutout as it was.
+Last stdout line: one JSON summary.
+
+After every cutout (and with --check) each frame is compared with the camera picture and suspect frames are listed to
+look at full size: a part that may be missing (a chopped hand), a hole, or a loose bit (a smudge). It never changes
+the cutout. Limits: it misses a lost part that sits where the speaker usually is, that looks like the background (a
+dark hand on a dark wall), or that is small; it flags moved objects, light changes, shadows and real gaps between arm
+and body. No suspects is not a clean bill: still look at the gestures.
 
 Port notes: rewritten from our own earlier templates/matte/rvm_cutout.py (Shortform SE). Changed: size and fps
 come from the clip (no 2160x3840@30 constants); the editor's own ffmpeg and env; the CFR step and both
@@ -22,6 +31,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +45,7 @@ sys.path.insert(0, str(HERE.parents[1] / "_shared"))
 sys.path.insert(0, str(HERE))
 from win_encoding import ensure_utf8_output  # noqa: E402
 import runtime  # noqa: E402
+import gpu  # noqa: E402
 import fps  # noqa: E402
 
 HUB_REPO = "PeterL1n/RobustVideoMatting:53d74c6826735f01f4406b5ca9075eee27bec094"  # master head 2023-03-13
@@ -45,6 +56,8 @@ TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt70
 # BT.709 conversion matrix + frame tags (ffmpeg 8 takes primaries/transfer from the frames, not only from TAGS)
 BT709_VF = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709"
 PRORES = ["-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuva444p10le", "-vendor", "apl0", *TAGS]
+CPU_FALLBACK = ("The graphics card couldn't run the cutout, so it's running on the processor instead. Same "
+                "result, but much slower: a one-minute reel can take an hour or more.")
 
 
 class CutoutError(Exception):
@@ -97,13 +110,14 @@ def frame_size(video):
 
 def to_cfr(src, rate, dst, log):
     ffmpeg(["-i", str(src), "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", f"fps={rate},{BT709_VF}", "-fps_mode", "cfr",
-            "-c:v", "libx264", "-preset", "fast", "-crf", "8", "-pix_fmt", "yuv420p", *TAGS, str(dst)],
+            *gpu.h264(8, "fast"), "-pix_fmt", "yuv420p", *TAGS, str(dst)],
            "convert the clip to a constant frame rate", log)
 
 
 def torch_ready():
     if runtime.masked("torch"):  # test-only mask (runtime.py docstring)
         return False
+    runtime.torch_dlls_first()
     try:
         import torch, torchvision  # noqa: F401
         return True
@@ -133,13 +147,12 @@ def fetch_weights(path):
                           "(it downloads afresh), and if this repeats, send the setup report")
 
 
-def load_rvm():
+def load_rvm(dev):
     """(model, device): the pinned hub code with the checked weights, under TORCH_HOME."""
     hub = Path(os.environ["TORCH_HOME"]) / "hub"
     fetch_weights(hub / "checkpoints" / "rvm_resnet50.pth")
     import torch
     torch.hub.set_dir(str(hub))
-    dev = "cuda" if torch.cuda.is_available() else "cpu"
     model = torch.hub.load(HUB_REPO, "resnet50", pretrained=True, trust_repo=True, skip_validation=True)
     return model.to(dev).eval(), dev
 
@@ -190,6 +203,27 @@ def rvm(model, dev, src, out, size, rate, tmp):
         raise CutoutError(f"ffmpeg couldn't write the cutout: {last_line(tmp / 'encode.log')}")
 
 
+def cuda_failure(e):
+    """True for a graphics-card failure (CUDA, cuDNN, out of memory); any other error must still stop the run."""
+    return re.search(r"cuda|cudnn|cublas|out of memory", str(e), re.I) is not None
+
+
+def matte_rvm(src, out, size, rate, tmp):
+    """RVM on the graphics card when there is one; a card failure reruns the whole clip on the processor.
+    -> (device, wall start, CPU start): the clocks start after the download and model load."""
+    import torch
+    for dev in (["cuda"] if torch.cuda.is_available() else []) + ["cpu"]:
+        try:
+            model, dev = load_rvm(dev)
+            wall, cpu = time.perf_counter(), time.process_time()
+            rvm(model, dev, src, out, size, rate, tmp)
+            return dev, wall, cpu
+        except RuntimeError as e:  # includes torch.cuda.OutOfMemoryError
+            if dev != "cuda" or not cuda_failure(e):
+                raise
+            print(CPU_FALLBACK, flush=True)
+
+
 def remove_background(src, out, rate, tmp):
     """HyperFrames' ProRes 4444 .mov, then re-timed to the clip's exact rate (0.8.184 writes it rounded to
     2 decimals, e.g. 2843/100 for 3440/121) by a stream copy: no re-encode."""
@@ -202,6 +236,165 @@ def remove_background(src, out, rate, tmp):
     ffmpeg(["-r", rate, "-i", str(raw), "-map", "0:v:0", "-c", "copy", str(out)], "re-time the backup cutout",
            tmp / "retime.log")
     return "auto"
+
+
+# ---- suspect frames --------------------------------------------------------------------------------------------------
+# The idea of our fired-my-staff reel's missing-hand script, with no hand-picked zones or empty-room still: the
+# background plate is learnt from the frames themselves, wherever the cutout says "background".
+CHECK_W = 270        # every size below is in pixels at this width
+DIFF, CLEAR, SOLID = 30, 90, 128
+USUAL = 0.3          # a spot the speaker covers in under 30% of frames is "not usually the speaker"
+MIN_MISSING, MIN_HOLE, MIN_LOOSE = 30, 40, 40   # ponytail: tuned on two real reels; raise if the list is noise
+
+
+def background(frames):
+    """(plate, known, usual) from sampled (rgb, alpha) pairs: the median background colour, where it was ever seen,
+    and where the speaker usually is."""
+    import numpy as np
+    rgb = np.ma.array(np.stack([f for f, _ in frames]),
+                      mask=np.repeat(np.stack([a for _, a in frames])[..., None] >= CLEAR, 3, axis=3))
+    plate = np.ma.median(rgb, axis=0)
+    known = ~np.ma.getmaskarray(plate)[..., 0]
+    usual = np.mean([a > SOLID for _, a in frames], axis=0) >= USUAL
+    return np.ma.filled(plate, 0).astype(np.int16), known, usual
+
+
+def blobs(mask):
+    """Connected areas of a boolean picture as (size, touches the picture's edge, [(row, from, to)] runs). Joins row
+    runs instead of pixels: the background alone is most of the picture, too slow one pixel at a time."""
+    import numpy as np
+    h, w = mask.shape
+    pad = np.zeros((h, w + 2), np.int8)
+    pad[:, 1:-1] = mask
+    ys, xs = np.nonzero(np.diff(pad, axis=1))
+    runs = [(y, a, b) for y, a, b in zip(ys[::2].tolist(), xs[::2].tolist(), xs[1::2].tolist())]
+    up = list(range(len(runs)))
+
+    def root(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+
+    above, here, row = [], [], -1
+    for i, (y, a, b) in enumerate(runs):
+        if y != row:
+            above, here, row = (here if y == row + 1 else []), [], y
+        here.append(i)
+        for k in above:
+            if runs[k][1] < b and a < runs[k][2]:
+                up[root(k)] = root(i)
+    found = {}
+    for i, run in enumerate(runs):
+        found.setdefault(root(i), []).append(run)
+    for got in found.values():
+        yield (sum(b - a for _, a, b in got), any(a == 0 or b == w or y in (0, h - 1) for y, a, b in got), got)
+
+
+def opened(mask):
+    """3x3 erode then dilate: drops the one-pixel rim where picture and cutout edge never quite agree."""
+    import numpy as np
+
+    def grow(m, keep):
+        for axis in (0, 1):
+            p = np.pad(m, 1)
+            a, b, c = (np.roll(p, s, axis)[1:-1, 1:-1] for s in (-1, 0, 1))
+            m = keep(keep(a, b), c)
+        return m
+
+    return grow(grow(mask, np.logical_and), np.logical_or)
+
+
+def suspects(rgb, alpha, plate, known, usual):
+    """The reasons one frame needs a look."""
+    import numpy as np
+    out = []
+    changed = np.abs(rgb.astype(np.int16) - plate).max(axis=2) > DIFF
+    clear = alpha < CLEAR
+    if any(n > MIN_MISSING for n, _, _ in blobs(opened(changed & known & ~usual & clear))):
+        out.append("possible missing part")
+    # a hole is see-through and walled in by the cutout, with something other than the background behind it
+    odd = changed | ~known
+    if any(n > MIN_HOLE and not edge and sum(int(odd[y, a:b].sum()) for y, a, b in runs) > n / 2
+           for n, edge, runs in blobs(clear)):
+        out.append("possible hole")
+    solid = sorted((n for n, _, _ in blobs(alpha > SOLID)), reverse=True)
+    if any(n > MIN_LOOSE for n in solid[1:]):
+        out.append("loose bit or smudge")
+    return out
+
+
+def ranges(found):
+    """[(frame, [reasons])] -> [[first, last, reason]], joining frames up to 2 apart."""
+    out, last = [], {}
+    for n, reasons in found:
+        for r in reasons:
+            if r in last and n - last[r][1] <= 3:
+                last[r][1] = n
+            else:
+                last[r] = [n, n, r]
+                out.append(last[r])
+    return out
+
+
+def check_cutout(src, mov):
+    """Reads the camera clip and the cutout side by side; returns ranges() of the suspect frames."""
+    w, h = frame_size(src)
+    size = (CHECK_W, max(2, round(h * CHECK_W / w)))
+    n_px = size[0] * size[1]
+
+    def pairs(step):
+        dec = ["-c:v", "libvpx-vp9"] if Path(mov).suffix.lower() == ".webm" else []  # ffmpeg's own VP9 drops alpha
+        procs = [subprocess.Popen([runtime.tool("ffmpeg"), "-v", "error", *pre, "-i", str(path), "-map", "0:v:0",
+                                   "-vf", f"{vf}scale={size[0]}:{size[1]}:flags=area", "-fps_mode", "passthrough",
+                                   "-f", "rawvideo", "-pix_fmt", pix, "-"],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=runtime.python_env())
+                 for pre, path, vf, pix in (([], src, "", "rgb24"), (dec, mov, "alphaextract,", "gray"))]
+        try:
+            import numpy as np
+            n = 0
+            while True:
+                a, b = procs[0].stdout.read(n_px * 3), procs[1].stdout.read(n_px)
+                if len(a) < n_px * 3 or len(b) < n_px:
+                    break
+                if n % step == 0:
+                    yield n, np.frombuffer(a, np.uint8).reshape(size[1], size[0], 3), \
+                        np.frombuffer(b, np.uint8).reshape(size[1], size[0])
+                n += 1
+        finally:
+            for p in procs:
+                p.kill()
+                p.wait()
+                p.stdout.close()
+
+    total = fps.frame_count(mov)
+    step = max(1, total // 60)
+    sample = [(a.copy(), b.copy()) for _, a, b in pairs(step)]
+    if not sample:
+        raise CutoutError("the clip and the cutout couldn't be read side by side")
+    plate = background(sample)
+    found = [(n, suspects(a, b, *plate)) for n, a, b in pairs(1)]
+    # a read that stops early, or a cutout shorter than its clip, leaves frames nobody looked at
+    clip = fps.frame_count(src)
+    if len(found) < total or not cfr_close_enough(clip, len(found)):
+        raise CutoutError(f"only {len(found)} of {max(total, clip)} frames could be compared")
+    return ranges(found)
+
+
+def report_check(src, mov):
+    """check_cutout() in plain words; a failed check never fails the cutout."""
+    try:
+        found = check_cutout(src, mov)
+    except Exception as e:  # advice only: the cutout itself is already made and frame-checked
+        print(f"The cutout couldn't be checked for lost parts ({type(e).__name__}: {e}); look through it by eye.")
+        return None
+    if found:
+        print("Look at these frames at full size, camera against cutout (frames from 0):")
+        for a, b, why in found:
+            print(f"  {a}-{b}: {why}")
+    else:
+        print("The cutout check flagged nothing. It can miss things, so still look at the hand gestures.")
+    return found
 
 
 def cutout(src, out, engine, tmp_root):
@@ -230,18 +423,28 @@ def cutout(src, out, engine, tmp_root):
                 raise CutoutError(f"the constant-frame-rate copy has {got} frames but the clip has {src_frames} "
                                   f"(more than 2 frames or 1 % apart), so the cutout would drift; nothing was made")
         n = fps.frame_count(matted)
-        model, dev = load_rvm() if engine == "rvm" else (None, None)
-        wall, cpu = time.perf_counter(), time.process_time()  # the matting itself (no download, no model load)
+        # written under another name: a run that dies part way leaves no short file that looks finished, and the
+        # finished cutout from an earlier run stays until this one is whole. The name is this run's own: an older
+        # one may be a finished cutout a locked file kept out
+        part = out.with_name(f"{out.stem}.{os.getpid()}.partial.mov")
         try:
             if engine == "rvm":
-                rvm(model, dev, matted, out, frame_size(matted), rate, tmp)
+                dev, wall, cpu = matte_rvm(matted, part, frame_size(matted), rate, tmp)
             else:
-                dev = remove_background(matted, out, rate, tmp)
+                wall, cpu = time.perf_counter(), time.process_time()
+                dev = remove_background(matted, part, rate, tmp)
             secs, cpu = time.perf_counter() - wall, time.process_time() - cpu
-            check_parity(n, fps.frame_count(out))
+            check_parity(n, fps.frame_count(part))
         except BaseException:
-            out.unlink(missing_ok=True)
+            part.unlink(missing_ok=True)
             raise
+        try:   # a player holding cutout.mov open must not cost the finished cutout
+            runtime.promote(part, out)
+        except OSError as e:
+            raise CutoutError(str(e)) from None
+        for old in out.parent.glob(f"{out.stem}.*.partial.mov"):
+            old.unlink(missing_ok=True)
+        found = report_check(matted, out)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         try:
@@ -251,11 +454,41 @@ def cutout(src, out, engine, tmp_root):
     cpu_note = f", CPU process time {cpu:.1f} s" if engine == "rvm" else ""
     print(f"info: {engine} on {dev}: {n} frames in {secs:.1f} s ({n / secs if secs else 0:.2f} fps){cpu_note}")
     return {"engine": engine, "device": dev, "src_frames": src_frames, "frames": n, "cfr_converted": cfr,
-            "seconds": round(secs, 2), "out": str(out)}
+            "seconds": round(secs, 2), "out": str(out), "suspects": found}
+
+
+def selftest_check():
+    """The suspect-frame rules on a drawn 60x60 scene (needs numpy)."""
+    import numpy as np
+    room, body = np.zeros((60, 60, 3), np.uint8), np.zeros((60, 60), np.uint8)
+    body[20:60, 10:30] = 255
+
+    def shot(alpha, extra=()):
+        rgb = room.copy()
+        rgb[body > 0] = 200
+        for y, x, hh, ww in extra:
+            rgb[y:y + hh, x:x + ww] = 150
+        return rgb, alpha
+
+    plate = background([shot(body.copy()) for _ in range(5)])
+    holed, loose = body.copy(), body.copy()
+    holed[35:45, 15:25] = 0
+    loose[5:15, 45:55] = 255
+    got = [suspects(*shot(body), *plate), suspects(*shot(body, [(5, 40, 12, 12)]), *plate),
+           suspects(*shot(holed), *plate), suspects(*shot(loose, [(5, 45, 10, 10)]), *plate)]
+    want = [[], ["possible missing part"], ["possible hole"], ["loose bit or smudge"]]
+    fails = [] if got == want else [f"suspects: got {got}, want {want}"]
+    if ranges([(1, ["a"]), (2, ["a", "b"]), (4, ["a"]), (20, ["a"])]) != [[1, 4, "a"], [2, 2, "b"], [20, 20, "a"]]:
+        fails.append("ranges() joins frames wrongly")
+    return fails
 
 
 def selftest():
     fails = []
+    try:
+        fails += selftest_check()
+    except ImportError:
+        print("selftest: numpy isn't in this Python, so the suspect-frame rules were skipped")
     check_parity(120, 120)
     for a, b in ((120, 121), (121, 120), (0, 1)):
         try:
@@ -285,6 +518,7 @@ def main(argv=None):
     ap.add_argument("out", nargs="?")
     ap.add_argument("--engine", choices=("auto", "rvm", "remove-background"), default="auto")
     ap.add_argument("--tmp", help="scratch folder (default <out>/../../render-tmp); cleaned up afterwards")
+    ap.add_argument("--check", action="store_true", help="only list suspect frames of an existing cutout (out)")
     ap.add_argument("--selftest", action="store_true", help="run the built-in checks (no torch, no ffmpeg) and exit")
     a = ap.parse_args(argv)
     if a.selftest:
@@ -292,6 +526,8 @@ def main(argv=None):
     if not (a.src and a.out):
         ap.print_help()
         return 2
+    if a.check:
+        return 1 if report_check(a.src, a.out) is None else 0
     try:
         summary = cutout(a.src, a.out, a.engine, Path(a.tmp) if a.tmp else default_tmp(a.out))
     except (CutoutError, fps.FpsError, KeyError) as e:

@@ -148,15 +148,12 @@ def synthetic(scratch):
         p, blocks = chain(target, "synthetic " + label)
         if p is None:
             continue
-        if label == "aligned":
-            ids = {w["id"] for w in read(target / "work/word_map.json")["words"]}
-            ck("synthetic: you and the are out, prompts. is whole and in",
-               "you" not in ids and "the" not in ids and whole(target, "prompts"), ids)
-            ck("synthetic: aligned mark passes map_check", p.returncode == 0 and not blocks, p.stdout + p.stderr)
-        else:
-            ck("synthetic: old mark times reproduce quote failure", p.returncode == 1 and any(
-                (h["check"] == "quote-missing" and "'prompts.'" in h["msg"])
-                or (h["check"] == "quote-extra" and "'you'" in h["msg"]) for h in blocks), p.stdout + p.stderr)
+        # A mark drawn on the old board's times is 40 ms off: the half-of-a-word rule still cuts the words it
+        # covers and no other (the drift guard above is what refuses a board that is further out).
+        ids = {w["id"] for w in read(target / "work/word_map.json")["words"]}
+        ck("synthetic %s: you and the are out, prompts. is whole and in" % label,
+           "you" not in ids and "the" not in ids and whole(target, "prompts"), ids)
+        ck("synthetic %s: the mark passes map_check" % label, p.returncode == 0 and not blocks, p.stdout + p.stderr)
 
 
 def real_walk1b(scratch):

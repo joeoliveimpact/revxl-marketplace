@@ -319,7 +319,8 @@ def render_crop():
         write(work / "crop.json", {"x": 600, "scaled_w": 3414})
         with patch.object(sys, "argv", ["render.py", str(work), "take.mp4", "--master"]), \
                 patch.object(m, "find_tools"), patch.object(m, "sample_rate", return_value=48000), \
-                patch.object(m, "encode"), patch.object(m, "count_frames", return_value=48), \
+                patch.object(m, "encode", side_effect=lambda raw, graph, out, *_, **__: Path(out).write_bytes(b"x")), \
+                patch.object(m, "count_frames", return_value=48), \
                 patch.object(m, "probe_out", return_value={"format": {"duration": 1.92}, "streams": [{}]}), \
                 patch.object(m.review_page, "write", return_value="review.html"), \
                 contextlib.redirect_stdout(io.StringIO()):

@@ -17,6 +17,9 @@ not level matched and written tables go stale.
             licence_ok, rights_confirmed) and suggest_entry_s: the TRACK position (s into the song) where its
             strongest section starts, for offset_s (never entry_s, the reel time the bed comes in).
   --cues    proposed cues: [{id, beat, short, why, time, candidates:[files]}] (propose more than should ship).
+            Optional per cue: len (seconds the sound plays, from its file start: the animation's length, so it stops
+            with it; never shorter than the hit), fade (default 0.12 with a len), start_on_mark (true: the file starts
+            at time instead of landing its peak there; typing and other running sounds).
   --stops   proposed music stops: [{start_s, end_s, label}].
   --bed     a music bed to preset (a file name in the beds folder), at --bed-gain dB.
 speech_spans (where the voice speaks, in the cut's time) comes from work/cut/tx-cut.json when the cut was transcribed.
@@ -25,14 +28,16 @@ Each bed row's play_lufs is its loudness from suggest_entry_s for the reel's len
 Each bed row's grid is its beat grid (music_fit.bed_grid, TRACK seconds), null when it has no steady beat; each library
 row's peak_s is where its hit lands (measure_sfx), so the board can start the file that much before a cue's time.
 """
-import argparse, json, math, shutil, sys
+import argparse, json, math, shutil, subprocess, sys
 from pathlib import Path
 from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from _media import decode, loudness, probe, find_picture, workspace, write_json, write_wav  # noqa: E402
+from _media import decode, loudness, probe, find_picture, cut_picture, ffmpeg, workspace, write_json, write_wav, rt  # noqa: E402
+from level_sfx import peak_dbfs  # noqa: E402
 import measure_sfx, make_waveforms, music_fit, music_pick  # noqa: E402
+from prefill_cues import never_use, never_used  # noqa: E402
 from sound_picture import picture_label  # noqa: E402
 
 
@@ -49,6 +54,27 @@ def copy_sounds(src, dst):
 
 def load_list(path):
     return json.loads(Path(path).read_text(encoding="utf-8")) if path else []
+
+
+def stamp_proposed(reel):
+    """The board saves each cue's proposed time beside the user's. A save from a released board has none, and only the
+    config about to be replaced knows it: write it in, so a moved cue takes its new time and a nudge survives."""
+    path = reel / "sound-board.state.json"
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+        old = json.loads((reel / "config.json").read_text(encoding="utf-8"))["cues"]
+        rows = [(c.get("id") or "cue%d" % i, c.get("beat"), c["time"]) for i, c in enumerate(old)]
+        missing = [c for c in state["cues"] if not c.get("user") and "proposed" not in c]
+        for c in missing:                                      # matched as the board matches: id and beat, else beat
+            hit = next((r for r in rows if r[:2] == (c.get("id"), c.get("beat"))), None) \
+                or next((r for r in rows if r[1] == c.get("beat")), None)
+            if hit:
+                rows.remove(hit)
+                c["proposed"] = hit[2]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return                                                 # no save, no old board, or one that can't be read
+    if missing:
+        write_json(path, state)
 
 
 def main(argv=None):
@@ -121,8 +147,17 @@ def main(argv=None):
         b["grid"] = music_fit.bed_grid(reel, b["file"])                   # null: the board's beat-sync is off for it
 
     cues = load_list(a.cues)
+    never = never_use(editor_dir)
     for c in cues:
         c.setdefault("candidates", [])
+        banned = [x for x in c["candidates"] if never_used(x, never)]
+        if banned:
+            print("Cue %s: left out %s (on the never-use list)." % (c.get("id", "?"), ", ".join(banned)))
+            c["candidates"] = [x for x in c["candidates"] if x not in banned]
+        length, fade = c.get("len"), c.get("fade")
+        if length is not None and not (0.05 <= length <= 30 and (fade is None or 0 <= fade < length)):
+            print("Cue %s has a bad length or fade (len is seconds, 0.05 to 30, and longer than the fade)." % c.get("id", "?"))
+            return 1
         for cand in c["candidates"]:
             if not any(x["file"] == cand for x in library):
                 print("Cue %s names a sound that isn't in the library: %s" % (c.get("id", "?"), cand))
@@ -152,7 +187,27 @@ def main(argv=None):
     tmp = reel / "work" / "voice-lufs.tmp.wav"               # measured exactly as bake measures voice.wav
     voice = None
     try:
-        voice = decode(reel / rel)
+        try:                                                  # the cut's voice: what the mix uses, nothing baked in
+            cut = cut_picture(reel, a.video)
+            (reel / "media").mkdir(exist_ok=True)
+            subprocess.run([ffmpeg(), "-v", "error", "-y", "-i", str(cut), "-vn", "-ac", "2", "-ar", "48000",
+                            "-c:a", "pcm_s16le", str(reel / "media" / "board-voice.wav")], check=True,
+                           capture_output=True)
+            cfg["voice_url"] = "media/board-voice.wav"
+            cfg["voice_cut"] = {"url": cut.relative_to(reel).as_posix(), "bytes": cut.stat().st_size}
+            try:       # what rt.cut_fingerprint reads: a colour-only render changes the file's size, not this
+                c = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))
+                cfg["voice_cut"]["cut"] = [c.get("fps"), c.get("speed", 1.0),
+                                           [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in c["segments"]]]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                pass                                          # no cut list: the board goes by the file's size
+        except (ValueError, OSError, KeyError, IndexError, RuntimeError, subprocess.SubprocessError) as e:
+            if str(e) == rt.STALE_CUT:                        # never a board on the sound of the cut before
+                print("Sound Board not built: %s." % e)
+                return 1
+            cut = reel / rel                                  # no usable cut master: the picture's own sound
+        voice = decode(cut)
+        cfg["voice_peak_dbfs"] = peak_dbfs(voice)
         write_wav(tmp, voice)
         v = loudness(tmp)[0]
         tmp.unlink()
@@ -179,6 +234,7 @@ def main(argv=None):
     spans = music_fit.speech_spans(reel)
     if spans:
         cfg["speech_spans"] = spans
+    stamp_proposed(reel)
     write_json(reel / "config.json", cfg)
 
     print("Sound Board ready: %d cues proposed, %d sound effects, %d music beds." % (len(cues), len(library), len(beds)))

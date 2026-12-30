@@ -11,7 +11,7 @@ description: Sets up and checks the editor's tools, and starts or restarts the e
 2. Under every ⚠ or ✗: what Claude is doing about it, or the one thing the client does (from its FIX line).
 3. The transcription engine and why, from the `engine` line. On the backup (faster-whisper), show the retake warning from its FIX line word for word.
 4. DaVinci Resolve: only when the `nle` line says `resolve`, say the Resolve hand-off can be offered later. Don't build or start it. With `nle none`, say nothing about Resolve or a hand-off unless the client asks; then explain the `resolve-*` lines. When the `nle` line says `chosen by you`, it is the client's own choice: confirm it in one line, and don't argue with it.
-5. A last line: "The editor is ready", or what still stops it.
+5. A last line: "The editor is ready. Say \"Start a new reel\" and drop in your recording as it came off the camera.", or what still stops it.
 6. On any failure you can't fix in two tries: what went wrong in plain words, then the failure report offer below.
 
 ## Re-invoke guard (read before step 1)
@@ -51,13 +51,14 @@ The doctor also fetches the starter sound pack (about 29 MB of sound effects and
 - Other FIX lines are things only the client can do, like updating macOS or a Resolve setting. Tell them in plain words, and offer to run step 2 again once they're done.
 - A quick check with no installs, e.g. when another skill asks whether the editor is ready: add `--no-install` to the same command.
 - The doctor keeps the transcription engine already chosen. It picks again only when the computer really changed (another graphics card, a macOS update, a new `language`). A graphics card check that doesn't answer never changes it; the `gpu` ⚠ line says so. When the client asks to choose the engine again, add `--repick` to the same command.
+- On Windows with an NVIDIA graphics card the setup also turns on the graphics card speed-up (faster cutouts, video encodes and motion renders); the `gpu-speedup` line says what it speeds up. If the client asks to turn it off, or a cutout or encode misbehaves only on that computer, add `--gpu off` to the same command (`--gpu on` turns it back on). Details and how to undo each part: the GPU variant section of `references/doctor-details.md`.
 - When the client says which editor hand-off they want (DaVinci Resolve Studio, files for another editor such as Premiere or Final Cut, or none), record it with the same command plus `--set-nle resolve` (Resolve Studio, imported through its own connector), `--set-nle mcp` (another editor: files only) or `--set-nle none`. Later doctor runs keep it. `--set-nle auto` hands the choice back to the doctor's Resolve check. It only writes the config, so it is quick.
 - When the client says "switch my editor controls to Advanced/Simple", run the same command plus `--set-controls advanced` or `--set-controls simple`; it saves the workspace default. Then run both refresh commands in `references/hub.md`. Say the boards follow it on their next load; an already open board reloads to pick it up.
 - Offline self-test, after every setup: `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/scripts/offline_selftest.py"` (renders and transcribes with the network blocked; add `--static` for a quick no-render check any time). Each ✗ line says what failed.
 
 ## 3. Tell the client
 
-Follow the output contract. Example: "✓ Video tools (ffmpeg, Chrome, the motion renderer) are in place. ✓ Transcription runs on your NVIDIA graphics card (Parakeet). The editor is ready."
+Follow the output contract. Example: "✓ Video tools (ffmpeg, Chrome, the motion renderer) are in place. ✓ Transcription runs on your NVIDIA graphics card (Parakeet). The editor is ready. Say 'Start a new reel' and drop in your recording as it came off the camera."
 
 ## Failure report (offer after any failure you can't fix in two tries)
 
@@ -70,7 +71,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.4 --skill editor-doctor --step '<setup, doctor or boards>' --error-line '<the error line from step 1 or 2>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill editor-doctor --step '<setup, doctor or boards>' --error-line '<the error line from step 1 or 2>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:
