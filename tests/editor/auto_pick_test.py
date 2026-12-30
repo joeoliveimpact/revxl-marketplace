@@ -854,6 +854,15 @@ def moving_box():
        blocked == [(300 - auto_pick.GAP - 80, 900 + auto_pick.GAP + 60)], blocked)
 
 
+    ring = {"beat": {"scene": {"id": "ring-point", "params": {}}}, "params": {}, "box": [229, 373, 852, 896],
+            "whole": [83, 256, 859, 899]}  # it flies in from above the safe area, and rests inside it
+    with patch.object(auto_pick, "over_you", lambda R, c: True), \
+            patch.object(auto_pick, "cutout_face", lambda R, beat: (267, 841, 699, 1165)), \
+            patch.object(auto_pick, "draw_cards", lambda *a: None):
+        auto_pick.clear_of_you({"specs": {"ring-point": {"params": {"dy": {}}}}}, [ring])
+    ck("a card that only flies in past the safe edge still moves off your face", ring["params"].get("dy") == -98, ring)
+
+
 def compose_of(auto_pick):
     return auto_pick.compose
 

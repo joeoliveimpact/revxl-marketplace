@@ -1115,6 +1115,15 @@ def cutout_face(R, beat):
     return placer.face_band(compose.you_place(beat["you"], compose.you_face(beat, R["reel"]))["head"])
 
 
+def swept(face, box, whole):
+    """The face as the resting box must miss it for the card to miss it over its whole time: a fly-in that starts
+    past the safe edge is no reason to stay on the face."""
+    if not whole:
+        return face
+    return (face[0] - (whole[2] - box[2]), face[1] - (whole[3] - box[3]),
+            face[2] + (box[0] - whole[0]), face[3] + (box[1] - whole[1]))
+
+
 def clear_of_you(R, cands, label=None):
     """Move each card off your face, by the render's own rule, and draw it again: it may not move as one piece."""
     moved = []
@@ -1122,7 +1131,7 @@ def clear_of_you(R, cands, label=None):
         if not over_you(R, cand) or not cand.get("box"):
             continue
         cand["face"] = cutout_face(R, cand["beat"])
-        dy = compose.overlay_dy(cand.get("whole") or cand["box"], cand["face"], placer.SAFE,
+        dy = compose.overlay_dy(cand["box"], swept(cand["face"], cand["box"], cand.get("whole")), placer.SAFE,
                                 explicit=cand["params"].get("dy", 0) != 0)
         if dy is not None and "dy" in R["specs"][cand["beat"]["scene"]["id"]].get("params", {}):
             cand["dy"] = cand["beat"]["scene"]["params"]["dy"] = cand["params"]["dy"] = dy
