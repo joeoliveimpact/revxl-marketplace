@@ -556,6 +556,16 @@ def light_paths(tmp):
        (got, said.getvalue()))
 
 
+    def no_torch():
+        raise AssertionError("torch was loaded")
+    try:
+        with patch.object(cutout, "torch_ready", no_torch):
+            said = cutout.estimate(3000)
+    except AssertionError as error:
+        said = str(error)
+    ck("guessing how long a cutout takes loads no heavy library", said.startswith("about "), said)
+
+
 def lands(tmp):
     """A graphic whose words aren't all said still lands early enough to be read."""
     import auto_pick

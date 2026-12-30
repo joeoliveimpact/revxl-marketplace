@@ -627,7 +627,12 @@ def span_files(master, start, end):
 
 
 def estimate(frames):
-    secs = frames / (GPU_FPS if torch_ready() and __import__("torch").cuda.is_available() else CPU_FPS)
+    try:  # what setup recorded: loading torch for a guess costs seconds and memory on a small computer
+        fast = (runtime.load_state().get("gpu", {}).get("torch") == "cuda"
+                and not runtime.masked("gpu") and not runtime.masked("torch"))
+    except (OSError, ValueError, AttributeError):
+        fast = False
+    secs = frames / (GPU_FPS if fast else CPU_FPS)
     return f"about {max(1, round(secs / 60))} minutes" if secs >= 90 else f"about {max(10, round(secs, -1)):.0f} seconds"
 
 
