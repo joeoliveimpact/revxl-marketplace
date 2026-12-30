@@ -447,7 +447,7 @@ test('allow once (signed, FEWZHUN-108): a blocked call goes to the signer as one
     const run = await n8nSignerSetUp(wf, { shop: { token_sha256: tokenSha(TOKEN), chat_id: '-500', card_days: 7, approvers: [{ id: '1001', name: 'Owner' }], public_key_b64: KEY.publicKeyB64 } }, { staticData: {} });
     const auth = { authorization: `Bearer ${TOKEN}` };
     const parts = await run('Store card', { headers: auth, body: { install: 'shop', kind: 'guard_override', note_id: g.override, note_sha: g.sha, nonce: g.nonce, text: ownerItemText(readOwnerItem(cfg, g.override, s.opts)) } });
-    assert.ok(parts.every((x) => x.json.status === 200) && parts[0].json.text.startsWith(`Guard: allow one blocked call once: ${g.override}`), JSON.stringify(parts[0].json).slice(0, 300));
+    assert.ok(parts.every((x) => x.json.status === 200) && parts[0].json.last.includes('Allow one blocked command?') && parts[0].json.last.includes(g.override), JSON.stringify(parts[0].json).slice(0, 300));
     const tap = (from) => run('Sign decision', { callback_query: { id: 'q1', from: { id: from }, data: `fz:${parts[0].json.card_id}:a`, message: { chat: { id: -500 } } } });
     assert.match((await tap(2002))[0].json.answer, /not an approver/, 'the signer checks its own approver list for this kind too');
     assert.match((await tap(1001))[0].json.answer, /^Approved/);
@@ -740,7 +740,7 @@ test('owner items: a signed decision whose stored item is gone or edited is clos
   } finally { sg.close(); s.done(); }
 });
 
-test('retire card at the signer: the local signer and the n8n workflow head it "Retire rule <id>?" (Reject retires it, Approve keeps it); a plain card keeps its Note heading; the statement is the same reject of that version', async () => {
+test('retire card at the signer: the local signer and the n8n workflow head it with "Retire" (Reject retires it, Approve keeps it); a plain card keeps its Note heading; the statement is the same reject of that version', async () => {
   const s = signedInstall({}, { spokes: { rules: { folders: ['10-Rules'], outputs: [{ kind: 'claude-rules', dir: 'out/rules' }] } } });
   const sg = await startSigner();
   try {
@@ -760,9 +760,9 @@ test('retire card at the signer: the local signer and the n8n workflow head it "
     const conf = { shop: { token_sha256: tokenSha(TOKEN), chat_id: '-500', approvers: [{ id: '1001', name: 'Owner' }], public_key_b64: KEY.publicKeyB64 } };
     const store = async (body) => (await n8nSignerSetUp(wf, conf))('Store card', { headers: { authorization: `Bearer ${TOKEN}` }, body });
     const [r] = await store({ install: 'shop', note_id: 'labor-cap', nonce: 'nonce0009', text, retire: true });
-    assert.ok(r.json.text.startsWith('Retire rule labor-cap? Reject retires this rule; Approve keeps it.') && /^Retire rule labor-cap\? Reject retires it, Approve keeps it\./.test(r.json.question), r.json.text);
+    assert.ok(r.json.last.includes('<b>Retire this rule?</b>\nReject retires it, Approve keeps it.') && r.json.last.includes('labor-cap'), r.json.last);
     const [n] = await store({ install: 'shop', note_id: 'labor-cap', nonce: 'nonce0010', text });
-    assert.ok(n.json.text.startsWith('Note: labor-cap') && n.json.question.startsWith('Approve or reject'));
+    assert.ok(n.json.last.includes('<b>Approve this note?</b>') && n.json.yes.includes('Approve') && !/Retire/.test(n.json.last));
   } finally { sg.close(); s.done(); }
 });
 
@@ -847,7 +847,7 @@ test("n8n workflow: the Code nodes bind the card to the full text, never post an
     const parts = await run('Store card', { headers: auth, body });
     assert.ok(parts.length >= 2 && parts.every((p) => p.json.status === 200 && p.json.post === true && p.json.chat_id === '-500' && p.json.text.length <= 4096));
     const shown = parts.map((p) => p.json.text).join('');
-    assert.ok(shown.includes('[private part hidden]') && !shown.includes('4321') && shown.includes(`Note: a-tip (version ${noteSha(a).slice(0, 12)})`));
+    assert.ok(shown.includes('[private part hidden]') && !shown.includes('4321') && shown.includes(`a-tip (version ${noteSha(a).slice(0, 12)})`) && !parts[0].json.last.includes('4321'));
     const cardId = parts[0].json.card_id;
     const again = (await run('Store card', { headers: auth, body: { ...body, nonce: 'nonce0002' } }))[0].json;
     assert.deepEqual([again.status, again.post, again.body.card_id, again.body.existing], [200, false, cardId, true], 'an open card is not posted twice');

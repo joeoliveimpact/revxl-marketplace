@@ -10,7 +10,7 @@ import http from 'node:http';
 import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
-import { PLUGIN, approvalsInstall } from './helpers.mjs';
+import { PLUGIN, approvalsInstall, plainCard } from './helpers.mjs';
 import { loadConfig } from '../../core/config.mjs';
 import * as approvals from '../../core/approvals.mjs'; // closeOutdated is new in 0.2.5: read from here, so the rest also runs against 0.2.4
 import { approvalPaths, cacheSigned, closedOwnerItems, decisionIndex, noteSha, openOwnerItem, openRequest, ownerItemText, ownerItems, readOwnerItem } from '../../core/approvals.mjs';
@@ -61,7 +61,7 @@ async function n8nView(card) {
   const ctx = vm.createContext({ TextEncoder, btoa, atob, crypto: globalThis.crypto, $input: { first: () => ({ json }) }, $getWorkflowStaticData: () => ({ keys: { shop: KEY.privateKeyB64 } }) });
   const out = await vm.runInContext(`(async function () {\n${code}\n}).call({})`, ctx);
   assert.equal(out[0].json.status, 200, JSON.stringify(out[0].json));
-  return out.map((x) => x.json.text).join('');
+  return out.map((x) => x.json.text).join('') + plainCard(out[0].json.last);
 }
 
 const N = [{ id: 'brake-pads', sha: 'a'.repeat(64), spoke: 'tips' }];

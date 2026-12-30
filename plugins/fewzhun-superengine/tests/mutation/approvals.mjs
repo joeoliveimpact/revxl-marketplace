@@ -17,6 +17,7 @@ const HARVEST = ['tests/node/harvest.test.mjs', 'tests/node/wsse-contract.test.m
 const REVIEW = ['review-approvals', 'review-words-signer'].map((f) => `tests/node/${f}.test.mjs`); // the review of 12.24.26
 const REVIEW_HARVEST = ['tests/node/review-harvest.test.mjs'];
 const FINAL = ['tests/node/final-review.test.mjs']; // the final outside review of 12.28.26
+const LOOK = ['tests/node/signer-look.test.mjs']; // the signer's Telegram cards of 12.30.26
 const COLD = ['tests/node/cold-reader.test.mjs']; // the cold reader pass of 12.25.26
 const NEW = ['owner-cards', 'who-approves', 'pane-approver', 'signed-cards'].map((f) => `tests/node/${f}.test.mjs`);
 
@@ -1320,6 +1321,26 @@ MUTATIONS.push(
     edits: [["core/approvals.mjs", "if (isPrivatePath(rel) || isPrivateNote(fm)) secret.add(id); ", ""]], expect: ["fifth check, P8: a plain note with no fields of its own can be asked for as the answer says; one that is private now is named as private, with no such advice"] },
   { name: "sixth check: an entry's own vouched_by replaces the import's mark", files: FINAL,
     edits: [["core/importer.mjs", "fmFields.vouched_by = vouchedBy.trim();", "fmFields.vouched_by ??= vouchedBy.trim();"]], expect: ["sixth check, P8: an entry's own vouched_by never replaces the import's mark: hidden before a yes and after a No"] },
+  { name: "look: a setting card of another shape is laid out all the same", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "sha256 ([0-9a-f]{64})(?:\\\\n([\\\\s\\\\S]+))?$/.exec(body);\\n    return m && m[1] === b.note_id && m[2] === b.install", "sha256 ([0-9a-f]{64})(?:\\\\n([\\\\s\\\\S]+))?$/.exec(body);\\n    return m"]], expect: ["look: a text that does not have the exact shape is shown as it came, so nothing hides behind the layout"] },
+  { name: "look: lines after the known ones are left off a setting card", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "...(m[7] ? ['', esc(m[7])] : [])", ""]], expect: ["look: a text that does not have the exact shape is shown as it came, so nothing hides behind the layout"] },
+  { name: "look: any escape in a value is decoded", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "/^\\\"(?:[^\\\"\\\\\\\\\\\\x00-\\\\x1f]|\\\\\\\\u003c|\\\\\\\\\\\\\\\\|\\\\\\\\\\\")*\\\"$/.test(v)", "/^\\\"/.test(v)"]], expect: ["look: the guard card shows the whole command, what it does and why it was stopped; an escape that could hide a character stays an escape"] },
+  { name: "look: a card shows its text unescaped", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "esc((m[2] || '').trim())", "(m[2] || '').trim()"]], expect: ["look: the note card has its title and words first, says what it replaces and that it is a rule, keeps every header line, and hides all of a nested private part"] },
+  { name: "look: the note's private parts are on the card", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "const body = (kind === 'note' ? hidePrivate(normalizeText(b.text)) : normalizeText(b.text))", "const body = (normalizeText(b.text))"]], expect: ["look: the note card has its title and words first, says what it replaces and that it is a rule, keeps every header line, and hides all of a nested private part","look: a long text comes whole in messages before the card, and the card with the buttons says so"] },
+  { name: "look: the header of a note is left off", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "'<blockquote expandable>' + esc(m[1]) + '</blockquote>'", "''"]], expect: ["look: the note card has its title and words first, says what it replaces and that it is a rule, keeps every header line, and hides all of a nested private part"] },
+  { name: "look: a long card has no messages before it", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "const more = seen(last) > 3800;", "const more = false;"]], expect: ["look: a long text comes whole in messages before the card, and the card with the buttons says so"] },
+  { name: "look: a tap leaves the card as it was", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "said(stmt, card.retire) + now, card);", "null, card);"]], expect: ["look: the import list and the build name every note; the retire card names its buttons for what they do","look: after a tap the card loses its buttons and says who decided and when; a tap that records nothing changes nothing, an expired card says so"] },
+  { name: "look: a double tap marks the card again", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "< 60000;", "< 0;"]], expect: ["look: after a tap the card loses its buttons and says who decided and when; a tap that records nothing changes nothing, an expired card says so"] },
+  { name: "look: someone who may not approve changes the card", files: LOOK,
+    edits: [["signer/n8n-signer.workflow.json", "return answer('You are not an approver for this install. Nothing was recorded.');", "return answer('You are not an approver for this install. Nothing was recorded.', 'x', card);"]], expect: ["look: after a tap the card loses its buttons and says who decided and when; a tap that records nothing changes nothing, an expired card says so"] },
   { name: "fourth check: two hyphens after a number hide it", files: FINAL,
     edits: [["core/schema.mjs", "|(?<=\\S)--+(?=\\S)/g", "/g"]], expect: ["re-check, D1: more ways to write a phone number; order numbers and links are none"] },
   { name: "fourth check: the No button of a vouched list promises a question for each note", files: FINAL,
@@ -1358,7 +1379,7 @@ const report = (name, want, got) => {
 // baseline always runs). A mutation whose expect is 'measure' prints the set it turned red instead of checking it.
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const base = copyPlugin();
-try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW, ...REVIEW_HARVEST, ...COLD, ...FINAL])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
+try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW, ...REVIEW_HARVEST, ...COLD, ...FINAL, ...LOOK])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
 for (const m of MUTATIONS.filter((x) => !only || new RegExp(only).test(x.name))) {
   const dir = copyPlugin();
   try {

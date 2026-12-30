@@ -177,17 +177,17 @@ test('S9: an out-of-date signer gives the same clear message for every kind of o
 // n8n's Telegram node sends text as Markdown unless it is told otherwise: one unpaired _ * or ` makes Telegram refuse the
 // message, and paired ones vanish. As HTML only & < > need escaping. This reads the template and runs its expressions; the
 // live signer test proves it in Telegram.
-test('S7: the n8n template sends the card, the question and the alert as HTML with & < > escaped, so shell characters arrive as written', () => {
+test('S7: the n8n template sends the text of a long card and the alert as HTML with & < > escaped, so shell characters arrive as written', () => {
   const wf = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'signer', 'n8n-signer.workflow.json'), 'utf8'));
   const text = 'rm *.md *.txt; echo `date` __init__ [a](b) ~x~ <private> a && b > c "q" \u003c';
-  const $ = () => ({ first: () => ({ json: { question: text } }) });
   const decode = (h) => { assert.ok(!/<|>/.test(h) && !/&(?!amp;|lt;|gt;)/.test(h), `Telegram would refuse or format this: ${h}`); return h.replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&'); };
   const nodes = wf.nodes.filter((n) => n.type === 'n8n-nodes-base.telegram' && n.parameters.resource !== 'callback');
-  assert.deepEqual(nodes.map((n) => n.name).sort(), ['Send alert', 'Send buttons', 'Send card text']);
+  assert.deepEqual(nodes.map((n) => n.name).sort(), ['Mark card', 'Send alert', 'Send buttons', 'Send card text']);
   for (const n of nodes) {
     assert.equal(n.parameters.additionalFields.parse_mode, 'HTML', n.name);
+    if (['Mark card', 'Send buttons'].includes(n.name)) continue; // made as HTML in the Code nodes: signer-look.test.mjs
     const expr = /^=\{\{([\s\S]*)\}\}$/.exec(n.parameters.text)[1];
-    assert.equal(decode(vm.runInNewContext(expr, { $json: { text }, $ })), text, n.name);
+    assert.equal(decode(vm.runInNewContext(expr, { $json: { text } })), text, n.name);
   }
 });
 

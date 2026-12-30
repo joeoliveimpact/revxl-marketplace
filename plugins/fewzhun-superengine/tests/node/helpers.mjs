@@ -150,3 +150,6 @@ export function cliWs(approvals, extra = {}) {
     done: () => rmTree(tmp) };
   return w;
 }
+
+// What a person reads of a Telegram card: the tags off, the escapes back.
+export const plainCard = (h) => h.replace(/<[^>]*>/g, '').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
