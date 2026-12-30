@@ -141,7 +141,9 @@ NONDETERMINISTIC = ("Math.random", "Date.now", "new Date", "performance.now", "s
 GENERIC_FONTS = {"serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "emoji", "math",
                  "ui-serif", "ui-sans-serif", "ui-monospace", "ui-rounded"}
 FONT_KEYWORDS = {"inherit", "initial", "unset", "revert"}
-NUM = re.compile(r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(thousand|million|billion|bn|k|m|b)(?![a-z]))?", re.I)
+# Group 1 is what puts a number below zero: a minus stuck to it (not the dash of a range or a name) or the word.
+NUM = re.compile(r"((?<![\w.,\-\u2212])[-\u2212](?=\$?\d)\$?|\b(?:minus|negative)\s+(?=\$?\d)\$?)?"
+                 r"(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(thousand|million|billion|bn|k|m|b)(?![a-z]))?", re.I)
 SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "bn": 1e9, "billion": 1e9}
 HEX = re.compile(r"#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})", re.I)
 
@@ -179,8 +181,8 @@ def numbers(text):
     """[(value, mantissa)] for every number written in text; mantissa is the number before any k/m/b."""
     out = []
     for m in NUM.finditer(text):
-        base = float(m.group(1).replace(",", "") + (m.group(2) or ""))
-        out.append((base * SCALE.get((m.group(3) or "").lower(), 1), base))
+        base = float(m.group(2).replace(",", "") + (m.group(3) or "")) * (-1 if m.group(1) else 1)
+        out.append((base * SCALE.get((m.group(4) or "").lower(), 1), base))
     return out
 
 

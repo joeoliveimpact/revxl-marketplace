@@ -972,7 +972,11 @@ function brollControls(b, i) {
   const fit = el("select", {name: "broll-fit", id: "broll-fit-" + i});
   const start = el("input", {name: "broll-start", id: "broll-start-" + i, type: "number", min: "0", step: "any"});
   fit.append(el("option", {value: "cover", text: "Fill the screen"}), el("option", {value: "blur-fill", text: "Show all of it, soft edges"}));
-  const offered = brollClips.map(c => [c.ledger_id, clipName(c), c]);
+  // Where the picture would pass for proof, AI ones aren't offered (the one already on the line still shows).
+  const real = realOnly(b), usable = brollClips.filter(c => !real || c.origin !== "ai" || c.ledger_id === b.broll?.ledger_id);
+  const offered = usable.map(c => [c.ledger_id, clipName(c), c]);
+  if (real && brollClips.some(c => c.origin === "ai"))
+    wrap.append(el("p", {class: "muted small ai-off", text: real + ". Clips made with AI aren't offered for this line."}));
   if (b.broll && !brollClips.some(c => c.ledger_id === b.broll.ledger_id))
     offered.push([b.broll.ledger_id, "Saved clip (add it again to change it)", null]);
   if (b.broll) offered.push(["", "No clip", null]);
@@ -1366,6 +1370,21 @@ function canonical(v) {
 const clone = v => v == null ? null : JSON.parse(JSON.stringify(v));
 const plain = s => String(s).toLowerCase().replace(/’/g, "'").replace(/[^\p{L}\p{N}' ]/gu, "").replace(/\s+/g, " ").trim();
 const said = b => String(b.speech_anchor?.text || "").trim();
+
+// The render's rule (compose.real_only): an AI picture never stands behind a number, a review or a before and after.
+const NOT_A_CLAIM = /\b(?:in|since|year|january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|fall|autumn|winter)\s+(?:19|20)\d\d\b(?!\s+(?!was\b|is\b|this\b|his\b|its\b|has\b)[a-z]{3,}s\b)|\b24\/7\b|\b\d+(?:st|nd|rd|th)\b|\b3-?d\b/gi;
+const saysNumber = t => /\d/.test(String(t).replace(NOT_A_CLAIM, " "));
+function realOnly(b) {
+  const need = picksFor(b).a?.need, sid = b.scene?.id;
+  if (sid === "split-reveal" || need === "before-after") return "A before and after has to be your real photos";
+  if (sid === "review-card" || need === "review") return "A review has to be your real pictures";
+  const category = b.scene && sceneSpec(b.scene.id, b.id)?.category;
+  return b.value != null || saysNumber(said(b)) || category === "counter" || category === "stat-card" ?
+    "A line with a number needs your real pictures (an AI one would look like proof)" : null;
+}
+// An AI picture this line shows: its clip, or a picture inside its graphic.
+const showsAI = b => brollClips.some(c => c.origin === "ai" && (c.ledger_id === b.broll?.ledger_id ||
+  (c.picture && Object.values(b.scene?.params || {}).includes(c.picture))));
 function isSent() { return sentDoc !== null && canonical(doc) === sentDoc; }
 
 // ---- Keep, Change, Drop. A mark sits at the start of the line's note: "[change] what to change\nyour own note". ----
@@ -2174,6 +2193,8 @@ function problem() {
   if (reminderBad) return reminderBad;
   const clipBad = doc.beats.find(b => invalidBroll.has(b.id));
   if (clipBad) return "Line " + lineNo(clipBad) + ": your clip needs a start time of zero seconds or more.";
+  const fake = doc.beats.find(b => showsAI(b) && realOnly(b));
+  if (fake) return "Line " + lineNo(fake) + ": " + realOnly(fake) + ". This one was made with AI: pick your own, or take it off.";
   const numberBad = doc.beats.find(b => invalid.has(b.id));
   if (numberBad) return "Line " + lineNo(numberBad) + ": the number shown isn't a number yet. Fix the box marked in red first.";
   if (doc.edit_style?.style === "punch-in" && (!Number.isFinite(doc.edit_style.punch_scale) ||
