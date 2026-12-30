@@ -1651,6 +1651,14 @@ def _picked(frames):
     return f"({_picked(frames[:half])}+{_picked(frames[half:])})"
 
 
+def _eased(light, folder):
+    """The filter for a frame with the reel's correction, written as a browser reads a JPEG, so it matches the video."""
+    if not light:
+        return ""
+    return (",scale=in_color_matrix=bt709:in_range=tv," + cutout.light_filter(light, folder)
+            + ",scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p")
+
+
 def cutout_stills(R, wanted, proj):
     """wanted: {media name: (frame, light strength)}. The speaker cut out at just those frames: one short clip holding each frame and
     the three before it, cut once and kept. A cutout that fails leaves its stills out."""
@@ -1711,10 +1719,8 @@ def pictures(R, chosen):
         for light in {how[2] for how in media.values() if how[0] == "face"}:
             faces = {how[1]: name for name, how in media.items() if how[0] == "face" and how[2] == light}
             frames = sorted(faces)
-            eased = (",scale=in_color_matrix=bt709:in_range=tv," + cutout.light_filter(light, R["out"] / "cards")
-                     if light else "")
             subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(R["master"]), "-vf",
-                            "select='" + _picked(frames) + "'" + eased, "-vsync", "0",
+                            "select='" + _picked(frames) + "'" + _eased(light, R["out"] / "cards"), "-vsync", "0",
                             "-frames:v", str(len(frames)), "-q:v", "3", str(proj / "media" / "seq-%d.jpg")],
                            check=True, timeout=600, env=rt.python_env())
             for i, frame in enumerate(frames, 1):

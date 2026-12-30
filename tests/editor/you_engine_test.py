@@ -639,6 +639,11 @@ def desk_light(tmp):
        and fixed.parent != master.parent, fixed)
     again = fixed.stat().st_mtime_ns
     ck("made once", cutout.relit_camera(master, 1.0) == fixed and fixed.stat().st_mtime_ns == again)
+    subprocess.run([ff, "-v", "error", "-i", str(master), "-vf", "null" + auto_pick._eased(1.0, tmp / "lut"),
+                    "-frames:v", "1", "-q:v", "3", str(tmp / "face.jpg")], check=True, timeout=120)
+    from PIL import Image  # a browser reads a JPEG's colours this way too
+    got = np.asarray(Image.open(tmp / "face.jpg").convert("RGB"), float)[160, 40]
+    ck("the board's frame reads as the video's colour", np.allclose(got, want, atol=3), (got, want))
 
     def prepared(light):
         eased, linked = [], {}
