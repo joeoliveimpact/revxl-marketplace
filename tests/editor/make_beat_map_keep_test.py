@@ -1,8 +1,11 @@
 """FN-2b replacement contracts, using real temporary reel files (stdlib only)."""
 import contextlib
+import copy
 import importlib.util
 import io
 import json
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -310,6 +313,105 @@ class KeepPicks(unittest.TestCase):
         self.assertEqual(doc["word_marks"], [{"w": 1, "mark": "key"}])
         self.assertIn('"wins"', said)
         self.assertIn("mark", said)
+
+    # ---- council 1: a re-cut or rebuild never loses or moves a user's marks ---------------------------------
+    def claude_picked(self, i, note=None, sent=True, **look):
+        """The map as the picks engine leaves it: Claude's look on beat i, as proposed, untouched by the user."""
+        doc = json.loads(self.out.read_text(encoding="utf-8"))
+        beat = doc["beats"][i]
+        beat.update(copy.deepcopy(look))
+        doc["proposed"][beat["id"]]["pick"] = {k: copy.deepcopy(beat[k])
+                                              for k in ("layout", "value", "scene", "broll", "you") if k in beat}
+        if note:
+            doc["notes"][beat["id"]] = note
+        doc["sent_at"] = "2026-12-30T10:00:00Z" if sent else None
+        put(self.out, doc)
+        return doc
+
+    SIGN = {"id": "callout", "slots": {"text": "grew"}, "params": {}}
+
+    def recut(self, drop):
+        """A new cut with word `drop` removed: every later word is one place and half a second earlier."""
+        del self.words[drop]
+        put(self.reel / schema.DEFAULT_WORDS, {"words": [
+            {"word": w, "start": i * 0.5, "end": i * 0.5 + 0.4} for i, w in enumerate(self.words)]})
+        put(self.reel / "work/cuts.json", {"fps": 30, "speed": 1.0, "segments": [
+            {"src_in_f": 0, "src_out_f": 165, "out_in_f": 0, "out_out_f": 165}]})
+
+    def test_kept_graphic_survives_a_rebuild(self):
+        self.claude_picked(1, "[keep]", layout="full", scene=self.SIGN)
+        doc, _ = self.invoke()
+        self.assertEqual(doc["beats"][1]["scene"], self.SIGN)
+        self.assertTrue(doc["notes"]["b_002"].startswith("[keep]"))
+
+    def test_a_sent_look_survives_a_rebuild_with_you_after_its_layout(self):
+        self.claude_picked(1, layout="full", scene=self.SIGN, you="front")   # sent: unmarked means Keep
+        doc, said = self.invoke()
+        beat = doc["beats"][1]
+        self.assertEqual((beat["layout"], beat["scene"], beat.get("you")), ("full", self.SIGN, "front"), said)
+
+    def test_word_removed_early_keeps_later_marks(self):
+        self.claude_picked(1, "[keep]", layout="full", scene=self.SIGN)
+        self.claude_picked(2, "[change] make it a sign")
+        old = json.loads(self.out.read_text(encoding="utf-8"))
+        old["word_marks"] = [{"w": 7, "mark": "key"}, {"w": 11, "mark": "cta"}]
+        old["edit_style"] = {"style": "punch-in", "moves": {"word_punches": {"picks": [1, 6]}}}
+        put(self.out, old)
+        self.recut(1)   # "big" goes
+        self.plan["beats"] = [{"w0": 0, "w1": 2, "layout": "full"}, {"w0": 3, "w1": 6, "layout": "split"},
+                              {"w0": 7, "w1": 10, "layout": "stack"}]
+        doc, said = self.invoke()
+        self.assertEqual(doc["beats"][1]["scene"], self.SIGN, said)
+        self.assertTrue(doc["notes"]["b_002"].startswith("[keep]"), said)
+        self.assertEqual(doc["notes"]["b_003"], "[change] make it a sign", said)
+        self.assertEqual(doc["word_marks"], [{"w": 6, "mark": "key"}, {"w": 10, "mark": "cta"}], said)
+        self.assertEqual(doc["edit_style"]["moves"]["word_punches"]["picks"], [5], said)   # "forty"; "big" is gone
+        self.assertIn('zoom on "big"', said)
+
+    def test_one_of_two_same_sentences_gone_is_told_not_guessed(self):
+        self.words[:] = "Follow for more today We grew forty percent Follow for more today".split()
+        put(self.reel / schema.DEFAULT_WORDS, {"words": [
+            {"word": w, "start": i * 0.5, "end": i * 0.5 + 0.4} for i, w in enumerate(self.words)]})
+        self.invoke()
+        self.claude_picked(0, "[change] bigger", sent=False)
+        del self.words[0:4]
+        put(self.reel / schema.DEFAULT_WORDS, {"words": [
+            {"word": w, "start": i * 0.5, "end": i * 0.5 + 0.4} for i, w in enumerate(self.words)]})
+        put(self.reel / "work/cuts.json", {"fps": 30, "speed": 1.0, "segments": [{"out_out_f": 120}]})
+        self.plan["beats"] = [{"w0": 0, "w1": 3, "layout": "full"}, {"w0": 4, "w1": 7, "layout": "full"}]
+        doc, said = self.invoke()
+        self.assertEqual(doc["notes"], {}, said)
+        self.assertIn("Couldn't keep your note on \"Follow for more today\"", said)
+
+    def test_a_send_from_before_a_new_cut_is_refused_at_render(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import compose
+        for legacy in (False, True):
+            with self.subTest(map="made before the cut was stamped" if legacy else "stamped"):
+                cuts = {"fps": 30, "speed": 1.0, "segments": [{"src_in_f": 0, "src_out_f": 180,
+                                                                "out_in_f": 0, "out_out_f": 180}]}
+                put(self.reel / "work/cuts.json", cuts)
+                put(self.reel / schema.DEFAULT_WORDS, {"words": [
+                    {"word": w, "start": i * 0.5, "end": i * 0.5 + 0.4} for i, w in enumerate(self.words)]})
+                doc, _ = self.invoke()
+                doc["sent_at"] = "2026-12-30T10:00:00Z"
+                if legacy:
+                    doc.pop("cut", None)
+                send = self.reel / "beat-map-selection.json"
+                put(send, doc)
+                (self.reel / "work/renders").mkdir(exist_ok=True)
+                (self.reel / "work/renders/master-100x.mp4").write_bytes(b"x")
+                compose.load_inputs(self.reel)   # the cut it was sent for: fine
+                # The pause moves from before line 2 to after it: same words, order and length.
+                put(self.reel / schema.DEFAULT_WORDS, {"words": [
+                    {"word": w, "start": i * 0.5 - (0.4 if 4 <= i <= 7 else 0), "end": i * 0.5 + 0.1}
+                    for i, w in enumerate(self.words)]})
+                cuts["segments"][0].update(src_in_f=12, src_out_f=192)
+                put(self.reel / "work/cuts.json", cuts)
+                os.utime(send, (1, 1))   # the cut is newer than the Send
+                with self.assertRaises(compose.Stop) as stop:
+                    compose.load_inputs(self.reel)
+                self.assertIn("cut changed", str(stop.exception.lines))
 
 
 if __name__ == "__main__":

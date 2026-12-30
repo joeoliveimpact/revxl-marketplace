@@ -18,6 +18,7 @@ import copy
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -203,6 +204,40 @@ def _remap_choice(value, old_ids, matches):
     return value
 
 
+def _said(beat):
+    anchor = beat.get("speech_anchor")
+    text = anchor.get("text") if isinstance(anchor, dict) else None
+    return beat_schema._norm(text) if isinstance(text, str) else ""
+
+
+def _moved_word(w, pairs, count):
+    """(where old word `w` is now, or None when its line can't be matched surely; the word as it was)."""
+    inside = []
+    for beat, new in pairs:
+        anchor = beat.get("speech_anchor", {})
+        if isinstance(anchor, dict) and _whole(anchor.get("w0")) and _whole(anchor.get("w1")) \
+                and anchor["w0"] <= w <= anchor["w1"]:
+            inside.append((beat.get("layout") == "overlay", anchor, new))
+    if not inside:   # between lines: sure only when nothing moved at all
+        same = pairs and all(new is not None and new["speech_anchor"] == beat.get("speech_anchor")
+                             for beat, new in pairs)
+        return (w if same and 0 <= w < count else None), None
+    _, anchor, new = min(inside, key=lambda x: x[0])
+    tokens = str(anchor.get("text", "")).split()
+    word = tokens[w - anchor["w0"]] if w - anchor["w0"] < len(tokens) else None
+    if new is None or new["speech_anchor"]["w1"] - new["speech_anchor"]["w0"] != anchor["w1"] - anchor["w0"]:
+        return None, word
+    return new["speech_anchor"]["w0"] + w - anchor["w0"], word
+
+
+def _whole(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def _quoted(word):
+    return '"' + " ".join(str(word).split()).replace('"', "'") + '"'
+
+
 def _carry_marks(old, doc, words, pairs, plan_has_marks):
     lost = []
     marks = old.get("word_marks", [])
@@ -212,36 +247,52 @@ def _carry_marks(old, doc, words, pairs, plan_has_marks):
         doc["word_marks"] = []
     for mark in marks:
         w = mark.get("w") if isinstance(mark, dict) else None
-        valid_index = isinstance(w, int) and not isinstance(w, bool)
-        word = words[w] if valid_index and 0 <= w < len(words) else "missing word"
-        # Prefer the old anchor's word when the cut itself changed.
-        for beat, _ in pairs:
-            anchor = beat.get("speech_anchor", {})
-            if (valid_index and isinstance(anchor, dict) and isinstance(anchor.get("w0"), int)
-                    and isinstance(anchor.get("w1"), int) and anchor["w0"] <= w <= anchor["w1"]):
-                tokens = str(anchor.get("text", "")).split()
-                if w - anchor["w0"] < len(tokens):
-                    word = tokens[w - anchor["w0"]]
-                break
-        label = '"' + " ".join(str(word).split()).replace('"', "'") + '"'
+        at, word = _moved_word(w, pairs, len(words)) if _whole(w) else (None, None)
+        if word is None:
+            word = words[w] if _whole(w) and 0 <= w < len(words) else "missing word"
+        label = _quoted(word)
         if plan_has_marks:
-            if mark not in doc["word_marks"]:
+            if at is None or dict(mark, w=at) not in doc["word_marks"]:
                 lost.append(f"Couldn't keep your mark on {label}: the new plan supplies different marks.")
             continue
-        matched = any(new is not None and valid_index
-                      and beat["speech_anchor"]["w0"] <= w <= beat["speech_anchor"]["w1"]
-                      for beat, new in pairs)
-        if valid_index and 0 <= w < len(words) and pairs and all(new is not None for _, new in pairs):
-            matched = True  # Unchanged beats also preserve marks in gaps between anchors.
-        if not matched:
+        if at is None:
             lost.append(f"Couldn't keep your mark on {label}: the beat's words changed or the beat no longer exists.")
             continue
-        candidate = doc["word_marks"] + [copy.deepcopy(mark)]
+        candidate = sorted(doc["word_marks"] + [dict(mark, w=at)], key=lambda m: m["w"])
         problems = beat_schema.marks_problems(candidate, words)
         if problems:
             lost.append(f"Couldn't keep your mark on {label}: {_carry_reason(problems[0])}.")
         else:
             doc["word_marks"] = candidate
+    return lost
+
+
+def _carry_zooms(old, doc, words, pairs):
+    """A zoom on a word follows the word; slow zooms sit on parts of the cut, so a new cut takes them off."""
+    es = doc.get("edit_style")
+    moves = es.get("moves") if isinstance(es, dict) else None
+    if not isinstance(moves, dict):
+        return []
+    lost, punches = [], moves.get("word_punches")
+    if isinstance(punches, dict) and isinstance(punches.get("picks"), list):
+        kept = []
+        for w in punches["picks"]:
+            at, word = _moved_word(w, pairs, len(words)) if _whole(w) else (None, None)
+            if at is None:
+                lost.append(f"Couldn't keep your zoom on {_quoted(word or 'missing word')}: the beat's words changed "
+                            "or the beat no longer exists.")
+            else:
+                kept.append(at)
+        punches["picks"] = sorted(kept)
+        if not kept:
+            del moves["word_punches"]
+    push = moves.get("push")
+    recut = old["cut"] != doc.get("cut") if "cut" in old else any(
+        new is None or new["speech_anchor"] != beat.get("speech_anchor") or new["start_f"] != beat.get("start_f")
+        for beat, new in pairs)
+    if recut and isinstance(push, dict) and isinstance(push.get("segments"), list) and push["segments"]:
+        del moves["push"]
+        lost.append("Couldn't keep your slow zooms: the cut changed, so look at your zooms again.")
     return lost
 
 
@@ -254,22 +305,32 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
     proposed = old.get("proposed", {})
     proposed = proposed if isinstance(proposed, dict) else {}
     pairs, used, matches = [], set(), {}
+    rows = []
     for beat in old_beats:
-        anchor = beat.get("speech_anchor")
-        new = None
         entry = proposed.get(beat.get("id")) if isinstance(beat.get("id"), str) else None
         picked = entry.get("pick") if isinstance(entry, dict) else None
         # A layout Claude picked says nothing about whether this was an extra card.
         card = beat.get("layout") == "overlay" and not (isinstance(picked, dict) and picked.get("layout") == "overlay")
-        if isinstance(anchor, dict) and all(k in anchor for k in ("w0", "w1", "text")):
-            for i, candidate in enumerate(doc["beats"]):
-                if (i not in used and candidate["speech_anchor"] == anchor
-                        and (candidate["layout"] == "overlay") == card):
-                    new = candidate
-                    used.add(i)
-                    if isinstance(beat.get("id"), str):
-                        matches[beat["id"]] = new
-                    break
+        rows.append((beat, card))
+    for beat, card in rows:
+        anchor = beat.get("speech_anchor")
+        new = None
+        if isinstance(anchor, dict) and all(k in anchor for k in ("w0", "w1", "text")) and _said(beat):
+            # Lines are matched by their words, not their place: a word cut early moves every later index. Where the
+            # same words are said more than once, the order decides only while as many are still there.
+            here = [c for c in doc["beats"] if _said(c) == _said(beat) and (c["layout"] == "overlay") == card]
+            there = [b for b, c in rows if _said(b) == _said(beat) and c == card]
+            if len(here) == len(there):
+                new = here[next(i for i, b in enumerate(there) if b is beat)]
+            else:
+                new = next((c for c in here if c["speech_anchor"] == anchor and c["start_f"] == beat.get("start_f")),
+                           None)
+            if new is not None and id(new) in used:
+                new = None
+            if new is not None:
+                used.add(id(new))
+                if isinstance(beat.get("id"), str):
+                    matches[beat["id"]] = new
         pairs.append((beat, new))
 
     kept, total, lost = 0, 0, []
@@ -278,16 +339,26 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
         original = proposed.get(bid, {}) if isinstance(bid, str) else {}
         original = original if isinstance(original, dict) else {}
         claude = original.get("pick") if isinstance(original.get("pick"), dict) else {}
+        note = notes.get(bid) if isinstance(bid, str) else None
+        tag = re.match(r"\[(keep|change|drop)", note) if isinstance(note, str) else None
+        tag = tag.group(1) if tag else None
+        # A look they said yes to (Keep, a Send with no mark) or changed themselves is theirs whole: Claude's parts
+        # of it come along, or the line comes back plain.
+        theirs = bool(claude) and tag not in ("change", "drop") and (
+            tag == "keep" or bool(old.get("sent_at")) or note is not None or beat_schema.users_choice(beat, original))
         if claude:
-            if new is not None and beat_schema.users_choice(beat, original):
+            if new is not None and (theirs or beat_schema.users_choice(beat, original)):
                 doc["proposed"][new["id"]]["pick"] = copy.deepcopy(claude)  # so a removed card stays removed
             original = dict(original, **claude)
-        picks = [(key, beat[key]) for key in ("scene", "broll", "transition", "you")
-                 if beat.get(key) is not None and beat[key] != claude.get(key)]
-        picks += [(key, beat[key]) for key in ("layout", "value")
-                  if key in beat and beat[key] != original.get(key)]
+        # In this order: "you" needs the layout, and something behind, already in place.
+        picks = [(key, beat[key]) for key in ("layout", "value") if key in beat and (
+            beat[key] != original.get(key) or theirs and new is not None and beat[key] != new.get(key))]
+        picks += [(key, beat[key]) for key in ("scene", "broll", "transition", "you")
+                  if beat.get(key) is not None and (theirs or beat[key] != claude.get(key))]
         if isinstance(bid, str) and bid in notes:
             picks.append(("note", notes[bid]))
+        elif theirs and picks:
+            picks.append(("note", "[keep]"))
         if not picks:
             continue
         total += 1
@@ -358,6 +429,7 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False):
             else:
                 del doc[key]
             lost.append(f"Couldn't keep your {name}: {_carry_reason(problems[0])}.")
+    lost += _carry_zooms(old, doc, words, pairs)
     doc["sent_at"] = None
     return [f"Kept your picks on {kept} of {total} beats."] + lost
 
@@ -389,6 +461,7 @@ def run(reel_dir, plan_path, words_rel, cuts_rel, replace):
     out = reel / OUT_NAME
     old, carried = _read_old_picks(out) if out.exists() and replace else (None, [])
     doc = build_doc(reel, plan, words, data["words"], words_rel, words_path, fps, total)
+    doc["cut"] = beat_schema.cut_stamp(cuts)
     if old is not None:
         carried = carry_picks(old, doc, words, fps, plan_has_marks="word_marks" in plan)
     beat_schema.validate_beat_map(doc, words)  # raises SchemaError before anything is written
