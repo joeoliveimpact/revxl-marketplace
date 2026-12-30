@@ -1174,9 +1174,18 @@ def sent_for_another_cut(reel, bm):
             return False
         heard = json.loads((reel / beat_schema.DEFAULT_WORDS).read_text(encoding="utf-8"))["words"]
         said = lambda a: " ".join(w["word"].strip() for w in heard[a["w0"]:a["w1"] + 1])  # noqa: E731
-        return (any(beat_schema._norm(b["speech_anchor"]["text"]) != beat_schema._norm(said(b["speech_anchor"]))
+        return (any(beat_schema.said_key(b["speech_anchor"]["text"]) != beat_schema.said_key(said(b["speech_anchor"]))
                     for b in bm["beats"]) or beat_schema.off_their_words(bm["beats"], heard, bm["fps"]))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
+def hides_more(draft, send):
+    """True when the board's draft hides something on a clip that the Send doesn't: building the Send would show it."""
+    try:
+        now, sent = draft.get("broll_masks") or {}, send.get("broll_masks") or {}
+        return any(box not in (sent.get(clip) or []) for clip, boxes in now.items() for box in boxes)
+    except (AttributeError, TypeError):
         return False
 
 
@@ -1187,6 +1196,9 @@ def load_inputs(reel):
     if sent_for_another_cut(reel, bm):
         raise Stop(1, "✗ Your cut changed after this Beat Map was sent. Update the Beat Map for the new cut, then "
                       "press Send on it again.")
+    if hides_more(_json_or_none(reel / "beat-map.state.json") or {}, bm):
+        raise Stop(1, "✗ You hid something on a clip after your last Send, so it would still show. Press Send again on "
+                      "the Beat Map board, then run this again.")
     try:
         words = beat_schema.load_words(reel / beat_schema.DEFAULT_WORDS)
         timed_words = read_json(reel / beat_schema.DEFAULT_WORDS, "The cut word list is missing.").get("words")
