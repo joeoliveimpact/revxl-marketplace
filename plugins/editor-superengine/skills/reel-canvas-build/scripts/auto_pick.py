@@ -2008,7 +2008,8 @@ def run(reel, level, want_pictures=True):
         if want and lid not in owned:
             what = line["picture"] or want["option"].get("ask", "a picture for this line")
             waiting.append(f"line {line['n'] + 1} ({what}" + (
-                f"; {want['real']}: ask for them, never make them" if want.get("real") else
+                f"; {want['real']}: ask for them, never make them"
+                if want.get("real") not in (None, compose.NUMBER_REAL) else
                 "; film or add this one: an AI picture would look like proof" if want.get("proof") else "") + ")"
                 + ("" if shown[0].get("waiting") else " [its look is offered, not picked]"))
         if was.get(lid):
