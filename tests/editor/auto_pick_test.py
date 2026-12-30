@@ -757,6 +757,16 @@ def stills_match():
         _, job = auto_pick.card_job(R, {"beat": beat}, {"t1": 3.0}, 3.8)
         ck("a card straight on the speaker is drawn in the shape the video uses",
            job["variables"].get("on_you") is True, job["variables"])
+        R["brand"] = {"font": "Inter Black"}
+        heavy_png, job = auto_pick.card_job(R, {"beat": beat}, {"t1": 3.0}, 3.8)
+        page = Path(job["html"]).read_text(encoding="utf-8")
+        ck("a saved heavy font is as heavy in the still as in the video",
+           '#price-tag, #price-tag * { font-family: "Inter" !important; font-weight: 900' in page,
+           re.findall(r"#price-tag \* \{[^}]*\}", page))
+        R["brand"] = {"font": "Inter"}
+        ck("and a different weight of it is a different still",
+           auto_pick.card_job(R, {"beat": beat}, {"t1": 3.0}, 3.8)[0] != heavy_png)
+        R["brand"] = {}
         (reel / "a.mp4").write_bytes(b"x")
         wide = dict(beat, you="hidden", scene=None,
                     broll={"src": "a.mp4", "in": 0, "out": 120, "fit": "cover", "ledger_id": "f01"})

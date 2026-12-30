@@ -894,6 +894,8 @@ def card_job(R, cand, params, seconds):
     page = (folder / "scene.html").read_text(encoding="utf-8")
     declared = R["specs"][sid].get("params", {})
     brand, _ = compose.brand_params({"params": declared}, page, params, R["brand"])
+    # the saved font's own weight and style, as compose.plan passes them: the family name alone draws a regular
+    face = saved_style.font_choice(R["brand"]["font"])[0] if "font" in brand and "font" not in params else None
     # the render's own rule: straight on the speaker it is drawn compact, so measure and show that one
     brand = compose.on_speaker(dict(beat, scene=dict(beat["scene"], params=brand)), declared)["scene"]["params"]
     variables = {**{k: v["default"] for k, v in declared.items()}, **brand, **beat["scene"]["slots"]}
@@ -905,12 +907,14 @@ def card_job(R, cand, params, seconds):
         given = compose.scene_variables(beat, R["reel"])
         variables.update({n: given[n] for n, p in declared.items() if p.get("type") == "image" and n in given})
         inside = [row["sha256"] for _, row in compose.scene_pictures(beat["scene"], R["reel"]).values()]
-    png = R["out"] / "cards" / (_sha(page, json.dumps(variables, sort_keys=True), inside, frames, seconds) + ".png")
+    png = R["out"] / "cards" / (_sha(page, json.dumps(variables, sort_keys=True), inside, frames, seconds,
+                                     *([json.dumps(face, sort_keys=True)] if face else [])) + ".png")
     if png.is_file():
         return png, None
-    proj = R["tmp"] / f"scene-{sid}-{frames}-{_sha(inside)}"
+    proj = R["tmp"] / f"scene-{sid}-{frames}-{_sha(inside, json.dumps(face, sort_keys=True))}"
     if not proj.is_dir():
-        compose.scene_project(proj, dict(beat, scene=dict(beat["scene"], params=brand)), R["rate"], R["reel"])
+        compose.scene_project(proj, dict(beat, scene=dict(beat["scene"], params=brand), _font_face=face),
+                              R["rate"], R["reel"])
     return png, {"html": str(proj / "index.html"), "sid": sid, "seconds": seconds, "out": str(png),
                  "variables": variables}
 
