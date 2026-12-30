@@ -62,6 +62,19 @@ def hold_frames(reel, rate):
     return round(10 * rate)
 
 
+def numbered(beats):
+    """(line number, beat) as the board counts them: a card lying over a line is part of that line."""
+    def over(a, b):
+        return a.get("start_f", 0) < b.get("end_f", 0) and b.get("start_f", 0) < a.get("end_f", 0)
+
+    card = lambda b: b.get("layout") == "overlay" and any(  # noqa: E731
+        o.get("layout") != "overlay" and over(o, b) for o in beats)
+    mains = [b for b in beats if not card(b)]
+    for beat in beats:
+        yield next(n for n, m in enumerate(mains, 1) if m is beat or card(beat) and m.get("layout") != "overlay"
+                   and over(m, beat)), beat
+
+
 def used_by(reel, clip):
     """The lines (numbers) that show this picture or ask for it by name."""
     def read(rel):
@@ -71,18 +84,18 @@ def used_by(reel, clip):
             return {}
     marks = [json.dumps(clip[k]) for k in ("ledger_id", "src", "picture", "picture_id") if clip.get(k)]
     shows = lambda part: any(m in json.dumps(part) for m in marks)  # noqa: E731
-    lines, ids = set(), []
+    lines, ids = set(), {}
     for rel in ("beat-map.state.json", "beat-map-selection.json"):
-        beats = read(rel).get("beats", [])
-        ids = ids or [b.get("id") for b in beats]
-        lines |= {n for n, b in enumerate(beats, 1) if shows([b.get("broll"), b.get("scene")])}
+        beats = list(numbered(read(rel).get("beats", [])))
+        ids = ids or {b.get("id"): n for n, b in beats}
+        lines |= {n for n, b in beats if shows([b.get("broll"), b.get("scene")])}
     lines |= {n for n, row in enumerate(read("work/auto-pick.json").get("beats", []), 1)
               if shows([row["pick"].get("broll"), row["pick"].get("scene")])}
     for bid, entry in read("work/line-jobs.json").items():
         files = entry.get("files") if isinstance(entry, dict) else None
-        if clip["name"] in [Path(str(f)).name for f in files or []] and bid in ids:
-            lines.add(ids.index(bid) + 1)
-    return sorted(lines)
+        if clip["name"] in [Path(str(f)).name for f in files or []] and (bid in ids or not ids):
+            lines.add(ids[bid] if ids else f"{bid} of the picture plan")   # no map yet: no line number to give
+    return sorted(lines, key=str)
 
 
 def save_clips(out, doc):
@@ -98,7 +111,7 @@ def retire(reel, names):
     code = 0
     for name in names:
         found = [c for c in doc["clips"] if Path(name).name in (c["name"], Path(c["src"]).name)]
-        lines = sorted({n for c in found for n in used_by(reel, c)})
+        lines = sorted({n for c in found for n in used_by(reel, c)}, key=str)
         if not found:
             why = "no clip or picture has that name"
         elif any(c.get("origin") != "ai" for c in found):
