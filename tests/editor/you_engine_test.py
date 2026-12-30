@@ -440,6 +440,18 @@ def proof(tmp):
                  "Back in 2019, we had one van.", "We answer 24/7.", "Our 1st shop."):
         ck(f"an ordinary line keeps its AI clip: {text}", blocked(says(text, broll=clip("ai.mp4"))) == "",
            blocked(says(text, broll=clip("ai.mp4"))))
+    for text in ("Sales went up forty percent.", "It costs two hundred dollars.", "Save five bucks today.",
+                 "You get ten times more calls.", "We took fifty bookings.", "We have a hundred clients.",
+                 "Twenty-five families trust us.", "Thousands of people ask.", "We made a million dollars.",
+                 "We are one hundred percent sold out of forty seats."):
+        ck(f"a spelled-out number keeps AI off: {text}", number in blocked(says(text, broll=clip("ai.mp4"))),
+           blocked(says(text, broll=clip("ai.mp4"))))
+    for text in ("That's the one thing.", "It's just two of us.", "Wait a second.", "I have a million things to do.",
+                 "Our first client.", "Most are in their twenties.", "Forget the nine to five.", "Thanks a million.",
+                 "I'm one hundred percent sure.", "I've said it a thousand times.", "We're open twenty four seven.",
+                 "We started in nineteen ninety.", "Since twenty fifteen we bake here.", "It's one time only."):
+        ck(f"an incidental number word keeps the AI clip: {text}", blocked(says(text, broll=clip("ai.mp4"))) == "",
+           blocked(says(text, broll=clip("ai.mp4"))))
     ck("your own clip behind a number is fine", blocked(says("We serve 12 towns.", broll=clip("own.mp4"))) == "")
     (r / "work/line-jobs.json").write_text(json.dumps({"b_001": {"need": "review"}}), encoding="utf-8")
     ck("a review Claude marked after the picks is checked as one", review in blocked(line(broll=clip("ai.mp4"))))
@@ -452,7 +464,12 @@ def proof(tmp):
     js = board[start:board.find("\n", board.find("const saysNumber", start))] if start >= 0 else ""
     cases = ["We serve 12 towns.", "It costs $49.", "In 2019 sales doubled.", "One thing before we start.",
              "Just the two of us.", "We opened in 2019.", "Back in 2019, we had one van.", "We answer 24/7.",
-             "Our 1st shop.", "Since 2020 this has been true.", "A 3D printer.", "Summer 2024 is booked."]
+             "Our 1st shop.", "Since 2020 this has been true.", "A 3D printer.", "Summer 2024 is booked.",
+             "Forty percent off.", "Two hundred dollars.", "Ten times more.", "Fifty bookings.", "A hundred clients.",
+             "Thousands of people.", "One thing.", "Two of us.", "A second.", "A million things to do.", "First.",
+             "Their twenties.", "Nine to five.", "Thanks a million.", "One hundred percent sure.",
+             "A thousand times.", "A hundred times more.", "Twenty four seven.", "In nineteen ninety.",
+             "In twenty five minutes.", "Two hundred percent growth."]
     got = subprocess.run([str(rt.tool("node")), "-e", js + f"\nconsole.log(JSON.stringify({json.dumps(cases)}.map(saysNumber)))"],
                          capture_output=True, text=True).stdout if js else ""
     want = [compose.says_number(t) for t in cases] if hasattr(compose, "says_number") else None

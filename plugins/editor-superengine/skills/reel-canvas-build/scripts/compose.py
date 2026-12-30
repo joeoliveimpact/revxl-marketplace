@@ -1222,10 +1222,25 @@ NOT_A_CLAIM = re.compile(
     r"\b(?:in|since|year|january|february|march|april|may|june|july|august|september|october|november|december|"
     r"spring|summer|fall|autumn|winter)\s+(?:19|20)\d\d\b(?!\s+(?!was\b|is\b|this\b|his\b|its\b|has\b)[a-z]{3,}s\b)"
     r"|\b24/7\b|\b\d+(?:st|nd|rd|th)\b|\b3-?d\b", re.I)
+# Spelled out: any number before percent or money, two or more "times", and twenty and up as an amount. Not "one thing",
+# "two of us", "first", "twenties" or "nine to five"; the sayings below are taken out first.
+_TEENS = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+_SMALL = "two|three|four|five|six|seven|eight|nine|" + _TEENS
+_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+_BIG = "hundred|thousand|million|billion"
+SPELLED_IDIOM = re.compile(
+    rf"\b(?:a|one) (?:{_BIG})(?: and one)? (?:things|reasons|ways|questions|different)\b|\b(?:thanks a|one in a) (?:{_BIG})\b"
+    rf"|\b(?:a|one) (?:{_BIG}) times\b(?! (?:more|as|better|faster|less)\b)|\b(?:a|one) hundred percent\b"
+    rf"|\bfifty[ -]fifty\b|\btwenty[ -]four[ /-]seven\b"
+    rf"|\b(?:in|since) (?:nineteen|twenty)[ -](?:{_TENS}|{_TEENS})(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?\b",
+    re.I)
+SPELLED = re.compile(
+    rf"\b(?:zero|one|{_SMALL}|{_TENS}|{_BIG})[ -](?:percent|per cent|dollars?|bucks?)\b"
+    rf"|\b(?:{_SMALL}|{_TENS}|{_BIG})[ -]times\b|\b(?:{_TENS}|(?:{_BIG})s?)\b", re.I)
 
 
 def says_number(text):
-    return bool(scene_check.numbers(NOT_A_CLAIM.sub(" ", text)))
+    return bool(scene_check.numbers(NOT_A_CLAIM.sub(" ", text)) or SPELLED.search(SPELLED_IDIOM.sub(" ", text)))
 
 
 def real_only(beat, need=None):
