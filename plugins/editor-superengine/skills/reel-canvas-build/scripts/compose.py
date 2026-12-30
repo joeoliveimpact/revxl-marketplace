@@ -2483,6 +2483,16 @@ def main_html(inp, w, h, scene_files, layers="all"):
     return out
 
 
+def reel_light(reel, master, beats):
+    """One light correction for the whole reel, cutouts and camera shots alike: the middle strength of the lines that
+    cut you out and need easing. 0 = none does (or light.json says off), so everything stays as filmed."""
+    if not cutout.light_on(reel):
+        return 0
+    got = sorted(s for s in (cutout.line_light(master, b["start_f"], b["end_f"], you_face(b, reel))
+                             for b in beats if you_shown(b)) if s)
+    return got[len(got) // 2] if got else 0
+
+
 def prepare_you(reel, inp, beats, proj):
     """Cut the speaker out of just the lines that show them (cached per frames of this cut) and link the media the
     page needs into proj/media; records inp["you"][line id] for main_html."""
@@ -2506,11 +2516,12 @@ def prepare_you(reel, inp, beats, proj):
         name = f"you-{safe_id(b['id'], i)}-{i}"
         face = you_face(b, reel)
         place = you_place(b["you"], face)
-        light = cutout.line_light(master, b["start_f"], b["end_f"], face) if cutout.light_on(reel) else 0
-        # The box's window keeps its own frames of the camera picture, so only the cutout itself is swapped.
-        clip = first
+        light = inp.get("light", 0)
+        clip = first  # the box's window keeps its own frames of the camera picture
         if light:
             mov, first = cutout.relit(master, mov, first, b["start_f"], b["end_f"], light), 0
+            if place["window"]:
+                camera, clip = cutout.relit_camera(master, light), b["start_f"]
         link_or_copy(mov, proj / "media" / (name + ".mov"))
         if place["window"]:
             link_or_copy(camera, proj / "media" / (name + "-room.mp4"))
@@ -2539,6 +2550,8 @@ def line_video(reel, beat, rate, scene_mov, out, env, work):
         link_or_copy(source, proj / "media" / (broll_name(line, 0) + ".mp4"))
         if two_copies(reel, line):
             link_or_copy(source, proj / "media" / (broll_name(line, 0) + "-back.mp4"))
+    if you_shown(beat):
+        inp["light"] = reel_light(reel, master, doc.get("beats") or [beat])
     prepare_you(reel, inp, [beat], proj)
     (proj / "vendor").mkdir()
     shutil.copy2(P / "runtime" / "gsap" / "gsap.min.js", proj / "vendor" / "gsap.min.js")
@@ -2817,8 +2830,10 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 captions.write(reel, doc)
             if layers == "all":
                 write_json(reel / "work/hook.json", hook_record(inp))
+            if layers != "captions":
+                inp["light"] = reel_light(reel, inp["master"], inp["beats"])
             if layers in ("all", "aroll"):
-                link_or_copy(inp["master"], proj / "media" / "aroll.mp4")
+                link_or_copy(cutout.relit_camera(inp["master"], inp["light"]), proj / "media" / "aroll.mp4")
             for i, b in enumerate(b for b in inp["beats"] if b.get("broll") and layers in ("all", "overlay")):
                 names = [broll_name(b, i)] + ([broll_name(b, i) + "-back"] if two_copies(reel, b) else [])
                 for n in names:

@@ -89,8 +89,9 @@ def check_parity(src_frames, out_frames):
 
 
 # ---- a hard red light on the speaker -------------------------------------------------------------------------------
-# In the room a strong red light looks like the room; cut out over a neutral place it reads as sunburn. Only the cutout
-# is eased, on top of the reel's own grade, by one strength per line (measured on the face), so nothing flickers.
+# In the room a strong red light looks like the room; cut out over a neutral place it reads as sunburn. A reel with a
+# cutout that needs easing gets it on every shot of the speaker (cutouts and plain camera shots), on top of the reel's
+# own grade, at one strength (compose.reel_light), so skin doesn't jump from shot to shot.
 LIGHT_OFF = "light.json"  # {"fix": "off"} in the reel folder
 
 
@@ -197,6 +198,28 @@ def relit(master, mov, first, start, end, strength):
                     f"{light_filter(strength, out.parent)},{BT709_VF},format=yuva444p10le",
                     "-r", rate, *PRORES, str(part)], "correct the light on your cutout", out.with_suffix(".log"))
             check_parity(end - start, fps.frame_count(part))
+            os.replace(part, out)
+        finally:
+            part.unlink(missing_ok=True)
+            out.with_suffix(".log").unlink(missing_ok=True)
+    return out
+
+
+def relit_camera(master, strength):
+    """The camera picture with the cutouts' correction, kept beside the cut stretches; no strength = the cut itself."""
+    if not strength:
+        return Path(master)
+    out = reel_of(master) / SPANS / f"{master_id(master)}-camera-light{round(strength * 100)}.mp4"
+    if not out.is_file():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        part = out.with_suffix(".part.mp4")
+        print("Easing the coloured light on your camera shots (once per cut)...", flush=True)
+        try:
+            ffmpeg(["-i", str(master), "-map", "0:v:0", "-an", "-vf",
+                    f"scale=in_color_matrix=bt709:in_range=tv,{light_filter(strength, out.parent)},{BT709_VF},format=yuv420p",
+                    *gpu.h264(12, "fast"), *TAGS, str(part)], "correct the light on your camera shots",
+                   out.with_suffix(".log"))
+            check_parity(fps.frame_count(master), fps.frame_count(part))
             os.replace(part, out)
         finally:
             part.unlink(missing_ok=True)
