@@ -597,12 +597,84 @@ def drift(tmp):
     ck("a filmed clip does not", "drift-1" not in page)
 
 
+def desk_light(tmp):
+    """With a cutout eased, every shot of the speaker as filmed gets the same correction, at one strength."""
+    import numpy as np
+    from unittest.mock import patch
+    import auto_pick
+    r = reel(tmp / "desk")
+    lines = [beat(id="a", start_f=0, end_f=10, you="front", broll=CLIP), beat(id="b", start_f=10, end_f=20),
+             beat(id="c", start_f=20, end_f=30, you="box", broll=CLIP),
+             beat(id="d", start_f=30, end_f=40, you="hidden", broll=CLIP),
+             beat(id="e", start_f=40, end_f=50, you="below", broll=CLIP)]
+    strength = lambda got: patch.object(cutout, "line_light", lambda m, a, z, face: got.get(a, 0.0))  # noqa: E731
+    with strength({0: 0.4, 10: 1.0, 20: 0.9, 30: 1.0, 40: 0.0}):
+        ck("one strength: the middle of the cutout lines that need it", compose.reel_light(r, "m", lines) == 0.9,
+           compose.reel_light(r, "m", lines))
+        ck("no line cuts you out: left as filmed", compose.reel_light(r, "m", [lines[1], lines[3]]) == 0)
+        (r / "light.json").write_text('{"fix": "off"}', encoding="utf-8")
+        ck("the off switch turns the whole reel's correction off", compose.reel_light(r, "m", lines) == 0)
+        (r / "light.json").unlink()
+    with strength({}):
+        ck("ordinary light: left as filmed", compose.reel_light(r, "m", lines) == 0)
+
+    master = r / "work/renders/master-100x.mp4"  # left half cast skin, right half a blue shirt
+    ff = str(cutout.runtime.tool("ffmpeg"))
+    subprocess.run([ff, "-v", "error", "-f", "lavfi", "-i", "color=c=0x963930:s=320x320:d=1:r=30,format=rgb24,"
+                    "drawbox=x=160:w=160:h=320:color=0x6e8cbe:t=fill", "-vf", cutout.BT709_VF + ",format=yuv420p",
+                    *cutout.TAGS, str(master)], check=True, timeout=120)
+    was = master.read_bytes()
+    ck("no strength: the camera picture is the cut itself", cutout.relit_camera(master, 0) == master)
+    fixed = cutout.relit_camera(master, 1.0)
+    px = lambda f: np.frombuffer(subprocess.run(  # noqa: E731
+        [ff, "-v", "error", "-i", str(f), "-vf", "scale=in_color_matrix=bt709:in_range=tv", "-frames:v", "1",
+         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True, check=True, timeout=120).stdout,
+        np.uint8).reshape(320, 320, 3).astype(float)
+    a, b = px(master), px(fixed)
+    want = cutout.relight(a[160, 40], 1.0)
+    ck("the camera picture gets the cutout's correction", np.allclose(b[160, 40], want, atol=4), (b[160, 40], want))
+    ck("and nothing but skin colours moves", np.allclose(b[160, 280], a[160, 280], atol=3), (a[160, 280], b[160, 280]))
+    ck("same length, the saved cut untouched, kept apart from the cuts",
+       fixed != master and cutout.fps.frame_count(fixed) == 30 and master.read_bytes() == was
+       and fixed.parent != master.parent, fixed)
+    again = fixed.stat().st_mtime_ns
+    ck("made once", cutout.relit_camera(master, 1.0) == fixed and fixed.stat().st_mtime_ns == again)
+
+    def prepared(light):
+        eased, linked = [], {}
+        inp = {"master": master, "light": light}
+        with patch.object(cutout, "span_files", lambda m, a, z: (Path("cut.mov"), Path("cam.mp4"), 7)), \
+                patch.object(cutout, "relit", lambda m, mov, first, a, z, s: eased.append(s) or Path("eased.mov")), \
+                patch.object(cutout, "relit_camera", lambda m, s: Path("eased.mp4")), \
+                patch.object(compose, "link_or_copy", lambda a, z: linked.__setitem__(z.name, a.name)):
+            compose.prepare_you(r, inp, lines, tmp / "proj")
+        return eased, linked, inp["you"]["c"]
+    eased, linked, box = prepared(0.9)
+    ck("every cutout is eased at the reel's one strength", eased == [0.9] * 3, eased)
+    ck("the box's window shows the corrected camera picture, on the line's own frames",
+       linked.get("you-c-1-room.mp4") == "eased.mp4" and box["room_start_f"] == 20, (linked, box))
+    eased, linked, box = prepared(0.0)
+    ck("no correction: the cutout and the window are as before",
+       eased == [] and linked.get("you-c-1-room.mp4") == "cam.mp4" and box["room_start_f"] == 7, (eased, linked, box))
+
+    def still(**R):
+        cand = {"beat": beat(), "frame": 40, "hooks": [], "captions": {}, "track": {}, "camera": None}
+        with patch.object(auto_pick.compose, "main_html", lambda *a: '<video src="media/aroll.mp4"></video>'):
+            return auto_pick.page_for(dict({"reel": r, "stamp": "s", "rate": 30, "total": 90, "segs": [(0, 90)]}, **R),
+                                      {}, cand)
+    plain, eased_ = still(), still(reel_light=0.9)
+    ck("a desk still of a corrected reel is drawn from the corrected picture",
+       list(eased_[1].values()) == [("face", 40, 0.9)] and eased_[0] != plain[0], eased_[1])
+    ck("a desk still of any other reel is the same as before",
+       list(plain[1]) == [f"face-40-{auto_pick._sha('s')}.jpg"], plain[1])
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
                      lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
-                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: light_paths(tmp), lambda: lands(tmp), lambda: drift(tmp)):
+                     lambda: made_by(tmp), lambda: proof(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: light_paths(tmp), lambda: desk_light(tmp), lambda: lands(tmp), lambda: drift(tmp)):
             try:
                 test()
             except Exception as e:  # a missing function fails its group, not the whole run

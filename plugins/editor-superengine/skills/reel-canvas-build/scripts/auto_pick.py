@@ -1482,8 +1482,15 @@ CAMERA_MARKS = {"push": _badge("Zooms in slowly"), "word_punch": _badge("Jumps c
 def page_for(R, line, cand):
     """compose's own page for this choice, with stills where the videos go: (html, {media name: how to make it})."""
     beat, frame = cand["beat"], cand["frame"]
-    media = {f"face-{frame}-{_sha(R['stamp'])}.jpg": ("face", frame)}
-    face = next(iter(media))
+    light = R.get("reel_light", 0)  # the reel's one correction, on every shot of them
+    if beat.get("you") in CUTOUT and not light:  # no other line needs it: picking this one would set it
+        seen, key = R.setdefault("light", {}), (beat["start_f"], beat["end_f"])
+        if key not in seen:
+            seen[key] = cutout.line_light(R["master"], *key, compose.you_face(beat, R["reel"])) \
+                if cutout.light_on(R["reel"]) else 0
+        light = seen[key]
+    face = f"face-{frame}-{_sha(R['stamp'], light) if light else _sha(R['stamp'])}.jpg"
+    media = {face: ("face", frame, light)}
     shown = beat
     scene_files = []
     if beat["scene"]:
@@ -1500,12 +1507,7 @@ def page_for(R, line, cand):
             beat["you"], compose.you_face(beat, R["reel"]))}}
     html = compose.main_html(inp, *compose.TIERS["master"], scene_files)
     html = html.replace('src="media/aroll.mp4"', f'src="media/{face}"')
-    if beat.get("you") in CUTOUT:  # the render's own light correction, so the still matches the video
-        seen, key = R.setdefault("light", {}), (beat["start_f"], beat["end_f"])
-        if key not in seen:
-            seen[key] = cutout.line_light(R["master"], *key, compose.you_face(beat, R["reel"])) \
-                if cutout.light_on(R["reel"]) else 0
-        light = seen[key]
+    if beat.get("you") in CUTOUT:
         name = f"you-{frame}-{_sha(R['stamp'], light)}.png"
         media[name] = ("you", frame, light)
         html = html.replace(f'src="media/you-{frame}.mov"', f'src="media/{name}"')
@@ -1697,11 +1699,14 @@ def pictures(R, chosen):
         (proj / "vendor").mkdir()
         compose.shutil.copy2(compose.P / "runtime/gsap/gsap.min.js", proj / "vendor/gsap.min.js")
         compose.shutil.copytree(compose.P / "runtime/fonts", proj / "fonts")
-        faces = {how[1]: name for name, how in media.items() if how[0] == "face"}
-        if faces:  # one decode of the cut for every frame wanted
+        # one decode of the cut for every frame wanted (one more for frames with the light eased)
+        for light in {how[2] for how in media.values() if how[0] == "face"}:
+            faces = {how[1]: name for name, how in media.items() if how[0] == "face" and how[2] == light}
             frames = sorted(faces)
+            eased = (",scale=in_color_matrix=bt709:in_range=tv," + cutout.light_filter(light, R["out"] / "cards")
+                     if light else "")
             subprocess.run([ffmpeg, "-v", "error", "-nostdin", "-i", str(R["master"]), "-vf",
-                            "select='" + "+".join(f"eq(n,{f})" for f in frames) + "'", "-vsync", "0",
+                            "select='" + "+".join(f"eq(n,{f})" for f in frames) + "'" + eased, "-vsync", "0",
                             "-frames:v", str(len(frames)), "-q:v", "3", str(proj / "media" / "seq-%d.jpg")],
                            check=True, timeout=600, env=rt.python_env())
             for i, frame in enumerate(frames, 1):
@@ -1968,6 +1973,11 @@ def run(reel, level, want_pictures=True):
             rows[lid] = [head, *((a, found[a]) for a in alts)]
             chosen += [(line, o, c) for o, c in rows[lid] if c.get("frame") is not None]
         if want_pictures:
+            built = [c["beat"] for c in (rows[x["id"]][0][1] for x in lines) if not c.get("waiting")]
+            try:
+                R["reel_light"] = compose.reel_light(reel, R["master"], built)
+            except compose.Stop:  # no face measure: the pictures that need the cutout say so themselves
+                R["reel_light"] = 0
             redraw(R, [(line, o, c) for line, o, c in chosen if line["id"] not in owned or o != rows[line["id"]][0][0] or c.get("png") is None])
         made = pictures(R, chosen) if want_pictures else {}
         for line in lines:  # nothing asked for is dropped without a word

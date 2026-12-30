@@ -196,10 +196,10 @@ estimate (run those renders with `run_in_background` when it says minutes). Each
 because it sizes the cutout. When the run lists frames to look at, open them at full size and tell the user what
 is wrong, if anything. A `cutout failed:` line says why.
 
-Filmed under a strong red light, your face would look sunburnt in front of a plain place, so the cutout's skin is eased
-automatically (on top of the reel's colour; normally lit faces are left alone, and a red shirt under that light may
-shift a little toward orange). If the user wants the light as filmed, write `{"fix": "off"}` to
-`<reel folder>/light.json`, then make the preview again.
+Filmed under a strong red light, your face would look sunburnt in front of a plain place, so the skin is eased
+automatically on every shot of the user, cut out or not (on top of the reel's colour; a reel with no such cutout stays
+as filmed, and red things under that light may shift a little toward orange). If the user wants the light as filmed,
+write `{"fix": "off"}` to `<reel folder>/light.json`, then make the preview again.
 
 A whole-reel cutout is only worth making when the user will use most of it (it takes many minutes):
 
