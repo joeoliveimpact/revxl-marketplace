@@ -1035,6 +1035,36 @@ test("panel, working: the reel's working note says what is being made and since 
   expect(await textOf(ui, 'sofar')).toContain('40 s so far')
 })
 
+test("panel, working belongs to the reel Go was pressed on: the other reel keeps its own turn", async ($, on) => {
+  const tree: Tree = { ...walk(5), ...reel('other', { 'raw/take1.mp4': f(3) }) }
+  let pick = 'other'
+  const seen = world(on, tree, { pick: () => pick })
+  const ui = await mount($, 'terminal')
+  expect(await textOf(ui, 'status')).toContain('r5')
+  await ui.press({ key: 'main' })
+  await reply($, seen.submits.at(-1).text)
+  await ui.press({ key: 'more' })
+  await ui.press({ key: 'switch' })
+  expect(await textOf(ui, 'status')).toContain('Your turnother')
+  expect(await ui.find({ key: 'sofar' })).toBeUndefined()
+  expect(await ui.find({ key: 'main' })).toBeDefined()
+  expect((await (await band($, 'terminal')).find({ key: 'ed-band' }))?.text).not.toContain('Claude is working')
+  pick = 'r5'
+  await ui.press({ key: 'switch' })
+  expect(await textOf(ui, 'status')).toContain('Claude is working')
+})
+
+test("panel, a Send made from an older cut: no go for it, the fresh screen is asked for instead", async ($, on) => {
+  const tree: Tree = { ...walk(6), ...reel('r6', { 'work/cuts.json': f(3), 'config.json': f(2), 'sound-selection.json': f(0.5) }), ...TOOLS }
+  const seen = world(on, tree, { probe: argv => ({ exitCode: 0, stdout: argv.includes('-c') ? '["sound-board"]\n' : 'video\n' }) })
+  seen.store.set('editorBaseline', { [KEY]: BASELINE })
+  const ui = await mount($, 'terminal')
+  expect(await textOf(ui, 'hero')).toContain('Your cut changed')
+  expect(await labelOf(ui, 'main')).toBe('Go: update it for the new cut')
+  await ui.press({ key: 'main' })
+  expect(sent(seen)).toEqual([{ text: 'rebuild the Sound Board for the new cut of r6', asUser: true }])
+})
+
 test('panel, never "working" while Claude is asking the user something', async ($, on) => {
   world(on, { ...walk(5), ...reel('r5', { 'working.json': json(0, { what: 'Making your preview', started: NOW - 40_000, beat: NOW }) }) })
   const ui = await mount($, 'terminal')

@@ -219,6 +219,69 @@ def server_checks(td):
     assert s == 416 and h["Content-Range"] == f"bytes */{len(data)}"
     s, h, b = req(port, "GET", "/videos/reel-1/clip.bin")
     assert s == 200 and h["Accept-Ranges"] == "bytes" and b == data
+    # a save never writes through a temp name that was already there (a restored or shared reel can carry a link)
+    bait = []
+    for n, name in enumerate(("cut-board.state.json.tmp", "cut-board.state.json.prev.tmp", "cut-selection.json.tmp")):
+        outside = td / f"outside-{n}.txt"
+        outside.write_bytes(b"MINE")
+        os.link(outside, reel / name)
+        bait.append(outside)
+    assert post(port, st, body=b'{"v": 4}')[0] == 200 and post(port, sv, body=b'{"sent": 2}')[0] == 200
+    assert [o.read_bytes() for o in bait] == [b"MINE"] * 3, "a save wrote into a file outside the reel"
+    assert (reel / "cut-board.state.json").read_bytes() == b'{"v": 4}' and (reel / "cut-selection.json").read_bytes() == b'{"sent": 2}'
+    for left in reel.glob("*.tmp"):
+        left.unlink()
+
+    # a page that is behind never overwrites a newer save or Send; pages that say nothing are accepted as before
+    def version(path):
+        return req(port, "GET", path)[1].get("X-Board-Version")
+
+    def tab_post(path, base, tab, body):
+        h = {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json", "X-Board-Base": base, "X-Board-Tab": tab}
+        s, h, _ = req(port, "POST", path, body, h)
+        return s, (h.get("X-Board-Version") or " ").split(" ")[1]
+
+    read = version("/videos/reel-1/cut-board.state.json")
+    assert read and read.startswith("cut-board "), read
+    base = read.split(" ")[1]
+    mark = lambda said: said.split(" ")[1].split(".")[1]  # the content half
+    assert mark(version("/videos/reel-1/cut-selection.json")) == mark(read), "the Send file answers for the same board"
+    assert version("/videos/reel-1/tweak-selection.json").startswith("tweak-board "), "also on a file not there yet"
+    a_read, b_read = base, version("/videos/reel-1/cut-board.state.json").split(" ")[1]
+    s, a_saved = tab_post(st, a_read, "a", b'{"tab": "a1"}')
+    assert s == 200 and a_saved != a_read, (s, a_saved)
+    s, _ = tab_post(st, b_read, "b", b'{"tab": "b1"}')
+    assert s == 409 and (reel / "cut-board.state.json").read_bytes() == b'{"tab": "a1"}', "stale autosave"
+    assert tab_post(sv, b_read, "b", b'{"sent": "b"}')[0] == 409 and (reel / "cut-selection.json").read_bytes() == b'{"sent": 2}', "stale Send"
+    assert tab_post(st, a_read, "a", b'{"tab": "a2"}')[0] == 200, "a page's own saves in flight never refuse each other"
+    assert tab_post(sv, a_saved, "a", b'{"sent": "a"}')[0] == 200
+    assert tab_post(sv, b_read, "b", b'{"sent": "b"}')[0] == 409, "a Send is a newer save too"
+    b_again = version("/videos/reel-1/cut-board.state.json").split(" ")[1]
+    s, b_saved = tab_post(st, b_again, "b", b'{"tab": "b2"}')
+    assert s == 200, "after reading the newer one, the page saves again"
+
+    # a page that only opened the board and saved back what was there (the Sound Board does on load) changes nothing:
+    # it must not make the page the user is working in count as behind
+    a_now = version("/videos/reel-1/cut-board.state.json").split(" ")[1]
+    (reel / "cut-board.state.json").write_bytes(b'{"keep": 1, "saved_at": "then"}')
+    opened = version("/videos/reel-1/cut-board.state.json").split(" ")[1]
+    assert tab_post(st, opened, "c", b'{"keep":1,"saved_at":"now"}')[0] == 200
+    assert tab_post(st, a_now, "a", b'{"keep": 2}')[0] == 200, "an unchanged save counted as a newer one"
+    assert tab_post(st, b_read, "d", b'{"keep": 2}')[0] == 200, "saving what is already there overwrites nothing"
+    b_saved = version("/videos/reel-1/cut-board.state.json").split(" ")[1]
+
+    # Claude's own scripts rewrite, rename or remove a board's files (redraw, re-cut): that is no other window, so the
+    # user's next click in the same page is taken
+    (reel / "cut-board.state.json").write_bytes(b'{"claude": "redrawn"}')
+    (reel / "cut-selection.json").rename(reel / "cut-selection-sent.json")
+    s, b_saved = tab_post(st, b_saved, "b", b'{"tab": "b3"}')
+    assert s == 200 and tab_post(sv, b_saved, "b", b'{"sent": "b3"}')[0] == 200, "a script's rewrite must not refuse the user"
+
+    assert post(port, st, body=b'{"v": 9}')[0] == 200, "a page without the headers (an old copy) still saves"
+    assert tab_post(st, b_saved, "b", b'{"tab": "b4"}')[0] == 409, "and its save counts as newer"
+    assert tab_post("/videos/reel-1/__save?board=hub&name=reel-done.json", "nonsense", "a", b'{"done": true}')[0] == 200, \
+        "the hub's own files are not versioned"
+
     # a second start for the same workspace reuses the live server
     p2, port2 = start(ws)
     assert port2 == port and wait_exit(p2, 15) == 0

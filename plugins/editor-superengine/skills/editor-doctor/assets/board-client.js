@@ -3,7 +3,15 @@
    <script src="./board-client.js"></script>
    const bc = BoardClient.create({board: "cut-board"});   // reel comes from the page's ?reel=<reel>
    const saved = await bc.load();                          // disk first, this browser's copy as the fallback
+   bc.draft(state);                                        // on every edit, before a board's own save timer
    bc.save(state);                                         // POST to the board server + mirror to this browser
+
+   Never lose the last edit: draft() and save() write this browser's copy at once; leaving the page sends what is not
+   yet on disk; and if even that is lost, the next load() takes the draft, as long as disk has not moved since.
+   Never overwrite something newer: the server marks each board's files with a version (X-Board-Version:
+   "<board> <when>.<content>"). This file remembers what the page read or wrote and says so on every write, a board's
+   own fetch included, so no board has to. A save is refused (409) only when another page saved since; its change is
+   kept here and the user is told what to do. A rewrite by Claude's scripts is not another page.
 
    Disk is the source of truth: /videos/<reel>/<board>.state.json, written by POST
    /videos/<reel>/__state?name=<board> (board_server.py). A heartbeat keeps the server alive. When the server is
@@ -14,6 +22,7 @@
   if (typeof module === "object" && module.exports) module.exports = api;
   else {
     root.BoardClient = api;
+    if (root.fetch) root.fetch = api.tracked(root.fetch.bind(root), api.showStale);   // before any board reads
     var start = function () { api.controls = api.initControls(root); api.layout = api.initLayout(root); };
     if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", start);
     else start();
@@ -238,17 +247,93 @@
     return out;
   }
 
+  /* ---- versions: what this page last read or wrote of each board's files */
+  var memory = function () { return {tab: Math.random().toString(36).slice(2), versions: {}}; };
+  var PAGE = memory();   // one per page: the page's own fetch and every board client on it share it
+
+  /* fetch, with the version bookkeeping: reads are remembered, writes say what they were made from. A refused write
+     goes to onStale with keep(): save this page's version over the newer one, on the user's press only. */
+  function tracked(doFetch, onStale, mem) {
+    mem = mem || PAGE;
+    return function send(url, o) {
+      var m = /^\/videos\/([^\/]+)\/([^?]*)(?:\?(.*))?$/.exec(String(url));
+      if (!m) return doFetch(url, o);
+      var reel = m[1], file = m[2], board = null, init = o;
+      var write = o && o.method === "POST" && (file === "__state" || file === "__save");
+      if (write) {
+        var q = new URLSearchParams(m[3] || "");
+        board = q.get(file === "__state" ? "name" : "board");
+        var seen = mem.versions[reel + "/" + board];
+        if (seen !== undefined) {
+          var headers = {}, k;
+          for (k in o.headers) headers[k] = o.headers[k];
+          headers["X-Board-Base"] = seen; headers["X-Board-Tab"] = mem.tab;
+          init = {}; for (k in o) init[k] = o[k];
+          init.headers = headers;
+        }
+      }
+      return doFetch(url, init).then(function (r) {
+        var said = String((r.headers && r.headers.get("X-Board-Version")) || "").split(" ");
+        if (said.length !== 2) return r;
+        var at = reel + "/" + said[0];
+        if (write && r.status === 409) {
+          if (onStale) onStale({reel: decodeURIComponent(reel), board: said[0], url: String(url), options: o, state: file === "__state",
+                                keep: function () { mem.versions[at] = said[1]; return file === "__state" ? send(url, o) : Promise.resolve(null); }});
+        } else if (write ? r.ok : file === said[0] + ".state.json" || mem.versions[at] === undefined) {
+          // A page is up to date after its own save, or after reading the state again. A look at a Send file alone
+          // (has Claude taken it?) is not that.
+          mem.versions[at] = said[1];
+        }
+        return r;
+      });
+    };
+  }
+
   function create(opts) {
     opts = opts || {};
     var board = opts.board;
     var reel = opts.reel || new URLSearchParams((typeof location !== "undefined" && location.search) || "").get("reel");
     if (!board || !reel) throw new Error("BoardClient needs a board and a reel (?reel=<reel> in the page URL)");
-    var doFetch = opts.fetch || function (u, o) { return fetch(u, o); };
+    var onStale = opts.onStale || showStale;
+    // the page's own fetch is already tracked (above); one handed in is tracked here
+    var mem = opts.fetch ? memory() : PAGE;
+    var doFetch = opts.fetch ? tracked(opts.fetch, function (s) { onStale(s); }, mem) : function (u, o) { return fetch(u, o); };
+    var env = opts.env !== undefined ? opts.env : (typeof window !== "undefined" ? window : null);
     var store = opts.storage !== undefined ? opts.storage : (typeof localStorage !== "undefined" ? localStorage : null);
     var onGone = opts.onGone || showBanner;
     var base = "/videos/" + encodeURIComponent(reel) + "/";
     var key = "editor-boards:" + reel + ":" + board;
-    var last = null, timer = null;
+    var last = null, timer = null, pending = null;   // pending: the newest state not yet known to be on disk
+    var draftKey = key + ":draft", keptKey = key + ":kept", versionKey = encodeURIComponent(reel) + "/" + board;
+    function keepDraft() {
+      try { if (store) store.setItem(draftKey, JSON.stringify({base: mem.versions[versionKey] || null, json: pending})); }
+      catch (e) { /* full or blocked */ }
+    }
+    function draft(state) {
+      var json = JSON.stringify(state);
+      last = state; pending = json;
+      mirror(json); keepDraft();
+      return json;
+    }
+    function write(json, leaving) {
+      var o = {method: "POST", headers: {"Content-Type": "application/json"}, body: json};
+      if (leaving && json.length < 60000) o.keepalive = true;   // a browser caps what a closing page may send
+      return doFetch(base + "__state?name=" + encodeURIComponent(board), o).then(function (r) {
+        if (r.ok && pending === json) { pending = null; try { store.removeItem(draftKey); } catch (e) { /* blocked */ } }
+        else if (r.ok && pending !== null) keepDraft();   // a newer edit: it now follows this save
+        else if (r.status === 409) {                      // behind: kept aside, never sent by itself
+          pending = null;
+          try { if (store) store.setItem(keptKey, json); } catch (e) { /* full or blocked */ }
+        }
+        return r;
+      });
+    }
+    function flush() { if (pending !== null) write(pending, true).catch(function () { /* the draft stays */ }); }
+    if (env && env.addEventListener) {
+      env.addEventListener("pagehide", flush);
+      if (env.document && env.document.addEventListener)
+        env.document.addEventListener("visibilitychange", function () { if (env.document.visibilityState === "hidden") flush(); });
+    }
 
     function mirror(json) { try { if (store) store.setItem(key, json); } catch (e) { /* full or blocked */ } }
     function gone() { var t = bannerText(board, reel, last); onGone(t); return t; }
@@ -261,6 +346,13 @@
         .then(function (r) { return r.ok ? r.json() : null; })
         .catch(function () { return null; })   // server unreachable: this browser's copy below
         .then(function (disk) {
+          // an edit that never reached disk, made from exactly what is there now: it is the newest
+          var was = null;
+          try { was = JSON.parse((store && store.getItem(draftKey)) || "null"); } catch (e) { was = null; }
+          var content = function (v) { return String(v || "").split(".")[1]; };
+          if (was && content(was.base) && content(was.base) === content(mem.versions[versionKey])) {
+            try { disk = JSON.parse(was.json); save(disk); } catch (e) { /* not readable: disk stands */ }
+          }
           if (disk === null) { try { disk = store && JSON.parse(store.getItem(key) || "null"); } catch (e) { disk = null; } }
           last = disk;
           return disk;
@@ -269,10 +361,7 @@
 
     /* Resolves {ok, status}; a server that is gone shows the banner (status 0). */
     function save(state) {
-      var json = JSON.stringify(state);
-      last = state;
-      mirror(json);
-      return post(base + "__state?name=" + encodeURIComponent(board), json)
+      return write(draft(state))
         .then(function (r) { return {ok: r.ok, status: r.status}; })
         .catch(function () { gone(); return {ok: false, status: 0}; });
     }
@@ -280,8 +369,36 @@
     function beat() { return post("/heartbeat", "{}").catch(function () { gone(); }); }
     if (opts.heartbeat !== false) { beat(); timer = setInterval(beat, opts.heartbeatMs || HEARTBEAT_MS); }
 
-    return {load: load, save: save, heartbeat: beat, lost: gone,
+    return {load: load, save: save, draft: draft, flush: flush, heartbeat: beat, lost: gone,
             stop: function () { if (timer) clearInterval(timer); timer = null; }};
+  }
+
+  /* Refused as behind: say so in plain words, with both ways out. */
+  function showStale(s) {
+    if (typeof document === "undefined" || document.getElementById("board-stale")) return;
+    var bar = document.createElement("div");
+    bar.id = "board-stale";
+    bar.setAttribute("role", "alert");
+    bar.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:2147483646;padding:10px 14px;background:#5c3b00;color:#fff;" +
+      "font:14px/1.4 system-ui,sans-serif;display:flex;flex-wrap:wrap;gap:8px;align-items:center";
+    var msg = document.createElement("span");
+    msg.style.flex = "1 1 240px";
+    msg.textContent = "This screen was saved from another window after you opened it here, so your last change was not saved. " +
+      "Nothing was overwritten.";
+    var button = function (label, press) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = label; b.style.cssText = "min-height:44px;padding:6px 14px;font:inherit;color:#000";
+      b.onclick = press; bar.appendChild(b);
+    };
+    bar.appendChild(msg);
+    button("Show the newer one", function () { location.reload(); });
+    button("Keep what is on this screen", function () {
+      s.keep().then(function () {
+        if (s.state) bar.remove();
+        else { msg.textContent = "Press Send again to send what is on this screen."; setTimeout(function () { bar.remove(); }, 6000); }
+      });
+    });
+    document.body.appendChild(bar);
   }
 
   function showBanner(text) {
@@ -312,5 +429,6 @@
     bar.querySelector("textarea").value = text;   // always the latest unsaved state
   }
 
-  return {create: create, bannerText: bannerText, mergeCues: mergeCues, initControls: initControls, initLayout: initLayout};
+  return {create: create, bannerText: bannerText, mergeCues: mergeCues, initControls: initControls, initLayout: initLayout,
+          tracked: tracked, showStale: showStale};
 });
