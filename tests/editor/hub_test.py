@@ -1467,6 +1467,17 @@ def case_joins(p):
                     "video:[...document.querySelectorAll('video,audio,#send')].filter(e=>e.checkVisibility()).length})"}])[-1]
     need("Back to hub" in calm["text"] and "Listen" in calm["text"] and calm["video"] == 0
          and not re.search(r"could not|error|Ask Claude to set", calm["text"], re.I), f"not one calm screen: {calm}")
+    # The calm screen looks the same on every board: no board's own layout or button style reaches it.
+    look = "JSON.stringify((() => {const r = q => document.querySelector('.bb-nothing ' + q).getBoundingClientRect();"\
+           "return {head: r('h1'), line: r('p'), button: r('button'), wide: innerWidth,"\
+           "colour: getComputedStyle(document.querySelector('.bb-nothing button')).backgroundColor};})())"
+    for board in ("tweak-board", "grade-board"):
+        seen = p.browse(open_board(board) + [{"do": "eval", "js": look}], viewport={"width": 1200, "height": 860})[-1]
+        head, line, button = seen["head"], seen["line"], seen["button"]
+        middle = seen["wide"] / 2
+        need(all(abs((box["left"] + box["right"]) / 2 - middle) < 3 for box in (head, line, button))
+             and head["bottom"] <= line["top"] and button["width"] <= 420 and button["height"] < 70
+             and seen["colour"] == "rgb(255, 129, 95)", f"{board} calm screen at 1200: {seen}")
     with p.mutant("hub.js", 'const boardReady = id => !!current().boards[id]?.ready;', 'const boardReady = id => true;'):
         p.bites(lambda: need(p.snapshot("document.querySelector('#tab-tweak-board').disabled"), "offered an empty board"),
                 "the hub offers a board with nothing in it")

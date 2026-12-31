@@ -45,11 +45,15 @@ window.BoardBar = (function () {
     ".board-bar .bb-then{font-size:13px;color:#9aa3b2}" +
     /* nothing to show yet: this screen and nothing else */
     "body.bb-empty{padding-bottom:0!important}body.bb-empty>:not(.bb-nothing){display:none!important}" +
-    ".bb-nothing{max-width:420px;margin:0 auto;padding:14vh 22px 40px;text-align:center;color:#e7e9ee;" +
-    "font:16px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}" +
-    ".bb-nothing h1{margin:0 0 10px;font-size:22px}.bb-nothing p{margin:0 0 10px;color:#9aa3b2}" +
-    ".bb-nothing button{width:100%;min-height:54px;margin-top:14px;border-radius:12px;border:1px solid #ff815f;" +
-    "background:#ff815f;color:#1c0b05;font:600 16px system-ui,sans-serif;cursor:pointer}";
+    /* each board styles its own tags, so this screen starts from nothing and states everything */
+    "body>.bb-nothing{all:initial;display:block;box-sizing:border-box;max-width:420px;margin:0 auto;padding:14vh 22px 40px;" +
+    "text-align:center;color:#e7e9ee;font:16px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}" +
+    "body>.bb-nothing *{all:revert!important;box-sizing:border-box!important;font-family:inherit!important}" +
+    "body>.bb-nothing h1{margin:0 0 10px!important;font-size:22px!important}" +
+    "body>.bb-nothing p{margin:0 0 10px!important;color:#9aa3b2!important}" +
+    "body>.bb-nothing button{display:block!important;width:100%!important;min-height:54px!important;margin:14px 0 0!important;" +
+    "border-radius:12px!important;border:1px solid #ff815f!important;background:#ff815f!important;color:#1c0b05!important;" +
+    "font-size:16px!important;font-weight:600!important;cursor:pointer!important}";
 
   /* board folder: the step, what happens here, and when Claude makes it */
   const NOTHING = {
@@ -93,7 +97,7 @@ window.BoardBar = (function () {
     const words = NOTHING[board];
     if (!words) return false;
     styles();
-    const box = make("main", {class: "bb-nothing"}), back = make("button", {type: "button"}, "Back to hub");
+    const box = make("div", {class: "bb-nothing", role: "main"}), back = make("button", {type: "button"}, "Back to hub");
     box.append(make("h1", null, words[0]), make("p", null, words[1]), make("p", null, words[2]), back);
     back.addEventListener("click", () => {
       let hub = null;
