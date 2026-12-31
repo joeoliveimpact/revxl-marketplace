@@ -164,6 +164,7 @@ textarea{width:100%;height:110px;font:11px/1.45 ui-monospace,Consolas,monospace;
   <div>
     <div class="note" id="stale" role="alert" hidden></div>
     <div class="note" id="leftnote" hidden></div>
+    <div class="note" id="nofile" role="alert" hidden></div>
 
     <!-- before the first play -->
     <section id="v-before" style="text-align:center">
@@ -523,9 +524,11 @@ function audio(){
   if(ctx.state === "suspended") ctx.resume();
   return ctx;
 }
+var NOFILE = {};             // url -> true: the server has no such file, so nothing plays there
 function loadBuf(url){
   if(buffers[url]) return Promise.resolve(buffers[url]);
   return fetch(url).then(function(r){
+    if(!!NOFILE[url] !== (r.status === 404)){ NOFILE[url] = r.status === 404; updateStrip(); }
     if(!r.ok) throw new Error(r.status + " " + url);
     return r.arrayBuffer();
   }).then(function(ab){
@@ -1147,8 +1150,13 @@ function updateStrip(){
   $("send").classList.toggle("again", sent || done);
   $("send").classList.toggle("primary", !sent && !done);
   if(!sending) $("send").textContent = sent || done ? "Send again" : off ? "Send" : "Keep them all, send";
-  $("count-line").textContent = on.length ? count(on.length, "sound is", "sounds are") + " in. Just listen."
+  var silent = on.filter(function(c){ return c.pick && NOFILE[cueUrl(c)]; }).length;
+  $("count-line").textContent = silent ? on.length - silent + " of " + count(on.length, "sound", "sounds") + " will play."
+    : on.length ? count(on.length, "sound is", "sounds are") + " in. Just listen."
     : "No sounds are planned here. Just listen.";
+  $("nofile").hidden = !silent;
+  $("nofile").textContent = "You won't hear " + count(silent, "sound", "sounds") + ": the sound " + (silent === 1 ? "file is" : "files are") +
+    " missing. Tell Claude: put the missing sounds back for " + REEL + ".";
   $("leftnote").hidden = !(leftFromOld && off && (view === "list" || view === "before"));
   $("leftnote").textContent = count(off, "sound is", "sounds are") + " still left out, as you had it. Tap Add to bring one back.";
   var msg = $("sendmsg");
