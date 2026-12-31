@@ -220,5 +220,5 @@ body{--fullbar-height:104px}
 @media(min-width:900px){
   body{--fullbar-height:56px}
   #fullbar{grid-template-columns:auto minmax(0,1fr) auto 400px;grid-template-rows:44px}
-  #fullsteps{grid-column:auto;justify-self:end}
+  #fullsteps{grid-column:4;justify-self:end}   /* its own column, with or without a turn word */
 }

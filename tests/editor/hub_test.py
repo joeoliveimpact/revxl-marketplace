@@ -1473,6 +1473,10 @@ def case_joins(p):
            "colour: getComputedStyle(document.querySelector('.bb-nothing button')).backgroundColor};})())"
     for board in ("tweak-board", "grade-board"):
         seen = p.browse(open_board(board) + [{"do": "eval", "js": look}], viewport={"width": 1200, "height": 860})[-1]
+        bar = p.browse(open_board(board) + [{"do": "top"}, {"do": "eval", "js":
+            "JSON.stringify(document.querySelector('#fullsteps').getBoundingClientRect().width)"}],
+            viewport={"width": 1200, "height": 860})[-1]
+        need(bar >= 380, f"{board}: the seven steps are squeezed to {bar} px when there is no turn word")
         head, line, button = seen["head"], seen["line"], seen["button"]
         middle = seen["wide"] / 2
         need(all(abs((box["left"] + box["right"]) / 2 - middle) < 3 for box in (head, line, button))
