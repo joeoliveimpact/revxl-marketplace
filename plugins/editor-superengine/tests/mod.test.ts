@@ -1,5 +1,5 @@
 import { test, expect, mock } from 'claude-code/testing'
-import { LABELS, BOARD_NAME, STAGES, SENDS, TOGGLE, fill, folderKey } from '../hooks/mod/logic'
+import { LABELS, BOARD_NAME, BOARDS, STAGES, SENDS, TOGGLE, fill, folderKey } from '../hooks/mod/logic'
 import { NOW, DAY, ROOT, f, json, reel, walk, WALK, list, CONFIG_FILE, REEL_018, REEL_020, type Tree } from './fixtures/reels'
 import { MERGED_REEL, mergedReel } from './fixtures/merged-reel'
 
@@ -34,7 +34,7 @@ function world(on: any, tree: Tree, o: Opts = {}) {
   const root = o.root ?? ROOT
   const seen = { redraws: 0, submits: [] as any[], status: [] as (string | undefined)[], store: new Map<string, unknown>(), sets: [] as string[],
     opens: [] as any[], asks: [] as { question: string; header: string; options: string[] }[], runs: [] as string[][], reads: [] as string[],
-    writes: [] as string[], writeTexts: [] as string[], lists: [] as string[], logs: [] as any[], toasts: [] as string[], registers: [] as any[], clock: undefined as any }
+    spawns: [] as string[][], writes: [] as string[], writeTexts: [] as string[], lists: [] as string[], logs: [] as any[], toasts: [] as string[], registers: [] as any[], clock: undefined as any }
   const gone = { deny: 'ENOENT: no such file or directory' }, busy = { deny: 'EBUSY: resource busy or locked' }
   // The engine hands fs hooks the OS's own spelling (backslashes on Windows): looked up relative to the root.
   const rel = (e: any): string | undefined => {
@@ -96,6 +96,9 @@ function world(on: any, tree: Tree, o: Opts = {}) {
     return a === 'refuse' ? { deny: 'spawn failed' } : { value: { ...a, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   on('prompt.submit', async ($: any, e: any) => { seen.submits.push(e); return { text: e.text } })
+  on('turn.start', async ($: any, e: any) => ({ turnId: e.turnId }))
+  on('session.state', async ($: any, e: any) => ({ status: e.status }))
+  on('process.spawn', async function* ($: any, e: any) { seen.spawns.push([...e.argv]); return { value: { code: 0, signal: null } } } as any)
   on('ui.toast', async ($: any, e: any) => { seen.toasts.push(e.text); return { value: undefined } })
   on('ui.log', async ($: any, e: any) => { seen.logs.push(e); return { value: undefined } })
   // Another plugin's band, beneath ours.
@@ -112,11 +115,16 @@ const band = ($: any, surface: (typeof SURFACES)[number], props: object = BAND) 
   $.ui.mount({ plugin: PLUGIN, surface, component: 'AbovePrompt', props: props as any })
 const sent = (seen: any) => seen.submits.map((s: any) => ({ text: s.text, asUser: s.origin?.asUser }))
 const labelsOf = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((b: any) => b.props.label)
-/** Every phrase a button may send: LABELS' phrases filled with each reel (or none) and each board (or none). */
+/** What the panel's Go may put in the chat, besides LABELS' phrases. */
+const GO = ["I'm about to record <reel>", 'Start a new reel in the editor', 'Go ahead with the cut for <reel>', 'The cut for <reel> sounds right. Go ahead.',
+  'Grade <reel>', "Go ahead with what's on screen for <reel>", 'Go ahead with the opening look for <reel>', 'Go ahead with the graphics for <reel>',
+  'Go ahead with the sound for <reel>', 'Render the master for <reel>', 'Write the post caption for <reel>']
+/** Every phrase a button may send: LABELS' and the panel's Go phrases, filled with each reel (or none) and board. */
 const phrases = (tree: Tree) => {
   const reels = (list(tree, 'videos') ?? []).filter(x => x.kind === 'dir').map(x => x.name)
-  return new Set(Object.values(LABELS).flatMap(a => (a.phrase ? [undefined, ...reels].flatMap(r =>
-    [undefined, ...Object.values(BOARD_NAME)].map(b => fill(a.phrase!, r, b))) : [])))
+  const all = [...Object.values(LABELS).map(a => a.phrase), ...GO]
+  return new Set(all.flatMap(phrase => (phrase ? [undefined, ...reels].flatMap(r =>
+    [undefined, ...Object.values(BOARD_NAME)].map(b => fill(phrase, r, b))) : [])))
 }
 
 const SENT: Tree = { ...walk(5), ...reel('r5', { 'sound-selection.json': f(0.5) }) }
@@ -146,15 +154,14 @@ for (const [name, tree, o, base, busyReel] of STATES)
       const ui = await mount($, surface)
       await ui.drawn()   // rejects if the surface refused the tree
       expect(await ui.find({ key: 'cockpit-error' })).toBeUndefined()
-      expect(String((await ui.find({ key: 'main' }))?.props.label)).toMatch(/\S  →$/)
-      expect(await ui.findAll({ type: 'Svg' })).toHaveLength(surface === 'desktop' ? 2 : 0)   // hero card, stepper
-      expect((await ui.findAll({ type: 'Button' })).filter((b: any) => /→/.test(b.props.label)).map((b: any) => b.key)).toEqual(['main'])
+      expect(String((await ui.find({ key: 'main' }))?.props.label)).toMatch(/^(Go: |Start a reel|Open |Write my caption)/)
+      expect(await ui.findAll({ type: 'Svg' })).toHaveLength(surface === 'desktop' ? 1 : 0)   // hero card; the stepper is under More
+      expect((await ui.findAll({ type: 'Button' })).filter((b: any) => b.props.variant === 'primary').map((b: any) => b.key)).toEqual(['main'])
       const strip = await band($, surface)
       await strip.drawn()
       expect(await strip.find({ key: 'other-band' })).toBeDefined()
       expect(!!(await strip.find({ key: 'ed-band' }))).toBe(busyReel)
       expect(await strip.findAll({ type: 'Svg' })).toHaveLength(busyReel && surface === 'desktop' ? 1 : 0)
-      expect((await labelsOf(strip)).some((l: string) => /→/.test(l))).toBe(false)
     })
 
 for (const surface of SURFACES)
@@ -179,12 +186,16 @@ for (const [name, tree, o, base] of STATES)
     const seen = world(on, tree, o)
     if (base !== undefined) seen.store.set('editorBaseline', { [KEY]: base })
     const allowed = phrases(tree)
-    for (const [ui, isBand] of [[await mount($, 'desktop'), false], [await band($, 'desktop'), true]] as const) {
+    const pane = await mount($, 'desktop')
+    await pane.press({ key: 'more' })   // every control the panel has, shown
+    for (const [ui, isBand] of [[pane, false], [await band($, 'desktop'), true]] as const) {
       for (const b of await ui.findAll({ type: 'Button' })) {
+        if (b.key === 'more') continue
         const before = [seen.submits.length, seen.opens.length, seen.asks.length, seen.sets.length]
         await ui.press({ key: b.key! })
         const d = [seen.submits.length, seen.opens.length, seen.asks.length, seen.sets.length].map((n, i) => n - before[i]!)
-        if (b.key === 'switch') expect(d).toEqual([0, 0, 1, 0])
+        if (['play', 'stop', 'look', 'colours', 'posted'].includes(b.key!)) expect(d).toEqual([0, 0, 0, 0])
+        else if (b.key === 'switch') expect(d).toEqual([0, 0, 1, 0])
         else if (b.key === 'autostart') expect(d).toEqual([0, 0, 0, 1])
         else if (b.key === 'band-cockpit') {
           expect(d).toEqual([0, 1, 0, 0])
@@ -198,7 +209,7 @@ for (const [name, tree, o, base] of STATES)
         if (!isBand) expect(b.key).not.toBe('band-cockpit')
       }
     }
-    expect(seen.writes).toEqual([])
+    expect(seen.writes.filter(p => !/reel-done\.json$/.test(p))).toEqual([])
   })
 
 // Colours: Box and Text take theme keys only; Lantern hex lives only inside Svg markup (an Svg is neither).
@@ -227,30 +238,33 @@ test('colour rule: no Box or Text color, borderColor or backgroundColor is hex, 
   for (const k of ['subtle', 'claude']) expect(keys.has(k)).toBe(true)   // the walk reached the coloured elements
 })
 
-test('pane layout: hero, main button, quick buttons, stepper and boards in subtle boxes, the toggle last', async ($, on) => {
+test('pane layout: status, step, Go, Change, Open board; More options adds the quick buttons, stepper and boards in subtle boxes, the toggle last', async ($, on) => {
   world(on, walk(5))
   const ui = await mount($, 'terminal')
-  const root = await ui.find({ key: 'cockpit' })
-  expect(root?.children.map((c: any) => c.key ?? c.props?.key)).toEqual(['hero', 'main-act', 'quick', 'progress', 'boards', 'autostart-act'])
-  expect((await ui.find({ key: 'main' }))?.props).toMatchObject({ label: 'Open Sound Board  →', variant: 'primary' })
+  expect((await ui.find({ key: 'main' }))?.props).toMatchObject({ label: 'Go: add my sound', variant: 'primary' })
+  expect((await ui.find({ key: 'board' }))?.props.label).toBe('Open Sound')
+  await ui.press({ key: 'more' })
   expect((await ui.find({ key: 'quick' }))?.children.map((c: any) => c.key ?? c.props?.key)).toEqual(['hub', 'next', 'switch'])
   for (const key of ['progress', 'boards']) expect((await ui.find({ key }))?.props).toMatchObject({ borderStyle: 'round', borderColor: 'subtle' })
   expect((await ui.find({ key: 'progress' }))?.text).toContain('■■■□■◐□ Sound')
   const boards = await Promise.all(['cut', 'tweak', 'beatmap', 'sketches', 'sound', 'grade'].map(async b => (await ui.find({ key: `board-${b}` }))?.props.label))
-  expect(boards).toEqual(['Cut Board ✓', 'Tweak Board ✓', 'Beat Map ✓', 'Sketches ✓', 'Sound Board ●', 'Grade Board'])
-  expect((await ui.find({ key: 'hero' }))?.text).toContain('r5 · YOUR TURN')
+  expect(boards).toEqual(['Cut ✓', 'Listen ✓', 'Pictures ✓', 'Opening look ✓', 'Sound ●', 'Colour'])
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('STEP 6 OF 7 · SOUND')
 })
 
-test('desktop: the hero card and the stepper are Svg; the stepper dashes Grade, escapes text, and the main button keeps its arrow only on screen', async ($, on) => {
+test('desktop: the hero card and the stepper are Svg; the stepper dashes Grade, escapes text, and the hero holds its height', async ($, on) => {
   const seen = world(on, walk(6))
   const ui = await mount($, 'desktop')
+  await ui.press({ key: 'more' })
   const [heroSvg, step] = await ui.findAll({ type: 'Svg' })
-  expect(heroSvg!.props.source).toContain('Make the final <tspan font-weight="600" fill="#FF5A3C">video</tspan>')
+  expect(heroSvg!.props.source).toContain('Make your final <tspan font-weight="600" fill="#FF5A3C">video</tspan>')
   expect(heroSvg!.props.source).toContain('url(#lamp)')
   expect(step!.props.alt).toBe('Editing progress: Record, Cut, Listen, What\'s on screen, Sound done; now Finish')
   expect(step!.props.source).toContain('stroke-dasharray="3 3"')
   expect(step!.props.isInteractive).toBe(true)
-  expect(heroSvg!.props.source).toContain('r6 · YOUR TURN')
+  expect(heroSvg!.props.source).toContain('STEP 7 OF 7 · FINISH')
+  expect(heroSvg!.props.width).toBe(340)
+  expect((await ui.find({ key: 'hero' }))?.props.height).toBe(Math.ceil((heroSvg!.props.height as number) / 20))
   await ui.press({ key: 'main' })
   expect(sent(seen)).toEqual([{ text: 'Render the master for r6', asUser: true }])
 })
@@ -259,9 +273,9 @@ test("Claude's move: the main button is Use my Send; the hero says the board's S
   const seen = world(on, SENT)
   seen.store.set('editorBaseline', { [KEY]: BASELINE })
   const ui = await mount($, 'terminal')
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Use my Send  →')
-  expect((await ui.find({ key: 'hero' }))?.text).toContain("r5 · YOUR TURN")
-  expect((await ui.find({ key: 'hero' }))?.text).toContain('Sound Board sent')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Go: use my Send')
+  expect((await ui.find({ key: 'status' }))?.text).toContain('Your turn')
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('Your Send is ready')
   await ui.press({ key: 'main' })
   expect(sent(seen)).toEqual([{ text: 'Go ahead with my Sound Board Send for r5', asUser: true }])
 })
@@ -273,10 +287,11 @@ const FOUR: Tree = { ...CONFIG_FILE, ...reel('a', { 'raw/x.mp4': f(1) }), ...ree
 test('Switch reel: asks from the press with the 3 latest reels + Editor hub; a pick refreshes, re-pins the baton and redraws', async ($, on) => {
   const seen = world(on, FOUR, { pick: () => 'b' })
   const ui = await mount($, 'terminal')
-  expect((await ui.find({ key: 'hero' }))?.text).toContain('a · YOUR TURN')
+  expect((await ui.find({ key: 'status' }))?.text).toContain('Your turna')
+  await ui.press({ key: 'more' })
   await ui.press({ key: 'switch' })
   expect(seen.asks).toEqual([{ question: 'Which reel do you want to work on?', header: 'Editor', options: ['a', 'b', 'c', 'Editor hub'] }])
-  expect((await ui.find({ key: 'hero' }))?.text).toContain('b · YOUR TURN')
+  expect((await ui.find({ key: 'status' }))?.text).toContain('Your turnb')
   expect(seen.submits).toEqual([])
   const strip = await band($, 'terminal')
   expect((await strip.find({ key: 'ed-band' }))?.text).toContain('b · Cut · your turn')
@@ -286,6 +301,7 @@ test('Switch reel: an idle reel can be picked; Editor hub sends the hub phrase; 
   let answer: string | null = 'Editor hub'
   const seen = world(on, { ...CONFIG_FILE, ...REEL_018, ...REEL_020 }, { pick: () => answer })
   const ui = await mount($, 'terminal')
+  await ui.press({ key: 'more' })
   await ui.press({ key: 'switch' })
   expect(seen.asks[0]!.options).toEqual(['reel-020', 'reel-018', 'Editor hub'])
   expect(sent(seen)).toEqual([{ text: 'Open my editor hub', asUser: true }])
@@ -295,15 +311,16 @@ test('Switch reel: an idle reel can be picked; Editor hub sends the hub phrase; 
   await ui.press({ key: 'switch' })
   expect(seen.submits).toHaveLength(1)
   expect(seen.logs.some(l => /switch reel: .*dismissed/.test(l.text) && l.to === 'debug')).toBe(true)
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Start a reel  →')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Start a reel')
   answer = 'reel-018'
   await ui.press({ key: 'switch' })
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption  →')   // it has a final video: everything before it is past
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption')   // it has a final video: everything before it is past
 })
 
 test('Switch reel with no reels offers only Editor hub (the engine pads the rest); a padded answer does nothing', async ($, on) => {
   const seen = world(on, CONFIG_FILE, { pick: options => options.find(x => x !== 'Editor hub') ?? null })
   const ui = await mount($, 'terminal')
+  await ui.press({ key: 'more' })
   await ui.press({ key: 'switch' })
   expect(seen.asks[0]!.options[0]).toBe('Editor hub')
   expect(seen.asks[0]!.options.filter(x => x !== 'Editor hub' && x !== 'Yes' && x !== 'No')).toEqual([])
@@ -323,7 +340,7 @@ for (const surface of SURFACES) {
       [n.type === 'engine' ? 'below' : n.key ?? n.props?.key, ...(n.children ?? []).flatMap(keys)]
     expect(keys(column).filter(k => k === 'ed-band' || k === 'below' || k === 'other-band')).toEqual(['ed-band', 'below', 'other-band'])
     expect((await ui.find({ key: 'other-band' }))?.text).toBe('other plugin band')
-    expect(await labelsOf(ui)).toEqual(["What's next?", 'Open Sound Board', 'Cockpit'])
+    expect(await labelsOf(ui)).toEqual(["What's next?", 'Open Sound', 'Cockpit'])
     expect(await ui.find({ text: 'Editing progress' })).toBeDefined()
     if (surface === 'desktop') expect((await ui.find({ type: 'Svg' }))?.props).toMatchObject({ width: 230, alt: 'Editing progress: Record, Cut, Listen, What\'s on screen done; now Sound' })
     else expect((await ui.find({ key: 'ed-progress' }))?.text).toContain('■■■□■◐□ r5 · Sound · your turn')
@@ -374,7 +391,7 @@ test('/editor: registered at session start; running it opens the pane focused an
 test("/editor: opened but not placed says it couldn't be shown here, with the baton", async ($, on) => {
   world(on, walk(5), { open: 'unplaced' })
   const out: any = await $.command.run(typed('editor'))
-  expect(out.text).toBe("The Editor Cockpit couldn't be shown here. Your turn: Sound Board (r5)")
+  expect(out.text).toBe("The Editor Cockpit couldn't be shown here. Your turn: Sound (r5)")
 })
 
 test('/editor: a refused open toasts and says it could not open', async ($, on) => {
@@ -422,7 +439,8 @@ test('store: baseline once, autostart, toast and ack only; disk writes are heart
   await $.turn.complete(turn())
   expect(seen.store.get('editorBaseline')).toEqual({ [KEY]: NOW })
   const ui = await mount($, 'desktop')
-  for (const b of await ui.findAll({ type: 'Button' })) await ui.press({ key: b.key! })
+  await ui.press({ key: 'more' })
+  for (const b of await ui.findAll({ type: 'Button' })) if (b.key !== 'more') await ui.press({ key: b.key! })
   const strip = await band($, 'desktop')
   for (const b of await strip.findAll({ type: 'Button' })) await strip.press({ key: b.key! })
   await $.command.run(typed('editor'))
@@ -466,9 +484,9 @@ test('H-UI-11: a merged reel Send opens, toasts once, briefs the next prompt, an
   await $.session.start(START)
   Object.assign(tree, reel(MERGED_REEL, { 'sound-selection.json': { at: NOW + 1, size: 10 } }))
   const ui = await mount($, 'terminal')
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Use my Send  →')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Go: use my Send')
   await seen.clock.advance(3000)
-  expect(seen.toasts).toEqual(['Sound Board Send for Reel 3. Say "Go ahead with my Sound Board Send for Reel 3".'])
+  expect(seen.toasts).toEqual(['Your Sound Send for Reel 3 is in. Type go.'])
   await seen.clock.advance(3000)
   await $.turn.complete(turn())
   expect(seen.toasts).toHaveLength(1)
@@ -481,7 +499,7 @@ test('H-UI-11: a merged reel Send opens, toasts once, briefs the next prompt, an
   await $.tool.call({ tool: 'Read', file_path: `${ROOT}/videos/Reel 3/sound-selection.json` })
   expect(seen.store.get('editorAcked')).toEqual({ 'Reel 3/sound-selection.json': NOW + 1 })
   await ui.redraw()
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption  →')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption')
   await $.prompt.submit({ text: 'hi again' })
   expect(seen.submits.at(-1).context ?? []).toEqual([])
   expect(seen.submits.map(s => s.text)).toEqual(['hi', 'hi again'])
@@ -676,6 +694,7 @@ test('the footer toggle saves this folder to autostartOff and takes it out again
   const seen = world(on, walk(5))
   seen.store.set('autostartOff', ['d:/elsewhere'])
   const ui = await mount($, 'terminal')
+  await ui.press({ key: 'more' })
   expect((await ui.find({ key: 'autostart' }))?.props.label).toBe(TOGGLE.off)
   await ui.press({ key: 'autostart' })
   expect(seen.store.get('autostartOff')).toEqual(['d:/elsewhere', KEY])
@@ -691,6 +710,7 @@ test('the footer toggle saves this folder to autostartOff and takes it out again
 test('the footer toggle is hidden where autostart never fires (no config), unless already switched off', async ($, on) => {
   const seen = world(on, reel('r1', WALK[1]![1]))
   const ui = await mount($, 'terminal')
+  await ui.press({ key: 'more' })
   expect(await ui.find({ key: 'autostart' })).toBeUndefined()
   seen.store.set('autostartOff', [KEY])
   await ui.redraw()
@@ -706,7 +726,7 @@ test('ffprobe: run on a refresh only, once per path and mtime, with the exact ar
   const seen = world(on, tree)
   const ui = await mount($, 'desktop')   // a draw before any refresh: no run, the master counts by existence
   expect(seen.runs).toEqual([])
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption  →')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption')
   await $.session.start(START)
   expect(seen.runs).toEqual([ARGV])
   await $.turn.complete(turn())
@@ -733,7 +753,7 @@ for (const [name, probe, extra, line] of PROBES)
     await $.session.start(START)
     expect(seen.runs).toHaveLength(Object.keys(extra).length && name !== 'no ffprobe in .platform.json' ? 1 : 0)
     const ui = await mount($, 'terminal')
-    expect((await ui.find({ key: 'main' }))?.props.label).toBe(line.includes('master') ? 'Render the master  →' : 'Write my caption  →')
+    expect((await ui.find({ key: 'main' }))?.props.label).toBe(line.includes('master') ? 'Go: make my final video' : 'Write my caption')
   })
 
 test('REEL-018 shape: its ruled-name master is probed; mastered and .mov files are not', async ($, on) => {
@@ -754,11 +774,11 @@ test('voice-only reel: no sketches advances to Sound, and the final mix advances
   const seen = world(on, tree)
   await $.session.start(START)
   const ui = await mount($, 'terminal')
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Sound Board  →')
+  expect((await ui.find({ key: 'board' }))?.props.label).toBe('Open Sound')
   Object.assign(tree, reel('r4', { 'sound/final.mp4': f(0.5) }))
   await ui.redraw()
   expect(seen.lists).toContain('videos/r4/sound')
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Render the master  →')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Go: make my final video')
 })
 
 test('an unreadable sketches file keeps Look open', async ($, on) => {
@@ -766,7 +786,7 @@ test('an unreadable sketches file keeps Look open', async ($, on) => {
   world(on, tree)
   await $.session.start(START)
   const ui = await mount($, 'terminal')
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Sketches  →')
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('Your opening looks are ready')
 })
 
 test('a newer Tweak Send keeps Ear pass current until its EDL is applied', async ($, on) => {
@@ -774,10 +794,10 @@ test('a newer Tweak Send keeps Ear pass current until its EDL is applied', async
   world(on, tree)
   await $.session.start(START)
   const ui = await mount($, 'terminal')
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Tweak Board  →')
+  expect((await ui.find({ key: 'board' }))?.props.label).toBe('Open Listen')
   Object.assign(tree, reel('r3', { 'work/edl.json': f(1) }))
   await ui.redraw()
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Beat Map  →')
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('Choose your pictures')
 })
 
 test('a state JSON is read once while its mtime holds, and again once it changes; a failed read is not kept', async ($, on) => {
@@ -789,9 +809,275 @@ test('a state JSON is read once while its mtime holds, and again once it changes
   expect(seen.reads.filter(p => p === path)).toHaveLength(1)
   tree[path] = { ...json(0.5, { sent_at: 'again' }), busy: true }
   await ui.redraw()
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Beat Map  →')   // refused: not done this draw
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('Choose your pictures')   // refused: not done this draw
   delete tree[path]!.busy
   await ui.redraw()
   expect(seen.reads.filter(p => p === path)).toHaveLength(3)
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Sketches  →')
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('Your opening looks are ready')
+})
+
+// ---- the side panel, "Quick check": whose turn, the step's preview, one Go, everything else under More options.
+// The tools sit under the workspace only so the test's disk can see them.
+const TOOLS: Tree = { 'editor/.platform.json': { at: NOW - 30 * DAY,
+    text: JSON.stringify({ state_folder: `${ROOT}/state`, tools: { ffmpeg: `${ROOT}/tools/ffmpeg.exe` } }) },
+  'tools/ffmpeg.exe': f(30), 'tools/ffplay.exe': f(30), 'state/venv/Scripts/python.exe': f(30) }
+const shown = async (ui: any) => (await ui.find({ key: 'cockpit' }))?.children.map((c: any) => c.key ?? c.props?.key)
+const textOf = async (ui: any, key: string) => (await ui.find({ key }))?.text ?? ''
+const labelOf = async (ui: any, key: string) => (await ui.find({ key }))?.props.label
+const slashed = (a: string[]) => a.map(x => x.replace(/\\/g, '/'))
+const LISTEN: Tree = { ...walk(2), ...reel('r2', { 'work/renders/master-100x.mp4': f(1), 'work/renders/master-115x.partial.mp4': f(0.1) }) }
+
+for (const surface of SURFACES)
+  test(`${surface} panel, your turn: status, step, Play and Stop, one Go, Change something, Open the step, More options`, async ($, on) => {
+    const seen = world(on, { ...LISTEN, ...TOOLS })
+    const ui = await mount($, surface)
+    expect(await shown(ui)).toEqual(['status', 'hero', 'preview', 'main-act', 'change-act', 'open-act', 'more-act'])
+    expect(await textOf(ui, 'status')).toContain('Your turn')
+    expect(await textOf(ui, 'status')).toContain('r2')
+    if (surface === 'terminal') expect(await textOf(ui, 'hero')).toContain('STEP 3 OF 7 · LISTEN')
+    expect((await ui.find({ key: 'main' }))?.props).toMatchObject({ label: 'Go: it sounds right', variant: 'primary' })
+    expect(await labelOf(ui, 'play')).toBe('▶ Play the cut')
+    expect(await labelOf(ui, 'board')).toBe('Open Listen')
+    expect(seen.submits).toEqual([])   // nothing goes to the chat by itself
+    await ui.press({ key: 'play' })
+    expect(seen.spawns.map(slashed)).toEqual([[`${ROOT}/tools/ffplay.exe`, '-nodisp', '-autoexit', '-nostats', '-loglevel', 'error', `${ROOT}/videos/r2/work/renders/master-100x.mp4`]])
+    await ui.press({ key: 'stop' })
+    expect(seen.submits).toEqual([])
+    await ui.press({ key: 'main' })
+    await ui.press({ key: 'board' })
+    expect(sent(seen)).toEqual([{ text: 'The cut for r2 sounds right. Go ahead.', asUser: true }, { text: 'Open my Tweak Board for r2', asUser: true }])
+    await ui.input({ key: 'change', text: 'music quieter' })
+    expect(sent(seen).at(-1)).toEqual({ text: 'For r2, at the Listen step, please change this: music quieter', asUser: true })
+  })
+
+test("panel: without the editor's player, Play uses the Mac's afplay", async ($, on) => {
+  const seen = world(on, LISTEN)
+  const ui = await mount($, 'terminal')
+  await ui.press({ key: 'play' })
+  expect(seen.spawns.map(a => a[0])).toEqual(['afplay'])
+})
+
+// What is really next: [screen, the reel before anything is made, the file that says it is made, the step's name, the
+// words before (Go), the board's message].
+const MADE: [string, Tree, string, string, string, string][] = [
+  ['the Cut Board', walk(1), 'videos/r1/cut-board.config.json', 'Cut', 'Go: make my cut', 'Open my Cut Board for r1'],
+  ['the pictures', walk(3), 'videos/r3/beat-map.config.json', "What's on screen", 'Go: choose my pictures', 'Open my Beat Map for r3'],
+  ['the Sound Board', walk(5), 'videos/r5/config.json', 'Sound', 'Go: add my sound', 'Open my Sound Board for r5'],
+]
+for (const [what, before, made, step, go, open] of MADE)
+  test(`panel, ${what}: Go asks Claude to make it; once made, the main button opens it and no Go is offered`, async ($, on) => {
+    const tree: Tree = { ...before }
+    const seen = world(on, tree)
+    const ui = await mount($, 'terminal')
+    expect(await labelOf(ui, 'main')).toBe(go)
+    expect(await labelOf(ui, 'board')).toBe(`Open ${step}`)
+    tree[made] = f(0.5)
+    await ui.redraw()
+    expect(await labelOf(ui, 'main')).toBe(`Open ${step}`)
+    expect(await ui.find({ key: 'board' })).toBeUndefined()
+    expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.label).filter((l: string) => /^Go/.test(l))).toEqual([])
+    expect(await textOf(ui, 'hero')).toMatch(/ready/)
+    await ui.press({ key: 'main' })
+    expect(sent(seen)).toEqual([{ text: open, asUser: true }])
+  })
+
+test('panel, graphics made: the main button opens What\'s on screen to watch them', async ($, on) => {
+  const tree: Tree = { ...walk(4), ...reel('r4', { 'sketches.state.json': json(2, { locked_at: 'x' }), 'motion/review/review.json': json(1, { cards: [] }) }) }
+  const seen = world(on, tree)
+  const ui = await mount($, 'terminal')
+  expect(await labelOf(ui, 'main')).toBe("Open What's on screen")
+  expect(await textOf(ui, 'hero')).toContain('Your graphics are ready')
+  await ui.press({ key: 'main' })
+  expect(sent(seen)).toEqual([{ text: 'Open my Motion review for r4', asUser: true }])
+})
+
+test('panel, the Sound step: with no version with the sound it says so and never offers the plain cut', async ($, on) => {
+  world(on, { ...walk(5), ...reel('r5', { 'work/renders/master-100x.mp4': f(1), 'renders/r5 Preview 720p - 11.03.26.mp4': f(1) }) })
+  const ui = await mount($, 'terminal')
+  for (const key of ['play', 'look']) expect(await ui.find({ key })).toBeUndefined()
+  expect(await textOf(ui, 'hero')).toContain('No version with your sound yet.')
+})
+
+test('panel, a Sound Send waiting: the draft mix is what plays', async ($, on) => {
+  const seen = world(on, { ...walk(6), ...reel('r6', { 'work/renders/master-100x.mp4': f(1), 'sound/final.mp4': f(0.4), 'sound-selection.json': f(0.5) }), ...TOOLS })
+  seen.store.set('editorBaseline', { [KEY]: BASELINE })
+  const ui = await mount($, 'terminal')
+  expect(await labelOf(ui, 'main')).toBe('Go: use my Send')
+  expect(await labelOf(ui, 'play')).toBe('▶ Play with your sound')
+  await ui.press({ key: 'play' })
+  expect(slashed(seen.spawns[0]!).at(-1)).toBe(`${ROOT}/videos/r6/sound/final.mp4`)
+})
+
+test("panel, Finish: the newer of the preview and the mix, in the computer's player or the panel", async ($, on) => {
+  const tree: Tree = { ...walk(6), ...reel('r6', { 'renders/r6 Preview 720p - 11.03.26.mp4': f(0.5), 'sound/final.mp4': f(1) }) }
+  const seen = world(on, tree)
+  const ui = await mount($, 'terminal')
+  expect(await labelOf(ui, 'main')).toBe('Go: make my final video')
+  await ui.press({ key: 'look' })
+  expect(slashed(seen.runs.at(-1)!)).toEqual(['explorer.exe', `${ROOT}/videos/r6/renders/r6 Preview 720p - 11.03.26.mp4`])
+  tree['videos/r6/sound/final.mp4'] = f(0.1)
+  await ui.redraw()
+  expect(await labelOf(ui, 'play')).toBe('▶ Play with your sound')
+})
+
+test('panel, a final video: Write my caption is the main button; This one is posted sits under More options and writes the hub\'s marker', async ($, on) => {
+  const tree: Tree = { ...walk(7) }
+  const seen = world(on, tree)
+  const ui = await mount($, 'terminal')
+  expect(await labelOf(ui, 'main')).toBe('Write my caption')
+  expect(await ui.find({ key: 'posted' })).toBeUndefined()
+  await ui.press({ key: 'more' })
+  expect(await labelOf(ui, 'posted')).toBe('This one is posted')
+  await ui.press({ key: 'posted' })
+  expect(seen.writes.map(p => p.replace(/\\/g, '/'))).toEqual([`${ROOT}/videos/r7/reel-done.json`])
+  expect(JSON.parse(seen.writeTexts[0]!)).toEqual({ done: true, date: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), link: '', note: '' })
+  tree['videos/r7/reel-done.json'] = json(0, { done: true })
+  await ui.redraw()
+  expect(await textOf(ui, 'status')).toContain('Done')
+  expect(await labelOf(ui, 'posted')).toBe('Reopen this reel')
+  await ui.press({ key: 'posted' })
+  expect(JSON.parse(seen.writeTexts[1]!)).toEqual({ done: false })
+  expect(seen.submits).toEqual([])
+})
+
+test('panel, a screen made from an older cut: the hub\'s own check says so, Go asks for a fresh one, and opening it says older', async ($, on) => {
+  const tree: Tree = { ...walk(5), ...reel('r5', { 'work/cuts.json': f(3), 'config.json': f(2) }), ...TOOLS }
+  const seen = world(on, tree, { probe: argv => ({ exitCode: 0, stdout: argv.includes('-c') ? '["sound-board"]\n' : 'video\n' }) })
+  const ui = await mount($, 'terminal')
+  expect(await textOf(ui, 'hero')).toContain('Your cut changed')
+  expect(await textOf(ui, 'hero')).toContain('older cut')
+  expect(await labelOf(ui, 'main')).toBe('Go: update it for the new cut')
+  expect(await labelOf(ui, 'board')).toBe('Open Sound (older cut)')
+  await ui.press({ key: 'main' })
+  expect(sent(seen)).toEqual([{ text: 'rebuild the Sound Board for the new cut of r5', asUser: true }])
+  await ui.press({ key: 'more' })
+  expect(await labelOf(ui, 'board-sound')).toBe('Sound ● (older cut)')
+  expect(await labelOf(await band($, 'terminal'), 'band-board')).toBe('Open Sound (older cut)')
+  const checks = seen.runs.filter(a => a.includes('-c'))
+  expect(checks).toHaveLength(1)   // once per version of the files, however often it redraws
+  expect(slashed(checks[0]!)[0]).toBe(`${ROOT}/state/venv/Scripts/python.exe`)
+  expect(checks[0]!.join(' ')).toContain('hub_rows.stale_boards')
+})
+
+test('panel, no preview yet: no Play row; More options holds every control the old pane had', async ($, on) => {
+  const seen = world(on, walk(5))
+  const ui = await mount($, 'terminal')
+  expect(await ui.find({ key: 'preview' })).toBeUndefined()
+  for (const key of ['hub', 'switch', 'progress', 'boards', 'autostart']) expect(await ui.find({ key })).toBeUndefined()
+  await ui.press({ key: 'more' })
+  expect(await shown(ui)).toEqual(['status', 'hero', 'main-act', 'change-act', 'open-act', 'more-act', 'quick', 'progress', 'boards', 'autostart-act'])
+  for (const key of ['hub', 'next', 'switch', 'autostart', ...BOARDS.map(b => `board-${b}`)]) expect(await ui.find({ key })).toBeDefined()
+  await ui.press({ key: 'more' })
+  expect(await ui.find({ key: 'boards' })).toBeUndefined()
+  expect(seen.submits).toEqual([])
+})
+
+test("desktop panel: the step's small print wraps inside the card instead of running off it", async ($, on) => {
+  world(on, { ...walk(3), ...reel('r3', { 'beat-map.config.json': f(1) }) })
+  const ui = await mount($, 'desktop')
+  const source = String((await ui.find({ type: 'Svg' }))?.props.source)
+  const lines = [...source.matchAll(/font-size="12"[^>]*>([^<]*)</g)].map(m => m[1]!)
+  expect(lines.length).toBeGreaterThan(1)
+  expect(lines.every(l => l.length <= 60)).toBe(true)   // &#8217; counts as one mark, not five
+  expect(lines.join(' ')).toContain('then press Send.')
+})
+
+test('the step dots sit on their own dark card, so their words read in a light theme too', async ($, on) => {
+  world(on, walk(5))
+  const ui = await mount($, 'desktop')
+  await ui.press({ key: 'more' })
+  const step = String((await ui.findAll({ type: 'Svg' }))[1]!.props.source)
+  expect(step).toMatch(/^<svg[^>]*><rect [^>]*fill="#111113"/)
+})
+
+// Claude is working: only the reel's working note, or a reply this panel's Go (or a Send) started.
+const reply = async ($: any, text: string) => $.turn.start({ text, turnId: 't' } as any)
+
+test('panel, working: not from a chat of the user\'s own; from a reply Go started; back when it ends', async ($, on) => {
+  const seen = world(on, walk(5))
+  const ui = await mount($, 'terminal')
+  await reply($, 'what is the weather')
+  await ui.redraw()
+  expect(await textOf(ui, 'status')).toContain('Your turn')
+  await $.turn.complete(turn())
+  await ui.press({ key: 'main' })
+  await reply($, seen.submits.at(-1).text)
+  await seen.clock.advance(70_000)
+  await ui.redraw()
+  expect(await textOf(ui, 'status')).toContain('Claude is working')
+  expect(await textOf(ui, 'sofar')).toContain('1 min 10 s so far')
+  expect(await ui.find({ key: 'main' })).toBeUndefined()
+  expect((await (await band($, 'terminal')).find({ key: 'ed-band' }))?.text).toContain('Claude is working')
+  await $.turn.complete(turn())
+  await ui.redraw()
+  expect(await textOf(ui, 'status')).toContain('Your turn')
+  expect(await ui.find({ key: 'sofar' })).toBeUndefined()
+})
+
+test("panel, working: the word go on a waiting Send counts; go with no Send does not", async ($, on) => {
+  const seen = world(on, SENT)
+  const ui = await mount($, 'terminal')
+  await reply($, 'go')   // no baseline: nothing is waiting
+  await ui.redraw()
+  expect(await textOf(ui, 'status')).toContain('Your turn')
+  seen.store.set('editorBaseline', { [KEY]: BASELINE })
+  await $.turn.complete(turn({ reason: 'abort' }))
+  await reply($, 'go')
+  await ui.redraw()
+  expect(await textOf(ui, 'status')).toContain('Claude is working')
+})
+
+test("panel, working: the reel's working note says what is being made and since when", async ($, on) => {
+  world(on, { ...walk(5), ...reel('r5', { 'working.json': json(0, { what: 'Making your preview', started: NOW - 40_000, beat: NOW }) }) })
+  const ui = await mount($, 'terminal')
+  expect(await textOf(ui, 'status')).toContain('Claude is working')
+  expect(await textOf(ui, 'hero')).toContain('Making your preview')
+  expect(await textOf(ui, 'sofar')).toContain('40 s so far')
+})
+
+test('panel, never "working" while Claude is asking the user something', async ($, on) => {
+  world(on, { ...walk(5), ...reel('r5', { 'working.json': json(0, { what: 'Making your preview', started: NOW - 40_000, beat: NOW }) }) })
+  const ui = await mount($, 'terminal')
+  await $.session.state({ status: 'waiting', waitingFor: 'input needed' } as any)
+  await ui.redraw()
+  expect(await textOf(ui, 'status')).toContain('Your turn')
+  expect(await textOf(ui, 'hero')).toContain('Claude has a question')
+  expect(await ui.find({ key: 'sofar' })).toBeUndefined()
+  await $.session.state({ status: 'busy' } as any)
+  await ui.redraw()
+  expect(await textOf(ui, 'status')).toContain('Claude is working')
+})
+
+test('panel, Done: Start a reel, Write my caption, Watch it, and the other reels', async ($, on) => {
+  const tree: Tree = { ...walk(7), ...reel('r7', { 'reel-done.json': json(0.5, { done: true }) }) }
+  const seen = world(on, tree)
+  const ui = await mount($, 'terminal')
+  expect(await textOf(ui, 'status')).toContain('Done')
+  expect(await labelOf(ui, 'main')).toBe('Start a reel')
+  await ui.press({ key: 'caption' })
+  expect(sent(seen)).toEqual([{ text: 'Write the post caption for r7', asUser: true }])
+  await ui.press({ key: 'look' })
+  expect(slashed(seen.runs.at(-1)!)).toEqual(['explorer.exe', `${ROOT}/videos/r7/renders/r7 Master - 11.03.26.mp4`])
+})
+
+test('panel, a Send waiting: Go names it and nothing is sent until the press', async ($, on) => {
+  const seen = world(on, SENT)
+  seen.store.set('editorBaseline', { [KEY]: BASELINE })
+  const ui = await mount($, 'terminal')
+  expect(await textOf(ui, 'status')).toContain('Your turn')
+  expect(await labelOf(ui, 'main')).toBe('Go: use my Send')
+  expect(seen.submits).toEqual([])
+})
+
+test('panel: a new preview file redraws it by itself, with no reply from Claude', async ($, on) => {
+  const tree: Tree = { ...walk(5) }
+  const seen = world(on, tree)
+  await $.session.start(START)
+  await seen.clock.advance(3100)
+  const before = seen.redraws
+  await seen.clock.advance(3100)
+  expect(seen.redraws).toBe(before)
+  Object.assign(tree, reel('r5', { 'config.json': f(0) }))
+  await seen.clock.advance(3100)
+  expect(seen.redraws).toBeGreaterThan(before)
 })
