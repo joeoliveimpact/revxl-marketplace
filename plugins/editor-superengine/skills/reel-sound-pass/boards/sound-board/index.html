@@ -405,7 +405,8 @@ var hist = [], hpos = -1, histAt = 0, restoring = false;   /* undo: in-memory sn
 function stateJson(){
   return JSON.stringify({
     cues: CUES.map(function(c){
-      return {id:c.id, time:c.time, proposed:c.proposed, pick:c.pick, gain:c.gain, byHand:!!c.byHand, state:c.state,
+      return {id:c.id, time:c.time, proposed:c.proposed, src:srcOf(c), gone:!!c.gone, left:!!c.left,
+              pick:c.pick, gain:c.gain, byHand:!!c.byHand, state:c.state,
               beat:c.beat, why:c.why, short:c.short, candidates:c.candidates,
               user:!!c.user, dupOf:c.dupOf, atStart:c.atStart, len:c.len, endMode:c.endMode, fade:c.fade};
     }),
@@ -437,11 +438,13 @@ function saveState(){
   sendErr = "";
   updateStrip();
   setSave("saving...", false, "pending");
+  if (bc) bc.draft(JSON.parse(json));   /* kept at once: leaving the page can't lose it */
   clearTimeout(diskTimer);
   diskTimer = setTimeout(function(){
     var only = ": only this browser has your changes";
     bc.save(JSON.parse(json)).then(function(r){
       if(r.ok) setSave("Saved " + new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}));
+      else if(r.status === 409) setSave("Not saved: this reel was changed in another window. See the note at the top.", true);
       else if(r.status) setSave("NOT SAVED (" + r.status + ")" + only, true);
       else setSave("NOT SAVED: board server not reachable" + only, true);
     });
@@ -468,9 +471,36 @@ function restore(json){
 function undo(){ if(hpos > 0){ hpos--; histAt = 0; restore(hist[hpos]); } }
 function redo(){ if(hpos < hist.length - 1){ hpos++; histAt = 0; restore(hist[hpos]); } }
 
-/* a sound plays and is sent unless the user turned it off */
-var sentSig = null, sending = false;
-function isOn(c){ return c.state !== "rej"; }
+/* a sound plays and is sent unless the user turned it off, or its moment was cut out of the video */
+var sentSig = null, openedSig = null, sending = false;
+function isOn(c){ return c.state !== "rej" && !c.gone; }
+
+/* ---------- moments in the recording ---------- */
+/* A cue is known by the moment it lands on in the recording, not by its words or its number: those change on a
+   re-cut. cut = config.voice_cut.cut = [fps, speed, [[take, first frame, end frame]]]; a moment is [take, frame]. */
+function cutOf(){ return (CFG && CFG.voice_cut && CFG.voice_cut.cut) || null; }
+function perSecond(cut){ return cut[0] * (cut[1] || 1); }
+function toSrc(cut, t){
+  if(!cut || !(t >= 0)) return null;
+  var per = perSecond(cut), at = 0;
+  for(var i = 0; i < cut[2].length; i++){
+    var g = cut[2][i], len = (g[2] - g[1]) / per;
+    if(t < at + len || i === cut[2].length - 1) return [g[0], +(g[1] + (t - at) * per).toFixed(2)];
+    at += len;
+  }
+  return null;
+}
+function fromSrc(cut, src){   /* that moment's time in this cut; null when it was cut out */
+  var per = perSecond(cut), at = 0, slack = 0.25 * per;
+  for(var i = 0; i < cut[2].length; i++){
+    var g = cut[2][i];
+    if(g[0] === src[0] && src[1] >= g[1] - slack && src[1] < g[2]) return +(at + Math.max(0, src[1] - g[1]) / per).toFixed(3);
+    at += (g[2] - g[1]) / per;
+  }
+  return null;
+}
+/* Claude's cue: the moment it was proposed at. The user's own: where they put it. A cut-out one keeps its moment. */
+function srcOf(c){ return c.gone ? c.src : toSrc(cutOf(), c.proposed !== undefined && !(c.user && !c.left) ? c.proposed : c.time); }
 function mutated(){ renderCues(); draw(); refreshOut(); saveState(); }
 
 /* ---------- helpers ---------- */
@@ -539,8 +569,12 @@ function peakOf(c){ var p = +((libRow(c.pick) || {}).peak_s); return !c.atStart 
 function cueLen(c){ return c.len ? +Math.max(c.len, peakOf(c) ? peakOf(c) + (c.endMode === "fade" ? c.fade || 0.25 : 0.1) : 0).toFixed(3) : null; }
 function cueStart(c){ return c.time - peakOf(c); }
 var SCHED = {};              // cue id -> reel time its file was last scheduled to start (the board test reads it)
+/* optional fields: they let a lost board be rebuilt from its last Send, also after a re-cut */
+function known(c){
+  return {src: srcOf(c), proposed_s: c.proposed, own: !!(c.user && !c.left), candidates: c.candidates};
+}
 function payload(){
-  return {
+  var p = {
     auto_level: $("autolevel").checked,
     project: CFG.board_name || "Sound mixing board",
     picture: CFG.picture,
@@ -581,13 +615,53 @@ function payload(){
         duration: (libRow(c.pick)||{}).duration,
         peak_s: peakOf(c)
       };
-    }),
+    }).map(function(r){ return Object.assign(r, known(cuesFor([r.id])[0])); }),
     rejected: CUES.filter(function(c){ return c.state === "rej"; })
-                  .map(function(c){ return {beat:c.beat, file:c.pick}; }),
+                  .map(function(c){ return Object.assign({id:c.id, beat:c.beat, file:c.pick, time:+c.time.toFixed(3)}, known(c)); }),
     /* unmarked = kept: every cue not in rejected is in cues (or unassigned). undecided stays for the format,
        always empty; a Send without "unmarked" is from an older board, where undecided meant left out */
     unmarked: "kept",
     undecided: []
+  };
+  var cutAway = CUES.filter(function(c){ return c.gone && c.state !== "rej"; });
+  if(cutAway.length) p.cut_away = cutAway.map(function(c){
+    return Object.assign({id:c.id, beat:c.beat, file:c.pick, time:+c.time.toFixed(3), gain_db:+c.gain}, known(c));
+  });
+  return p;
+}
+/* what a Send asks for, so two can be compared: a board opened again knows if its last Send is still what it shows */
+function meaning(p){
+  var bed = p.bed || {}, carve = bed.carve || {};
+  return JSON.stringify([
+    (p.cues || []).map(function(c){ return [c.id, c.file, c.time, c.gain_db, c.length_s, c.end_mode, c.fade_out_s]; }).sort(),
+    (p.rejected || []).concat(p.unmarked === "kept" ? [] : p.undecided || []).map(function(c){ return c.beat + "|" + c.file; }).sort(),
+    !bed.file ? null : [bed.file, bed.gain_db, bed.entry_s, bed.exit_s, bed.offset_s, bed.fade_in_s, bed.fade_out_s,
+      (bed.stops || []).map(function(x){ return [x.start_s, x.end_s, x.fade_in_s, x.fade_out_s]; }),
+      bed.duck_db == null ? 6 : bed.duck_db, carve.on === true && carve.strength, !!bed.beat_sync],
+    p.latency_ms || 0, p.auto_level !== false, p.music_request || null]);
+}
+/* a Send read back as the board's own save */
+function fromSend(p){
+  function rows(list, state){
+    return (list || []).map(function(r){
+      var s = {id: r.id, beat: r.beat, time: r.time, proposed: r.proposed_s, src: r.src, user: !!r.own, pick: r.file,
+               candidates: r.candidates || [], state: state, gain: r.gain_db};
+      if(r.gain_by_hand !== undefined) s.byHand = !!r.gain_by_hand;
+      if(r.end_mode){ s.len = r.length_s; s.endMode = r.end_mode; if(r.fade_out_s) s.fade = r.fade_out_s; }
+      return s;
+    });
+  }
+  var b = p.bed, rights = {};
+  if(b && b.file && b.rights_confirmed) rights[b.file] = true;
+  return {
+    unmarked: p.unmarked, auto_level: p.auto_level, latency: p.latency_ms, music_request: p.music_request, rights: rights,
+    cues: [].concat(rows(p.cues, "keep"), rows(p.unassigned, "keep"), rows(p.cut_away, "keep"), rows(p.rejected, "rej"),
+                    rows(p.undecided, null)),
+    bed: b && {file: b.file || "", gain: b.gain_db, entry: b.entry_s, exit: b.exit_s, offset: b.offset_s,
+               fadeIn: b.fade_in_s, fadeOut: b.fade_out_s, duck: b.duck_db, carve: b.carve, beatSync: b.beat_sync,
+               stops: (b.stops || []).map(function(s){
+                 return {a: s.start_s, b: s.end_s, label: s.label, fo: s.fade_out_s, fi: s.fade_in_s};
+               })}
   };
 }
 function refreshOut(){ $("out").value = JSON.stringify(payload(), null, 1); }
@@ -785,7 +859,7 @@ function groupList(){
     /* the same kind of sound, close together, and Claude meant them alike: a swap never pulls a neighbour in */
     var asked = function(x){ return family(x.candidates[0] || x.pick); };
     if(p && family(c.pick) && family(c.pick) === family(p.pick) && asked(c) === asked(p) && isOn(c) === isOn(p)
-        && c.time - p.time <= 1 && quick(c) && quick(p)) run.push(c);
+        && !c.gone && !p.gone && c.time - p.time <= 1 && quick(c) && quick(p)) run.push(c);
     else out.push([c]);
   });
   return out;
@@ -822,7 +896,7 @@ function soundRow(list, member){
   play.dataset.key = "pl " + key;
   play.onclick = function(){ focusOn(c); if(looping(ids)) endLoop(); else audition(list); };
   var txt = el(group ? "button" : "span", "txt");
-  txt.append(el("span", "name", name), el("span", "sub", (off ? "Left out \u00B7 " : "") + on));
+  txt.append(el("span", "name", name), el("span", "sub", (c.gone ? "Left out \u00B7 its words were cut \u00B7 " : off ? "Left out \u00B7 " : "") + on));
   if(group){
     txt.setAttribute("aria-expanded", openGroups[key] ? "true" : "false");
     txt.dataset.key = "txt " + key;
@@ -838,6 +912,8 @@ function soundRow(list, member){
     if(off && c.pick){ list.forEach(function(x){ x.state = "keep"; }); mutated(); }
     else openSwap(ids, "list");
   };
+  sw.hidden = play.disabled = !!c.gone;
+  if(!c.gone) play.disabled = !c.pick;
   line.append(play, txt, sw);
   li.append(line);
   if(group && openGroups[key]){
@@ -970,6 +1046,7 @@ function renderFine(){
   $("fadebtn").classList.toggle("on", c.endMode === "fade");
   $("fadebtn").textContent = c.endMode === "fade" ? "Fade out: on" : "Fade out: off";
   $("removeit").textContent = !c.user && !isOn(c) ? "Add it back" : "Remove it";
+  $("removeit").disabled = !c.user && !!c.gone;
   $("copyit").classList.toggle("on", placing === c);
   $("copyit").textContent = placing === c ? "Now tap the line under the picture" : "Copy it";
   $("tl").classList.toggle("placing", placing === c);
@@ -1048,9 +1125,10 @@ function count(n, one, many){ return n + " " + (n === 1 ? one : many); }
 function updateStrip(){
   if(!CFG) return;
   var on = CUES.filter(isOn), off = CUES.length - on.length;
-  var asked = sentSig !== null && JSON.stringify(payload()) === sentSig;
+  var asked = sentSig !== null && meaning(payload()) === sentSig;
   /* the rule every board shares: go only while a Send waits, Done once the step is behind the reel */
-  var said = watch ? watch.state(asked) : asked ? "go" : "", sent = said === "go", done = said === "done";
+  var last = sentSig !== null ? sentSig : openedSig, edited = last !== null && meaning(payload()) !== last;
+  var said = watch ? watch.state(asked, edited) : asked ? "go" : "", sent = said === "go", done = said === "done";
   if(strip) strip.set(done ? "done" : "you");
   var oneSwap = view === "swap" && swapFrom === "one";
   $("play").hidden = view !== "before";
@@ -1093,6 +1171,7 @@ function draw(){
     tl.appendChild(d);
   });
   CUES.forEach(function(c){
+    if(c.gone) return;
     var d = document.createElement("div");
     d.className = "cue" + (isOn(c) ? "" : " rej") + (view === "fine" && c === CUES[focusIdx] ? " now" : "");
     d.style.left = (c.time / dur * 100) + "%";
@@ -1437,7 +1516,7 @@ function previewBed(b){
   });
 }
 var strip = window.TopStrip ? TopStrip.mount($("strip"), {reel: REEL, step: 6, small: "Sound Board"}) : null;
-var watch = window.TopStrip ? TopStrip.watch(REEL, $("send")) : null;
+var watch = window.TopStrip ? TopStrip.watch(REEL, $("send"), function(){ if(CFG) updateStrip(); }) : null;
 if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
 /* ---------- boot ---------- */
 (bc ? Promise.all([
@@ -1456,7 +1535,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
   cfg.library.forEach(function(row){ LIB[row.file] = row; });
   BEDS = cfg.beds || [];
 
-  $("sub").innerHTML = cfg.blurb || "";
+  $("sub").textContent = cfg.blurb || "";
   $("picture-label").textContent = cfg.picture_label || "Playing the first cut (no preview yet)";
   document.title = cfg.board_name || "Sound";
   var v = $("v");
@@ -1502,53 +1581,68 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
      Cue ids are positional (c01, c02...), so a refill that adds a cue renumbers
      the rest. Match on id+beat, then beat alone; anything unplaced is kept and
      flagged UNMATCHED, never dropped and never applied to the wrong cue. */
-  var saved = DISK;
-  var seededAt = {};   /* id -> this board's own proposed time, before a save moves it */
-  CUES.forEach(function(c){ seededAt[c.id] = c.proposed; });
+  /* no save of its own: the last Send says what was chosen */
+  var saved = DISK || (lastSend && Array.isArray(lastSend.cues) ? fromSend(lastSend) : null);
   if(saved && saved.cues){
     /* a save without "unmarked" is from a board where only a kept sound was in: everything else stays out */
     /* ...but only where someone decided something: nothing marked and nothing ever sent starts switched on */
     var old = saved.unmarked !== "kept" && (!!lastSend || saved.cues.some(function(s){ return s.state; }));
     var was = function(s){ return old && s.state !== "keep" ? "rej" : s.state; };
-    var gone = [];   /* left-out cues this board no longer has under that name */
     $("autolevel").checked = saved.auto_level !== false;
-    var claimed = {};
+    var cut = cutOf(), seeded = CUES.slice(), match = new Map(), claimed = {};
+    var theirs = function(s){ return s.user && !s.left && !/-was$/.test(s.id); };   /* added by the user, not Claude's */
+    var proposedAt = function(s){ return s.proposed !== undefined && s.proposed !== null ? s.proposed : s.time; };
+    var moment = function(s){ return s.src || toSrc(saved.cut, proposedAt(s)); };   /* saved.cut: new_board.py's stamp */
+    var sameMoment = function(c, s){
+      var m = cut && moment(s), n = m && toSrc(cut, c.proposed);
+      return !!n && n[0] === m[0] && Math.abs(n[1] - m[1]) <= 0.25 * perSecond(cut);
+    };
+    var sameName = function(c, s){ return c.id === s.id && c.beat === s.beat; };
+    [function(c, s){ return sameName(c, s) && sameMoment(c, s); }, sameMoment, sameName,
+     function(c, s){ return c.beat === s.beat; },
+     /* no cut to go by: the same second on the reel, so a renamed cue is still the same one */
+     function(c, s){ return !moment(s) && Math.abs(c.proposed - proposedAt(s)) <= 0.25; }].forEach(function(same){
+      saved.cues.forEach(function(s){
+        if(match.has(s) || theirs(s)) return;
+        var c = seeded.filter(function(x){ return !claimed[x.id] && same(x, s); })[0];
+        if(c){ claimed[c.id] = true; match.set(s, c); }
+      });
+    });
     saved.cues.forEach(function(s){
-      var c = null;
-      if(!s.user){
-        c = CUES.filter(function(x){ return !claimed[x.id] && x.id === s.id && x.beat === s.beat; })[0]
-         || CUES.filter(function(x){ return !claimed[x.id] && x.beat === s.beat; })[0];
-      }
+      var c = match.get(s), m = cut && moment(s);
       if(c){
-        claimed[c.id] = true;
-        /* the saved time holds only against the proposal it was made on; a moved cue takes its new time.
-           A save without one is from the board on disk now (new_board.py stamps it before a rebuild). */
-        if(s.proposed === undefined || Math.abs(s.proposed - c.proposed) < 0.0005) c.time = s.time;
-        c.gain = s.gain; c.state = was(s);
+        /* the saved time holds against the proposal it was made on; on a re-cut a nudge moves with its moment,
+           and a proposal that moved otherwise takes its new time. A save with no proposal is from the board on disk
+           now (new_board.py stamps it before a rebuild). */
+        if(s.proposed === undefined || Math.abs(s.proposed - c.proposed) < 0.0005){ if(s.time !== undefined) c.time = s.time; }
+        else if(sameMoment(c, s)) c.time = +Math.max(0, Math.min(CFG.dur, c.proposed + s.time - s.proposed)).toFixed(3);
+        if(s.gain !== undefined) c.gain = s.gain;
+        c.state = was(s);
         if(old && c.state === "rej" && s.state !== "rej") leftFromOld++;
         c.byHand = savedByHand(s);
         if(s.pick) c.pick = s.pick;
         if(s.len !== undefined) c.len = s.len;
         if(s.endMode) c.endMode = s.endMode;
         if(s.fade) c.fade = s.fade;
-      } else {
-        var flag = s.user ? "" : "UNMATCHED after refill (was " + s.id + "): ";
-        CUES.push({id: s.user ? s.id : s.id + "-was", beat:s.beat, why: flag + (s.why || ""), short:s.short || "",
-                   time:s.time, candidates:s.candidates || [], pick:s.pick,
-                   gain:s.gain, byHand:savedByHand(s), state:was(s), user:true, dupOf:s.dupOf, atStart:s.atStart,
-                   len:s.len || null, endMode:s.endMode || "hard", fade:s.fade || 0.25});
-        if(!s.user && was(s) === "rej") gone.push(s);
+        return;
       }
-    });
-    /* a cue renamed by a re-cut must not bring a left-out sound back: a new cue at the same moment starts out too */
-    gone.forEach(function(s){
-      var at = s.proposed === undefined ? s.time : s.proposed;
-      CUES.forEach(function(c){
-        if(!c.user && !claimed[c.id] && seededAt[c.id] !== undefined && Math.abs(seededAt[c.id] - at) <= 0.25) c.state = "rej";
-      });
+      if(s.time === undefined) return;   /* an older Send names what it left out by its words only */
+      var mine = theirs(s), at = s.time, gone = false;
+      if(m){
+        var t = fromSrc(cut, m);
+        if(t === null) gone = true;
+        else at = +Math.max(0, t + (mine ? 0 : s.time - proposedAt(s))).toFixed(3);
+      }
+      if(at > CFG.dur) gone = true;
+      CUES.push({id: mine || s.left || /-was$/.test(s.id) ? s.id : s.id + "-was", beat:s.beat,
+                 why: mine ? (s.why || "") : "UNMATCHED after refill: " + (s.why || ""), short:s.short || "",
+                 time:at, proposed: mine ? undefined : at, src: m, gone: gone, left: !mine,
+                 candidates:s.candidates || [], pick:s.pick, gain:s.gain, byHand:savedByHand(s), state:was(s),
+                 user:true, dupOf:s.dupOf, atStart:s.atStart, len:s.len || null, endMode:s.endMode || "hard",
+                 fade:s.fade || 0.25});
     });
     CUES.sort(function(a, b){ return a.time - b.time; });
-    userCount = saved.userCount || 0;
+    userCount = saved.userCount || CUES.reduce(function(n, c){ var m = /^user(\d+)$/.exec(c.id); return m ? Math.max(n, +m[1]) : n; }, 0);
     if(saved.bed && saved.bed.file !== undefined){
       $("bedsel").value = saved.bed.file || "";
       $("bedvol").value = saved.bed.gain;
@@ -1569,14 +1663,6 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
     if(saved.rights) RIGHTS = Object.assign({}, saved.rights);
     if(saved.latency) $("lat").value = saved.latency;
     if(saved.vvol != null){ $("vvol").value = saved.vvol; $("vvol").oninput && $("vvol").oninput(); }
-  } else if(lastSend){
-    /* no save, only a Send: what it left out stays out (an older Send lists it as rejected or undecided) */
-    var out = (lastSend.rejected || []).concat(lastSend.unmarked === "kept" ? [] : lastSend.undecided || []);
-    CUES.forEach(function(c){
-      if(!out.some(function(o){ return o.id === c.id || o.beat === c.beat; })) return;
-      c.state = "rej";
-      if(lastSend.unmarked !== "kept") leftFromOld++;
-    });
   }
 
   var quiet = cfg.library.filter(function(r){ return r.peak_dbfs != null && r.peak_dbfs < -6; });
@@ -1587,6 +1673,8 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
 
   bedStateToInputs();
   draw(); refreshOut();
+  if(lastSend && Array.isArray(lastSend.cues)) sentSig = meaning(lastSend);
+  openedSig = meaning(payload());
   setView(DISK || lastSend ? "list" : "before");   /* a board already worked on opens on the list */
   hist = [stateJson()]; hpos = 0;   /* undo floor = the state the board opened with */
   updateStrip();
@@ -1613,6 +1701,8 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
   });
 }).catch(function(e){
   console.error(e);
+  CFG = null;   /* nothing left to redraw: the screens are gone */
+  if(strip && strip.off) strip.off();   /* nothing to show: stop speaking for the hub's bar */
   document.getElementById("main").innerHTML = e.noCues
     ? '<h1>No sounds for this reel yet</h1><p class="muted">The sound is voice only, so there\'s nothing to play here. Ask Claude for sound effects or music to add some.</p>'
     : '<p class="muted">Ask Claude to restart the editor boards.</p>';
@@ -1753,8 +1843,7 @@ function renderStops(){
   BED.stops.forEach(function(s, i){
     var row = document.createElement("div");
     row.className = "box flex";
-    row.innerHTML = (s.label ? '<b>' + s.label + '</b> ' : '')
-      + 'stops at <input type="number" class="tiny" step="0.01" data-k="a" value="' + s.a.toFixed(2) + '"> s '
+    row.innerHTML = 'stops at <input type="number" class="tiny" step="0.01" data-k="a" value="' + s.a.toFixed(2) + '"> s '
       + '<button class="mini" data-h="a" title="set to where you paused">where I paused</button> '
       + 'comes back at <input type="number" class="tiny" step="0.01" data-k="b" value="' + s.b.toFixed(2) + '"> s '
       + '<button class="mini" data-h="b" title="set to where you paused">where I paused</button> '
@@ -1762,6 +1851,7 @@ function renderStops(){
       + 'fade in <input type="number" class="tiny" step="0.05" min="0.01" max="3" data-k="fi" value="' + stopFi(s) + '"> s '
       + '<button class="mini" data-go="1" title="play from just before the stop">hear it</button> '
       + '<button class="mini" data-del="1" title="remove this stop">remove</button>';
+    if(s.label) row.prepend(el("b", "", s.label));   /* words from the reel's files: never markup */
     function set(k, val){
       if(k === "fo" || k === "fi"){
         s[k] = +Math.min(3, Math.max(0.01, +val || 0.01)).toFixed(2); renderStops(); bedChanged(); return;
@@ -1895,6 +1985,10 @@ function toList(){ $("more").open = false; setView("list"); }
 document.querySelectorAll("[data-back]").forEach(function(b){ b.onclick = toList; });
 $("done").onclick = toList;
 $("more").addEventListener("toggle", updateStrip);
+/* the bar grows (sent, an error, two lines): the page keeps that much room under its last thing */
+new ResizeObserver(function(){
+  $("main").style.paddingBottom = document.querySelector("footer").offsetHeight + 24 + "px";
+}).observe(document.querySelector("footer"));
 $("onebyone").onclick = startOne;
 $("tune").onclick = function(){
   if(!CUES.length) return;
@@ -2033,13 +2127,14 @@ $("send").onclick = function(){
     body: body
   }).then(function(r){
     return r.json().catch(function(){ return {ok: false, error: "HTTP " + r.status}; }).then(function(j){
-      if(!r.ok || !j.ok) throw new Error(j.error || r.status);
+      if(!r.ok || !j.ok) throw Object.assign(new Error(j.error || r.status), {status: r.status});
     });
   }).then(function(){
-    sentSig = JSON.stringify(JSON.parse(body));
+    sentSig = meaning(JSON.parse(body));
     $("rawbox").hidden = true; $("copy-go").textContent = "Copy";
   }).catch(function(e){
     console.error(e);
+    if(e.status === 409){ sendErr = "Not sent: this reel was changed in another window. See the note at the top."; return; }
     sendErr = "Couldn't send. Your work is saved. Try Send again, or ask Claude to restart the editor boards.";
     $("rawbox").hidden = false;
   }).then(function(){ b.disabled = false; sending = false; updateStrip(); });
@@ -2087,9 +2182,13 @@ document.addEventListener("keydown", function(e){
   var v = $("v");
   if(!v || !CFG) return;   /* the voice-only empty state has no player or cue controls */
   if(e.key === "Escape"){
-    if(placing){ placing = null; renderCues(); return; }
-    if(loopWin){ endLoop(); return; }
-    if(view !== "before" && view !== "list") setView("list");
+    /* preventDefault says "used it": the hub leaves full view only when the board had nothing to close */
+    var inside = view !== "before" && view !== "list";
+    if(!placing && !loopWin && !inside && !$("more").open) return;
+    e.preventDefault();
+    if(placing){ placing = null; renderCues(); }
+    else if(loopWin) endLoop();
+    else toList();
     return;
   }
   var t = e.target.tagName;
