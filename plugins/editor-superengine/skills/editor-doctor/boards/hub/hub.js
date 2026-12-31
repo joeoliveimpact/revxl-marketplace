@@ -230,7 +230,12 @@ function stepLine(r, i) {
   return "Done";
 }
 function subSteps(r, i) {
-  if (i !== 4 || !(i === r.cur || r.done[i])) return "";
+  if (!(i === r.cur || r.done[i])) return "";
+  if (i === DATA.stages.length - 1) {
+    const cover = DATA.boards.find(b => b.stages.includes("cover"));
+    return cover && cover.built ? `<div class="subs"><button type="button" class="chip" data-open="${esc(cover.id)}">${r.cover_url ? "Change your cover" : "Pick your cover"}</button></div>` : "";
+  }
+  if (i !== 4) return "";
   // The opening look shows only when Claude drew one to pick.
   // With "no motion graphics" recorded there is nothing to watch.
   const noGraphics = r.lanes.some(l => l.label === "Motion" && l.total === 2);
@@ -267,6 +272,7 @@ function drawHead() {
   }
   if (poster) v.poster = poster; else v.removeAttribute("poster");
   $("picture").hidden = !src && !poster;
+  $("vidcap").textContent = r.play_label || "";
   $("play").hidden = !src || v.controls;
   const cover = DATA.boards.find(b=>b.stages.includes("cover"));
   $("coverbox").innerHTML = (r.cover_url ? `<img src="${esc(r.cover_url)}" alt="Your cover">` : "") +

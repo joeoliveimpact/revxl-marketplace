@@ -537,6 +537,10 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
             else not placed.get("cues") and not (placed.get("bed") or {}).get("source") if isinstance(placed, dict)
             else voice_only_done)
         newest = max(render_files + ([preview] if preview else []), key=lambda p: p.stat().st_mtime_ns, default=None)
+        play_label = ("" if newest is None else "Final video" if newest in masters
+                      else "Preview with your new sound" if newest == latest_mix else "Preview" if newest in previews
+                      else "Your recording" if newest == reel / "RAW.mp4" or newest.parent == reel / "raw"
+                      else "Your cut")
         render_label = ("No render yet" if render is None else "Final master" if render in masters
                         else "Preview (720p)" if render in previews
                         else "First cut" if render.parent == reel / "work/renders" and render.match("master-*x.mp4")
@@ -562,7 +566,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
         mark = posted(reel)
         rows.append(dict(id=reel.name, title=reel.name, stage=stages[cur]["name"], stage_id=part["id"],
                          cur=cur, done=done, part=where["part"], past=past, finished=finished,
-                         posted=mark, working=busy, stale=stale_boards(reel), play_url=url(newest),
+                         posted=mark, working=busy, stale=stale_boards(reel), play_url=url(newest), play_label=play_label,
                          **facts(reel, done[stages.index(next(s for s in stages if s["optional"]))]),
                          waiting_on="claude" if busy else "done" if finished else "you", open_sends=open_,
                          activity=activity, idle=now.timestamp()*1000-activity > 7*86400000,

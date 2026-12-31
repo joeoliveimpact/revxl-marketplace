@@ -49,6 +49,9 @@ main{max-width:560px;margin:0 auto;padding:8px 16px 40px;min-width:0}
 .next.playing{grid-template-columns:minmax(0,1fr)}
 .next.playing .picture{width:min(100%,320px);justify-self:center}
 .next.playing video{object-fit:contain}
+/* Which version is playing: said once it plays. */
+#vidcap{display:none;margin:0;text-align:center}
+.next.playing #vidcap{display:block}
 .move .over{color:var(--mute);margin:0}
 .move h2{margin:2px 0 6px}
 .move .what{color:var(--mute);margin:0;overflow-wrap:anywhere}
@@ -209,7 +212,7 @@ body{--fullbar-height:104px}
 #fullsteps{grid-column:1/-1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;min-width:0;max-width:520px;width:100%;justify-self:center}
 #fullsteps button{display:flex;align-items:center;justify-content:center;gap:3px;min-width:0;height:44px;padding:0;border:1px solid var(--hair2);border-radius:8px;background:var(--tile);font-weight:600}
 #fullsteps button.done{color:var(--ok);border-color:#3f7a59}
-#fullsteps [aria-current=step]{background:var(--you);border-color:var(--you);color:var(--you-ink)}
+#fullsteps button[aria-current=step]{background:var(--you);border-color:var(--you);color:var(--you-ink)}
 @media(min-width:900px){
   body{--fullbar-height:56px}
   #fullbar{grid-template-columns:auto minmax(0,1fr) 400px;grid-template-rows:44px}
