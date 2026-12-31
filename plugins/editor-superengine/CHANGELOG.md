@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Cutout**: a shirt between the arms no longer goes see-through. Cutouts made before are made again.
+- **AI pictures**: a light line along the edge of a generated picture stays off screen. This applies to
+  pictures added from now on; your own pictures and videos are not cropped.
+
 ## [0.2.5] — 2026-12-30
 
 ### Added
