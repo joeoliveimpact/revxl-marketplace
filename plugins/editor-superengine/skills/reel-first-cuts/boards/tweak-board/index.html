@@ -4,8 +4,11 @@
 <style>
 :root{--bg:#141311;--ink:#ece7df;--mute:#9a938a;--line:#2c2a26;--card:#1d1b18;--acc:#e0694f;--cut:#e0694f;--tight:#5aa9e6;--loose:#7cc47f;--note:#e6c35a;--ok:#7cc47f}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,Segoe UI,sans-serif}
-header{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card)}
-header h1{font-size:18px;margin:0 8px 0 0;font-weight:600}
+.topbits{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;padding:10px 16px 0}
+.topbits .advanced-controls{margin:0}
+#title{padding:12px 16px 0;margin:0}
+.tools>button[data-add],.mark [data-play],.mark .del{min-height:44px!important;min-width:44px}
+.keys{flex-basis:100%}.keys summary{cursor:pointer;min-height:32px}
 button,select,input{font:inherit;border:1px solid var(--line);background:#26231f;color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer}
 button.send{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}button.on{background:var(--ink);color:#111}
 main{display:grid;grid-template-columns:minmax(0,1fr) var(--split-right,380px);gap:14px;padding:14px 16px}
@@ -48,9 +51,6 @@ video{border-radius:12px}
 
 :root{--et-ease:cubic-bezier(.2,.8,.2,1)}
 :focus-visible{outline:1.5px solid var(--et-ink);outline-offset:3px}
-header{position:sticky;top:0;z-index:8;background:rgba(10,10,11,.72)!important;backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);
-  border-bottom:1px solid var(--et-hair)!important;padding:10px 18px!important;gap:12px!important;font-size:12.5px;color:var(--et-ink2)}
-header h1{font:300 22px/1.1 var(--et-sans)!important;letter-spacing:-.025em!important;margin:0 8px 0 0!important;color:var(--et-ink)}
 button{background:transparent!important;color:var(--et-ink)!important;border:1px solid var(--et-hair2)!important;border-radius:999px!important;
   min-height:30px;padding:0 14px;font:400 13px var(--et-sans);cursor:pointer;
   transition:border-color .25s var(--et-ease),background-color .25s var(--et-ease),color .25s var(--et-ease),opacity .25s var(--et-ease)}
@@ -58,8 +58,6 @@ button:hover{border-color:var(--et-ink)!important}
 button.on{background:rgba(243,242,239,.14)!important;color:var(--et-ink)!important;border-color:var(--et-ink)!important}   /* toggled on: soft fill, so Send stays the one solid */
 button:disabled{opacity:.4;cursor:default}
 button:disabled:hover{border-color:var(--et-hair2)!important}
-#send{background:var(--et-ink)!important;color:var(--et-bg)!important;border-color:var(--et-ink)!important;font-weight:500!important;padding:0 18px!important;min-height:34px}
-#send:hover{background:#fff!important}
 select,input[type=text],input:not([type]){min-height:30px;padding:0 10px;border-radius:10px!important;transition:border-color .25s var(--et-ease)}
 textarea{border-radius:10px!important;transition:border-color .25s var(--et-ease)}
 select:hover,select:focus,input:hover,input:focus,textarea:hover,textarea:focus{border-color:var(--et-ink)!important;outline:0}
@@ -104,7 +102,7 @@ aside h2,#listenh{font:500 11px/1 var(--et-mono)!important;letter-spacing:.14em!
 .mark input{margin-top:8px!important;padding:0 10px!important}
 .mark .row .del:hover{border-color:var(--et-you)!important;color:var(--et-you)!important}
 pre{font:400 12px/1.6 var(--et-mono)!important;color:var(--et-ink2)!important;border-top:1px solid var(--et-hair)!important}
-@media (max-width:600px){header{padding:10px 16px!important}main{padding:14px 16px!important}}
+@media (max-width:600px){main{padding:14px 16px!important}}
 /* waveform canvas colours (read by draw() via cssVar) */
 :root{--wv-bg:#0A0A0B;--wv-join:rgba(255,255,255,.10);--wv-peak:rgba(243,242,239,.55);--wv-head:#FFFFFF;--wv-tick:rgba(243,242,239,.40)}
 .advanced-controls{border:1px solid var(--et-hair);border-radius:8px;padding:8px;margin:8px 0;color:var(--et-ink)}
@@ -112,16 +110,15 @@ pre{font:400 12px/1.6 var(--et-mono)!important;color:var(--et-ink2)!important;bo
 </style>
 <script id="editor-theme-js">document.addEventListener("pointermove",function(e){var t=e.target.closest&&e.target.closest("main>div,.mark");if(!t)return;var b=t.getBoundingClientRect();t.style.setProperty("--mx",(e.clientX-b.left)+"px");t.style.setProperty("--my",(e.clientY-b.top)+"px");},{passive:true});</script>
 </head><body>
-<header>
- <h1 id="title">Tweak Board</h1>
+<div id="strip"></div>
+<p id="title" role="alert" hidden></p>
+<div class="topbits">
  <span id="tc" style="font-variant-numeric:tabular-nums;font-weight:600">0:00.00</span>
 <details class="advanced-controls"><summary>Advanced controls</summary>
  <span>zoom <select id="zoom"><option value="0">full</option><option value="20">20 s</option><option value="6" selected>6 s</option><option value="2">2 s</option></select></span>
  <span>speed <select id="speed"></select></span>
 </details>
- <span style="margin-left:auto"></span>
- <button id="send" class="send">send to Claude</button> <span id="saved" style="color:var(--ok)"></span> <span id="dirty" class="pend" hidden>changes not sent</span>
-</header>
+</div>
 <main data-split>
  <div>
   <video id="v" controls preload="auto" data-board-video></video>
@@ -132,16 +129,17 @@ pre{font:400 12px/1.6 var(--et-mono)!important;color:var(--et-ink2)!important;bo
    <button data-step="-3"><b>⇧←</b>0.1 s</button><button data-step="3"><b>⇧→</b>0.1 s</button>
 </details>
    <span class="k">·</span>
-   <button data-add="cut"><b>C</b>cut in / out</button>
-   <button data-add="tight"><b>T</b>tighten pause</button>
-   <button data-add="loose"><b>L</b>loosen pause</button>
-   <button data-add="note"><b>N</b>note</button>
-   <span class="k">· <b>space</b> play/pause · <b>[</b> <b>]</b> previous / next mark · <b>Esc</b> cancels a half-set cut · <b>Ctrl+Z</b> undo · <b>Ctrl+Shift+Z</b> redo · click the waveform to seek</span>
+   <button data-add="cut"><b>C</b>Cut this out</button>
+   <button data-add="tight"><b>T</b>Shorter pause</button>
+   <button data-add="loose"><b>L</b>Longer pause</button>
+   <button data-add="note"><b>N</b>Note</button>
+   <span class="k">Tap the sound line to jump there. To cut a bit out, press Cut this out where it starts and again where it ends.</span>
+   <details class="keys"><summary>Keyboard shortcuts</summary><span class="k"><b>space</b> play / pause · <b>[</b> <b>]</b> previous / next change · <b>Esc</b> cancels a half-marked cut · <b>Ctrl+Z</b> undo · <b>Ctrl+Shift+Z</b> redo</span></details>
    <span id="pend" class="pend" hidden></span>
   </div>
  </div>
  <aside>
-  <h2>marks <span id="n"></span></h2>
+  <h2>Your changes <span id="n"></span></h2>
   <div id="marks"></div>
   <h2 id="listenh" hidden>What to listen for</h2>
   <pre id="listen"></pre>
@@ -155,8 +153,8 @@ pre{font:400 12px/1.6 var(--et-mono)!important;color:var(--et-ink2)!important;bo
 </main>
 
 <!-- ---- G2-c: Tweakpane fine-tune ---- -->
-<section id="fine-tune" hidden aria-label="Fine-tune mark">
-  <label for="fine-mark">Fine-tune mark</label>
+<section id="fine-tune" hidden aria-label="Fine-tune a change">
+  <label for="fine-mark">Fine-tune a change</label>
   <select id="fine-mark"></select>
   <p id="fine-empty"></p>
   <div id="fine-pane"></div>
@@ -180,7 +178,7 @@ function buildFine() {
   choose.value = selected == null ? "" : String(selected); choose.disabled = !marks.length;
   const mark = marks.find(m => m.id === selected);
   const keys = ["a", "b", "ms"].filter(k => Number.isFinite(mark?.[k]));
-  empty.textContent = keys.length ? "" : "This mark has no numeric values to fine-tune. Select or add a mark.";
+  empty.textContent = keys.length ? "" : "Nothing to fine-tune here. Add a change, or pick one.";
   if (!keys.length || !C) return;
   const model = Object.fromEntries(keys.map(k => [k, mark[k]]));
   pane = new Pane({container: document.getElementById("fine-pane"), title: "Fine-tune", expanded: false});
@@ -209,7 +207,11 @@ document.getElementById("marks").addEventListener("focusin", selectMark);
 new MutationObserver(buildFine).observe(document.getElementById("marks"), {childList: true});
 buildFine();
 </script>
+<button id="send" class="send" disabled>Send my notes</button>
+<span id="saved" role="status" style="color:var(--ok)"></span> <span id="dirty" class="pend" hidden>Changes not sent</span>
 <script src="./board-client.js"></script>
+<script src="../beat-map/top-strip.js"></script>
+<script src="../cut-board/board-bar.js"></script>
 <script>
 // state and Send go through the editor boards; the reel comes from this page's own ?reel= (works inside the hub's iframe too)
 const REEL = new URLSearchParams(location.search).get('reel') || '', BASE = '/videos/' + encodeURIComponent(REEL) + '/';
@@ -217,6 +219,9 @@ let bc = null; try { bc = BoardClient.create({board: 'tweak-board'}); } catch (e
 const reelUrl = p => BASE + String(p).split('/').map(encodeURIComponent).join('/');   // config paths are relative to the reel folder
 let C, S={marks:[]}, pendingCut=null, seq=1, aroundH=null;
 const $=s=>document.querySelector(s), v=()=>$('#v');
+const bar=BoardBar.mount({reel:REEL, step:3, small:'Tweak Board', send:$('#send'), label:'Send my notes',
+  next:'Next: Claude fixes your cut. Then you listen again.', then:'Claude then fixes your cut.', status:$('#saved'), extra:[$('#dirty')]});
+let olderCut=false;
 const fmt=t=>`${Math.floor(t/60)}:${(t%60).toFixed(2).padStart(5,'0')}`;
 function listenNotes(text){
   const at=(src,note)=>{
@@ -239,21 +244,21 @@ function listenNotes(text){
       if(/^may end more abruptly than recorded\b/i.test((lines[i+1]||'').trim())) i++;
     } else if((match=line.match(/\bprotected beat\s+(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\s+held at\s+\d+(?:\.\d+)?\s+ms\b/i)))
       notes.push(at(+match[1],'a pause kept for timing. Is it still funny?'));
-    else notes.push(/^any\b/i.test(line)?`Throughout: ${line}`:line);  // whole-reel reminders have no single moment
+    else notes.push(/^any\b/i.test(line)?`Throughout: ${line.replace(/\bbeat change\b/i,'change of topic')}`:line);  // whole-reel reminders have no single moment
   }
   return notes.join('\n');
 }
 // transcript words and note text are data, never markup (UI audit T3)
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const wordsAt=(t,n=3)=>{ const b=C.words.filter(w=>w.t<=t).slice(-n).map(w=>w.w), a=C.words.filter(w=>w.t>t).slice(0,2).map(w=>w.w); return esc(b.join(' ')+' | '+a.join(' ')); };
-const LABEL={cut:'cut',tight:'tighten pause',loose:'loosen pause',note:'note'};
+const LABEL={cut:'Cut out',tight:'Shorter pause',loose:'Longer pause',note:'Note'};
 const cssVar=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();   // waveform colours = the sidebar's (theme-mapped)
 function setSaved(msg,bad){ const el=$('#saved'); el.textContent=msg; el.style.color=bad?'var(--acc)':'var(--ok)'; }
 function flash(msg){ const p=$('#pend'); p.textContent=msg; p.hidden=false; clearTimeout(flash.t); flash.t=setTimeout(()=>{ if(pendingCut==null) p.hidden=true; },2500); }
 // "changes not sent" = the marks differ from the last Send (tweak-selection.json); before any Send, from how the board opened (UI audit #8)
 const canon=o=>JSON.stringify(o,(k,x)=>(x&&typeof x==='object'&&!Array.isArray(x))?Object.fromEntries(Object.keys(x).sort().map(y=>[y,x[y]])):x);
 let sentCanon=null, baseCanon=null;
-function markDirty(){ $('#dirty').hidden= canon({marks:S.marks,silences:S.silences||[]})===(sentCanon??baseCanon); }
+function markDirty(){ const now=canon({marks:S.marks,silences:S.silences||[]}); $('#dirty').hidden= now===(sentCanon??baseCanon); bar.sent(sentCanon!==null&&now===sentCanon); }
 // undo / redo: in-memory snapshots of the marks and the speed, taken at every save (UI audit E)
 let hist=[], fut=[], snap=null, snapKey=null;
 const undoSnap=()=>JSON.stringify({marks:S.marks, speed:S.speed??null});
@@ -289,14 +294,15 @@ function draw(){
   // playhead
   g.fillStyle=cssVar('--wv-head')||'#fff'; g.fillRect(px(cur)-1,0,2,H);
   // time ticks
-  g.fillStyle=cssVar('--wv-tick')||'#6b665e'; g.font='11px system-ui'; const step= span>60?10:span>15?2:0.5; for(let t=Math.ceil(t0/step)*step;t<=t1;t+=step){ g.fillText(fmt(t),px(t)+3,11); }
+  g.fillStyle=cssVar('--wv-tick')||'#6b665e'; g.font='11px system-ui'; let step= span>60?10:span>15?2:0.5; while(step/span*W<52) step*=2;   // times never print over each other
+  for(let t=Math.ceil(t0/step)*step;t<=t1;t+=step){ g.fillText(fmt(t),px(t)+3,11); }
   $('#tc').textContent=fmt(cur);
 }
 function add(type){
   const t=+v().currentTime.toFixed(3); let id=null;
-  if(type==='cut'){ if(pendingCut==null){ pendingCut=t; const p=$('#pend'); p.textContent='Start set. Mark the end the same way (button or C key). Esc cancels.'; p.hidden=false; draw(); return; }
+  if(type==='cut'){ if(pendingCut==null){ pendingCut=t; const p=$('#pend'); p.textContent='Start marked. Press Cut this out again where it ends (or the C key). Esc cancels.'; p.hidden=false; draw(); return; }
     const a=Math.min(pendingCut,t), b=Math.max(pendingCut,t); pendingCut=null; $('#pend').hidden=true;
-    if(b-a<0.02){ flash('cut ignored: start and end were under 0.02 s apart. Move the playhead between the two C presses.'); draw(); return; }
+    if(b-a<0.02){ flash('Nothing cut: the start and end were the same spot. Move along the video between the two presses.'); draw(); return; }
     S.marks.push({id:seq++,type:'cut',a,b}); }
   else if(type==='note'){ id=seq++; S.marks.push({id,type:'note',a:t,text:''}); }
   else S.marks.push({id:seq++,type,a:t,ms:type==='tight'?150:500});
@@ -315,8 +321,8 @@ function render(first){
       +`<button data-nudge="${m.id}:b:-1" title="end one frame earlier">end −f</button><button data-nudge="${m.id}:b:1" title="end one frame later">end +f</button><button data-tohead="${m.id}:b" title="move the end to the playhead">set end</button>`;
     else ctl+=`<button data-nudge="${m.id}:a:-1" title="one frame earlier">−f</button><button data-nudge="${m.id}:a:1" title="one frame later">+f</button>`;
     if(m.type==='tight'||m.type==='loose') ctl+=`<span class="chips">${C.presets.map(([n,ms])=>`<button data-ms="${m.id}:${ms}" class="${m.ms===ms?'on':''}">${n}</button>`).join('')}</span>`;
-    ctl+=`</details><button data-play="${m.id}" title="play from 1.5 s before to 1.5 s after">▶ around</button>`;
-    ctl+=`<button class="del" data-del="${m.id}" title="delete (Ctrl+Z brings it back)">✕</button>`;
+    ctl+=`</details><button data-play="${m.id}" title="Plays from just before to just after">▶ Play this spot</button>`;
+    ctl+=`<button class="del" data-del="${m.id}" title="Delete (Ctrl+Z brings it back)" aria-label="Delete">✕</button>`;
     d.innerHTML=`<div class="t" data-seek="${m.a}">${range}</div><div class="w">${wordsAt(m.a)}</div><div class="row">${ctl}</div>${m.type==='note'?`<input data-text="${m.id}" placeholder="what should change here" value="${esc(m.text||'')}">`:''}`;
     box.appendChild(d);
   });
@@ -336,7 +342,7 @@ document.addEventListener('click',e=>{
   else if((x=b.dataset.nudge)){ const [id,k,dir]=x.split(':'); const m=byId(id); m[k]=+(m[k]+dir/C.fps).toFixed(3); if(m.type==='cut'&&m.b<m.a){ [m.a,m.b]=[m.b,m.a]; } render(); }
   else if((x=b.dataset.tohead)){ const [id,k]=x.split(':'), m=byId(id), old={a:m.a,b:m.b};
     m[k]=+v().currentTime.toFixed(3); if(m.b<m.a) [m.a,m.b]=[m.b,m.a];
-    if(m.b-m.a<0.02){ Object.assign(m,old); flash('cut not changed: start and end would be under 0.02 s apart'); return; }
+    if(m.b-m.a<0.02){ Object.assign(m,old); flash('Not changed: the start and end would be the same spot.'); return; }
     S.marks.sort((p,q)=>p.a-q.a); render(); }
   else if((x=b.dataset.ms)){ const [id,ms]=x.split(':'); byId(id).ms=+ms; render(); }
   else if((x=b.dataset.del)){ S.marks=S.marks.filter(m=>m.id!==+x); render(); }
@@ -372,7 +378,8 @@ $('#send').onclick=async()=>{
   try{
     const r=await fetch(BASE+'__save?board=tweak-board&name=tweak-selection.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(S,null,1)});
     if(!r.ok) throw new Error('the board server answered '+r.status);
-    sentCanon=canon({marks:S.marks,silences:S.silences||[]}); setSaved('✓ Sent to Claude at '+new Date().toLocaleTimeString());
+    sentCanon=canon({marks:S.marks,silences:S.silences||[]});
+    setSaved(olderCut?'Sent. Your cut changed since this page was made: type the words at the top.':'Sent. Go to the chat and type go.');
   }catch(err){ S.saved_at=prev; setSaved('SEND FAILED: '+(err instanceof TypeError?'no answer from the editor boards (are they running?)':err.message)+'. Nothing reached Claude; your marks are still on this page.',true); }
   persist();
 };
@@ -438,12 +445,12 @@ fetch(BASE+'work/long-silences.json',{cache:'no-store'}).then(r=>r.ok?r.json():n
 });
 
 (bc?Promise.all([fetch(BASE+'tweak-board.config.json').then(r=>{ if(!r.ok) throw new Error('This reel has no tweak board yet. Ask Claude to set it up.'); return r.json(); }), bc.load(),
-  fetch(BASE+'tweak-selection.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)]):Promise.reject(new Error('open this board with ?reel=<reel> in its address'))).then(([c,disk,sent])=>{
-  C=c; $('#title').textContent=`Tweak Board · ${C.reel} · ${C.version} · ${fmt(C.duration)}`; v().src=reelUrl(C.video); $('#listen').textContent=listenNotes(C.listen); $('#listenh').hidden=!$('#listen').textContent;
+  fetch(BASE+'tweak-selection.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)]):Promise.reject(new Error('Ask Claude to open the Tweak Board for this reel.'))).then(([c,disk,sent])=>{
+  C=c; v().src=reelUrl(C.video); $('#listen').textContent=listenNotes(C.listen); $('#listenh').hidden=!$('#listen').textContent;
   // a saved state stamped with another reel or version is not this cut's ruling
   const mine=st=>!st.reel||!st.version||(st.reel===C.reel&&st.version===C.version);
   try{ const st=disk; if(st){
-    if(mine(st)){ S=st; S.marks=S.marks||[]; seq=Math.max(1,...S.marks.map(m=>m.id+1)); } else setSaved(`stored marks were made on ${st.reel} ${st.version}, not this cut: started empty`,true); } }catch(e){}
+    if(mine(st)){ S=st; S.marks=S.marks||[]; seq=Math.max(1,...S.marks.map(m=>m.id+1)); } else setSaved('Your saved notes were made on an older cut, so this page starts empty.',true); } }catch(e){}
   S.reel=C.reel; S.version=C.version;
   try{ if(sent){ const o=sent; if(o.reel===C.reel&&o.version===C.version) sentCanon=canon({marks:o.marks||[],silences:o.silences||[]}); } }catch(e){}
   baseCanon=canon({marks:S.marks,silences:S.silences||[]});
@@ -453,6 +460,15 @@ fetch(BASE+'work/long-silences.json',{cache:'no-store'}).then(r=>r.ok?r.json():n
   $('#speed').innerHTML=opts.map(x=>`<option value="${x}"${x===+sp?' selected':''}>${Number.isInteger(x)?x.toFixed(1):x}x</option>`).join('');
   setSpeed(+sp); S.speed=+sp;
   v().addEventListener('timeupdate',draw); v().addEventListener('seeked',draw); v().addEventListener('loadedmetadata',draw); window.addEventListener('resize',draw);
-  render(true);
-}).catch(err=>{ $('#title').textContent='Tweak Board: '+err.message; });
+  render(true); $('#send').disabled=false;
+  olderCheck();
+}).catch(err=>{ const t=$('#title'); t.textContent='This page could not open. '+err.message; t.hidden=false; });
+// make_tweaks.py stamps the sha256 of the cut list it read: a different one now means this page shows an older cut.
+// Looking is never blocked. Without WebCrypto (a plain http address on another device) the page cannot tell.
+async function olderCheck(){
+  if(!C.cuts_sha256||!window.crypto||!crypto.subtle) return;
+  const r=await fetch(BASE+'work/cuts.json',{cache:'no-store'}).catch(()=>null); if(!r||!r.ok) return;
+  const now=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await r.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+  if(now!==C.cuts_sha256){ olderCut=true; bar.older('update the Tweak Board for the new cut'); }
+}
 </script></body></html>

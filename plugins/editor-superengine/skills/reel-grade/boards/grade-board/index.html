@@ -8,8 +8,9 @@
 <style>
 :root{--bg:#141311;--ink:#ece7df;--mute:#9a938a;--line:#2c2a26;--card:#1d1b18;--acc:#e0694f;--ok:#7cc47f;--b:#5aa9e6}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,Segoe UI,sans-serif}
-header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--card)}
-header h1{font-size:20px;margin:0 6px 0 0;font-weight:600}
+.topbits{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;padding:10px 16px 0;font-size:12.5px;color:var(--mute)}
+.topbits .advanced-controls{margin:0}
+#frames button,#play,#suggest{min-height:44px!important;min-width:44px}
 button,select,input[type=text]{font:inherit;border:1px solid var(--line);background:#26231f;color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer}
 button.send{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
 button.on{background:var(--ink);color:#111;border-color:var(--ink)}
@@ -32,7 +33,7 @@ h2:first-child{margin-top:0}
 #rail figure.bad{opacity:.5;cursor:not-allowed}
 #rail canvas{width:100%;display:block}
 #rail figcaption{font-size:11px;color:var(--mute);padding:2px 5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#sheet{position:fixed;inset:0;background:#0b0a09f2;z-index:9;overflow:auto;padding:16px;display:none}
+#sheet{position:fixed;inset:0;background:#0b0a09f2;z-index:40;overflow:auto;padding:16px;display:none}
 #sheet.open{display:block}
 #sheet img{max-width:100%;display:block;margin-top:10px;border-radius:6px}
 .pend{color:var(--acc);font-weight:600}
@@ -57,9 +58,6 @@ video{border-radius:12px}
 
 :root{--et-ease:cubic-bezier(.2,.8,.2,1)}
 :focus-visible{outline:1.5px solid var(--et-ink);outline-offset:3px}
-header{position:sticky;top:0;z-index:8;background:rgba(10,10,11,.72)!important;backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);
-  border-bottom:1px solid var(--et-hair)!important;padding:10px 18px!important;gap:12px!important;font-size:12.5px;color:var(--et-ink2)}
-header h1{font:300 22px/1.1 var(--et-sans)!important;letter-spacing:-.025em!important;margin:0 8px 0 0!important;color:var(--et-ink)}
 button{background:transparent!important;color:var(--et-ink)!important;border:1px solid var(--et-hair2)!important;border-radius:999px!important;
   min-height:30px;padding:0 14px;font:400 13px var(--et-sans);cursor:pointer;
   transition:border-color .25s var(--et-ease),background-color .25s var(--et-ease),color .25s var(--et-ease),opacity .25s var(--et-ease)}
@@ -67,8 +65,6 @@ button:hover{border-color:var(--et-ink)!important}
 button.on{background:rgba(243,242,239,.14)!important;color:var(--et-ink)!important;border-color:var(--et-ink)!important}   /* toggled on: soft fill, so Send stays the one solid */
 button:disabled{opacity:.4;cursor:default}
 button:disabled:hover{border-color:var(--et-hair2)!important}
-#send{background:var(--et-ink)!important;color:var(--et-bg)!important;border-color:var(--et-ink)!important;font-weight:500!important;padding:0 18px!important;min-height:34px}
-#send:hover{background:#fff!important}
 select,input[type=text],input:not([type]){min-height:30px;padding:0 10px;border-radius:10px!important;transition:border-color .25s var(--et-ease)}
 textarea{border-radius:10px!important;transition:border-color .25s var(--et-ease)}
 select:hover,select:focus,input:hover,input:focus,textarea:hover,textarea:focus{border-color:var(--et-ink)!important;outline:0}
@@ -77,7 +73,6 @@ input[type=range]{accent-color:var(--et-ink)}
 #dirty::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--et-you);box-shadow:0 0 12px var(--et-you);flex:none;animation:et-pulse 2.4s var(--et-ease) infinite}
 #dirty[hidden]{display:none!important}
 #saved{font:400 12px var(--et-mono)}
-.send-status{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:100%}
 @keyframes et-pulse{50%{opacity:.35}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 main>div,main>aside{position:relative;isolation:isolate;background:var(--et-tile)!important;border:1px solid var(--et-hair)!important;transition:border-color .3s var(--et-ease),box-shadow .3s var(--et-ease),opacity .3s var(--et-ease)}
@@ -87,7 +82,7 @@ main>div:hover::before,main>aside:hover::before{opacity:1}
 
 .k{font-family:var(--et-mono)!important;font-size:11.5px!important;color:var(--et-mute)!important}
 button.b.on{background:var(--b)!important;color:#08131c!important;border-color:var(--b)!important}   /* showing B keeps its own colour */
-#frames button{min-height:28px;font-size:12px}
+#frames button{font-size:12px}
 main{padding:16px 18px!important}
 main>div,main>aside{border-radius:18px!important;padding:16px!important;min-width:0}
 canvas#gl{border-radius:12px!important}
@@ -105,26 +100,23 @@ h2 .k{text-transform:none;letter-spacing:0}
 #sheet{background:rgba(5,5,6,.92)!important;backdrop-filter:blur(8px)}
 .msg,pre{font-family:var(--et-mono)!important}
 pre{color:var(--et-ink2)!important;border-top:1px solid var(--et-hair)!important}
-@media (max-width:600px){header{padding:10px 16px!important}main{padding:14px 16px!important}}
+@media (max-width:600px){main{padding:14px 16px!important}}
 #saved.err{color:var(--et-you)!important;font-weight:500}
 .advanced-controls{border:1px solid var(--et-hair);border-radius:8px;padding:8px;margin:8px 0;color:var(--et-ink)}
 .advanced-controls>summary{cursor:pointer;font-weight:600}
 </style>
 <script id="editor-theme-js">document.addEventListener("pointermove",function(e){var t=e.target.closest&&e.target.closest("main>div,main>aside");if(!t)return;var b=t.getBoundingClientRect();t.style.setProperty("--mx",(e.clientX-b.left)+"px");t.style.setProperty("--my",(e.clientY-b.top)+"px");},{passive:true});</script>
 </head><body>
-<header>
- <h1 id="title">Grade Board</h1>
- <span class="k" id="src">frame</span>
- <span>frame <span id="frames"></span></span>
+<div id="strip"></div>
+<div class="topbits">
+ <span>show <span id="frames"></span></span>
+ <span class="k" id="src"></span>
 <details class="advanced-controls"><summary>Advanced controls</summary>
- <span>wipe <input id="wipe" type="range" min="0" max="1" step="0.005" value="0" style="width:110px"><span class="k" id="wipev">off</span></span>
- <span id="ab"><button id="holdB" title="Keep a copy of the current grade as B, so you can flip back to it and compare">hold as B</button> <button id="toggleAB" class="b" disabled title="Flip between the grade you are editing (A) and the copy you kept (B)">show B</button></span>
- <button id="sheetBtn" title="The face frame through every look, as one picture">contact sheet</button>
+ <span>compare with the raw footage <input id="wipe" type="range" min="0" max="1" step="0.005" value="0" style="width:110px"><span class="k" id="wipev">off</span></span>
+ <span id="ab"><button id="holdB" title="Keep a copy of this colour as B, so you can flip back to it and compare">hold as B</button> <button id="toggleAB" class="b" disabled title="Flip between the colour you are changing (A) and the copy you kept (B)">show B</button></span>
+ <button id="sheetBtn" title="Your face through every look, as one picture">all looks side by side</button>
 </details>
- <span style="margin-left:auto"></span>
- <div class="send-status"><button type="button" id="send" class="send" disabled>send to Claude <small data-loading>Loading...</small></button>
- <span id="saved" role="status" aria-live="polite" style="color:var(--ok)"></span></div> <span id="dirty" class="pend" hidden>changes not sent</span>
-</header>
+</div>
 <main data-split>
  <div>
   <canvas id="gl" data-board-video></canvas>
@@ -133,14 +125,15 @@ pre{color:var(--et-ink2)!important;border-top:1px solid var(--et-hair)!important
    <input id="seek" type="range" min="0" max="1" step="0.001" value="0" style="flex:1">
    <span class="k" id="tc">0:00.00</span>
   </div>
-  <h2 title="A first fix to brightness and skin colour, applied before the look">correction <span class="k" id="corrNote"></span></h2>
-  <div class="bar"><button id="suggest" title="Set black, white and the skin hue to what was measured on this reel">Suggested fix</button><span class="k">double-click a slider to put it back</span></div>
+  <h2 title="A first fix to brightness and skin colour, before the look">Fix the light <span class="k" id="corrNote"></span></h2>
+  <div class="bar"><button id="suggest" title="Fix the darks, the brights and your skin colour from what this footage needs">Suggested fix</button></div>
   <details class="advanced-controls"><summary>Advanced controls</summary>
+<span class="k">double-click a slider to put it back</span>
 <div id="corr"></div>
-  <h2 title="Small moves on top of the correction, before the look">fine tune</h2>
+  <h2 title="Small moves on top of the fix, before the look">fine tune</h2>
   <div id="tune"></div>
-</details>
   <pre id="measured"></pre>
+</details>
  </div>
  <aside>
   <h2>looks <span class="k" id="lookNote"></span></h2>
@@ -148,20 +141,28 @@ pre{color:var(--et-ink2)!important;border-top:1px solid var(--et-hair)!important
   <div id="strengthBox"></div>
  </aside>
 </main>
-<div id="sheet"><div class="bar"><b>contact sheet</b> <span class="k">the face frame through every look · Esc closes</span><span style="margin-left:auto"></span><button id="sheetClose">close</button></div><div id="sheetBody"></div></div>
+<div id="sheet"><div class="bar"><b>All looks side by side</b> <span class="k">your face through every look · Esc closes</span><span style="margin-left:auto"></span><button id="sheetClose">close</button></div><div id="sheetBody"></div></div>
 <video id="v" muted playsinline loop preload="auto" style="display:none"></video>
+<button type="button" id="send" class="send" disabled>Looks right, send <small data-loading>Loading...</small></button>
+<span id="saved" role="status" aria-live="polite" style="color:var(--ok)"></span> <span id="dirty" class="pend" hidden>Changes not sent</span>
 <script src="./board-client.js"></script>
 <script src="grade_math.js"></script>
+<script src="../beat-map/top-strip.js"></script>
+<script src="../cut-board/board-bar.js"></script>
 <script>
 const $=s=>document.querySelector(s), GM=window.GradeMath;
 // state and Send go through the editor boards; the reel comes from this page's own ?reel= (works inside the hub's iframe too)
 const REEL=new URLSearchParams(location.search).get('reel')||'', BASE='/videos/'+encodeURIComponent(REEL)+'/', GDIR=BASE+'grade/';
 const reelUrl=p=>BASE+String(p).split('/').map(encodeURIComponent).join('/');   // paths in grade-config.json are relative to the reel folder
 let bc=null; try{ bc=BoardClient.create({board:'grade-board'}); }catch(e){ bc=null; }
+const bar=BoardBar.mount({reel:REEL, step:4, small:'Grade Board', send:$('#send'), label:'Looks right, send',
+  next:'Next: Claude puts this colour on your video.', then:'Claude then puts this colour on your video.', status:$('#saved'), extra:[$('#dirty')]});
 let C=null, gl=null, P=null, U={}, TEXSRC=null, PRE=[], TUNE=[];
 let S={A:null,B:null,cur:'A',frame:null}, srcReady=false, faceImg=null, faceSrcEl=null;
 const MAXSLOT=4, fmt=t=>`${Math.floor(t/60)}:${(t%60).toFixed(2).padStart(5,'0')}`;
 const clone=o=>JSON.parse(JSON.stringify(o)), st=()=>S[S.cur];
+// "matte" means a cut-out to an editor and nothing to anyone else: the look is shown as a fade, its saved id stays
+const named=n=>String(n).replace(/\bmatte\b/i,'fade');
 const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function setSaved(msg,bad){ const el=$('#saved'); el.textContent=msg; el.className=bad?'err':''; }
 
@@ -313,8 +314,8 @@ function buildRail(){
   [{id:'none',name:'None',why:'the footage as it is, no look'}].concat(C.looks||[]).forEach(l=>{
     const bad=l.guard&&l.guard.ok===false, fig=document.createElement('figure');
     fig.dataset.look=l.id; if(bad) fig.classList.add('bad');
-    fig.title=bad?`${l.name} fails the skin check on this reel, so it can't be used`:(l.why||l.name);
-    fig.innerHTML=`<canvas data-look="${esc(l.id)}"></canvas><figcaption>${esc(l.name)}${bad?' · skin check failed':''}</figcaption>`;
+    fig.title=bad?`${named(l.name)} fails the skin check on this reel, so it can't be used`:(l.why||named(l.name));
+    fig.innerHTML=`<canvas data-look="${esc(l.id)}"></canvas><figcaption>${esc(named(l.name))}${bad?' · skin check failed':''}</figcaption>`;
     fig.onclick=()=>pickLook(l.id); keyable(fig,()=>pickLook(l.id));
     r.appendChild(fig);
   });
@@ -322,7 +323,7 @@ function buildRail(){
 }
 function pickLook(id){
   const l=lookOf(id);
-  if(l&&l.guard&&l.guard.ok===false){ note(`${l.name} fails the skin check on this reel`); return; }
+  if(l&&l.guard&&l.guard.ok===false){ note(`${named(l.name)} fails the skin check on this reel`); return; }
   if(st().look.id===id) return;
   snapshot(); st().look={id,strength:st().look.strength}; renderLook(); draw(); persist();
 }
@@ -330,7 +331,7 @@ function renderLook(){
   const s=st(), box=$('#strengthBox'); box.innerHTML='';
   $('#rail').querySelectorAll('figure').forEach(f=>f.classList.toggle('on',f.dataset.look===s.look.id));
   const l=lookOf(s.look.id);
-  $('#lookNote').textContent=l?`${l.name}: ${l.why||''}`:'click one to try it';
+  $('#lookNote').textContent=l?`${named(l.name)}: ${l.why||''}`:'tap one to try it';
   if(!l) return;
   const d=document.createElement('div'); d.className='sl';
   d.innerHTML=`<label title="how much of the look: 0 is none, 1 is the look as made">strength</label><input id="strength" type="range" min="0" max="1" step="0.01" value="${s.look.strength}" title="double-click to reset"><span class="v">${(+s.look.strength).toFixed(2)}</span>`;
@@ -342,7 +343,7 @@ function renderLook(){
 function openSheet(){
   const b=$('#sheetBody'); b.innerHTML='';
   const img=new Image(); img.alt='the face frame through every look';
-  img.onerror=()=>{ b.innerHTML='<span class="msg">No contact sheet for this reel yet. Ask Claude to make the looks sheet.</span>'; };
+  img.onerror=()=>{ b.innerHTML='<span class="msg">Not made yet for this reel. Ask Claude to make the looks side by side.</span>'; };
   img.src=GDIR+'looks-sheet.jpg?'+Date.now(); b.appendChild(img);
   $('#sheet').classList.add('open');
 }
@@ -371,13 +372,13 @@ function renderCorr(){
 }
 function renderAll(){ renderCorr(); renderLook(); renderRail(); draw(); }
 function syncAB(){ $('#toggleAB').disabled=!S.B; $('#toggleAB').textContent=S.cur==='A'?'show B':'show A'; $('#toggleAB').classList.toggle('on',S.cur==='B');
-  $('#title').textContent=`Grade Board · ${C.reel}`+(S.cur==='B'?' · B':''); }
+  }
 
 /* ---- frames, playback -------------------------------------------------------------------- */
 function setFrame(id,quiet){
   S.frame=id;
   const frame=(C.frames||[]).find(f=>f.file===id);
-  $('#src').textContent = id==='video' ? 'live video' : frame?.pct!=null ? `still at ${frame.pct}%` : 'still';
+  $('#src').textContent = id==='video' ? 'the video' : frame?.pct!=null ? `a picture from ${frame.pct}% in` : 'a picture';
   $('#frames').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.f===id));
   if(id==='video'){ srcReady=$('#v').readyState>=2; draw(); }
   else {
@@ -392,7 +393,7 @@ function syncTime(){ const v=$('#v'); $('#tc').textContent=fmt(v.currentTime||0)
 /* ---- send -------------------------------------------------------------------------------- */
 // what Send writes, minus the time stamp: compared with the last Send to light "changes not sent"
 const sig=p=>{ const q={...p}; delete q.saved_at; return JSON.stringify(q); };
-function markDirty(){ if(C) $('#dirty').hidden=!S.sent||sig(payloadOf(null))===S.sent; }
+function markDirty(){ if(!C) return; const same=!!S.sent&&sig(payloadOf(null))===S.sent; $('#dirty').hidden=!S.sent||same; bar.sent(same); }
 function payloadOf(at){
   const s=st();
   return {reel:C.reel, video:C.video, frame:S.frame, held:S.cur, math_version:C.math_version, saved_at:at,
@@ -405,7 +406,7 @@ async function send(){
   catch(e){ setSaved('SEND FAILED: no answer from the editor boards (are they running?). Nothing reached Claude; your grade is still on this page.',true); return; }
   if(!r.ok){ setSaved('SEND FAILED (the board server answered '+r.status+'). Nothing reached Claude; your grade is still on this page.',true); return; }
   S.sent=sig(payload); persist();
-  setSaved('✓ Sent to Claude at '+new Date().toLocaleTimeString());
+  setSaved('Sent. Go to the chat and type go.');
 }
 
 /* ---- boot -------------------------------------------------------------------------------- */
@@ -417,14 +418,13 @@ async function send(){
 ]):Promise.reject(new Error('Ask Claude to open the Grade Board for this reel.'))).then(async([spec,cfg,disk,sent])=>{
   GM.init(spec); C=cfg;
   PRE=spec.pre_pass.params.slice(); TUNE=spec.slot.params.filter(k=>k!=='mix');
-  $('#title').textContent=`Grade Board · ${C.reel}`;
   const m=C.measured||{};
   $('#measured').textContent=
     `measured on 3 frames: black ${m.black} (${m.black_pct} pct) · white ${m.white} (${m.white_pct} pct)\n`+
     `skin hue ${m.skin_hue}° sat ${m.skin_sat} · per-frame hue ${(m.per_frame_hue||[]).join(', ')}°\n`+
     `Suggested fix: black ${C.suggested&&C.suggested.black} · white ${C.suggested&&C.suggested.white} · skin hue ${C.suggested&&C.suggested.skin_hue}°\n`+
-    `maths grade_math.json v${C.math_version} · the bake runs the same numbers`;
-  $('#corrNote').textContent='opens at the raw footage · the skin rotation moves the face, not the wall';
+    `colour maths version ${C.math_version}`;
+  $('#corrNote').textContent='starts with your footage as it is';
   $('#suggest').disabled=!C.suggested;
 
   const okState=o=>o&&o.correction&&o.look&&typeof o.look.id==='string';
