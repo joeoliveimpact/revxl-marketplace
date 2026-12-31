@@ -171,7 +171,7 @@ const fs = require('fs'), {pathToFileURL} = require('url');
     await click(counterRow + ' .add-scene'); await click(counterRow + ' .scene-choice[data-scene="counter"]');
     const counterValue = counterRow + ' input[data-param="value"]';
     need(await frame.$eval(counterValue, e => e.readOnly && e.value === '47'), 'counter is not locked to beat');
-    need(await frame.$eval(counterRow, e => e.textContent.includes("from the beat's number")), 'counter label missing');
+    need(await frame.$eval(counterRow, e => e.textContent.includes("from the number for this line")), 'counter label missing');
     await frame.evaluate(() => { doc.scenes.b_002.params.value = 48; });
     await click('#send'); await frame.waitForSelector('#status[data-state=error]');
     await frame.evaluate(() => { doc.scenes.b_002.params.value = 47; });

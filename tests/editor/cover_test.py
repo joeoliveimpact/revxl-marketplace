@@ -386,7 +386,7 @@ def case_hub(root, source):
             {"do": "click", "sel": "#candidates button"}, {"do": "set", "sel": "#title", "value": "Clear cuts"},
             {"do": "click", "sel": "#send"},
             {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='sent'"}])[0]
-        ck("hub recommended first, embed off", data["first"].startswith("Recommended:") and data["embed"] is False)
+        ck("hub recommended first, embed off", data["first"].startswith("Suggested:") and data["embed"] is False)
         selection = cover.read(reel / "cover-picker-selection.json")
         ck("hub Send round trip", selection["title"] == "Clear cuts" and selection["embed_first_frame"] is False)
         # Only apply uses the installed renderer; browser work keeps Proof's home.

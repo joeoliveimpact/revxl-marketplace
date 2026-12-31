@@ -39,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -2088,6 +2089,14 @@ def lint_or_stop(proj, what="the composition", env=None):
     return not errors, lines
 
 
+@contextlib.contextmanager
+def no_history(env):
+    """HyperFrames keeps an undo copy of every project it renders, for good (25 GB after a few hundred). Ours are
+    throwaway: the copy goes in a temp folder that is deleted with the render."""
+    with tempfile.TemporaryDirectory(prefix="editor-hf-history-", ignore_cleanup_errors=True) as folder:
+        yield dict(env, HYPERFRAMES_HISTORY_ROOT=folder)
+
+
 def hf_render(proj, out, env, what, extra, *, tier=None):
     ok, lines = lint_or_stop(proj, what, env)
     print(f"info: lint {what}: {sum(l.startswith('✗') for l in lines)} errors, "
@@ -2110,8 +2119,9 @@ def hf_render(proj, out, env, what, extra, *, tier=None):
               f"({'NVIDIA GPU' if gpu else 'CPU only'}, {memory})")
     t0 = time.perf_counter()
     print(f"Rendering the {what}.", flush=True)
-    rc, o, e = run(rt.hyperframes_cmd("render", proj, *extra, "-o", out), env, progress=what)
-    kill_warm()
+    with no_history(env) as env:
+        rc, o, e = run(rt.hyperframes_cmd("render", proj, *extra, "-o", out), env, progress=what)
+        kill_warm()
     if rc != 0 or not out.is_file():
         cause = render_cause(o + "\n" + e)
         reason = cause if cause.startswith("ran out of memory") else f"stopped (exit {rc}: {cause})"

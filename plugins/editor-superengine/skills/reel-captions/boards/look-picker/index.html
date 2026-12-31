@@ -12,8 +12,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Segoe UI",system-ui,sans-serif}
 [hidden]{display:none!important}
-header{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line)}
-h1{font-size:24px;font-weight:400;margin:0 auto 0 0;letter-spacing:-.02em}
+#replay,#none{min-height:44px}
 main{max-width:1500px;margin:auto;padding:8px 18px 28px}
 h2{font-size:19px;font-weight:500;margin:24px 0 4px}
 p{color:var(--dim);margin:4px 0 14px}
@@ -21,7 +20,6 @@ button,input{font:inherit}
 button{color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:7px 15px;cursor:pointer}
 button:hover{border-color:var(--ink)}
 button:disabled{opacity:.45;cursor:default}
-#send{background:var(--ink);color:var(--bg);font-weight:600}
 :focus-visible{outline:2px solid var(--accent);outline-offset:4px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .look-card,.layout-card{display:block;min-width:0;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);text-align:left;color:var(--ink)}
@@ -49,13 +47,13 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);flex:none
 </style>
 </head>
 <body>
-<header><h1>Look Picker</h1><button id="replay" disabled>Replay all</button>
-<button id="send" disabled>Send to Claude <small data-loading>Loading…</small></button><span id="saved" role="status" aria-live="polite"></span></header>
+<div id="strip"></div>
 <main>
 <p id="empty" hidden>Ask Claude to get the Look Picker ready for this reel.</p>
 <div id="board" hidden>
 <section aria-labelledby="looks-title"><h2 id="looks-title">Looks</h2>
-<p>Choose a caption look for your words. Click a card to replay it.</p>
+<p>Choose a caption look for your words. Tap a card to replay it.</p>
+<p><button id="replay" disabled>Replay all</button></p>
 <div role="radiogroup" aria-label="Caption look" id="look-choices">
 <div id="looks" class="cards" role="presentation"></div>
 <button id="none" class="look-choice" role="radio" aria-checked="false" data-look="none">No captions</button>
@@ -66,7 +64,7 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);flex:none
 <div id="layouts" class="cards"></div></section>
 <fieldset><legend>Caption options</legend><div class="options">
 <label><input id="mark-look" type="checkbox">Marker highlight</label>
-<label><input id="under-small-overlays" type="checkbox" checked>Captions under small overlays</label>
+<label><input id="under-small-overlays" type="checkbox" checked>Captions under small cards</label>
 <label><input id="line-breaks" type="checkbox" checked>Natural line breaks</label>
 <label><input id="echo-suppression" type="checkbox">Hide captions that repeat on-screen text</label>
 <label><input id="loud-emphasis" type="checkbox">Stress loud words</label>
@@ -78,7 +76,10 @@ input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);flex:none
 <aside id="tips" class="quiet" aria-label="Suggestions"></aside>
 </div>
 </main>
+<button id="send" disabled>Looks right, send <small data-loading>Loading…</small></button><span id="saved" role="status" aria-live="polite"></span>
 <script src="./board-client.js"></script>
+<script src="../beat-map/top-strip.js"></script>
+<script src="../cut-board/board-bar.js"></script>
 <script>
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -86,7 +87,9 @@ const REEL=new URLSearchParams(location.search).get('reel')||'';
 const BASE='/videos/'+encodeURIComponent(REEL)+'/';
 const reelUrl=p=>BASE+String(p).split('/').map(encodeURIComponent).join('/');
 const LAYOUTS=['full','split','stack','pip','overlay'];
-const LABELS={full:'Full frame',split:'Split',stack:'Stack',pip:'Picture in picture',overlay:'Overlay'};
+const LABELS={full:'You fill the screen',split:'Graphic on top, you below',stack:'You on top, graphic below',pip:'You in the corner',overlay:'A card over you'};
+const bar=BoardBar.mount({reel:REEL,step:5,small:'Look Picker',send:$('#send'),label:'Looks right, send',
+ next:'Next: Claude uses this look for your captions.',then:'Claude then uses this look for your captions.',status:$('#saved')});
 const S={schema:1,reel:REEL,caption_style:{style:null,mark_look:'accent',under_small_overlays:true,
  line_breaks:true,echo_suppression:false,loud_emphasis:false},make_default:false,sent_at:null};
 let C=null, bc=null, timer=null, saving=Promise.resolve(), dirty=false, sending=false, baseline=null;
@@ -106,7 +109,7 @@ function saveState(){
  return saving;
 }
 function persist(){
- S.sent_at=null;
+ S.sent_at=null;bar.sent(false);
  dirty=choice()!==baseline;syncPick();
  clearTimeout(timer);
  timer=setTimeout(()=>saveState().then(r=>{if(!r.ok)status('AUTO-SAVE FAILED. Try again in a moment.',true);}),400);
@@ -138,7 +141,8 @@ function syncPick(){
  for(const el of choices)el.setAttribute('aria-checked',String(el.dataset.look===S.caption_style.style));
  const focus=choices.find(el=>el.dataset.look===S.caption_style.style)||choices[0];
  for(const el of choices)el.tabIndex=el===focus?0:-1;
- $('#send').disabled=!window.LP.ready||!dirty||sending||!S.caption_style.style||!colourOK();
+ $('#send').disabled=!window.LP.ready||sending||!S.caption_style.style||!colourOK();
+ if(window.LP.ready)bar.sent(!!S.sent_at&&!dirty&&!sending);
  $('#layout-note').textContent=S.caption_style.style==='none'?'Preview only. Captions are off.':
   S.caption_style.style?'Preview only. Layout choices stay in your Beat Map.':
   'Preview only. Choose a look above to see it on each layout.';
@@ -259,7 +263,7 @@ function localISO(){
  return new Date(now.getTime()+offset*60000).toISOString().slice(0,-1)+sign+pad(Math.trunc(offset/60))+':'+pad(offset%60);
 }
 async function send(){
- if(!window.LP.ready||!dirty||sending||!S.caption_style.style||!colourOK())return;
+ if(!window.LP.ready||sending||!S.caption_style.style||!colourOK())return;
  clearTimeout(timer);sending=true;$('#send').disabled=true;status('Sending...');
  const sentChoice=choice();
  S.sent_at=localISO();
@@ -272,8 +276,8 @@ async function send(){
   const answer=await r.json().catch(()=>null);
   if(!r.ok||!answer||!answer.ok)throw new Error('send');
   baseline=sentChoice;dirty=choice()!==baseline;
-  status(dirty?'Sent. You have newer changes not sent.':'Sent. Tell Claude your caption look is ready.',false,!dirty);
- }catch(e){S.sent_at=null;await saveState().catch(()=>{});status('FAILED. Try Send again in a moment.',true);}
+  status(dirty?'Sent. You have newer changes not sent.':'Sent. Go to the chat and type go.',false,!dirty);
+ }catch(e){S.sent_at=null;await saveState().catch(()=>{});status('Send FAILED. Try again in a moment.',true);}
  finally{sending=false;syncPick();}
 }
 async function loadFonts(){
@@ -317,7 +321,7 @@ async function init(){
    if(!colourOK())status('Use a colour like #ffcc44, or leave it empty.',true);
   };
   $('#make-default').onchange=e=>{S.make_default=e.target.checked;persist();};
-  if(S.sent_at)status('Last sent '+new Date(S.sent_at).toLocaleString());
+  if(S.sent_at&&!dirty)status('Sent. Go to the chat and type go.',false,true);
   window.LP.ready=true;
   syncPick();
   document.fonts.ready.then(replayAll);

@@ -305,7 +305,7 @@ def case_grade(p):
         (d / "grade-selection.json").unlink(missing_ok=True)
         p.browse([click('#tab-grade-board'), {"do": "frame", "sel": "#panel iframe", "waitFn": "window.GB && GB.ready"},
                   click('#rail figure[data-look="warm"]'), {"do": "set", "sel": "#strength", "value": "0.6"}, click('#send'),
-                  {"do": "waitText", "sel": "#saved", "re": "✓ Sent to Claude at |FAILED"}])
+                  {"do": "waitText", "sel": "#saved", "re": "Sent\\. Go to the chat|FAILED"}])
         need((d / "grade-selection.json").is_file(), "Grade Send missing")
         need(read(d / "grade-selection.json")["look"] == {"id": "warm", "strength": 0.6}, "wrong Grade Send")
     check()
@@ -393,7 +393,7 @@ def case_look(p):
         need(len(rows[2]) == 10 and all(rows[2]), "Marker highlight missed a swipe")
         need(rows[3]["enabled"] and rows[3]["text"] == "Changes not sent." and
              rows[3]["colour"] != "rgb(98, 214, 154)", f"dirty look status: {rows[3]}")
-        need(rows[4]["text"].startswith("Sent.") and rows[4]["disabled"], f"first Send: {rows[4]}")
+        need(rows[4]["text"].startswith("Sent.") and not rows[4]["disabled"], f"first Send: {rows[4]}")
         need(dest.is_file(), "Look Picker Send missing")
         doc = read(dest)
         need(doc["schema"] == 1 and doc["reel"] == d.name, "wrong picker envelope")

@@ -136,10 +136,11 @@ def render(proj, fill, out, env, workers=2, seen=None, fps=FPS):
     vf = out.with_suffix(".vars.json")
     vf.write_bytes(json.dumps(fill).encode("utf-8"))
     t0 = time.perf_counter()
-    rc, o, e = ost.run(rt.hyperframes_cmd("render", proj, "--format", "mov", "--fps", compose.fpsmod.parse_fps(str(fps)),
-                                          "--workers", str(workers),
-                                          "--strict-variables", "--variables-file", vf, "-o", out), env, timeout=600)
-    kill_warm()
+    with compose.no_history(env) as env:
+        rc, o, e = ost.run(rt.hyperframes_cmd("render", proj, "--format", "mov",
+                                              "--fps", compose.fpsmod.parse_fps(str(fps)), "--workers", str(workers),
+                                              "--strict-variables", "--variables-file", vf, "-o", out), env, timeout=600)
+        kill_warm()
     if seen is not None:
         seen.extend(l.strip()[:160] for l in (o + e).splitlines()
                     if re.search(r"\d workers\b|\bcapture ·", l) and "Capturing frame" not in l)

@@ -7,9 +7,9 @@
   <script src="./board-client.js"></script>
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 28px; background: #11151b; color: #f1f4f8; font: 16px/1.5 system-ui, sans-serif; }
-    main { max-width: 1160px; margin: auto; }
-    h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.2; }
+    body { margin: 0; background: #11151b; color: #f1f4f8; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 1216px; margin: auto; padding: 4px 28px 20px; }
+    #embed-row { min-height: 44px; }
     p { max-width: 68ch; }
     button, input { font: inherit; }
     button { cursor: pointer; border: 2px solid #536379; border-radius: 12px; background: #1c2531; color: inherit; padding: 12px; }
@@ -18,7 +18,8 @@
     button[aria-pressed="true"] { border-color: #91bdff; background: #243c5d; }
     button:disabled { opacity: .55; cursor: default; }
     #candidates { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 14px; align-items: start; }
-    #candidates button { width: 100%; text-align: left; }
+    /* label and picture each on a shared row, so a longer label never pushes one picture below its neighbour */
+    #candidates button { width: 100%; text-align: left; display: grid; grid-row: span 2; grid-template-rows: subgrid; row-gap: 0; }
     #candidates span { display: block; min-height: 3em; font-size: 13px; margin-bottom: 8px; }
     #candidates img { display: block; width: 100%; aspect-ratio: 9/16; object-fit: cover; border-radius: 5px; }
     #options { display: flex; gap: 30px; flex-wrap: wrap; margin: 28px 0; }
@@ -31,23 +32,22 @@
     #preview img { width: 100%; height: 100%; object-fit: fill; }
     #head { position: absolute; border: 2px dashed #69efc0; pointer-events: none; }
     #title-box { position: absolute; padding: 6px; background: rgba(14,15,18,.9); box-shadow: inset 0 2px #4f8cff; text-align: center; overflow-wrap: anywhere; overflow: hidden; font: 400 18px/1.1 CoverInter; }
-    #send { min-height: 48px; padding: 10px 32px; background: #315d99; border-color: #91bdff; }
     #status { min-height: 1.5em; }
     #status[data-state="error"] { color: #ffcaac; }
     #status[data-state="sent"] { color: #69efc0; }
     .help { color: #b9c6d6; font-size: 14px; }
     [hidden] { display: none !important; }
-    @media (max-width: 520px) { body { padding: 18px; } #candidates { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 520px) { main { padding: 4px 18px 20px; } #candidates { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
     .advanced-controls { border: 1px solid #536379; border-radius: 8px; padding: 10px; margin: 12px 0; }
     .advanced-controls > summary { cursor: pointer; color: inherit; font-weight: 600; }
   </style>
 </head>
 <body>
+<div id="strip"></div>
 <main>
-  <h1>Pick your cover</h1>
-  <p>Frame 0 is recommended because your opening text hook lives there. Any frame is fine. If the opening is blurry, the sharpest nearby frame comes first.</p>
-  <p id="empty">Your cover frames are being prepared. Ask the editor to prepare them if they do not appear.</p>
-  <div id="candidates" role="group" aria-label="Cover frames"></div>
+  <p>Your opening picture is suggested first, because your first words show on it. Any picture is fine. If the opening is blurry, the sharpest one near it comes first.</p>
+  <p id="empty">Your cover pictures are being made. Ask Claude to make them if they do not show up.</p>
+  <div id="candidates" role="group" aria-label="Cover pictures"></div>
   <section id="options" hidden aria-label="Your cover">
     <div id="fields">
       <label for="title">Short title (optional, up to six words said in the reel)
@@ -56,29 +56,34 @@
       <p id="title-limit" class="help">Keep the cover title to at most six words and 28 letters.</p>
       <p id="validation" role="status" aria-live="polite"></p>
       <details class="advanced-controls"><summary>Advanced controls</summary>
-      <label><input id="embed" type="checkbox">Use this cover as the first frame of the reel</label>
-      </details>
-      <p class="help">The dashed green box protects your head and face (the top 75% of the measured head box). Your title goes above your head when there is room, otherwise below the protected box. Keep it to two lines. The next render uses your first-frame choice.</p>
+      <label id="embed-row"><input id="embed" type="checkbox">Use this cover as the first frame of the reel</label>
       <p id="note" class="help"></p>
+      </details>
+      <p class="help">The dashed green box keeps your face clear. Your title goes above your head when there is room, otherwise below the box. Keep it to two lines. The next video uses your first-picture choice.</p>
       <p id="face-note" class="help" role="status" aria-live="polite" hidden></p>
     </div>
     <div>
       <div id="preview" role="img" aria-label="Cover preview with title area and head box">
-        <img id="preview-image" alt="Selected cover frame">
+        <img id="preview-image" alt="Picked cover picture">
         <div id="head" hidden></div><div id="title-box" hidden></div>
       </div>
-      <p class="help">Title placement preview</p>
+      <p class="help">How your title sits</p>
     </div>
   </section>
-  <button id="send" type="button" disabled>Send</button>
+  <button id="send" type="button" disabled>Looks right, send</button>
   <p id="status" role="status" aria-live="polite"></p>
 </main>
+<script src="../beat-map/top-strip.js"></script>
+<script src="../cut-board/board-bar.js"></script>
 <script>
 "use strict";
 const $ = selector => document.querySelector(selector);
 const reel = new URLSearchParams(location.search).get("reel");
 const baseUrl = "/videos/" + encodeURIComponent(reel) + "/";
 let bc, data, state, queue = Promise.resolve(), sending = false;
+const bar = BoardBar.mount({reel, step: 7, small: "Cover Picker", send: $("#send"), label: "Looks right, send",
+  next: "Next: Claude makes this your cover.", then: "Claude then makes this your cover.", status: $("#status")});
+const clock = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 const status = (text, kind = "") => { $("#status").textContent = text; $("#status").dataset.state = kind; };
 const tokens = text => text.split(/\s+/u).map(s => s.replace(/[^\p{L}\p{N}_]/gu, "").toLowerCase().replace(/ß/g, "ss").replace(/ς/g, "σ")).filter(Boolean);
 const selected = () => data.candidates.find(row => row.frame === state.frame);
@@ -149,7 +154,7 @@ function titlePlacement(head, text) {
 }
 
 function validation() {
-  if (!selected()) return "Choose a cover frame.";
+  if (!selected()) return "Choose a cover picture.";
   const title = payload().title;
   if (!title) return "";
   if (title.split(/\s+/u).length > 6 || [...title].length > data.title_layout.max_chars || !tokens(title).length) return $("#title-limit").textContent;
@@ -164,7 +169,7 @@ function update() {
   const row = selected();
   if (!row) return;
   $("#face-note").hidden = row.head_box != null;
-  $("#face-note").textContent = row.head_box == null ? "note: no face position for this frame, so the title sits low on the cover; check it clears your face before you post." : "";
+  $("#face-note").textContent = row.head_box == null ? "I could not find your face in this picture, so the title sits low. Check it clears your face before you post." : "";
   document.querySelectorAll("#candidates button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.frame) === state.frame)));
   $("#preview-image").src = baseUrl + "cover/cand-" + row.frame + ".jpg";
   const head = headBand(row.head_box), box = $("#head");
@@ -186,7 +191,7 @@ function persist() {
   queue = queue.catch(() => null).then(() => bc.save(draft));
   return queue;
 }
-function changed() { status(""); update(); persist(); }
+function changed() { status(""); bar.sent(false); update(); persist(); }
 
 async function send() {
   if (validation() || sending) { update(); return; }
@@ -200,7 +205,8 @@ async function send() {
       method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(doc)});
     const answer = await response.json();
     if (!response.ok || !answer.ok) throw new Error("send");
-    status("Sent. Your cover choice is ready for the editor to apply.", "sent");
+    status("Sent. Go to the chat and type go.", "sent");
+    bar.sent(true);
   } catch (error) { status("Couldn't send. Your choice is kept here; try Send again.", "error"); }
   finally {
     sending = false;
@@ -226,9 +232,9 @@ async function init() {
       const button = document.createElement("button"), label = document.createElement("span"), img = document.createElement("img");
       button.type = "button"; button.dataset.frame = row.frame;
       label.textContent = row.recommended ? (data.final === true
-        ? "Recommended: your opening frame, where your text hook is"
-        : "Recommended: your opening frame (your text hook is added in the final video)") : "Frame " + row.frame + " · " + row.t.toFixed(1) + " s";
-      img.src = baseUrl + "cover/cand-" + row.frame + ".jpg"; img.alt = "Cover frame " + row.frame;
+        ? "Suggested: your opening picture, with your first words on it"
+        : "Suggested: your opening picture (your first words are added to the finished video)") : "At " + clock(row.t);
+      img.src = baseUrl + "cover/cand-" + row.frame + ".jpg"; img.alt = "Cover picture at " + clock(row.t);
       button.append(label, img);
       button.onclick = () => { state.frame = row.frame; changed(); };
       $("#candidates").append(button);
@@ -240,7 +246,10 @@ async function init() {
     $("#note").textContent = data.note || "";
     $("#empty").hidden = true; $("#options").hidden = false;
     update();
-  } catch (error) { status("The cover frames could not load. Ask the editor to prepare them again.", "error"); }
+    const last = await fetch(baseUrl + "cover-picker-selection.json", {cache: "no-store"})
+      .then(r => r.ok ? r.json() : null).catch(() => null);
+    if (last && JSON.stringify(last) === JSON.stringify(payload())) { status("Sent. Go to the chat and type go.", "sent"); bar.sent(true); }
+  } catch (error) { status("The cover pictures could not load. Ask Claude to make them again.", "error"); }
 }
 init();
 </script>
