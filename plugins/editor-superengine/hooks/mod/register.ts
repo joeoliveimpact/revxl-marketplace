@@ -2,6 +2,7 @@ import type { Register, EngineInterface, Timer } from 'claude-code'
 import {
   cockpit, act, fill, openSends, mayReadSend, sendsReadBy, sendBrief, normPath, folderKey, videosDir, reelNames, masterCandidates, probeOf, parseJson, isRecord, ok, missing, unreadable,
   CONFIG, PLATFORM, FOLDERS, JSON_FILES, STAGES, stepOf, SENDS, BOARDS, BOARD_NAME, LABELS, TOGGLE, BATON_UNREAD,
+  reelOf, clip, WORKING_FILE, MASTER,
   type Read, type Entry, type Input, type ReelIn, type Probe, type View, type ActionId,
 } from './logic'
 
@@ -11,14 +12,17 @@ let picked: string | undefined   // the reel Switch reel picked: shown while it 
 let autoOpened = false           // the pane opened itself already in this module's life
 let toastQueue = Promise.resolve()   // serialize timer/turn checks so one Send version toasts once
 let drawn: string | undefined   // the view as of the last check: a change redraws the open pane and band
+let turnAt: number | undefined  // when the main reply now running began
+let more = false                // the panel's More options is open
+let playing: { return: (v: never) => unknown } | undefined   // the preview now sounding
 
 const PANE = 'ed-cockpit'
+const COLOUR_STEP = 3
 const TITLE = 'Editor Cockpit'
 const OURS = 'editor-superengine'
 // Lantern (the shared build signature): near-black cards, hairlines, one coral. Hex only inside Svg markup.
 const L = { card: '#111113', line: '#26262B', ink: '#F3F2EF', muted: '#8C8C93', faint: '#3A3A40', acc: '#FF5A3C' }
 const FONT = "Geist, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif"
-const ARROW = '  →'   // on the main button, added at draw time only
 // Parsed reads by path, kept while the file's mtime is unchanged. ponytail: never evicted; a few paths per reel.
 const cache = new Map<string, { mtimeMs: number; value: Read<unknown> }>()
 // ffprobe's answer per `<path>|<mtimeMs>`: each master candidate is probed at most once per version.
@@ -76,6 +80,69 @@ function pill(v: View) {
 /** The text stepper off Desktop: ■ done, ◐ current, □ the rest. */
 const glyphs = (v: View) => STAGES.map((_, i) => (v.done[i] ? '■' : i === v.cur ? '◐' : '□')).join('')
 
+// ---- the side panel's own data ("Quick check"): per thing to do, what to play or look at and what Go says. The step
+// list is logic.ts's; this is keyed by the action of the step's next part. In this file, not a second module: the
+// repo's headless node tests load register.ts beside logic.ts only.
+
+/** `play`: sound only, from the panel, with a Stop. `open`: the computer's own player or picture viewer. */
+type How = 'play' | 'open'
+type Find = readonly [folder: string, match: RegExp, label: string, how: How]
+type Words = readonly [label: string, phrase: string]
+type Todo = { previews: readonly Find[]; start: Words; ready?: Words }   // ready: Go's words once there is a preview
+
+// A render still being written is never a preview.
+const CUT: Find = ['work/renders', /^(?!.*\.partial\.mp4$)master-.*\.mp4$/i, '▶ Play the cut', 'play']
+const PREVIEW: Find = ['renders', /^(?!.*\.partial\.mp4$).* preview 720p - .*\.mp4$/i, 'Watch the preview', 'open']
+const FINAL: Find = ['renders', MASTER, 'Watch it', 'open']
+/** Colour is optional, so it is never the next step: its picture is offered beside whatever is. */
+const COLOURS: Find = ['grade', /^choices\.jpg$/i, 'See your colour choices', 'open']
+
+const both = (go: string, phrase: string, ready: string, readyPhrase = phrase): Pick<Todo, 'start' | 'ready'> =>
+  ({ start: [go, phrase], ready: [ready, readyPhrase] })
+
+const PANEL: Readonly<Partial<Record<ActionId, Todo>>> = {
+  start: { previews: [], start: ['Start a reel', 'Start a new reel in the editor'] },
+  record: { previews: [], start: ['Go: check my setup', "I'm about to record <reel>"] },
+  cut: { previews: [CUT], ...both('Go: make my cut', 'Go ahead with the cut for <reel>', 'Go: use this cut') },
+  tweak: { previews: [CUT], ...both('Go: let me hear it', 'Go ahead with the cut for <reel>', 'Go: it sounds right', 'The cut for <reel> sounds right. Go ahead.') },
+  grade: { previews: [COLOURS], start: ['Go: show me colours', 'Grade <reel>'] },
+  beatmap: { previews: [], start: ['Go: choose my pictures', "Go ahead with what's on screen for <reel>"] },
+  sketches: { previews: [], start: ['Go: pick the look for me', 'Go ahead with the opening look for <reel>'] },
+  motionreview: { previews: [['motion/review', /\.mp4$/i, 'Watch the graphics', 'open'], PREVIEW],
+    ...both('Go: build my graphics', 'Go ahead with the graphics for <reel>', 'Go: they look right') },
+  // The mix itself ends the sound step, so only the cut can be heard here: Go never says "use this sound".
+  sound: { previews: [CUT], start: ['Go: add my sound', 'Go ahead with the sound for <reel>'] },
+  master: { previews: [PREVIEW, ['sound', /^final\.mp4$/i, '▶ Play the mix', 'play']], start: ['Go: make my final video', 'Render the master for <reel>'] },
+  post: { previews: [FINAL], start: ['Go: write my caption', 'Write the post caption for <reel>'] },
+}
+
+type Preview = { file: string; label: string; how: How; mtimeMs: number }
+
+/** The first rule with a file wins; of its files, the newest. `lists`: a reel folder's listing by relative path. */
+function previewOf(finds: readonly Find[], lists: Readonly<Record<string, readonly Entry[]>>): Preview | undefined {
+  for (const [folder, re, label, how] of finds) {
+    const hit = (lists[folder] ?? []).filter(x => x.kind === 'file' && x.size > 0 && re.test(x.name)).sort((a, b) => b.mtimeMs - a.mtimeMs)[0]
+    if (hit) return { file: `${folder}/${hit.name}`, label, how, mtimeMs: hit.mtimeMs }
+  }
+  return undefined
+}
+
+/** Go's button words and the message it puts in the chat. */
+function goOf(id: ActionId, reel: string | undefined, hasPreview: boolean): { label: string; phrase: string } | undefined {
+  const t = PANEL[id]
+  if (!t) return undefined
+  const [label, phrase] = (hasPreview && t.ready) || t.start
+  return { label, phrase: fill(phrase, reel) }
+}
+
+/** The hero's small print in lines that fit it: a drawing's text never wraps by itself. */
+const wrap = (line: string): string[] => line.match(/.{1,54}(?=\s|$)|\S+/g)?.map(l => l.trim()) ?? []
+
+function soFar(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  return `${s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`} so far`
+}
+
 // ---- reads
 
 /** The engine calls the loader makes, as closures each hook spells on its own `$`: the loader never holds `$`. */
@@ -91,7 +158,7 @@ type Io = {
 
 /** cockpit()'s input. Every file failure becomes missing or unreadable, never a throw (only a failed cwd throws);
  *  a file is read through the mtime cache. With `io.run`, each new master candidate is ffprobed once. */
-async function load(io: Io): Promise<{ root: string; input: Input }> {
+async function load(io: Io): Promise<{ root: string; vdir: string; input: Input }> {
   const root = normPath(await io.cwd())
   const now = await io.now()
   /** One file through the mtime cache: the stat decides, the read runs only on a miss; a failed read is not kept. */
@@ -138,8 +205,61 @@ async function load(io: Io): Promise<{ root: string; input: Input }> {
   const base = await io.store('editorBaseline').catch(() => undefined)
   const acked = await io.store('editorAcked').catch(() => undefined)
   const b = isRecord(base) ? base[folderKey(root)] : undefined
-  return { root, input: { now, videos, reels, baseline: typeof b === 'number' ? b : undefined,
+  return { root, vdir, input: { now, videos, reels, baseline: typeof b === 'number' ? b : undefined,
     acked: isRecord(acked) ? acked : {}, configFound: config.status !== 'missing' } }
+}
+
+/** What the panel shows now: the view, the step's preview (and the colour picture while colour is open), and since
+ *  when Claude has been working. */
+async function panelNow(io: Io) {
+  const { root, vdir, input } = await load(io)
+  const v = cockpit(input, picked)
+  const id: ActionId = v.state === 'claude' ? v.board ?? v.main : v.main
+  const finds = v.state === 'done' ? PANEL.post!.previews : PANEL[id]?.previews ?? []
+  const lists: Record<string, Entry[]> = {}
+  if (v.reel) for (const folder of new Set([...finds, COLOURS].map(f => f[0]))) {
+    const l = await settle(io.list(`${vdir}/${v.reel}/${folder}`))
+    if (l.status === 'ok') lists[folder] = l.value
+  }
+  const preview = previewOf(finds, lists)
+  const colours = v.state !== 'done' && !v.done[COLOUR_STEP] ? previewOf([COLOURS], lists) : undefined
+  // The reel's working note says since when; else the reply in progress.
+  const note = input.reels.find(r => r.name === v.reel)?.json[WORKING_FILE]
+  const noted = v.state === 'working' && note?.status === 'ok' && isRecord(note.value) ? note.value.started : undefined
+  const since = typeof noted === 'number' ? noted : turnAt
+  const working = v.state === 'working' || turnAt !== undefined
+  return { root, vdir, input, v, id, preview, colours, working, since }
+}
+
+const stop = () => {
+  const p = playing
+  playing = undefined
+  void Promise.resolve(p?.return(undefined as never)).catch(() => {})
+}
+
+/** The one place a preview sounds. Today a hidden player on this computer: ffplay beside the editor's ffmpeg, else a
+ *  Mac's afplay. Should the app prove to play clips itself, this body is what changes ($.audio.play). */
+async function play($: EngineInterface, root: string, file: string) {
+  const p = parseJson(await settle($.fs.read(`${root}/${PLATFORM}`)))
+  const ffmpeg = p.status === 'ok' && isRecord(p.value) && isRecord(p.value.tools) ? p.value.tools.ffmpeg : undefined
+  const ffplay = typeof ffmpeg === 'string' ? ffmpeg.replace(/ffmpeg(\.exe)?$/i, 'ffplay$1') : ''
+  const argv = ffplay && await $.fs.stat(ffplay).then(() => true, () => false)
+    ? [ffplay, '-nodisp', '-autoexit', '-nostats', '-loglevel', 'error', file] : ['afplay', file]
+  const failed = () => $.ui.toast("Couldn't play it here. Open the board to hear it.")
+  try {
+    stop()   // here, with no await before "playing" is set: two quick presses can't leave one sounding with no Stop
+    const run = $.process.spawn({ argv })
+    playing = run
+    let said = ''
+    for await (const piece of run) said += piece.text
+    if (said.trim() && playing === run) failed()
+  } catch { failed() }
+}
+
+/** Video and pictures: the computer's own player or viewer. No shell, so a folder name is never read as a command. */
+async function openFile($: EngineInterface, file: string) {
+  const argv = /^[A-Za-z]:/.test(file) ? ['explorer.exe', file.replace(/\//g, '\\')] : ['open', file]
+  await $.process.run(argv, { timeoutMs: 15_000 }).catch(() => $.ui.toast("Couldn't open it. Open the board to see it."))
 }
 
 /** A refresh: load with ffprobe on (new masters are probed here, never on a draw); the one-line state comes back. */
@@ -247,10 +367,11 @@ async function ackShell($: EngineInterface, command: string) {
 /** Kept at the top level so the mod loader can follow every use of `$`. */
 async function checkSends($: EngineInterface) {
   toastQueue = toastQueue.then(async () => {
-    const { input } = await load(sendIo($))
-    // Same reads as before: redraw only when the view really changed, so files written outside the chat show up.
-    const view = JSON.stringify(cockpit(input, picked))
-    if (drawn !== undefined && view !== drawn) $.ui.invalidate('ui.render')
+    const { input, v, preview, colours, working } = await panelNow(sendIo($))
+    // Redraw when the view or a preview file changed, so files written outside the chat show up; and while Claude is
+    // working, so the time so far moves.
+    const view = JSON.stringify([v, preview, colours])
+    if (working || drawn !== undefined && view !== drawn) $.ui.invalidate('ui.render')
     drawn = view
     const sends = pending(input)
     const old = await $.store.get('editorToasted')
@@ -350,8 +471,20 @@ export const register: Register = on => {
     }
   })
 
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      turnAt = await $.clock.now()
+      $.ui.invalidate('ui.render')
+    }
+    return next(e)
+  })
+
   // Main loop only. A skill may have written files: pin the baton again, then the band and the pane redraw.
   on('turn.complete', async ($, e, next) => {
+    if (e.agentId === undefined && turnAt !== undefined) {
+      turnAt = undefined
+      $.ui.invalidate('ui.render')
+    }
     if (e.agentId === undefined && e.reason === 'answer') {
       const log = (what: string, x: unknown) => $.ui.log(`${OURS}: ${what}: ${why(x)}`, { to: 'debug' })
       const io: Io = { cwd: () => $.session.cwd(), now: () => $.clock.now(), stat: p => $.fs.stat(p), read: p => $.fs.read(p),
@@ -375,10 +508,11 @@ export const register: Register = on => {
     if (v.state === 'nothing') return below
     const { Box, Text, Button, Svg }: any = $.ui.resolve(e)
     const say = (text?: string) => { if (text) void $.prompt.submit({ text, asUser: true }).catch(x => log('press', x)) }
+    const shownPill = turnAt === undefined ? v : { ...v, pill: `${clip(v.reel!)} · Claude is working` }
     const progress = Box({ key: 'ed-progress', flexDirection: 'column', children: [
       Text({ bold: true, children: ['Editing progress'] }),
-      e.surface === 'desktop' ? Svg({ alt: v.alt, width: 230, source: pill(v) })
-        : Text({ children: [Text({ color: 'claude', children: [glyphs(v)] }), ` ${v.pill}`] })] })
+      e.surface === 'desktop' ? Svg({ alt: v.alt, width: 230, source: pill(shownPill) })
+        : Text({ children: [Text({ color: 'claude', children: [glyphs(v)] }), ` ${shownPill.pill}`] })] })
     const row = Box({ key: 'ed-band', flexDirection: 'row', flexWrap: 'wrap', columnGap: 1, children: [
       progress,
       Button({ key: 'band-next', label: LABELS.next.label, onPress: () => say(act('next', v).phrase) }),
@@ -391,16 +525,21 @@ export const register: Register = on => {
     return Box({ flexDirection: 'column', children: below ? [row, below] : [row] })
   })
 
-  // The pane: one screen, Look A. The whole body sits in one try; the catch draws the error card.
+  // The pane, "Quick check": whose turn it is, the step's preview, one Go, and everything else under More options.
+  // The whole body sits in one try; the catch draws the error card.
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Svg }: any = $.ui.resolve(e)   // Svg: drawn on the desktop surface only
+    const { Box, Text, Button, Svg, Input }: any = $.ui.resolve(e)   // Svg: drawn on the desktop surface only
     const log = (what: string, x: unknown) => $.ui.log(`${OURS}: cockpit ${what}: ${why(x)}`, { to: 'debug' })
-    const say = (text?: string) => { if (text) void $.prompt.submit({ text, asUser: true }).catch(x => log('press', x)) }
+    const say = (text?: string) => {
+      if (!text) return
+      stop()
+      void $.prompt.submit({ text, asUser: true }).catch(x => log('press', x))
+    }
     try {
       const io: Io = { cwd: () => $.session.cwd(), now: () => $.clock.now(), stat: p => $.fs.stat(p), read: p => $.fs.read(p),
         list: p => $.fs.list(p), store: k => $.store.get(k) }
-      const { root, input } = await load(io)
-      const v = cockpit(input, picked), desk = e.surface === 'desktop', here = folderKey(root)
+      const { root, vdir, input, v, id, preview, colours, working, since } = await panelNow(io)
+      const desk = e.surface === 'desktop', here = folderKey(root)
       const offNow = await $.store.get('autostartOff').then(x => Array.isArray(x) && x.includes(here), () => false)
 
       const button = (key: string, id: ActionId, label = act(id, v).label, primary = false) =>
@@ -413,38 +552,87 @@ export const register: Register = on => {
         const answer = (await $.ui.ask('Which reel do you want to work on?', { header: 'Editor', options: [...v.latest, LABELS.hub.label] })).trim()
         if (v.latest.includes(answer)) {
           picked = answer
+          stop()
           const io2: Io = { ...io, run: argv => $.process.run(argv, { timeoutMs: 15_000 }) }
           await repin(io2, log)
           $.ui.invalidate('ui.render')
         } else if (answer === LABELS.hub.label) say(act('hub', v).phrase)
       })().catch(x => log('switch reel', x))   // dismissed, or a -p run
 
-      const heroCard = desk ? Svg({ alt: `${v.eyebrow}: ${v.head}. ${v.sub.join(' ')}`, source: hero(v) })
+      // The three status words, and whose reel it is.
+      const done = v.state === 'done' && !working
+      const status = Box({ key: 'status', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2, children: [
+        Text({ bold: true, color: working ? 'suggestion' : done ? 'success' : 'claude', children: [working ? 'Claude is working' : done ? 'Done' : 'Your turn'] }),
+        ...(v.reel ? [Text({ dimColor: true, children: [clip(v.reel, 40)] })] : [])] })
+      const name = v.cur < 0 ? '' : STAGES[v.cur]!.name
+      const card1 = {
+        eyebrow: done ? 'ALL STEPS FINISHED' : v.cur < 0 ? 'EDITOR' : `STEP ${v.cur + 1} OF ${STAGES.length} · ${name.toUpperCase()}`,
+        // With no working note the mod only knows a reply is running, not what it makes.
+        head: working && v.state !== 'working' ? 'Working on your request' : clip(v.head, 30),
+        sub: (working && v.state !== 'working' ? ['Nothing for you to do right now.'] : v.sub).flatMap(wrap),
+      }
+      // ponytail: Svg text does not wrap; 340 px wide fits a 360 px panel. Its Box holds the height so the wheel can't jump.
+      const high = Math.ceil((92 + card1.sub.length * 16) * 340 / 400)
+      const heroCard = desk
+        ? Box({ key: 'hero', height: Math.ceil(high / 20), overflow: 'hidden', flexShrink: 0,
+          children: [Svg({ alt: `${card1.eyebrow}: ${card1.head}. ${card1.sub.join(' ')}`, source: hero(card1), width: 340, height: high })] })
         : Box({ key: 'hero', flexDirection: 'column', borderStyle: 'round', borderColor: 'subtle', paddingX: 1, children: [
-          Text({ dimColor: true, children: [v.eyebrow] }), Text({ bold: true, children: [v.head] }),
-          ...v.sub.map(l => Text({ dimColor: true, children: [l] }))] })
-      const stepperCard = card('progress', 'Editing progress', desk ? Svg({ alt: v.alt, source: stepper(v, true), isInteractive: true })
-        : Text({ children: [Text({ color: 'claude', children: [glyphs(v)] }), v.cur < 0 ? '' : ` ${STAGES[v.cur]!.name}`] }))
-      // Each board marked: ✓ its stage done, ● the current stage's board.
-      const boards = card('boards', 'Boards', row('board-row', BOARDS.map(b => {
-        const i = stepOf(b)
-        return button(`board-${b}`, b, `${BOARD_NAME[b]}${v.done[i] ? ' ✓' : v.board === b ? ' ●' : ''}`)
-      })))
-      const toggle = input.configFound || offNow ? [row('autostart-act', [Button({ key: 'autostart', label: offNow ? TOGGLE.on : TOGGLE.off,
-        onPress: () => void (async () => {
-          const x = await $.store.get('autostartOff'), rest = (Array.isArray(x) ? x : []).filter(f => f !== here)
-          await $.store.set('autostartOff', offNow ? rest : [...rest, here])
-          $.ui.invalidate('ui.render')
-        })().catch(x => log('autostart', x)) })])] : []
+          Text({ dimColor: true, children: [card1.eyebrow] }), Text({ bold: true, children: [card1.head] }),
+          ...card1.sub.map(l => Text({ dimColor: true, children: [l] }))] })
 
-      return Box({ key: 'cockpit', flexDirection: 'column', rowGap: 1, children: [
-        heroCard,
-        row('main-act', [button('main', v.main, `${act(v.main, v).label}${ARROW}`, true)]),
-        row('quick', [button('hub', 'hub'), button('next', 'next'), Button({ key: 'switch', label: LABELS.switch.label, onPress: switchReel })]),
-        stepperCard,
-        boards,
-        ...toggle,
-      ] })
+      const file = preview && `${vdir}/${v.reel}/${preview.file}`
+      const top: unknown[] = []
+      if (working) {
+        if (since !== undefined) top.push(Box({ key: 'sofar', flexDirection: 'row', children: [Text({ bold: true, children: [soFar(input.now - since)] })] }))
+      } else {
+        if (preview?.how === 'play') top.push(row('preview', [
+          Button({ key: 'play', label: preview.label, onPress: () => void play($, root, file!).catch(x => log('play', x)) }),
+          Button({ key: 'stop', label: 'Stop', onPress: stop })]))
+        if (preview?.how === 'open') top.push(row('preview', [
+          Button({ key: 'look', label: preview.label, onPress: () => void openFile($, file!).catch(x => log('open', x)) })]))
+        if (colours) top.push(row('colour-act', [Button({ key: 'colours', label: colours.label,
+          onPress: () => void openFile($, `${vdir}/${v.reel}/${colours.file}`).catch(x => log('open', x)) })]))
+        const go = v.state === 'claude' ? { label: 'Go: use my Send', phrase: act('send', v).phrase }
+          : goOf(v.state === 'done' ? 'start' : id, v.reel, !!preview)
+        if (go) top.push(row('main-act', [Button({ key: 'main', label: go.label, variant: 'primary', onPress: () => say(go.phrase) })]))
+        if (v.reel && !done) top.push(Box({ key: 'change-act', flexDirection: 'column', children: [Input({ key: 'change', value: '',
+          placeholder: 'Change something? Type it here', submitLabel: 'send', onSubmit: (text: string) => {
+            if (text.trim()) say(`For ${v.reel}, at the ${name} step, please change this: ${text.trim()}`)
+          } })] }))
+        if (v.board) top.push(row('open-act', [button('board', v.board)]))
+        if (done) {
+          top.push(row('done-act', [button('caption', 'post')]))
+          const others = input.reels.filter(r => r.name !== v.reel).map(r => reelOf(r, input.now, input.baseline, input.acked))
+            .sort((x, y) => (y.activity ?? -1) - (x.activity ?? -1)).slice(0, 3)
+          if (others.length) top.push(card('recent', 'Your recent reels', Box({ flexDirection: 'column', children: others.map(r =>
+            Text({ children: [`${clip(r.name)}  `, Text({ dimColor: true, children: [r.finished ? 'Done' : r.working ? 'Claude is working' : `Your turn · ${STAGES[r.cur]!.name}`] })] })) })))
+        }
+      }
+
+      // Everything else the pane has, one press away.
+      const extra: unknown[] = []
+      if (more) {
+        extra.push(row('quick', [button('hub', 'hub'), button('next', 'next'), Button({ key: 'switch', label: LABELS.switch.label, onPress: switchReel })]))
+        extra.push(card('progress', 'Editing progress', desk ? Svg({ alt: v.alt, source: stepper(v, true), isInteractive: true })
+          : Text({ children: [Text({ color: 'claude', children: [glyphs(v)] }), v.cur < 0 ? '' : ` ${name}`] })))
+        // Each board marked: ✓ its step done, ● the current step's board.
+        extra.push(card('boards', 'Boards', row('board-row', BOARDS.map(b => {
+          const i = stepOf(b)
+          return button(`board-${b}`, b, `${BOARD_NAME[b]}${v.done[i] ? ' ✓' : v.board === b ? ' ●' : ''}`)
+        }))))
+        if (input.configFound || offNow) extra.push(row('autostart-act', [Button({ key: 'autostart', label: offNow ? TOGGLE.on : TOGGLE.off,
+          onPress: () => void (async () => {
+            const x = await $.store.get('autostartOff'), rest = (Array.isArray(x) ? x : []).filter(f => f !== here)
+            await $.store.set('autostartOff', offNow ? rest : [...rest, here])
+            $.ui.invalidate('ui.render')
+          })().catch(x => log('autostart', x)) })]))
+      }
+      const toggleMore = row('more-act', [Button({ key: 'more', label: more ? 'Fewer options' : 'More options', onPress: () => {
+        more = !more
+        $.ui.invalidate('ui.render')
+      } })])
+
+      return Box({ key: 'cockpit', flexDirection: 'column', rowGap: 1, children: [status, heroCard, ...top, toggleMore, ...extra] })
     } catch (x) {
       log('draw', x)
       return Box({ key: 'cockpit-error', flexDirection: 'column', borderStyle: 'round', borderColor: 'error', paddingX: 1, children: [
