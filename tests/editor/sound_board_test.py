@@ -1233,6 +1233,7 @@ def main():
         del cfg["voice_peak_dbfs"]
         write_json(d / "config.json", cfg)
         (d / "sound-board.state.json").unlink()
+        (d / "sound-selection.json").unlink()                                 # a board with no Send either
         was = browse("level-reel", [{"do": "goto"}, shown] + sent)["reads"][-1]
         heard = [row[2] for row in was]
         need(all(len(set(row)) == 1 for row in was) and heard == [1.8] * 3, f"a 0.2.4 board shows and plays uncapped: {was}")
