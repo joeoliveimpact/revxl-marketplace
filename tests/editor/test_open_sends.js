@@ -16,12 +16,14 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     const reel = (root, more = {}) => ({name: "R", json: {}, probe: {}, lists: {root: logic.ok(root), raw: logic.ok([]),
       work: logic.ok([]), renders: logic.ok(more.renders ?? []), sound: logic.ok(more.sound ?? [])}});
     const open = r => logic.openSends(r, 0, {}, NOW).map(s => s.board).sort();
-    assert.deepEqual(open(reel([at("cut-selection.json", 20), at("tweak-selection.json", 19), at("sound-selection.json", 18)])),
+    // Dates inside the last 7 days: a reel untouched for longer is an older reel and offers nothing.
+    assert.deepEqual(open(reel([at("cut-selection.json", 6), at("tweak-selection.json", 5), at("sound-selection.json", 4)])),
       ["sound"], "older boards retire once a later board was sent");
-    assert.deepEqual(open(reel([at("sound-selection.json", 20)], {renders: [at("R Master.mp4", 19)]})), [], "a finished render retires");
-    assert.deepEqual(open(reel([at("sound-selection.json", 20)], {renders: [at("R Preview.partial.mp4", 19)]})), ["sound"]);
-    assert.deepEqual(open(reel([at("sound-selection.json", 20)], {sound: [at("placement.json", 19)]})), [], "baked");
-    assert.deepEqual(open(reel([at("grade-selection.json", 20), at("sound-selection.json", 19)])), ["grade", "sound"],
+    assert.deepEqual(open(reel([at("sound-selection.json", 6)], {renders: [at("R Master.mp4", 5)]})), [], "a finished render retires");
+    assert.deepEqual(open(reel([at("sound-selection.json", 6)], {renders: [at("R Preview.partial.mp4", 5)]})), ["sound"]);
+    assert.deepEqual(open(reel([at("sound-selection.json", 6)], {sound: [at("placement.json", 5)]})), ["sound"], "placed but not mixed still waits");
+    assert.deepEqual(open(reel([at("sound-selection.json", 6)], {sound: [at("final.mp4", 5)]})), [], "mixed");
+    assert.deepEqual(open(reel([at("grade-selection.json", 6), at("sound-selection.json", 5)])), ["grade", "sound"],
       "a later Send never retires Grade");
     assert.deepEqual(open(reel([at("tweak-selection.json", 1), at("sound-selection.json", 30)], {renders: [at("m.mp4", 25)]})),
       ["tweak"], "a new Send after the render stays");
