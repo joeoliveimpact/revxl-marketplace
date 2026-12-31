@@ -240,17 +240,47 @@ const escape = page => page.evaluate(() => {
           await sleep(900);
           check(board + " a change made just before leaving is saved", read() !== before, "state file unchanged");
         }
-        /* another window saved in between: the board's own line says so in plain words, not a number */
+        /* two real windows: the one opened first Sends after the other has saved, and must not get through */
         if (/^(cut|tweak|grade)-board$/.test(board)) {
-          await page.goto(url, {waitUntil: "load"});
-          await page.waitForSelector("#send:not([disabled])");
+          const sel = path.join(job.reel, board.replace("-board", "") + "-selection.json");
+          const disk = () => fs.existsSync(sel) ? fs.readFileSync(sel, "utf8") : "";
+          const open = async p => {
+            await p.goto(url, {waitUntil: "load"});
+            await p.waitForSelector("#send:not([disabled])");
+            await sleep(900);
+          };
+          const old = await browser.newPage();
+          old.setDefaultTimeout(8000);
+          old.on("pageerror", e => errors.push(String(e.message || e)));
+          await open(old);
+          await open(page);
+          await LEAVE[board](page);
           await sleep(900);
-          const file = path.join(job.reel, board + ".state.json");
-          fs.writeFileSync(file, fs.readFileSync(file, "utf8") + "\n");
           await page.click("#send");
-          await sleep(1500);
-          const said = await page.evaluate(() => document.querySelector("#saved").textContent);
-          check(board + " refused as behind: plain words", said !== "" && !/409|FAILED \(/.test(said) && !/^Sent/.test(said), said);
+          await page.waitForSelector("#sent-panel:not([hidden])");
+          await sleep(900);
+          const newer = disk();
+          await old.bringToFront();
+          for (const press of ["first", "second"]) {
+            await old.click("#send");
+            await sleep(1500);
+            const seen = await old.evaluate(() => [document.querySelector("#saved").textContent,
+              !document.querySelector("#sent-panel").hidden, !!document.querySelector("#board-stale")]);
+            check(board + " older window, " + press + " Send: refused in plain words, the newer Send stays on disk",
+              disk() === newer && seen[0] !== "" && !/409|FAILED \(|^Sent/.test(seen[0]) && !seen[1] && seen[2],
+              JSON.stringify([seen, disk() === newer]));
+          }
+          await old.close();
+          await page.bringToFront();
+          /* a script rewriting the file is not another window: the next Send is taken */
+          await open(page);
+          const state = path.join(job.reel, board + ".state.json");
+          fs.writeFileSync(state, fs.readFileSync(state, "utf8") + "\n");
+          await page.click("#send");
+          await page.waitForSelector("#sent-panel:not([hidden])").catch(() => {});
+          const took = await page.evaluate(() => !document.querySelector("#board-stale") &&
+            !document.querySelector("#sent-panel").hidden);
+          check(board + " after a script rewrote the file: Send is taken", took, "refused");
         }
       } catch (e) {
         check(board + " runs", false, String(e.message).split("\n")[0] + (errors.length ? " | " + errors[0] : ""));
