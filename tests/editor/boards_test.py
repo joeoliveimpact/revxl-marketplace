@@ -44,7 +44,7 @@ TABS = {"cut-board": ("Cut", ["cut"], 10), "beat-map": ("What's on screen", ["mo
         "look-picker": ("Captions", ["captions"], 70), "cover-picker": ("Cover", ["cover"], 80),
         "trials": ("Trial reels", ["cover"], 90)}
 SOUND_LINE = ('"sound-board": {"skill": "reel-sound-pass", "template": "skills/reel-sound-pass/boards/sound-board", '
-              '"writes": ["sound-selection.json"], "tab": {"label": "Sound Board", "stages": ["sound"], "order": 50}},')
+              '"writes": ["sound-selection.json"], "tab": {"label": "Sound", "stages": ["sound"], "order": 50}},')
 VIDEOS_IGNORE = ["*selection.json", "*.state.json", "*.prev"]
 SHIPPED = ("make_board.py", "selection_to_edl.py", "port_selection.py", "make_tweaks.py", "tweaks_to_edl.py")
 fails = []
@@ -959,7 +959,7 @@ def case_motion_review(S, a):
     boards = json.loads((DOCTOR / "boards.json").read_text(encoding="utf-8"))["boards"]
     entry = boards["motion-review"]
     ck("motion-review: exact Send whitelist and tab", entry["writes"] == ["motion-review-selection.json"] and
-       entry["tab"] == {"label": "Motion review", "stages": ["motion"], "order": 35})
+       entry["tab"] == {"label": "Watch it move", "stages": ["motion"], "order": 35})
     port = server()
     d = G["videos"] / "motion-review"
     d.mkdir(exist_ok=True)

@@ -66,7 +66,9 @@ const READY = {
         else await page.waitForSelector("#send:not([disabled])");
         await sleep(600);
         const strip = await page.evaluate(() => document.querySelector("#strip")?.textContent || "");
-        check(board + " strip says step " + step, strip.includes("Step " + step + " of 7: " + name) && strip.includes("Your turn"), strip);
+        /* a step the reel is already past says Done, on the strip and under the button */
+        const done = await page.evaluate(() => (document.querySelector(".board-bar .bb-next")?.textContent || "").startsWith("Done."));
+        check(board + " strip says step " + step, strip.includes("Step " + step + " of 7: " + name) && strip.includes(done ? "Done" : "Your turn"), strip);
         check(board + " has no header of its own", await page.evaluate(() =>
           ![...document.querySelectorAll("h1")].some(e => e.checkVisibility() && e.getBoundingClientRect().top < 200 &&
             /board|picker|review|sketches|trial|cover/i.test(e.textContent))), "a second title is on screen");
@@ -113,7 +115,7 @@ const READY = {
         if (READY[board]) await READY[board](page);
         await page.waitForSelector("#send:not([disabled])");
         const next = await page.evaluate(() => document.querySelector(".board-bar .bb-next")?.textContent || "");
-        check(board + " says what happens next", next.startsWith("Next: "), next);
+        check(board + " says what happens next", done ? next === "Done. Change something? Edit it and send again." : next.startsWith("Next: "), next);
         await page.click("#send");
         await page.waitForSelector("#sent-panel:not([hidden])");
         await sleep(200);
