@@ -58,12 +58,15 @@ def load_list(path):
 
 
 def stamp_proposed(reel):
-    """The board saves each cue's proposed time beside the user's. A save from a released board has none, and only the
-    config about to be replaced knows it: write it in, so a moved cue takes its new time and a nudge survives."""
+    """The board saves each cue's proposed time beside the user's, and the moment in the recording it lands on. A save
+    from a released board has neither, and only the config about to be replaced knows them: write in the proposed
+    times and that board's cut, so a moved cue takes its new time, a nudge survives and a re-cut can't rename a sound
+    back in."""
     path = reel / "sound-board.state.json"
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
-        old = json.loads((reel / "config.json").read_text(encoding="utf-8"))["cues"]
+        was = json.loads((reel / "config.json").read_text(encoding="utf-8"))
+        old = was["cues"]
         rows = [(c.get("id") or "cue%d" % i, c.get("beat"), c["time"]) for i, c in enumerate(old)]
         missing = [c for c in state["cues"] if not c.get("user") and "proposed" not in c]
         for c in missing:                                      # matched as the board matches: id and beat, else beat
@@ -72,9 +75,13 @@ def stamp_proposed(reel):
             if hit:
                 rows.remove(hit)
                 c["proposed"] = hit[2]
+        cut = (was.get("voice_cut") or {}).get("cut")
+        stamp = bool(cut) and "cut" not in state and not any(c.get("src") for c in state["cues"])
+        if stamp:
+            state["cut"] = cut
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return                                                 # no save, no old board, or one that can't be read
-    if missing:
+    if missing or stamp:
         write_json(path, state)
 
 
