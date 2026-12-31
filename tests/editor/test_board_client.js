@@ -137,22 +137,22 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   // The server's rule in small: versions are "<when>.<content>"; a write is refused when another page saved after it.
   const server = {state: null, v: 0, at: 0, tab: null, log: []};
   let clock = 0, seenV = 0;
-  const headersOf = () => ({get: k => {
+  const headersOf = url => ({get: k => {
     if (k !== "X-Board-Version") return null;
     if (server.v !== seenV) { seenV = server.v; server.at = ++clock; }   // a write made behind the fake's back
-    return "cut-board " + (++clock) + ".c" + server.v;
+    return (/beat-map/.test(url || "") ? "beat-map " : "cut-board ") + (++clock) + ".c" + server.v;
   }});
   const serve = async (url, o) => {
     server.log.push({url, o: o || {}});
     if (!o || o.method !== "POST")
-      return {ok: server.state !== null, status: server.state !== null ? 200 : 404, headers: headersOf(),
+      return {ok: server.state !== null, status: server.state !== null ? 200 : 404, headers: headersOf(url),
               json: async () => JSON.parse(server.state)};
     const base = o.headers["X-Board-Base"], tab = o.headers["X-Board-Tab"];
-    headersOf().get("X-Board-Version");   // stamp anything written behind its back
+    headersOf(url).get("X-Board-Version");   // stamp anything written behind its back
     if (base !== undefined && server.tab !== null && server.tab !== tab && server.at > +base.split(".")[0])
-      return {ok: false, status: 409, headers: headersOf()};
+      return {ok: false, status: 409, headers: headersOf(url)};
     server.v += 1; seenV = server.v; server.at = ++clock; server.tab = tab; server.state = o.body;
-    return {ok: true, status: 200, headers: headersOf()};
+    return {ok: true, status: 200, headers: headersOf(url)};
   };
   const page = (mem, extra) => {
     const events = {};
@@ -216,6 +216,76 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
     await fetch("/videos/r2/cut-board.state.json");
     assert.strictEqual((await beat.save({merged: 1})).status, 200);
   } finally { globalThis.fetch = real; }
+
+  // ---- "Keep what is on this screen" saves what is on the screen NOW, however many edits were refused since
+  server.tab = null; server.state = '{"start":1}'; server.v += 1;
+  const lead = page(new Map()), late = page(new Map());
+  await lead.b.load(); await late.b.load();
+  await lead.b.save({who: "lead"});
+  await late.b.save({effect: "out"});                       // refused: the banner comes up
+  await late.b.save({effect: "out", music: -20});           // refused again, newer
+  assert.strictEqual(await late.stale[0].keep(), true);
+  assert.strictEqual(server.state, '{"effect":"out","music":-20}', "the newest screen, not the first refused one");
+  await lead.b.load(); await lead.b.save({who: "lead again"});
+  await late.b.save({music: -12});                          // behind again
+  await lead.b.load(); await lead.b.save({who: "lead once more"});
+  const stale = late.stale.at(-1);
+  server.tab = "third"; server.v += 1; server.state = '{"who":"third"}';
+  assert.strictEqual(await stale.keep(), false, "a save that did not work says so, so the banner stays");
+  assert.strictEqual(server.state, '{"who":"third"}');
+
+  // the banner itself: one bar, its buttons answer for the newest refusal, and it goes only when that save worked
+  const nodes = [];
+  const make = tag => ({tag, style: {}, children: [], textContent: "", setAttribute() {}, appendChild(c) { this.children.push(c); c.parent = this; },
+    remove() { nodes.splice(nodes.indexOf(this), 1); }, set onclick(f) { this.press = f; }});
+  global.document = {createElement: make, getElementById: id => nodes.find(n => n.id === id) || null, body: {appendChild: n => nodes.push(n)}};
+  let answer = false;
+  BC.showStale({state: true, keep: async () => answer});
+  const newest = {state: true, keep: async () => { newest.pressed = true; return answer; }};
+  BC.showStale(newest);
+  assert.strictEqual(nodes.length, 1);
+  const keepButton = nodes[0].children.find(c => c.textContent === "Keep what is on this screen");
+  keepButton.press(); await settle();
+  assert.ok(newest.pressed, "the newest refusal is the one kept");
+  assert.strictEqual(nodes.length, 1, "it did not save: the banner stays and says so");
+  assert.ok(/not saved/i.test(nodes[0].children[0].textContent));
+  answer = true; keepButton.press(); await settle();
+  assert.strictEqual(nodes.length, 0);
+  delete global.document;
+
+  // ---- a draft that disk has moved past is dropped for good, never put back when disk happens to look the same again
+  const old = new Map(), first = page(old);
+  server.tab = null; server.state = '{"n":0}'; server.v += 1;
+  const atStart = server.v;
+  await first.b.load();
+  first.b.draft({n: 1});
+  server.v += 1; server.state = '{"n":1,"landed":true}';
+  assert.deepStrictEqual(await page(old).b.load(), {n: 1, landed: true});
+  server.v = atStart; server.state = '{"n":0}';             // undone or reset elsewhere
+  assert.deepStrictEqual(await page(old).b.load(), {n: 0}, "the abandoned draft came back");
+  await settle();
+  assert.strictEqual(server.state, '{"n":0}');
+
+  // ---- a board that merges (the Beat Map): leaving writes nothing to disk; the next opening hands the board its edit
+  const map = new Map(), events = {};
+  const env = {addEventListener: (n, f) => { events[n] = f; }, document: {visibilityState: "hidden", addEventListener: (n, f) => { events[n] = f; }}};
+  const beatBoard = extra => BC.create(Object.assign({board: "beat-map", reel: "r3", fetch: serve, heartbeat: false, env,
+    storage: {getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k)}, onStale: () => {}}, extra));
+  server.tab = null; server.state = '{"line":"old"}'; server.v += 1;
+  const open = beatBoard();
+  await open.load();
+  open.draft({line: "old", mark: "keep"}, {line: "old"});
+  const writes = () => server.log.filter(x => x.o.method === "POST").length, sofar = writes();
+  events.pagehide(); events.visibilitychange(); await settle();
+  assert.strictEqual(writes(), sofar, "nothing writes a Beat Map but its own merge");
+  server.v += 1; server.state = '{"line":"redrawn"}';       // Claude redraws
+  const untaken = beatBoard(); await untaken.load();         // a board that has not asked keeps it for the next opening
+  const again = beatBoard();
+  assert.deepStrictEqual(await again.load(), {line: "redrawn"});
+  assert.deepStrictEqual(again.unsaved(), {state: {line: "old", mark: "keep"}, from: {line: "old"}});
+  assert.strictEqual(beatBoard().unsaved(), null);
+  await settle();
+  assert.strictEqual(server.state, '{"line":"redrawn"}');
 
   console.log("ok test_board_client.js: controls + banner + mergeCues + stale page + last edit checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

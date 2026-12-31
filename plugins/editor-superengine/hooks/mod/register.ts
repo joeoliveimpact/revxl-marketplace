@@ -271,8 +271,22 @@ async function load(io: Io): Promise<{ root: string; vdir: string; input: Input 
     acked: isRecord(acked) ? acked : {}, configFound: config.status !== 'missing' } }
 }
 
+/** A typed go: the Send it is for. One that names a reel ("... for <reel>") is that reel's and no other's, waiting or
+ *  not; a bare go is the newest Send's. */
+function goFor<T extends { reel: string; mtimeMs: number }>(text: string, reels: readonly string[], sends: readonly T[]): T | undefined {
+  const named = [...reels].sort((a, b) => b.length - a.length)
+    .find(n => new RegExp(`\\bfor ${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i').test(text))
+  return [...sends].filter(s => named === undefined || s.reel === named).sort((a, b) => b.mtimeMs - a.mtimeMs)[0]
+}
+
 /** Since when Go's own reply has run for this reel. A Go with no reel yet (Start a reel) is whatever reel shows. */
 const goSince = (reel: string | undefined) => going && (going.reel === undefined || going.reel === reel) ? going.at : undefined
+
+/** The hub's "Older reels": nobody has touched it for a week and it is not posted. It claims no turn and offers no go. */
+const isResting = (r: ReelIn | undefined, input: Input) => {
+  const reel = r && reelOf(r, input.now, input.baseline, input.acked)
+  return !!reel && reel.idle && !reel.finished && !reel.working
+}
 
 /** What the panel shows now: the view, what is really next, what can be played or shown, the screens made from an
  *  older cut, and whether Claude is working. */
@@ -300,7 +314,8 @@ async function panelNow(io: Io) {
   const noted = v.state === 'working' && note?.status === 'ok' && isRecord(note.value) ? note.value.started : undefined
   const since = typeof noted === 'number' ? noted : goSince(v.reel)
   const busy = v.state === 'working' || goSince(v.reel) !== undefined
-  return { root, vdir, input, v, id, todo, made, preview, colours, older, since, working: busy && !waiting, asking: busy && waiting }
+  const resting = !busy && isResting(reel, input)
+  return { root, vdir, input, v, id, todo, made, preview, colours, older, since, resting, working: busy && !waiting, asking: busy && waiting }
 }
 
 const stop = () => {
@@ -554,7 +569,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       const byGo = e.text === pressed?.phrase ? pressed : undefined
       const sent = !byGo && /^go\b/i.test(e.text.trim())
-        ? await load(sendIo($)).then(x => pending(x.input).sort((a, b) => b.mtimeMs - a.mtimeMs)[0], () => undefined) : undefined
+        ? await load(sendIo($)).then(x => goFor(e.text, x.input.reels.map(r => r.name), pending(x.input)), () => undefined) : undefined
       if (byGo || sent) {
         pressed = undefined
         going = { at: await $.clock.now(), reel: byGo ? byGo.reel : sent!.reel }
@@ -592,13 +607,15 @@ export const register: Register = on => {
     const below = await next(e)
     if ((e as any).props?.hasSurvey) return below
     const log = (what: string, x: unknown) => $.ui.log(`${OURS}: band ${what}: ${why(x)}`, { to: 'debug' })
-    let v: View, older: BoardId[]
+    let v: View, older: BoardId[], resting = false
     try {
       const io = panelIo($), { root, vdir, input } = await load(io)
       v = cockpit(input, picked)
-      older = v.reel ? await olderCut(io, root, `${vdir}/${v.reel}`, input.reels.find(r => r.name === v.reel)) : []
+      const reel = input.reels.find(r => r.name === v.reel)
+      resting = goSince(v.reel) === undefined && isResting(reel, input)
+      older = v.reel ? await olderCut(io, root, `${vdir}/${v.reel}`, reel) : []
     } catch (x) { log('read', x); return below }
-    if (v.state === 'nothing') return below
+    if (v.state === 'nothing' || resting) return below
     const { Box, Text, Button, Svg }: any = $.ui.resolve(e)
     const say = (text?: string) => { if (text) void $.prompt.submit({ text, asUser: true }).catch(x => log('press', x)) }
     const busy = v.state === 'working' || goSince(v.reel) !== undefined
@@ -631,7 +648,7 @@ export const register: Register = on => {
     }
     try {
       const io = panelIo($)
-      const { root, vdir, input, v, todo, made, preview, colours, older, working, asking, since } = await panelNow(io)
+      const { root, vdir, input, v, todo, made, preview, colours, older, working, asking, since, resting } = await panelNow(io)
       const desk = e.surface === 'desktop', here = folderKey(root)
       const offNow = await $.store.get('autostartOff').then(x => Array.isArray(x) && x.includes(here), () => false)
 
@@ -660,7 +677,7 @@ export const register: Register = on => {
       // The three status words, and whose reel it is.
       const done = v.state === 'done' && !working && !asking
       const status = Box({ key: 'status', flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: 2, children: [
-        Text({ bold: true, color: working ? 'suggestion' : done ? 'success' : 'claude', children: [working ? 'Claude is working' : done ? 'Done' : 'Your turn'] }),
+        ...(resting ? [] : [Text({ bold: true, color: working ? 'suggestion' : done ? 'success' : 'claude', children: [working ? 'Claude is working' : done ? 'Done' : 'Your turn'] })]),
         ...(v.reel ? [Text({ dimColor: true, children: [clip(v.reel, 40)] })] : [])] })
       const name = v.cur < 0 ? '' : STAGES[v.cur]!.name
       // What is really next: the words, and the main button (a message to Claude, or the screen that waits).
@@ -683,8 +700,9 @@ export const register: Register = on => {
       // The sound step, or a Sound Send waiting, with nothing that has the sound in it.
       if ((v.state === 'claude' ? v.send!.board === 'sound' : v.state === 'yours' && v.main === 'sound') && !preview && !stale)
         yours.sub = [...yours.sub, 'No version with your sound yet.']
+      if (resting) Object.assign(yours, { head: 'Resting for a while', sub: ['Open it to pick it up, or mark it posted.'], go: undefined, open: undefined })
       const card1 = {
-        eyebrow: done ? 'ALL STEPS FINISHED' : v.cur < 0 ? 'EDITOR' : `STEP ${v.cur + 1} OF ${STAGES.length} · ${name.toUpperCase()}`,
+        eyebrow: resting ? 'OLDER REEL' : done ? 'ALL STEPS FINISHED' : v.cur < 0 ? 'EDITOR' : `STEP ${v.cur + 1} OF ${STAGES.length} · ${name.toUpperCase()}`,
         // With no working note the mod only knows Go's reply is running, not what it makes.
         head: asking ? 'Claude has a question' : clip(working ? v.state === 'working' ? v.head : 'Working on your reel' : yours.head, 30),
         sub: (asking ? ['Answer it in the chat.'] : working ? ['Nothing for you to do right now.'] : yours.sub).flatMap(wrap),
@@ -712,7 +730,7 @@ export const register: Register = on => {
           onPress: () => void openFile($, `${vdir}/${v.reel}/${colours.file}`).catch(x => log('open', x)) })]))
         if (yours.go) top.push(main(yours.go.label, yours.go.phrase))
         else if (yours.open) top.push(row('main-act', [button('main', yours.open, openLabel(yours.open, false), true)]))
-        if (v.reel && !done) top.push(Box({ key: 'change-act', flexDirection: 'column', children: [Input({ key: 'change', value: '',
+        if (v.reel && !done && !resting) top.push(Box({ key: 'change-act', flexDirection: 'column', children: [Input({ key: 'change', value: '',
           placeholder: 'Change something? Type it here', submitLabel: 'send', onSubmit: (text: string) => {
             if (text.trim()) say(`For ${v.reel}, at the ${name} step, please change this: ${text.trim()}`)
           } })] }))
@@ -724,7 +742,7 @@ export const register: Register = on => {
           const others = input.reels.filter(r => r.name !== v.reel).map(r => reelOf(r, input.now, input.baseline, input.acked))
             .sort((x, y) => (y.activity ?? -1) - (x.activity ?? -1)).slice(0, 3)
           if (others.length) top.push(card('recent', 'Your recent reels', Box({ flexDirection: 'column', children: others.map(r =>
-            Text({ children: [`${clip(r.name)}  `, Text({ dimColor: true, children: [r.finished ? 'Done' : r.working ? 'Claude is working' : `Your turn · ${STAGES[r.cur]!.name}`] })] })) })))
+            Text({ children: [`${clip(r.name)}  `, Text({ dimColor: true, children: [r.finished ? 'Done' : r.working ? 'Claude is working' : r.idle ? 'Older reel' : `Your turn · ${STAGES[r.cur]!.name}`] })] })) })))
         }
       }
 
@@ -737,7 +755,7 @@ export const register: Register = on => {
         // Each board marked: ✓ its step done, ● the current step's board.
         extra.push(card('boards', 'Screens', row('board-row', BOARDS.map(b =>
           button(`board-${b}`, b, `${screenName(b)}${v.done[stepOf(b)] ? ' ✓' : v.board === b ? ' ●' : ''}${older.includes(b) ? ' (older cut)' : ''}`)))))
-        if (v.state === 'done' || v.state === 'yours' && v.main === 'post') extra.push(row('posted-act', [Button({ key: 'posted',
+        if (v.state === 'done' || resting || v.state === 'yours' && v.main === 'post') extra.push(row('posted-act', [Button({ key: 'posted',
           label: v.state === 'done' ? 'Reopen this reel' : 'This one is posted',
           onPress: () => void (async () => {
             await markPosted($, `${vdir}/${v.reel}/reel-done.json`, v.state !== 'done')
