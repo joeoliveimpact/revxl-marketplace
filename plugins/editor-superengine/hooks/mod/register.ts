@@ -12,8 +12,8 @@ let picked: string | undefined   // the reel Switch reel picked: shown while it 
 let autoOpened = false           // the pane opened itself already in this module's life
 let toastQueue = Promise.resolve()   // serialize timer/turn checks so one Send version toasts once
 let drawn: string | undefined   // the view as of the last check: a change redraws the open pane and band
-let pressed: string | undefined // the words Go last put in the chat, until their reply starts
-let goAt: number | undefined    // when a reply that Go (or a go on a waiting Send) started began
+let pressed: { phrase: string; reel?: string } | undefined   // what Go last put in the chat, until its reply starts
+let going: { at: number; reel?: string } | undefined          // a running reply that Go (or a go on a waiting Send) started
 let waiting = false             // Claude is asking the user something
 let more = false                // the panel's More options is open
 let playing: { return: (v: never) => unknown } | undefined   // the preview now sounding
@@ -271,6 +271,9 @@ async function load(io: Io): Promise<{ root: string; vdir: string; input: Input 
     acked: isRecord(acked) ? acked : {}, configFound: config.status !== 'missing' } }
 }
 
+/** Since when Go's own reply has run for this reel. A Go with no reel yet (Start a reel) is whatever reel shows. */
+const goSince = (reel: string | undefined) => going && (going.reel === undefined || going.reel === reel) ? going.at : undefined
+
 /** What the panel shows now: the view, what is really next, what can be played or shown, the screens made from an
  *  older cut, and whether Claude is working. */
 async function panelNow(io: Io) {
@@ -295,8 +298,8 @@ async function panelNow(io: Io) {
   // Working: the reel's working note, or a reply Go (or a go on a Send) started. Never while Claude asks something.
   const note = reel?.json[WORKING_FILE]
   const noted = v.state === 'working' && note?.status === 'ok' && isRecord(note.value) ? note.value.started : undefined
-  const since = typeof noted === 'number' ? noted : goAt
-  const busy = v.state === 'working' || goAt !== undefined
+  const since = typeof noted === 'number' ? noted : goSince(v.reel)
+  const busy = v.state === 'working' || goSince(v.reel) !== undefined
   return { root, vdir, input, v, id, todo, made, preview, colours, older, since, working: busy && !waiting, asking: busy && waiting }
 }
 
@@ -549,11 +552,12 @@ export const register: Register = on => {
   // "Claude is working" counts only a reply this panel's Go started, or a go typed on a waiting Send.
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      const sendGo = e.text !== pressed && /^go\b/i.test(e.text.trim())
-        && await load(sendIo($)).then(x => pending(x.input).length > 0, () => false)
-      if (e.text === pressed || sendGo) {
+      const byGo = e.text === pressed?.phrase ? pressed : undefined
+      const sent = !byGo && /^go\b/i.test(e.text.trim())
+        ? await load(sendIo($)).then(x => pending(x.input).sort((a, b) => b.mtimeMs - a.mtimeMs)[0], () => undefined) : undefined
+      if (byGo || sent) {
         pressed = undefined
-        goAt = await $.clock.now()
+        going = { at: await $.clock.now(), reel: byGo ? byGo.reel : sent!.reel }
         $.ui.invalidate('ui.render')
       }
     }
@@ -568,8 +572,8 @@ export const register: Register = on => {
 
   // Main loop only. A skill may have written files: pin the baton again, then the band and the pane redraw.
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId === undefined && goAt !== undefined) {
-      goAt = undefined
+    if (e.agentId === undefined && going !== undefined) {
+      going = undefined
       $.ui.invalidate('ui.render')
     }
     if (e.agentId === undefined && e.reason === 'answer') {
@@ -597,7 +601,7 @@ export const register: Register = on => {
     if (v.state === 'nothing') return below
     const { Box, Text, Button, Svg }: any = $.ui.resolve(e)
     const say = (text?: string) => { if (text) void $.prompt.submit({ text, asUser: true }).catch(x => log('press', x)) }
-    const busy = v.state === 'working' || goAt !== undefined
+    const busy = v.state === 'working' || goSince(v.reel) !== undefined
     const shownPill = busy ? { ...v, pill: `${clip(v.reel!)} · ${waiting ? 'your turn' : 'Claude is working'}` } : v
     const progress = Box({ key: 'ed-progress', flexDirection: 'column', children: [
       Text({ bold: true, children: ['Editing progress'] }),
@@ -635,7 +639,7 @@ export const register: Register = on => {
         Button({ key, label, ...(primary ? { variant: 'primary' } : {}), onPress: () => say(act(id, v).phrase) })
       // The main button. What Go puts in the chat is remembered, so its reply counts as "Claude is working".
       const main = (label: string, phrase: string) => row('main-act', [Button({ key: 'main', label, variant: 'primary', onPress: () => {
-        pressed = phrase
+        pressed = { phrase, reel: v.reel }
         say(phrase)
       } })])
       const row = (key: string, children: unknown[]) => Box({ key, flexDirection: 'row', flexWrap: 'wrap', columnGap: 1, children })
@@ -660,14 +664,16 @@ export const register: Register = on => {
         ...(v.reel ? [Text({ dimColor: true, children: [clip(v.reel, 40)] })] : [])] })
       const name = v.cur < 0 ? '' : STAGES[v.cur]!.name
       // What is really next: the words, and the main button (a message to Claude, or the screen that waits).
-      const stale = v.board && older.includes(v.board) ? v.board : undefined
+      // A Send made from an older cut gets no go either: the fresh screen is asked for first.
+      const next = v.state === 'claude' ? v.send!.board : v.board
+      const stale = next && older.includes(next) ? next : undefined
       const yours: { head: string; sub: string[]; go?: { label: string; phrase: string }; open?: BoardId } =
-        v.state === 'claude' ? { head: 'Your Send is ready', sub: ['Press Go and Claude picks it up.', 'Nothing happens until then.'],
+        stale ? { head: 'Your cut changed', sub: ['This was made from an older cut. Update it first.'],
+          go: { label: 'Go: update it for the new cut', phrase: `${FRESH[stale]} of ${v.reel}` } }
+        : v.state === 'claude' ? { head: 'Your Send is ready', sub: ['Press Go and Claude picks it up.', 'Nothing happens until then.'],
           go: { label: 'Go: use my Send', phrase: act('send', v).phrase! } }
         : v.state !== 'yours' || !todo ? { head: v.head, sub: v.sub,
           go: { label: PANEL.start!.go[0], phrase: PANEL.start!.go[1] } }
-        : stale ? { head: 'Your cut changed', sub: ['This was made from an older cut. Update it first.'],
-          go: { label: 'Go: update it for the new cut', phrase: `${FRESH[stale]} of ${v.reel}` } }
         : (() => {
           const at = made ? todo.made! : todo
           const words = made ? preview && todo.made!.go : todo.go
