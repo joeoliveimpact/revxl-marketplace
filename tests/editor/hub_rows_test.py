@@ -609,6 +609,50 @@ class TruthTest(unittest.TestCase):
         self.put("beat-map-selection.json", {"cut": {"speed": 1.0, "segments": [[1, 0, 90]]}})
         self.assertEqual(self.row()["stale"], ["beat-map"])
 
+    def test_a_board_with_nothing_in_it_is_not_ready(self):
+        boards = self.row()["boards"]
+        for board in ("cut-board", "tweak-board", "grade-board", "beat-map", "sketches", "motion-review",
+                      "look-picker", "sound-board", "cover-picker", "trials", "review"):
+            self.assertFalse(boards[board]["ready"], board)
+        for name in ("cut-board.config.json", "tweak-board.config.json", "grade/grade-config.json",
+                     "beat-map.state.json", "sketches.state.json", "work/look-picker.json", "config.json",
+                     "cover/candidates.json", "trials/trials-report.json"):
+            self.put(name, "{}")
+        self.put("motion/review/review.json", {"cards": []})
+        self.put("renders/New reel Preview 720p - 12.01.26.mp4")
+        with patch.object(hub, "filmstrip", return_value=[]):
+            boards = self.row()["boards"]
+        self.assertFalse(boards["motion-review"]["ready"], "a review with no graphics has nothing to watch")
+        self.put("motion/review/review.json", {"cards": [{}]})
+        with patch.object(hub, "filmstrip", return_value=[]):
+            boards = self.row()["boards"]
+        self.assertEqual([b for b, v in boards.items() if "ready" in v and not v["ready"]], [])
+
+    def test_the_beat_map_opens_from_its_last_send_alone(self):
+        self.put("beat-map-selection.json", {"sent_at": "now"})
+        self.assertTrue(self.row()["boards"]["beat-map"]["ready"])
+
+    def test_a_send_waits_only_until_something_newer_shows_it_was_used(self):
+        self.put("work/cuts.json", "{}", age=200)
+        self.put("cut-selection.json", "{}", age=300)
+        cut = lambda: self.row()["boards"]["cut-board"]
+        self.assertEqual((cut()["waiting"], cut()["done"]), (True, False))
+        self.put("work/cuts.json", "{}", age=400)   # the re-cut it asked for
+        self.assertEqual((cut()["waiting"], cut()["done"]), (False, True))
+        self.put("cut-selection.json", "{}", age=500)
+        self.assertEqual((cut()["waiting"], cut()["done"]), (True, False))
+        self.put("beat-map.state.json", {"sent_at": "now"}, age=600)   # or work that came after it
+        self.assertEqual((cut()["waiting"], cut()["done"]), (False, True))
+
+    def test_the_no_graphics_note_is_not_a_send_and_a_look_choice_is_done_once_used(self):
+        self.put("motion-review-selection.json", {"none": True, "sections": []})
+        self.assertFalse(self.row()["boards"]["motion-review"]["waiting"])
+        self.put("look-picker-selection.json", "{}", age=100)
+        look = lambda: self.row()["boards"]["look-picker"]
+        self.assertEqual((look()["waiting"], look()["done"]), (True, False))
+        self.put("work/captions.json", "{}", age=200)
+        self.assertEqual((look()["waiting"], look()["done"]), (False, True))
+
     def test_working_note_is_believed_only_while_it_beats(self):
         now = time.time() * 1000
         self.put("working.json", {"what": "Making your preview", "started": now, "beat": now})

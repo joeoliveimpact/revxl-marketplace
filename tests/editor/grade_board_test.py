@@ -437,7 +437,7 @@ def main():
                      "high:innerHeight})"}],
                     f"send-{width}", direct_path=direct, viewport={"width": width, "height": 768}))
                 need(saved["viewport"] == {"width": width, "height": 768}, f"Grade viewport: {saved}")
-                need(layout["width"] == 799 if direct else 0 < layout["width"] < 1024,
+                need(layout["width"] == 799 if direct else 0 < layout["width"] <= 1024,
                      f"Grade board width: {layout}")
                 need(saved["text"].startswith("Sent."), f"Grade confirmation: {saved}")
                 need(saved["visible"] and saved["hit"],

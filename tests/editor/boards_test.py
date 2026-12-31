@@ -37,14 +37,14 @@ FX = Path(cs.S3_WORK)
 FX_FILES = ("edit_map.json", "tx.16k.wav", "probe.json", "envelope.json")
 WINDOW = (46.5, 59.5)            # the six sentences the script is made of
 GONE_FROM_T2 = 1                 # L02 is absent from take 2
-TABS = {"cut-board": ("Cut Board", ["cut"], 10), "beat-map": ("What's on screen", ["motion"], 20),
-        "motion-review": ("Motion review", ["motion"], 35),
-        "sketches": ("Sketches", ["motion"], 30), "tweak-board": ("Tweak Board", ["tweak"], 40),
-        "sound-board": ("Sound Board", ["sound"], 50), "grade-board": ("Grade Board", ["grade"], 45),
-        "look-picker": ("Look Picker", ["captions"], 70), "cover-picker": ("Cover Picker", ["cover"], 80),
+TABS = {"cut-board": ("Cut", ["cut"], 10), "beat-map": ("What's on screen", ["motion"], 20),
+        "motion-review": ("Watch it move", ["motion"], 35),
+        "sketches": ("Opening look", ["motion"], 30), "tweak-board": ("Listen", ["tweak"], 40),
+        "sound-board": ("Sound", ["sound"], 50), "grade-board": ("Colour", ["grade"], 45),
+        "look-picker": ("Captions", ["captions"], 70), "cover-picker": ("Cover", ["cover"], 80),
         "trials": ("Trial reels", ["cover"], 90)}
 SOUND_LINE = ('"sound-board": {"skill": "reel-sound-pass", "template": "skills/reel-sound-pass/boards/sound-board", '
-              '"writes": ["sound-selection.json"], "tab": {"label": "Sound Board", "stages": ["sound"], "order": 50}},')
+              '"writes": ["sound-selection.json"], "tab": {"label": "Sound", "stages": ["sound"], "order": 50}},')
 VIDEOS_IGNORE = ["*selection.json", "*.state.json", "*.prev"]
 SHIPPED = ("make_board.py", "selection_to_edl.py", "port_selection.py", "make_tweaks.py", "tweaks_to_edl.py")
 fails = []
@@ -858,7 +858,7 @@ def case_hub_roundtrip(S, a):
     r = out["reads"]
     if not ck("hub-roundtrip: the page answered every read", len(r) == 3, r):
         return
-    order = [TABS[k][0] for k in sorted(TABS, key=lambda k: TABS[k][2])] + ["Master review"]
+    order = [TABS[k][0] for k in sorted(TABS, key=lambda k: TABS[k][2])] + ["Final check"]
     ck("hub-roundtrip: the host page's tab strip is built from boards.json tab, sorted by order (%s)" % r[0], r[0] == order)
     ck("hub-roundtrip: the Cut Board opened in the frame at /editor/cut-board/?reel=hub, its pause-after-commas starting at "
        "the workspace's 0.28 s", r[2] == "/editor/cut-board/?reel=hub" and r[1] == "0.28", r[1:])
@@ -959,7 +959,7 @@ def case_motion_review(S, a):
     boards = json.loads((DOCTOR / "boards.json").read_text(encoding="utf-8"))["boards"]
     entry = boards["motion-review"]
     ck("motion-review: exact Send whitelist and tab", entry["writes"] == ["motion-review-selection.json"] and
-       entry["tab"] == {"label": "Motion review", "stages": ["motion"], "order": 35})
+       entry["tab"] == {"label": "Watch it move", "stages": ["motion"], "order": 35})
     port = server()
     d = G["videos"] / "motion-review"
     d.mkdir(exist_ok=True)

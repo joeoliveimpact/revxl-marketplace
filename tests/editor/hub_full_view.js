@@ -12,7 +12,7 @@ module.exports = async (page, browser, job, options) => {
   };
   const exitReady = async () => {
     await page.waitForFunction("!document.body.dataset.boardview && !fullExit");
-    await check("document.activeElement.id==='fullview' && document.querySelector('#fullview').getAttribute('aria-pressed')==='false'", "exit focus or pressed state");
+    await check("(document.activeElement.id==='fullview' || !!document.activeElement.dataset.open) && document.querySelector('#fullview').getAttribute('aria-pressed')==='false'", "exit focus or pressed state");
   };
   const kept = () => check(`(() => {
     const f=document.querySelector('#panel iframe');
@@ -28,13 +28,13 @@ module.exports = async (page, browser, job, options) => {
     window.__opened = 0;
     window.open = () => { window.__opened++; };
   });
-  await run(`document.querySelector('#tab-beat-map').click()`);
+  // In the normal hub the step itself opens full view; Full workspace keeps the board beside the reel first.
+  await run("window.__history=history.length; scrollTo(0,120); window.__scroll=[scrollX,scrollY]; document.querySelector('#tab-beat-map').click()");
   await beatReady();
   await run(`(() => {
     window.__frame=document.querySelector('#panel iframe'); window.__src=__frame.getAttribute('src');
-    window.__history=history.length;
-    document.querySelector('#boards').scrollIntoView(); window.scrollBy(0,-80);
-    window.__scroll=[scrollX,scrollY];
+    if (!document.body.dataset.boardview) { document.querySelector('#boards').scrollIntoView(); window.scrollBy(0,-80);
+      window.__scroll=[scrollX,scrollY]; }
     const w=__frame.contentWindow, field=w.document.querySelector('#needs');
     w.__keep='x'; field.value='H14 unsent draft'; field.dispatchEvent(new Event('input',{bubbles:true}));
     document.querySelector('#fullview').click();
@@ -144,12 +144,12 @@ module.exports = async (page, browser, job, options) => {
   const master=options.reel+'/renders/reel-01 Master - 11.05.26.mp4';
   fs.renameSync(master, master+'.aside');
   refresh([[cuts,null]]);
-  await page.goto(job.base+'/editor/hub/?reel=reel-01'); await ready();
+  await page.goto(job.base+'/editor/hub/?reel=reel-01'); await ready(); await run("applyLayout('full')");
   await run("document.querySelector('#tab-cut-board').click()");
   await enter();
   refresh([[cuts,{segments:[{out_out_f:24}]}]]);
   await run("load()");
-  await check("TAB==='tweak-board' && document.body.dataset.boardview==='full' && document.querySelector('#status').textContent==='Moved to Tweak Board for the next step.'", "step follow did not open next board in Full view");
+  await check("TAB==='tweak-board' && document.body.dataset.boardview==='full' && document.querySelector('#status').textContent==='Moved to Listen for the next step.'", "step follow did not open next board in Full view");
   await check(`(() => {
     const s=document.querySelector('#status'), r=s.getBoundingClientRect();
     const visible=el => { const css=getComputedStyle(el); return !el.inert && !el.hidden && css.display!=='none' && css.visibility==='visible' && +css.opacity>0; };
@@ -181,9 +181,9 @@ module.exports = async (page, browser, job, options) => {
   refresh([[cuts,null]]); await run("load()");
   await run("document.querySelector('#fullview').focus()");
   refresh([[cuts,{segments:[{out_out_f:24}]}]]); await run("load()");
-  await check("TAB==='tweak-board' && document.querySelector('#status').textContent==='Moved to Tweak Board for the next step.'", "step follow ignored the previous board with focus in the hub");
+  await check("TAB==='tweak-board' && document.querySelector('#status').textContent==='Moved to Listen for the next step.'", "step follow ignored the previous board with focus in the hub");
   refresh([[cuts,null]]);
-  await page.goto(job.base+'/editor/hub/?reel=reel-01'); await ready();
+  await page.goto(job.base+'/editor/hub/?reel=reel-01'); await ready(); await run("applyLayout('full')");
   refresh([[cuts,{segments:[{out_out_f:24}]}]]); await run("load()");
   await check("!TAB && /Listen/.test(document.querySelector('#mainact').textContent)", "with no board open the button names the next step");
 

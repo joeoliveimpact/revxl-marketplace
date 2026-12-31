@@ -39,6 +39,30 @@ window.TopStrip = (function () {
     try { return window.parent !== window && !!window.parent.Hub; } catch (e) { return false; }
   }
 
+  /* What the hub knows about this board: {ready, done, waiting}; null when it can't be read. */
+  function facts(reel) {
+    const board = location.pathname.split("/").filter(Boolean)[1];
+    return fetch("/editor/hub/hub-data.json?reel=" + encodeURIComponent(reel || ""), {cache: "no-store"})
+      .then(r => r.ok ? r.json() : null)
+      .then(d => d && d.reels.find(r => r.id === reel)?.boards?.[board] || null)
+      .catch(() => null);
+  }
+
+  /* The one rule for "type go": ask for it only while a Send is really waiting.
+     state(asked), where asked = the board shows exactly what was last sent: "go", "done" or "". */
+  const DONE = "Done. Change something? Edit it and send again.";
+  function watch(reel, button) {
+    let known = null, pressed = false;
+    if (button) button.addEventListener("click", () => { pressed = true; });
+    return {
+      load: facts(reel).then(f => (known = f)),
+      state(asked) {
+        if (asked && (pressed || !known || known.waiting)) return "go";
+        return !pressed && known && known.done ? "done" : "";
+      },
+    };
+  }
+
   function mount(host, opts) {
     const step = opts.step, name = STEPS[step - 1];
     if (!document.getElementById("top-strip-css")) {
@@ -54,6 +78,8 @@ window.TopStrip = (function () {
       const row = make("div", "ts-row");
       row.append(make("span", "ts-name", name), make("span", "ts-small", opts.small || ""), state);
       host.replaceChildren(row);
+      /* the hub's slim bar already names the step: the board only tells it whose turn it is */
+      host.hidden = !!window.parent.Hub.turn;
     } else {
       const top = make("div", "ts-row");
       const back = make("a", "ts-back");
@@ -74,10 +100,13 @@ window.TopStrip = (function () {
         make("span", "ts-small", opts.small || ""));
       host.replaceChildren(top, bars, bottom);
     }
-    const set = key => { state.dataset.state = key; state.textContent = STATES[key] || STATES.you; };
+    const set = key => {
+      state.dataset.state = key; state.textContent = STATES[key] || STATES.you;
+      if (inHub() && window.parent.Hub.turn && window.frameElement?.closest("#panel")) window.parent.Hub.turn(key);
+    };
     set("you");
     return {set};
   }
 
-  return {mount, STEPS, STATES};
+  return {facts, watch, DONE, mount, STEPS, STATES};
 })();

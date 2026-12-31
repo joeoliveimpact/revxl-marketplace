@@ -1184,14 +1184,16 @@ def main():
                     ("error", "", "This board needs to be opened by Claude."),
                     ("empty", "empty-reel", "Nothing to send yet.")):
                 def check_init():
-                    r = browse(url(board, reel_name), [{"do": "goto"},
-                               {"do": "waitState", "state": state_name}, {"do": "read"}])[0]
+                    r, calm = browse(url(board, reel_name), [{"do": "goto"},
+                                     {"do": "waitState", "state": state_name}, {"do": "read"},
+                                     {"do": "eval", "js": "!!document.querySelector('.bb-nothing')"}])[:2]
                     need(r["status"]["state"] == state_name and message in r["status"]["text"],
                          f"{board} {state_name}: wrong status {r['status']}")
                     need(r["send"] and r["send"]["disabled"], f"{board} {state_name}: Send is enabled")
                     need(not r["send"]["loading"], f"{board} {state_name}: loading cue survived")
                     if state_name == "empty":
-                        need(r["empty"], f"{board}: #empty is hidden")
+                        # the shared calm screen takes the place of a board's own empty line
+                        need(r["empty"] or calm, f"{board}: #empty is hidden and there is no calm screen")
                 check_init()
                 original = live.read_bytes()
                 html = original.decode("utf-8")

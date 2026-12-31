@@ -42,6 +42,7 @@ NAMES.append("full_view")
 NAMES.append("motion_review")
 NAMES.append("link_stays")
 NAMES.append("truth")
+NAMES.append("joins")
 
 
 class Blocked(RuntimeError):
@@ -1410,6 +1411,82 @@ def case_truth(p):
     need(old == "Your turn", f"a dead writer is still believed: {old}")
 
 
+def case_joins(p):
+    """Hub and boards as one thing: full view, no empty boards, "Done" when nothing waits, one name, one top row."""
+    import controls_test
+    controls_test.prepare(p)
+    d = p.videos / "reel-01"
+    shown = "!!(e => e && e.checkVisibility())(document.querySelector(%s))"
+    frame = {"do": "frame", "sel": "#panel iframe", "waitFn": "document.readyState === 'complete'"}
+    open_board = lambda board: [{"do": "goto", "path": f"/editor/hub/?reel=reel-01&board={board}&view=full",
+                                 "waitFn": "window.Hub && Hub.ready"}, frame, {"do": "sleep", "ms": 1500}]
+
+    # 1. a step opens full view; Back returns to the same place and no frame stays under the hub
+    got = p.browse([{"do": "eval", "js": "scrollTo(0, 120), 0"}, {"do": "domclick", "sel": "#tab-cut-board"},
+                    {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
+                    {"do": "eval", "js": "JSON.stringify([document.body.dataset.boardview || '',"
+                     "document.querySelector('#fullboard').textContent, document.querySelector('#fullboard').dataset.also])"},
+                    {"do": "click", "sel": "#fullback"}, {"do": "waitFn", "js": "!document.body.dataset.boardview"},
+                    {"do": "eval", "js": "JSON.stringify([scrollY, %s])" % (shown % "'#boards'")}],
+                   viewport={"width": 1200, "height": 600})
+    need(got[1] == ["full", "Cut", "Cut Board"], f"a step did not open full view under its step's name: {got[1]}")
+    need(got[2] == [120, False], f"Back did not return to the same place with the hub alone: {got[2]}")
+
+    # 4. one name everywhere
+    names = p.snapshot("[...document.querySelectorAll('#tabs [data-board]')].map(e=>[e.firstChild.textContent,e.dataset.also||''])")
+    for pair in (["Cut", "Cut Board"], ["Listen", "Tweak Board"], ["Colour", "Grade Board"], ["What's on screen", "Beat Map"],
+                 ["Watch it move", "Motion review"], ["Captions", "Look Picker"], ["Opening look", "Sketches"],
+                 ["Cover", "Cover Picker"], ["Sound", "Sound Board"], ["Final check", "Master review"]):
+        need(pair in names, f"board name {pair} missing: {names}")
+
+    # 5. inside the hub the board has no row of its own; the slim bar says whose turn it is
+    top = p.browse(open_board("cut-board") + [{"do": "eval", "js": "document.querySelector('#strip').getBoundingClientRect().height"},
+                   {"do": "top"}, {"do": "eval", "js": "JSON.stringify(document.querySelector('#fullstate').textContent)"}])
+    need(top == [0, "Done"], f"two top rows, or no turn pill in the bar (the cut is behind this reel): {top}")
+
+    # 3. a Send waits, then is used: the board stops asking for go and says Done
+    seen = "JSON.stringify([%s, document.querySelector('.board-bar').innerText])" % (shown % "'#sent-panel'")
+    sent = p.browse(open_board("cut-board") + [{"do": "waitFn", "js": "!document.querySelector('#send').disabled"},
+                    click("#send"), {"do": "waitFn", "js": shown % "'#sent-panel'"}, {"do": "eval", "js": seen}])[-1]
+    need(sent[0] and "go" in sent[1], f"a new Send does not ask for go: {sent}")
+    old = time.time() - 900
+    os.utime(d / "cut-selection.json", (old, old))
+    used = p.browse(open_board("cut-board") + [{"do": "eval", "js": seen}])[-1]
+    need(not used[0] and "Done. Change something? Edit it and send again." in used[1], f"a used Send still asks for go: {used}")
+
+    # 2. a board with nothing in it: the hub does not offer it, and it opens one calm screen
+    for name in ("tweak-board.config.json", "tweak-board.state.json", "grade/grade-config.json"):
+        (d / name).unlink(missing_ok=True)
+    state = read(d / "beat-map.state.json")
+    write(d / "beat-map.state.json", dict(state, sent_at="2026-11-05T12:00:00-05:00"))
+    rows = p.snapshot("[...document.querySelectorAll('#steps li .step')].map(e=>[e.querySelector('small').textContent,"
+                      "e.querySelector('.open').textContent, e.disabled])")
+    need(rows[2] == ["Done in the chat", "", True], f"Listen with no board: {rows[2]}")
+    need(rows[3][1:] == ["", True], f"Colour with no board: {rows[3]}")
+    calm = p.browse(open_board("tweak-board") + [{"do": "eval", "js": "JSON.stringify({text:document.body.innerText,"
+                    "video:[...document.querySelectorAll('video,audio,#send')].filter(e=>e.checkVisibility()).length})"}])[-1]
+    need("Back to hub" in calm["text"] and "Listen" in calm["text"] and calm["video"] == 0
+         and not re.search(r"could not|error|Ask Claude to set", calm["text"], re.I), f"not one calm screen: {calm}")
+    # The calm screen looks the same on every board: no board's own layout or button style reaches it.
+    look = "JSON.stringify((() => {const r = q => document.querySelector('.bb-nothing ' + q).getBoundingClientRect();"\
+           "return {head: r('h1'), line: r('p'), button: r('button'), wide: innerWidth,"\
+           "colour: getComputedStyle(document.querySelector('.bb-nothing button')).backgroundColor};})())"
+    for board in ("tweak-board", "grade-board"):
+        seen = p.browse(open_board(board) + [{"do": "eval", "js": look}], viewport={"width": 1200, "height": 860})[-1]
+        bar = p.browse(open_board(board) + [{"do": "top"}, {"do": "eval", "js":
+            "JSON.stringify(document.querySelector('#fullsteps').getBoundingClientRect().width)"}],
+            viewport={"width": 1200, "height": 860})[-1]
+        need(bar >= 380, f"{board}: the seven steps are squeezed to {bar} px when there is no turn word")
+        head, line, button = seen["head"], seen["line"], seen["button"]
+        middle = seen["wide"] / 2
+        need(all(abs((box["left"] + box["right"]) / 2 - middle) < 3 for box in (head, line, button))
+             and head["bottom"] <= line["top"] and button["width"] <= 420 and button["height"] < 70
+             and seen["colour"] == "rgb(255, 129, 95)", f"{board} calm screen at 1200: {seen}")
+    with p.mutant("hub.js", 'const boardReady = id => !!current().boards[id]?.ready;', 'const boardReady = id => true;'):
+        p.bites(lambda: need(p.snapshot("document.querySelector('#tab-tweak-board').disabled"), "offered an empty board"),
+                "the hub offers a board with nothing in it")
+
+
 def case_full_view(p):
     """H14: keep one live board in Full view; the lane runs the browser proof."""
     import canvas_boards_test as fixture
@@ -1419,6 +1496,9 @@ def case_full_view(p):
          "--reel-dir", d, "--plan", d / "work/plan.json")
     for name in ("tweak-selection.json", "work/edl.json"):
         (d / name).unlink(missing_ok=True)
+    # The hub only offers a board Claude has made.
+    for name in ("cut-board.config.json", "tweak-board.config.json"):
+        write(d / name, {})
     # Make one real manifest tab unavailable in this owned fixture, even as more boards ship.
     manifest = read(p.doctor / "boards.json")
     manifest["boards"]["trials"]["template"] = "skills/reel-trials/boards/h14-unbuilt"

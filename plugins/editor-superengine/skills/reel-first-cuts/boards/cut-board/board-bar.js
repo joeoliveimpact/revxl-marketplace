@@ -8,7 +8,9 @@
    It moves the Send button (and the status line) into one bar that is always on screen.
    bar.sent(true) shows "Sent" and the word to type; bar.sent(false) after a change; bar.next(text) rewords the
    line under the button; bar.done(true) when the board can see there is nothing left for anyone to do;
-   bar.older("words to type") when the board can tell it was built from an older cut. */
+   bar.older("words to type") when the board can tell it was built from an older cut.
+   What the hub knows wins: a board with nothing to show becomes one calm screen, and a finished step's board says
+   Done instead of asking for go (top-strip.js watch). */
 window.BoardBar = (function () {
   "use strict";
   const CSS = ".board-bar{position:fixed;left:0;right:0;bottom:0;z-index:35;margin:0;padding:10px 16px 12px;" +
@@ -40,7 +42,32 @@ window.BoardBar = (function () {
     ".bb-old code{display:block;margin:6px 0;padding:8px 12px;border-radius:8px;background:#000;overflow-wrap:anywhere}" +
     ".bb-old button{min-height:44px;padding:0 16px;border:1px solid #454d5e;border-radius:8px;background:#12141a;" +
     "color:#e7e9ee;font:600 14px system-ui,sans-serif;cursor:pointer}" +
-    ".board-bar .bb-then{font-size:13px;color:#9aa3b2}";
+    ".board-bar .bb-then{font-size:13px;color:#9aa3b2}" +
+    /* nothing to show yet: this screen and nothing else */
+    "body.bb-empty{padding-bottom:0!important}body.bb-empty>:not(.bb-nothing){display:none!important}" +
+    /* each board styles its own tags, so this screen starts from nothing and states everything */
+    "body>.bb-nothing{all:initial;display:block;box-sizing:border-box;max-width:420px;margin:0 auto;padding:14vh 22px 40px;" +
+    "text-align:center;color:#e7e9ee;font:16px/1.5 system-ui,-apple-system,'Segoe UI',sans-serif}" +
+    "body>.bb-nothing *{all:revert!important;box-sizing:border-box!important;font-family:inherit!important}" +
+    "body>.bb-nothing h1{margin:0 0 10px!important;font-size:22px!important}" +
+    "body>.bb-nothing p{margin:0 0 10px!important;color:#9aa3b2!important}" +
+    "body>.bb-nothing button{display:block!important;width:100%!important;min-height:54px!important;margin:14px 0 0!important;" +
+    "border-radius:12px!important;border:1px solid #ff815f!important;background:#ff815f!important;color:#1c0b05!important;" +
+    "font-size:16px!important;font-weight:600!important;cursor:pointer!important}";
+
+  /* board folder: the step, what happens here, and when Claude makes it */
+  const NOTHING = {
+    "cut-board": ["Cut", "Here you pick your best takes.", "Claude makes it after you drop your recording in."],
+    "tweak-board": ["Listen", "Here you hear your cut and mark what to fix.",
+      "Claude makes it when your cut is ready. If you already said the cut is good in the chat, you are done here."],
+    "grade-board": ["Colour", "Here you pick the colour of your video.", "This step is optional. Claude makes it when you ask for colour."],
+    "sketches": ["Opening look", "Here you pick how your video opens.", "Claude makes it when your video needs an opening look."],
+    "motion-review": ["Watch it move", "Here you watch each graphic move on your video.", "Claude makes it after your pictures are sent."],
+    "look-picker": ["Captions", "Here you pick how the words on your video look.", "Claude makes it after your pictures are sent."],
+    "cover-picker": ["Cover", "Here you pick the picture people see before they press play.", "Claude makes it near the end."],
+    "trials": ["Trial reels", "Here you compare a few versions of your video.", "Claude makes them after your final video is ready."],
+    "review": ["Final check", "Here you watch your finished video and say it is good.", "Claude makes it after the sound is in."],
+  };
 
   function make(tag, attrs, text) {
     const e = document.createElement(tag);
@@ -61,9 +88,31 @@ window.BoardBar = (function () {
     else byHand();
   }
 
+  function styles() {
+    if (!document.getElementById("board-bar-css")) document.head.append(make("style", {id: "board-bar-css"}, CSS));
+  }
+
+  /* The one screen of a board with nothing to show: what the step is, when it comes, and the way back. */
+  function nothing(board, reel) {
+    const words = NOTHING[board];
+    if (!words) return false;
+    styles();
+    const box = make("div", {class: "bb-nothing", role: "main"}), back = make("button", {type: "button"}, "Back to hub");
+    box.append(make("h1", null, words[0]), make("p", null, words[1]), make("p", null, words[2]), back);
+    back.addEventListener("click", () => {
+      let hub = null;
+      try { hub = window.parent !== window && window.parent.Hub; } catch (e) { /* not inside the hub */ }
+      if (hub && hub.back) hub.back();
+      else location.href = "/editor/hub/?reel=" + encodeURIComponent(reel || "");
+    });
+    document.body.classList.add("bb-empty");
+    document.body.append(box);
+    try { if (window.frameElement) window.parent.Hub.turn(""); } catch (e) { /* not inside the hub */ }
+    return true;
+  }
+
   function mount(opts) {
-    const style = make("style", {id: "board-bar-css"}, CSS);
-    document.head.append(style);
+    styles();
     const host = document.getElementById("strip");
     const strip = window.TopStrip && host ?
       window.TopStrip.mount(host, {reel: opts.reel, step: opts.step, small: opts.small}) : null;
@@ -89,8 +138,31 @@ window.BoardBar = (function () {
     }).observe(bar);
 
     /* "Claude is working" is true only while Claude's own working note in the reel folder is fresh */
-    let working = false, finished = false, on = false, stale = false;
-    const paint = () => { if (strip) strip.set(working ? "claude" : finished ? "done" : "you"); };
+    let working = false, finished = false, asked = false, stale = false, empty = false, shown = "", next = opts.next;
+    const watch = window.TopStrip && window.TopStrip.watch(opts.reel, opts.send);
+    const paint = () => {
+      if (strip && !empty) strip.set(working ? "claude" : finished || shown === "done" ? "done" : "you");
+    };
+    /* "go" only while a Send is really waiting; a finished step says Done; otherwise the board's own words */
+    const show = () => {
+      const state = stale ? "" : watch ? watch.state(asked) : asked ? "go" : "";
+      if (state !== shown) {
+        const on = state === "go", sent = state !== "";
+        panel.hidden = !on;
+        line.hidden = on;
+        line.textContent = state === "done" ? window.TopStrip.DONE : next;
+        bar.classList.toggle("bb-sent", sent);
+        opts.send.classList.toggle("bb-again", sent);
+        opts.send.textContent = sent ? "Send again" : opts.label;
+        button.textContent = "Copy";
+        shown = state;
+      }
+      paint();
+    };
+    if (watch) watch.load.then(f => {
+      if (f && f.ready === false) empty = nothing(location.pathname.split("/").filter(Boolean)[1], opts.reel);
+      if (!empty) show();
+    });
     const look = () => fetch("/videos/" + encodeURIComponent(opts.reel || "") + "/working.json", {cache: "no-store"})
       .then(r => r.ok ? r.json() : null)
       .then(n => { working = !!(n && typeof n.what === "string" && n.what && Date.now() - n.beat < 120000); paint(); })
@@ -113,20 +185,13 @@ window.BoardBar = (function () {
         this.sent(false);
       },
       sent(value) {
-        value = !!value && !stale;
-        if (value === on) return;
-        on = value;
-        panel.hidden = !on;
-        line.hidden = on;
-        bar.classList.toggle("bb-sent", on);
-        opts.send.classList.toggle("bb-again", on);
-        opts.send.textContent = on ? "Send again" : opts.label;
-        button.textContent = "Copy";
+        asked = !!value && !stale;
+        show();
       },
-      next(text) { line.textContent = text; },
+      next(text) { next = text; if (shown !== "done") line.textContent = text; },
       done(value) { finished = !!value; paint(); },
     };
   }
 
-  return {mount};
+  return {mount, nothing};
 })();

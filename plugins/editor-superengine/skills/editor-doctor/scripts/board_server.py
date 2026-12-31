@@ -66,7 +66,7 @@ def hub_stale(videos_dir, data_path):
         for reel in os.scandir(videos_dir):
             if not reel.is_dir():
                 continue
-            for sub in ("", "raw", "work", "renders", "sound", "motion/review"):
+            for sub in ("", "raw", "work", "renders", "sound", "motion/review", "grade", "cover", "trials"):
                 folder = os.path.join(reel.path, sub)
                 if os.path.isdir(folder) and (os.stat(folder).st_mtime_ns > at
                                               or any(e.stat().st_mtime_ns > at for e in os.scandir(folder) if e.is_file())):

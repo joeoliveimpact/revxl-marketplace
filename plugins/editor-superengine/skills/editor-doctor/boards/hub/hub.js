@@ -24,7 +24,7 @@ let linked = false, layoutRead = false;
 const working = r => r.working && Date.now() - r.working.beat < 120000 ? r.working.what : "";
 const stateOf = r => working(r) ? "claude" : r.finished ? "done" : "you";
 const adjustments = {};
-let fullScroll = [0, 0], fullRegions = [], fullEntry = 0, fullExit = null, finishExit, fullSteps = "";
+let fullScroll = [0, 0], fullRegions = [], fullEntry = 0, fullExit = null, finishExit, fullSteps = "", opener = "";
 const isFull = () => document.body.dataset.boardview === "full";
 function address() {
   const url = new URL(location);
@@ -40,9 +40,18 @@ function boardFor(s) {
     DATA.boards.find(b => b.stages.includes(s.id))?.id;
 }
 const isBuilt = id => id === "review" || DATA.boards.some(b => b.id === id && b.built);
-const boardLabel = id => id === "review" ? "Master review" : DATA.boards.find(b => b.id === id)?.label || "";
-// The older name, small beside the step's name (drawn by the style sheet, so the name itself stays the label).
-const ALSO = {"beat-map": "Beat Map"};
+const boardLabel = id => id === "review" ? "Final check" : DATA.boards.find(b => b.id === id)?.label || "";
+// The board's own name, small beside the step's name (drawn by the style sheet, so the name itself stays the label).
+const ALSO = {"cut-board": "Cut Board", "tweak-board": "Tweak Board", "grade-board": "Grade Board", "beat-map": "Beat Map",
+  "sketches": "Sketches", "motion-review": "Motion review", "look-picker": "Look Picker", "sound-board": "Sound Board",
+  "cover-picker": "Cover Picker", "review": "Master review"};
+// Something to show: without its files a board is one calm screen, so the hub does not offer it.
+const boardReady = id => !!current().boards[id]?.ready;
+// What to type when Claude has not made the next board yet (the Cockpit's own phrases).
+const MAKE = {"cut-board": "Open my Cut Board for ", "tweak-board": "Open my Tweak Board for ", "beat-map": "Open What's on screen for ",
+  "motion-review": "Open my Motion review for ", "sound-board": "Open my Sound Board for ", "review": "Render the master for "};
+// When a step that has not come yet will.
+const WHEN = ["", "After your recording", "After your cut", "Optional", "After your cut is set", "After your pictures are in", "After the sound"];
 const also = id => ALSO[id] ? ` data-also="${ALSO[id]}"` : "";
 // The board a step's row opens: the step's first. The main button and the small ones go to its other parts.
 const rowBoard = i => boardFor(DATA.stages[i]);
@@ -69,6 +78,13 @@ function drawFullBar() {
     if (focused != null) $("fullsteps").querySelector(`[data-step="${focused}"]`)?.focus({preventScroll:true});
   }
 }
+// A board inside the hub has no top row of its own: its whose-turn word shows in the slim bar (and the board's heading).
+const TURN = {you: "Your turn", claude: "Claude is working", done: "Done"};
+Hub.turn = key => ["fullstate", "boardstate"].forEach(id => {
+  $(id).className = "chip-state " + (key || "");
+  $(id).textContent = TURN[key] || "";
+});
+Hub.back = () => { if (isFull()) leaveFull(); else scrollTo(0, 0); };
 function boardEscape(e) {
   if (e.key !== "Escape" || e.defaultPrevented || !isFull()) return;
   if (e.target.closest?.('dialog[open], [role="dialog"]')) return;
@@ -105,7 +121,9 @@ async function enterFull(push = true) {
 }
 function restoreFullScroll() {
   scrollTo(...fullScroll);
-  $("fullview").focus({preventScroll:true});
+  // Back to what was pressed; opened from an address, to that board's step (the board itself is put away).
+  [opener, "#fullview", `#steps [data-open="${TAB}"]`, "#steps button[data-open]:not([disabled])"]
+    .map(q => q ? document.querySelector(q) : null).find(e => e?.checkVisibility())?.focus({preventScroll:true});   // no opener is "", not an element
 }
 function leaveFull(back = true) {
   if (!isFull()) return fullExit;
@@ -210,7 +228,8 @@ function hintFor(r, s) {
 function nextThing(r) {
   const s = part(), n = `${r.cur+1} of ${DATA.stages.length}`, step = DATA.stages[r.cur].name, busy = working(r);
   const copy = (text, label = "Copy what to type") => `<button class="btn primary main" data-copy="${esc(text)}">${esc(label)}</button>`;
-  const open = (id, label) => isBuilt(id) ? `<button class="btn primary main" data-open="${esc(id)}">${esc(label)}</button>` : "";
+  const open = (id, label) => isBuilt(id) && boardReady(id) ? `<button class="btn primary main" data-open="${esc(id)}">${esc(label)}</button>`
+    : MAKE[id] ? copy(MAKE[id] + r.id) : "";
   if (busy) return {over: `Step ${n}: ${step}`, head: busy, what: "Claude is working. Nothing for you to do right now.", button: ""};
   if (r.open_sends.length) return {over: `Step ${n}: ${step}`, head: "Your Send is ready for Claude",
     what: "Type go in the chat and Claude picks it up. Nothing happens until then.", button: copy("go", "Copy the word: go")};
@@ -219,15 +238,17 @@ function nextThing(r) {
   const bid = s.id === "sound" && r.sound_board === false ? null : boardFor(s);
   if (bid && r.stale.includes(bid)) return {over: `Next, step ${n}`, head: "Your cut changed",
     what: `This screen was made from an older cut. Type this in the chat: ${STALE[bid][1]}`, button: copy(STALE[bid][1]),
-    extra: `<button class="btn" data-open="${esc(bid)}">Open it anyway</button>`};
+    extra: boardReady(bid) ? `<button class="btn" data-open="${esc(bid)}">Open it anyway</button>` : ""};
   const button = s.id === "record" ? copy(`edit ${r.id}`) : s.id === "post" ? open("review", "Watch or post it")
-    : bid ? open(bid, `Open ${step}`) : "";
+    : bid ? open(bid, `Open ${boardLabel(bid)}`) : "";
   return {over: r.ready_to_post ? "Ready to post" : `Next, step ${n}`, head: s.head, what: hintFor(r, s), button};
 }
 function stepLine(r, i) {
   if (DATA.parts.some(p => p.step === i && r.stale.includes(boardFor(p)))) return "Made from an older cut";
   if (i === r.cur && !r.finished) return STATE[stateOf(r)];
-  if (!r.done[i]) return DATA.stages[i].optional ? "Optional" : "";
+  if (!r.done[i]) return WHEN[i];
+  // Done with nothing to look at: it was settled by talking to Claude.
+  if (rowBoard(i) && !boardReady(rowBoard(i))) return "Done in the chat";
   if (i === 1 && r.seconds) return `Done. ${r.seconds} seconds`;
   if (i === 3 && r.colour) return `Done. You picked ${r.colour}`;
   if (i === 6 && r.posted?.date) return `Done. Posted ${r.posted.date}`;
@@ -237,18 +258,15 @@ function subSteps(r, i) {
   if (!(i === r.cur || r.done[i])) return "";
   if (i === DATA.stages.length - 1) {
     const cover = DATA.boards.find(b => b.stages.includes("cover"));
-    return cover && cover.built ? `<div class="subs"><button type="button" class="chip" data-open="${esc(cover.id)}">${r.cover_url ? "Change your cover" : "Pick your cover"}</button></div>` : "";
+    return cover && cover.built && boardReady(cover.id) ? `<div class="subs"><button type="button" class="chip" data-open="${esc(cover.id)}">${r.cover_url ? "Change your cover" : "Pick your cover"}</button></div>` : "";
   }
   if (i !== 4) return "";
   // The opening look shows only when Claude drew one to pick.
-  // With "no motion graphics" recorded there is nothing to watch.
-  const noGraphics = r.lanes.some(l => l.label === "Motion" && l.total === 2);
-  const parts = DATA.stages[i].parts.filter(n => DATA.parts[n].id === "sketches" ? r.boards.sketches?.saved_at != null
-    : !(noGraphics && DATA.parts[n].id === "motionreview"));
-  return `<div class="subs">${parts.map(n => {
+  const parts = DATA.stages[i].parts.filter(n => boardReady(boardFor(DATA.parts[n])));
+  return parts.length && `<div class="subs">${parts.map(n => {
     const p = DATA.parts[n], id = boardFor(p);
     return `<button type="button" class="chip" data-open="${esc(id)}" ${isBuilt(id) ? "" : "disabled"} ${n === r.part && !r.finished ? 'aria-current="step"' : ""}>${r.past[n] ? "&#10003; " : ""}${esc(SUB[p.id] || p.name)}</button>`;
-  }).join("")}</div>`;
+  }).join("")}</div>` || "";
 }
 function drawHead() {
   const r = current(), state = stateOf(r);
@@ -261,7 +279,7 @@ function drawHead() {
   // A refresh must not replace a button that has focus.
   if ($("mainact").dataset.html !== act) { $("mainact").innerHTML = act; $("mainact").dataset.html = act; }
   $("steps").innerHTML = DATA.stages.map((st, i) => {
-    const bid = rowBoard(i), can = !!bid && isBuilt(bid), now = i === r.cur && !r.finished;
+    const bid = rowBoard(i), can = !!bid && isBuilt(bid) && boardReady(bid), now = i === r.cur && !r.finished;
     return `<li class="${r.done[i] ? "done" : ""} ${now ? "now" : ""}"><button type="button" class="step" ${bid ? `id="tab-${esc(bid)}" data-open="${esc(bid)}"` : ""} ${can ? "" : "disabled"} ${now ? 'aria-current="step"' : ""}><span class="n">${r.done[i] ? "&#10003;" : i+1}</span><span class="lb">${esc(st.name)}<small>${esc(stepLine(r, i))}</small></span><span class="open">${can && (r.done[i] || now) ? "Open" : ""}</span></button>${subSteps(r, i)}</li>`;
   }).join("");
   const blocks = r.blocks;
@@ -280,7 +298,7 @@ function drawHead() {
   $("play").hidden = !src || v.controls;
   const cover = DATA.boards.find(b=>b.stages.includes("cover"));
   $("coverbox").innerHTML = (r.cover_url ? `<img src="${esc(r.cover_url)}" alt="Your cover">` : "") +
-    `<button class="btn" ${cover ? `data-open="${esc(cover.id)}"` : 'data-skill="cover"'}>${r.cover_url ? "Change your cover" : "Pick your cover"}</button>${cover && !cover.built ? '<p class="hint">Cover Picker is not built yet</p>' : ""}`;
+    `<button class="btn" ${cover && boardReady(cover.id) ? `data-open="${esc(cover.id)}"` : 'data-skill="cover"'}>${r.cover_url ? "Change your cover" : "Pick your cover"}</button>${cover && !cover.built ? '<p class="hint">Cover Picker is not built yet</p>' : ""}`;
   drawPosted(r);
   $("actions").innerHTML = ["captions", "cover", "qa", "broll", "trial"].map(k=>`<button class="act" data-skill="${k}">${skillLabels[k]}</button>`).join("");
   if (["resolve", "mcp"].includes(DATA.config.nle)) {
@@ -311,12 +329,12 @@ async function markPosted(done) {
 function drawTabs() {
   const tabs = DATA.boards;
   const inRows = new Set(DATA.stages.map((s, i) => rowBoard(i)));
-  const link = (id, label, built) => `<a id="${inRows.has(id) ? "all" : "tab"}-${esc(id)}" data-board="${esc(id)}"${also(id)} aria-current="${TAB===id}" ${built ? `href="/editor/${id === "review" ? "hub/review.html" : encodeURIComponent(id) + "/"}?reel=${encodeURIComponent(CUR)}"` : 'aria-disabled="true"'}>${esc(label)}${built ? "" : " · not built yet"}</a>`;
-  $("tabs").innerHTML = tabs.map(b => link(b.id, b.label, b.built)).join("") + link("review", "Master review", true);
+  const link = (id, label, built) => `<a id="${inRows.has(id) ? "all" : "tab"}-${esc(id)}" data-board="${esc(id)}"${also(id)} class="${boardReady(id) ? "" : "later"}" aria-current="${TAB===id}" ${built ? `href="/editor/${id === "review" ? "hub/review.html" : encodeURIComponent(id) + "/"}?reel=${encodeURIComponent(CUR)}"` : 'aria-disabled="true"'}>${esc(label)}${built ? "" : " · not built yet"}</a>`;
+  $("tabs").innerHTML = tabs.map(b => link(b.id, b.label, b.built)).join("") + link("review", "Final check", true);
   if (TAB) openBoard(TAB);
 }
 function openBoard(id) {
-  const r = current(), b = id === "review" ? {id, label:"Master review", built:true} : DATA.boards.find(b=>b.id===id);
+  const r = current(), b = id === "review" ? {id, label:"Final check", built:true} : DATA.boards.find(b=>b.id===id);
   if (!b) return;
   if (!b.built) leaveFull();
   TAB = id;
@@ -330,6 +348,8 @@ function openBoard(id) {
     const path = id === "review" ? "/editor/hub/review.html" : "/editor/" + encodeURIComponent(id) + "/";
     const src = path + "?reel=" + encodeURIComponent(CUR);
     // Preserve the board and its unsaved work whenever its URL is unchanged.
+    // The new board says whose turn it is; until then the bar says nothing.
+    if (panel.querySelector("iframe")?.getAttribute("src") !== src) Hub.turn("");
     if (panel.querySelector("iframe")?.getAttribute("src") !== src)
       panel.innerHTML = `<div class="frame"><iframe src="${esc(src)}" title="${esc(b.label)}"></iframe></div>`;
     // Listen once the board has loaded: reading a new frame's document before then swaps the page it starts on.
@@ -441,13 +461,14 @@ async function load() {
         if (isBuilt(id)) {
           linked = true;
           openBoard(id);
-          if (view === "full") {
+          if (view === "full" || document.body.dataset.layout !== "full") {
             // Keep a hub entry beneath Full view so Back preserves this document and its draft.
             address();
             await enterFull();
           }
         } else HubIO.status("That board isn't ready yet, so the hub opened instead.");
-      } else if (!linked && previous && previous.id === CUR && previous.part !== chosen.part && !boardFieldFocused() && TAB && TAB === previousBoard) {
+      } else if (!linked && previous && previous.id === CUR && previous.part !== chosen.part && !boardFieldFocused() && TAB && TAB === previousBoard
+                 && (isFull() || document.body.dataset.layout === "full")) {
         // A board you tapped moves on with your step; a board a link named stays.
         const id = boardFor(part());
         if (id && id !== TAB) {
@@ -477,11 +498,13 @@ document.addEventListener("click",e=>{
   }
   const id = d.board || d.open || (d.step ? rowBoard(+d.step) : null);
   if (id) {
-    e.preventDefault(); linked=false; openBoard(id);
+    e.preventDefault(); linked=false;
+    if (!isFull()) opener = d.open ? `[data-open="${d.open}"]` : "";
+    openBoard(id);
     if (d.step || isFull()) return;
-    // In a narrow pane a tapped board fills it.
-    if (e.isTrusted && innerWidth < 700) enterFull();
-    else $("boards").scrollIntoView({block: "nearest"});
+    // A board fills the pane; only Full workspace keeps it beside the reel.
+    if (document.body.dataset.layout !== "full") enterFull();
+    else if (e.isTrusted && innerWidth < 1000) enterFull();
     return;
   }
   if (d.copy) { copyWords(d.copy); return; }

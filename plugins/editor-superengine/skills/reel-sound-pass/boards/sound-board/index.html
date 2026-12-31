@@ -1048,7 +1048,10 @@ function count(n, one, many){ return n + " " + (n === 1 ? one : many); }
 function updateStrip(){
   if(!CFG) return;
   var on = CUES.filter(isOn), off = CUES.length - on.length;
-  var sent = sentSig !== null && JSON.stringify(payload()) === sentSig;
+  var asked = sentSig !== null && JSON.stringify(payload()) === sentSig;
+  /* the rule every board shares: go only while a Send waits, Done once the step is behind the reel */
+  var said = watch ? watch.state(asked) : asked ? "go" : "", sent = said === "go", done = said === "done";
+  if(strip) strip.set(done ? "done" : "you");
   var oneSwap = view === "swap" && swapFrom === "one";
   $("play").hidden = view !== "before";
   $("onebar").hidden = view !== "one";
@@ -1058,9 +1061,9 @@ function updateStrip(){
   $("done").hidden = !sub;
   $("send").hidden = view === "before" || view === "one" || oneSwap || sub;
   $("sent-panel").hidden = !sent || $("send").hidden;
-  $("send").classList.toggle("again", sent);
-  $("send").classList.toggle("primary", !sent);
-  if(!sending) $("send").textContent = sent ? "Send again" : off ? "Send" : "Keep them all, send";
+  $("send").classList.toggle("again", sent || done);
+  $("send").classList.toggle("primary", !sent && !done);
+  if(!sending) $("send").textContent = sent || done ? "Send again" : off ? "Send" : "Keep them all, send";
   $("count-line").textContent = on.length ? count(on.length, "sound is", "sounds are") + " in. Just listen."
     : "No sounds are planned here. Just listen.";
   $("leftnote").hidden = !(leftFromOld && off && (view === "list" || view === "before"));
@@ -1072,6 +1075,7 @@ function updateStrip(){
   var unpicked = on.filter(function(c){ return !c.pick; }).length;
   msg.textContent = sendErr ? sendErr
     : sub ? ""
+    : done ? TopStrip.DONE
     : view === "before" ? Math.round(CFG.dur) + " seconds. Then say if anything bugs you."
     : view === "one" ? "The next sound plays by itself. " + (oneIds.length - oneAt - 1) + " left."
     : sent ? after.replace("Claude mixes", "Claude then mixes")
@@ -1433,6 +1437,8 @@ function previewBed(b){
   });
 }
 var strip = window.TopStrip ? TopStrip.mount($("strip"), {reel: REEL, step: 6, small: "Sound Board"}) : null;
+var watch = window.TopStrip ? TopStrip.watch(REEL, $("send")) : null;
+if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
 /* ---------- boot ---------- */
 (bc ? Promise.all([
   fetch(BASE + "config.json?picture=current").then(function(r){
@@ -1583,7 +1589,7 @@ var strip = window.TopStrip ? TopStrip.mount($("strip"), {reel: REEL, step: 6, s
   draw(); refreshOut();
   setView(DISK || lastSend ? "list" : "before");   /* a board already worked on opens on the list */
   hist = [stateJson()]; hpos = 0;   /* undo floor = the state the board opened with */
-  if(strip) strip.set("you");
+  updateStrip();
   if(DISK) setSave("Saved (your last session is back)");
   requestAnimationFrame(tick);
   /* decode every proposed sound now, so the first play isn't silent or late while files load */
