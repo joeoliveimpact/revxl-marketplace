@@ -35,7 +35,7 @@ unbuilt boards open the hub with a short status line.
   outside the boards does not read as unfinished. Past the cut, the proof must be newer than the cut and the
   last cut or ear-pass Send. Colour is never filled in.
 - A board made from an older cut than `work/cuts.json` is named as such, with the words to type for a fresh one
-  ("update the Beat Map for the new cut", "rebuild the Tweak Board for the new cut", "rebuild the Sound Board
+  ("update What's on screen for the new cut", "rebuild the Tweak Board for the new cut", "rebuild the Sound Board
   for the new cut").
 - Done: `<reel folder>/reel-done.json`, `{"done": true, "date": "YYYY-MM-DD", "link": "", "note": ""}`. This one
   is posted writes it. When the user says in chat that a reel is posted, write the same file, then run both

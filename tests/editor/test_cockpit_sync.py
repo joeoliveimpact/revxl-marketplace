@@ -98,7 +98,8 @@ def main():
         put(a, "renders/A master - 01.02.26.mp4")
         mod = both("finished", a, "Post")
         for phrase, name in zip(mod["open"], mod["names"]):
-            assert phrase == (f"Grade {a}" if name == "Grade Board" else f"Open my {name} for {a}"), phrase
+            want = {"Grade Board": f"Grade {a}", "What's on screen": f"Open What's on screen for {a}"}
+            assert phrase == want.get(name, f"Open my {name} for {a}"), phrase
             assert name in (PLUGIN / "skills/editor-doctor/references/board-server.md").read_text(encoding="utf-8"), name
         put(b, "raw/take.mp4")
         both("two reels: the newer one", b, "Cut")

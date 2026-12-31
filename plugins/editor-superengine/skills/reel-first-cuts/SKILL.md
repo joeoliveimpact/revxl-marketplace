@@ -180,7 +180,7 @@ command. Run it, then Stages 3 to 8 again.
 
 A Tweak Board Send with **no marks and the same speed is the sign-off**; `tweaks_to_edl.py` prints whether
 it is. For a sign-off, still run `tweaks_to_edl.py` and the gaps.py command it prints (this gives back the cut's
-own `work/cuts.json`, which moves the hub past "Ear pass"), then go on to the next step, colour first
+own `work/cuts.json`, which moves the hub past "Listen"), then go on to the next step, colour first
 (`editor-superengine:reel-grade`, skippable). Don't re-render or open a new Tweak Board version. A speed change
 alone is not a sign-off: run Stages 3 to 8, render included. A Send with marks is never the sign-off. If it prints
 `Nothing to cut`, it wrote nothing: tell the user that line and ask whether the cut is right as it is. Only after

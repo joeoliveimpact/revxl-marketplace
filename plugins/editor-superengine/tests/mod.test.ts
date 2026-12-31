@@ -237,7 +237,7 @@ test('pane layout: hero, main button, quick buttons, stepper and boards in subtl
   for (const key of ['progress', 'boards']) expect((await ui.find({ key }))?.props).toMatchObject({ borderStyle: 'round', borderColor: 'subtle' })
   expect((await ui.find({ key: 'progress' }))?.text).toContain('■■■□■◐□ Sound')
   const boards = await Promise.all(['cut', 'tweak', 'beatmap', 'sketches', 'sound', 'grade'].map(async b => (await ui.find({ key: `board-${b}` }))?.props.label))
-  expect(boards).toEqual(['Cut Board ✓', 'Tweak Board ✓', 'Beat Map ✓', 'Sketches ✓', 'Sound Board ●', 'Grade Board'])
+  expect(boards).toEqual(['Cut Board ✓', 'Tweak Board ✓', "What's on screen ✓", 'Sketches ✓', 'Sound Board ●', 'Grade Board'])
   expect((await ui.find({ key: 'hero' }))?.text).toContain('r5 · YOUR TURN')
 })
 
@@ -777,7 +777,7 @@ test('a newer Tweak Send keeps Ear pass current until its EDL is applied', async
   expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Tweak Board  →')
   Object.assign(tree, reel('r3', { 'work/edl.json': f(1) }))
   await ui.redraw()
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Beat Map  →')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe("Open What's on screen  →")
 })
 
 test('a state JSON is read once while its mtime holds, and again once it changes; a failed read is not kept', async ($, on) => {
@@ -789,7 +789,7 @@ test('a state JSON is read once while its mtime holds, and again once it changes
   expect(seen.reads.filter(p => p === path)).toHaveLength(1)
   tree[path] = { ...json(0.5, { sent_at: 'again' }), busy: true }
   await ui.redraw()
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Beat Map  →')   // refused: not done this draw
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe("Open What's on screen  →")   // refused: not done this draw
   delete tree[path]!.busy
   await ui.redraw()
   expect(seen.reads.filter(p => p === path)).toHaveLength(3)

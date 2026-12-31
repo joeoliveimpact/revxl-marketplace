@@ -111,6 +111,7 @@ input[type=range]{accent-color:var(--you);width:100%;min-height:44px}
 .tabs [data-board][aria-current=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .tabs [aria-disabled=true]{color:var(--mute);border-style:dashed;cursor:default}
 #posted-box a{display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
+[data-also]:not([data-also=""])::after{content:attr(data-also);margin-left:6px;font-size:12px;font-weight:400;opacity:.7}
 .coverbox{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .coverbox img{width:76px;border-radius:10px}
 .closing{margin-top:18px;padding:12px;border:1px solid var(--hair);border-radius:12px}

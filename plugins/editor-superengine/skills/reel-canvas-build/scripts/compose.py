@@ -1224,8 +1224,8 @@ def load_inputs(reel):
         raise Stop(2, f"✗ There's no reel folder at {reel}; point --reel-dir at videos/<reel>.")
     bm = read_json(reel / SEND, "✗ Send the Beat Map first: press Send on the Beat Map board, then run this again.")
     if sent_for_another_cut(reel, bm):
-        raise Stop(1, "✗ Your cut changed after this Beat Map was sent. Update the Beat Map for the new cut, then "
-                      "press Send on it again.")
+        raise Stop(1, "✗ Your cut changed after you sent What's on screen (the Beat Map). Update What's on screen for the new cut, "
+                      "then press Send on it again.")
     if hides_more(_json_or_none(reel / "beat-map.state.json") or {}, bm):
         raise Stop(1, "✗ You hid something on a clip after your last Send, so it would still show. Press Send again on "
                       "the Beat Map board, then run this again.")

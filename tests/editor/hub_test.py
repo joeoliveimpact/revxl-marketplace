@@ -1389,7 +1389,7 @@ def case_truth(p):
     p.refresh()
     said = p.snapshot("[document.querySelector('#move h2').textContent,document.querySelector('#move .what').textContent,"
                       "document.querySelector('#mainact button').textContent,[...document.querySelectorAll('#steps small')][4].textContent]")
-    need(said[0] == "Your cut changed" and "update the Beat Map for the new cut" in said[1]
+    need(said[0] == "Your cut changed" and "update What's on screen for the new cut" in said[1]
          and said[2] == "Copy what to type" and said[3] == "Made from an older cut", f"older cut: {said}")
     now = time.time() * 1000
     write(d / "working.json", {"what": "Making your preview", "started": now, "beat": now})
