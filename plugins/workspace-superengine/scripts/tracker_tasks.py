@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """The open tasks of the workspace's own tracker (Linear, Notion, Trello, Google Sheets, ...), kept for the Workspace
-pane's Tasks tab. Claude reads the tracker (references/tracker.md) and hands the list over; the pane only draws it.
+pane's Tasks tab. Claude reads the tracker (references/tracker.md) and hands the list over here. The pane reads Linear by
+itself, and any other app once "read" says how; it writes the same file (hooks/mod/io.ts pullTracker).
 
   tracker_tasks.py save <workspace> [file]   the list as JSON, from that file or on standard input:
-        {"name": "Trello", "place": "Bakery board", "total": 12, "items": [{"id": "...", "title": "...", "pri": "High", "due": "2027-01-05"}]}
+        {"name": "Trello", "place": "Bakery board", "total": 12, "items": [{"id": "...", "title": "...", "pri": "High", "due": "2027-01-05"}],
+         "read": {"server": "...", "tool": "...", "args": {}, "list": "cards", "id": "id", "title": "name", "pri": "", "due": "due"}}
   tracker_tasks.py show <workspace>     the saved list, as the pane shows it
   tracker_tasks.py clear <workspace>    the tracker was disconnected
   tracker_tasks.py --selftest
@@ -22,6 +24,33 @@ from pathlib import Path
 
 MOST = 50
 RX_ID = re.compile(r"[A-Za-z0-9#][A-Za-z0-9._:#/-]{0,79}\Z")
+
+
+READS = set("list get search read find".split())
+NAMES = set("linear notion trello asana clickup todoist jira atlassian monday github gitlab airtable google sheets highlevel ghl api".split())
+WRITES = set("create update delete save send post add set move archive execute exec run write remove complete close edit assign upload import merge "
+             "append clear copy share invite cancel trash upsert patch put insert submit publish reply comment rename duplicate reopen unarchive restore "
+             "reorder drop toggle mark replace change start stop reset graphql fetch request".split())
+
+
+def is_read_tool(tool):
+    """hooks/mod/logic.ts isReadTool: the pane's own call asks nobody, so the name must begin with reading and say nothing else."""
+    w = [x for x in re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", tool).lower()) if x]
+    verb = w[1:2] if w[:1] and w[0] in NAMES else w[:1]
+    return bool(verb) and verb[0] in READS and not set(w) & WRITES
+
+
+def place_key(ws):
+    """hooks/mod/logic.ts placeKey: which place the saved list belongs to, from the block of the app in use."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import build_handoff as bh
+    kids = bh.read_yml(Path(ws))[1]
+    for key in bh.TRACKERS:
+        k = kids.get(key, {})
+        if k.get("status", "").lower() == "configured" or k.get("tracking", "").lower() in bh.ON:
+            return k.get("project_id") or k.get("team_id") or k.get("project") or ""
+    raise Refused("No task app is on in .claude/workspace.yml yet. Save that choice first, then the list.")
 
 
 class Refused(Exception):
@@ -72,12 +101,33 @@ def checked(raw, now):
     total = o.get("total")
     total = int(total) if isinstance(total, str) and re.fullmatch(r"[0-9]{1,9}", total) else total
     total = total if isinstance(total, int) and not isinstance(total, bool) and total >= len(items) else len(items)
-    return {"v": 1, "name": name, "place": line(o.get("place"), 80), "read_at": now, "total": total, "items": items[:MOST]}
+    out = {"v": 1, "name": name, "place": line(o.get("place"), 80), "read_at": now, "total": total, "items": items[:MOST]}
+    if o.get("read"):
+        out["read"] = read_of(o["read"])
+    return out
+
+
+def read_of(r):
+    """How the pane reads the app itself: one tool that only reads, and where its answer keeps each field."""
+    if not isinstance(r, dict) or not all(isinstance(r.get(k, ""), str) for k in ("server", "tool", "list", "id", "title", "pri", "due")) or not isinstance(r.get("args", {}), dict):
+        raise Refused('"read" needs server, tool, args, list, id and title.')
+    if not (r.get("server") and r.get("id") and r.get("title")) or len(json.dumps(r.get("args", {}))) > 4000:
+        raise Refused('"read" needs server, tool, args, list, id and title.')
+    if not is_read_tool(r.get("tool", "")):
+        raise Refused('"read" may only name a tool that lists or gets things; %s isn\'t one. Save without "read".' % (r.get("tool") or "none"))
+    return dict({k: r.get(k, "") for k in ("server", "tool", "list", "id", "title", "pri", "due")}, args=r.get("args", {}))
 
 
 def save(ws, raw):
     data = checked(raw, datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     p = path_of(ws)
+    try:
+        was = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        was = {}
+    data["for"] = place_key(ws)
+    if "read" not in data and was.get("name") == data["name"] and was.get("for") == data["for"] and was.get("read"):
+        data["read"] = was["read"]
     p.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=str(p.parent), suffix=".tmp")
     try:
@@ -88,7 +138,7 @@ def save(ws, raw):
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    return {"ok": True, "name": data["name"], "saved": len(data["items"]), "total": data["total"]}
+    return {"ok": True, "name": data["name"], "saved": len(data["items"]), "total": data["total"], "pane_reads_it": "read" in data}
 
 
 def show(ws):
@@ -125,6 +175,21 @@ def selftest():
         os.environ.update(HOME=home, USERPROFILE=home)
         try:
             ws = os.path.join(home, "Caf\u00e9 ws")
+            os.makedirs(os.path.join(ws, ".claude"))
+
+            def board(b):
+                with open(os.path.join(ws, ".claude", "workspace.yml"), "w", encoding="utf-8") as fh:
+                    fh.write("layout: 2\ntracker:\n  status: configured\n  name: Trello\n  project: 'Joe''s #1 \"Big\"'\n%s" % ("  project_id: %s\n" % b if b else ""))
+            with open(os.path.join(ws, ".claude", "workspace.yml"), "w", encoding="utf-8") as fh:
+                fh.write("layout: 2\n")
+            try:
+                save(ws, '{"name": "Trello", "items": []}')
+                check("no app chosen: nothing is saved", False)
+            except Refused as e:
+                check("no app chosen: nothing is saved", "Save that choice first" in str(e) and not path_of(ws).exists())
+            board("")
+            check("a name with quotes, a hash and an apostrophe is read whole", place_key(ws) == 'Joe\'s #1 "Big"')
+            board("A")
             good = {"name": "Trello", "place": "Bakery", "items": [{"id": "T-1", "title": "Order\nflour \u201cnow\u201d", "pri": "High", "due": "2027-01-05"}, {"id": "T-2", "title": "x" * 300}]}
             r = save(ws, json.dumps(good))
             d = json.loads(path_of(ws).read_text(encoding="utf-8"))
@@ -137,6 +202,14 @@ def selftest():
             odd = checked(json.dumps(dict(good, total="120", items=[{"id": "#12", "title": "t", "pri": 1}])), "")
             check("a GitHub number, a number as priority and a total in quotes are taken", (odd["items"][0]["id"], odd["items"][0]["pri"], odd["total"]) == ("#12", "1", 120))
             check("show gives the saved list back", show(ws)["items"][0]["id"] == "T-1")
+            way = {"server": "trello", "tool": "get_board_cards", "args": {"board": "b1"}, "list": "cards", "id": "id", "title": "name"}
+            save(ws, json.dumps(dict(good, read=way)))
+            save(ws, json.dumps(dict(good, place="Another label")))
+            check("how the pane reads the app is kept while the board is the same, whatever it is called", show(ws)["read"]["tool"] == "get_board_cards" and show(ws)["for"] == "A")
+            board("B")
+            check("another board: the old board's way of reading goes", not save(ws, json.dumps(good))["pane_reads_it"] and show(ws)["for"] == "B")
+            check("only a tool that reads", all(is_read_tool(t) for t in ("ListIssues", "Linear_ListIssues", "notion-search", "get_board_cards")) and not any(
+                is_read_tool(t) for t in ("UpdateIssue", "COMPOSIO_MULTI_EXECUTE_TOOL", "get_or_create_card", "", "issues", "rename_list", "duplicate_list", "toggle_list_item", "mark_read", "find_and_replace", "fetch", "query", "graphql_query", "snooze_list")) and "isn't one" in refused(json.dumps(dict(good, read=dict(way, tool="delete_card")))))
             many = checked(json.dumps(dict(good, items=[{"id": "T-%d" % i, "title": "t"} for i in range(80)])), "")
             check("at most %d are kept and the total still says all" % MOST, len(many["items"]) == MOST and many["total"] == 80)
             check("an empty tracker is a list too", checked('{"name": "Trello", "items": []}', "")["total"] == 0)

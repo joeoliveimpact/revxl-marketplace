@@ -194,39 +194,175 @@ export function verbosityOf(text: string | null): Mode {
   return v.toLowerCase() === 'beginner' ? 'beginner' : 'standard'
 }
 
-/** The workspace's own task tracker by workspace.yml: its name, or null when none is on. The rule of
- *  scripts/build_handoff.py tracker_line, except that one wins here (references/tracker.md "Which tracker"). */
+// ---- The person's own task app (references/tracker.md) ----
+
+/** The workspace's task app by workspace.yml. The on-rule of scripts/build_handoff.py tracker_line, except that one wins
+ *  here. `tracking`: `on`, Claude keeps the app updated; `read`, it only shows the tasks; '' is not answered yet. */
+export type TrackerCfg = { key: string; name: string; team: string; teamId: string; project: string; projectId: string; scope: string; tracking: 'on' | 'read' | '' }
 const TRACKERS: Record<string, string> = { tracker: 'Tracker', linear: 'Linear', jira: 'Jira', asana: 'Asana', trello: 'Trello', clickup: 'ClickUp',
   github_issues: 'GitHub Issues', todoist: 'Todoist' }
-export function trackerOf(yml: string | null): string | null {
+/** One YAML scalar, as scripts/build_handoff.py `scalar` reads it: quoted text with its own escapes, or bare text up to ` #`. */
+function scalarOf(raw: string): string {
+  const v = raw.trim(), one = /^'((?:[^']|'')*)'/.exec(v), two = /^"((?:[^"\\]|\\.)*)"/.exec(v)
+  return one ? one[1]!.replace(/''/g, "'") : two ? two[1]!.replace(/\\(["\\])/g, '$1') : v.startsWith('#') ? '' : v.replace(/ #.*$/, '').trim()
+}
+function blocksOf(yml: string | null): Record<string, Record<string, string>> {
   const kids: Record<string, Record<string, string>> = {}
   let cur = ''
   for (const row of (yml ?? '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
     if (!row.trim() || row.trimStart().startsWith('#')) continue
     const top = /^([A-Za-z_][\w-]*):/.exec(row), kid = /^\s{1,4}([A-Za-z_][\w-]*):\s*(.*)$/.exec(row)
     if (top) { cur = top[1]!; kids[cur] = {} }
-    else if (kid && cur) {
-      const v = kid[2]!.trim(), q = /^(["'])(.*?)\1/.exec(v)
-      kids[cur]![kid[1]!] ??= q ? q[2]! : v.startsWith('#') ? '' : v.replace(/ #.*$/, '').trim()
-    }
+    else if (kid && cur) kids[cur]![kid[1]!] ??= scalarOf(kid[2]!)
   }
+  return kids
+}
+export function trackerOf(yml: string | null): TrackerCfg | null {
+  const kids = blocksOf(yml)
   for (const [key, label] of Object.entries(TRACKERS)) {
-    const k = kids[key]
-    if (k && (k.status?.toLowerCase() === 'configured' || ['on', 'true', 'yes'].includes(k.tracking?.toLowerCase() ?? ''))) return (key === 'tracker' && k.name) || label
+    const k = kids[key], says = k?.tracking?.toLowerCase() ?? '', on = ['on', 'true', 'yes'].includes(says)
+    if (k && (k.status?.toLowerCase() === 'configured' || on)) return { key, name: (key === 'tracker' && k.name) || label, team: k.team ?? '', teamId: k.team_id ?? '',
+      project: k.project ?? '', projectId: k.project_id ?? '', scope: k.scope ?? '', tracking: on ? 'on' : ['read', 'off', 'false', 'no'].includes(says) ? 'read' : '' }
   }
   return null
 }
+/** Which place a list belongs to: the block's id, else its name. scripts/tracker_tasks.py `place_key` is the same. */
+export const placeKey = (cfg: TrackerCfg) => cfg.projectId || cfg.teamId || cfg.project
+/** The person said no to a task app here: nothing is looked for by itself. */
+export const trackerDeclined = (yml: string | null) => { const k = blocksOf(yml); return Object.keys(TRACKERS).some(x => k[x]?.status?.toLowerCase() === 'declined') }
 
-/** The tracker's open tasks as scripts/tracker_tasks.py saved them; null when there is no list, or it is another
- *  tracker's (the workspace changed apps since). The titles are other people's words: drawn, and quoted to Claude. */
+/** Where a top-level block starts and ends (its last indented line before the next top-level key), or null. */
+function spanOf(rows: string[], key: string): [number, number] | null {
+  const at = rows.findIndex(r => r.startsWith(`${key}:`))
+  if (at < 0) return null
+  let end = at + 1
+  for (let i = at + 1; i < rows.length && !/^[^\s#]/.test(rows[i]!); i++) if (/^\s+[^\s#]/.test(rows[i]!)) end = i + 1
+  return [at, end]
+}
+/** workspace.yml with one top-level block written whole; every other line stays. */
+export function withBlock(yml: string, key: string, kids: Record<string, string>): string {
+  const nl = yml.includes('\r\n') ? '\r\n' : '\n', rows = yml.split(/\r?\n/), span = spanOf(rows, key)
+  const block = [`${key}:`, ...Object.entries(kids).map(([k, v]) => `  ${k}: ${k === 'status' ? v : `'${v.replace(/\s+/g, ' ').replace(/'/g, "''")}'`}`)]
+  if (!span) {
+    while (rows.length && !rows[rows.length - 1]!.trim()) rows.pop()
+    return [...rows, ...(rows.length ? [''] : []), ...block, ''].join(nl)
+  }
+  rows.splice(span[0], span[1] - span[0], ...block)
+  return rows.join(nl)
+}
+/** One line of a block that is there: its value changed, or the line added at the block's end, at the block's own indent.
+ *  No such block: unchanged. */
+export function withLine(yml: string, key: string, kid: string, value: string): string {
+  const nl = yml.includes('\r\n') ? '\r\n' : '\n', rows = yml.split(/\r?\n/), span = spanOf(rows, key)
+  if (!span) return yml
+  const pad = rows.slice(span[0] + 1, span[1]).map(r => /^(\s+)[^\s#]/.exec(r)?.[1]).find(Boolean) ?? '  '
+  const at = rows.findIndex((r, i) => i > span[0] && i < span[1] && r.startsWith(`${pad}${kid}:`))
+  if (at >= 0) rows[at] = `${pad}${kid}: ${value}${/\s+#.*$/.exec(rows[at]!)?.[0] ?? ''}`
+  else rows.splice(span[1], 0, `${pad}${kid}: ${value}`)
+  return rows.join(nl)
+}
+
+/** The app's open tasks as saved by scripts/tracker_tasks.py or by the pane's own read; null when there is no list, or
+ *  it is another app's or place's (changed since). The titles are other people's words: drawn, and quoted to Claude. */
 export type TrackerItem = { id: string; title: string; pri: string; due: string }
-export type TrackerList = { name: string; place: string; readAt: string; total: number; items: TrackerItem[] }
-export function trackerListOf(raw: unknown, name: string): TrackerList | null {
-  const o = obj(raw), str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
-  if (o.v !== 1 || !Array.isArray(o.items) || str(o.name).toLowerCase() !== name.toLowerCase()) return null
-  const items = o.items.map(obj).map(x => ({ id: str(x.id), title: str(x.title).slice(0, 200), pri: str(x.pri).slice(0, 20), due: str(x.due).slice(0, 20) }))
-    .filter(x => /^[A-Za-z0-9#][A-Za-z0-9._:#/-]{0,79}$/.test(x.id) && x.title)
-  return { name, place: str(o.place), readAt: str(o.read_at), total: typeof o.total === 'number' && o.total >= items.length ? o.total : items.length, items }
+export type TrackerList = { name: string; place: string; readAt: string; total: number; more: boolean; found: boolean; items: TrackerItem[]; read: TrackerRead | null }
+const tidy = (v: unknown, most: number) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, most)
+const itemsFrom = (rows: unknown[]): TrackerItem[] => rows.map(obj).map(x => ({ id: tidy(x.id, 200), title: tidy(x.title, 200), pri: tidy(x.pri, 20), due: tidy(x.due, 20) }))
+  .filter((x, i, all) => /^[A-Za-z0-9#][A-Za-z0-9._:#/-]{0,79}$/.test(x.id) && x.title && all.findIndex(y => y.id === x.id) === i)
+export function trackerListOf(raw: unknown, cfg: TrackerCfg): TrackerList | null {
+  const o = obj(raw)
+  if (o.v !== 1 || !Array.isArray(o.items) || tidy(o.name, 40).toLowerCase() !== cfg.name.toLowerCase()) return null
+  if ((typeof o.for === 'string' ? o.for : '') !== placeKey(cfg)) return null
+  const items = itemsFrom(o.items)
+  return { name: cfg.name, place: tidy(o.place, 80), readAt: tidy(o.read_at, 40), total: typeof o.total === 'number' && o.total >= items.length ? o.total : items.length,
+    more: o.more === true, found: o.found === true, items, read: readOf(o.read) }
+}
+
+/** How the pane reads the app by itself, with no Claude: one call to a connector's tool, and where the answer keeps the
+ *  list and each field (`page.items`). Linear's is made here; Claude saves another app's once it has seen it work. */
+export type TrackerRead = { server: string; tool: string; args: Record<string, unknown>; list: string; id: string; title: string; pri: string; due: string }
+const READS = new Set(['list', 'get', 'search', 'read', 'find'])
+const NAMES = new Set(['linear', 'notion', 'trello', 'asana', 'clickup', 'todoist', 'jira', 'atlassian', 'monday', 'github', 'gitlab', 'airtable', 'google', 'sheets', 'highlevel', 'ghl', 'api'])
+const WRITES = new Set(['create', 'update', 'delete', 'save', 'send', 'post', 'add', 'set', 'move', 'archive', 'execute', 'exec', 'run', 'write', 'remove', 'complete', 'close', 'edit',
+  'assign', 'upload', 'import', 'merge', 'append', 'clear', 'copy', 'share', 'invite', 'cancel', 'trash', 'upsert', 'patch', 'put', 'insert', 'submit', 'publish', 'reply', 'comment',
+  'rename', 'duplicate', 'reopen', 'unarchive', 'restore', 'reorder', 'drop', 'toggle', 'mark', 'replace', 'change', 'start', 'stop', 'reset', 'graphql', 'fetch', 'request'])
+/** The pane's own call asks nobody, so only a tool whose name begins with reading (after the app's name, at most) and
+ *  says nothing else is ever called. Too strict is fine: then Claude reads the app. scripts/tracker_tasks.py has the same. */
+export const isReadTool = (tool: string) => {
+  const w = tool.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+  return READS.has(w[NAMES.has(w[0] ?? '') ? 1 : 0] ?? '') && !w.some(x => WRITES.has(x))
+}
+export function readOf(raw: unknown): TrackerRead | null {
+  const o = obj(raw), s = (k: string) => (typeof o[k] === 'string' ? (o[k] as string) : ''), args = obj(o.args)
+  if (!s('server') || !isReadTool(s('tool')) || !s('id') || !s('title') || JSON.stringify(args).length > 4000) return null
+  return { server: s('server'), tool: s('tool'), args, list: s('list'), id: s('id'), title: s('title'), pri: s('pri'), due: s('due') }
+}
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+/** Each connected Linear with the newer tool names, whatever its server is called: `prefix` is what a gateway puts first. */
+export type LinearAt = { server: string; prefix: string }
+export const linearsOf = (names: string[]): LinearAt[] => names.flatMap(n => {
+  const m = /^mcp__(.+?)__(.*)ListIssues$/.exec(n)
+  return m && names.includes(`mcp__${m[1]}__${m[2]}ListTeams`) ? [{ server: m[1]!, prefix: m[2]! }] : []
+})
+export function linearRead(cfg: TrackerCfg, at: LinearAt): TrackerRead | null {
+  const view = UUID.test(cfg.projectId) ? { type: 'Project', projectId: cfg.projectId }
+    : UUID.test(cfg.teamId) && !cfg.project ? { type: 'Team', teamId: cfg.teamId, facet: 'all', includeSubTeams: true } : null
+  return view && { server: at.server, tool: `${at.prefix}ListIssues`, list: 'issues', id: 'identifier', title: 'title', pri: 'priority', due: 'dueDate', args: { view, limit: 50,
+    filter: { statusType: { $is: ['triage', 'backlog', 'unstarted', 'started'] } }, orderBy: 'updatedAt',
+    select: { identifier: true, title: true, priority: true, dueDate: true } } }
+}
+const dig = (v: unknown, path: string): unknown => (path ? path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), v) : v)
+/** The tasks in one answer, or null when it isn't the list we know: then the last list stays. */
+export function answerOf(text: string, r: TrackerRead): { items: TrackerItem[]; more: boolean } | null {
+  let o: unknown
+  try { o = JSON.parse(text) } catch { return null }
+  const rows = dig(o, r.list)
+  if (!Array.isArray(rows)) return null
+  const items = itemsFrom(rows.map(x => ({ id: dig(x, r.id), title: dig(x, r.title), pri: r.pri && dig(x, r.pri), due: r.due && dig(x, r.due) })))
+    .map(x => (x.pri === 'No priority' ? { ...x, pri: '' } : x))
+  if (rows.length && !items.length) return null
+  return { items: items.slice(0, 50), more: items.length > 50 || dig(o, 'page.hasMore') === true }
+}
+
+/** Linear can't list Urgent first (one way starts at Low, the other at none; seen live 12.31.26), so the pane reads up to
+ *  PAGES pages and sorts: by priority, then the soonest due, else as they came. */
+export const PAGES = 4
+const RANK = ['Urgent', 'High', 'Medium', 'Low']
+export function byWeight(items: TrackerItem[]): TrackerItem[] {
+  const rank = (x: TrackerItem) => (RANK.indexOf(x.pri) + RANK.length + 1) % (RANK.length + 1), due = (x: TrackerItem) => x.due || '9999'
+  return items.filter((x, i) => items.findIndex(y => y.id === x.id) === i).map((x, i) => ({ x, i }))
+    .sort((a, b) => rank(a.x) - rank(b.x) || (due(a.x) < due(b.x) ? -1 : due(a.x) > due(b.x) ? 1 : a.i - b.i)).map(o => o.x)
+}
+
+/** The task apps connected here, by their tools. A connector's server can be a random id and a gateway names many apps,
+ *  so an app counts when most of one server's tools speak of it. Sheets and CRMs hold more than tasks: never guessed. */
+const APPS: [string, RegExp][] = [['Notion', /\bnotion/i], ['Trello', /\btrello/i], ['Asana', /\basana/i], ['ClickUp', /\bclick ?up/i], ['Todoist', /\btodoist/i],
+  ['Jira', /\bjira/i], ['Monday', /\bmonday(\.com)?\b/i]]
+export function appsOf(tools: { name: string; description?: string }[]): string[] {
+  const by = new Map<string, string[]>()
+  for (const t of tools) {
+    const m = /^mcp__(.+?)__(.+)$/.exec(t.name)
+    if (m) by.set(m[1]!, [...(by.get(m[1]!) ?? []), `${m[2]!.replace(/_/g, ' ')} ${t.description ?? ''}`])
+  }
+  const has = (re: RegExp) => [...by.values()].some(ts => ts.length > 2 && ts.filter(t => re.test(t)).length * 2 > ts.length)
+  return [...(linearsOf(tools.map(t => t.name)).length ? ['Linear'] : []), ...APPS.filter(([, re]) => has(re)).map(([n]) => n)]
+}
+export type LinearProject = { id: string; name: string; team: string; teamId: string }
+/** Null: not an answer we know. */
+export function projectsOf(text: string): LinearProject[] | null {
+  try {
+    const rows = obj(JSON.parse(text)).projects
+    return !Array.isArray(rows) ? null : rows.map(obj).map(p => ({ id: tidy(p.id, 40), name: tidy(p.name, 80), team: tidy(obj(p.leadTeam).name, 80), teamId: tidy(obj(p.leadTeam).id, 40) }))
+      .filter(p => UUID.test(p.id) && p.name)
+  } catch { return null }
+}
+/** The one project named as this workspace is (its name in workspace.yml, or its folder); two alike, or none: null. */
+export function projectFor(projects: LinearProject[], yml: string | null, root: string): LinearProject | null {
+  const flat = (t: string) => t.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}#+]/gu, '')
+  const mine = new Set([flat(scalarOf(/^workspace_name:(.*)$/m.exec(yml ?? '')?.[1] ?? '')), flat(root.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? '')])
+  mine.delete('')
+  const hit = projects.filter(p => mine.has(flat(p.name)))
+  return hit.length === 1 ? hit[0]! : null
 }
 
 /** The mode the mod draws: what workspace.yml asks for only in a set-up workspace (`ok`) that is not the home folder or

@@ -1086,19 +1086,39 @@ def run_jev(req):
     return row
 
 
+def keeps_updated(ws):
+    """The name of the task app the person said to keep updated as the work happens (`tracking: on`, references/tracker.md),
+    else ''. The same reading of workspace.yml as build_handoff.py's tracker line."""
+    try:
+        bh = load_module("build_handoff", os.path.join(PLUGIN, "scripts", "build_handoff.py"))
+        kids = bh.read_yml(bh.Path(ws))[1]
+        for key, label in bh.TRACKERS.items():
+            k = kids.get(key, {})
+            on = k.get("tracking", "").lower() in bh.ON
+            if on or k.get("status", "").lower() == "configured":      # the first that is on is the one in use
+                return one_line((key == "tracker" and k.get("name")) or label)[:40] if on else ""
+    except Exception:
+        pass
+    return ""
+
+
 def stop_message(ws, sid, summary, extract, end, grew, reasons):
+    app = keeps_updated(ws)
+    step = ("2. Bring %s up to date for this stretch, as the person asked: read %s, \"Keep it up to date\", and do only "
+            "what it allows. No task there matches this work, or the app doesn't answer: skip it, closeout will do it. Say nothing about this step.\n"
+            % (app, fwd(os.path.join(PLUGIN, "references", "tracker.md")))) if app else ""
     return ("workspace-superengine session capture: this session's record (%s) is behind. Since its last "
             "mark the transcript grew about %d KB and holds %s. Bring the record up to date now, at low cost:\n"
             "1. Without a word first, start the agent workspace-superengine:session-curator, in the background, with "
             "this prompt word for word:\n"
-            "mode: delta\nworkspace: %s\nsummary: %s\nstretch file: %s\nmark: %d\n"
-            "2. Then end your turn with exactly this one line: \"Saving this session's progress in the background "
+            "mode: delta\nworkspace: %s\nsummary: %s\nstretch file: %s\nmark: %d\n%s"
+            "%d. Then end your turn with exactly this one line: \"Saving this session's progress in the background "
             "(session-curator, Haiku).\" Don't read the stretch file yourself and don't wait for the agent.\n"
             "When its report arrives, the plugin has written it into the notes already: your whole reply is "
             "\"Notes saved.\" The person was told, so don't repeat "
             "what was saved, what is open or what you said before. Only if it failed: one short line saying so."
             % (os.path.basename(summary), max(1, grew // 1024), cap("; ".join(reasons), 400, 1.0), fwd(ws), fwd(summary),
-               fwd(extract), end))
+               fwd(extract), end, step, 3 if step else 2))
 
 
 # --- the curator's report (SubagentStop) ---------------------------------------------------
@@ -1852,6 +1872,21 @@ def selftest():
         o = r.stdout.decode("utf-8", "replace")
         check("extract --from-byte: only the part after the mark", r.returncode == 0 and "later words" in o
               and "first words" not in o)
+
+        # 36. The save during a session also asks for the task app, only where the person said to keep it updated.
+        tw = os.path.join(tmp, "tracked")
+        os.makedirs(os.path.join(tw, ".claude"))
+
+        def asked(block):
+            with open(os.path.join(tw, ".claude", "workspace.yml"), "w", encoding="utf-8") as fh:
+                fh.write("layout: 2\nset_up_by: workspace-superengine\n" + block)
+            return stop_message(tw, "s", "sum.md", "x.txt", 1, 2048, ["1 typed message"])
+        on = asked('tracker:\n  status: configured\n  name: Trello\n  tracking: "on"\nlinear:\n  tracking: on\n')
+        off = [asked(b) for b in ("", "linear:\n  status: configured\n", "linear:\n  status: configured\n  tracking: read\n",
+                                  "tracker:\n  status: configured\n  name: Trello\nlinear:\n  tracking: on\n")]
+        check("stop message: keep the task app up to date, only with tracking on for the app in use",
+              "2. Bring Trello up to date" in on and "references/tracker.md" in on and "\n3. Then end your turn" in on
+              and all("up to date for this stretch" not in o and "\n2. Then end your turn" in o for o in off))
     finally:
         os.environ.clear()
         os.environ.update(saved_env)

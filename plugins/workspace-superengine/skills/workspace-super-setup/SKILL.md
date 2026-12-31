@@ -113,7 +113,7 @@ Only after Step 12 passes, in plain words: "Your workspace is ready. I set up a 
 
 ## Step 14: Their task tracker (one question)
 
-Ask once, after the report: "Do you already keep your tasks in an app, like Trello, Notion, Google Sheets or Linear? I can show them in this workspace's Tasks tab." On a yes, invoke the `task-tracker` skill with `connect`. On a no or "not now": nothing to set; the Tasks tab has a button for later.
+One task app is connected (Linear, Notion, Trello, Asana, ClickUp, Todoist, Jira): don't ask, invoke the `task-tracker` skill with `connect <app>`. None or several: ask once, after the report: "Do you already keep your tasks in an app, like Trello, Notion, Google Sheets or Linear? I can show them in this workspace's Tasks tab." On a yes, invoke it with `connect`. On a no or "not now": nothing to set; the Tasks tab has a button for later.
 
 ---
 

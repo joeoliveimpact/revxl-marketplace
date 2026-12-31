@@ -119,6 +119,12 @@ def today():
 def scalar(v):
     """One YAML scalar: quoted text, or bare text up to a ' #' comment."""
     v = v.strip()
+    m = re.match(r"'((?:[^']|'')*)'", v)
+    if m:
+        return m.group(1).replace("''", "'")
+    m = re.match(r'"((?:[^"\\]|\\.)*)"', v)
+    if m:
+        return re.sub(r'\\(["\\])', r"\1", m.group(1))
     if v[:1] in ("'", '"'):
         end = v.find(v[0], 1)
         return v[1:end] if end > 0 else v[1:]

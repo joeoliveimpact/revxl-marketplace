@@ -37,6 +37,10 @@ export type Opts = {
   rootFails?: () => boolean
   /** What a submitted prompt waits for before it enters, as the engine waits for a running turn; absent, nothing. */
   promptHold?: () => Promise<unknown>
+  /** The connected tools `$.tool.list` answers; absent, none. */
+  tools?: () => { name: string; description?: string }[]
+  /** The answer of a connector's tool: its text, or null for a failed call. */
+  mcp?: (server: string, tool: string, args: any) => string | null | Promise<string | null>
 }
 
 /** A set-up workspace (layout 2) with the given extra files. */
@@ -70,6 +74,7 @@ export function world(on: any, o: Opts = {}) {
     files,
     /** Each file's modified time; a seeded file was written at T0, a write sets the clock's time. */
     mtimes: {} as Record<string, number>,
+    mcps: [] as [string, string, any][],
     runs: [] as { argv: string[]; init: any }[], commands: [] as string[], ran: [] as string[], ranArgs: [] as string[],
     /** `$.store`, the plugin's own key-value store. */
     store: {} as Record<string, any>, opens: [] as unknown[], toasts: [] as string[],
@@ -111,6 +116,12 @@ export function world(on: any, o: Opts = {}) {
     const r = o.run ? await o.run([...e.argv], e.init) : { exitCode: 0, stdout: '', stderr: '' }
     if (r === 'reject') throw new Error('spawn node ENOENT')
     return { value: r }
+  })
+  on('tool.list', () => ({ value: (o.tools?.() ?? []).map(t => ({ description: '', mcp: true, ...t })) }))
+  on('mcp.call', async ($: any, e: any) => {
+    w.mcps.push([e.server, e.tool, e.args])
+    const text = await o.mcp?.(e.server, e.tool, e.args) ?? null
+    return { value: text === null ? { content: [{ type: 'text', text: 'no' }], isError: true } : { content: [{ type: 'text', text }], isError: false } }
   })
   on('command.register', ($: any, e: any) => { w.commands.push(e.name); return { value: { command: e.name } } })
   on('store.get', ($: any, e: any) => ({ value: w.store[e.key] }))

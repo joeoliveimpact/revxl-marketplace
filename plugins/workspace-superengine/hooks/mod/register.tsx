@@ -5,12 +5,12 @@ import { HOURS, guard as crockGuard, readFleet, registerCrockpot, saveSettings, 
 import type { Here } from './crockpot'
 import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
   isWork, mergeSeen, modeIn, nextHint, notClosedOut, openItems, promptPlan, seenOf, tasksLine, unsafeSetupRoot, versionAtLeast, vocabTerms, HANDOFF_START, HANDOFF_END } from './logic'
-import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot, TrackerList } from './logic'
-import { ctxOf, detectFewzhun, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
+import type { GraphResult, Handoff, Lease, LinearProject, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot, TrackerCfg, TrackerList } from './logic'
+import { connectedApps, ctxOf, detectFewzhun, linearProjects, liveOthers, matchProject, openGraph, pendingCount, pruneSessions, pullTracker, readHandoff,
   readRecords, readSeen, readSession, readSetup, readSnapshot, readTracker, readVocab, sweepStatus, tickLease, writeMode, writeSeen, writeSession, writeSnapshot } from './io'
 import { approveBody, lists, pullPane, pullSuggestions, toFile } from './approve'
-import { tasks, tasksBody, trackerBody, trackerOffer } from './tasks'
-import type { Ctx } from './io'
+import { take, tasks, tasksBody, trackerBody, trackerOffer } from './tasks'
+import type { Ctx, Found } from './io'
 import { BEGINNER, CROCKPOT, GLOSSARY, MODE, SESSIONS, TRACKER } from './words'
 
 // workspace-superengine mod: the band above the prompt, the Workspace pane (/workspace), a 30 s tick (heartbeat, one
@@ -58,12 +58,17 @@ type Snap = {
   record: SessionRecord; others: PastSummary[]; session: Session; snapshot: Snapshot | null
   fewzhun: { cli: string; version: string } | null; vocab: unknown; live: string[]
   lease: Lease | null; runner: boolean
-  /** The workspace's task app by workspace.yml, and its open tasks as last saved. */
-  tracker: string | null; trackerList: TrackerList | null
+  /** The workspace's task app by workspace.yml, its open tasks as last read, and whether the person said no to one. */
+  tracker: TrackerCfg | null; trackerList: TrackerList | null; noApp: boolean
   /** Beginner mode's first-time help for this workspace; read only in beginner mode, never lowered. */
   seen: Seen
 }
 let snap: Snap | null = null
+/** The task apps connected in this session, looked up once they are there (findApps); null: not yet, or not needed. */
+let found: Found | null = null
+/** Looking for them: the apps seen last time (two looks must agree, connectors can arrive late), the Linear project with
+ *  this workspace's name while it waits for the window that does the shared work, and when to look again. */
+const seek = { last: '', match: null as LinearProject | null, at: 0, wait: 2, busy: false }
 let active = false
 const timers = { pulling: false, started: false, runnerTicks: 0, ticking: false, working: false, ticks: 0 }
 /** R8: typed work prompts that came before the first read landed, and the time of the last; refresh counts them. */
@@ -102,7 +107,7 @@ async function refresh($: Api, scan = false) {
   const c = await ctxOf($, name)
   const now = await $.clock.now()
   const fewzhun = await detectFewzhun($, c.home)
-  const [{ setup, mode: asked, hasYml, tracker }, hand, recs, snapshot, vocab, live] = await Promise.all([
+  const [{ setup, mode: asked, hasYml, tracker, noApp }, hand, recs, snapshot, vocab, live] = await Promise.all([
     readSetup($, c.root), readHandoff($, c.root, now), readRecords($, c.root, c.sid, scan || !snap), readSnapshot($, c), readVocab($, c.root),
     liveOthers($, c, now)])
   const session = snap && snap.c.sid === c.sid ? snap.session : await readSession($, c)
@@ -112,7 +117,7 @@ async function refresh($: Api, scan = false) {
   // R8: a snapshot over 10 minutes old reads as unknown.
   snap = { name, c, now, setup, asked, mode, hasYml, handoff: hand.handoff, handoffText: hand.text, summaries: recs.summaries,
     record: recs.record, others: recs.others ?? snap?.others ?? [], session, snapshot: snapshot && now - snapshot.ts <= 600_000 ? snapshot : null,
-    fewzhun, vocab, live, tracker, trackerList, lease: snap?.lease ?? null, runner: snap?.runner ?? false,
+    fewzhun, vocab, live, tracker, trackerList, noApp, lease: snap?.lease ?? null, runner: snap?.runner ?? false,
     seen: snap && snap.c.root === c.root ? mergeSeen(snap.seen, seen) : seen }
   // Crockpot's settings and the other sessions' warming and spend, for the band (only where Crockpot works).
   if (crockHere() && c.md) await readFleet($, c.md, c.sid, now).catch(() => {})
@@ -175,6 +180,11 @@ async function tickBody($: Api) {
     snap!.runner = t.runner
   })
   timers.runnerTicks = runner ? timers.runnerTicks + 1 : 0
+  // What is connected is this window's own knowledge, so each window looks; only the runner writes the choice down.
+  if (!snap.tracker && !snap.noApp && at(snap).setup === 'ok' && !seek.busy && (seek.match ? runner : !found && timers.ticks >= seek.at)) {
+    seek.busy = true
+    void look($, snap, runner).catch(() => {}).then(() => { seek.busy = false })
+  }
   // R2: runner work only in a set-up workspace (ok or an old layout).
   const s = snap
   if (runner && timers.runnerTicks % 10 === 1 && !timers.working && (s.setup === 'ok' || s.setup === 'old-layout')) {
@@ -185,6 +195,23 @@ async function tickBody($: Api) {
   await step('refresh', () => refresh($, timers.ticks % 10 === 0))
   // The open tab keeps itself current; while the pane's own question waits in the chat, every tick looks for the answer.
   if (view.tab === 'Approve' && (lists.reg === 'asking' || timers.ticks % 2 === 0)) void pullLists($).catch(() => {})
+}
+
+/** No task app is chosen yet: which are connected. With Linear alone, and exactly one project in it named as this
+ *  workspace is, that one is used without asking (Joe, 12.31.26); only reading follows from it, and the card has Change. */
+async function look($: Api, s: Snap, runner: boolean) {
+  if (!seek.match) {
+    const apps = await connectedApps($), key = apps.join()
+    seek.at = timers.ticks + 1
+    if (!key || key !== seek.last) { seek.last = key; return }
+    const linear = key === 'Linear' ? await linearProjects($) : { projects: [], sure: false }
+    if (!linear) { seek.wait = Math.min(seek.wait * 2, 40); seek.at = timers.ticks + seek.wait; return }      // no answer: later
+    found = { apps, projects: linear.projects }
+    seek.match = linear.sure ? await matchProject($, s.c.root, linear.projects) : null
+  }
+  const p = seek.match
+  if (p && runner) { seek.match = null; await take($, { reread: () => refresh($) }, s.c, p, true) }
+  void $.ui.invalidate('ui.render')
 }
 
 /** The runner's work: prune on its first tick, then the pending count, the process status, the snapshot. */
@@ -208,6 +235,8 @@ async function runnerWork($: Api, s: Snap, now: number, firstTick: boolean) {
   let suggest_n: number | null = null
   await step('suggest', async () => { if (at(s).setup === 'ok') suggest_n = (await pullSuggestions($, s.c.root, now))?.items.length ?? null })
   await step('sweep', async () => { sweep = await sweepStatus($, s.c.root) })
+  // The task app, every 5 minutes for all windows (ARREX's way); it costs no tokens.
+  await step('tracker', async () => { if (s.tracker && at(s).setup === 'ok') await pullTracker($, s.c, s.tracker, s.trackerList) })
   await step('snapshot', () => writeSnapshot($, s.c, { v: 1, ts: now, approve_n, approve_owner, approve_file, approve_checked, suggest_n, sweep }))
   // Unreachable until the owner's go flips LOOP_APPROVED.
   await step('loop', async () => { if (LOOP_APPROVED && fz) await $.process.run(['node', fz.cli, 'loop'], { cwd: s.c.root, timeoutMs: 60000 }) })
@@ -530,17 +559,17 @@ export const register: Register = on => {
         // Buttons only where the notes can take a tick: a set-up workspace, not the home folder or a drive root.
         const tasksAt = at(s).setup !== 'ok' ? null : { root: s.c.root, sid: s.c.sid, reread: () => refresh($),
           worked: async () => { if (snap) await saveSession($, { prompts: snap.session.prompts + 1, last_prompt_ts: await $.clock.now() }) } }
-        const ask = (args: string) => run($, skill('task-tracker'), args)
+        const app = { c: s.c, cfg: s.tracker, list: s.trackerList, found: s.noApp ? null : found, ask: (args: string) => run($, skill('task-tracker'), args) }
         return [
           // Joe, 12.31.26: the app the person already keeps tasks in shows here too, above the notes' own.
-          ...(tasksAt && s.tracker ? [section('tracker', TRACKER.title(s.tracker, s.trackerList?.total ?? null),
-            trackerBody($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg, ago: t => agoText(s.now, t) }, tasksAt, s.tracker, s.trackerList, ask))] : []),
+          ...(tasksAt && s.tracker ? [section('tracker', TRACKER.title(s.tracker.name, s.trackerList?.total ?? null, s.trackerList?.more),
+            trackerBody($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg, ago: t => agoText(s.now, t) }, tasksAt, app, s.tracker))] : []),
           section('tasks', tasksAt && s.tracker ? TRACKER.notes(k.tasks) : k.tasks === null ? 'Tasks open' : `Tasks open · ${k.tasks}`, [
             ...(listLine ? [dim(listLine)] : tasksBody($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg }, tasksAt, items)),
             ...(listLine || items.length ? [] : [dim('No open tasks.')]),
             ...(!listLine && more > 0 ? [dim(`${more} more in the handoff`)] : []),
           ]),
-          ...(tasksAt && !s.tracker ? [Box({ key: 'tracker-offer', flexDirection: 'column', children: trackerOffer($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg }, ask) as never })] : []),
+          ...(tasksAt && !s.tracker ? [Box({ key: 'tracker-offer', flexDirection: 'column', children: trackerOffer($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg }, tasksAt, app) as never })] : []),
         ]
       }
       if (view.tab === 'Approve') {

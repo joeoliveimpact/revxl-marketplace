@@ -49,7 +49,7 @@ Runs the full `session-closeout`, then reads back what closeout just wrote and b
 ### `task-tracker`
 **Triggers:** "use my Trello for tasks", "connect my task tracker", "refresh my tasks", "stop using Linear here", and the Connect, Refresh and Done buttons in the pane's Tasks tab
 
-Shows the open tasks from the app you already use (Linear, Notion, Trello, Google Sheets, GoHighLevel or any other app Claude can reach) in the Workspace pane. Each workspace names one app and one project, board, list or sheet in it. Claude reads it when you start or close out a session, and when you press Refresh; the pane says how old the list is. Reading never changes anything in the app. Pressing Done asks you first, then marks only that task.
+Shows the open tasks from the app you already use (Linear, Notion, Trello, Google Sheets, GoHighLevel or any other app Claude can reach) in the Workspace pane. The pane sees by itself which task app is connected. With Linear, it uses the project that has your workspace's name and reads it every five minutes, at no cost; press Change if it picked the wrong one. For other apps Claude sets it up once in the chat. The pane then asks one question: should Claude keep the app updated as you work, or only show the tasks? On a yes, Claude marks tasks started and done there and adds short notes along the way. It always asks before it adds a new task.
 
 ### `revxl-vault-search`
 **Triggers:** "check the vault for", "search the vault", "what does the vault say about", "test the vault connection", and any RevXL plugin that needs Joe's newest strategy material before it writes

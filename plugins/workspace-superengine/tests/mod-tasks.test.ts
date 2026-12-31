@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { freshAges, onlyPresses, parseHandoff, trackerListOf, trackerOf, wsKey } from '../hooks/mod/logic'
+import { freshAges, onlyPresses, parseHandoff, answerOf, appsOf, byWeight, isReadTool, projectFor, trackerListOf, trackerOf, withBlock, withLine, wsKey } from '../hooks/mod/logic'
 import { TASKS as W, TRACKER as TR } from '../hooks/mod/words'
 import { HOME, LEASE_PATH, ROOT, SET_UP, SID, SID2, SURFACES, T0, WSKEY, band, handoff, item, label, pane, start, world } from './mod-world'
 import type { Run } from './mod-world'
@@ -13,11 +13,11 @@ const out = (o: unknown): Run => ({ exitCode: 0, stdout: JSON.stringify(o) + '\n
 const id = (n: number) => `OI-a1b2c3d4-${n}`
 
 /** A workspace with tasks and a stand-in for suggestions.py that writes handoff.md again, as the real one does. */
-function desk(on: any, o: { tasks?: number[]; yml?: string; answer?: () => Run; hold?: (clock: any) => Promise<void>; files?: Record<string, string>; undo?: boolean; promptHold?: () => Promise<unknown> } = {}) {
+function desk(on: any, o: { tasks?: number[]; yml?: string; answer?: () => Run; hold?: (clock: any) => Promise<void>; files?: Record<string, string>; undo?: boolean; promptHold?: () => Promise<unknown>; tools?: any; mcp?: any } = {}) {
   let open = o.tasks ?? [1, 2, 3]
   const all = [...open], text = () => handoff(open.map(n => item(n)))
   const files = { ...SET_UP, ...HELD, [HAND]: text(), ...(o.yml ? { [`${ROOT}/.claude/workspace.yml`]: o.yml } : {}), ...(o.files ?? {}) }
-  const made = world(on, { files, ...(o.promptHold ? { promptHold: o.promptHold } : {}), run: async argv => {
+  const made = world(on, { files, ...(o.promptHold ? { promptHold: o.promptHold } : {}), tools: o.tools, mcp: o.mcp, run: async argv => {
     const at = argv.indexOf('suggestions'), cmd = argv[at + 1]
     if (at < 0 || (cmd !== 'done' && cmd !== 'notdone')) return { exitCode: 0, stdout: '', stderr: '' }
     if (o.hold) await o.hold(made.clock)
@@ -265,8 +265,8 @@ test('the Tasks tab and the opened handoff show the same age, days after the las
 
 const LIST = `${HOME}/.claude/workspace-superengine/tracker/${WSKEY}.json`
 const yml = (block: string) => `layout: 2\nset_up_by: workspace-superengine\n${block}`
-const TRELLO = yml('tracker:\n  status: configured\n  name: Trello   # the app\n  project: Bakery\n')
-const saved = (n: number, o: Record<string, unknown> = {}) => JSON.stringify({ v: 1, name: 'Trello', place: 'Bakery board', read_at: new Date(T0 - 2 * 3_600_000).toISOString(), total: n,
+const TRELLO = yml('tracker:\n  status: configured\n  name: Trello   # the app\n  project: Bakery\n  tracking: read\n')
+const saved = (n: number, o: Record<string, unknown> = {}) => JSON.stringify({ v: 1, name: 'Trello', place: 'Bakery board', for: 'Bakery', read_at: new Date(T0 - 2 * 3_600_000).toISOString(), total: n,
   items: Array.from({ length: Math.min(n, 50) }, (_, i) => ({ id: `card-${i + 1}`, title: `Card ${i + 1}`, pri: i ? '' : 'High', due: i ? '' : '2027-01-05' })), ...o })
 
 for (const surface of SURFACES)
@@ -290,7 +290,7 @@ test('the app\'s buttons go through the chat: Start sends the task, Done and Ref
   const ui = await openTab($, clock, 'desktop')
   await ui.press({ key: 'tracker-start-card-1' })
   await clock.settle()
-  expect(w.submits.map((e: any) => e.text)).toEqual([TR.startText("Say 'hi' then stop", 'card-1', 'Trello')])
+  expect(w.submits.map((e: any) => e.text)).toEqual([TR.startText("Say 'hi' then stop", 'card-1', 'Trello', false)])
   expect(w.session()).toMatchObject({ prompts: 1 })
   await ui.press({ key: 'tracker-done-card-2' })
   await clock.settle()
@@ -337,15 +337,292 @@ test('the list\'s file name is the one scripts/tracker_tasks.py --selftest expec
   expect(wsKey('C:/Users/Pat/Caf\u00e9 \u{1F35E}')).toBe('c__users_pat_caf____-e46280eb')
 })
 
-test('which tracker is on: build_handoff.py\'s rule, and a list with bad rows', () => {
-  expect(trackerOf(TRELLO)).toBe('Trello')
-  expect(trackerOf(TRELLO.replace(/\n/g, '\r\n'))).toBe('Trello')
-  expect(trackerOf('linear:\n  # note\n  status: configured\n  tracking: on\n  projects:\n    - name: x\n')).toBe('Linear')
-  expect(trackerOf('jira:\n  tracking: Yes\n')).toBe('Jira')
-  expect(trackerOf('linear:\n  status: configured\ntracker:\n  status: "configured"\n  name: "Google Sheets"\n')).toBe('Google Sheets')
-  expect(trackerOf('tracker:\n  status: configured\n')).toBe('Tracker')
-  for (const t of [null, '', 'linear:\n  status: unset\n', 'tracker:\n  status: declined\n  name: Trello\n', 'other:\n  status: configured\n']) expect(trackerOf(t)).toBe(null)
-  const got = trackerListOf(JSON.parse(saved(1, { items: [{ id: 'a b', title: 'bad id' }, { id: 'ok-1', title: '' }, 'x', { id: 'ok-2', title: 'Good' }] })), 'trello')
-  expect(got?.items.map(i => i.id)).toEqual(['ok-2'])
-  for (const bad of [null, [], { v: 2, name: 'Trello', items: [] }, { v: 1, name: 'Trello' }]) expect(trackerListOf(bad, 'Trello')).toBe(null)
+test('which app is on: build_handoff.py\'s rule, and a list with bad rows', () => {
+  const name = (y: string | null) => trackerOf(y)?.name ?? null
+  expect(name(TRELLO)).toBe('Trello')
+  expect(name(TRELLO.replace(/\n/g, '\r\n'))).toBe('Trello')
+  expect(trackerOf('linear:\n  # note\n  status: configured\n  tracking: on\n  projects:\n    - name: x\n')).toMatchObject({ name: 'Linear', tracking: 'on' })
+  expect(name('jira:\n  tracking: Yes\n')).toBe('Jira')
+  expect(name('linear:\n  status: configured\ntracker:\n  status: "configured"\n  name: "Google Sheets"\n')).toBe('Google Sheets')
+  expect(name('tracker:\n  status: configured\n')).toBe('Tracker')
+  for (const y of [null, '', 'linear:\n  status: unset\n', 'tracker:\n  status: declined\n  name: Trello\n', 'linear:\n  tracking: read\n', 'other:\n  status: configured\n']) expect(trackerOf(y)).toBe(null)
+  const cfg = trackerOf(TRELLO)!
+  const got = trackerListOf(JSON.parse(saved(1, { items: [{ id: 'a b', title: 'bad id' }, { id: 'ok-1', title: '' }, 'x', { id: 'ok-2', title: 'Good' }, { id: 'ok-2', title: 'Twice' }] })), cfg)
+  expect(got?.items.map(i => i.title)).toEqual(['Good'])
+  for (const bad of [null, [], { v: 2, name: 'Trello', items: [] }, { v: 1, name: 'Trello' }, { ...JSON.parse(saved(1)), for: 'another-board' }]) expect(trackerListOf(bad, cfg)).toBe(null)
+})
+
+// What Linear's own connector lists and answers (the shapes seen live, 12.31.26).
+const PROJ = '95ebfb4b-153a-4759-a655-f7df57431fa3', TEAM = '38656347-5e7f-4841-a091-726ec5e5809e', OTHER = '11111111-2222-4333-8444-555555555555'
+const LINEAR = ['ListIssues', 'ListTeams', 'ListProjects', 'UpdateIssue'].map(n => ({ name: `mcp__1002552e-71e0__${n}` }))
+const project = (id: string, name: string) => ({ id, name, leadTeam: { id: TEAM, name: 'Bakery' } })
+const issues = (n: number, more = false) => JSON.stringify({ page: { offset: 0, count: n, hasMore: more }, issues: Array.from({ length: n }, (_, i) =>
+  ({ id: `u${i}`, identifier: `BAK-${i + 1}`, title: `Issue ${i + 1}`, priority: i ? 'No priority' : 'Urgent', dueDate: null })) })
+const linear = (projects: unknown[], n = 2, more = false) => (_s: string, tool: string) => (tool === 'ListProjects' ? JSON.stringify({ projects }) : tool === 'ListIssues' ? issues(n, more) : null)
+const runner = { files: { [LEASE_PATH]: '{}' } }        // no other window holds the lease: this one does the shared work
+
+test('Linear alone is connected and one project has this workspace\'s name: found, noted and read with nobody asked and nothing in the chat', async ($, on) => {
+  const { w, clock } = desk(on, { ...runner, yml: yml('workspace_name: "The Bakery"\nlinear:\n  status: unset\n  team: ""\n'), tools: () => LINEAR, mcp: linear([project(OTHER, 'Website'), project(PROJ, 'The Bakery!')], 50, true) })
+  await start($, clock)
+  for (let i = 0; i < 4; i++) { await clock.advance(30_000); await clock.settle() }
+  expect(w.files[`${ROOT}/.claude/workspace.yml`]).toBe(yml(`workspace_name: "The Bakery"\nlinear:\n  status: configured\n  team: 'Bakery'\n  team_id: '${TEAM}'\n  project: 'The Bakery!'\n  project_id: '${PROJ}'\n`))
+  const ui = await openTab($, clock, 'desktop')
+  expect(await has(ui, 'Issue 1')).toBe(true)
+  expect(await has(ui, 'BAK-1 \u00b7 Urgent')).toBe(true)
+  expect(await has(ui, 'More in Linear')).toBe(true)
+  expect(await has(ui, TR.found)).toBe(true)
+  expect(w.mcps.filter(c => c[1] === 'ListIssues')[0]).toMatchObject(['1002552e-71e0', 'ListIssues', { view: { type: 'Project', projectId: PROJ } }])
+  expect(w.mcps.every(c => isReadTool(c[1]))).toBe(true)
+  // the one question, once: Yes is written down, the card goes, and nothing went through the chat
+  await ui.press({ key: 'tracker-keep-yes' })
+  await clock.settle()
+  expect(w.files[`${ROOT}/.claude/workspace.yml`]).toContain(`  project_id: '${PROJ}'\n  tracking: "on"\n`)
+  expect(await ui.find({ key: 'tracker-keep' })).toBeFalsy()
+  expect([w.ran, w.submits]).toEqual([[], []])
+  await ui.press({ key: 'tracker-start-BAK-2' })
+  await clock.settle()
+  expect(w.submits[0].text).toContain('Mark it started there.')
+  await ui.unmount()
+})
+
+test('the app is read again every 5 minutes and on Refresh, by one window, without Claude; no answer keeps the last list', async ($, on) => {
+  let n = 2, down = false
+  const { w, clock } = desk(on, { ...runner, yml: yml(`linear:\n  status: configured\n  project: Bakery\n  project_id: ${PROJ}\n  tracking: read\n`), tools: () => LINEAR,
+    mcp: (_s: string, tool: string) => (down || tool !== 'ListIssues' ? null : issues(n)) })
+  await start($, clock)
+  for (let i = 0; i < 3; i++) { await clock.advance(30_000); await clock.settle() }
+  const ui = await openTab($, clock, 'desktop'), reads = () => w.mcps.length
+  expect(await has(ui, 'Issue 2')).toBe(true)
+  const first = reads()
+  n = 1
+  await ui.press({ key: 'tracker-refresh' })
+  await clock.settle()
+  expect([reads(), await has(ui, 'Issue 2'), w.ran]).toEqual([first + 1, false, []])
+  n = 3
+  for (let i = 0; i < 11; i++) { await clock.advance(30_000); await clock.settle() }
+  expect(await has(ui, 'Issue 3')).toBe(true)
+  expect(reads()).toBeLessThanOrEqual(first + 3)
+  down = true
+  await ui.press({ key: 'tracker-refresh' })
+  await clock.settle()
+  expect(await has(ui, 'Issue 3')).toBe(true)
+  expect(w.ranArgs).toEqual(['refresh'])                        // the pane couldn't, so Claude is asked
+  await ui.unmount()
+})
+
+test('a long Linear list: up to four pages are read, the urgent one on the last page comes first, and the count says there is more', async ($, on) => {
+  const page = (skip: number) => JSON.stringify({ page: { hasMore: true }, issues: Array.from({ length: 50 }, (_, i) => ({ identifier: `BAK-${skip + i}`, title: `Issue ${skip + i}`, priority: skip + i === 199 ? 'Urgent' : 'No priority' })) })
+  const { w, clock } = desk(on, { ...runner, yml: yml(`linear:\n  status: configured\n  project_id: ${PROJ}\n  tracking: read\n`), tools: () => LINEAR, mcp: (_s: string, _t: string, a: any) => page(a.skip ?? 0) })
+  await start($, clock)
+  for (let i = 0; i < 3; i++) { await clock.advance(30_000); await clock.settle() }
+  expect(w.mcps.map(c => c[2].skip ?? 0)).toEqual([0, 50, 100, 150])
+  const kept = JSON.parse(w.files[LIST]!)
+  expect([kept.items[0].id, kept.items.length, kept.total, kept.more]).toEqual(['BAK-199', 50, 200, true])
+})
+
+test('no project with that name, another app, several, none, and a No: what is offered, and that No ends it', async ($, on) => {
+  let tools: any[] = LINEAR
+  const { w, clock } = desk(on, { ...runner, tools: () => tools, mcp: linear([project(OTHER, 'Website'), project(PROJ, 'Orders')]) })
+  await start($, clock)
+  for (let i = 0; i < 3; i++) { await clock.advance(30_000); await clock.settle() }
+  const ui = await openTab($, clock, 'desktop'), before = w.files[`${ROOT}/.claude/workspace.yml`]
+  expect(await has(ui, TR.which)).toBe(true)
+  expect(await label(ui, `tracker-use-${PROJ}`)).toBe('Orders')
+  expect(before).not.toContain('linear')
+  await ui.press({ key: 'tracker-no' })
+  await clock.settle()
+  expect(w.files[`${ROOT}/.claude/workspace.yml`]).toContain('tracker:\n  status: declined\n')
+  expect(await has(ui, TR.which)).toBe(false)
+  expect(await label(ui, 'tracker-connect')).toBe(TR.connect)     // it can still be done later
+  w.files[`${ROOT}/.claude/workspace.yml`] = before!
+  await clock.advance(30_000)
+  await clock.settle()
+  await ui.press({ key: `tracker-use-${PROJ}` })
+  await clock.settle()
+  expect(w.files[`${ROOT}/.claude/workspace.yml`]).toContain(`  project: 'Orders'\n  project_id: '${PROJ}'\n`)
+  expect(await has(ui, 'Issue 1')).toBe(true)
+  expect(await has(ui, TR.found)).toBe(false)
+  await ui.unmount()
+  tools = []
+})
+
+test('another app: the pane reads it by itself only through a saved read, and never with a tool that changes something', async ($, on) => {
+  const read = { server: 'trello', tool: 'get_board_cards', args: { board: 'b1' }, list: 'result.cards', id: 'key', title: 'name', pri: '', due: 'due' }
+  const { w, clock } = desk(on, { ...runner, yml: TRELLO, files: { [LEASE_PATH]: '{}', [LIST]: saved(1, { read }) },
+    mcp: () => JSON.stringify({ result: { cards: [{ key: 'c-9', name: 'From the board', due: '2027-01-09' }] } }) })
+  await start($, clock)
+  for (let i = 0; i < 3; i++) { await clock.advance(30_000); await clock.settle() }
+  const ui = await openTab($, clock, 'desktop')
+  expect(w.mcps[0]).toEqual(['trello', 'get_board_cards', { board: 'b1' }])
+  expect(await has(ui, 'From the board')).toBe(true)
+  expect(JSON.parse(w.files[LIST]!).read).toEqual(read)
+  const n = w.mcps.length
+  w.files[LIST] = saved(1, { read: { ...read, tool: 'delete_card' } })
+  for (let i = 0; i < 12; i++) { await clock.advance(30_000); await clock.settle() }
+  expect(w.mcps).toHaveLength(n)
+  await ui.unmount()
+})
+
+test('what is connected, which project, what a read answers, and the settings file\'s other lines', () => {
+  const of = (server: string, n: number, d: string) => Array.from({ length: n }, (_, i) => ({ name: `mcp__${server}__tool_${i}`, description: d }))
+  expect(appsOf([...LINEAR, ...of('x1', 5, 'Works with a Trello board.')])).toEqual(['Linear', 'Trello'])
+  expect(appsOf([{ name: 'mcp__aperture__Linear_ListIssues' }, { name: 'mcp__aperture__Linear_ListTeams' }])).toEqual(['Linear'])
+  expect(appsOf([{ name: 'mcp__aperture__GitHub_list_issues' }, { name: 'mcp__gh__ListIssues' }, ...of('gw', 9, 'Runs a tool.'), { name: 'mcp__gw__find', description: 'Trello, Notion, Asana' }, { name: 'Read' }])).toEqual([])
+  const ps = [{ id: PROJ, name: 'The Bakery', team: '', teamId: '' }, { id: OTHER, name: 'Site', team: '', teamId: '' }]
+  expect(projectFor(ps, null, 'C:/work/the-bakery/')?.id).toBe(PROJ)
+  expect(projectFor(ps, 'workspace_name: "Site"\n', 'C:/work/x')?.id).toBe(OTHER)
+  expect(projectFor(ps, 'workspace_name: "Site"\n', 'C:/work/the-bakery')).toBe(null)          // two could be meant
+  expect(projectFor(ps, 'workspace_name: ""\n', 'C:/work/bakery')).toBe(null)
+  const it = (id: string, pri: string, due = '') => ({ id, title: id, pri, due })
+  expect(byWeight([it('a', ''), it('b', 'Low'), it('c', 'Urgent', '2027-02-01'), it('d', 'High'), it('e', 'Urgent', '2027-01-01'), it('f', ''), it('g', 'Urgent'), it('a', '')]).map(x => x.id)).toEqual(['e', 'c', 'g', 'd', 'b', 'a', 'f'])
+  const r = { server: 's', tool: 'list', args: {}, list: 'issues', id: 'id', title: 't', pri: '', due: '' }
+  for (const bad of ['', 'Sorry', '{}', '{"issues":{}}', '{"issues":[{"x":1}]}']) expect(answerOf(bad, r)).toBe(null)
+  expect(answerOf('{"issues":[]}', r)).toEqual({ items: [], more: false })
+  for (const x of ['ListIssues', 'Linear_ListIssues', 'notion-search', 'get_board_cards']) expect(isReadTool(x)).toBe(true)
+  for (const x of ['UpdateIssue', 'COMPOSIO_MULTI_EXECUTE_TOOL', 'get_or_create_card', '', 'issues', 'rename_list', 'duplicate_list', 'toggle_list_item', 'mark_read', 'find_and_replace', 'fetch', 'query', 'graphql_query', 'snooze_list']) expect(isReadTool(x)).toBe(false)
+  const y = 'a: 1\r\nlinear:\r\n  status: unset   # note\r\n  team: ""\r\n\r\n# Privacy\r\nprivacy:\r\n  x: false\r\n'
+  expect(withBlock(y, 'linear', { status: 'configured', project: 'A "b": c' })).toBe('a: 1\r\nlinear:\r\n  status: configured\r\n  project: \'A "b": c\'\r\n\r\n# Privacy\r\nprivacy:\r\n  x: false\r\n')
+  expect(withBlock('a: 1\n\n', 'tracker', { status: 'declined' })).toBe('a: 1\n\ntracker:\n  status: declined\n')
+  expect(withLine(withLine(y, 'linear', 'tracking', 'read'), 'linear', 'tracking', '"on"')).toBe(y.replace('  team: ""\r\n', '  team: ""\r\n  tracking: "on"\r\n'))
+  expect(withLine(y, 'trello', 'tracking', 'read')).toBe(y)
+})
+
+// ---- The second cold review, 12.31.26: each of these was wrong once ----
+
+const ticks = async (clock: any, n: number) => { for (let i = 0; i < n; i++) { await clock.advance(30_000); await clock.settle() } }
+const YML = `${ROOT}/.claude/workspace.yml`
+const NAMED = yml('workspace_name: Bakery\n')
+
+test('Linear was disconnected: the pane does not connect it again by itself', async ($, on) => {
+  const off = yml(`workspace_name: Bakery\nlinear:\n  status: unset\n  project_id: ${PROJ}\ntracker:\n  status: declined\n`)
+  const { w, clock } = desk(on, { ...runner, yml: off, tools: () => LINEAR, mcp: linear([project(PROJ, 'Bakery')]) })
+  await start($, clock)
+  await ticks(clock, 8)
+  expect([w.files[YML], w.mcps]).toEqual([off, []])
+})
+
+test('Change asks Claude for another one, never for the same find again', async ($, on) => {
+  const { w, clock } = desk(on, { yml: TRELLO, files: { [LIST]: saved(1) } })
+  await start($, clock)
+  const ui = await openTab($, clock, 'desktop')
+  await ui.press({ key: 'tracker-change' })
+  await clock.settle()
+  expect(w.ranArgs).toEqual(['connect change'])
+  await ui.unmount()
+})
+
+test('names with an apostrophe or a hash match only themselves', () => {
+  const p = (id: string, name: string) => ({ id, name, team: '', teamId: '' })
+  const joe = [p(OTHER, 'Joe'), p(PROJ, "Joe's Gym")]
+  for (const y of [`workspace_name: "Joe's Gym"\n`, `workspace_name: 'Joe''s Gym'\n`, `workspace_name: Joe's Gym  # mine\n`]) expect(projectFor(joe, y, 'C:/x')?.id).toBe(PROJ)
+  expect(projectFor([p(OTHER, 'Acme')], 'workspace_name: "Acme #2"\n', 'C:/x')).toBe(null)
+  expect(projectFor([p(OTHER, 'C')], 'workspace_name: "C#"\n', 'C:/x')).toBe(null)
+})
+
+test('a list for another board is not shown, nor read under the new board\'s name', async ($, on) => {
+  const read = { server: 'trello', tool: 'get_board_cards', args: { board: 'A' }, list: 'cards', id: 'key', title: 'name', pri: '', due: '' }
+  const { w, clock } = desk(on, { ...runner, yml: yml('tracker:\n  status: configured\n  name: Trello\n  project: Client B board\n  project_id: B\n  tracking: read\n'),
+    files: { [LEASE_PATH]: '{}', [LIST]: saved(1, { for: 'A', read }) }, mcp: () => '{"cards":[{"key":"a-1","name":"For client A"}]}' })
+  await start($, clock)
+  await ticks(clock, 4)
+  const ui = await openTab($, clock, 'desktop')
+  expect(w.mcps).toEqual([])
+  expect(await has(ui, TR.unread('Trello'))).toBe(true)
+  const { for: _f, ...noPlace } = JSON.parse(saved(1))
+  w.files[LIST] = JSON.stringify(noPlace)
+  await ticks(clock, 1)
+  expect(await has(ui, 'Card 1')).toBe(false)
+  await ui.unmount()
+})
+
+test('two Linear accounts with a project of the same name: nothing is picked; both are offered', async ($, on) => {
+  const two = [...LINEAR, ...LINEAR.map(t => ({ name: t.name.replace('1002552e-71e0', 'client') }))]
+  const { w, clock } = desk(on, { ...runner, yml: NAMED, tools: () => two, mcp: (s: string, tool: string) => (tool === 'ListProjects' ? JSON.stringify({ projects: [project(s === 'client' ? OTHER : PROJ, 'Bakery')] }) : null) })
+  await start($, clock)
+  await ticks(clock, 6)
+  expect(w.files[YML]).toBe(NAMED)
+  const ui = await openTab($, clock, 'desktop')
+  expect([await label(ui, `tracker-use-${PROJ}`), await label(ui, `tracker-use-${OTHER}`)]).toEqual(['Bakery', 'Bakery'])
+  await ui.unmount()
+})
+
+test('one Linear of two did not answer, or another app shows up a minute later: nothing is picked by itself', async ($, on) => {
+  let tools: any[] = [...LINEAR, ...LINEAR.map(t => ({ name: t.name.replace('1002552e-71e0', 'client') }))]
+  const { w, clock } = desk(on, { ...runner, yml: NAMED, tools: () => tools, mcp: (s: string, tool: string) => (s !== 'client' && tool === 'ListProjects' ? JSON.stringify({ projects: [project(PROJ, 'Bakery')] }) : null) })
+  await start($, clock)
+  await ticks(clock, 6)
+  expect(w.files[YML]).toBe(NAMED)
+  tools = []
+})
+
+test('a second app that arrives between the two looks stops the pick', async ($, on) => {
+  let n = 0
+  const trello = Array.from({ length: 4 }, (_, i) => ({ name: `mcp__t__t${i}`, description: 'A Trello card.' }))
+  const { w, clock } = desk(on, { ...runner, yml: NAMED, tools: () => (n++ ? [...LINEAR, ...trello] : LINEAR), mcp: linear([project(PROJ, 'Bakery')]) })
+  await start($, clock)
+  await ticks(clock, 6)
+  expect(w.files[YML]).toBe(NAMED)
+  const ui = await openTab($, clock, 'desktop')
+  expect(await label(ui, 'tracker-app-Trello')).toBe(TR.show('Trello'))
+  await ui.unmount()
+})
+
+test('an empty answer from one account: the other is asked before "nothing open" is believed', async ($, on) => {
+  const two = [...LINEAR, ...LINEAR.map(t => ({ name: t.name.replace('1002552e-71e0', 'client') }))]
+  const { w, clock } = desk(on, { ...runner, yml: yml(`linear:\n  status: configured\n  project_id: ${PROJ}\n  tracking: read\n`), tools: () => two, mcp: (s: string) => issues(s === 'client' ? 3 : 0) })
+  await start($, clock)
+  await ticks(clock, 3)
+  expect(JSON.parse(w.files[LIST]!).total).toBe(3)
+})
+
+test('a window that does not do the shared work asks for the projects once and leaves the choice to the other', async ($, on) => {
+  const { w, clock } = desk(on, { yml: NAMED, tools: () => LINEAR, mcp: linear([project(PROJ, 'Bakery')]) })      // another window holds the lease
+  await start($, clock)
+  await ticks(clock, 20)
+  expect(w.mcps.filter(c => c[1] === 'ListProjects')).toHaveLength(1)
+  expect(w.files[YML]).toBe(NAMED)
+})
+
+test('Linear did not answer at first: it is asked again, less and less often, and then found', async ($, on) => {
+  let down = true
+  const up = linear([project(PROJ, 'Bakery')])
+  const { w, clock } = desk(on, { ...runner, yml: NAMED, tools: () => LINEAR, mcp: (s: string, tool: string) => (down ? null : up(s, tool)) })
+  await start($, clock)
+  await ticks(clock, 20)
+  const asked = w.mcps.length
+  expect(asked).toBeGreaterThan(1)
+  expect(asked).toBeLessThan(6)
+  down = false
+  await ticks(clock, 41)
+  expect(w.files[YML]).toContain(PROJ)
+})
+
+test('a later page that fails leaves the whole last list', async ($, on) => {
+  let bad = false
+  const page = (skip: number) => JSON.stringify({ page: { hasMore: !skip }, issues: Array.from({ length: skip ? 1 : 50 }, (_, i) => ({ identifier: `BAK-${skip + i + 1}`, title: `Issue ${skip + i + 1}`, priority: skip ? 'Urgent' : 'Low' })) })
+  const { w, clock } = desk(on, { ...runner, yml: yml(`linear:\n  status: configured\n  project_id: ${PROJ}\n  tracking: read\n`), tools: () => LINEAR, mcp: (_s: string, _t: string, a: any) => (bad && a.skip ? null : page(a.skip ?? 0)) })
+  await start($, clock)
+  await ticks(clock, 3)
+  const before = w.files[LIST]
+  expect(JSON.parse(before!)).toMatchObject({ total: 51, more: false })
+  expect(JSON.parse(before!).items[0].id).toBe('BAK-51')
+  bad = true
+  await ticks(clock, 11)
+  expect(w.files[LIST]).toBe(before)
+})
+
+test('workspace.yml in less common shapes stays whole', () => {
+  const deep = 'linear:\n  status: configured\n  sync:\n    tracking: off\n    b: 1\nz: 1\n'
+  expect(withLine(deep, 'linear', 'tracking', 'read')).toBe('linear:\n  status: configured\n  sync:\n    tracking: off\n    b: 1\n  tracking: read\nz: 1\n')
+  expect(withLine('linear:\n    status: configured\nz: 1\n', 'linear', 'tracking', 'read')).toBe('linear:\n    status: configured\n    tracking: read\nz: 1\n')
+  expect(withLine('linear:\n  tracking: "on"   # Joe\n', 'linear', 'tracking', 'read')).toBe('linear:\n  tracking: read   # Joe\n')
+  expect(withBlock('linear:\n  status: unset\n\n# note\n  team: ""\n\n# Privacy\nz: 1\n', 'linear', { status: 'configured' })).toBe('linear:\n  status: configured\n\n# Privacy\nz: 1\n')
+  for (const name of [`#1 "Big"`, `Joe's`, 'null', 'yes', 'a: b', 'back\\slash'])
+    expect(trackerOf(withBlock('a: 1\n', 'linear', { status: 'configured', project: name }))?.project).toBe(name)
+  expect(trackerOf('linear:\n  status: configured\n  tracking: off\n')?.tracking).toBe('read')
+})
+
+test('ids that are too long are left out, not cut into one; control characters never reach the pane', () => {
+  const r = { server: 's', tool: 'list', args: {}, list: 'x', id: 'id', title: 't', pri: '', due: '' }, long = 'a'.repeat(90)
+  expect(answerOf(JSON.stringify({ x: [{ id: `${long}1`, t: 'one' }, { id: `${long}2`, t: 'two' }, { id: 'ok', t: 'A\u001b[31mred\u0007' }] }), r)?.items).toEqual([{ id: 'ok', title: 'A [31mred', pri: '', due: '' }])
 })

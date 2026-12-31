@@ -144,13 +144,11 @@ In every non-zero case, say that this session's summary is saved, so nothing is 
 
 Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md`: which tracker is on, how to reach it (with Linear's two sets of tool names), how to save its list. None on: skip this step silently. Not reachable: its one line, `- <tracker>: sync skipped, not reachable` under Tools used, and go on. Never fail closeout over a tracker.
 
-**Linear** (the `linear:` block). With `tracking: on` the user has said yes to steps 1 and 2 for good. Without it, show the comments and status changes you'd make as one short list and ask once: "Add these to Linear?" A no, or no answer: change nothing there and put the list in the Step 9 table.
-1. From the summary, one comment per meaningful item on its matching issue: each Fix with its command, how it was verified and how to undo it; Decisions, Findings and dead ends. Names, paths and shapes only: never secret values, never client, legal or health content.
-2. Status changes on existing issues only: finished work to Done, started work to In Progress.
-3. Work with no matching issue: propose one (title, project, priority) and create it only after the user says yes. Never create projects.
-4. Add the touched issue ids under Tools used.
-
-**Any other tracker:** change nothing in it; add one line to the Step 9 table saying what to update there.
+**Bring it up to date.** Follow its "Keep it up to date": what `tracking:` allows, the one question when it isn't answered, and what always needs a yes. Most of it was done during the session; do what is left:
+1. From the summary, one comment per meaningful item on its matching task, unless it is there already: each Fix with its command, how it was verified and how to undo it; Decisions, Findings and dead ends.
+2. Status changes on existing tasks only: finished work to done, started work to started.
+3. Work with no matching task: propose one (title, place, priority) and create it only after the user says yes.
+4. Add the touched task ids under Tools used. Nothing allowed or nothing reachable: one line in the Step 9 table on what is left to update there.
 
 **Last, for every tracker:** read its open tasks and save the list, so the pane's Tasks tab is right for the next session.
 

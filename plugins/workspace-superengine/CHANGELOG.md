@@ -29,9 +29,13 @@ the skill first. Without the pane, closeout asks. A line offered this way ends i
 (`suggestions.py mark`, run before the harvest).
 - task-tracker, a new skill: the open tasks of the app the person already uses (Linear, Notion, Trello, Google Sheets,
 GoHighLevel, any app Claude can reach) show in the pane's Tasks tab, in their own card above the session notes' tasks.
-The workspace names one app and one place in it; session-start, closeout and the tab's Refresh button read it, and
-`scripts/tracker_tasks.py` saves the list outside the workspace. Reading changes nothing in the app; Done asks first.
-Setup asks about it once. How to reach a tracker is now in one file, `references/tracker.md`, with both sets of Linear's tool names: Linear
+The pane sees which task apps are connected. With Linear alone, the project named as the workspace is gets used by
+itself, with Change beside it; otherwise it offers what is there. It reads Linear every five minutes through the
+person's own connector, with no Claude and no tokens, and any other app the same way once `task-tracker` has saved a
+read-only call that works; else session-start, closeout and Refresh read it. One question, once: keep the app updated
+as we work, or only show tasks. On a yes, tasks are marked started and done and get short notes at each save during
+the session, not only at closeout; new tasks are always asked about. `scripts/tracker_tasks.py` keeps the list outside
+the workspace. How to reach a tracker is now in one file, `references/tracker.md`, with both sets of Linear's tool names: Linear
 renamed them, and a session could take the old names' absence for "not connected".
 - ready-check agent (Haiku, read-only): before a build from a plan, a deliverable called done, anything that goes out,
 or a handover, it compares the plan or result with the session notes and lists what is missing, contradicted or changed

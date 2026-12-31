@@ -55,6 +55,7 @@ Runs **only if** a tracker is on in `.claude/workspace.yml` (`status: configured
 1. Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md` and follow it: which tracker and place, how to reach it, read its open tasks, and save the list, which the pane's Tasks tab shows.
 2. Not reachable → its one line goes in the brief, the brief is built from local files alone, and the run goes on. **Never fail session-start over a tracker.** Cowork: the same, but skip saving the list.
 3. Summarize the total and the top few by priority and status (by project, when it covers a whole team). Carry that into Phase 1's drift check and the Phase 4 brief.
+4. When today's work is one of those tasks and `tracking:` is `on`, mark it started there as you begin, and keep it up to date as you go (tracker.md, "Keep it up to date").
 
 ---
 
