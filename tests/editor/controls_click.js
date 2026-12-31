@@ -71,6 +71,7 @@ const fine = {
       assert.strictEqual(last.value, mode);
       assert.strictEqual(new Date(last.at).toISOString(), last.at, "controls request has ISO time");
     };
+    await page.$eval("#more", e => { e.open = true; });   // the list of every board lives under More options
     for (const [board, selectors] of Object.entries(boards)) {
       // A frame click (grade) can leave the hub scrolled so the sticky header covers the tabs.
       await page.evaluate(() => window.scrollTo(0, 0));

@@ -14,23 +14,39 @@ the open board or moving the player when its URL is unchanged. Claude runs the e
 the configured editor/videos folders, the board manifest, artifacts, Health STATUS entries and Goldmine exports;
 media inspection and frame extraction use the installed video tools. The script never spends credits or probes the setup.
 
-Guided view shows the current step and reel strip. Full workspace uses a reel list, centre boards and a right
-inspector with quick adjustments, notes, skill requests and Save this style. Both views use the same data and
-Sends. Layout is in the hub's own `hub.state.json`, saved through `__state?name=hub` in an existing reel, and used
-across reel selection and browser reload. With no reels the toggle is disabled: the server requires an existing
-reel for every state write. Deleting the state-owning reel also deletes that preference.
+The page shows one reel and its next thing: a picture that plays the newest version, one main button, then
+seven steps (Record, Cut, Listen, Colour, What's on screen, Sound, Finish). Tapping a step opens its board.
+Leave Claude a note, All my reels and More options are folded underneath; More options holds every board,
+requests, quick changes, the cover, This one is posted, styles, Goldmine, Health, Controls, Full workspace and
+Reload. The status says Your turn, Claude is working or Done. Full workspace puts an open board beside the reel
+on a wide window. The layout is in the hub's own `hub.state.json`, saved through `__state?name=hub` in an
+existing reel; with no reels the toggle is disabled, and deleting that reel deletes the preference.
 
-The Full view button fills the hub with the user's open board under a slim step bar. Back to hub, Escape, or the pane's Back
-leaves Full view in the same hub document with your board tab, draft and place kept, including when opened at a Full view address.
-Messages and the copy-line fallback show just under the bar in Full view. The step buttons open built boards inside the same hub.
-Use `editor/hub/?reel=<reel>&board=<board id>&view=full` to open a built board (or `board=review` for Master
-review) in Full view. Omit `view=full` to keep the hub visible. The address follows your board and view;
-unknown or unbuilt boards open the hub with a short status line. A refresh follows the next step when you
-are still on the previous step's board and keyboard focus is outside the board frame.
+In a narrow pane a tapped board fills it, under a slim bar with the seven steps. Full view does the same on a
+wide window. Back to hub, Escape, or the pane's Back leaves it in the same hub document with your board, draft
+and place kept. Use `editor/hub/?reel=<reel>&board=<board id>&view=full` to open a built board (or
+`board=review` for Master review) that way; omit `view=full` to keep the hub visible. A board named by the
+address stays put. A board you tapped moves on when its step is finished and focus is outside it. Unknown or
+unbuilt boards open the hub with a short status line.
+
+## What the hub works out
+
+- Later proof counts: a finished step means the ones before it are past, so work approved in chat or finished
+  outside the boards does not read as unfinished. Past the cut, the proof must be newer than the cut and the
+  last cut or ear-pass Send. Colour is never filled in.
+- A board made from an older cut than `work/cuts.json` is named as such, with the words to type for a fresh one
+  ("update the Beat Map for the new cut", "rebuild the Tweak Board for the new cut", "rebuild the Sound Board
+  for the new cut").
+- Done: `<reel folder>/reel-done.json`, `{"done": true, "date": "YYYY-MM-DD", "link": "", "note": ""}`. This one
+  is posted writes it. When the user says in chat that a reel is posted, write the same file, then run both
+  refresh commands. `{"done": false}` reopens it.
+- Claude is working: previews, final videos and motion renders write `<reel folder>/working.json`
+  (`what`, `started`, `beat` in milliseconds) and remove it. A `beat` over two minutes old is ignored.
 
 ## What Claude reads after a Send
 
-All Sends use `/videos/<reel>/__save?board=hub&name=<file>`. A successful Send records a request; it does not
+All Sends use `/videos/<reel>/__save?board=hub&name=<file>`; `reel-done.json` is saved the same way and needs
+no action from you. A successful Send records a request; it does not
 start tools. Read the whole file before acting and keep earlier entries when acknowledging a request.
 
 | File | Meaning and next action |

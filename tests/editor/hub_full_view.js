@@ -50,7 +50,7 @@ module.exports = async (page, browser, job, options) => {
       steps.length===DATA.stages.length && steps.filter(b=>b.getAttribute('aria-current')==='step').length===1 &&
       steps.every((b,i)=>b.textContent.includes(String(i+1)) && b.getAttribute('aria-label')===
         'Step '+(i+1)+' of '+DATA.stages.length+': '+DATA.stages[i].name+', '+(i===current().cur?'current':current().done[i]?'done':'to do')) &&
-      ['.rail','.side','#tabs'].every(s=>document.querySelector(s).inert) &&
+      document.querySelector('#hubcard').inert &&
       document.documentElement.scrollWidth<=innerWidth && document.activeElement.id==='fullback' &&
       document.querySelector('#fullview').getAttribute('aria-pressed')==='true';
   })()`, "Full view bounds, bar, inert regions, steps or focus");
@@ -58,7 +58,7 @@ module.exports = async (page, browser, job, options) => {
   await check(`document.body.dataset.layout===${JSON.stringify(options.layout)} && BoardClient.controls.mode()===${JSON.stringify(options.controls)}`, "Full view changed the layout or controls mode");
   await run("document.querySelector('#fullback').click()");
   await exitReady();
-  await check("__scroll[1]>0 && scrollX===__scroll[0] && scrollY===__scroll[1] && !document.querySelector('[data-full-hidden]') && ['.rail','.side','#tabs'].every(s=>!document.querySelector(s).inert)", "exit did not restore scroll or inert regions");
+  await check("__scroll[1]>0 && scrollX===__scroll[0] && scrollY===__scroll[1] && !document.querySelector('[data-full-hidden]') && !document.querySelector('#hubcard').inert", "exit did not restore scroll or inert regions");
   await kept();
   for (const via of ["hub", "frame", "back"]) {
     await enter();
@@ -96,10 +96,10 @@ module.exports = async (page, browser, job, options) => {
   await enter();
   await run(`openBoard(${JSON.stringify(options.unbuilt)})`);
   await page.waitForFunction("!document.body.dataset.boardview && !fullExit");
-  await check("!document.querySelector('.rail').inert && document.querySelector('#fullview').hidden", "unavailable board did not leave Full view");
+  await check("!document.querySelector('#hubcard').inert && document.querySelector('#fullview').hidden", "unavailable board did not leave Full view");
   await run("openBoard('beat-map')"); await beatReady(); await enter();
   await run("selectReel('reel-02')");
-  await check("CUR==='reel-02' && !document.body.dataset.boardview && !TAB && !document.querySelector('.side').inert", "reel switch did not leave Full view");
+  await check("CUR==='reel-02' && !document.body.dataset.boardview && !TAB && !document.querySelector('#hubcard').inert", "reel switch did not leave Full view");
 
   await page.goto(job.base+'/editor/hub/?reel=reel-01&board=beat-map&view=full'); await ready(); await beatReady();
   await check("TAB==='beat-map' && document.body.dataset.boardview==='full'", "address did not open Full view");
@@ -139,8 +139,12 @@ module.exports = async (page, browser, job, options) => {
     cp.execFileSync(options.python, ['-X','utf8','-I','-B',options.rows,'--root',options.root]);
   };
   const cuts=options.reel+'/work/cuts.json';
+  // A final video proves the cut: set it aside while the walk goes from Cut to Listen.
+  const master=options.reel+'/renders/reel-01 Master - 11.05.26.mp4';
+  fs.renameSync(master, master+'.aside');
   refresh([[cuts,null]]);
-  await page.goto(job.base+'/editor/hub/?reel=reel-01&board=cut-board'); await ready();
+  await page.goto(job.base+'/editor/hub/?reel=reel-01'); await ready();
+  await run("document.querySelector('#tab-cut-board').click()");
   await enter();
   refresh([[cuts,{segments:[{out_out_f:24}]}]]);
   await run("load()");
@@ -180,8 +184,11 @@ module.exports = async (page, browser, job, options) => {
   refresh([[cuts,null]]);
   await page.goto(job.base+'/editor/hub/?reel=reel-01'); await ready();
   refresh([[cuts,{segments:[{out_out_f:24}]}]]); await run("load()");
-  await check("TAB==='tweak-board' && document.querySelector('#status').textContent==='Moved to Tweak Board for the next step.'", "step follow ignored an empty panel");
+  await check("!TAB && /Listen/.test(document.querySelector('#mainact').textContent)", "with no board open the button names the next step");
 
+  fs.renameSync(master+'.aside', master);
+  refresh([]);
+  await run("load()");
   await run("openBoard('review')");
   await page.waitForFunction("document.querySelector('#panel iframe')?.contentWindow.ReviewReady");
   const review = await (await page.$('#panel iframe')).contentFrame();

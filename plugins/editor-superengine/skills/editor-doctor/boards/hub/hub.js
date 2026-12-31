@@ -6,9 +6,23 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;", "<":"&l
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const current = () => DATA.reels.find(r => r.id === CUR);
 const part = () => DATA.parts[current().part];
-const pct = r => r.ready_to_post ? 100 : Math.round(r.lanes.reduce((n,l) => n + (l.total ? l.done/l.total : 0), 0) / r.lanes.length * 100);
 const ago = at => !at ? "never" : Math.max(0, Math.round((Date.now() - new Date(at).getTime())/60000)) + " min ago";
-const skillLabels = {captions:"Create captions", cover:"Pick a cover", qa:"Run QA", broll:"Add B-roll", trial:"Create a trial version", style:"Save this style", styles:"My styles", health:"Check my editor", goldmine:"Run Goldmine", handoff:"Hand off to your editor"};
+const skillLabels = {captions:"Create captions", cover:"Pick a cover", qa:"Run QA", broll:"Add your clips", trial:"Create a trial version", style:"Save this style", styles:"My styles", health:"Check my editor", goldmine:"Run Goldmine", handoff:"Hand off to your editor"};
+// The same three words as the side panel.
+const STATE = {you: "Your turn", claude: "Claude is working", done: "Done"};
+// Each part's short name inside step 5.
+const SUB = {beatmap: "Pictures", sketches: "Opening look", motionreview: "Watch it move"};
+// Boards made from an older cut: what the user calls them, and the words to type for a fresh one.
+const STALE = {"beat-map": ["The pictures", "update the Beat Map for the new cut"],
+  "tweak-board": ["The listening screen", "rebuild the Tweak Board for the new cut"],
+  "sound-board": ["The sound screen", "rebuild the Sound Board for the new cut"]};
+// A link names a reel and a board: applied once that reel shows up, then left where it is.
+const asked = new URLSearchParams(location.search);
+let wanted = asked.get("board") ? {reel: asked.get("reel"), board: asked.get("board"), view: asked.get("view")} : null;
+let linked = false, layoutRead = false;
+// A working note older than this means whoever wrote it is gone (logic.ts WORKING_MS).
+const working = r => r.working && Date.now() - r.working.beat < 120000 ? r.working.what : "";
+const stateOf = r => working(r) ? "claude" : r.finished ? "done" : "you";
 const adjustments = {};
 let fullScroll = [0, 0], fullRegions = [], fullEntry = 0, fullExit = null, finishExit, fullSteps = "";
 const isFull = () => document.body.dataset.boardview === "full";
@@ -19,14 +33,29 @@ function address() {
   if (isFull()) url.searchParams.set("view", "full"); else url.searchParams.delete("view");
   history.replaceState(history.state, "", url);
 }
+function boardFor(s) {
+  // action ids are the Cockpit's; tab.stages belongs to the board's owning skill. A step carries its first part's id.
+  if (s.id === "master" || s.id === "post") return "review";
+  return DATA.boards.find(b => b.id.replace(/-board$/, "").replace(/-/g, "") === s.id)?.id ||
+    DATA.boards.find(b => b.stages.includes(s.id))?.id;
+}
+const isBuilt = id => id === "review" || DATA.boards.some(b => b.id === id && b.built);
+const boardLabel = id => id === "review" ? "Master review" : DATA.boards.find(b => b.id === id)?.label || "";
+// The board a step's row opens: the step's first. The main button and the small ones go to its other parts.
+const rowBoard = i => boardFor(DATA.stages[i]);
+// The step an open board belongs to, so the marked step is the screen on show.
+function stepOfBoard(id) {
+  if (id === "review" || id === "cover-picker" || id === "trials") return DATA.stages.length - 1;
+  if (id === "look-picker") return 4;
+  return DATA.parts.find(p => boardFor(p) === id)?.step ?? -1;
+}
 function drawFullBar() {
-  const r = current();
+  const r = current(), here = stepOfBoard(TAB);
   $("fullreel").textContent = r.title;
-  $("fullboard").textContent = TAB === "review" ? "Master review" : DATA.boards.find(b => b.id === TAB)?.label || "";
+  $("fullboard").textContent = boardLabel(TAB);
   const steps = DATA.stages.map((s, i) => {
-    const id = boardFor(i === r.cur ? DATA.parts[r.part] : s), built = id === "review" || DATA.boards.some(b => b.id === id && b.built);
-    const state = i === r.cur ? "current" : r.done[i] ? "done" : "to do";
-    return `<button type="button" data-step="${i}" ${built ? "" : "disabled"} class="${r.done[i] ? "done" : ""}" ${i === r.cur ? 'aria-current="step"' : ""} aria-label="Step ${i+1} of ${DATA.stages.length}: ${esc(s.name)}, ${state}"><span>${i+1}</span>${r.done[i] ? '<span aria-hidden="true">&#10003;</span>' : ""}${i === r.cur ? `<span>${esc(s.name)}</span>` : ""}</button>`;
+    const state = i === r.cur && !r.finished ? "current" : r.done[i] ? "done" : "to do";
+    return `<button type="button" data-step="${i}" ${isBuilt(rowBoard(i)) ? "" : "disabled"} class="${r.done[i] ? "done" : ""}" ${i === here ? 'aria-current="step"' : ""} title="${esc(s.name)}" aria-label="Step ${i+1} of ${DATA.stages.length}: ${esc(s.name)}, ${state}"><span>${i+1}</span>${r.done[i] ? '<span aria-hidden="true">&#10003;</span>' : ""}</button>`;
   }).join("");
   // A data refresh must not replace a focused step button.
   if (fullSteps !== steps) {
@@ -148,19 +177,15 @@ async function append(reel, name, entry) {
   });
 }
 
-function boardFor(s) {
-  // action ids are the Cockpit's; tab.stages belongs to the board's owning skill.
-  if (s.id === "post") return null;
-  if (s.id === "master") return "review";
-  return DATA.boards.find(b => b.id.replace(/-board$/, "").replace(/-/g, "") === s.id)?.id ||
-    DATA.boards.find(b => b.stages.includes(s.id))?.id;
-}
 function drawWall() {
   const reels = DATA.reels;
-  $("wall").innerHTML = reels.map(r => `<button class="rc" data-reel="${esc(r.id)}" data-wait="${r.waiting_on}" aria-current="${r.id===CUR}">
-    <span class="thumb">${r.frames[0] ? `<img src="${esc(r.frames[0])}" alt="">` : ""}${r.render_url ? `<video muted loop playsinline preload="none" src="${esc(r.render_url)}"></video>` : ""}<span class="bar"><i style="width:${pct(r)}%"></i></span></span>
-    <span class="txt"><span class="code">${esc(r.id)}</span><span class="ttl">${esc(r.title)}</span><span class="stg">${r.ready_to_post ? "Ready to post" : `${esc(r.stage)} · ${pct(r)}%`}</span><span class="tag ${r.waiting_on}">${r.waiting_on === "claude" ? "Claude's move" : "Your move"}</span></span></button>`).join("") +
-    '<div class="slot">Your next reel shows up here once its folder is in videos</div>';
+  const ordered = [...reels].sort((a, b) => !!a.finished - !!b.finished);   // done ones drop below the open ones
+  $("reels-sum").textContent = `All my reels (${reels.length})`;
+  const line = r => r.finished ? "Done" : r.ready_to_post ? "Ready to post" : `Step ${r.cur+1} of ${DATA.stages.length}: ${DATA.stages[r.cur].name}`;
+  $("wall").innerHTML = ordered.map(r => `<button class="rc" data-reel="${esc(r.id)}" data-wait="${stateOf(r)}" aria-current="${r.id===CUR}">
+    <span class="thumb">${r.frames[0] ? `<img src="${esc(r.frames[0])}" alt="">` : ""}${r.render_url ? `<video muted loop playsinline preload="none" src="${esc(r.render_url)}"></video>` : ""}</span>
+    <span class="txt"><span class="ttl">${esc(r.title)}</span><span class="stg">${esc(line(r))}</span><span class="tag ${stateOf(r)}">${STATE[stateOf(r)]}</span></span></button>`).join("") ||
+    '<p class="hint">Your next reel shows up here once its folder is in videos.</p>';
   $$("#wall .rc").forEach(el => {
     const v = el.querySelector("video"), th = el.querySelector(".thumb");
     if (!v || reduced) return;
@@ -169,37 +194,84 @@ function drawWall() {
     el.addEventListener("mouseenter", on); el.addEventListener("mouseleave", off);
     el.addEventListener("focus", on); el.addEventListener("blur", off);
   });
-  $("reel-list").innerHTML = reels.map(r => `<button class="ritem" data-reel="${esc(r.id)}" aria-current="${r.id===CUR}">${r.frames[0] ? `<img src="${esc(r.frames[0])}" alt="">` : ""}<span>${esc(r.title)}<small>${esc(r.stage)}</small></span></button>`).join("");
+}
+function hintFor(r, s) {
+  if (s.id === "sound" && !r.sound_pass_ran && r.sound_pack_installed)
+    return "No sound pass yet. The sound pass is next: Claude adds effects and music from your starter pack, then you listen to them here.";
+  if (s.id === "sound" && r.sound_board === false && (!r.sound_pack_installed || r.sound_voice_only))
+    return "There are no sounds to check because this reel's sound is voice only. Ask Claude for sound effects or music to add some.";
+  return s.hint;
+}
+/** The words of the next thing and its one button. */
+function nextThing(r) {
+  const s = part(), n = `${r.cur+1} of ${DATA.stages.length}`, step = DATA.stages[r.cur].name, busy = working(r);
+  const copy = (text, label = "Copy what to type") => `<button class="btn primary main" data-copy="${esc(text)}">${esc(label)}</button>`;
+  const open = (id, label) => isBuilt(id) ? `<button class="btn primary main" data-open="${esc(id)}">${esc(label)}</button>` : "";
+  if (busy) return {over: `Step ${n}: ${step}`, head: busy, what: "Claude is working. Nothing for you to do right now.", button: ""};
+  if (r.open_sends.length) return {over: `Step ${n}: ${step}`, head: "Your Send is ready for Claude",
+    what: "Type go in the chat and Claude picks it up. Nothing happens until then.", button: copy("go", "Copy the word: go")};
+  if (r.finished) return {over: "All done", head: "This reel is done", what: r.posted?.date ? `Posted ${r.posted.date}.` : "Marked as posted.",
+    button: open("review", "Watch it"), extra: '<button class="btn" data-skill="style">Save this style</button>'};
+  const bid = s.id === "sound" && r.sound_board === false ? null : boardFor(s);
+  if (bid && r.stale.includes(bid)) return {over: `Next, step ${n}`, head: "Your cut changed",
+    what: `This screen was made from an older cut. Type this in the chat: ${STALE[bid][1]}`, button: copy(STALE[bid][1]),
+    extra: `<button class="btn" data-open="${esc(bid)}">Open it anyway</button>`};
+  const button = s.id === "record" ? copy(`edit ${r.id}`) : s.id === "post" ? open("review", "Watch or post it")
+    : bid ? open(bid, `Open ${step}`) : "";
+  return {over: r.ready_to_post ? "Ready to post" : `Next, step ${n}`, head: s.head, what: hintFor(r, s), button};
+}
+function stepLine(r, i) {
+  if (DATA.parts.some(p => p.step === i && r.stale.includes(boardFor(p)))) return "Made from an older cut";
+  if (i === r.cur && !r.finished) return STATE[stateOf(r)];
+  if (!r.done[i]) return DATA.stages[i].optional ? "Optional" : "";
+  if (i === 1 && r.seconds) return `Done. ${r.seconds} seconds`;
+  if (i === 3 && r.colour) return `Done. You picked ${r.colour}`;
+  if (i === 6 && r.posted?.date) return `Done. Posted ${r.posted.date}`;
+  return "Done";
+}
+function subSteps(r, i) {
+  if (i !== 4 || !(i === r.cur || r.done[i])) return "";
+  // The opening look shows only when Claude drew one to pick.
+  // With "no motion graphics" recorded there is nothing to watch.
+  const noGraphics = r.lanes.some(l => l.label === "Motion" && l.total === 2);
+  const parts = DATA.stages[i].parts.filter(n => DATA.parts[n].id === "sketches" ? r.boards.sketches?.saved_at != null
+    : !(noGraphics && DATA.parts[n].id === "motionreview"));
+  return `<div class="subs">${parts.map(n => {
+    const p = DATA.parts[n], id = boardFor(p);
+    return `<button type="button" class="chip" data-open="${esc(id)}" ${isBuilt(id) ? "" : "disabled"} ${n === r.part && !r.finished ? 'aria-current="step"' : ""}>${r.past[n] ? "&#10003; " : ""}${esc(SUB[p.id] || p.name)}</button>`;
+  }).join("")}</div>`;
 }
 function drawHead() {
-  const r = current(), s = part();
-  const hint = st => st.id === "sound" && !r.sound_pass_ran && r.sound_pack_installed
-    ? "No sound pass yet. The sound pass is next: Claude adds effects and music from your starter pack, then you audition them here."
-    : st.id === "sound" && r.sound_board === false && (!r.sound_pack_installed || r.sound_voice_only)
-    ? "There are no sound cues to audition because this reel's sound is voice only. Ask Claude for sound effects or music to add some." : st.hint;
-  $("crumb").textContent = "All reels / " + r.id;
-  $("rhead").innerHTML = `<div><span class="code">${esc(r.id)}</span><h1>${esc(r.title)}</h1>${["resolve","mcp"].includes(DATA.config.nle) ? `<p id="nle">edits in ${esc(DATA.config.nle)}</p>` : ""}</div><div class="pct">${r.ready_to_post ? '<b>Ready to post</b>' : `<b>${pct(r)}%</b><span>of the edit done</span>`}</div>`;
-  $("baton").className = "baton " + r.waiting_on;
-  $("baton").textContent = (r.waiting_on === "claude" ? "Claude's move" : "Your move") + ": " + (DATA.parts.find(st => st.board === r.open_sends[0]?.board)?.name || r.stage);
-  $("lede").textContent = `${r.title} needs ${r.waiting_on === "claude" ? "Claude" : "you"} for ${r.stage.toLowerCase()}.`;
-  $("steps").innerHTML = DATA.stages.map((st,i) => `<li class="${r.done[i] ? "done" : ""} ${i===r.cur ? "now" : ""}"><button class="step" data-step="${i}" ${i===r.cur ? 'aria-current="step"' : ""}><span class="n">${i+1}</span><span class="lb">${esc(st.name)}${st.optional ? " (optional)" : ""}<small>${esc(hint(st))}</small></span></button></li>`).join("");
-  $("lanes").innerHTML = r.lanes.map(l => `<button class="lane" ${l.board ? `data-open="${esc(l.board)}"` : "disabled"}><span>${esc(l.label)}</span><span class="ln">${l.total > 0 && l.done >= l.total ? "done" : l.total > 0 && l.done > 0 ? `${l.done}/${l.total}` : "not started"}</span><span class="track"><i style="width:${l.total ? l.done/l.total*100 : 0}%;--c:var(--${l.layer})"></i></span></button>`).join("");
-  const bid = s.id === "sound" && r.sound_board === false ? null : boardFor(s);
-  $("move").className = "move " + r.waiting_on;
-  $("move").innerHTML = `<div class="lead"><span class="big">${r.cur+1}</span><span class="of">Step ${r.cur+1} of ${DATA.stages.length}</span></div><h2>${esc(r.open_sends.length ? "Your Send is ready for Claude" : s.head)}</h2><p class="what">${esc(s.id === "sound" && r.sound_board === false ? hint(s) : r.open_sends.length ? "Claude picks it up when you say go. Nothing happens until then." : hint(s))}</p>${bid ? `<button class="btn primary" data-open="${esc(bid)}">Start: ${esc(bid === "review" ? "Master review" : DATA.boards.find(b=>b.id===bid)?.label)}</button>` : ""}`;
-  const frames = r.frames;
-  $("strip").innerHTML = frames.map(f => `<img src="${esc(f)}" alt="">`).join("") + '<span class="playhead" id="ph"></span>';
-  if (r.frames[0]) { $("glowimg").src = r.frames[0]; $("glow").classList.add("on"); }
-  else $("glow").classList.remove("on");
-  const v = $("vid");
-  if (v.getAttribute("src") !== r.render_url) { if (r.render_url) v.src = r.render_url; else { v.removeAttribute("src"); v.load(); } }
-  if (r.frames[0]) v.poster = r.frames[0]; else v.removeAttribute("poster");
-  $("vidcap").textContent = r.render_label;
-  const cover = DATA.boards.find(b=>b.stages.includes("cover"));
-  $("coverbox").innerHTML = r.cover_url ? `<img src="${esc(r.cover_url)}" alt="Your cover">` : `<button class="btn" ${cover ? `data-open="${esc(cover.id)}"` : 'data-skill="cover"'}>Pick your cover</button><p class="writes">${cover?.built ? "Open Cover Picker" : "Cover Picker is not built yet"}</p>`;
+  const r = current(), state = stateOf(r);
+  $("rhead").innerHTML = `<h1>${esc(r.title)}</h1>${["resolve","mcp"].includes(DATA.config.nle) ? `<p id="nle">edits in ${esc(DATA.config.nle)}</p>` : ""}`;
+  $("baton").className = "chip-state " + state;
+  $("baton").textContent = STATE[state];
+  const next = nextThing(r);
+  $("move").innerHTML = `<p class="over">${esc(next.over)}</p><h2>${esc(next.head)}</h2><p class="what">${esc(next.what)}</p>`;
+  const act = next.button + (next.extra || "");
+  // A refresh must not replace a button that has focus.
+  if ($("mainact").dataset.html !== act) { $("mainact").innerHTML = act; $("mainact").dataset.html = act; }
+  $("steps").innerHTML = DATA.stages.map((st, i) => {
+    const bid = rowBoard(i), can = !!bid && isBuilt(bid), now = i === r.cur && !r.finished;
+    return `<li class="${r.done[i] ? "done" : ""} ${now ? "now" : ""}"><button type="button" class="step" ${bid ? `id="tab-${esc(bid)}" data-open="${esc(bid)}"` : ""} ${can ? "" : "disabled"} ${now ? 'aria-current="step"' : ""}><span class="n">${r.done[i] ? "&#10003;" : i+1}</span><span class="lb">${esc(st.name)}<small>${esc(stepLine(r, i))}</small></span><span class="open">${can && (r.done[i] || now) ? "Open" : ""}</span></button>${subSteps(r, i)}</li>`;
+  }).join("");
   const blocks = r.blocks;
-  $("attention-card").hidden = !blocks.length;
-  $("attention").innerHTML = blocks.map(b=>`<li>${esc(b.msg)}${b.where ? " · " + esc(typeof b.where === "string" ? b.where : JSON.stringify(b.where)) : ""}</li>`).join("");
+  const old = r.stale.filter(b => !next.what.includes(STALE[b][1]));
+  $("attention-card").hidden = !blocks.length && !old.length;
+  $("attention").innerHTML = old.map(b => `<li>${esc(STALE[b][0])} came from an older cut. Type in the chat: ${esc(STALE[b][1])}</li>`).join("") +
+    blocks.map(b=>`<li>${esc(b.msg)}${b.where ? " · " + esc(typeof b.where === "string" ? b.where : JSON.stringify(b.where)) : ""}</li>`).join("");
+  const v = $("vid"), src = r.play_url || "", poster = r.cover_url || r.frames[0] || "";
+  if ((v.getAttribute("src") || "") !== src) {
+    if (src) v.src = src; else { v.removeAttribute("src"); v.load(); }
+    v.controls = false; $("next").classList.remove("playing"); $("playtime").textContent = "\u25B6";
+  }
+  if (poster) v.poster = poster; else v.removeAttribute("poster");
+  $("picture").hidden = !src && !poster;
+  $("play").hidden = !src || v.controls;
+  const cover = DATA.boards.find(b=>b.stages.includes("cover"));
+  $("coverbox").innerHTML = (r.cover_url ? `<img src="${esc(r.cover_url)}" alt="Your cover">` : "") +
+    `<button class="btn" ${cover ? `data-open="${esc(cover.id)}"` : 'data-skill="cover"'}>${r.cover_url ? "Change your cover" : "Pick your cover"}</button>${cover && !cover.built ? '<p class="hint">Cover Picker is not built yet</p>' : ""}`;
+  drawPosted(r);
   $("actions").innerHTML = ["captions", "cover", "qa", "broll", "trial"].map(k=>`<button class="act" data-skill="${k}">${skillLabels[k]}</button>`).join("");
   if (["resolve", "mcp"].includes(DATA.config.nle)) {
     const choices = DATA.config.nle === "resolve" ? ["DaVinci Resolve", "Another editor (files)"] : ["Another editor (files)"];
@@ -208,11 +280,29 @@ function drawHead() {
     $("handoff-editor").onchange = e => { (adjustments[CUR] ||= {}).handoffEditor = e.target.value; };
   }
 }
+function drawPosted(r) {
+  const box = $("posted-box"), key = `${r.id}|${r.finished}|${r.posted?.date || ""}`;
+  if (box.dataset.key === key) return;   // a refresh must not wipe a link being typed
+  box.dataset.key = key;
+  const link = r.posted?.link || "";
+  box.innerHTML = r.finished
+    ? `<p>Marked posted${r.posted?.date ? " on " + esc(r.posted.date) : ""}.</p>${/^https?:\/\//i.test(link) ? `<p><a href="${esc(link)}">${esc(link)}</a></p>` : link ? `<p>${esc(link)}</p>` : ""}${r.posted?.note ? `<p>${esc(r.posted.note)}</p>` : ""}<button class="btn" id="reopen">Reopen this reel</button>`
+    : '<p class="hint">Posted it already? This moves the reel to Done.</p><label for="posted-link">Link to the post (you can leave this empty)</label><input id="posted-link" type="url"><button class="btn" id="posted">This one is posted</button>';
+}
+async function markPosted(done) {
+  const reel = CUR, now = new Date(), two = n => String(n).padStart(2, "0");
+  const body = done ? {done, date: `${now.getFullYear()}-${two(now.getMonth()+1)}-${two(now.getDate())}`, link: $("posted-link").value.trim(), note: ""} : {done};
+  await pending(async () => {
+    try { await HubIO.send(reel, "reel-done.json", body); $("fallback").hidden = true; HubIO.status(done ? "Marked as posted." : "Reopened."); }
+    catch (_) { HubIO.failed(reel, "reel-done.json", body); }
+  });
+  await load();
+}
 function drawTabs() {
   const tabs = DATA.boards;
-  $("tabs").innerHTML = tabs.map(b=>`<a role="tab" id="tab-${esc(b.id)}" data-board="${esc(b.id)}" aria-controls="panel" aria-selected="${TAB===b.id}" tabindex="${TAB===b.id ? 0 : -1}" ${b.built ? `href="/editor/${encodeURIComponent(b.id)}/?reel=${encodeURIComponent(CUR)}"` : 'aria-disabled="true"'}>${esc(b.label)}${b.built ? "" : " · not built yet"}</a>`).join("") + `<a role="tab" id="tab-review" data-review="true" href="/editor/hub/review.html?reel=${encodeURIComponent(CUR)}" aria-controls="panel" aria-selected="${TAB==='review'}">Master review</a>`;
-  const selected = $("tabs").querySelector('[aria-selected="true"]') || $("tabs").firstElementChild;
-  if (selected) selected.tabIndex = 0;
+  const inRows = new Set(DATA.stages.map((s, i) => rowBoard(i)));
+  const link = (id, label, built) => `<a id="${inRows.has(id) ? "all" : "tab"}-${esc(id)}" data-board="${esc(id)}" aria-current="${TAB===id}" ${built ? `href="/editor/${id === "review" ? "hub/review.html" : encodeURIComponent(id) + "/"}?reel=${encodeURIComponent(CUR)}"` : 'aria-disabled="true"'}>${esc(label)}${built ? "" : " · not built yet"}</a>`;
+  $("tabs").innerHTML = tabs.map(b => link(b.id, b.label, b.built)).join("") + link("review", "Master review", true);
   if (TAB) openBoard(TAB);
 }
 function openBoard(id) {
@@ -220,8 +310,10 @@ function openBoard(id) {
   if (!b) return;
   if (!b.built) leaveFull();
   TAB = id;
-  $$("#tabs [role=tab]").forEach(el=>{ const on = (el.dataset.board || (el.dataset.review ? "review" : "")) === id; el.setAttribute("aria-selected",String(on)); el.tabIndex=on ? 0 : -1; });
+  $$("#tabs [data-board]").forEach(el => el.setAttribute("aria-current", String(el.dataset.board === id)));
   const full = $("fullview"), panel = $("panel"); full.hidden = !b.built;
+  $("boards").hidden = false;
+  $("boardname").textContent = b.label;
   if (!b.built) { panel.innerHTML = `<p class="empty">${esc(b.label)} is not built yet.</p>`; }
   else {
     const path = id === "review" ? "/editor/hub/review.html" : "/editor/" + encodeURIComponent(id) + "/";
@@ -232,10 +324,10 @@ function openBoard(id) {
     // Listen once the board has loaded: reading a new frame's document before then swaps the page it starts on.
     panel.querySelector("iframe").onload = e => { e.currentTarget.dataset.loaded = "true"; listenFrame(); };
   }
-  panel.setAttribute("aria-labelledby", "tab-" + id);
   const stamps = r.boards[id];
   const sent = stamps ? Math.max(0, ...Object.values(stamps.sends).filter(v=>v!=null)) : 0;
-  $("bhint").textContent = `${b.label}${b.built ? " saves as you work" : " is not built yet"} · last auto-save ${ago(stamps?.saved_at)} · last sent ${ago(sent)}`;
+  $("bhint").textContent = (r.stale.includes(id) ? `This screen was made from an older cut. Type in the chat: ${STALE[id][1]}. ` : "") +
+    `${b.label}${b.built ? " saves as you work" : " is not built yet"} · last auto-save ${ago(stamps?.saved_at)} · last sent ${ago(sent)}`;
   drawAdjust();
   drawFullBar(); address();
 }
@@ -245,9 +337,9 @@ function drawAdjust() {
   let kind=stages.includes("grade") ? "grade" : stages.includes("sound") ? "sound" : stages.includes("cut") ? "cut" : null;
   $("adjust").dataset.kind = kind || "";
   const field=(label,key,min,max,step)=>`<label class="field">${label}<input type="range" data-adjust="${key}" min="${min}" max="${max}" step="${step}" value="${a[key]}"><output data-output="${key}">${a[key]}</output></label>`;
-  $("adjust").innerHTML = kind === "grade" ? `<label>Look<select data-adjust="look"><option value="">Choose a look</option>${["none","natural","warm","punchy","soft-matte","mono"].map(l=>`<option value="${l}" ${a.look===l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>${field("Strength", "strength",0,1,0.05)}<p class="writes">Request a look; the Grade Board shows the actual grade.</p>` :
-    kind === "sound" ? `${field("Music level (dB)","music",-30,-6,1)}<label><input type="checkbox" data-adjust="duck" ${a.duck ? "checked" : ""}> Lower the music while you talk</label>` :
-    kind === "cut" ? field("Pause after commas (s)","pause",0.20,0.40,0.01) : '<p class="writes">Open a board for its controls.</p>';
+  $("adjust").innerHTML = kind === "grade" ? `<label>Look<select data-adjust="look"><option value="">Choose a look</option>${["none","natural","warm","punchy","soft-matte","mono"].map(l=>`<option value="${l}" ${a.look===l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>${field("Strength", "strength",0,1,0.05)}<p class="hint">Ask for a look; the Grade Board shows the real colour.</p>` :
+    kind === "sound" ? `${field("Music level (lower is quieter)","music",-30,-6,1)}<label><input type="checkbox" data-adjust="duck" ${a.duck ? "checked" : ""}> Lower the music while you talk</label>` :
+    kind === "cut" ? field("Pause after commas (seconds)","pause",0.20,0.40,0.01) : '<p class="hint">Open a board for its controls.</p>';
   if (kind) $("adjust").insertAdjacentHTML("beforeend",`<button class="btn" id="adjust-send" ${kind==='grade'&&!a.look ? "disabled" : ""}>Send adjustment</button>`);
 }
 async function drawSaved(reel) {
@@ -273,7 +365,7 @@ async function selectReel(id) {
   if (changed) await leaveFull();
   CUR=id;
   $("error").hidden=true; $("work").hidden=false;
-  if (changed) { $("note").value=""; $("request-detail").value=""; TAB=null; $("panel").innerHTML='<p class="empty">Choose a board to begin.</p>'; }
+  if (changed) { $("note").value=""; $("request-detail").value=""; TAB=null; linked=false; $("panel").innerHTML=""; $("boards").hidden=true; }
   address();
   drawWall(); drawHead(); drawTabs(); drawAdjust();
   await drawSaved(id);
@@ -310,10 +402,9 @@ function route() {
   ["reels","health","goldmine"].forEach(k=>$("v-"+k).hidden=k!==page);
   $$(".views a").forEach(a=>a.setAttribute("aria-current",a.hash==="#"+page ? "page" : "false"));
 }
-async function load(first=false) {
+async function load() {
   try {
     const previous = DATA?.reels.find(r => r.id === CUR), previousBoard = previous && boardFor(DATA.parts[previous.part]);
-    const initial = first ? new URLSearchParams(location.search) : null;
     const requested = CUR || new URLSearchParams(location.search).get("reel");
     const next=await HubIO.json("/editor/hub/hub-data.json?reel=" + encodeURIComponent(requested || ""));
     if (requested && (!next || Array.isArray(next.reels) && !next.reels.some(r => r.id === requested))) {
@@ -322,56 +413,70 @@ async function load(first=false) {
       $("work").hidden=true; $("panel").innerHTML=""; $("fullview").hidden=true;
       $("error").hidden=false;
       $("error").textContent=`I can't find the reel "${requested}" yet. Ask Claude to set it up.`;
-      $("lede").textContent=""; $("baton").textContent=""; $("status").textContent="";
-      drawWall(); route(); Hub.ready=true; return;
+      $("rhead").textContent=""; $("baton").textContent=""; $("status").textContent="";
+      route(); Hub.ready=true; return;
     }
     if (!next || !Array.isArray(next.reels)) throw new Error("No hub data");
     DATA=next; $("error").hidden=true; drawPages();
-    if (first && DATA.state_reel) { layoutState=await HubIO.json(HubIO.base(DATA.state_reel)+"hub.state.json",{}); applyLayout(layoutState.layout); }
+    if (!layoutRead && DATA.state_reel) { layoutState=await HubIO.json(HubIO.base(DATA.state_reel)+"hub.state.json",{}); layoutRead=true; applyLayout(layoutState.layout); }
     $("layout").disabled=!DATA.state_reel;
     $("controls").disabled=!DATA.state_reel;
     $("work").hidden=!DATA.reels.length;
     if (DATA.reels.length) {
-      const chosen=DATA.reels.find(r=>r.id===requested) || [...DATA.reels].sort((a,b)=>b.activity-a.activity)[0];
+      const chosen=DATA.reels.find(r=>r.id===requested) || [...DATA.reels].sort((a,b)=>!!a.finished-!!b.finished || b.activity-a.activity)[0];
       await selectReel(chosen.id);
-      if (first && initial.has("board")) {
-        const id = initial.get("board");
-        if (id === "review" || DATA.boards.some(b => b.id === id && b.built)) {
+      if (wanted && (!wanted.reel || wanted.reel === chosen.id)) {
+        const {board: id, view} = wanted; wanted = null;
+        if (isBuilt(id)) {
+          linked = true;
           openBoard(id);
-          if (initial.get("view") === "full") {
+          if (view === "full") {
             // Keep a hub entry beneath Full view so Back preserves this document and its draft.
             address();
             await enterFull();
           }
         } else HubIO.status("That board isn't ready yet, so the hub opened instead.");
-      } else if (previous && previous.id === CUR && previous.part !== chosen.part && !boardFieldFocused() && (!TAB || TAB === previousBoard)) {
+      } else if (!linked && previous && previous.id === CUR && previous.part !== chosen.part && !boardFieldFocused() && TAB && TAB === previousBoard) {
+        // A board you tapped moves on with your step; a board a link named stays.
         const id = boardFor(part());
-        if (id) {
+        if (id && id !== TAB) {
           openBoard(id);
-          HubIO.status(`Moved to ${id === "review" ? "Master review" : DATA.boards.find(b => b.id === id)?.label} for the next step.`);
+          HubIO.status(`Moved to ${boardLabel(id)} for the next step.`);
         }
       }
-    } else { CUR=null; drawWall(); $("lede").textContent="Add your first reel folder to videos."; $("baton").textContent="Nothing in the edit"; }
+    } else { CUR=null; $("rhead").innerHTML="<h1>Your reels</h1>"; $("baton").textContent=""; $("error").hidden=false; $("error").innerHTML='Add your first reel folder to videos. <a href="#health">Health</a> · <a href="#goldmine">Goldmine</a>'; }
     $("fresh").textContent="Refreshed " + ago(DATA.refreshed);
     route(); Hub.ready=true;
   } catch (_) { $("error").hidden=false; $("error").textContent="Couldn't read the hub's data. Ask Claude to refresh your editor hub, then press Reload."; }
 }
+async function copyWords(text) {
+  try { await navigator.clipboard.writeText(text); HubIO.status("Copied. Paste it into the chat."); }
+  catch (_) { HubIO.status(`Type this in the chat: ${text}`); }
+}
 document.addEventListener("click",e=>{
-  const el=e.target.closest("[data-reel],[data-board],[data-review],[data-open],[data-skill],[data-step],[data-filter]");
+  if (e.target.id === "posted") { markPosted(true); return; }
+  if (e.target.id === "reopen") { markPosted(false); return; }
+  const el=e.target.closest("[data-reel],[data-board],[data-open],[data-copy],[data-skill],[data-step],[data-filter]");
   if (!el) return;
   const d=el.dataset;
-  if (d.reel) { selectReel(d.reel).catch(()=>HubIO.status("Could not read saved notes.")); return; }
-  if (d.board || d.review || d.open) { e.preventDefault(); openBoard(d.board || d.open || "review"); return; }
+  if (d.reel) {
+    // The reel shows at the top: fold the list away and go there.
+    wanted=null; $("reels-box").open=false; scrollTo(0, 0);
+    selectReel(d.reel).catch(()=>HubIO.status("Could not read saved notes.")); return;
+  }
+  const id = d.board || d.open || (d.step ? rowBoard(+d.step) : null);
+  if (id) {
+    e.preventDefault(); linked=false; openBoard(id);
+    if (d.step || isFull()) return;
+    // In a narrow pane a tapped board fills it.
+    if (e.isTrusted && innerWidth < 700) enterFull();
+    else $("boards").scrollIntoView({block: "nearest"});
+    return;
+  }
+  if (d.copy) { copyWords(d.copy); return; }
   if (d.skill) { request(d.skill); return; }
-  if (d.step) { const i=+d.step, id=boardFor(i === current().cur ? part() : DATA.stages[i]); if(id) openBoard(id); return; }
   if (d.filter) { $("wall").dataset.filter=d.filter; $$("[data-filter].chip").forEach(b=>b.setAttribute("aria-pressed",String(b===el))); }
 });
-$("tabs").onkeydown=e=>{
-  if (!["ArrowRight","ArrowLeft","Home","End"].includes(e.key)) return;
-  e.preventDefault(); const tabs=$$("#tabs [role=tab]"), i=tabs.indexOf(document.activeElement);
-  const n=e.key==="Home" ? 0 : e.key==="End" ? tabs.length-1 : (i+(e.key==="ArrowRight" ? 1 : tabs.length-1))%tabs.length;
-  tabs[n].focus(); tabs[n].click();
-};
 $("adjust").oninput=e=>{
   const k=e.target.dataset.adjust;if(!k)return;
   adjustments[CUR][k]=e.target.type==="checkbox" ? e.target.checked : ["look"].includes(k) ? e.target.value : +e.target.value;
@@ -387,17 +492,8 @@ $("styles").onsubmit=e=>{e.preventDefault();requestStyle(e.target,"rename");};
 $("styles").onclick=e=>{if(e.target.dataset.styleAction)requestStyle(e.target.closest("form"),e.target.dataset.styleAction);};
 $("layout").onclick=saveLayout;
 $("reload").onclick=()=>load();
-let key=0;
-function scrub(f,play=false) {
-  const v=$("vid");if(!v.duration)return;
-  v.currentTime=Math.min(v.duration-0.01,Math.max(0,f)*v.duration);
-  $("ph").style.left=(f*100)+"%";
-  $("strip").setAttribute("aria-valuenow",String(Math.min(11,Math.floor(f*12))));
-  if(play)v.play().catch(()=>{});
-}
-$("strip").onpointermove=e=>{ const b=$("strip").getBoundingClientRect();if($("vid").paused)scrub(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width))); };
-$("strip").onclick=e=>{ const b=$("strip").getBoundingClientRect();scrub(Math.max(0,Math.min(1,(e.clientX-b.left)/b.width)),true); };
-$("strip").onkeydown=e=>{if(e.key==="Enter"){$("vid").play().catch(()=>{});return;}if(!["ArrowRight","ArrowLeft"].includes(e.key))return;e.preventDefault();key=Math.max(0,Math.min(11,key+(e.key==="ArrowRight"?1:-1)));scrub((key+0.5)/12);};
+$("play").onclick=()=>{ const v=$("vid"); v.controls=true; $("next").classList.add("playing"); $("play").hidden=true; v.play().catch(()=>{}); };
+$("vid").onloadedmetadata=()=>{ const s=Math.round($("vid").duration||0); $("playtime").textContent=`\u25B6 ${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`; };
 addEventListener("hashchange",route);
 setInterval(()=>load(),15000);
-load(true);
+load();
