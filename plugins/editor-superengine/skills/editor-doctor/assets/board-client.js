@@ -343,7 +343,12 @@
     mem.savers[versionKey] = opts.through || function () {
       return last === null ? Promise.resolve({ok: true}) : write(JSON.stringify(last));
     };
-    function unsaved() { var was = lost; lost = null; return was; }
+    // taken (and only then forgotten): a board that never asks leaves the draft where it was
+    function unsaved() {
+      var was = lost; lost = null;
+      if (was) try { store.removeItem(draftKey); } catch (e) { /* blocked */ }
+      return was;
+    }
     if (env && env.addEventListener) {
       env.addEventListener("pagehide", flush);
       if (env.document && env.document.addEventListener)
@@ -371,7 +376,7 @@
               if (merges) lost = {state: JSON.parse(was.json), from: was.from ? JSON.parse(was.from) : null};
               else if (content(was.base) === now) { disk = JSON.parse(was.json); save(disk); }
             } catch (e) { /* not readable: disk stands */ }
-            if (merges || content(was.base) !== now) try { store.removeItem(draftKey); } catch (e) { /* blocked */ }
+            if (!merges && content(was.base) !== now) try { store.removeItem(draftKey); } catch (e) { /* blocked */ }
           }
           if (disk === null) { try { disk = store && JSON.parse(store.getItem(key) || "null"); } catch (e) { disk = null; } }
           last = disk;

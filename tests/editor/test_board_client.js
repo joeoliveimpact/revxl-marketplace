@@ -279,6 +279,7 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   events.pagehide(); events.visibilitychange(); await settle();
   assert.strictEqual(writes(), sofar, "nothing writes a Beat Map but its own merge");
   server.v += 1; server.state = '{"line":"redrawn"}';       // Claude redraws
+  const untaken = beatBoard(); await untaken.load();         // a board that has not asked keeps it for the next opening
   const again = beatBoard();
   assert.deepStrictEqual(await again.load(), {line: "redrawn"});
   assert.deepStrictEqual(again.unsaved(), {state: {line: "old", mark: "keep"}, from: {line: "old"}});
