@@ -10,7 +10,8 @@ Reads beat-map.state.json, the cut, and optionally work/line-jobs.json, which Cl
                               "picture": "their price page", "graphic": "hanging-sign", "you": "front"}}
 "job" is one of catalog/options.json's jobs and "need" one of its needs. "card" and "word" use only words said on
 that line. "graphic" (any scene), "you", "place", "slots", "params" are Claude's own idea for the line; "files" names
-the user's pictures for it and "given" holds numbers or quotes the user gave. All optional. Words on screen are
+the user's pictures for it, "given" holds numbers and prices the user gave and "quote" a customer's own words. All
+optional. Words on screen are
 Claude's: on a line with no card, word or graphic the rules only repeat a complete fact (a number with its label, a
 real list, the comment word, a question, the whole first line) or leave just the user.
 Writes work/auto-pick.json, the picks into beat-map.state.json (only on lines the user hasn't changed) and one
@@ -72,7 +73,7 @@ VERDICT = frozenset({"myth", "fact", "wrong", "true", "false", "nope", "not", "t
 SHOWS_NO = frozenset({"wrong", "myth", "false", "nope", "no", "not this"})
 # What one line's entry in line-jobs.json may hold.
 ASKS = ("job", "need", "graphic", "you", "back", "place", "focus", "word", "picture", "files", "card", "slots",
-        "params", "given")
+        "params", "given", "quote")
 ONE_OF = {"you": (*CUTOUT, "hidden"), "back": ("picture",), "place": ("top", "card"), "focus": beat_schema.FOCUS}
 # Words that carry no point of their own: a big word made only of these says nothing.
 GLUE = frozenset("""a an the and or but so to of in on at for with from by as if than that that's this these those it
@@ -370,7 +371,7 @@ def joined(text, one, two):
 
 def truth_problem(line, texts, need):
     """A plain reason these words can't go on screen: only what the line says, or the user gave, is shown."""
-    spoken = " ".join([line["text"], *line["given"]])
+    spoken = " ".join([line["text"], *line["given"], *line.get("quote", [])])
     heard = scene_check.numbers(spoken)
     no = need == "myth" or any(w in compose.NEGATORS or w.endswith("n't") for w in beat_schema._norm(spoken).split())
     words = set(beat_schema._norm(spoken).split()) | STRUCTURAL | (VERDICT if no else set())
@@ -543,11 +544,17 @@ def lines_of(R, asked):
         text_of = lambda key: entry[key].strip() if isinstance(entry.get(key), str) else ""  # noqa: E731
         listed = lambda key: [x for x in entry[key] if isinstance(x, str) and x.strip()] if isinstance(  # noqa: E731
             entry.get(key), list) else []
-        line.update(given=listed("given"), files=listed("files") if "files" in entry else None, picture=text_of("picture"), graphic=text_of("graphic"),
+        quote = [text_of("quote")] if text_of("quote") else listed("quote")
+        line.update(given=listed("given"), quote=quote, files=listed("files") if "files" in entry else None, picture=text_of("picture"), graphic=text_of("graphic"),
                     you=text_of("you") if text_of("you") in (*CUTOUT, "hidden") else "", place=text_of("place"),
                     back=text_of("back"), focus=text_of("focus") if text_of("focus") in beat_schema.FOCUS else "",
                     idea_slots=entry.get("slots") if isinstance(entry.get("slots"), dict) else {},
                     idea_params=entry.get("params") if isinstance(entry.get("params"), dict) else {}, word="")
+        if not quote and (line["graphic"] == "review-card" or entry.get("need") == "review"):
+            # An older plan wrote a customer's words in "given": ask, never guess which entry is theirs.
+            for words in (g for g in line["given"] if len(STARS.sub(" ", g).split()) > 2):
+                say(f'note: line {line["n"] + 1}: is "{words}" what a customer said? If so, put it under "quote"; '
+                    'nothing in "given" is shown as a review.')
         line["move"] = line["graphic"] if line["graphic"] in CAMERA_IDEAS else ""
         if line["move"]:
             line["graphic"] = ""
@@ -715,9 +722,45 @@ def _rating(texts):
     return next((float(m.group(1)) for m in map(STARS.search, texts) if m), None)
 
 
+# What makes a number an amount of money: a sign, a money word after it, or "the price is" before it.
+WEIGHS = re.compile(r"\b(?:lose|losing|lost|weigh\w*|gain\w*|drop\w*|lift\w*|body|fat)\b", re.I)
+
+
+def _money_said(texts, given=()):
+    """Every amount said or given as money, as scene_check.numbers gives them. A given item that is only a number, or
+    names a price, is money too."""
+    out = []
+    for text in (*texts, *given):
+        whole = text in given and re.search(r"^[\s\d.,]+$|\b(?:price[sd]?|costs?|fees?|rate)\b", text, re.I)
+        for m in scene_check.NUM.finditer(text):
+            before, after = text[:m.start()], text[m.end():]
+            pounds = "" if WEIGHS.search(text) else "|pounds?"
+            if (whole or re.search(r"[$£€]", m.group(0)) or before.endswith(("$", "£", "€"))
+                    or re.match(rf"\s*(?:dollars?|bucks?|euros?|quid|cents?{pounds})\b", after, re.I)
+                    or re.search(r"\b(?:price is|priced at|costs?(?: you)?)\s+(?:just |only )?$", before, re.I)
+                    and not re.match(r"\s*(?:%|percent|hours?|minutes?|days?|weeks?|months?|years?)", after, re.I)
+                    or re.search(r"\b(?:it's|is|just|only|for)\s+$", before, re.I)  # "it's 49 a month"
+                    and re.match(r"\s+(?:a|per) (?:month|visit|session|night|head|person)\b", after, re.I)):
+                out += scene_check.numbers(m.group(0))
+    return out
+
+
 def _money(line, written):
-    return bool(re.search(r"[$£€]", written)) or bool(written) and bool(
-        re.search(re.escape(written.lstrip("-")) + r"\s*(?:dollars?|bucks?)\b", line["text"], re.I))
+    return bool(re.search(r"[$£€]", written)) or bool(written) and any(
+        scene_check.said(value, _money_said([line["text"]])) for value, _ in scene_check.numbers(written))
+
+
+def _money_problem(line, slots):
+    """A plain reason when an amount of money on screen was never one: "3 plans" is not "$3"."""
+    heard = _money_said([line["text"]], line["given"])
+    for name, text in slots.items():
+        if name.startswith("quote"):
+            continue  # the customer's own words, already checked against "quote"
+        for m in scene_check.NUM.finditer(text):
+            money = name == "price" or re.search(r"[$£€]", m.group(0)) or text[:m.start()].endswith(("$", "£", "€"))
+            if money and not all(scene_check.said(value, heard) for value, _ in scene_check.numbers(m.group(0))):
+                return f'no price is said on this line: {m.group(0)} is not given as money (put their price in "given")'
+    return None
 
 
 def _auto_fill(R, option, line, beat, spec):
@@ -736,8 +779,8 @@ def _auto_fill(R, option, line, beat, spec):
     word = line["word"] or (line["card"] if isinstance(line["card"], str) else "") or (written if need_number else "")
     card = line["card"] if isinstance(line["card"], list) else None
     points = card or _points(line["text"], None) or []
-    # A customer's words come only from "given": the user's own narration is never a review.
-    quotes = [g for g in line["given"] if len(STARS.sub(" ", g).split()) > 2]
+    # A customer's words come only from their own mark, "quote": narration, a price or a fact is never a review.
+    quotes = line.get("quote", [])
     slots, said = {}, []
     for name, slot in spec["slots"].items():
         m = re.match(r"(.*?)[_-]?(\d*)$", name.lower())
@@ -762,7 +805,7 @@ def _auto_fill(R, option, line, beat, spec):
         if len(text) > room and not isinstance(own, str):  # their own wording is refused for length, not dropped
             text = ""
         if role == "quote" and not (text and any(beat_schema._norm(text) in beat_schema._norm(q) for q in quotes)):
-            return None, "it shows a customer's own words, and none were given for this line"
+            return None, 'it shows a customer\'s own words, and none are under "quote" for this line'
         if slot.get("required") and not text:
             return None, "it needs words this line doesn't say"
         slots[name] = text[:1].upper() + text[1:]
@@ -898,6 +941,9 @@ def candidate(R, line, option, why=None):
         for key in {"rating", "stars"} & set(scene["params"]):  # only a rating the user said or gave
             if scene["params"][key] not in (_rating(line["given"]), _rating([line["text"]])):
                 scene["params"][key] = _rating(line["given"]) or 0
+        problem = _money_problem(line, {k: v for k, v in scene["slots"].items() if isinstance(v, str)})
+        if problem:
+            return no(problem)
         big = []
         if option["fill"] == "words":
             big = [scene["slots"]["words"]]
@@ -1412,6 +1458,8 @@ def unused(R, line, beat, waiting, theirs):
         note("files", why)
     if "picture" in asked and not line["graphic"] and not any(used):
         note("picture", why)
+    if asked.get("quote") and scene.get("id") != "review-card":
+        note("quote", why)
     for key in ("slots", "params"):
         if asked.get(key) and (theirs and not idea or not theirs and not line["graphic"]):
             note(key, why)
