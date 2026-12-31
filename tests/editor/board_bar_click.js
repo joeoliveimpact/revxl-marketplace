@@ -14,12 +14,14 @@ const MAIN = {
   "cover-picker": "#candidates button, #title",
   "trials": "#watch-opening, select[id^=choice]",
 };
+/* side by side cards: a longer title or description must not push this part out of line */
+const LEVEL = {"cover-picker": "#candidates img", "sketches": "#directions .pick", "trials": "#versions select"};
 const BANNED = /\b(beats?|overlays?|cues?|pips?|scenes?|b-roll|mattes?|dB|bytes?)\b|\btake ?\d|\d ?ms\b|\.(json|mp4|wav)\b/i;
 /* what a board needs before its Send is live */
 const READY = {
   "motion-review": f => f.click(".leave input"),
   "look-picker": f => f.click("#none"),
-  "trials": f => f.select("#choice-t1", "keep"),
+  "trials": async f => { await f.select("#choice-t1", "keep"); await f.select("#choice-t2", "skip"); },
 };
 
 (async () => {
@@ -73,6 +75,17 @@ const READY = {
           await sleep(250);
           const top = await button(page);
           await shot(page, board + "-" + w);
+          if (LEVEL[board]) {
+            const off = await page.evaluate(s => {
+              const rows = {};
+              for (const e of document.querySelectorAll(s)) {
+                const card = e.closest("button, section, article"), y = Math.round(card.getBoundingClientRect().top);
+                (rows[y] = rows[y] || []).push(Math.round(e.getBoundingClientRect().top));
+              }
+              return Object.values(rows).filter(v => Math.max(...v) - Math.min(...v) > 1);
+            }, LEVEL[board]);
+            check(board + " @" + w + " side by side cards stay level", !off.length, JSON.stringify(off));
+          }
           await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
           await sleep(120);
           const end = await button(page);

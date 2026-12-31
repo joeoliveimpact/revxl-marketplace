@@ -36,6 +36,17 @@ def extra(p):
         "scene": "reel-three", "beat": "b_001", "title": "Big number", "built": "A big three counts up", "start_s": 0,
         "end_s": 2, "start": "motion/review/start.png", "loop": "motion/review/loop.mp4", "state": "new",
         "checks": "passed"}]})
+    # one card of each pair gets much longer words, so wrapping is really exercised
+    sketches = read(d / "sketches.state.json")
+    sketches["directions"][0]["why"] = "fast cuts, big words and a picture that moves on almost every line you say"
+    write(d / "sketches.state.json", sketches)
+    report = read(d / "trials/trials-report.json")
+    report["versions"][0]["description"] = "Hook title: a much longer set of opening words that has to wrap onto lines"
+    (d / "trials/t2").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(p.clip, d / "trials/t2/trial.mp4")
+    report["versions"].append({"id": "t2", "change": "grade", "description": "Colour look: warm",
+                               "file": "trials/t2/trial.mp4"})
+    write(d / "trials/trials-report.json", report)
     cfg = read(d / "tweak-board.config.json")
     cfg["cuts_sha256"] = hashlib.sha256((d / "work/cuts.json").read_bytes()).hexdigest()
     write(d / "tweak-board.config.json", cfg)
