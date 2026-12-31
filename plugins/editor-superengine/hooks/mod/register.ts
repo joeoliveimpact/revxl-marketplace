@@ -1,7 +1,7 @@
 import type { Register, EngineInterface, Timer } from 'claude-code'
 import {
   cockpit, act, fill, openSends, mayReadSend, sendsReadBy, sendBrief, normPath, folderKey, videosDir, reelNames, masterCandidates, probeOf, parseJson, isRecord, ok, missing, unreadable,
-  CONFIG, PLATFORM, FOLDERS, JSON_FILES, STAGES, SENDS, BOARDS, BOARD_NAME, LABELS, TOGGLE, BATON_UNREAD,
+  CONFIG, PLATFORM, FOLDERS, JSON_FILES, STAGES, stepOf, SENDS, BOARDS, BOARD_NAME, LABELS, TOGGLE, BATON_UNREAD,
   type Read, type Entry, type Input, type ReelIn, type Probe, type View, type ActionId,
 } from './logic'
 
@@ -427,7 +427,7 @@ export const register: Register = on => {
         : Text({ children: [Text({ color: 'claude', children: [glyphs(v)] }), v.cur < 0 ? '' : ` ${STAGES[v.cur]!.name}`] }))
       // Each board marked: ✓ its stage done, ● the current stage's board.
       const boards = card('boards', 'Boards', row('board-row', BOARDS.map(b => {
-        const i = STAGES.findIndex(s => s.board === b)
+        const i = stepOf(b)
         return button(`board-${b}`, b, `${BOARD_NAME[b]}${v.done[i] ? ' ✓' : v.board === b ? ' ●' : ''}`)
       })))
       const toggle = input.configFound || offNow ? [row('autostart-act', [Button({ key: 'autostart', label: offNow ? TOGGLE.on : TOGGLE.off,

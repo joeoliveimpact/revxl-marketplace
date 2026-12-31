@@ -602,7 +602,7 @@ import(pathToFileURL(out).href).then(L => {
     .map(e => { const s = fs.statSync(path.join(dir, e.name)); return {name: e.name, kind: 'file', size: s.size, mtimeMs: s.mtimeMs} }))
   const r = {name: 'r', json: {}, probe: {}, lists: {root: list(reel), raw: list(path.join(reel, 'raw')),
     work: list(path.join(reel, 'work')), renders: list(path.join(reel, 'renders')), sound: list(path.join(reel, 'sound'))}}
-  console.log(L.isDone(L.STAGES.find(s => s.name === 'Ear pass').rule, r))
+  console.log(L.isDone(L.PARTS.find(s => s.name === 'Listen').rule, r))
 })
 """
 

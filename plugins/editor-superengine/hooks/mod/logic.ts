@@ -103,12 +103,15 @@ export type Rule =
 
 export type ActionId = 'start' | 'next' | 'hub' | 'switch' | 'record' | BoardId | 'master' | 'post' | 'send' | 'cockpit'
 
-export type Stage = {
-  name: string; short: string; rule: Rule; action: ActionId; board?: BoardId
-  optional?: true      // Grade: never the main move, never blocks Master, drawn dashed
-  head: string; sub: string   // the hero card in your move at this stage (the head's last word is drawn in coral)
-  baton?: string       // the status line's words when the stage has no board
+/** One thing to do. A step of the seven holds one or more parts, each with its own done rule. */
+export type Part = {
+  name: string; step: number   // the index in STEP_NAMES this part belongs to
+  rule: Rule; action: ActionId; board?: BoardId
+  optional?: true      // Colour: never the main move, never blocks what follows, drawn dashed
+  head: string; sub: string   // the hero card in your turn at this part (the head's last word is drawn in coral)
+  baton?: string       // the status line's words when the part has no board
 }
+export type Stage = { name: string; short: string; optional?: true; board?: BoardId; parts: readonly Part[] }
 
 /** The ruled final master: `renders/<Reel> Master - MM.DD.YY.mp4` (H-S15a-4). Only files directly in renders/ count. */
 export const MASTER = /^.+ master - \d{2}\.\d{2}\.\d{2}\.mp4$/i
@@ -122,33 +125,51 @@ const motionApproved = (s: Record<string, unknown>): boolean => Array.isArray(s.
 const motionNone = (s: Record<string, unknown>): boolean => s.none === true && Array.isArray(s.sections)
   && s.sections.length === 0
 
-// The hub may change entries: each rule is one small data entry.
-export const STAGES: readonly Stage[] = [
-  { name: 'Record', short: 'Record', rule: { in: 'raw', match: /\.(mp4|mov|m4v|mkv)$/i, or: { in: 'root', match: /^RAW\.mp4$/ } }, action: 'record',
+/** The seven steps, the one list every screen uses (boards/beat-map/top-strip.js has the same names). */
+export const STEP_NAMES: readonly string[] = ['Record', 'Cut', 'Listen', 'Colour', "What's on screen", 'Sound', 'Finish']
+const STEP_SHORT = ['Record', 'Cut', 'Listen', 'Colour', 'Screen', 'Sound', 'Finish']
+
+// The hub may change entries: each rule is one small data entry. hub_rows.py reads this block as text.
+export const PARTS: readonly Part[] = [
+  { name: 'Record', step: 0, rule: { in: 'raw', match: /\.(mp4|mov|m4v|mkv)$/i, or: { in: 'root', match: /^RAW\.mp4$/ } }, action: 'record',
     head: 'Record your take', sub: "Put the recording in this reel's raw folder.", baton: 'record' },
-  { name: 'Cut', short: 'Cut', rule: { in: 'work', match: /^(cuts|edl)\.json$/ }, action: 'cut', board: 'cut',
+  { name: 'Cut', step: 1, rule: { in: 'work', match: /^(cuts|edl)\.json$/ }, action: 'cut', board: 'cut',
     head: 'Review the cut', sub: 'Pick the takes on the Cut Board, then press Send.' },
-  { name: 'Ear pass', short: 'Ear', rule: { in: 'root', match: /^tweak-selection\.json$/, applied: ['work/cuts.json', 'work/edl.json'], or: { in: 'root', match: /^beat-map\.state\.json$/, after: 'work/cuts.json' } }, action: 'tweak', board: 'tweak',
-    head: 'Do the ear pass', sub: 'Play the cut at ship speed, then press Send.' },
-  { name: 'Grade', short: 'Grade', optional: true, rule: { in: 'root', match: /^grade-(choice|selection)\.json$/ }, action: 'grade', board: 'grade',
-    head: 'Grade the picture', sub: 'Optional: pick a colour in chat or on the Grade Board.' },
-  { name: 'Beat map', short: 'Beats', rule: { json: 'beat-map.state.json', when: s => s.sent_at != null }, action: 'beatmap', board: 'beatmap',
-    head: 'Rule the beat map', sub: 'Set the beat plan on the Beat Map, then press Send.' },
-  { name: 'Look', short: 'Look', rule: { json: 'sketches.state.json', when: s => !!s.locked_at, or: { json: 'beat-map.state.json', when: sentWithoutScenes } }, action: 'sketches', board: 'sketches',
-    head: 'Lock the look', sub: 'Pick a look on the Sketches board and press Lock this look.' },
-  { name: 'Motion', short: 'Motion', rule: { json: 'motion-review-selection.json', when: motionApproved, notOlderThan: 'motion/review/review.json', or: { json: 'motion-review-selection.json', when: motionNone } }, action: 'motionreview', board: 'motionreview',
-    head: 'Build the motion', sub: 'Claude builds your graphics; review them on the Motion review board, then press Send.' },
-  { name: 'Sound', short: 'Sound', rule: { in: 'root', match: /^sound-selection\.json$/, or: { in: 'sound', match: /^final\.mp4$/ } }, action: 'sound', board: 'sound',
-    head: 'Review the sound', sub: 'Audition the cues on the Sound Board, then press Send.' },
-  { name: 'Master', short: 'Master', rule: { in: 'renders', match: MASTER, video: true }, action: 'master',
-    head: 'Render the master', sub: 'Every board is done. Render the final master.', baton: 'render the master' },
-  { name: 'Post', short: 'Post', rule: { never: true }, action: 'post',
-    head: 'Post the reel', sub: 'The master is ready. Write the caption and post.', baton: 'post' },
+  { name: 'Listen', step: 2, rule: { in: 'root', match: /^tweak-selection\.json$/, applied: ['work/cuts.json', 'work/edl.json'], or: { in: 'root', match: /^beat-map\.state\.json$/, after: 'work/cuts.json' } }, action: 'tweak', board: 'tweak',
+    head: 'Listen to the cut', sub: 'Play it on the Tweak Board, then press Send.' },
+  { name: 'Colour', step: 3, rule: { in: 'root', match: /^grade-(choice|selection)\.json$/ }, action: 'grade', board: 'grade', optional: true,
+    head: 'Pick a colour', sub: 'Optional: pick a colour in chat or on the Grade Board.' },
+  { name: 'Pick the pictures', step: 4, rule: { json: 'beat-map.state.json', when: s => s.sent_at != null }, action: 'beatmap', board: 'beatmap',
+    head: "Check what's on screen", sub: 'Claude picks a picture for each line. Change any, then press Send.' },
+  { name: 'Opening look', step: 4, rule: { json: 'sketches.state.json', when: s => !!s.locked_at, or: { json: 'beat-map.state.json', when: sentWithoutScenes } }, action: 'sketches', board: 'sketches',
+    head: 'Pick the opening look', sub: 'Pick one on the Sketches board and press Lock this look.' },
+  { name: 'Watch it move', step: 4, rule: { json: 'motion-review-selection.json', when: motionApproved, notOlderThan: 'motion/review/review.json', or: { json: 'motion-review-selection.json', when: motionNone } }, action: 'motionreview', board: 'motionreview',
+    head: 'Watch it move', sub: 'Claude builds your graphics. Watch them on the Motion review board, then press Send.' },
+  { name: 'Sound', step: 5, rule: { in: 'root', match: /^sound-selection\.json$/, or: { in: 'sound', match: /^final\.mp4$/ } }, action: 'sound', board: 'sound',
+    head: 'Check the sound', sub: 'Play it on the Sound Board, then press Send.' },
+  { name: 'Final video', step: 6, rule: { in: 'renders', match: MASTER, video: true }, action: 'master',
+    head: 'Make the final video', sub: 'Everything is checked. Claude can make the final video.', baton: 'render the master' },
+  { name: 'Post', step: 6, rule: { json: 'reel-done.json', when: s => s.done === true }, action: 'post',
+    head: 'Post the reel', sub: 'The final video is ready. Write the caption and post it.', baton: 'post' },
 ]
 
+export const STAGES: readonly Stage[] = STEP_NAMES.map((name, i) => {
+  const own = PARTS.filter(p => p.step === i), board = own.find(p => p.board)?.board
+  return { name, short: STEP_SHORT[i]!, parts: own, ...(board ? { board } : {}), ...(own.every(p => p.optional) ? { optional: true as const } : {}) }
+})
+/** The step a board belongs to (What's on screen has three boards). */
+export const stepOf = (b: BoardId): number => PARTS.find(p => p.board === b)?.step ?? -1
+
+/** The reel-root marker the hub's "This one is posted" button (or Claude) writes: {done, date, link?, note?}. */
+export const DONE_FILE = 'reel-done.json'
+/** The reel-root note that something is being made: {what, started, beat} (ms). _shared/working.py writes it and
+ *  rewrites `beat` while it runs; a beat older than WORKING_MS means the writer is gone. */
+export const WORKING_FILE = 'working.json'
+export const WORKING_MS = 120_000
+
 /** The reel-root JSON files the rules read: register.ts reads these, and only when the reel folder lists them. */
-export const JSON_FILES: readonly string[] = [...new Set(STAGES.flatMap(s =>
-  'json' in s.rule ? [s.rule.json, ...(s.rule.or ? [s.rule.or.json] : [])] : []))]
+export const JSON_FILES: readonly string[] = [...new Set(PARTS.flatMap(s =>
+  'json' in s.rule ? [s.rule.json, ...(s.rule.or ? [s.rule.or.json] : [])] : []).concat(WORKING_FILE))]
 
 /** The files in renders/ ffprobe is asked about: a master by name, more than 0 bytes. */
 export const masterCandidates = (r: ReelIn): Entry[] => filesIn(r, 'renders').filter(x => MASTER.test(x.name) && x.size > 0)
@@ -290,19 +311,59 @@ export type Reel = {
   name: string
   activity?: number    // the newest file mtime in the reel, raw/, work/ and renders/ (none = no activity)
   idle: boolean        // no activity in the last 7 days
+  past: boolean[]      // per PARTS: its own rule holds, or later proof shows the reel is beyond it
   done: boolean[]      // per STAGES
-  cur: number          // the first stage not done, Grade skipped
+  cur: number          // the first step not done, Colour skipped; the last step once the reel is finished
+  part: number         // the PARTS index to do next
+  finished: boolean    // marked posted (DONE_FILE)
+  working?: string     // what Claude is making right now
   sends: OpenSend[]
   unread: boolean      // a listing or a JSON the rules read could not be read
+}
+
+/** The newest file a rule names, whichever side of it holds. */
+function proofAt(rule: Rule, r: ReelIn): number {
+  if ('never' in rule) return -Infinity
+  if ('json' in rule) return Math.max(mtimeAt(r, rule.json) ?? -Infinity, rule.or ? proofAt(rule.or, r) : -Infinity)
+  return Math.max(-Infinity, ...[rule, ...(rule.or ? [rule.or] : [])].flatMap(x =>
+    filesIn(r, x.in).filter(e => x.match.test(e.name)).map(e => e.mtimeMs)))
+}
+
+const CUT = PARTS.findIndex(p => p.name === 'Cut'), LOOK = PARTS.findIndex(p => p.board === 'sketches')
+
+/** Later proof: a finished part means the ones before it are past (approved in chat, or finished outside the boards).
+ *  Past the cut, the proof must be no older than the cut and the last cut or ear-pass Send, so a re-cut reopens them.
+ *  Colour is optional and offered early: never proof, never filled in. */
+export function progress(r: ReelIn): Pick<Reel, 'past' | 'done' | 'cur' | 'part' | 'finished'> {
+  const own = PARTS.map(p => isDone(p.rule, r))
+  const finished = own[own.length - 1]!
+  const cutAt = Math.max(-Infinity, ...[mtimeAt(r, 'work/cuts.json') ?? mtimeAt(r, 'work/edl.json'),
+    mtimeAt(r, 'cut-selection.json'), mtimeAt(r, 'tweak-selection.json')].filter((t): t is number => t !== undefined))
+  const current = PARTS.map(p => proofAt(p.rule, r) >= cutAt)
+  const past = PARTS.map((p, i) => own[i]! || !p.optional && (finished
+    || PARTS.some((q, j) => j > i && own[j] && !q.optional && (i <= CUT || current[j]!))))
+  // The opening look is a part only when Claude drew one to pick (a full-motion reel with no saved style).
+  const hasLooks = r.lists.root.status !== 'ok' || r.lists.root.value.some(x => x.name === 'sketches.state.json')
+  const due = (i: number) => !past[i] && !(i === LOOK && !hasLooks)
+  const done = STAGES.map((s, i) => PARTS.every((p, j) => p.step !== i || (s.optional ? past[j]! : !due(j))))
+  const open = STAGES.findIndex((s, i) => !s.optional && !done[i])
+  const cur = open < 0 ? STAGES.length - 1 : open
+  const next = PARTS.findIndex((p, j) => p.step === cur && due(j))
+  return { past, done, cur, part: next < 0 ? PARTS.length - 1 : next, finished }
+}
+
+export function workingOn(r: ReelIn, now: number): string | undefined {
+  const j = r.json[WORKING_FILE]
+  if (j?.status !== 'ok' || !isRecord(j.value)) return
+  const { what, beat } = j.value
+  return typeof what === 'string' && what && typeof beat === 'number' && now - beat < WORKING_MS ? what : undefined
 }
 
 export function reelOf(r: ReelIn, now: number, baseline: number | undefined, acked: Record<string, unknown>): Reel {
   const times = FOLDERS.flatMap(f => filesIn(r, f).map(x => x.mtimeMs))
   const activity = times.length ? Math.max(...times) : undefined
-  const done = STAGES.map(s => isDone(s.rule, r))
   return {
-    name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, done,
-    cur: STAGES.findIndex((s, i) => !s.optional && !done[i]),   // Post is never done, so always found
+    name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, ...progress(r), working: workingOn(r, now),
     sends: openSends(r, baseline, acked, now),
     unread: [...Object.values(r.lists), ...Object.values(r.json)].some(x => x.status === 'unreadable'),
   }
@@ -358,18 +419,18 @@ export type Input = {
 }
 
 export type View = {
-  state: 'nothing' | 'yours' | 'claude'
+  state: 'nothing' | 'yours' | 'claude' | 'working' | 'done'   // claude: a Send waits for the person's go
   reel?: string
   done: boolean[]
-  cur: number              // the current stage, -1 with no reel
-  board?: BoardId          // the current stage's board
-  send?: OpenSend          // the newest open Send (Claude's move)
+  cur: number              // the current step, -1 with no reel
+  board?: BoardId          // the next part's board
+  send?: OpenSend          // the newest open Send
   main: ActionId
   eyebrow: string; head: string; sub: string[]
   baton: string
   pill: string             // the band's one-line stepper words
   alt: string              // the stepper's words
-  latest: string[]         // Switch reel: the 3 reels with the newest activity, idle included
+  latest: string[]         // Switch reel: 3 reels, open ones first, newest activity first
 }
 
 export const BATON_NONE = 'Editor: no reel in progress'
@@ -378,11 +439,13 @@ export const BATON_UNREAD = "Editor: couldn't read your reels"
 /** A name for one line: at most `max` characters, "..." on the end when cut. */
 export const clip = (s: string, max = 24) => (s.length <= max ? s : `${s.slice(0, max - 3)}...`)
 
-/** The three states (Cockpit spec): nothing in the edit, Claude's move (an open Send), your move. The current reel is
- *  the one Switch reel picked while it still exists, else the newest reel that is not idle, else none. */
+/** Nothing in the edit, Claude is working, your turn (with or without a Send waiting for your go), or done. The current
+ *  reel is the one Switch reel picked while it still exists, else the newest reel that is not idle (an unfinished one
+ *  before a finished one), else none. */
 export function cockpit(input: Input, picked?: string): View {
   const reels = input.reels.map(r => reelOf(r, input.now, input.baseline, input.acked))
-  const byActivity = [...reels].sort((a, b) => (b.activity ?? -1) - (a.activity ?? -1) || a.name.localeCompare(b.name))
+  const byActivity = [...reels].sort((a, b) => Number(a.finished) - Number(b.finished)
+    || (b.activity ?? -1) - (a.activity ?? -1) || a.name.localeCompare(b.name))
   const latest = byActivity.slice(0, 3).map(r => r.name)
   const cur = reels.find(r => r.name === picked) ?? byActivity.find(r => !r.idle)
   if (!cur) {
@@ -392,17 +455,22 @@ export function cockpit(input: Input, picked?: string): View {
       sub: bad ? ["I couldn't read your videos folder.", 'It may still be syncing.'] : ['Drop a recording in and Claude starts the cut.'],
       baton: bad ? BATON_UNREAD : BATON_NONE, pill: 'No reel in the edit', alt: 'No reel in progress' }
   }
-  const stage = STAGES[cur.cur]!, board = stage.board, send = cur.sends[0], name = clip(cur.name)
+  const stage = STAGES[cur.cur]!, part = PARTS[cur.part]!, board = part.board, send = cur.sends[0], name = clip(cur.name)
   const doneNames = STAGES.filter((_, i) => cur.done[i]).map(s => s.name)
-  const alt = `Editing progress: ${doneNames.length ? `${doneNames.join(', ')} done; ` : ''}now ${stage.name}`
+  const alt = `Editing progress: ${doneNames.length ? `${doneNames.join(', ')} done; ` : ''}${cur.finished ? 'finished' : `now ${stage.name}`}`
   const note = cur.unread ? ["Some files couldn't be read (may be syncing)."] : []
+  const base = { reel: cur.name, done: cur.done, cur: cur.cur, board, latest, alt }
+  if (cur.working) return { ...base, state: 'working', main: 'next', eyebrow: `${name} · CLAUDE IS WORKING`, head: cur.working,
+    sub: ['Nothing for you to do right now.', ...note], baton: `Claude is working: ${cur.working} (${cur.name})`,
+    pill: `${name} · Claude is working` }
   if (send) {
     const b = BOARD_NAME[send.board]
-    return { state: 'claude', reel: cur.name, done: cur.done, cur: cur.cur, board, send, main: 'send', latest, alt,
-      eyebrow: `${name} · CLAUDE'S MOVE`, head: `${b} sent`, sub: ['Claude picks it up when you say go.', 'Nothing happens until then.', ...note],
-      baton: `Claude's move: ${b} Send (${cur.name})`, pill: `${name} · ${b} sent` }
+    return { ...base, state: 'claude', send, main: 'send', eyebrow: `${name} · YOUR TURN`, head: `${b} sent`,
+      sub: ['Type go and Claude picks it up.', 'Nothing happens until then.', ...note],
+      baton: `Your turn: go for your ${b} Send (${cur.name})`, pill: `${name} · ${b} sent` }
   }
-  return { state: 'yours', reel: cur.name, done: cur.done, cur: cur.cur, board, main: stage.action, latest, alt,
-    eyebrow: `${name} · YOUR MOVE`, head: stage.head, sub: [stage.sub, ...note],
-    baton: `Your move: ${board ? BOARD_NAME[board] : stage.baton} (${cur.name})`, pill: `${name} · ${stage.short} · your move` }
+  if (cur.finished) return { ...base, board: undefined, state: 'done', main: 'start', eyebrow: `${name} · DONE`, head: 'This reel is done',
+    sub: ['Start the next one when you like.', ...note], baton: `Done (${cur.name})`, pill: `${name} · done` }
+  return { ...base, state: 'yours', main: part.action, eyebrow: `${name} · YOUR TURN`, head: part.head, sub: [part.sub, ...note],
+    baton: `Your turn: ${board ? BOARD_NAME[board] : part.baton} (${cur.name})`, pill: `${name} · ${stage.short} · your turn` }
 }

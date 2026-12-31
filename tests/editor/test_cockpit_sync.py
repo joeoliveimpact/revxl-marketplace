@@ -26,7 +26,7 @@ const fs = require("node:fs"), path = require("node:path"), {pathToFileURL} = re
     const json = Object.fromEntries(L.JSON_FILES.map(n => [n, fs.existsSync(path.join(dir, n)) ? L.parseJson(L.ok(fs.readFileSync(path.join(dir, n), "utf8"))) : L.missing()]));
     return {name, lists, json, probe: {}}; });
   const input = {now: Date.now(), videos: list(videos), reels, acked: {}, configFound: true};
-  const v = L.cockpit(input), stages = Object.fromEntries(reels.map(r => [r.name, L.STAGES[L.reelOf(r, input.now, undefined, {}).cur].name]));
+  const v = L.cockpit(input), stages = Object.fromEntries(reels.map(r => { const got = L.reelOf(r, input.now, undefined, {}); return [r.name, L.PARTS[got.part].name]; }));
   const open = L.BOARDS.map(b => L.act(b, v).phrase);
   console.log(JSON.stringify({current: v.reel, stages, order: L.STAGES.map(s => s.name), open, names: L.BOARDS.map(b => L.BOARD_NAME[b])}));
 })();
@@ -56,7 +56,8 @@ def main():
                                  text=True, encoding="utf-8", check=True).stdout
             mod = json.loads(out.strip().splitlines()[-1])
             data = hub_rows.build(ws, render_frames=False)
-            hub = {r["id"]: r["stage"] for r in data["reels"]}
+            hub = {r["id"]: data["parts"][r["part"]]["name"] for r in data["reels"]}
+            assert [data["parts"][r["part"]]["step_name"] for r in data["reels"]] == [r["stage"] for r in data["reels"]]
             assert mod["stages"] == hub, (label, "Cockpit", mod["stages"], "hub", hub)
             assert [s["name"] for s in data["stages"]] == mod["order"], (label, "stage order differs")
             newest = max(data["reels"], key=lambda r: r["activity"])["id"]
@@ -67,31 +68,33 @@ def main():
         a, b = LONG, "reel-b"
         put(a, "raw/take.mp4")
         order = both("recorded", a, "Cut")["order"]
-        assert order[:5] == ["Record", "Cut", "Ear pass", "Grade", "Beat map"], order
+        assert order == ["Record", "Cut", "Listen", "Colour", "What's on screen", "Sound", "Finish"], order
         put(a, "work/cuts.json")
-        both("cut", a, "Ear pass")
+        both("cut", a, "Listen")
         row = lambda: next(r for r in hub_rows.build(ws, render_frames=False)["reels"] if r["id"] == a)
-        graded = lambda: row()["done"][order.index("Grade")]
+        graded = lambda: row()["done"][order.index("Colour")]
         put(a, "grade.json", {"look": {"id": "none", "strength": 1.0}})
         put(a, "grade.json", {"look": {"id": "warm", "strength": 0.6}})
         assert not graded(), "grade.json alone exists from measuring, before any pick"
         put(a, "tweak-selection.json")
         put(a, "work/cuts.json")
-        both("ear pass applied: Grade is optional, never the current step", a, "Beat map")
+        both("ear pass applied: Colour is optional, never the current step", a, "Pick the pictures")
         put(a, "grade-choice.json", {"choice": "skip"})
         assert graded(), "'no colour' is settled"
         put(a, "beat-map.state.json", {"sent_at": "2026-01-01T00:00:00Z", "beats": [{"scene": "x"}]})
-        both("beat map sent", a, "Look")
+        both("beat map sent", a, "Watch it move")   # no opening looks drawn
+        put(a, "sketches.state.json", {"locked_at": None})
+        both("opening looks drawn", a, "Opening look")
         put(a, "sketches.state.json", {"locked_at": "2026-01-01T00:00:00Z"})
-        both("look locked", a, "Motion")
+        both("look locked", a, "Watch it move")
         put(a, "motion-review-selection.json", {"sections": [{"leave": True}]})
         both("motion approved", a, "Sound")
         put(a, "tweak-selection.json")
-        both("a recut sends it back", a, "Ear pass")
+        both("a recut sends it back", a, "Listen")
         put(a, "work/cuts.json")
         both("recut applied", a, "Sound")
         put(a, "sound/final.mp4")
-        both("mixed", a, "Master")
+        both("mixed", a, "Final video")
         put(a, "renders/A master - 01.02.26.mp4")
         mod = both("finished", a, "Post")
         for phrase, name in zip(mod["open"], mod["names"]):

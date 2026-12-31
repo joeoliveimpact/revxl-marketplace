@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id), $$ = s => [...document.querySelecto
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const current = () => DATA.reels.find(r => r.id === CUR);
-const stage = () => DATA.stages[current().cur];
+const part = () => DATA.parts[current().part];
 const pct = r => r.ready_to_post ? 100 : Math.round(r.lanes.reduce((n,l) => n + (l.total ? l.done/l.total : 0), 0) / r.lanes.length * 100);
 const ago = at => !at ? "never" : Math.max(0, Math.round((Date.now() - new Date(at).getTime())/60000)) + " min ago";
 const skillLabels = {captions:"Create captions", cover:"Pick a cover", qa:"Run QA", broll:"Add B-roll", trial:"Create a trial version", style:"Save this style", styles:"My styles", health:"Check my editor", goldmine:"Run Goldmine", handoff:"Hand off to your editor"};
@@ -24,7 +24,7 @@ function drawFullBar() {
   $("fullreel").textContent = r.title;
   $("fullboard").textContent = TAB === "review" ? "Master review" : DATA.boards.find(b => b.id === TAB)?.label || "";
   const steps = DATA.stages.map((s, i) => {
-    const id = boardFor(s), built = id === "review" || DATA.boards.some(b => b.id === id && b.built);
+    const id = boardFor(i === r.cur ? DATA.parts[r.part] : s), built = id === "review" || DATA.boards.some(b => b.id === id && b.built);
     const state = i === r.cur ? "current" : r.done[i] ? "done" : "to do";
     return `<button type="button" data-step="${i}" ${built ? "" : "disabled"} class="${r.done[i] ? "done" : ""}" ${i === r.cur ? 'aria-current="step"' : ""} aria-label="Step ${i+1} of ${DATA.stages.length}: ${esc(s.name)}, ${state}"><span>${i+1}</span>${r.done[i] ? '<span aria-hidden="true">&#10003;</span>' : ""}${i === r.cur ? `<span>${esc(s.name)}</span>` : ""}</button>`;
   }).join("");
@@ -172,7 +172,7 @@ function drawWall() {
   $("reel-list").innerHTML = reels.map(r => `<button class="ritem" data-reel="${esc(r.id)}" aria-current="${r.id===CUR}">${r.frames[0] ? `<img src="${esc(r.frames[0])}" alt="">` : ""}<span>${esc(r.title)}<small>${esc(r.stage)}</small></span></button>`).join("");
 }
 function drawHead() {
-  const r = current(), s = stage();
+  const r = current(), s = part();
   const hint = st => st.id === "sound" && !r.sound_pass_ran && r.sound_pack_installed
     ? "No sound pass yet. The sound pass is next: Claude adds effects and music from your starter pack, then you audition them here."
     : st.id === "sound" && r.sound_board === false && (!r.sound_pack_installed || r.sound_voice_only)
@@ -180,7 +180,7 @@ function drawHead() {
   $("crumb").textContent = "All reels / " + r.id;
   $("rhead").innerHTML = `<div><span class="code">${esc(r.id)}</span><h1>${esc(r.title)}</h1>${["resolve","mcp"].includes(DATA.config.nle) ? `<p id="nle">edits in ${esc(DATA.config.nle)}</p>` : ""}</div><div class="pct">${r.ready_to_post ? '<b>Ready to post</b>' : `<b>${pct(r)}%</b><span>of the edit done</span>`}</div>`;
   $("baton").className = "baton " + r.waiting_on;
-  $("baton").textContent = (r.waiting_on === "claude" ? "Claude's move" : "Your move") + ": " + (DATA.stages.find(st => st.id === r.open_sends[0]?.board)?.name || r.stage);
+  $("baton").textContent = (r.waiting_on === "claude" ? "Claude's move" : "Your move") + ": " + (DATA.parts.find(st => st.board === r.open_sends[0]?.board)?.name || r.stage);
   $("lede").textContent = `${r.title} needs ${r.waiting_on === "claude" ? "Claude" : "you"} for ${r.stage.toLowerCase()}.`;
   $("steps").innerHTML = DATA.stages.map((st,i) => `<li class="${r.done[i] ? "done" : ""} ${i===r.cur ? "now" : ""}"><button class="step" data-step="${i}" ${i===r.cur ? 'aria-current="step"' : ""}><span class="n">${i+1}</span><span class="lb">${esc(st.name)}${st.optional ? " (optional)" : ""}<small>${esc(hint(st))}</small></span></button></li>`).join("");
   $("lanes").innerHTML = r.lanes.map(l => `<button class="lane" ${l.board ? `data-open="${esc(l.board)}"` : "disabled"}><span>${esc(l.label)}</span><span class="ln">${l.total > 0 && l.done >= l.total ? "done" : l.total > 0 && l.done > 0 ? `${l.done}/${l.total}` : "not started"}</span><span class="track"><i style="width:${l.total ? l.done/l.total*100 : 0}%;--c:var(--${l.layer})"></i></span></button>`).join("");
@@ -241,7 +241,7 @@ function openBoard(id) {
 }
 function drawAdjust() {
   const r=current(), a=adjustments[CUR] || (adjustments[CUR]={pause:0.28,music:-18,duck:true,look:"",strength:0.6});
-  const stages=DATA.boards.find(b=>b.id===TAB)?.stages || [stage().id];
+  const stages=DATA.boards.find(b=>b.id===TAB)?.stages || [part().id];
   let kind=stages.includes("grade") ? "grade" : stages.includes("sound") ? "sound" : stages.includes("cut") ? "cut" : null;
   $("adjust").dataset.kind = kind || "";
   const field=(label,key,min,max,step)=>`<label class="field">${label}<input type="range" data-adjust="${key}" min="${min}" max="${max}" step="${step}" value="${a[key]}"><output data-output="${key}">${a[key]}</output></label>`;
@@ -312,7 +312,7 @@ function route() {
 }
 async function load(first=false) {
   try {
-    const previous = DATA?.reels.find(r => r.id === CUR), previousBoard = previous && boardFor(DATA.stages[previous.cur]);
+    const previous = DATA?.reels.find(r => r.id === CUR), previousBoard = previous && boardFor(DATA.parts[previous.part]);
     const initial = first ? new URLSearchParams(location.search) : null;
     const requested = CUR || new URLSearchParams(location.search).get("reel");
     const next=await HubIO.json("/editor/hub/hub-data.json?reel=" + encodeURIComponent(requested || ""));
@@ -344,8 +344,8 @@ async function load(first=false) {
             await enterFull();
           }
         } else HubIO.status("That board isn't ready yet, so the hub opened instead.");
-      } else if (previous && previous.id === CUR && previous.cur !== chosen.cur && !boardFieldFocused() && (!TAB || TAB === previousBoard)) {
-        const id = boardFor(stage());
+      } else if (previous && previous.id === CUR && previous.part !== chosen.part && !boardFieldFocused() && (!TAB || TAB === previousBoard)) {
+        const id = boardFor(part());
         if (id) {
           openBoard(id);
           HubIO.status(`Moved to ${id === "review" ? "Master review" : DATA.boards.find(b => b.id === id)?.label} for the next step.`);
@@ -363,7 +363,7 @@ document.addEventListener("click",e=>{
   if (d.reel) { selectReel(d.reel).catch(()=>HubIO.status("Could not read saved notes.")); return; }
   if (d.board || d.review || d.open) { e.preventDefault(); openBoard(d.board || d.open || "review"); return; }
   if (d.skill) { request(d.skill); return; }
-  if (d.step) { const id=boardFor(DATA.stages[+d.step]); if(id) openBoard(id); return; }
+  if (d.step) { const i=+d.step, id=boardFor(i === current().cur ? part() : DATA.stages[i]); if(id) openBoard(id); return; }
   if (d.filter) { $("wall").dataset.filter=d.filter; $$("[data-filter].chip").forEach(b=>b.setAttribute("aria-pressed",String(b===el))); }
 });
 $("tabs").onkeydown=e=>{

@@ -178,8 +178,8 @@ class HubRowsTest(unittest.TestCase):
         (self.reel / "sound/final.mp4").write_bytes(b"mix")
         row = self.row()
         stages, _ = hub.cockpit_rules()
-        for name in ("Look", "Motion", "Sound"):
-            self.assertTrue(row["done"][next(i for i, s in enumerate(stages) if s["name"] == name)])
+        for name in ("Opening look", "Watch it move", "Sound"):
+            self.assertTrue(row["past"][next(i for i, s in enumerate(stages) if s["name"] == name)])
         self.assertIs(row["sound_board"], False)
         self.assertIs(row["sound_pass_ran"], True)
         self.assertIs(row["sound_voice_only"], True)
@@ -247,21 +247,22 @@ class HubRowsTest(unittest.TestCase):
         (self.reel / "RAW.mp4").write_bytes(b"")
         row = self.row()
         self.assertEqual(row["stage"], "Cut")
-        self.assertEqual(row["done"], [True, False, False, False, False, False, False, False, False, False])
+        self.assertEqual(row["done"], [True, False, False, False, False, False, False])
 
     def test_cockpit_rules_read_all_stages_and_reject_unknown_json_predicate(self):
         stages, _ = hub.cockpit_rules()
         self.assertEqual([s["name"] for s in stages],
-                         ["Record", "Cut", "Ear pass", "Grade", "Beat map", "Look", "Motion", "Sound", "Master", "Post"])
+                         ["Record", "Cut", "Listen", "Colour", "Pick the pictures", "Opening look",
+                          "Watch it move", "Sound", "Final video", "Post"])
         source = (PLUGIN / "hooks/mod/logic.ts").read_text(encoding="utf-8")
         with patch.object(hub.Path, "read_text", return_value=source.replace("when: sentWithoutScenes", "when: unknownPredicate")):
-            with self.assertRaisesRegex(ValueError, "Unrecognised Cockpit JSON rule for Look"):
+            with self.assertRaisesRegex(ValueError, "Unrecognised Cockpit JSON rule for Opening look"):
                 hub.cockpit_rules()
         with patch.object(hub.Path, "read_text", return_value=source.replace("when: motionApproved", "when: unknownMotion")):
-            with self.assertRaisesRegex(ValueError, "Unrecognised Cockpit JSON rule for Motion"):
+            with self.assertRaisesRegex(ValueError, "Unrecognised Cockpit JSON rule for Watch it move"):
                 hub.cockpit_rules()
         with patch.object(hub.Path, "read_text", return_value=source.replace("when: motionNone", "when: unknownNone")):
-            with self.assertRaisesRegex(ValueError, "Unrecognised Cockpit JSON rule for Motion"):
+            with self.assertRaisesRegex(ValueError, "Unrecognised Cockpit JSON rule for Watch it move"):
                 hub.cockpit_rules()
 
     def test_motion_null_scenes_stay_pending_then_resend_with_scene(self):
@@ -270,17 +271,19 @@ class HubRowsTest(unittest.TestCase):
         for beats in ([], [{"scene": None}, {}]):
             p.write_bytes(json.dumps({"sent_at": 0, "beats": beats}).encode("utf-8"))
             row = self.row()
-            self.assertTrue(row["done"][5])
-            self.assertFalse(row["done"][6])
-            self.assertEqual(row["stage"], "Motion")
+            self.assertTrue(row["past"][5])
+            self.assertFalse(row["past"][6])
+            self.assertEqual(row["stage_id"], "motionreview")
         p.write_bytes(json.dumps({"sent_at": "later", "beats": [{"scene": None}, {"scene": "title"}]}).encode("utf-8"))
         row = self.row()
-        self.assertFalse(row["done"][5])
-        self.assertEqual(row["stage"], "Look")
+        self.assertFalse(row["past"][5])
+        self.assertEqual(row["stage_id"], "motionreview")   # no opening looks drawn: that part does not apply
+        (self.reel / "sketches.state.json").write_bytes(b"{}")
+        self.assertEqual(self.row()["stage_id"], "sketches")
 
     def test_look_missing_or_malformed_beat_plans_require_locked_sketches(self):
         stages, _ = hub.cockpit_rules()
-        rule = next(s["rule"] for s in stages if s["name"] == "Look")
+        rule = next(s["rule"] for s in stages if s["name"] == "Opening look")
         self.assertFalse(hub.stage_done(rule, {}, self.reel))
         states = [None, [], {}, {"sent_at": None, "beats": []}, {"beats": []}, {"sent_at": "now"},
                   {"sent_at": "now", "beats": {}}, {"sent_at": "now", "beats": [None]}]
@@ -293,7 +296,7 @@ class HubRowsTest(unittest.TestCase):
 
     def test_look_unlocked_locked_and_unreadable(self):
         stages, _ = hub.cockpit_rules()
-        rule = next(s["rule"] for s in stages if s["name"] == "Look")
+        rule = next(s["rule"] for s in stages if s["name"] == "Opening look")
         (self.reel / "beat-map.state.json").write_bytes(b'{"sent_at": "now", "beats": []}')
         p = self.reel / "sketches.state.json"
         for content, expected in ((b"{}", True), (b'{"locked_at": "now"}', True), (b"bad JSON", False)):
@@ -319,7 +322,7 @@ class HubRowsTest(unittest.TestCase):
         def lane(row):
             return next(l for l in row["lanes"] if l["label"] == "Motion")
         row = self.row()
-        self.assertEqual(row["stage"], "Motion")
+        self.assertEqual(row["stage_id"], "motionreview")
         self.assertEqual((lane(row)["done"], lane(row)["total"]), (2, 3))
         for sections, stamp, expected in (([{"leave": True}], 100, False),
                                            ([{"leave": True}, {"leave": False}], 300, False),
@@ -328,7 +331,7 @@ class HubRowsTest(unittest.TestCase):
             selection.write_bytes(json.dumps({"sections": sections}).encode())
             os.utime(selection, (stamp, stamp))
             row = self.row()
-            self.assertEqual(row["done"][6], expected)
+            self.assertEqual(row["past"][6], expected)
             self.assertEqual((lane(row)["done"], lane(row)["total"]), (2 + expected, 3))
         self.reel.joinpath("beat-map.state.json").write_bytes(b'{"sent_at": 0, "beats": []}')
         row = self.row()
@@ -336,7 +339,7 @@ class HubRowsTest(unittest.TestCase):
         selection.write_bytes(b'{"none": true, "sections": []}')
         os.utime(selection, (100, 100))
         row = self.row()
-        self.assertTrue(row["done"][6], "explicit none does not require review freshness")
+        self.assertTrue(row["past"][6], "explicit none does not require review freshness")
         self.assertEqual((lane(row)["done"], lane(row)["total"]), (2, 2))
 
     def test_motion_completion_records(self):
@@ -358,14 +361,14 @@ class HubRowsTest(unittest.TestCase):
                     selection.write_bytes(json.dumps(record).encode("utf-8"))
                     os.utime(selection, (200, 200))
                 row = self.row()
-                self.assertEqual(row["done"][6], expected)
+                self.assertEqual(row["past"][6], expected)
                 lane = next(l for l in row["lanes"] if l["label"] == "Motion")
                 self.assertEqual(lane["total"], 2 if record is not None and record.get("none") is True
                                  and record.get("sections") == [] else 3)
 
     def test_motion_unknown_review_timestamp_does_not_approve(self):
         stages, _ = hub.cockpit_rules()
-        rule = next(s["rule"] for s in stages if s["name"] == "Motion")
+        rule = next(s["rule"] for s in stages if s["name"] == "Watch it move")
         selection = self.reel / "motion-review-selection.json"
         selection.write_bytes(b'{"sections": [{"leave": true}]}')
         stat = hub.Path.stat
@@ -380,18 +383,18 @@ class HubRowsTest(unittest.TestCase):
         (self.reel / "RAW.mp4").write_bytes(b"")
         (self.reel / "work").mkdir()
         (self.reel / "work" / "cuts.json").write_bytes(b"{}")
-        self.assertEqual(self.row()["stage"], "Ear pass")
+        self.assertEqual(self.row()["stage"], "Listen")
         (self.reel / "beat-map.state.json").write_bytes(b'{"sent_at": null}')  # signed off some other way
-        self.assertEqual(self.row()["stage"], "Beat map")
+        self.assertEqual(self.row()["stage_id"], "beatmap")
         os.utime(self.reel / "beat-map.state.json", (50, 50))  # an older map, from before a new cut
         os.utime(self.reel / "work" / "cuts.json", (60, 60))
-        self.assertEqual(self.row()["stage"], "Ear pass")
+        self.assertEqual(self.row()["stage"], "Listen")
         os.utime(self.reel / "beat-map.state.json", (70, 70))
         selection = self.reel / "tweak-selection.json"  # marks sent and not cut yet: the ear pass is open again
         selection.write_bytes(b"{}")
         os.utime(self.reel / "work" / "cuts.json", (100, 100))
         os.utime(selection, (200, 200))
-        self.assertEqual(self.row()["stage"], "Ear pass")
+        self.assertEqual(self.row()["stage"], "Listen")
 
     def test_ear_pass_requires_an_applied_selection(self):
         (self.reel / "RAW.mp4").write_bytes(b"")
@@ -403,13 +406,13 @@ class HubRowsTest(unittest.TestCase):
             p = self.reel / "work" / name
             p.write_bytes(b"{}")
             os.utime(p, (100, 100))
-        self.assertEqual(self.row()["stage"], "Ear pass")
-        self.assertFalse(self.row()["done"][2])
+        self.assertEqual(self.row()["stage"], "Listen")
+        self.assertFalse(self.row()["past"][2])
         for name in ("edl.json", "cuts.json"):
             p = self.reel / "work" / name
             for stamp in (200, 300):
                 os.utime(p, (stamp, stamp))
-                self.assertTrue(self.row()["done"][2])
+                self.assertTrue(self.row()["past"][2])
             os.utime(p, (100, 100))
 
     def test_render_labels_are_plain_words(self):
@@ -454,7 +457,7 @@ class HubRowsTest(unittest.TestCase):
             snapshot.write_text(json.dumps({"baseline": 1, "acked": acked}), encoding="utf-8")
         save({})
         row = self.row()
-        self.assertEqual(row["waiting_on"], "claude")
+        self.assertEqual(row["waiting_on"], "you")   # nothing happens until the person types go
         self.assertEqual([(s["board"], s["mtimeMs"]) for s in row["open_sends"]], [("beatmap", 100000)])
         self.assertEqual(self.row()["open_sends"], row["open_sends"], "refresh never acknowledges a Send")
         save({"New reel/beat-map-selection.json": 100000})
