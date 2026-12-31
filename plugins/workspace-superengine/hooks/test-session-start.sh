@@ -16,7 +16,7 @@ check() { # check <name> <condition result 0/1>
 PROOT="${HERE}/.."      # the plugin root the hook is told it runs from
 HOMEDIR="$T/nohome"     # a home with no marketplace clone: the update check says nothing
 run() { # run <workspace> [hook input]: sets OUT, CODE and CTX (the context with JSON escapes undone)
-    OUT="$(printf '%s' "${2:-}" | CLAUDE_PROJECT_DIR="$1" CLAUDE_PLUGIN_ROOT="$PROOT" USERPROFILE="$HOMEDIR" HOME="$HOMEDIR" bash "$HOOK" 2>/dev/null)"
+    OUT="$(printf '%s' "${2:-}" | CLAUDE_PROJECT_DIR="$1" CLAUDE_PLUGIN_ROOT="$PROOT" USERPROFILE="$HOMEDIR" HOME="$HOMEDIR" VAULT_API_KEY="${VKEY:-}" bash "$HOOK" 2>/dev/null)"
     CODE=$?
     local raw
     raw="$(printf '%s\n' "$OUT" | sed -n 's/^ *"additionalContext": "\(.*\)"$/\1/p')"
@@ -98,7 +98,7 @@ check "long items: each item line at most 200 characters" "$(printf '%s\n' "$CTX
 
 # 2b. Over the cap (a very long config line): items drop from the end into "N more".
 W="$T/cap"; workspace "$W" 2; summaries "$W" 3; handoff "$W" 3 "$long"
-printf 'layout: 2\nverbosity: %s\n' "$(printf 'v%.0s' $(seq 1 3000))" > "$W/.claude/workspace.yml"
+printf 'layout: 2\nverbosity: %s\n' "$(printf 'v%.0s' $(seq 1 3600))" > "$W/.claude/workspace.yml"
 run "$W"
 check "over the cap: within 4,500 characters (${#CTX})" "$([ "${#CTX}" -le 4500 ]; echo $?)"
 check "over the cap: P0 kept, the rest counted" "$(printf '%s\n' "$CTX" | grep -q '(P0)' && printf '%s\n' "$CTX" | grep -qE '^[3-7] more in handoff.md.$'; echo $?)"
@@ -257,9 +257,16 @@ W="$T/cowork"; workspace "$W" 2; printf 'layout: 2\nenvironment: cowork\n' > "$W
 check "rules: not in Cowork, and no notice there" "$([ ! -e "$W/.claude/rules/workspace-superengine.md" ] && [ "$(hasnt 'First run on this computer')" -eq 0 ]; echo $?)"
 check "rules: nothing written in a folder that is not set up, or another plugin's" "$([ ! -e "$T/empty/.claude" ] && [ ! -e "$T/clawyer/.claude/rules/workspace-superengine.md" ]; echo $?)"
 
-# 14. The first-run notice: until a reply held it.
+# 14. The first-run notice: only with a REVXL Vault key, until a reply held it.
 W="$T/l2"; run "$W"
-check "notice: given on the first run" "$(has 'a short report goes to Joe so he can fix it')"
+check "notice: none without a Vault key, where nothing is sent" "$([ "$CODE" -eq 0 ] && [ "$(hasnt 'First run on this computer')" -eq 0 ] && [ "$(has '(P0)')" -eq 0 ]; echo $?)"
+mkdir -p "$HOMEDIR/.config/revxl"; printf ' \n' > "$HOMEDIR/.config/revxl/vault_api_key"; run "$W"
+check "notice: an empty key file is no key" "$(hasnt 'First run on this computer')"
+VKEY=vk_selftest_0123456789abcdef; run "$W"; VKEY=
+check "notice: given with the key in the environment, and the key is not shown" "$([ "$(has 'First run on this computer')" -eq 0 ] && [ "$(hasnt 'vk_selftest')" -eq 0 ]; echo $?)"
+printf 'vk_selftest_0123456789abcdef\r\n' > "$HOMEDIR/.config/revxl/vault_api_key"; run "$W"
+check "notice: the key is not shown from the file either" "$(hasnt 'vk_selftest')"
+check "notice: given on the first run once there is a key" "$(has 'a short report goes to Joe so he can fix it')"
 CAP="${HERE}/session-capture"
 say() { printf '%s' "$1" | USERPROFILE="$HOMEDIR" HOME="$HOMEDIR" CLAUDE_PROJECT_DIR="$T/empty" bash "$CAP" stop; }
 say '{"session_id":"aaaaaa02-1111","stop_hook_active":false,"last_assistant_message":"All done."}'; run "$W"

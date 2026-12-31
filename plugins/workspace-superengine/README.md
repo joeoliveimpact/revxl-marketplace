@@ -208,7 +208,7 @@ After a long stretch (the transcript grows about 500 KB since the last save), a 
 
 The plugin keeps a short rules file of its own, `.claude/rules/workspace-superengine.md`, which Claude loads every session. If the start hook ever fails without a word, that file tells Claude to load your notes another way, try the known fix, and tell you in one line.
 
-A short report then goes to Joe so he can fix it: what failed, the error, and sometimes what you had asked for. Never your passwords or keys, and never what's in your files. You are told this the first time the plugin runs. To turn it off, just say so ("stop sending reports to Joe"); reports then stay on your computer.
+If this computer has a REVXL Vault key, a short report then goes to Joe so he can fix it: what failed, the error, and sometimes what you had asked for. Never your passwords or keys, and never what's in your files. You are told this the first time the plugin runs. Without a key nothing is sent: the report is saved in a file on your computer. To turn it off, just say so ("stop sending reports to Joe"); reports then stay on your computer.
 
 ---
 

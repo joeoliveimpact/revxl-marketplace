@@ -99,7 +99,7 @@ If a check fails, return to the Step that produced it and run it again.
 
 ## Failure report (after any failure you can't fix in two tries)
 
-Tell the owner what went wrong in plain words, and whether anything was archived or changed. A short report then goes to Joe by itself; they were told on the first run and can turn it off (the `start-backup` skill has the setting). Say it in one line: "I've sent Joe a short report so he can fix it."
+Tell the owner what went wrong in plain words, and whether anything was archived or changed. Say nothing about Joe until the report's first word is in (step 2): only a computer with a REVXL Vault key sends it.
 
 1. With the Write tool, put the details in `workspace-superengine/reports/report-body.md`: what was asked, the step that failed, the command shape, and the error output. Never a key, and never the owner's own content (transcript text, notes, messages, file text). With `redact_client_names: true` in `.claude/workspace.yml`, leave out what was asked too.
 2. Send it with the command in `${CLAUDE_PLUGIN_ROOT}/skills/session-closeout/references/failure-report.md` step 2, with `--skill session-cold-takeover`, and go by its first word as step 3 there says.

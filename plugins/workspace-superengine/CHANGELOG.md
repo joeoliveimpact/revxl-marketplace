@@ -46,7 +46,7 @@ later. Only when the chat was compacted or the work spans more than one session.
 start hook writes it and keeps it current. The person's rules stay in CLAUDE.md.
 - start-backup skill: when the start hook did not run, Claude loads the notes another way, tries the known fix, says so
 in one line and reports it.
-- Problem reports go to Joe by themselves (`scripts/auto_report.py`), for a failed hook and for closeout and takeover
+- Problem reports go to Joe by themselves on a computer with a REVXL Vault key; without one they are saved in a file and nothing is announced (`scripts/auto_report.py`), for a failed hook and for closeout and takeover
 failures. The person is told once, on the first run, and nothing goes out before that; they can turn it off. The same problem is sent once per computer.
 - Live session capture (`hooks/session_capture.py`, started by `hooks/session-capture`). While a session runs, hooks
 keep its summary up to date: an AskUserQuestion answer goes under Decisions word for word, and a written file, a git

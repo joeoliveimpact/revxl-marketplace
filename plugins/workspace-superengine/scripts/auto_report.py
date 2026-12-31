@@ -15,13 +15,16 @@ First word printed: SENT, ALREADY SENT (this cause went out before from this com
 (kept in a file), NOTICE NEEDED (it waits: the person has not been told yet), SAVED LOCALLY.
 Exit codes: 0 done, 2 usage error, 3 saved locally.
 
+Without a REVXL Vault key nothing can be sent, so there is no notice either (Joe, 12.31.26): a report is saved
+in a file at once. The notice is given if a key is there later.
+
 Nobody can say "the notice was given": the first report waits in reports/waiting/ until the Stop
 hook has seen the notice in Claude's own reply. (Live, 12.24.26: told to record it itself, Claude
 recorded it once without having said it.)
 
 The setting and the list of causes sent are per computer, in
 ~/.claude/workspace-superengine/report-setting.json. That the notice was given is a file of its own
-beside it, report-notice-shown: hooks/session-start gives the notice while it is missing, and
+beside it, report-notice-shown: hooks/session-start gives the notice while it is missing and there is a key, and
 hooks/session-capture writes it once Claude's reply held the notice. Scrubbing and sending are report_to_joe.py's.
 A `hook` report is composed here, so it can hold no file, path or chat text.
 """
@@ -47,6 +50,7 @@ PLUGIN = "workspace-superengine"
 NOTICE = ("If something in Workspace Super Engine breaks, a short report goes to Joe so he can fix it: what failed, "
           "the error, and sometimes what you had asked for. Never your passwords or keys, and never what's in your "
           "files. Want it off? Just say so.")
+NO_KEY = ", but there is no REVXL Vault key on this computer, so problem reports stay on it."
 CAUSES = ("no-bash", "permission", "timeout", "script-error", "unknown")
 KEEP_SENT = 200
 
@@ -140,7 +144,7 @@ def deliver(fields, key, local_dir):
         print("ALREADY SENT: this same problem was reported on %s." % str(sent[key])[:10])
         return 0
     off = d.get("mode") == "off"
-    if not off and not notice_file().exists():
+    if not off and rtj.vault_key() and not notice_file().exists():
         d = waiting_dir()
         d.mkdir(parents=True, exist_ok=True)
         (d / (key + ".json")).write_text(json.dumps({"fields": rtj.clean(dict(fields, plugin=PLUGIN, plugin_version=plugin_version())),
@@ -229,13 +233,15 @@ def cmd_setting(what):
     if what in ("on", "off"):
         d["mode"] = "auto" if what == "on" else "off"
         save(d)
-        notice_given()   # they asked, so they know
+        if what == "off" or rtj.vault_key():
+            notice_given()   # they asked, so they know
         spawn_flush()    # a report that waited for the notice would stay there otherwise
-        print("ON: problem reports go to Joe by themselves." if what == "on"
-              else "OFF: problem reports stay on this computer.")
+        print("OFF: problem reports stay on this computer." if what == "off"
+              else "ON: problem reports go to Joe by themselves." if rtj.vault_key() else "ON" + NO_KEY)
     else:
-        print("%s%s" % ("OFF" if d.get("mode") == "off" else "ON",
-                        "" if notice_file().exists() else " (first-run notice still owed)"))
+        off = d.get("mode") == "off"
+        print("OFF" if off else "ON" + NO_KEY if not rtj.vault_key()
+              else "ON" + ("" if notice_file().exists() else " (first-run notice still owed)"))
     return 0
 
 
@@ -280,6 +286,15 @@ def selftest():
 
         hook = ("hook", "--hook", "session-start", "--cause", "script-error", "--repair", "not-fixed", "--error-line")
         first = "/Users/jane.doe/Acme Corp/hooks/session-start: line 12: oops"
+        vk = os.environ.pop("VAULT_API_KEY")
+        code, out = run(*hook, "no key, not told")
+        check("no Vault key: no notice, nothing waits, the report is saved in a file", code == 3 and out.startswith("SAVED LOCALLY") and "goes to Joe" not in out
+              and not waiting_dir().exists() and len(list(local.glob("*.md"))) == 1)
+        check("no Vault key: 'on' and status say that reports stay here, and nobody counts as told",
+              run("on")[1].strip() == run("status")[1].strip() == "ON" + NO_KEY and not notice_file().exists())
+        for f in local.glob("*.md"):
+            f.unlink()
+        os.environ["VAULT_API_KEY"] = vk
         code, out = run(*hook, first)
         check("before the notice: nothing sent, the notice is printed, the report waits",
               code == 0 and out.startswith("NOTICE NEEDED") and NOTICE in out and not got and len(list(waiting_dir().glob("*.json"))) == 1)

@@ -151,12 +151,18 @@ sync_rules 2>/dev/null || true
 
 # --- First run: problem reports go to Joe by themselves; the person is told once ---
 # Given until hooks/session-capture sees it in a reply. The text is auto_report.py's NOTICE.
+# Only with a REVXL Vault key: without one nothing is sent, so there is nothing to tell (Joe,
+# 12.31.26). The key is looked for where report_to_joe.py vault_key() does, and never printed.
 report_notice=""
 home_dir="${USERPROFILE:-${HOME:-}}"
 home_dir="${home_dir//\\//}"
 if [ -f "$workspace_yml" ] && [ "$environment" != "cowork" ] && [ -n "$home_dir" ] &&
     [ ! -e "${home_dir}/.claude/workspace-superengine/report-notice-shown" ]; then
-    report_notice="First run on this computer: end your first reply to the person with this, word for word, as its own paragraph (a helper or an automated run leaves it out): \"If something in Workspace Super Engine breaks, a short report goes to Joe so he can fix it: what failed, the error, and sometimes what you had asked for. Never your passwords or keys, and never what's in your files. Want it off? Just say so.\" If they say to turn it off, use the plugin's start-backup skill."
+    vkey="${VAULT_API_KEY:-}"
+    if [ -z "${vkey//[[:space:]]/}" ] && [ -f "${home_dir}/.config/revxl/vault_api_key" ]; then
+        IFS= read -r -d '' vkey < "${home_dir}/.config/revxl/vault_api_key" || true
+    fi
+    [ -z "${vkey//[[:space:]]/}" ] || report_notice="First run on this computer: end your first reply to the person with this, word for word, as its own paragraph (a helper or an automated run leaves it out): \"If something in Workspace Super Engine breaks, a short report goes to Joe so he can fix it: what failed, the error, and sometimes what you had asked for. Never your passwords or keys, and never what's in your files. Want it off? Just say so.\" If they say to turn it off, use the plugin's start-backup skill."
 fi
 
 # --- After a compaction: where this session's own details are ---
