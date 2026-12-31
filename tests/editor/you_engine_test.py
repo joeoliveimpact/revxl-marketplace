@@ -166,6 +166,20 @@ def placing(tmp):
     ck("and only while the word is up", placer.place(clear, 60, 89) == placer.place(dict(clear, graphics=[]), 60, 89))
 
 
+def whole_frame(tmp):
+    """A kept picture that fills the screen has no see-through pixels, and still measures (or its still is lost)."""
+    import runtime as rt
+    from PIL import Image
+    full, card = tmp / "full.png", tmp / "card.png"
+    Image.new("RGB", (1080, 1920), "navy").save(full)
+    clear = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+    clear.paste((255, 255, 255, 255), (100, 300, 500, 700))
+    clear.save(card)
+    ck("a picture that fills the screen measures as the whole frame",
+       list(compose.measure_scene_box(full, rt.python_env())) == [0, 0, 1080, 1920])
+    ck("a card still measures as itself", list(compose.measure_scene_box(card, rt.python_env())) == [100, 300, 500, 700])
+
+
 def pictures(tmp):
     r = reel(tmp / "pictures")
     path, row = scene_check.picture_file(r, "broll/photo.png")
@@ -603,6 +617,11 @@ def on_you(tmp):
         got = compose.on_speaker(dict(beat(scene=scene), **extra), declared)
         ck(f"{name}: told it sits on the speaker = {want}", got["scene"]["params"].get("on_you", False) is want, got)
     ck("a look without the setting is left alone", compose.on_speaker(beat(scene=scene), {})["scene"] == scene)
+    word = {"id": "big-word", "slots": {"word": "Time"}, "params": {"back": "clear", "spot": "low"}}
+    spots = {"spot": {"type": "string", "default": "head"}}
+    for you, want in (("front", "head"), ("box", "head"), ("hidden", "low")):
+        got = compose.on_speaker(dict(beat(scene=word), you=you, broll=CLIP), spots)
+        ck(f"a word set low, with you {you}: it stands at {want}", got["scene"]["params"]["spot"] == want, got)
     for sid in ("stamp", "ring-point", "price-tag", "drop-callout"):
         spec = json.loads((PLUGIN / "scenes" / sid / "scene.json").read_text(encoding="utf-8"))
         ck(f"{sid} takes the setting", spec["params"].get("on_you") and spec["params"]["on_you"]["default"] is False)
@@ -851,7 +870,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         for test in (lambda: schema(), lambda: geometry(tmp), lambda: rules(tmp), lambda: covers(tmp),
-                     lambda: placing(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
+                     lambda: placing(tmp), lambda: whole_frame(tmp), lambda: pictures(tmp), lambda: cache(tmp), lambda: skip(tmp), lambda: looks(tmp), lambda: size(tmp), lambda: fill(tmp), lambda: captions_fit(tmp),
                      lambda: made_by(tmp), lambda: proof(tmp), lambda: private(tmp), lambda: focus(tmp), lambda: recut(tmp), lambda: on_you(tmp), lambda: light(tmp), lambda: lands(tmp), lambda: drift(tmp), lambda: light_paths(tmp), lambda: desk_light(tmp), lambda: light_failures(tmp)):
             try:
                 test()

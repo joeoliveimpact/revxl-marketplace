@@ -108,7 +108,7 @@ areas empty and calm (fractions of the frame, x then y, measured on a desk shot)
 | Look | It keeps |
 |---|---|
 | `glow-word` | .10-.90, .14-.40, and dark there |
-| `big-word` | .10-.85, .28-.43 |
+| `big-word` | .07-.87, .20-.43; with `params` `"spot": "low"` (a line without you on it) .07-.87, .54-.75 |
 | `stamp` | .10-.86, .28-.48 |
 | `hanging-sign` | .11-.86, .15-.42, ropes to the top |
 | `rising-bars` | number .09-.67, .14-.29; bars .30-.82 across |

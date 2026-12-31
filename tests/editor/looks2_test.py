@@ -51,7 +51,8 @@ def contract(sid):
     spec = json.loads((folder / "scene.json").read_text(encoding="utf-8"))
     html = (folder / "scene.html").read_text(encoding="utf-8")
     params = spec["params"]
-    ck(f"{sid}: a saved style and the word times can reach it", {"accent", "font", "quiet", "t1"} <= set(params))
+    ck(f"{sid}: a saved style and the word times can reach it", 
+       {"font", "quiet", "t1"} <= set(params) and ("accent" in params or sid == "big-word"))  # a plain white word
     ck(f"{sid}: {'goes behind the speaker' if sid in BEHIND else 'stays in front'}",
        spec.get("layer") == ("behind" if sid in BEHIND else None))
     ck(f"{sid}: a full screen look says so, a small one doesn't",
@@ -99,8 +100,9 @@ def shots(ids):
                                     for k, s in spec["slots"].items()},
                      "one letter": {k: "I" if s.get("required") else "" for k, s in spec["slots"].items()}}
             for label, words in fills.items():
-                for back in spec["params"].get("back", {}).get("enum", [None]):
-                    fill = {**base, **words, **({"back": back} if back else {})}
+                backs = [(back, None) for back in spec["params"].get("back", {}).get("enum", [None])]
+                for back, spot in backs + ([("clear", "low")] if "spot" in spec["params"] else []):
+                    fill = {**base, **words, **({"back": back} if back else {}), **({"spot": spot} if spot else {})}
                     for seconds in (1.5, 12):
                         times = sorted(p["default"] for n, p in spec["params"].items() if re.fullmatch(r"t\d", n))
                         if seconds == 12:  # late words on a long line, and the 1.5 s line keeps its early ones
@@ -113,7 +115,7 @@ def shots(ids):
                                                                                         for x in times), seconds - .04}):
                             out = tmp / f"s{len(jobs)}.png"
                             jobs.append(dict(html=str(page), sid=sid, seconds=t, out=str(out), scale=.5, variables=fill))
-                            names.append(((sid, label + (f", {back}" if back else ""), f"{seconds} s line at {t:.2f} s",
+                            names.append(((sid, label + (f", {back}" if back else "") + (f", {spot}" if spot else ""), f"{seconds} s line at {t:.2f} s",
                                            t >= seconds - .05), out))
         listing = tmp / "jobs.json"
         listing.write_text(json.dumps(jobs), encoding="utf-8")
@@ -138,7 +140,10 @@ def shots(ids):
                 box[0] >= SAFE[0] and box[1] >= SAFE[1] and box[2] <= SAFE[2] and box[3] <= SAFE[3])]
             ck(f"{sid}, {what}: the words stay clear of Instagram's buttons in all {len(seen)} moments", not out, out[:2])
             ck(f"{sid}, {what}: the words are there to read at the end", all(box for _, last, box in seen if last))
-            if sid == "big-word":  # the head (top about y 760) covers only the foot of the word, never its middle
+            if what.endswith(", low"):  # for a line without them on it: under the middle, clear of the picture's top
+                high = [(when, box) for when, last, box in seen if last and box and box[1] < 1000]
+                ck(f"{sid}, {what}: the word stands low on the screen", not high, high[:2])
+            elif sid == "big-word":  # the head (top about y 760) covers only the foot of the word, never its middle
                 hid = [(when, box) for when, last, box in seen
                        if last and box and not 0 <= box[3] - HEAD_TOP <= .25 * (box[3] - box[1])]
                 ck(f"{sid}, {what}: the head just overlaps the word's lower edge", not hid, hid[:2])

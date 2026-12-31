@@ -1158,6 +1158,10 @@ def truth():
         ck(f"a price said or given as money is on the tag: {slot} for {text}", bool(got)
            and got["slots"]["price"] == slot, got)
 
+    # A setting picked from a list is not words on screen.
+    got = idea("Let's break down what it does.", "big-word", word="Break down", params={"spot": "low"})
+    ck("where a graphic stands is a setting, not words nobody said", bool(got) and got["params"].get("spot") == "low", got)
+
     # A customer's words have their own mark: nothing in "given" is ever shown as a review.
     shop = "Come see the shop on Main Street."
     for given in (["20 dollars per visit"], ["open since my dad ran it"]):

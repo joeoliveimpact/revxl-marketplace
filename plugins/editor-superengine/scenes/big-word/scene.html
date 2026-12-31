@@ -3,8 +3,8 @@
   {"id": "word", "type": "string", "label": "Huge word", "default": "Quiet"},
   {"id": "t1", "type": "number", "label": "Lands at t1", "default": 0.7},
   {"id": "back", "type": "string", "label": "Behind it", "default": "place"},
-  {"id": "accent", "type": "color", "label": "Accent", "default": "#FFB338"},
-  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "spot", "type": "string", "label": "Where it stands", "default": "head"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Anton"},
   {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false}
 ]'>
   <head>
@@ -15,9 +15,11 @@
       @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
       @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
       @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      @font-face { font-family: "Anton"; src: url("./fonts/Anton-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; }
       * { margin: 0; padding: 0; box-sizing: border-box; }
       html, body { width: 1080px; height: 1920px; overflow: hidden; }
-      #big-word { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #FFB338; --on: #ffffff; }
+      #big-word { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; font-synthesis: none; color: #121419; }
+      #big-word.poster { font-family: "Anton"; font-weight: 400; }
       #big-word i { font-style: normal; }
       #big-word .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
       #big-word .sky { position: absolute; left: 0; top: 0; width: 1080px; height: 1300px; background: linear-gradient(180deg, #1E7FD0 0%, #4BA6E6 34%, #A5D8F3 60%, #FCE6C4 78%, #FFD9A8 100%); }
@@ -30,9 +32,11 @@
       #big-word .tallone { border-radius: 50% 50% 40% 40% / 70% 70% 20% 20%; }
       #big-word .near { position: absolute; left: 0; top: 1180px; width: 1080px; height: 740px; background: linear-gradient(180deg, rgba(6, 36, 54, 0), rgba(6, 36, 54, 0.62)); }
       #big-word .slit { position: absolute; left: 0; top: 0; width: 1080px; height: 962px; overflow: hidden; }
-      #big-word .hold { position: absolute; left: 60px; top: 220px; width: 900px; height: 590px; display: flex; align-items: flex-end; justify-content: center; }
-      #big-word .word { display: block; white-space: nowrap; line-height: 0.74; letter-spacing: -0.02em; text-transform: uppercase; color: #FFFFFF; text-shadow: 0 7px 0 var(--accent), 0 12px 20px rgba(8, 54, 96, 0.34); }
-      #big-word.clear .word { text-shadow: 0 7px 0 var(--accent), 0 12px 20px rgba(0, 0, 0, 0.5); }
+      #big-word .hold { position: absolute; left: 60px; top: 220px; width: 900px; height: 590px; }
+      #big-word .word { position: absolute; left: 0; top: 0; width: 900px; white-space: nowrap; text-transform: uppercase; color: #FFFFFF; text-shadow: 0 4px 6px rgba(8, 40, 72, 0.4), 0 10px 22px rgba(8, 40, 72, 0.5); }
+      #big-word .word i { position: absolute; left: 0; width: 900px; text-align: center; }
+      #big-word.clear .word { text-shadow: 0 3px 7px rgba(0, 0, 0, 0.5), 0 8px 40px rgba(0, 0, 0, 0.6); }
+      #big-word .shade { position: absolute; left: 0; width: 1080px; opacity: 0; }
     </style>
   </head>
   <body>
@@ -45,6 +49,7 @@
       <div class="place plate"><div class="sky plate"></div><div class="sun plate"></div><div class="cloud plate"></div>
         <div class="ridge plate" style="filter:none;top:700px;background:linear-gradient(180deg,#9CC0D8,#C9DDE2 34%);clip-path:polygon(0 24%,9% 17%,19% 22%,31% 11%,42% 19%,55% 14%,68% 21%,80% 12%,91% 19%,100% 15%,100% 100%,0 100%)"></div>
       </div>
+      <div class="shade plate"></div>
       <div class="slit"><div class="hold"><span class="word" data-slot="word"></span></div></div>
       <div class="place"><div class="ridge plate" style="filter:none;top:914px;height:260px;background:linear-gradient(180deg,#5F93A8,#A9CDD2 62%,#CFE4E2);clip-path:polygon(0 8%,12% 3%,24% 12%,36% 6%,47% 13%,58% 5%,70% 12%,82% 4%,92% 10%,100% 6%,100% 100%,0 100%)"></div><div class="sea plate"></div><div class="glint plate"></div><div class="land"></div><div class="near plate"></div></div>
     </div>
@@ -53,14 +58,11 @@
         const v = window.__hyperframes.getVariables();
         const root = document.getElementById("big-word");
         const q = (s) => root.querySelector(s);
-        root.style.setProperty("--accent", v.accent);
-        root.style.fontFamily = JSON.stringify(v.font);
-        const lum = (h) => {
-          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
-            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
-          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        };
-        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        // The poster font holds western letters only; a word with any other letter is set whole in Inter.
+        const poster = v.font === "Anton" && !/[^\u0000-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u20ac]/.test(v.word);
+        const family = poster ? "Anton" : v.font === "Anton" ? "Inter" : v.font;
+        root.classList.toggle("poster", poster);
+        root.style.fontFamily = JSON.stringify(family);
         root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
         // Words shrink until they sit inside their box; run again once the real font is in.
         const fitters = [];
@@ -99,16 +101,35 @@
           if (rnd(0, 1) < 0.3) put(land, `left:${x}px;top:${y - s * 1.7}px;width:${s * 0.5}px;height:${s * 1.9}px`, "tree tallone");
           else put(land, `left:${x}px;top:${y - s * 0.8}px;width:${s}px;height:${s * 0.92}px`, "tree");
         });
-        // The word is as wide as it can be, then stretched tall like a poster.
-        const word = q(".word");
+        // A tall poster font at its natural shape, as wide or as tall as its room allows; two words stack when that makes
+        // them bigger. Every line is set by its real letters, so any saved font sits right.
+        const word = q(".word"), low = v.spot === "low" && v.back === "clear", text = String(v.word).trim().split(/\s+/);
+        const pen = document.createElement("canvas").getContext("2d");
         const size = () => {
-          let s = 330;
-          word.style.fontSize = s + "px";
-          while (s > 50 && word.scrollWidth > 820) { s -= 2; word.style.fontSize = s + "px"; }
-          const sy = Math.min(2.2, 430 / (s * 0.727));
-          gsap.set(word, { scaleY: sy, transformOrigin: "50% 99%" });
+          const css = getComputedStyle(word), WIDE = 850, TALL = low ? 390 : 430;
+          pen.font = `${css.fontWeight} 200px ${css.fontFamily}`;
+          const cap = pen.measureText("H").actualBoundingBoxAscent / 200, m = pen.measureText("H");
+          const up = m.fontBoundingBoxAscent / 200, down = m.fontBoundingBoxDescent / 200, GAP = 0.13;
+          const best = (lines) => Math.min(TALL / (cap * (lines.length + GAP * (lines.length - 1))),
+            ...lines.map((l) => (WIDE * 200) / pen.measureText(l.toUpperCase()).width));
+          const one = [text.join(" ")], lines = text.length > 1 && best(text) > 1.1 * best(one) ? text : one;
+          const s = Math.floor(best(lines)), high = cap * s;
           // Your hair starts about y 760: the letters stand on a line just under it, so only their feet are covered.
-          q(".hold").style.height = 760 + Math.min(55, 0.14 * s * 0.727 * sy) - 220 + "px";
+          const base = low ? 1430 : 760 + Math.min(55, 0.14 * high);
+          q(".hold").style.top = (low ? 1000 : 220) + "px";
+          q(".hold").style.height = base - (low ? 1000 : 220) + "px";
+          if (low) q(".slit").style.height = base + 40 + "px";
+          word.style.fontSize = s + "px";
+          word.style.lineHeight = s + "px";
+          word.replaceChildren(...lines.map((l, n) => {
+            const i = document.createElement("i"), foot = base - (low ? 1000 : 220) - (lines.length - 1 - n) * high * (1 + GAP);
+            i.textContent = l;
+            i.style.top = foot - (s - (up + down) * s) / 2 - up * s + "px";
+            return i;
+          }));
+          // On your own picture a soft shade keeps white letters readable over busy or bright places.
+          const top = base - high * lines.length * (1 + GAP) - 230;
+          q(".shade").style.cssText = `top:${top}px;height:${base + 230 - top}px;background:radial-gradient(56% 50% at 47% 50%,rgba(0,0,0,0.3),rgba(0,0,0,0.22) 45%,rgba(0,0,0,0.08) 78%,rgba(0,0,0,0))`;
         };
         fitters.push(size); size();
         // It rises from behind the land and stops on the word. With no land of its own (your picture shows), a rise
@@ -116,8 +137,8 @@
         const from = Math.max(0, at(v.t1) - 0.5);
         if (clear) q(".hold").style.overflow = "visible";
         tl.fromTo(q(".hold"), clear ? { y: 90, opacity: 0 } : { y: 640 }, { y: 0, ...(clear ? { opacity: 1 } : {}), duration: 0.62, ease: "power3.out" }, from);
-        const family = JSON.stringify(v.font);
-        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+        if (clear) tl.fromTo(q(".shade"), { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "power1.out" }, from);
+        Promise.all([400, 700, 800, 900].map((w) => document.fonts.load(w + " 100px " + JSON.stringify(family))))
           .then(() => fitters.forEach((run) => run()));
         window.__timelines = window.__timelines || {};
         window.__timelines["big-word"] = tl;

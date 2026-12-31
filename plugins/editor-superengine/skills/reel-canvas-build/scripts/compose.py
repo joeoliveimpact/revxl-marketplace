@@ -255,7 +255,11 @@ def scene_kind(scene, spec):
 
 def on_speaker(beat, declared):
     """The beat, its graphic told it lies straight on the speaker (no footage, no cutout) when it has the setting:
-    it then keeps compact and moves as one piece, so it fits off their face."""
+    it then keeps compact and moves as one piece, so it fits off their face. A word set low on the screen goes back
+    above the head when the cutout is there: it would stand behind their chest."""
+    params = (beat.get("scene") or {}).get("params") or {}
+    if "spot" in declared and params.get("spot") == "low" and you_shown(beat):
+        return dict(beat, scene=dict(beat["scene"], params=dict(params, spot="head")))
     if "on_you" not in declared or beat.get("broll") or beat.get("you"):
         return beat
     scene = beat["scene"]
@@ -1790,9 +1794,10 @@ def parse_scene_bbox(log):
 
 
 def measure_scene_box(mov, env):
-    # Normalize before bbox, so preview and master boxes always use master pixels.
+    # Normalize before bbox, so preview and master boxes always use master pixels. A picture that fills the frame is
+    # saved without see-through pixels: the first format gives it some, so it measures as the whole frame.
     rc, out, err = run([rt.tool("ffmpeg"), "-nostdin", "-hide_banner", "-v", "info", "-i", mov,
-                       "-an", "-vf", "alphaextract,format=gray,scale=1080:1920,"
+                       "-an", "-vf", "format=rgba|yuva420p|yuva422p|yuva444p|yuva444p10le|yuva444p12le,alphaextract,format=gray,scale=1080:1920,"
                        "lut=y='if(gte(val,64),255,0)',bbox=min_val=1", "-f", "null", "-"], env, 120)
     if rc:
         raise Stop(1, "The card's visible position couldn't be measured. Make the preview again.", tail(err))

@@ -993,7 +993,8 @@ def candidate(R, line, option, why=None):
         if option["fill"] == "auto":
             quiet = ("accent", "font", "stage", "card", "badge", "place")
             shown = [*scene["slots"].values(), *(v for k, v in scene["params"].items() if isinstance(v, str)
-                     and k not in quiet and spec["params"].get(k, {}).get("type") == "string")]
+                     and k not in quiet and spec["params"].get(k, {}).get("type") == "string"
+                     and "enum" not in spec["params"][k])]  # a setting picked from a list isn't shown as words
             shown += [str(v) for k, v in scene["params"].items() if k in NUMBER_PARAMS and v]
             reason = truth_problem(line, shown, line["need"])
             if reason:

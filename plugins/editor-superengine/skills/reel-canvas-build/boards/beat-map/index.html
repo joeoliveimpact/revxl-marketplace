@@ -517,7 +517,8 @@ const PARAM_NAMES = {dy: "Move it up or down", y: "Move it up or down", top: "Ho
   t1: "First part lands at (seconds)", t2: "Second part lands at (seconds)", t3: "Third part lands at (seconds)"};
 function paramName(name) { return PARAM_NAMES[name] || name; }
 const OPTION_NAMES = {stage: {chest: "A card over you", light: "Light screen, you in a window", dark: "Dark screen, you in a window"},
-  card: {paper: "Light", dark: "Dark", colour: "Your colour"}};
+  card: {paper: "Light", dark: "Dark", colour: "Your colour"},
+  spot: {head: "Above your head", low: "Lower down"}};
 // The picks engine's names (catalog/options.json), so a graphic is called the same everywhere.
 const GRAPHIC_NAMES = {callout: "Key words label", list: "Points appear", "cta-reminder": "Comment reminder", "stat-card": "Big number card",
   counter: "Number counts up", "hf-hook-title": "Big headline", "hf-callout": "Words light up", "big-headline": "Big headline",
@@ -2472,8 +2473,7 @@ function overlapProblem(beats) {
 
 async function send() {
   sendBtn.disabled = true;
-  await checkReelScenes();
-  lineJobs = await reelJson("work/line-jobs.json");
+  [, lineJobs] = await Promise.all([checkReelScenes(), reelJson("work/line-jobs.json")]);
   clearTimeout(timer);
   readEditStyle();
   fitYou();

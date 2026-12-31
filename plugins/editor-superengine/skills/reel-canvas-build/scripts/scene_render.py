@@ -22,7 +22,7 @@ proxies to a dead port):
     (or PSNR >= 45 dB vs) the animate:false frame for 47, and PSNR < 40 dB vs the animate:false frame for 46
   - brand part, every scene: a temporary saved-style fixture applies lime and licensed Inter; the fill passes
     scene_check and the final frame has lime pixels (each channel within 40), absent from the default frame;
-    an unavailable fixture font is refused with a note, keeping the scene default, without another render
+    an unavailable fixture font is refused with a note and Inter is used, without another render
   - world scenes: worst-case slot text is inside SAFE and clear of frame edges at holds only;
     all text is clear of caption_band at those holds (param/numeric seconds + 0.25 s, plus last frame)
   - seek part (in `all` for every reel- or vendored scene, licence not "own", which moved from GSAP 3.14.2 to 3.15.0; any
@@ -474,13 +474,14 @@ def brand_checks(sid, html, spec, frames, default, proj, tmp, env, scenes_dir=SC
     fixture.write_bytes(b'{"accent": "#C6F000", "font": "Inter"}\n')
     saved = json.loads(fixture.read_text(encoding="utf-8"))
     params, notes = compose.brand_params(spec, html, {}, saved)
-    ck(f"{sid}: fixture brand accent and Inter apply without notes", params == saved and not notes)
+    declared = {key: value for key, value in saved.items() if key in spec["params"]}  # a look may take no accent
+    ck(f"{sid}: fixture brand accent and Inter apply without notes", params == declared and not notes)
     refused, notes = compose.brand_params(spec, html, {}, {"font": "Comic Sans MS"})
-    ck(f"{sid}: unavailable brand font is refused with a note and the scene default stays",
-       refused["font"] == spec["params"]["font"]["default"] and "Comic Sans MS" not in json.dumps(refused)
+    ck(f"{sid}: unavailable brand font is refused with a note and Inter is used",
+       refused["font"] == "Inter" and "Comic Sans MS" not in json.dumps(refused)
        and len(notes) == 1
        and notes[0].startswith("Your style's font Comic Sans MS isn't one of the editor's built-in fonts, so it uses ")
-       and spec["params"]["font"]["default"] in notes[0] and notes[0].endswith(" instead."))
+       and "Inter" in notes[0] and notes[0].endswith(" instead."))
     fill = {"id": sid, "slots": {key: default[key] for key in spec["slots"]},
             "params": {**{key: default[key] for key in spec["params"]}, **params}}
     # Default numeric displays need a fixture transcript too (VES-3); these are sample claims, never client words.
@@ -496,8 +497,9 @@ def brand_checks(sid, html, spec, frames, default, proj, tmp, env, scenes_dir=SC
         ck(f"{sid}: brand render is {W}x{H} with alpha and {frames} frames",
            (s.get("width"), s.get("height")) == (W, H) and str(s.get("pix_fmt", "")).startswith("yuva")
            and int(s.get("nb_read_frames") or -1) == frames)
-        count = brand_pixels(branded, frames - 1)
-        ck(f"{sid}: brand frame has pixels within 40 per channel of #C6F000", count > 0, f"{count} pixels")
+        if "accent" in declared:
+            count = brand_pixels(branded, frames - 1)
+            ck(f"{sid}: brand frame has pixels within 40 per channel of #C6F000", count > 0, f"{count} pixels")
     baseline = tmp / f"{sid}.mov"  # reuse the base part's default render when available
     if not baseline.exists():
         ok, why = render(proj, default, baseline, env, fps=fps)

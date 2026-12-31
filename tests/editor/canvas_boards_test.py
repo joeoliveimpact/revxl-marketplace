@@ -2559,7 +2559,7 @@ def main():
                 {"do": "readJson", "path": str(sr / "beat-map.state.json")},
                 # Looking at the line and pressing Done must not clear a pending hard error.
                 {"do": "click", "sel": tile("b_002")}, done, {"do": "read"},
-                {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "error"}, {"do": "read"},
+                {"do": "click", "sel": "#send"}, {"do": "wait", "sel": box}, {"do": "waitState", "state": "error"}, {"do": "read"},
                 {"do": "readExists", "path": str(sr / "beat-map-selection.json")},
                 {"do": "type", "sel": box, "text": fixed_text},
                 {"do": "waitState", "state": "saved", "change": True}, {"do": "read"},
@@ -2767,7 +2767,7 @@ def main():
             {"do": "set", "sel": "#mask-from-0", "value": "2"},
             {"do": "set", "sel": "#mask-to-0", "value": "1"}, {"do": "read"},
             {"do": "click", "sel": "#mask-done"}, {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"},
-            {"do": "waitState", "state": "error"},
+            {"do": "wait", "sel": "#hide-private-0"}, {"do": "waitState", "state": "error"},
             {"do": "readExists", "path": str(sr / "beat-map-selection.json")},
             {"do": "click", "sel": "#hide-private-0"},
             {"do": "set", "sel": "#mask-to-0", "value": "5"}, {"do": "read"},

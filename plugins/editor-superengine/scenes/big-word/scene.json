@@ -32,13 +32,18 @@
       ],
       "hint": "place = it paints its own backdrop; clear = your footage, photo or you show behind it"
     },
-    "accent": {
-      "type": "color",
-      "default": "#FFB338"
+    "spot": {
+      "type": "string",
+      "default": "head",
+      "enum": [
+        "head",
+        "low"
+      ],
+      "hint": "head = just above your head, which covers its feet; low = lower down, for a line without you on it"
     },
     "font": {
       "type": "string",
-      "default": "Inter"
+      "default": "Anton"
     },
     "quiet": {
       "type": "boolean",
