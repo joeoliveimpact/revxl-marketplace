@@ -727,9 +727,9 @@ export function closeOutdated(cfg, opts = {}) {
 }
 // An open build shows its notes' titles and text, so it is closed when one of them is public nowhere any more: a private note is on no
 // card (Joe, 12.31.26). A note whose version on the card is still in a public file of its spoke is fine. Else the build closes when a
-// private file anywhere in the vault has the note's id, when a private part is in the public file now, or when the spoke has no such
+// private file has the note's id (a private/ folder anywhere in the vault, a mark in any spoke), when a private part is in the public file now, or when the spoke has no such
 // note (moved out, deleted). An ordinary edit closes nothing: the yes just does not cover it. When notes are online-only, or the
-// folder is away (a drive, another git branch), a missing note says nothing, and the build stays. The other notes wait again.
+// spoke's folders are away (a drive, another git branch), a missing note says nothing, and the build stays. The other notes wait again.
 // -> the builds closed this way that no person was told about: [{ id, spoke }] (tellClosed).
 export function closePrivate(cfg, opts = {}) {
   const places = new Map(); const vaults = new Map(); const once = (m, key, make) => { if (!m.has(key)) m.set(key, make()); return m.get(key); };
@@ -750,11 +750,10 @@ export function closePrivate(cfg, opts = {}) {
   for (const b of ownerItems(cfg, opts)) {
     if (b.kind !== 'build') continue;
     const root = b.repo || notesRoot(cfg); const at = placeOf(root, b.spoke);
-    const unsure = at.unsure || (b.notes.length > 1 && !b.notes.some((n) => at.open.has(n.id) || at.hidden.has(n.id)));
     const gone = (n) => {
       const now = at.open.get(n.id);
       if (now?.some((x) => x.sha === n.sha)) return false;
-      return at.hidden.has(n.id) || privateIds(root).has(n.id) || (now ? now.some((x) => x.parts) : !unsure);
+      return Object.keys(cfg.spokes || {}).some((x) => placeOf(root, x).hidden.has(n.id)) || privateIds(root).has(n.id) || (now ? now.some((x) => x.parts) : !at.unsure);
     };
     if (b.notes.some(gone)) closeOwnerItem(cfg, { id: b.id, stale: true, private: true }, opts);
   }

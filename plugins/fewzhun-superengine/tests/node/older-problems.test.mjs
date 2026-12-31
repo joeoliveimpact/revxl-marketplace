@@ -346,8 +346,8 @@ test('third check, 1: a field the owner adds to what promote sets takes no signe
 }));
 test('third check, 3: a spoke whose folder is away for a moment closes no build; one note deleted from it does', () => using(cliWs({ approvers: [OWNER, { ...OWNER, channel: 'pane' }] }, { spokes: { tips: { folders: ['70-Tips', 'not-made-yet'], policy: 'curated' } } }), (s) => {
   s.put('70-Tips/pay.md', note('pay', 'x')); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']); const dir = (n) => path.join(s.ws, n); const open = () => { s.cli(['approvals', 'open', '--channel', 'pane', '--json']); return approvals.ownerItems(s.cfg(), s.opts).length; };
-  fs.renameSync(dir('70-Tips'), dir('away')); assert.equal(open(), 1, 'the folder is gone'); s.put('70-Tips/other.md', note('other', 'Another branch.')); assert.equal(open(), 1, 'the folder holds other notes');
-  fs.rmSync(dir('70-Tips'), { recursive: true }); fs.renameSync(dir('away'), dir('70-Tips')); assert.equal(open(), 1); fs.rmSync(path.join(dir('70-Tips'), 'pay.md')); assert.equal(open(), 0);
+  fs.renameSync(dir('70-Tips'), dir('away')); assert.equal(open(), 1, 'the folder is gone');
+  fs.renameSync(dir('away'), dir('70-Tips')); assert.equal(open(), 1); fs.rmSync(path.join(dir('70-Tips'), 'pay.md')); assert.equal(open(), 0);
   s.cli(['draft', '--build', '--spoke', 'tips']); assert.equal(open(), 1); fs.renameSync(dir('70-Tips'), dir('away')); assert.equal(open(), 1, 'one note on it, the folder is gone'); fs.renameSync(dir('away'), dir('70-Tips')); fs.rmSync(path.join(dir('70-Tips'), 'hours.md')); assert.equal(open(), 0, 'one note on it, deleted');
 }));
 test('third check, 4: a staged draft that a pull request also brought into the notes is moved in once, with no failure', () => using(cliWs({ approvers: [OWNER] }), (s) => {
@@ -359,3 +359,17 @@ test('third check, minor: the word about a closed build is not used up by a comm
   assert.equal(s.cli(['approvals', 'send', '--channel', 'smoke']).code, 2); assert.match(s.cli(['approvals', 'pending']).out, /^closed: build-/m);
   assert.deepEqual(github.send([{ id: 'hours', path: 'staging/2026-12-30/01-hours.md', staged: true, text: note('hours', 'x') }], { harvest: { schema: { folders: { tip: '70-Tips/' } } } }).files, ['70-Tips/hours.md']);
 }));
+test('final look: a build closes when every note on it is taken away, and when the full note stands marked private in another spoke', () => {
+  const ways = {
+    'both deleted': (s) => ['a', 'b'].forEach((i) => fs.rmSync(path.join(s.ws, '70-Tips', i + '.md'))),
+    'both moved out and marked': (s) => ['a', 'b'].forEach((i) => { fs.rmSync(path.join(s.ws, '70-Tips', i + '.md')); s.put('Staff/' + i + '.md', note(i, 'SECRETPAY', { more: 'private: true\n' })); }),
+    'a cleaned note in its place, the full one marked in another spoke': (s) => { s.put('70-Tips/a.md', note('a', 'Ask Dana.')); s.put('HR/a.md', note('a', 'SECRETPAY', { more: 'private: true\n' })); },
+  };
+  for (const [label, go] of Object.entries(ways)) {
+    const s = cliWs({ approvers: [OWNER] }, { spokes: { tips: { folders: ['70-Tips'], policy: 'curated' }, hr: { folders: ['HR'], policy: 'curated' } } });
+    try {
+      for (const i of ['a', 'b']) s.put('70-Tips/' + i + '.md', note(i, 'SECRETPAY')); s.cli(['draft', '--build', '--spoke', 'tips']); s.put('70-Tips/other.md', note('other', 'Another note.', { status: 'active' })); go(s);
+      const out = s.cli(['approvals', 'send', '--channel', 'chat']).out; assert.match(out, /^closed: build-/m, label); assert.doesNotMatch(out, /build-[0-9a-f]{12}, version/, label);
+    } finally { s.done(); }
+  }
+});
