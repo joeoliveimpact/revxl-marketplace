@@ -315,6 +315,24 @@ def working_on(reel, now):
     return dict(what=note["what"], beat=note["beat"])
 
 
+def facts(reel, colour_settled):
+    """The small words under a finished step: how long the cut is, which colour was picked."""
+    out = dict(seconds=None, colour=None)
+    try:
+        cuts = read(reel / "work/cuts.json")
+        out["seconds"] = round(max(s["out_out_f"] for s in cuts["segments"]) / cuts["fps"]) or None
+    except (ValueError, KeyError, TypeError, ZeroDivisionError):
+        pass
+    try:
+        if colour_settled and (read(reel / "grade-choice.json", {}) or {}).get("choice") != "skip":
+            look = read(reel / "grade.json")["look"]["id"]
+            if isinstance(look, str) and look != "none":
+                out["colour"] = look.replace("-", " ").capitalize()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return out
+
+
 def posted(reel):
     try:
         mark = read(reel / "reel-done.json")
@@ -518,6 +536,11 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
             not chosen.get("cues") and not (chosen.get("bed") or {}).get("file") if isinstance(chosen, dict)
             else not placed.get("cues") and not (placed.get("bed") or {}).get("source") if isinstance(placed, dict)
             else voice_only_done)
+        newest = max(render_files + ([preview] if preview else []), key=lambda p: p.stat().st_mtime_ns, default=None)
+        play_label = ("" if newest is None else "Final video" if newest in masters
+                      else "Preview with your new sound" if newest == latest_mix else "Preview" if newest in previews
+                      else "Your recording" if newest == reel / "RAW.mp4" or newest.parent == reel / "raw"
+                      else "Your cut")
         render_label = ("No render yet" if render is None else "Final master" if render in masters
                         else "Preview (720p)" if render in previews
                         else "First cut" if render.parent == reel / "work/renders" and render.match("master-*x.mp4")
@@ -543,7 +566,8 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
         mark = posted(reel)
         rows.append(dict(id=reel.name, title=reel.name, stage=stages[cur]["name"], stage_id=part["id"],
                          cur=cur, done=done, part=where["part"], past=past, finished=finished,
-                         posted=mark, working=busy, stale=stale_boards(reel),
+                         posted=mark, working=busy, stale=stale_boards(reel), play_url=url(newest), play_label=play_label,
+                         **facts(reel, done[stages.index(next(s for s in stages if s["optional"]))]),
                          waiting_on="claude" if busy else "done" if finished else "you", open_sends=open_,
                          activity=activity, idle=now.timestamp()*1000-activity > 7*86400000,
                          frames=frames, render_url=url(render), render_label=render_label,

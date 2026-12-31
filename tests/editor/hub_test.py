@@ -40,6 +40,8 @@ NAMES.append("rapid_sends")
 NAMES.append("walk_polish")
 NAMES.append("full_view")
 NAMES.append("motion_review")
+NAMES.append("link_stays")
+NAMES.append("truth")
 
 
 class Blocked(RuntimeError):
@@ -200,6 +202,10 @@ def click(sel):
     return {"do": "click", "sel": sel}
 
 
+# Boards without a step of their own are listed under More options.
+MORE = {"do": "waitFn", "js": "(document.querySelector('#more').open = true)"}
+
+
 def case_reels(p):
     def check():
         rows = p.snapshot("[...document.querySelectorAll('#wall .rc')].map(e=>({id:e.dataset.reel,src:e.querySelector('video')?.getAttribute('src')}))")
@@ -227,7 +233,7 @@ def case_motion_review(p):
     write(review / "review.json", {"schema": 1, "reel": d.name, "cards": [card,
           dict(card, scene="reel-locked-world", beat="b_002", state="locked")]})
     p.refresh()
-    views = p.browse([click('#tab-motion-review'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
+    views = p.browse([MORE, click('#tab-motion-review'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
         {"do": "frame", "sel": "#panel iframe", "wait": "#cards section"},
         {"do": "eval", "js": "JSON.stringify({disabled:document.querySelector('#send').disabled,count:document.querySelector('#count').textContent,locked:document.querySelector('.locked').querySelectorAll('input,textarea').length})"},
         {"do": "set", "sel": "#note-0", "value": "Keep the windows larger"},
@@ -254,7 +260,7 @@ def case_tabs(p):
     p.refresh()
     expected = [k for k, v in sorted(m["boards"].items(), key=lambda kv: kv[1].get("tab", {}).get("order", 999)) if "tab" in v]
     def check():
-        rows = p.snapshot("[...document.querySelectorAll('[role=tab][data-board]')].map(e=>({id:e.dataset.board,text:e.textContent,href:e.getAttribute('href')}))")
+        rows = p.snapshot("[...document.querySelectorAll('#tabs [data-board]:not([data-board=review])')].map(e=>({id:e.dataset.board,text:e.textContent,href:e.getAttribute('href')}))")
         need([r["id"] for r in rows] == expected, f"manifest order: {rows}")
         need(rows[0]["text"] == "Picture colour", "manifest label ignored")
         for r in rows:
@@ -269,7 +275,7 @@ def case_tabs(p):
     for layout in ("guided", "full"):
         contrast = p.browse([{"do": "eval", "js": """(() => {
             document.body.dataset.layout = %s;
-            const tab = document.querySelector('#tab-grade-board'); tab.click();
+            const tab = document.querySelector('#tabs [data-board=grade-board]'); tab.click();
             const style = getComputedStyle(tab);
             const luminance = colour => colour.match(/[\\d.]+/g).slice(0,3).map(Number)
               .map(c => c/255).map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4)
@@ -343,7 +349,7 @@ def case_look(p):
         dest.unlink(missing_ok=True)
         # A fresh opening starts from the picker current, including in the mutant run.
         (d / "look-picker.state.json").unlink(missing_ok=True)
-        opening = p.browse([click('#tab-look-picker'),
+        opening = p.browse([MORE, click('#tab-look-picker'),
             {"do": "frame", "sel": "#panel iframe", "waitFn": "window.LP && LP.ready"},
             {"do": "eval", "js": "JSON.stringify({badges:[...document.querySelectorAll('#look-choices small')]"
              ".filter(e=>e.textContent==='Your last pick').map(e=>e.closest('[data-look]').dataset.look),"
@@ -351,7 +357,7 @@ def case_look(p):
              "disabled:document.querySelector('#send').disabled})"}])
         need(opening[0] == {"badges": ["boxed"], "picked": "boxed", "disabled": False}, f"remembered look (not sent on this reel yet, so Send is ready): {opening}")
         need(not dest.exists(), "Opening the Look Picker sent the remembered look")
-        rows = p.browse([click('#tab-look-picker'),
+        rows = p.browse([MORE, click('#tab-look-picker'),
             {"do": "frame", "sel": "#panel iframe", "waitFn": "window.LP && LP.ready"},
             {"do": "waitFn", "js": "[...document.querySelectorAll('.preview')].every(e=>"
              "{const i=e.shadowRoot.querySelector('img');return i && i.complete && i.naturalWidth>0})"},
@@ -389,7 +395,7 @@ def case_look(p):
         need(set(doc) == {"schema", "reel", "caption_style", "make_default", "sent_at"}, "layout leaked into Send")
         need(re.fullmatch(r".*[+-]\d{2}:\d{2}", doc.get("sent_at", "")) and
              dt.datetime.fromisoformat(doc["sent_at"]).utcoffset() is not None, "picker Send needs local ISO offset")
-        failed = p.browse([click('#tab-look-picker'),
+        failed = p.browse([MORE, click('#tab-look-picker'),
             {"do": "frame", "sel": "#panel iframe", "waitFn": "window.LP && LP.ready"},
             click('#none'), {"do": "eval", "js": "const realFetch=window.fetch; window.fetch=(url,...args)=>"
              "String(url).includes('__save?')?Promise.resolve(new Response('{}',{status:500})):realFetch(url,...args); 0"},
@@ -499,7 +505,7 @@ def case_review(p):
 def case_sends(p):
     d = p.videos / "reel-01"
     # Positions inside the side panel (which scrolls on its own), so page-load settling above it doesn't count.
-    side = "(document.querySelector('aside.side').getBoundingClientRect().top - document.querySelector('aside.side').scrollTop)"
+    side = "document.querySelector('#more').getBoundingClientRect().top"
     positions = ("JSON.stringify({style: document.querySelector('[data-skill=style]').getBoundingClientRect().top - " + side + ","
                  "actions: document.querySelector('#actions').getBoundingClientRect().top - " + side + "})")
     settled = "[...document.images].every(i => i.complete) && document.querySelector('#vid').readyState >= 1"
@@ -509,6 +515,7 @@ def case_sends(p):
             (d / n).unlink(missing_ok=True)
         notes_top, before, after = p.browse([
                   {"do": "waitFn", "js": settled},
+                  click('#note-box > summary'), click('#more > summary'),
                   {"do": "set", "sel": "#note", "value": "Keep the laugh"},
                   {"do": "eval", "js": "document.querySelector('#actions').getBoundingClientRect().top - " + side},
                   click('#notes-send'),
@@ -572,7 +579,7 @@ def case_styles(p):
 
     def check():
         (d / "hub-requests.json").unlink(missing_ok=True)
-        p.browse([click('[data-style-id="client-b"] [data-style-action="default"]'),
+        p.browse([click('#more > summary'), click('[data-style-id="client-b"] [data-style-action="default"]'),
                   {"do": "set", "sel": '[data-style-id="client-b"] input', "value": "Talking head"},
                   click('[data-style-id="client-b"] button[type="submit"]'),
                   {"do": "waitFn", "js": "Hub.pending===0"}])
@@ -618,7 +625,7 @@ def case_styles(p):
 
     def check_auto(on=True):
         (d / "hub-requests.json").unlink(missing_ok=True)
-        p.browse([click('[data-style-id="client-b"] [data-style-action="auto"]'),
+        p.browse([click('#more > summary'), click('[data-style-id="client-b"] [data-style-action="auto"]'),
                   {"do": "waitFn", "js": "Hub.pending===0"}])
         requests = read(d / "hub-requests.json")
         need(len(requests) == 1, "one Auto edit click must append one request")
@@ -726,30 +733,35 @@ def case_filmstrip(p):
     inp = p.scratch / "logic-input.json"
     write(inp, {"name": reel.name, "lists": listing, "json": {}, "probe": {}})
     got = p.run([p.tools["node"], "--input-type=module", "-e",
-        "import fs from'node:fs';const m=await import(process.argv[1]);const r=m.reelOf(JSON.parse(fs.readFileSync(process.argv[2])),Date.now(),undefined,{});console.log(m.STAGES[r.cur].name)", module.as_uri(), inp])
-    need(data["reels"][0]["stage"] == got.stdout.strip(), f"Cockpit stage mismatch: {got.stdout}")
+        "import fs from'node:fs';const m=await import(process.argv[1]);const r=m.reelOf(JSON.parse(fs.readFileSync(process.argv[2])),Date.now(),undefined,{});console.log(m.PARTS[r.part].name)", module.as_uri(), inp])
+    need(data["parts"][data["reels"][0]["part"]]["name"] == got.stdout.strip(), f"Cockpit stage mismatch: {got.stdout}")
     frames = list((p.hub / "frames/reel-01").glob("*.jpg"))
     stamps = [x.stat().st_mtime_ns for x in sorted(frames)]
     p.refresh()
     need(stamps == [x.stat().st_mtime_ns for x in sorted(frames)], "frames recut without newer render")
     def check():
-        r = p.snapshot("({frames:document.querySelectorAll('#strip img').length,nle:!!document.querySelector('#nle'),steps:document.querySelector('#steps').textContent})",
-            [{"do": "waitFn", "js": "[...document.querySelectorAll('#strip img')].every(i=>i.complete && i.naturalWidth>0)"}])
-        need(r["frames"] == 12 and not r["nle"] and "Directions" not in r["steps"], f"filmstrip/stages/NLE: {r}")
+        playing = "JSON.stringify({controls:document.querySelector('#vid').controls,src:document.querySelector('#vid').getAttribute('src'),"\
+            "poster:document.querySelector('#vid').getAttribute('poster'),time:document.querySelector('#playtime').textContent,"\
+            "nle:!!document.querySelector('#nle'),steps:[...document.querySelectorAll('#steps .lb')].map(e=>e.firstChild.textContent)})"
+        r = p.browse([{"do": "waitFn", "js": "/0:0/.test(document.querySelector('#playtime').textContent)"}, click('#play'),
+                      {"do": "eval", "js": playing}])[-1]
+        need(r["controls"] and r["src"] == data["reels"][0]["play_url"] and r["poster"], f"the picture does not play: {r}")
+        need(r["steps"] == ["Record", "Cut", "Listen", "Colour", "What's on screen", "Sound", "Finish"] and not r["nle"],
+             f"stages/NLE: {r}")
     check()
-    with p.mutant("hub.js", "const frames = r.frames;", "const frames = r.frames.slice(0, 11);"):
-        p.bites(check, "one filmstrip frame missing")
+    with p.mutant("hub.js", "v.controls=true;", "v.controls=false;"):
+        p.bites(check, "the picture plays without controls or full screen")
 
 
 def case_layout(p):
     def check():
         (p.videos / "reel-01/hub.state.json").unlink(missing_ok=True)
-        initial, r = p.browse([{"do": "eval", "js": "JSON.stringify({layout:document.body.dataset.layout,rail:getComputedStyle(document.querySelector('#reel-list')).display})"}, click('#layout'),
+        initial, r = p.browse([{"do": "eval", "js": "JSON.stringify({layout:document.body.dataset.layout,columns:getComputedStyle(document.querySelector('#work')).display})"}, click('#more > summary'), click('#layout'),
             {"do": "waitFn", "js": "Hub.pending===0"},
             {"do": "goto", "path": "/editor/hub/?reel=reel-02", "waitFn": "window.Hub && Hub.ready"},
-            {"do": "eval", "js": "JSON.stringify({layout:document.body.dataset.layout,rail:getComputedStyle(document.querySelector('#reel-list')).display})"}])
-        need(initial == {"layout": "guided", "rail": "none"}, f"default layout: {initial}")
-        need(r == {"layout": "full", "rail": "block"}, f"layout not remembered across reload/reel: {r}")
+            {"do": "eval", "js": "JSON.stringify({layout:document.body.dataset.layout,columns:getComputedStyle(document.querySelector('#work')).display})"}])
+        need(initial == {"layout": "guided", "columns": "block"}, f"default layout: {initial}")
+        need(r == {"layout": "full", "columns": "grid"}, f"layout not remembered across reload/reel: {r}")
         need(read(p.videos / "reel-01/hub.state.json")["layout"] == "full", "layout not in server state")
     check()
     with p.mutant("hub.js", 'body: JSON.stringify(state)', 'body: JSON.stringify({...state, layout:"guided"})'):
@@ -803,7 +815,7 @@ def case_storyboard(p):
     checks, storyboard = module("check"), module("storyboard_check")
 
     def open_sketches():
-        return [click('#tab-sketches'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
+        return [MORE, click('#tab-sketches'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
                 {"do": "frame", "sel": "#panel iframe", "wait": "#board:not([hidden]) #storyboard"},
                 click('#storyboard summary')]
 
@@ -1292,21 +1304,101 @@ def case_walk_polish(p):
     p.refresh()
     rows = p.browse([
         {"do": "eval", "js": "JSON.stringify({head:document.querySelector('#move h2').textContent,"
-         "hint:document.querySelector('#move .what').textContent,step:document.querySelectorAll('#steps small')[7].textContent})"},
+         "hint:document.querySelector('#move .what').textContent,step:document.querySelectorAll('#steps small')[5].textContent})"},
         {"do": "eval", "js": "current().sound_pass_ran=true;current().sound_voice_only=true;drawHead();"
-         "JSON.stringify(document.querySelectorAll('#steps small')[7].textContent)"},
+         "JSON.stringify(document.querySelector('#move .what').textContent)"},
         {"do": "eval", "js": "current().sound_pass_ran=false;current().sound_pack_installed=false;drawHead();"
-         "JSON.stringify(document.querySelectorAll('#steps small')[7].textContent)"}])
+         "JSON.stringify(document.querySelector('#move .what').textContent)"}])
     need("No sound pass yet" in rows[0]["hint"] and "starter pack" in rows[0]["hint"] and
-         "voice only" not in rows[0]["hint"] and rows[0]["hint"] == rows[0]["step"], f"next sound pass: {rows[0]}")
+         "voice only" not in rows[0]["hint"] and rows[0]["step"] == "Your turn", f"next sound pass: {rows[0]}")
     need(all("voice only" in text for text in rows[1:]), f"voice-only alternatives: {rows[1:]}")
     (d / "sound/final.mp4").write_bytes(b"mix")
     p.refresh()
     post = p.browse([{"do": "eval", "js": "JSON.stringify({tile:document.querySelector('#wall [data-reel=\"reel-01\"] .stg').textContent,"
-        "head:document.querySelector('#move h2').textContent,button:document.querySelector('#move [data-open]')?.textContent||'',"
-        "progress:document.querySelector('#rhead .pct').textContent})"}], viewport={"width": 1024, "height": 768})[-1]
-    need(post["tile"] == "Ready to post" and post["progress"] == "Ready to post", f"post progress: {post}")
-    need("Post" in post["head"] and not post["button"], f"post next action: {post}")
+        "head:document.querySelector('#move h2').textContent,button:[...document.querySelectorAll('#mainact button')].map(e=>e.textContent).join('|'),"
+        "state:document.querySelector('#baton').textContent})"}], viewport={"width": 1024, "height": 768})[-1]
+    need(post["tile"] == "Ready to post" and post["state"] == "Your turn", f"post progress: {post}")
+    need("Post" in post["head"] and post["button"] == "Watch or post it", f"post next action: {post}")
+
+
+def case_link_stays(p):
+    """A link names a reel and a board: it opens there, even when the reel shows up late, and stays there."""
+    d = p.videos / "reel-01"
+    late = p.videos / "reel-03"
+
+    signal = d / "reel-notes.json"
+
+    def arrive():
+        # The folder appears only once the open page has said it cannot find the reel.
+        for _ in range(1200):
+            if signal.is_file():
+                shutil.copytree(d, late)
+                return
+            time.sleep(0.1)
+
+    def check():
+        shutil.rmtree(late, ignore_errors=True)
+        signal.unlink(missing_ok=True)
+        p.refresh()
+        later = threading.Thread(target=arrive)
+        later.start()
+        try:
+            landed = p.browse([{"do": "waitFn", "js": "window.Hub && Hub.ready && !document.querySelector('#error').hidden"},
+                {"do": "eval", "js": "HubIO.send('reel-01','reel-notes.json',[]).then(()=>0)"},
+                {"do": "waitFn", "js": "(Hub.pending === 0 && load(), CUR === 'reel-03' && !document.querySelector('#work').hidden)"},
+                {"do": "sleep", "ms": 500},
+                {"do": "eval", "js": "JSON.stringify([CUR,TAB,new URL(location).searchParams.get('board')])"}],
+                reel="reel-03&board=cut-board")[-1]
+        finally:
+            later.join()
+        need(landed == ["reel-03", "cut-board", "cut-board"], f"link did not land: {landed}")
+        # The step moves on under an open link: the board it named stays.
+        stayed = p.browse([{"do": "eval", "js": "(async()=>{current().part=1; await load(); return JSON.stringify([CUR,TAB])})()"}],
+                          reel="reel-01&board=cut-board")[-1]
+        need(stayed == ["reel-01", "cut-board"], f"linked board moved: {stayed}")
+    check()
+    with p.mutant("hub.js", "linked = true;", "linked = false;"):
+        p.bites(check, "a linked board is moved on")
+
+
+def case_truth(p):
+    """This one is posted and Reopen on the page; an older cut and a running job are said in plain words."""
+    d = p.videos / "reel-01"
+    mark = d / "reel-done.json"
+
+    def check():
+        mark.unlink(missing_ok=True)
+        p.refresh()
+        done = p.browse([click('#more > summary'), {"do": "set", "sel": "#posted-link", "value": "https://example.test/r"},
+            click('#posted'), {"do": "waitFn", "js": "document.querySelector('#baton').textContent==='Done'"},
+            {"do": "eval", "js": "JSON.stringify([document.querySelector('#move h2').textContent,"
+             "[...document.querySelectorAll('#wall .rc')].map(e=>e.dataset.reel),document.querySelectorAll('#steps li.done').length])"}])[-1]
+        need(done == ["This reel is done", ["reel-02", "reel-01"], 6], f"posted: {done}")
+        saved = read(mark)
+        need(saved["done"] is True and saved["link"] == "https://example.test/r" and saved["date"], f"marker: {saved}")
+        p.browse([click('#more > summary'), click('#reopen'),
+                  {"do": "waitFn", "js": "document.querySelector('#baton').textContent==='Your turn'"}])
+        need(read(mark) == {"done": False}, f"reopen: {read(mark)}")
+    check()
+    with p.mutant("hub.js", 'HubIO.send(reel, "reel-done.json", body)', 'HubIO.send(reel, "review.json", body)'):
+        p.bites(check, "the posted marker goes to the wrong file")
+    write(d / "work/cuts.json", {"fps": 12, "segments": [{"src_in_f": 0, "src_out_f": 24, "out_out_f": 24}]})
+    write(d / "beat-map.state.json", {"cut": {"speed": 1.0, "segments": [[1, 0, 12]]}})
+    for name in ("tweak-selection.json", "work/edl.json"):
+        write(d / name, {})
+    p.refresh()
+    said = p.snapshot("[document.querySelector('#move h2').textContent,document.querySelector('#move .what').textContent,"
+                      "document.querySelector('#mainact button').textContent,[...document.querySelectorAll('#steps small')][4].textContent]")
+    need(said[0] == "Your cut changed" and "update the Beat Map for the new cut" in said[1]
+         and said[2] == "Copy what to type" and said[3] == "Made from an older cut", f"older cut: {said}")
+    now = time.time() * 1000
+    write(d / "working.json", {"what": "Making your preview", "started": now, "beat": now})
+    p.refresh()
+    busy = p.snapshot("[document.querySelector('#baton').textContent,document.querySelector('#move h2').textContent,"
+                      "document.querySelectorAll('#mainact button').length]")
+    need(busy == ["Claude is working", "Making your preview", 0], f"working: {busy}")
+    old = p.snapshot("(current().working.beat-=121000, drawHead(), document.querySelector('#baton').textContent)")
+    need(old == "Your turn", f"a dead writer is still believed: {old}")
 
 
 def case_full_view(p):
@@ -1489,50 +1581,52 @@ def data_checks(p):
             folder = d if name == "root" else d / name
             lists[name] = {"status": "ok", "value": [{"name": f.name, "kind": "file" if f.is_file() else "dir",
                           "size": f.stat().st_size, "mtimeMs": f.stat().st_mtime*1000} for f in (folder.iterdir() if folder.is_dir() else [])]}
-        for name in ("beat-map.state.json", "sketches.state.json", "motion-review-selection.json"):
+        for name in ("beat-map.state.json", "sketches.state.json", "motion-review-selection.json", "reel-done.json"):
             js[name] = {"status": "ok", "value": read(d/name)} if (d/name).exists() else {"status": "missing"}
         inp = p.scratch / "parity.json"
         write(inp, {"reel": {"name": d.name, "lists": lists, "json": js, "probe": {}}, **snap})
         out = p.run([p.tools["node"], "--input-type=module", "-e",
-            "import fs from'node:fs';const m=await import(process.argv[1]);const i=JSON.parse(fs.readFileSync(process.argv[2]));const r=m.reelOf(i.reel,Date.now(),i.baseline,i.acked);console.log(JSON.stringify({stage:m.STAGES[r.cur].name,done:r.done,sends:r.sends.map(s=>s.file)}))", module.as_uri(), inp])
+            "import fs from'node:fs';const m=await import(process.argv[1]);const i=JSON.parse(fs.readFileSync(process.argv[2]));const r=m.reelOf(i.reel,Date.now(),i.baseline,i.acked);console.log(JSON.stringify({stage:m.PARTS[r.part].name,done:r.done,sends:r.sends.map(s=>s.file)}))", module.as_uri(), inp])
         cockpit = json.loads(out.stdout.strip())
-        row = mod.build(p.ws, p.plugin)["reels"][0]
-        need(row["stage"] == cockpit["stage"] == expected, f"stage parity {expected}: {row['stage']}/{cockpit['stage']}")
+        built = mod.build(p.ws, p.plugin)
+        row = built["reels"][0]
+        name = built["parts"][row["part"]]["name"]
+        need(name == cockpit["stage"] == expected, f"stage parity {expected}: {name}/{cockpit['stage']}")
         need(row["done"] == cockpit["done"], f"done parity at {expected}")
         need([s["file"] for s in row["open_sends"]] == cockpit["sends"], f"Send parity at {expected}")
-    raw = d / "raw/take.mp4"
+    # A finished video proves the steps before it, so the walk starts without one.
+    master = next((d / "renders").glob("*.mp4"))
+    master.unlink()
+    raw, cuts = d / "raw/take.mp4", d / "work/cuts.json"
+    cuts.unlink()
     raw.unlink()
     parity("Record")
     shutil.copyfile(p.clip, raw)
-    cuts = d / "work/cuts.json"
-    cuts.unlink()
     parity("Cut")
     write(cuts, {"segments": []})
-    parity("Ear pass")
+    parity("Listen")
     write(d / "tweak-selection.json", {})
     # Preserve the Ear pass assertion: this Send was successfully applied, even with no marks.
     write(d / "work/edl.json", [])
-    parity("Beat map")
+    parity("Pick the pictures")
     write(d / "beat-map.state.json", {"sent_at": 0})  # != null, not a truthiness test
     # Look waits for a direction lock; Motion waits for a current all-Leave-it Send.
     write(d / "sketches.state.json", {})
-    parity("Look")
+    parity("Opening look")
     write(d / "sketches.state.json", {"locked_at": "2026-11-05T12:00:00Z"})
-    parity("Motion")
+    parity("Watch it move")
     write(d / "motion/review/review.json", {"schema": 1, "cards": []})
     write(d / "motion-review-selection.json", {"sections": [{"leave": True}]})
     parity("Sound")
-    master = next((d / "renders").glob("*.mp4"))
-    master.unlink()
     write(d / "sound-selection.json", {})
-    parity("Master")  # optional Grade does not block
+    parity("Final video")  # optional Grade does not block
     shutil.copyfile(p.clip, master)
     parity("Post")
     for name in ("tweak-selection.json", "sound-selection.json"):
         snap["acked"][f"{d.name}/{name}"] = (d/name).stat().st_mtime*1000
     write(p.hub / "cockpit-state.json", snap)
     parity("Post")
-    print("PASS data: executed logic.ts parity at all 9 mandatory stages (including Look and Motion), optional Grade skipped, Send baseline/acks/downstream", flush=True)
+    print("PASS data: executed logic.ts parity at every mandatory part, optional Colour skipped, Send baseline/acks/downstream", flush=True)
 
     p.start()
     def post(name):

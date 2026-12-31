@@ -1,10 +1,12 @@
 """M9 stdlib proof: real temporary workspaces, configured paths and Cockpit snapshots."""
+import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +15,7 @@ PLUGIN = Path(__file__).resolve().parents[2] / "plugins/editor-superengine"
 SCRIPTS = PLUGIN / "skills/editor-doctor/scripts"
 sys.path.insert(0, str(SCRIPTS))
 import hub_rows as hub
+sys.path.insert(0, str(PLUGIN / "skills/_shared"))
 
 
 class GoldmineShapesTest(unittest.TestCase):
@@ -523,6 +526,85 @@ class HubRowsTest(unittest.TestCase):
         (self.reel / "RAW.mp4").write_bytes(b"existing raw")
         intake.prepare(self.root, self.reel.name)
         self.assertEqual((self.reel / "RAW.mp4").read_bytes(), b"existing raw")
+
+
+class TruthTest(unittest.TestCase):
+    """The hub says where a reel really is: finished elsewhere, marked posted, made from an older cut, being made."""
+    setUp, row = HubRowsTest.setUp, HubRowsTest.row
+
+    def put(self, name, value="x", age=None):
+        path = self.reel / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
+        if age is not None:
+            os.utime(path, (age, age))
+        return path
+
+    def final(self, age):
+        self.put("renders/New reel Master - 12.01.26.mp4", age=age)
+        with patch.object(hub, "filmstrip", return_value=[]), patch.object(
+                hub, "video_info", return_value={"streams": [{"codec_type": "video"}]}):
+            return self.row()
+
+    def test_a_final_video_means_the_steps_before_it_are_past(self):
+        self.put("work/cuts.json", "{}", age=100)   # ear pass and sound were approved in chat: no Send files
+        row = self.final(age=200)
+        self.assertEqual((row["stage"], row["stage_id"]), ("Finish", "post"))
+        self.assertEqual(row["done"], [True, True, True, False, True, True, False])   # Colour is never filled in
+
+    def test_a_finished_video_with_no_recording_left_never_says_record(self):
+        row = self.final(age=200)
+        self.assertEqual(row["stage"], "Finish")
+        self.assertTrue(row["done"][0])
+
+    def test_a_video_from_before_a_recut_proves_nothing_past_the_cut(self):
+        self.put("work/cuts.json", "{}", age=300)
+        row = self.final(age=200)
+        self.assertEqual(row["stage"], "Listen")
+
+    def test_marked_posted_is_done_and_can_be_reopened(self):
+        self.put("work/cuts.json", "{}")
+        self.put("reel-done.json", {"done": True, "date": "2026-12-30", "link": "https://example.test/r", "note": "n"})
+        row = self.row()
+        self.assertEqual((row["finished"], row["waiting_on"], row["ready_to_post"]), (True, "done", False))
+        self.assertEqual(row["done"], [True, True, True, False, True, True, True])
+        self.assertEqual(row["posted"], {"date": "2026-12-30", "link": "https://example.test/r", "note": "n"})
+        self.put("reel-done.json", {"done": False})
+        row = self.row()
+        self.assertEqual((row["finished"], row["waiting_on"], row["stage"], row["posted"]), (False, "you", "Listen", None))
+
+    def test_a_board_made_from_an_older_cut_is_flagged(self):
+        cuts = {"fps": 30, "segments": [{"src_in_f": 0, "src_out_f": 90}]}
+        path = self.put("work/cuts.json", cuts)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        same = {"speed": 1.0, "segments": [[1, 0, 90]]}
+        self.put("beat-map.state.json", {"cut": same})
+        self.put("config.json", {"voice_cut": {"cut": [30, 1.0, [[1, 0, 90]]]}})
+        self.put("tweak-board.config.json", {"cuts_sha256": digest})
+        self.assertEqual(self.row()["stale"], [])
+        self.put("work/cuts.json", {"fps": 30, "segments": [{"src_in_f": 0, "src_out_f": 60}]})
+        self.assertEqual(self.row()["stale"], ["beat-map", "tweak-board", "sound-board"])
+        (self.reel / "work/cuts.json").unlink()
+        self.assertEqual(self.row()["stale"], [], "no cut list: nothing to compare")
+
+    def test_working_note_is_believed_only_while_it_beats(self):
+        now = time.time() * 1000
+        self.put("working.json", {"what": "Making your preview", "started": now, "beat": now})
+        row = self.row()
+        self.assertEqual((row["waiting_on"], row["working"]["what"]), ("claude", "Making your preview"))
+        self.put("working.json", {"what": "Making your preview", "started": now, "beat": now - 121000})
+        row = self.row()
+        self.assertEqual((row["waiting_on"], row["working"]), ("you", None))
+
+    def test_a_running_job_writes_the_working_note_and_takes_it_away(self):
+        import heavy_job
+        note = self.reel / "working.json"
+        with heavy_job.working(self.reel, "Making your preview"):
+            self.assertEqual(self.row()["working"]["what"], "Making your preview")
+        self.assertFalse(note.exists())
+        with self.assertRaises(RuntimeError), heavy_job.working(self.reel, "y"):
+            raise RuntimeError
+        self.assertFalse(note.exists(), "a failed job leaves no note behind")
 
 
 if __name__ == "__main__":

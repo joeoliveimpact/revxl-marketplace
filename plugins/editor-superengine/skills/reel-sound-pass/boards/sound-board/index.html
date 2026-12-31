@@ -1,502 +1,375 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sound mixing board</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sound</title>
 <!-- ============================================================
-     Sibling of the screenshare selector. Two things it does that
-     the selector could not:
-       1. schedules hits on an AudioContext against the video clock,
-          so a cue lands on the frame instead of "about then"
-       2. loops a cue window so you can hear it five times in a row
+     The Sound Board, "play it all": every sound starts switched on,
+     the user plays the reel once, swaps what bugs them, one press sends.
+     A sound is left out only when the user says so (state "rej").
+     Sounds are scheduled on an AudioContext against the video clock,
+     so a hit lands on the frame instead of "about then".
      Served by the editor board server (board_server.py: Range, __state,
      __save). Open as /editor/sound-board/?reel=<reel>; reel files load
      from /videos/<reel>/. Send writes sound-selection.json there.
      ============================================================ -->
 <style>
-:root{
-  --paper:#F5F4EE; --sunken:#EFEDE3; --line:#E7E4D8; --line2:#D7D3C4;
-  --ink:#1A1915; --mid:#4C483E; --mute:#938C7B;
-  --coral:#D96A3C; --coral-d:#A04A2C; --green:#5B7F54; --red:#BF4D43;
-}
+:root{ --bg:#14161b; --panel:#1d2028; --line:#2c313c; --box:#3a4150; --text:#e7e9ee; --muted:#9aa3b2;
+  --coral:#ff815f; --coral-ink:#1c0b05; --warn:#ffd166; --bad:#ff9c9c; --green:#8fe0b0; color-scheme:dark;
+  --cv-post:#e7e9ee; --cv-stop:rgba(255,255,255,.16) }
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);
-  font:14px/1.5 "Segoe UI",system-ui,sans-serif;padding:18px}
-h1{font:600 21px/1.2 Georgia,serif;margin:0 0 3px}
-h1 em{color:var(--coral);font-style:italic}
-.sub{color:var(--mute);font-size:12.5px;margin:0 0 14px}
-.wrap{display:grid;grid-template-columns:minmax(0,1fr) 520px;gap:20px;align-items:start}
-/* picture + transport stay on screen while the cue list scrolls */
-.leftcol{position:sticky;top:56px;max-height:calc(100vh - 56px);overflow-y:auto}
-.leftcol video{max-height:52vh;width:auto;max-width:100%;margin:0 auto}
-/* sticky makes .leftcol its own stacking context, trapping .tl.placing under #overlay (z 50);
-   lift the whole column above the overlay while a duplicate is being placed */
-.leftcol:has(.tl.placing){z-index:60}
-.panel{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px}
-.panel + .panel{margin-top:14px}
-h2{font:600 11px/1 "Segoe UI",sans-serif;text-transform:uppercase;letter-spacing:.07em;
-  color:var(--mute);margin:0 0 10px}
-.stage{background:#000;border-radius:8px;overflow:hidden;position:relative}
-video{width:100%;display:block}
-button{font:inherit;background:#fff;color:var(--ink);border:1px solid var(--line2);
-  border-radius:6px;padding:5px 10px;cursor:pointer}
-button:hover{border-color:var(--mute)}
-button.pri{background:var(--coral);border-color:var(--coral);color:#fff;font-weight:600}
-button.pri:hover{background:var(--coral-d)}
-button.on{background:var(--ink);border-color:var(--ink);color:#fff}
-button:disabled{opacity:.4;cursor:default}
-.row{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin-top:9px}
-.tc{font:600 19px/1 "JetBrains Mono",Consolas,monospace;font-variant-numeric:tabular-nums;
-  min-width:96px}
-.tl{position:relative;height:44px;background:var(--sunken);border:1px solid var(--line);
-  border-radius:6px;margin-top:10px;cursor:pointer;overflow:hidden}
-.tl .cue{position:absolute;top:0;bottom:14px;width:2px;background:var(--coral)}
-.tl .cue.rej{background:var(--line2)}
-.tl .cue.keep{background:var(--green);width:3px}
-.tl .btick{position:absolute;top:0;bottom:0;width:1px;background:var(--line2);pointer-events:none}
-.tl .ph{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:var(--ink);pointer-events:none}
-.tl .ph::before{content:"";position:absolute;top:-1px;left:-5px;width:12px;height:12px;
-  border-radius:50%;background:var(--ink)}
-.tl, #wvoice{cursor:ew-resize;touch-action:none}
-.tl.scrub, #wvoice.scrub{cursor:grabbing}
-.tl .lab{position:absolute;bottom:1px;font-size:9px;color:var(--mute);transform:translateX(-50%);
-  white-space:nowrap;pointer-events:none}
-table{border-collapse:collapse;width:100%;font-size:12.5px}
-th{text-align:left;font-weight:600;color:var(--mute);font-size:11px;text-transform:uppercase;
-  letter-spacing:.05em;padding:0 5px 6px;border-bottom:1px solid var(--line)}
-td{padding:7px 5px;border-bottom:1px solid var(--line);vertical-align:middle}
-tr.cuerow.keep{background:#f4f7f2}
-tr.cuerow.rej{opacity:.45}
-tr.cuerow.playing{background:#fdf2ec}
-.beat{font-weight:600}
-.beat small{display:block;font-weight:400;color:var(--mute);font-size:11px;line-height:1.35}
-input[type=number]{font:inherit;width:66px;padding:3px 5px;border:1px solid var(--line2);
-  border-radius:5px;font-variant-numeric:tabular-nums}
-select{font:inherit;font-size:12.5px;padding:3px 4px;border:1px solid var(--line2);
-  border-radius:5px;max-width:170px}
-input[type=range]{width:104px;vertical-align:middle}
-.pk{font:11px/1 "JetBrains Mono",Consolas,monospace;color:var(--mute)}
-.pk.bad{color:var(--red);font-weight:700}
-.mini{padding:3px 7px;font-size:11px}
-.gain{font:600 11px/1 "JetBrains Mono",Consolas,monospace;min-width:44px;display:inline-block;
-  text-align:right}
-.note{border:1px solid #E8D9CF;background:#FBF6F2;padding:10px 13px;font-size:12.5px;
-  color:var(--mid);border-radius:7px;margin-top:12px;line-height:1.55}
-.note b{color:var(--ink)}
-.warn{border-color:#E9C9C4;background:#FDF3F1}
-#saved{font-size:12.5px;color:var(--green);margin-top:8px;min-height:17px}
-#saved.err{color:var(--red)}
-textarea{width:100%;height:120px;font:11px/1.45 "JetBrains Mono",Consolas,monospace;
-  border:1px solid var(--line);border-radius:6px;padding:8px;background:var(--sunken);
-  color:var(--mid);margin-top:8px}
-.legend{font-size:11px;color:var(--mute);margin-top:9px}
-kbd{background:var(--sunken);border:1px solid var(--line2);border-radius:4px;padding:0 4px;
-  font:11px/1.5 "JetBrains Mono",Consolas,monospace}
-.flexlbl{display:flex;align-items:center;gap:6px;font-size:12.5px}
-#overlay{position:fixed;inset:0;background:rgba(26,25,21,.62);z-index:50;display:none;
-  align-items:flex-start;justify-content:center;padding-top:90px}
-#overlay.show{display:flex}
-/* the message lives outside #overlay so it stays above the lifted .leftcol (z 60) */
-#placemsg{display:none;position:fixed;top:90px;left:50%;transform:translateX(-50%);z-index:70;
-  pointer-events:none;background:#fff;border-radius:10px;padding:16px 26px;font-size:15px;
-  font-weight:600;box-shadow:0 18px 46px rgba(0,0,0,.35)}
-#overlay.show + #placemsg{display:block}
-#placemsg small{display:block;font-weight:400;color:var(--mute);margin-top:4px}
-.tl.placing{z-index:60;outline:3px solid var(--coral);background:#fff}
-.wavebox{position:relative;margin-top:6px}
-.wavebox canvas{display:block;width:100%;height:46px;border:1px solid var(--line);
-  border-radius:4px;background:var(--sunken)}
-#wbed{cursor:grab;margin-top:3px}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1100px;margin:0 auto;padding:12px 16px 200px;overflow-wrap:anywhere}
+h1{font-size:19px;line-height:1.3;margin:0 0 4px;text-wrap:balance}
+h2{font-size:15px;margin:16px 0 8px}
+p{margin:0 0 8px}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+:focus-visible{outline:3px solid var(--warn);outline-offset:2px}
+button,select,input{font:inherit;color:var(--text);background:#12141a;border:1px solid #454d5e;border-radius:8px}
+button{cursor:pointer;min-height:44px;min-width:44px;padding:8px 14px;font-weight:600}
+button:hover{border-color:#7d879c}
+button:disabled{opacity:.5;cursor:default}
+button.primary{background:var(--coral);border-color:var(--coral);color:var(--coral-ink);font-size:16px}
+button.primary:hover{filter:brightness(1.07)}
+button.on{border-color:var(--coral);background:#3a2620}
+button.link{border:0;background:none;color:var(--muted);text-decoration:underline;padding:8px 4px}
+input[type=number],select{min-height:44px;padding:6px 10px;max-width:100%;min-width:0}
+input[type=number]{width:96px}
+input[type=range]{width:100%;min-height:44px;margin:0;accent-color:var(--coral);background:none;border:0}
+input[type=checkbox]{width:22px;height:22px;margin:0 10px 0 0;accent-color:var(--coral);flex:none}
+input[type=search]{width:100%;min-height:44px;padding:8px 12px}
+label.check{display:flex;align-items:center;min-height:44px}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;font-weight:600}
+summary::before{content:"";width:8px;height:8px;border:solid var(--muted);border-width:0 2px 2px 0;transform:rotate(-45deg);flex:none;margin-left:2px}
+details[open]>summary::before{transform:rotate(45deg)}
+kbd{border:1px solid var(--box);border-radius:5px;padding:0 5px;font:12px/1.6 ui-monospace,Consolas,monospace}
+
+.wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+@media (min-width:820px){
+  .wrap{grid-template-columns:minmax(0,1fr) var(--split-right,minmax(0,600px));gap:20px}
+  .stagecol{position:sticky;top:10px}
+  body[data-view=before] .wrap{grid-template-columns:minmax(0,1fr)}   /* one thing to do, in the middle */
+}
+.stage{position:relative;text-align:center}
+#v{display:block;margin:0 auto;max-width:100%;border-radius:12px;background:#000;cursor:pointer}
+#bigplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:72px;border-radius:50%;
+  padding:0;font-size:26px}
+@media (max-width:819px){
+  body:not([data-view=before]) #v{max-height:min(var(--board-video-h,56vh),32vh)!important}
+  body:not([data-view=before]) .board-video-handle{display:none}
+  body:not([data-view=before]) #bigplay{width:52px;height:52px;font-size:18px}
+  body[data-playing] .stagecol,body[data-view=swap] .stagecol,body[data-view=fine] .stagecol,body[data-view=one] .stagecol{
+    position:sticky;top:0;z-index:4;background:var(--bg);padding-bottom:6px}
+}
+/* the sound line and the voice wave: only where they are worked on */
+.timeline{display:none;margin-top:8px}
+body[data-view=fine] .timeline,body[data-view=music] .timeline{display:block}
+body[data-view=fine] .musicwave,body[data-view=music] .finetl{display:none}
+.tl{position:relative;height:44px;background:#12141a;border:1px solid var(--box);border-radius:8px;cursor:ew-resize;touch-action:none;overflow:hidden}
+.tl .cue{position:absolute;top:6px;bottom:6px;width:3px;margin-left:-1px;background:var(--coral);border-radius:2px}
+.tl .cue.rej{background:#4b5263}
+.tl .cue.now{top:0;bottom:0;background:var(--warn);width:4px}
+.tl .btick{position:absolute;top:0;bottom:0;width:1px;background:#4b5263;pointer-events:none}
+.tl .ph,.wavebox .ph2{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;pointer-events:none}
+.tl.scrub,#wvoice.scrub{cursor:grabbing}
+.wavebox{position:relative}
+.wavebox canvas{display:block;width:100%;height:46px;border:1px solid var(--box);border-radius:8px;background:#12141a}
+#wvoice{cursor:ew-resize;touch-action:none}
+#wbed{cursor:grab;touch-action:none}
 #wbed.drag{cursor:grabbing}
-.wavelab{font-size:11px;color:var(--mute);margin:2px 0 3px;display:flex;
-  justify-content:space-between}
-.wavebox .ph2{position:absolute;top:0;bottom:0;width:1px;background:var(--ink);
-  pointer-events:none;z-index:2}
-.endtog{font-size:11px;padding:3px 7px}
-input.tiny{width:52px;font-size:12.5px;padding:2px 4px}
-/* UI audit 10.08.26: top strip, focused row, collapsed rows, narrow layout */
-#strip{position:sticky;top:0;z-index:40;background:var(--paper);border-bottom:1px solid var(--line);
-  margin:0 -18px 14px;padding:8px 18px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12.5px}
-#savest,#sendmsg{color:var(--mute)}
-#savest.err,#sendmsg.err{color:var(--red);font-weight:700}
-#counts{color:var(--mid);font-variant-numeric:tabular-nums}
-#cues td{vertical-align:top}
-tr.cuerow{scroll-margin-top:64px}
-tr.cuerow.focus{outline:2px solid var(--coral)}
-tr.cuerow:not(.focus) .ext{display:none}
-.tip{font-size:11.5px;color:var(--mute);margin-top:4px;line-height:1.35}
-details.raw summary{cursor:pointer;color:var(--mute);font-size:12.5px}
-/* music row: one line per track */
-.mline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line);font-size:12.5px}
+.wavelab{font-size:12px;color:var(--muted);margin:8px 0 3px}
+.tl.placing{outline:3px solid var(--coral)}
+
+/* one box per thing: a sound, a choice, a track */
+ol{list-style:none;margin:8px 0 0;padding:0}
+.box{border:1px solid var(--box);border-radius:14px;margin:0 0 8px;padding:8px}
+.line{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center}
+.line>.pl{border-radius:50%;padding:0;width:44px;height:44px}
+.line .name{display:block;font-weight:600;line-height:1.3}
+.line .sub{display:block;color:var(--muted);font-size:13px;line-height:1.35}
+.line .txt{min-width:0;display:block;text-align:left}
+button.txt{border:0;background:none;padding:2px 0;font-weight:400}
+.box.focus{border-color:var(--warn)}
+.box.playing{border-color:var(--coral);background:#241a17}
+.box.off .name{color:var(--muted)}
+.sw.done{border-color:var(--green);color:var(--green)}
+.members{margin:8px 0 0 12px}
+.members .box{margin-bottom:6px}
+.note{border:1px solid var(--warn);border-radius:10px;padding:10px 12px;margin:8px 0;color:#f3d998}
+#more{border-top:1px solid var(--line);margin-top:12px}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;width:100%;text-align:left;margin:0 0 8px;border-radius:12px;border-color:var(--box);background:none}
+.opt b{display:block}
+.opt small{display:block;color:var(--muted);font-weight:400;font-size:13px}
+.opt::after{content:"\203A";font-size:20px;color:var(--muted)}
+.back{border:0;background:none;padding:8px 4px;color:var(--muted)}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 8px}
+.quad{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 8px}
+.quad button{padding:6px 4px;font-size:13px;line-height:1.2}
+.flex{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 8px}
+.head{display:flex;gap:8px;align-items:center;justify-content:space-between}
+.head>div{min-width:0;text-align:center;flex:1}
+.tips p{font-size:13px;color:#f3d998}
+.advanced-controls{border:1px solid var(--line);border-radius:12px;padding:0 10px;margin:10px 0}
+.advanced-controls>div{margin:0 0 10px}
+.tc{font:600 17px ui-monospace,Consolas,monospace}
+#picture-label{color:var(--muted);font-size:12px;margin:8px 0}
+#mreqnote{display:block}
+.mline{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center}
 .mline .mt{font-weight:600}
-.mtag,.mbadge{font-size:11px;border:1px solid var(--line2);border-radius:999px;padding:1px 8px;color:var(--mute)}
-@media (max-width:1000px){
-  .wrap{grid-template-columns:minmax(0,1fr)}
-  .leftcol{position:static;max-height:none;overflow:visible}
-  .panel{overflow-x:auto}
-}
-</style>
-<style id="editor-theme">/* Editor Hub look, theme layer only (10.08.26). Delete this block to undo. */
-:root{color-scheme:dark;--et-bg:#0A0A0B;--et-tile:#111113;--et-tile2:#17171A;--et-hair:rgba(255,255,255,.08);--et-hair2:rgba(255,255,255,.18);
-  --et-ink:#F3F2EF;--et-ink2:rgba(243,242,239,.68);--et-mute:rgba(243,242,239,.44);--et-you:#FF5A3C;
-  --et-sans:"Geist","Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--et-mono:"Geist Mono",ui-monospace,Consolas,monospace}
-html,body{background:var(--et-bg)!important;color:var(--et-ink)}
-body{font-family:var(--et-sans)!important;-webkit-font-smoothing:antialiased}
-h1,h2,h3{font-family:var(--et-sans)!important;font-weight:300!important;letter-spacing:-.02em}
-h1 em{font-style:normal!important;color:var(--et-you)!important}
-input,select,textarea{background:var(--et-tile2)!important;color:var(--et-ink)!important;border:1px solid var(--et-hair2)!important;border-radius:8px}
-video{border-radius:12px}
-::selection{background:rgba(255,90,60,.35)}
+.mline .mmeta{display:block;font-size:13px;color:var(--muted)}
+.mline .mmeta>*{margin-right:8px}
+.mline label{grid-column:1/-1;display:flex;align-items:center;min-height:44px}
+textarea{width:100%;height:110px;font:11px/1.45 ui-monospace,Consolas,monospace;background:#12141a;color:var(--muted);border:1px solid var(--box);border-radius:8px;padding:8px}
 
-:root{--paper:#0A0A0B;--sunken:#17171A;--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.18);--ink:#F3F2EF;
-  --mid:rgba(243,242,239,.72);--mute:rgba(243,242,239,.45);--coral:#FF5A3C;--coral-d:#FF7A60;--green:#62D69A;--red:#FF6B5E;
-  --cv-post:#F3F2EF;--cv-stop:rgba(255,255,255,.12);--et-ease:cubic-bezier(.2,.8,.2,1)}
-/* 10.08.26 design pass: the hub main page's language (tiles, spotlight, pills, mono eyebrows, one coral puncture) */
-body{font-size:14px;overflow-x:hidden}
-:focus-visible{outline:1.5px solid var(--et-ink);outline-offset:3px}
-h1{font:300 clamp(32px,4.2vw,52px)/1.05 var(--et-sans)!important;letter-spacing:-.035em!important;margin:4px 0 8px!important;text-wrap:balance}
-.sub{color:var(--et-ink2)!important;font-size:14px!important;max-width:72ch;margin:0 0 18px!important}
-h2{font:500 11px/1 var(--et-mono)!important;letter-spacing:.14em!important;text-transform:uppercase;color:var(--et-mute)!important;margin:0 0 16px!important}
-/* sticky strip: glass bar */
-#strip{background:rgba(10,10,11,.72)!important;backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);
-  border-bottom:1px solid var(--et-hair)!important;padding:10px 18px!important;gap:12px!important;margin-bottom:22px!important}
-#savest{display:inline-flex;align-items:center;gap:8px;font:500 11px var(--et-mono);letter-spacing:.14em;text-transform:uppercase;color:var(--et-ink2)!important}
-#savest::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);flex:none}
-#savest.err{color:var(--et-you)!important;font-weight:500!important}
-#savest.err::before{background:var(--et-you);box-shadow:0 0 12px var(--et-you);animation:et-pulse 2.4s var(--et-ease) infinite}
-#counts{font:500 12px var(--et-mono);font-variant-numeric:tabular-nums;color:var(--et-ink);border:1px solid var(--et-hair2);border-radius:999px;padding:6px 14px;white-space:nowrap}
-#counts:empty{display:none}
-#send{padding:0 18px!important;font-weight:500}
-#sendmsg{font:400 12px var(--et-mono);color:var(--et-mute)!important;flex:1 1 220px;min-width:0}
-#sendmsg.err{color:var(--et-you)!important;font-weight:500!important}
-/* panels as tiles with the cursor spotlight (--mx/--my set by editor-theme-js) */
-.panel{position:relative;background:var(--et-tile)!important;border:1px solid var(--et-hair)!important;border-radius:18px!important;padding:20px!important;
-  transition:border-color .3s var(--et-ease)}
-.panel + .panel{margin-top:14px}
-.panel::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .3s var(--et-ease);
-  background:radial-gradient(420px circle at var(--mx,50%) var(--my,50%),rgba(255,255,255,.06),transparent 60%)}
-.panel:hover{border-color:var(--et-hair2)!important}
-.panel:hover::before{opacity:1}
-.panel:has(> details.raw){background:transparent!important;border-style:dashed!important;padding:14px 20px!important}
-.panel:has(> details.raw)::before{display:none}
-.stage{border-radius:12px!important;background:#000}
-/* buttons: pills */
-button{background:transparent!important;color:var(--et-ink)!important;border-radius:999px!important;min-height:32px;padding:0 14px;font-size:13px;border:1px solid var(--et-hair2);
-  transition:border-color .25s var(--et-ease),background-color .25s var(--et-ease),color .25s var(--et-ease),opacity .25s var(--et-ease)}
-button.mini{padding:0 12px;font-size:12px}
-button:hover{border-color:var(--et-ink)!important}
-button.pri,button.on{background:var(--et-ink)!important;color:var(--et-bg)!important;border-color:var(--et-ink)!important}
-button:disabled{opacity:.4}
-.tip{font-size:12px!important;color:var(--et-ink2)!important}
-.tip::before{content:"tip: ";color:var(--et-mute)}
-.row{gap:8px!important;margin-top:12px!important}
-/* inputs */
-select,input[type=number]{min-height:32px;padding:0 10px!important;border-radius:10px!important;border-color:var(--et-hair2)!important;
-  transition:border-color .25s var(--et-ease)}
-select:hover,input[type=number]:hover,select:focus,input[type=number]:focus{border-color:var(--et-ink)!important}
-input[type=number]{font-family:var(--et-mono)!important;font-size:12px!important;font-variant-numeric:tabular-nums}
-input[type=number]{padding:0 6px!important}
-input.tiny{width:64px!important}
-input[type=range]{accent-color:var(--et-ink)}
-.tc{font:500 20px/1 var(--et-mono)!important;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
-.gain,.pk{font-family:var(--et-mono)!important;font-variant-numeric:tabular-nums}
-.gain{font-weight:500!important;color:var(--et-ink)}
-.pk{color:var(--et-mute)!important}
-.pk.bad{color:var(--et-you)!important;font-weight:500!important}
-.flexlbl{font-size:13px!important;color:var(--et-ink2);flex-wrap:wrap;min-width:0}
-.flexlbl b{color:var(--et-ink);font-weight:500}
-/* timeline strips: SFX marks, voice + bed waveforms */
-.wavelab{font:500 10.5px var(--et-mono)!important;letter-spacing:.14em;text-transform:uppercase;color:var(--et-mute)!important;margin:12px 0 6px!important}
-.tl{height:48px!important;background:rgba(255,255,255,.03)!important;border:1px solid var(--et-hair)!important;border-radius:12px!important}
-.tl .cue{background:var(--et-you)!important;box-shadow:0 0 8px rgba(255,90,60,.75)}
-.tl .cue.keep{background:var(--green)!important;box-shadow:0 0 8px rgba(98,214,154,.7)}
-.tl .cue.rej{background:var(--et-hair2)!important;box-shadow:none}
-.tl .lab{font:400 9px var(--et-mono)!important;color:var(--et-mute)!important;letter-spacing:.04em}
-.tl .ph,.wavebox .ph2{background:#fff!important;box-shadow:0 0 12px rgba(255,255,255,.6)}
-.tl .ph::before{background:#fff!important;box-shadow:0 0 10px rgba(255,255,255,.7)}
-.tl.placing{outline:2px solid var(--et-you)!important;box-shadow:0 0 24px rgba(255,90,60,.35)}
-.wavebox canvas{border:1px solid var(--et-hair)!important;border-radius:12px!important;background:rgba(255,255,255,.03)!important}
-#wvoice{filter:grayscale(1) brightness(1.5)}   /* voice wave is drawn warm-grey in JS; neutral here so the bed stays the one colour */
-/* the cue table needs ~620px; the old 520px column overflowed the page (it did before this pass too) */
-@media (min-width:1001px){.wrap{grid-template-columns:minmax(0,1fr) var(--split-right,min(720px,62vw))}}
-.panel:has(#cues){overflow-x:auto}
-/* proposed cues: rows as tiles */
-#cues{border-collapse:separate;border-spacing:0 8px;margin-top:-8px;font-size:13px}
-#cues th{font:500 11px var(--et-mono)!important;letter-spacing:.12em;text-transform:uppercase;color:var(--et-mute)!important;border-bottom:0!important;padding:0 8px 2px!important}
-#cuebody td{padding:12px 6px!important;background:rgba(255,255,255,.025);border-top:1px solid var(--et-hair)!important;border-bottom:1px solid var(--et-hair)!important;
-  transition:background-color .25s var(--et-ease),border-color .25s var(--et-ease),box-shadow .25s var(--et-ease)}
-#cuebody td:first-child{border-left:1px solid var(--et-hair);border-radius:14px 0 0 14px;padding-left:14px!important}
-#cuebody td:last-child{border-right:1px solid var(--et-hair);border-radius:0 14px 14px 0;padding-right:12px!important}
-tr.cuerow{transition:transform .25s var(--et-ease),opacity .25s var(--et-ease),filter .25s var(--et-ease)}
-tr.cuerow:hover td{background:rgba(255,255,255,.04)}
-tr.cuerow.keep{background:transparent!important}
-tr.cuerow.keep td:first-child{box-shadow:inset 3px 0 0 var(--green)}
-tr.cuerow.rej{opacity:.45}
-tr.cuerow.rej .beat{text-decoration:line-through;text-decoration-color:var(--et-ink2)}
-tr.cuerow.playing{background:transparent!important}
-tr.cuerow.playing td{background:rgba(255,90,60,.08)}
-tr.cuerow.focus{outline:0!important;transform:translateY(-1px);filter:drop-shadow(0 0 14px rgba(255,90,60,.22))}
-tr.cuerow.focus td{background:#1B1B1F;border-color:rgba(255,90,60,.55)!important}
-tr.cuerow.rej.focus{opacity:.7}
-.beat{font-weight:500!important;font-size:14px;letter-spacing:-.005em;color:var(--et-ink)}
-.beat{overflow-wrap:anywhere}
-.beat small{display:block;width:100%;
-  margin-top:3px;font-size:12px!important;line-height:1.4!important;color:var(--et-mute)!important;font-weight:400}
-tr.cuerow.focus .beat small{-webkit-line-clamp:unset}
-#cuebody tr.cuerow:not(.keep):not(.rej) .beat::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;margin:0 7px 2px 0;
-  vertical-align:middle;background:var(--et-you);box-shadow:0 0 10px var(--et-you);animation:et-pulse 2.4s var(--et-ease) infinite}
-#cuebody td:last-child{white-space:nowrap}
-#cuebody td:last-child > button{margin:0 0 6px}
-#cuebody td:last-child > button:nth-child(n+3):not(.ext),#cuebody tr.cuerow.focus td:last-child > button:nth-child(n+3){display:block}   /* keep|reject pair on top, the rest stack under; never un-hides the board's collapsed .ext controls */
-#cuebody td:last-child > button:nth-child(1){border-radius:999px 0 0 999px!important}
-#cuebody td:last-child > button:nth-child(2){border-radius:0 999px 999px 0!important;margin-left:-1px}
-#cuebody td:last-child > button:nth-child(2).on{background:transparent!important;color:var(--et-ink)!important;border-color:var(--et-ink)!important}
-#cuebody td:last-child > button.on:nth-child(3){background:rgba(255,90,60,.12)!important;color:var(--et-you)!important;border-color:var(--et-you)!important}
-/* notes, legend, raw fold */
-.note{background:rgba(255,255,255,.03)!important;border:1px solid var(--et-hair)!important;border-radius:12px!important;color:var(--et-ink2)!important;padding:12px 14px!important;font-size:13px!important}
-.note b{color:var(--et-ink)!important;font-weight:500}
-.warn{background:rgba(255,90,60,.07)!important;border-color:rgba(255,90,60,.35)!important}
-.legend{font-size:12px!important;color:var(--et-mute)!important;line-height:2.1!important;margin-top:14px!important}
-kbd{display:inline-block;min-width:20px;text-align:center;background:rgba(255,255,255,.04)!important;border:1px solid var(--et-hair2)!important;border-bottom-width:2px!important;
-  border-radius:6px!important;padding:0 6px!important;margin:0 1px;font:500 11px/18px var(--et-mono)!important;color:var(--et-ink)}
-details.raw summary{font:500 11px var(--et-mono)!important;letter-spacing:.14em;text-transform:uppercase;color:var(--et-mute)!important;transition:color .25s var(--et-ease)}
-details.raw summary:hover,details.raw[open] summary{color:var(--et-ink2)!important}
-#saved{font:400 12px var(--et-mono)!important}
-textarea{border-radius:12px!important;font-family:var(--et-mono)!important}
-#overlay{background:rgba(5,5,6,.72)!important;backdrop-filter:blur(4px)}
-#placemsg{background:var(--et-tile2)!important;color:var(--et-ink)!important;border:1px solid var(--et-hair2);border-radius:14px!important;font-weight:500!important}
-#placemsg small{color:var(--et-mute)!important}
-@keyframes et-pulse{50%{opacity:.35}}
-@media (max-width:1000px){tr.cuerow{scroll-margin-top:110px}}   /* the strip wraps taller here */
-@media (max-width:1100px){
-  .wrap{grid-template-columns:minmax(0,1fr)}
-  .leftcol{position:static;max-height:none;overflow:visible}
-}
-@media (max-width:600px){body{padding:16px!important}#strip{margin:0 -16px 18px!important;padding:10px 16px!important}h1{font-size:34px!important}}
-@media (prefers-reduced-motion:reduce){*,*::before{transition:none!important;animation:none!important}tr.cuerow.focus{transform:none}}
-/* strip hooks (10.08.26): three count chips, the "changed" warning, a quiet dot while saving */
-#counts{border:none!important;padding:0!important;display:inline-flex;gap:6px;flex-wrap:wrap}
-#counts span{border:1px solid var(--et-hair2);border-radius:999px;padding:6px 12px}
-#counts .c-keep{color:var(--green)}
-#counts .c-und.hot{color:var(--et-you);border-color:rgba(255,90,60,.45)}
-#sendmsg .changed{color:var(--et-you);font-weight:500}
-#savest.pending::before{background:var(--et-mute);box-shadow:none}
-.advanced-controls{border:1px solid var(--et-hair);border-radius:8px;padding:8px;margin:8px 0;color:var(--et-ink)}
-.advanced-controls>summary{cursor:pointer;font-weight:600}
-/* 11.24.26 cue cards: each cue is one grid card (beat | sound | volume | actions) and its single Advanced fold
-   opens as a full-width strip under that row, so opening it never squeezes the beat text into a narrow column */
-.cuetools{margin:0 0 10px!important}
-#cues,#cues thead,#cues tbody{display:block}
-#cues{margin-top:0}
-#cues tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) 168px 132px;column-gap:10px;align-items:start}
-#cues thead tr{padding:0 12px 0 14px}
-#cues thead th{width:auto!important;padding:0 0 6px!important}
-#cues thead th:nth-child(2){display:none}
-#cuebody tr.cuerow{margin:0 0 8px;padding:12px 12px 10px 14px;border:1px solid var(--et-hair);border-radius:14px;background:rgba(255,255,255,.025)!important}
-#cuebody tr.cuerow > td{padding:0!important;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;min-width:0}
-#cuebody tr.cuerow > td:nth-child(2){grid-column:1/-1;grid-row:2}
-#cuebody tr.cuerow:hover{background:rgba(255,255,255,.04)!important}
-#cuebody tr.cuerow.keep{box-shadow:inset 3px 0 0 var(--green)}
-#cuebody tr.cuerow.playing{background:rgba(255,90,60,.08)!important}
-#cuebody tr.cuerow.focus{background:#1B1B1F!important;border-color:rgba(255,90,60,.55)}
-#cuebody .advanced-controls{margin:10px 0 0;padding:6px 10px 8px}
-#cuebody .advanced-controls > *{margin:6px 8px 0 0!important;vertical-align:middle}
-#cuebody .advanced-controls > summary{margin:0!important}
-#cuebody .advanced-controls > div:not(.ext),#cuebody tr.cuerow.focus .advanced-controls > div{display:inline-block}
-/* a narrow list (dragged small): two columns, beat + sound over volume + actions */
-.panel:has(#cues){container-type:inline-size}
-@container (max-width:560px){
-  #cues thead{display:none}
-  #cues tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr);row-gap:10px}
-  #cuebody tr.cuerow > td:nth-child(2){grid-row:3}
-}
+/* the bar with the one main button */
+.bar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#0f1116;border-top:1px solid var(--line);padding:10px 16px 12px;text-align:center}
+.bar>*{max-width:460px;margin-left:auto;margin-right:auto}
+.bar>button{display:block;width:100%}
+#send.again{background:#12141a;color:var(--text);border-color:#454d5e}
+#sendmsg{margin:6px auto 0;font-size:13px;color:var(--muted)}
+#sendmsg.err,#savest.err{color:var(--bad);font-weight:600}
+#savest{display:none;margin-bottom:6px;font-size:13px}
+#savest.err{display:block}
+#sent-panel p{margin-bottom:6px}
+.copyrow{display:flex;gap:8px;justify-content:center;margin:0 0 6px}
+.copyrow code{display:flex;align-items:center;justify-content:center;min-width:120px;padding:0 16px;border-radius:8px;background:#000;font:700 20px ui-monospace,Consolas,monospace}
+@media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 </style>
-<script id="editor-theme-js">document.addEventListener("pointermove",function(e){var t=e.target.closest&&e.target.closest(".panel,.tile");if(!t)return;var b=t.getBoundingClientRect();t.style.setProperty("--mx",(e.clientX-b.left)+"px");t.style.setProperty("--my",(e.clientY-b.top)+"px");},{passive:true});</script>
 </head>
-<body>
-
-<h1 id="h1">Sound <em>mixing board</em></h1>
-<p class="sub" id="sub">loading...</p>
-<p class="sub" id="picture-label"></p>
-
-<div id="strip">
-  <span id="savest" class="pending">not saved yet</span>
-  <span id="counts"></span>
-  <button class="pri" id="send">send to Claude</button>
-  <span id="sendmsg"></span>
-</div>
-
+<body data-view="before">
+<header id="strip"></header>
+<main id="main">
 <div class="wrap" data-split>
 
-  <!-- ============ LEFT: picture + transport ============ -->
-  <div class="leftcol">
-    <div class="panel">
-      <div class="stage"><video id="v" preload="auto" playsinline data-board-video></video><audio id="vo" preload="auto"></audio></div>
-
-      <div class="wavelab" style="margin-top:10px"><span>sound effects</span></div>
-      <div class="tl" id="tl" style="margin-top:0"><div class="ph" id="ph"></div></div>
-
+  <div class="stagecol">
+    <div class="stage">
+      <video id="v" preload="auto" playsinline data-board-video></video><audio id="vo" preload="auto"></audio>
+      <button type="button" id="bigplay" class="primary" aria-label="Play">&#9654;</button>
+    </div>
+    <div class="timeline">
+      <div class="finetl"><div class="wavelab">Sounds</div>
+        <div class="tl" id="tl"><div class="ph" id="ph"></div></div></div>
       <div class="wavebox" id="wavebox">
-        <div class="wavelab"><span>voice</span></div>
-        <canvas id="wvoice" height="46"></canvas>
-        <div class="wavelab"><span id="bedlab">no bed selected</span></div>
-        <canvas id="wbed" height="46" title="drag to slide which part of the track plays"></canvas>
+        <div class="finetl"><div class="wavelab">Your voice</div><canvas id="wvoice" height="46"></canvas></div>
+        <div class="musicwave"><div class="wavelab" id="bedlab">No music</div>
+          <canvas id="wbed" height="46" title="drag to slide which part of the track plays"></canvas></div>
         <div class="ph2" id="ph2"></div>
       </div>
-
-      <div class="row">
-        <button class="pri" id="play">play</button>
-        <span class="tc" id="tc">0:00.000</span>
-        <details class="advanced-controls"><summary>Advanced controls</summary>
-        <button class="mini" data-j="-10">-10f</button>
-        <button class="mini" data-j="-1">-1f</button>
-        <button class="mini" data-j="1">+1f</button>
-        <button class="mini" data-j="10">+10f</button>
-        </details>
-        <button id="rew" title="play the reel from the start with every cue you haven't rejected">play from start</button>
-        <button id="suggest">add a sound here</button>
-      </div>
-
-      <div class="row">
-        <span class="flexlbl">voice
-          <input type="range" id="vvol" min="0" max="100" value="100">
-        </span>
-        <button class="mini" id="vmute">mute voice</button>
-        <details class="advanced-controls"><summary>Advanced controls</summary>
-        <span class="gain" id="vvoll">0 dB</span>
-        <span class="flexlbl">sound sync offset
-          <input type="number" id="lat" value="0" step="5" style="width:60px"> ms
-        </span>
-        </details>
-      </div>
-
-      <div class="legend">
-        Shortcuts work after you click inside the board (not while typing in a box).<br>
-        <kbd>space</kbd> play &middot; <kbd>&larr;</kbd><kbd>&rarr;</kbd> frame (<kbd>shift</kbd> 10)
-        &middot; <kbd>&uarr;</kbd><kbd>&darr;</kbd> cue &middot; <kbd>[</kbd><kbd>]</kbd> sound
-        &middot; <kbd>-</kbd><kbd>=</kbd> volume &middot; <kbd>,</kbd><kbd>.</kbd> nudge
-        &middot; <kbd>h</kbd> move to playhead &middot; <kbd>k</kbd> keep &middot; <kbd>x</kbd> reject
-        &middot; <kbd>a</kbd> loop &middot; <kbd>Esc</kbd> stop loop &middot; <kbd>ctrl</kbd>+<kbd>z</kbd> undo
-      </div>
-
-      <div class="note">
-        <b>Judge a hit in the loop, not one pass.</b> If every hit is late by the same amount, adjust the sound sync offset.
-      </div>
-      <div class="note warn" id="quietnote" style="display:none"></div>
-    </div>
-
-    <div class="panel">
-      <h2>music bed</h2>
-      <div id="musiclist"></div>
-      <div class="row">
-        <button class="mini" id="mfree">Add a free track</button>
-        <button class="mini" id="mown">Use my own track</button>
-        <span class="pk" id="mreqnote"></span>
-      </div>
-      <table>
-        <tr>
-          <td style="width:150px"><span class="beat">bed</span></td>
-          <td><select id="bedsel"></select></td>
-          <td>
-            <span class="flexlbl">
-              <input type="range" id="bedvol" min="-40" max="0" step="0.5" value="-18">
-            </span>
-          </td>
-          <td><span class="pk">music level vs your voice</span></td>
-        </tr>
-      </table>
-      <details class="advanced-controls"><summary>Advanced controls</summary>
-      <span class="gain" id="bedvoll">-18 dB</span><span class="pk"> (-18 dB suggested)</span>
-      <table>
-        <tr>
-          <td><label><input type="checkbox" id="bedcarve" checked> Carve around the voice</label></td>
-          <td></td>
-          <td><span id="carvestrengthwrap" class="flexlbl">
-            <input type="range" id="carvestrength" min="0.25" max="1" step="0.05" value="0.8" aria-label="Carve strength">
-            <span class="gain" id="carvestrengthl">0.8</span>
-          </span></td>
-          <td></td>
-        </tr>
-        <tr>
-          <td><span class="beat">dip under voice</span></td>
-          <td></td>
-          <td>
-            <span class="flexlbl">
-              <input type="range" id="bedduck" min="4" max="12" step="0.5" value="6">
-              <span class="gain" id="bedduckl">6 dB</span>
-            </span>
-          </td>
-          <td><span class="pk">how far the music dips while someone speaks</span></td>
-        </tr>
-      </table>
-      <div class="row">
-        <span class="flexlbl">in at <input type="number" id="bentry" class="tiny" step="0.1" value="0"> s
-          <button class="mini" id="bentryhead" title="set entry to the playhead">move to playhead</button></span>
-        <span class="flexlbl">out at <input type="number" id="bexit" class="tiny" step="0.1"> s
-          <button class="mini" id="bexithead" title="set exit to the playhead">move to playhead</button></span>
-        <span class="flexlbl">start track at <input type="number" id="boffset" class="tiny" step="0.1" value="0"> s</span>
-      </div>
-      <div class="row">
-        <label class="flexlbl" title="start the music on a beat"><input type="checkbox" id="bsync"> Beat-sync</label>
-        <button class="mini" id="bsnap" title="move every cue that sits close to a beat onto it">Snap cues to the beat</button>
-        <span class="pk" id="bsyncnote"></span>
-      </div>
-      <div class="row">
-        <span class="flexlbl">fade in <input type="number" id="bfin" class="tiny" step="0.1" min="0" max="5" value="0.5"> s</span>
-        <span class="flexlbl">fade out <input type="number" id="bfout" class="tiny" step="0.1" min="0" max="5" value="1.5"> s</span>
-        <span class="pk">drag the lower waveform to slide the track. voice sits above it, aligned to the reel.</span>
-      </div>
-      <div class="row">
-        <span class="flexlbl"><b>music stops</b>
-          <button class="mini" id="bstopadd" title="add a 1 s stop starting at the playhead">+ stop at playhead</button></span>
-        <span class="pk">silent from "cut at" to "back at"; the track keeps running underneath</span>
-      </div>
-      <div id="bstops"></div>
-      </details>
-      <div class="note">
-        <b>Bed level is the whole decision:</b> keep it well under the voice. The shipped level is measured on the real mix.
-      </div>
     </div>
   </div>
 
-  <!-- ============ RIGHT: cues ============ -->
   <div>
-    <div class="panel">
-      <h2>proposed cues</h2>
-      <div class="row cuetools">
-        <label class="flexlbl"><input type="checkbox" id="autolevel" checked> Match effect levels</label>
-        <button id="keepall" class="mini">keep all</button>
-        <button id="rejall" class="mini">reject all</button>
-        <button id="reset" class="mini" title="back to the proposed cues and bed: clears every decision">reset</button>
+    <div class="note" id="stale" role="alert" hidden></div>
+    <div class="note" id="leftnote" hidden></div>
+
+    <!-- before the first play -->
+    <section id="v-before" style="text-align:center">
+      <h1>Play it once</h1>
+      <p class="muted" id="count-line"></p>
+    </section>
+
+    <!-- after it plays -->
+    <section id="v-list" hidden>
+      <h1>Did any sound bug you?</h1>
+      <p class="muted">Tap Swap on the ones you didn't like.</p>
+      <p class="muted small" id="sub"></p>
+      <ol id="rows"></ol>
+      <div class="box line" id="musicrow">
+        <button type="button" class="pl" id="musicplay" aria-label="Play the music">&#9834;</button>
+        <span class="txt"><span class="name" id="musicname">Music</span><span class="sub" id="musicsub"></span></span>
+        <button type="button" id="musicchange">Change</button>
       </div>
-      <table id="cues">
-        <thead><tr>
-          <th style="width:132px">beat</th>
-          <th style="width:62px">time</th>
-          <th>sound</th>
-          <th style="width:150px">volume</th>
-          <th style="width:104px"></th>
-        </tr></thead>
-        <tbody id="cuebody"></tbody>
-      </table>
-    </div>
-
-    <div class="panel">
-      <details class="raw"><summary>Raw data (fallback)</summary>
-        <div class="row"><button id="copy">copy JSON</button></div>
-        <div id="saved"></div>
-        <textarea id="out" readonly></textarea>
+      <details id="more">
+        <summary>More options</summary>
+        <button type="button" class="opt" id="onebyone"><span><b>Go one by one</b><small>Keep or swap each sound</small></span></button>
+        <button type="button" class="opt" id="rejall"><span><b>Take all sounds out</b><small>Asks once more first</small></span></button>
+        <button type="button" class="opt" id="suggest"><span><b>Add a sound here</b><small>At the moment you paused on</small></span></button>
+        <button type="button" class="opt" id="tune"><span><b>Fine-tune one sound</b><small>Louder, earlier, shorter, fade, copy</small></span></button>
+        <button type="button" class="opt" id="musicopen"><span><b>Music</b><small>Loudness, start, stops, fades, on the beat</small></span></button>
+        <button type="button" class="opt" id="voiceopen"><span><b>My voice</b><small>Volume and mute, while you listen</small></span></button>
+        <button type="button" class="opt" id="reset"><span><b>Start over</b><small>Back to Claude's picks</small></span></button>
+        <p id="picture-label"></p>
       </details>
-    </div>
+    </section>
+
+    <!-- swap one sound (or a run of quick ones) -->
+    <section id="v-swap" hidden>
+      <button type="button" class="back" data-back>&#8249; Back to your sounds</button>
+      <h1 id="swap-h"></h1>
+      <ol id="picks"></ol>
+      <div class="pair">
+        <button type="button" id="nosound">No sound here</button>
+        <button type="button" id="seeall" aria-expanded="false">See all sounds</button>
+      </div>
+      <div id="all" hidden>
+        <input type="search" id="find" placeholder="Find a sound" aria-label="Find a sound">
+        <ol id="allpicks"></ol>
+      </div>
+      <button type="button" class="opt" id="tofine"><span><b>Louder, quieter, earlier, later</b></span></button>
+    </section>
+
+    <!-- one by one -->
+    <section id="v-one" hidden style="text-align:center">
+      <div class="flex" style="justify-content:space-between"><strong id="one-pos"></strong>
+        <button type="button" class="link" id="keeprest" data-back>Keep the rest</button></div>
+      <h1 id="one-say"></h1>
+      <p class="muted">It repeats until you answer.</p>
+    </section>
+
+    <!-- fine-tune one sound -->
+    <section id="v-fine" hidden>
+      <button type="button" class="back" data-back>&#8249; Back to your sounds</button>
+      <div class="head">
+        <button type="button" id="fine-prev" aria-label="Sound before">&#8249;</button>
+        <div><strong id="fine-name"></strong><br><span class="muted small" id="fine-sub"></span></div>
+        <button type="button" id="fine-next" aria-label="Next sound">&#8250;</button>
+      </div>
+      <div class="pair" style="margin-top:8px">
+        <button type="button" id="fine-loop">Play this moment</button>
+        <button type="button" id="solo">Just the sound</button>
+      </div>
+      <div class="box">
+        <div class="flex"><strong>Loudness</strong>
+          <span class="muted small capped" id="capped" hidden>held under your voice</span></div>
+        <input type="range" id="level" step="0.5" aria-label="Loudness">
+        <div class="pair"><button type="button" id="quieter">Quieter</button><button type="button" id="louder">Louder</button></div>
+        <button type="button" id="autoback">Back to the matched loudness</button>
+      </div>
+      <div class="box">
+        <div class="flex"><strong>When it plays</strong></div>
+        <div class="quad" id="nudges"></div>
+        <button type="button" id="athead">Put it where I paused</button>
+      </div>
+      <div class="box">
+        <div class="flex"><strong>Length and ending</strong><span class="muted small" id="len-now"></span></div>
+        <div class="pair"><button type="button" id="shorter">Shorter</button><button type="button" id="longer">Longer</button></div>
+        <button type="button" id="fadebtn" class="endtog">Fade out</button>
+      </div>
+      <div class="pair">
+        <button type="button" id="copyit">Copy it</button>
+        <button type="button" id="removeit">Remove it</button>
+      </div>
+      <div class="tips" id="tips"></div>
+      <details class="advanced-controls" data-controls-key="fine-exact">
+        <summary>Exact numbers and shortcuts</summary>
+        <div class="flex">Loudness number <span class="gain" id="gain"></span></div>
+        <div class="flex"><label>Starts at <input type="number" id="t"></label> seconds</div>
+        <div class="flex"><label>Plays for <input type="number" id="len" step="0.05" min="0.1"></label> seconds</div>
+        <div class="flex" id="fadewrap"><label>Fade <input type="number" id="fadelen" step="0.05" min="0.05" max="1"></label> seconds</div>
+        <div class="flex">
+          <span class="tc" id="tc">0:00.000</span>
+          <button type="button" data-j="-10">-10f</button><button type="button" data-j="-1">-1f</button>
+          <button type="button" data-j="1">+1f</button><button type="button" data-j="10">+10f</button>
+        </div>
+        <div><label class="check"><input type="checkbox" id="autolevel" checked> Match how loud the sounds are</label></div>
+        <div class="small muted" id="filenote"></div>
+        <div class="note" id="quietnote" hidden></div>
+        <div class="small muted">
+          Judge a sound while it repeats, not in one pass. Keys, after a click inside the board:
+          <kbd>space</kbd> play <kbd>&larr;</kbd><kbd>&rarr;</kbd> frame (<kbd>shift</kbd> 10)
+          <kbd>&uarr;</kbd><kbd>&darr;</kbd> sound <kbd>[</kbd><kbd>]</kbd> swap
+          <kbd>-</kbd><kbd>=</kbd> loudness <kbd>,</kbd><kbd>.</kbd> nudge
+          <kbd>h</kbd> move to where you paused <kbd>k</kbd> keep <kbd>x</kbd> no sound
+          <kbd>a</kbd> repeat <kbd>Esc</kbd> back <kbd>ctrl</kbd>+<kbd>z</kbd> undo
+        </div>
+      </details>
+    </section>
+
+    <!-- music -->
+    <section id="v-music" hidden>
+      <button type="button" class="back" data-back>&#8249; Back to your sounds</button>
+      <h1>Music</h1>
+      <div id="musiclist"></div>
+      <div class="pair">
+        <button type="button" id="mfree">Add a free track</button>
+        <button type="button" id="mown">Use my own track</button>
+      </div>
+      <button type="button" id="nomusic">No music</button>
+      <span class="small muted" id="mreqnote"></span>
+      <div class="box" style="margin-top:8px">
+        <div class="flex"><strong>Music loudness</strong><span id="bedvoll">Quiet</span></div>
+        <input type="range" id="bedvol" min="-40" max="0" step="0.5" value="-18" aria-label="Music loudness">
+      </div>
+      <details class="advanced-controls" id="musicmore" data-controls-key="music-more">
+        <summary>Start, stops, fades and on the beat</summary>
+        <div><select id="bedsel" aria-label="Track"></select></div>
+        <div>
+          <label class="check"><input type="checkbox" id="bedcarve" checked> Make room for your voice</label>
+          <span id="carvestrengthwrap" class="flex">
+            <input type="range" id="carvestrength" min="0.25" max="1" step="0.05" value="0.8" aria-label="How much room">
+            <span class="small" id="carvestrengthl">0.8</span>
+          </span>
+        </div>
+        <div>
+          <div class="flex"><span>Dips while you speak</span><span class="small muted" id="bedduckl">6</span></div>
+          <input type="range" id="bedduck" min="4" max="12" step="0.5" value="6" aria-label="Dips while you speak">
+        </div>
+        <div class="flex"><label>Starts playing at <input type="number" id="bentry" step="0.1" value="0"></label> s
+          <button type="button" id="bentryhead">Where I paused</button></div>
+        <div class="flex"><label>Ends at <input type="number" id="bexit" step="0.1"></label> s
+          <button type="button" id="bexithead">Where I paused</button></div>
+        <div class="flex"><label>Start the track from <input type="number" id="boffset" step="0.1" value="0"></label> s</div>
+        <div>
+          <label class="check"><input type="checkbox" id="bsync"> Put the music on the beat</label>
+          <button type="button" id="bsnap">Move sounds onto the beat</button>
+          <span class="small muted" id="bsyncnote"></span>
+        </div>
+        <div class="flex"><label>Fade in <input type="number" id="bfin" step="0.1" min="0" max="5" value="0.5"></label> s
+          <label>Fade out <input type="number" id="bfout" step="0.1" min="0" max="5" value="1.5"></label> s</div>
+        <div class="flex"><strong>Music stops</strong><button type="button" id="bstopadd">Add a stop where I paused</button></div>
+        <div id="bstops"></div>
+        <div class="small muted">Drag the music wave under the picture to slide the track. Keep the music well under your voice.</div>
+      </details>
+    </section>
+
+    <!-- my voice -->
+    <section id="v-voice" hidden>
+      <button type="button" class="back" data-back>&#8249; Back to your sounds</button>
+      <h1>My voice</h1>
+      <p class="muted">This changes what you hear here, not your finished reel.</p>
+      <div class="box">
+        <div class="flex"><strong>Volume</strong><span id="vvoll">100%</span></div>
+        <input type="range" id="vvol" min="0" max="100" value="100" aria-label="Voice volume">
+        <button type="button" id="vmute">Mute my voice</button>
+      </div>
+      <details class="advanced-controls" data-controls-key="voice-sync">
+        <summary>Sounds feel late or early?</summary>
+        <div><label>Sound sync offset <input type="number" id="lat" value="0" step="5"></label> ms</div>
+      </details>
+    </section>
+
+    <details id="rawbox" hidden>
+      <summary>Send failed: copy this for Claude</summary>
+      <button type="button" id="copy">Copy</button>
+      <p class="small" id="saved"></p>
+      <textarea id="out" readonly></textarea>
+    </details>
   </div>
-
 </div>
+</main>
 
-<div id="overlay"></div>
-<div id="placemsg" class="msg">click on the timeline to place the duplicate
-  <small>press Esc or click anywhere else to cancel</small></div>
+<footer class="bar">
+  <div id="sent-panel" hidden>
+    <p><strong>Sent.</strong> One more thing: go to the chat and type</p>
+    <div class="copyrow"><code id="go-word">go</code><button type="button" id="copy-go">Copy</button></div>
+  </div>
+  <p id="savest" role="status">not saved yet</p>
+  <div class="pair" id="onebar" hidden>
+    <button type="button" id="one-swap">Swap</button>
+    <button type="button" id="one-keep" class="primary">Keep</button>
+  </div>
+  <button type="button" id="onenext" class="primary" hidden>Next sound</button>
+  <button type="button" id="play" class="primary">Play</button>
+  <button type="button" id="send" class="primary" hidden>Keep them all, send</button>
+  <button type="button" id="done" class="primary" hidden>Done</button>
+  <p id="sendmsg" role="status" aria-live="polite"></p>
+</footer>
 
 <script src="./board-client.js"></script>
+<script src="../beat-map/top-strip.js"></script>
 <script>
 "use strict";
 var $ = function(id){ return document.getElementById(id); };
@@ -543,7 +416,8 @@ function stateJson(){
           carve: carveSettings()},
     music_request: MREQ, rights: RIGHTS,
     latency: +$("lat").value || 0,
-    vvol: +$("vvol").value
+    vvol: +$("vvol").value,
+    unmarked: "kept"   /* a save without this is from a board where an unmarked sound was left out */
   });
 }
 function setSave(txt, bad, kind){ $("savest").textContent = txt; $("savest").className = bad ? "err" : (kind || ""); }
@@ -560,6 +434,7 @@ function saveState(){
     }
     histAt = now;
   }
+  sendErr = "";
   updateStrip();
   setSave("saving...", false, "pending");
   clearTimeout(diskTimer);
@@ -579,7 +454,7 @@ function restore(json){
   $("autolevel").checked = s.auto_level !== false;
   userCount = s.userCount || 0;
   $("bedsel").value = s.bed.file || "";
-  $("bedvol").value = s.bed.gain; $("bedvoll").textContent = s.bed.gain + " dB";
+  $("bedvol").value = s.bed.gain; $("bedvoll").textContent = words(+s.bed.gain);
   BED.entry = s.bed.entry; BED.exit = s.bed.exit; BED.offset = s.bed.offset;
   BED.fadeIn = s.bed.fadeIn; BED.fadeOut = s.bed.fadeOut; BED.stops = s.bed.stops; BED.beatSync = !!s.bed.beatSync;
   setDuck(s.bed.duck); setCarve(s.bed.carve || {on:false}); MREQ = s.music_request; RIGHTS = Object.assign({}, s.rights);
@@ -593,26 +468,9 @@ function restore(json){
 function undo(){ if(hpos > 0){ hpos--; histAt = 0; restore(hist[hpos]); } }
 function redo(){ if(hpos < hist.length - 1){ hpos++; histAt = 0; restore(hist[hpos]); } }
 
-/* top strip: counts + whether the board still matches the last Send */
-var sentSig = null, sentMsg = "", sending = false;
-function setMsg(txt, bad){ $("sendmsg").textContent = txt; $("sendmsg").className = bad ? "err" : ""; }
-function undecided(){ return CUES.filter(function(c){ return c.state !== "keep" && c.state !== "rej"; }).length; }
-function updateStrip(){
-  var k = CUES.filter(function(c){ return c.state === "keep"; }).length;
-  var r = CUES.filter(function(c){ return c.state === "rej"; }).length, u = undecided();
-  /* three chips so each count can be styled on its own; numbers only, so innerHTML is safe */
-  $("counts").innerHTML = '<span class="c-keep">' + k + ' kept</span><span class="c-rej">' + r + ' rejected</span><span class="c-und' + (u ? ' hot' : '') + '">' + u + ' undecided</span>';
-  if(sending) return;
-  var left = u ? u + (u > 1 ? " sounds are" : " sound is") + " undecided and will not be in the mix. Press keep, or keep all." : "";
-  if(sentSig !== null && JSON.stringify(payload()) === sentSig){
-    $("send").textContent = "sent to Claude"; setMsg(sentMsg); return;
-  }
-  $("send").textContent = "send to Claude";
-  /* fixed strings + a number only, so innerHTML is safe; "changed" gets its own colour */
-  $("sendmsg").className = "";
-  $("sendmsg").innerHTML = (sentSig !== null ? '<span class="changed">changed since last send.</span> ' : "")
-    + (left ? '<span class="changed">' + left + '</span>' : "");
-}
+/* a sound plays and is sent unless the user turned it off */
+var sentSig = null, sending = false;
+function isOn(c){ return c.state !== "rej"; }
 function mutated(){ renderCues(); draw(); refreshOut(); saveState(); }
 
 /* ---------- helpers ---------- */
@@ -681,7 +539,6 @@ function peakOf(c){ var p = +((libRow(c.pick) || {}).peak_s); return !c.atStart 
 function cueLen(c){ return c.len ? +Math.max(c.len, peakOf(c) ? peakOf(c) + (c.endMode === "fade" ? c.fade || 0.25 : 0.1) : 0).toFixed(3) : null; }
 function cueStart(c){ return c.time - peakOf(c); }
 var SCHED = {};              // cue id -> reel time its file was last scheduled to start (the board test reads it)
-
 function payload(){
   return {
     auto_level: $("autolevel").checked,
@@ -707,9 +564,9 @@ function payload(){
       beat_sync: syncOn()   /* true: offset_s is already on a beat of the track */
     },
     music_request: MREQ,
-    unassigned: CUES.filter(function(c){ return c.state === "keep" && !c.pick; })
+    unassigned: CUES.filter(function(c){ return isOn(c) && !c.pick; })
                     .map(function(c){ return {beat:c.beat, time:+c.time.toFixed(3)}; }),
-    cues: CUES.filter(function(c){ return c.state === "keep" && c.pick; }).map(function(c){
+    cues: CUES.filter(function(c){ return isOn(c) && c.pick; }).map(function(c){
       return {
         id: c.id,
         beat: c.beat,
@@ -727,29 +584,13 @@ function payload(){
     }),
     rejected: CUES.filter(function(c){ return c.state === "rej"; })
                   .map(function(c){ return {beat:c.beat, file:c.pick}; }),
-    /* every cue the client has not kept or rejected, so a Send never drops one */
-    undecided: CUES.filter(function(c){ return c.state !== "keep" && c.state !== "rej"; }).map(function(c){
-      return {id: c.id, beat: c.beat, time: +c.time.toFixed(3), file: c.pick || null, gain_db: +c.gain, peak_s: peakOf(c)};
-    })
+    /* unmarked = kept: every cue not in rejected is in cues (or unassigned). undecided stays for the format,
+       always empty; a Send without "unmarked" is from an older board, where undecided meant left out */
+    unmarked: "kept",
+    undecided: []
   };
 }
 function refreshOut(){ $("out").value = JSON.stringify(payload(), null, 1); }
-
-/* ---------- rendering ---------- */
-/* focused row: the class flips on click (not pointerdown) so collapsing rows never move the target mid-click */
-var ptrDown = false;
-document.addEventListener("pointerdown", function(){ ptrDown = true; }, true);
-document.addEventListener("pointerup", function(){ ptrDown = false; }, true);
-function showFocus(scroll){
-  focusIdx = Math.max(0, Math.min(CUES.length - 1, focusIdx));
-  var rows = $("cuebody").children;
-  for(var j = 0; j < rows.length; j++) rows[j].classList.toggle("focus", j === focusIdx);
-  if(scroll && rows[focusIdx]) rows[focusIdx].scrollIntoView({block: "nearest"});
-}
-function ext(el){ el.classList.add("ext"); return el; }   /* shown on the focused row only */
-/* taste tips: shown beside a cue that will play (not rejected, sound picked). Tips only:
-   they never block Send and never change a cue. Speech spans come from config.speech_spans
-   ([{start_s, end_s}] or [[start, end]]) when the config carries them. */
 function playLen(c){ var row = libRow(c.pick); var d = row ? row.duration : null; return (c.len && (d == null || cueLen(c) < d)) ? cueLen(c) : d; }
 function tipsFor(c){
   var out = [];
@@ -809,7 +650,7 @@ function savedByHand(s){
 function liveLevels(extra){   /* extra: a cue not kept yet, levelled as if it were */
   var own = {}, cues = CUES.filter(function(c){
     var row = libRow(c.pick);
-    return (c.state === "keep" || c === extra) && row && Object.prototype.hasOwnProperty.call(row, "max_m_lufs");
+    return (isOn(c) || c === extra) && row && Object.prototype.hasOwnProperty.call(row, "max_m_lufs");
   }).map(function(c){
     var row = libRow(c.pick); own[c.pick] = row.max_m_lufs;
     return {id:c.id, file:c.pick, gain_db:+c.gain, source_peak_dbfs:row.peak_dbfs, gain_by_hand:!!c.byHand};
@@ -828,15 +669,14 @@ function setSlider(gr, lev){
   gr.max = Math.max(12, lev.gain);
   gr.value = lev.gain;
 }
+function words(db){ return db <= -24 ? "Very quiet" : db <= -15 ? "Quiet" : db <= -9 ? "Medium" : "Loud"; }
 function refreshLevels(){
-  var rows = $("cuebody").children;
-  CUES.forEach(function(c, i){
-    if(!rows[i]) return;
-    var lev = cueLevel(c), label = rows[i].querySelector(".gain"), tag = rows[i].querySelector(".capped");
-    label.textContent = (lev.gain > 0 ? "+" : "") + lev.gain + " dB";
-    setSlider(rows[i].querySelector("input[type=range]"), lev);
-    tag.hidden = !lev.capped;
-  });
+  var c = CUES[focusIdx];
+  if(view !== "fine" || !c) return;
+  var lev = cueLevel(c);
+  $("gain").textContent = (lev.gain > 0 ? "+" : "") + lev.gain;
+  setSlider($("level"), lev);
+  $("capped").hidden = !lev.capped;
 }
 function trackLabel(file, row, metric, unit){
   var name = row && row.title || file.replace(/\.[^.]+$/, "");
@@ -846,9 +686,6 @@ function trackLabel(file, row, metric, unit){
 document.addEventListener("editor-controls-change", function(){
   document.querySelectorAll("#bedsel option").forEach(function(o){
     var row = bedRow(o.value); if(row) o.textContent = trackLabel(o.value, row, "lufs", "LUFS");
-  });
-  document.querySelectorAll("#cuebody select option").forEach(function(o){
-    var row = libRow(o.value); if(row) o.textContent = trackLabel(o.value, row, "peak_dbfs", "dB");
   });
 });
 function setPick(c, file){
@@ -863,215 +700,385 @@ function setPick(c, file){
   }
   delete scheduled[c.id];
 }
-function renderCues(){
-  var tb = $("cuebody");
-  var active = document.activeElement;
-  tb.innerHTML = "";
-  CUES.forEach(function(c, i){
-    var tr = document.createElement("tr");
-    tr.className = "cuerow" + (c.state === "keep" ? " keep" : c.state === "rej" ? " rej" : "")
-                 + (loopWin && loopWin.cue === c.id ? " playing" : "")
-                 + (i === focusIdx ? " focus" : "");
-    /* every control in the row focuses the row, so k / x / a act on the row you touched */
-    tr.addEventListener("pointerdown", function(){ focusIdx = i; }, true);
-    tr.addEventListener("focusin", function(){ focusIdx = i; if(!ptrDown) showFocus(); });
-    tr.addEventListener("click", function(){ focusIdx = i; showFocus(); });
 
-    /* beat */
-    var td1 = document.createElement("td");
-    td1.innerHTML = '<span class="beat">' + c.beat + '<small>' + (c.why || "") + '</small></span>';
-    tr.appendChild(td1);
-
-    /* time */
-    var td2 = document.createElement("td");
-    var advanced = document.createElement("details"); advanced.className = "advanced-controls";
-    advanced.innerHTML = "<summary>Advanced controls</summary>";
-    advanced.dataset.controlsKey = "cue-" + c.id;
-    td2.appendChild(advanced);
-    var ti = document.createElement("input");
-    ti.type = "number"; ti.step = String(frame()); ti.value = c.time.toFixed(3);
-    ti.style.width = "72px";
-    ti.onchange = function(){ c.time = +ti.value; delete scheduled[c.id]; draw(); refreshOut(); saveState(); };
-    advanced.appendChild(ti);
-    var bHead = ext(document.createElement("button"));
-    bHead.className += " mini"; bHead.textContent = "move to playhead";
-    bHead.title = "move this cue to the playhead";
-    bHead.style.marginTop = "4px";
-    bHead.onclick = function(){ c.time = +$("v").currentTime.toFixed(3); delete scheduled[c.id]; mutated(); };
-    advanced.appendChild(bHead);
-    var nud = ext(document.createElement("div"));   /* quick nudges: one frame or 100 ms either way */
-    nud.style.marginTop = "4px"; nud.style.whiteSpace = "nowrap";
-    [[-0.1, "-100ms"], [-frame(), "-1f"], [frame(), "+1f"], [0.1, "+100ms"]].forEach(function(n){
-      var b = document.createElement("button");
-      b.className = "mini nudge"; b.textContent = n[1]; b.title = "move this cue " + n[1];
-      b.onclick = function(){
-        c.time = Math.max(0, Math.min(CFG.dur, +(c.time + n[0]).toFixed(3)));
-        delete scheduled[c.id]; mutated();
-      };
-      nud.appendChild(b);
-    });
-    advanced.appendChild(nud);
-    tr.appendChild(td2);
-
-    /* sound picker: the cue's own candidates first, then the rest of the library */
-    var td3 = document.createElement("td");
-    var sel = document.createElement("select");
-    if(!c.pick){
-      var ph = document.createElement("option");
-      ph.value = ""; ph.textContent = "(pick a sound)"; ph.selected = true;
-      sel.appendChild(ph);
-    }
-    function addGroup(label, files){
-      if(!files.length) return;
-      var g = document.createElement("optgroup"); g.label = label;
-      files.forEach(function(f){
-        var o = document.createElement("option");
-        var row = libRow(f);
-        o.value = f;
-        o.textContent = trackLabel(f, row, "peak_dbfs", "dB");
-        if(f === c.pick) o.selected = true;
-        g.appendChild(o);
-      });
-      sel.appendChild(g);
-    }
-    addGroup("Suggested", c.candidates);
-    addGroup(c.candidates.length ? "All sounds" : "Library",
-             Object.keys(LIB).filter(function(f){ return c.candidates.indexOf(f) < 0; }));
-    sel.onchange = function(){
-      setPick(c, sel.value);
-      if(c.pick) audition(c); else renderCues();   /* picking a sound starts its loop */
-      refreshOut(); saveState();
-    };
-    td3.appendChild(sel);
-    var row = libRow(c.pick);
-    if(row){   /* the peak readout lives in the cue's one Advanced fold */
-      var pk = document.createElement("div");
-      pk.className = "pk" + (row.peak_dbfs != null && row.peak_dbfs < -6 ? " bad" : "");
-      pk.textContent = "peak " + row.peak_dbfs + " dBFS"
-        + (row.peak_dbfs != null && row.peak_dbfs < -6 ? "  too quiet" : "");
-      advanced.appendChild(pk);
-    }
-    tipsFor(c).forEach(function(t){
-      var d = document.createElement("div"); d.className = "tip"; d.textContent = t; td3.appendChild(d);
-    });
-    tr.appendChild(td3);
-
-    /* volume */
-    var td4 = document.createElement("td");
-    var gr = document.createElement("input");
-    gr.type = "range"; gr.step = "0.5";
-    gr.style.width = "104px";
-    gr.title = "double-click to reset to the matched level";
-    var gl = document.createElement("span");
-    gl.className = "gain";
-    gr.oninput = function(){
-      c.gain = +gr.value; c.byHand = true;
-      refreshLevels();
-      refreshOut(); saveState();
-    };
-    gr.ondblclick = function(){   /* exact matched level, not snapped to the slider step */
-      c.gain = defGain(c.pick); c.byHand = false;
-      refreshLevels();
-      refreshOut(); saveState();
-    };
-    var lev = cueLevel(c);
-    setSlider(gr, lev);
-    gl.textContent = (lev.gain > 0 ? "+" : "") + lev.gain + " dB";
-    var cap = document.createElement("span"); cap.className = "pk capped"; cap.textContent = "capped";
-    cap.title = "held 10 dB under your voice's loudest point; drag the slider to overrule"; cap.hidden = !lev.capped;
-    td4.appendChild(gr);
-    if(c.state === "keep" && libRow(c.pick) && Object.prototype.hasOwnProperty.call(libRow(c.pick), "max_m_lufs")) td4.appendChild(gl);
-    else { var gw = document.createElement("div"); gw.className = "pk"; gw.append("volume ", gl); advanced.appendChild(gw); }
-    td4.appendChild(cap);
-
-    /* end behavior: hard cut at a length, or fade the tail */
-    var endRow = ext(document.createElement("div"));
-    endRow.style.marginTop = "5px";
-    var fileDur = row ? row.duration : null;
-    var li = document.createElement("input");
-    li.type = "number"; li.className = "tiny"; li.step = "0.05"; li.min = "0.1";
-    li.title = "play length in seconds (blank = whole file)";
-    li.placeholder = fileDur != null ? String(fileDur) : "";
-    if(c.len) li.value = c.len;
-    li.onchange = function(){
-      c.len = +li.value > 0 ? +li.value : null;
-      refreshOut(); saveState();
-    };
-    var tog = document.createElement("button");
-    tog.className = "mini endtog" + (c.endMode === "fade" ? " on" : "");
-    tog.textContent = c.endMode === "fade" ? "fade out" : "hard cut";
-    tog.title = "how this sound ends";
-    tog.onclick = function(){
-      c.endMode = (c.endMode === "fade") ? "hard" : "fade";
-      renderCues(); refreshOut(); saveState();
-    };
-    endRow.appendChild(li); endRow.appendChild(document.createTextNode("s "));
-    endRow.appendChild(tog);
-    if(c.endMode === "fade"){
-      var fi = document.createElement("input");
-      fi.type = "number"; fi.className = "tiny"; fi.step = "0.05";
-      fi.min = "0.05"; fi.max = "1"; fi.value = c.fade;
-      fi.title = "fade length in seconds";
-      fi.onchange = function(){ c.fade = Math.min(1, Math.max(0.05, +fi.value || 0.25));
-                               fi.value = c.fade; refreshOut(); saveState(); };
-      endRow.appendChild(document.createTextNode(" "));
-      endRow.appendChild(fi);
-      endRow.appendChild(document.createTextNode("s"));
-    }
-    advanced.appendChild(endRow);
-    tr.appendChild(td4);
-
-    /* actions */
-    /* keep + reject come first so they never move when the row expands */
-    var td5 = document.createElement("td");
-    var bKeep = document.createElement("button");
-    bKeep.className = "mini" + (c.state === "keep" ? " on" : "");
-    bKeep.textContent = c.state === "keep" ? "kept" : "keep";
-    bKeep.onclick = function(){
-      c.state = (c.state === "keep") ? null : "keep"; mutated();
-    };
-    var bRej = document.createElement("button");
-    bRej.className = "mini" + (c.state === "rej" ? " on" : "");
-    bRej.textContent = c.state === "rej" ? "rejected" : "reject";
-    bRej.onclick = function(){
-      c.state = (c.state === "rej") ? null : "rej"; mutated();
-    };
-    var looping = !!(loopWin && loopWin.cue === c.id);
-    var bAud = document.createElement("button");
-    if(!looping) ext(bAud);
-    bAud.className += " mini" + (looping ? " on" : "");
-    bAud.textContent = looping ? "stop loop" : "loop with picture";
-    bAud.onclick = function(){ if(looping) endLoop(); else audition(c); };
-    var bSolo = ext(document.createElement("button"));
-    bSolo.className += " mini"; bSolo.textContent = "sound only";
-    bSolo.onclick = function(){ if(c.pick) fire(cueUrl(c), cueLevel(c).gain, undefined, cueOpts(c)); };
-    var bDup = ext(document.createElement("button"));
-    bDup.className += " mini"; bDup.textContent = "add duplicate";
-    bDup.title = "place a copy of this sound elsewhere on the timeline";
-    bDup.onclick = function(){
-      if(!c.pick) return;
-      placing = c;
-      $("overlay").classList.add("show");
-      $("tl").classList.add("placing");
-    };
-    td5.appendChild(bKeep); td5.appendChild(bRej);
-    td5.appendChild(bAud); advanced.appendChild(bSolo); advanced.appendChild(bDup);
-    if(c.user){   /* added sounds, duplicates and unmatched leftovers can be removed (ctrl+z brings them back) */
-      var bDel = ext(document.createElement("button"));
-      bDel.className += " mini"; bDel.textContent = "remove";
-      bDel.onclick = function(){
-        if(loopWin && loopWin.cue === c.id) loopWin = null;
-        CUES.splice(CUES.indexOf(c), 1); mutated();
-      };
-      td5.appendChild(bDel);
-    }
-    tr.appendChild(td5);
-
-    tb.appendChild(tr);
+/* ---------- plain names ---------- */
+/* The starter pack's sounds, checked against their file names and measured lengths (the library index holds no
+   descriptions). A "name" in the library index wins; anything else gets a readable name from its file name. */
+var NAMES = {
+  "accent-hit-deep":"Deep hit", "air-hiss-short":"Short puff of air", "alert-error-soft":"Soft error beep",
+  "alert-pay-tap-a":"Payment beep", "alert-pay-tap-b":"Payment beep", "alert-premium-clean":"Clean chime",
+  "alert-rideshare-notify":"Phone notification", "alert-wrong-playful":"Playful wrong buzzer", "assemble-click":"Click",
+  "band-whoosh":"Quick whoosh", "bass-reverse-short-a":"Reverse bass swell", "boom-epic-cinematic":"Huge long boom",
+  "brand-whoosh-in":"Quick whoosh", "bump-low-quiet":"Quiet low bump", "camera-dslr":"Camera shutter",
+  "car-engine-rev":"Car engine rev", "catch-alert":"Quiet alert", "check-ticks":"Quiet ticks", "click-mouse":"Mouse click",
+  "click-sharp-high":"Sharp click", "click-soft":"Soft click", "click-switch-toggle":"Switch click",
+  "click-tiny-toy":"Tiny click", "comedy-awkward-silence":"Awkward silence sound", "comedy-crickets":"Crickets",
+  "comedy-crowd-reaction":"Crowd reaction", "comedy-record-scratch":"Long record scratch",
+  "comedy-record-scratch-b":"Record scratch", "comedy-sad-trombone":"Sad trombone",
+  "comedy-sad-trombone-gritty":"Rough sad trombone", "comment-type-send":"Message sent", "confirm-stamp":"Quick stamp",
+  "future-pop":"Pop", "glitch-blip":"Glitch blip", "heli-slow-heavy":"Helicopter", "hit-anime-boom":"Cartoon boom",
+  "hit-boom-cinematic":"Big movie boom", "hit-boom-fm":"Long boom", "hit-braam-epic":"Long horn blast",
+  "hit-braam-massive":"Huge horn blast", "hit-drum-theatre-deep":"Deep drum hit", "hit-impact-heavy":"Heavy hit",
+  "hit-punch-short":"Punch", "hit-sword-enchanted":"Magic sword ring", "hit-trailer-cinematic":"Movie trailer hit",
+  "inspector-hit":"Hit", "keyboard-tick-a":"Keyboard typing", "keyboard-tick-a-2-6s":"Short keyboard typing",
+  "keyboard-tick-a-4s":"Keyboard typing", "keyboard-tick-b":"Long keyboard typing",
+  "keyboard-tick-b-1-7s":"Short keyboard typing", "keyboard-tick-b-4-6s":"Keyboard typing", "knock-falling":"Knock",
+  "logo-pop":"Pop", "mech-claw-fast":"Machine clank", "morph-land":"Landing sound", "morph-swoosh":"Swoosh",
+  "paper-card-flick":"Card flick", "paper-rip":"Paper rip", "paper-rip-sharp":"Long paper rip", "paper-single":"Paper sound",
+  "plate-pop":"Pop", "plate-pop-hot":"Pop", "poof-ninja-vanish":"Poof", "pop-cartoon-pack":"Cartoon pop",
+  "pop-futuristic-ui":"Tech pop", "pop-rising":"Rising pop", "premortem-stamp":"Stamp", "rattle-low":"Low rattle",
+  "reply-ding":"Ding", "riser-cinematic-premium":"Rising build-up", "riser-reverse":"Reverse build-up",
+  "scan-sweep":"Sweep", "scribble-marker-aggressive":"Hard marker scribble", "scribble-pencil-quick":"Quick pencil scribble",
+  "scribble-underline-check":"Underline stroke", "sent-swoosh":"Sending swoosh", "spoiler-sting":"Short sting",
+  "sting-cinematic-premium":"Dramatic sting", "sting-dun-dun-dun":"Dun dun dun", "strike-swipe":"Swipe",
+  "strike-swipe-hot":"Swipe", "tap-mid":"Tap", "thud-deep":"Deep thud", "thump-low-soft":"Soft low thump",
+  "tick-bright-a":"Bright tick", "tick-bright-b":"Bright tick", "tick-burst":"Burst of ticks", "tick-faint":"Faint tick",
+  "ticking-long":"Long ticking", "transition-dramatic":"Dramatic transition", "whoosh-big-gentle":"Big soft whoosh",
+  "whoosh-deep-cinematic":"Long deep whoosh", "whoosh-flashback":"Flashback whoosh", "whoosh-glitch-swipe":"Glitchy swipe",
+  "whoosh-slow-gentle":"Slow soft whoosh", "whoosh-violent-spiral":"Swirling whoosh", "whoosh-zoom-blur":"Zoom whoosh",
+  "win-cash-register":"Cash register"
+};
+var QUICK = /^(pop|tick|tap|click|thud|thump|knock|bump|ding|swipe|whoosh|beep)e?s?$/;
+function readable(file){
+  var words = file.replace(/\.[^.]+$/, "").split(/[^A-Za-z0-9]+/).filter(function(w){
+    return w.length > 1 && !/^(sz\d*|lib\d*|gen|sfx|wav|mp3|final|v?\d+[a-z]?)$/i.test(w);
   });
-  if(active && active.id) { var el = $(active.id); if(el && el.focus) el.focus(); }
+  if(words.join("").length < 3) return "Sound effect";   /* nothing but codes: the safe general name */
+  if(words.length > 5){
+    var k = words.findIndex(function(w, i){ return i > 0 && /^(hit|thud|whoosh|boom|riser|sting|clatter|horn|whistle|stamp|click|pop|tick)s?$/i.test(w); });
+    words = words.slice(0, k > 0 ? k + 1 : 4);
+  }
+  var s = words.join(" ").toLowerCase();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+function soundName(file){
+  var row = libRow(file);
+  return row && row.name || NAMES[file.replace(/\.[^.]+$/, "").toLowerCase()] || readable(file);
+}
+function lengthWord(file){
+  var d = (libRow(file) || {}).duration;
+  return d == null ? "" : d <= 0.3 ? "Very short" : d <= 0.8 ? "Short" : d <= 2 ? "Medium" : "Long";
+}
+function lands(c){
+  var said = /^b_?\d+$/.test(c.beat) ? "A picture change" : c.beat;   /* a moment with no words is never shown by its code */
+  return said + (/^UNMATCHED/.test(c.why || "") ? " (from before the last cut)" : "");
+}
+function quoted(s){ return /^["“]/.test(s) ? s : "\u201C" + s + "\u201D"; }
+
+/* ---------- screens ---------- */
+var view = "before", swapIds = [], swapFrom = "list", oneIds = [], oneAt = 0, leftFromOld = 0, sendErr = "";
+var openGroups = {}, keyFocus = false;
+function byTime(a, b){ return a.time - b.time; }
+function sortedCues(){ return CUES.slice().sort(byTime); }
+function cuesFor(ids){ return ids.map(function(id){ return CUES.filter(function(c){ return c.id === id; })[0]; }).filter(Boolean); }
+function idsOf(list){ return list.map(function(c){ return c.id; }); }
+function family(file){
+  var m = file && QUICK.exec(soundName(file).toLowerCase().split(" ").pop());
+  return m ? m[1] : "";
+}
+/* quick sounds that belong together (three pops on a list) show as one row */
+function groupList(){
+  var out = [];
+  sortedCues().forEach(function(c){
+    var run = out[out.length - 1], p = run && run[run.length - 1];
+    var quick = function(x){ var d = playLen(x); return d == null || d <= 1.5; };
+    /* the same kind of sound, close together, and Claude meant them alike: a swap never pulls a neighbour in */
+    var asked = function(x){ return family(x.candidates[0] || x.pick); };
+    if(p && family(c.pick) && family(c.pick) === family(p.pick) && asked(c) === asked(p) && isOn(c) === isOn(p)
+        && c.time - p.time <= 1 && quick(c) && quick(p)) run.push(c);
+    else out.push([c]);
+  });
+  return out;
+}
+function groupName(list){
+  var n = ["", "One", "Two", "Three", "Four", "Five", "Six"][list.length] || String(list.length);
+  var names = list.map(function(c){ return soundName(c.pick); });
+  var one = names.every(function(x){ return x === names[0]; }) ? names[0].toLowerCase() : family(list[0].pick);
+  return n + " " + one + (/(sh|ch|s|x)$/.test(one) ? "es" : "s");
+}
+function el(tag, cls, text){
+  var e = document.createElement(tag);
+  if(cls) e.className = cls;
+  if(text != null) e.textContent = text;
+  if(tag === "button") e.type = "button";
+  return e;
+}
+function playButton(on, label){
+  var b = el("button", "pl", on ? "\u25A0" : "\u25B6");
+  b.setAttribute("aria-label", (on ? "Stop " : "Play ") + label);
+  return b;
+}
+function soundRow(list, member){
+  var c = list[0], ids = idsOf(list), off = !isOn(c), group = list.length > 1;
+  var key = ids.join(" "), playing = looping(ids);
+  var li = el("li", "box cuerow" + (off ? " off" : "") + (playing ? " playing" : "")
+    + (keyFocus && ids.indexOf((CUES[focusIdx] || {}).id) >= 0 ? " focus" : "") + (group ? " group" : ""));
+  li.dataset.ids = key;
+  var line = el("div", "line");
+  var name = !c.pick ? "Pick a sound" : group ? groupName(list) : soundName(c.pick);
+  var on = list.map(lands).filter(function(x, i, all){ return all.indexOf(x) === i; }).join(", ");
+  var play = playButton(playing, name + ", " + on);
+  play.disabled = !c.pick;
+  play.dataset.key = "pl " + key;
+  play.onclick = function(){ focusOn(c); if(looping(ids)) endLoop(); else audition(list); };
+  var txt = el(group ? "button" : "span", "txt");
+  txt.append(el("span", "name", name), el("span", "sub", (off ? "Left out \u00B7 " : "") + on));
+  if(group){
+    txt.setAttribute("aria-expanded", openGroups[key] ? "true" : "false");
+    txt.dataset.key = "txt " + key;
+    txt.onclick = function(){ openGroups[key] = !openGroups[key]; renderCues(); };
+    txt.lastChild.textContent += openGroups[key] ? " \u25B4" : " \u25BE";
+  }
+  var swapped = list.some(function(x){ return !x.user && x.candidates.length && x.pick !== x.candidates[0]; });
+  var sw = el("button", "sw" + (!off && swapped ? " done" : ""),
+    off ? "Add" : !c.pick ? "Pick" : swapped ? "Swapped \u2713" : "Swap");
+  sw.dataset.key = "sw " + key;
+  sw.onclick = function(){
+    focusOn(c);
+    if(off && c.pick){ list.forEach(function(x){ x.state = "keep"; }); mutated(); }
+    else openSwap(ids, "list");
+  };
+  line.append(play, txt, sw);
+  li.append(line);
+  if(group && openGroups[key]){
+    var members = el("ol", "members");
+    list.forEach(function(x){ members.append(soundRow([x], true)); });
+    li.append(members);
+  }
+  return li;
+}
+function focusOn(c){ focusIdx = CUES.indexOf(c); }
+function renderList(){
+  var box = $("rows"), active = document.activeElement && document.activeElement.dataset.key;
+  box.innerHTML = "";
+  if(!CUES.length) box.append(el("li", "muted", "No sounds yet. Add one under More options."));
+  groupList().forEach(function(list){ box.append(soundRow(list)); });
+  if(active){ var again = box.querySelector('[data-key="' + active + '"]'); if(again) again.focus({preventScroll: true}); }
+  var allOff = CUES.length && !CUES.some(isOn);
+  $("rejall").querySelector("b").textContent = allOff ? "Put all sounds back" : "Take all sounds out";
+  renderMusicRow();
+}
+function renderMusicRow(){
+  var row = bedRow($("bedsel").value);
+  $("musicname").textContent = row ? "Music: " + (row.title || row.file.replace(/\.[^.]+$/, "")) : "No music";
+  $("musicsub").textContent = row ? words(+$("bedvol").value) + ", under your voice"
+    : MREQ ? "Claude will help you add a track" : "Your voice and the sounds only";
+  $("musicplay").disabled = !row;
+  var on = !!(row && mprev && mprev.file === row.file && mprev.src);
+  $("musicplay").textContent = on ? "\u25A0" : "\u266A";
 }
 
+/* ---------- swap ---------- */
+function openSwap(ids, from){
+  swapIds = ids; swapFrom = from;
+  var c = cuesFor(ids)[0];
+  $("find").value = "";
+  setAll(!!c && !c.candidates.length);
+  setView("swap");
+}
+function setAll(open){
+  $("all").hidden = !open;
+  $("seeall").setAttribute("aria-expanded", open ? "true" : "false");
+  $("seeall").textContent = open ? "Hide all sounds" : "See all sounds";
+}
+/* the level a sound would play at on this cue, without picking it */
+function tryLevel(c, file){
+  var t = Object.assign({}, c), i = CUES.indexOf(c), was = scheduled[c.id];
+  setPick(t, file);
+  CUES[i] = t;
+  var gain = cueLevel(t).gain;
+  CUES[i] = c; scheduled[c.id] = was;
+  return gain;
+}
+function pickRows(box, files, list, seen){
+  var c = list[0];
+  box.innerHTML = "";
+  files.forEach(function(f){
+    var name = soundName(f);
+    seen[name] = (seen[name] || 0) + 1;
+    if(seen[name] > 1) name += " " + seen[name];
+    var using = isOn(c) && list.every(function(x){ return x.pick === f; });
+    var li = el("li", "box line pick");
+    li.dataset.file = f;
+    var play = playButton(false, name);
+    play.onclick = function(){ audio(); fire(reelUrl("sfx/" + f), tryLevel(c, f), undefined, cueOpts(c)); };
+    var txt = el("span", "txt");
+    txt.append(el("span", "name", name), el("span", "sub", f === c.candidates[0] ? "Claude's pick" : lengthWord(f)));
+    var use = el("button", "use" + (using ? " primary" : ""), using ? "Using" : "Use");
+    use.onclick = function(){
+      list.forEach(function(x){ if(x.pick !== f) setPick(x, f); x.state = "keep"; });
+      mutated(); audition(list);   /* the moment plays with its new sound */
+    };
+    li.append(play, txt, use);
+    box.append(li);
+  });
+}
+function renderSwap(){
+  var list = cuesFor(swapIds), c = list[0];
+  if(!c) return;
+  $("swap-h").textContent = list.length > 1 ? "For these " + list.length + " sounds, use..."
+    : "When " + quoted(lands(c)) + " lands, use...";
+  var first = c.candidates.slice();
+  if(c.pick && first.indexOf(c.pick) < 0) first.unshift(c.pick);
+  pickRows($("picks"), first, list, {});
+  $("nosound").classList.toggle("on", !isOn(c));
+  if($("all").hidden){ $("allpicks").innerHTML = ""; return; }
+  var q = $("find").value.trim().toLowerCase();
+  pickRows($("allpicks"), Object.keys(LIB).filter(function(f){
+    return !q || (soundName(f) + " " + f).toLowerCase().indexOf(q) >= 0;
+  }).sort(function(a, b){ return soundName(a).localeCompare(soundName(b)); }), list, {});
+}
+
+/* ---------- one by one ---------- */
+function startOne(){
+  oneIds = idsOf(sortedCues().filter(isOn));
+  if(!oneIds.length) return;
+  oneAt = -1;
+  oneNext();
+}
+function oneNext(){
+  do { oneAt++; } while(oneAt < oneIds.length && !cuesFor([oneIds[oneAt]]).length);
+  if(oneAt >= oneIds.length){ setView("list"); return; }
+  var c = cuesFor([oneIds[oneAt]])[0];
+  focusOn(c);
+  setView("one");
+  audition(c);
+}
+function renderOne(){
+  var c = cuesFor([oneIds[oneAt]])[0];
+  if(!c) return;
+  $("one-pos").textContent = "Sound " + (oneAt + 1) + " of " + oneIds.length;
+  var name = c.pick ? soundName(c.pick) : "Sound";
+  $("one-say").textContent = (/^[aeiou]/i.test(name) ? "An " : "A ") + name.charAt(0).toLowerCase() + name.slice(1)
+    + " when " + quoted(lands(c)) + " lands";
+}
+
+/* ---------- fine-tune one sound ---------- */
+function setValue(id, v){ if(document.activeElement !== $(id)) $(id).value = v; }
+function renderFine(){
+  var c = CUES[focusIdx];
+  if(!c) return;
+  var order = sortedCues(), row = libRow(c.pick), d = row ? row.duration : null;
+  $("fine-name").textContent = c.pick ? soundName(c.pick) : "No sound picked";
+  $("fine-sub").textContent = "Sound " + (order.indexOf(c) + 1) + " of " + order.length + " \u00B7 " + lands(c)
+    + (isOn(c) ? "" : " \u00B7 left out");
+  $("fine-loop").textContent = looping([c.id]) ? "Stop" : "Play this moment";
+  $("fine-loop").disabled = $("solo").disabled = !c.pick;
+  refreshLevels();
+  var len = playLen(c);
+  $("len-now").textContent = c.len && len != null && (d == null || len < d) ? "cut to " + (+len).toFixed(1) + " seconds" : "the whole sound";
+  $("fadebtn").classList.toggle("on", c.endMode === "fade");
+  $("fadebtn").textContent = c.endMode === "fade" ? "Fade out: on" : "Fade out: off";
+  $("removeit").textContent = !c.user && !isOn(c) ? "Add it back" : "Remove it";
+  $("copyit").classList.toggle("on", placing === c);
+  $("copyit").textContent = placing === c ? "Now tap the line under the picture" : "Copy it";
+  $("tl").classList.toggle("placing", placing === c);
+  $("copyit").disabled = !c.pick;
+  setValue("t", c.time.toFixed(3));
+  $("t").step = String(frame());
+  setValue("len", c.len || "");
+  $("len").placeholder = d != null ? String(d) : "";
+  $("fadewrap").hidden = c.endMode !== "fade";
+  setValue("fadelen", c.fade);
+  $("filenote").textContent = row && row.peak_dbfs != null && row.peak_dbfs < -6 ? "This sound file is very quiet." : "";
+  $("tips").innerHTML = "";
+  tipsFor(c).forEach(function(t){ $("tips").append(el("p", "tip", t)); });
+}
+
+/* ---------- music row: one line per track in config.beds ---------- */
+function renderMusic(){
+  var box = $("musiclist"), cur = $("bedsel").value;
+  box.innerHTML = "";
+  if(!BEDS.length) box.append(el("p", "muted", "No music yet. Add a free track or use your own."));
+  BEDS.forEach(function(b){
+    var line = el("div", "mline box");
+    var on = !!(mprev && mprev.file === b.file && mprev.src);
+    var bp = el("button", "mplay" + (on ? " on" : ""), on ? "\u25A0 Stop" : "\u25B6 Play");
+    bp.title = "hear it from its strongest part";
+    bp.onclick = function(){ previewBed(b); };
+    var mid = el("span"), meta = el("span", "mmeta");
+    if(b.mood) meta.append(el("span", "mtag", b.mood));
+    meta.append(el("span", "pk", mss(b.duration)), el("span", "mbadge", originLabel(b.origin)));
+    mid.append(el("span", "mt", b.title || b.file.replace(/\.[^.]+$/, "")), meta);
+    var use = el("button", "muse" + (b.file === cur ? " on" : ""), b.file === cur ? "Using" : "Use");
+    use.onclick = function(){ useBed(b.file === cur ? null : b); };
+    line.append(bp, mid, use);
+    if(b.origin === "own" && b.rights_confirmed !== true){
+      var lab = el("label"), cb = el("input", "mrights");
+      cb.type = "checkbox"; cb.checked = !!RIGHTS[b.file];
+      cb.onchange = function(){ if(cb.checked) RIGHTS[b.file] = true; else delete RIGHTS[b.file]; refreshOut(); saveState(); };
+      lab.append(cb, document.createTextNode(" I have the rights to use this track"));
+      line.append(lab);
+    } else if(b.origin !== "own" && b.licence_ok === false){
+      meta.append(el("span", "pk", "Claude will check its licence"));
+    }
+    box.append(line);
+  });
+  $("mfree").classList.toggle("on", MREQ === "free");
+  $("mown").classList.toggle("on", MREQ === "own");
+  $("mreqnote").textContent = MREQ ? "Press Send and Claude will walk you through it." : "";
+  renderSync();
+  renderMusicRow();
+}
+
+/* ---------- which screen, and the bar under it ---------- */
+function renderCues(){
+  if(!CFG) return;
+  if(view === "list" || view === "before") renderList();
+  else if(view === "swap") renderSwap();
+  else if(view === "one") renderOne();
+  else if(view === "fine") renderFine();
+  updateStrip();
+}
+function setView(name){
+  if(name !== view){
+    placing = null;
+    if(loopWin) endLoop();
+  }
+  view = name;
+  document.body.dataset.view = name;
+  ["before", "list", "swap", "one", "fine", "music", "voice"].forEach(function(v){ $("v-" + v).hidden = v !== name; });
+  renderCues();
+  if(name === "music") renderMusic();
+  if(name === "fine" || name === "music") draw();
+  window.dispatchEvent(new Event("resize"));   /* the columns and the waves fit the new screen */
+  window.scrollTo(0, 0);
+}
+function count(n, one, many){ return n + " " + (n === 1 ? one : many); }
+function updateStrip(){
+  if(!CFG) return;
+  var on = CUES.filter(isOn), off = CUES.length - on.length;
+  var sent = sentSig !== null && JSON.stringify(payload()) === sentSig;
+  var oneSwap = view === "swap" && swapFrom === "one";
+  $("play").hidden = view !== "before";
+  $("onebar").hidden = view !== "one";
+  $("onenext").hidden = !oneSwap;
+  /* inside a sub-page (More options counts) the one main button goes back to the list; only the list sends */
+  var sub = view === "swap" ? !oneSwap : view === "fine" || view === "music" || view === "voice" || (view === "list" && $("more").open);
+  $("done").hidden = !sub;
+  $("send").hidden = view === "before" || view === "one" || oneSwap || sub;
+  $("sent-panel").hidden = !sent || $("send").hidden;
+  $("send").classList.toggle("again", sent);
+  $("send").classList.toggle("primary", !sent);
+  if(!sending) $("send").textContent = sent ? "Send again" : off ? "Send" : "Keep them all, send";
+  $("count-line").textContent = on.length ? count(on.length, "sound is", "sounds are") + " in. Just listen."
+    : "No sounds are planned here. Just listen.";
+  $("leftnote").hidden = !(leftFromOld && off && (view === "list" || view === "before"));
+  $("leftnote").textContent = count(off, "sound is", "sounds are") + " still left out, as you had it. Tap Add to bring one back.";
+  var msg = $("sendmsg");
+  msg.className = sendErr ? "err" : "";
+  if(sending) return;
+  var after = "Claude mixes the sound. Then you watch the finished reel.";
+  var unpicked = on.filter(function(c){ return !c.pick; }).length;
+  msg.textContent = sendErr ? sendErr
+    : sub ? ""
+    : view === "before" ? Math.round(CFG.dur) + " seconds. Then say if anything bugs you."
+    : view === "one" ? "The next sound plays by itself. " + (oneIds.length - oneAt - 1) + " left."
+    : sent ? after.replace("Claude mixes", "Claude then mixes")
+    : (off ? on.length + " of " + count(CUES.length, "sound is", "sounds are") + " in. " : "")
+      + (sentSig !== null ? "Changed since you sent. " : "") + "Next: " + after
+      + (unpicked ? " " + count(unpicked, "moment still needs", "moments still need") + " a sound picked." : "");
+}
 function draw(){
   var tl = $("tl");
   Array.prototype.slice.call(tl.querySelectorAll(".cue,.lab,.btick")).forEach(function(n){ n.remove(); });
@@ -1083,33 +1090,31 @@ function draw(){
   });
   CUES.forEach(function(c){
     var d = document.createElement("div");
-    d.className = "cue" + (c.state === "keep" ? " keep" : c.state === "rej" ? " rej" : "");
+    d.className = "cue" + (isOn(c) ? "" : " rej") + (view === "fine" && c === CUES[focusIdx] ? " now" : "");
     d.style.left = (c.time / dur * 100) + "%";
-    d.title = c.beat + "  " + c.time.toFixed(3) + "s";
+    d.title = c.beat;
     tl.appendChild(d);
-    var l = document.createElement("div");
-    l.className = "lab";
-    l.style.left = (c.time / dur * 100) + "%";
-    l.textContent = c.short || "";
-    tl.appendChild(l);
   });
 }
 
 /* ---------- transport ---------- */
+/* loop the picture around one moment (or a run of quick ones) until pressed again */
 function audition(c){
-  var v = $("v");
-  if(!c.pick) return;
+  var v = $("v"), list = [].concat(c).filter(function(x){ return x.pick; });
+  if(!list.length) return;
   /* MUST open the AudioContext here. This is a user gesture, and without it the
      tick loop's scheduling branch is skipped and the cue fires silently nowhere. */
   audio();
-  loopWin = { a: Math.max(0, cueStart(c) - 1.6), b: Math.min(CFG.dur, c.time + 1.4), cue: c.id };   /* lead-in before the file starts */
+  loopWin = { a: Math.max(0, cueStart(list[0]) - 1.6), b: Math.min(CFG.dur, list[list.length - 1].time + 1.4),
+              ids: list.map(function(x){ return x.id; }) };   /* lead-in before the file starts */
   scheduled = {};
   v.currentTime = loopWin.a;
-  v.play();
+  start();
   renderCues();
 }
+function looping(ids){ return !!loopWin && loopWin.ids.join() === ids.join(); }
 function stopLoop(){ loopWin = null; scheduled = {}; renderCues(); }   /* cleared so kept cues fire again */
-function endLoop(){ stopLoop(); $("v").pause(); }                     /* "stop loop" button and Esc */
+function endLoop(){ stopLoop(); $("v").pause(); }                     /* second press and Esc */
 
 /* schedule any cue that falls inside the lookahead window */
 function tick(){
@@ -1126,8 +1131,8 @@ function tick(){
     var lat = (+$("lat").value || 0) / 1000;
     var look = 0.25;
     var list = loopWin
-      ? CUES.filter(function(c){ return c.id === loopWin.cue; })
-      : CUES.filter(function(c){ return c.state !== "rej"; });   /* undecided cues are heard, never mixed */
+      ? CUES.filter(function(c){ return loopWin.ids.indexOf(c.id) >= 0; })
+      : CUES.filter(isOn);
     list.forEach(function(c){
       if(!c.pick) return;
       if(scheduled[c.id]) return;
@@ -1283,7 +1288,7 @@ function seedFromConfig(cfg){
   userCount = 0;
   $("autolevel").checked = true;
   BED.entry = 0; BED.exit = null; BED.offset = 0; BED.fadeIn = 0.5; BED.fadeOut = 1.5; BED.beatSync = false;
-  $("bedsel").value = ""; $("bedvol").value = -18; $("bedvoll").textContent = "-18 dB";
+  $("bedsel").value = ""; $("bedvol").value = -18; $("bedvoll").textContent = words(-18);
   setDuck(6); setCarve({on:true, strength:0.8}); MREQ = null; RIGHTS = {};   /* reset clears the music request and the rights tick */
   BED.stops = (cfg.bed_stops || []).map(function(s){   /* seeded stops; a saved session overrides them */
     return {a: +s.start_s, b: +s.end_s, label: s.label || "", fo: s.fade_out_s, fi: s.fade_in_s};
@@ -1311,7 +1316,7 @@ function seedFromConfig(cfg){
   if(bd){
     $("bedsel").value = bd.file;
     $("bedvol").value = bd.gain_db;
-    $("bedvoll").textContent = bd.gain_db + " dB";
+    $("bedvoll").textContent = words(bd.gain_db);
     BED.entry = bd.entry_s || 0; BED.exit = bd.exit_s; BED.offset = bd.offset_s || 0;
     BED.fadeIn = bd.fade_in_s; BED.fadeOut = bd.fade_out_s;
     if(bd.duck_db != null) setDuck(bd.duck_db);
@@ -1349,7 +1354,7 @@ function carveValue(points, t){
 }
 function setDuck(db){
   db = (db == null || !isFinite(+db)) ? 6 : Math.min(12, Math.max(4, +db));
-  $("bedduck").value = db; $("bedduckl").textContent = db + " dB";
+  $("bedduck").value = db; $("bedduckl").textContent = db;
 }
 function speechSpans(){
   return ((CFG && CFG.speech_spans) || []).map(function(s){ return Array.isArray(s) ? [+s[0], +s[1]] : [+s.start_s, +s.end_s]; });
@@ -1427,60 +1432,27 @@ function previewBed(b){
     if(mprev === me){ mprev = null; renderMusic(); $("mreqnote").textContent = "That track could not play here."; }
   });
 }
-function renderMusic(){
-  var box = $("musiclist"), cur = $("bedsel").value;
-  box.innerHTML = "";
-  if(!BEDS.length){
-    var p = document.createElement("div"); p.className = "pk";
-    p.textContent = "No music yet. Add a free track or use your own."; box.appendChild(p);
-  }
-  BEDS.forEach(function(b){
-    var line = document.createElement("div"); line.className = "mline";
-    function el(tag, cls, txt){ var e = document.createElement(tag); e.className = cls; if(txt != null) e.textContent = txt; line.appendChild(e); return e; }
-    var on = !!(mprev && mprev.file === b.file && mprev.src);
-    var bp = el("button", "mini mplay" + (on ? " on" : ""), on ? "■ stop" : "▶ play");
-    bp.title = "hear it from its strongest part";
-    bp.onclick = function(){ previewBed(b); };
-    el("span", "mt", b.title || b.file.replace(/\.[^.]+$/, ""));
-    if(b.mood) el("span", "mtag", b.mood);
-    el("span", "pk", mss(b.duration));
-    el("span", "mbadge", originLabel(b.origin));
-    var use = el("button", "mini muse" + (b.file === cur ? " on" : ""), b.file === cur ? "in use" : "use");
-    use.onclick = function(){ useBed(b.file === cur ? null : b); };
-    if(b.origin === "own" && b.rights_confirmed !== true){
-      var lab = el("label", "flexlbl"), cb = document.createElement("input");
-      cb.type = "checkbox"; cb.className = "mrights"; cb.checked = !!RIGHTS[b.file];
-      cb.onchange = function(){ if(cb.checked) RIGHTS[b.file] = true; else delete RIGHTS[b.file]; refreshOut(); saveState(); };
-      lab.appendChild(cb); lab.appendChild(document.createTextNode(" I have the rights to use this track"));
-    } else if(b.origin !== "own" && b.licence_ok === false){
-      el("span", "pk", "needs a licence row: Claude will ask");
-    }
-    box.appendChild(line);
-  });
-  $("mfree").classList.toggle("on", MREQ === "free");
-  $("mown").classList.toggle("on", MREQ === "own");
-  $("mreqnote").textContent = MREQ ? "Press Send and Claude will walk you through it." : "";
-  renderSync();
-}
-
+var strip = window.TopStrip ? TopStrip.mount($("strip"), {reel: REEL, step: 6, small: "Sound Board"}) : null;
 /* ---------- boot ---------- */
 (bc ? Promise.all([
   fetch(BASE + "config.json?picture=current").then(function(r){
     if(!r.ok){ var e = new Error("This reel has no sound board yet. Ask Claude to set it up."); e.noCues = r.status === 404; throw e; }
     return r.json();
   }),
-  bc.load()
+  bc.load(),
+  /* the last Send: only read when no save exists, so what an older board left out stays out */
+  fetch(BASE + "sound-selection.json", {cache: "no-store"}).then(function(r){ return r.status === 404 ? null : r.ok ? r.json() : {}; })
+    .catch(function(){ return {}; })   /* unknown: treated as sent, so nothing left out comes back */
 ]) : Promise.reject(new Error("open this board with ?reel=<reel> in its address"))).then(function(res){
   var cfg = res[0]; DISK = res[1];
+  var lastSend = res[2];
   CFG = cfg;
   cfg.library.forEach(function(row){ LIB[row.file] = row; });
   BEDS = cfg.beds || [];
 
   $("sub").innerHTML = cfg.blurb || "";
   $("picture-label").textContent = cfg.picture_label || "Playing the first cut (no preview yet)";
-  var boardName = cfg.board_name || "Sound mixing board";
-  document.title = boardName;
-  $("h1").innerHTML = boardName.replace(/(\S+)\s*$/, "<em>$1</em>");
+  document.title = cfg.board_name || "Sound";
   var v = $("v");
   v.src = reelUrl(cfg.picture_url);
   if(cfg.voice_url){ v.muted = true; $("vo").src = reelUrl(cfg.voice_url); }
@@ -1488,9 +1460,9 @@ function renderMusic(){
   if(cfg.voice_cut){
     var stale = function(){
       $("picture-label").textContent = "The cut changed since this board was made. Ask Claude to rebuild the Sound Board.";
-      $("picture-label").style.color = "var(--coral)";
+      $("stale").textContent = $("picture-label").textContent; $("stale").hidden = false;
       v.pause(); v.removeAttribute("src"); v.load(); $("vo").removeAttribute("src");
-      ["send", "play", "rew"].forEach(function(id){ $(id).disabled = true; });
+      ["send", "play", "bigplay"].forEach(function(id){ $(id).disabled = true; });
     };
     if(cfg.voice_cut.cut){   /* the cut itself (new_board.py): a colour-only render leaves it alone */
       fetch(reelUrl("work/cuts.json"), {cache: "no-store"}).then(function(r){ return r.ok ? r.json() : null; }).then(function(c){
@@ -1525,7 +1497,14 @@ function renderMusic(){
      the rest. Match on id+beat, then beat alone; anything unplaced is kept and
      flagged UNMATCHED, never dropped and never applied to the wrong cue. */
   var saved = DISK;
+  var seededAt = {};   /* id -> this board's own proposed time, before a save moves it */
+  CUES.forEach(function(c){ seededAt[c.id] = c.proposed; });
   if(saved && saved.cues){
+    /* a save without "unmarked" is from a board where only a kept sound was in: everything else stays out */
+    /* ...but only where someone decided something: nothing marked and nothing ever sent starts switched on */
+    var old = saved.unmarked !== "kept" && (!!lastSend || saved.cues.some(function(s){ return s.state; }));
+    var was = function(s){ return old && s.state !== "keep" ? "rej" : s.state; };
+    var gone = [];   /* left-out cues this board no longer has under that name */
     $("autolevel").checked = saved.auto_level !== false;
     var claimed = {};
     saved.cues.forEach(function(s){
@@ -1539,7 +1518,8 @@ function renderMusic(){
         /* the saved time holds only against the proposal it was made on; a moved cue takes its new time.
            A save without one is from the board on disk now (new_board.py stamps it before a rebuild). */
         if(s.proposed === undefined || Math.abs(s.proposed - c.proposed) < 0.0005) c.time = s.time;
-        c.gain = s.gain; c.state = s.state;
+        c.gain = s.gain; c.state = was(s);
+        if(old && c.state === "rej" && s.state !== "rej") leftFromOld++;
         c.byHand = savedByHand(s);
         if(s.pick) c.pick = s.pick;
         if(s.len !== undefined) c.len = s.len;
@@ -1549,16 +1529,24 @@ function renderMusic(){
         var flag = s.user ? "" : "UNMATCHED after refill (was " + s.id + "): ";
         CUES.push({id: s.user ? s.id : s.id + "-was", beat:s.beat, why: flag + (s.why || ""), short:s.short || "",
                    time:s.time, candidates:s.candidates || [], pick:s.pick,
-                   gain:s.gain, byHand:savedByHand(s), state:s.state, user:true, dupOf:s.dupOf, atStart:s.atStart,
+                   gain:s.gain, byHand:savedByHand(s), state:was(s), user:true, dupOf:s.dupOf, atStart:s.atStart,
                    len:s.len || null, endMode:s.endMode || "hard", fade:s.fade || 0.25});
+        if(!s.user && was(s) === "rej") gone.push(s);
       }
+    });
+    /* a cue renamed by a re-cut must not bring a left-out sound back: a new cue at the same moment starts out too */
+    gone.forEach(function(s){
+      var at = s.proposed === undefined ? s.time : s.proposed;
+      CUES.forEach(function(c){
+        if(!c.user && !claimed[c.id] && seededAt[c.id] !== undefined && Math.abs(seededAt[c.id] - at) <= 0.25) c.state = "rej";
+      });
     });
     CUES.sort(function(a, b){ return a.time - b.time; });
     userCount = saved.userCount || 0;
     if(saved.bed && saved.bed.file !== undefined){
       $("bedsel").value = saved.bed.file || "";
       $("bedvol").value = saved.bed.gain;
-      $("bedvoll").textContent = saved.bed.gain + " dB";
+      $("bedvoll").textContent = words(+saved.bed.gain);
       if(saved.bed.entry !== undefined){
         BED.entry = saved.bed.entry || 0;
         BED.exit = saved.bed.exit;
@@ -1575,20 +1563,27 @@ function renderMusic(){
     if(saved.rights) RIGHTS = Object.assign({}, saved.rights);
     if(saved.latency) $("lat").value = saved.latency;
     if(saved.vvol != null){ $("vvol").value = saved.vvol; $("vvol").oninput && $("vvol").oninput(); }
+  } else if(lastSend){
+    /* no save, only a Send: what it left out stays out (an older Send lists it as rejected or undecided) */
+    var out = (lastSend.rejected || []).concat(lastSend.unmarked === "kept" ? [] : lastSend.undecided || []);
+    CUES.forEach(function(c){
+      if(!out.some(function(o){ return o.id === c.id || o.beat === c.beat; })) return;
+      c.state = "rej";
+      if(lastSend.unmarked !== "kept") leftFromOld++;
+    });
   }
 
   var quiet = cfg.library.filter(function(r){ return r.peak_dbfs != null && r.peak_dbfs < -6; });
   if(quiet.length){
     $("quietnote").style.display = "block";
-    $("quietnote").innerHTML = "<b>" + quiet.length + " sounds are marked too quiet.</b> "
-      + '<details class="advanced-controls"><summary>Advanced controls</summary>Peak below -6 dBFS.</details>'
-      + "Mixing can't fix them; one you pick gets a normalised copy before it ships.";
+    $("quietnote").textContent = quiet.length + " sound files are very quiet. One you pick gets a louder copy before it ships.";
   }
 
   bedStateToInputs();
-  renderCues(); draw(); refreshOut();
+  draw(); refreshOut();
+  setView(DISK || lastSend ? "list" : "before");   /* a board already worked on opens on the list */
   hist = [stateJson()]; hpos = 0;   /* undo floor = the state the board opened with */
-  updateStrip();
+  if(strip) strip.set("you");
   if(DISK) setSave("Saved (your last session is back)");
   requestAnimationFrame(tick);
   /* decode every proposed sound now, so the first play isn't silent or late while files load */
@@ -1612,41 +1607,12 @@ function renderMusic(){
   });
 }).catch(function(e){
   console.error(e);
-  document.body.innerHTML = e.noCues
-    ? '<h1>No sound cues for this reel</h1><p class="sub">The sound is voice only, so there\'s nothing to audition here; ask Claude for sound effects or music to add some.</p>'
-    : '<p class="sub">Ask Claude to restart the editor boards.</p>';
+  document.getElementById("main").innerHTML = e.noCues
+    ? '<h1>No sounds for this reel yet</h1><p class="muted">The sound is voice only, so there\'s nothing to play here. Ask Claude for sound effects or music to add some.</p>'
+    : '<p class="muted">Ask Claude to restart the editor boards.</p>';
+  document.querySelector("footer").hidden = true;
 });
 
-/* ---------- wiring ---------- */
-$("play").onclick = function(){
-  var v = $("v");
-  audio();
-  if(v.paused){ scheduled = {}; v.play(); } else { v.pause(); }
-};
-/* config.voice_url: the cut's own voice. The picture is muted then, so a preview with sound already in it
-   never plays that sound a second time under the cues. */
-function voiceEl(){ return CFG && CFG.voice_url ? $("vo") : $("v"); }
-function syncVoice(){
-  var v = $("v"), vo = $("vo");
-  if(voiceEl() !== vo) return;
-  vo.currentTime = v.currentTime;
-  if(v.paused) vo.pause(); else vo.play().catch(function(e){ console.warn(e); });
-}
-["play", "pause", "seeked"].forEach(function(n){ $("v").addEventListener(n, syncVoice); });
-$("v").addEventListener("play", function(){ $("play").textContent = "pause"; startBed(); });
-$("v").addEventListener("pause", function(){ $("play").textContent = "play"; stopBed(); if(loopWin) stopLoop(); });
-$("v").addEventListener("seeking", function(){ scheduled = {}; stopBed(); });
-$("v").addEventListener("seeked", function(){ startBed(); });
-$("rew").onclick = function(){   /* play from start, with every cue not rejected */
-  stopLoop(); scheduled = {}; audio();
-  var v = $("v"); v.currentTime = 0; v.play();
-};
-Array.prototype.slice.call(document.querySelectorAll("[data-j]")).forEach(function(b){
-  b.onclick = function(){
-    var v = $("v");
-    v.currentTime = Math.max(0, Math.min(CFG.dur, v.currentTime + (+b.dataset.j) * frame()));
-  };
-});
 $("tl").onclick = function(e){
   var r = $("tl").getBoundingClientRect();
   var t = +((e.clientX - r.left) / r.width * CFG.dur).toFixed(3);
@@ -1657,8 +1623,8 @@ $("tl").onclick = function(e){
     CUES.push({
       id: src.id + "-dup" + Date.now() % 100000,
       dupOf: src.id,
-      beat: src.beat + " (x" + n + ")",
-      why: "duplicate of " + (src.pick || "").replace(/\.mp3$/, ""),
+      beat: src.beat + " (" + n + ")",
+      why: "a copy",
       short: src.short, time: t,
       candidates: src.candidates.slice(),
       pick: src.pick, gain: src.gain, byHand:!!src.byHand,
@@ -1677,7 +1643,7 @@ $("tl").onclick = function(e){
     if(d < best){ best = d; near = i; }
   });
   stopLoop(); scheduled = {};
-  if(near >= 0){ focusIdx = near; showFocus(true); }
+  if(near >= 0){ focusIdx = near; renderCues(); }
   $("v").currentTime = t;
 };
 /* press and drag on the cue strip or the voice waveform to scrub the playhead */
@@ -1702,7 +1668,7 @@ function scrubber(el){
   function end(){
     if(!drag) return;
     drag = false; el.classList.remove("scrub");
-    if(resume){ scheduled = {}; $("v").play(); }
+    if(resume){ scheduled = {}; start(); }
   }
   el.addEventListener("pointerup", end);
   el.addEventListener("pointercancel", end);
@@ -1711,7 +1677,6 @@ scrubber($("tl"));
 scrubber($("wvoice"));
 function endPlacing(){
   placing = null;
-  $("overlay").classList.remove("show");
   $("tl").classList.remove("placing");
 }
 
@@ -1740,11 +1705,11 @@ function drawWaves(){
   var q = cb.getContext("2d");
   q.clearRect(0, 0, w, h);
   var f = $("bedsel").value;
-  if(!f || !WAVES.beds[f]){ $("bedlab").textContent = "no bed selected"; return; }
+  if(!f || !WAVES.beds[f]){ $("bedlab").textContent = "No music"; return; }
   var bed = WAVES.beds[f];
   var entry = BED.entry, exit = Math.min(bedExit(), CFG.dur);
-  $("bedlab").textContent = f.replace(/\.mp3$/, "") + "  in " + entry.toFixed(2)
-    + "s  out " + exit.toFixed(2) + "s  track starts at " + BED.offset.toFixed(2) + "s";
+  var row = bedRow(f);
+  $("bedlab").textContent = "Music: " + (row && row.title || f.replace(/\.[^.]+$/, ""));
   q.fillStyle = "#D96A3C";
   for(var x2 = 0; x2 < w; x2++){
     var t2 = x2 / w * CFG.dur;
@@ -1781,16 +1746,16 @@ function renderStops(){
   BED.stops.sort(function(x, y){ return x.a - y.a; });
   BED.stops.forEach(function(s, i){
     var row = document.createElement("div");
-    row.className = "row";
-    row.innerHTML = '<span class="flexlbl">' + (s.label ? '<b>' + s.label + '</b>&nbsp;' : '')
-      + 'cut at <input type="number" class="tiny" step="0.01" data-k="a" value="' + s.a.toFixed(2) + '"> s '
-      + '<button class="mini" data-h="a" title="set to the playhead">move to playhead</button> '
-      + 'back at <input type="number" class="tiny" step="0.01" data-k="b" value="' + s.b.toFixed(2) + '"> s '
-      + '<button class="mini" data-h="b" title="set to the playhead">move to playhead</button> '
+    row.className = "box flex";
+    row.innerHTML = (s.label ? '<b>' + s.label + '</b> ' : '')
+      + 'stops at <input type="number" class="tiny" step="0.01" data-k="a" value="' + s.a.toFixed(2) + '"> s '
+      + '<button class="mini" data-h="a" title="set to where you paused">where I paused</button> '
+      + 'comes back at <input type="number" class="tiny" step="0.01" data-k="b" value="' + s.b.toFixed(2) + '"> s '
+      + '<button class="mini" data-h="b" title="set to where you paused">where I paused</button> '
       + 'fade out <input type="number" class="tiny" step="0.05" min="0.01" max="3" data-k="fo" value="' + stopFo(s) + '"> '
       + 'fade in <input type="number" class="tiny" step="0.05" min="0.01" max="3" data-k="fi" value="' + stopFi(s) + '"> s '
-      + '<button class="mini" data-go="1" title="play from 1 s before the cut">hear</button> '
-      + '<button class="mini" data-del="1" title="remove this stop">remove</button></span>';
+      + '<button class="mini" data-go="1" title="play from just before the stop">hear it</button> '
+      + '<button class="mini" data-del="1" title="remove this stop">remove</button>';
     function set(k, val){
       if(k === "fo" || k === "fi"){
         s[k] = +Math.min(3, Math.max(0.01, +val || 0.01)).toFixed(2); renderStops(); bedChanged(); return;
@@ -1808,7 +1773,7 @@ function renderStops(){
     });
     row.querySelector("[data-go]").onclick = function(){
       var v = $("v"); stopLoop(); scheduled = {};
-      v.currentTime = Math.max(0, s.a - 1); audio(); v.play();
+      v.currentTime = Math.max(0, s.a - 1); audio(); start();
     };
     row.querySelector("[data-del]").onclick = function(){
       BED.stops.splice(i, 1); renderStops(); bedChanged();
@@ -1838,37 +1803,35 @@ function bedChanged(){
   stopBed(); startBed();          /* re-schedule with the new placement if playing */
   refreshOut(); saveState();
 }
-$("overlay").onclick = endPlacing;
-
 $("suggest").onclick = function(){
   userCount++;
   var t = +$("v").currentTime.toFixed(3);
   CUES.push({
     id: "user" + userCount,
-    beat: "user added sound " + userCount,
+    beat: "your added sound " + userCount,
     why: "you flagged this moment as missing a sound",
     short: "u" + userCount, time: t,
     candidates: [], pick: null, gain: 0, byHand:false,
     state: "keep", user: true
   });
-  CUES.sort(function(a, b){ return a.time - b.time; });
+  CUES.sort(byTime);
   focusIdx = CUES.findIndex(function(x){ return x.id === "user" + userCount; });
   mutated();
+  openSwap(["user" + userCount], "list");
 };
 $("vvol").oninput = function(){
   var pct = +$("vvol").value;
   voiceEl().volume = pct / 100;
   saveState();
-  $("vvoll").textContent = pct === 0 ? "muted"
-    : (20 * Math.log10(pct / 100)).toFixed(1) + " dB";
+  $("vvoll").textContent = pct === 0 ? "muted" : pct + "%";
 };
 $("vmute").onclick = function(){
   var v = voiceEl(); v.muted = !v.muted;
   $("vmute").classList.toggle("on", v.muted);
-  $("vmute").textContent = v.muted ? "voice muted" : "mute voice";
+  $("vmute").textContent = v.muted ? "My voice is muted" : "Mute my voice";
 };
 $("bedvol").oninput = function(){
-  $("bedvoll").textContent = $("bedvol").value + " dB";
+  $("bedvoll").textContent = words(+$("bedvol").value);
   if(bedGainNode) bedGainNode.gain.value = dbToLin(bedGainDb());
   refreshOut(); saveState();
 };
@@ -1882,6 +1845,7 @@ $("carvestrength").oninput = function(){ setCarve(carveSettings()); bedChanged()
     renderMusic(); refreshOut(); saveState();
   };
 });
+$("nomusic").onclick = function(){ stopPreview(); useBed(null); };
 $("bedsel").onchange = function(){
   audio();
   snapOffset();
@@ -1920,70 +1884,210 @@ $("bsnap").onclick = function(){   /* cues within min(period/8, 80 ms) of a beat
   mutated();
 };
 
-$("keepall").onclick = function(){
-  CUES.forEach(function(c){ c.state = "keep"; }); mutated();
+/* ---------- moving between screens ---------- */
+function toList(){ $("more").open = false; setView("list"); }
+document.querySelectorAll("[data-back]").forEach(function(b){ b.onclick = toList; });
+$("done").onclick = toList;
+$("more").addEventListener("toggle", updateStrip);
+$("onebyone").onclick = startOne;
+$("tune").onclick = function(){
+  if(!CUES.length) return;
+  if(!keyFocus) focusIdx = CUES.indexOf(sortedCues()[0]);
+  setView("fine");
 };
+$("musicopen").onclick = function(){ $("musicmore").open = true; setView("music"); };
+$("musicchange").onclick = function(){ setView("music"); };
+$("musicplay").onclick = function(){ var row = bedRow($("bedsel").value); if(row) previewBed(row); };
+$("voiceopen").onclick = function(){ setView("voice"); };
+$("nosound").onclick = function(){
+  cuesFor(swapIds).forEach(function(c){ c.state = "rej"; });
+  mutated();
+  if(swapFrom === "one") oneNext(); else setView("list");
+};
+$("seeall").onclick = function(){ setAll($("all").hidden); renderSwap(); };
+$("find").oninput = renderSwap;
+$("tofine").onclick = function(){ focusOn(cuesFor(swapIds)[0]); setView("fine"); };
+$("onenext").onclick = oneNext;
+$("one-keep").onclick = function(){
+  cuesFor([oneIds[oneAt]]).forEach(function(c){ c.state = "keep"; });
+  mutated(); oneNext();
+};
+$("one-swap").onclick = function(){ openSwap([oneIds[oneAt]], "one"); };
+
+/* ---------- fine-tune controls ---------- */
+function cur(){ return CUES[focusIdx]; }
+function step(by){
+  var order = sortedCues(), at = order.indexOf(cur());
+  if(loopWin) endLoop();
+  placing = null;
+  focusOn(order[(at + by + order.length) % order.length]);
+  renderCues(); draw();
+}
+$("fine-prev").onclick = function(){ step(-1); };
+$("fine-next").onclick = function(){ step(1); };
+$("fine-loop").onclick = function(){ var c = cur(); if(looping([c.id])) endLoop(); else audition(c); };
+$("solo").onclick = function(){ var c = cur(); if(c.pick){ audio(); fire(cueUrl(c), cueLevel(c).gain, undefined, cueOpts(c)); } };
+function setGain(c, gain){ c.gain = +gain.toFixed(1); c.byHand = true; refreshLevels(); refreshOut(); saveState(); }
+function bumpGain(c, by){
+  var lev = cueLevel(c);   /* step from what plays, not from a number the cap overrode */
+  setGain(c, by < 0 ? Math.max(floorDb(lev), lev.gain + by) : Math.min(Math.max(12, lev.gain), lev.gain + by));
+}
+$("level").oninput = function(){ setGain(cur(), +$("level").value); };
+function matched(){   /* the exact matched level, not snapped to the slider step */
+  var c = cur(); c.gain = defGain(c.pick); c.byHand = false; refreshLevels(); refreshOut(); saveState();
+}
+$("autoback").onclick = matched;
+$("level").ondblclick = matched;
+$("level").title = "double-click to go back to the matched loudness";
+$("quieter").onclick = function(){ bumpGain(cur(), -1); };
+$("louder").onclick = function(){ bumpGain(cur(), 1); };
+function moveTo(c, t){ c.time = Math.max(0, Math.min(CFG.dur, +t.toFixed(3))); delete scheduled[c.id]; mutated(); }
+[["Earlier", function(){ return -0.1; }], ["A hair earlier", function(){ return -frame(); }],
+ ["A hair later", function(){ return frame(); }], ["Later", function(){ return 0.1; }]].forEach(function(n){
+  var b = el("button", "nudge", n[0]);
+  b.onclick = function(){ var c = cur(); moveTo(c, c.time + n[1]()); };
+  $("nudges").append(b);
+});
+$("athead").onclick = function(){ moveTo(cur(), $("v").currentTime); };
+function setLen(c, len){
+  var d = (libRow(c.pick) || {}).duration;
+  c.len = len == null || (d != null && len >= d) ? null : +Math.max(0.1, len).toFixed(2);
+  renderCues(); refreshOut(); saveState();
+}
+$("shorter").onclick = function(){ var c = cur(), d = playLen(c); if(d != null) setLen(c, d * 0.8); };
+$("longer").onclick = function(){ var c = cur(); if(c.len) setLen(c, cueLen(c) * 1.25); };
+$("fadebtn").onclick = function(){
+  var c = cur(); c.endMode = (c.endMode === "fade") ? "hard" : "fade";
+  renderCues(); refreshOut(); saveState();
+};
+$("t").onchange = function(){ moveTo(cur(), +$("t").value); };
+$("len").onchange = function(){ var c = cur(); c.len = +$("len").value > 0 ? +$("len").value : null; renderCues(); refreshOut(); saveState(); };
+$("fadelen").onchange = function(){
+  var c = cur(); c.fade = Math.min(1, Math.max(0.05, +$("fadelen").value || 0.25));
+  renderCues(); refreshOut(); saveState();
+};
+$("copyit").onclick = function(){
+  placing = placing ? null : cur().pick ? cur() : null;
+  renderCues();
+};
+$("removeit").onclick = function(){
+  var c = cur();
+  if(c.user){   /* added sounds, copies and unmatched leftovers can be removed (ctrl+z brings them back) */
+    if(loopWin) endLoop();
+    CUES.splice(CUES.indexOf(c), 1);
+    mutated(); setView("list");
+  } else { c.state = isOn(c) ? "rej" : "keep"; mutated(); }
+};
+
 /* both ask in the page: a second click within 4 s does it (ctrl+z still undoes either). Never confirm():
    an in-app pane can block the pop-up, and the button then does nothing. */
-function twoStep(b, ask, act){
-  var label = b.textContent, timer = null, armedAt = 0;
-  function disarm(){ clearTimeout(timer); timer = null; b.textContent = label; b.classList.remove("on"); }
+function twoStep(b, ask, act, skip){
+  var title = b.querySelector("b"), label = "", timer = null, armedAt = 0;
+  function disarm(){ clearTimeout(timer); timer = null; title.textContent = label; b.classList.remove("on"); }
   b.onclick = function(){
     if(!CFG) return;
+    if(skip && skip()) return;
     if(timer){ if(Date.now() - armedAt > 500){ disarm(); act(); } return; }   /* a double-click is not a yes */
-    armedAt = Date.now(); b.textContent = ask; b.classList.add("on"); timer = setTimeout(disarm, 4000);
+    label = title.textContent; armedAt = Date.now(); title.textContent = ask; b.classList.add("on"); timer = setTimeout(disarm, 4000);
   };
   b.onblur = function(){ if(timer) disarm(); };
 }
-twoStep($("rejall"), "click again to reject all", function(){
+twoStep($("rejall"), "Tap again to take them all out", function(){
   CUES.forEach(function(c){ c.state = "rej"; }); mutated();
+}, function(){
+  if(!CUES.length || CUES.some(isOn)) return false;
+  CUES.forEach(function(c){ c.state = "keep"; }); leftFromOld = 0; mutated();   /* "Put all sounds back" */
+  return true;
 });
-twoStep($("reset"), "click again to reset", function(){
-  stopLoop(); seedFromConfig(CFG); focusIdx = 0;
+twoStep($("reset"), "Tap again to start over", function(){
+  stopLoop(); seedFromConfig(CFG); focusIdx = 0; leftFromOld = 0;
   bedStateToInputs(); bedChanged(); mutated();
 });
 $("lat").onchange = function(){ refreshOut(); saveState(); stopBed(); startBed(); };
 $("autolevel").onchange = function(){ scheduled = {}; mutated(); };
 
-$("copy").onclick = function(){
-  navigator.clipboard.writeText($("out").value).then(function(){
-    $("saved").className = ""; $("saved").textContent = "copied to clipboard";
-  });
+/* ---------- send ---------- */
+function copy(text, done){
+  navigator.clipboard.writeText(text).then(done, function(e){ console.warn(e); });
+}
+$("copy").onclick = function(){ copy($("out").value, function(){ $("saved").textContent = "Copied."; }); };
+$("copy-go").onclick = function(){
+  copy("Go ahead with my Sound Board Send for " + REEL, function(){ $("copy-go").textContent = "Copied"; });
 };
 $("send").onclick = function(){
-  var b = $("send"), u = undecided();
-  sending = true; b.disabled = true; b.textContent = "sending..."; setMsg("");
+  var b = $("send");
+  /* pressing this is the keep: every sound still in is recorded as kept */
+  CUES.forEach(function(c){ if(isOn(c)) c.state = "keep"; });
+  renderCues(); draw(); refreshOut(); saveState();
+  sending = true; sendErr = ""; b.disabled = true; b.textContent = "Sending...";
+  var body = JSON.stringify(payload(), null, 1);
   fetch(BASE + "__save?board=sound-board&name=sound-selection.json", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
-    body: JSON.stringify(payload(), null, 1)
+    body: body
   }).then(function(r){
     return r.json().catch(function(){ return {ok: false, error: "HTTP " + r.status}; }).then(function(j){
       if(!r.ok || !j.ok) throw new Error(j.error || r.status);
-      return j;
     });
-  }).then(function(j){
-    sentSig = JSON.stringify(payload());
-    sentMsg = "written to sound-selection.json (" + j.bytes + " bytes). Tell Claude it is ready."
-      + (u ? " " + u + (u > 1 ? " sounds are" : " sound is") + " undecided and will not be in the mix." : "");
-    b.textContent = "sent to Claude"; setMsg(sentMsg);
+  }).then(function(){
+    sentSig = JSON.stringify(JSON.parse(body));
+    $("rawbox").hidden = true; $("copy-go").textContent = "Copy";
   }).catch(function(e){
-    b.textContent = "send to Claude";
     console.error(e);
-    setMsg("SEND FAILED: nothing was written. Ask Claude to restart the editor boards. "
-      + "Open Raw data at the bottom and copy the JSON instead.", true);
-  }).then(function(){ b.disabled = false; sending = false; });
+    sendErr = "Couldn't send. Your work is saved. Try Send again, or ask Claude to restart the editor boards.";
+    $("rawbox").hidden = false;
+  }).then(function(){ b.disabled = false; sending = false; updateStrip(); });
 };
+
+/* ---------- playing ---------- */
+/* a play() cut short by a pause rejects: that is not a fault */
+function start(){ var p = $("v").play(); if(p) p.catch(function(e){ console.warn(e); }); }
+function togglePlay(){
+  var v = $("v");
+  audio();
+  if(v.paused){ scheduled = {}; start(); } else { v.pause(); }
+}
+/* the whole reel from the start, with every sound that is in */
+function playAll(){
+  var v = $("v");
+  stopLoop(); scheduled = {}; audio();
+  v.currentTime = 0; start();
+}
+$("play").onclick = function(){ if($("v").paused) playAll(); else $("v").pause(); };
+$("bigplay").onclick = function(){ if(view === "before" || view === "list") playAll(); else togglePlay(); };
+$("v").onclick = togglePlay;
+/* config.voice_url: the cut's own voice. The picture is muted then, so a preview with sound already in it
+   never plays that sound a second time under the cues. */
+function voiceEl(){ return CFG && CFG.voice_url ? $("vo") : $("v"); }
+function syncVoice(){
+  var v = $("v"), vo = $("vo");
+  if(voiceEl() !== vo) return;
+  vo.currentTime = v.currentTime;
+  if(v.paused) vo.pause(); else vo.play().catch(function(e){ console.warn(e); });
+}
+["play", "pause", "seeked"].forEach(function(n){ $("v").addEventListener(n, syncVoice); });
+$("v").addEventListener("play", function(){
+  $("play").textContent = "Pause"; $("bigplay").hidden = true; document.body.dataset.playing = "1"; startBed();
+});
+$("v").addEventListener("pause", function(){
+  $("play").textContent = "Play"; $("bigplay").hidden = false; delete document.body.dataset.playing; stopBed();
+  if(loopWin) stopLoop();
+  if(view === "before") setView("list");   /* it played: now say what bugged you */
+});
+$("v").addEventListener("seeking", function(){ scheduled = {}; stopBed(); });
+$("v").addEventListener("seeked", function(){ startBed(); });
 
 document.addEventListener("keydown", function(e){
   var v = $("v");
   if(!v || !CFG) return;   /* the voice-only empty state has no player or cue controls */
   if(e.key === "Escape"){
-    if(placing){ endPlacing(); return; }
+    if(placing){ placing = null; renderCues(); return; }
     if(loopWin){ endLoop(); return; }
+    if(view !== "before" && view !== "list") setView("list");
+    return;
   }
   var t = e.target.tagName;
-  if((t === "INPUT" && e.target.type !== "range") || t === "TEXTAREA" || t === "SELECT") return;
+  if((t === "INPUT" && e.target.type !== "range" && e.target.type !== "checkbox") || t === "TEXTAREA" || t === "SELECT") return;
   if((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "z" || e.key === "Z")){
     e.preventDefault(); if(e.shiftKey) redo(); else undo(); return;
   }
@@ -1994,7 +2098,7 @@ document.addEventListener("keydown", function(e){
   if(e.key === " "){
     e.preventDefault();
     if(document.activeElement && document.activeElement.blur) document.activeElement.blur();   /* no double-fire on a focused button */
-    $("play").onclick();
+    togglePlay();
   }
   else if(e.key === "ArrowLeft"){
     e.preventDefault();
@@ -2006,12 +2110,15 @@ document.addEventListener("keydown", function(e){
   }
   else if(e.key === "ArrowUp" || e.key === "ArrowDown"){
     e.preventDefault();
-    focusIdx += (e.key === "ArrowUp" ? -1 : 1); showFocus(true);
+    keyFocus = true;
+    focusIdx = Math.max(0, Math.min(CUES.length - 1, focusIdx + (e.key === "ArrowUp" ? -1 : 1)));
+    renderCues();
+    var row = document.querySelector("#rows .focus"); if(row) row.scrollIntoView({block: "nearest"});
   }
   else if(!c) return;
   else if(e.key === "k"){ c.state = "keep"; mutated(); }
   else if(e.key === "x"){ c.state = "rej"; mutated(); }
-  else if(e.key === "a"){ if(loopWin && loopWin.cue === c.id) endLoop(); else audition(c); }
+  else if(e.key === "a"){ if(looping([c.id])) endLoop(); else audition(c); }
   else if(e.key === "[" || e.key === "]"){
     var list = c.candidates.length ? c.candidates : Object.keys(LIB);
     if(!list.length) return;
@@ -2020,16 +2127,18 @@ document.addEventListener("keydown", function(e){
     setPick(c, list[at]); audition(c); refreshOut(); saveState();
   }
   else if(e.key === "-" || e.key === "=" || e.key === "+"){
-    var lev = cueLevel(c);   /* step from what plays, not from a number the cap overrode */
-    c.byHand = true;
-    c.gain = +(e.key === "-" ? Math.max(floorDb(lev), lev.gain - 0.5) : Math.min(Math.max(12, lev.gain), lev.gain + 0.5)).toFixed(1);
-    renderCues(); refreshOut(); saveState();
+    bumpGain(c, e.key === "-" ? -0.5 : 0.5); renderCues();
   }
-  else if(e.key === "," || e.key === "."){
-    c.time = Math.max(0, Math.min(CFG.dur, +(c.time + (e.key === "." ? 1 : -1) * frame()).toFixed(3)));
-    delete scheduled[c.id]; mutated();
-  }
-  else if(e.key === "h"){ c.time = +v.currentTime.toFixed(3); delete scheduled[c.id]; mutated(); }
+  else if(e.key === "," || e.key === "."){ moveTo(c, c.time + (e.key === "." ? 1 : -1) * frame()); }
+  else if(e.key === "h"){ moveTo(c, v.currentTime); }
+});
+
+/* this block's [data-j] jumps live on the fine-tune screen */
+document.querySelectorAll("[data-j]").forEach(function(b){
+  b.onclick = function(){
+    var v = $("v");
+    v.currentTime = Math.max(0, Math.min(CFG.dur, v.currentTime + (+b.dataset.j) * frame()));
+  };
 });
 </script>
 </body>

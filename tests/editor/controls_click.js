@@ -4,7 +4,7 @@ const fs = require("fs"), assert = require("assert"), {pathToFileURL} = require(
 const boards = {
   "cut-board": ["[data-pick]", "#send", "[data-play]", "[data-drop]", "[data-all]", "[data-note]", "#reset"],
   "tweak-board": ["[data-text]", "#send", "[data-add=cut]", "[data-add=tight]", "[data-add=loose]", "[data-add=note]", "[data-del]", "[data-play]"],
-  "sound-board": ["#cuebody select", "#send", "#play", "#rew", "#suggest", "#vvol", "#vmute", "#mfree", "#mown", "#bedsel", "#bedvol", "#rejall", "#reset", "#cuebody input[type=range]", "#cuebody td:last-child button"],
+  "sound-board": ["#play", "#bigplay"],
   "beat-map": ["#storyboard .tile", "#send", "#edit-style", "#word-punches", "#camera-move", "#needs"],
   "sketches": ["#directions input[type=radio]", "#lock", "#send", "#note", "[data-slot]", ".add-scene", ".remove-scene"],
   "grade-board": ["#rail figure", "#send", "#strength", "#suggest", "#frames button"],
@@ -15,7 +15,7 @@ const boards = {
 const fine = {
   "cut-board": ["#gapdef", "#speed", "#beat", "[data-shot]"],
   "tweak-board": ["#zoom", "#speed", "[data-step]", "[data-type]", "[data-nudge]", "[data-tohead]", "[data-ms]", "#long-quiet", "#fine-tune"],
-  "sound-board": ["[data-j]", "#lat", "#bedcarve", "#carvestrength", "#bedduck", "#bentry", "#bexit", "#boffset", "#bsync", "#bsnap", "#bfin", "#bfout", "#bstopadd", "#cuebody input[type=number]", "#cuebody .nudge", "#cuebody .endtog"],
+  "sound-board": ["[data-j]", "#lat", "#bedcarve", "#carvestrength", "#bedduck", "#bentry", "#bexit", "#boffset", "#bsync", "#bsnap", "#bfin", "#bfout", "#bstopadd", "#t", "#len", "#autolevel"],
   "beat-map": ["#punch-scale", "#opening-settle", "#follow-cam", "#punch-shape", "#open-loops", "#reminder-holds"],
   "sketches": ["[data-param]", "#storyboard", "#fine-tune"],
   "grade-board": ["#wipe", "#holdB", "#toggleAB", "#sheetBtn", "#corr input", "#tune input"],
@@ -71,6 +71,7 @@ const fine = {
       assert.strictEqual(last.value, mode);
       assert.strictEqual(new Date(last.at).toISOString(), last.at, "controls request has ISO time");
     };
+    await page.$eval("#more", e => { e.open = true; });   // the list of every board lives under More options
     for (const [board, selectors] of Object.entries(boards)) {
       // A frame click (grade) can leave the hub scrolled so the sticky header covers the tabs.
       await page.evaluate(() => window.scrollTo(0, 0));
