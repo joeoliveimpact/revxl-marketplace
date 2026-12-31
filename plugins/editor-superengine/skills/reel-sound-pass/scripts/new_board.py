@@ -76,7 +76,7 @@ def stamp_proposed(reel):
                 rows.remove(hit)
                 c["proposed"] = hit[2]
         cut = (was.get("voice_cut") or {}).get("cut")
-        stamp = bool(cut) and "cut" not in state and not any(c.get("src") for c in state["cues"])
+        stamp = bool(cut) and not state.get("cut")
         if stamp:
             state["cut"] = cut
     except (OSError, ValueError, KeyError, TypeError, AttributeError):

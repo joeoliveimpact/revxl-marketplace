@@ -411,6 +411,7 @@ function stateJson(){
               user:!!c.user, dupOf:c.dupOf, atStart:c.atStart, len:c.len, endMode:c.endMode, fade:c.fade};
     }),
     userCount: userCount, auto_level: $("autolevel").checked,
+    cut: cutOf(),   /* the cut these choices were made on: a later board can tell a re-take from another saying */
     bed: {file: $("bedsel").value, gain: +$("bedvol").value,
           entry: BED.entry, exit: BED.exit, offset: BED.offset,
           fadeIn: BED.fadeIn, fadeOut: BED.fadeOut, stops: BED.stops, duck: +$("bedduck").value, beatSync: BED.beatSync,
@@ -626,6 +627,7 @@ function payload(){
     undecided: []
   };
   var cutAway = CUES.filter(function(c){ return c.gone && c.state !== "rej"; });
+  if(cutOf()) p.cut = cutOf();
   if(cutAway.length) p.cut_away = cutAway.map(function(c){
     return Object.assign({id:c.id, beat:c.beat, file:c.pick, time:+c.time.toFixed(3), gain_db:+c.gain}, known(c));
   });
@@ -657,7 +659,7 @@ function fromSend(p){
   var b = p.bed, rights = {};
   if(b && b.file && b.rights_confirmed) rights[b.file] = true;
   return {
-    unmarked: p.unmarked, auto_level: p.auto_level, latency: p.latency_ms, music_request: p.music_request, rights: rights,
+    unmarked: p.unmarked, cut: p.cut, auto_level: p.auto_level, latency: p.latency_ms, music_request: p.music_request, rights: rights,
     cues: [].concat(rows(p.cues, "keep"), rows(p.unassigned, "keep"), rows(p.cut_away, "keep"), rows(p.rejected, "rej"),
                     rows(p.undecided, null)),
     bed: b && {file: b.file || "", gain: b.gain_db, entry: b.entry_s, exit: b.exit_s, offset: b.offset_s,
@@ -1603,14 +1605,21 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
     var sameMoment = function(c, s){ return within(c, s, 0.25); };
     var unknown = function(s){ return !(cut && moment(s)); };
     var sameName = function(c, s){ return c.id === s.id && c.beat === s.beat; };
+    /* same words, and the moment the choice was made on is gone from the video */
+    var lineGone = function(c, s){ return !unknown(s) && c.beat === s.beat && fromSrc(cut, moment(s)) === null; };
+    /* the same line re-taken: the new moment was not in the old cut. One that was there is another saying */
+    var retaken = function(c, s){ return lineGone(c, s) && !!saved.cut && fromSrc(saved.cut, toSrc(cut, c.proposed)) === null; };
     /* the moment decides. Words count beside a moment a second apart at most (the same saying, redrawn), and alone
        only when there is no moment to compare: another saying of a word is another sound */
     [function(c, s){ return sameName(c, s) && sameMoment(c, s); }, sameMoment,
      function(c, s){ return c.beat === s.beat && within(c, s, 1); },
+     retaken,
      function(c, s){ return unknown(s) && sameName(c, s); },
      function(c, s){ return unknown(s) && c.beat === s.beat; },
      /* no cut to go by: the same second on the reel, so a renamed cue is still the same one */
-     function(c, s){ return !moment(s) && Math.abs(c.proposed - proposedAt(s)) <= 0.25; }].forEach(function(same){
+     function(c, s){ return !moment(s) && Math.abs(c.proposed - proposedAt(s)) <= 0.25; },
+     /* no old cut to tell them apart: in doubt, a removed sound stays out */
+     function(c, s){ return !saved.cut && was(s) === "rej" && lineGone(c, s); }].forEach(function(same){
       saved.cues.forEach(function(s){
         if(match.has(s) || theirs(s)) return;
         var c = seeded.filter(function(x){ return !claimed[x.id] && same(x, s); })[0];
@@ -1627,7 +1636,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
           /* no proposal to compare: the board's own save is from this board; an old Send's time counts as a nudge only */
           : s.time < CFG.dur && (!s.sent || Math.abs(s.time - c.proposed) <= 1);
         if(kept){ if(s.time !== undefined) c.time = s.time; }
-        else if(sameMoment(c, s)) c.time = +Math.max(0, Math.min(CFG.dur, c.proposed + s.time - s.proposed)).toFixed(3);
+        else if(s.proposed !== undefined && (sameMoment(c, s) || retaken(c, s))) c.time = +Math.max(0, Math.min(CFG.dur, c.proposed + s.time - s.proposed)).toFixed(3);
         if(s.gain !== undefined) c.gain = s.gain;
         c.state = was(s);
         if(old && c.state === "rej" && s.state !== "rej") leftFromOld++;

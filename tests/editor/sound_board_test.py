@@ -231,7 +231,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "saved_word", "words_only_when_unknown", "old_send_recut", "rights_change", "open_writes_nothing", "last_edit", "stale_tab", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
+    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "saved_word", "words_only_when_unknown", "retake", "old_send_recut", "rights_change", "open_writes_nothing", "last_edit", "stale_tab", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -826,6 +826,28 @@ def main():
         got = browse("nudged-word-reel", [{"do": "goto"}, {"do": "eval", "js": "payload().cues.map(c => c.id)"}])["reads"][0]
         need(got == [], f"the same saying, redrawn half a second later, stays out: {got}")
 
+    def c_retake():
+        """A line swapped to another take keeps what was chosen for it: removed stays out, a swap and its nudge stay."""
+        said = [dict(CUES[0], beat="word", time=0.5), dict(CUES[1], beat="other words", time=1.2)]
+        again = [dict(said[0], id="n1", time=0.7), dict(said[1], id="n2", time=1.5)]     # the same lines, take 2
+        d = cut_reel("retake-reel", cues=said)
+        browse("retake-reel", [{"do": "goto"}, js("CUES[0].state = 'rej'; setPick(CUES[1], 'long-swoosh.wav'); CUES[1].time = 1.3; mutated()"),
+                               {"do": "waitSaved"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}])
+        first, sent = load(d / "sound-board.state.json"), load(d / "sound-selection.json")
+        recut_to(d, [30, 1.0, [[2, 0, 90]]], again)
+        got = browse("retake-reel", [{"do": "goto"}, {"do": "eval", "js": KEPT_PICKS}])["reads"][0]
+        need(got == [["n2", "long-swoosh.wav", 1.6]], f"re-taken lines: removed stays out, the swap and nudge stay: {got}")
+        # the same from the last Send alone
+        (d / "sound-board.state.json").unlink()
+        write_json(d / "sound-selection.json", sent)
+        got = browse("retake-reel", [{"do": "goto"}, {"do": "eval", "js": KEPT_PICKS}])["reads"][0]
+        need(got == [["n2", "long-swoosh.wav", 1.6]], f"from the Send: {got}")
+        # the old cut unknown: in doubt, a removed sound stays out
+        first.pop("cut", None)
+        write_json(d / "sound-board.state.json", first)
+        got = browse("retake-reel", [{"do": "goto"}, {"do": "eval", "js": "payload().cues.map(c => c.id)"}])["reads"][0]
+        need("n1" not in got and "n2" in got, f"old cut unknown: {got}")
+
     def c_old_send_recut():
         """A Send from the released board (no moments, no proposals) on a shorter cut still mixes."""
         d = tones(reel("oldcut-reel", dur=1.5, cues=[dict(CUES[0], time=1.0), dict(CUES[2], time=0.6)]))
@@ -1397,6 +1419,7 @@ def main():
            "stale_tab": ("stale_tab: an older window can't put a removed sound back", c_stale_tab),
            "saved_word": ("saved_word: Saved means the newest change is on disk", c_saved_word),
            "words_only_when_unknown": ("words_only_when_unknown: a taken-out sound stays with its moment, not its word", c_words_only_when_unknown),
+           "retake": ("retake: a line swapped to another take keeps its removed and swapped sounds", c_retake),
            "old_send_recut": ("old_send_recut: a released Send on a shorter cut keeps nudges and still mixes", c_old_send_recut),
            "rights_change": ("rights_change: ticking the rights box counts as a change", c_rights_change),
            "open_writes_nothing": ("open_writes_nothing: opening a board writes nothing", c_open_writes_nothing),
