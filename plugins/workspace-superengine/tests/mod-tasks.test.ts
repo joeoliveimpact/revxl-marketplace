@@ -575,12 +575,20 @@ test('an empty answer from one account: the other is asked before "nothing open"
   expect(JSON.parse(w.files[LIST]!).total).toBe(3)
 })
 
-test('a window that does not do the shared work asks for the projects once and leaves the choice to the other', async ($, on) => {
+test('a window that does not do the shared work (the one that does can be on an older version): it finds and reads by itself, without extra calls', async ($, on) => {
   const { w, clock } = desk(on, { yml: NAMED, tools: () => LINEAR, mcp: linear([project(PROJ, 'Bakery')]) })      // another window holds the lease
   await start($, clock)
-  await ticks(clock, 20)
+  await ticks(clock, 4)
+  expect(w.files[YML]).toContain(PROJ)
+  expect(JSON.parse(w.files[LIST]!).total).toBe(2)
+  await ticks(clock, 28)
   expect(w.mcps.filter(c => c[1] === 'ListProjects')).toHaveLength(1)
-  expect(w.files[YML]).toBe(NAMED)
+  const reads = w.mcps.filter(c => c[1] === 'ListIssues').length
+  expect(reads).toBeGreaterThan(1)
+  expect(reads).toBeLessThan(5)                                   // 16 minutes, one read in 7
+  w.files[LIST] = JSON.stringify({ ...JSON.parse(w.files[LIST]!), read_at: new Date(clock.now()).toISOString() })      // another window just read it
+  await ticks(clock, 10)
+  expect(w.mcps.filter(c => c[1] === 'ListIssues')).toHaveLength(reads)
 })
 
 test('Linear did not answer at first: it is asked again, less and less often, and then found', async ($, on) => {

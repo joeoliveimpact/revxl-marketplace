@@ -5,7 +5,7 @@ import { HOURS, guard as crockGuard, readFleet, registerCrockpot, saveSettings, 
 import type { Here } from './crockpot'
 import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
   isWork, mergeSeen, modeIn, nextHint, notClosedOut, openItems, promptPlan, seenOf, tasksLine, unsafeSetupRoot, versionAtLeast, vocabTerms, HANDOFF_START, HANDOFF_END } from './logic'
-import type { GraphResult, Handoff, Lease, LinearProject, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot, TrackerCfg, TrackerList } from './logic'
+import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot, TrackerCfg, TrackerList } from './logic'
 import { connectedApps, ctxOf, detectFewzhun, linearProjects, liveOthers, matchProject, openGraph, pendingCount, pruneSessions, pullTracker, readHandoff,
   readRecords, readSeen, readSession, readSetup, readSnapshot, readTracker, readVocab, sweepStatus, tickLease, writeMode, writeSeen, writeSession, writeSnapshot } from './io'
 import { approveBody, lists, pullPane, pullSuggestions, toFile } from './approve'
@@ -66,9 +66,9 @@ type Snap = {
 let snap: Snap | null = null
 /** The task apps connected in this session, looked up once they are there (findApps); null: not yet, or not needed. */
 let found: Found | null = null
-/** Looking for them: the apps seen last time (two looks must agree, connectors can arrive late), the Linear project with
- *  this workspace's name while it waits for the window that does the shared work, and when to look again. */
-const seek = { last: '', match: null as LinearProject | null, at: 0, wait: 2, busy: false }
+/** Looking for them: the apps seen last time (two looks must agree, connectors can arrive late) and when to look again;
+ *  `read`: when this window last read the app. */
+const seek = { last: '', at: 0, wait: 2, busy: false, read: 0 }
 let active = false
 const timers = { pulling: false, started: false, runnerTicks: 0, ticking: false, working: false, ticks: 0 }
 /** R8: typed work prompts that came before the first read landed, and the time of the last; refresh counts them. */
@@ -180,10 +180,13 @@ async function tickBody($: Api) {
     snap!.runner = t.runner
   })
   timers.runnerTicks = runner ? timers.runnerTicks + 1 : 0
-  // What is connected is this window's own knowledge, so each window looks; only the runner writes the choice down.
-  if (!snap.tracker && !snap.noApp && at(snap).setup === 'ok' && !seek.busy && (seek.match ? runner : !found && timers.ticks >= seek.at)) {
-    seek.busy = true
-    void look($, snap, runner).catch(() => {}).then(() => { seek.busy = false })
+  // The task app: every window for itself, not only the runner, which can be a window still on an older version
+  // (seen live 12.31.26). Read every 5 minutes, and by the runner first, so the others find it done.
+  if (at(snap).setup === 'ok' && !seek.busy) {
+    const app = snap, age = now - (Date.parse(app.trackerList?.readAt ?? '') || 0)
+    const go = !app.tracker ? !app.noApp && !found && timers.ticks >= seek.at && (() => look($, app))
+      : age >= (runner ? 300_000 : 420_000) && now - seek.read >= 300_000 && (async () => { seek.read = now; if (await pullTracker($, app.c, app.tracker!, app.trackerList)) await refresh($) })
+    if (go) { seek.busy = true; void go().catch(() => {}).then(() => { seek.busy = false }) }
   }
   // R2: runner work only in a set-up workspace (ok or an old layout).
   const s = snap
@@ -199,18 +202,14 @@ async function tickBody($: Api) {
 
 /** No task app is chosen yet: which are connected. With Linear alone, and exactly one project in it named as this
  *  workspace is, that one is used without asking (Joe, 12.31.26); only reading follows from it, and the card has Change. */
-async function look($: Api, s: Snap, runner: boolean) {
-  if (!seek.match) {
-    const apps = await connectedApps($), key = apps.join()
-    seek.at = timers.ticks + 1
-    if (!key || key !== seek.last) { seek.last = key; return }
-    const linear = key === 'Linear' ? await linearProjects($) : { projects: [], sure: false }
-    if (!linear) { seek.wait = Math.min(seek.wait * 2, 40); seek.at = timers.ticks + seek.wait; return }      // no answer: later
-    found = { apps, projects: linear.projects }
-    seek.match = linear.sure ? await matchProject($, s.c.root, linear.projects) : null
-  }
-  const p = seek.match
-  if (p && runner) { seek.match = null; await take($, { reread: () => refresh($) }, s.c, p, true) }
+async function look($: Api, s: Snap) {
+  const apps = await connectedApps($), key = apps.join()
+  if (key !== seek.last || !key) { seek.last = key; seek.at = timers.ticks + (key || timers.ticks < 10 ? 1 : 10); return }      // none for 5 minutes: every 5 minutes
+  const linear = key === 'Linear' ? await linearProjects($) : { projects: [], sure: false }
+  if (!linear) { seek.wait = Math.min(seek.wait * 2, 40); seek.at = timers.ticks + seek.wait; return }      // no answer: later
+  found = { apps, projects: linear.projects }
+  const p = linear.sure ? await matchProject($, s.c.root, linear.projects) : null
+  if (p) await take($, { reread: () => refresh($) }, s.c, p, true)
   void $.ui.invalidate('ui.render')
 }
 
@@ -235,8 +234,6 @@ async function runnerWork($: Api, s: Snap, now: number, firstTick: boolean) {
   let suggest_n: number | null = null
   await step('suggest', async () => { if (at(s).setup === 'ok') suggest_n = (await pullSuggestions($, s.c.root, now))?.items.length ?? null })
   await step('sweep', async () => { sweep = await sweepStatus($, s.c.root) })
-  // The task app, every 5 minutes for all windows (ARREX's way); it costs no tokens.
-  await step('tracker', async () => { if (s.tracker && at(s).setup === 'ok') await pullTracker($, s.c, s.tracker, s.trackerList) })
   await step('snapshot', () => writeSnapshot($, s.c, { v: 1, ts: now, approve_n, approve_owner, approve_file, approve_checked, suggest_n, sweep }))
   // Unreachable until the owner's go flips LOOP_APPROVED.
   await step('loop', async () => { if (LOOP_APPROVED && fz) await $.process.run(['node', fz.cli, 'loop'], { cwd: s.c.root, timeoutMs: 60000 }) })
