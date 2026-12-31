@@ -19,6 +19,14 @@
   .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
   .direction, .sketch { background: #181b22; border: 2px solid var(--line); border-radius: 10px; padding: 14px; }
   .direction.picked { border-color: var(--accent); box-shadow: 0 0 0 3px #7aa7ff33; }
+  /* each part of a card sits on a row shared with its neighbours, so a longer line never pushes one card out of line */
+  .direction, .sketch { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .direction > h3, .sketch > h3 { grid-row: 1; }
+  .direction > p, .sketch > .beat { grid-row: 2; }
+  .direction > .frames, .sketch > video, .sketch > .none { grid-row: 3; }
+  .direction > .pick, .sketch > label.block { grid-row: 4; justify-self: start; }
+  .direction > label.block, .sketch > textarea { grid-row: 5; }
+  .direction > textarea, .sketch > .scene-controls { grid-row: 6; }
   #directions.locked .direction:not(.picked) { opacity: .55; }
   #locked-note { font-weight: 600; color: #8fe0b0; margin: 0 0 10px; }
   #lock { min-height: 44px; margin-top: 12px; }
