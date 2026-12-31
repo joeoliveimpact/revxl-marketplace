@@ -428,7 +428,8 @@ export function workingOn(r: ReelIn, now: number): string | undefined {
 }
 
 export function reelOf(r: ReelIn, now: number, baseline: number | undefined, acked: Record<string, unknown>): Reel {
-  const times = FOLDERS.flatMap(f => filesIn(r, f).map(x => x.mtimeMs))
+  // Marking it posted (or saving the hub's layout) is not working on it.
+  const times = FOLDERS.flatMap(f => filesIn(r, f).filter(x => x.name !== DONE_FILE && x.name !== 'hub.state.json').map(x => x.mtimeMs))
   const activity = times.length ? Math.max(...times) : undefined
   return {
     name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, ...progress(r, now, acked), working: workingOn(r, now),

@@ -139,6 +139,15 @@ input[type=range]{accent-color:var(--you);width:100%;min-height:44px}
 .tag{font-size:12px;color:#ffcda8}
 .tag.claude{color:#cfe0ff}
 .tag.done{color:var(--ok)}
+/* Reels nobody has touched: quiet, one light box each. They are no one's turn, so only "All" shows them. */
+#wall:not([data-filter=all])+#older{display:none}
+#older h3{margin:14px 0 6px;font-size:13px;color:var(--ink2)}
+#older ul{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:6px;max-height:360px;overflow:auto}
+#older li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 8px;border:1px solid var(--hair);border-radius:12px}
+#older .old{flex:1 1 180px;min-width:0;min-height:44px;text-align:left;background:none;border:0;padding:2px 0;color:var(--ink);overflow-wrap:anywhere}
+#older .old small{display:block;color:var(--ink2);font-size:12px}
+#older li .btn{flex:none}
+#older>.btn{margin-right:8px}
 
 /* the open board */
 .boards{margin-top:20px;scroll-margin-top:8px}

@@ -22,7 +22,9 @@ let wanted = asked.get("board") ? {reel: asked.get("reel"), board: asked.get("bo
 let linked = false, layoutRead = false;
 // A working note older than this means whoever wrote it is gone (logic.ts WORKING_MS).
 const working = r => r.working && Date.now() - r.working.beat < 120000 ? r.working.what : "";
-const stateOf = r => working(r) ? "claude" : r.finished ? "done" : "you";
+// Untouched for a week and not posted: no turn to claim.
+const older = r => r.idle && !r.finished && !working(r);
+const stateOf = r => working(r) ? "claude" : r.finished ? "done" : r.idle ? "" : "you";
 const adjustments = {};
 let fullScroll = [0, 0], fullRegions = [], fullEntry = 0, fullExit = null, finishExit, fullSteps = "", opener = "";
 const isFull = () => document.body.dataset.boardview === "full";
@@ -201,13 +203,14 @@ async function append(reel, name, entry) {
 
 function drawWall() {
   const reels = DATA.reels;
-  const ordered = [...reels].sort((a, b) => !!a.finished - !!b.finished);   // done ones drop below the open ones
+  const ordered = reels.filter(r => !older(r)).sort((a, b) => !!a.finished - !!b.finished);   // done ones drop below the open ones
   $("reels-sum").textContent = `All my reels (${reels.length})`;
   const line = r => r.finished ? "Done" : r.ready_to_post ? "Ready to post" : `Step ${r.cur+1} of ${DATA.stages.length}: ${DATA.stages[r.cur].name}`;
+  drawOlder(reels.filter(older).sort((a, b) => b.activity - a.activity));
   $("wall").innerHTML = ordered.map(r => `<button class="rc" data-reel="${esc(r.id)}" data-wait="${stateOf(r)}" aria-current="${r.id===CUR}">
     <span class="thumb">${r.frames[0] ? `<img src="${esc(r.frames[0])}" alt="">` : ""}${r.render_url ? `<video muted loop playsinline preload="none" src="${esc(r.render_url)}"></video>` : ""}</span>
     <span class="txt"><span class="ttl">${esc(r.title)}</span><span class="stg">${esc(line(r))}</span><span class="tag ${stateOf(r)}">${STATE[stateOf(r)]}</span></span></button>`).join("") ||
-    '<p class="hint">Your next reel shows up here once its folder is in videos.</p>';
+    (reels.length ? "" : '<p class="hint">Your next reel shows up here once its folder is in videos.</p>');
   $$("#wall .rc").forEach(el => {
     const v = el.querySelector("video"), th = el.querySelector(".thumb");
     if (!v || reduced) return;
@@ -216,6 +219,29 @@ function drawWall() {
     el.addEventListener("mouseenter", on); el.addEventListener("mouseleave", off);
     el.addEventListener("focus", on); el.addEventListener("blur", off);
   });
+}
+let justPosted = [];   // what the last press marked, so it can be taken back
+function drawOlder(reels) {
+  const when = at => new Date(at).toLocaleDateString(undefined, {day: "numeric", month: "short",
+    ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : {year: "numeric"})});
+  const many = reels.length > 1;
+  const html = (reels.length ? `<h3>Older reels</h3><ul>${reels.map(r => `<li><button type="button" class="old" data-reel="${esc(r.id)}" aria-current="${r.id===CUR}">${esc(r.title)}<small>${r.activity ? `Last worked on ${esc(when(r.activity))}` : "Nothing in it yet"}</small></button><button type="button" class="btn" data-posted="${esc(r.id)}">This one is posted</button></li>`).join("")}</ul>` : "") +
+    (many ? `<button type="button" class="btn" id="all-posted">All ${reels.length} of these are posted</button>` : "") +
+    (justPosted.length ? `<button type="button" class="btn" id="undo-posted">Undo: ${justPosted.length === 1 ? "that one is" : `those ${justPosted.length} are`} not posted</button>` : "");
+  // A refresh must not replace a button that has focus.
+  if ($("older").dataset.html !== html) { $("older").innerHTML = html; $("older").dataset.html = html; }
+}
+async function setPosted(ids, done) {
+  await pending(async () => {
+    for (const reel of ids) {
+      const body = postedBody(done);
+      try { await HubIO.send(reel, "reel-done.json", body); }
+      catch (_) { HubIO.failed(reel, "reel-done.json", body); return; }
+    }
+    justPosted = done ? ids : [];
+    HubIO.status(done ? `Marked ${ids.length === 1 ? ids[0] : ids.length + " reels"} as posted.` : "Put back.");
+  });
+  await load();
 }
 function hintFor(r, s) {
   if (s.id === "sound" && !r.sound_pass_ran && r.sound_pack_installed)
@@ -250,7 +276,7 @@ function nextThing(r) {
 }
 function stepLine(r, i) {
   if (DATA.parts.some(p => p.step === i && r.stale.includes(boardFor(p)))) return "Made from an older cut";
-  if (i === r.cur && !r.finished) return STATE[stateOf(r)];
+  if (i === r.cur && !r.finished) return STATE[stateOf(r)] || "Next";
   if (!r.done[i]) return WHEN[i];
   // Done with nothing to look at: it was settled by talking to Claude.
   if (rowBoard(i) && !boardReady(rowBoard(i))) return "Done in the chat";
@@ -277,7 +303,7 @@ function drawHead() {
   const r = current(), state = stateOf(r);
   $("rhead").innerHTML = `<h1>${esc(r.title)}</h1>${["resolve","mcp"].includes(DATA.config.nle) ? `<p id="nle">edits in ${esc(DATA.config.nle)}</p>` : ""}`;
   $("baton").className = "chip-state " + state;
-  $("baton").textContent = STATE[state];
+  $("baton").textContent = STATE[state] || "";
   const next = nextThing(r);
   $("move").innerHTML = `<p class="over">${esc(next.over)}</p><h2>${esc(next.head)}</h2><p class="what">${esc(next.what)}</p>`;
   const act = next.button + (next.extra || "");
@@ -322,9 +348,12 @@ function drawPosted(r) {
     ? `<p>Marked posted${r.posted?.date ? " on " + esc(r.posted.date) : ""}.</p>${/^https?:\/\//i.test(link) ? `<p><a href="${esc(link)}">${esc(link)}</a></p>` : link ? `<p>${esc(link)}</p>` : ""}${r.posted?.note ? `<p>${esc(r.posted.note)}</p>` : ""}<button class="btn" id="reopen">Reopen this reel</button>`
     : '<p class="hint">Posted it already? This moves the reel to Done.</p><label for="posted-link">Link to the post (you can leave this empty)</label><input id="posted-link" type="url"><button class="btn" id="posted">This one is posted</button>';
 }
+function postedBody(done, link = "") {
+  const now = new Date(), two = n => String(n).padStart(2, "0");
+  return done ? {done, date: `${now.getFullYear()}-${two(now.getMonth()+1)}-${two(now.getDate())}`, link, note: ""} : {done};
+}
 async function markPosted(done) {
-  const reel = CUR, now = new Date(), two = n => String(n).padStart(2, "0");
-  const body = done ? {done, date: `${now.getFullYear()}-${two(now.getMonth()+1)}-${two(now.getDate())}`, link: $("posted-link").value.trim(), note: ""} : {done};
+  const reel = CUR, body = postedBody(done, done ? $("posted-link").value.trim() : "");
   await pending(async () => {
     try { await HubIO.send(reel, "reel-done.json", body); $("fallback").hidden = true; HubIO.status(done ? "Marked as posted." : "Reopened."); }
     catch (_) { HubIO.failed(reel, "reel-done.json", body); }
@@ -469,7 +498,9 @@ async function load() {
     $("controls").disabled=!DATA.state_reel;
     $("work").hidden=!DATA.reels.length;
     if (DATA.reels.length) {
-      const chosen=DATA.reels.find(r=>r.id===requested) || [...DATA.reels].sort((a,b)=>!!a.finished-!!b.finished || b.activity-a.activity)[0];
+      // No reel asked for: the newest one really in progress.
+      const rank = r => r.finished ? 2 : older(r) ? 1 : 0;
+      const chosen=DATA.reels.find(r=>r.id===requested) || [...DATA.reels].sort((a,b)=>rank(a)-rank(b) || b.activity-a.activity)[0];
       await selectReel(chosen.id);
       if (wanted && (!wanted.reel || wanted.reel === chosen.id)) {
         const {board: id, view} = wanted; wanted = null;
@@ -503,6 +534,9 @@ async function copyWords(text) {
 document.addEventListener("click",e=>{
   if (e.target.id === "posted") { markPosted(true); return; }
   if (e.target.id === "reopen") { markPosted(false); return; }
+  if (e.target.dataset?.posted) { setPosted([e.target.dataset.posted], true); return; }
+  if (e.target.id === "all-posted") { setPosted(DATA.reels.filter(older).map(r => r.id), true); return; }
+  if (e.target.id === "undo-posted") { setPosted(justPosted, false); return; }
   const el=e.target.closest("[data-reel],[data-board],[data-open],[data-copy],[data-skill],[data-step],[data-filter]");
   if (!el) return;
   const d=el.dataset;

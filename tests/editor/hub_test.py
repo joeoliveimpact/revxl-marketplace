@@ -44,6 +44,7 @@ NAMES.append("link_stays")
 NAMES.append("truth")
 NAMES.append("joins")
 NAMES.append("next_thing")
+NAMES.append("older_reels")
 
 
 class Blocked(RuntimeError):
@@ -1411,6 +1412,60 @@ def case_truth(p):
     need(busy == ["Claude is working", "Making your preview", 0], f"working: {busy}")
     old = p.snapshot("(current().working.beat-=121000, drawHead(), document.querySelector('#baton').textContent)")
     need(old == "Your turn", f"a dead writer is still believed: {old}")
+
+
+def case_older_reels(p):
+    """Reels nobody has touched: out of the way, never "Your turn", marked posted in one press."""
+    (p.videos / "reel-03/raw").mkdir(parents=True)
+    shutil.copyfile(p.clip, p.videos / "reel-03/raw/take.mp4")
+    old = time.time() - 30 * 86400
+
+    def age(reel):
+        for f in (p.videos / reel).rglob("*"):
+            if f.is_file():
+                os.utime(f, (old, old))
+
+    age("reel-01")
+    age("reel-03")
+    done = lambda reel: (read(p.videos / reel / "reel-done.json") if (p.videos / reel / "reel-done.json").is_file() else {}).get("done")
+    look = ("JSON.stringify({cur: CUR, group: document.querySelector('#older').innerText,"
+            "cards: [...document.querySelectorAll('#wall .rc')].map(e=>e.dataset.reel),"
+            "all: document.querySelector('#all-posted')?.textContent || '', baton: document.querySelector('#baton').textContent})")
+    folded = {"do": "eval", "js": "(document.querySelector('#reels-box').open = true), 0"}
+    wait = lambda js: {"do": "waitFn", "js": js}
+    open_hub = {"do": "goto", "path": "/editor/hub/", "waitFn": "window.Hub && Hub.ready"}
+    p.refresh()
+    got = p.browse([open_hub, folded, {"do": "eval", "js": look}])[-1]
+    need(got["cur"] == "reel-02", f"the hub did not land on the reel in progress: {got}")
+    need(got["cards"] == ["reel-02"] and "Older reels" in got["group"] and "reel-01" in got["group"]
+         and "reel-03" in got["group"] and "Last worked on" in got["group"] and "Your turn" not in got["group"], f"older reels: {got}")
+    need(got["all"] == "All 2 of these are posted", f"one press for all of them: {got}")
+    # an older one, opened: its true next step, without "Your turn"
+    seen = p.browse([open_hub, folded, {"do": "domclick", "sel": '#older [data-reel="reel-03"]'},
+                     wait("CUR === 'reel-03'"), {"do": "eval", "js": "JSON.stringify([document.querySelector('#baton').textContent,"
+                     "document.querySelector('#steps .now small')?.textContent, document.querySelector('#move h2').textContent])"}])[-1]
+    need(seen[0] == "" and seen[1] != "Your turn" and seen[2], f"an older reel claims a turn: {seen}")
+    # one press marks that one only; "Undo" puts it back where it was
+    one = '#older [data-posted="reel-03"]'
+    gone, there = f"!document.querySelector('{one}')", f"!!document.querySelector('{one}')"
+    p.browse([open_hub, folded, {"do": "domclick", "sel": one}, wait(gone)])
+    need(done("reel-03") is True and done("reel-01") is not True and done("reel-02") is not True, "one press marked the wrong reels")
+    (p.videos / "reel-03/reel-done.json").unlink()
+    p.refresh()
+    seen = p.browse([open_hub, folded, {"do": "domclick", "sel": one}, wait(gone), {"do": "domclick", "sel": "#undo-posted"},
+                     wait(there), {"do": "eval", "js": look}])[-1]
+    need(done("reel-03") is False and "reel-03" in seen["group"], f"Undo did not put it back in the older group: {seen}")
+    # all of them in one press, and back
+    seen = p.browse([open_hub, folded, {"do": "domclick", "sel": "#all-posted"}, wait(gone), {"do": "eval", "js": look}])[-1]
+    need(done("reel-01") is True and done("reel-03") is True and done("reel-02") is not True
+         and "reel-01" not in seen["group"], f"all of these: {seen}")
+    for reel in ("reel-01", "reel-03"):
+        (p.videos / reel / "reel-done.json").unlink()
+    p.refresh()
+    seen = p.browse([open_hub, folded, {"do": "domclick", "sel": "#all-posted"}, wait(gone), {"do": "domclick", "sel": "#undo-posted"},
+                     wait(there + " && !!document.querySelector('#all-posted')"), {"do": "eval", "js": look}])[-1]
+    need(done("reel-01") is False and done("reel-03") is False and seen["all"] == "All 2 of these are posted",
+         f"Undo after all of them: {seen}")
 
 
 def case_next_thing(p):

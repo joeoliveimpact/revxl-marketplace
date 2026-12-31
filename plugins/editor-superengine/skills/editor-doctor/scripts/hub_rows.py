@@ -700,7 +700,9 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                         else "Latest render")
         blocks = (read(reel / "work/map_check.json", {}) or {}).get("blocks", [])
         open_ = open_sends(reel, sends, snapshot.get("baseline"), snapshot.get("acked") or {})
-        activity = max([mtime(p) for ps in [*folders.values(), files(reel / "motion/review")] for p in ps] or [0])
+        # Marking it posted (or saving the hub's layout) is not working on it: undone, it goes back where it was.
+        activity = max([mtime(p) for ps in [*folders.values(), files(reel / "motion/review")] for p in ps
+                        if p.name not in ("reel-done.json", "hub.state.json")] or [0])
         board_for = lambda *actions: next((b["id"] for b in boards if any(a in b["stages"] for a in actions)), None)
         lane = lambda label, key, value, total, board: dict(label=label, layer=key, done=int(value), total=total, board=board)
         ticks = {p["id"]: tick for p, tick in zip(parts, past)}
