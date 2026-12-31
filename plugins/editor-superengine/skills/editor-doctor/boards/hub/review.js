@@ -8,16 +8,23 @@
     if (!r) throw new Error(`I can't find the reel "${reel}" yet. Ask Claude to set it up.`);
     // Nothing to watch yet: one calm screen instead of a dead player.
     if (!r.preview_url && !r.master_url && window.BoardBar) { BoardBar.nothing("review", reel); window.ReviewReady = true; return; }
-    try { if (window.frameElement) window.parent.Hub.turn(r.finished ? "done" : "you"); } catch (_) { /* not inside the hub */ }
+    const busy = r.working && Date.now() - r.working.beat < 120000;   // logic.ts WORKING_MS
+    try { if (window.frameElement) window.parent.Hub.turn(busy ? "claude" : r.finished ? "done" : "you"); } catch (_) { /* not inside the hub */ }
     $("reel-name").textContent = r.title;
     if (r.preview_url) $("preview").src = r.preview_url;
     if (r.master_url) {
       $("master").src = r.master_url;
       $("master-section").hidden = false;
     }
-    $("render-label").textContent = r.preview_label || r.preview_name || "No finished preview yet.";
+    // Approve names the preview video: with a newer mix on show, that is not what was watched.
+    const older = r.preview_label === "Latest mix" && !!r.preview_name;
+    $("render-label").textContent = older ? "This is your new sound. The preview is older: ask Claude for a new preview, then approve it."
+      : r.preview_label || r.preview_name || "No finished preview yet.";
     const previous = await io.json(io.base(reel) + "review.json", {});
-    $("review-note").value = previous.note || "";
+    // Half a note stays in this browser until it is sent.
+    const kept = "review-note:" + reel;
+    $("review-note").value = localStorage.getItem(kept) ?? previous.note ?? "";
+    $("review-note").oninput = () => localStorage.setItem(kept, $("review-note").value);
     if (r.qa == null) $("qa").textContent = "QA hasn't run yet";
     else {
       const checks = Array.isArray(r.qa.checks) ? r.qa.checks : [];
@@ -61,12 +68,13 @@
       const body = {approve, preview: r.preview_name, note, sent_at: new Date().toISOString()};
       try {
         await io.send(reel, "review.json", body);
+        localStorage.removeItem(kept);
         $("fallback").hidden = true;
         io.status(approve ? "Sent. Preview approved." : "Sent. Review notes saved.");
       } catch (_) { io.failed(reel, "review.json", body); }
       finally { pending = false; $("status").scrollIntoView({block: "nearest"}); }
     }
-    $("approve").disabled = !r.preview_name;
+    $("approve").disabled = !r.preview_name || older;
     $("approve").onclick = () => send(true);
     $("send-review").onclick = () => send(false);
     window.ReviewReady = true;

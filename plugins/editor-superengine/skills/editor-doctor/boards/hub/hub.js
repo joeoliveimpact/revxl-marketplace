@@ -373,10 +373,10 @@ function drawAdjust() {
   let kind=stages.includes("grade") ? "grade" : stages.includes("sound") ? "sound" : stages.includes("cut") ? "cut" : null;
   $("adjust").dataset.kind = kind || "";
   const field=(label,key,min,max,step)=>`<label class="field">${label}<input type="range" data-adjust="${key}" min="${min}" max="${max}" step="${step}" value="${a[key]}"><output data-output="${key}">${a[key]}</output></label>`;
-  $("adjust").innerHTML = kind === "grade" ? `<label>Look<select data-adjust="look"><option value="">Choose a look</option>${["none","natural","warm","punchy","soft-matte","mono"].map(l=>`<option value="${l}" ${a.look===l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>${field("Strength", "strength",0,1,0.05)}<p class="hint">Ask for a look; the Grade Board shows the real colour.</p>` :
+  fill("adjust", (kind === "grade" ? `<label>Look<select data-adjust="look"><option value="">Choose a look</option>${["none","natural","warm","punchy","soft-matte","mono"].map(l=>`<option value="${l}" ${a.look===l ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>${field("Strength", "strength",0,1,0.05)}<p class="hint">Ask for a look; the Grade Board shows the real colour.</p>` :
     kind === "sound" ? `${field("Music level (lower is quieter)","music",-30,-6,1)}<label><input type="checkbox" data-adjust="duck" ${a.duck ? "checked" : ""}> Lower the music while you talk</label>` :
-    kind === "cut" ? field("Pause after commas (seconds)","pause",0.20,0.40,0.01) : '<p class="hint">Open a board for its controls.</p>';
-  if (kind) $("adjust").insertAdjacentHTML("beforeend",`<button class="btn" id="adjust-send" ${kind==='grade'&&!a.look ? "disabled" : ""}>Send adjustment</button>`);
+    kind === "cut" ? field("Pause after commas (seconds)","pause",0.20,0.40,0.01) : '<p class="hint">Open a board for its controls.</p>') +
+    (kind ? `<button class="btn" id="adjust-send" ${kind==='grade'&&!a.look ? "disabled" : ""}>Send adjustment</button>` : ""));
 }
 async function drawSaved(reel) {
   const [notes, requests] = await Promise.all([HubIO.json(HubIO.base(reel)+"reel-notes.json",[]),HubIO.json(HubIO.base(reel)+"hub-requests.json",[])]);
@@ -385,7 +385,7 @@ async function drawSaved(reel) {
   $("queue").innerHTML = (Array.isArray(requests) ? requests : []).slice().reverse().map(q=>`<li>${esc(q.ask || (q.kind === "controls" ? "Controls: " + q.value : ""))}<small>Sent · ${esc(ago(q.at))}</small></li>`).join("") || '<li class="empty">Nothing sent yet.</li>';
 }
 function drawPages() {
-  $("styles").innerHTML = (DATA.styles || []).map(s=>`<form data-style-id="${esc(s.id)}"><p>${esc(s.label)}${s.default ? " (default)" : ""}</p><label class="dfield" for="style-${esc(s.id)}">New name for ${esc(s.label)}<input id="style-${esc(s.id)}" name="label" type="text" size="12" maxlength="40" value="${esc(s.label)}" required></label><button class="btn" type="submit">Rename</button>${s.default ? "" : '<button class="btn" type="button" data-style-action="default">Make default</button>'}${s.auto && (s.auto.ready || s.auto.on) ? `<button class="btn" type="button" data-style-action="auto" aria-pressed="${!!s.auto.on}" aria-label="Auto edit for ${esc(s.label)}">Auto edit: ${s.auto.on ? "On" : "Off"}</button>` : `<small>Auto edit unlocks after ${esc(s.auto ? s.auto.threshold : 3)} smooth reels (${esc(s.auto ? s.auto.good_in_a_row : 0)} so far)</small>`}</form>`).join("") || '<p class="empty">No saved styles yet.</p>';
+  fill("styles", (DATA.styles || []).map(s=>`<form data-style-id="${esc(s.id)}"><p>${esc(s.label)}${s.default ? " (default)" : ""}</p><label class="dfield" for="style-${esc(s.id)}">New name for ${esc(s.label)}<input id="style-${esc(s.id)}" name="label" type="text" size="12" maxlength="40" value="${esc(s.label)}" required></label><button class="btn" type="submit">Rename</button>${s.default ? "" : '<button class="btn" type="button" data-style-action="default">Make default</button>'}${s.auto && (s.auto.ready || s.auto.on) ? `<button class="btn" type="button" data-style-action="auto" aria-pressed="${!!s.auto.on}" aria-label="Auto edit for ${esc(s.label)}">Auto edit: ${s.auto.on ? "On" : "Off"}</button>` : `<small>Auto edit unlocks after ${esc(s.auto ? s.auto.threshold : 3)} smooth reels (${esc(s.auto ? s.auto.good_in_a_row : 0)} so far)</small>`}</form>`).join("") || '<p class="empty">No saved styles yet.</p>');
   const health = DATA.health;
   $("health-list").innerHTML = health.map(h=>{
     if (typeof h === "string") { const m=h.match(/^STATUS (\S+) (ok|warn|missing) (.*)$/); h=m ? {component:m[1],level:m[2],detail:m[3]} : {detail:h}; }
@@ -395,13 +395,23 @@ function drawPages() {
   const gold = DATA.goldmine;
   $("gold-data").innerHTML = gold ? `<p>From n = ${esc(gold.n)} reels · ${esc(gold.breakouts)} breakouts</p><table><thead><tr><th>Breakout</th><th>Compared with baseline</th><th>Comment rate</th></tr></thead><tbody>${gold.ranking.map((x,i)=>`<tr><td>${esc(x.title || x.label || (x.handle ? "@"+String(x.handle).replace(/^@+/, "") : "") || "Breakout "+(i+1))}</td><td>${x.benchmark_x == null ? "Not enough baseline reels" : esc(typeof x.benchmark_x === "number" ? x.benchmark_x.toFixed(x.benchmark_x >= 10 ? 0 : 1) : x.benchmark_x)+"×"}</td><td>${x.comment_rate == null ? "Not measured" : esc(typeof x.comment_rate === "number" ? (x.comment_rate*100).toFixed(2)+"%" : x.comment_rate)}</td></tr>`).join("")}</tbody></table><p class="writes">CTA comment rates are upper bounds.</p>` : '<div class="empty"><b>No Goldmine run yet.</b> A run uses your SocialCrawl credits; Claude shows the cost and asks first.</div>';
 }
+const drafts = {};   // typed for a reel and not sent yet
+/** A refresh must not wipe what is being typed, picked or dragged. */
+function fill(id, html) {
+  const el = $(id);
+  if (el.dataset.html === html || el.contains(document.activeElement)) return false;
+  el.innerHTML = html; el.dataset.html = html;
+  return true;
+}
 async function selectReel(id) {
   if (!DATA.reels.some(r=>r.id===id)) return;
   const changed=CUR!==id;
   if (changed) await leaveFull();
+  if (changed && CUR) drafts[CUR] = [$("note").value, $("request-detail").value];
+  if (changed) [$("note").value, $("request-detail").value] = drafts[id] || ["", ""];
   CUR=id;
   $("error").hidden=true; $("work").hidden=false;
-  if (changed) { $("note").value=""; $("request-detail").value=""; TAB=null; linked=false; $("panel").innerHTML=""; $("boards").hidden=true; }
+  if (changed) { TAB=null; linked=false; $("panel").innerHTML=""; $("boards").hidden=true; }
   address();
   drawWall(); drawHead(); drawTabs(); drawAdjust();
   await drawSaved(id);

@@ -615,6 +615,14 @@ class TruthTest(unittest.TestCase):
         self.put("sound-selection.json", {"cues": [], "bed": None}, age=800)
         self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"), "a read Send that asked for no sound")
 
+    def test_an_approval_of_a_preview_made_again_does_not_count(self):
+        sys.path.insert(0, str(PLUGIN / "skills/reel-canvas-build/scripts"))
+        import compose
+        review = {"approve": True, "preview": "a.mp4", "sent_at": "2026-12-01T10:00:00.000Z"}
+        sent = 1796119200.0   # that moment, in seconds
+        self.assertIsNone(compose.review_problem(review, "a.mp4", sent - 5))
+        self.assertIsNotNone(compose.review_problem(review, "a.mp4", sent + 60), "the preview was made again since")
+
     def test_the_same_cut_written_again_keeps_its_date(self):
         sys.path.insert(0, str(PLUGIN / "skills/reel-first-cuts/scripts"))
         import gaps

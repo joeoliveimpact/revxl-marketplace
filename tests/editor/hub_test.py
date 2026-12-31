@@ -1460,6 +1460,24 @@ def case_next_thing(p):
     put("reel-done.json", {"done": True, "date": "2026-12-30"}, 5)
     got = card()
     need(got[0] == "This reel is done", f"a posted reel asks for go: {got}")
+    # a refresh or a reel switch keeps what was typed
+    (d / "reel-done.json").unlink()
+    p.refresh()
+    kept = p.snapshot("[document.querySelector('#note').value, document.querySelector('#request-detail').value]", [
+        {"do": "eval", "js": "(async () => { document.querySelector('#note').value = 'half a note';"
+         "document.querySelector('#request-detail').value = 'half an ask'; await selectReel('reel-02'); await selectReel('reel-01'); })()"}])
+    need(kept == ["half a note", "half an ask"], f"a reel switch wiped what was typed: {kept}")
+    # Final check: the note is kept, and Approve waits until the video on show is the one it would approve
+    put("renders/reel-01 Preview 720p - 12.01.26.mp4", ago=100)
+    put("sound/final.mp4", ago=50)
+    p.refresh()
+    review = {"do": "goto", "path": "/editor/hub/review.html?reel=reel-01", "waitFn": "window.ReviewReady"}
+    seen = p.snapshot("[document.querySelector('#review-note').value, document.querySelector('#approve').disabled,"
+                      "document.querySelector('#render-label').textContent]", [
+        review, {"do": "eval", "js": "(n => { n.value = 'louder at the end'; n.dispatchEvent(new Event('input')); })"
+                 "(document.querySelector('#review-note')), 0"}, review])
+    need(seen[0] == "louder at the end", f"the Final check note was lost: {seen}")
+    need(seen[1] and "new preview" in seen[2], f"Approve is open on a video that is not on show: {seen}")
 
 
 def case_joins(p):
