@@ -729,6 +729,11 @@ def main():
         need(got[0][:2] == [True, "Send again"], f"opened again with a Send waiting: {got[0]}")
         need(got[1][0] is False and got[1][2].count("Changed since you sent.") == 1, f"after a change: {got[1]}")
         need(got[2][0] is True, f"changed back: {got[2]}")
+        # the shared strip rule is told when the user has changed something, so a finished board stops saying Done
+        spy = js("watch.state = (asked, edited) => { window.told = [asked, !!edited]; return edited ? '' : 'done'; }; updateStrip()")
+        told = {"do": "eval", "js": "[window.told, document.getElementById('send').textContent]"}
+        r = browse("again-reel", [{"do": "goto"}, {"do": "sleep", "ms": 600}, spy, told, *off(1), told])["reads"]
+        need(r[0] == [[True, False], "Send again"] and r[1] == [[False, True], "Send"], f"told: {r}")
         # a Send from an older board counts too, though it lists what it left out as undecided
         sent = load(d / "sound-selection.json")
         (d / "sound-board.state.json").unlink()

@@ -472,7 +472,7 @@ function undo(){ if(hpos > 0){ hpos--; histAt = 0; restore(hist[hpos]); } }
 function redo(){ if(hpos < hist.length - 1){ hpos++; histAt = 0; restore(hist[hpos]); } }
 
 /* a sound plays and is sent unless the user turned it off, or its moment was cut out of the video */
-var sentSig = null, sending = false;
+var sentSig = null, openedSig = null, sending = false;
 function isOn(c){ return c.state !== "rej" && !c.gone; }
 
 /* ---------- moments in the recording ---------- */
@@ -1127,7 +1127,8 @@ function updateStrip(){
   var on = CUES.filter(isOn), off = CUES.length - on.length;
   var asked = sentSig !== null && meaning(payload()) === sentSig;
   /* the rule every board shares: go only while a Send waits, Done once the step is behind the reel */
-  var said = watch ? watch.state(asked) : asked ? "go" : "", sent = said === "go", done = said === "done";
+  var last = sentSig !== null ? sentSig : openedSig, edited = last !== null && meaning(payload()) !== last;
+  var said = watch ? watch.state(asked, edited) : asked ? "go" : "", sent = said === "go", done = said === "done";
   if(strip) strip.set(done ? "done" : "you");
   var oneSwap = view === "swap" && swapFrom === "one";
   $("play").hidden = view !== "before";
@@ -1515,7 +1516,7 @@ function previewBed(b){
   });
 }
 var strip = window.TopStrip ? TopStrip.mount($("strip"), {reel: REEL, step: 6, small: "Sound Board"}) : null;
-var watch = window.TopStrip ? TopStrip.watch(REEL, $("send")) : null;
+var watch = window.TopStrip ? TopStrip.watch(REEL, $("send"), function(){ if(CFG) updateStrip(); }) : null;
 if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
 /* ---------- boot ---------- */
 (bc ? Promise.all([
@@ -1673,6 +1674,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
   bedStateToInputs();
   draw(); refreshOut();
   if(lastSend && Array.isArray(lastSend.cues)) sentSig = meaning(lastSend);
+  openedSig = meaning(payload());
   setView(DISK || lastSend ? "list" : "before");   /* a board already worked on opens on the list */
   hist = [stateJson()]; hpos = 0;   /* undo floor = the state the board opened with */
   updateStrip();
@@ -1700,6 +1702,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
 }).catch(function(e){
   console.error(e);
   CFG = null;   /* nothing left to redraw: the screens are gone */
+  if(strip && strip.off) strip.off();   /* nothing to show: stop speaking for the hub's bar */
   document.getElementById("main").innerHTML = e.noCues
     ? '<h1>No sounds for this reel yet</h1><p class="muted">The sound is voice only, so there\'s nothing to play here. Ask Claude for sound effects or music to add some.</p>'
     : '<p class="muted">Ask Claude to restart the editor boards.</p>';
