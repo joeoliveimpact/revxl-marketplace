@@ -47,6 +47,7 @@ RX_PRI = re.compile(r"^[\[(]\s*(p[0-2])\s*[\])]\s*:?\s*", re.I)  # (P0) or [p0],
 RX_ID = re.compile(r"^[*_`]*(OI-[A-Za-z0-9]{8}-(\d+))\b[*_`]*\s*:?\s*")  # bold or backticked too
 RX_ANY_ID = re.compile(r"OI-[A-Za-z0-9]{8}-\d+")
 RX_CLOSES = re.compile(r"^closes:\s*((?:[*_`]*OI-[A-Za-z0-9]{8}-\d+\b[*_`]*[\s,;]*(?:and\s+)?)+)", re.I)
+RX_KEEPS = re.compile(RX_CLOSES.pattern.replace("closes", "keeps"), re.I)  # offered to the task app, and staying here
 RX_LASTING = re.compile(r"\[lasting\]", re.I)
 RX_SUGGESTED = re.compile(r"\s*\(suggested\)[\s.!]*$", re.I)  # offered as a suggestion (docs, "Suggestions"); never shown
 RX_TAGS = re.compile(r"\s*\[(?:lasting|rule)\]\s*", re.I)
@@ -75,11 +76,14 @@ def parse_item(line):
     return i.group(1), int(i.group(2)), pri or "P2", rest.strip()
 
 
-def parse_closes(line):
-    """Ids closed by a `closes:` list line (any checkbox, one or several ids), else []."""
+def parse_closes(line, rx=RX_CLOSES):
+    """Ids closed by a `closes:` list line (any checkbox, one or several ids), else []. With RX_KEEPS, the ids a
+    `keeps:` line names."""
     m = RX_LIST.match(line)
-    c = RX_CLOSES.match(m.group(1)) if m else None
+    c = rx.match(m.group(1)) if m else None
     return RX_ANY_ID.findall(c.group(1)) if c else []
+
+
 # Tracker blocks in workspace.yml. `tracker:` (with `name:`) is the generic one; the rest are
 # names a workspace may already use.
 TRACKERS = {"tracker": "Tracker", "linear": "Linear", "jira": "Jira", "asana": "Asana",
@@ -164,6 +168,16 @@ def layout_of(top):
         return 0
 
 
+def app_in_use(kids):
+    """The one task app this workspace picked: (name, its block), the first that is on; None when the session notes hold
+    the tasks. hooks/mod/logic.ts trackerOf is the same."""
+    for key, label in TRACKERS.items():
+        k = kids.get(key, {})
+        if k.get("status", "").lower() == "configured" or k.get("tracking", "").lower() in ON:
+            return (key == "tracker" and k.get("name")) or label, k
+    return None
+
+
 def tracker_line(top, kids):
     """One definition of "tracker on", shared with closeout and start: the block has
     `status: configured` or `tracking: on`."""
@@ -177,7 +191,7 @@ def tracker_line(top, kids):
         out.append(name + (" (%s)" % ", ".join(bits) if bits else ""))
     if not out:
         return None
-    return "Tracker: %s. Work filed there may not be in these summaries; check it too." % "; ".join(out)
+    return "Tracker: %s. This workspace's tasks are kept there; the items above are only in the session notes." % "; ".join(out)
 
 
 def parse_summary(path, rel):
@@ -478,6 +492,8 @@ def build(ws, require_layout=False):
                 ids = parse_closes(line)
                 if ids:
                     closed.update(ids)
+                    continue
+                if parse_closes(line, RX_KEEPS):
                     continue
                 it = parse_item(line)
                 if not it:
@@ -797,6 +813,9 @@ def selftest():
             line = [l for l in h.splitlines() if "OI-%08d-1" % i in l][0]
             assert line.endswith("(%s)" % age_text(ago)), line
         assert "Tracker: Linear (team Skills)." in h, "tracker line missing"
+        kids = {"linear": {"tracking": "read"}, "jira": {"tracking": "on"}, "trello": {"status": "configured"}}
+        assert app_in_use(kids)[0] == "Jira" and app_in_use({"tracker": {"status": "configured", "name": "Sheet"}})[0] == "Sheet", "app in use"
+        assert app_in_use({"tracker": {"status": "declined"}, "linear": {"status": "unset"}}) is None, "no app read as one"
         d2 = ws("notracker", yml="linear:\n  status: unset\n")
         summary(d2, "99999999", 0, "x")
         assert run(d2)[0] == 0 and "Tracker:" not in hand(d2), "unset tracker named"

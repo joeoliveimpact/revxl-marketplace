@@ -15,7 +15,7 @@ You write this session's summary; a script builds handoff.md and `sessions/lasti
 1. `sessions/<YYYY-MM-DD>-<id8>.md` with `status: closed`, in the Step 2 shape. A session with nothing to record in any section still gets one (a closed stub), because session-continue reads `status: closed` as the receipt that closeout ran.
 2. handoff.md and `sessions/lasting.md`, rebuilt by the one finishing script call (Step 4):
    `python "${CLAUDE_PLUGIN_ROOT}/scripts/build_handoff.py" "<workspace>" --require-layout`
-3. The tracker updated from the summary, or one line saying what to update.
+3. With a task app on: the app updated from the summary, and the tasks left in the notes offered to it once; or one line saying what is left to do.
 4. A spoken result for background processes.
 5. A commit holding only this session's files (git workspaces only).
 6. The Step 9 table, shown to the user.
@@ -35,7 +35,7 @@ Closeout progress:
 - [ ] 2 Summary written, status: closed
 - [ ] 3 Redacted and sorted; credential check printed nothing
 - [ ] 4 build_handoff exited 0, or its failure was reported
-- [ ] 5 Tracker synced or noted
+- [ ] 5 Task app: synced, leftover tasks offered once (or none on)
 - [ ] 6 Goals check (silent when clean)
 - [ ] 7 Background processes: spoken result
 - [ ] 8 Only this session's files committed (or not a repo)
@@ -140,17 +140,18 @@ In every non-zero case, say that this session's summary is saved, so nothing is 
 
 **Fewzhun feeding.** Then follow [references/fewzhun-feed.md](references/fewzhun-feed.md) part A. It asks at most once per workspace, runs Fewzhun's harvest when feeding is on, and never blocks closeout.
 
-## Step 5: Tracker sync
+## Step 5: Task app
 
-Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md`: which tracker is on, how to reach it (with Linear's two sets of tool names), how to save its list. None on: skip this step silently. Not reachable: its one line, `- <tracker>: sync skipped, not reachable` under Tools used, and go on. Never fail closeout over a tracker.
+Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md`: which app is on, how to reach it (with Linear's two sets of tool names), how to save its list. None on: the session notes hold the tasks, so skip this step silently. Not reachable: its one line, `- <tracker>: sync skipped, not reachable` under Tools used, and go on. Never fail closeout over a tracker.
 
 **Bring it up to date.** Follow its "Keep it up to date": what `tracking:` allows, the one question when it isn't answered, and what always needs a yes. Most of it was done during the session; do what is left:
 1. From the summary, one comment per meaningful item on its matching task, unless it is there already: each Fix with its command, how it was verified and how to undo it; Decisions, Findings and dead ends.
 2. Status changes on existing tasks only: finished work to done, started work to started.
-3. Work with no matching task: propose one (title, place, priority) and create it only after the user says yes.
-4. Add the touched task ids under Tools used. Nothing allowed or nothing reachable: one line in the Step 9 table on what is left to update there.
+3. Add the touched task ids under Tools used. Nothing allowed or nothing reachable: one line in the Step 9 table on what is left to update there.
 
-**Last, for every tracker:** read its open tasks and save the list, so the pane's Tasks tab is right for the next session.
+**Leftover tasks, one list, one yes.** Follow its "Tasks left in the session notes": every open item the app doesn't have goes in one short list, is added only after the user says yes, and is written down either way, so nothing is asked twice. Its rebuild is Step 4's command again.
+
+**Last:** read the app's open tasks and save the list, so the pane is right for the next session.
 
 ## Step 6: Goals check
 
@@ -201,7 +202,7 @@ Re-read the summary's frontmatter first (Glob it, don't assume): it must say `st
 |---|---|
 | Session notes | `sessions/<file>`: closed, or closed stub |
 | handoff.md and lasting.md | rebuilt, written by hand, the Step 4 failure line, or skipped (old layout) |
-| Tracker | issues commented or moved, skipped and why, or the line for another tracker |
+| Task app | tasks commented, moved or added, or skipped and why; no app on: leave this row out |
 | Goals | only when Step 6 spoke or wrote something; skipped (old layout) |
 | Suggestions | only when some are waiting: how many, and where to answer them ([references/suggestions.md](references/suggestions.md) part 2) |
 | Background processes | the Step 7 result |

@@ -5,7 +5,7 @@ import type { EngineInterface } from 'claude-code'
 
 import { LEASE_MS, LIVE_MS, cliJsonCandidates, freshAges, graphResultOf, leaseAction, leaseOf, isRunner, mergeSeen, modRoot, onlyPresses,
   parseHandoff, parseRecord, pendingOf, seenOf, sessionFile, sessionOf, setupState, snapshotOf, sweepOf, trackerListOf,
-  PAGES, answerOf, appsOf, byWeight, linearRead, linearsOf, placeKey, projectFor, projectsOf, trackerDeclined, trackerOf, validSid, withBlock, withLine, verbosityOf, withVerbosity, wsKey } from './logic'
+  PAGES, answerOf, appsOf, byWeight, linearRead, linearsOf, placeKey, projectFor, projectsOf, trackerDeclined, trackerOf, validSid, withBlock, verbosityOf, withVerbosity, wsKey } from './logic'
 import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot, LinearProject, TrackerCfg, TrackerItem, TrackerList, TrackerRead } from './logic'
 
 type Api = EngineInterface
@@ -117,7 +117,7 @@ export async function pruneSessions($: Api, c: Ctx, nowMs: number): Promise<numb
 // ---- The workspace ----
 
 /** The layout state and, from the same workspace.yml read, the mode, whether the file exists (`hasYml`) and
- *  the workspace's task app, null when none is on (`noApp`: the person said no to one). */
+ *  the workspace's task app, null when none is on (`noApp`: they picked the session notes; neither: nobody has picked yet). */
 export async function readSetup($: Api, root: string): Promise<{ setup: Setup; mode: Mode; hasYml: boolean; tracker: TrackerCfg | null; noApp: boolean }> {
   const at = (p: string) => exists($, `${root}/${p}`)
   const ghl = ['coach-profile.md', 'pipelines.md', 'follow-up.md', 'client-roster.md', 'attention-needed.md', 'automation-inventory.md']
@@ -146,12 +146,12 @@ async function askApp($: Api, server: string, tool: string, args: Record<string,
 
 /** Reads the open tasks again and saves them (as ARREX does, every few minutes; Joe, 12.31.26). False: the pane can't by
  *  itself, or the app didn't answer; the last list stays. More than one Linear connected: the first that knows the place. */
-export async function pullTracker($: Api, c: Ctx, cfg: TrackerCfg, last: TrackerList | null, found = last?.found ?? false): Promise<boolean> {
+export async function pullTracker($: Api, c: Ctx, cfg: TrackerCfg, last: TrackerList | null): Promise<boolean> {
   const f = trackerFile(c)
   if (!f) return false
   type Got = { items: TrackerItem[]; more: boolean }
   const keep = async (got: Got, way: TrackerRead) => writeJson($, f, { v: 1, name: cfg.name, place: last?.place || cfg.project || cfg.team, for: placeKey(cfg),
-    read_at: new Date(await $.clock.now()).toISOString(), total: got.items.length, more: got.more, found, items: got.items.slice(0, 50), ...(cfg.key === 'linear' ? {} : { read: way }) })
+    read_at: new Date(await $.clock.now()).toISOString(), total: got.items.length, more: got.more, items: got.items.slice(0, 50), ...(cfg.key === 'linear' ? {} : { read: way }) })
   let empty = null as { got: Got; way: TrackerRead } | null
   const ways: TrackerRead[] = cfg.key === 'linear' ? linearsOf((await $.tool.list()).map(t => t.name)).flatMap(at => linearRead(cfg, at) ?? []) : last?.read ? [last.read] : []
   for (const way of ways) {
@@ -173,8 +173,8 @@ export async function pullTracker($: Api, c: Ctx, cfg: TrackerCfg, last: Tracker
 
 export async function connectedApps($: Api): Promise<string[]> { return appsOf(await $.tool.list()) }
 
-/** What the Tasks tab offers while no app is chosen. */
-export type Found = { apps: string[]; projects: LinearProject[] }
+/** What the first-run question offers. `match`: the one Linear project named as this workspace is, offered first. */
+export type Found = { apps: string[]; projects: LinearProject[]; match: LinearProject | null }
 /** The projects of every connected Linear, one row per project. `sure`: every page of every one answered, so a name
  *  found once is there once. Null: none answered. */
 export async function linearProjects($: Api): Promise<{ projects: LinearProject[]; sure: boolean } | null> {
@@ -195,23 +195,16 @@ export async function linearProjects($: Api): Promise<{ projects: LinearProject[
   return answered ? { projects: [...all.values()], sure } : null
 }
 
-/** The pane's changes to workspace.yml, read again just before each write: use this Linear project; keep it updated or
- *  only show it; no task app here. */
-async function editYml($: Api, root: string, change: (yml: string) => string): Promise<boolean> {
+/** The answer to the first-run question, in workspace.yml: this Linear project (null: the session notes). The file is
+ *  read again just before the write, and an answer already there, from the chat or another window, stays. */
+export type Picked = 'saved' | 'already' | 'failed'
+export async function pickSystem($: Api, root: string, p: LinearProject | null): Promise<Picked> {
   const path = `${root}/.claude/workspace.yml`, yml = await readText($, path)
-  if (yml === null) return false
-  const next = change(yml)
-  if (next === yml) return false
-  try { await $.fs.write(path, next); return true } catch { return false }
-}
-export function useProject($: Api, root: string, p: LinearProject): Promise<boolean> {
-  return editYml($, root, yml => (trackerOf(yml) || trackerDeclined(yml) ? yml : withBlock(yml, 'linear', { status: 'configured', team: p.team, team_id: p.teamId, project: p.name, project_id: p.id })))
-}
-export function setTracking($: Api, root: string, key: string, on: boolean): Promise<boolean> {
-  return editYml($, root, yml => withLine(yml, key, 'tracking', on ? '"on"' : 'read'))
-}
-export function noTaskApp($: Api, root: string): Promise<boolean> {
-  return editYml($, root, yml => (trackerOf(yml) ? yml : withBlock(yml, 'tracker', { status: 'declined' })))
+  if (yml === null) return 'failed'
+  if (trackerOf(yml) || trackerDeclined(yml)) return 'already'
+  const next = p ? withBlock(yml, 'linear', { status: 'configured', team: p.team, team_id: p.teamId, project: p.name, project_id: p.id, tracking: 'on' })
+    : withBlock(yml, 'tracker', { status: 'declined' })
+  try { await $.fs.write(path, next); return 'saved' } catch { return 'failed' }
 }
 export async function matchProject($: Api, root: string, projects: LinearProject[]): Promise<LinearProject | null> {
   return projectFor(projects, await readText($, `${root}/.claude/workspace.yml`), root)

@@ -153,7 +153,7 @@ export function parseRecord(text: string | null): SessionRecord {
  *  answered suggestions. There is nothing in them to close out or catch up on. */
 export function onlyPresses(text: string | null): boolean {
   if (text === null || !/^transcript:\s*"?none"?\s*$/m.test(text)) return false
-  return text.split(/\r?\n/).every(l => !/^\s*[-*+]\s/.test(l) || /^[-*]\s+(?:none\s*$|closes:|settled:)/i.test(l))
+  return text.split(/\r?\n/).every(l => !/^\s*[-*+]\s/.test(l) || /^[-*]\s+(?:none\s*$|closes:|keeps:|settled:)/i.test(l))
 }
 
 // ---- Setup state ----
@@ -196,15 +196,17 @@ export function verbosityOf(text: string | null): Mode {
 
 // ---- The person's own task app (references/tracker.md) ----
 
-/** The workspace's task app by workspace.yml. The on-rule of scripts/build_handoff.py tracker_line, except that one wins
- *  here. `tracking`: `on`, Claude keeps the app updated; `read`, it only shows the tasks; '' is not answered yet. */
+/** A workspace keeps its tasks in one system (Joe, 12.31.26: "one or the other"), and workspace.yml says which: a task
+ *  app whose block is on, else the session notes (`trackerDeclined`), else nobody has picked yet and the pane asks.
+ *  This is the app: the on-rule of scripts/build_handoff.py tracker_line, except that one wins here. `tracking`: `on`,
+ *  Claude keeps it updated, which picking it means; `read`, only shown, from before that; '' an older block without it. */
 export type TrackerCfg = { key: string; name: string; team: string; teamId: string; project: string; projectId: string; scope: string; tracking: 'on' | 'read' | '' }
 const TRACKERS: Record<string, string> = { tracker: 'Tracker', linear: 'Linear', jira: 'Jira', asana: 'Asana', trello: 'Trello', clickup: 'ClickUp',
   github_issues: 'GitHub Issues', todoist: 'Todoist' }
 /** One YAML scalar, as scripts/build_handoff.py `scalar` reads it: quoted text with its own escapes, or bare text up to ` #`. */
 function scalarOf(raw: string): string {
   const v = raw.trim(), one = /^'((?:[^']|'')*)'/.exec(v), two = /^"((?:[^"\\]|\\.)*)"/.exec(v)
-  return one ? one[1]!.replace(/''/g, "'") : two ? two[1]!.replace(/\\(["\\])/g, '$1') : v.startsWith('#') ? '' : v.replace(/ #.*$/, '').trim()
+  return one ? one[1]!.replace(/''/g, "'") : two ? two[1]!.replace(/\\(["\\])/g, '$1') : /^['"]/.test(v) ? v.slice(1).split(v[0]!)[0]! : v.startsWith('#') ? '' : v.replace(/ #.*$/, '').trim()
 }
 function blocksOf(yml: string | null): Record<string, Record<string, string>> {
   const kids: Record<string, Record<string, string>> = {}
@@ -228,7 +230,7 @@ export function trackerOf(yml: string | null): TrackerCfg | null {
 }
 /** Which place a list belongs to: the block's id, else its name. scripts/tracker_tasks.py `place_key` is the same. */
 export const placeKey = (cfg: TrackerCfg) => cfg.projectId || cfg.teamId || cfg.project
-/** The person said no to a task app here: nothing is looked for by itself. */
+/** The person picked their session notes (or said no to an app): not asked again, nothing looked for. */
 export const trackerDeclined = (yml: string | null) => { const k = blocksOf(yml); return Object.keys(TRACKERS).some(x => k[x]?.status?.toLowerCase() === 'declined') }
 
 /** Where a top-level block starts and ends (its last indented line before the next top-level key), or null. */
@@ -239,10 +241,19 @@ function spanOf(rows: string[], key: string): [number, number] | null {
   for (let i = at + 1; i < rows.length && !/^[^\s#]/.test(rows[i]!); i++) if (/^\s+[^\s#]/.test(rows[i]!)) end = i + 1
   return [at, end]
 }
-/** workspace.yml with one top-level block written whole; every other line stays. */
+/** workspace.yml with these lines in one top-level block, at its top and at its own indent; its other lines (a list of
+ *  projects, a comment) and everything outside it stay. */
 export function withBlock(yml: string, key: string, kids: Record<string, string>): string {
   const nl = yml.includes('\r\n') ? '\r\n' : '\n', rows = yml.split(/\r?\n/), span = spanOf(rows, key)
-  const block = [`${key}:`, ...Object.entries(kids).map(([k, v]) => `  ${k}: ${k === 'status' ? v : `'${v.replace(/\s+/g, ' ').replace(/'/g, "''")}'`}`)]
+  const was = span ? rows.slice(span[0] + 1, span[1]) : [], own = was.map(r => /^(\s+)[^\s#]/.exec(r)?.[1]).find(Boolean) ?? '  '
+  const [pad, old] = own.length > 4 ? ['  ', []] : [own, was]      // no reader takes a deeper indent: then the block is written whole
+  let gone = false                                                 // under a key that is replaced: what it held goes too
+  const block = [`${key}:`, ...Object.entries(kids).map(([k, v]) => `${pad}${k}: ${k === 'status' ? v : `'${v.replace(/\s+/g, ' ').replace(/'/g, "''")}'`}`),
+    ...old.filter(r => {
+      if (!r.trim() || /^\s*#/.test(r)) return true
+      if (r.startsWith(pad) && /^[^\s-]/.test(r.slice(pad.length))) gone = Object.keys(kids).some(k => r.startsWith(`${pad}${k}:`))
+      return !gone
+    })]
   if (!span) {
     while (rows.length && !rows[rows.length - 1]!.trim()) rows.pop()
     return [...rows, ...(rows.length ? [''] : []), ...block, ''].join(nl)
@@ -250,22 +261,11 @@ export function withBlock(yml: string, key: string, kids: Record<string, string>
   rows.splice(span[0], span[1] - span[0], ...block)
   return rows.join(nl)
 }
-/** One line of a block that is there: its value changed, or the line added at the block's end, at the block's own indent.
- *  No such block: unchanged. */
-export function withLine(yml: string, key: string, kid: string, value: string): string {
-  const nl = yml.includes('\r\n') ? '\r\n' : '\n', rows = yml.split(/\r?\n/), span = spanOf(rows, key)
-  if (!span) return yml
-  const pad = rows.slice(span[0] + 1, span[1]).map(r => /^(\s+)[^\s#]/.exec(r)?.[1]).find(Boolean) ?? '  '
-  const at = rows.findIndex((r, i) => i > span[0] && i < span[1] && r.startsWith(`${pad}${kid}:`))
-  if (at >= 0) rows[at] = `${pad}${kid}: ${value}${/\s+#.*$/.exec(rows[at]!)?.[0] ?? ''}`
-  else rows.splice(span[1], 0, `${pad}${kid}: ${value}`)
-  return rows.join(nl)
-}
 
 /** The app's open tasks as saved by scripts/tracker_tasks.py or by the pane's own read; null when there is no list, or
  *  it is another app's or place's (changed since). The titles are other people's words: drawn, and quoted to Claude. */
 export type TrackerItem = { id: string; title: string; pri: string; due: string }
-export type TrackerList = { name: string; place: string; readAt: string; total: number; more: boolean; found: boolean; items: TrackerItem[]; read: TrackerRead | null }
+export type TrackerList = { name: string; place: string; readAt: string; total: number; more: boolean; items: TrackerItem[]; read: TrackerRead | null }
 const tidy = (v: unknown, most: number) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '').replace(/[\s\x00-\x1f\x7f-\x9f]+/g, ' ').trim().slice(0, most)
 const itemsFrom = (rows: unknown[]): TrackerItem[] => rows.map(obj).map(x => ({ id: tidy(x.id, 200), title: tidy(x.title, 200), pri: tidy(x.pri, 20), due: tidy(x.due, 20) }))
   .filter((x, i, all) => /^[A-Za-z0-9#][A-Za-z0-9._:#/-]{0,79}$/.test(x.id) && x.title && all.findIndex(y => y.id === x.id) === i)
@@ -275,7 +275,7 @@ export function trackerListOf(raw: unknown, cfg: TrackerCfg): TrackerList | null
   if ((typeof o.for === 'string' ? o.for : '') !== placeKey(cfg)) return null
   const items = itemsFrom(o.items)
   return { name: cfg.name, place: tidy(o.place, 80), readAt: tidy(o.read_at, 40), total: typeof o.total === 'number' && o.total >= items.length ? o.total : items.length,
-    more: o.more === true, found: o.found === true, items, read: readOf(o.read) }
+    more: o.more === true, items, read: readOf(o.read) }
 }
 
 /** How the pane reads the app by itself, with no Claude: one call to a connector's tool, and where the answer keeps the
@@ -377,9 +377,10 @@ export const modeIn = (asked: Mode, setup: Setup, root: string, home: string | n
  *  Closed only while no typed prompt came after the record's `updated` time (B4); an unreadable `updated` leaves the
  *  record's status as it is. D2: `tasks` is null (not known) exactly when tasksLine shows its one line in place of the
  *  list (an old layout, no generated handoff, a damaged one; `setup` absent = ok). D3: `approveChecked` = the runner
- *  asked for the pending count (the snapshot's `approve_checked`). */
+ *  asked for the pending count (the snapshot's `approve_checked`). `app`: the task app this workspace picked, with its
+ *  list as last read; the tasks are then its alone, and handoff.md is not counted. */
 export function countsOf(x: { approveN: number | null; suggestN?: number | null; approveChecked?: boolean; fewzhun: boolean; fewzhunOld?: boolean; setup?: Setup; handoff: Handoff;
-  record: SessionRecord; session: Pick<Session, 'prompts' | 'closeout_pressed' | 'last_prompt_ts'> }): Counts {
+  app?: { name: string; list: TrackerList | null } | null; record: SessionRecord; session: Pick<Session, 'prompts' | 'closeout_pressed' | 'last_prompt_ts'> }): Counts {
   const saved = Date.parse(x.record.updated ?? '')
   const closed = x.record.status === 'closed' && !(Number.isFinite(saved) && x.session.last_prompt_ts > saved)
   const line = tasksLine(x.setup ?? 'ok', x.handoff)
@@ -388,9 +389,10 @@ export function countsOf(x: { approveN: number | null; suggestN?: number | null;
     approveChecked: x.fewzhun && x.approveChecked === true,
     fewzhun: x.fewzhun,
     fewzhunOld: x.fewzhun && x.fewzhunOld === true,
-    tasks: line === null ? x.handoff.items.length : null,
-    tasksWhy: line === AFTER_UPGRADE ? 'old-layout' : line === DAMAGED ? 'damaged' : line === NO_HANDOFF ? 'no-handoff' : null,
-    waits: x.handoff.items.filter(i => i.pri === 'P0').length,
+    ...(x.app ? { tasks: x.app.list?.total ?? null, tasksWhy: x.app.list ? null : 'unread' as const, waits: 0, app: x.app.name, more: x.app.list?.more === true } : {
+      tasks: line === null ? x.handoff.items.length : null,
+      tasksWhy: line === AFTER_UPGRADE ? 'old-layout' as const : line === DAMAGED ? 'damaged' as const : line === NO_HANDOFF ? 'no-handoff' as const : null,
+      waits: x.handoff.items.filter(i => i.pri === 'P0').length }),
     close: closed ? 0 : x.session.prompts > 0 ? 1 : 0,
     closed,
     step: closed ? 3 : x.session.closeout_pressed ? 2 : x.session.prompts > 0 ? 1 : 0,
@@ -412,12 +414,12 @@ export function agoText(nowMs: number, at: string | number | null): string {
 /** Beginner mode's Next row: the single best thing to do now, first match wins. `missed`: a past session was left open
  *  (notClosedOut); `approve`, `tasks`: the counts, null when not known; `closed`: this session's closeout is written and
  *  nothing was typed since (Counts.closed); `prompts`: typed prompts this session. */
-export function nextHint(x: { missed: boolean; approve: number | null; closed: boolean; prompts: number; tasks: number | null }): string {
+export function nextHint(x: { missed: boolean; approve: number | null; closed: boolean; prompts: number; tasks: number | null; more?: boolean }): string {
   const N = BEGINNER.next
   if (x.missed) return N.missed
   if (x.approve !== null && x.approve > 0) return N.approve(x.approve)
   if (x.closed) return N.saved
-  if (x.prompts === 0) return x.tasks !== null && x.tasks > 0 ? N.tasks(x.tasks) : N.start
+  if (x.prompts === 0) return x.tasks !== null && x.tasks > 0 ? N.tasks(x.tasks, x.more) : N.start
   return N.going
 }
 

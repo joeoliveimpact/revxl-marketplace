@@ -1,6 +1,6 @@
 import type { Register, EngineInterface } from 'claude-code'
 
-import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksSub, plural, TOGGLE, toggleArt } from './lib'
+import { lampsSlim, detailStrip, sessionCard, pairCards, eyebrow, footOf, approveSub, tasksN, tasksSub, plural, TOGGLE, toggleArt } from './lib'
 import { HOURS, guard as crockGuard, readFleet, registerCrockpot, saveSettings, settings as crockSettings, stopHere, track as crockTrack, view as crockView } from './crockpot'
 import type { Here } from './crockpot'
 import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
@@ -9,7 +9,7 @@ import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, Ses
 import { connectedApps, ctxOf, detectFewzhun, linearProjects, liveOthers, matchProject, openGraph, pendingCount, pruneSessions, pullTracker, readHandoff,
   readRecords, readSeen, readSession, readSetup, readSnapshot, readTracker, readVocab, sweepStatus, tickLease, writeMode, writeSeen, writeSession, writeSnapshot } from './io'
 import { approveBody, lists, pullPane, pullSuggestions, toFile } from './approve'
-import { take, tasks, tasksBody, trackerBody, trackerOffer } from './tasks'
+import { notesFoot, tasks, tasksBody, trackerBody, whereCard } from './tasks'
 import type { Ctx, Found } from './io'
 import { BEGINNER, CROCKPOT, GLOSSARY, MODE, SESSIONS, TRACKER } from './words'
 
@@ -58,17 +58,18 @@ type Snap = {
   record: SessionRecord; others: PastSummary[]; session: Session; snapshot: Snapshot | null
   fewzhun: { cli: string; version: string } | null; vocab: unknown; live: string[]
   lease: Lease | null; runner: boolean
-  /** The workspace's task app by workspace.yml, its open tasks as last read, and whether the person said no to one. */
+  /** The one system this workspace keeps its tasks in: a task app (`tracker`, with its open tasks as last read), or the
+   *  session notes (`noApp`); neither: nobody has picked, so the pane asks and the session notes' tasks show. */
   tracker: TrackerCfg | null; trackerList: TrackerList | null; noApp: boolean
   /** Beginner mode's first-time help for this workspace; read only in beginner mode, never lowered. */
   seen: Seen
 }
 let snap: Snap | null = null
-/** The task apps connected in this session, looked up once they are there (findApps); null: not yet, or not needed. */
+/** The task apps connected in this session, for the first-run question; null: still looking, or not needed. */
 let found: Found | null = null
-/** Looking for them: the apps seen last time (two looks must agree, connectors can arrive late) and when to look again;
- *  `read`: when this window last read the app. */
-const seek = { last: '', at: 0, wait: 2, busy: false, read: 0 }
+/** Looking for them: the apps seen last time (two looks must agree, connectors can arrive late), when to look again and
+ *  whether that is over; `read`: when this window last read the app. */
+const seek = { last: '', at: 0, wait: 2, done: false, busy: false, read: 0 }
 let active = false
 const timers = { pulling: false, started: false, runnerTicks: 0, ticking: false, working: false, ticks: 0 }
 /** R8: typed work prompts that came before the first read landed, and the time of the last; refresh counts them. */
@@ -184,7 +185,7 @@ async function tickBody($: Api) {
   // (seen live 12.31.26). Read every 5 minutes, and by the runner first, so the others find it done.
   if (at(snap).setup === 'ok' && !seek.busy) {
     const app = snap, age = now - (Date.parse(app.trackerList?.readAt ?? '') || 0)
-    const go = !app.tracker ? !app.noApp && !found && timers.ticks >= seek.at && (() => look($, app))
+    const go = !app.tracker ? !app.noApp && !seek.done && timers.ticks >= seek.at && (() => look($, app))
       : age >= (runner ? 300_000 : 420_000) && now - seek.read >= 300_000 && (async () => { seek.read = now; if (await pullTracker($, app.c, app.tracker!, app.trackerList)) await refresh($) })
     if (go) { seek.busy = true; void go().catch(() => {}).then(() => { seek.busy = false }) }
   }
@@ -200,16 +201,21 @@ async function tickBody($: Api) {
   if (view.tab === 'Approve' && (lists.reg === 'asking' || timers.ticks % 2 === 0)) void pullLists($).catch(() => {})
 }
 
-/** No task app is chosen yet: which are connected. With Linear alone, and exactly one project in it named as this
- *  workspace is, that one is used without asking (Joe, 12.31.26); only reading follows from it, and the card has Change. */
+/** Nobody has picked a task system yet: which apps are connected, and with Linear its projects, the one named as this
+ *  workspace is first. It only finds; the pane asks (Joe, 12.31.26). */
 async function look($: Api, s: Snap) {
   const apps = await connectedApps($), key = apps.join()
-  if (key !== seek.last || !key) { seek.last = key; seek.at = timers.ticks + (key || timers.ticks < 10 ? 1 : 10); return }      // none for 5 minutes: every 5 minutes
-  const linear = key === 'Linear' ? await linearProjects($) : { projects: [], sure: false }
-  if (!linear) { seek.wait = Math.min(seek.wait * 2, 40); seek.at = timers.ticks + seek.wait; return }      // no answer: later
-  found = { apps, projects: linear.projects }
-  const p = linear.sure ? await matchProject($, s.c.root, linear.projects) : null
-  if (p) await take($, { reread: () => refresh($) }, s.c, p, true)
+  if (key !== seek.last || !key) {
+    seek.last = key
+    seek.at = timers.ticks + (key || timers.ticks < 10 ? 1 : 10)      // none for 5 minutes: every 5 minutes
+    if (key || timers.ticks < 4) return
+    found = { apps, projects: [], match: null }                        // none after 2 minutes: said so, and still looking
+  } else {
+    const linear = apps.includes('Linear') ? await linearProjects($) : { projects: [], sure: false }
+    found = { apps, projects: linear?.projects ?? [], match: linear?.sure ? await matchProject($, s.c.root, linear.projects) : null }
+    if (linear) seek.done = true
+    else { seek.wait = Math.min(seek.wait * 2, 40); seek.at = timers.ticks + seek.wait }      // Linear didn't answer: later
+  }
   void $.ui.invalidate('ui.render')
 }
 
@@ -310,10 +316,12 @@ const waitingOf = (s: Snap) => {
     notes: lists.pane && !lists.pane.signed && lists.paneAt >= ts ? lists.pane.items.length : s.snapshot?.approve_n ?? null }
 }
 
+/** The task app that holds this workspace's tasks, where the pane works; null: the session notes do. */
+const appOf = (s: Snap) => (at(s).setup === 'ok' ? s.tracker : null)
 /** The lamps and the facts beside them, from `snap`. */
 function facts(s: Snap) {
-  const w = waitingOf(s)
-  const k = countsOf({ approveN: w.notes, suggestN: w.suggest, approveChecked: s.snapshot?.approve_checked === true, fewzhun: !!s.fewzhun,
+  const w = waitingOf(s), app = appOf(s)
+  const k = countsOf({ app: app && { name: app.name, list: s.trackerList }, approveN: w.notes, suggestN: w.suggest, approveChecked: s.snapshot?.approve_checked === true, fewzhun: !!s.fewzhun,
     fewzhunOld: !!s.fewzhun && !fewzhunCan(s.fewzhun, 'pending'), setup: s.setup, handoff: s.handoff, record: s.record, session: s.session })
   return { k, side: s.live.length, saved: agoText(s.now, s.record.updated) }
 }
@@ -392,7 +400,7 @@ export const register: Register = on => {
       : Text({ children: [
           ...(kb.approve === null ? [] : [Text({ color: kb.approve ? 'claude' : 'success', children: ['●'] }), beg ? ` ${kb.approve} ${B.lamps.approve} · ` : ` ${kb.approve} to approve · `]),
           ...(k.tasks === null ? [] : [Text({ ...(k.tasks ? {} : { color: 'success' }), children: ['●'] }),
-            beg ? ` ${plural(k.tasks, B.lamps.task, B.lamps.tasks)} · ` : ` ${plural(k.tasks, 'task', 'tasks')} · `]),
+            ` ${tasksN(k)} ${beg ? (k.tasks === 1 ? B.lamps.task : B.lamps.tasks) : k.tasks === 1 ? 'task' : 'tasks'} · `]),
           Text({ color: k.close ? 'warning' : 'success', children: ['●'] }), beg ? ` ${k.close} ${B.lamps.close} ` : ` ${k.close} to close out `,
         ] })
     const leadAll = !cv.show || desk ? lead
@@ -427,8 +435,8 @@ export const register: Register = on => {
     // 12.12: the band sits in its own rounded box (ARREX pattern), so it reads apart from the bands around it.
     const help = !beg ? [] : [
       Text({ dimColor: true, wrap: 'wrap', children: [nextHint({ missed, approve: k.approve,
-        closed: k.closed, prompts: s.session.prompts, tasks: k.tasks })] }),
-      ...(view.bandHelp ? B.help.map(t => Text({ wrap: 'wrap', children: [t] })) : []),
+        closed: k.closed, prompts: s.session.prompts, tasks: k.tasks, more: k.more })] }),
+      ...(view.bandHelp ? B.help(k.app).map(t => Text({ wrap: 'wrap', children: [t] })) : []),
     ]
     const framed = Box({ key: 'wse-frame', flexDirection: 'column', gap: (details || view.closeOpen) && desk ? 1 : 0, borderStyle: 'round', borderColor: 'claude', paddingX: 1,
       children: [row, ...choices, ...help, ...strip] })
@@ -456,7 +464,7 @@ export const register: Register = on => {
     const foot = footOf(k)
     const fz = s.fewzhun
     const approveN = waitingOf(s).notes
-    const items = openItems(s.handoff)
+    const items = openItems(s.handoff), cfg = appOf(s)
     const unsafe = unsafeSetupRoot(s.c.root, s.c.home)
     const setupButton = () => Button({ key: 'ws-setup', label: s.setup === 'old-layout' ? 'Upgrade' : 'Set up', onPress: () => void run($, skill('workspace-super-setup')) })
 
@@ -474,7 +482,7 @@ export const register: Register = on => {
             Text({ color: foot.tone, children: [foot.text] }),
           ] }),
           Box({ key: 'c2', flexDirection: 'column', ...card, children: [Text({ children: [`To approve: ${k.approve ?? '?'} waiting · ${approveSub(k)}`] })] }),
-          Box({ key: 'c3', flexDirection: 'column', ...card, children: [Text({ children: [`Tasks open: ${k.tasks === null ? '? tasks' : plural(k.tasks, 'task', 'tasks')} · ${tasksSub(k)}`] })] }),
+          Box({ key: 'c3', flexDirection: 'column', ...card, children: [Text({ children: [`Tasks open: ${tasksN(k)} ${k.tasks === 1 ? 'task' : 'tasks'} · ${tasksSub(k)}`] })] }),
         ]
 
     // ---- The tab row: Buttons, the active one primary. C4: the number on Approve is what waits: the suggestions,
@@ -516,11 +524,20 @@ export const register: Register = on => {
 
     // B1: an old layout or no generated handoff shows one line in place of the list, never "nothing open".
     const listLine = tasksLine(s.setup, s.handoff)
+    // Which one system holds the tasks: an app (`cfg`), else the session notes. Nobody picked yet: the question, on top
+    // of the two tabs that show tasks, once the tour is out of the way.
+    // Buttons only where the notes can take a tick: a set-up workspace, not the home folder or a drive root.
+    const tasksAt = at(s).setup !== 'ok' ? null : { root: s.c.root, sid: s.c.sid, open: s.handoff.items.length, reread: () => refresh($),
+      worked: async () => { if (snap) await saveSession($, { prompts: snap.session.prompts + 1, last_prompt_ts: await $.clock.now() }) } }
+    const app = { c: s.c, cfg, list: s.trackerList, found, ask: (args: string) => run($, skill('task-tracker'), args) }
+    const kit = { row, dim, card, redraw, beginner: beg }
+    const where = tasksAt && !cfg && !s.noApp && !tour.length ? [whereCard($, { Box, Text, Button }, kit, tasksAt, app)] : []
     const body = (): unknown[] => {
       if (view.tab === 'Workspace') {
         const gen = generated(s.handoffText)
         const shown = gen === null ? null : clip(gen, 20000)
         return [
+          ...where,
           // 12.14 (Joe, option C), slimmed 12.30: one Sessions card, the band's three choices side by side over one line,
           // which turns into the missed-session line, with Catch up as the primary button, while one was left open.
           ...(() => {
@@ -543,7 +560,11 @@ export const register: Register = on => {
             ...(s.setup === 'ok' || s.setup === 'foreign' || unsafe ? [] : [row([setupButton()])]),
           ]),
           // 12.30 (Joe: "Handoff is just floating"): the handoff is this same list, whole, so its button closes the card.
-          section('next', 'Next up', [
+          // With a task app the list is the app's; the handoff would be a second one, so it isn't offered here.
+          cfg ? section('next', 'Next up', [
+            ...(s.trackerList?.items ?? []).slice(0, 5).map((x, i) => Text({ wrap: 'wrap', children: [`${i + 1}. ${x.title}`] })),
+            dim(!s.trackerList ? TRACKER.unread(cfg.name) : s.trackerList.items.length ? TRACKER.from(cfg.name, agoText(s.now, s.trackerList.readAt)) : TRACKER.none),
+          ]) : section('next', 'Next up', [
             ...(listLine ? [dim(listLine)] : items.length ? items.slice(0, 5).map((x, i) => Text({ wrap: 'wrap', children: [`${i + 1}. ${x.text}`] })) : [dim('Nothing open.')]),
             ...firstUse('handoff'),
             row([Button({ key: 'handoff', label: view.handoffOpen ? 'Hide handoff' : 'Open handoff', onPress: () => { view.handoffOpen = !view.handoffOpen; redraw() } })]),
@@ -553,20 +574,17 @@ export const register: Register = on => {
       }
       if (view.tab === 'Tasks') {
         const more = items.length - 5
-        // Buttons only where the notes can take a tick: a set-up workspace, not the home folder or a drive root.
-        const tasksAt = at(s).setup !== 'ok' ? null : { root: s.c.root, sid: s.c.sid, reread: () => refresh($),
-          worked: async () => { if (snap) await saveSession($, { prompts: snap.session.prompts + 1, last_prompt_ts: await $.clock.now() }) } }
-        const app = { c: s.c, cfg: s.tracker, list: s.trackerList, found: s.noApp ? null : found, ask: (args: string) => run($, skill('task-tracker'), args) }
+        // Joe, 12.31.26: "we should have one or the other". The app's tasks, or the session notes', never both.
+        if (tasksAt && cfg) return [section('tracker', TRACKER.title(cfg.name, s.trackerList?.total ?? null, s.trackerList?.more),
+          trackerBody($, { Box, Text, Button }, { ...kit, ago: t => agoText(s.now, t) }, tasksAt, app, cfg))]
         return [
-          // Joe, 12.31.26: the app the person already keeps tasks in shows here too, above the notes' own.
-          ...(tasksAt && s.tracker ? [section('tracker', TRACKER.title(s.tracker.name, s.trackerList?.total ?? null, s.trackerList?.more),
-            trackerBody($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg, ago: t => agoText(s.now, t) }, tasksAt, app, s.tracker))] : []),
-          section('tasks', tasksAt && s.tracker ? TRACKER.notes(k.tasks) : k.tasks === null ? 'Tasks open' : `Tasks open · ${k.tasks}`, [
-            ...(listLine ? [dim(listLine)] : tasksBody($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg }, tasksAt, items)),
+          ...where,
+          section('tasks', k.tasks === null ? 'Tasks open' : `Tasks open · ${k.tasks}`, [
+            ...(listLine ? [dim(listLine)] : tasksBody($, { Box, Text, Button }, kit, tasksAt, items)),
             ...(listLine || items.length ? [] : [dim('No open tasks.')]),
             ...(!listLine && more > 0 ? [dim(`${more} more in the handoff`)] : []),
+            ...(tasksAt && s.noApp ? [notesFoot($, { Box, Text, Button }, kit, app)] : []),
           ]),
-          ...(tasksAt && !s.tracker ? [Box({ key: 'tracker-offer', flexDirection: 'column', children: trackerOffer($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg }, tasksAt, app) as never })] : []),
         ]
       }
       if (view.tab === 'Approve') {

@@ -7,18 +7,20 @@ import type { EngineInterface } from 'claude-code'
 
 import { settledOf } from './logic'
 import type { HandoffItem, LinearProject, TrackerCfg, TrackerList } from './logic'
-import { hookRun, noTaskApp, pullTracker, setTracking, useProject } from './io'
+import { hookRun, pickSystem, pullTracker } from './io'
 import type { Ctx, Found } from './io'
 import { TASKS as W, TRACKER as T } from './words'
 
 type Api = EngineInterface
 /** `busy`: the task being ticked off or put back; one at a time. `sending`: tasks whose Start waits for Claude to finish
  *  what it is doing, which can take minutes, so it holds up nothing else. `last`: the task just ticked off,
- *  its place in the list, and the session whose notes hold the tick, so Undo looks there; `undo`: whether that press wrote one. */
-export const tasks = { busy: '', sending: new Set<string>(), last: null as { id: string; title: string; sid: string; at: number; undo: boolean } | null }
+ *  its place in the list, and the session whose notes hold the tick, so Undo looks there; `undo`: whether that press wrote one.
+ *  `projects`: the first-run question shows Linear's projects. */
+export const tasks = { busy: '', projects: false, sending: new Set<string>(), last: null as { id: string; title: string; sid: string; at: number; undo: boolean } | null }
 
-/** `worked`: a Start counts as work in this session, as a typed message does. `reread`: reads handoff.md again. */
-type At = { root: string; sid: string; worked: () => Promise<void>; reread: () => Promise<void> }
+/** `worked`: a Start counts as work in this session, as a typed message does. `reread`: reads handoff.md again. `open`: the
+ *  tasks open in the session notes. */
+type At = { root: string; sid: string; open: number; worked: () => Promise<void>; reread: () => Promise<void> }
 
 export async function startTask($: Api, at: At, t: { id: string; text: string }, app?: TrackerCfg): Promise<void> {
   if (tasks.sending.has(t.id)) return
@@ -83,25 +85,39 @@ type Ask = (args: string) => Promise<unknown>
  *  skill in the chat. */
 export type App = { c: Ctx; cfg: TrackerCfg | null; list: TrackerList | null; found: Found | null; ask: Ask }
 
-/** No app is chosen here: what is connected, or how to connect one. */
-export function trackerOffer($: Api, ui: Ui, kit: Kit, at: At, app: App): unknown[] {
-  const { Button } = ui, { row, dim, redraw } = kit, { apps, projects } = app.found ?? { apps: [], projects: [] }
+/** The first-run question: which one system holds this workspace's tasks. Nothing is connected without a press here
+ *  (Joe, 12.31.26); until then the session notes' tasks show. The pane notes a Linear project or the session notes by
+ *  itself; any other app is set up in the chat. */
+export function whereCard($: Api, ui: Ui, kit: Kit, at: At, app: App): unknown {
+  const { Box, Text, Button } = ui, { row, dim, card, redraw } = kit, { apps, projects, match } = app.found ?? { apps: [], projects: [], match: null }
   const go = (key: string, text: string, args: string) => Button({ key, label: label(key, text), onPress: send(key, redraw, () => say($, app.ask, args)) })
-  const no = Button({ key: 'tracker-no', plain: true, label: T.no, onPress: send('tracker-no', redraw, () => settled($, at, noTaskApp($, app.c.root))) })
-  if (projects.length) return [dim(T.which), row([...projects.slice(0, 6).map(p => Button({ key: `tracker-use-${p.id}`, label: p.name,
-    onPress: send('tracker-use', redraw, () => take($, at, app.c, p, false)) })), go('tracker-connect', T.another, 'connect Linear'), no])]
-  if (apps.length) return [dim(T.apps(apps)), row([...apps.map(a => go(`tracker-app-${a}`, T.show(a), `connect ${a}`)), no])]
-  return [dim(T.offer), row([go('tracker-connect', T.connect, 'connect')])]
+  const pick = (key: string, text: string, p: LinearProject | null, first = false) => Button({ key, label: text, ...(first ? { variant: 'primary' } : {}),
+    onPress: send('tracker-pick', redraw, () => take($, at, app, p)) })
+  const flip = (key: string, text: string) => Button({ key, label: text, onPress: () => { tasks.projects = !tasks.projects; redraw() } })
+  const body = tasks.projects && projects.length
+    ? [dim(T.which), row([...projects.slice(0, 6).map(p => pick(`tracker-use-${p.id}`, p.name, p)), go('tracker-connect-linear', T.notListed, 'connect change Linear'), flip('tracker-back', T.back)])]
+    : [dim(T.means), ...(app.found ? [] : [dim(T.looking)]), row([
+        ...(match ? [pick(`tracker-use-${match.id}`, T.project(match.name), match, true)] : []),
+        ...apps.map(a => (a !== 'Linear' ? go(`tracker-app-${a}`, a, `connect ${a}`)
+          : projects.length ? flip('tracker-linear', match ? T.linearOther : T.linear) : go('tracker-linear', T.linear, 'connect Linear'))),
+        pick('tracker-notes', T.notes, null), go('tracker-connect', T.another, 'connect change')])]
+  return Box({ key: 'tracker-where', flexDirection: 'column', ...card, children: [Text({ bold: true, wrap: 'wrap', children: [T.where] }), ...body] })
 }
-async function settled($: Api, at: At, saving: Promise<boolean>): Promise<void> {
-  $.ui.toast(await saving ? T.saved : T.notSaved)
+/** The answer: noted in workspace.yml, and a Linear project is read at once. Tasks still open in the session notes would
+ *  now be out of sight, so Claude offers them once, in the chat. */
+async function take($: Api, at: At, app: App, p: LinearProject | null): Promise<void> {
+  const r = await pickSystem($, app.c.root, p)
+  $.ui.toast(r === 'saved' ? T.saved : r === 'already' ? T.already : T.notSaved)
+  tasks.projects = false
   await at.reread()
+  if (r !== 'saved' || !p) return
+  await pullTracker($, app.c, { key: 'linear', name: 'Linear', team: p.team, teamId: p.teamId, project: p.name, projectId: p.id, scope: '', tracking: 'on' }, null)
+  await at.reread()
+  if (at.open && await app.ask('leftover')) $.ui.toast(T.bring('Linear'), { timeoutMs: 8000 })
 }
-/** This Linear project is this workspace's: noted in workspace.yml, then read at once. */
-export async function take($: Api, at: Pick<At, 'reread'>, c: Ctx, p: LinearProject, found: boolean): Promise<void> {
-  if (!await useProject($, c.root, p)) { if (!found) $.ui.toast(T.notSaved); return }
-  await pullTracker($, c, { key: 'linear', name: 'Linear', team: p.team, teamId: p.teamId, project: p.name, projectId: p.id, scope: '', tracking: '' }, null, found)
-  await at.reread()
+/** Under the session notes' tasks once they are the pick: the way to another system. */
+export function notesFoot($: Api, ui: Ui, kit: Kit, app: App): unknown {
+  return kit.row([ui.Button({ key: 'tracker-change', plain: true, label: label('tracker-change', T.change), onPress: send('tracker-change', kit.redraw, () => say($, app.ask, 'connect change')) }), kit.dim(T.notesOn)])
 }
 /** Refresh: the pane reads the app itself where it can, else Claude does. */
 async function refreshApp($: Api, at: At, app: App, cfg: TrackerCfg): Promise<void> {
@@ -113,14 +129,10 @@ async function refreshApp($: Api, at: At, app: App, cfg: TrackerCfg): Promise<vo
 export function trackerBody($: Api, ui: Ui, kit: Kit & { ago: (t: string) => string }, at: At, app: App, cfg: TrackerCfg): unknown[] {
   const { Box, Text, Button } = ui, { row, dim, card, redraw } = kit, { list, ask } = app
   const items = list?.items.slice(0, 5) ?? []
-  const keep = (key: string, text: string, on: boolean) => Button({ key, label: text, onPress: send('tracker-keep', redraw, () => settled($, at, setTracking($, app.c.root, cfg.key, on))) })
   return [
     row([Button({ key: 'tracker-refresh', label: tasks.sending.has('tracker-refresh') ? T.reading : T.refresh, onPress: send('tracker-refresh', redraw, () => refreshApp($, at, app, cfg)) }),
       Button({ key: 'tracker-change', plain: true, label: label('tracker-change', T.change), onPress: send('tracker-change', redraw, () => say($, ask, 'connect change')) }),
       dim(list ? [T.read(kit.ago(list.readAt)), list.place].filter(Boolean).join(' \u00b7 ') : T.unread(cfg.name))]),
-    ...(list?.found && !cfg.tracking ? [dim(T.found)] : []),
-    ...(list && !cfg.tracking ? [Box({ key: 'tracker-keep', flexDirection: 'column', ...card, children: [Text({ wrap: 'wrap', children: [T.keep(cfg.name)] }),
-      row([keep('tracker-keep-yes', T.keepYes, true), keep('tracker-keep-no', T.keepNo, false)])] })] : []),
     ...items.map(t => Box({ key: `tracker-${t.id}`, flexDirection: 'column', ...card, children: [
       Text({ bold: true, wrap: 'wrap', children: [t.title] }),
       row([

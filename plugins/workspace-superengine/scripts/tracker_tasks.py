@@ -8,11 +8,13 @@ itself, and any other app once "read" says how; it writes the same file (hooks/m
          "read": {"server": "...", "tool": "...", "args": {}, "list": "cards", "id": "id", "title": "name", "pri": "", "due": "due"}}
   tracker_tasks.py show <workspace>     the saved list, as the pane shows it
   tracker_tasks.py clear <workspace>    the tracker was disconnected
+  tracker_tasks.py brief <workspace>    the top five for hooks/session-start, as lines: APP|, AGO|, ITEM|, MORE|, or NONE|
   tracker_tasks.py --selftest
 
 The file sits outside the workspace, so reading the tracker never leaves a change to commit:
 ~/.claude/workspace-superengine/tracker/<key>.json, with the pane's own key (hooks/mod/logic.ts wsKey).
-A list that can't be used is refused whole and the last one stays. Prints one JSON object; exit 0 saved, 1 refused.
+A list that can't be used is refused whole and the last one stays. Prints one JSON object (brief: lines); exit 0 saved,
+1 refused.
 """
 import datetime
 import json
@@ -40,17 +42,21 @@ def is_read_tool(tool):
     return bool(verb) and verb[0] in READS and not set(w) & WRITES
 
 
-def place_key(ws):
-    """hooks/mod/logic.ts placeKey: which place the saved list belongs to, from the block of the app in use."""
+def in_use(ws):
+    """The app this workspace picked, as build_handoff.py reads it: (name, place key), or None. The place key is
+    hooks/mod/logic.ts placeKey: which place the saved list belongs to."""
     sys.dont_write_bytecode = True
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import build_handoff as bh
-    kids = bh.read_yml(Path(ws))[1]
-    for key in bh.TRACKERS:
-        k = kids.get(key, {})
-        if k.get("status", "").lower() == "configured" or k.get("tracking", "").lower() in bh.ON:
-            return k.get("project_id") or k.get("team_id") or k.get("project") or ""
-    raise Refused("No task app is on in .claude/workspace.yml yet. Save that choice first, then the list.")
+    app = bh.app_in_use(bh.read_yml(Path(ws))[1])
+    return app and (app[0], app[1].get("project_id") or app[1].get("team_id") or app[1].get("project") or "")
+
+
+def place_key(ws):
+    app = in_use(ws)
+    if not app:
+        raise Refused("No task app is on in .claude/workspace.yml yet. Save that choice first, then the list.")
+    return app[1]
 
 
 class Refused(Exception):
@@ -146,6 +152,32 @@ def show(ws):
     return dict(json.loads(p.read_text(encoding="utf-8")), ok=True) if p.is_file() else {"ok": False, "reason": "No list is saved for this workspace yet."}
 
 
+def brief(ws, now):
+    """The start hook's lines. Another app's or place's list is never shown, as in the pane."""
+    app = in_use(ws)
+    if not app:
+        return ["NONE|"]
+    out = ["APP|" + line(app[0], 40)]
+    try:
+        d = json.loads(path_of(ws).read_text(encoding="utf-8"))
+        items = [x for x in d["items"] if line(x.get("title"), 160) and RX_ID.match(str(x.get("id")))]
+        if d["v"] != 1 or str(d["name"]).lower() != app[0].lower() or d.get("for", "") != app[1]:
+            return out
+        mins = int((now - datetime.datetime.fromisoformat(d["read_at"].replace("Z", "+00:00"))).total_seconds() // 60)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return out
+    out.append("AGO|" + ("just now" if mins < 1 else "%d min ago" % mins if mins < 60 else "%d hr ago" % (mins // 60) if mins < 1440
+                         else "1 day ago" if mins < 2880 else "%d days ago" % (mins // 1440)))
+    for x in items[:5]:
+        more = ", ".join(t for t in (line(x.get("pri"), 20), line(x.get("due"), 20) and "due " + line(x.get("due"), 20)) if t)
+        out.append("ITEM|- %s%s %s" % (x["id"], " (%s)" % more if more else "", line(x["title"], 160)))
+    total = d.get("total") if isinstance(d.get("total"), int) else len(items)
+    left = max(total, len(items)) - len(items[:5])
+    if left or d.get("more") is True:
+        out.append("MORE|%d%s" % (left, "+" if d.get("more") is True else ""))
+    return out
+
+
 def clear(ws):
     p = path_of(ws)
     had = p.is_file()
@@ -213,6 +245,22 @@ def selftest():
             many = checked(json.dumps(dict(good, items=[{"id": "T-%d" % i, "title": "t"} for i in range(80)])), "")
             check("at most %d are kept and the total still says all" % MOST, len(many["items"]) == MOST and many["total"] == 80)
             check("an empty tracker is a list too", checked('{"name": "Trello", "items": []}', "")["total"] == 0)
+            at = datetime.datetime(2027, 1, 1, 12, tzinfo=datetime.timezone.utc)
+            board("B")
+            path_of(ws).write_text(json.dumps({"v": 1, "name": "Trello", "for": "B", "read_at": "2027-01-01T09:30:00.123Z", "total": 200, "more": True, "items": [
+                {"id": "T-%d" % i, "title": "Order\nflour | %d" % i, "pri": "High" if i == 1 else "", "due": "2027-01-05" if i < 3 else ""} for i in range(1, 8)]}), encoding="utf-8")
+            check("brief: the app, its age, the top five as one line each, and how many more", brief(ws, at) == ["APP|Trello", "AGO|2 hr ago", "ITEM|- T-1 (High, due 2027-01-05) Order flour | 1",
+                  "ITEM|- T-2 (due 2027-01-05) Order flour | 2", "ITEM|- T-3 Order flour | 3", "ITEM|- T-4 Order flour | 4", "ITEM|- T-5 Order flour | 5", "MORE|195+"])
+            board("C")
+            other = brief(ws, at)
+            board("B")
+            path_of(ws).write_text("{", encoding="utf-8")
+            check("brief: another board's list, or a broken file, shows only the app's name", other == brief(ws, at) == ["APP|Trello"])
+            path_of(ws).write_text(json.dumps({"v": 1, "name": "Trello", "for": "B", "read_at": "2027-01-01T12:00:00Z", "total": 0, "items": []}), encoding="utf-8")
+            check("brief: nothing open is said by the age with no items", brief(ws, at) == ["APP|Trello", "AGO|just now"])
+            with open(os.path.join(ws, ".claude", "workspace.yml"), "w", encoding="utf-8") as fh:
+                fh.write("layout: 2\ntracker:\n  status: declined\n")
+            check("brief: the session notes were picked", brief(ws, at) == ["NONE|"])
             check("clear removes it, twice is fine", clear(ws)["cleared"] and not path_of(ws).exists() and not clear(ws)["cleared"] and show(ws)["ok"] is False)
         finally:
             for k, v in old.items():
@@ -224,10 +272,13 @@ def selftest():
 def main(argv):
     if argv[1:] == ["--selftest"]:
         return selftest()
-    if len(argv) not in ((3, 4) if argv[1:2] == ["save"] else (3,)) or argv[1] not in ("save", "show", "clear"):
-        print("usage: tracker_tasks.py save <workspace> [file] | show <workspace> | clear <workspace>", file=sys.stderr)
+    if len(argv) not in ((3, 4) if argv[1:2] == ["save"] else (3,)) or argv[1] not in ("save", "show", "clear", "brief"):
+        print("usage: tracker_tasks.py save <workspace> [file] | show <workspace> | clear <workspace> | brief <workspace>", file=sys.stderr)
         return 2
     ws = os.path.abspath(argv[2])
+    if argv[1] == "brief":
+        sys.stdout.buffer.write(("\n".join(brief(ws, datetime.datetime.now(datetime.timezone.utc))) + "\n").encode("utf-8", "replace"))
+        return 0
     try:
         if not os.path.isdir(ws):
             raise Refused("That workspace folder doesn't exist.")

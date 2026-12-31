@@ -12,8 +12,9 @@ goals:
   status: unset           # 'unset' | 'set' | 'deferred' | 'declined'
   deferred_on: ""         # YYYY-MM-DD, only when status is 'deferred'
 
-# The task tracker this workspace uses (set by the task-tracker skill). Linear has its own block;
-# any other app gets a `tracker:` block with `status:`, `name:` and `project:`.
+# The one place this workspace keeps its tasks (picked in the Workspace pane, or with the task-tracker skill).
+# Linear has its own block; any other app gets a `tracker:` block with `status:`, `name:` and `project:`.
+# `tracker:` with `status: declined` means the session notes. Nothing picked yet: the pane asks.
 linear:
   status: unset           # 'unset' | 'configured' | 'declined'
   team: ""

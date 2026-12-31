@@ -1,5 +1,5 @@
 import { test, expect } from 'claude-code/testing'
-import { freshAges, onlyPresses, parseHandoff, answerOf, appsOf, byWeight, isReadTool, projectFor, trackerListOf, trackerOf, withBlock, withLine, wsKey } from '../hooks/mod/logic'
+import { freshAges, onlyPresses, parseHandoff, answerOf, appsOf, byWeight, isReadTool, projectFor, trackerDeclined, trackerListOf, trackerOf, withBlock, wsKey } from '../hooks/mod/logic'
 import { TASKS as W, TRACKER as TR } from '../hooks/mod/words'
 import { HOME, LEASE_PATH, ROOT, SET_UP, SID, SID2, SURFACES, T0, WSKEY, band, handoff, item, label, pane, start, world } from './mod-world'
 import type { Run } from './mod-world'
@@ -265,24 +265,66 @@ test('the Tasks tab and the opened handoff show the same age, days after the las
 
 const LIST = `${HOME}/.claude/workspace-superengine/tracker/${WSKEY}.json`
 const yml = (block: string) => `layout: 2\nset_up_by: workspace-superengine\n${block}`
+const YML = `${ROOT}/.claude/workspace.yml`
+const NAMED = yml('workspace_name: Bakery\n')
+const ticks = async (clock: any, n: number) => { for (let i = 0; i < n; i++) { await clock.advance(30_000); await clock.settle() } }
+/** The first-run question's buttons, in order. */
+const choices = async (ui: any) => (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('tracker-')).map((b: any) => [b.key, b.props.label])
 const TRELLO = yml('tracker:\n  status: configured\n  name: Trello   # the app\n  project: Bakery\n  tracking: read\n')
 const saved = (n: number, o: Record<string, unknown> = {}) => JSON.stringify({ v: 1, name: 'Trello', place: 'Bakery board', for: 'Bakery', read_at: new Date(T0 - 2 * 3_600_000).toISOString(), total: n,
   items: Array.from({ length: Math.min(n, 50) }, (_, i) => ({ id: `card-${i + 1}`, title: `Card ${i + 1}`, pri: i ? '' : 'High', due: i ? '' : '2027-01-05' })), ...o })
 
 for (const surface of SURFACES)
-  test(`${surface}: a connected app's open tasks show above the notes' own, with how old the list is and what is left out`, async ($, on) => {
-    const { clock } = desk(on, { yml: TRELLO, files: { [LIST]: saved(7) } })
+  test(`${surface}: with an app picked, only its tasks show and count: the tab, Next up, the tile, the band; the session notes' tasks nowhere`, async ($, on) => {
+    const { w, clock } = desk(on, { yml: TRELLO, files: { [LIST]: saved(7) } })
     await start($, clock)
     const ui = await openTab($, clock, surface)
     expect(await ui.drawn()).toBeTruthy()
-    const cards = (await ui.findAll({ type: 'Box' })).map((b: any) => String(b.key)).filter((k: string) => /^(tracker-card-|task-OI-)/.test(k))
-    expect(cards).toEqual([1, 2, 3, 4, 5].map(i => `tracker-card-${i}`).concat([1, 2, 3].map(n => `task-${id(n)}`)))
+    const cards = async () => (await ui.findAll({ type: 'Box' })).map((b: any) => String(b.key)).filter((k: string) => /^(tracker-card-|task-OI-|tasks$|tracker-where)/.test(k))
+    expect(await cards()).toEqual([1, 2, 3, 4, 5].map(i => `tracker-card-${i}`))
     expect(await has(ui, 'Read 2 hr ago \u00b7 Bakery board')).toBe(true)
     expect(await has(ui, 'card-1 \u00b7 High \u00b7 2027-01-05')).toBe(true)
     expect(await has(ui, '2 more in Trello')).toBe(true)
-    expect(await label(ui, 'tracker-connect')).toBeUndefined()
+    const said = async (u: any) => JSON.stringify(await u.drawn(), (k, v) => (k === 'handle' ? undefined : v))
+    expect(await said(ui)).toContain(surface === 'desktop' ? 'Tasks open: 7 tasks, in Trello.' : 'Tasks open: 7 tasks \u00b7 in Trello')
+    await ui.press({ key: 'tab-Workspace' })
+    expect(await has(ui, '1. Card 1')).toBe(true)
+    expect(await has(ui, '5. Card 5')).toBe(true)
+    expect(await has(ui, TR.from('Trello', '2 hr ago'))).toBe(true)
+    expect(await said(ui)).not.toMatch(/Task [123]\b/)
+    expect(await label(ui, 'handoff')).toBeUndefined()            // the handoff would be a second list
     await ui.unmount()
+    const b = await band($, surface), line = await said(b)
+    expect(line).toContain(surface === 'desktop' ? '7 tasks open' : ' 7 tasks ')
+    expect(line).not.toContain('3 tasks')
+    await b.unmount()
+    // more than were read: said in every count
+    w.files[LIST] = saved(50, { total: 200, more: true })
+    await clock.advance(30_000)
+    await clock.settle()
+    const b2 = await band($, surface)
+    expect(await said(b2)).toContain(surface === 'desktop' ? '200+ tasks open' : ' 200+ tasks ')
+    await b2.unmount()
   })
+
+test('beginner mode with an app picked: the Next line counts its tasks, and ? says where they are; not read yet, no count is made up', async ($, on) => {
+  const { w, clock } = desk(on, { yml: TRELLO.replace('layout: 2', 'layout: 2\nverbosity: beginner'), files: { [LIST]: saved(7) } })
+  await start($, clock)
+  const b = await band($, 'desktop')
+  expect(await has(b, 'Next: you have 7 tasks to do. Ask Claude what to do first.')).toBe(true)
+  await b.press({ key: 'band-help' })
+  expect(await has(b, 'Tasks to do: your open tasks in Trello.')).toBe(true)
+  await b.press({ key: 'band-help' })
+  delete w.files[LIST]
+  await clock.advance(30_000)
+  await clock.settle()
+  expect(await has(b, 'Next: tell Claude what you want to work on.')).toBe(true)      // not the notes' 3
+  await b.unmount()
+  const ui = await pane($, 'terminal')
+  expect(await has(ui, 'Tasks open: ? tasks \u00b7 not read yet, in Trello')).toBe(true)
+  expect(await has(ui, TR.unread('Trello'))).toBe(true)
+  await ui.unmount()
+})
 
 test('the app\'s buttons go through the chat: Start sends the task, Done and Refresh run the skill, and the pane changes nothing itself', async ($, on) => {
   const { w, clock, did } = desk(on, { yml: TRELLO, files: { [LIST]: saved(2, { items: [{ id: 'card-1', title: 'Say "hi"\nthen stop' }, { id: 'card-2', title: 'Two' }] }) } })
@@ -325,10 +367,11 @@ test('connected with no list yet, an empty app, another app\'s old list, and no 
   await clock.advance(30_000)
   await clock.settle()
   expect(await ui.find({ key: 'tracker-refresh' })).toBeFalsy()
+  expect(await has(ui, TR.where)).toBe(true)                      // nobody has picked now, so it asks
   expect(await has(ui, 'TASKS OPEN \u00b7 3') || (await ui.findAll({ type: 'Svg' })).some((s: any) => s.props.alt === 'Tasks open \u00b7 3')).toBe(true)
   await ui.press({ key: 'tracker-connect' })
   await clock.settle()
-  expect([w.ran, w.ranArgs, w.toasts]).toEqual([['workspace-superengine:task-tracker'], ['connect'], [W.sent]])
+  expect([w.ran, w.ranArgs, w.toasts]).toEqual([['workspace-superengine:task-tracker'], ['connect change'], [W.sent]])
   await ui.unmount()
 })
 
@@ -361,27 +404,113 @@ const issues = (n: number, more = false) => JSON.stringify({ page: { offset: 0, 
 const linear = (projects: unknown[], n = 2, more = false) => (_s: string, tool: string) => (tool === 'ListProjects' ? JSON.stringify({ projects }) : tool === 'ListIssues' ? issues(n, more) : null)
 const runner = { files: { [LEASE_PATH]: '{}' } }        // no other window holds the lease: this one does the shared work
 
-test('Linear alone is connected and one project has this workspace\'s name: found, noted and read with nobody asked and nothing in the chat', async ($, on) => {
-  const { w, clock } = desk(on, { ...runner, yml: yml('workspace_name: "The Bakery"\nlinear:\n  status: unset\n  team: ""\n'), tools: () => LINEAR, mcp: linear([project(OTHER, 'Website'), project(PROJ, 'The Bakery!')], 50, true) })
+test('first run: the pane asks once, the Linear project with this workspace\'s name is the first choice, and nothing is connected before a press', async ($, on) => {
+  const before = yml('workspace_name: "The Bakery"\nlinear:\n  status: unset\n  team: ""\n')
+  const { w, clock } = desk(on, { ...runner, yml: before, tools: () => LINEAR, mcp: linear([project(OTHER, 'Website'), project(PROJ, 'The Bakery!')], 50, true) })
   await start($, clock)
-  for (let i = 0; i < 4; i++) { await clock.advance(30_000); await clock.settle() }
-  expect(w.files[`${ROOT}/.claude/workspace.yml`]).toBe(yml(`workspace_name: "The Bakery"\nlinear:\n  status: configured\n  team: 'Bakery'\n  team_id: '${TEAM}'\n  project: 'The Bakery!'\n  project_id: '${PROJ}'\n`))
-  const ui = await openTab($, clock, 'desktop')
+  const ui = await pane($, 'desktop')
+  expect(await has(ui, TR.where)).toBe(true)
+  expect(await has(ui, TR.looking)).toBe(true)
+  await ticks(clock, 6)
+  expect([w.files[YML], w.mcps.map(c => c[1])]).toEqual([before, ['ListProjects']])      // found, not connected, not read
+  expect(await has(ui, TR.looking)).toBe(false)
+  expect(await choices(ui)).toEqual([[`tracker-use-${PROJ}`, 'Linear: The Bakery!'], ['tracker-linear', TR.linearOther], ['tracker-notes', TR.notes], ['tracker-connect', TR.another]])
+  expect((await ui.find({ type: 'Button', key: `tracker-use-${PROJ}` })).props.variant).toBe('primary')
+  expect(await has(ui, '1. Task 1')).toBe(true)                   // until then the session notes' tasks show
+  await ui.press({ key: 'tab-Tasks' })
+  expect(await has(ui, TR.where)).toBe(true)
+  await ui.press({ key: 'tab-Settings' })
+  expect(await has(ui, TR.where)).toBe(false)
+  await ui.press({ key: 'tab-Tasks' })
+  await ui.press({ key: `tracker-use-${PROJ}` })
+  await clock.settle()
+  // picking it is also the yes to keeping it updated
+  expect(w.files[YML]).toBe(yml(`workspace_name: "The Bakery"\nlinear:\n  status: configured\n  team: 'Bakery'\n  team_id: '${TEAM}'\n  project: 'The Bakery!'\n  project_id: '${PROJ}'\n  tracking: 'on'\n`))
+  expect(trackerOf(w.files[YML]!)).toMatchObject({ key: 'linear', tracking: 'on', projectId: PROJ })
+  expect(await has(ui, TR.where)).toBe(false)
   expect(await has(ui, 'Issue 1')).toBe(true)
   expect(await has(ui, 'BAK-1 \u00b7 Urgent')).toBe(true)
   expect(await has(ui, 'More in Linear')).toBe(true)
-  expect(await has(ui, TR.found)).toBe(true)
+  expect(await has(ui, 'Task 1')).toBe(false)
   expect(w.mcps.filter(c => c[1] === 'ListIssues')[0]).toMatchObject(['1002552e-71e0', 'ListIssues', { view: { type: 'Project', projectId: PROJ } }])
   expect(w.mcps.every(c => isReadTool(c[1]))).toBe(true)
-  // the one question, once: Yes is written down, the card goes, and nothing went through the chat
-  await ui.press({ key: 'tracker-keep-yes' })
-  await clock.settle()
-  expect(w.files[`${ROOT}/.claude/workspace.yml`]).toContain(`  project_id: '${PROJ}'\n  tracking: "on"\n`)
-  expect(await ui.find({ key: 'tracker-keep' })).toBeFalsy()
-  expect([w.ran, w.submits]).toEqual([[], []])
+  // the notes' three open tasks would be out of sight: Claude offers them once, in the chat
+  expect([w.ran, w.ranArgs, w.submits]).toEqual([['workspace-superengine:task-tracker'], ['leftover'], []])
+  expect(w.toasts).toEqual([TR.saved, TR.bring('Linear')])
   await ui.press({ key: 'tracker-start-BAK-2' })
   await clock.settle()
   expect(w.submits[0].text).toContain('Mark it started there.')
+  await ticks(clock, 8)
+  expect(await has(ui, TR.where)).toBe(false)
+  expect(w.ranArgs).toEqual(['leftover'])
+  await ui.unmount()
+})
+
+test('first run, "Just my session notes": noted, never asked again, no app is looked for, and Change stays', async ($, on) => {
+  const { w, clock } = desk(on, { ...runner, tools: () => LINEAR, mcp: linear([project(PROJ, 'Bakery')]) })
+  await start($, clock)
+  const ui = await openTab($, clock, 'desktop')
+  await ui.press({ key: 'tracker-notes' })                        // also before the apps are found
+  await clock.settle()
+  expect(w.files[YML]).toBe(`${SET_UP[YML]}\ntracker:\n  status: declined\n`)
+  const seen = w.mcps.length
+  await ticks(clock, 12)
+  expect(w.mcps).toHaveLength(seen)
+  expect(await has(ui, TR.where)).toBe(false)
+  expect(await has(ui, TR.notesOn)).toBe(true)
+  expect(await label(ui, `task-done-${id(1)}`)).toBe('Done')
+  expect([w.ran, w.toasts]).toEqual([[], [TR.saved]])
+  await ui.press({ key: 'tracker-change' })
+  await clock.settle()
+  expect(w.ranArgs).toEqual(['connect change'])
+  await ui.unmount()
+})
+
+test('first run, an answer that is already there: a press in a window that has not seen it changes nothing and says so', async ($, on) => {
+  const { w, clock } = desk(on, { ...runner, yml: NAMED, tools: () => LINEAR, mcp: linear([project(PROJ, 'Bakery')]) })
+  await start($, clock)
+  await ticks(clock, 4)
+  const ui = await openTab($, clock, 'desktop')
+  const notes = `${NAMED}tracker:\n  status: declined\n`
+  for (const [i, first] of [TRELLO, notes].entries()) {           // another window, or the chat, was first
+    w.files[YML] = NAMED
+    await ticks(clock, 1)
+    w.files[YML] = first
+    await ui.press({ key: `tracker-use-${PROJ}` })
+    await clock.settle()
+    expect([w.files[YML], w.toasts, w.ran]).toEqual([first, Array(i + 1).fill(TR.already), []])
+    expect(await has(ui, TR.where)).toBe(false)
+  }
+  await ui.unmount()
+})
+
+test('first run, a settings file that can not be written: said, and still asked', async ($, on) => {
+  const { w, clock } = desk(on, { yml: NAMED })
+  await start($, clock)
+  const ui = await openTab($, clock, 'desktop')
+  w.writeFails = true
+  await ui.press({ key: 'tracker-notes' })
+  await clock.settle()
+  expect([w.files[YML], w.toasts]).toEqual([NAMED, [TR.notSaved]])
+  expect(await has(ui, TR.where)).toBe(true)
+  await ui.unmount()
+})
+
+test('who is not asked: a tracker already on (also a whole team, or one that was only shown), a no from before, an old layout; beginner mode asks after the tour', async ($, on) => {
+  const { w, clock } = desk(on, { yml: yml('linear:\n  status: configured\n  tracking: on\n  scope: team\n  projects:\n    - name: x\n') })
+  await start($, clock)
+  const ui = await openTab($, clock, 'desktop')
+  for (const y of [w.files[YML]!, TRELLO, yml('linear:\n  tracking: on\n'), yml('linear:\n  status: declined\n'), 'layout: 1\n']) {
+    w.files[YML] = y
+    await ticks(clock, 1)
+    expect(await has(ui, TR.where)).toBe(false)
+  }
+  w.files[YML] = yml('verbosity: beginner\n')
+  await ticks(clock, 1)
+  expect([!!(await ui.find({ key: 'tour' })), await has(ui, TR.where)]).toEqual([true, false])
+  await ui.press({ key: 'tour-skip' })
+  await clock.settle()
+  expect(await has(ui, TR.where)).toBe(true)
   await ui.unmount()
 })
 
@@ -420,30 +549,48 @@ test('a long Linear list: up to four pages are read, the urgent one on the last 
   expect([kept.items[0].id, kept.items.length, kept.total, kept.more]).toEqual(['BAK-199', 50, 200, true])
 })
 
-test('no project with that name, another app, several, none, and a No: what is offered, and that No ends it', async ($, on) => {
-  let tools: any[] = LINEAR
-  const { w, clock } = desk(on, { ...runner, tools: () => tools, mcp: linear([project(OTHER, 'Website'), project(PROJ, 'Orders')]) })
+test('first run with no project of that name: Linear opens its list in the pane, Back closes it, and one press picks', async ($, on) => {
+  const { w, clock } = desk(on, { ...runner, tasks: [], tools: () => LINEAR, mcp: linear([project(OTHER, 'Website'), project(PROJ, 'Orders')]) })
   await start($, clock)
-  for (let i = 0; i < 3; i++) { await clock.advance(30_000); await clock.settle() }
-  const ui = await openTab($, clock, 'desktop'), before = w.files[`${ROOT}/.claude/workspace.yml`]
+  await ticks(clock, 3)
+  const ui = await openTab($, clock, 'desktop')
+  const first = [['tracker-linear', TR.linear], ['tracker-notes', TR.notes], ['tracker-connect', TR.another]]
+  expect(await choices(ui)).toEqual(first)
+  await ui.press({ key: 'tracker-linear' })
   expect(await has(ui, TR.which)).toBe(true)
-  expect(await label(ui, `tracker-use-${PROJ}`)).toBe('Orders')
-  expect(before).not.toContain('linear')
-  await ui.press({ key: 'tracker-no' })
+  expect(await choices(ui)).toEqual([[`tracker-use-${OTHER}`, 'Website'], [`tracker-use-${PROJ}`, 'Orders'], ['tracker-connect-linear', TR.notListed], ['tracker-back', TR.back]])
+  await ui.press({ key: 'tracker-connect-linear' })               // "connect Linear" could take the very one they passed over
   await clock.settle()
-  expect(w.files[`${ROOT}/.claude/workspace.yml`]).toContain('tracker:\n  status: declined\n')
-  expect(await has(ui, TR.which)).toBe(false)
-  expect(await label(ui, 'tracker-connect')).toBe(TR.connect)     // it can still be done later
-  w.files[`${ROOT}/.claude/workspace.yml`] = before!
-  await clock.advance(30_000)
-  await clock.settle()
+  expect([w.ranArgs, w.toasts]).toEqual([['connect change Linear'], [W.sent]])
+  w.ran.length = w.toasts.length = 0
+  await ui.press({ key: 'tracker-back' })
+  expect(await choices(ui)).toEqual(first)
+  await ui.press({ key: 'tracker-linear' })
   await ui.press({ key: `tracker-use-${PROJ}` })
   await clock.settle()
-  expect(w.files[`${ROOT}/.claude/workspace.yml`]).toContain(`  project: 'Orders'\n  project_id: '${PROJ}'\n`)
+  expect(w.files[YML]).toContain(`  project: 'Orders'\n  project_id: '${PROJ}'\n  tracking: 'on'\n`)
   expect(await has(ui, 'Issue 1')).toBe(true)
-  expect(await has(ui, TR.found)).toBe(false)
+  expect([w.ran, w.toasts]).toEqual([[], [TR.saved]])             // nothing open in the notes: nothing to offer
   await ui.unmount()
-  tools = []
+})
+
+test('first run with another app, or none: an app is set up in the chat; with none it says so within minutes, keeps looking, and finds one that comes later', async ($, on) => {
+  const trello = Array.from({ length: 4 }, (_, i) => ({ name: `mcp__t__t${i}`, description: 'A Trello card.' }))
+  let tools: any[] = []
+  const { w, clock } = desk(on, { ...runner, tools: () => tools })
+  await start($, clock)
+  const ui = await openTab($, clock, 'desktop')
+  expect(await has(ui, TR.looking)).toBe(true)
+  await ticks(clock, 5)
+  expect(await has(ui, TR.looking)).toBe(false)
+  expect(await choices(ui)).toEqual([['tracker-notes', TR.notes], ['tracker-connect', TR.another]])
+  tools = trello
+  await ticks(clock, 12)
+  expect(await choices(ui)).toEqual([['tracker-app-Trello', 'Trello'], ['tracker-notes', TR.notes], ['tracker-connect', TR.another]])
+  await ui.press({ key: 'tracker-app-Trello' })
+  await clock.settle()
+  expect([w.ranArgs, w.files[YML]]).toEqual([['connect Trello'], SET_UP[YML]])
+  await ui.unmount()
 })
 
 test('another app: the pane reads it by itself only through a saved read, and never with a tool that changes something', async ($, on) => {
@@ -481,24 +628,22 @@ test('what is connected, which project, what a read answers, and the settings fi
   for (const x of ['ListIssues', 'Linear_ListIssues', 'notion-search', 'get_board_cards']) expect(isReadTool(x)).toBe(true)
   for (const x of ['UpdateIssue', 'COMPOSIO_MULTI_EXECUTE_TOOL', 'get_or_create_card', '', 'issues', 'rename_list', 'duplicate_list', 'toggle_list_item', 'mark_read', 'find_and_replace', 'fetch', 'query', 'graphql_query', 'snooze_list']) expect(isReadTool(x)).toBe(false)
   const y = 'a: 1\r\nlinear:\r\n  status: unset   # note\r\n  team: ""\r\n\r\n# Privacy\r\nprivacy:\r\n  x: false\r\n'
-  expect(withBlock(y, 'linear', { status: 'configured', project: 'A "b": c' })).toBe('a: 1\r\nlinear:\r\n  status: configured\r\n  project: \'A "b": c\'\r\n\r\n# Privacy\r\nprivacy:\r\n  x: false\r\n')
+  expect(withBlock(y, 'linear', { status: 'configured', project: 'A "b": c' })).toBe('a: 1\r\nlinear:\r\n  status: configured\r\n  project: \'A "b": c\'\r\n  team: ""\r\n\r\n# Privacy\r\nprivacy:\r\n  x: false\r\n')
   expect(withBlock('a: 1\n\n', 'tracker', { status: 'declined' })).toBe('a: 1\n\ntracker:\n  status: declined\n')
-  expect(withLine(withLine(y, 'linear', 'tracking', 'read'), 'linear', 'tracking', '"on"')).toBe(y.replace('  team: ""\r\n', '  team: ""\r\n  tracking: "on"\r\n'))
-  expect(withLine(y, 'trello', 'tracking', 'read')).toBe(y)
 })
 
 // ---- The second cold review, 12.31.26: each of these was wrong once ----
 
-const ticks = async (clock: any, n: number) => { for (let i = 0; i < n; i++) { await clock.advance(30_000); await clock.settle() } }
-const YML = `${ROOT}/.claude/workspace.yml`
-const NAMED = yml('workspace_name: Bakery\n')
 
-test('Linear was disconnected: the pane does not connect it again by itself', async ($, on) => {
+test('Linear was disconnected: the pane does not look for it or ask again', async ($, on) => {
   const off = yml(`workspace_name: Bakery\nlinear:\n  status: unset\n  project_id: ${PROJ}\ntracker:\n  status: declined\n`)
   const { w, clock } = desk(on, { ...runner, yml: off, tools: () => LINEAR, mcp: linear([project(PROJ, 'Bakery')]) })
   await start($, clock)
   await ticks(clock, 8)
   expect([w.files[YML], w.mcps]).toEqual([off, []])
+  const ui = await openTab($, clock, 'desktop')
+  expect(await has(ui, TR.where)).toBe(false)
+  await ui.unmount()
 })
 
 test('Change asks Claude for another one, never for the same find again', async ($, on) => {
@@ -535,27 +680,31 @@ test('a list for another board is not shown, nor read under the new board\'s nam
   await ui.unmount()
 })
 
-test('two Linear accounts with a project of the same name: nothing is picked; both are offered', async ($, on) => {
+test('two Linear accounts with a project of the same name: neither comes first; both are in the list', async ($, on) => {
   const two = [...LINEAR, ...LINEAR.map(t => ({ name: t.name.replace('1002552e-71e0', 'client') }))]
   const { w, clock } = desk(on, { ...runner, yml: NAMED, tools: () => two, mcp: (s: string, tool: string) => (tool === 'ListProjects' ? JSON.stringify({ projects: [project(s === 'client' ? OTHER : PROJ, 'Bakery')] }) : null) })
   await start($, clock)
   await ticks(clock, 6)
   expect(w.files[YML]).toBe(NAMED)
   const ui = await openTab($, clock, 'desktop')
+  expect((await choices(ui))[0]).toEqual(['tracker-linear', TR.linear])
+  await ui.press({ key: 'tracker-linear' })
   expect([await label(ui, `tracker-use-${PROJ}`), await label(ui, `tracker-use-${OTHER}`)]).toEqual(['Bakery', 'Bakery'])
   await ui.unmount()
 })
 
-test('one Linear of two did not answer, or another app shows up a minute later: nothing is picked by itself', async ($, on) => {
-  let tools: any[] = [...LINEAR, ...LINEAR.map(t => ({ name: t.name.replace('1002552e-71e0', 'client') }))]
+test('one Linear of two did not answer, so the name may be there twice: no project comes first', async ($, on) => {
+  const tools: any[] = [...LINEAR, ...LINEAR.map(t => ({ name: t.name.replace('1002552e-71e0', 'client') }))]
   const { w, clock } = desk(on, { ...runner, yml: NAMED, tools: () => tools, mcp: (s: string, tool: string) => (s !== 'client' && tool === 'ListProjects' ? JSON.stringify({ projects: [project(PROJ, 'Bakery')] }) : null) })
   await start($, clock)
   await ticks(clock, 6)
   expect(w.files[YML]).toBe(NAMED)
-  tools = []
+  const ui = await openTab($, clock, 'desktop')
+  expect((await choices(ui))[0]).toEqual(['tracker-linear', TR.linear])
+  await ui.unmount()
 })
 
-test('a second app that arrives between the two looks stops the pick', async ($, on) => {
+test('a second app that arrives between the two looks is offered too', async ($, on) => {
   let n = 0
   const trello = Array.from({ length: 4 }, (_, i) => ({ name: `mcp__t__t${i}`, description: 'A Trello card.' }))
   const { w, clock } = desk(on, { ...runner, yml: NAMED, tools: () => (n++ ? [...LINEAR, ...trello] : LINEAR), mcp: linear([project(PROJ, 'Bakery')]) })
@@ -563,7 +712,7 @@ test('a second app that arrives between the two looks stops the pick', async ($,
   await ticks(clock, 6)
   expect(w.files[YML]).toBe(NAMED)
   const ui = await openTab($, clock, 'desktop')
-  expect(await label(ui, 'tracker-app-Trello')).toBe(TR.show('Trello'))
+  expect((await choices(ui)).map(c => c[1])).toEqual(['Linear: Bakery', TR.linearOther, 'Trello', TR.notes, TR.another])
   await ui.unmount()
 })
 
@@ -579,6 +728,10 @@ test('a window that does not do the shared work (the one that does can be on an 
   const { w, clock } = desk(on, { yml: NAMED, tools: () => LINEAR, mcp: linear([project(PROJ, 'Bakery')]) })      // another window holds the lease
   await start($, clock)
   await ticks(clock, 4)
+  const ui = await openTab($, clock, 'desktop')
+  await ui.press({ key: `tracker-use-${PROJ}` })
+  await clock.settle()
+  await ui.unmount()
   expect(w.files[YML]).toContain(PROJ)
   expect(JSON.parse(w.files[LIST]!).total).toBe(2)
   await ticks(clock, 28)
@@ -600,9 +753,15 @@ test('Linear did not answer at first: it is asked again, less and less often, an
   const asked = w.mcps.length
   expect(asked).toBeGreaterThan(1)
   expect(asked).toBeLessThan(6)
+  const ui = await openTab($, clock, 'desktop')
+  expect(await choices(ui)).toEqual([['tracker-linear', TR.linear], ['tracker-notes', TR.notes], ['tracker-connect', TR.another]])
+  await ui.press({ key: 'tracker-linear' })                       // no list to open: Claude sets it up in the chat
+  await clock.settle()
+  expect(w.ranArgs).toEqual(['connect Linear'])
   down = false
   await ticks(clock, 41)
-  expect(w.files[YML]).toContain(PROJ)
+  expect((await choices(ui))[0]).toEqual([`tracker-use-${PROJ}`, 'Linear: Bakery'])
+  await ui.unmount()
 })
 
 test('a later page that fails leaves the whole last list', async ($, on) => {
@@ -620,11 +779,15 @@ test('a later page that fails leaves the whole last list', async ($, on) => {
 })
 
 test('workspace.yml in less common shapes stays whole', () => {
-  const deep = 'linear:\n  status: configured\n  sync:\n    tracking: off\n    b: 1\nz: 1\n'
-  expect(withLine(deep, 'linear', 'tracking', 'read')).toBe('linear:\n  status: configured\n  sync:\n    tracking: off\n    b: 1\n  tracking: read\nz: 1\n')
-  expect(withLine('linear:\n    status: configured\nz: 1\n', 'linear', 'tracking', 'read')).toBe('linear:\n    status: configured\n    tracking: read\nz: 1\n')
-  expect(withLine('linear:\n  tracking: "on"   # Joe\n', 'linear', 'tracking', 'read')).toBe('linear:\n  tracking: read   # Joe\n')
-  expect(withBlock('linear:\n  status: unset\n\n# note\n  team: ""\n\n# Privacy\nz: 1\n', 'linear', { status: 'configured' })).toBe('linear:\n  status: configured\n\n# Privacy\nz: 1\n')
+  expect(withBlock('linear:\n  status: unset\n\n# note\n  team: ""\n\n# Privacy\nz: 1\n', 'linear', { status: 'configured' })).toBe('linear:\n  status: configured\n\n# note\n  team: ""\n\n# Privacy\nz: 1\n')
+  // what someone filled in stays, a nested `tracking:` does not win, and the block's own indent is kept
+  const full = 'linear:\n    tracking: off\n    scope: team\n    sync:\n        tracking: off\n    projects:   # mine\n        - name: x\n          id: 1\nz: 1\n'
+  const got = withBlock(full, 'linear', { status: 'configured', project_id: 'p', tracking: 'on' })
+  expect(got).toBe("linear:\n    status: configured\n    project_id: 'p'\n    tracking: 'on'\n    scope: team\n    sync:\n        tracking: off\n    projects:   # mine\n        - name: x\n          id: 1\nz: 1\n")
+  expect(trackerOf(got)).toMatchObject({ tracking: 'on', projectId: 'p', scope: 'team' })
+  expect(withBlock('linear:\n  project:\n    name: x\n    # note\n  status:\n  - a\n  team: t\n', 'linear', { status: 'configured', project: 'p' })).toBe("linear:\n  status: configured\n  project: 'p'\n    # note\n  team: t\n")
+  expect(trackerDeclined(withBlock('tracker:\n      status: unset\n      name: x\nz: 1\n', 'tracker', { status: 'declined' }))).toBe(true)
+  for (const y of ["linear:\n  status: 'configured\n", 'linear:\n  status: "configured\n']) expect(trackerOf(y)?.name).toBe('Linear')      // as Python reads it
   for (const name of [`#1 "Big"`, `Joe's`, 'null', 'yes', 'a: b', 'back\\slash'])
     expect(trackerOf(withBlock('a: 1\n', 'linear', { status: 'configured', project: name }))?.project).toBe(name)
   expect(trackerOf('linear:\n  status: configured\n  tracking: off\n')?.tracking).toBe('read')

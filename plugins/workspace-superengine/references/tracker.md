@@ -1,18 +1,23 @@
-# The workspace's task app: which one, how to reach it, save its list, keep it up to date
+# The workspace's one task system: which it is, and how to reach, read, save and update a task app
 
 ## Contents
-- Which tracker
+- Which system
 - Reach it
 - Read the open tasks
 - Save the list
 - Let the pane read it by itself
 - Keep it up to date
+- Tasks left in the session notes
 
-Used by task-tracker, session-start, session-closeout and the save during a session. The saved list is what the Workspace pane's Tasks tab shows.
+Used by task-tracker, session-start, session-closeout and the save during a session. The saved list is what the Workspace pane and the start brief show and count.
 
-## Which tracker
+## Which system
 
-A tracker is on when its block in `.claude/workspace.yml` has `status: configured` or `tracking: on`. Blocks: `tracker:` (any app; `name:` says which), `linear:`, `jira:`, `asana:`, `trello:`, `clickup:`, `github_issues:`, `todoist:`. More than one on: `tracker:` wins, else the first in that order. An app being connected is never enough: a connector is shared by every workspace, so only the block says which app, and which project, list or sheet, belongs here. The pane may have written a `linear:` block by itself, when Linear was the one task app connected and one project had this workspace's name.
+**A workspace keeps its tasks in one place:** a task app, or the session notes. With an app on, its tasks are the only list: never show, count or rank the open items of handoff.md beside them. The session notes still hold decisions, findings and what was done. `.claude/workspace.yml` says which it is:
+
+- **An app** when a tracker is on. None on: the session notes. `status: declined` in a block means the person picked the notes; nothing at all means nobody has picked yet, and the pane asks. Never pick for them.
+
+A tracker is on when its block in `.claude/workspace.yml` has `status: configured` or `tracking: on`. Blocks: `tracker:` (any app; `name:` says which), `linear:`, `jira:`, `asana:`, `trello:`, `clickup:`, `github_issues:`, `todoist:`. More than one on: `tracker:` wins, else the first in that order. An app being connected is never enough: a connector is shared by every workspace, so only the block says which app, and which project, list or sheet, belongs here.
 
 ## Reach it
 
@@ -70,13 +75,13 @@ The pane reads Linear every five minutes with no help. It can do the same for an
 
 ## Keep it up to date
 
-The block's `tracking:` line is the person's answer to "Should I keep <name> updated as we work?":
+Picking an app is the yes to keeping it updated, so it is saved with `tracking: "on"`. Older blocks can say something else:
 
 | `tracking:` | What you may change in the app |
 |---|---|
 | `on` | As the work happens, not only at closeout: a task you start becomes started; one that is finished and checked becomes done; a finding, decision or fix worth keeping becomes one short comment on its task. No question each time. |
-| `read` (or `off`) | Nothing by yourself. A change the person asks for by name, such as Done on one task: after a yes. |
-| missing | Not answered yet. Ask once, with AskUserQuestion: "Should I keep <name> updated as we work? I'd mark tasks started and done there and add short notes. New tasks I always ask about first." Write their answer as `tracking: "on"` or `tracking: read` in the block. No answer: change nothing. |
+| `read` (or `off`) | They only wanted to see the tasks: keep to it, and don't offer it to anyone new. Nothing by yourself. A change the person asks for by name, such as Done on one task: after a yes. |
+| missing | An older block. Ask once, at closeout, with AskUserQuestion: "Should I keep <name> updated as we work? I'd mark tasks started and done there and add short notes. New tasks I always ask about first." Write `tracking: "on"` or `tracking: read` in the block. No answer: change nothing. |
 
 Whatever it says:
 - Only tasks this session worked on, in the place the block names. Something already noted there isn't noted again.
@@ -84,3 +89,14 @@ Whatever it says:
 - Comments hold what was done, how it was checked and file names. Never keys or passwords, and never private client, legal or health details.
 - Read the change back before you say it is made. One line in the chat is enough: "Marked ENG-12 done in Linear." (During the save of the session notes, say nothing.)
 - Can't reach it: note what you'd have changed under Open items in the session notes, so closeout can do it.
+
+## Tasks left in the session notes
+
+With an app on, an open item in the session notes is out of sight, so each one is offered to the app once: at closeout, and when an app is picked while the notes hold tasks.
+
+1. **What is left.** `bash "<plugin>/scripts/run-py.sh" "<plugin>/scripts/suggestions.py" left "<workspace>" --session "$CLAUDE_CODE_SESSION_ID"`. It leaves out what was offered before. `left` empty: nothing to do here, say nothing. No Python (exit 127): take the items handoff.md lists, minus the ids a `- keeps:` line in `sessions/*.md` keeps out of this app, and go on; but when this session has no notes file in `sessions/` yet, say how many tasks are waiting there and that closeout offers them, and stop.
+2. **Match first.** One that is plainly a task already open in the app is that task: use its id in step 5, and don't create it again.
+3. **Ask once,** with the rest as one short numbered list in the chat, then AskUserQuestion: "Add these <n> tasks to <name>?" with "Add them all", "Let me pick" and "Leave them in the notes". `total` is above the number listed: say how many more come next time. When the block covers a whole team and no project, put the project you'd use beside each task.
+4. **On a yes,** create only those, in the place the block names, with the task's own words as the title; P0 becomes the app's high priority, the others get none. No keys and no private client, legal or health details: leave such a task in the notes.
+5. **Write down what became of each,** so it is never asked again: `... suggestions.py" filed "<workspace>" --session "$CLAUDE_CODE_SESSION_ID" OI-a1b2c3d4-1=ENG-12 OI-a1b2c3d4-2=keep`, with the app's id for one that is there now, `keep` for one that stays. An `"ok": false` names what was written so far; run it once more with the rest. No Python: write the same lines yourself under `## Open items` in this session's notes, `- closes: OI-a1b2c3d4-1: moved to Linear as ENG-12` and `- keeps: OI-a1b2c3d4-2: stays in the session notes, not in Linear`. No answer from the person: run nothing, and it is offered next time.
+6. Rebuild handoff.md, save the app's list, and say one line: "Added 3 tasks to Linear; 1 stays in your session notes."

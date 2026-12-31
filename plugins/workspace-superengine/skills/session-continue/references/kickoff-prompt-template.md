@@ -32,7 +32,7 @@ Full record: `sessions/<date>-<id8>.md`
 
 1. `sessions/<date>-<id8>.md` ... what happened last session and why
 2. `<transcript path>` ... the full session log, when the summary names one that exists. Filter it to the conversation with `extract-transcript.py`; most of the raw file is tool output. Open it when you need the reasoning behind a decision, not just the decision.
-3. `handoff.md` ... every item still open in this workspace, including other sessions' items
+3. `handoff.md` ... every item still open in this workspace, including other sessions' items <with a task app on (`${CLAUDE_PLUGIN_ROOT}/references/tracker.md`), write instead: `handoff.md` ... items kept out of <app>; this workspace's open tasks are in <app>, <place>>
 4. `<changed file path>` ... <its note from the summary's Changes section>
 
 ## Step 0 ... close these before building

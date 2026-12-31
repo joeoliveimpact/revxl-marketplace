@@ -46,15 +46,15 @@ Read `.claude/workspace.yml` once:
 
 ---
 
-## Phase 0.5: Tracker review ... the source of truth (conditional)
+## Phase 0.5: The task app (conditional)
 
-**Runs BEFORE the local files are read.** Where a tracker is configured, it is the record of record for what is open, done and in progress. Local files are written by whoever closed out last and go stale the moment work happens elsewhere; reading them first anchors the brief to the weaker source.
+**A workspace keeps its tasks in one system.** With a task app on, that app says what is open, done and in progress, so it is read BEFORE the local files, and handoff.md's list stays out of the brief.
 
-Runs **only if** a tracker is on in `.claude/workspace.yml` (`status: configured` or `tracking: on` in its block; the same test closeout and build_handoff use). None on → skip silently.
+Runs **only if** a tracker is on in `.claude/workspace.yml` (`status: configured` or `tracking: on` in its block; the same test closeout and build_handoff use). None on → the session notes hold the tasks; skip silently.
 
-1. Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md` and follow it: which tracker and place, how to reach it, read its open tasks, and save the list, which the pane's Tasks tab shows.
-2. Not reachable → its one line goes in the brief, the brief is built from local files alone, and the run goes on. **Never fail session-start over a tracker.** Cowork: the same, but skip saving the list.
-3. Summarize the total and the top few by priority and status (by project, when it covers a whole team). Carry that into Phase 1's drift check and the Phase 4 brief.
+1. Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md` and follow it: which app and place, how to reach it, read its open tasks, and save the list, which the pane shows.
+2. Not reachable → its one line goes in the brief, with the tasks the start hook's brief already gave and how old they are, and the run goes on. **Never fail session-start over a tracker.** Cowork: the same, but skip saving the list.
+3. Summarize the total and the top few by priority and status (by project, when it covers a whole team). Those are the brief's open tasks.
 4. When today's work is one of those tasks and `tracking:` is `on`, mark it started there as you begin, and keep it up to date as you go (tracker.md, "Keep it up to date").
 
 ---
@@ -75,13 +75,11 @@ Read with the Read tool (works in both environments). Treat a missing file (Glob
 
 **Last session's transcript, only when you need it.** Each summary's frontmatter has a `transcript:` path. Never read that `.jsonl` raw; it is mostly tool output. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/extract-transcript.py" <path>`, which prints only the conversation. Worth it only when the summaries and the handoff disagree, or a decision needs its reasoning back: session-start is a briefing, not a reconstruction. No Bash, no path, or an empty result: `${CLAUDE_PLUGIN_ROOT}/references/transcript-filtering.md`.
 
-### Drift check (only when Phase 0.5 ran)
+### Drift check (only when Phase 0.5 reached the app)
 
-Compare the tracker with the open items. The open items are `handoff.md`'s generated list, or the summaries' items when item 3 found it stale. Look for an issue marked Done that is still an open item, an open P0 with no matching issue, or tracker work this week that no summary mentions.
+Compare the app's open tasks with what the summaries you read say was **done**. A task still open there that the notes call finished, or one the notes call unfinished that is done there: show both versions and ask which is right. Never resolve it silently in either direction; the notes may be the correct side. A fix goes through the app. Open items that are only in the session notes are not drift: closeout offers each to the app once.
 
-**Surface it; do not silently resolve it in either direction.** Show both versions and ask which is right. The tracker is the default authority for *reporting* state, but the local side may be the correct one: work that got done and never filed, or a step the process dropped. Then fix the stale side. A tracker fix goes through the tracker. A local fix goes into THIS session's own summary at closeout (a `closes:` line or a new open item), never into another session's summary. Work done in another workspace still counts: a tracker spans workspaces and these files do not, so an unexplained gap usually means exactly that.
-
-After reading, tell the user: what the last session did (the newest summary's `title:`), how many items are open and which are P0, and what looks like today's work.
+After reading, tell the user: what the last session did (the newest summary's `title:`), how many tasks are open and which come first, and what looks like today's work.
 
 ---
 
@@ -142,27 +140,25 @@ The sweep reports five states (`STOPPABLE`, `OTHER-WINDOW`, `MISMATCH`, `MACHINE
 ```
 SESSION START ... {date}
 
-{Tracker, e.g. Linear}: {N open ... top: ID title (priority, status); or "not reachable ... brief built from local files only"}
-
 Last session: {the newest summary's title} ({its date}, {id8})
-Open items: {N open across M sessions; P0: K}
+Open tasks: {with a task app: "N in Linear ... top: ID title (priority, status)", or "Linear not reachable ... its list from 2 hr ago"; else: "N across M sessions; P0: K"}
 Verification: {all passed / X failed / none listed}
 
 Blockers:
   1. {blocker ... action needed}
 
-Drift: {none / "<tracker> shows X, the session notes say Y ... which is right?"}
+Drift: {"<app> shows X, the session notes say Y ... which is right?"}
 
 Stale: {N open items are over 30 days old: <ids>. Still wanted, or close them at closeout?}
 
 Ready to work on:
-  1. {first P0 open item from handoff.md}
+  1. {the first open task: the app's most important, else handoff.md's first P0}
   2. {second}
 
 Where do you want to start?
 ```
 
-- Omit the tracker line when no tracker is on; no "not configured" noise.
+- With a task app on, no item from handoff.md goes in this brief, and the `Stale:` line is left out.
 - Omit the `Drift:` line when there is nothing to report.
 - Omit the `Stale:` line when handoff.md's Stale group is empty. It is the only time session-start asks about stale items; a "close them" answer becomes `closes:` lines in this session's summary at closeout.
 - Goals never get a line of their own. When Phase 1.5 fired, its one line rides inside `Blockers`; otherwise nothing about goals appears anywhere.

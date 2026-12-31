@@ -5,6 +5,8 @@ Joe, 12.23.26 and 12.24.26: every client gets them, one press is enough, nothing
 The note keeper and closeout write them in a session's own notes (docs/session-summary-format.md,
 "Suggestions"); this script lists the ones to show, writes the line after a yes, and takes it back.
 It also ticks a task off for the pane's Tasks tab (Joe, 12.30.26): one `closes:` line, and its line out of handoff.md.
+And, since a workspace keeps its tasks in one system (Joe, 12.31.26), with a task app picked it names the tasks that are
+only in the session notes, and writes down what became of each, so each is offered to the app once.
 Python 3.9+, standard library only. The pane runs it through hooks/suggestions; so does Claude.
 
   suggestions.py list <workspace> --json          what to show now
@@ -14,6 +16,8 @@ Python 3.9+, standard library only. The pane runs it through hooks/suggestions; 
                         [--kind memory|rule|skill] [--where workspace|everywhere]
   suggestions.py undo <workspace> <id> --session <id>          the line goes out, the suggestion waits again
   suggestions.py done|notdone <workspace> <OI-id> --session <id>
+  suggestions.py left <workspace> --session <id>               tasks only in the notes, not offered to the app yet
+  suggestions.py filed <workspace> --session <id> <OI-id>=<the app's task id>|keep ...      what the person said
   suggestions.py --selftest
 
 <workspace> can be `-`: the folder in CLAUDE_PROJECT_DIR (how the pane calls it).
@@ -53,6 +57,9 @@ RX_ITEM = re.compile(r"^[-*]\s+(%s)\s+(memory|rule|skill)\s*\((said|seen)(?:\s*,
 RX_AGAIN = re.compile(r"^[-*]\s+again\s*:\s*(%s)" % RX_ID, re.I)
 RX_SETTLED = re.compile(r"^[-*]\s+settled\s*:\s*(%s)\s*:\s*(yes|no|undone)\b\s*,?\s*(.*)$" % RX_ID, re.I)
 DONE_WHY = "done, ticked off in the Workspace pane"
+MOST_LEFT = 15      # tasks offered to the app at a time; the rest come next time
+KEPT = "stays in the session notes, not in "
+RX_FILED = re.compile(r"(OI-[A-Za-z0-9]{8}-\d+)=([A-Za-z0-9#][A-Za-z0-9._:#/-]{0,79})")
 RX_SUGGESTED = re.compile(r"\s*\(suggested\)[\s.!]*$", re.I)
 
 
@@ -475,14 +482,64 @@ def without_task(text, oid):
     return "\n".join(lines)
 
 
-def cmd_task(ws, oid, session, done):
+def app_of(ws):
+    app = bh.app_in_use(bh.read_yml(Path(ws))[1])
+    if not app:
+        raise Refused("This workspace keeps its tasks in the session notes, so there is no app to add them to.")
+    return " ".join(app[0].split())[:40]
+
+
+def cmd_left(ws, session):
+    """Open by build_handoff.py's rule, P0 first, minus the ones a `keeps:` line says stay out of this app. A session still at work offers its
+    own at its closeout; one left open for a day counts as over, as the pane's missed-session line has it."""
+    gate(ws)
+    app, now = app_of(ws), datetime.datetime.now(datetime.timezone.utc)
+    closed, kept, rows = set(), set(), {}
+    for s in bh.collect(Path(ws) / "sessions"):
+        busy = s["fm"].get("status") == "in-progress" and s["id8"] != (session or "")[:8]
+        if busy:
+            with contextlib.suppress(ValueError):
+                at = datetime.datetime.fromisoformat(s["fm"].get("updated", "").replace("Z", "+00:00"))
+                busy = now - (at if at.tzinfo else at.replace(tzinfo=datetime.timezone.utc)) < datetime.timedelta(days=1)
+        for ln in s["sections"].get("open items", []):
+            closed.update(bh.parse_closes(ln))
+            if KEPT not in ln or ln.rstrip().endswith(KEPT + app):
+                kept.update(bh.parse_closes(ln, bh.RX_KEEPS))
+            it = bh.parse_item(ln)
+            if it and not busy:
+                rows.setdefault(it[0], {"id": it[0], "pri": it[2], "text": it[3]})
+    left = sorted((r for i, r in rows.items() if i not in closed | kept), key=lambda r: r["pri"])
+    return {"ok": True, "app": app, "total": len(left), "left": left[:MOST_LEFT]}
+
+
+def cmd_filed(ws, session, pairs):
+    """Each task the person said yes to is closed here as moved, with the app's own id; the ones that stay get one
+    `keeps:` line, so they are not offered again. Every pair is checked before anything is written."""
+    gate(ws)
+    app, got = app_of(ws), [RX_FILED.fullmatch(p) for p in pairs]
+    items = tasks_of(ws)[0]
+    if not all(got) or any(m.group(1) not in items for m in got):
+        raise Refused("Nothing was written: give each task as <its OI- id>=<the app's id>, or =keep, with ids from `left`.")
+    moved, keep = [], [m.group(1) for m in got if m.group(2) == "keep"]
+    try:
+        for oid, new in (m.groups() for m in got if m.group(2) != "keep"):
+            cmd_task(ws, oid, session, True, "moved to %s as %s" % (app, new))
+            moved.append(oid)
+        if keep:
+            note_line(ws, session, "Open items", "- keeps: %s: %s%s" % (", ".join(keep), KEPT, app))
+    except (Refused, OSError) as e:
+        raise Refused("%s Written down so far: %s." % (e, ", ".join(moved) or "none"))
+    return {"ok": True, "app": app, "moved": moved, "kept": keep}
+
+
+def cmd_task(ws, oid, session, done, why=DONE_WHY):
     """The Tasks tab's Done and its Undo: one `closes:` line in, or that same line out of, this session's notes, and
     the task's line out of, or back into, handoff.md. Not a whole new handoff.md: that brings in every newer note, so
     ticking off one task of five left twenty on the list (tried live, 12.30.26). The next closeout builds it again.
     `undo` in the answer: whether this press wrote the line, so whether there is something to take back.
     One lock from the first look to the last write, so two windows can't both tick the same task."""
     gate(ws)
-    ws, line, wrote = Path(ws), "- closes: %s: %s" % (oid, DONE_WHY), False
+    ws, line, wrote = Path(ws), "- closes: %s: %s" % (oid, why), False
     hand, ledger = ws / "handoff.md", bh.ledger_path(ws)
     copy = ledger and ledger.parent / "before-tick.json"     # the file as it was before the last tick, for Undo
     try:
@@ -766,6 +823,41 @@ def selftest():
         mine.write_bytes(notes)
         built = bh.build(ws)
         check("build_handoff still reads the notes with the extra section", (ws / "handoff.md").is_file())
+        settings = yml.read_bytes()
+        check("left: no task app picked, nothing to offer", "session notes" in refused(cmd_left, str(ws), now))
+        yml.write_bytes(settings + b"\nlinear:\n  status: configured\n  project: Shop\n  tracking: 'on'\n")
+        was_hand, busy = hand.read_bytes(), other.read_bytes()
+        mine.write_bytes(notes.replace(b"## Open items\n- none", b"## Open items\n- [ ] OI-cccccccc-1 (P0) Mine, first"))
+        soon = datetime.datetime.now(datetime.timezone.utc)
+        other.write_bytes(re.sub(rb"updated: [^\n]*", b"updated: " + soon.strftime("%Y-%m-%dT%H:%M:%SZ").encode(), busy.replace(b"status: closed", b"status: in-progress"))
+                          .replace(b"## Open items\n- none", b"## Open items\n- [ ] OI-dddddddd-1 (P0) Another window's"))
+        r = cmd_left(str(ws), now)
+        check("left: every open task of the notes, P0 first, not another window's that is still at work",
+              (r["app"], [x["id"] for x in r["left"]], r["total"]) == ("Linear", ["OI-cccccccc-1", "OI-aaaaaaaa-1", "OI-aaaaaaaa-2"], 3))
+        other.write_bytes(re.sub(rb"updated: [^\n]*", b"updated: 2026-12-01T00:00:00Z", other.read_bytes()))
+        check("left: a session left open for days does count", "OI-dddddddd-1" in [x["id"] for x in cmd_left(str(ws), now)["left"]])
+        other.write_bytes(busy)
+        before = mine.read_bytes()
+        check("filed: one id that isn't there, or a pair that isn't one, and nothing is written",
+              all("Nothing was written" in refused(cmd_filed, str(ws), now, p) for p in (["OI-aaaaaaaa-1=ENG-1", "OI-aaaaaaaa-9=ENG-2"], ["OI-aaaaaaaa-1"], ["OI-aaaaaaaa-1=a b"])) and mine.read_bytes() == before)
+        r = cmd_filed(str(ws), now, ["OI-cccccccc-1=ENG-12", "OI-aaaaaaaa-1=keep", "OI-aaaaaaaa-2=keep"])
+        t = mine.read_text(encoding="utf-8")
+        check("filed: a moved task is closed with the app's id, the kept ones get one line, and none is offered again",
+              r["moved"] == ["OI-cccccccc-1"] and "- closes: OI-cccccccc-1: moved to Linear as ENG-12\n" in t
+              and "- keeps: OI-aaaaaaaa-1, OI-aaaaaaaa-2: stays in the session notes, not in Linear\n" in t and cmd_left(str(ws), now)["left"] == [])
+        on = yml.read_bytes()
+        yml.write_bytes(settings + b"\ntracker:\n  status: configured\n  name: Trello\n")
+        check("left: kept out of Linear is not kept out of Trello", [x["id"] for x in cmd_left(str(ws), now)["left"]] == ["OI-aaaaaaaa-1", "OI-aaaaaaaa-2"])
+        yml.write_bytes(on)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            bh.build(ws)
+        t = hand.read_text(encoding="utf-8")
+        check("kept tasks stay in handoff.md, moved ones leave it, and build_handoff reads both lines",
+              "OI-aaaaaaaa-1 " in t and "OI-aaaaaaaa-2 " in t and "OI-cccccccc-1" not in t and "could not be read" not in said.getvalue())
+        yml.write_bytes(settings)
+        mine.write_bytes(notes)
+        hand.write_bytes(was_hand)
         has = ["Always call the business a roastery, never a factory.", "The shop is closed on Mondays in January 2027."]
         check("already there in slightly other words: not offered; the opposite, or another rule, still is",
               there("Always call us a roastery, never a factory", has) and there("The shop is closed on Mondays in January.", has)
@@ -804,13 +896,16 @@ def main(argv):
         return selftest()
     p = argparse.ArgumentParser(prog="suggestions.py")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("list", "known", "mark", "settle", "undo", "done", "notdone"):
+    for name in ("list", "known", "mark", "settle", "undo", "done", "notdone", "left", "filed"):
         q = sub.add_parser(name)
         q.add_argument("workspace")
         q.add_argument("--json", action="store_true")
         if name in ("settle", "undo", "done", "notdone"):
             q.add_argument("id")
+        if name in ("settle", "undo", "done", "notdone", "left", "filed"):
             q.add_argument("--session", required=True)
+        if name == "filed":
+            q.add_argument("pairs", nargs="+")
         if name == "settle":
             q.add_argument("answer", choices=("yes", "no"))
             q.add_argument("--sha", required=True)
@@ -833,6 +928,10 @@ def main(argv):
             res = cmd_settle(ws, a.id, a.answer, a.kind, a.where, a.sha, a.session)
         elif a.cmd == "undo":
             res = cmd_undo(ws, a.id, a.session)
+        elif a.cmd == "left":
+            res = cmd_left(ws, a.session)
+        elif a.cmd == "filed":
+            res = cmd_filed(ws, a.session, a.pairs)
         else:
             res = cmd_task(ws, a.id, a.session, a.cmd == "done")
     except Refused as e:

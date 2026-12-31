@@ -30,9 +30,9 @@ The newest Checkpoint entry may carry a `**Session log:**` path; read it only th
 
 ### Drift check (only when Phase 0.5 ran)
 
-Compare the tracker with `handoff.md` and the Checkpoint entries. Where they disagree, **surface it, do not resolve it**: show both versions and ask which is right. Fix the tracker side through the tracker if the user says it is stale. The old local files are not edited from here; if they are stale, say so and point at the upgrade.
+With a task app on, SKILL.md's rule wins here too: the brief's open tasks and "Ready to work on" come from the app, never from `handoff.md`. Compare the app with what the Checkpoint entries say was done. Where they disagree, **surface it, do not resolve it**: show both versions and ask which is right. Fix the tracker side through the tracker if the user says it is stale. The old local files are not edited from here; if they are stale, say so and point at the upgrade.
 
-After reading, tell the user: what the last session did (one sentence from the top Checkpoint entry), what blockers `handoff.md` flagged, and today's planned work (`handoff.md` P0).
+After reading, tell the user: what the last session did (one sentence from the top Checkpoint entry), what blockers `handoff.md` flagged, and today's planned work (the app's first tasks, else `handoff.md` P0).
 
 ## Phase 1.5 (old layout): goals
 
@@ -50,4 +50,4 @@ First true wins. A workspace with no `goals:` block is judged on `GOALS.md` alon
 
 ## Phase 4 (old layout): brief
 
-`Last session:` comes from the top Checkpoint entry. `Ready to work on:` comes from `handoff.md`'s P0 list. The upgrade line rides in `Blockers`.
+`Last session:` comes from the top Checkpoint entry. `Ready to work on:` comes from the task app when one is on, else from `handoff.md`'s P0 list. The upgrade line rides in `Blockers`.

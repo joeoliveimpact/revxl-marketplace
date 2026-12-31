@@ -8,12 +8,15 @@ export type Drawing = { source: string; alt: string }
 /** What the band and the top cards show. `step`: 0 Start, 1 Working, 2 Closeout, 3 Continue. `approve` is null when
  *  Fewzhun is not detected (`fewzhun` false) or its count is not known yet: no approve lamp then. `fewzhunOld`: detected
  *  but older than the version that reports pending counts (C3). `approveChecked`: the runner asked and got no usable
- *  count (D3). `tasks` is null when the count is not known (D2): no tasks lamp then; `tasksWhy` says why. */
+ *  count (D3). `tasks` is null when the count is not known (D2): no tasks lamp then; `tasksWhy` says why. `app`: the
+ *  tasks are that app's, not the session notes'; `more`: it has more than were counted. */
 export type Counts = { approve: number | null; approveChecked: boolean; fewzhun: boolean; fewzhunOld: boolean; tasks: number | null;
-  tasksWhy: 'old-layout' | 'no-handoff' | 'damaged' | null; waits: number; close: number; closed: boolean; step: number }
+  tasksWhy: 'old-layout' | 'no-handoff' | 'damaged' | 'unread' | null; waits: number; close: number; closed: boolean; step: number; app?: string; more?: boolean }
 
 export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;').replace(/"/g, '&quot;')
 export const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+/** The task count as shown, `200+` when the app has more than were read. */
+export const tasksN = (k: Counts) => `${k.tasks ?? '?'}${k.more ? '+' : ''}`
 
 /** `px` multiplies only the markup's own width and height, never the viewBox: the same drawing at a larger intrinsic size. */
 const svg = (w: number, h: number, body: string, defs = '', px = 1) =>
@@ -33,7 +36,7 @@ function mix(c: string, share: number): string {
 export const lampColors = (k: Counts): { approve?: string; tasks?: string; close: string } =>
   ({ ...(k.approve === null ? {} : { approve: k.approve ? L.acc : L.good }), ...(k.tasks === null ? {} : { tasks: k.tasks ? L.ink : L.good }), close: k.close ? L.warn : L.good })
 export const lampsAlt = (k: Counts) =>
-  `${k.approve === null ? '' : `${k.approve} to approve, `}${k.tasks === null ? 'tasks not known yet' : `${plural(k.tasks, 'task', 'tasks')} open`}, ${k.close} to close out.`
+  `${k.approve === null ? '' : `${k.approve} to approve, `}${k.tasks === null ? 'tasks not known yet' : `${tasksN(k)} ${k.tasks === 1 ? 'task' : 'tasks'} open`}, ${k.close} to close out.`
 
 const LAMPS = { approve: 'to approve', task: 'task open', tasks: 'tasks open', close: 'to close out' }
 
@@ -44,8 +47,8 @@ const LAMPS = { approve: 'to approve', task: 'task open', tasks: 'tasks open', c
 export const CROCK_TONES = { on: L.acc, stopped: L.warn, idle: L.faint } as const
 export function lampsSlim(k: Counts, labels: typeof LAMPS = LAMPS, crock?: { tone: keyof typeof CROCK_TONES; short: string; alt: string }): Drawing & { width: number } {
   const c = lampColors(k)
-  const parts: [string, number, string][] = [...(c.approve === undefined || k.approve === null ? [] : [[c.approve, k.approve, labels.approve] as [string, number, string]]),
-    ...(c.tasks === undefined || k.tasks === null ? [] : [[c.tasks, k.tasks, k.tasks === 1 ? labels.task : labels.tasks] as [string, number, string]]), [c.close, k.close, labels.close]]
+  const parts: [string, number | string, string][] = [...(c.approve === undefined || k.approve === null ? [] : [[c.approve, k.approve, labels.approve] as [string, number | string, string]]),
+    ...(c.tasks === undefined || k.tasks === null ? [] : [[c.tasks, k.more ? tasksN(k) : k.tasks, k.tasks === 1 ? labels.task : labels.tasks] as [string, number | string, string]]), [c.close, k.close, labels.close]]
   let x = 4, body = ''
   const lamp = (col: string, words: string, chars: number) => {
     body += `<circle cx="${x + 5}" cy="11" r="7" fill="${mix(col, 0.25)}"/><circle cx="${x + 5}" cy="11" r="4" fill="${col}"/>` +
@@ -77,7 +80,7 @@ export function detailStrip(k: Counts, side: number, saved: string): Drawing {
     { label: 'session', value: steps[k.step] ?? '', sub: `${side} side · saved ${saved}` },
     { label: 'close out', value: plural(k.close, 'note', 'notes'), sub: k.closed ? 'written' : k.close ? 'not saved if you quit' : 'nothing yet', tone: k.close ? L.warn : undefined },
     { label: 'to approve', value: k.approve === null ? '?' : `${k.approve} waiting`, sub: approveSub(k) },
-    { label: 'tasks', value: k.tasks === null ? '?' : `${k.tasks} open`, sub: tasksSub(k) },
+    { label: 'tasks', value: k.tasks === null ? '?' : `${tasksN(k)} open`, sub: tasksSub(k) },
   ]
   const colW = W / cols.length
   const fit = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s)
@@ -93,7 +96,7 @@ export function detailStrip(k: Counts, side: number, saved: string): Drawing {
   steps.forEach((_, i) => { body += `<rect x="${colW - 16 - (4 - i) * 14}" y="38" width="11" height="4" rx="2" fill="${i < k.step ? L.good : i === k.step ? L.acc : L.faint}"/>` })
   return {
     source: svg(W, H, body),
-    alt: `Step ${steps[k.step]}. ${side} side sessions running, saved ${saved}. ${foot.text}. To approve: ${k.approve === null ? 'not known yet' : `${k.approve} waiting`}, ${approveSub(k)}. Tasks open: ${k.tasks === null ? 'not known yet' : plural(k.tasks, 'task', 'tasks')}, ${tasksSub(k)}.`,
+    alt: `Step ${steps[k.step]}. ${side} side sessions running, saved ${saved}. ${foot.text}. To approve: ${k.approve === null ? 'not known yet' : `${k.approve} waiting`}, ${approveSub(k)}. Tasks open: ${k.tasks === null ? 'not known yet' : `${tasksN(k)} ${k.tasks === 1 ? 'task' : 'tasks'}`}, ${tasksSub(k)}.`,
   }
 }
 
@@ -133,8 +136,8 @@ export function pairCards(k: Counts): Drawing {
   return {
     source: svg(400, 100,
       tile(1, L.acc) + cap(19, 26, 'TO APPROVE') + big(19, k.approve ?? '?', 'waiting') + text(19, 80, 11, L.muted, esc(a)) +
-      tile(205, L.good) + cap(223, 26, 'TASKS OPEN') + big(223, k.tasks ?? '?', k.tasks === 1 ? 'task' : 'tasks') + text(223, 80, 11, L.muted, esc(t))),
-    alt: `To approve: ${k.approve === null ? 'not known yet' : `${k.approve} waiting`}, ${a}. Tasks open: ${k.tasks === null ? 'not known yet' : plural(k.tasks, 'task', 'tasks')}, ${t}.`,
+      tile(205, L.good) + cap(223, 26, 'TASKS OPEN') + big(223, tasksN(k), k.tasks === 1 ? 'task' : 'tasks') + text(223, 80, 11, L.muted, esc(t))),
+    alt: `To approve: ${k.approve === null ? 'not known yet' : `${k.approve} waiting`}, ${a}. Tasks open: ${k.tasks === null ? 'not known yet' : `${tasksN(k)} ${k.tasks === 1 ? 'task' : 'tasks'}`}, ${t}.`,
   }
 }
 export const approveSub = (k: Counts) =>
@@ -142,7 +145,8 @@ export const approveSub = (k: Counts) =>
     : k.approve === null ? (k.fewzhun ? (k.approveChecked ? 'Fewzhun gave no count here' : 'checking...') : 'Fewzhun not detected yet')
     : k.approve ? 'waiting on you' : 'nothing waiting')
 export const tasksSub = (k: Counts) =>
-  (k.tasks === null ? (k.tasksWhy === 'old-layout' ? 'after the upgrade' : k.tasksWhy === 'damaged' ? 'handoff needs repair' : 'no handoff yet')
+  (k.app ? `${k.tasks === null ? 'not read yet, ' : ''}in ${k.app.length > 18 ? `${k.app.slice(0, 15).trimEnd()}...` : k.app}`
+    : k.tasks === null ? (k.tasksWhy === 'old-layout' ? 'after the upgrade' : k.tasksWhy === 'damaged' ? 'handoff needs repair' : 'no handoff yet')
     : k.waits ? `${k.waits} to do first` : 'nothing urgent')
 
 /** A section's heading: a coral dot and letter-spaced capitals (M1's eyebrow). */

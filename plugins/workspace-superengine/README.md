@@ -27,7 +27,7 @@ Sets up a new workspace from the plugin's templates, so Claude knows where thing
 - `.claude/workspace.yml`: settings (beginner or standard mode, environment, layout, privacy). New workspaces start in beginner mode
 - `sessions/`: the session notes, one file per session (it replaces the old `MEMORY.md` and `Checkpoint.md`), plus `output/drafts/`, `output/final/` and `.claude/rules/`
 
-It never overwrites a file that is already there, and it checks every one before it says it is done. If you can't name goals yet, they are parked until your first closeout suggests some. Needs Claude Code (the Code tab in the Desktop app, or the terminal version). It then asks if you already keep your tasks in an app, and can connect it (see `task-tracker`).
+It never overwrites a file that is already there, and it checks every one before it says it is done. If you can't name goals yet, they are parked until your first closeout suggests some. Needs Claude Code (the Code tab in the Desktop app, or the terminal version). The Workspace pane then asks once where this workspace keeps its tasks (see `task-tracker`).
 
 **Upgrade and undo for older workspaces.** A workspace set up by an older version (with `Checkpoint.md`, `GOALS.md`, `ARCHITECTURE.md`, `PLANNING.md` and so on) gets an offer to update it. You see one plan and give one yes. The old files move into `sessions/archive/`, checked byte for byte and never deleted; long-term notes and unfinished tasks are carried into one record; goals and the workspace notes move into CLAUDE.md. Say "undo the workspace upgrade" any time to put it all back. If an update stopped part way, the next run offers to finish it or undo it. Another tool's workspace (Clawyer, GoHighLevel) is left alone.
 
@@ -47,9 +47,9 @@ Writes this session's own notes in `sessions/` (decisions, findings, fixes, chan
 Runs the full `session-closeout`, then reads back what closeout just wrote and builds the next session's kickoff prompt out of it. Spawns that prompt as a task chip you click when you're ready to start ... so the next session opens already knowing where the last one stopped.
 
 ### `task-tracker`
-**Triggers:** "use my Trello for tasks", "connect my task tracker", "refresh my tasks", "stop using Linear here", and the Connect, Refresh and Done buttons in the pane's Tasks tab
+**Triggers:** "use my Trello for tasks", "connect my task tracker", "refresh my tasks", "stop using Linear here", and the task buttons in the Workspace pane
 
-Shows the open tasks from the app you already use (Linear, Notion, Trello, Google Sheets, GoHighLevel or any other app Claude can reach) in the Workspace pane. The pane sees by itself which task app is connected. With Linear, it uses the project that has your workspace's name and reads it every five minutes, at no cost; press Change if it picked the wrong one. For other apps Claude sets it up once in the chat. The pane then asks one question: should Claude keep the app updated as you work, or only show the tasks? On a yes, Claude marks tasks started and done there and adds short notes along the way. It always asks before it adds a new task.
+Each workspace keeps its tasks in one place, and the first time you open the Workspace pane it asks where: an app you already use (Linear, Notion, Trello, Google Sheets, GoHighLevel or any other app Claude can reach) or just your session notes. Everything then shows and counts only that one. With Linear, the project that has your workspace's name comes first, one press picks it, and the pane reads it every five minutes at no cost. Other apps Claude sets up once in the chat. Picking an app also means Claude keeps it up to date as you work: it marks tasks started and done there and adds short notes. It always asks before it adds a new task. Tasks still in your session notes are offered to the app once; the ones you leave stay in the notes. Press Change in the Tasks tab to pick again.
 
 ### `revxl-vault-search`
 **Triggers:** "check the vault for", "search the vault", "what does the vault say about", "test the vault connection", and any RevXL plugin that needs Joe's newest strategy material before it writes
@@ -150,8 +150,8 @@ A mod (a small add-on the app loads with the plugin, in `hooks/mod/`) adds two t
 In a workspace on the older layout, the band is one line with an **Upgrade** button instead. There is no band in a folder that isn't set up, in another tool's workspace, in your home folder or at the top of a drive.
 
 **The pane**, a panel beside the chat (the band's Workspace button, or type `/workspace`). Its tabs:
-- **Workspace**: the three session choices, this session, side sessions running, when work was last saved, setup state, and the next five open items with the handoff note they come from.
-- **Tasks**: the open items from handoff.md. **Start** sends one to the chat, **Done** ticks it off your list, and **Undo** puts it back. With a task app connected, its open tasks show first, in their own card.
+- **Workspace**: the three session choices, this session, side sessions running, when work was last saved, setup state, and the next five open tasks: your app's, or the session notes' with the handoff note they come from.
+- **Tasks**: the open items from handoff.md. **Start** sends one to the chat, **Done** ticks it off your list, and **Undo** puts it back. When this workspace keeps its tasks in an app, the tab shows that app's open tasks instead.
 - **Approve**: suggestions worth keeping (see below), and your Fewzhun notes. With Fewzhun 0.2.5 or newer you can turn on Approve and Reject right here: Claude asks you one question in the chat first. With an older Fewzhun you approve them in the chat.
 - **Fewzhun**: an "Open the full graph" button that opens a map of your Fewzhun notes in your browser. Its other parts arrive with a Fewzhun update.
 - **Health**: whether the handoff note is up to date, whether the background checks are running, any background processes still running, and whether Fewzhun's terms are ready.

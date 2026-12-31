@@ -28,13 +28,15 @@ the skill first. Without the pane, closeout asks. A line offered this way ends i
 0.2.5 leaves alone, so nothing is asked twice. A later session that says it again gets the mark too; code adds the ones the model forgets
 (`suggestions.py mark`, run before the harvest).
 - task-tracker, a new skill: the open tasks of the app the person already uses (Linear, Notion, Trello, Google Sheets,
-GoHighLevel, any app Claude can reach) show in the pane's Tasks tab, in their own card above the session notes' tasks.
-The pane sees which task apps are connected. With Linear alone, the project named as the workspace is gets used by
-itself, with Change beside it; otherwise it offers what is there. It reads Linear every five minutes through the
+GoHighLevel, any app Claude can reach) show in the Workspace pane. A workspace keeps its tasks in one system: on first
+run the pane asks once which, an app or the session notes, with the Linear project named as the workspace is as the
+first choice. The Tasks tab, Next up, the tile, the band and the start brief then show and count only that one; a
+workspace with a tracker already on is not asked. The pane reads Linear every five minutes through the
 person's own connector, with no Claude and no tokens, and any other app the same way once `task-tracker` has saved a
-read-only call that works; else session-start, closeout and Refresh read it. One question, once: keep the app updated
-as we work, or only show tasks. On a yes, tasks are marked started and done and get short notes at each save during
-the session, not only at closeout; new tasks are always asked about. `scripts/tracker_tasks.py` keeps the list outside
+read-only call that works; else session-start, closeout and Refresh read it. Picking an app is the yes to keeping it
+updated: tasks are marked started and done and get short notes at each save during the session, not only at closeout.
+New tasks are always asked about: tasks only in the session notes are offered to the app once, in one list, at
+closeout and when the app is picked (`suggestions.py left` and `filed`). `scripts/tracker_tasks.py` keeps the list outside
 the workspace. How to reach a tracker is now in one file, `references/tracker.md`, with both sets of Linear's tool names: Linear
 renamed them, and a session could take the old names' absence for "not connected".
 - ready-check agent (Haiku, read-only): before a build from a plan, a deliverable called done, anything that goes out,

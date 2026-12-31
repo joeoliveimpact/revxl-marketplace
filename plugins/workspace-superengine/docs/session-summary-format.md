@@ -138,7 +138,8 @@ A Decisions line `- retracts: <text>` removes a lasting fact from `sessions/last
 
 - Each one is `- [ ] OI-<id8>-<n> (<priority>) <text>`. `n` counts from 1 inside the file and is never reused. `(<priority>)` is `(P0)`, `(P1)` or `(P2)` and may be left out (then P2).
 - **The open rule:** open = every top-level `OI-` item line under `## Open items` in `sessions/` and `sessions/archive/` (checkbox state ignored), minus ids named by a `closes:` line. Every reader and fallback uses this one rule.
-- **Shapes the script also accepts** (write the canonical one): any heading level or a suffix (`### Open items (2)`), `*`, `+` or numbered list lines, a bold or backticked id, the priority before or after the id as `(P0)` or `[p0]` in any case, and `closes:` with several ids (`closes: A, B: why`) and any checkbox. A line under Open items that names an `OI-` id but reads as neither an item nor a `closes:` line is named in a `note:`, as is an id an earlier run saw that is now in no summary and was never closed.
+- **Offered to the task app.** With a task app on (below), each open item is offered to it once. A yes closes it here: `- closes: <id>: moved to Linear as ENG-12`. A no is `- keeps: <ids>: stays in the session notes, not in Linear`: the items stay open here and are not offered again. `suggestions.py left` and `filed` read and write these lines.
+- **Shapes the script also accepts** (write the canonical one): any heading level or a suffix (`### Open items (2)`), `*`, `+` or numbered list lines, a bold or backticked id, the priority before or after the id as `(P0)` or `[p0]` in any case, and `closes:` with several ids (`closes: A, B: why`) and any checkbox. A line under Open items that names an `OI-` id but reads as neither an item nor a `closes:` or `keeps:` line is named in a `note:`, as is an id an earlier run saw that is now in no summary and was never closed.
 - **Closing:** `- closes: <id>: <why>` in any summary's Open items section closes that item everywhere; a session may close its own items. Ticking `[x]` closes nothing; only a `closes:` line does, so every closure carries a reason. To reopen an item, add a new one; only the pane's own Undo takes its `closes:` line out again.
 - A person closes an item by telling any session, which writes the `closes:` line in its own summary, or with **Done** in the pane's Tasks tab: `suggestions.py done` writes `- closes: <id>: done, ticked off in the Workspace pane` in the summary of the session where it was pressed, also a closed one, and takes the item's line out of handoff.md. Nothing else in handoff.md changes until the next build. Its Undo (`notdone`) puts both back; when handoff.md changed in between, it is built again, and when other notes close the item too, Undo says so and changes nothing. Before writing a `closes:` line, closeout reads the open items in handoff.md, so it names an existing id.
 
@@ -229,7 +230,7 @@ Built by build_handoff.py on 2026-12-08 from 7 summaries (sessions/ and sessions
 ## Stale (open more than 30 days)
 - [ ] OI-1b2c3d4e-3 (P2) Old idea (open 45 days; Earlier work, 1b2c3d4e)
 
-Tracker: Linear (team Skills & Plugins). Work filed there may not be in these summaries; check it too.
+Tracker: Linear (team Skills & Plugins). This workspace's tasks are kept there; the items above are only in the session notes.
 <!-- wsse:handoff:end -->
 ```
 
@@ -238,7 +239,7 @@ Tracker: Linear (team Skills & Plugins). Work filed there may not be in these su
 - **Do first** holds every open P0, tagged with its session's title and id8. **Stale** sits at the bottom, tagged the same way. Both are omitted when empty.
 - **Session headings:** top sessions, then side sessions, each `<title> (<id8>, <date>)`, newest `updated` first in each group; inside a session P1, P2, then item number. No items: no heading. None at all: `No open items.`
 - **Age** is days since the item's `first_seen` (below), on the day of the build. The pane adds the days since then.
-- **Tracker line.** A tracker is **on** when its workspace.yml block has `status: configured` or `tracking: on` (closeout and session-start use the same rule). Blocks read: `tracker:` (with `name:`), `linear:`, `jira:`, `asana:`, `trello:`, `clickup:`, `github_issues:`, `todoist:`, with `team` and `project` when present. None on: no line. The tracker's own open tasks never enter handoff.md: the task-tracker skill, session-start and closeout save them to `~/.claude/workspace-superengine/tracker/<key>.json` for the pane's Tasks tab (`references/tracker.md`).
+- **Tracker line.** A tracker is **on** when its workspace.yml block has `status: configured` or `tracking: on` (closeout and session-start use the same rule). Blocks read: `tracker:` (with `name:`), `linear:`, `jira:`, `asana:`, `trello:`, `clickup:`, `github_issues:`, `todoist:`, with `team` and `project` when present. None on: no line. A workspace keeps its tasks in one system: with a tracker on, the pane, the band and the start brief show and count only its tasks, saved in `~/.claude/workspace-superengine/tracker/<key>.json` (`references/tracker.md`). They never enter handoff.md, which still lists what is open in the session notes.
 
 ### The marker rule
 

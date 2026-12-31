@@ -111,9 +111,9 @@ Run every check. On a failure, fix only what this run wrote, then run the checks
 
 Only after Step 12 passes, in plain words: "Your workspace is ready. I set up a rules file, a sessions folder where each work session leaves its session notes, and a handoff note that fills itself in. Goals: <the goals, or "parked until the end of your first work session">. Want me to start your first work session now?"
 
-## Step 14: Their task tracker (one question)
+## Step 14: Where tasks are kept (say it, don't ask)
 
-One task app is connected (Linear, Notion, Trello, Asana, ClickUp, Todoist, Jira): don't ask, invoke the `task-tracker` skill with `connect <app>`. None or several: ask once, after the report: "Do you already keep your tasks in an app, like Trello, Notion, Google Sheets or Linear? I can show them in this workspace's Tasks tab." On a yes, invoke it with `connect`. On a no or "not now": nothing to set; the Tasks tab has a button for later.
+The Workspace pane asks this itself, once. After the report, say: "One more thing: open the Workspace pane (type /workspace). It asks where this workspace should keep its tasks: an app you already use, like Linear or Trello, or just your session notes." They answer here instead: invoke the `task-tracker` skill with `connect <app>`, or `disconnect` for the session notes.
 
 ---
 
