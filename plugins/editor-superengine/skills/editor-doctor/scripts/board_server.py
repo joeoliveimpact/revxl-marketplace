@@ -20,7 +20,7 @@ Port: the one a cut-off server held (so an open board page reconnects), else por
 (8747), else any free port. <paths.editor>/.board-server.json
 names the running server (url, port, pid, id). Exit 1 with a plain "✗ Editor boards: ..." line when it can't start.
 """
-import argparse, http.server, io, json, os, re, secrets, shutil, socket, sys, threading, time, urllib.parse, urllib.request
+import argparse, hashlib, http.server, io, json, os, re, secrets, socket, sys, tempfile, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -76,6 +76,37 @@ def hub_stale(videos_dir, data_path):
     return False
 
 
+def board_of(name, boards):
+    """The board whose state or Send file this is. The hub's files are not a board's: nothing is versioned."""
+    for board, entry in boards.items():
+        if board != "hub" and (name == board + ".state.json" or name in entry.get("writes", [])):
+            return board
+    return None
+
+
+def board_version(folder, board, boards):
+    """One short mark for everything a board has saved in a reel: its state and its Sends."""
+    h = hashlib.sha1()
+    for name in [board + ".state.json", *boards[board].get("writes", [])]:
+        try:
+            with open(os.path.join(folder, name), "rb") as fh:
+                data = fh.read()
+        except OSError:
+            data = None
+        h.update(name.encode() + b"\0" + (b"-" if data is None else str(len(data)).encode() + b":" + data))
+    return h.hexdigest()[:16]
+
+
+def fresh_temp(folder, name, data):
+    """A new file of ours in the reel folder. Never a name that was there before: a link left under it would be
+    written through, to wherever it points."""
+    fd, path = tempfile.mkstemp(dir=folder, prefix=name + ".", suffix=".tmp")
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    os.chmod(path, 0o644)  # mkstemp's own is owner only
+    return path
+
+
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     # Windows SO_REUSEADDR lets a second socket take a port that is already listening, which would hide a busy port.
@@ -87,6 +118,7 @@ class Server(http.server.ThreadingHTTPServer):
         self.editor_dir, self.videos_dir = str(editor_dir), str(videos_dir)
         self.id = secrets.token_hex(8)
         self.lock = threading.Lock()  # ponytail: one lock for every state write; per-file locks if boards ever contend
+        self.writers = {}  # (reel folder, board) -> (page, version it wrote): see do_POST
         self.started = self.last_beat = time.monotonic()
         self.beaten = False
         self.info_path = None  # its file's time = when a board page was last open (the Cockpit mod reads it)
@@ -112,10 +144,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
     def end_headers(self):
+        # which version of a board's files this answer is about, so a page knows what it has read (board-client.js)
+        said = getattr(self, "_version", None) or self._read_version()
+        if said:
+            self.send_header("X-Board-Version", said)
         # state, config and the pages that read them must never come from the browser cache
         if self.path.split("?")[0].endswith((".json", ".html", ".js", "/")):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def _read_version(self):
+        """For a GET of one of a board's own files (there or not): "<board> <version>"."""
+        if self.command not in ("GET", "HEAD"):
+            return None
+        parts = urllib.parse.unquote(getattr(self, "path", "").split("?", 1)[0]).split("/")
+        if len(parts) != 4 or parts[:2] != ["", "videos"] or not safe_reel(parts[2]):
+            return None
+        board = board_of(parts[3], self.server.boards)
+        folder = os.path.realpath(os.path.join(self.server.videos_dir, parts[2]))
+        if not board or not inside(folder, os.path.realpath(self.server.videos_dir)):
+            return None
+        return f"{board} {board_version(folder, board, self.server.boards)}"
 
     # ---- gates -----------------------------------------------------------------------------------------
     def _allowed(self, name):
@@ -341,19 +390,37 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if os.path.islink(dest):
             self.send_error(403, "Forbidden")
             return
+        board = board_of(fname, boards)  # None for the hub's own lists: they are read, added to and written whole
+        base, tab = self.headers.get("X-Board-Base"), self.headers.get("X-Board-Tab")
         with self.server.lock:
-            with open(dest + ".tmp", "wb") as fh:
-                fh.write(body)
-            if keep_prev and os.path.exists(dest):  # copy, so a crash between steps never leaves the board without a state file
-                shutil.copyfile(dest, dest + ".prev.tmp")
-                os.replace(dest + ".prev.tmp", dest + ".prev")
-            os.replace(dest + ".tmp", dest)  # atomic: a crash never leaves half a file
+            if board:
+                now = board_version(folder, board, boards)
+                # A page that read something older is refused, unless what is there now is its own earlier save.
+                if base and base != now and self.server.writers.get((folder, board)) != (tab, now):
+                    self._version = f"{board} {now}"
+                    return self._json({"ok": False, "error": "Saved from another window since this page opened."}, 409)
+            temps = []
+            try:
+                temps.append(fresh_temp(folder, fname, body))
+                if keep_prev and os.path.exists(dest):  # copy, so a crash between steps never leaves the board without a state file
+                    with open(dest, "rb") as fh:
+                        temps.append(fresh_temp(folder, fname + ".prev", fh.read()))
+                    os.replace(temps[-1], dest + ".prev")
+                os.replace(temps[0], dest)  # atomic: a crash never leaves half a file
+            finally:
+                for left in temps:
+                    if os.path.lexists(left):
+                        os.unlink(left)
+            if board:
+                now = board_version(folder, board, boards)
+                self.server.writers[(folder, board)] = (tab, now)
+                self._version = f"{board} {now}"
         self.server.touch()
         self._json({"ok": True, "wrote": f"videos/{parts[2]}/{fname}", "bytes": len(body)})
 
-    def _json(self, obj):
+    def _json(self, obj, status=200):
         msg = json.dumps(obj).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(msg)))
         self.end_headers()
