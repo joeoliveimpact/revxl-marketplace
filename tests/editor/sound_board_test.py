@@ -231,7 +231,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "old_save", "swap", "group", "one", "add", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
+    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -478,6 +478,18 @@ def main():
                                                 "undecided": [{"id": "c02", "beat": "Second tick"}]})
         r = browse("oldsend-reel", [{"do": "goto", "before": True}, {"do": "read"}])["reads"][0]
         need(states(r) == [None, "rej", "rej"] and r["view"] == "list", f"from an older Send alone: {states(r)} {r['view']}")
+        # an older board nobody ever marked or sent: nothing was decided, so every sound is in
+        blank = dict(old, cues=[dict(c, state=None) for c in old["cues"]])
+        d = reel("blank-reel")
+        write_json(d / "sound-board.state.json", blank)
+        r = browse("blank-reel", [{"do": "goto"}, {"do": "read"}, {"do": "eval", "js": "payload().cues.map(c => c.id)"}])["reads"]
+        need(states(r[0]) == [None] * 3 and r[1] == ["c01", "c02", "c03"], f"never marked, never sent: {states(r[0])} {r[1]}")
+        # the same save after an older Send: left out, as that Send had it
+        d = reel("blanksent-reel")
+        write_json(d / "sound-board.state.json", blank)
+        write_json(d / "sound-selection.json", {"cues": [], "rejected": [], "undecided": []})
+        r = browse("blanksent-reel", [{"do": "goto"}, {"do": "read"}])["reads"][0]
+        need(states(r) == ["rej"] * 3, f"never marked but sent: {states(r)}")
 
     def tones(d, names=("tick.wav", "long-swoosh.wav")):
         """Real sound files, so a moment can be played."""
@@ -486,6 +498,30 @@ def main():
             q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=660:d=0.3", str(d / "sfx" / f)])
             need(q.returncode == 0, f"ffmpeg could not make {f}: {q.stderr.strip()[-300:]}")
         return d
+
+    def c_done():
+        """A sub-page's one main button is Done, back to the list; Send is only on the list."""
+        d = tones(reel("done-reel", beds=BEDS))
+        bar = {"do": "eval", "js": """[view, [...document.querySelectorAll('footer button')].filter(e => e.checkVisibility())
+            .map(e => e.textContent), document.getElementById('more').open]"""}
+        done = [{"do": "click", "sel": "#done"}, bar]
+        steps = [{"do": "goto"}, bar]
+        for open_ in (js("openSwap(['c03'], 'list')"), js("openSwap(['c03'], 'list'); document.getElementById('seeall').click()"),
+                      js("setView('music')"), js("setView('voice')"), fine(1), js("document.getElementById('more').open = true")):
+            steps += [open_, {"do": "sleep", "ms": 100}, bar, *done]   # More options tells the bar a moment later
+        steps += [*off(3), bar, {"do": "eval", "js": "document.getElementById('sendmsg').textContent"},
+                  {"do": "click", "sel": "#send"}, {"do": "waitSent"}, bar, fine(1), bar,
+                  {"do": "eval", "js": "document.getElementById('sent-panel').hidden"}]
+        got = browse("done-reel", steps)["reads"]
+        home = ["list", ["Keep them all, send"], False]
+        need(got[0] == home, f"the list: {got[0]}")
+        for i, name in enumerate(("swap", "swap", "music", "voice", "fine", "list")):
+            inside, back = got[1 + 2 * i], got[2 + 2 * i]
+            need(inside == [name, ["Done"], name == "list"] and back == home, f"{name}: {inside} then {back}")
+        out, line, sent, sub, panel = got[13:]
+        need(out[1] == ["Send"] and line.startswith("2 of 3 sounds are in."), f"with one taken out: {out} {line!r}")
+        need(sent[1][-1] == "Send again" and sub == ["fine", ["Done"], False] and panel is True,
+             f"after Send, then a sub-page: {sent} {sub} panel hidden={panel}")
 
     def c_swap():
         d = tones(reel("swap-reel"))
@@ -712,7 +748,7 @@ def main():
         reel("tips-reel", speech_spans=[{"start_s": 1.8, "end_s": 2.6}])
         out = browse("tips-reel", [{"do": "goto"}, {"do": "read"}, fine(3),
                                    {"do": "eval", "js": "document.getElementById('tips').textContent"},
-                                   {"do": "click", "sel": "#send"}, {"do": "waitSent"}])
+                                   {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}])
         need("long swooshes" in out["reads"][1], f"Fine-tune shows the tips: {out['reads'][1]!r}")
         tips = [r["tips"] for r in out["reads"][0]["rows"]]
         need(any("doubled" in t for t in tips[0]) and any("doubled" in t for t in tips[1]), f"doubled tips {tips[:2]}")
@@ -727,7 +763,7 @@ def main():
             {"do": "frame", "sel": ".frame iframe"},
             {"do": "gain", "row": 1, "db": 5}, fine(1),
             {"do": "click", "sel": NUDGE}, {"do": "waitSaved"},
-            {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "waitSaved"}, {"do": "read"}], page="editor/hub/")
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "waitSaved"}, {"do": "read"}], page="editor/hub/")
         need(not out["reads"][0]["gone"], "the board showed its server-gone banner inside the hub")
         sel = d / "sound-selection.json"
         need(sel.is_file(), "no sound-selection.json after Send inside the hub tab")
@@ -765,7 +801,7 @@ def main():
             {"do": "click", "sel": own + " button.mplay"}, {"do": "waitNone", "sel": "button.mplay.on"},
             {"do": "set", "sel": "#bedvol", "value": -20}, {"do": "set", "sel": "#bedduck", "value": 8},
             {"do": "click", "sel": own + " input.mrights"}, {"do": "click", "sel": "#mfree"}, {"do": "waitSaved"},
-            {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "read"}], page="editor/hub/")
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "read"}], page="editor/hub/")
         m0, m1 = out["reads"][0]["music"], out["reads"][1]["music"]
         need(len(m0["lines"]) == 2 and all(k in m0["lines"][0] for k in ("Pack Bed", "calm", "0:04", "Starter pack"))
              and all(k in m0["lines"][1] for k in ("My Track", "upbeat", "Your track", "I have the rights")),
@@ -806,7 +842,7 @@ def main():
         reads = browse("carve-reel", [{"do": "goto"}, js("setView('music')"), {"do": "read"},
             {"do": "click", "sel": LINE % 1 + " button.muse"},
             {"do": "set", "sel": "#carvestrength", "value": 0.8},
-            {"do": "waitSaved"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "read"}])["reads"]
+            {"do": "waitSaved"}, {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "read"}])["reads"]
         need(reads[0]["music"]["carve"] == {"on": True, "strength": 0.8, "visible": True, "preview": True},
              f"carve defaults: {reads[0]['music']['carve']}")
         need(load(d / "sound-selection.json")["bed"]["carve"] == {"on": True, "strength": 0.8}, "Send lost on/strength")
@@ -817,7 +853,7 @@ def main():
             {"do": "eval", "js": "CARVE_FILTERS.map(function(f){ return {type:f.type, freq:f.frequency.value, q:f.Q.value, lastRampGain:f.carveRamps[f.carveRamps.length-1][0]}; })"},
             js("$('v').pause()"),
             {"do": "click", "sel": "#bedcarve"}, {"do": "waitSaved"}, {"do": "read"},
-            {"do": "click", "sel": "#send"}, {"do": "waitSent"}])["reads"]
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}])["reads"]
         need(reads[0]["music"]["carve"] == {"on": True, "strength": 0.8, "visible": True, "preview": True}, "reload lost strength")
         need(reads[3]["music"]["carve"] == {"on": False, "strength": 0.8, "visible": False, "preview": False}, "off did not hide the slider")
         need([f["freq"] for f in reads[2]] == list(frequencies)
@@ -873,7 +909,7 @@ def main():
         out = browse("sync-reel", tab + to_snap + [
             fine(1), {"do": "click", "sel": loop},
             {"do": "waitTrue", "js": "SCHED.c01 != null"}, {"do": "eval", "js": "SCHED.c01"},
-            {"do": "click", "sel": loop}, {"do": "waitSaved"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}],
+            {"do": "click", "sel": loop}, {"do": "waitSaved"}, {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}],
             page="editor/hub/")
         r_flat, r_off, r_on, r_typed, r_snap = (r["music"] for r in out["reads"][:5])
         need(r_flat["sync"] == {"checked": False, "disabled": True, "note": "no steady beat found in this track",
@@ -931,7 +967,7 @@ def main():
              and doc["cues"][2]["gain_db"] == -5, f"hand gain Send: {doc}")
         back = browse("capped-reel", [{"do": "goto"}, {"do": "eval", "js": "CUES[2].byHand"},
             fine(1), {"do": "click", "sel": "#autolevel"}, {"do": "waitSaved"},
-            {"do": "click", "sel": "#send"}, {"do": "waitSent"}])
+            {"do": "click", "sel": "#done"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}])
         need(back["reads"][0] is True and not load(d / "sound-selection.json")["auto_level"], "hand/toggle persistence")
         off = browse("capped-reel", [{"do": "goto"}, {"do": "eval", "js": "document.getElementById('autolevel').checked"}])
         need(off["reads"][0] is False, "matching off lost on reload")
@@ -984,7 +1020,7 @@ def main():
         # one native notch on the real slider (the board gives the arrow keys to the picture, so a drag is the way there)
         step = lambda row, how: {"do": "eval", "js": "(() => { focusIdx=%d; setView('fine'); const e = document.getElementById('level'); e.%s(); e.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()" % (row - 1, how)}
         key = lambda k: {"do": "eval", "js": "focusIdx=0; document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '%s', bubbles: true})); 1" % k}
-        sent = [{"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "waitSaved"}]
+        sent = [js("setView('list')"), {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "waitSaved"}]
         got = browse("level-reel", [{"do": "goto"}, shown,
             step(1, "stepDown"), step(2, "stepUp"), shown] + sent)["reads"]
         start, moved = got[0], got[-1]
@@ -1111,6 +1147,7 @@ def main():
            "one": ("one: go one by one, keep or swap each sound", c_one),
            "add": ("add: add a sound, copy it, remove the copy", c_add),
            "keys": ("keys: every keyboard shortcut still works", c_keys),
+           "done": ("done: every sub-page's button is Done; Send says only what is true", c_done),
            "fine": ("fine: shorter, longer, fade, voice and a music stop do their jobs", c_fine),
            "screens": ("screens: every screen fits at 360, 420, 900 and 1380 px with 44 px targets", c_screens),
            "recut": ("recut: a board made before a recut says so and refuses to play or send", c_recut),

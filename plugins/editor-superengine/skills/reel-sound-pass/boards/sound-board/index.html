@@ -364,6 +364,7 @@ textarea{width:100%;height:110px;font:11px/1.45 ui-monospace,Consolas,monospace;
   <button type="button" id="onenext" class="primary" hidden>Next sound</button>
   <button type="button" id="play" class="primary">Play</button>
   <button type="button" id="send" class="primary" hidden>Keep them all, send</button>
+  <button type="button" id="done" class="primary" hidden>Done</button>
   <p id="sendmsg" role="status" aria-live="polite"></p>
 </footer>
 
@@ -1052,11 +1053,14 @@ function updateStrip(){
   $("play").hidden = view !== "before";
   $("onebar").hidden = view !== "one";
   $("onenext").hidden = !oneSwap;
-  $("send").hidden = view === "before" || view === "one" || oneSwap;
+  /* inside a sub-page (More options counts) the one main button goes back to the list; only the list sends */
+  var sub = view === "swap" ? !oneSwap : view === "fine" || view === "music" || view === "voice" || (view === "list" && $("more").open);
+  $("done").hidden = !sub;
+  $("send").hidden = view === "before" || view === "one" || oneSwap || sub;
   $("sent-panel").hidden = !sent || $("send").hidden;
   $("send").classList.toggle("again", sent);
   $("send").classList.toggle("primary", !sent);
-  if(!sending) $("send").textContent = sent ? "Send again" : "Keep them all, send";
+  if(!sending) $("send").textContent = sent ? "Send again" : off ? "Send" : "Keep them all, send";
   $("count-line").textContent = on.length ? count(on.length, "sound is", "sounds are") + " in. Just listen."
     : "No sounds are planned here. Just listen.";
   $("leftnote").hidden = !(leftFromOld && off && (view === "list" || view === "before"));
@@ -1067,11 +1071,12 @@ function updateStrip(){
   var after = "Claude mixes the sound. Then you watch the finished reel.";
   var unpicked = on.filter(function(c){ return !c.pick; }).length;
   msg.textContent = sendErr ? sendErr
+    : sub ? ""
     : view === "before" ? Math.round(CFG.dur) + " seconds. Then say if anything bugs you."
     : view === "one" ? "The next sound plays by itself. " + (oneIds.length - oneAt - 1) + " left."
     : sent ? after.replace("Claude mixes", "Claude then mixes")
-    : (sentSig !== null ? "Changed since you sent. " : "") + "Next: " + after
-      + (off ? " " + count(off, "moment has", "moments have") + " no sound." : "")
+    : (off ? on.length + " of " + count(CUES.length, "sound is", "sounds are") + " in. " : "")
+      + (sentSig !== null ? "Changed since you sent. " : "") + "Next: " + after
       + (unpicked ? " " + count(unpicked, "moment still needs", "moments still need") + " a sound picked." : "");
 }
 function draw(){
@@ -1436,8 +1441,8 @@ var strip = window.TopStrip ? TopStrip.mount($("strip"), {reel: REEL, step: 6, s
   }),
   bc.load(),
   /* the last Send: only read when no save exists, so what an older board left out stays out */
-  fetch(BASE + "sound-selection.json", {cache: "no-store"}).then(function(r){ return r.ok ? r.json() : null; })
-    .catch(function(){ return null; })
+  fetch(BASE + "sound-selection.json", {cache: "no-store"}).then(function(r){ return r.status === 404 ? null : r.ok ? r.json() : {}; })
+    .catch(function(){ return {}; })   /* unknown: treated as sent, so nothing left out comes back */
 ]) : Promise.reject(new Error("open this board with ?reel=<reel> in its address"))).then(function(res){
   var cfg = res[0]; DISK = res[1];
   var lastSend = res[2];
@@ -1496,7 +1501,8 @@ var strip = window.TopStrip ? TopStrip.mount($("strip"), {reel: REEL, step: 6, s
   CUES.forEach(function(c){ seededAt[c.id] = c.proposed; });
   if(saved && saved.cues){
     /* a save without "unmarked" is from a board where only a kept sound was in: everything else stays out */
-    var old = saved.unmarked !== "kept";
+    /* ...but only where someone decided something: nothing marked and nothing ever sent starts switched on */
+    var old = saved.unmarked !== "kept" && (!!lastSend || saved.cues.some(function(s){ return s.state; }));
     var was = function(s){ return old && s.state !== "keep" ? "rej" : s.state; };
     var gone = [];   /* left-out cues this board no longer has under that name */
     $("autolevel").checked = saved.auto_level !== false;
@@ -1879,7 +1885,10 @@ $("bsnap").onclick = function(){   /* cues within min(period/8, 80 ms) of a beat
 };
 
 /* ---------- moving between screens ---------- */
-document.querySelectorAll("[data-back]").forEach(function(b){ b.onclick = function(){ setView("list"); }; });
+function toList(){ $("more").open = false; setView("list"); }
+document.querySelectorAll("[data-back]").forEach(function(b){ b.onclick = toList; });
+$("done").onclick = toList;
+$("more").addEventListener("toggle", updateStrip);
 $("onebyone").onclick = startOne;
 $("tune").onclick = function(){
   if(!CUES.length) return;

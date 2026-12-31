@@ -33,7 +33,7 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 - **Play it once,** then one row per sound: play it, its plain name, what it lands on, Swap. Quick sounds of one kind
   close together (three pops on a list) are one row that opens; swapping it swaps all of them.
 - **Swap:** Claude's suggestions first, each with a play button, then **No sound here** and **See all sounds**.
-- **Keep them all, send** stays at the bottom. **Go one by one** asks Keep or Swap for each sound.
+- **Keep them all, send** stays at the bottom of the list (**Send** once a sound is out); inside a sub-page the button is **Done**. **Go one by one** asks Keep or Swap for each sound.
 - **Fine-tune one sound:** louder or quieter, earlier or later, where the user paused, shorter, fade out, copy,
   remove, with the sound line, the voice wave and the exact numbers. Keyboard shortcuts work on every screen.
 - **Add a sound here:** pause on a moment that needs something; it opens on the list of sounds.
@@ -55,7 +55,8 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
   they sit right, then judge.
 - Decisions survive a reload. Send writes `sound-selection.json` with `unmarked: "kept"`: `cues` holds every sound
   not taken out, `rejected` the ones that were, `undecided` is empty. A save or Send without `unmarked` is from an
-  older board, where an unmarked sound was left out: it opens and mixes that way.
+  older board, where an unmarked sound was left out: it opens and mixes that way. An older save with nothing marked and nothing ever sent
+  opens with every sound on.
 - Send saves `bed.carve` as `{on, strength}`. Old selections without that key keep their original dip and
   re-bake unchanged. No voice, no usable bands, or a failed carve uses the dip and says so. Resolve receives
   the simpler dip as volume keyframes and a note that the voice carve is applied only in our render.
