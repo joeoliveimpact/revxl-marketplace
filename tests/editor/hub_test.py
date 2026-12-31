@@ -1306,6 +1306,7 @@ def case_walk_polish(p):
     d = p.videos / "reel-01"
     write(d / "tweak-selection.json", {})
     os.utime(d / "tweak-selection.json", (100, 100))
+    os.utime(d / "work/cuts.json", (100, 100))   # the cut came before the fixture's final video
     # A sent Beat Map and an explicit no-motion record make the sound pass next.
     write(d / "beat-map.state.json", {"sent_at": "now", "beats": [{"id": "b_001", "scene": None}]})
     p.py(p.plugin / "skills/reel-canvas-build/scripts/motion_review.py", "none", "--reel-dir", d)
