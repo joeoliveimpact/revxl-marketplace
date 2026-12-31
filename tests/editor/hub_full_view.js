@@ -149,7 +149,7 @@ module.exports = async (page, browser, job, options) => {
   await enter();
   refresh([[cuts,{segments:[{out_out_f:24}]}]]);
   await run("load()");
-  await check("TAB==='tweak-board' && document.body.dataset.boardview==='full' && document.querySelector('#status').textContent==='Moved to Tweak Board for the next step.'", "step follow did not open next board in Full view");
+  await check("TAB==='tweak-board' && document.body.dataset.boardview==='full' && document.querySelector('#status').textContent==='Moved to Listen for the next step.'", "step follow did not open next board in Full view");
   await check(`(() => {
     const s=document.querySelector('#status'), r=s.getBoundingClientRect();
     const visible=el => { const css=getComputedStyle(el); return !el.inert && !el.hidden && css.display!=='none' && css.visibility==='visible' && +css.opacity>0; };
@@ -181,7 +181,7 @@ module.exports = async (page, browser, job, options) => {
   refresh([[cuts,null]]); await run("load()");
   await run("document.querySelector('#fullview').focus()");
   refresh([[cuts,{segments:[{out_out_f:24}]}]]); await run("load()");
-  await check("TAB==='tweak-board' && document.querySelector('#status').textContent==='Moved to Tweak Board for the next step.'", "step follow ignored the previous board with focus in the hub");
+  await check("TAB==='tweak-board' && document.querySelector('#status').textContent==='Moved to Listen for the next step.'", "step follow ignored the previous board with focus in the hub");
   refresh([[cuts,null]]);
   await page.goto(job.base+'/editor/hub/?reel=reel-01'); await ready(); await run("applyLayout('full')");
   refresh([[cuts,{segments:[{out_out_f:24}]}]]); await run("load()");

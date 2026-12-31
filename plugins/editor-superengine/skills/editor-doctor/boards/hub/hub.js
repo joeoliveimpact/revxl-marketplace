@@ -121,8 +121,9 @@ async function enterFull(push = true) {
 }
 function restoreFullScroll() {
   scrollTo(...fullScroll);
-  const back = opener && document.querySelector(opener);
-  (back?.checkVisibility?.() ? back : $("fullview")).focus({preventScroll:true});
+  // Back to what was pressed; opened from an address, to that board's step (the board itself is put away).
+  [opener, "#fullview", `#steps [data-open="${TAB}"]`, "#steps button[data-open]:not([disabled])"]
+    .map(q => q ? document.querySelector(q) : null).find(e => e?.checkVisibility())?.focus({preventScroll:true});   // no opener is "", not an element
 }
 function leaveFull(back = true) {
   if (!isFull()) return fullExit;

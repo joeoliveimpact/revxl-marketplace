@@ -1496,6 +1496,9 @@ def case_full_view(p):
          "--reel-dir", d, "--plan", d / "work/plan.json")
     for name in ("tweak-selection.json", "work/edl.json"):
         (d / name).unlink(missing_ok=True)
+    # The hub only offers a board Claude has made.
+    for name in ("cut-board.config.json", "tweak-board.config.json"):
+        write(d / name, {})
     # Make one real manifest tab unavailable in this owned fixture, even as more boards ship.
     manifest = read(p.doctor / "boards.json")
     manifest["boards"]["trials"]["template"] = "skills/reel-trials/boards/h14-unbuilt"

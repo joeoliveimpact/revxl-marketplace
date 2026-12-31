@@ -483,7 +483,7 @@ class ReviewTests(unittest.TestCase):
     def test_registration_and_dangling_references(self):
         entry = json.loads((P / "skills/editor-doctor/scripts/boards.json").read_text())["boards"]["motion-review"]
         self.assertEqual(entry, {"skill": "reel-canvas-build", "template": "skills/reel-canvas-build/boards/motion-review",
-            "writes": ["motion-review-selection.json"], "tab": {"label": "Motion review", "stages": ["motion"], "order": 35}})
+            "writes": ["motion-review-selection.json"], "tab": {"label": "Watch it move", "stages": ["motion"], "order": 35}})
         self.assertTrue((P / entry["template"] / "index.html").is_file())
         text = (P / "skills/reel-canvas-build/references/motion-build.md").read_text()
         command = '<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/motion_review.py"'
