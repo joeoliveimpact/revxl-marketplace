@@ -97,7 +97,7 @@ All paths below are relative to `<reel folder>`. Owners and picker/trial writes 
 | What's on screen, also called the Beat Map (lines may be marked Change: draw those again first, beat-map.md section 7) | `beat-map-selection.json` | reel-canvas-build | `sketches.state.json` |
 | Sketches | `sketches-selection.json` | reel-canvas-build | none |
 | Motion review | `motion-review-selection.json` | reel-canvas-build | `motion/review/review.json` |
-| Sound Board | `sound-selection.json` | reel-sound-pass | `sound/placement.json` |
+| Sound Board | `sound-selection.json` | reel-sound-pass | `sound/final.mp4` (the mix; a bake alone is not done) |
 | Grade Board | `grade-selection.json` | reel-grade | `grade.json` |
 | Look Picker | `look-picker-selection.json` | reel-captions | owner's Send flow |
 | Cover Picker | `cover-picker-selection.json` | reel-cover | owner's Send flow |

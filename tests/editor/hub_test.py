@@ -1478,6 +1478,14 @@ def case_next_thing(p):
                  "(document.querySelector('#review-note')), 0"}, review])
     need(seen[0] == "louder at the end", f"the Final check note was lost: {seen}")
     need(seen[1] and "new preview" in seen[2], f"Approve is open on a video that is not on show: {seen}")
+    # a job running on this reel: Final check says so in the hub's bar
+    write(d / "working.json", {"what": "Mixing the sound", "started": time.time() * 1000, "beat": time.time() * 1000})
+    p.refresh()
+    bar = p.snapshot("document.querySelector('#fullstate').textContent", [
+        {"do": "goto", "path": "/editor/hub/?reel=reel-01&board=review&view=full", "waitFn": "window.Hub && Hub.ready"},
+        {"do": "frame", "sel": "#panel iframe", "waitFn": "window.ReviewReady"}, {"do": "top"}])
+    need(bar == "Claude is working", f"Final check while a job runs: {bar}")
+    (d / "working.json").unlink()
 
 
 def case_joins(p):
