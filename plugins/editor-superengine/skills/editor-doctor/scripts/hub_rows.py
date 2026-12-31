@@ -342,6 +342,8 @@ def board_facts(reel, manifest, sends, parts, folders, done, finished, acked):
         if board not in manifest:
             continue
         ready = (reel / name).is_file()
+        if board == "beat-map":   # the board falls back to its last Send
+            ready = ready or (reel / "beat-map-selection.json").is_file()
         if ready and board == "motion-review":
             try:
                 ready = bool(read(reel / name).get("cards"))

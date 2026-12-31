@@ -628,6 +628,10 @@ class TruthTest(unittest.TestCase):
             boards = self.row()["boards"]
         self.assertEqual([b for b, v in boards.items() if "ready" in v and not v["ready"]], [])
 
+    def test_the_beat_map_opens_from_its_last_send_alone(self):
+        self.put("beat-map-selection.json", {"sent_at": "now"})
+        self.assertTrue(self.row()["boards"]["beat-map"]["ready"])
+
     def test_a_send_waits_only_until_something_newer_shows_it_was_used(self):
         self.put("work/cuts.json", "{}", age=200)
         self.put("cut-selection.json", "{}", age=300)
