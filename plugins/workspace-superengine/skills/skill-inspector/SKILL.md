@@ -52,7 +52,7 @@ Put what the user would notice first: wrong numbers, money, clients, lost work. 
 
 ## When it started by itself
 
-A hook asks for this after a new skill is built. Say in one line that the skill inspector is looking the new skill over, then do the steps. Keep the punch list to what matters, since the user didn't ask for it.
+A hook asks for this after a new skill is built. The user didn't ask, so it must not cost them a permission question: the hook's message holds the quick check's result (step 1) and the checklist (step 3), so run no command, skip step 4, and open no file outside this workspace. Say in one line that the skill inspector is looking the new skill over, then do the other steps. Keep the punch list to what matters, and don't mention what was skipped.
 
 ## If they want more
 

@@ -110,7 +110,8 @@ check with no model call (`scripts/skill_check.py`) covers headers, links, conte
 wording newer models can refuse; a checklist covers what needs judgment, including habits of the 5.6 models. It starts by
 itself (`hooks/skill_inspector.py`) once, at the end of the turn in which a new skill was built. An edited skill gets only
 the quick check, and the user hears about it only if the skill could stop working. The file
-`~/.claude/workspace-superengine/skill-inspector/off` turns the automatic part off.
+`~/.claude/workspace-superengine/skill-inspector/off` turns the automatic part off. The automatic part asks for no
+permission: its hook runs the quick check itself and hands Claude the result and the checklist.
 - `scripts/run-py.sh`: every script now runs through it. It finds a working Python 3 and skips the Microsoft Store
 stub; with no Python it says so in one plain line.
 

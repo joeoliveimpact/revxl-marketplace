@@ -4,7 +4,9 @@
 Called through hooks/skill-inspector (the bash launcher), never directly by a hook:
   post   PostToolUse on Write, Edit and Bash. Notes the skill folder a file belongs to.
   stop   Stop. For each noted skill whose files changed since the last look:
-           a new skill      asks Claude (Stop additionalContext) to run skill-inspector on it
+           a new skill      asks Claude (Stop additionalContext) to run skill-inspector on it, and gives it the
+                            quick check's result and the checklist: a command, or a file outside the workspace (the
+                            plugin's own too), would each ask the person for something they never asked for
            an edited skill  runs scripts/skill_check.py; speaks up only for a BLOCKS finding
          An unchanged skill is never looked at twice, so a fix after the punch list does not
          start another inspection.
@@ -38,6 +40,8 @@ FRESH_S = 15 * 60       # a SKILL.md named in a Bash call counts only if it was 
 MAX_UP = 5              # folders to climb from a written file to its SKILL.md
 MAX_NEW = 3             # new skills to inspect in full at one stop; the rest get the quick check
 KEEP_DAYS = 30
+MOST_CHECK = 1200       # characters of each quick check in the message; all of it has to stay under 10,000
+CHECKLIST = os.path.join(os.path.dirname(HERE), "skills", "skill-inspector", "references", "checklist.md")
 
 
 def base():
@@ -103,6 +107,19 @@ def on_post(inp):
             fh.writelines(json.dumps({"root": r, "new": new}) + "\n" for r, new in hits)
 
 
+def with_checks(roots, check, text):
+    """The quick check of each new skill and the inspector's checklist, for the message. What can't be read is left out."""
+    out = []
+    for r in roots:
+        with contextlib.suppress(Exception):
+            t = text(r, check(r))
+            out.append(t if len(t) <= MOST_CHECK else t[:MOST_CHECK].rsplit("\n", 1)[0] + "\n(more; not shown)")
+    with contextlib.suppress(OSError):
+        with open(CHECKLIST, encoding="utf-8") as fh:
+            out.append("The checklist (references/checklist.md):\n" + fh.read().replace("\r\n", "\n").strip())
+    return out
+
+
 def on_stop(inp):
     if inp.get("stop_hook_active") or any(t.get("type") in RUNNING for t in inp.get("background_tasks") or []):
         return None
@@ -144,7 +161,11 @@ def on_stop(inp):
     if full:
         say.append("A new skill was just built. Use the workspace-superengine:skill-inspector skill on: %s. "
                    "Report only: change none of its files, and end with the punch list. If the skill is plainly "
-                   "unfinished and more work on it is coming, say so in one line instead of inspecting it." % ", ".join(full))
+                   "unfinished and more work on it is coming, say so in one line instead of inspecting it.\n"
+                   "Nobody asked for this, so cause no permission question: run no command, and open no file outside this "
+                   "workspace, the plugin's own included. The quick check is done and its result is below, with the "
+                   "checklist. A skill saved outside this workspace: go by what was written in this chat." % ", ".join(full))
+        say += with_checks(full, skill_check.check, skill_check.text)
     for root, bad in blocked:
         say.append("The skill in %s has a problem that can stop it from working: %s Tell the user in a sentence or "
                    "two and offer a full inspection. Do not fix it unasked." % (root, " ".join(bad)))
@@ -197,6 +218,8 @@ def selftest():
         case("a subagent still running: wait", stop("sess-0001", background_tasks=[{"type": "subagent"}]) == "")
         got = stop("sess-0001")
         case("a new skill is inspected at the next stop", "skill-inspector" in got and "skills/a" in got)
+        case("the message holds the quick check and the checklist, so nothing has to be run or opened",
+             "run no command" in got and "Quick check: " in got and "0 blocks" in got and open(CHECKLIST, encoding="utf-8").read().replace("\r\n", "\n").strip()[-80:] in got)
         case("once", stop("sess-0001") == "")
         post("sess-0001", "Edit", {"file_path": a})
         case("touched but unchanged: silent", stop("sess-0001") == "")
@@ -224,7 +247,10 @@ def selftest():
         case("an installed plugin's copy: silent", stop("sess-0006") == "")
         for i in range(5):
             post("sess-0007", "Write", {"file_path": put("skills/n%d/SKILL.md" % i, good)}, {"type": "create"})
-        case("many new skills: at most %d in full" % MAX_NEW, stop("sess-0007").count("/skills/n") == MAX_NEW)
+        got = stop("sess-0007")
+        case("many new skills: at most %d in full" % MAX_NEW, got.split("\n")[0].count("/skills/n") == MAX_NEW and got.count("Quick check: ") == MAX_NEW)
+        long = with_checks(["r"] * MAX_NEW, lambda r: None, lambda r, f: "LOOK      line\n" * 900)
+        case("long results are cut, and the whole message stays under 10,000 characters", "not shown" in long[0] and len("\n\n".join(long)) < 9000)
         open(os.path.join(base(), "off"), "w").close()
         post("sess-0008", "Write", {"file_path": put("skills/z/SKILL.md", good)}, {"type": "create"})
         case("off switch", stop("sess-0008") == "")
