@@ -348,8 +348,9 @@ def case_render(root, args):
         # Keep an explicit simple style equal in both renders.
         bm["edit_style"] = {"style": "punch-in", "punch_scale": 1, "moves": {"opening_settle": False, "follow_cam": False}}
         bm["caption_style"] = {"style": "none"}
-        motion.write(reel / compose.SEND, bm)
+        # The cut first: a Send older than its cut is refused (sent_for_another_cut).
         motion.write(reel / "work/cuts.json", cut_doc(tuple(range(150, 1800, 150)), 1800))
+        motion.write(reel / compose.SEND, bm)
         shutil.rmtree(reel / "sound", ignore_errors=True)
         inp = compose.load_inputs(reel)
         compose.probe_inputs(inp)
