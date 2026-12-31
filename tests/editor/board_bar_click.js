@@ -117,6 +117,14 @@ const READY = {
           sent[2].trim() === "Send again" && sent[3].includes("Your turn"), JSON.stringify(sent));
         const after = await words(page);
         check(board + " plain words after Send", !BANNED.test(after), (after.match(BANNED) || [])[0]);
+        /* a page opened again after a Send still says Sent, and its button still works */
+        await page.reload({waitUntil: "load"});
+        await page.waitForSelector("#sent-panel:not([hidden])").catch(() => {});
+        await sleep(400);
+        const again = await page.evaluate(() => [!document.querySelector("#sent-panel").hidden,
+          !document.querySelector("#send").disabled]);
+        check(board + " reopened after Send: still Sent, button live", again[0] && again[1] && !errors.length,
+          JSON.stringify(again) + " " + errors.join("; "));
         if (board === "tweak-board") {
           const stale = () => page.evaluate(() => { const e = document.querySelector("#stale"); return e && !e.hidden ? e.textContent : ""; });
           check(board + " current cut: no old-cut warning", (await stale()) === "", await stale());
@@ -145,6 +153,27 @@ const READY = {
         check(board + " runs", false, String(e.message).split("\n")[0] + (errors.length ? " | " + errors[0] : ""));
         await shot(page, board + "-broke");
       }
+      await page.close();
+    }
+    for (const board of Object.keys(job.boards)) {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(8000);
+      try {
+        await page.setViewport({width: 420, height: 800});
+        await page.goto(job.base + "/editor/hub/?reel=reel-01", {waitUntil: "load"});
+        await page.waitForFunction("window.Hub && Hub.ready");
+        await page.$eval("#tab-" + board, e => e.click());
+        const frame = await (await page.waitForSelector("#panel iframe[src*='/editor/" + board + "/']")).contentFrame();
+        await frame.waitForSelector(".top-strip");
+        await sleep(600);
+        const seen = await frame.evaluate(() => {
+          const s = document.querySelector("#strip"), r = document.querySelector("#send").getBoundingClientRect();
+          return [s.classList.contains("ts-inhub"), Math.round(s.getBoundingClientRect().height),
+            r.top >= 0 && r.bottom <= innerHeight];
+        });
+        await shot(page, board + "-hub");
+        check(board + " in the hub: one small line, button inside the frame", seen[0] && seen[1] <= 60 && seen[2], JSON.stringify(seen));
+      } catch (e) { check(board + " in the hub runs", false, String(e.message).split("\n")[0]); }
       await page.close();
     }
   } finally { await browser.close(); }

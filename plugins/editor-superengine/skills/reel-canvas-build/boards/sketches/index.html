@@ -451,11 +451,11 @@ async function init() {
   if (!sceneReasons || typeof sceneReasons !== "object") sceneReasons = {};
   $("#board").hidden = false;
   render();
+  sendBtn.querySelector("[data-loading]").remove();   // first: saying Sent rewrites the button's text
   const last = doc.sent_at && await reelJson("sketches-selection.json");
   if (last && JSON.stringify(last) === JSON.stringify(doc)) { setStatus("sent", "Sent. Go to the chat and type go."); bar.sent(true); }
   else setStatus("saved", "All changes saved.");
   sendBtn.addEventListener("click", send);
-  sendBtn.querySelector("[data-loading]").remove();
   sendBtn.disabled = false;
   lockBtn.addEventListener("click", toggleLock);
 }
