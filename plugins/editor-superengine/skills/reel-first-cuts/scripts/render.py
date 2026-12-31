@@ -487,7 +487,10 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as e:
-        die("the render could not finish: " + str(e).splitlines()[0])
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
+    from heavy_job import working_run
+    with working_run("Cutting your video"):
+        try:
+            main()
+        except Exception as e:
+            die("the render could not finish: " + str(e).splitlines()[0])

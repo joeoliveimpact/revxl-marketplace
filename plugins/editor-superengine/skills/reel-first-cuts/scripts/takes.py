@@ -176,8 +176,11 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as e:
-        print(str(e).strip().splitlines()[0] or "the take step could not finish", file=sys.stderr)
-        sys.exit(2)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
+    from heavy_job import working_run
+    with working_run("Finding your best takes"):
+        try:
+            main()
+        except Exception as e:
+            print(str(e).strip().splitlines()[0] or "the take step could not finish", file=sys.stderr)
+            sys.exit(2)
