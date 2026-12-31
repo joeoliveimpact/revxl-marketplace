@@ -231,7 +231,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "last_edit", "stale_tab", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
+    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "saved_word", "words_only_when_unknown", "retake", "old_send_recut", "rights_change", "open_writes_nothing", "last_edit", "stale_tab", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -799,6 +799,98 @@ def main():
         need([c["id"] for c in doc["cues"]] == ["c02", "c03"], f"the older window put a sound back: {doc['cues']}")
         need(got[0] is True and "another window" in got[1] and got[2] is True, f"the older window says: {got}")
 
+    def c_saved_word():
+        """"Saved" is said only when the newest change is on disk, not when an older one lands."""
+        reel("word-reel")
+        slow = js("""const real = window.fetch; window.fetch = (u, o) => String(u).includes('__state')
+            ? real(u, o).then(r => new Promise(done => setTimeout(() => done(r), 1000))) : real(u, o)""")
+        said = {"do": "eval", "js": "document.getElementById('savest').textContent"}
+        got = browse("word-reel", [{"do": "goto"}, slow, js("CUES[0].state = 'rej'; mutated()"), {"do": "sleep", "ms": 600},
+            js("CUES[1].state = 'rej'; mutated()"), {"do": "sleep", "ms": 1000}, said, {"do": "waitSaved"},
+            {"do": "fetchState"}])["reads"]
+        need(got[0] == "saving...", f"an older save landed while a newer one was on its way: {got[0]!r}")
+        need(disk_states(got[1]) == ["rej", "rej", None], f"after Saved the disk has: {disk_states(got[1])}")
+
+    def c_words_only_when_unknown():
+        """A sound taken out on one saying of a word stays with that moment: a later saying starts fresh."""
+        d = cut_reel("again-word-reel", cues=[dict(CUES[0], beat="word", time=0.3)])
+        browse("again-word-reel", [{"do": "goto"}, js("CUES[0].state = 'rej'; mutated()"), {"do": "waitSaved"}])
+        later = [dict(CUES[0], id="n1", beat="word", time=1.0)]                # the second saying, 2.4 s into the take
+        recut_to(d, [30, 1.0, [[1, 42, 90]]], later, dur=1.6)
+        got = browse("again-word-reel", [{"do": "goto"}, {"do": "eval", "js": "payload().cues.map(c => c.id)"}])["reads"][0]
+        need(got == ["n1"], f"the other saying of the word is not the one taken out: {got}")
+        # the same saying, drawn a little later by Claude on the same cut, is still out
+        d = cut_reel("nudged-word-reel", cues=[dict(CUES[0], beat="word", time=1.0)])
+        browse("nudged-word-reel", [{"do": "goto"}, js("CUES[0].state = 'rej'; mutated()"), {"do": "waitSaved"}])
+        recut_to(d, CUT, [dict(CUES[0], id="n1", beat="word", time=1.5)])
+        got = browse("nudged-word-reel", [{"do": "goto"}, {"do": "eval", "js": "payload().cues.map(c => c.id)"}])["reads"][0]
+        need(got == [], f"the same saying, redrawn half a second later, stays out: {got}")
+
+    def c_retake():
+        """A line swapped to another take keeps what was chosen for it: removed stays out, a swap and its nudge stay."""
+        said = [dict(CUES[0], beat="word", time=0.5), dict(CUES[1], beat="other words", time=1.2)]
+        again = [dict(said[0], id="n1", time=0.7), dict(said[1], id="n2", time=1.5)]     # the same lines, take 2
+        d = cut_reel("retake-reel", cues=said)
+        browse("retake-reel", [{"do": "goto"}, js("CUES[0].state = 'rej'; setPick(CUES[1], 'long-swoosh.wav'); CUES[1].time = 1.3; mutated()"),
+                               {"do": "waitSaved"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}])
+        first, sent = load(d / "sound-board.state.json"), load(d / "sound-selection.json")
+        recut_to(d, [30, 1.0, [[2, 0, 90]]], again)
+        got = browse("retake-reel", [{"do": "goto"}, {"do": "eval", "js": KEPT_PICKS}])["reads"][0]
+        need(got == [["n2", "long-swoosh.wav", 1.6]], f"re-taken lines: removed stays out, the swap and nudge stay: {got}")
+        # the same from the last Send alone
+        (d / "sound-board.state.json").unlink()
+        write_json(d / "sound-selection.json", sent)
+        got = browse("retake-reel", [{"do": "goto"}, {"do": "eval", "js": KEPT_PICKS}])["reads"][0]
+        need(got == [["n2", "long-swoosh.wav", 1.6]], f"from the Send: {got}")
+        # the old cut unknown: in doubt, a removed sound stays out
+        first.pop("cut", None)
+        write_json(d / "sound-board.state.json", first)
+        got = browse("retake-reel", [{"do": "goto"}, {"do": "eval", "js": "payload().cues.map(c => c.id)"}])["reads"][0]
+        need("n1" not in got and "n2" in got, f"old cut unknown: {got}")
+
+    def c_old_send_recut():
+        """A Send from the released board (no moments, no proposals) on a shorter cut still mixes."""
+        d = tones(reel("oldcut-reel", dur=1.5, cues=[dict(CUES[0], time=1.0), dict(CUES[2], time=0.6)]))
+        cut = d / "work/renders/master-a.mp4"
+        cut.parent.mkdir(parents=True)
+        q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=160x284:d=1.5:r=30", "-f",
+                 "lavfi", "-i", "sine=f=440:d=1.5", "-c:v", "mpeg4", "-c:a", "aac", "-shortest", str(cut)])
+        need(q.returncode == 0, q.stderr[-300:])
+        shutil.copyfile(cut, d / "media/locked.mp4")                  # the preview is the same length as the cut
+        write_json(d / "sound-selection.json", {"cues": [
+            {"id": "c01", "beat": "Opening hit", "file": "tick.wav", "time": 1.1, "gain_db": 1, "end_mode": "hard"},
+            {"id": "c03", "beat": "Closer", "file": "long-swoosh.wav", "time": 2.0, "gain_db": 1, "end_mode": "hard"}],
+            "rejected": [], "undecided": []})
+        got = browse("oldcut-reel", [{"do": "goto"}, {"do": "eval", "js": "payload().cues.map(c => [c.id, c.time])"},
+            # one of their own at the very end of the video
+            js("userCount++; CUES.push({id: 'user1', beat: 'end', why: '', short: '', time: CFG.dur, candidates: [], pick: 'tick.wav', gain: 0, byHand: false, state: 'keep', user: true}); mutated()"),
+            {"do": "click", "sel": "#send"}, {"do": "waitSent"}])["reads"][0]
+        need(sorted(got) == [["c01", 1.1], ["c03", 0.6]], f"a nudge is kept, a time from the longer cut is not: {got}")
+        q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/bake.py"),
+                            "--reel", "oldcut-reel"], cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=120)
+        need(q.returncode == 0, f"bake: {q.stdout[-400:]} {q.stderr[-300:]}")
+
+    def c_rights_change():
+        """Ticking "I have the rights" after a Send is a change: the board says so."""
+        reel("rights-reel", beds=BEDS)
+        got = browse("rights-reel", [{"do": "goto"}, js("setView('music')"), {"do": "click", "sel": LINE % 2 + " button.muse"},
+            js("setView('list')"), {"do": "click", "sel": "#send"}, {"do": "waitSent"}, js("setView('music')"),
+            {"do": "click", "sel": LINE % 2 + " input.mrights"}, js("setView('list')"),
+            {"do": "eval", "js": "[document.getElementById('sent-panel').hidden, document.getElementById('sendmsg').textContent]"}])["reads"][-1]
+        need(got[0] is True and "Changed since you sent." in got[1], f"after ticking the box: {got}")
+
+    def c_open_writes_nothing():
+        """Opening a board changes nothing on disk, however long it stays open."""
+        d = reel("still-reel")
+        browse("still-reel", [{"do": "goto"}, js("CUES[0].state = 'rej'; mutated()"), {"do": "waitSaved"}])
+        before = (d / "sound-board.state.json").read_bytes()
+        cfg = load(d / "config.json")
+        cfg["cues"][1]["time"] = 1.2                          # a rebuilt board: opening it must not rewrite the save
+        write_json(d / "config.json", cfg)
+        browse("still-reel", [{"do": "goto"}, {"do": "sleep", "ms": 1500}])
+        need((d / "sound-board.state.json").read_bytes() == before, "opening the board rewrote its save")
+
     def c_screens():
         """Every screen at four widths: nothing sideways, buttons at least 44 px, the main button on screen."""
         reel("screens-reel", beds=BEDS)
@@ -1325,6 +1417,12 @@ def main():
            "bar_room": ("bar_room: the bottom bar never covers the page's end", c_bar_room),
            "last_edit": ("last_edit: a change made just before leaving is kept", c_last_edit),
            "stale_tab": ("stale_tab: an older window can't put a removed sound back", c_stale_tab),
+           "saved_word": ("saved_word: Saved means the newest change is on disk", c_saved_word),
+           "words_only_when_unknown": ("words_only_when_unknown: a taken-out sound stays with its moment, not its word", c_words_only_when_unknown),
+           "retake": ("retake: a line swapped to another take keeps its removed and swapped sounds", c_retake),
+           "old_send_recut": ("old_send_recut: a released Send on a shorter cut keeps nudges and still mixes", c_old_send_recut),
+           "rights_change": ("rights_change: ticking the rights box counts as a change", c_rights_change),
+           "open_writes_nothing": ("open_writes_nothing: opening a board writes nothing", c_open_writes_nothing),
            "done": ("done: every sub-page's button is Done; Send says only what is true", c_done),
            "fine": ("fine: shorter, longer, fade, voice and a music stop do their jobs", c_fine),
            "screens": ("screens: every screen fits at 360, 420, 900 and 1380 px with 44 px targets", c_screens),

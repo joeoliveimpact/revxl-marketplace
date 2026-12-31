@@ -58,7 +58,8 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
   older board, where an unmarked sound was left out: it opens and mixes that way. An older save with nothing marked and nothing ever sent
   opens with every sound on.
 - A sound is known by the moment in the recording it lands on, so a re-cut or rebuild keeps what was chosen, whatever
-  the new words or numbers. A sound whose words were cut waits, switched off, and comes back with them. If the board's
+  the new words or numbers. A sound whose words were cut waits, switched off, and comes back with them. A line swapped to another take keeps
+  its choices; another saying of the same words starts fresh. If the board's
   own save is gone, the last Send restores it.
 - Send saves `bed.carve` as `{on, strength}`. Old selections without that key keep their original dip and
   re-bake unchanged. No voice, no usable bands, or a failed carve uses the dip and says so. Resolve receives
