@@ -480,6 +480,24 @@ def off_their_words(beats, timed_words, fps):
         return False
 
 
+def sent_for_another_cut(reel, bm, name="beat-map-selection.json"):
+    """True when the Send (or the saved map `name`) was made on another cut than work/cuts.json plays: a graphic must
+    not arrive over another sentence. A map from before the cut was kept in it is judged by its words and timing, and only when the cut list
+    is newer than it. Unreadable files answer False: the checks after this say what's wrong."""
+    try:
+        cuts = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))
+        if "cut" in bm:
+            return bm["cut"] != cut_stamp(cuts)
+        if (reel / "work" / "cuts.json").stat().st_mtime_ns <= (reel / name).stat().st_mtime_ns:
+            return False
+        heard = json.loads((reel / DEFAULT_WORDS).read_text(encoding="utf-8"))["words"]
+        said = lambda a: " ".join(w["word"].strip() for w in heard[a["w0"]:a["w1"] + 1])  # noqa: E731
+        return (any(said_key(b["speech_anchor"]["text"]) != said_key(said(b["speech_anchor"]))
+                    for b in bm["beats"]) or off_their_words(bm["beats"], heard, bm["fps"]))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 def beat_map_problems(doc, words=None, timed_words=None):
     """Problems with a whole beat map document. `words` = the cut's word list (see load_words)."""
     out = _keys(doc, MAP_KEYS, "beat map", OPTIONAL_MAP_KEYS)

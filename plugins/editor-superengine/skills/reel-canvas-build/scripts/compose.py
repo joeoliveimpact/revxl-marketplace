@@ -1207,22 +1207,7 @@ def read_json(path, missing):
 
 
 # ---- inputs --------------------------------------------------------------------------------------------------
-def sent_for_another_cut(reel, bm):
-    """True when the Send was made on another cut than work/cuts.json plays: a graphic must not arrive over another
-    sentence. A Send from before the cut was kept in it is judged by its words and timing, and only when the cut list
-    is newer than it. Unreadable files answer False: the checks after this say what's wrong."""
-    try:
-        cuts = json.loads((reel / "work" / "cuts.json").read_text(encoding="utf-8"))
-        if "cut" in bm:
-            return bm["cut"] != beat_schema.cut_stamp(cuts)
-        if (reel / "work" / "cuts.json").stat().st_mtime_ns <= (reel / SEND).stat().st_mtime_ns:
-            return False
-        heard = json.loads((reel / beat_schema.DEFAULT_WORDS).read_text(encoding="utf-8"))["words"]
-        said = lambda a: " ".join(w["word"].strip() for w in heard[a["w0"]:a["w1"] + 1])  # noqa: E731
-        return (any(beat_schema.said_key(b["speech_anchor"]["text"]) != beat_schema.said_key(said(b["speech_anchor"]))
-                    for b in bm["beats"]) or beat_schema.off_their_words(bm["beats"], heard, bm["fps"]))
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return False
+sent_for_another_cut = beat_schema.sent_for_another_cut   # the hub judges older maps with the same rule
 
 
 def hides_more(draft, send):

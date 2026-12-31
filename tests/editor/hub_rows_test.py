@@ -589,6 +589,26 @@ class TruthTest(unittest.TestCase):
         (self.reel / "work/cuts.json").unlink()
         self.assertEqual(self.row()["stale"], [], "no cut list: nothing to compare")
 
+    def test_a_map_saved_without_a_cut_stamp_is_judged_as_the_render_judges_it(self):
+        words = {"words": [{"word": w, "start": i * 1.0} for i, w in enumerate(("one", "two", "three"))]}
+        beats = [{"start_f": 0, "speech_anchor": {"w0": 0, "w1": 0, "text": "one"}},
+                 {"start_f": 30, "speech_anchor": {"w0": 1, "w1": 2, "text": "two three"}}]
+        self.put("work/edit_map.cut.json", words)
+        self.put("beat-map.state.json", {"fps": 30, "beats": beats}, age=100)
+        self.put("work/cuts.json", {"fps": 30, "segments": []}, age=200)
+        self.assertEqual(self.row()["stale"], [], "same words at the same times")
+        words["words"][1]["word"] = "four"
+        self.put("work/edit_map.cut.json", words)
+        self.assertEqual(self.row()["stale"], ["beat-map"])
+        self.put("work/cuts.json", {"fps": 30, "segments": []}, age=50)
+        self.assertEqual(self.row()["stale"], [], "no newer cut than the map: nothing to judge")
+
+    def test_a_sent_map_the_render_would_refuse_is_flagged(self):
+        self.put("work/cuts.json", {"fps": 30, "speed": 1.0, "segments": [{"src_in_f": 0, "src_out_f": 60}]})
+        self.put("beat-map.state.json", {"sent_at": "now", "cut": {"speed": 1.0, "segments": [[1, 0, 60]]}})
+        self.put("beat-map-selection.json", {"cut": {"speed": 1.0, "segments": [[1, 0, 90]]}})
+        self.assertEqual(self.row()["stale"], ["beat-map"])
+
     def test_working_note_is_believed_only_while_it_beats(self):
         now = time.time() * 1000
         self.put("working.json", {"what": "Making your preview", "started": now, "beat": now})
