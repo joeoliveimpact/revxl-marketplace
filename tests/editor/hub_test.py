@@ -238,6 +238,7 @@ def case_motion_review(p):
     p.refresh()
     views = p.browse([MORE, click('#tab-motion-review'), {"do": "waitFn", "js": "!!document.querySelector('#panel iframe')"},
         {"do": "frame", "sel": "#panel iframe", "wait": "#cards section"},
+        {"do": "waitFn", "js": "!document.querySelector('[data-loading]')"},   # the page is done loading
         {"do": "eval", "js": "JSON.stringify({disabled:document.querySelector('#send').disabled,count:document.querySelector('#count').textContent,locked:document.querySelector('.locked').querySelectorAll('input,textarea').length})"},
         {"do": "set", "sel": "#note-0", "value": "Keep the windows larger"},
         {"do": "waitFn", "js": "!document.querySelector('#send').disabled"}, click('#send'),
@@ -1603,6 +1604,11 @@ def case_joins(p):
     top = p.browse(open_board("cut-board") + [{"do": "eval", "js": "document.querySelector('#strip').getBoundingClientRect().height"},
                    {"do": "top"}, {"do": "eval", "js": "JSON.stringify(document.querySelector('#fullstate').textContent)"}])
     need(top == [0, "Done"], f"two top rows, or no turn pill in the bar (the cut is behind this reel): {top}")
+    # a later step opened early says no "Your turn": the hub asks for an earlier step first
+    early = p.browse([{"do": "eval", "js": "(() => { const r = current(), cur = r.cur, tab = TAB, say = () => document.querySelector('#fullstate').textContent;"
+                       " TAB = 'sound-board'; r.cur = 4; Hub.turn('you'); const before = say(); r.cur = 5; Hub.turn('you'); const now = say();"
+                       " r.cur = cur; TAB = tab; return JSON.stringify([before, now]); })()"}])[-1]
+    need(early == ["", "Your turn"], f"whose turn on the Sound Board, before and at its step: {early}")
 
     # 3. a Send waits, then is used: the board stops asking for go and says Done
     seen = "JSON.stringify([%s, document.querySelector('.board-bar').innerText])" % (shown % "'#sent-panel'")

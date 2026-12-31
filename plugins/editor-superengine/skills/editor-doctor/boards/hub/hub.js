@@ -84,6 +84,7 @@ function drawFullBar() {
 const TURN = {you: "Your turn", claude: "Claude is working", done: "Done"};
 Hub.turn = key => ["fullstate", "boardstate"].forEach(id => {
   if (key === "you" && current() && older(current())) key = "";   // a board of a reel nobody has touched: no one's turn
+  if (key === "you" && current() && stepOfBoard(TAB) > current().cur) key = "";   // a later step opened early: its turn has not come
   $(id).className = "chip-state " + (key || "");
   $(id).textContent = TURN[key] || "";
 });
