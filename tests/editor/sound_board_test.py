@@ -231,7 +231,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
+    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -740,6 +740,33 @@ def main():
         write_json(d / "sound-selection.json", sent)
         got = browse("again-reel", [{"do": "goto"}, {"do": "sleep", "ms": 600}, said])["reads"][0]
         need(got[0] is True, f"an older Send that is waiting: {got}")
+
+    def c_plain_text():
+        """Words from the reel's files are shown as words, never run as markup."""
+        bad = "<img src=x onerror=window.pwned=1>"
+        reel("text-reel", blurb=bad, beds=BEDS, bed_stops=[{"start_s": 1.0, "end_s": 2.0, "label": bad}])
+        got = browse("text-reel", [{"do": "goto"}, js("setView('music'); document.getElementById('musicmore').open = true"),
+            {"do": "sleep", "ms": 400},
+            {"do": "eval", "js": "[window.pwned === 1, document.querySelectorAll('img').length, document.getElementById('sub').textContent, document.querySelector('#bstops b').textContent]"}])["reads"][0]
+        need(got == [False, 0, bad, bad], f"markup from the reel's files: {got}")
+
+    def c_escape():
+        """Esc goes back one level and says it used the key, so the hub's full view stays; with nothing open it doesn't."""
+        d = tones(reel("esc-reel"))
+        esc = {"do": "eval", "js": "(() => { const e = new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}); document.body.dispatchEvent(e); return [e.defaultPrevented, view, document.getElementById('more').open, !!loopWin]; })()"}
+        got = browse("esc-reel", [{"do": "goto"}, esc, fine(1), esc, js("document.getElementById('more').open = true"), esc,
+                                  fine(1), {"do": "click", "sel": "#fine-loop"}, esc, esc])["reads"]
+        need(got == [[False, "list", False, False], [True, "list", False, False], [True, "list", False, False],
+                     [True, "fine", False, False], [True, "list", False, False]], f"Esc: {got}")
+
+    def c_bar_room():
+        """The bottom bar never covers the end of the page, however tall it grows."""
+        reel("bar-reel", beds=BEDS)
+        clear = {"do": "eval", "js": "(() => { scrollTo(0, 9999); const last = document.querySelector('#more > summary').getBoundingClientRect(); return last.bottom <= document.querySelector('footer').getBoundingClientRect().top; })()"}
+        got = browse("bar-reel", [{"do": "goto"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "sleep", "ms": 300}, clear,
+            js("setSave('NOT SAVED: board server not reachable: only this browser has your changes. '.repeat(3), true)"),
+            {"do": "sleep", "ms": 300}, clear], viewport={"width": 360, "height": 640})["reads"]
+        need(got == [True, True], f"the bar covers the page's end: {got}")
 
     def c_screens():
         """Every screen at four widths: nothing sideways, buttons at least 44 px, the main button on screen."""
@@ -1261,6 +1288,9 @@ def main():
            "recut_keeps": ("recut_keeps: a re-cut never revives a removed sound, drops a kept one or doubles one", c_recut_keeps),
            "lost_state": ("lost_state: the last Send restores a lost board whole", c_lost_state),
            "sent_reload": ("sent_reload: a board opened again still shows its waiting Send", c_sent_reload),
+           "plain_text": ("plain_text: file words are never run as markup", c_plain_text),
+           "escape": ("escape: Esc goes back one level and keeps the hub's full view", c_escape),
+           "bar_room": ("bar_room: the bottom bar never covers the page's end", c_bar_room),
            "done": ("done: every sub-page's button is Done; Send says only what is true", c_done),
            "fine": ("fine: shorter, longer, fade, voice and a music stop do their jobs", c_fine),
            "screens": ("screens: every screen fits at 360, 420, 900 and 1380 px with 44 px targets", c_screens),

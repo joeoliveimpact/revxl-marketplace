@@ -1532,7 +1532,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
   cfg.library.forEach(function(row){ LIB[row.file] = row; });
   BEDS = cfg.beds || [];
 
-  $("sub").innerHTML = cfg.blurb || "";
+  $("sub").textContent = cfg.blurb || "";
   $("picture-label").textContent = cfg.picture_label || "Playing the first cut (no preview yet)";
   document.title = cfg.board_name || "Sound";
   var v = $("v");
@@ -1838,8 +1838,7 @@ function renderStops(){
   BED.stops.forEach(function(s, i){
     var row = document.createElement("div");
     row.className = "box flex";
-    row.innerHTML = (s.label ? '<b>' + s.label + '</b> ' : '')
-      + 'stops at <input type="number" class="tiny" step="0.01" data-k="a" value="' + s.a.toFixed(2) + '"> s '
+    row.innerHTML = 'stops at <input type="number" class="tiny" step="0.01" data-k="a" value="' + s.a.toFixed(2) + '"> s '
       + '<button class="mini" data-h="a" title="set to where you paused">where I paused</button> '
       + 'comes back at <input type="number" class="tiny" step="0.01" data-k="b" value="' + s.b.toFixed(2) + '"> s '
       + '<button class="mini" data-h="b" title="set to where you paused">where I paused</button> '
@@ -1847,6 +1846,7 @@ function renderStops(){
       + 'fade in <input type="number" class="tiny" step="0.05" min="0.01" max="3" data-k="fi" value="' + stopFi(s) + '"> s '
       + '<button class="mini" data-go="1" title="play from just before the stop">hear it</button> '
       + '<button class="mini" data-del="1" title="remove this stop">remove</button>';
+    if(s.label) row.prepend(el("b", "", s.label));   /* words from the reel's files: never markup */
     function set(k, val){
       if(k === "fo" || k === "fi"){
         s[k] = +Math.min(3, Math.max(0.01, +val || 0.01)).toFixed(2); renderStops(); bedChanged(); return;
@@ -1980,6 +1980,10 @@ function toList(){ $("more").open = false; setView("list"); }
 document.querySelectorAll("[data-back]").forEach(function(b){ b.onclick = toList; });
 $("done").onclick = toList;
 $("more").addEventListener("toggle", updateStrip);
+/* the bar grows (sent, an error, two lines): the page keeps that much room under its last thing */
+new ResizeObserver(function(){
+  $("main").style.paddingBottom = document.querySelector("footer").offsetHeight + 24 + "px";
+}).observe(document.querySelector("footer"));
 $("onebyone").onclick = startOne;
 $("tune").onclick = function(){
   if(!CUES.length) return;
@@ -2172,9 +2176,13 @@ document.addEventListener("keydown", function(e){
   var v = $("v");
   if(!v || !CFG) return;   /* the voice-only empty state has no player or cue controls */
   if(e.key === "Escape"){
-    if(placing){ placing = null; renderCues(); return; }
-    if(loopWin){ endLoop(); return; }
-    if(view !== "before" && view !== "list") setView("list");
+    /* preventDefault says "used it": the hub leaves full view only when the board had nothing to close */
+    var inside = view !== "before" && view !== "list";
+    if(!placing && !loopWin && !inside && !$("more").open) return;
+    e.preventDefault();
+    if(placing){ placing = null; renderCues(); }
+    else if(loopWin) endLoop();
+    else toList();
     return;
   }
   var t = e.target.tagName;
