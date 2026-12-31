@@ -2817,7 +2817,8 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
     print("info: encode generations: camera -> cut master (1) -> this render (2)")
     env, cache = rt.hyperframes_env(), tmp / "hf-cache"
     proj = tmp / "proj"
-    with heavy_job(f"{reel.name} {tier}"):
+    with heavy_job(f"{reel.name} {tier}", reel=reel,
+                   doing="Making your final video" if tier == "master" else "Making your preview"):
         if tmp.exists() and not remove_tree(tmp):  # an earlier run that crashed can leave it behind
             raise Stop(1, f"✗ The old work/render-tmp folder can't be deleted; close what uses it, then run this again.")
         # Replace old placements, retaining explicit records for compose's noted omissions.

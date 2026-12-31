@@ -376,3 +376,30 @@ test('Entry shape: list() gives files their size and mtime, folders 0', () => {
   expect(l).toEqual([{ name: 'raw', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }])
   expect(list({ 'videos/a/raw/x.mp4': f(1, { size: 5 }) }, 'videos/a/raw')).toEqual([{ name: 'x.mp4', kind: 'file', size: 5, mtimeMs: NOW - DAY, isLink: false }])
 })
+
+test('later proof: a finished part means the ones before it are past, unless the cut is newer than the proof', () => {
+  const done = (files: Record<string, any>) => names(reelView(reel('p', files), 'p').past)
+  expect(done({ 'work/cuts.json': f(5), 'sound/final.mp4': f(1) }))
+    .toEqual(['Record', 'Cut', 'Listen', 'Pick the pictures', 'Opening look', 'Watch it move', 'Sound'])
+  expect(done({ 'renders/p Master - 11.03.26.mp4': f(1) })[0]).toBe('Record')   // no recording left: still never "Record"
+  expect(done({ 'work/cuts.json': f(1), 'sound/final.mp4': f(5) })).toEqual(['Record', 'Cut', 'Sound'])   // re-cut since
+  expect(done({ 'work/cuts.json': f(5), 'sound/final.mp4': f(3), 'tweak-selection.json': f(1) })).toEqual(['Record', 'Cut', 'Sound'])
+})
+
+test('posted marker: the reel is done, drops below the open ones, and can be reopened', () => {
+  const tree = { ...walk(2), ...reel('posted', { 'work/cuts.json': f(0.1), 'reel-done.json': json(0.1, { done: true, date: '2026-11-04' }) }) }
+  expect(view(tree).reel).toBe('r2')
+  expect(view(tree).latest).toEqual(['r2', 'posted'])
+  const v = view(tree, {}, 'posted')
+  expect([v.state, v.head, v.baton, v.board, v.cur]).toEqual(['done', 'This reel is done', 'Done (posted)', undefined, 6])
+  expect(v.done).toEqual([true, true, true, false, true, true, true])
+  const open = view({ ...tree, 'videos/posted/reel-done.json': json(0, { done: false }) }, {}, 'posted')
+  expect([open.state, open.main]).toEqual(['yours', 'tweak'])
+})
+
+test('working note: "Claude is working" only while its beat is under two minutes old', () => {
+  const at = (beat: number) => view({ ...walk(2), ...reel('r2', { 'working.json': json(0, { what: 'Making your preview', beat }) }) })
+  const v = at(NOW - 60_000)
+  expect([v.state, v.head, v.baton]).toEqual(['working', 'Making your preview', 'Claude is working: Making your preview (r2)'])
+  expect(at(NOW - 121_000).state).toBe('yours')
+})

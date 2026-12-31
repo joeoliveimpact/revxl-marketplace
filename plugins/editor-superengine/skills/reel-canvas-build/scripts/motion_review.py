@@ -367,7 +367,7 @@ def build(reel):
     notes = {(s.get("scene"), s.get("beat")) for s in read(reel / "motion-review-selection.json", {"sections": []})["sections"]
              if isinstance(s.get("note"), str) and s["note"].strip() and not s.get("leave")}
     cards, failed = [], False
-    with heavy_job("Motion review"):
+    with heavy_job("Motion review", reel=reel, doing="Building your graphics"):
         for entry in items:
             sid = entry["scene"]
             folder = scene_folder(reel, sid)

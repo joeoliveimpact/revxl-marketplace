@@ -17,7 +17,8 @@ import compose
 
 P = HERE.parents[2]
 MEDIA = {".mp4", ".mov", ".mkv", ".webm", ".wav", ".mp3", ".m4a", ".png", ".jpg", ".jpeg", ".webp"}
-OUTPUTS = {".render-fp.json", "scale_track.json", "qa.json", "long-silences.json", "intake.json", "look-picker.json"}
+OUTPUTS = {".render-fp.json", "scale_track.json", "qa.json", "long-silences.json", "intake.json", "look-picker.json",
+           "working.json", "reel-done.json"}
 
 
 def fingerprint(reel, tier, hook_text, layers):
