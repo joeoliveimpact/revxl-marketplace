@@ -375,7 +375,7 @@ const invalidBroll = new Map();   // unfinished start text, kept in memory per b
 const maskRanges = new Map(), maskPositions = new Map(); // unfinished text, never saved
 const invalid = new Map();   // unfinished number text, never written into doc
 let focusIndex = null, moreOpen = false, fixOpen = false, clipOpen = false, seen = new Set(), seenSig = "";
-let lines = [], auto = null, faces = null, cutSegs = [], captionPick = null, looksReady = false, sheetError = null, sentDoc = null, strip = null, watch = null, built = false, wantPictures = false, masterUrl = null;
+let lines = [], auto = null, faces = null, cutSegs = [], captionPick = null, looksReady = false, sheetError = null, sentDoc = null, strip = null, watch = null, wantPictures = false, masterUrl = null, touched = false;
 let cutsDoc = null, base = null, outdated = false;   // the cut; the draft as this page last had it; changed by someone else
 let ours = [];                                        // the drafts this page has read or written, newest last
 let lineJobs = null;                                  // work/line-jobs.json
@@ -1922,10 +1922,12 @@ function markRow(line, i, note) {
     text.addEventListener("input", () => {
       writeNote(b.id, {mark: "change", change: text.value, other: readNote(b.id).other});
       // Saved as they type; the board is not redrawn, so the cursor stays where it is.
+      touched = true;
       updateBar();
       const mine = ++seq;
       setStatus("saving", "Saving…");
       clearTimeout(timer);
+      bc.draft(doc);   // the last edit survives leaving the page
       timer = setTimeout(() => save(mine), 400);
     });
     box.append(el("label", {for: text.id, text: "What should be different?"}), text);
@@ -2236,7 +2238,8 @@ function staleCut() {
 function updateBar() {
   const asked = isSent() && !staleCut();   // never "type go" over a new cut
   // The rule every board shares: go only while a Send waits, Done once the step is behind the reel.
-  const said = watch ? watch.state(asked) : asked ? "go" : "";
+  const edited = sentDoc !== null ? canonical(doc) !== sentDoc : touched;
+  const said = watch ? watch.state(asked, edited) : asked ? "go" : "";
   const sent = said === "go", done = said === "done" && !staleCut();
   privacyStatus();
   $("#sent-panel").hidden = !sent;
@@ -2249,7 +2252,7 @@ function updateBar() {
   $("#send-label").textContent = sent || done ? "Send again" : "Looks right, send";
   sendBtn.classList.toggle("again", sent || done);
   sendBtn.classList.toggle("primary", !sent && !done);
-  strip.set(done || sent && built ? "done" : "you");
+  strip.set(done ? "done" : "you");   // a Send that is waiting is the person's turn: they type go
 }
 function bindEditStyle() {
   $("#word-punches").addEventListener("change", () => { wordMoveChanged = true; });
@@ -2294,6 +2297,7 @@ function render() {
 function edited(saveChange = true) {
   privacyStatus();
   if (!saveChange) { renderBoard(); refreshSheet(); setStatus("error", pendingValueProblem()); return; }
+  touched = true;
   fitYou();
   const early = doc.loops && forbidden.test(JSON.stringify(doc.loops)) ?
     "Use honest trial-reel wording in your open questions." : reminderWordingProblem();
@@ -2303,6 +2307,7 @@ function edited(saveChange = true) {
   const mine = ++seq;
   setStatus("saving", "Saving…");
   clearTimeout(timer);
+  bc.draft(doc);
   timer = setTimeout(() => save(mine), 400);
 }
 
@@ -2530,8 +2535,7 @@ async function init() {
   } catch (e) { /* keep the built-in copy */ }
   const reel = new URLSearchParams(location.search).get("reel");
   strip = TopStrip.mount($("#strip"), {reel, step: 5, small: "Beat Map"});
-  watch = TopStrip.watch(reel, sendBtn);
-  watch.load.then(() => { if (lines.length) updateBar(); });
+  watch = TopStrip.watch(reel, sendBtn, () => { if (lines.length) updateBar(); });
   doc = await bc.load();
   if (!doc) doc = await reelJson("beat-map-selection.json");
   if (!doc) {
@@ -2556,13 +2560,12 @@ async function init() {
   }
   const [catalog, suggestions, reasons, sketchesState, sketchesSend, config, cuts, placement] = await Promise.all(
     ["scenes/catalog.json", "scenes/suggest.json", "scenes/why.json", "sketches.state.json", "sketches-selection.json", "beat-map.config.json", "work/cuts.json", "sound/placement.json"].map(reelJson));
-  const [picks, sentCopy, review, looks] = await Promise.all(
-    ["work/auto-pick.json", "beat-map-selection.json", "motion/review/review.json", "look-picker-selection.json"].map(reelJson));
+  const [picks, sentCopy, looks] = await Promise.all(
+    ["work/auto-pick.json", "beat-map-selection.json", "look-picker-selection.json"].map(reelJson));
   looksReady = !!await reelJson("work/look-picker.json");
   lineJobs = await reelJson("work/line-jobs.json");
   auto = picks && Array.isArray(picks.beats) ? picks : null;
   sentDoc = sentCopy ? canonical(sentCopy) : null;
-  built = !!review;
   // null: no look chosen yet. The pictures use Clean, and the step after Send asks which one.
   captionPick = looks?.caption_style?.style || auto?.reel?.caption || doc.caption_style?.style || null;
   const speed = Number(cuts?.speed || 1);
@@ -2593,6 +2596,8 @@ async function init() {
   $("#board").hidden = false;
   render();
   base = clone(doc);
+  // a hidden page writes its newest draft (board-client): count it as this page's own, not as Claude's change
+  document.addEventListener("visibilitychange", () => { if (document.hidden) known(doc); });
   // The privacy reminder and the sent note can make the fixed bar taller on a narrow screen.
   new ResizeObserver(() => {
     $("main").style.paddingBottom = ($(".bar").offsetHeight + 24) + "px";

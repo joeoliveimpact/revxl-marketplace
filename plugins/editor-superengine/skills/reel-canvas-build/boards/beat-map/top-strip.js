@@ -2,6 +2,7 @@
      <script src="../beat-map/top-strip.js"></script>
      const strip = TopStrip.mount(document.querySelector("#strip"), {reel: "my-reel", step: 5, small: "Beat Map"});
      strip.set("you");      // "you" Your turn, "claude" Claude is working, "done" Done
+   While Claude's working note in the reel folder is fresh the strip says Claude is working, whatever was set.
    Opened on its own, it shows Hub back, the reel's name, whose turn it is and the seven steps. Inside the hub,
    which has its own bar, it is one small line, so the user never sees two headers. */
 window.TopStrip = (function () {
@@ -48,17 +49,34 @@ window.TopStrip = (function () {
       .catch(() => null);
   }
 
-  /* The one rule for "type go": ask for it only while a Send is really waiting.
-     state(asked), where asked = the board shows exactly what was last sent: "go", "done" or "". */
+  /* The one rule every board shares, in state(asked, edited):
+       asked  = the board shows exactly what was last sent; edited = the person changed it since then.
+     "" their turn (an edit is waiting to be sent), "go" a Send is waiting, "done" the Send was used or the step
+     is behind the reel. The facts are read again while the board stays open, and onChange(facts) says so. */
   const DONE = "Done. Change something? Edit it and send again.";
-  function watch(reel, button) {
-    let known = null, pressed = false;
-    if (button) button.addEventListener("click", () => { pressed = true; });
+  function watch(reel, button, onChange) {
+    let known = null, readAt = 0, pressedAt = 0;
+    const refresh = () => {
+      const at = Date.now();
+      return facts(reel).then(f => {
+        if (f) { known = f; readAt = at; }
+        if (onChange) onChange(f);
+        return f;
+      });
+    };
+    /* a Send pressed here: look again soon, not at the next round */
+    if (button) button.addEventListener("click", () => { pressedAt = Date.now(); setTimeout(refresh, 3000); });
+    setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
     return {
-      load: facts(reel).then(f => (known = f)),
-      state(asked) {
-        if (asked && (pressed || !known || known.waiting)) return "go";
-        return !pressed && known && known.done ? "done" : "";
+      load: refresh(),
+      state(asked, edited) {
+        if (edited && !asked) return "";
+        /* facts read before this page's own Send reached the disk say nothing about it */
+        const old = pressedAt > 0 && readAt < pressedAt + 2000;
+        if (asked && (old || !known || known.waiting)) return "go";
+        return !old && known && known.done ? "done" : "";
       },
     };
   }
@@ -100,12 +118,27 @@ window.TopStrip = (function () {
         make("span", "ts-small", opts.small || ""));
       host.replaceChildren(top, bars, bottom);
     }
-    const set = key => {
+    let wanted = "you", working = false, off = false;
+    const paint = () => {
+      const key = working ? "claude" : wanted;
       state.dataset.state = key; state.textContent = STATES[key] || STATES.you;
-      if (inHub() && window.parent.Hub.turn && window.frameElement?.closest("#panel")) window.parent.Hub.turn(key);
+      if (!off && inHub() && window.parent.Hub.turn && window.frameElement?.closest("#panel")) window.parent.Hub.turn(key);
     };
+    const set = key => { wanted = key; paint(); };
     set("you");
-    return {set};
+    /* "Claude is working" is true only while Claude's own working note in the reel folder is fresh */
+    const look = () => fetch("/videos/" + encodeURIComponent(opts.reel || "") + "/working.json", {cache: "no-store"})
+      .then(r => r.ok ? r.json() : null)
+      .then(n => !!(n && typeof n.what === "string" && n.what && Date.now() - n.beat < 120000))
+      .catch(() => false)
+      .then(busy => { if (busy !== working) { working = busy; paint(); } });
+    if (opts.reel) {
+      look();
+      setInterval(() => { if (!document.hidden) look(); }, 15000);
+      window.addEventListener("focus", look);
+    }
+    /* off(): a board with nothing to show stops speaking for the hub's bar */
+    return {set, off: () => { off = true; }};
   }
 
   return {facts, watch, DONE, mount, STEPS, STATES};

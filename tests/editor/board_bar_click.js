@@ -24,6 +24,40 @@ const READY = {
   "trials": async f => { await f.select("#choice-t1", "keep"); await f.select("#choice-t2", "skip"); },
 };
 
+/* one small change on each board, the kind a person makes before sending */
+const EDIT = {
+  "cut-board": f => f.click("[data-drop]"),
+  "tweak-board": f => f.click("[data-add=note]"),
+  "grade-board": f => f.$eval('#rail figure[data-look="warm"]', e => e.click()),
+  "sketches": f => f.$eval("#directions input[type=radio]", e => e.click()),
+  "look-picker": f => f.$eval('#looks [data-look="boxed"]', e => e.click()),
+  "motion-review": f => f.click(".leave input"),
+  "cover-picker": f => f.$eval("#candidates button:last-child", e => e.click()),
+  "trials": f => f.select("#choice-t1", "skip"),
+};
+/* something on the board that Esc closes or stops: then the hub must not also leave full view */
+const ESC = {
+  "cut-board": f => f.$eval("[data-play]", e => e.click()),
+  "tweak-board": f => f.click("[data-add=cut]"),
+  "grade-board": f => f.$eval("#sheetBtn", e => e.click()),
+  "sketches": f => f.$eval(".frames img", e => e.click()),
+};
+/* a second change that is surely new, made just before leaving the page */
+const LEAVE = {
+  "cut-board": f => f.click("[data-drop]"),
+  "tweak-board": f => f.click("[data-add=note]"),
+  "grade-board": f => f.$eval("#rail figure:not(.on):not(.bad)", e => e.click()),
+  "sketches": f => f.type("#note", "one more thing"),
+  "look-picker": f => f.$eval("#looks [aria-checked=false]", e => e.click()),
+  "cover-picker": f => f.$eval("#candidates button[aria-pressed=false]", e => e.click()),
+  "trials": f => f.type("#note-t1", "one more thing"),
+};
+const escape = page => page.evaluate(() => {
+  window.__left = null;
+  (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
+  return window.__left;
+});
+
 (async () => {
   const [pup, chrome, jobPath] = process.argv.slice(2), job = JSON.parse(fs.readFileSync(jobPath, "utf8"));
   const {default: puppeteer} = await import(pathToFileURL(pup).href);
@@ -57,6 +91,8 @@ const READY = {
       const page = await browser.newPage(), errors = [];
       page.setDefaultTimeout(8000);
       page.on("pageerror", e => errors.push(String(e.message || e)));
+      await page.evaluateOnNewDocument(() => window.addEventListener("load", () => document.addEventListener("keydown",
+        e => { if (e.key === "Escape") window.__left = !e.defaultPrevented; })));
       try {
         await page.setViewport({width: 360, height: 740});
         const url = job.base + "/editor/" + board + "/?reel=reel-01";
@@ -112,10 +148,27 @@ const READY = {
         check(board + " main actions are 44 px or more", !small.length, small.join(", "));
         const before = await words(page);
         check(board + " plain words", !BANNED.test(before), (before.match(BANNED) || [])[0] + " in: " + before.slice(Math.max(0, before.search(BANNED) - 60), before.search(BANNED) + 60));
+        /* a finished step that is edited is the person's turn again, with the board's own button */
+        if (done) {
+          await EDIT[board](page);
+          await sleep(300);
+          const turn = await page.evaluate(() => [document.querySelector("#strip").textContent,
+            document.querySelector("#send").textContent.trim(), document.querySelector("#send").classList.contains("bb-again")]);
+          check(board + " finished step, then an edit: Your turn", turn[0].includes("Your turn") && turn[1] !== "Send again" && !turn[2],
+            JSON.stringify(turn));
+        }
+        if (ESC[board]) {
+          await ESC[board](page);
+          await sleep(200);
+          const first = await escape(page), second = await escape(page);
+          check(board + " Esc closes the board's own thing first, then the hub may leave", first === false && second === true,
+            JSON.stringify([first, second]));
+        }
         if (READY[board]) await READY[board](page);
         await page.waitForSelector("#send:not([disabled])");
         const next = await page.evaluate(() => document.querySelector(".board-bar .bb-next")?.textContent || "");
-        check(board + " says what happens next", done ? next === "Done. Change something? Edit it and send again." : next.startsWith("Next: "), next);
+        check(board + " says what happens next", next.startsWith("Next: ") ||
+          done && next === "Done. Change something? Edit it and send again.", next);
         await page.click("#send");
         await page.waitForSelector("#sent-panel:not([hidden])");
         await sleep(200);
@@ -136,6 +189,21 @@ const READY = {
           !document.querySelector("#send").disabled]);
         check(board + " reopened after Send: still Sent, button live", again[0] && again[1] && !errors.length,
           JSON.stringify(again) + " " + errors.join("; "));
+        /* Claude uses the Send while the board stays open: it stops asking for go on its own */
+        if (board === "cut-board") {
+          await sleep(2500);
+          const now = new Date();
+          for (const f of ["work/edl.json", "work/cuts.json"]) {
+            const p = path.join(job.reel, f);
+            if (!fs.existsSync(p)) fs.writeFileSync(p, "{}");
+            fs.utimesSync(p, now, now);
+          }
+          await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+          await page.waitForFunction(() => document.querySelector("#strip").textContent.includes("Done"), {timeout: 6000}).catch(() => {});
+          const used = await page.evaluate(() => [document.querySelector("#strip").textContent,
+            document.querySelector("#sent-panel").hidden]);
+          check(board + " used while open: Done, no more go", used[0].includes("Done") && used[1], JSON.stringify(used));
+        }
         if (board === "tweak-board") {
           const stale = () => page.evaluate(() => { const e = document.querySelector("#stale"); return e && !e.hidden ? e.textContent : ""; });
           check(board + " current cut: no old-cut warning", (await stale()) === "", await stale());
@@ -160,6 +228,30 @@ const READY = {
           fs.unlinkSync(note);
         }
         check(board + " no page errors", !errors.length, errors.join("; "));
+        if (LEAVE[board]) {
+          const file = path.join(job.reel, board + ".state.json");
+          const read = () => fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+          await page.goto(url, {waitUntil: "load"});
+          await page.waitForSelector("#send:not([disabled]), #choice-t1, #none");
+          await sleep(900);
+          const before = read();
+          await LEAVE[board](page);
+          await page.goto("about:blank");   // well inside the board's own save delay
+          await sleep(900);
+          check(board + " a change made just before leaving is saved", read() !== before, "state file unchanged");
+        }
+        /* another window saved in between: the board's own line says so in plain words, not a number */
+        if (/^(cut|tweak|grade)-board$/.test(board)) {
+          await page.goto(url, {waitUntil: "load"});
+          await page.waitForSelector("#send:not([disabled])");
+          await sleep(900);
+          const file = path.join(job.reel, board + ".state.json");
+          fs.writeFileSync(file, fs.readFileSync(file, "utf8") + "\n");
+          await page.click("#send");
+          await sleep(1500);
+          const said = await page.evaluate(() => document.querySelector("#saved").textContent);
+          check(board + " refused as behind: plain words", said !== "" && !/409|FAILED \(/.test(said) && !/^Sent/.test(said), said);
+        }
       } catch (e) {
         check(board + " runs", false, String(e.message).split("\n")[0] + (errors.length ? " | " + errors[0] : ""));
         await shot(page, board + "-broke");

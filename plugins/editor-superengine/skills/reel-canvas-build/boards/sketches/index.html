@@ -172,7 +172,7 @@ function closeBox() {
 box.addEventListener("click", closeBox);
 document.addEventListener("keydown", (e) => {
   if (box.hidden) return;
-  if (e.key === "Escape") closeBox();
+  if (e.key === "Escape") { e.preventDefault(); closeBox(); }
   else if (e.key === "Tab") { e.preventDefault(); $("#lightbox-close").focus(); }   // Close is the only control inside
 });
 
@@ -197,7 +197,7 @@ function toggleLock() {
   showLock();
   clearTimeout(timer);
   setStatus("saving", "Saving…");
-  bar.sent(false);
+  bar.sent(false, true);
   save(++seq);   // right away, no wait
 }
 
@@ -383,7 +383,8 @@ function render() {
 function edited() {
   const mine = ++seq;
   setStatus("saving", "Saving…");
-  bar.sent(false);
+  bar.sent(false, true);
+  bc.draft(doc);   // the last edit survives leaving the page
   clearTimeout(timer);
   timer = setTimeout(() => save(mine), 400);
 }
@@ -454,7 +455,7 @@ async function init() {
   sendBtn.querySelector("[data-loading]").remove();   // first: saying Sent rewrites the button's text
   const last = doc.sent_at && await reelJson("sketches-selection.json");
   if (last && JSON.stringify(last) === JSON.stringify(doc)) { setStatus("sent", "Sent. Go to the chat and type go."); bar.sent(true); }
-  else setStatus("saved", "All changes saved.");
+  else { setStatus("saved", "All changes saved."); if (last) bar.sent(false, true); }
   sendBtn.addEventListener("click", send);
   sendBtn.disabled = false;
   lockBtn.addEventListener("click", toggleLock);

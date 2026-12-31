@@ -174,7 +174,8 @@ function blankState(){ return {correction:GM.defaults(PRE.concat(TUNE)), look:{i
 let diskT=null;
 function persist(){
   const j=JSON.stringify(S);
-  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
+  if(bc) bc.draft(JSON.parse(j));   // the last edit survives leaving the page
+  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status===409?'Not saved: see the note at the top of the screen.':r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
   markDirty();
 }
 // Ctrl+Z: snapshots taken before a look pick or the Suggested fix
@@ -348,6 +349,8 @@ function openSheet(){
   $('#sheet').classList.add('open');
 }
 function closeSheet(){ $('#sheet').classList.remove('open'); }
+// registered while the page loads, ahead of the hub's own Esc: closing the sheet must not also leave full view
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&$('#sheet').classList.contains('open')){ e.preventDefault(); closeSheet(); } });
 // Enter / Space works the element like a click, and the page's Space-to-play stays out of it
 function keyable(el,fn){ el.tabIndex=0; el.setAttribute('role','button');
   el.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); e.stopPropagation(); fn(); } }); }
@@ -393,7 +396,10 @@ function syncTime(){ const v=$('#v'); $('#tc').textContent=fmt(v.currentTime||0)
 /* ---- send -------------------------------------------------------------------------------- */
 // what Send writes, minus the time stamp: compared with the last Send to light "changes not sent"
 const sig=p=>{ const q={...p}; delete q.saved_at; return JSON.stringify(q); };
-function markDirty(){ if(!C) return; const same=!!S.sent&&sig(payloadOf(null))===S.sent; $('#dirty').hidden=!S.sent||same; bar.sent(same); }
+// only the colour counts as a change: which picture is being looked at does not need another Send
+const core=p=>JSON.stringify([p.correction,p.look]);
+function markDirty(){ if(!C) return; const now=core(payloadOf(null)), sent=S.sent?core(JSON.parse(S.sent)):null;
+  $('#dirty').hidden=sent===null||now===sent; bar.sent(now===sent, now!==(sent??core(blankState()))); }
 function payloadOf(at){
   const s=st();
   return {reel:C.reel, video:C.video, frame:S.frame, held:S.cur, math_version:C.math_version, saved_at:at,
@@ -404,7 +410,7 @@ async function send(){
   let r;
   try{ r=await fetch(BASE+'__save?board=grade-board&name=grade-selection.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload,null,1)}); }
   catch(e){ setSaved('SEND FAILED: no answer from the editor boards (are they running?). Nothing reached Claude; your grade is still on this page.',true); return; }
-  if(!r.ok){ setSaved('SEND FAILED (the board server answered '+r.status+'). Nothing reached Claude; your grade is still on this page.',true); return; }
+  if(!r.ok){ setSaved(r.status===409?'Not sent: another window saved first, see the note at the top of the screen.':'SEND FAILED (the board server answered '+r.status+'). Nothing reached Claude; your grade is still on this page.',true); return; }
   S.sent=sig(payload); persist();
   setSaved('Sent. Go to the chat and type go.');
 }
@@ -462,8 +468,7 @@ async function send(){
   document.addEventListener('keydown',e=>{
     if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); return; }
     if(e.target.tagName==='INPUT') return;
-    if(e.key==='Escape'){ closeSheet(); }
-    else if(e.key===' '&&C.video_rel){ e.preventDefault(); $('#play').click(); }
+    if(e.key===' '&&C.video_rel){ e.preventDefault(); $('#play').click(); }
   });
   window.addEventListener('resize',()=>draw());
 

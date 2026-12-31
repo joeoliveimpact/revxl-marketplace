@@ -33,6 +33,8 @@ const $ = s => document.querySelector(s);
 const baseUrl = "/videos/" + encodeURIComponent(new URLSearchParams(location.search).get("reel")) + "/";
 let forbidden, bc, report, state, queue = Promise.resolve(), openingTimer = null;
 const videos = [];
+let sentSaid = null;
+const changed = () => bar.sent(JSON.stringify(state.versions) === sentSaid, true);
 const bar = BoardBar.mount({reel: new URLSearchParams(location.search).get("reel"), step: 7, small: "Trial reels",
   send: $("#send"), label: "Send my choices", next: "Next: Claude sums up your choices. Posting stays with you.",
   then: "Claude then sums up your choices. Posting stays with you.", status: $("#status")});
@@ -43,6 +45,7 @@ async function json(rel) { const r = await fetch(baseUrl + rel, {cache:"no-store
 function validWords() { return !forbidden.test(JSON.stringify(state)); }
 function persist() {
   if (!validWords()) { status("Use honest trial-reel wording in your note.", "error"); return Promise.resolve({ok:false}); }
+  bc.draft(state);   // the last edit survives leaving the page
   const doc = structuredClone(state);
   queue = queue.catch(() => null).then(() => bc.save(doc));
   return queue;
@@ -65,9 +68,9 @@ function renderCard(row, isBase) {
     for (const [value, text] of [["", "Choose keep or skip"],["keep","Keep"],["skip","Skip"]]) {
       const option = node("option", text); option.value = value; select.append(option);
     }
-    select.value = pick.choice; select.onchange = () => { pick.choice = select.value; bar.sent(false); persist(); };
+    select.value = pick.choice; select.onchange = () => { pick.choice = select.value; changed(); persist(); };
     const noteLabel = node("label", "Your note (optional)"), note = node("textarea"); note.id = "note-" + row.id;
-    noteLabel.htmlFor = note.id; note.value = pick.note; note.oninput = () => { pick.note = note.value; bar.sent(false); persist(); };
+    noteLabel.htmlFor = note.id; note.value = pick.note; note.oninput = () => { pick.note = note.value; changed(); persist(); };
     card.append(label, select, noteLabel, note);
   }
   $("#versions").append(card);
@@ -101,6 +104,7 @@ async function send() {
       method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(state)});
     const answer = await r.json(); if (!r.ok || !answer.ok) throw new Error("send");
     status("Sent. Go to the chat and type go.", "sent");
+    sentSaid = JSON.stringify(state.versions);
     bar.sent(true);
   } catch(e) { status("Couldn't send. Your choices are kept here; try Send again.", "error"); }
   finally { $("#send").disabled = false; }
@@ -124,9 +128,9 @@ async function init() {
     if (!validWords()) throw new Error("wording");
     renderCard(report.base, true); report.versions.forEach(row => renderCard(row, false));
     $("#empty").hidden = true; $("#send").disabled = false; $("#watch-opening").disabled = false;
-    if (last?.report === signature && JSON.stringify(last.versions) === JSON.stringify(state.versions)) {
-      status("Sent. Go to the chat and type go.", "sent"); bar.sent(true);
-    }
+    sentSaid = last?.report === signature ? JSON.stringify(last.versions) : null;
+    if (sentSaid === JSON.stringify(state.versions)) { status("Sent. Go to the chat and type go.", "sent"); bar.sent(true); }
+    else if (sentSaid) bar.sent(false, true);
     $("#muted").onchange = () => videos.forEach(video => { video.muted = $("#muted").checked; });
     $("#watch-opening").onclick = watchOpening; $("#send").onclick = send;
   } catch(e) { status("The trial versions could not load. Ask Claude to prepare them again.", "error"); }
