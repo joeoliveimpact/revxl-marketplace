@@ -483,7 +483,9 @@ def case_review(p):
         need(max(0, row["left"] - status["box"]["right"], status["box"]["left"] - row["right"],
                  row["top"] - status["box"]["bottom"], status["box"]["top"] - row["bottom"]) <= 16,
              f"review confirmation is not next to the buttons: {status}, {approve}, {notes}")
-        need(r["preview"] == "/videos/reel-01/renders/" + latest.replace(" ", "%20"), f"review preview: {r}")
+        # the address carries which file it is, so a preview made again is loaded again
+        need(r["preview"].split("?v=")[0] == "/videos/reel-01/renders/" + latest.replace(" ", "%20") and "?v=" in r["preview"],
+             f"review preview: {r}")
         need(r["master"] and "Loudness" in r["qa"] and "Ready to post" in r["qa"], f"review missing master/QA: {r}")
         expected = ["/videos/reel-01/" + path.replace(" ", "%20")
                     for path in [aids["phone"], *aids["strips"], aids["contact"]]]
@@ -492,7 +494,7 @@ def case_review(p):
         need(all(a["img"].endswith(a["href"]) for a in r["aids"][1:]), f"review aid thumbnails missing: {r}")
         need((d / "review.json").is_file(), "review Send missing")
         doc = read(d / "review.json")
-        need(set(doc) == {"approve", "preview", "note", "sent_at"} and doc["approve"] is True
+        need(set(doc) == {"approve", "preview", "preview_file", "note", "sent_at"} and doc["approve"] is True
              and doc["preview"] == latest and doc["note"] == "Keep the ending", f"review Send: {doc}")
         need(dt.datetime.fromisoformat(doc["sent_at"].replace("Z", "+00:00")).tzinfo is not None,
              "review timestamp must be ISO with timezone")
@@ -1445,6 +1447,10 @@ def case_older_reels(p):
                      wait("CUR === 'reel-03'"), {"do": "eval", "js": "JSON.stringify([document.querySelector('#baton').textContent,"
                      "document.querySelector('#steps .now small')?.textContent, document.querySelector('#move h2').textContent])"}])[-1]
     need(seen[0] == "" and seen[1] != "Your turn" and seen[2], f"an older reel claims a turn: {seen}")
+    seen = p.browse([{"do": "goto", "path": "/editor/hub/?reel=reel-01&board=review&view=full", "waitFn": "window.Hub && Hub.ready"},
+                     {"do": "frame", "sel": "#panel iframe", "waitFn": "window.ReviewReady"}, {"do": "top"},
+                     {"do": "eval", "js": "JSON.stringify(document.querySelector('#fullstate').textContent)"}])[-1]
+    need(seen != "Your turn", f"a board of an older reel claims a turn: {seen}")
     # one press marks that one only; "Undo" puts it back where it was
     one = '#older [data-posted="reel-03"]'
     gone, there = f"!document.querySelector('{one}')", f"!!document.querySelector('{one}')"
@@ -1534,6 +1540,21 @@ def case_next_thing(p):
                  "(document.querySelector('#review-note')), 0"}, review])
     need(seen[0] == "louder at the end", f"the Final check note was lost: {seen}")
     need(seen[1] and "new preview" in seen[2], f"Approve is open on a video that is not on show: {seen}")
+    # rendered again under the same name while Final check is open: Approve does not take what was not watched
+    (d / "sound/final.mp4").unlink()
+    p.refresh()
+    preview = "renders/reel-01 Preview 720p - 12.01.26.mp4"
+    (d / "review.json").unlink(missing_ok=True)
+    got = p.snapshot("document.querySelector('#status').textContent", [
+        review, {"do": "eval", "js": "(async () => { const get = window.HubIO.json; window.HubIO.json = async (u, f) => {"
+         " const x = await get(u, f); if (x && x.reels) x.reels.forEach(r => r.preview_file = [1, 2]); return x; }; })(), 0"},
+        click("#approve"), {"do": "waitFn", "js": "!!document.querySelector('#status').textContent"}])
+    need("made again" in got and not (d / "review.json").is_file(), f"an unwatched replacement was approved: {got}")
+    # a partly typed post link stays with its reel
+    link = p.snapshot("document.querySelector('#posted-link').value", [
+        {"do": "eval", "js": "(async () => { document.querySelector('#posted-link').value = 'https://exa';"
+         "await selectReel('reel-02'); await selectReel('reel-01'); })()"}])
+    need(link == "https://exa", f"a partly typed link was lost: {link!r}")
     # a job running on this reel: Final check says so in the hub's bar
     write(d / "working.json", {"what": "Mixing the sound", "started": time.time() * 1000, "beat": time.time() * 1000})
     p.refresh()
@@ -1541,6 +1562,12 @@ def case_next_thing(p):
         {"do": "goto", "path": "/editor/hub/?reel=reel-01&board=review&view=full", "waitFn": "window.Hub && Hub.ready"},
         {"do": "frame", "sel": "#panel iframe", "waitFn": "window.ReviewReady"}, {"do": "top"}])
     need(bar == "Claude is working", f"Final check while a job runs: {bar}")
+    # ...and notices, while it stays open, that the job has ended
+    p.browse([{"do": "goto", "path": "/editor/hub/?reel=reel-01&board=review&view=full", "waitFn": "window.Hub && Hub.ready"},
+              {"do": "frame", "sel": "#panel iframe", "waitFn": "window.ReviewReady"},
+              {"do": "eval", "js": "(() => { const real = window.fetch; window.fetch = (u, o) => String(u).includes('working.json')"
+               " ? Promise.resolve(new Response('', {status: 404})) : real(u, o); window.dispatchEvent(new Event('focus')); })(), 0"},
+              {"do": "top"}, {"do": "waitFn", "js": "document.querySelector('#fullstate').textContent !== 'Claude is working'"}])
     (d / "working.json").unlink()
 
 

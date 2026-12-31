@@ -509,12 +509,13 @@ test('H-UI-11: a merged reel Send opens, toasts once, briefs the next prompt, an
   expect(seen.asks).toEqual([])
 })
 
-test('briefing: every board on every reel, including idle and unpicked reels; existing context survives', {
+test('briefing: every board on every reel, unpicked ones too, an untouched one not; existing context survives', {
   plugins: [{ name: 'other-context', tier: 'prepend', register(on) {
     on('prompt.submit', async ($, e, next) => next({ ...e, context: [...(e.context ?? []), 'other context'] }))
   } }],
 }, async ($, on) => {
-  const tree = { ...SENT, ...reel('idle', Object.fromEntries(SENDS.map(s => [s.file, f(20)]))) }
+  const sendsAt = (days: number) => Object.fromEntries(SENDS.map(s => [s.file, f(days)]))
+  const tree = { ...SENT, ...reel('unpicked', sendsAt(5)), ...reel('idle', sendsAt(20)) }
   const seen = world(on, tree)
   seen.store.set('editorBaseline', { [KEY]: NOW - 30 * DAY })
   await $.prompt.submit({ text: 'hi' })
@@ -524,6 +525,7 @@ test('briefing: every board on every reel, including idle and unpicked reels; ex
   // The newest three, then a count: the rest stay open in the Cockpit but never flood the prompt.
   expect(brief.match(/Go ahead with my /g)).toHaveLength(3)
   expect(brief).toMatch(/Plus \d+ older open Sends, not listed\./)
+  expect(brief).not.toContain('for idle')
   expect(seen.store.has('editorAcked')).toBe(false)
   // A repeat submit must get a fresh briefing without accumulating last turn's context.
   await $.prompt.submit({ text: 'next turn' })

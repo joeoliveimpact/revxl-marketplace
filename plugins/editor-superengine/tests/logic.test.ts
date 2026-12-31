@@ -482,23 +482,24 @@ test('every board with a Send is in the waiting list, and go can name it', () =>
   }
 })
 
-test('an old Send is settled, not waiting: a sound mixed somewhere else, picks read long ago', () => {
+test('no timers: a step is done only by its proof; posted and untouched reels have nothing waiting', () => {
   const base = { 'raw/a.mp4': f(40), 'work/cuts.json': f(30), 'beat-map.state.json': json(29, { sent_at: 'x', beats: [] }) }
   const at = (files: Record<string, any>, read = false) => {
     const r = reelView(reel('o', { ...base, ...files }), 'o', { baseline: NOW - 60 * DAY, acked: read ? { 'o/sound-selection.json': NOW } : {} })
     return [r.sends.map(x => x.board), r.past[7], r.past[8]]
   }
-  const send = (days: number) => ({ 'sound-selection.json': json(days, { cues: [{ id: 'c1' }] }) })
-  expect(at(send(9))).toEqual([[], true, false])                     // weeks old: done with, however it was mixed
-  expect(at(send(3))).toEqual([['sound'], false, false])             // never read: still waiting for go
-  expect(at(send(3), true)).toEqual([[], true, false])               // read days ago
-  expect(at(send(0.5), true)).toEqual([['sound'], false, false])     // read today, no mix yet: go again
-  const died = { 'working.json': json(9, { what: 'Mixing the sound', started: NOW - 9 * DAY + 1000, beat: NOW - 9 * DAY + 2000 }) }
-  expect(at({ ...send(9), ...died })).toEqual([['sound'], false, false])   // a mix started for it and died
-  // an old final video stays the final video
-  expect(at({ ...send(9), 'renders/o Master - 11.03.26.mp4': f(12) })[2]).toBe(true)
-  for (const file of ['look-picker-selection.json', 'cover-picker-selection.json', 'trials-selection.json']) {
-    expect(at({ [file]: f(9) })[0]).toEqual([])
-    expect(at({ [file]: f(3) })[0]).toHaveLength(1)
-  }
+  const send = (days: number, more: Record<string, unknown> = {}) => ({ 'sound-selection.json': json(days, { cues: [{ id: 'c1' }], ...more }) })
+  // read days ago, never mixed: still waiting, and an older final video is not the final video
+  expect(at({ ...send(3), 'renders/o Master - 11.03.26.mp4': f(12) }, true)).toEqual([['sound'], false, false])
+  // nobody has touched the reel for over a week: nothing is asked of them, and nothing turns done by itself
+  expect(at(send(9), true)).toEqual([[], false, false])
+  expect(at({ 'look-picker-selection.json': f(9) })[0]).toEqual([])
+  expect(at({ 'look-picker-selection.json': f(3) })[0]).toEqual(['captions'])
+  // posted: nothing waiting, however new the Send
+  expect(at({ ...send(1), 'reel-done.json': json(0.5, { done: true }) })[0]).toEqual([])
+  // "no sound" only when nothing is still to be chosen
+  const empty = (more: Record<string, unknown>) => ({ 'sound-selection.json': json(3, { cues: [], bed: null, ...more }) })
+  expect(at(empty({ unassigned: [] }), true)).toEqual([[], true, false])
+  expect(at(empty({ music_request: 'own' }), true)).toEqual([['sound'], false, false])
+  expect(at(empty({ unassigned: [{ beat: 'x', time: 1 }] }), true)).toEqual([['sound'], false, false])
 })

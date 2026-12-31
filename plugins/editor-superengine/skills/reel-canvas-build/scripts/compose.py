@@ -586,13 +586,15 @@ def ok_problem(ok, name, mtime):
     return None
 
 
-def review_problem(review, name, mtime=0):
+def review_problem(review, name, mtime=0, stamp=None):
     """None when the Master review Send approves exactly the latest preview, unchanged since; else the plain line."""
     if not isinstance(review, dict) or review.get("approve") is not True:
         return "The Master review doesn't approve the preview, so nothing was recorded; fix what it asks, then preview again."
     if review.get("preview") != name:
         return (f"The Master review approved {review.get('preview')!r}, but the latest preview is {name!r}; "
                 f"review the latest one first.")
+    if stamp and review.get("preview_file") not in (None, stamp):
+        return "The preview was made again after they watched it; open Final check again, watch the new one and approve it."
     try:
         at = datetime.fromisoformat(str(review.get("sent_at")).replace("Z", "+00:00")).timestamp()
     except ValueError:
@@ -3079,7 +3081,8 @@ def cmd_ok(reel, from_review, *, checker=None):
     if from_review:
         review = read_json(reel / "review.json", "✗ There's no Master review Send (review.json) yet; "
                                                  "send it from the Master review first.")
-        line = review_problem(review, latest.name, latest.stat().st_mtime)
+        now = latest.stat()
+        line = review_problem(review, latest.name, now.st_mtime, [now.st_size, now.st_mtime_ns // 1_000_000])
         if line:
             raise Stop(1, f"✗ {line}")
     doc = {"ok_at": datetime.now().astimezone().isoformat(), "preview": latest.name}

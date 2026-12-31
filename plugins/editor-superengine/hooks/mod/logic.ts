@@ -241,22 +241,12 @@ function movedPast(r: ReelIn, board: BoardId): number {
   return Math.max(-Infinity, ...later, ...renders.map(x => x.mtimeMs))
 }
 
-/** The sound Send asked for nothing: no effects and no music. */
+/** The sound Send asked for nothing: no effects, no music, none asked for and no moment still to pick a sound for. */
 function noSound(r: ReelIn): boolean {
   const j = r.json['sound-selection.json']
   return j?.status === 'ok' && isRecord(j.value) && Array.isArray(j.value.cues) && !j.value.cues.length
-    && !(isRecord(j.value.bed) && j.value.bed.file)
-}
-
-/** An old Send is history, not a job: the sound and picks may have been mixed or used somewhere else. A week after it
- *  was made, or a day after it was read, it stops waiting, unless a mix was started for it and died. */
-const SETTLES: readonly BoardId[] = ['sound', 'captions', 'cover', 'trials']
-const READ_MS = 86_400_000
-function settled(r: ReelIn, file: string, at: number, acked: Record<string, unknown>, now?: number): boolean {
-  const ack = acked[`${r.name}/${file}`], read = typeof ack === 'number' && at <= ack
-  if (now === undefined || now - at <= (read ? READ_MS : IDLE_MS)) return false
-  const j = r.json[WORKING_FILE], note = j?.status === 'ok' && isRecord(j.value) ? j.value : undefined
-  return !(file === 'sound-selection.json' && note?.what === 'Mixing the sound' && typeof note.started === 'number' && note.started >= at)
+    && !(isRecord(j.value.bed) && j.value.bed.file) && !j.value.music_request
+    && !(Array.isArray(j.value.unassigned) && j.value.unassigned.length)
 }
 
 /** A mix was made from the Send of `at`: the finished file is newer, and the bake (which dates itself by the Send it
@@ -276,7 +266,10 @@ const isNote = (r: ReelIn, file: string): boolean => {
 /** A Send is open when it is newer than the workspace's baseline, than its ack (`acked['<reel>/<file>']`: it was read)
  *  and than its newest downstream file, and (given `now`) is not retired. No baseline yet: nothing is open. Newest first. */
 export function openSends(r: ReelIn, baseline: number | undefined, acked: Record<string, unknown>, now?: number): OpenSend[] {
-  if (baseline === undefined) return []
+  // A posted reel, or one nobody has touched for over a week, has nothing waiting: no turn, no go. Nothing turns done.
+  const at = activityOf(r)
+  if (baseline === undefined || isDone(PARTS[PARTS.length - 1]!.rule, r)
+    || now !== undefined && (at === undefined || now - at > IDLE_MS)) return []
   return SENDS.flatMap(s => {
     const at = mtimeAt(r, s.file)
     if (at === undefined || at <= baseline || isNote(r, s.file)) return []
@@ -287,7 +280,7 @@ export function openSends(r: ReelIn, baseline: number | undefined, acked: Record
     // final video made since, or a Send that asked for no sound and was read.
     const used = s.board !== 'sound' ? read || at <= down
       : mixed(r, at) || masterCandidates(r).some(x => x.mtimeMs >= at) || read && noSound(r)
-    if (used || SETTLES.includes(s.board) && settled(r, s.file, at, acked, now) || (now !== undefined && now - at > RETIRE_MS && movedPast(r, s.board) > at)) return []
+    if (used || (now !== undefined && now - at > RETIRE_MS && movedPast(r, s.board) > at)) return []
     return [{ file: s.file, board: s.board, mtimeMs: at }]
   }).sort((a, b) => b.mtimeMs - a.mtimeMs)
 }
@@ -383,15 +376,14 @@ const SOUND = PARTS.findIndex(p => p.board === 'sound'), FINAL = PARTS.findIndex
  *  are past (approved in chat, or finished outside the boards), and there the proof must be no older than the last cut
  *  or ear-pass Send either. Colour and the opening look are a look, not a cut; a posted reel stays as it is.
  *  Colour is optional and offered early: never proof, never filled in. */
-export function progress(r: ReelIn, now?: number, acked: Record<string, unknown> = {}): Pick<Reel, 'past' | 'done' | 'cur' | 'part' | 'finished' | 'again'> {
+export function progress(r: ReelIn): Pick<Reel, 'past' | 'done' | 'cur' | 'part' | 'finished' | 'again'> {
   const own = PARTS.map(p => isDone(p.rule, r))
   const finished = own[own.length - 1]!
   const listAt = mtimeAt(r, 'work/cuts.json') ?? mtimeAt(r, 'work/edl.json') ?? -Infinity
   const picked = mtimeAt(r, 'cut-selection.json') ?? -Infinity, soundAt = mtimeAt(r, 'sound-selection.json')
   if (!finished && soundAt !== undefined) {
-    const old = settled(r, 'sound-selection.json', soundAt, acked, now)
-    own[SOUND] = old || noSound(r) || mixed(r, soundAt) || own[FINAL]! && proofAt(PARTS[FINAL]!.rule, r) >= soundAt
-    own[FINAL] &&= old || proofAt(PARTS[FINAL]!.rule, r) >= soundAt   // made before the latest sound choices
+    own[SOUND] = noSound(r) || mixed(r, soundAt) || own[FINAL]! && proofAt(PARTS[FINAL]!.rule, r) >= soundAt
+    own[FINAL] &&= proofAt(PARTS[FINAL]!.rule, r) >= soundAt   // made before the latest sound choices
   }
   const none = r.json['motion-review-selection.json']
   const changed = PARTS.map((p, i) => {
@@ -427,12 +419,16 @@ export function workingOn(r: ReelIn, now: number): string | undefined {
   return typeof what === 'string' && what && typeof beat === 'number' && now - beat < WORKING_MS ? what : undefined
 }
 
-export function reelOf(r: ReelIn, now: number, baseline: number | undefined, acked: Record<string, unknown>): Reel {
-  // Marking it posted (or saving the hub's layout) is not working on it.
+/** The newest thing done on a reel. Marking it posted (or saving the hub's layout) is not working on it. */
+function activityOf(r: ReelIn): number | undefined {
   const times = FOLDERS.flatMap(f => filesIn(r, f).filter(x => x.name !== DONE_FILE && x.name !== 'hub.state.json').map(x => x.mtimeMs))
-  const activity = times.length ? Math.max(...times) : undefined
+  return times.length ? Math.max(...times) : undefined
+}
+
+export function reelOf(r: ReelIn, now: number, baseline: number | undefined, acked: Record<string, unknown>): Reel {
+  const activity = activityOf(r)
   return {
-    name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, ...progress(r, now, acked), working: workingOn(r, now),
+    name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, ...progress(r), working: workingOn(r, now),
     sends: openSends(r, baseline, acked, now),
     unread: [...Object.values(r.lists), ...Object.values(r.json)].some(x => x.status === 'unreadable'),
   }
