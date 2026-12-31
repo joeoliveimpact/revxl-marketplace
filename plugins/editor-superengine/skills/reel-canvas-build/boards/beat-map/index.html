@@ -43,11 +43,16 @@
   .advanced-controls { margin: 8px 0; }
 
   /* the storyboard */
-  #storyboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; list-style: none; margin: 8px 0 0; padding: 0; }
+  #storyboard { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; list-style: none; margin: 8px 0 0; padding: 0; }
   @media (min-width: 700px) { #storyboard { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); } }
-  #storyboard li { min-width: 0; }
-  .tile { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; border-radius: 12px; }
-  .tile-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  /* One box per line. Its five parts (name, picture, words, what it needs, marks) share their rows with the boxes beside it,
+     so a name on two lines moves nothing out of line. */
+  #storyboard > li { min-width: 0; display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); grid-row: span 5;
+                     margin-bottom: 12px; padding: 8px; border: 1px solid #3a4150; border-radius: 16px; }
+  #storyboard > li > .need { grid-row: 4; }
+  #storyboard > li > :last-child { grid-row: 5; }
+  .tile { display: grid; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); grid-row: 1 / span 3; width: 100%; padding: 0; border: 0; background: none; text-align: left; border-radius: 12px; }
+  .tile-head { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 4px; }
   .pic { display: block; position: relative; aspect-ratio: 9 / 16; overflow: hidden; border-radius: 12px; background: #262a34; }
   .pic img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   .pic .hid { position: absolute; background: #000; }

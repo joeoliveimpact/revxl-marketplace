@@ -1628,6 +1628,26 @@ def main():
         && !e.closest('dialog:not([open])')).map(e => [e.textContent.slice(0, 16), e.getBoundingClientRect().height,
         e.getBoundingClientRect().width]).filter(x => x[1] < 43.5 || x[2] < 43.5)}))()"""
 
+    def aligned_case():
+        """A title on two lines, or a line still waiting for a picture, moves nothing beside it; each line has its box."""
+        sr, _, ids = carded("aligned")
+        look = """(() => { const li = [...document.querySelectorAll('#storyboard > li')];
+          li[1].querySelector('.tile-name').textContent = 'Huge word behind your head, said over two whole lines';
+          const need = document.createElement('div'); need.className = 'need'; need.textContent = 'Needs a picture';
+          li[0].querySelector('.tile').after(need);
+          const top = s => li.map(x => Math.round(x.querySelector(s).getBoundingClientRect().top));
+          const rows = {}; const at = li.map(x => Math.round(x.getBoundingClientRect().top));
+          for (const s of ['.pic', '.tile-words', '.marks']) top(s).forEach((y, i) => (rows[at[i] + s] ||= new Set()).add(y));
+          return {uneven: Object.entries(rows).filter(([, ys]) => ys.size > 1).map(([k, ys]) => [k, ...ys]),
+            perRow: at.filter(y => y === at[0]).length, boxed: li.every(x => parseFloat(getComputedStyle(x).borderTopWidth) >= 1),
+            wrapped: li[1].querySelector('.tile-head').offsetHeight > li[0].querySelector('.tile-name').offsetHeight * 1.5,
+            fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth}; })()"""
+        for width in (390, 900, 1380):
+            got = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": look}],
+                         viewport={"width": width, "height": 900})[0]
+            need(got["wrapped"] and got["perRow"] > 1, f"{width}: the check needs a title on two lines beside another: {got}")
+            need(got["uneven"] == [] and got["boxed"] and got["fits"], f"{width}: lines are not level or have no box: {got}")
+
     def marks_case():
         sr, before, ids = carded("marks")
         a, b, c = ids[0], ids[1], ids[2]
@@ -3083,6 +3103,7 @@ def main():
         case("storyboard: one numbered tile per line, a card on top joins it, tap opens the panel", timeline_case)
         case("storyboard at 375, 420 and 1100: columns, main button always visible, 44 px targets", storyboard_layout_case)
         case("one press sends; say go; reopened board; Send passes the schema and compose", one_press_case)
+        case("storyboard: every line in its box, level with the lines beside it", aligned_case)
         case("marks: Keep, Change with a note, Drop; 390 px; reload and Send carry them", marks_case)
         case("marks: a board saved before them opens and sends as before", old_notes_case)
         case("second round: only the redrawn lines, marked New; the rest stay locked", second_round_case)
