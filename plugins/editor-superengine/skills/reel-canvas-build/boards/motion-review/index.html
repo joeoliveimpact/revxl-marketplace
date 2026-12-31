@@ -53,7 +53,7 @@
 const $ = s => document.querySelector(s);
 const reel = new URLSearchParams(location.search).get("reel");
 const base = "/videos/" + encodeURIComponent(reel) + "/";
-let cards = [], sections = [], busy = false, ready = false, draftKey = "";
+let cards = [], sections = [], busy = false, ready = false, draftKey = "", sentSaid = null;
 const bar = BoardBar.mount({reel, step:5, small:"Motion review", send:$("#send"), label:"Send my notes",
   next:"Next: Claude fixes what you noted. Then you watch again.", then:"Claude then fixes what you noted.", status:$("#status")});
 /* what a Send says about each card: compared with the last Send, so a reopened page still says Sent */
@@ -84,7 +84,7 @@ function refresh() {
 function edited() {
   try { localStorage.setItem(draftKey, JSON.stringify(sections)); } catch (e) { /* Inputs stay on the page. */ }
   setStatus("saved", "Your notes are kept in this browser. Send when you're ready.");
-  bar.sent(false);
+  bar.sent(said(sections) === sentSaid, true);
   refresh();
 }
 const observer = new IntersectionObserver(entries => entries.forEach(entry => {
@@ -145,6 +145,7 @@ async function send() {
     const result = await response.json().catch(() => null);
     if (!response.ok || !result || !result.ok) throw Error("Send failed");
     setStatus("sent", "Sent. Go to the chat and type go.");
+    sentSaid = said(sections);
     bar.sent(true);
   } catch (e) {
     setStatus("error", "Couldn't send. Your work is kept in this browser; try Send again in a moment.");
@@ -175,9 +176,11 @@ async function init() {
     bar.done(cards.length > 0 && cards.every(card => card.state === "locked"));
     const last = await fetch(base + "motion-review-selection.json", {cache:"no-store"})
       .then(r => r.ok ? r.json() : null).catch(() => null);
-    if (cards.length && Array.isArray(last?.sections) && said(last.sections) === said(sections)) {
+    sentSaid = Array.isArray(last?.sections) ? said(last.sections) : null;
+    if (cards.length && sentSaid === said(sections)) {
       setStatus("sent", "Sent. Go to the chat and type go."); bar.sent(true);
-    }
+    } else if (cards.some((card, i) => card.state !== "locked" && (sections[i].leave || sections[i].note)))
+      bar.sent(false, true);   // answers kept in this browser that were never sent
   } catch (e) {
     ready = false;
     setStatus("error", "Couldn't load the motion review. Refresh the page; if it keeps failing, tell Claude.");

@@ -108,8 +108,9 @@ function saveState(){
  saving=saving.catch(()=>{}).then(()=>bc.save(snapshot));
  return saving;
 }
+let touched=false;
 function persist(){
- S.sent_at=null;bar.sent(false);
+ S.sent_at=null;touched=true;bar.sent(false,true);
  dirty=choice()!==baseline;syncPick();
  clearTimeout(timer);
  timer=setTimeout(()=>saveState().then(r=>{if(!r.ok)status('AUTO-SAVE FAILED. Try again in a moment.',true);}),400);
@@ -142,7 +143,7 @@ function syncPick(){
  const focus=choices.find(el=>el.dataset.look===S.caption_style.style)||choices[0];
  for(const el of choices)el.tabIndex=el===focus?0:-1;
  $('#send').disabled=!window.LP.ready||sending||!S.caption_style.style||!colourOK();
- if(window.LP.ready)bar.sent(!!S.sent_at&&!dirty&&!sending);
+ if(window.LP.ready)bar.sent(!!S.sent_at&&!dirty&&!sending,baseline!==null?dirty:touched);
  $('#layout-note').textContent=S.caption_style.style==='none'?'Preview only. Captions are off.':
   S.caption_style.style?'Preview only. Layout choices stay in your Beat Map.':
   'Preview only. Choose a look above to see it on each layout.';

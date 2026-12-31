@@ -290,7 +290,7 @@ function attemptHTML(i, j, a, s, picked){
 // before any Send, from how the board opened (UI audit #8)
 const canon=o=>JSON.stringify(o,(k,v)=>{ if(k==='saved_at') return undefined; if(Array.isArray(v)) return v.every(x=>typeof x==='number')?[...v].sort((x,y)=>x-y):v; if(v&&typeof v==='object') return Object.fromEntries(Object.keys(v).sort().map(x=>[x,v[x]])); return v; });
 let sentCanon=null, baseCanon=null;
-function markDirty(){ const d=$('#dirty'); if(d) d.hidden= canon(S)===(sentCanon??baseCanon); bar.sent(sentCanon!==null&&canon(S)===sentCanon); }
+function markDirty(){ const d=$('#dirty'), now=canon(S); if(d) d.hidden= now===(sentCanon??baseCanon); bar.sent(sentCanon!==null&&now===sentCanon, now!==(sentCanon??canon(fresh()))); }
 function setSaved(msg, bad){ const el=$('#saved'); el.textContent=msg; el.style.color=bad?'var(--acc)':'var(--ok)'; el.classList.toggle('err',!!bad); }
 // undo: in-memory snapshots taken at every save, newest last (UI audit E)
 let hist=[], fut=[], snap=null, snapKey=null;
@@ -414,7 +414,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{ if(e.target.id==='beat'){ S.beat_ms=Math.round(+e.target.value*1000); showBeat(); persist('beat'); return; }   // one drag is one undo step
   const v=e.target.dataset.note; if(v!=null){ S.lines[+v].note=e.target.value; persist('note:'+v); } });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){ stop(); return; }
+  if(e.key==='Escape'){ if(playing){ e.preventDefault(); stop(); } return; }   // nothing playing: Esc is the hub's
   const t=e.target; if(t.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)||!C) return;   // typing a note or using a dropdown
   const k=e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&k==='z'){ e.preventDefault(); if(!e.repeat){ if(e.shiftKey) redo(); else undo(); } return; }

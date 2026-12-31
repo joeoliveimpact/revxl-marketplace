@@ -348,6 +348,8 @@ function openSheet(){
   $('#sheet').classList.add('open');
 }
 function closeSheet(){ $('#sheet').classList.remove('open'); }
+// registered while the page loads, ahead of the hub's own Esc: closing the sheet must not also leave full view
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&$('#sheet').classList.contains('open')){ e.preventDefault(); closeSheet(); } });
 // Enter / Space works the element like a click, and the page's Space-to-play stays out of it
 function keyable(el,fn){ el.tabIndex=0; el.setAttribute('role','button');
   el.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); e.stopPropagation(); fn(); } }); }
@@ -393,7 +395,10 @@ function syncTime(){ const v=$('#v'); $('#tc').textContent=fmt(v.currentTime||0)
 /* ---- send -------------------------------------------------------------------------------- */
 // what Send writes, minus the time stamp: compared with the last Send to light "changes not sent"
 const sig=p=>{ const q={...p}; delete q.saved_at; return JSON.stringify(q); };
-function markDirty(){ if(!C) return; const same=!!S.sent&&sig(payloadOf(null))===S.sent; $('#dirty').hidden=!S.sent||same; bar.sent(same); }
+// only the colour counts as a change: which picture is being looked at does not need another Send
+const core=p=>JSON.stringify([p.correction,p.look]);
+function markDirty(){ if(!C) return; const now=core(payloadOf(null)), sent=S.sent?core(JSON.parse(S.sent)):null;
+  $('#dirty').hidden=sent===null||now===sent; bar.sent(now===sent, now!==(sent??core(blankState()))); }
 function payloadOf(at){
   const s=st();
   return {reel:C.reel, video:C.video, frame:S.frame, held:S.cur, math_version:C.math_version, saved_at:at,
@@ -462,8 +467,7 @@ async function send(){
   document.addEventListener('keydown',e=>{
     if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); return; }
     if(e.target.tagName==='INPUT') return;
-    if(e.key==='Escape'){ closeSheet(); }
-    else if(e.key===' '&&C.video_rel){ e.preventDefault(); $('#play').click(); }
+    if(e.key===' '&&C.video_rel){ e.preventDefault(); $('#play').click(); }
   });
   window.addEventListener('resize',()=>draw());
 

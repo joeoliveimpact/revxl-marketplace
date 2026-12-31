@@ -253,12 +253,12 @@ const esc=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'
 const wordsAt=(t,n=3)=>{ const b=C.words.filter(w=>w.t<=t).slice(-n).map(w=>w.w), a=C.words.filter(w=>w.t>t).slice(0,2).map(w=>w.w); return esc(b.join(' ')+' | '+a.join(' ')); };
 const LABEL={cut:'Cut out',tight:'Shorter pause',loose:'Longer pause',note:'Note'};
 const cssVar=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();   // waveform colours = the sidebar's (theme-mapped)
-function setSaved(msg,bad){ const el=$('#saved'); el.textContent=msg; el.style.color=bad?'var(--acc)':'var(--ok)'; }
+function setSaved(msg,bad){ const el=$('#saved'); el.textContent=msg; el.style.color=bad?'var(--acc)':'var(--ok)'; el.classList.toggle('err',!!bad); }
 function flash(msg){ const p=$('#pend'); p.textContent=msg; p.hidden=false; clearTimeout(flash.t); flash.t=setTimeout(()=>{ if(pendingCut==null) p.hidden=true; },2500); }
 // "changes not sent" = the marks differ from the last Send (tweak-selection.json); before any Send, from how the board opened (UI audit #8)
 const canon=o=>JSON.stringify(o,(k,x)=>(x&&typeof x==='object'&&!Array.isArray(x))?Object.fromEntries(Object.keys(x).sort().map(y=>[y,x[y]])):x);
 let sentCanon=null, baseCanon=null;
-function markDirty(){ const now=canon({marks:S.marks,silences:S.silences||[]}); $('#dirty').hidden= now===(sentCanon??baseCanon); bar.sent(sentCanon!==null&&now===sentCanon); }
+function markDirty(){ const now=canon({marks:S.marks,silences:S.silences||[]}); $('#dirty').hidden= now===(sentCanon??baseCanon); bar.sent(sentCanon!==null&&now===sentCanon, now!==(sentCanon??canon({marks:[],silences:[]}))); }
 // undo / redo: in-memory snapshots of the marks and the speed, taken at every save (UI audit E)
 let hist=[], fut=[], snap=null, snapKey=null;
 const undoSnap=()=>JSON.stringify({marks:S.marks, speed:S.speed??null});
@@ -368,7 +368,7 @@ document.addEventListener('keydown',e=>{
   else if(k===' '){ e.preventDefault(); if(t.tagName==='BUTTON') t.blur(); v().paused?v().play():v().pause(); }
   else if(k==='['||k===']'){ const cur=v().currentTime, pts=S.marks.map(m=>m.a).sort((p,q)=>p-q);
     const to= k===']'?pts.find(a=>a>cur+0.01):pts.reverse().find(a=>a<cur-0.01); if(to!=null) seek(to); }
-  else if(k==='escape'){ pendingCut=null; $('#pend').hidden=true; draw(); }
+  else if(k==='escape'&&pendingCut!=null){ e.preventDefault(); pendingCut=null; $('#pend').hidden=true; draw(); }
 });
 $('#wave').addEventListener('click',e=>{ const cv=$('#wave'), span=+$('#zoom').value||C.duration, cur=v().currentTime||0; const t0= span>=C.duration?0:Math.max(0,Math.min(C.duration-span,cur-span/2)); seek(t0+e.offsetX/cv.clientWidth*span); });
 $('#zoom').addEventListener('change',draw);

@@ -80,7 +80,7 @@
 const $ = selector => document.querySelector(selector);
 const reel = new URLSearchParams(location.search).get("reel");
 const baseUrl = "/videos/" + encodeURIComponent(reel) + "/";
-let bc, data, state, queue = Promise.resolve(), sending = false;
+let bc, data, state, queue = Promise.resolve(), sending = false, sentSaid = null;
 const bar = BoardBar.mount({reel, step: 7, small: "Cover Picker", send: $("#send"), label: "Looks right, send",
   next: "Next: Claude makes this your cover.", then: "Claude then makes this your cover.", status: $("#status")});
 const clock = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
@@ -191,7 +191,7 @@ function persist() {
   queue = queue.catch(() => null).then(() => bc.save(draft));
   return queue;
 }
-function changed() { status(""); bar.sent(false); update(); persist(); }
+function changed() { status(""); bar.sent(JSON.stringify(payload()) === sentSaid, true); update(); persist(); }
 
 async function send() {
   if (validation() || sending) { update(); return; }
@@ -206,6 +206,7 @@ async function send() {
     const answer = await response.json();
     if (!response.ok || !answer.ok) throw new Error("send");
     status("Sent. Go to the chat and type go.", "sent");
+    sentSaid = JSON.stringify(doc);
     bar.sent(true);
   } catch (error) { status("Couldn't send. Your choice is kept here; try Send again.", "error"); }
   finally {
@@ -248,7 +249,9 @@ async function init() {
     update();
     const last = await fetch(baseUrl + "cover-picker-selection.json", {cache: "no-store"})
       .then(r => r.ok ? r.json() : null).catch(() => null);
-    if (last && JSON.stringify(last) === JSON.stringify(payload())) { status("Sent. Go to the chat and type go.", "sent"); bar.sent(true); }
+    sentSaid = last && JSON.stringify(last);
+    if (last && sentSaid === JSON.stringify(payload())) { status("Sent. Go to the chat and type go.", "sent"); bar.sent(true); }
+    else if (last) bar.sent(false, true);   // changed after the last Send, not sent yet
   } catch (error) { status("The cover pictures could not load. Ask Claude to make them again.", "error"); }
 }
 init();

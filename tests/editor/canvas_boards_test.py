@@ -8,7 +8,7 @@
 Prints one "✓ <case>" / "✗ <case>: <why>" line per case, then "N passed, M failed". Exit 0 only when all pass.
 The browser work runs through canvas_boards_click.js (puppeteer-core, headless shell, a fresh profile per browser).
 """
-import base64, contextlib, copy, datetime, hashlib, http.client, io, json, os, re, shutil, socket, subprocess, sys, tempfile, threading
+import base64, contextlib, copy, datetime, hashlib, http.client, io, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from html.parser import HTMLParser
 
@@ -1655,18 +1655,21 @@ def main():
     def marks_case():
         sr, before, ids = carded("marks")
         a, b, c = ids[0], ids[1], ids[2]
+        write_json(sr / "motion/review/review.json", {"schema": 1, "cards": []})   # graphics were built once already
         reads = browse(url("beat-map", sr.name), open_focus() + [
             {"do": "eval", "js": "[...document.querySelectorAll('.marks')].map(m => [...m.children].map(x => x.textContent).join())"},
             *[step for width in (360, 375, 390) for step in ({"do": "viewport", "width": width, "height": 844},
-              {"do": "eval", "js": "[...document.querySelectorAll('.marks button')].filter(b => b.scrollWidth > b.clientWidth)"
-                                   ".map(b => b.textContent + ' ' + b.scrollWidth + '>' + b.clientWidth).slice(0, 3)"})],
+              {"do": "eval", "js": "[...document.querySelectorAll('.marks button')].map(b => { const r = document.createRange(); r.selectNodeContents(b);"
+                                   " return [b.textContent, Math.round(r.getBoundingClientRect().width), b.clientWidth]; })"
+                                   ".filter(x => x[1] > x[2]).slice(0, 3)"})],
             mark(c, "change"), {"do": "type", "sel": f"#why-{c}", "text": "make it warmer"},
             mark(b, "drop"), mark(a, "keep"), {"do": "waitState", "state": "saved", "change": True},
             {"do": "eval", "js": "document.querySelector('#send-next').textContent"},
             {"do": "eval", "js": NARROW},
             {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
             {"do": "eval", "js": f"[{PRESSED}, document.querySelector('#why-{c}').value]"},
-            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}], viewport={"width": 390, "height": 844})
+            {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"},
+            {"do": "eval", "js": "document.querySelector('#strip').textContent"}], viewport={"width": 390, "height": 844})
         buttons, clipped, coming, narrow, again = reads[0], reads[1:4], reads[4], reads[5], reads[6]
         need(clipped == [[], [], []], f"a mark's word is cut off at 360, 375 or 390 px: {clipped}")
         need(buttons == ["Keep,Change,Drop"] * len(ids), f"every line needs the three marks: {buttons}")
@@ -1680,6 +1683,14 @@ def main():
         need(beats[b]["scene"] is None and beats[b]["broll"] is None, f"Drop must leave just you: {beats[b]}")
         rc, out = check("check", sr / "beat-map-selection.json")
         need(rc == 0, out)
+        need("Your turn" in reads[7] and "Done" not in reads[7], f"a Send that is waiting must not read Done: {reads[7]}")
+        now = int(time.time() * 1000)
+        write_json(sr / "working.json", {"what": "Making your preview", "started": now, "beat": now})
+        busy = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "waitFn", "js": "document.querySelector('#strip').textContent.includes('Claude is working')"},
+            {"do": "eval", "js": "document.querySelector('#strip').textContent"}])
+        need("Claude is working" in busy[0], f"Claude's working note is not shown: {busy}")
+        (sr / "working.json").unlink()
         # Keep after Drop puts the line's look back; pressing a mark again takes it off.
         browse(url("beat-map", sr.name), open_focus() + [mark(b, "keep"), mark(a, "keep"),
                {"do": "waitState", "state": "saved", "change": True}])

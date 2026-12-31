@@ -6,7 +6,8 @@
      const bar = BoardBar.mount({reel, step: 2, small: "Cut Board", send: theSendButton, label: "Looks right, send",
        next: "Next: ...", then: "Claude then ...", status: theStatusLine, extra: [otherNotes]});
    It moves the Send button (and the status line) into one bar that is always on screen.
-   bar.sent(true) shows "Sent" and the word to type; bar.sent(false) after a change; bar.next(text) rewords the
+   bar.sent(asked, edited): asked = the board shows exactly what was last sent; edited = the person changed it
+   since (top-strip.js watch turns the two into Sent/go, Done, or their turn). bar.next(text) rewords the
    line under the button; bar.done(true) when the board can see there is nothing left for anyone to do;
    bar.older("words to type") when the board can tell it was built from an older cut.
    What the hub knows wins: a board with nothing to show becomes one calm screen, and a finished step's board says
@@ -137,15 +138,14 @@ window.BoardBar = (function () {
       document.body.style.paddingBottom = document.documentElement.style.scrollPaddingBottom = bar.offsetHeight + "px";
     }).observe(bar);
 
-    /* "Claude is working" is true only while Claude's own working note in the reel folder is fresh */
-    let working = false, finished = false, asked = false, stale = false, empty = false, shown = "", next = opts.next;
-    const watch = window.TopStrip && window.TopStrip.watch(opts.reel, opts.send);
+    let finished = false, asked = false, edited = false, stale = false, empty = false, shown = "", next = opts.next;
+    let watch = null;
     const paint = () => {
-      if (strip && !empty) strip.set(working ? "claude" : finished || shown === "done" ? "done" : "you");
+      if (strip && !empty) strip.set(shown === "done" || finished && !edited && shown !== "go" ? "done" : "you");
     };
     /* "go" only while a Send is really waiting; a finished step says Done; otherwise the board's own words */
     const show = () => {
-      const state = stale ? "" : watch ? watch.state(asked) : asked ? "go" : "";
+      const state = stale ? "" : watch ? watch.state(asked, edited) : asked ? "go" : "";
       if (state !== shown) {
         const on = state === "go", sent = state !== "";
         panel.hidden = !on;
@@ -159,18 +159,18 @@ window.BoardBar = (function () {
       }
       paint();
     };
+    watch = window.TopStrip && window.TopStrip.watch(opts.reel, opts.send, f => {
+      if (!watch) return;
+      if (empty) { if (f && f.ready) location.reload(); return; }   // Claude made it while this screen was up
+      show();
+    });
     if (watch) watch.load.then(f => {
-      if (f && f.ready === false) empty = nothing(location.pathname.split("/").filter(Boolean)[1], opts.reel);
+      if (f && f.ready === false) {
+        empty = nothing(location.pathname.split("/").filter(Boolean)[1], opts.reel);
+        if (empty && strip) strip.off();
+      }
       if (!empty) show();
     });
-    const look = () => fetch("/videos/" + encodeURIComponent(opts.reel || "") + "/working.json", {cache: "no-store"})
-      .then(r => r.ok ? r.json() : null)
-      .then(n => { working = !!(n && typeof n.what === "string" && n.what && Date.now() - n.beat < 120000); paint(); })
-      .catch(() => { working = false; paint(); });
-    if (opts.reel) {
-      look();
-      setInterval(() => { if (!document.hidden) look(); }, 15000);
-    }
 
     return {
       /* this page was built from an older cut: say so at the top, with what to type; never "go" over a new cut */
@@ -184,8 +184,9 @@ window.BoardBar = (function () {
         if (host) host.after(note); else document.body.prepend(note);
         this.sent(false);
       },
-      sent(value) {
+      sent(value, changed) {
         asked = !!value && !stale;
+        edited = !value && !!changed;
         show();
       },
       next(text) { next = text; if (shown !== "done") line.textContent = text; },
