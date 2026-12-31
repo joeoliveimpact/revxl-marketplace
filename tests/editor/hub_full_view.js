@@ -207,7 +207,7 @@ module.exports = async (page, browser, job, options) => {
   need(await review.evaluate(() => !__video.paused), "exit paused review");
   // Exercise every board-section and bar control with page-count proof, including unavailable tabs.
   await run(`(() => {
-    for (const el of document.querySelectorAll('#boards button,#boards [role=tab]')) el.click();
+    for (const el of document.querySelectorAll('#boards button,#tabs [data-board],#steps button')) el.click();
   })()`);
   await run("openBoard('review')");
   await enter();

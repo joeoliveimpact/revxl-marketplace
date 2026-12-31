@@ -845,7 +845,7 @@ def case_hub_roundtrip(S, a):
     refresh_hub()
     strike, wi = word_click(cfg, 2, 0, 1)
     out = browse([{"do": "goto", "path": "/editor/hub/?reel=hub", "waitFn": "window.Hub && Hub.ready"},
-                  {"do": "eval", "js": "[...document.querySelectorAll('.tabs [role=tab]')].map(b=>b.textContent)"},
+                  {"do": "eval", "js": "[...document.querySelectorAll('#tabs [data-board]')].map(b=>b.textContent)"},
                   {"do": "click", "sel": "#tab-cut-board"},
                   dict(do="frame", sel=".frame iframe", **CUT_READY),
                   {"do": "eval", "js": "document.getElementById('beat').value"},
