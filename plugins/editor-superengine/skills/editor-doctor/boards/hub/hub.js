@@ -87,7 +87,7 @@ Hub.turn = key => ["fullstate", "boardstate"].forEach(id => {
 Hub.back = () => { if (isFull()) leaveFull(); else scrollTo(0, 0); };
 function boardEscape(e) {
   if (e.key !== "Escape" || e.defaultPrevented || !isFull()) return;
-  if (e.target.closest?.('dialog[open], [role="dialog"]')) return;
+  if (e.target.closest?.('dialog[open], [role="dialog"], input, textarea, select')) return;   // or they are typing
   e.preventDefault(); leaveFull();
 }
 function listenFrame() {
