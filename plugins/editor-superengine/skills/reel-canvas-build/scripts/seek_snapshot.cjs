@@ -1,10 +1,11 @@
 // Exact seek-state proof using the editor's installed Puppeteer and Chrome (no downloads).
-const {readFileSync} = require('fs');
+const {readFileSync, writeFileSync, renameSync} = require('fs');
 const {pathToFileURL} = require('url');
 
 // --shots <puppeteer> <chrome> <jobs.json>: still pictures of seeked pages, one browser for all of them.
 // A job: {html, sid, seconds, out, scale, variables?}; a .png out keeps the alpha. One line per job.
 // {times, frames}: half-size alpha shots at those seconds too, into frames (a %03d path), to measure what moves.
+// {grid}: the times always shot when they look new; any other is shot only when something reaches further there.
 async function shots(puppeteerPath, chrome, jobsPath) {
   const {default: puppeteer} = await import(pathToFileURL(puppeteerPath).href);
   const browser = await puppeteer.launch({executablePath: chrome, headless: 'shell',
@@ -31,23 +32,37 @@ async function shots(puppeteerPath, chrome, jobsPath) {
         }, job.sid, job.seconds);
         if (errors.length) throw new Error(errors.join('; '));
         const png = job.out.endsWith('.png');
-        await page.screenshot({path: job.out, omitBackground: png, ...(png ? {} : {type: 'jpeg', quality: 82})});
+        const still = await page.screenshot({omitBackground: png, ...(png ? {} : {type: 'jpeg', quality: 82})});
         if (job.times) await page.setViewport({width: 1080, height: 1920, deviceScaleFactor: 0.5});
         const drawn = new Set();  // a moment that looks like one already shot is not shot again
+        const grid = new Set(job.grid || job.times);
+        const reached = [1e9, 1e9, 1e9, 1e9];  // left, top, -right, -bottom of everything shot so far
         for (const seconds of job.times || []) {
-          const state = await page.evaluate((id, at) => {
+          const [state, reach] = await page.evaluate((id, at) => {
             window.__timelines[id].pause().seek(at, false);
-            return Array.from(document.querySelectorAll('*'), el => {
+            const reach = [1e9, 1e9, 1e9, 1e9];
+            const state = Array.from(document.querySelectorAll('*'), el => {
               const box = el.getBoundingClientRect(), css = getComputedStyle(el);
+              const paints = !el.children.length || css.backgroundImage !== 'none' || css.backgroundColor !== 'rgba(0, 0, 0, 0)';
+              if (paints && box.width && box.height && (box.width < 1080 || box.height < 1920)
+                  && el.checkVisibility({opacityProperty: true, visibilityProperty: true})) {
+                [box.left, box.top, -box.right, -box.bottom].forEach((v, k) => { reach[k] = Math.min(reach[k], v); });
+              }
               return [box.x | 0, box.y | 0, box.width | 0, box.height | 0, Math.round(css.opacity * 8),
                 css.visibility, css.clipPath, css.backgroundSize].join();
             }).join(';');
+            return [state, reach];
           }, job.sid, seconds);
-          if (drawn.has(state)) continue;
+          // a fast move or a brief flash between two tenths of a second still counts
+          if (drawn.has(state) || !grid.has(seconds) && !reach.some((v, k) => v < reached[k] - 2)) continue;
+          reach.forEach((v, k) => { reached[k] = Math.min(reached[k], v); });
           const path = job.frames.replace('%03d', String(drawn.size).padStart(3, '0'));
           drawn.add(state);
           await page.screenshot({path, omitBackground: true});
         }
+        // written last and in one step: a picture that exists was captured to its end
+        writeFileSync(job.out + '.part', still);
+        renameSync(job.out + '.part', job.out);
         console.log(`shot ${i} ok`);
       } catch (error) {
         console.log(`shot ${i} fail ${String(error).split('\n')[0]}`);

@@ -2696,6 +2696,36 @@ def main():
             if mutant:
                 board.write_bytes(original)
 
+    def privacy_pictures_case():
+        sr, doc = storyboard_fixture("privacy-pictures")
+        box = {"x": 0, "y": 0, "w": 1, "h": 1, "kind": "blur"}
+        clip = {"src": "broll/ingested/privacy-test.mp4", "in": 0, "out": 60, "fit": "cover", "ledger_id": "f01"}
+        picks = load(sr / "work/auto-pick.json")
+        line = doc["beats"][0]
+        line["broll"] = clip
+        picks["beats"][0]["pick"]["broll"] = clip
+        doc["proposed"][line["id"]]["pick"]["broll"] = clip
+        preview = picks["beats"][0]["pick"]["preview"]
+        write_json(sr / "work/auto-pick.json", picks)
+        write_json(sr / "beat-map.state.json", dict(doc, broll_masks={"f01": [box]}))
+        src = f"document.querySelector('{tile(line['id'])} .pic img')?.getAttribute('src') || ''"
+        # The middle of the board's own still: black where the area is hidden.
+        dot = f"""(() => {{ const i = document.querySelector('{tile(line['id'])} .pic img');
+            const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight;
+            const d = c.getContext('2d'); d.drawImage(i, 0, 0);
+            return Math.max(...d.getImageData(c.width / 2, c.height / 2, 1, 1).data.slice(0, 3)); }})()"""
+        ready = {"do": "waitFn", "js": f"({src}).startsWith('data:image/jpeg')"}
+        reads = browse(url("beat-map", sr.name), open_focus() + [ready, {"do": "eval", "js": src},
+            {"do": "eval", "js": dot}, {"do": "click", "sel": tile(line["id"])},   # its clips are open already
+            {"do": "eval", "js": "document.querySelectorAll('.clip .pic .hid').length"}])
+        need(preview not in reads[0], f"a picture drawn before the area was hidden is still shown: {reads[0]}")
+        need(reads[1] < 24, f"the board's own still shows the hidden area: {reads[1]}")
+        need(reads[2] == 1, f"the clip's small picture shows the hidden area: {reads[2]}")
+        picks["beats"][0]["pick"]["hidden"] = {"f01": [box]}   # drawn again since
+        write_json(sr / "work/auto-pick.json", picks)
+        reads = browse(url("beat-map", sr.name), open_focus() + [{"do": "eval", "js": src}])
+        need(preview in reads[0], f"a picture drawn with the area hidden is not used: {reads[0]}")
+
     def privacy_keyboard_case():
         sr, before = privacy_fixture("keyboard")
         reads = browse(url("beat-map", sr.name), privacy_open() + [
@@ -2984,6 +3014,7 @@ def main():
         case("hide private details: draw a box, pick solid, set a range, Send writes broll_masks", privacy_draw_case)
         case("hide private details: keyboard Add box, exact position, delete, reload restores", privacy_keyboard_case)
         case("hide private details: bad range blocks Send and clears on fixing", privacy_bad_range_case)
+        case("hide private details: no picture made before the hiding is shown, and the board's own are covered", privacy_pictures_case)
         case("hide private details reverse: a board that drops broll_masks fails the Send assertion", lambda: privacy_draw_case(True))
         case("empty beats show a message and save needs and style", empty_beats_case)
         case("strong beats have accessible labels", strong_beats_accessibility_case)

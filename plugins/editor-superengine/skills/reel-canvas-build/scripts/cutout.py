@@ -148,6 +148,15 @@ def light_on(reel):
 
 
 def line_light(master, start, end, face):
+    """This line's strength; a measure that can't be made is said, and the colour is left as filmed."""
+    try:
+        return _line_light(master, start, end, face)
+    except (OSError, ValueError, subprocess.SubprocessError, CutoutError, fps.FpsError):
+        print("note: couldn't check the light on your face for one part, so its colour is left as filmed.", flush=True)
+        return 0.0
+
+
+def _line_light(master, start, end, face):
     """This line's strength, from five frames of the cut; face = (centre x, head top, head height, body end) as
     frame fractions. The stills and the video both ask here, so they match."""
     import numpy as np
@@ -177,7 +186,9 @@ def light_filter(strength, folder):
         grid = np.stack([i % 33, i // 33 % 33, i // 33 ** 2], -1) * (255 / 32)
         rows = relight(grid, strength) / 255
         cube.parent.mkdir(parents=True, exist_ok=True)
-        cube.write_text("LUT_3D_SIZE 33\n" + "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows), "utf-8")
+        part = cube.with_name(f"{cube.stem}.{os.getpid()}.part")  # a half written table would fail every time after
+        part.write_text("LUT_3D_SIZE 33\n" + "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows), "utf-8")
+        os.replace(part, cube)
     # ffmpeg unescapes a filter argument twice (the graph, then the option); quotes can't hold an apostrophe
     path = str(cube.resolve()).replace("\\", "/")
     path = re.sub(r"([\\':])", r"\\\1", path)
@@ -185,6 +196,18 @@ def light_filter(strength, folder):
     return f"format=gbrap12le,lut3d=file={path}"
 
 
+def _says_light(make):
+    """A correction that fails says so plainly, and how to go on."""
+    def run(*args):
+        try:
+            return make(*args)
+        except (OSError, subprocess.SubprocessError, CutoutError, fps.FpsError) as error:
+            raise CutoutError("The coloured light on your face couldn't be eased, so no video was made. Run it again; "
+                              f"if it fails again, ask Claude to leave your colour as filmed. ({error})") from None
+    return run
+
+
+@_says_light
 def relit(master, mov, first, start, end, strength):
     """This line's cutout (frames first.. of mov) with the correction, kept beside the cut stretches."""
     out = reel_of(master) / SPANS / f"{span_key(master, start, end)}-light{round(strength * 100)}.mov"
@@ -205,6 +228,7 @@ def relit(master, mov, first, start, end, strength):
     return out
 
 
+@_says_light
 def relit_camera(master, strength):
     """The camera picture with the cutouts' correction, kept beside the cut stretches; no strength = the cut itself."""
     if not strength:
@@ -669,7 +693,7 @@ def cut_spans(master, spans, engine="auto"):
     folder = reel / SPANS
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.iterdir():  # stretches of an earlier cut are never used again
-        if old.is_file() and not old.name.startswith(ident + "-"):
+        if old.is_file() and not old.name.startswith((ident + "-", "light-")):  # the colour tables aren't a cut's
             old.unlink(missing_ok=True)
     frames = sum(b - a for a, b in todo)
     print(f"Cutting you out of the background for {len(todo)} part{'s' if len(todo) != 1 else ''} of the reel "

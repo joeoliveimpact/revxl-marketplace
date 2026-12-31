@@ -1293,6 +1293,111 @@ def moving_box():
     ck("a card that only flies in past the safe edge still moves off your face", ring["params"].get("dy") == -98, ring)
 
 
+def hidden_stays_hidden():
+    """A private area the user hides is hidden in every picture made afterwards; nothing outside the reel is read."""
+    from fractions import Fraction
+    from unittest.mock import patch
+    import auto_pick
+    compose = auto_pick.compose
+    with tempfile.TemporaryDirectory() as tmp:
+        reel = Path(tmp) / "reel"
+        (reel / "broll").mkdir(parents=True)
+        dump = lambda rel, obj: (reel / rel).write_text(json.dumps(obj), encoding="utf-8")  # noqa: E731
+        ff("-f", "lavfi", "-i", "testsrc2=s=1080x1920", "-frames:v", "1", reel / "broll/shot.png")
+        ff("-f", "lavfi", "-i", "testsrc2=s=1080x1920:r=30:d=1", "-pix_fmt", "yuv420p", reel / "broll/shot.mp4")
+        row = {"id": "f02", "sha256": "0" * 64}
+        dump("broll/clips.json", {"clips": [{"ledger_id": "f01", "picture_id": "f02", "src": "broll/shot.mp4"}]})
+        spec = json.loads((PLUGIN / "scenes/phone-demo/scene.json").read_text(encoding="utf-8"))
+        slot = next(n for n, q in spec["params"].items() if q.get("type") == "image")
+        R = {"reel": reel, "rate": Fraction(30), "specs": {"phone-demo": spec}, "brand": {}, "out": reel, "tmp": reel}
+        beat = {"id": "b", "start_f": 0, "end_f": 60, "layout": "full", "broll": None, "speech_anchor": {"text": "x"},
+                "scene": {"id": "phone-demo", "slots": {}, "params": {slot: "broll/shot.png"}}}
+        cand = {"beat": beat, "option": {"kind": "full"}, "placed": True}
+        card = lambda: auto_pick.card_job(R, cand, beat["scene"]["params"], 1.0)[0]  # noqa: E731
+        with patch.object(compose, "scene_pictures", lambda *a: {slot: (reel / "broll/shot.png", row)}), \
+                patch.object(compose, "scene_variables", lambda *a: {slot: "./assets/shot.png"}), \
+                patch.object(compose, "scene_project", lambda *a: None):
+            dump("beat-map.state.json", {})
+            before = card()
+            hidden = {"f01": [{"x": .1, "y": .1, "w": .5, "h": .2, "kind": "fill"}]}
+            dump("beat-map.state.json", {"broll_masks": hidden})
+            ck("a graphic drawn before an area was hidden is drawn again, not reused", card() != before)
+        # hidden on the board after their last Send: a new picture hides it too
+        dump("beat-map-selection.json", {"beats": []})
+        got = compose.picture_source(reel, reel / "broll/shot.png", row)
+        ck("an area hidden since the last Send is hidden in the next picture",
+           got != reel / "broll/shot.png", got)
+        (Path(tmp) / "out.mp4").write_bytes(b"x")
+        looked = []
+        outside = {"id": "b", "you": "front", "scene": None,
+                   "broll": {"src": "../out.mp4", "in": 0, "out": 60, "fit": "cover", "ledger_id": "f01",
+                             "focus": "top"}}
+        with patch.object(compose.cutout, "frame_size", lambda p: looked.append(Path(p)) or (1920, 1080)):
+            compose.fill_back(reel, outside)
+            compose.focus_move(reel, dict(outside, broll=dict(outside["broll"], fit="blur-fill")))
+        ck("a clip path that leaves the reel is never opened to measure it", not looked, looked)
+
+
+def shown_at_the_frame():
+    """A moving graphic is drawn in the still at the very frame the still shows."""
+    from fractions import Fraction
+    from unittest.mock import patch
+    import auto_pick
+    with tempfile.TemporaryDirectory() as tmp:
+        reel = Path(tmp)
+        (reel / "pick").mkdir()
+        spec = json.loads((PLUGIN / "scenes/hf-hook-title/scene.json").read_text(encoding="utf-8"))
+        R = {"reel": reel, "rate": Fraction(30), "specs": {"hf-hook-title": spec}, "brand": {}, "out": reel,
+             "tmp": reel, "anchors": None}
+        beat = {"id": "b", "start_f": 30, "end_f": 150, "layout": "full", "broll": None, "speech_anchor": {"text": "x"},
+                "scene": {"id": "hf-hook-title", "slots": {"title": "Hi"}, "params": {}}}
+        cand = {"beat": beat, "option": {"kind": "card", "name": "Card"}, "params": {}, "frame": 120, "box": None,
+                "png": reel / "rest.png"}
+        jobs = []
+        with patch.object(auto_pick, "page_for", lambda *a: ("<i></i>", {})), \
+                patch.object(auto_pick, "snap", lambda R, j, label: jobs.extend(j) or set()), \
+                patch.object(auto_pick.compose, "scene_project", lambda *a: None), \
+                patch.object(auto_pick.compose, "remove_tree", lambda *a: None), \
+                contextlib.redirect_stdout(io.StringIO()):
+            auto_pick.pictures(R, [({"id": "b", "n": 0}, "o", cand)])
+        _, job = auto_pick.card_job(R, {"beat": beat, "option": {"kind": "card"}}, {}, 2.0)
+        ck("a moving card is looked at on every frame it is on screen, as the render measures it",
+           {f / 30 for f in range(120)} <= set(job["times"]), len(job["times"]))
+        ck("the still's graphic is drawn at the moment the still shows",
+           any(j.get("sid") == "hf-hook-title" and abs(j["seconds"] - 3.0) < 1e-6 for j in jobs),
+           [(j.get("sid"), j["seconds"]) for j in jobs])
+
+
+def half_capture(out):
+    """A picture whose capture stopped half way is never taken for a finished one."""
+    import auto_pick
+    folder = out / "half"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    (folder / "p.html").write_text(
+        "<i>x</i><script>window.__timelines={c:{pause(){return this},seek(t){if(t>1.5)throw new Error('stopped')}}}"
+        "</script>", encoding="utf-8")
+    png = folder / "card.png"
+    made = auto_pick.snap({"tmp": folder}, [{"html": str(folder / "p.html"), "sid": "c", "seconds": 1, "out": str(png),
+                                             "times": [0, 2], "frames": str(folder / "card-t%03d.png")}], None)
+    ck("a capture that stopped half way leaves no picture to reuse", not made and not png.is_file(),
+       (made, png.is_file()))
+    # a thing that shows for a moment between two tenths of a second, far from the rest of the card
+    (folder / "f.html").write_text(
+        "<style>body{margin:0}div{position:absolute;left:100px;width:200px;height:200px;background:#000}</style>"
+        "<div style='top:900px'></div><div id=f style='top:100px;opacity:0'></div><script>window.__timelines={c:{"
+        "pause(){return this},seek(t){f.style.opacity=t>.42&&t<.48?1:0}}}</script>", encoding="utf-8")
+    png = folder / "flash.png"
+    every, grid = [i / 30 for i in range(30)], [i / 10 for i in range(10)]
+    auto_pick.snap({"tmp": folder}, [{"html": str(folder / "f.html"), "sid": "c", "seconds": .9, "out": str(png),
+                                      "times": sorted({*grid, *every}), "grid": grid,
+                                      "frames": str(folder / "flash-t%03d.png")}], None)
+    box = auto_pick.compose.measure_scene_box(folder / "flash-t%03d.png", rt.python_env())
+    shots = len(list(folder.glob("flash-t*.png")))
+    ck("a flash between two tenths of a second is measured, without shooting every frame",
+       box[1] < 200 and shots == 2, (box, shots))
+
+
 def compose_of(auto_pick):
     return auto_pick.compose
 
@@ -1375,6 +1480,8 @@ def main():
         stills_match()
         checks_measure()
         moving_box()
+        hidden_stays_hidden()
+        shown_at_the_frame()
     if a.quick:
         print(f"{len(fails)} failed")
         return 1 if fails else 0
@@ -1386,6 +1493,7 @@ def main():
 
     if a.cold:
         coldfix(out, take)
+        half_capture(out)
         print(f"{len(fails)} failed")
         return 1 if fails else 0
     if a.marks:

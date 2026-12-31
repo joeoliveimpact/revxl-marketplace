@@ -1054,7 +1054,7 @@ def snap(R, jobs, label):
     return made
 
 
-def card_job(R, cand, params, seconds):
+def card_job(R, cand, params, seconds, still=False):
     """(png path, snapshot job or None) for a scene drawn alone on a clear background."""
     beat = cand["beat"]
     sid, frames = beat["scene"]["id"], beat["end_f"] - beat["start_f"]
@@ -1074,10 +1074,14 @@ def card_job(R, cand, params, seconds):
         # the render's own rules for a picture box (scene_project below copies the pictures next to the page)
         given = compose.scene_variables(beat, R["reel"])
         variables.update({n: given[n] for n, p in declared.items() if p.get("type") == "image" and n in given})
-        inside = [row["sha256"] for _, row in compose.scene_pictures(beat["scene"], R["reel"]).values()]
+        # a picture with a hidden area is a different picture: the card drawn before it was hidden isn't reused
+        inside = []
+        for _, row in compose.scene_pictures(beat["scene"], R["reel"]).values():
+            boxes = compose.picture_hidden(R["reel"], row)[1]
+            inside.append([row["sha256"], boxes] if boxes else row["sha256"])
     # A full screen has no card to keep off your face: measuring it over time would only cost minutes.
-    moves = not cand.get("placed") and (not full_screen(cand)
-                                        or bool(R.get("anchors") is not None and over_you(R, cand)))
+    moves = not (still or cand.get("placed")) and (not full_screen(cand)
+                                                   or bool(R.get("anchors") is not None and over_you(R, cand)))
     png = R["out"] / "cards" / (_sha("moving" if moves else "still", page, json.dumps(variables, sort_keys=True), inside, frames, seconds,
                                      *([json.dumps(face, sort_keys=True)] if face else [])) + ".png")
     if png.is_file():
@@ -1087,10 +1091,13 @@ def card_job(R, cand, params, seconds):
         compose.scene_project(proj, dict(beat, scene=dict(beat["scene"], params=brand), _font_face=face),
                               R["rate"], R["reel"])
     last = float((frames - 1) / R["rate"])  # every tenth of a second it is on screen, and its last frame
-    times = [i / 10 for i in range(int(last * 10) + 1)] + [last]
+    grid = [i / 10 for i in range(int(last * 10) + 1)] + [last]
+    every = [float(f / R["rate"]) for f in range(frames)]  # the render measures every frame
     job = {"html": str(proj / "index.html"), "sid": sid, "seconds": seconds, "out": str(png), "variables": variables}
+    for stale in png.parent.glob(png.stem + "-t*.png"):  # left by a capture that never finished
+        stale.unlink()
     if moves:
-        job.update(times=times, frames=str(png.with_name(png.stem + "-t%03d.png")))
+        job.update(times=sorted({*grid, *every}), grid=grid, frames=str(png.with_name(png.stem + "-t%03d.png")))
     return png, job
 
 
@@ -1118,6 +1125,22 @@ def rest_at(cand, length):
         last = max([params[k] for k in ("t1", "t2", "t3") if k in params], default=0)
         return round(min(max(1.4, last + 1.1), max(0.0, length - 0.2)), 3)
     return round(min(max(1.8, length * 0.75), length - 0.4), 3)  # a card the user chose
+
+
+def shown_cards(R, chosen):
+    """A graphic keeps moving after it lands: draw each still's graphic at the very frame the still shows."""
+    jobs, wanted = {}, []
+    for _, _, cand in chosen:
+        beat = cand["beat"]
+        if beat["scene"] and cand.get("png"):
+            seconds = float((cand["frame"] - beat["start_f"]) / R["rate"])
+            png, job = card_job(R, cand, cand["params"], seconds, still=True)
+            wanted.append((cand, png))
+            if job:
+                jobs[str(png)] = job
+    snap(R, list(jobs.values()), None)
+    for cand, png in wanted:
+        cand["shot"] = png if png.is_file() else cand["png"]
 
 
 def draw_cards(R, pairs, label=None):
@@ -1711,8 +1734,9 @@ def page_for(R, line, cand):
         html = html.replace(f'src="media/you-{frame}.mov"', f'src="media/{name}"')
         html = html.replace(f'src="media/you-{frame}-room.mp4"', f'src="media/{face}"')
     if beat["scene"]:
-        media[cand["png"].name] = ("copy", cand["png"])
-        html = html.replace('src="media/card.mov"', f'src="media/{cand["png"].name}"')
+        card = cand.get("shot") or cand["png"]
+        media[card.name] = ("copy", card)
+        html = html.replace('src="media/card.mov"', f'src="media/{card.name}"')
     if beat["broll"] and cand.get("waiting") and beat["broll"]["ledger_id"] == "f00":
         media["stand-in.png"] = ("copy", R["out"] / "stand-in.png")
         html = re.sub(r'src="media/broll-[^"]*\.mp4"', 'src="media/stand-in.png"', html)
@@ -1891,12 +1915,25 @@ def whole_jpg(path):
     return data[:2] == b"\xff\xd8" and data.rstrip(b"\0")[-2:] == b"\xff\xd9"
 
 
+def shown_hidden(R, beat):
+    """The hidden areas this picture is drawn with, so the board drops one drawn before an area was hidden."""
+    masks = compose.hidden_areas(R["reel"])
+    ids = [beat["broll"]["ledger_id"]] if beat["broll"] else []
+    if beat["scene"]:
+        clips = (compose.picture_hidden(R["reel"], row)[0]
+                 for _, row in compose.scene_pictures(beat["scene"], R["reel"]).values())
+        ids += [clip["ledger_id"] for clip in clips if clip]
+    return {i: masks[i] for i in ids if masks.get(i)}
+
+
 def pictures(R, chosen):
     """chosen: [(line, option id, candidate)] -> {(line id, option id): path inside the reel, or None}."""
     ffmpeg = str(rt.tool("ffmpeg"))
     out, todo, media = {}, [], {}
+    shown_cards(R, chosen)
     for line, option_id, cand in chosen:
         try:
+            cand["hidden"] = shown_hidden(R, cand["beat"])
             html, needs = page_for(R, line, cand)
         except (compose.Stop, OSError, ValueError, KeyError) as error:
             say(f"Couldn't make the picture for line {line['n'] + 1}, \"{cand['option']['name']}\": {error}")
@@ -1982,13 +2019,16 @@ def find_face(R):
     return anchors
 
 
-def entry(line, option_id, option, beat, camera, preview, box, span=None, waiting=False, real=None, face=None):
+def entry(line, option_id, option, beat, camera, preview, box, span=None, waiting=False, real=None, face=None,
+          hidden=None):
     out = {"span": span, "option": option_id, "name": option["name"], "description": option["line"], "kind": option["kind"],
            "layout": beat["layout"], "value": beat["value"], "scene": beat["scene"], "broll": beat["broll"],
            "camera": camera, "transition": None, "preview": preview, "card_box": box,
            "problem": None if preview else "There is no picture for this one yet."}
     if beat.get("you"):
         out["you"] = beat["you"]
+    if hidden:
+        out["hidden"] = hidden
     if face and box and not waiting:  # the face a card lies over, so --check can read it
         out["face_box"] = [round(v) for v in face]
     if out.get("you") in CUTOUT:  # the extra time the render needs to cut the speaker out
@@ -2224,7 +2264,7 @@ def run(reel, level, want_pictures=True):
     for line in lines:
         lid = line["id"]
         shown = [entry(line, o, c["option"], c["beat"], c["camera"], made.get((lid, o)), c.get("box"), c.get("span"),
-                       c.get("waiting", False), c.get("real"), c.get("face")) for o, c in rows[lid]]
+                       c.get("waiting", False), c.get("real"), c.get("face"), c.get("hidden")) for o, c in rows[lid]]
         kept = {o for o, _ in rows[lid]}
         more = [dict(entry(line, o, c["option"], c["beat"], c["camera"], None, c.get("box"), c.get("span"),
                            c.get("waiting", False), c.get("real"), c.get("face")), problem=None)
