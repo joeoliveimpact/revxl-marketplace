@@ -71,6 +71,8 @@ module.exports = async (page, browser, job, options) => {
         dialog.append(field); d.body.append(dialog); dialog.showModal(); field.focus();
         field.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
         dialog.close(); dialog.remove();
+        const typing=d.createElement('textarea'); d.body.append(typing);   // Esc while typing stays on the board
+        typing.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})); typing.remove();
         const e=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}); e.preventDefault(); d.dispatchEvent(e);
       })()`);
       await check("document.body.dataset.boardview==='full'", "dialog or consumed Escape left Full view");

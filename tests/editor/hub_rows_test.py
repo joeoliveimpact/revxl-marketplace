@@ -207,13 +207,15 @@ class HubRowsTest(unittest.TestCase):
         self.assertIs(row["sound_pass_ran"], False)
         self.assertIs(row["sound_board"], False)
         (self.reel / "sound-selection.json").write_bytes(b"{}")
+        self.assertIs(self.row()["sound_pass_ran"], False)   # sent, not mixed yet
+        (self.reel / "sound").mkdir()
+        (self.reel / "sound/final.mp4").write_bytes(b"mix")
         self.assertIs(self.row()["sound_pass_ran"], True)
         self.assertIs(self.row()["sound_voice_only"], True)
         for choice in ({"cues": [{"file": "tick.wav"}]}, {"bed": {"file": "music.mp3"}}):
             (self.reel / "sound-selection.json").write_bytes(json.dumps(choice).encode("utf-8"))
             self.assertIs(self.row()["sound_voice_only"], False)
         (self.reel / "sound-selection.json").unlink()
-        (self.reel / "sound").mkdir()
         (self.reel / "sound/final.mp4").write_bytes(b"mix")
         for bed, voice_only in (({"source": "music.mp3"}, False), ({"source": None}, True)):
             (self.reel / "sound/placement.json").write_bytes(json.dumps({"bed": bed, "cues": []}).encode("utf-8"))
@@ -575,6 +577,67 @@ class TruthTest(unittest.TestCase):
         row = self.row()
         self.assertEqual((row["finished"], row["waiting_on"], row["stage"], row["posted"]), (False, "you", "Listen", None))
 
+    def sent_reel(self):
+        """A finished reel on the cut of t=500, every Send on it (times are seconds)."""
+        for name, value, at in (("work/cuts.json", "{}", 500), ("tweak-selection.json", "{}", 450),
+                                ("beat-map.state.json", {"sent_at": "x", "beats": [{"scene": "title"}]}, 600),
+                                ("beat-map-selection.json", "{}", 600), ("sketches.state.json", {"locked_at": "x"}, 600),
+                                ("motion-review-selection.json", {"sections": [{"leave": True}]}, 650),
+                                ("sound-selection.json", {"cues": [{"id": "c1"}]}, 700), ("sound/placement.json", "{}", 700),
+                                ("sound/final.mp4", "x", 710)):
+            self.put(name, value, age=at)
+        return self.final(age=750)
+
+    def test_a_recut_reopens_every_step_tied_to_the_cut(self):
+        row = self.sent_reel()
+        self.assertEqual((row["stage"], row["stage_id"], row["again"]), ("Finish", "post", ""))
+        self.put("work/cuts.json", "{}", age=900)   # changed in chat: nothing of theirs was sent
+        row = self.final(age=750)
+        self.assertEqual((row["stage"], row["again"], row["ready_to_post"]),
+                         ("What's on screen", "Check your pictures again.", False))
+        self.assertEqual(row["done"], [True, True, True, False, False, False, False])
+        self.assertNotEqual(row["play_label"], "Final video")
+        self.put("reel-done.json", {"done": True})
+        self.assertEqual(self.final(age=750)["done"], [True, True, True, False, True, True, True], "posted stays done")
+
+    def test_a_send_read_but_never_mixed_still_waits(self):
+        self.put("work/cuts.json", "{}", age=500)
+        self.put("beat-map.state.json", {"sent_at": "x", "beats": []}, age=600)
+        self.put("motion-review-selection.json", {"none": True, "sections": []}, age=600)
+        sends = hub.cockpit_rules(PLUGIN)[1]
+        waits = lambda: [x["board"] for x in hub.open_sends(self.reel, sends, 0, {"New reel/sound-selection.json": 9e12})]
+        self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=700)
+        self.assertEqual((waits(), self.row()["stage"]), (["sound"], "Sound"))
+        self.put("sound/placement.json", "{}", age=700)
+        self.assertEqual((waits(), self.row()["stage"]), (["sound"], "Sound"), "killed after the bake")
+        self.put("sound/final.mp4", age=710)
+        self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"))
+        self.put("sound-selection.json", {"cues": [], "bed": None}, age=800)
+        self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"), "a read Send that asked for no sound")
+
+    def test_an_approval_of_a_preview_made_again_does_not_count(self):
+        sys.path.insert(0, str(PLUGIN / "skills/reel-canvas-build/scripts"))
+        import compose
+        review = {"approve": True, "preview": "a.mp4", "sent_at": "2026-12-01T10:00:00.000Z"}
+        sent = 1796119200.0   # that moment, in seconds
+        self.assertIsNone(compose.review_problem(review, "a.mp4", sent - 5))
+        self.assertIsNotNone(compose.review_problem(review, "a.mp4", sent + 60), "the preview was made again since")
+
+    def test_the_same_cut_written_again_keeps_its_date(self):
+        sys.path.insert(0, str(PLUGIN / "skills/reel-first-cuts/scripts"))
+        import gaps
+        work = self.reel / "work"
+        work.mkdir()
+        cuts = {"fps": 30, "speed": 1.0, "segments": [{"src_in_f": 0, "src_out_f": 90, "out_in_f": 0, "out_out_f": 90}]}
+        with patch.object(gaps.rt, "record_masters"):
+            gaps.write_cuts(work, cuts)
+            os.utime(work / "cuts.json", (500, 500))
+            gaps.write_cuts(work, cuts)
+            self.assertEqual((work / "cuts.json").stat().st_mtime, 500, "nothing changed: not a new cut")
+            cuts["segments"][0]["src_out_f"] = 60
+            gaps.write_cuts(work, cuts)
+        self.assertGreater((work / "cuts.json").stat().st_mtime, 500)
+
     def test_a_board_made_from_an_older_cut_is_flagged(self):
         cuts = {"fps": 30, "segments": [{"src_in_f": 0, "src_out_f": 90}]}
         path = self.put("work/cuts.json", cuts)
@@ -696,6 +759,16 @@ class TruthTest(unittest.TestCase):
                 with patch.object(hub, "filmstrip", return_value=[]):
                     self.assertEqual(self.row()["working"]["what"], "Cutting your video", argv)
             self.assertFalse((self.reel / "working.json").exists())
+        # a recording from somewhere else (even one in its own "raw" folder), written into the reel
+        elsewhere = self.root / "card/raw"
+        elsewhere.mkdir(parents=True)
+        (elsewhere / "clip.mp4").write_bytes(b"x")
+        ext, work = str(elsewhere / "clip.mp4"), str(self.reel / "work")
+        for argv in ([ext, "-o", work + "/tx.json"], ["--video", ext, "--audio", ext, "--out", work], ["--out=" + work, ext]):
+            self.assertEqual(heavy_job._reel_of(argv).resolve(), self.reel.resolve(), argv)
+        other = self.root / "take.mp4"
+        other.write_bytes(b"x")
+        self.assertEqual(heavy_job._reel_of([str(other), str(self.reel / "RAW.mp4")]).resolve(), self.reel.resolve())
         for argv in ([], ["--selftest"], ["--reel-dir", str(self.root / "nowhere")], [str(self.root / "no.mp4")]):
             with self.subTest(argv=argv), heavy_job.working_run("x", argv):
                 pass

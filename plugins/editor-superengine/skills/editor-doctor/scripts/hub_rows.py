@@ -75,7 +75,7 @@ def cockpit_rules(plugin_root=rt.PLUGIN_ROOT):
         step = int(re.search(r"\bstep: (\d+)", entry)[1])
         stage = {"name": name, "step": step, "step_name": steps[step], "id": field(entry, "action"),
                  "board": field(entry, "board"), "head": field(entry, "head"), "hint": field(entry, "sub"),
-                 "optional": "optional: true" in entry}
+                 "optional": "optional: true" in entry, "again": field(entry, "again") or ""}
         if "never: true" in rule:
             stage["rule"] = {"never": True}
         elif "json:" in rule:
@@ -203,7 +203,7 @@ def stage_done(rule, folders, reel):
                 fresh = False
             done = (isinstance(obj, dict) and isinstance(obj.get("sections"), list) and bool(obj["sections"])
                     and all(isinstance(s, dict) and s.get("leave") is True for s in obj["sections"]) and fresh)
-            return done or stage_done(rule["or"], folders, reel)
+            return done or "or" in rule and stage_done(rule["or"], folders, reel)
         value = obj.get(rule["property"]) if isinstance(obj, dict) else None
         done = value is not None if rule["test"] == "not-null" else value is True if rule["test"] == "true" else bool(value)
         return done or "or" in rule and stage_done(rule["or"], folders, reel)
@@ -237,23 +237,72 @@ def proof_at(rule, folders, reel):
     none = float("-inf")
     if rule.get("never"):
         return none
-    if "json" in rule:
-        return max(mtime(reel / rule["json"]) or none, proof_at(rule["or"], folders, reel) if "or" in rule else none)
+    if "json" in rule:   # a file that only could have proved it does not date the step
+        if "or" in rule and not stage_done({k: v for k, v in rule.items() if k != "or"}, folders, reel) \
+                and stage_done(rule["or"], folders, reel):
+            return proof_at(rule["or"], folders, reel)
+        return mtime(reel / rule["json"]) or none
     return max([mtime(p) or none for x in (rule, rule.get("or")) if x for p in folders[x["in"]]
                 if re.search(x["pattern"], p.name, re.I if x["ignore_case"] else 0)] or [none])
 
 
+def no_sound(reel):
+    """The sound Send asked for nothing: no effects and no music."""
+    try:
+        send = read(reel / "sound-selection.json")
+    except ValueError:
+        return False
+    return (isinstance(send, dict) and send.get("cues") == []
+            and not (isinstance(send.get("bed"), dict) and send["bed"].get("file")))
+
+
+def mixed(reel, at):
+    """A mix was made from the Send of `at` (logic.ts mixed): the finished file is newer, and so is the bake's."""
+    placed = mtime(reel / "sound/placement.json")
+    return (mtime(reel / "sound/final.mp4") or float("-inf")) >= at and (placed is None or placed >= at)
+
+
 def progress(parts, folders, reel):
-    """logic.ts progress(): the same later-proof, opening-look and posted rules."""
+    """logic.ts progress(): past the cut a step is done only on the current cut; later proof, opening look, posted."""
+    none = float("-inf")
     own = [stage_done(p["rule"], folders, reel) for p in parts]
     finished = own[-1]
     cut = mtime(reel / "work/cuts.json")
     cut = mtime(reel / "work/edl.json") if cut is None else cut
-    cut_at = max([t for t in (cut, mtime(reel / "cut-selection.json"), mtime(reel / "tweak-selection.json"))
-                  if t is not None] or [float("-inf")])
-    current = [proof_at(p["rule"], folders, reel) >= cut_at for p in parts]
+    list_at = none if cut is None else cut
+    picked, sound_at = mtime(reel / "cut-selection.json") or none, mtime(reel / "sound-selection.json")
     cut_part = next(i for i, p in enumerate(parts) if p["name"] == "Cut")
     look = next(i for i, p in enumerate(parts) if p["board"] == "sketches")
+    sound = next(i for i, p in enumerate(parts) if p["board"] == "sound")
+    final = next(i for i, p in enumerate(parts) if p["id"] == "master")
+    if not finished and sound_at is not None:
+        made = own[final] and proof_at(parts[final]["rule"], folders, reel) >= sound_at
+        own[sound] = no_sound(reel) or mixed(reel, sound_at) or made
+        own[final] = made   # a final video made before the latest sound choices is not the final video
+    try:
+        motion = read(reel / "motion-review-selection.json")
+    except ValueError:
+        motion = None
+    no_motion = isinstance(motion, dict) and motion.get("none") is True and motion.get("sections") == []
+    files_of = {s["board"]: s["file"] for s in cockpit_rules()[1]}
+    stale = stale_boards(reel)
+    changed = [False] * len(parts)
+    for i, p in enumerate(parts):
+        if finished or i <= cut_part or p["optional"] or not p["again"]:
+            continue
+        at = proof_at(p["rule"], folders, reel)
+        sent = mtime(reel / files_of[p["board"]]) if p["board"] else None
+        other = p["board"] == "beatmap" and "beat-map" in stale   # the cut stamp the map keeps, when it has one
+        if p["board"] == "tweak":   # the ear pass is what made a newer cut: only a new Cut Board Send asks again
+            if picked > at and list_at >= picked:
+                own[i] = False
+        elif other or at < list_at and not (p["board"] == "motionreview" and no_motion):
+            own[i] = False
+        last = sent if sent is not None else at if at > none else None
+        changed[i] = last is not None and (other or last < list_at)
+    cut_at = max([t for t in (cut, mtime(reel / "cut-selection.json"), mtime(reel / "tweak-selection.json"))
+                  if t is not None] or [none])
+    current = [proof_at(p["rule"], folders, reel) >= cut_at for p in parts]
     past = [own[i] or not p["optional"] and (finished or any(
         own[j] and not parts[j]["optional"] and (i <= cut_part or current[j]) for j in range(i + 1, len(parts))))
         for i, p in enumerate(parts)]
@@ -270,7 +319,8 @@ def progress(parts, folders, reel):
     done = [all(past[i] if optional[n] else not due(i) for i in own_) for n, own_ in enumerate(steps)]
     cur = next((n for n in range(len(steps)) if not optional[n] and not done[n]), len(steps) - 1)
     part = next((i for i in steps[cur] if due(i)), len(parts) - 1)
-    return dict(past=past, done=done, cur=cur, part=part, finished=finished)
+    return dict(past=past, done=done, cur=cur, part=part, finished=finished,
+                again=parts[part]["again"] if changed[part] and not past[part] else "")
 
 
 def stale_boards(reel):
@@ -328,14 +378,13 @@ BOARD_FILES = {"cut-board": "cut-board.config.json", "tweak-board": "tweak-board
                "sketches": "sketches.state.json", "motion-review": "motion/review/review.json",
                "look-picker": "work/look-picker.json", "sound-board": "config.json",
                "cover-picker": "cover/candidates.json", "trials": "trials/trials-report.json"}
-# What shows a Send from these boards was used (the others: logic.ts SENDS).
-USED_BY = {"look-picker": ["work/captions.json"], "cover-picker": ["cover.json"], "trials": []}
 
 
-def board_facts(reel, manifest, sends, parts, folders, done, finished, acked):
+def board_facts(reel, manifest, sends, parts, folders, done, finished, acked, baseline=None):
     """Per board: ready (something to show), waiting (a Send nothing has used yet), done (finished, nothing waiting)."""
     none, out = float("-inf"), {}
     used_by = {s["file"]: s["downstream"] for s in sends}
+    by_file, now = {s["file"]: s for s in sends}, time.time() * 1000
     proofs = [(p["step"], proof_at(p["rule"], folders, reel)) for p in parts
               if not p["optional"] and stage_done(p["rule"], folders, reel)]
     for board, name in BOARD_FILES.items():
@@ -354,20 +403,21 @@ def board_facts(reel, manifest, sends, parts, folders, done, finished, acked):
                     4 if board == "look-picker" else len(done) - 1)
         file = manifest[board]["writes"][0]
         sent = mtime(reel / file)
-        if sent is not None and board == "motion-review":
-            try:
-                if read(reel / file).get("none") is True:   # motion_review.py's own note, never the person's Send
-                    sent = None
-            except (ValueError, AttributeError):
-                pass
-        down = max([mtime(reel / p) or none for p in used_by.get(file, USED_BY.get(board, []))] or [none])
+        # The board asks for go exactly when the hub and the panel would (open_sends): the same Sends count.
+        send = by_file.get(file)
+        if send and sent is not None and (not_a_send(reel, send, sent)
+                                          or isinstance(baseline, (int, float)) and sent <= baseline
+                                          or now - sent > RETIRE_MS and moved_past(reel, sends, send["board"]) > sent):
+            sent = None
+        down = max([mtime(reel / p) or none for p in used_by.get(file, [])] or [none])
         ack = acked.get(f"{reel.name}/{file}")
-        waiting = (sent is not None and sent > down and not (isinstance(ack, (int, float)) and ack >= sent)
-                   and not any(at > sent for n, at in proofs if n > step))
+        read_ = isinstance(ack, (int, float)) and sent is not None and ack >= sent
+        used = sent is not None and (sound_used(reel, sent, read_) if board == "sound-board" else read_ or sent <= down)
+        waiting = sent is not None and not used and not any(at > sent for n, at in proofs if n > step)
         over = finished or step < len(done) - 1 and done[step]
         if board == "look-picker":
             over = False
-        out[board] = dict(ready=ready, waiting=waiting, done=not waiting and (over or sent is not None and down >= sent))
+        out[board] = dict(ready=ready, waiting=waiting, done=not waiting and (over or used))
     return out
 
 
@@ -412,6 +462,28 @@ def moved_past(reel, sends, board):
     return max([t for t in later if t is not None] or [float("-inf")])
 
 
+def sound_used(reel, at, read_):
+    """Read is not done for the sound: a mix, a final video made since, or a read Send that asked for no sound."""
+    return (mixed(reel, at) or any((mtime(p) or 0) >= at for p in files(reel / "renders") if MASTER.fullmatch(p.name))
+            or read_ and no_sound(reel))
+
+
+# logic.ts OF_ONE_CUT: a later cut list makes these Sends old news.
+OF_ONE_CUT = ("beatmap", "motionreview", "sound")
+
+
+def not_a_send(reel, send, at):
+    """logic.ts isNote and OF_ONE_CUT: motion_review.py's "no graphics" note, or a Send from an older cut."""
+    if send["file"] == "motion-review-selection.json":
+        try:
+            note = read(reel / send["file"])
+        except ValueError:
+            note = None
+        if isinstance(note, dict) and note.get("none") is True and note.get("sections") == []:
+            return True
+    return send["board"] in OF_ONE_CUT and (mtime(reel / "work/cuts.json") or 0) > at
+
+
 def open_sends(reel, sends, baseline, acked, now=None):
     if not isinstance(baseline, (int, float)):
         return []
@@ -421,7 +493,9 @@ def open_sends(reel, sends, baseline, acked, now=None):
         at = mtime(reel / send["file"])
         ack = acked.get(f"{reel.name}/{send['file']}")
         downstream = max([mtime(reel / p) or float("-inf") for p in send["downstream"]] or [float("-inf")])
-        if at is None or at <= baseline or at <= (ack if isinstance(ack, (int, float)) else float("-inf")) or at <= downstream:
+        read_ = isinstance(ack, (int, float)) and at is not None and at <= ack
+        if at is None or at <= baseline or not_a_send(reel, send, at) or (sound_used(reel, at, read_) if send["board"] == "sound"
+                                            else read_ or at <= downstream):
             continue
         if now - at > RETIRE_MS and moved_past(reel, sends, send["board"]) > at:
             continue
@@ -593,7 +667,8 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
             else not placed.get("cues") and not (placed.get("bed") or {}).get("source") if isinstance(placed, dict)
             else voice_only_done)
         newest = max(render_files + ([preview] if preview else []), key=lambda p: p.stat().st_mtime_ns, default=None)
-        play_label = ("" if newest is None else "Final video" if newest in masters
+        old_master = not finished and not past[by_id["master"]]   # the cut or the sound changed since it was made
+        play_label = ("" if newest is None else ("Older final video" if old_master else "Final video") if newest in masters
                       else "Preview with your new sound" if newest == latest_mix else "Preview" if newest in previews
                       else "Your recording" if newest == reel / "RAW.mp4" or newest.parent == reel / "raw"
                       else "Your cut")
@@ -621,12 +696,12 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
         busy = working_on(reel, now.timestamp() * 1000)
         mark = posted(reel)
         for board, fact in board_facts(reel, manifest, sends, parts, folders, done, finished,
-                                       snapshot.get("acked") or {}).items():
+                                       snapshot.get("acked") or {}, snapshot.get("baseline")).items():
             state[board].update(fact)
         state["review"] = dict(saved_at=None, sends={}, ready=bool(preview or masters), waiting=False, done=finished)
         rows.append(dict(id=reel.name, title=reel.name, stage=stages[cur]["name"], stage_id=part["id"],
                          cur=cur, done=done, part=where["part"], past=past, finished=finished,
-                         posted=mark, working=busy, stale=stale_boards(reel), play_url=url(newest), play_label=play_label,
+                         posted=mark, working=busy, again=where["again"], stale=stale_boards(reel), play_url=url(newest), play_label=play_label,
                          **facts(reel, done[stages.index(next(s for s in stages if s["optional"]))]),
                          waiting_on="claude" if busy else "done" if finished else "you", open_sends=open_,
                          activity=activity, idle=now.timestamp()*1000-activity > 7*86400000,

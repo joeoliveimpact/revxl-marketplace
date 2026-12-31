@@ -22,7 +22,8 @@ export const MERGED_STEPS: [string, Tree][] = [
     directions: [], pick: 'opening-a', sketches: [], note: '', sent_at: null, locked_at: '2026-11-03T00:00:00Z' }) }],
   ['Watch it move', { 'motion/review/review.json': json(1.5, { cards: [] }),
     'motion-review-selection.json': json(1.25, { sections: [{ leave: true }] }) }],
-  ['Sound', { 'sound-selection.json': json(1, { project: MERGED_REEL, cues: [], undecided: [] }) }],
+  ['Sound', { 'sound-selection.json': json(1, { project: MERGED_REEL, cues: [], undecided: [] }),
+    'sound/placement.json': f(1), 'sound/final.mp4': f(0.9) }],
   ['Final video', { 'renders/Reel 3 Master - 11.03.26.mp4': f(0.5) }],
 ]
 export const mergedReel = (count = MERGED_STEPS.length): Tree => ({

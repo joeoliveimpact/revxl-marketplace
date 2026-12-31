@@ -586,13 +586,19 @@ def ok_problem(ok, name, mtime):
     return None
 
 
-def review_problem(review, name):
-    """None when the Master review Send approves exactly the latest preview; else the plain line."""
+def review_problem(review, name, mtime=0):
+    """None when the Master review Send approves exactly the latest preview, unchanged since; else the plain line."""
     if not isinstance(review, dict) or review.get("approve") is not True:
         return "The Master review doesn't approve the preview, so nothing was recorded; fix what it asks, then preview again."
     if review.get("preview") != name:
         return (f"The Master review approved {review.get('preview')!r}, but the latest preview is {name!r}; "
                 f"review the latest one first.")
+    try:
+        at = datetime.fromisoformat(str(review.get("sent_at")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+    if mtime > at:
+        return "The preview was made again after that approval; watch the new one and approve it."
     return None
 
 
@@ -3073,7 +3079,7 @@ def cmd_ok(reel, from_review, *, checker=None):
     if from_review:
         review = read_json(reel / "review.json", "✗ There's no Master review Send (review.json) yet; "
                                                  "send it from the Master review first.")
-        line = review_problem(review, latest.name)
+        line = review_problem(review, latest.name, latest.stat().st_mtime)
         if line:
             raise Stop(1, f"✗ {line}")
     doc = {"ok_at": datetime.now().astimezone().isoformat(), "preview": latest.name}

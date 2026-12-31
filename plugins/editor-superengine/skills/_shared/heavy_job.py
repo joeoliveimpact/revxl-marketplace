@@ -197,7 +197,8 @@ def working(reel, what):
 
 
 def _reel_of(argv):
-    """The reel a script was asked about: --reel-dir, --reel <name>, else the first file or folder it was given."""
+    """The reel a script was asked about: --reel-dir, --reel <name>, else where it writes (-o, --out), else the first
+    file or folder it was given that sits in one."""
     flags = dict(a.split("=", 1) for a in argv if a.startswith("--") and "=" in a)
     flags.update((a, b) for a, b in zip(argv, argv[1:]) if a in ("--reel-dir", "--reel"))
     if "--reel-dir" in flags:
@@ -206,15 +207,19 @@ def _reel_of(argv):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "editor-doctor/scripts"))
         import board_sync
         return board_sync.workspace_paths(Path.cwd())[1] / flags["--reel"]
-    for given in argv:
+    outs = [b for a, b in zip(argv, argv[1:]) if a in ("-o", "--out")]
+    outs += [v for k, v in flags.items() if k == "--out"]
+    for given, out in [(g, True) for g in outs] + [(g, False) for g in argv]:
         path = Path(given)
+        if out and not path.exists() and path.parent != Path("."):
+            path = path.parent   # the file it is about to write
         if given.startswith("-") or not path.exists():
             continue
         path = path.resolve()
-        for folder in ([path] if path.is_dir() else []) + list(path.parents):
+        # no further up than reel/work/renders/<file>: a home folder with its own "raw" is not a reel
+        for folder in ([path] if path.is_dir() else []) + list(path.parents)[:3]:
             if folder.name != "work" and any((folder / n).exists() for n in ("work", "raw", "RAW.mp4")):
                 return folder
-        return None
 
 
 @contextlib.contextmanager
