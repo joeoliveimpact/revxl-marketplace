@@ -2,7 +2,7 @@
 
 The shapes `core/` reads and writes: the format contract for anything that reads or writes Fewzhun's notes, approvals, rule files or logs. Fewzhun is its own plugin; workspace-superengine's skills call Fewzhun (its command line) when it is installed, and never carry a copy of `core/`.
 
-core sha256: `7909029da0c5dce80c3f92f7ed24cad3740e3ae78974e8cdca626796b051def0`
+core sha256: `2e8fbb94c18ddad82db6759c5224957ba1e9b568b50e3145c3178666bdf8cdfc`
 
 `node scripts/core-sha.mjs` computes it: every file under `core/`, sorted by its posix path, hashed as `path NUL content NUL`, with CRLF turned into LF first. `--write` puts the value above; `--check` (and a test) fails when `core/` changed and this line did not, so a change to the code behind these shapes always shows here.
 
@@ -45,7 +45,7 @@ A spoke's `policy` is set in config. With none, a spoke whose folders are all da
 | `status: conflict` | no | no |
 | `status: superseded` | no | no |
 | `superseded_by` set, any status | no | no |
-| under a `private/` folder | never searched, never sent to a model | same |
+| under a `private/` folder, or marked `private`, `pii` or `sensitive`: `true` | never searched, never sent to a model, never asked about, never moved in by promote | same |
 
 Never notes: `AGENTS.md` and `README.md` at any depth. `<private>...</private>` text is replaced by `[private part removed]` before anything reaches a model, the search mirror, a card, a command's output or a generated rule file, and words only it holds become no id, tag or label. A part in the header must open and close inside one value: any other note is refused by the note check, is never a rule and is not imported. Cloud-only files (OneDrive and the like) are never opened.
 
@@ -137,7 +137,7 @@ What workspace-superengine (WSSE) relies on, each with the first Fewzhun version
 
 | field | meaning |
 |---|---|
-| `items` | every open item, drafts first, then owner items: `{ kind, id, sha, nonce, spoke, title, what, why }`. `kind` `note` (a draft; plus `replaces`: the id it supersedes or null, and `path`), `build` (plus `notes`: how many), `config_change`, `vouch` (plus `notes` for a vouch), `guard_override` or, from 0.2.4, `pane_approver`. `what` = what changes: a note's body; an owner item's whole card text (for a build: the plan, every note id and a sample). `why` = a note's `sources` joined (e.g. `wsse:9f3c2a1b@2026-12-08`), a build's plan, `vouched for by <name>`, or one plain line for the other kinds. `<private>` parts are removed from a note's `title` and `what`; an owner item is listed whole (0.2.5), with each `<` in a value written `\u003c`. A draft on an open build is listed once, as the build |
+| `items` | every open item, drafts first, then owner items: `{ kind, id, sha, nonce, spoke, title, what, why }`. `kind` `note` (a draft; plus `replaces`: the id it supersedes or null, and `path`), `build` (plus `notes`: how many), `config_change`, `vouch` (plus `notes` for a vouch), `guard_override` or, from 0.2.4, `pane_approver`. `what` = what changes: a note's body, and under it one sentence when promote would refuse the note even after a yes (0.2.5: `Even after a yes, Fewzhun will refuse this note: ...`); an owner item's whole card text (for a build: the plan, every note id and a sample). `why` = a note's `sources` joined (e.g. `wsse:9f3c2a1b@2026-12-08`), a build's plan, `vouched for by <name>`, or one plain line for the other kinds. `<private>` parts are removed from a note's `title` and `what`; an owner item is listed whole (0.2.5), with each `<` in a value written `\u003c`. A draft on an open build is listed once, as the build |
 | `nonce` | what a press sends. Only `note`, `build` (and from 0.2.3's guard work `guard_override`) carry one; `config_change`, `vouch` and `pane_approver` have `null`: they are answered in the chat (or at the signer), never in the pane |
 | `approved_suggestions` | always `[]` (there is no `suggestion` kind: workspace-superengine asks about suggestions itself) |
 | `pane_can_approve` | whether this computer's signed-in user passes the approver check for channel `pane` (listed in `approvals.approvers` with channel `pane`, or `approvals.allow_any`; and `approvals.channels` empty or holding `pane`) |
@@ -189,6 +189,7 @@ A press: the pane writes sha256 of a fresh single-use key to `<pane_keys_dir>/<s
 | `no_spoke` | staged drafts whose type folder is in no spoke |
 | `approved_waiting` | only when there are any (0.2.5): how many notes a person approved that promote has not moved in yet. After a yes in the pane nobody runs promote by itself: whoever shows the pane reads this and offers it (workspace-superengine: "File them now", which starts the fewzhun-approve skill), then `promote --apply`, `engine reindex`, `rules` |
 | `cloud_only` | only when there are any (0.2.5): notes that are online-only, so a draft among them is not listed |
+| `private` | only when there are any (0.2.5): how many drafts are private; they are on no list and no card |
 
 `approvals pending --json` closes no outdated card and says nothing about one (0.2.5): the next command a person sees does.
 

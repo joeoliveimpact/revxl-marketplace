@@ -13,6 +13,7 @@ import { approvalPaths, checkApprover, closeOwnerItem, closeRequest, firstFor, l
   recordBuild, signingRequired, whoAnswers, withLock } from '../core/approvals.mjs';
 import { namesLine } from '../core/draft.mjs';
 import { publicNote, stripPrivate } from '../core/notes.mjs';
+import { refusals } from '../core/promote.mjs';
 import { answerChange, send as askInChat } from './chat.mjs';
 
 export const name = 'pane';
@@ -79,10 +80,11 @@ const OWNER_TITLE = { pane_approver: (it) => `Pane approvals for ${it.name}`, bu
 const OWNER_WHY = { pane_approver: () => 'the pane asked to be allowed to approve', build: (it) => it.plan, vouch: (it) => `vouched for by ${it.by}`, config_change: () => 'a setting change waiting for the owner' };
 export function list(cfg, opts = {}) {
   const p = approvalPaths(cfg, opts);
-  const drafts = pending(cfg, opts).map((d) => {
+  const waiting = pending(cfg, opts); const no = refusals(cfg, waiting, opts);
+  const drafts = waiting.map((d) => {
     const { fm, body } = publicNote(d.text);
     const sup = String(fm.supersedes ?? '').trim();
-    return { kind: 'note', id: d.id, sha: d.sha, spoke: d.spoke, title: stripPrivate(d.title), what: body.trim(), why: [list1(fm.sources).join(', '), namesLine(cfg, d, opts)].filter(Boolean).join('. ') || null,
+    return { kind: 'note', id: d.id, sha: d.sha, spoke: d.spoke, title: stripPrivate(d.title), what: [body.trim(), no.get(`${d.id}\0${d.sha}`)].filter(Boolean).join('\n\n'), why: [list1(fm.sources).join(', '), namesLine(cfg, d, opts)].filter(Boolean).join('. ') || null,
       replaces: /^(|null|~)$/i.test(sup) ? null : sup, path: d.path };
   });
   const owner = ownerItems(cfg, opts).map((it) => ({ kind: it.kind, id: it.id, sha: it.sha, spoke: it.spoke ?? null, title: (OWNER_TITLE[it.kind] || (() => `Owner item ${it.id}`))(it),

@@ -48,7 +48,8 @@ async function api(tok, pathq, { fetch: f = globalThis.fetch, raw = false } = {}
 
 export function send(cards) {
   return { files: cards.map((c) => c.path).filter(Boolean),
-    text: 'Commit these draft notes on a new branch and open a pull request with your own GitHub access. Fewzhun never pushes. A merge by a listed GitHub login approves the notes exactly as merged.' };
+    text: ['Commit these draft notes on a new branch and open a pull request with your own GitHub access. Fewzhun never pushes. A merge by a listed GitHub login approves the notes exactly as merged.',
+      ...cards.filter((c) => c.blocked).map((c) => `${c.id}: ${c.blocked}`)].join('\n') };
 }
 
 // opts.prs = PR numbers to read; opts.fetch (tests); opts.runner (local git, tests).

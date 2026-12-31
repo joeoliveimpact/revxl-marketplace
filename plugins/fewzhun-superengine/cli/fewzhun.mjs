@@ -17,7 +17,7 @@ import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { batchOf, buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
 import { EDITED, OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, decisionIndex, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, quietHint, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
-import { promote } from '../core/promote.mjs';
+import { promote, refusals } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
 import { applyLabels, candidates, inventory, labelDir, proposeLabels, saveTerms, shadowLabels, stageCandidates, stageTerms, undoLabels } from '../core/label.mjs';
@@ -497,6 +497,7 @@ const draftLine = (r) => (r.refused ? `refused: ${r.refused}` : r.ok
   : `blocked: ${r.id}: ${[...r.threats, ...r.problems].join('; ')}`);
 
 // ---------- approvals ----------
+const privateDrafts = (n) => `${n} draft${n === 1 ? ' is' : 's are'} private, so ${n === 1 ? 'it is' : 'they are'} never asked about and never moved in. To use one, the owner takes it out of the private folder or takes the mark off`;
 function channelOf(cfg, name) {
   if (!ADAPTERS[name]) throw refuse(`--channel must be one of ${Object.keys(ADAPTERS).join(', ')}`);
   const on = cfg.approvals?.channels || [];
@@ -566,9 +567,10 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     lines.push(...items.map((it) => `${it.id} (${it.kind === 'vouch' ? `vouched import, ${it.notes.length} note(s)` : it.kind === 'build' ? `build of spoke ${it.spoke}, ${it.notes.length} note(s)` : it.kind === 'guard_override' ? `allow once: ${it.tool} call ${it.command_sha.slice(0, 12)}` : it.kind === 'pane_approver' ? `pane approvals for ${it.name}` : `setting ${it.key}`}) | version ${it.sha.slice(0, 12)}`));
     if (p.approved.length) lines.push(notMovedIn(cfg, p.approved.length));
     if (p.cloudOnly.length) lines.push(`${onlineOnly(p.cloudOnly)}, so a draft among them is not listed. ${KEEP_OFFLINE}`);
+    if (p.private) lines.push(privateDrafts(p.private));
     if (p.noId.length) lines.push(`without a valid id (cannot be approved until they have one): ${p.noId.join(', ')}`);
     if (p.noSpoke.length) lines.push(`staged with no spoke for their type folder: ${p.noSpoke.join(', ')}`);
-    return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke, ...(p.approved.length ? { approved_waiting: p.approved.length } : {}), ...(p.cloudOnly.length ? { cloud_only: p.cloudOnly.length } : {}) }, text: lines.join('\n') || 'nothing waits for approval' };
+    return { code: EXIT.ok, data: { pending: p.map(({ text, ...x }) => x), owner: items.map(({ text, ...x }) => x), no_id: p.noId, no_spoke: p.noSpoke, ...(p.approved.length ? { approved_waiting: p.approved.length } : {}), ...(p.cloudOnly.length ? { cloud_only: p.cloudOnly.length } : {}), ...(p.private ? { private: p.private } : {}) }, text: lines.join('\n') || 'nothing waits for approval' };
   }
   if (sub === 'send') {
     const ids = list(flags.id);
@@ -582,7 +584,8 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     else if (inBuild.length) {
       return { code: EXIT.ok, data: { in_build: inBuild }, text: inBuild.map((x) => `${x.id}: This note is in ${x.build}. Approve or reject the build, or take this note out to decide it alone: fewzhun approvals send --channel ${flags.channel} --id ${x.id} --take-out`).join('\n') };
     }
-    const drafts = pending(cfg, opts).filter((d) => !ids.length || ids.includes(d.id));
+    const queue = pending(cfg, opts); const waiting = queue.filter((d) => !ids.length || ids.includes(d.id));
+    const no = refusals(cfg, waiting, opts); const drafts = waiting.map((d) => ({ ...d, blocked: no.get(`${d.id}\0${d.sha}`) })); // said on each card before the yes
     const signer = flags.channel === 'telegram' && signingRequired(cfg);
     // The pane decides only a guard override among the owner items (adapters/pane.mjs); the signer gets one only
     // from guard allow-once itself (0.2.4), never from a bulk send.
@@ -597,7 +600,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     if (!drafts.length && !items.length) {
       const rows = [...decisionIndex(cfg, opts).values()];
       const why = (id) => { const d = rows.filter((x) => x.id === id).sort((a, b) => (a.at < b.at ? -1 : 1)).pop(); return d?.decision === 'reject' ? `rejected on ${String(d.at).slice(0, 10)} by ${d.approver_name}, so it is not asked again. Change its text and it can be asked` : d ? 'already approved' : 'no draft with that id waits'; };
-      return { code: EXIT.ok, data: [], text: ['nothing to send', ...ids.map((id) => `${id}: ${why(id)}`)].join('\n') };
+      return { code: EXIT.ok, data: [], text: ['nothing to send', ...ids.map((id) => `${id}: ${why(id)}`), ...(queue.private ? [privateDrafts(queue.private)] : [])].join('\n') };
     }
     const searcher = signer ? null : createSearch(cfg, { env });
     const cards = [];
@@ -612,7 +615,7 @@ async function cmdApprovalsSub(sub, cfg, { pos, flags }) {
     }
     if (signer) {
       // The signer shows only the note's own text, so what the other channels print on the card is said here.
-      const names = drafts.filter((d) => sent.some((x) => x.id === d.id)).map((d) => [d.id, namesLine(cfg, d, opts)]).filter(([, n]) => n);
+      const names = drafts.filter((d) => sent.some((x) => x.id === d.id)).map((d) => [d.id, [d.blocked, namesLine(cfg, d, opts)].filter(Boolean).join(' ')]).filter(([, n]) => n);
       const answered = sent.filter((x) => x.decided); const there = sent.filter((x) => x.existing && !x.decided);
       const lines = [`sent ${sent.length - answered.length - there.length} card(s) to the signer (it posts them to Telegram with its own bot)`,
         ...(there.length ? [`already open at the signer, so not posted again: ${there.map((x) => x.id).join(', ')}. Ask the owner to look for it in Telegram; if it is not there, send it again by naming it (--id)`] : []),

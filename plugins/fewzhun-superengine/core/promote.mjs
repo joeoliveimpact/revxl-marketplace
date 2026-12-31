@@ -5,7 +5,7 @@
 // option staging moves that folder). Staged drafts are only read, never changed or removed. One is
 // promoted when the latest named decision on its EXACT current version (core approvals,
 // latestDecision(id, sha)) is approve. That check reads the draft BEFORE any edit: the edits below
-// change the version. For each one:
+// change the version. A private note (a private/ folder, or marked so) is never moved in, whatever was approved. For each one:
 //   - sets harvest.promote.on_promote (default status: active, last_verified: {today}) and the
 //     auto-tags (terms.mjs tagsFor; tags = term ids only, a tag that is not one moves to tag_candidates);
 //   - runs the note check, the threat scan and the secret-path gate: any hit blocks that note,
@@ -29,7 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { blankPrivate, inFolders, listNotes, listOf, normalize, parseNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
+import { blankPrivate, inFolders, isPrivateNote, isPrivatePath, listNotes, listOf, normalize, parseNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { checkNote, folderFor, noteRules, refRx, typesOf } from './schema.mjs';
 import { BLANK, scan, secretReasons, unquoted } from './scan.mjs';
 import { canonicalTags, tagsFor } from './terms.mjs';
@@ -150,7 +150,7 @@ function prepare(cfg, repo, notes, n, id, d, { day, terms, taken }) {
   if (!folder && n.staged) throw new Error(`no folder for type '${fm.type ?? ''}' (harvest.schema.folders or the default list)`);
   const why = [...checkNote(text, id, { refs: refRx(null), status: String(on.status ?? 'active'), ...noteRules(sp),
     schema: { types: typesOf(cfg), applies_to: cfg.harvest?.schema?.applies_to || APPLIES_TO } }), ...lineThreats(text, cfg)];
-  if (why.length) throw new Error(why.join('; '));
+  if (why.length) throw Object.assign(new Error(why.join('; ')), { reasons: why });
   let target = folder ? [posix(folder), `${id}.md`].filter(Boolean).join('/') : n.rel;
   if (folder && (path.isAbsolute(folder) || /^[A-Za-z]:/.test(folder) || target.split('/').includes('..'))) throw new Error(`the folder for type ${fm.type} leaves the repo`);
   if (!inFolders(target, sp.folders)) {
@@ -175,6 +175,38 @@ function prepare(cfg, repo, notes, n, id, d, { day, terms, taken }) {
     superseded = { id: String(oldId).trim(), from: sup.from, to: sup.to };
   }
   return { target, changes, superseded };
+}
+
+// ---------- said before the yes ----------
+// Why promote would refuse each of these drafts, approved as it is: the card says it, or the owner's yes does nothing (Joe,
+// 12.31.26). prepare() itself looks at each one alone, so the card and promote can't disagree; what another draft of the same
+// run does is not looked at. drafts = pending rows. -> Map("<id>\0<sha>" -> one sentence), only the refused ones.
+export function refusals(cfg, drafts, opts = {}) {
+  const out = new Map(); const repo = repoOf(cfg);
+  if (!repo) return out;
+  // The other notes are only read for a draft that replaces one.
+  const notes = drafts.some((d) => !unset(parseNote(d.text).fm.supersedes)) ? indexNotes(path.resolve(repo), cfg, opts) : new Map();
+  for (const d of drafts) {
+    try { prepare(cfg, path.resolve(repo), notes, { rel: d.path, text: d.text, staged: d.staged }, d.id, d, { day: todayIn(cfg), terms: [], taken: new Set() }); } catch (e) {
+      out.set(`${d.id}\0${d.sha}`, `Even after a yes, Fewzhun will refuse this note: ${plainReasons(e.reasons || [e.message])}. Fix that first, then ask again.`);
+    }
+  }
+  return out;
+}
+const SECRET = 'what looks like a password or key';
+const FOUND = { email: 'an email address', phone: 'a phone number', 'street address': 'a street address', 'card number': 'a card number', 'key-shaped value': SECRET, 'credential phrase': SECRET, 'opaque token': 'a long code that could be a key', '6+ digit number': 'a number of 6 or more digits', 'masked text': 'a blanked-out part' };
+// The note check's and the scan's reasons as an owner reads them; one with no words here stays as it is. At most three.
+function plainReasons(reasons) {
+  const missing = reasons.flatMap((r) => /^missing field: (.+)$/.exec(r)?.[1] ?? []);
+  const said = reasons.filter((r) => !/^missing field: |^(?:type|applies_to|sot_policy) None$/.test(r) && !(r === 'no sources' && missing.includes('sources'))).map((r) => {
+    const [, line, field, what] = /^(?:body:(\d+)|([\w-]+)): ([^:]+)/.exec(r) || [];
+    const at = line ? `line ${line} of its text` : field === 'title' ? 'its title' : `its header (${field})`;
+    const scanned = /^line (\d+): ([^:]+)/.exec(r);
+    return what === 'question copied into note' ? `a question (${at} ends in a question mark)` : FOUND[what] ? `${FOUND[what]} in ${at}`
+      : scanned ? `the safety scan stops line ${scanned[1]} of the file (${scanned[2]})` : stripPrivate(r).slice(0, 200);
+  });
+  const all = [...new Set([...(missing.length ? [`its header is not complete (missing: ${missing.join(', ')})`] : []), ...said])];
+  return [...all.slice(0, 3), ...(all.length > 3 ? [`and ${all.length - 3} more`] : [])].join('; ');
 }
 
 // ---------- writing, with a way back ----------
@@ -215,6 +247,7 @@ function restore(repo, changes) {
 }
 
 // ---------- promote ----------
+const repoOf = (cfg, repo) => repo || cfg.harvest?.promote?.repo || (cfg.mode === 'local' ? cfg.vault : null);
 // opts: { repo, apply, terms (the approved vocabulary, for auto-tags), today, staging (default: a
 // server's <root>/staging; null = none), env, home, platform, cloudOnly }. -> { ok, mode, report:
 // [{ kind, id, path, why?, superseded? }], commit?, snapshot?, promoted?, refused? }.
@@ -222,7 +255,7 @@ function restore(repo, changes) {
 export function promote(cfg, { repo, apply = false, terms = [], today, staging, ...opts } = {}) {
   const report = [];
   const refused = (reason) => ({ ok: false, refused: reason, report });
-  repo = repo || cfg.harvest?.promote?.repo || (cfg.mode === 'local' ? cfg.vault : null);
+  repo = repoOf(cfg, repo);
   if (!repo || !fs.statSync(repo, { throwIfNoEntry: false })?.isDirectory()) return refused('the notes repo must be an existing folder (repo, or harvest.promote.repo)');
   repo = path.resolve(repo);
   if (cfg.mode === 'server' && repo === path.resolve(cfg.vault)) return refused(`${repo} is the server's read-only copy of the vault; promote into the agent's own clone`);
@@ -244,6 +277,7 @@ export function promote(cfg, { repo, apply = false, terms = [], today, staging, 
     let d = latestDecision(id, sha, cfg, opts);
     if (d?.decision !== 'approve') continue;
     if (d.signed) d = { ...d, spoke: (n.staged ? stagedSpoke(cfg, n.fm, id) : n.spokes[0]) ?? null }; // the spoke is not signed: where the draft sits
+    if (isPrivatePath(n.rel) || isPrivateNote(n.fm)) { report.push({ kind: 'skipped', id, path: null, why: 'it is private, so it is never moved in; to use it, the owner takes it out of the private folder or takes the mark off' }); continue; }
     if (done.has(`${id}\0${sha}`)) { report.push({ kind: 'skipped', id, path: n.rel, why: 'already promoted' }); continue; }
     let p;
     try { p = prepare(cfg, repo, notes, n, id, d, { day, terms, taken }); } catch (e) { report.push({ kind: 'blocked', id, path: n.rel, why: stripPrivate(e.message).slice(0, 600) }); continue; }

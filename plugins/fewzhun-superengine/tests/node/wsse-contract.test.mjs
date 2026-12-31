@@ -193,7 +193,7 @@ test('WSSE Q20: cli.json carries each local install\'s resolved terms path (defa
 test('WSSE 93: approvals open --channel pane --json lists cards with one nonce each (twice, same nonce); a press with a key in pane_keys_dir approves it; the item leaves the listing', () => {
   const w = localWs();
   try {
-    w.put('70-Tips/brake-tip.md', '---\nid: brake-tip\ntype: tip\ntitle: Brake squeal\nstatus: draft\n---\nCheck the wear indicator first.\n');
+    w.put('70-Tips/brake-tip.md', '---\nid: brake-tip\ntype: tip\ntitle: Brake squeal\nstatus: draft\nsot_policy: strict\nsource_date: 2026-12-08\ntags: []\naliases: []\napplies_to: all-agents\nsources: ["manual:x@2026-12-08"]\nconfidence: medium\n---\nCheck the wear indicator first.\n');
     const a = w.cli(['approvals', 'open', '--channel', 'pane', '--json']);
     const b = w.cli(['approvals', 'open', '--channel', 'pane', '--json']);
     assert.equal(a.code, 0, a.err);

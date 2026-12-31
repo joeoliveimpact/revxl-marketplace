@@ -57,6 +57,12 @@ The rules generator is the second control. An active rule note is in force (in t
 - A build that ends in a No takes back every approval written for it, also what an earlier yes had recorded before it was cut off.
 - An empty `channels` list allows every channel.
 
+## What a card says first
+
+- A note that promote would refuse even after a yes says so on its card and in its question, with the reason (`promote.mjs` `refusals`, the same checks promote runs). A signer's card holds only the note, so there the command says it for the agent to pass on.
+- The question about a setting change says what changes: who is added or taken off, or the old and the new value. A long one is cut and says so.
+- A private note is never on a card.
+
 ## From the CLI
 
 The `fewzhun approvals` commands (pending, send, open, pull, verify, decide, add-pane, legacy, retire), `fewzhun guard allow-once` and the vouched import: `references/promotion.md` ("Approvals from the CLI").

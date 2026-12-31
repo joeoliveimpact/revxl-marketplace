@@ -199,7 +199,7 @@ test('A8 at the signer: the card there shows only the note, so the command says 
     b.s.put('70-Tips/a.md', '---\nid: hot-oven\ntype: tip\ntitle: Hot oven\nstatus: draft\n---\nDana likes it hot.\n');
     const { execFile } = await import('node:child_process');
     const out = await new Promise((ok) => execFile(process.execPath, [path.join(PLUGIN, 'cli', 'fewzhun.mjs'), 'approvals', 'send', '--channel', 'telegram'], { cwd: b.s.ws, env: b.s.env, encoding: 'utf8' }, (_, o) => ok(o)));
-    assert.match(out, /tell the owner about hot-oven, the card can't show it: .*not checked for people's names/);
+    assert.match(out, /tell the owner about hot-oven, the card can't show it: Even after a yes, Fewzhun will refuse this note: its header is not complete .*not checked for people's names/);
   } finally { b.close(); }
 });
 test('G3: from the box: a card that is too long is never sent, and nobody is told to update the signer', async () => {

@@ -19,6 +19,7 @@
 //     Log spoke: status active (draft, conflict and superseded notes keep theirs). Queued notes get the
 //     fields the note check needs at promote, where missing (aliases, sot_policy, applies_to, sources
 //     import:<id>@<date>, source_date, last_verified, confidence);
+//   - run again, an import leaves a note that is approved and unchanged alone, every byte (Joe, 12.31.26); one edited since its yes waits;
 //   - dedup by id: a second note with an id already used elsewhere is skipped, not changed;
 //   - a registry becomes type: rule notes (one per entry) with every entry field kept in frontmatter
 //     and the registry key in `key` (default rule_id), so the rules generator rebuilds the registry
@@ -295,6 +296,12 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     const contact = contactsIn(text)[0]; const found = contact ? [] : namesInNote(text, people || [], file);
     return contact ? `note check: ${contact}` : found.length ? `people's names in it: ${found.join(', ')}` : null;
   };
+  // Approved, and still exactly the version promote wrote or the yes was given for. The latest decision on it wins, as for a rule.
+  const decisions = decisionIndex(cfg, opts); const moved = new Set(readRows(promotePaths(cfg, opts).ledger).map((r) => `${r.id}\0${r.final_sha}`));
+  const asApproved = (fm, text) => {
+    const id = String(fm.id ?? '').trim(); const sha = noteSha(text); const d = latestDecision(id, sha, cfg, { decisions })?.decision;
+    return low(fm.status) === 'active' && ['', 'null', '~'].includes(low(fm.superseded_by)) && d !== 'reject' && (d === 'approve' || moved.has(`${id}\0${sha}`));
+  };
   // The status a note gets, and why. fm = its frontmatter now; ids = the ids it may be vouched under; all = the note as it
   // will be (with the id and title it gets): what is scanned and looked through for people; file = its path, for their names.
   const statusFor = (fm, text, id, ids, all = text, file = '') => {
@@ -309,7 +316,6 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const who = personIn(all, file);
       return who ? { status: 'draft', approval: 'queue (personal information, in a reference guide)', asked: who } : { status: 'active', approval: 'not needed (log spoke)' };
     }
-    if (st === 'active' && latestDecision(id, noteSha(text), cfg, opts)?.decision === 'approve') return { status: 'active', approval: 'already approved' };
     if (ids.some((x) => vouch.ids.has(x))) {
       // A vouch covers the approval, not the scan: a flagged note is asked one by one like any other.
       const hit = threats(all, gates)[0];
@@ -435,6 +441,11 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       const kept = isValidId(id) && (!base || fromTopic(id, base));
       if (kept && (where.get(id) || []).length > 1 && where.get(id)[0] !== rel) {
         report.push({ path: rel, action: 'skip', id, reason: `dedup: id ${id} is already used by ${where.get(id).filter((r) => r !== rel).join(', ')}`, dedup: where.get(id).filter((r) => r !== rel) });
+        continue;
+      }
+      if (asApproved(fm, text)) {
+        report.push(shownValue({ path: rel, action: 'unchanged', group: 'in', why_in: place.reason, id: String(fm.id).trim(), id_kept: true, type: low(fm.type), type_from: 'field', status_before: fm.status, status: 'active',
+          approval: 'already approved', mapped: {}, tag_candidates: [], scan: threats(text, gates), would_block_at_promote: [] }));
         continue;
       }
       let out = text;

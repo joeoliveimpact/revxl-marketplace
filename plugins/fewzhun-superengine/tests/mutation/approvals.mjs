@@ -18,6 +18,7 @@ const REVIEW = ['review-approvals', 'review-words-signer'].map((f) => `tests/nod
 const REVIEW_HARVEST = ['tests/node/review-harvest.test.mjs'];
 const FINAL = ['tests/node/final-review.test.mjs']; // the final outside review of 12.28.26
 const LOOK = ['tests/node/signer-look.test.mjs']; // the signer's Telegram cards of 12.30.26
+const OLDER = ['tests/node/older-problems.test.mjs']; // Joe's rulings of 12.31.26 on older problems
 const COLD = ['tests/node/cold-reader.test.mjs']; // the cold reader pass of 12.25.26
 const NEW = ['owner-cards', 'who-approves', 'pane-approver', 'signed-cards'].map((f) => `tests/node/${f}.test.mjs`);
 
@@ -1357,6 +1358,38 @@ MUTATIONS.push(
     edits: [["core/schema.mjs", "|(?<=\\S)--+(?=\\S)/g", "/g"]], expect: ["re-check, D1: more ways to write a phone number; order numbers and links are none"] },
   { name: "fourth check: the No button of a vouched list promises a question for each note", files: FINAL,
     edits: [["adapters/chat.mjs", "'They stay out of search; status: draft in one asks for it'", "'They wait for approval one by one'"]], expect: ["re-check, P8: a No to a vouched list leaves its notes out of search, as the button says; a yes to a second list with the same notes changes nothing for one that counts"] },
+  { name: "older 1: a private draft of the vault is asked about", files: OLDER,
+    edits: [["core/approvals.mjs", "      if (isPrivatePath(rel) || isPrivateNote(fm)) { out.private++; continue; }", ""]], expect: ["1: a private note set to draft is never asked about: on no list, card, question or build, in no channel; the queue says how many, not which","1: a private note that got its yes before it was made private is not moved in and not changed; out of the private folder again it is"] },
+  { name: "older 1: only the folder makes a draft private, not the mark", files: OLDER,
+    edits: [["core/approvals.mjs", "      if (isPrivatePath(rel) || isPrivateNote(fm)) { out.private++; continue; }", "      if (isPrivatePath(rel)) { out.private++; continue; }"]], expect: ["1: a private note set to draft is never asked about: on no list, card, question or build, in no channel; the queue says how many, not which","1: a private note that got its yes before it was made private is not moved in and not changed; out of the private folder again it is"] },
+  { name: "older 1: a private staged draft is asked about", files: OLDER,
+    edits: [["core/approvals.mjs", "    if (isPrivateNote(n.fm)) { out.private++; continue; }\n", ""]], expect: ["1: a private draft in a server's staging folder is not asked about and not promoted"] },
+  { name: "older 1: promote moves an approved private note in", files: OLDER,
+    edits: [["core/promote.mjs", "    if (isPrivatePath(n.rel) || isPrivateNote(n.fm)) {", "    if (false) {"]], expect: ["1: a private note that got its yes before it was made private is not moved in and not changed; out of the private folder again it is","1: a private draft in a server's staging folder is not asked about and not promoted"] },
+  { name: "older 2: an import run again asks for approved notes again", files: OLDER,
+    edits: [["core/importer.mjs", "      if (asApproved(fm, text)) {", "      if (false) {"]], expect: ["2, 3: a folder imported again after one new file: the approved notes keep every byte and stay searchable, on the same day and later; only the new file waits","2: approved notes are also left alone when they are on a vouched list, and when a word in them became a term","2: in a log spoke that is a reference guide, a note approved with a name in it is not held back again"] },
+  { name: "older 2: only a decision on the text as it is now counts, not promote's record", files: OLDER,
+    edits: [["core/importer.mjs", "(d === 'approve' || moved.has(`${id}\\0${sha}`))", "d === 'approve'"]], expect: ["2, 3: a folder imported again after one new file: the approved notes keep every byte and stay searchable, on the same day and later; only the new file waits","2: approved notes are also left alone when they are on a vouched list, and when a word in them became a term","2: in a log spoke that is a reference guide, a note approved with a name in it is not held back again"] },
+  { name: "older 2: a rejected version counts as approved", files: OLDER,
+    edits: [["core/importer.mjs", "&& d !== 'reject' && (d ===", "&& (d ==="]], expect: ["2: what was not approved as it is now still waits: a note edited after the yes, one set to active by hand, and one the owner rejected since"] },
+  { name: "older 2: any active note counts as approved", files: OLDER,
+    edits: [["core/importer.mjs", "(d === 'approve' || moved.has(`${id}\\0${sha}`))", "true"]], expect: ["2: what was not approved as it is now still waits: a note edited after the yes, one set to active by hand, and one the owner rejected since"] },
+  { name: "older 4: the question about a setting only names it", files: OLDER,
+    edits: [["adapters/chat.mjs", "? ${changes(c)} (${ver}). [fz:", "? ${c.key} (${ver}). [fz:"]], expect: ["4: the question about a setting change says what changes: who is added and taken off, or the old and the new value","4: a value can't break the question or hide in it, a long one is cut and says so, and the yes to it still applies"] },
+  { name: "older 4: who is taken off is not said", files: OLDER,
+    edits: [["adapters/chat.mjs", "off && `takes off ${off}`", "''"]], expect: ["4: the question about a setting change says what changes: who is added and taken off, or the old and the new value"] },
+  { name: "older 4: characters that do not show stay in the question", files: OLDER,
+    edits: [["adapters/chat.mjs", "const changes = (c) => cut(written(noTag(", "const changes = (c) => cut(((x) => x)(noTag("]], expect: ["4: a value can't break the question or hide in it, a long one is cut and says so, and the yes to it still applies"] },
+  { name: "older 4: a long change is not cut", files: OLDER,
+    edits: [["adapters/chat.mjs", "const changes = (c) => cut(written(", "const changes = (c) => String(written("]], expect: ["4: a value can't break the question or hide in it, a long one is cut and says so, and the yes to it still applies"] },
+  { name: "older 5: a card does not say that a yes would do nothing", files: OLDER,
+    edits: [["core/approvals.mjs", "...(card.blocked ? ['', card.blocked] : []), ", ""]], expect: ["5: a card says before the yes that promote will refuse the note, and why: in the chat card and question, in Telegram, in the pane and for a pull request","5: the card names every kind of reason in plain words, and what promote would do is what it says"] },
+  { name: "older 5: the question does not say it", files: OLDER,
+    edits: [["adapters/chat.mjs", "[c.blocked ? `${one(c.blocked, 900)} ` : '', /^", "[/^"]], expect: ["5: a card says before the yes that promote will refuse the note, and why: in the chat card and question, in Telegram, in the pane and for a pull request","5: the card names every kind of reason in plain words, and what promote would do is what it says"] },
+  { name: "older 5: the pane does not say it", files: OLDER,
+    edits: [["adapters/pane.mjs", ", no.get(`${d.id}\\0${d.sha}`)].filter(Boolean)", "].filter(Boolean)"]], expect: ["5: a card says before the yes that promote will refuse the note, and why: in the chat card and question, in Telegram, in the pane and for a pull request"] },
+  { name: "older 5: the drafts of one run are looked at together", files: OLDER,
+    edits: [["core/promote.mjs", "  for (const d of drafts) {\n    try { prepare(cfg, path.resolve(repo), notes, { rel: d.path, text: d.text, staged: d.staged }, d.id, d, { day: todayIn(cfg), terms: [], taken: new Set() }); }", "  const taken = new Set();\n  for (const d of drafts) {\n    try { const p = prepare(cfg, path.resolve(repo), notes, { rel: d.path, text: d.text, staged: d.staged }, d.id, d, { day: todayIn(cfg), terms: [], taken }); if (p?.superseded) taken.add(p.superseded.id); }"]], expect: ["5: two drafts that replace the same note do not warn about each other"] },
   { name: 'review G2: a request that was answered is asked again', files: REVIEW,
     edits: [['signer/n8n-signer.workflow.json', 'if (done) return [', 'if (false) return ['], ['signer/local-signer.mjs', 'if (done) return send(', 'if (false) return send(']], expect: ["G2: a request that was already answered gets its card id back and is not posted again","G1, G2: from the box: a card named again is shown again as the same card; a lost reply to a card answered meanwhile is not a second card"] },
 );
@@ -1391,7 +1424,7 @@ const report = (name, want, got) => {
 // baseline always runs). A mutation whose expect is 'measure' prints the set it turned red instead of checking it.
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
 const base = copyPlugin();
-try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW, ...REVIEW_HARVEST, ...COLD, ...FINAL, ...LOOK])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
+try { report('baseline (no mutation)', [], await failed(base, [...new Set([...FILES, ...NEW, ...HARVEST, ...REVIEW, ...REVIEW_HARVEST, ...COLD, ...FINAL, ...LOOK, ...OLDER])])); } finally { fs.rmSync(base, { recursive: true, force: true }); }
 for (const m of MUTATIONS.filter((x) => !only || new RegExp(only).test(x.name))) {
   const dir = copyPlugin();
   try {

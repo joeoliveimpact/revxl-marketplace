@@ -512,7 +512,8 @@ export function stagedSpoke(cfg, fm, id) {
 // folders hold <folder for its type>/<id>.md; one with no such spoke is listed in .noSpoke. A draft
 // without a valid id cannot be approved; those are listed in .noId. .approved: the ids of drafts whose current version was
 // approved, which promote has not moved in yet. .cloudOnly: the notes that are online-only, so nobody knows whether they
-// wait. opts also reaches listNotes (cloudOnly, env, platform).
+// wait. .private: how many drafts are private (a private/ folder, or marked so): counted and never named, asked about or moved in
+// (Joe, 12.31.26). opts also reaches listNotes (cloudOnly, env, platform).
 export function pending(cfg, opts = {}) {
   const idx = opts.decisions || decisionIndex(cfg, opts);
   // A draft on an open build item at that version waits on the build's one approval instead.
@@ -526,7 +527,7 @@ export function pending(cfg, opts = {}) {
     return !!d || onBuild.has(k);
   };
   const titled = (text, id) => String(publicNote(text).fm.title || id); // shown in lists, so without its private words
-  const out = []; const seen = new Set(); out.noId = []; out.noSpoke = []; out.approved = []; const online = new Set();
+  const out = []; const seen = new Set(); out.noId = []; out.noSpoke = []; out.approved = []; out.private = 0; const online = new Set();
   const root = notesRoot(cfg);
   for (const [spoke, sp] of Object.entries(cfg.spokes || {})) {
     const rels = listNotes(root, sp.folders, opts);
@@ -538,6 +539,7 @@ export function pending(cfg, opts = {}) {
       try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch { continue; }
       const { fm } = parseNote(text);
       if (String(fm.status ?? '').trim().toLowerCase() !== 'draft') continue;
+      if (isPrivatePath(rel) || isPrivateNote(fm)) { out.private++; continue; }
       const id = String(fm.id ?? '').trim();
       if (!isValidId(id)) { out.noId.push(rel); continue; }
       const sha = noteSha(text);
@@ -546,6 +548,7 @@ export function pending(cfg, opts = {}) {
   }
   for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) {
     if (String(n.fm.status ?? '').trim().toLowerCase() !== 'draft') continue;
+    if (isPrivateNote(n.fm)) { out.private++; continue; }
     const id = String(n.fm.id ?? '').trim();
     if (!isValidId(id)) { out.noId.push(n.rel); continue; }
     const spoke = stagedSpoke(cfg, n.fm, id);
@@ -876,10 +879,11 @@ export function legacyUnnamed(cfg, opts = {}) {
 // searcher = createSearch(cfg, ...) ({ search, read }); without one the card has no suggestion.
 // The shadow row ids ride on the request, so the person's decision is logged next to them (in the
 // install's default shadow log; jev = decide's options, also where that log lives).
+// draft.blocked: why promote would refuse it even after a yes (promote.mjs refusals), said on the card.
 export async function buildCard(cfg, draft, { searcher, jev = {} } = {}) {
   const { fm, body } = publicNote(draft.text); // the search below is a model too, and Jev another
   const title = stripPrivate(draft.title || fm.title || draft.id);
-  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, title, text: draft.text, names: namesLine(cfg, draft, jev), closest: null, suggestion: null, shadow: [] };
+  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, title, text: draft.text, names: namesLine(cfg, draft, jev), blocked: draft.blocked || '', closest: null, suggestion: null, shadow: [] };
   if (!searcher) return card;
   const q = `${title} ${body}`.split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_QUERY);
   let res = null;
@@ -906,5 +910,5 @@ export const cardText = (card) => {
   const sup = String(fm.supersedes ?? '').trim();
   return [...(card.plain ? [`${card.title}`, `spoke ${card.spoke}`, '', body.trim(), '', `Replaces: ${/^(|null|~)$/i.test(sup) ? 'nothing, it is a new note' : sup}`]
     : [`${card.title}`, `spoke ${card.spoke} | id ${card.id} | version ${card.sha.slice(0, 12)}`, '', card.text.replace(/\s+$/, '')]),
-  ...(card.names ? ['', card.names] : []), ...(card.closest ? ['', `Closest existing note: ${card.closest.title} (${card.closest.id})`] : []), ...(card.suggestion ? ['', card.suggestion] : [])].join('\n');
+  ...(card.blocked ? ['', card.blocked] : []), ...(card.names ? ['', card.names] : []), ...(card.closest ? ['', `Closest existing note: ${card.closest.title} (${card.closest.id})`] : []), ...(card.suggestion ? ['', card.suggestion] : [])].join('\n');
 };

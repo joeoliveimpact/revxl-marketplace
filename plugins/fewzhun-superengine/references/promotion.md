@@ -41,6 +41,7 @@ git -C <clone> push
 ```
 
 What promote does for each draft whose exact version a named person approved, not yet promoted:
+- Leaves a private note (in a `private/` folder, or marked `private`, `pii` or `sensitive`: `true`) where it is, whatever was approved, and says so.
 - Sets the fields from `harvest.promote.on_promote` (by default `status: active` and `last_verified: <today>`).
 - Puts it in the folder its type maps to in `harvest.schema.folders` (a type with no folder is refused).
 - Runs the note check, the threat scan and the secret-path gate. A hit blocks that note, with the line numbers. It is never redacted or forced in.

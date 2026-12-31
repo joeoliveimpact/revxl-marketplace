@@ -422,10 +422,10 @@ test('cli local: setup --init once (with an install_id); config set changes safe
     assert.match(r.json.show, /^Fewzhun owner setting change cfg-[0-9a-f]{12}\ninstall: .*\nsetting: approvals\.approvers\nnew value: \[.*"1001".*\]\nold value: .*\nconfig file before the change: sha256 [0-9a-f]{64}\n$/, 'PowerShell\'s \\" taken as "');
     assert.equal(fs.readFileSync(file, 'utf8'), before, 'a proposal changes nothing');
     const q = r.json.ask.questions[0].question;
-    assert.match(q, /^Apply this owner setting change exactly as shown: approvals\.approvers \(change cfg-[0-9a-f]{12}, version [0-9a-f]{12}\)\? \[fz:[A-Za-z0-9_-]+\]$/);
+    assert.match(q, /^Apply this owner setting change\? Who may approve here \(approvals\.approvers\): .*Sam \(telegram, 1001\) \(change cfg-[0-9a-f]{12}, version [0-9a-f]{12}\)\. \[fz:[A-Za-z0-9_-]+\]$/);
     const hook = (question) => execFileSync(process.execPath, [path.join(PLUGIN, 'hooks', 'approval-answer.mjs')], { cwd: dir, encoding: 'utf8', env: { ...env, ...claude },
       input: JSON.stringify({ session_id: 's', cwd: dir, hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: r.json.ask, tool_response: { answers: { [question]: 'Approve' } } }) });
-    assert.match(hook(q.replace('exactly as shown', 'as you like')), /not the exact one/);
+    assert.match(hook(q.replace('Sam (telegram', 'Pat (telegram')), /not the exact one/);
     assert.equal(fs.readFileSync(file, 'utf8'), before);
     assert.match(hook(q), /Fewzhun recorded: approve cfg-/);
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).approvals.approvers[1].id, '1001', 'applied after the person\'s answer');

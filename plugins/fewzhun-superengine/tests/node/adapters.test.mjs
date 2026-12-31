@@ -229,7 +229,7 @@ test('pane: a key works once, for its own session; a wrong, missing or reused ke
 
 // FEWZHUN-93: the pane's listing (approvals open --channel pane) and presses on notes and builds.
 const paneKey = (s, session, key) => { const f = pane.paneKeyFile(s.cfg, session, s.opts); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, crypto.createHash('sha256').update(key).digest('hex')); };
-const draftNote = (id, body, extra = '') => `---\nid: ${id}\ntype: tip\ntitle: ${id} title\nstatus: draft\nsources: [wsse:9f3c2a1b@2026-12-08]\n${extra}---\n${body}\n`;
+const draftNote = (id, body, extra = '') => `---\nid: ${id}\ntype: tip\ntitle: ${id} title\nstatus: draft\nsot_policy: strict\nsource_date: 2026-12-08\ntags: []\naliases: []\napplies_to: all-agents\nsources: [wsse:9f3c2a1b@2026-12-08]\nconfidence: medium\n${extra}---\n${body}\n`;
 
 test('pane listing: one live nonce per item version (twice, and send then list, give the same); an edited draft gets a new one and the old stops working; card fields; no Jev row', () => {
   const s = install({ approvers: [{ channel: 'pane', id: 'owner', name: 'Owner' }] });

@@ -16,10 +16,12 @@
 // initial build or import): Approve records each listed version as approved in the chat, by the person
 // who answered; Reject leaves the notes of a build to be asked one by one, and those of a vouched list out of search.
 import os from 'node:os';
+import { isDeepStrictEqual as same } from 'node:util';
 import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, editedSince, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
 import { reloadConfig } from '../core/config.mjs';
 import { publicNote, stripPrivate } from '../core/notes.mjs';
+import { HIDDEN } from '../core/scan.mjs';
 
 export const name = 'chat';
 // The LAST tag of a question is the real one: a title or a blocked command can hold another before it.
@@ -43,15 +45,31 @@ const ASK = {
 const IN_QUESTION = 1500;
 const noTag = (t) => t.replace(/\[fz:/gi, '[fz ');
 // What the card says besides the words, for the same reason (0.2.5 final review): the note it retires, that agents must
-// follow it, the names still in it. Nothing for an ordinary note.
+// follow it, the names still in it, and first that a yes would do nothing. Nothing for an ordinary note.
 const facts = (c) => {
-  const { fm } = publicNote(c.text); const old = String(fm.supersedes ?? '').trim(); const one = (t) => noTag(t).replace(/["\s]+/g, ' ').slice(0, 300);
-  return [/^(|null|~)$/i.test(old) ? '' : `It replaces the note ${one(old)}, which is archived then. `, String(fm.type ?? '').trim().toLowerCase() === 'rule' ? 'It is a rule your agents must follow. ' : '', c.names ? `${one(c.names)} ` : ''].join('');
+  const { fm } = publicNote(c.text); const old = String(fm.supersedes ?? '').trim(); const one = (t, n = 300) => noTag(t).replace(/["\s]+/g, ' ').slice(0, n);
+  return [c.blocked ? `${one(c.blocked, 900)} ` : '', /^(|null|~)$/i.test(old) ? '' : `It replaces the note ${one(old)}, which is archived then. `, String(fm.type ?? '').trim().toLowerCase() === 'rule' ? 'It is a rule your agents must follow. ' : '', c.names ? `${one(c.names)} ` : ''].join('');
 };
-const words = (text) => {
-  const t = noTag(publicNote(text).body.trim()).replace(/"/g, "'").replace(/\s*\n\s*/g, ' / ').replace(/[ \t]+/g, ' ');
-  return t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S*$/, '')} ... (cut here. If you have not seen the rest above, type 'show me' instead of answering)` : t;
-};
+const cut = (t) => (t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S*$/, '')} ... (cut here. If you have not seen the rest above, type 'show me' instead of answering)` : t);
+const words = (text) => cut(noTag(publicNote(text).body.trim()).replace(/"/g, "'").replace(/\s*\n\s*/g, ' / ').replace(/[ \t]+/g, ' '));
+// What a setting change does, for the question itself: the owner may see nothing else, and it can decide who approves here
+// (Joe, 12.31.26). Every difference is named: what a list gains and loses, each part of an object, else the old and the new
+// value. Characters that do not show, or turn the text around, are written out.
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const person = (v) => isObj(v) && typeof v.channel === 'string' && v.id !== undefined && Object.keys(v).every((k) => ['channel', 'id', 'name'].includes(k));
+const value = (v) => (v == null ? 'nothing set' : person(v) ? `${v.name || v.id} (${v.channel}, ${v.id})` : JSON.stringify(v));
+function differences(before, after, name = '') {
+  const at = name ? `${name}: ` : '';
+  if (isObj(before) && isObj(after)) return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k])).flatMap((k) => differences(before[k], after[k], name ? `${name}.${k}` : k));
+  if (Array.isArray(after) && (before == null || Array.isArray(before))) {
+    const less = (a, b) => a.filter((x) => !b.some((y) => same(x, y))).map(value).join(', '); const [add, off] = [less(after, before || []), less(before || [], after)];
+    if (add || off) return [`${at}${[add && `adds ${add}`, off && `takes off ${off}`].filter(Boolean).join('; ')}`];
+  }
+  return [`${at}from ${value(before)} to ${value(after)}`];
+}
+const written = (t) => t.replace(new RegExp(`[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]|${HIDDEN.source}`, 'g'), (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const PLAIN = { 'approvals.approvers': 'Who may approve here', 'approvals.allow_any': 'Whether anyone at all may approve here' };
+const changes = (c) => cut(written(noTag(`${PLAIN[c.key] ? `${PLAIN[c.key]} (${c.key})` : c.key}: ${differences(c.before, c.value).join('; ')}`)).replace(/"/g, "'"));
 
 // The question box is part of Claude Code itself; local installs without signed approvals only.
 export const offHere = (cfg) => cfg.mode === 'server' || signingRequired(cfg);
@@ -69,7 +87,7 @@ export function send(cards, cfg, opts = {}) {
       const ver = `change ${c.id}, version ${c.sha.slice(0, 12)}`; const f = c.first;
       const question = f?.open === 'here' ? `Are you ${f.name}, the owner of this brain? A yes lets whoever uses this computer's login (${f.user}) approve here, next to ${f.now.join('; ')}; nobody is taken off (${ver}). [fz:${nonce}]`
         : f ? `Let whoever uses this computer's login (${f.user}) approve notes and settings here, recorded as ${f.name}${alsoAdded(c).length ? `, and also let ${alsoAdded(c).join('; ').replace(/["\r\n]+/g, ' ')} approve` : ''} (${ver})? [fz:${nonce}]`
-          : `Apply this owner setting change exactly as shown: ${c.key} (${ver})? [fz:${nonce}]`;
+          : `Apply this owner setting change? ${changes(c)} (${ver}). [fz:${nonce}]`;
       const options = f ? ASK[`first_${f.open}`] : ASK.config_change;
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'config_change', options } }, opts);
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: f ? 'Approver' : 'Setting', multiSelect: false, options }] } };
