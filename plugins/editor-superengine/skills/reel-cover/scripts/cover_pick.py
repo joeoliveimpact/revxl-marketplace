@@ -43,8 +43,8 @@ TITLE_MAX_CHARS = 28
 TITLE_LIMIT = f"Keep the cover title to at most six words and {TITLE_MAX_CHARS} letters."
 TITLE_REFUSAL = ("The title doesn't fit beside your face on this frame, even one size smaller. "
                  "Use a shorter title, or pick another cover frame from the picker.")
-NO_FACE_NOTE = ("note: no face position for this frame, so the title sits low on the cover; "
-                "check it clears your face before you post.")
+NO_FACE_NOTE = ("I could not find your face in this picture, so the title sits low. "
+                "Check it clears your face before you post.")
 TITLE_CONTENT_W = TITLE_W - 2 * TITLE_PADDING
 HEAD_BAND_FRACTION = .75
 FRAME_CHUNK_SIZE = 40

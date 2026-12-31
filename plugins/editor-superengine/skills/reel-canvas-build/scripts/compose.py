@@ -94,7 +94,7 @@ NEED_OK = "The 720p preview needs your OK first: watch it, then tell me it's OK 
 NO_MIX = "the sound pass hasn't run; the final will pick up its sound once it has"
 STALE_MIX = "the sound was mixed on an older cut; run the sound pass again"
 FAILED_MIX = "the last sound mix didn't pass its check; run the sound pass again"
-QA_OVERLAY_ADVICE = 'On the Look Picker, open Advanced controls and untick "Captions under small overlays", then Send.'
+QA_OVERLAY_ADVICE = 'On the Look Picker, open Advanced controls and untick "Captions under small cards", then Send.'
 QA_NO_CAPTIONS_ADVICE = 'On the Look Picker, choose "No captions", then Send.'
 QA_SHORT_HOOK_ADVICE = "Shorten the hook to one line, or use your opening words as the hook."
 TEMPLATE = SKILL / "templates" / "render" / "index.html"
@@ -3341,12 +3341,13 @@ def selftest():
                            if flag in options))
             else:
                 expect("master budget: previews and scenes keep their environment and worker choice",
-                       used_env is env and "--workers" not in cmd and not gpu_read.called
+                       {k: v for k, v in used_env.items() if k != "HYPERFRAMES_HISTORY_ROOT"} == env
+                       and "--workers" not in cmd and not gpu_read.called
                        and "info: master render:" not in said.getvalue())
 
     with tempfile.TemporaryDirectory() as t:
         reel = Path(t)
-        overlay_advice = 'On the Look Picker, open Advanced controls and untick "Captions under small overlays", then Send.'
+        overlay_advice = 'On the Look Picker, open Advanced controls and untick "Captions under small cards", then Send.'
         no_captions = 'On the Look Picker, choose "No captions", then Send.'
         face = dict(check="caption-on-face", level="block", msg="The caption touches your face. " + overlay_advice,
                     advice=overlay_advice, at=1.25)
