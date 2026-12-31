@@ -87,6 +87,9 @@ function readBoard() {
           for (let p=e.parentElement; p; p=p.parentElement) if (p.matches("details.advanced-controls")) p.open=true;
           e.scrollIntoView({block: "center"});
         });
+        // the bar is fixed inside the board: in the hub, the user scrolls the hub page until the frame's foot shows
+        if (ctx !== page && await ctx.$eval(a.sel, (e) => !!e.closest("footer")))
+          await (await ctx.frameElement()).evaluate((f) => f.scrollIntoView({block: "nearest"}));
         await ctx.click(a.sel);
       } else if (a.do === "dialog") {
         accept = !!a.accept;
