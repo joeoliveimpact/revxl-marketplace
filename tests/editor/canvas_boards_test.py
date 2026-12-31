@@ -1658,10 +1658,11 @@ def main():
         write_json(sr / "motion/review/review.json", {"schema": 1, "cards": []})   # graphics were built once already
         reads = browse(url("beat-map", sr.name), open_focus() + [
             {"do": "eval", "js": "[...document.querySelectorAll('.marks')].map(m => [...m.children].map(x => x.textContent).join())"},
-            *[step for width in (360, 375, 390) for step in ({"do": "viewport", "width": width, "height": 844},
-              {"do": "eval", "js": "[...document.querySelectorAll('.marks button')].map(b => { const r = document.createRange(); r.selectNodeContents(b);"
-                                   " return [b.textContent, Math.round(r.getBoundingClientRect().width), b.clientWidth]; })"
-                                   ".filter(x => x[1] > x[2]).slice(0, 3)"})],
+            *[step for width in (320, 360, 375, 390) for step in ({"do": "viewport", "width": width, "height": 844},
+              {"do": "eval", "js": "(all => all.length ? all.map(b => { const r = document.createRange(); r.selectNodeContents(b);"
+                                   " return [b.textContent, Math.round(r.getBoundingClientRect().width), b.clientWidth, r.getClientRects().length]; })"
+                                   ".filter(x => x[1] > x[2] || x[3] > 1).slice(0, 3) : 'no marks on show')"
+                                   "([...document.querySelectorAll('.marks button')].filter(b => b.offsetParent))"})],
             mark(c, "change"), {"do": "type", "sel": f"#why-{c}", "text": "make it warmer"},
             mark(b, "drop"), mark(a, "keep"), {"do": "waitState", "state": "saved", "change": True},
             {"do": "eval", "js": "document.querySelector('#send-next').textContent"},
@@ -1670,8 +1671,8 @@ def main():
             {"do": "eval", "js": f"[{PRESSED}, document.querySelector('#why-{c}').value]"},
             {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"},
             {"do": "eval", "js": "document.querySelector('#strip').textContent"}], viewport={"width": 390, "height": 844})
-        buttons, clipped, coming, narrow, again = reads[0], reads[1:4], reads[4], reads[5], reads[6]
-        need(clipped == [[], [], []], f"a mark's word is cut off at 360, 375 or 390 px: {clipped}")
+        buttons, clipped, coming, narrow, again = reads[0], reads[1:5], reads[5], reads[6], reads[7]
+        need(clipped == [[]] * 4, f"a mark's word is cut off or broken over two lines at 320, 360, 375 or 390 px: {clipped}")
         need(buttons == ["Keep,Change,Drop"] * len(ids), f"every line needs the three marks: {buttons}")
         need("1 line" in coming and "Change" in coming, f"the bar must say what happens to a Changed line: {coming}")
         need(narrow == {"fits": True, "small": []}, f"at 390 px: {narrow}")
@@ -1683,7 +1684,7 @@ def main():
         need(beats[b]["scene"] is None and beats[b]["broll"] is None, f"Drop must leave just you: {beats[b]}")
         rc, out = check("check", sr / "beat-map-selection.json")
         need(rc == 0, out)
-        need("Your turn" in reads[7] and "Done" not in reads[7], f"a Send that is waiting must not read Done: {reads[7]}")
+        need("Your turn" in reads[8] and "Done" not in reads[8], f"a Send that is waiting must not read Done: {reads[8]}")
         now = int(time.time() * 1000)
         write_json(sr / "working.json", {"what": "Making your preview", "started": now, "beat": now})
         busy = browse(url("beat-map", sr.name), open_focus() + [
@@ -2592,6 +2593,8 @@ def main():
             actions = open_focus() + [*line2,
                 {"do": "type", "sel": box, "text": bad_text},
                 {"do": "waitState", "state": "error", "change": True}, {"do": "read"},
+                *([{"do": "waitFn", "js": "fetch('/videos/' + new URLSearchParams(location.search).get('reel') + '/beat-map.state.json',"
+                   " {cache: 'no-store'}).then(r => r.json()).then(s => s.beats[1].value === null)"}] if kind == "value" else []),   # the emptied box has landed
                 {"do": "readJson", "path": str(sr / "beat-map.state.json")}, done,
                 {"do": "type", "sel": "#needs", "text": "Keep this valid edit."},
                 {"do": "waitState", "state": "error", "change": True}, {"do": "read"},
@@ -2611,7 +2614,7 @@ def main():
                      f"pending {kind} claimed saved: {view['status']}")
             if kind == "value":
                 before["beats"][1]["value"] = None   # emptying the box, on the way to typing, saves "no number"
-            need(reads[1]["json"] == before, "pending text changed the saved document")
+            need(reads[1]["json"] == before, f"pending {kind} text changed the saved document")
             before["needs"] = "Keep this valid edit."
             need(reads[3]["json"] == before, "valid edit did not save while bad value was pending")
             need(not reads[4]["open"] and reads[4]["timeline"][1]["flagged"],

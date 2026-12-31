@@ -287,5 +287,20 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   await settle();
   assert.strictEqual(server.state, '{"line":"redrawn"}');
 
+  // ---- a slow save is never overtaken: the next one waits, or an older version could land on top of the newest edit
+  for (const fails of [false, true]) {
+    const landed = [], waiting = [];
+    const slow = BC.create({board: "grade-board", reel: "r4", heartbeat: false, env: null, storage: null, onGone: () => {},
+      fetch: (u, o) => new Promise((ok, no) => waiting.push(() => { if (fails && landed.length === 0) { landed.push("lost"); no(new Error("offline")); }
+        else { landed.push(JSON.parse(o.body).n); ok({ok: true, status: 200, headers: {get: () => null}}); } }))});
+    const first = slow.save({n: 1}).catch(() => {}), second = slow.save({n: 2});
+    await settle();
+    assert.strictEqual(waiting.length, 1, "a second save went out before the first had landed");
+    waiting[0](); await first; await settle();
+    assert.strictEqual(waiting.length, 2, "the second save never went out");
+    waiting[1](); await second;
+    assert.deepStrictEqual(landed, [fails ? "lost" : 1, 2]);
+  }
+
   console.log("ok test_board_client.js: controls + banner + mergeCues + stale page + last edit checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

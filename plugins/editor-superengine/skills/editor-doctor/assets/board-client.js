@@ -325,7 +325,14 @@
       mirror(json); keepDraft();
       return json;
     }
+    // One save at a time: a slow one that lands late must not put an older version over the newest edit.
+    var going = null;
     function write(json, leaving) {
+      var done = going && !leaving ? going.then(function () { return put(json); }) : put(json, leaving);
+      var mine = going = done.then(function () {}, function () {}).then(function () { if (going === mine) going = null; });
+      return done;
+    }
+    function put(json, leaving) {
       var o = {method: "POST", headers: {"Content-Type": "application/json"}, body: json};
       if (leaving && json.length < 60000) o.keepalive = true;   // a browser caps what a closing page may send
       return doFetch(base + "__state?name=" + encodeURIComponent(board), o).then(function (r) {
