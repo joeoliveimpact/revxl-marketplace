@@ -41,7 +41,9 @@ export const lampsAlt = (k: Counts) =>
 const LAMPS = { approve: 'to approve', task: 'task open', tasks: 'tasks open', close: 'to close out' }
 
 /** The slim band (12.11): one 22 px line, a small dot, count and label per lamp. `labels` (12.12, beginner mode): the
- *  words after each count; each lamp is placed by its text's length, so longer words never overlap. `crock`: Crockpot's
+ *  words after each count; each lamp is placed by its text's length, so longer words never overlap. Close together and
+ *  with nothing after the last word: at 16 px each, a second digit pushed the band's buttons to a second line (Joe's
+ *  look, round 8: "we need room to get to 3 digits"). `crock`: Crockpot's
  *  lamp last, a dot and a few bold words, in the same drawing so the whole band stays one Svg: coral while on, amber once
  *  stopped, faint while resting; its whole line (`alt`) goes in the alt text. */
 export const CROCK_TONES = { on: L.acc, stopped: L.warn, idle: L.faint } as const
@@ -53,11 +55,11 @@ export function lampsSlim(k: Counts, labels: typeof LAMPS = LAMPS, crock?: { ton
   const lamp = (col: string, words: string, chars: number) => {
     body += `<circle cx="${x + 5}" cy="11" r="7" fill="${mix(col, 0.25)}"/><circle cx="${x + 5}" cy="11" r="4" fill="${col}"/>` +
       text(x + 16, 15, 12, L.ink, words, 'font-weight="600"')
-    x = Math.round(x + 16 + chars * 6.4 + 16)
+    x = Math.round(x + 16 + chars * 6.2 + 12)
   }
   for (const [col, n, label] of parts) lamp(col, `${n}<tspan fill="${L.muted}"> ${esc(label)}</tspan>`, String(n).length + label.length + 1)
   if (crock) lamp(CROCK_TONES[crock.tone], esc(crock.short), crock.short.length)
-  const w = Math.ceil(x)
+  const w = Math.ceil(x) - 6
   // Other labels: the same alt as lampsAlt, those words after each count; an unknown tasks count is said as lampsAlt says it.
   const said = parts.map(p => `${p[1]} ${p[2]}`)
   const alt = labels === LAMPS ? lampsAlt(k)

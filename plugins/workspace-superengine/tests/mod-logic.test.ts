@@ -266,8 +266,12 @@ test('D5: lampsSlim, the drawing and its width, has no approve lamp while its co
   expect(noApprove.source).not.toContain('to approve')
   expect(noTasks.source).not.toContain('task')
   // the width shrinks by the lamp left out, and the markup says the same width
-  expect([all.width, noApprove.width, noTasks.width, closeOnly.width]).toEqual([344, 235, 235, 126])
+  expect([all.width, noApprove.width, noTasks.width, closeOnly.width]).toEqual([317, 215, 215, 113])
   for (const d of [all, noApprove, noTasks, closeOnly]) expect(svgWidth(d)).toBe(d.width)
+  // Joe's look, round 8: with four lamps his line holds 54 cells of 8 px beside the buttons; 6 tasks fitted, 44 did not
+  const crock = { tone: 'on' as const, short: 'Crockpot', alt: '' }
+  for (const more of [{ tasks: 6 }, { tasks: 44 }, { tasks: 144 }, { tasks: 999, approve: 12 }, { tasks: 200, more: true }])
+    expect(Math.ceil(lampsSlim({ ...k(6, 6), ...more }, undefined, crock).width / 8)).toBeLessThanOrEqual(54)
   // every lamp left out but close: the band still draws, with its alt
   expect(closeOnly.source).toContain('to close out')
   expect(closeOnly.alt).toBe('tasks not known yet, 1 to close out.')
