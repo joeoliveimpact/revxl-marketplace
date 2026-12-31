@@ -1,0 +1,124 @@
+// board_bar_test.py's browser half: each board's strip, bottom bar, words and Send at 360, 420, 900 and 1380 px.
+"use strict";
+const fs = require("fs"), path = require("path"), {pathToFileURL} = require("url");
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const WIDTHS = [[360, 740], [420, 800], [900, 800], [1380, 900]];
+const BANNED = /\b(beats?|overlays?|cues?|pips?|scenes?|b-roll|mattes?|dB|bytes?)\b|\btake ?\d|\d ?ms\b|\.(json|mp4|wav)\b/i;
+/* what a board needs before its Send is live */
+const READY = {
+  "motion-review": f => f.click(".leave input"),
+  "look-picker": f => f.click("#none"),
+  "trials": f => f.select("#choice-t1", "keep"),
+};
+
+(async () => {
+  const [pup, chrome, jobPath] = process.argv.slice(2), job = JSON.parse(fs.readFileSync(jobPath, "utf8"));
+  const {default: puppeteer} = await import(pathToFileURL(pup).href);
+  const browser = await puppeteer.launch({executablePath: chrome, headless: "shell", args: ["--no-sandbox"],
+    userDataDir: job.userDataDir});
+  const lines = [];
+  const check = (name, ok, detail) => lines.push((ok ? "PASS " : "FAIL ") + name + (ok ? "" : "  [" + detail + "]"));
+  const shot = async (page, name) => job.shots && page.screenshot({path: path.join(job.shots, name + ".png")});
+  /* text the user can see right now: closed sections, hidden rows and option lists are left out */
+  const words = page => page.evaluate(() => {
+    const out = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n; (n = walk.nextNode());) {
+      const e = n.parentElement;
+      if (!e || e.closest("script,style,option,.bb-msg") || !n.textContent.trim()) continue;
+      if (e.checkVisibility({checkVisibilityCSS: true}) && e.getBoundingClientRect().width > 1) out.push(n.textContent.trim());
+    }
+    for (const e of document.querySelectorAll("input[placeholder],textarea[placeholder]"))
+      if (e.checkVisibility()) out.push(e.placeholder);
+    return out.join(" | ");
+  });
+  /* the one main button: on screen, 44 px or more, nothing on top of it */
+  const button = page => page.evaluate(() => {
+    const e = document.querySelector("#send"), r = e.getBoundingClientRect();
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return {on: r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth && e.contains(top),
+      height: r.height, wide: document.documentElement.scrollWidth - innerWidth,
+      mains: [...document.querySelectorAll(".board-bar button.bb-again, .board-bar button#send")].length};
+  });
+  try {
+    for (const [board, [step, name]] of Object.entries(job.boards)) {
+      const page = await browser.newPage(), errors = [];
+      page.setDefaultTimeout(8000);
+      page.on("pageerror", e => errors.push(String(e.message || e)));
+      try {
+        await page.setViewport({width: 360, height: 740});
+        const url = job.base + "/editor/" + board + "/?reel=reel-01";
+        await page.goto(url, {waitUntil: "load"});
+        if (READY[board]) { await page.waitForSelector(board === "motion-review" ? ".leave input" : board === "trials" ?
+          "#choice-t1" : "#board:not([hidden]) #none"); }
+        else await page.waitForSelector("#send:not([disabled])");
+        await sleep(600);
+        const strip = await page.evaluate(() => document.querySelector("#strip")?.textContent || "");
+        check(board + " strip says step " + step, strip.includes("Step " + step + " of 7: " + name) && strip.includes("Your turn"), strip);
+        check(board + " has no header of its own", await page.evaluate(() =>
+          ![...document.querySelectorAll("h1")].some(e => e.checkVisibility() && e.getBoundingClientRect().top < 200 &&
+            /board|picker|review|sketches|trial|cover/i.test(e.textContent))), "a second title is on screen");
+        for (const [w, h] of WIDTHS) {
+          await page.setViewport({width: w, height: h});
+          await sleep(250);
+          const top = await button(page);
+          await shot(page, board + "-" + w);
+          await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+          await sleep(120);
+          const end = await button(page);
+          await shot(page, board + "-" + w + "-end");
+          await page.evaluate(() => scrollTo(0, 0));
+          check(board + " @" + w + " button always on screen, 44 px, no sideways scroll",
+            top.on && end.on && top.height >= 44 && top.wide <= 0, JSON.stringify([top, end]));
+        }
+        await page.setViewport({width: 420, height: 800});
+        const before = await words(page);
+        check(board + " plain words", !BANNED.test(before), (before.match(BANNED) || [])[0] + " in: " + before.slice(Math.max(0, before.search(BANNED) - 60), before.search(BANNED) + 60));
+        if (READY[board]) await READY[board](page);
+        await page.waitForSelector("#send:not([disabled])");
+        const next = await page.evaluate(() => document.querySelector(".board-bar .bb-next")?.textContent || "");
+        check(board + " says what happens next", next.startsWith("Next: "), next);
+        await page.click("#send");
+        await page.waitForSelector("#sent-panel:not([hidden])");
+        await sleep(200);
+        await shot(page, board + "-sent");
+        const sent = await page.evaluate(() => [document.querySelector("#sent-panel").innerText,
+          document.querySelector("#go-word").textContent, document.querySelector("#send").textContent,
+          document.querySelector("#strip").textContent]);
+        check(board + " after Send: Sent, the word go, Send again",
+          sent[0].startsWith("Sent. One more thing: go to the chat and type") && sent[1] === "go" &&
+          sent[2].trim() === "Send again" && sent[3].includes("Your turn"), JSON.stringify(sent));
+        const after = await words(page);
+        check(board + " plain words after Send", !BANNED.test(after), (after.match(BANNED) || [])[0]);
+        if (board === "tweak-board") {
+          const stale = () => page.evaluate(() => { const e = document.querySelector("#stale"); return e && !e.hidden ? e.textContent : ""; });
+          check(board + " current cut: no old-cut warning", (await stale()) === "", await stale());
+          const cuts = path.join(job.reel, "work/cuts.json"), old = fs.readFileSync(cuts);
+          fs.writeFileSync(cuts, Buffer.concat([old, Buffer.from("\n")]));
+          await page.reload({waitUntil: "load"});
+          await page.waitForSelector("#stale:not([hidden])").catch(() => {});
+          const said = await stale();
+          await shot(page, board + "-old-cut");
+          check(board + " older cut: says so and what to type, still opens",
+            said.includes("update the Tweak Board for the new cut") && await page.$eval("#send", e => !e.disabled), said);
+          fs.writeFileSync(cuts, old);
+        }
+        if (board === "trials") {
+          const note = path.join(job.reel, "working.json");
+          fs.writeFileSync(note, JSON.stringify({what: "Making your preview", started: Date.now(), beat: Date.now()}));
+          await page.reload({waitUntil: "load"});
+          await page.waitForFunction(() => document.querySelector("#strip").textContent.includes("Claude is working"))
+            .catch(() => {});
+          const s = await page.$eval("#strip", e => e.textContent);
+          check(board + " a fresh working note: Claude is working", s.includes("Claude is working"), s);
+          fs.unlinkSync(note);
+        }
+        check(board + " no page errors", !errors.length, errors.join("; "));
+      } catch (e) {
+        check(board + " runs", false, String(e.message).split("\n")[0] + (errors.length ? " | " + errors[0] : ""));
+        await shot(page, board + "-broke");
+      }
+      await page.close();
+    }
+  } finally { await browser.close(); }
+  console.log(JSON.stringify({lines}));
+})().catch(e => { console.error(e.stack); process.exit(1); });
