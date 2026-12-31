@@ -124,10 +124,10 @@ const $ = (s) => document.querySelector(s);
 const statusEl = $("#status"), sendBtn = $("#send"), lockBtn = $("#lock"), box = $("#lightbox");
 let bc = null, doc = null, timer = null, seq = 0, opener = null;
 let sceneCatalog = [], sceneSuggestions = {}, sceneReasons = {}, sceneFieldId = 0, sceneBeats = [];
-let lastSent = null, touched = false;
-/* the lock is saved the moment it is pressed, so it is never a change that is waiting to be sent */
+let lastSent = null, settled = null, touched = false;   // settled: the screen as last sent or locked
+/* the lock is saved the moment it is pressed: what is locked is never a change that is waiting to be sent */
 const bare = d => JSON.stringify({...d, locked_at: undefined});
-function report() { const same = lastSent !== null && bare(doc) === lastSent; bar.sent(same, lastSent === null ? touched : !same); }
+function report() { const now = bare(doc), same = now === lastSent; bar.sent(same, !same && (settled === null ? touched : now !== settled)); }
 const bar = BoardBar.mount({reel: new URLSearchParams(location.search).get("reel"), step: 5, small: "Sketches", send: sendBtn,
   label: "Send my picks", next: "Next: Claude reads your picks and notes.", then: "Claude then uses your picks and notes.",
   status: statusEl});
@@ -201,6 +201,7 @@ function toggleLock() {
   showLock();
   clearTimeout(timer);
   setStatus("saving", "Saving…");
+  if (doc.locked_at) settled = bare(doc);
   report();
   save(++seq);   // right away, no wait
 }
@@ -429,7 +430,7 @@ async function send() {
     const r = await fetch(reelUrl() + "__save?board=sketches&name=sketches-selection.json",
       {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(doc)});
     const j = await r.json().catch(() => null);
-    if (r.ok && j && j.ok) { lastSent = bare(doc); setStatus("sent", "Sent. Go to the chat and type go."); report(); }
+    if (r.ok && j && j.ok) { lastSent = settled = bare(doc); setStatus("sent", "Sent. Go to the chat and type go."); report(); }
     else setStatus("error", "Couldn't send. Your work is saved; try Send again in a moment.");
   } catch (e) {
     setStatus("error", "Couldn't send. Your work is saved; try Send again in a moment.");
@@ -460,6 +461,7 @@ async function init() {
   sendBtn.querySelector("[data-loading]").remove();   // first: saying Sent rewrites the button's text
   const last = doc.sent_at && await reelJson("sketches-selection.json");
   lastSent = last ? bare(last) : null;
+  settled = doc.locked_at ? bare(doc) : lastSent;
   if (lastSent === bare(doc)) setStatus("sent", "Sent. Go to the chat and type go.");
   else setStatus("saved", "All changes saved.");
   report();

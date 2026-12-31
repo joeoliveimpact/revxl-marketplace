@@ -153,7 +153,9 @@ window.BoardBar = (function () {
         line.textContent = state === "done" ? window.TopStrip.DONE : next;
         bar.classList.toggle("bb-sent", sent);
         opts.send.classList.toggle("bb-again", sent);
+        const cue = opts.send.querySelector("[data-loading]");   // the board removes it itself: never drop it here
         opts.send.textContent = sent ? "Send again" : opts.label;
+        if (cue) opts.send.append(" ", cue);
         button.textContent = "Copy";
         shown = state;
       }
