@@ -164,6 +164,25 @@ const escape = page => page.evaluate(() => {
           check(board + " Esc closes the board's own thing first, then the hub may leave", first === false && second === true,
             JSON.stringify([first, second]));
         }
+        if (board === "sketches") {
+          const stripSays = () => page.$eval("#strip", e => e.textContent);
+          const done = async () => {
+            await sleep(1500);
+            await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+            await page.waitForFunction(() => document.querySelector("#strip").textContent.includes("Done"), {timeout: 6000}).catch(() => {});
+            return stripSays();
+          };
+          await page.$eval("#directions input[type=radio]", e => e.click());
+          await page.$eval("#lock", e => e.click());
+          let said = await done();
+          check(board + " look locked: the finished step says Done", said.includes("Done"), said);
+          await page.reload({waitUntil: "load"});
+          await page.waitForSelector("#send:not([disabled])");
+          said = await done();
+          check(board + " look locked, opened again: still Done", said.includes("Done"), said);
+          await page.$eval("#lock", e => e.click());   // unlock for the rest of this board's checks
+          await sleep(900);
+        }
         if (READY[board]) await READY[board](page);
         await page.waitForSelector("#send:not([disabled])");
         const next = await page.evaluate(() => document.querySelector(".board-bar .bb-next")?.textContent || "");
@@ -203,6 +222,16 @@ const escape = page => page.evaluate(() => {
           const used = await page.evaluate(() => [document.querySelector("#strip").textContent,
             document.querySelector("#sent-panel").hidden]);
           check(board + " used while open: Done, no more go", used[0].includes("Done") && used[1], JSON.stringify(used));
+          await page.setRequestInterception(true);
+          const fail = r => r.url().includes("__save?") ? r.respond({status: 500, body: "{}"}) : r.continue();
+          page.on("request", fail);
+          await page.click("#send");   // "Send again" on a finished step
+          await sleep(1500);
+          const failed = await page.evaluate(() => [document.querySelector("#sent-panel").hidden,
+            document.querySelector("#saved").textContent]);
+          check(board + " Send again fails: no Sent, no go", failed[0] && /FAILED/.test(failed[1]), JSON.stringify(failed));
+          page.off("request", fail);
+          await page.setRequestInterception(false);
         }
         if (board === "tweak-board") {
           const stale = () => page.evaluate(() => { const e = document.querySelector("#stale"); return e && !e.hidden ? e.textContent : ""; });
@@ -239,6 +268,30 @@ const escape = page => page.evaluate(() => {
           await page.goto("about:blank");   // well inside the board's own save delay
           await sleep(900);
           check(board + " a change made just before leaving is saved", read() !== before, "state file unchanged");
+        }
+        if (board === "motion-review") {
+          const sel = path.join(job.reel, "motion-review-selection.json");
+          const open = async p => { await p.goto(url, {waitUntil: "load"}); await p.waitForSelector("#cards textarea"); await sleep(900); };
+          const note = async (p, text) => { await p.$eval("#cards textarea", e => { e.value = ""; }); await p.type("#cards textarea", text); };
+          const old = await browser.newPage();
+          old.setDefaultTimeout(8000);
+          await open(old);
+          await open(page);
+          await note(page, "newer window");
+          await page.click("#send");
+          await page.waitForSelector("#sent-panel:not([hidden])");
+          await sleep(900);
+          const newer = fs.readFileSync(sel, "utf8");
+          await old.bringToFront();
+          await note(old, "older window");
+          await old.click("#send");
+          await sleep(1500);
+          const seen = await old.evaluate(() => [!document.querySelector("#sent-panel").hidden, !!document.querySelector("#board-stale"),
+            document.querySelector("#status").textContent]);
+          check(board + " older window: its Send is refused and the newer one stays on disk",
+            fs.readFileSync(sel, "utf8") === newer && !seen[0] && seen[1], JSON.stringify(seen));
+          await old.close();
+          await page.bringToFront();
         }
         /* two real windows: the one opened first Sends after the other has saved, and must not get through */
         if (/^(cut|tweak|grade)-board$/.test(board)) {
