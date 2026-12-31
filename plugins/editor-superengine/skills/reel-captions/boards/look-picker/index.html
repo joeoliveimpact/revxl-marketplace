@@ -112,6 +112,7 @@ let touched=false;
 function persist(){
  S.sent_at=null;touched=true;bar.sent(false,true);
  dirty=choice()!==baseline;syncPick();
+ bc.draft(S);   // the last edit survives leaving the page
  clearTimeout(timer);
  timer=setTimeout(()=>saveState().then(r=>{if(!r.ok)status('AUTO-SAVE FAILED. Try again in a moment.',true);}),400);
  status('Changes not sent.');

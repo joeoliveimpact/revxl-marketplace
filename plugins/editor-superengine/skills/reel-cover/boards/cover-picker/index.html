@@ -187,6 +187,7 @@ function update() {
 }
 
 function persist() {
+  bc.draft(state);   // the last edit survives leaving the page
   const draft = structuredClone(state);
   queue = queue.catch(() => null).then(() => bc.save(draft));
   return queue;

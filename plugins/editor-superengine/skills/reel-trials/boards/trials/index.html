@@ -45,6 +45,7 @@ async function json(rel) { const r = await fetch(baseUrl + rel, {cache:"no-store
 function validWords() { return !forbidden.test(JSON.stringify(state)); }
 function persist() {
   if (!validWords()) { status("Use honest trial-reel wording in your note.", "error"); return Promise.resolve({ok:false}); }
+  bc.draft(state);   // the last edit survives leaving the page
   const doc = structuredClone(state);
   queue = queue.catch(() => null).then(() => bc.save(doc));
   return queue;

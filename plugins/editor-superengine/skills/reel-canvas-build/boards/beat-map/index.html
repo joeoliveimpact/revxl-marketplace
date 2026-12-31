@@ -1922,10 +1922,12 @@ function markRow(line, i, note) {
     text.addEventListener("input", () => {
       writeNote(b.id, {mark: "change", change: text.value, other: readNote(b.id).other});
       // Saved as they type; the board is not redrawn, so the cursor stays where it is.
+      touched = true;
       updateBar();
       const mine = ++seq;
       setStatus("saving", "Saving…");
       clearTimeout(timer);
+      bc.draft(doc);   // the last edit survives leaving the page
       timer = setTimeout(() => save(mine), 400);
     });
     box.append(el("label", {for: text.id, text: "What should be different?"}), text);
@@ -2305,6 +2307,7 @@ function edited(saveChange = true) {
   const mine = ++seq;
   setStatus("saving", "Saving…");
   clearTimeout(timer);
+  bc.draft(doc);
   timer = setTimeout(() => save(mine), 400);
 }
 
@@ -2593,6 +2596,8 @@ async function init() {
   $("#board").hidden = false;
   render();
   base = clone(doc);
+  // a hidden page writes its newest draft (board-client): count it as this page's own, not as Claude's change
+  document.addEventListener("visibilitychange", () => { if (document.hidden) known(doc); });
   // The privacy reminder and the sent note can make the fixed bar taller on a narrow screen.
   new ResizeObserver(() => {
     $("main").style.paddingBottom = ($(".bar").offsetHeight + 24) + "px";

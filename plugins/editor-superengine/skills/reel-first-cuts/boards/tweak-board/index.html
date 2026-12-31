@@ -267,7 +267,8 @@ let diskT=null;
 function persist(key){ const j=JSON.stringify(S), mj=undoSnap();
   if(snap!=null&&mj!==snap){ if(!(key&&key===snapKey)){ hist.push(snap); if(hist.length>50) hist.shift(); } fut=[]; snapKey=key||null; }   // typing one note is one undo step
   snap=mj;
-  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
+  if(bc) bc.draft(JSON.parse(j));   // the last edit survives leaving the page
+  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status===409?'Not saved: see the note at the top of the screen.':r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
   markDirty(); }
 function applySnap(j){ const o=JSON.parse(j); S.marks=o.marks; S.speed=o.speed; if(o.speed!=null){ setSpeed(o.speed); $('#speed').value=String(o.speed); } snap=j; snapKey=null; render(); }
 function undo(){ if(!hist.length){ flash('nothing to undo'); return; } fut.push(snap); applySnap(hist.pop()); }
@@ -377,7 +378,7 @@ $('#send').onclick=async()=>{
   const prev=S.saved_at; S.saved_at=new Date().toISOString(); S.reel=C.reel; S.version=C.version; S.video=C.video;
   try{
     const r=await fetch(BASE+'__save?board=tweak-board&name=tweak-selection.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(S,null,1)});
-    if(!r.ok) throw new Error('the board server answered '+r.status);
+    if(!r.ok) throw new Error(r.status===409?'another window saved first, see the note at the top':'the board server answered '+r.status);
     sentCanon=canon({marks:S.marks,silences:S.silences||[]});
     setSaved(olderCut?'Sent. Your cut changed since this page was made: type the words at the top.':'Sent. Go to the chat and type go.');
   }catch(err){ S.saved_at=prev; setSaved('SEND FAILED: '+(err instanceof TypeError?'no answer from the editor boards (are they running?)':err.message)+'. Nothing reached Claude; your marks are still on this page.',true); }

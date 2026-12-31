@@ -299,7 +299,8 @@ let diskT=null;
 function persist(key){ const j=JSON.stringify(S);
   if(snap!=null&&j!==snap){ if(!(key&&key===snapKey)){ hist.push(snap); if(hist.length>50) hist.shift(); } fut=[]; snapKey=key||null; }   // typing one note is one undo step
   snap=j;
-  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
+  if(bc) bc.draft(JSON.parse(j));   // the last edit survives leaving the page
+  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status===409?'Not saved: see the note at the top of the screen.':r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
   markDirty(); }
 function restore(j){ S=JSON.parse(j); snap=j; openSil=openGap=null; bind(); render(); }
 function undo(){ if(hist.length){ fut.push(snap); restore(hist.pop()); } }
@@ -434,7 +435,7 @@ $('#send').onclick=async()=>{
   const prev=S.saved_at; S.saved_at=new Date().toISOString();
   try{
     const r=await fetch(BASE+'__save?board=cut-board&name=cut-selection.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(S,null,1)});
-    if(!r.ok) throw new Error('the board server answered '+r.status);
+    if(!r.ok) throw new Error(r.status===409?'another window saved first, see the note at the top':'the board server answered '+r.status);
     sentCanon=canon(S); setSaved('Sent. Go to the chat and type go.'); markDirty();
   }catch(err){ S.saved_at=prev; setSaved('SEND FAILED: '+(err instanceof TypeError?'no answer from the editor boards (are they running?)':err.message)+'. Nothing reached Claude; your changes are still on this page.',true); }
 };

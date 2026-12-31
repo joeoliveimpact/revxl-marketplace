@@ -174,7 +174,8 @@ function blankState(){ return {correction:GM.defaults(PRE.concat(TUNE)), look:{i
 let diskT=null;
 function persist(){
   const j=JSON.stringify(S);
-  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
+  if(bc) bc.draft(JSON.parse(j));   // the last edit survives leaving the page
+  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status===409?'Not saved: see the note at the top of the screen.':r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
   markDirty();
 }
 // Ctrl+Z: snapshots taken before a look pick or the Suggested fix
@@ -409,7 +410,7 @@ async function send(){
   let r;
   try{ r=await fetch(BASE+'__save?board=grade-board&name=grade-selection.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload,null,1)}); }
   catch(e){ setSaved('SEND FAILED: no answer from the editor boards (are they running?). Nothing reached Claude; your grade is still on this page.',true); return; }
-  if(!r.ok){ setSaved('SEND FAILED (the board server answered '+r.status+'). Nothing reached Claude; your grade is still on this page.',true); return; }
+  if(!r.ok){ setSaved(r.status===409?'Not sent: another window saved first, see the note at the top of the screen.':'SEND FAILED (the board server answered '+r.status+'). Nothing reached Claude; your grade is still on this page.',true); return; }
   S.sent=sig(payload); persist();
   setSaved('Sent. Go to the chat and type go.');
 }

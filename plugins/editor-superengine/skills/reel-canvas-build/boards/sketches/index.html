@@ -384,6 +384,7 @@ function edited() {
   const mine = ++seq;
   setStatus("saving", "Saving…");
   bar.sent(false, true);
+  bc.draft(doc);   // the last edit survives leaving the page
   clearTimeout(timer);
   timer = setTimeout(() => save(mine), 400);
 }

@@ -42,6 +42,16 @@ const ESC = {
   "grade-board": f => f.$eval("#sheetBtn", e => e.click()),
   "sketches": f => f.$eval(".frames img", e => e.click()),
 };
+/* a second change that is surely new, made just before leaving the page */
+const LEAVE = {
+  "cut-board": f => f.click("[data-drop]"),
+  "tweak-board": f => f.click("[data-add=note]"),
+  "grade-board": f => f.$eval("#rail figure:not(.on):not(.bad)", e => e.click()),
+  "sketches": f => f.type("#note", "one more thing"),
+  "look-picker": f => f.$eval("#looks [aria-checked=false]", e => e.click()),
+  "cover-picker": f => f.$eval("#candidates button[aria-pressed=false]", e => e.click()),
+  "trials": f => f.type("#note-t1", "one more thing"),
+};
 const escape = page => page.evaluate(() => {
   window.__left = null;
   (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
@@ -218,6 +228,30 @@ const escape = page => page.evaluate(() => {
           fs.unlinkSync(note);
         }
         check(board + " no page errors", !errors.length, errors.join("; "));
+        if (LEAVE[board]) {
+          const file = path.join(job.reel, board + ".state.json");
+          const read = () => fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+          await page.goto(url, {waitUntil: "load"});
+          await page.waitForSelector("#send:not([disabled]), #choice-t1, #none");
+          await sleep(900);
+          const before = read();
+          await LEAVE[board](page);
+          await page.goto("about:blank");   // well inside the board's own save delay
+          await sleep(900);
+          check(board + " a change made just before leaving is saved", read() !== before, "state file unchanged");
+        }
+        /* another window saved in between: the board's own line says so in plain words, not a number */
+        if (/^(cut|tweak|grade)-board$/.test(board)) {
+          await page.goto(url, {waitUntil: "load"});
+          await page.waitForSelector("#send:not([disabled])");
+          await sleep(900);
+          const file = path.join(job.reel, board + ".state.json");
+          fs.writeFileSync(file, fs.readFileSync(file, "utf8") + "\n");
+          await page.click("#send");
+          await sleep(1500);
+          const said = await page.evaluate(() => document.querySelector("#saved").textContent);
+          check(board + " refused as behind: plain words", said !== "" && !/409|FAILED \(/.test(said) && !/^Sent/.test(said), said);
+        }
       } catch (e) {
         check(board + " runs", false, String(e.message).split("\n")[0] + (errors.length ? " | " + errors[0] : ""));
         await shot(page, board + "-broke");
