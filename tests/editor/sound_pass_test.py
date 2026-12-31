@@ -1435,7 +1435,9 @@ def case_prefill(scratch):
                     ("sweep-long.wav", whoosh(1.2, 4)), ("air-puff.wav", whoosh(0.3, 5)),
                     ("hit-low.wav", tone(0.4, 90, 0.7, 5)), ("tick.wav", tone(0.2, 1800)),
                     ("pop-a.wav", tone(0.15, 900)), ("chime.wav", tone(0.8, 1200, 0.4, 3)), ("hit-braam.wav", tone(0.3, 60)),
-                    ("boom-big.wav", tone(0.3, 50)), ("pop-never.wav", tone(0.15, 900))):
+                    ("boom-big.wav", tone(0.3, 50)), ("pop-never.wav", tone(0.15, 900)),
+                    ("plate-pop.wav", tone(0.15, 900)), ("plate-pop-hot.wav", tone(0.15, 900)),
+                    ("morph-swoosh.wav", whoosh(0.4, 6)), ("brand-whoosh-in.wav", whoosh(0.4, 7))):
         M.write_wav(lib / name, x * (0.7 / np.abs(x).max()))
     quiet_names = {"bump-low-quiet.wav", "check-ticks.wav", "click-mouse.wav", "whoosh-quiet.wav"}
     for name in quiet_names:
@@ -1465,6 +1467,13 @@ def case_prefill(scratch):
        cues and not any(quiet_names.intersection(c["candidates"]) for c in cues), cues)
     print("INFO prefill: %s" % [(c["time"], c["short"], c["candidates"]) for c in cues])
     seconds = {f.name: len(M.decode(f)) / SR for f in lib.iterdir()}
+    ck("prefill: plate-pop, plate-pop-hot, morph-swoosh and brand-whoosh-in are never proposed",
+       cues and not {"plate-pop.wav", "plate-pop-hot.wav", "morph-swoosh.wav", "brand-whoosh-in.wav"}
+       & {n for c in cues for n in c["candidates"]}, [c["candidates"] for c in cues])
+    import sfx_ingest
+    ck("pack: a plain name added to the library index doesn't stop a newer pack replacing the file",
+       sfx_ingest.pack_owned({"sha256": "a", "name": "Bright ding"}, "a")
+       and not sfx_ingest.pack_owned({"sha256": "a", "name": "Bright ding", "peak_s": 0}, "a"))
 
     def at(t):
         return [c for c in cues if abs(c["time"] - t) <= 0.05]

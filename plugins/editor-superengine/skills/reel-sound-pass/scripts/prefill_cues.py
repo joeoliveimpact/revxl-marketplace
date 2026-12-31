@@ -5,7 +5,7 @@
 Reads <reel>/beat-map-selection.json (fps, beats, word_marks), the cut's words <reel>/work/edit_map.cut.json (a
 mark's w is the word's list position; start is cut time) and the sound library (--sfx, default <paths.editor>/sound/,
 the folder new_board.py copies from). Writes only --out: [{id, beat, short, why, time, candidates}], the shape
-new_board.py --cues takes. There is no state field, so every cue arrives on the board undecided.
+new_board.py --cues takes. There is no state field: on the board every cue is in until the user takes it out.
 
   - one cue per real on-screen event, never for a layout change alone (none before 0.2 s for the first two):
     a transition at each beat's own transition; a hit where a new scene (graphic) appears; a hit at the start of
@@ -15,7 +15,8 @@ new_board.py --cues takes. There is no state field, so every cue arrives on the 
   - 2-3 candidates per cue, picked by the sound's name: transitions from whoosh/swoosh/swish/sweep/air sounds of
     0.6 s or less (measured), hits from hit/tick/tap/pop/click/thump/knock/bump/thud/impact sounds; a kind with
     fewer than 2 is topped up from the rest of the library (transitions still 0.6 s or less);
-  - big cinematic sounds (braam, boom) are never proposed, only picked by hand on the board;
+  - big cinematic sounds (braam, boom), plate-pop, plate-pop-hot, morph-swoosh and brand-whoosh-in are never
+    proposed, only picked by hand on the board;
   - names listed in <paths.editor>/sound-never-use.txt are never proposed: one file name per line, with or without
     the extension, * matches anything, a line starting with # is a comment. The user owns the file; none ships.
 Exit 0 written; 2 no Beat Map Send, or an empty library (one plain line, nothing written).
@@ -29,6 +30,7 @@ import measure_sfx  # noqa: E402
 
 HIT_MARKS = ("num", "emph")
 BIG_WORDS = ("braam", "boom")
+SKIP = ("plate-pop", "plate-pop-hot", "morph-swoosh", "brand-whoosh-in")   # abrasive: picked by hand only
 NEVER_USE = "sound-never-use.txt"
 TRANSITION_WORDS = ("whoosh", "swoosh", "swish", "sweep", "air")
 HIT_WORDS = ("hit", "tick", "tap", "pop", "click", "thump", "knock", "bump", "thud", "impact")
@@ -114,7 +116,7 @@ def propose(sel, words, lib):
                 kept[-1] = r
             continue
         kept.append(r)
-    lib = [(n, d) for n, d in lib if not _kind(n, BIG_WORDS)]
+    lib = [(n, d) for n, d in lib if not _kind(n, BIG_WORDS) and Path(n).stem.lower() not in SKIP]
     trans = [n for n, d in lib if _kind(n, TRANSITION_WORDS) and d is not None and d <= MAX_TRANSITION_S]
     short = [n for n, d in lib if n not in trans and d is not None and d <= MAX_TRANSITION_S]
     hits = [n for n, _ in lib if _kind(n, HIT_WORDS)]

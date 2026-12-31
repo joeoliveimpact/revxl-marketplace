@@ -27,6 +27,7 @@ voice_lufs is the picture's sound measured as bake.py measures voice.wav: the mu
 Each bed row's play_lufs is its loudness from suggest_entry_s for the reel's length (bake.py measures the bed the same way).
 Each bed row's grid is its beat grid (music_fit.bed_grid, TRACK seconds), null when it has no steady beat; each library
 row's peak_s is where its hit lands (measure_sfx), so the board can start the file that much before a cue's time.
+A library row's name (optional, from <paths.editor>/sound/library-index.json) is the plain name the board shows.
 """
 import argparse, json, math, shutil, subprocess, sys
 from pathlib import Path
@@ -135,6 +136,14 @@ def main(argv=None):
     m = measure_sfx.measure_dir(reel)
     make_waveforms.make(reel, reel / rel)
     library, beds = m["hits"], m["beds"]
+    try:                                                    # a plain name the library index may carry
+        named = json.loads((lib / "library-index.json").read_text(encoding="utf-8"))["files"]
+        for row in library:
+            name = (named.get(row["file"]) or {}).get("name")
+            if name:
+                row["name"] = name
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass                                                 # no index: the board names a sound from its file
     for b in beds:
         row = music_pick.lookup(editor_dir, b["file"])
         row.setdefault("origin", "own" if (music / b["file"]).is_file() else "pack")
