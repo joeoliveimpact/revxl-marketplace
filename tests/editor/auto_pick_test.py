@@ -616,6 +616,10 @@ def marks(out, take):
         ck("C10: Keep pressed while it drew keeps the look they were seeing, not the new one",
            code == 0 and beat(reel, "b_004") == seen and read(reel)["notes"].get("b_004") == "[keep]",
            (read(reel)["notes"], said[-500:]))
+        row = next(r for r in read(reel, "work/auto-pick.json")["beats"] if r["beat_id"] == "b_004")
+        ck("and nothing says it was drawn again: not New, their Send stays, no second Send asked",
+           not row.get("new") and (reel / SEND).is_file() and read(reel)["sent_at"] and "Drawn again" not in said
+           and read(reel)["proposed"]["b_004"] == read(base)["proposed"]["b_004"], (row, said[-600:]))
         sent = {}
 
         def again(r):
@@ -648,9 +652,88 @@ def marks(out, take):
         ck("before there's a map, a picture the plan still asks for is not retired",
            broll_ingest.used_by(reel, clip) == ["b_003 of the picture plan"], broll_ingest.used_by(reel, clip))
 
+    # ---- council 2 -------------------------------------------------------------------------------------------
+    def edited_change():
+        reel = copy_of("edited")
+        press_send(reel, {"b_002": "[change] bigger", "b_004": "[change] put it on a sign"})
+        type_on_board(reel, "b_004", "[change] no, use my screenshot")
+        was = beat(reel, "b_004")
+        code, said, _, _ = pick(reel, "--no-pictures")
+        ck("a Change edited after it was sent is not used up; the other sent one is drawn",
+           code == 0 and read(reel)["notes"].get("b_004") == "[change] no, use my screenshot" and beat(reel, "b_004") == was
+           and "Drawn again: line 2." in said and "Change on line 4 after their last Send" in said, said[-700:])
+
+    def hidden_after_send():
+        reel = copy_of("hidden")
+        doc = press_send(reel, {})
+        doc["broll_masks"] = {"f01": [{"x": .1, "y": .2, "w": .3, "h": .1, "kind": "blur"}]}
+        save(reel, doc)
+        code, said, _, _ = pick(reel, "--no-pictures")
+        ck("a detail hidden after the Send: they're asked to press Send again, not told to build",
+           code == 0 and "press Send again" in said and "hid something" in said and "go on and build" not in said
+           and (reel / SEND).is_file(), said[-600:])
+        save(reel, doc, send=True)
+        code, said, _, _ = pick(reel, "--no-pictures")
+        ck("and once that is Sent, nothing more is asked", code == 0 and "hid something" not in said, said[-400:])
+
+    def timing_recut():
+        reel = copy_of("recut")
+        words = read(reel, "work/edit_map.cut.json")
+        cuts = read(reel, "work/cuts.json")
+        stale = read(reel)
+        for legacy in (False, True):
+            doc = copy.deepcopy(stale)
+            if legacy:
+                doc.pop("cut", None)
+            else:
+                doc["cut"] = dict(doc["cut"], speed=1.25)
+            save(reel, doc)
+            if legacy:   # the pause moves from before line 2 to after it
+                for w in words["words"][doc["beats"][1]["speech_anchor"]["w0"]:doc["beats"][1]["speech_anchor"]["w1"] + 1]:
+                    w.update(start=round(w["start"] - 0.4, 3), end=round(w["end"] - 0.4, 3))
+                (reel / "work/edit_map.cut.json").write_text(json.dumps(words), encoding="utf-8")
+                (reel / "work/cuts.json").write_text(json.dumps(cuts), encoding="utf-8")
+            code, said, _, _ = pick(reel, "--no-pictures")
+            ck(f"{'an older' if legacy else 'a'} map made on another cut is refused before anything is drawn",
+               code == 1 and "cut changed" in said and read(reel) == doc, said[-500:])
+        words["words"].pop(1)   # and a word cut from that older map: the same plain reason, not what no longer matches
+        (reel / "work/edit_map.cut.json").write_text(json.dumps(words), encoding="utf-8")
+        code, said, _, _ = pick(reel, "--no-pictures")
+        ck("after a word cut it says the cut changed", code == 1 and "cut changed" in said and "does not match" not in said,
+           said[-500:])
+
+    def keep_mid_redraw():
+        def both(r):
+            type_on_board(r, "b_004", "[keep]")
+
+        reel = copy_of("part")
+        press_send(reel, {"b_002": "[change] bigger", "b_004": "[change] put it on a sign"})
+        real, seen = auto_pick.choose, beat(reel, "b_004")
+
+        def slow(*a, **k):
+            auto_pick.choose = real
+            both(reel)
+            return real(*a, **k)
+
+        auto_pick.choose = slow
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                code = auto_pick.main(["--reel-dir", str(reel), "--no-pictures"])
+        finally:
+            auto_pick.choose = real
+        said = buf.getvalue()
+        rows = {r["beat_id"]: r for r in read(reel, "work/auto-pick.json")["beats"]}
+        ck("Keep on one of two Changed lines while it drew: only the other is drawn again and shown as New",
+           code == 0 and beat(reel, "b_004") == seen and rows["b_002"].get("new") and not rows["b_004"].get("new")
+           and rows["b_004"]["mark"] == "keep" and "Drawn again: line 2." in said and "line 4." in said
+           and read(reel)["sent_at"] is None, (rows["b_004"], said[-700:]))
+
     with concurrent.futures.ThreadPoolExecutor(3) as pool:
-        list(pool.map(lambda f: f(), (one_send, two_rounds, rebuilt_after_send)))
+        list(pool.map(lambda f: f(), (one_send, two_rounds, rebuilt_after_send, edited_change, hidden_after_send,
+                                      timing_recut)))
     redraw_race()   # in this process: it swaps a function and catches what is printed
+    keep_mid_redraw()
     small()
 
 
@@ -818,6 +901,8 @@ def words_of(out, take):
     three.update(src_out_f=four["src_out_f"], out_out_f=four["out_out_f"])
     del cuts["segments"][3]
     (reel / "work" / "cuts.json").write_text(json.dumps(cuts), encoding="utf-8")
+    (reel / "beat-map.state.json").write_text(json.dumps(   # the map was made on this cut
+        dict(read(reel), cut=beat_schema.cut_stamp(cuts))), encoding="utf-8")
     picture(reel, "broll/chicken.png", "0x7a5c43")
     picture(reel, "broll/presents.png", "0x335555")
     (reel / "work" / "line-jobs.json").write_text(json.dumps({

@@ -448,5 +448,138 @@ class KeepPicks(unittest.TestCase):
                 self.assertNotIn("does not match", str(stop.exception.lines))
 
 
+    # ---- council 2: signs and units, trimmed pauses, hidden details, proof lines ----------------------------------
+    def say(self, text, gap=None):
+        """The cut word list says `text`; `gap` = (word index, seconds) trims or adds a pause before that word."""
+        self.words[:] = text.split()
+        at = lambda i: round(i * 0.5 + (gap[1] if gap and i >= gap[0] else 0), 3)  # noqa: E731
+        put(self.reel / schema.DEFAULT_WORDS, {"words": [
+            {"word": w, "start": at(i), "end": round(at(i) + 0.4, 3)} for i, w in enumerate(self.words)]})
+        total = 180 + (round(gap[1] * 30) if gap else 0)
+        put(self.reel / "work/cuts.json", {"fps": 30, "speed": 1.0, "segments": [
+            {"src_in_f": 0, "src_out_f": total, "out_in_f": 0, "out_out_f": total}]})
+
+    def test_a_choice_never_follows_a_sentence_whose_amount_changed(self):
+        for one, two in (("$50", "50%"), ("-5", "5"), ("$4.50", "$450"), ("£40", "$40"), ("-\u00a340", "\u00a340")):
+            with self.subTest(one=one, two=two):
+                self.say(f"Three big wins today We saved {one} today Please sign up now")
+                self.invoke()
+                self.claude_picked(1, "[keep]", layout="full", scene=self.SIGN)
+                self.say(f"Three big wins today We saved {two} today Please sign up now")
+                doc, said = self.invoke()
+                self.assertIsNone(doc["beats"][1]["scene"], said)
+                self.assertNotIn("b_002", doc["notes"], said)
+                self.assertIn("Couldn't keep your", said)
+
+    def test_punctuation_case_and_quotes_still_match(self):
+        self.say("Three big wins today We saved $1,000 \u2019til 9-5. Please sign up now")
+        self.invoke()
+        self.claude_picked(1, "[keep]", layout="full", scene=self.SIGN)
+        self.say('three BIG wins, today... \u201cWe saved $1000 \'til 95\u201d Please sign up now!')
+        doc, said = self.invoke()
+        self.assertEqual(doc["beats"][1]["scene"], self.SIGN, said)
+
+    def photo(self, i=1, **clip):
+        """A sent photo on beat i, as long as the line."""
+        doc = json.loads(self.out.read_text(encoding="utf-8"))
+        beat = doc["beats"][i]
+        broll = dict({"src": "broll/ingested/own.mp4", "in": 0, "out": beat["end_f"] - beat["start_f"],
+                      "fit": "cover", "ledger_id": "f01"}, **clip)
+        return self.claude_picked(i, "[keep]", layout="full", broll=broll)["beats"][i]
+
+    def clip_has(self, frames):
+        (self.reel / "broll").mkdir(exist_ok=True)
+        put(self.reel / "broll/clips.json", {"fps": 30, "clips": [{"ledger_id": "f01", "frames": frames}]})
+
+    def test_a_trimmed_pause_keeps_the_picture_at_the_new_length(self):
+        was = self.photo()
+        self.say(" ".join(self.words), gap=(8, -0.5))
+        doc, said = self.invoke()
+        beat = doc["beats"][1]
+        n = beat["end_f"] - beat["start_f"]
+        self.assertLess(n, was["end_f"] - was["start_f"])
+        self.assertEqual(beat["broll"], dict(was["broll"], out=n), said)
+        self.assertNotIn("Couldn't keep", said)
+        self.assertEqual(doc["proposed"]["b_002"]["pick"]["broll"], beat["broll"])   # still Claude's, not "changed"
+
+    def test_a_longer_line_holds_the_picture_when_the_clip_has_the_frames(self):
+        for frames, start, want_in in ((300, 6, 6), (81, 6, 6), (75, 6, 0)):   # room, a tight fit, started earlier
+            with self.subTest(frames=frames):
+                self.say("Three big wins today We grew forty percent Please sign up now")
+                self.invoke()
+                self.clip_has(frames)
+                self.photo(**{"in": start, "out": start + 60})
+                self.say(" ".join(self.words), gap=(8, 0.5))
+                doc, said = self.invoke()
+                beat = doc["beats"][1]
+                n = beat["end_f"] - beat["start_f"]
+                self.assertEqual(n, 75)
+                got = beat["broll"]
+                self.assertIsNotNone(got, said)
+                self.assertEqual(got["out"] - got["in"], n, got)
+                self.assertLessEqual(got["out"], frames, got)
+                self.assertEqual(got["in"], min(want_in, frames - n), got)
+        self.invoke()
+        self.clip_has(70)   # too short for a 75 frame line
+        self.say("Three big wins today We grew forty percent Please sign up now")
+        self.invoke()
+        self.photo()
+        self.say(" ".join(self.words), gap=(8, 0.5))
+        doc, said = self.invoke()
+        self.assertIsNone(doc["beats"][1]["broll"])
+        self.assertIn("B-roll", said)
+
+    def test_a_set_aside_proof_idea_still_keeps_ai_pictures_off_its_line(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import compose
+        for need, where in (("review", "line-jobs"), ("before-after", "auto-pick")):
+            with self.subTest(need=need, where=where):
+                self.say("Three big wins today She said it changed everything Please sign up now")
+                for name in ("line-jobs.json", "auto-pick.json"):
+                    (self.reel / "work" / name).unlink(missing_ok=True)
+                self.plan["beats"] = [{"w0": 0, "w1": 3, "layout": "full"}, {"w0": 4, "w1": 8, "layout": "full"},
+                                      {"w0": 9, "w1": 12, "layout": "full"}]
+                self.invoke()
+                if where == "line-jobs":
+                    put(self.reel / "work/line-jobs.json", {"b_002": {"need": need, "picture": "her note"}})
+                else:
+                    put(self.reel / "work/auto-pick.json", {"beats": [{"beat_id": "b_002", "need": need}]})
+                self.say("Three big wins today She said it changed her whole week Please sign up now")
+                self.plan["beats"] = [{"w0": 0, "w1": 3, "layout": "full"}, {"w0": 4, "w1": 10, "layout": "full"},
+                                      {"w0": 11, "w1": 13, "layout": "full"}]
+                _, said = self.invoke()
+                needs = compose.planned_needs(self.reel)
+                self.assertEqual({k: v for k, v in needs.items() if v and not k.startswith("old:")}, {"b_002": need}, said)
+                self.invoke()   # and it stays through another build
+                self.assertEqual(compose.planned_needs(self.reel).get("b_002"), need)
+
+    def test_a_hidden_detail_saved_after_the_send_stops_the_build(self):
+        sys.path.insert(0, str(SCRIPT.parent))
+        import compose
+        self.say(" ".join(self.words))
+        doc, _ = self.invoke()
+        doc["sent_at"] = "2026-12-30T10:00:00Z"
+        box = {"x": .1, "y": .2, "w": .3, "h": .1, "kind": "blur"}
+        send, draft = self.reel / "beat-map-selection.json", self.reel / builder.OUT_NAME
+        (self.reel / "work/renders").mkdir(exist_ok=True)
+        (self.reel / "work/renders/master-100x.mp4").write_bytes(b"x")
+
+        def built(sent, now):
+            put(send, dict(doc, broll_masks=sent))
+            put(draft, dict(doc, broll_masks=now))
+            try:
+                compose.load_inputs(self.reel)
+            except compose.Stop as e:
+                return " ".join(e.lines)
+            return ""
+
+        for sent, now in (({}, {"f01": [box]}), ({"f01": [box]}, {"f01": [box, dict(box, y=.6)]}),
+                          ({"f01": [box]}, {"f01": [dict(box, w=.5)]})):
+            self.assertIn("Press Send again", built(sent, now), now)
+        for sent, now in (({"f01": [box]}, {"f01": [box]}), ({"f01": [box]}, {}), ({}, {"f01": []})):
+            self.assertEqual(built(sent, now), "", now)
+        draft.write_bytes(b"{broken")
+        compose.load_inputs(self.reel)   # a draft that can't be read never blocks what they sent
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

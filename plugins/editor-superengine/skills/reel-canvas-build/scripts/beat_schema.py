@@ -20,6 +20,7 @@ import math
 import re
 import sys
 import tempfile
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 
@@ -101,6 +102,20 @@ def _norm(text):
     """Case, punctuation and spacing don't count; the words themselves do."""
     s = " ".join(text.split()).casefold().replace("’", "'")
     return " ".join("".join(c for c in s if c.isalnum() or c in " '").split())
+
+
+def said_key(text):
+    """What a sentence says, for carrying a user's choices to it: _norm, but "$50", "50%", "-5" and "4.5" stay apart
+    from "50", "5" and "45". The board's plain() matches."""
+    s = " ".join(text.split()).casefold().replace("’", "'").replace("−", "-")
+    def kept(i, c):
+        after = s[i + 1:i + 2]
+        if c == ".":
+            return after.isdigit()
+        if c in "-+":   # a sign, not a hyphen or a range
+            return (after.isdigit() or after != "" and unicodedata.category(after) == "Sc") and not s[:i][-1:].isalnum()
+        return c.isalnum() or c in " '%" or unicodedata.category(c) == "Sc"
+    return " ".join("".join(c for i, c in enumerate(s) if kept(i, c)).split())
 
 
 def _iso_problems(v, where):

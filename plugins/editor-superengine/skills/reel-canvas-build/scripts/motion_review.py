@@ -124,9 +124,13 @@ def place(reel):
     dropped = set()
     for doc in docs:
         notes = doc.get("notes") if isinstance(doc.get("notes"), dict) else {}
+        just_them = [b for b in doc["beats"] if str(notes.get(b["id"])).startswith("[drop]")]
         for beat in doc["beats"]:
             sid = placed.get(beat["id"])
-            if sid and str(notes.get(beat["id"])).startswith("[drop]"):   # they asked for just them on this line
+            # They asked for just them on this line: not on it, and not on a card lying over it.
+            if sid and (beat in just_them or beat.get("layout") == "overlay" and any(
+                    m.get("layout") != "overlay" and m["start_f"] < beat["end_f"] and beat["start_f"] < m["end_f"]
+                    for m in just_them)):
                 dropped.add((beat["id"], sid))
             elif sid:
                 old = beat.get("scene") or {}
