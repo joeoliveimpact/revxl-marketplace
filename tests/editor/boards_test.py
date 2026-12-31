@@ -237,9 +237,10 @@ def server():
     if G.get("server") and G["server"].poll() is None:
         return G["port"]
     # the venv's python.exe is a launcher that runs the real one as a child, so a kill would leave the server up
+    # idle well past a wait for the shared browser lock: at 60 s the server stopped itself between two browser runs
     exe = getattr(sys, "_base_executable", sys.executable)
     p = subprocess.Popen([exe, "-X", "utf8", "-I", str(DOCTOR / "board_server.py"), "--root", str(G["ws"]),
-                          "--idle", "60", "--grace", "180"], env=G["env"], stdout=subprocess.PIPE,
+                          "--idle", "600", "--grace", "180"], env=G["env"], stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
     t = threading.Timer(20, p.kill)
     t.start()
