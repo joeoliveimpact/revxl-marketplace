@@ -219,6 +219,48 @@ def server_checks(td):
     assert s == 416 and h["Content-Range"] == f"bytes */{len(data)}"
     s, h, b = req(port, "GET", "/videos/reel-1/clip.bin")
     assert s == 200 and h["Accept-Ranges"] == "bytes" and b == data
+    # a save never writes through a temp name that was already there (a restored or shared reel can carry a link)
+    bait = []
+    for n, name in enumerate(("cut-board.state.json.tmp", "cut-board.state.json.prev.tmp", "cut-selection.json.tmp")):
+        outside = td / f"outside-{n}.txt"
+        outside.write_bytes(b"MINE")
+        os.link(outside, reel / name)
+        bait.append(outside)
+    assert post(port, st, body=b'{"v": 4}')[0] == 200 and post(port, sv, body=b'{"sent": 2}')[0] == 200
+    assert [o.read_bytes() for o in bait] == [b"MINE"] * 3, "a save wrote into a file outside the reel"
+    assert (reel / "cut-board.state.json").read_bytes() == b'{"v": 4}' and (reel / "cut-selection.json").read_bytes() == b'{"sent": 2}'
+    for left in reel.glob("*.tmp"):
+        left.unlink()
+
+    # a page that is behind never overwrites a newer save or Send; pages that say nothing are accepted as before
+    def version(path):
+        return req(port, "GET", path)[1].get("X-Board-Version")
+
+    def tab_post(path, base, tab, body):
+        h = {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json", "X-Board-Base": base, "X-Board-Tab": tab}
+        s, h, _ = req(port, "POST", path, body, h)
+        return s, (h.get("X-Board-Version") or " ").split(" ")[1]
+
+    read = version("/videos/reel-1/cut-board.state.json")
+    assert read and read.startswith("cut-board "), read
+    base = read.split(" ")[1]
+    assert version("/videos/reel-1/cut-selection.json") == read, "the Send file answers with the same board version"
+    assert version("/videos/reel-1/tweak-selection.json").startswith("tweak-board "), "also on a file not there yet"
+    s, first = tab_post(st, base, "a", b'{"tab": "a1"}')
+    assert s == 200 and first != base, (s, first)
+    s, now = tab_post(st, base, "b", b'{"tab": "b1"}')
+    assert s == 409 and now == first and (reel / "cut-board.state.json").read_bytes() == b'{"tab": "a1"}', "stale autosave"
+    assert tab_post(sv, base, "b", b'{"sent": "b"}')[0] == 409 and (reel / "cut-selection.json").read_bytes() == b'{"sent": 2}', "stale Send"
+    assert tab_post(st, base, "a", b'{"tab": "a2"}')[0] == 200, "a page's own saves in flight never refuse each other"
+    s, sent = tab_post(sv, base, "a", b'{"sent": "a"}')
+    assert s == 200 and tab_post(sv, base, "b", b'{"sent": "b"}')[0] == 409, "a Send is a newer save too"
+    assert tab_post(st, sent, "b", b'{"tab": "b2"}')[0] == 200, "after reading the newer one, the page saves again"
+    (reel / "cut-board.state.json").write_bytes(b'{"claude": 1}')
+    assert tab_post(st, sent, "b", b'{"tab": "b3"}')[0] == 409, "a script's rewrite is newer too"
+    assert post(port, st, body=b'{"v": 9}')[0] == 200, "a page without the headers (an old copy) still saves"
+    assert tab_post("/videos/reel-1/__save?board=hub&name=reel-done.json", "nonsense", "a", b'{"done": true}')[0] == 200, \
+        "the hub's own files are not versioned"
+
     # a second start for the same workspace reuses the live server
     p2, port2 = start(ws)
     assert port2 == port and wait_exit(p2, 15) == 0

@@ -133,5 +133,69 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   assert.deepStrictEqual(only[1], {id: "c02", beat: "hook", gain: 0, why: "fresh why", state: "keep"}, "fields limits the carry-over");
   assert.strictEqual(BC.mergeCues(null, fresh).length, 3);
 
-  console.log("ok test_board_client.js: controls + banner + mergeCues checks passed");
+  // ---- a board that is behind, and the last edit -------------------------------------------------------
+  // The server's rule in small: a version per board; a write from a page that is behind is refused.
+  const server = {state: null, v: 0, tab: null, log: []};
+  const headersOf = v => ({get: k => (k === "X-Board-Version" ? "cut-board v" + v : null)});
+  const serve = async (url, o) => {
+    server.log.push({url, o: o || {}});
+    if (!o || o.method !== "POST")
+      return {ok: server.state !== null, status: server.state !== null ? 200 : 404, headers: headersOf(server.v),
+              json: async () => JSON.parse(server.state)};
+    const base = o.headers["X-Board-Base"], tab = o.headers["X-Board-Tab"];
+    if (base !== undefined && base !== "v" + server.v && !(server.tab === tab && server.own === server.v))
+      return {ok: false, status: 409, headers: headersOf(server.v)};
+    server.v += 1; server.tab = tab; server.own = server.v; server.state = o.body;
+    return {ok: true, status: 200, headers: headersOf(server.v)};
+  };
+  const page = (mem, extra) => {
+    const events = {};
+    const env = {addEventListener: (n, f) => { events[n] = f; }, document: {visibilityState: "visible", addEventListener: (n, f) => { events[n] = f; }}};
+    const stale = [];
+    const b = BC.create(Object.assign({board: "cut-board", reel: "r", fetch: serve, heartbeat: false, env,
+      storage: {getItem: k => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: k => mem.delete(k)},
+      onGone: () => {}, onStale: s => stale.push(s)}, extra));
+    return {b, events, stale};
+  };
+  const settle = () => new Promise(r => setTimeout(r, 0));
+
+  // the last edit is in this browser at once, and goes to disk when the page is left
+  const mem = new Map(), one = page(mem);
+  await one.b.load();
+  one.b.draft({pick: 1});
+  assert.strictEqual(mem.get("editor-boards:r:cut-board"), '{"pick":1}', "written here before any timer");
+  assert.strictEqual(server.state, null);
+  one.events.pagehide();
+  await settle();
+  assert.strictEqual(server.state, '{"pick":1}', "flushed on leaving");
+  assert.strictEqual(server.log.at(-1).o.keepalive, true);
+
+  // the flush never arrived (the page died): the next page takes the draft, because disk has not moved since
+  one.b.draft({pick: 2});
+  const two = page(mem);
+  assert.deepStrictEqual(await two.b.load(), {pick: 2}, "the unsaved edit comes back");
+  await settle();
+  assert.strictEqual(server.state, '{"pick":2}', "and is saved");
+  assert.deepStrictEqual(await page(mem).b.load(), {pick: 2});
+
+  // ...but never over something newer
+  two.b.draft({pick: 3});
+  server.v += 1; server.tab = "someone"; server.state = '{"pick":9}';
+  assert.deepStrictEqual(await page(mem).b.load(), {pick: 9}, "disk moved on: the old draft is not put back");
+
+  // two pages: the one that is behind is refused, keeps its draft, and is told
+  const a = page(new Map()), mine = new Map(), behind = page(mine);
+  await a.b.load(); await behind.b.load();
+  assert.deepStrictEqual(await a.b.save({who: "a"}), {ok: true, status: 200});
+  assert.deepStrictEqual(await behind.b.save({who: "c"}), {ok: false, status: 409});
+  assert.strictEqual(server.state, '{"who":"a"}');
+  assert.strictEqual(behind.stale.length, 1);
+  assert.strictEqual(mine.get("editor-boards:r:cut-board:kept"), '{"who":"c"}', "the refused draft is kept");
+  await behind.stale[0].keep();
+  assert.strictEqual(server.state, '{"who":"c"}', "keep this page's version: saved over, on a press only");
+  // two saves in flight from one page never refuse each other
+  const both = await Promise.all([behind.b.save({n: 1}), behind.b.save({n: 2})]);
+  assert.deepStrictEqual(both.map(x => x.status), [200, 200]);
+
+  console.log("ok test_board_client.js: controls + banner + mergeCues + stale page + last edit checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });
