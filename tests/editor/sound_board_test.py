@@ -231,7 +231,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "saved_word", "words_only_when_unknown", "retake", "old_send_recut", "rights_change", "open_writes_nothing", "last_edit", "stale_tab", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
+    names = ["missing_files", "recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "saved_word", "words_only_when_unknown", "retake", "old_send_recut", "rights_change", "open_writes_nothing", "last_edit", "stale_tab", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -432,6 +432,21 @@ def main():
         mixed = [(c["id"], c["file"]) for c in load(d / "sound/levels.json")["cues"]]
         need(mixed == [(c["id"], c["file"]) for c in doc["cues"]] and len(load(d / "sound/placement.json")["cues"]) == 3,
              f"the mix's files must match the Send: {mixed}")
+
+    def c_missing_files():
+        """Sounds whose files are gone are never called "in": the board says how many won't be heard."""
+        d = reel("silent-reel")
+        look = [{"do": "eval", "js": "[document.getElementById('nofile').hidden ? '' : document.getElementById('nofile').textContent,"
+                 " document.getElementById('count-line').textContent]"}]
+        gone = browse("silent-reel", [{"do": "goto", "before": True}, {"do": "sleep", "ms": 800}, *look])["reads"][0]
+        need("won't hear" in gone[0] and "3 sounds" in gone[0] and "Just listen" not in gone[1],
+             f"no sound file is there, and the board says: {gone}")
+        (d / "sfx").mkdir()
+        for f in ("tick.wav", "long-swoosh.wav"):
+            q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=660:d=0.3", str(d / "sfx" / f)])
+            need(q.returncode == 0, f"ffmpeg could not make {f}: {q.stderr.strip()[-300:]}")
+        back = browse("silent-reel", [{"do": "goto", "before": True}, {"do": "sleep", "ms": 800}, *look])["reads"][0]
+        need(back == ["", "3 sounds are in. Just listen."], f"every sound file is there, and the board says: {back}")
 
     def c_length_voice():
         lib = [{"file": "tick.wav", "duration": 3.0, "peak_dbfs": -3.0, "rms_dbfs": -20.0, "peak_s": 1.0, "max_m_lufs": -10.0}]
@@ -1401,6 +1416,7 @@ def main():
            "send": ("send: one press sends every sound, words fit at 360", c_send),
            "voice_only": ("voice_only: no config opens a plain empty state without raw errors", c_voice_only),
            "reload": ("reload: decisions come back from disk in a new browser", c_reload),
+           "missing_files": ("missing_files: a sound whose file is gone is never called in", c_missing_files),
            "first_play": ("first_play: play once, press once: every sound is decoded, played and sent", c_first_play),
            "length_voice": ("length_voice: lengths reach the hit, typing starts on the mark, voice track only, levels under the voice", c_length_voice),
            "old_save": ("old_save: what an older board or Send left out stays out, also after a rename", c_old_save),
