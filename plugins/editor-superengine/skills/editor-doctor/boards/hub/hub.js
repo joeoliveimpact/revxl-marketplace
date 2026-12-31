@@ -83,6 +83,7 @@ function drawFullBar() {
 // A board inside the hub has no top row of its own: its whose-turn word shows in the slim bar (and the board's heading).
 const TURN = {you: "Your turn", claude: "Claude is working", done: "Done"};
 Hub.turn = key => ["fullstate", "boardstate"].forEach(id => {
+  if (key === "you" && current() && older(current())) key = "";   // a board of a reel nobody has touched: no one's turn
   $(id).className = "chip-state " + (key || "");
   $(id).textContent = TURN[key] || "";
 });
@@ -428,13 +429,15 @@ async function selectReel(id) {
   if (!DATA.reels.some(r=>r.id===id)) return;
   const changed=CUR!==id;
   if (changed) await leaveFull();
-  if (changed && CUR) drafts[CUR] = [$("note").value, $("request-detail").value];
-  if (changed) [$("note").value, $("request-detail").value] = drafts[id] || ["", ""];
+  const typed = () => [$("note").value, $("request-detail").value, $("posted-link")?.value || ""];
+  if (changed && CUR) drafts[CUR] = typed();
+  if (changed) [$("note").value, $("request-detail").value] = drafts[id] || ["", "", ""];
   CUR=id;
   $("error").hidden=true; $("work").hidden=false;
   if (changed) { TAB=null; linked=false; $("panel").innerHTML=""; $("boards").hidden=true; }
   address();
   drawWall(); drawHead(); drawTabs(); drawAdjust();
+  if (changed && $("posted-link")) $("posted-link").value = drafts[id]?.[2] || "";
   await drawSaved(id);
 }
 function request(skill) {

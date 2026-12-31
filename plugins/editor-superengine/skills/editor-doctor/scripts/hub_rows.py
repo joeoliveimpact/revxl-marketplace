@@ -657,6 +657,8 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                     and not p.name.endswith(".partial.mp4")]
         preview = max(previews, key=lambda p: p.stat().st_mtime, default=None)
         preview_name = preview.name if preview else ""
+        # Which file that name is now (bytes, ms): an approval names the file that was on show, not only its name.
+        preview_file = [preview.stat().st_size, preview.stat().st_mtime_ns // 1_000_000] if preview else None
         latest_mix = next((p for p in folders["sound"] if p.name == "final.mp4" and p.stat().st_size), None)
         if latest_mix and (preview is None or latest_mix.stat().st_mtime_ns > preview.stat().st_mtime_ns):
             preview = latest_mix
@@ -725,7 +727,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                          ready_to_post=ready_to_post,
                          master_url=url(max(masters, key=lambda p: p.stat().st_mtime_ns, default=None)),
                          preview_label="Latest mix" if preview is not None and preview == latest_mix else preview_name,
-                         preview_name=preview_name,
+                         preview_name=preview_name, preview_file=preview_file,
                          preview_url=url(preview),
                          cover_url=url(reel / "cover.jpg") if (reel / "cover.json").is_file() and (reel / "cover.jpg").is_file() else "",
                          qa=read(reel / "work/qa.json"), blocks=blocks, boards=state, lanes=lanes))

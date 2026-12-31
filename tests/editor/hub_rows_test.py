@@ -638,6 +638,41 @@ class TruthTest(unittest.TestCase):
         self.put("reel-done.json", {"done": True})
         self.assertEqual(waits({}), [], "posted")
 
+    def test_an_approval_of_a_preview_made_again_does_not_count(self):
+        sys.path.insert(0, str(PLUGIN / "skills/reel-canvas-build/scripts"))
+        import compose
+        review = {"approve": True, "preview": "a.mp4", "sent_at": "2026-12-01T10:00:00.000Z"}
+        sent = 1796119200.0   # that moment, in seconds
+        self.assertIsNone(compose.review_problem(review, "a.mp4", sent - 5))
+        self.assertIsNotNone(compose.review_problem(review, "a.mp4", sent + 60), "the preview was made again since")
+
+    def test_the_same_cut_written_again_keeps_its_date(self):
+        sys.path.insert(0, str(PLUGIN / "skills/reel-first-cuts/scripts"))
+        import gaps
+        work = self.reel / "work"
+        work.mkdir()
+        cuts = {"fps": 30, "speed": 1.0, "segments": [{"src_in_f": 0, "src_out_f": 90, "out_in_f": 0, "out_out_f": 90}]}
+        with patch.object(gaps.rt, "record_masters"):
+            gaps.write_cuts(work, cuts)
+            os.utime(work / "cuts.json", (500, 500))
+            gaps.write_cuts(work, cuts)
+            self.assertEqual((work / "cuts.json").stat().st_mtime, 500, "nothing changed: not a new cut")
+            cuts["segments"][0]["src_out_f"] = 60
+            gaps.write_cuts(work, cuts)
+        self.assertGreater((work / "cuts.json").stat().st_mtime, 500)
+
+    def test_an_approval_is_tied_to_the_file_that_was_on_show(self):
+        sys.path.insert(0, str(PLUGIN / "skills/reel-canvas-build/scripts"))
+        import compose
+        video = self.put("renders/New reel Preview 720p - 12.01.26.mp4", "old take")
+        stamp = lambda: [video.stat().st_size, video.stat().st_mtime_ns // 1000000]
+        with patch.object(hub, "filmstrip", return_value=[]):
+            seen = self.row()["preview_file"]
+        review = {"approve": True, "preview": video.name, "sent_at": "2036-01-01T00:00:00Z", "preview_file": seen}
+        self.assertIsNone(compose.review_problem(review, video.name, video.stat().st_mtime, stamp()))
+        video.write_text("another take, same name", encoding="utf-8")   # rendered again before they pressed Approve
+        self.assertIsNotNone(compose.review_problem(review, video.name, video.stat().st_mtime, stamp()))
+
     def test_a_board_made_from_an_older_cut_is_flagged(self):
         cuts = {"fps": 30, "segments": [{"src_in_f": 0, "src_out_f": 90}]}
         path = self.put("work/cuts.json", cuts)
