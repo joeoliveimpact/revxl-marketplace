@@ -115,7 +115,7 @@ the quick check, and the user hears about it only if the skill could stop workin
 stub; with no Python it says so in one plain line.
 
 ### Changed
-- `super-setup` is renamed `workspace-super-setup` (`/workspace-super-setup`). A fresh setup writes `CLAUDE.md` (with
+- `super-setup` is renamed `workspace-super-setup` (`/workspace-super-setup`). Typing `/super-setup` still works and starts the same setup. A fresh setup writes `CLAUDE.md` (with
 `## Goals` and `## Workspace`), `handoff.md`, `.claude/workspace.yml`, `.claude/rules/overrides.md` and
 `.claude/rules/workspace-superengine.md`, plus empty `sessions/`, `output/drafts/`, `output/final/` and `.claude/rules/` folders,
 and checks every one before it reports done. It never overwrites a file: an existing CLAUDE.md is backed up first and

@@ -17,7 +17,7 @@ Built on top of the four `agent-optimizer` override constraints (Intent Clarific
 ## Skills
 
 ### `workspace-super-setup`
-**Triggers:** "set up my workspace", "scaffold this folder", "initialize a new project"
+**Triggers:** "set up my workspace", "scaffold this folder", "initialize a new project" The earlier command, `/super-setup`, still works.
 
 Sets up a new workspace from the plugin's templates, so Claude knows where things live. It writes five files and four empty folders:
 - `.claude/rules/overrides.md`: the four ground rules, loaded every session

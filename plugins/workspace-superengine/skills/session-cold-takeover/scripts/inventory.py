@@ -334,7 +334,7 @@ def _selftest_notify():
 
 def _selftest_data_dir():
     with tempfile.TemporaryDirectory() as t:
-        roam = os.path.join(t, 'Roaming'); os.makedirs(os.path.join(roam, 'Claude'))  # exists, no store (Dennis's PC)
+        roam = os.path.join(t, 'Roaming'); os.makedirs(os.path.join(roam, 'Claude'))  # exists, no store (seen on a client's PC)
         local = os.path.join(t, 'Local')
         prof = os.path.join(local, 'Claude-Data', 'claude_p1')
         os.makedirs(os.path.join(prof, 'claude-code-sessions'))
