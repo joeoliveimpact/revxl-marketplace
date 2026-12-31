@@ -2,7 +2,7 @@
 
 The shapes `core/` reads and writes: the format contract for anything that reads or writes Fewzhun's notes, approvals, rule files or logs. Fewzhun is its own plugin; workspace-superengine's skills call Fewzhun (its command line) when it is installed, and never carry a copy of `core/`.
 
-core sha256: `2e8fbb94c18ddad82db6759c5224957ba1e9b568b50e3145c3178666bdf8cdfc`
+core sha256: `9bcb5b58adcdeaf0b6fe57baed9f76ebeb719e052b8c8607cbb0a4c1850defdb`
 
 `node scripts/core-sha.mjs` computes it: every file under `core/`, sorted by its posix path, hashed as `path NUL content NUL`, with CRLF turned into LF first. `--write` puts the value above; `--check` (and a test) fails when `core/` changed and this line did not, so a change to the code behind these shapes always shows here.
 

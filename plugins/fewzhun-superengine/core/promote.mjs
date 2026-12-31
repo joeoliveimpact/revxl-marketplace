@@ -31,8 +31,8 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { blankPrivate, inFolders, isPrivateNote, isPrivatePath, listNotes, listOf, normalize, parseNote, setField, stripPrivate, writeFileAtomic } from './notes.mjs';
 import { checkNote, folderFor, noteRules, refRx, typesOf } from './schema.mjs';
-import { BLANK, scan, secretReasons, unquoted } from './scan.mjs';
-import { canonicalTags, tagsFor } from './terms.mjs';
+import { BLANK, RULES, mask, scan, secretReasons, unquoted } from './scan.mjs';
+import { canonicalTags, readTerms, tagsFor, termsPath } from './terms.mjs';
 import { isValidId } from './ids.mjs';
 import { latestDecision, noteSha, readRows, stagedDrafts, stagedSpoke, stagingDir, withLock } from './approvals.mjs';
 import { workDir } from './engine.mjs';
@@ -150,7 +150,7 @@ function prepare(cfg, repo, notes, n, id, d, { day, terms, taken }) {
   if (!folder && n.staged) throw new Error(`no folder for type '${fm.type ?? ''}' (harvest.schema.folders or the default list)`);
   const why = [...checkNote(text, id, { refs: refRx(null), status: String(on.status ?? 'active'), ...noteRules(sp),
     schema: { types: typesOf(cfg), applies_to: cfg.harvest?.schema?.applies_to || APPLIES_TO } }), ...lineThreats(text, cfg)];
-  if (why.length) throw Object.assign(new Error(why.join('; ')), { reasons: why });
+  if (why.length) throw Object.assign(new Error(why.join('; ')), { reasons: why, note: parseNote(text) });
   let target = folder ? [posix(folder), `${id}.md`].filter(Boolean).join('/') : n.rel;
   if (folder && (path.isAbsolute(folder) || /^[A-Za-z]:/.test(folder) || target.split('/').includes('..'))) throw new Error(`the folder for type ${fm.type} leaves the repo`);
   if (!inFolders(target, sp.folders)) {
@@ -184,26 +184,36 @@ function prepare(cfg, repo, notes, n, id, d, { day, terms, taken }) {
 export function refusals(cfg, drafts, opts = {}) {
   const out = new Map(); const repo = repoOf(cfg);
   if (!repo) return out;
+  let terms = []; try { terms = readTerms(termsPath(cfg)).terms; } catch { /* no vocabulary: no tags added */ }
   // The other notes are only read for a draft that replaces one.
   const notes = drafts.some((d) => !unset(parseNote(d.text).fm.supersedes)) ? indexNotes(path.resolve(repo), cfg, opts) : new Map();
   for (const d of drafts) {
-    try { prepare(cfg, path.resolve(repo), notes, { rel: d.path, text: d.text, staged: d.staged }, d.id, d, { day: todayIn(cfg), terms: [], taken: new Set() }); } catch (e) {
-      out.set(`${d.id}\0${d.sha}`, `Even after a yes, Fewzhun will refuse this note: ${plainReasons(e.reasons || [e.message])}. Fix that first, then ask again.`);
+    try { prepare(cfg, path.resolve(repo), notes, { rel: d.path, text: d.text, staged: d.staged }, d.id, d, { day: todayIn(cfg), terms, taken: new Set() }); } catch (e) {
+      out.set(`${d.id}\0${d.sha}`, `Even after a yes, Fewzhun will refuse this note: ${plainReasons(e)}. Fix that first, then ask again.`);
     }
   }
   return out;
 }
 const SECRET = 'what looks like a password or key';
 const FOUND = { email: 'an email address', phone: 'a phone number', 'street address': 'a street address', 'card number': 'a card number', 'key-shaped value': SECRET, 'credential phrase': SECRET, 'opaque token': 'a long code that could be a key', '6+ digit number': 'a number of 6 or more digits', 'masked text': 'a blanked-out part' };
-// The note check's and the scan's reasons as an owner reads them; one with no words here stays as it is. At most three.
-function plainReasons(reasons) {
+const either = (names) => names.map((n) => n.replace(/[+]/g, '\\+')).join('|');
+const FOUND_RX = new RegExp(`^(?:body:(\\d+)|(.+?)): (${either(Object.keys(FOUND))})(?::|$)`);
+const SCAN_RX = new RegExp(`^(?:line (\\d+): (.+?)|(${either([...RULES.map(([n]) => n), 'unknown host', 'hidden characters'])}))(?:: | \\(|$)`);
+// The note check's and the scan's reasons as an owner reads them, at most three. No value of the note is in them: the card may
+// not show the header, and a number or a key there is what the check is about. A line is counted as on the card.
+function plainReasons({ message, reasons, note }) {
+  if (!reasons) return mask(stripPrivate(message), { personal: true }).slice(0, 200); // prepare's own words: ids and paths
+  const breaks = (t) => (t.match(/\n/g) || []).length;
+  const line = (n) => `line ${breaks(stripPrivate(note.body.split('\n').slice(0, n - 1).map((l) => `${l}\n`).join(''))) + 1 - breaks(/^\s*/.exec(stripPrivate(note.body))[0])} of its text`;
+  const header = (k) => (k === 'title' ? 'its title' : `its header${/^[A-Za-z][A-Za-z _-]{0,30}$/.test(k) ? ` (${k})` : ''}`);
+  const inFile = (n) => (n - note.bodyLine < 0 ? 'its header' : line(n - note.bodyLine + 1));
   const missing = reasons.flatMap((r) => /^missing field: (.+)$/.exec(r)?.[1] ?? []);
   const said = reasons.filter((r) => !/^missing field: |^(?:type|applies_to|sot_policy) None$/.test(r) && !(r === 'no sources' && missing.includes('sources'))).map((r) => {
-    const [, line, field, what] = /^(?:body:(\d+)|([\w-]+)): ([^:]+)/.exec(r) || [];
-    const at = line ? `line ${line} of its text` : field === 'title' ? 'its title' : `its header (${field})`;
-    const scanned = /^line (\d+): ([^:]+)/.exec(r);
-    return what === 'question copied into note' ? `a question (${at} ends in a question mark)` : FOUND[what] ? `${FOUND[what]} in ${at}`
-      : scanned ? `the safety scan stops line ${scanned[1]} of the file (${scanned[2]})` : stripPrivate(r).slice(0, 200);
+    let m = /^body:(\d+): question copied/.exec(r); if (m) return `a question (${line(+m[1])} ends in a question mark)`;
+    m = FOUND_RX.exec(r); if (m) return `${FOUND[m[3]]} in ${m[1] ? line(+m[1]) : header(m[2])}`;
+    m = /^secret path on line (\d+) \(([^)]*)\)/.exec(r) || SCAN_RX.exec(r); if (m) return `the safety scan stops ${m[1] ? inFile(+m[1]) : 'it'} (${m[2] || m[3]})`;
+    m = /^(type|applies_to|sot_policy) '/.exec(r); if (m) return `its ${m[1]} is not one this brain uses`;
+    return r.startsWith('source not in') ? 'a source in its header is not written as kind:name@date' : /^(?:bad id|id ')/.test(r) ? 'its id is not valid' : r.split("'")[0].trim();
   });
   const all = [...new Set([...(missing.length ? [`its header is not complete (missing: ${missing.join(', ')})`] : []), ...said])];
   return [...all.slice(0, 3), ...(all.length > 3 ? [`and ${all.length - 3} more`] : [])].join('; ');

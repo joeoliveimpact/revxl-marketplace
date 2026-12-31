@@ -60,8 +60,9 @@ The rules generator is the second control. An active rule note is in force (in t
 ## What a card says first
 
 - A note that promote would refuse even after a yes says so on its card and in its question, with the reason (`promote.mjs` `refusals`, the same checks promote runs). A signer's card holds only the note, so there the command says it for the agent to pass on.
-- The question about a setting change says what changes: who is added or taken off, or the old and the new value. A long one is cut and says so.
-- A private note is never on a card.
+  The sentence quotes no value of the note, only what was found and where.
+- The question about a setting change says what changes: who is added or taken off, or the old and the new value. Names and texts stand between “ and ”, which they can't hold themselves. A long one is cut and says so.
+- A private note is never on a card. When a note on an open build is made private, the next `approvals` command closes that build and says so; its other notes wait again.
 
 ## From the CLI
 

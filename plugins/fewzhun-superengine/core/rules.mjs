@@ -130,6 +130,11 @@ function inForce(cfg, id, sha, text, promoted, opts) {
     && latestDecision(id, r.sha, cfg, opts)?.decision === 'approve' && promotedFrom(r.draft_text, text, opts.termIds || []));
   return r ? { by: latestDecision(id, r.sha, cfg, opts), promoted: true } : null;
 }
+// The same proof for any note, for an import run again: is exactly this text approved? -> (id, text) => true or false.
+export function approvedAsIs(cfg, opts = {}) {
+  const promoted = promotedVersions(cfg, opts); const o = { ...opts, decisions: decisionIndex(cfg, opts), termIds: termIdsOf(cfg) };
+  return (id, text) => inForce(cfg, id, noteSha(text), text, promoted, o) !== null;
+}
 // A rule note as the outputs render it: every field and the text without their private parts.
 function ruleOf(rel, text) {
   const { fm, body } = publicNote(text);

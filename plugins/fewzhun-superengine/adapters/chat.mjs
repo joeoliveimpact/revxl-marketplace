@@ -21,7 +21,6 @@ import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
 import { reloadConfig } from '../core/config.mjs';
 import { publicNote, stripPrivate } from '../core/notes.mjs';
-import { HIDDEN } from '../core/scan.mjs';
 
 export const name = 'chat';
 // The LAST tag of a question is the real one: a title or a blocked command can hold another before it.
@@ -50,26 +49,36 @@ const facts = (c) => {
   const { fm } = publicNote(c.text); const old = String(fm.supersedes ?? '').trim(); const one = (t, n = 300) => noTag(t).replace(/["\s]+/g, ' ').slice(0, n);
   return [c.blocked ? `${one(c.blocked, 900)} ` : '', /^(|null|~)$/i.test(old) ? '' : `It replaces the note ${one(old)}, which is archived then. `, String(fm.type ?? '').trim().toLowerCase() === 'rule' ? 'It is a rule your agents must follow. ' : '', c.names ? `${one(c.names)} ` : ''].join('');
 };
-const cut = (t) => (t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S*$/, '')} ... (cut here. If you have not seen the rest above, type 'show me' instead of answering)` : t);
+const cut = (t) => (t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S{0,50}$/, '')} ... (cut here. If you have not seen the rest above, type 'show me' instead of answering)` : t);
 const words = (text) => cut(noTag(publicNote(text).body.trim()).replace(/"/g, "'").replace(/\s*\n\s*/g, ' / ').replace(/[ \t]+/g, ' '));
 // What a setting change does, for the question itself: the owner may see nothing else, and it can decide who approves here
 // (Joe, 12.31.26). Every difference is named: what a list gains and loses, each part of an object, else the old and the new
-// value. Characters that do not show, or turn the text around, are written out.
+// value. A name or a text can hold anything, so it stands between marks it can't hold itself, and only a plain word (a
+// channel, an id, a key) stands bare. Characters that do not show, or turn the text around, are written out.
+const code = (c) => { const n = c.codePointAt(0).toString(16); return n.length > 4 ? `\\u{${n}}` : `\\u${n.padStart(4, '0')}`; };
+const quote = (v, max = Infinity) => { const t = String(v); return `“${(t.length > max ? `${t.slice(0, max)}...` : t).replace(/"/g, "'").replace(/[\u201c-\u201f\u00ab\u00bb\u2033\u2036\u301d-\u301f\uff02]/g, code)}”`; };
+const bare = (v) => (/^[\w.@+-]{1,80}$/.test(String(v)) ? String(v) : quote(v, 80));
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
-const person = (v) => isObj(v) && typeof v.channel === 'string' && v.id !== undefined && Object.keys(v).every((k) => ['channel', 'id', 'name'].includes(k));
-const value = (v) => (v == null ? 'nothing set' : person(v) ? `${v.name || v.id} (${v.channel}, ${v.id})` : JSON.stringify(v));
+const person = (v) => isObj(v) && typeof v.channel === 'string' && ['string', 'number'].includes(typeof v.id) && Object.keys(v).every((k) => ['channel', 'id', 'name'].includes(k));
+function value(v) {
+  if (v == null) return 'nothing set';
+  if (typeof v === 'string') return quote(v);
+  if (Array.isArray(v)) return v.length ? `[${v.map(value).join(', ')}]` : 'an empty list';
+  if (person(v)) return `${quote(v.name || v.id, 80)} (${bare(v.channel)}, ${bare(v.id)})`;
+  return isObj(v) ? `{${Object.entries(v).map(([k, x]) => `${bare(k)}: ${value(x)}`).join(', ')}}` : String(v);
+}
 function differences(before, after, name = '') {
   const at = name ? `${name}: ` : '';
-  if (isObj(before) && isObj(after)) return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k])).flatMap((k) => differences(before[k], after[k], name ? `${name}.${k}` : k));
-  if (Array.isArray(after) && (before == null || Array.isArray(before))) {
-    const less = (a, b) => a.filter((x) => !b.some((y) => same(x, y))).map(value).join(', '); const [add, off] = [less(after, before || []), less(before || [], after)];
-    if (add || off) return [`${at}${[add && `adds ${add}`, off && `takes off ${off}`].filter(Boolean).join('; ')}`];
+  if (isObj(before) && isObj(after)) return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k])).flatMap((k) => differences(before[k], after[k], name ? `${name}.${bare(k)}` : bare(k)));
+  // An empty list can mean the reverse of a short one (approvals.channels), and an order can count: then both lists are shown whole.
+  if (Array.isArray(before) && Array.isArray(after) && before.length && after.length) {
+    const split = (a, b, on) => a.filter((x) => b.some((y) => same(x, y)) === on); const [add, off] = [split(after, before, false), split(before, after, false)];
+    if (add.length + off.length && same(split(before, after, true), split(after, before, true))) return [`${at}${[add.length && `adds ${add.map(value).join(', ')}`, off.length && `takes off ${off.map(value).join(', ')}`].filter(Boolean).join('; ')}`];
   }
   return [`${at}from ${value(before)} to ${value(after)}`];
 }
-const written = (t) => t.replace(new RegExp(`[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]|${HIDDEN.source}`, 'g'), (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
-const PLAIN = { 'approvals.approvers': 'Who may approve here', 'approvals.allow_any': 'Whether anyone at all may approve here' };
-const changes = (c) => cut(written(noTag(`${PLAIN[c.key] ? `${PLAIN[c.key]} (${c.key})` : c.key}: ${differences(c.before, c.value).join('; ')}`)).replace(/"/g, "'"));
+const PLAIN = { 'approvals.approvers': 'Who may approve here', 'approvals.allow_any': 'Whether anyone at all may approve here', 'approvals.channels': 'Which ways to approve are open here; an empty list, or nothing set, opens all of them' };
+const changes = (c) => cut(noTag(`${PLAIN[c.key] ? `${PLAIN[c.key]} (${c.key})` : c.key}: ${differences(c.before, c.value).join('; ')}`).replace(/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, code));
 
 // The question box is part of Claude Code itself; local installs without signed approvals only.
 export const offHere = (cfg) => cfg.mode === 'server' || signingRequired(cfg);

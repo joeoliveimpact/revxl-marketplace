@@ -16,7 +16,7 @@ import { findConfig, loadConfig, reloadConfig, ownerView, ownerViewSha, stepMode
 import { createSearch, render } from '../core/search.mjs';
 import { OwnerOnly, initConfig, localConfigFor, migrateInstallId, proposeChange, setConfig, setSpoke } from '../core/spoke.mjs';
 import { batchOf, buildSplit, checkDraft, draftFromMaterials, heldBefore, namesLine, openBuild, perFileWarning, writeDraft } from '../core/draft.mjs';
-import { EDITED, OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closeOwnerItem, closeStale, decisionIndex, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, quietHint, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
+import { EDITED, OUTDATED, approvalPaths, approverCommand, buildCard, closeOutdated, closePrivate, closeOwnerItem, closeStale, decisionIndex, firstApprovers, firstAsk, guardDir, guardSha, legacyUnnamed, mayAnswerFirst, noApprover, GRANT_MS, openOwnerItem, openRequests, ownerItems, pending, pruneGuardRecords, quietHint, readOwnerItem, readRequest, record, showText, signedGrants, signingRequired, takeOutOfBuild, verifyApprovals, whoAnswers } from '../core/approvals.mjs';
 import { promote, refusals } from '../core/promote.mjs';
 import { activeRule, generateRules, rulesDrift } from '../core/rules.mjs';
 import { importBrain, undoImport } from '../core/importer.mjs';
@@ -555,6 +555,7 @@ async function cmdApprovals({ pos, flags }) {
   // queue in the background would use the one notice up (0.2.5 review).
   const quiet = sub === 'pending' && flags.json;
   const gone = ['pending', 'send', 'pull'].includes(sub) && !quiet ? closeOutdated(cfg, opts).map((id) => `closed: ${id}: ${OUTDATED}`) : [];
+  if (['pending', 'send', 'open', 'pull'].includes(sub)) { const hid = closePrivate(cfg, opts); if (!quiet) gone.push(...hid.map((x) => `closed: ${x.id}: a note on it is private now. Its other notes wait again: fewzhun draft --build --spoke ${x.spoke} puts them on a new card`)); }
   if (['pending', 'send'].includes(sub) && !quiet && !signingRequired(cfg)) gone.push(...closeStale(cfg, opts).map((x) => `closed: ${x.id}: the config changed since it was asked, so a yes could not be applied; if it is still wanted, propose it again: fewzhun config propose ${x.key} '${JSON.stringify(x.value).replace(/'/g, "'\\''")}'`));
   const r = await cmdApprovalsSub(sub, cfg, { pos, flags });
   return gone.length ? { ...r, text: [...gone, r.text].join('\n') } : r;

@@ -58,6 +58,7 @@ import { canonicalTags } from './terms.mjs';
 import { closeOwnerItem, closeRequest, decisionIndex, latestDecision, notesRoot, noteSha, openOwnerItem, openRequests, ownerItems, readRows } from './approvals.mjs';
 import { ARCHIVE_DIR, promotePaths, todayIn, undoPromote } from './promote.mjs';
 import { APPLIES_TO, SAMPLE, askUse, batchOf, buildSplit, cardTitle, namesInNote, planWithNames, rememberPeople } from './draft.mjs';
+import { approvedAsIs } from './rules.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { outListFile, readOutList, workDir } from './engine.mjs';
 import { claudeRun, priceOf } from './claude.mjs';
@@ -296,12 +297,9 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
     const contact = contactsIn(text)[0]; const found = contact ? [] : namesInNote(text, people || [], file);
     return contact ? `note check: ${contact}` : found.length ? `people's names in it: ${found.join(', ')}` : null;
   };
-  // Approved, and still exactly the version promote wrote or the yes was given for. The latest decision on it wins, as for a rule.
-  const decisions = decisionIndex(cfg, opts); const moved = new Set(readRows(promotePaths(cfg, opts).ledger).map((r) => `${r.id}\0${r.final_sha}`));
-  const asApproved = (fm, text) => {
-    const id = String(fm.id ?? '').trim(); const sha = noteSha(text); const d = latestDecision(id, sha, cfg, { decisions })?.decision;
-    return low(fm.status) === 'active' && ['', 'null', '~'].includes(low(fm.superseded_by)) && d !== 'reject' && (d === 'approve' || moved.has(`${id}\0${sha}`));
-  };
+  // Approved, and still exactly the version the yes was given for or promote wrote, by the proof a rule needs (rules.mjs).
+  const approved = approvedAsIs(cfg, opts);
+  const asApproved = (fm, text) => ['active', 'draft'].includes(low(fm.status)) && ['', 'null', '~'].includes(low(fm.superseded_by)) && approved(String(fm.id ?? '').trim(), text);
   // The status a note gets, and why. fm = its frontmatter now; ids = the ids it may be vouched under; all = the note as it
   // will be (with the id and title it gets): what is scanned and looked through for people; file = its path, for their names.
   const statusFor = (fm, text, id, ids, all = text, file = '') => {
@@ -444,7 +442,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
         continue;
       }
       if (asApproved(fm, text)) {
-        report.push(shownValue({ path: rel, action: 'unchanged', group: 'in', why_in: place.reason, id: String(fm.id).trim(), id_kept: true, type: low(fm.type), type_from: 'field', status_before: fm.status, status: 'active',
+        report.push(shownValue({ path: rel, action: 'unchanged', group: 'in', why_in: place.reason, id: String(fm.id).trim(), id_kept: true, type: low(fm.type), type_from: 'field', status_before: fm.status, status: low(fm.status),
           approval: 'already approved', mapped: {}, tag_candidates: [], scan: threats(text, gates), would_block_at_promote: [] }));
         continue;
       }
@@ -549,7 +547,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
   const outChanged = JSON.stringify(nextOut) !== JSON.stringify(prevOut);
   const count = (fn) => report.filter(fn).length;
   const counts = { adopt: count((r) => r.action === 'adopt'), create: count((r) => r.action === 'create'), unchanged: count((r) => r.action === 'unchanged'), skipped: count((r) => r.action === 'skip'),
-    queued: count((r) => r.status === 'draft' && r.action !== 'skip'), vouched: vouchedRows.length, scan_hits: count((r) => r.scan?.length), would_block: count((r) => r.would_block_at_promote?.length), build: 0,
+    queued: count((r) => r.status === 'draft' && r.action !== 'skip' && r.approval !== 'already approved'), vouched: vouchedRows.length, scan_hits: count((r) => r.scan?.length), would_block: count((r) => r.would_block_at_promote?.length), build: 0,
     in: count((r) => r.group === 'in'), out: count((r) => r.group === 'out'), needs: count((r) => r.group === 'needs'), distill: count((r) => r.action === 'distill') };
   const sortEst = unsorted.length ? { files: unsorted.length, model: SORT_MODEL, usd: sortEstimate(unsorted) } : null;
   // The one build approval (dry run: what it would hold). Jev flags come from the shadow run (apply only).

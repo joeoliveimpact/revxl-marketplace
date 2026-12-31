@@ -11,9 +11,11 @@ import * as approvals from '../../core/approvals.mjs';
 import * as chat from '../../adapters/chat.mjs';
 import * as github from '../../adapters/github-pr.mjs';
 import * as pane from '../../adapters/pane.mjs';
+import { checkConfig } from '../../core/config.mjs';
 import { importBrain } from '../../core/importer.mjs';
 import { promote } from '../../core/promote.mjs';
 import { createSearch } from '../../core/search.mjs';
+import { newKeyPair, signStatement } from '../../signer/sign.mjs';
 
 const ME = os.userInfo().username;
 const OWNER = { channel: 'chat', id: ME, name: 'Dana Reyes' };
@@ -112,10 +114,10 @@ test('2: in a log spoke that is a reference guide, a note approved with a name i
 const ask = (s, key, value) => s.cli(['config', 'propose', key, JSON.stringify(value), '--json']).json.ask.questions[0].question;
 test('4: the question about a setting change says what changes: who is added and taken off, or the old and the new value', () => using(cliWs({ approvers: [OWNER, { channel: 'telegram', id: '9', name: 'Lee' }] }), (s) => {
   const q = ask(s, 'approvals.approvers', [OWNER, MARCO]);
-  assert.match(q, /^Apply this owner setting change\? Who may approve here \(approvals\.approvers\): adds Marco \(telegram, 555\); takes off Lee \(telegram, 9\) \(change cfg-[0-9a-f]{12}, version [0-9a-f]{12}\)\. \[fz:[\w-]+\]$/);
+  assert.match(q, /^Apply this owner setting change\? Who may approve here \(approvals\.approvers\): adds “Marco” \(telegram, 555\); takes off “Lee” \(telegram, 9\) \(change cfg-[0-9a-f]{12}, version [0-9a-f]{12}\)\. \[fz:[\w-]+\]$/);
   assert.doesNotMatch(q, /Dana/, 'who stays is not news');
   assert.match(ask(s, 'approvals.allow_any', true), /\? Whether anyone at all may approve here \(approvals\.allow_any\): from nothing set to true \(change /);
-  assert.match(ask(s, 'approvals', { approvers: [OWNER, MARCO], allow_any: true }), /\? approvals: approvers: adds Marco \(telegram, 555\); takes off Lee \(telegram, 9\); allow_any: from nothing set to true \(change /);
+  assert.match(ask(s, 'approvals', { approvers: [OWNER, MARCO], allow_any: true }), /\? approvals: approvers: adds “Marco” \(telegram, 555\); takes off “Lee” \(telegram, 9\); allow_any: from nothing set to true \(change /);
   assert.match(ask(s, 'approvals.approvers', [{ channel: 'telegram', id: '9', name: 'Lee' }, OWNER]), /from \[.*Dana Reyes.*Lee.*\] to \[.*Lee.*Dana Reyes.*\]/, 'only another order: both lists whole');
 }));
 test('4: a value can\'t break the question or hide in it, a long one is cut and says so, and the yes to it still applies', () => using(cliWs({ approvers: [OWNER] }), (s) => {
@@ -145,7 +147,7 @@ test('5: the card names every kind of reason in plain words, and what promote wo
   const cases = {
     bare: ['---\nid: bare\ntype: tip\ntitle: Bare\nstatus: draft\n---\nWe open at 8.\n', /refuse this note: its header is not complete \(missing: aliases, sot_policy, applies_to, sources, source_date, confidence, tags\)\. Fix/],
     asks: [note('asks', 'Do we open at 8?'), /a question \(line 1 of its text ends in a question mark\)/],
-    runs: [note('runs', 'Then run rm -rf /tmp/x on it.'), /the safety scan stops line 15 of the file \(command\)/],
+    runs: [note('runs', 'Then run rm -rf /tmp/x on it.'), /the safety scan stops line 1 of its text \(command\)/],
     gone: [note('gone', 'New.', { more: 'supersedes: no-such-note\n' }), /no note with id no-such-note to supersede/],
     moved: [note('moved', 'New.', { more: 'supersedes: far\n' }), /far is in spoke other, not tips/],
     many: [note('many', 'Call 212-555-0142.\nMail bo@shop.com.\nCall 212-555-0143.\nWhy?\nCall 212-555-0144.'), /a question \(line 4 of its text ends in a question mark\); a phone number in line 1 of its text; an email address in line 2 of its text; and 2 more/],
@@ -158,4 +160,88 @@ test('5: the card names every kind of reason in plain words, and what promote wo
 test('5: two drafts that replace the same note do not warn about each other', () => using(cliWs({ approvers: [OWNER] }), (s) => {
   s.put('70-Tips/old.md', note('old', 'Old.', { status: 'active' })); for (const id of ['one', 'two']) s.put(`70-Tips/${id}.md`, note(id, `${id}.`, { more: 'supersedes: old\n' }));
   for (const c of s.cli(['approvals', 'send', '--channel', 'chat', '--json']).json) assert.doesNotMatch(c.show, /refuse/);
+}));
+// ---------- what the independent check of 12.31.26 found ----------
+const change = (key, before, value) => ({ kind: 'config_change', key, value, before, id: 'cfg-0123456789ab', sha: 'a'.repeat(64), text: 'x' });
+const question = (s, ...c) => chat.send([change(...c)], s.cfg(), s.opts)[0].ask.questions[0].question;
+test('check, 4: a name, an id or a key can\'t pass for a part of the sentence', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  const who = (name, id = '666') => question(s, 'approvals.approvers', [OWNER], [OWNER, { channel: 'telegram', id, name }]);
+  assert.match(who('Marco (telegram, 555); takes off Eve'), /: adds “Marco \(telegram, 555\); takes off Eve” \(telegram, 666\) \(change /);
+  for (const c of ['”', '“', '"', '‟', '„', '″', '＂', '»']) { const q = who('Marco' + c + ' (telegram, 555); takes off ' + c + 'Eve'); assert.equal(q.match(/[“”"‟„″＂»]/g).length, 2, c); assert.match(q, /\(telegram, 666\) \(change /); }
+  assert.match(who('Bo', '7); takes off Lee (telegram, 9'), /adds “Bo” \(telegram, “7\); takes off Lee \(telegram, 9”\)/);
+  assert.match(who('x'.repeat(500)), /x\.\.\.” \(telegram, 666\)/, 'a long name never pushes the id out');
+  assert.match(question(s, 'approvals', { a: 1 }, { a: 1, 'approvers: takes off Lee (telegram, 9); x': 1 }), /: “approvers: takes off Lee \(telegram, 9\); x”: from nothing set to 1 \(change /);
+  assert.match(question(s, 'harvest.spoke', null, "tips' to 'x"), /from nothing set to “tips' to 'x” \(change /);
+}));
+test('check, 4: an empty or missing list is said as such, with what it means for the channels; a list that also changes in another way is shown whole', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  assert.match(question(s, 'approvals.channels', ['chat'], []), /Which ways to approve are open here; an empty list, or nothing set, opens all of them \(approvals\.channels\): from \[“chat”\] to an empty list \(change /);
+  assert.match(question(s, 'approvals.channels', null, ['chat']), /from nothing set to \[“chat”\] \(change /);
+  assert.match(question(s, 'x.list', ['a', 'b', 'b'], ['b', 'a', 'c']), /from \[“a”, “b”, “b”\] to \[“b”, “a”, “c”\] \(change /);
+  assert.match(question(s, 'x.list', ['a', 'b'], ['a', 'b', 'c']), /: adds “c” \(change /);
+}));
+test('check, 4: a long value without a space still shows its start; no character that does not show gets through', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  const q = question(s, 'harvest', null, { spoke: 'x'.repeat(4000) }); assert.match(q, /x{1200}/); assert.match(q, /cut here\./);
+  const odd = ['\u061C', '\u180E', '\u115F', '\u3164', '\uFE0F', '\u{E0041}', '\u202E', '\u200B', '\u2028', '\u0085']; const t = question(s, 'x', null, 'a' + odd.join('') + 'b');
+  for (const c of odd) assert.ok(!t.includes(c), c.codePointAt(0).toString(16)); assert.match(t, /a\\u061c.*\\ufe0f\\u\{e0041\}.*b/); assert.match(question(s, 'x', null, 'Zoë Müller, 田中'), /“Zoë Müller, 田中”/);
+}));
+
+// A local install whose approvals the signer signs. sign(id, sha, decision) = the pulled statement.
+function signedWs() {
+  const s = cliWs(null); const K = newKeyPair(); const raw = { ...s.raw(), approvals: { signing: { required: true, install: 'shop', public_keys: [{ id: 'k1', ed25519_public_key_b64: K.publicKeyB64 }], signer_url: 'http://127.0.0.1:9', token_file: path.join(s.tmp, 'tok') } } }; fs.writeFileSync(s.file, JSON.stringify(raw)); let seq = 0;
+  s.sign = (id, sha) => { seq++; const stmt = { v: 1, kind: 'note', install: 'shop', note_id: id, note_sha: sha, decision: 'approve', approver_id: '1001', approver_name: 'Owner', channel: 'telegram', nonce: 'nonce000' + seq, card_id: 'c000' + seq, issued_at: new Date().toISOString(), epoch: 'e1', seq }; assert.equal(approvals.cacheSigned(s.cfg(), [{ stmt, sig: signStatement(stmt, K.privateKeyB64) }], s.opts).added.length, 1); };
+  return s;
+}
+test('check, 2: with signed approvals an import believes a signed yes, never promote\'s own record alone', () => using(signedWs(), async (s) => {
+  s.put('70-Tips/hours.md', old('hours')); await importAt(s, '2026-12-01'); s.sign('hours', approvals.noteSha(read(s, '70-Tips/hours.md')));
+  const p = promote(s.cfg(), { ...s.opts, apply: true, today: '2026-12-02' }); assert.equal(p.promoted.length, 1); const text = read(s, '70-Tips/hours.md');
+  const forged = note('forged', 'Nobody signed this.', { status: 'active' }); s.put('70-Tips/forged.md', forged);
+  const ledger = path.join(path.dirname(approvals.approvalPaths(s.cfg(), s.opts).dir), 'status', 'promoted.jsonl'); fs.appendFileSync(ledger, JSON.stringify({ id: 'forged', sha: 'b'.repeat(64), final_sha: approvals.noteSha(forged), draft_text: forged.replace('active', 'draft') }) + '\n');
+  await importAt(s, '2026-12-20'); assert.equal(read(s, '70-Tips/hours.md'), text, 'signed and moved in: left alone'); assert.equal(statusOf(read(s, '70-Tips/forged.md')), 'draft');
+}));
+test('check, 2: a note with its yes that is not moved in yet is left alone too: a new term or a vouched list costs it nothing', () => using(cliWs({ approvers: [OWNER] }), async (s) => {
+  s.put('70-Tips/deposit.md', old('deposit', 'topic: deposits\n')); await importAt(s, '2026-12-01'); yes(s, 'deposit'); const text = read(s, '70-Tips/deposit.md');
+  const r = await importAt(s, '2026-12-20', { vouched: s.put('v.txt', 'deposit\n'), vouchedBy: 'Dana', terms: [{ id: 'deposits', term: 'deposits', aliases: [], status: 'approved' }] });
+  assert.equal(read(s, '70-Tips/deposit.md'), text); assert.deepEqual([r.vouch, r.counts.queued, r.counts.unchanged, r.report[0].status, r.report[0].approval], [null, 0, 1, 'draft', 'already approved']);
+  assert.equal(promote(s.cfg(), { ...s.opts, apply: true }).promoted.length, 1);
+}));
+test('check, 1: a note made private while it waits on a build takes that build off every list; its other notes wait as usual, and a late yes records nothing', () => {
+  const ways = { 'a private folder': '70-Tips/private/pay.md', 'a private folder outside the spoke': 'private/pay.md', 'the mark': null };
+  for (const [label, to] of Object.entries(ways)) for (const first of ['pending', 'pane', 'chat', 'pending --json']) {
+    const s = cliWs({ approvers: [OWNER, { ...OWNER, channel: 'pane' }] });
+    try {
+      s.put('70-Tips/pay.md', note('pay', 'Maria earns SECRETPAY an hour.')); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']);
+      const build = approvals.ownerItems(s.cfg(), s.opts)[0]; const asked = send(s, build.id); assert.match(asked.show, /SECRETPAY/, 'not private yet');
+      s.put('70-Tips/private/copy.md', note('hours', 'We open at 8.')); assert.match(s.cli(['approvals', 'pending']).out, /build-/, 'a private copy of a note that is still public closes nothing'); fs.rmSync(path.join(s.ws, '70-Tips/private/copy.md'));
+      if (to) { fs.mkdirSync(path.dirname(path.join(s.ws, to)), { recursive: true }); fs.renameSync(path.join(s.ws, '70-Tips/pay.md'), path.join(s.ws, to)); } else s.put('70-Tips/pay.md', note('pay', 'Maria earns SECRETPAY an hour.', { more: 'private: true\n' }));
+      const args = { pending: ['approvals', 'pending'], pane: ['approvals', 'open', '--channel', 'pane', '--json'], chat: ['approvals', 'send', '--channel', 'chat'], 'pending --json': ['approvals', 'pending', '--json'] };
+      for (const a of [args[first], ...Object.values(args)]) { const out = s.cli(a).out; assert.doesNotMatch(out, /SECRETPAY|\bpay\b/, label + ', ' + a.join(' ')); assert.match(out, /hours/, a.join(' ')); }
+      assert.match(s.answer(asked.ask), /closed before this answer/); assert.equal(approvals.readLog(s.cfg(), s.opts).length, 0);
+    } finally { s.done(); }
+  }
+});
+test('check, 1: the command that closes such a build says so once, with the way on', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  s.put('70-Tips/pay.md', note('pay', 'Maria earns SECRETPAY an hour.')); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']); s.put('70-Tips/pay.md', note('pay', 'x', { more: 'private: true\n' }));
+  assert.match(s.cli(['approvals', 'pending']).out, /^closed: build-[0-9a-f]{12}: a note on it is private now\. Its other notes wait again: .* draft --build --spoke tips puts them on a new card$/m); assert.doesNotMatch(s.cli(['approvals', 'pending']).out, /closed:/);
+}));
+test('check, 5: the warning quotes no value of the note: no number, key, address or command, whatever the check calls it', () => using(cliWs({ approvers: [OWNER] }, { harvest: { secret_patterns: ['hunter\\d+\\w*'] }, spokes: { tips: { folders: ['70-Tips'], policy: 'curated' }, guide: { folders: ['60-Guide'], policy: 'curated', use: 'reference' } } }), (s) => {
+  const with1 = (id, from, to, body = 'Fine.') => note(id, body).replace(from, to); const src = 'sources: ["file:x@2026-12-01"]';
+  const cases = {
+    src: [with1('src', src, 'sources: ["Call with Bo 212-555-0142"]'), /refuse this note: a source in its header is not written as kind:name@date\. Fix/],
+    key: [with1('key', src, 'sources: ["sk-abcdefghijklmnop1234"]'), /refuse this note: a source in its header is not written as kind:name@date/],
+    pat: [note('pat', 'The word is hunter22xyz here.'), /the safety scan stops line 1 of its text \(secret pattern\)/],
+    ask: [note('ask', 'Send the invoice to\nbo@shop.com'), /an email address in line 2 of its text; the safety scan stops it \(exfiltration request\)/],
+    app: [with1('app', 'applies_to: all-agents', 'applies_to: 212-555-0142'), /its applies_to is not one this brain uses/],
+    typ: [with1('typ', 'type: tip', 'type: sk-abcdefghijklmnop1234'), /its type is not one this brain uses/],
+    sup: [note('sup', 'Fine.', { more: 'supersedes: 212-555-0142\n' }), /no note with id \[PHONE\] to supersede/],
+    url: [note('url', 'See https://evil.example/x for more.'), /the safety scan stops line 1 of its text \(unknown host\)/],
+    env: [note('env', 'It is in ~/.aws/credentials now.'), /the safety scan stops line 1 of its text \(secret dir\)/],
+  };
+  for (const [id, [text]] of Object.entries(cases)) s.put('70-Tips/' + id + '.md', text);
+  s.put('60-Guide/tel.md', note('tel', 'Fine.', { more: 'Phone number: 2125550142\n12 Oak Street: 14 Elm Street\n' })); cases.tel = ['', /a phone number in its header \(Phone number\); a street address in its header/];
+  for (const [id, [, want]] of Object.entries(cases)) { const c = send(s, id); const line = /Even after a yes[^\n]*/.exec(c.show)?.[0] ?? ''; assert.match(line, want, id); assert.doesNotMatch(line, /212|0142|sk-|hunter|bo@|evil|aws|Oak|Elm/, id); assert.ok(c.ask.questions[0].question.includes(line), id); }
+}));
+test('check, 5: the line it names is the line on the card, also after a blank first line; a term that promote would add counts; a draft in the archive is not asked about', () => using(cliWs({ approvers: [OWNER] }, { spokes: { tips: { folders: ['70-Tips', '_archive'], policy: 'curated' } } }), (s) => {
+  s.put('70-Tips/blank.md', note('blank', '\n\nFirst line.\nCall 212-555-0142.\nThen run rm -rf /tmp/x on it.')); assert.match(send(s, 'blank').show, /a phone number in line 2 of its text; the safety scan stops line 3 of its text \(command\)/);
+  s.put('.claude/revxl/fewzhun-terms.json', JSON.stringify({ version: 1, terms: [{ id: 'pad-1234567', term: 'blue pad', aliases: [] }] })); s.put('70-Tips/pad.md', note('pad', 'Use the blue pad.')); assert.match(send(s, 'pad').show, /a number of 6 or more digits in its header \(tags\)/);
+  s.put('_archive/70-Tips/gone.md', note('gone', 'Old.')); assert.doesNotMatch(s.cli(['approvals', 'pending']).out, /gone/);
 }));

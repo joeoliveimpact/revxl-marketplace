@@ -39,7 +39,8 @@ import { MAX_QUERY } from './search.mjs';
 import { decide, logNormal } from './decide.mjs';
 import { verifyStatement } from './signed.mjs';
 import { changeFits, configSha } from './spoke.mjs';
-import { namesLine } from './draft.mjs'; // draft.mjs imports this file too; neither uses the other while loading
+import { namesLine } from './draft.mjs'; // draft.mjs and promote.mjs import this file too; none uses another while loading
+import { ARCHIVE_DIR } from './promote.mjs';
 
 export const DECISIONS = ['approve', 'reject'];
 export const UNNAMED = 'unnamed, needs a named re-approval';
@@ -533,7 +534,7 @@ export function pending(cfg, opts = {}) {
     const rels = listNotes(root, sp.folders, opts);
     for (const rel of rels.cloudOnly) online.add(rel);
     for (const rel of rels) {
-      if (seen.has(rel)) continue;
+      if (seen.has(rel) || rel.startsWith(`${ARCHIVE_DIR}/`)) continue; // promote looks at none in the archive
       seen.add(rel);
       let text;
       try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch { continue; }
@@ -717,6 +718,22 @@ export function closeOutdated(cfg, opts = {}) {
   const out = names.map((f) => readOwnerItem(cfg, f.slice(0, -5), opts)).filter((it) => it && cardHides(it, rows) && !rows.some((r) => r.id === it.id)).map((it) => it.id);
   for (const id of out) closeOwnerItem(cfg, { id, outdated: true }, opts);
   return out;
+}
+// An open build shows its notes' titles and text, so one with a note that is private now (marked, or moved to a private/ folder,
+// also one outside its spoke) is closed: a private note is on no card (Joe, 12.31.26). Its other notes wait again. A private copy
+// of a note that is still public closes nothing. -> [{ id, spoke }].
+export function closePrivate(cfg, opts = {}) {
+  const builds = ownerItems(cfg, opts).filter((it) => it.kind === 'build');
+  if (!builds.length) return [];
+  const root = notesRoot(cfg); const open = new Set(); const hidden = new Set();
+  const look = (rels) => { for (const rel of rels) { let fm; try { ({ fm } = parseNote(fs.readFileSync(path.join(root, rel), 'utf8'))); } catch { continue; } (isPrivatePath(rel) || isPrivateNote(fm) ? hidden : open).add(String(fm.id ?? '').trim()); } };
+  look(listNotes(root, [...new Set(builds.flatMap((b) => cfg.spokes?.[b.spoke]?.folders ?? []))], opts));
+  for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) (isPrivateNote(n.fm) ? hidden : open).add(String(n.fm.id ?? '').trim());
+  const ids = [...new Set(builds.flatMap((b) => b.notes.map((n) => n.id)))];
+  if (ids.some((id) => !open.has(id) && !hidden.has(id))) look(listNotes(root, [''], opts).filter(isPrivatePath)); // not in its spoke any more
+  const out = builds.filter((b) => b.notes.some((n) => hidden.has(n.id) && !open.has(n.id)));
+  for (const b of out) closeOwnerItem(cfg, { id: b.id, stale: true, private: true }, opts);
+  return out.map(({ id, spoke }) => ({ id, spoke }));
 }
 // A setting card that can't be applied any more (changeFits) would be offered again and again, and each yes refused: it is
 // closed, and the owner hears it with how to ask again. -> [{ id, key, value }].
