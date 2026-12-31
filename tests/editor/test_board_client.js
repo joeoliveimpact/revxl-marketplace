@@ -134,19 +134,25 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   assert.strictEqual(BC.mergeCues(null, fresh).length, 3);
 
   // ---- a board that is behind, and the last edit -------------------------------------------------------
-  // The server's rule in small: a version per board; a write from a page that is behind is refused.
-  const server = {state: null, v: 0, tab: null, log: []};
-  const headersOf = v => ({get: k => (k === "X-Board-Version" ? "cut-board v" + v : null)});
+  // The server's rule in small: versions are "<when>.<content>"; a write is refused when another page saved after it.
+  const server = {state: null, v: 0, at: 0, tab: null, log: []};
+  let clock = 0, seenV = 0;
+  const headersOf = () => ({get: k => {
+    if (k !== "X-Board-Version") return null;
+    if (server.v !== seenV) { seenV = server.v; server.at = ++clock; }   // a write made behind the fake's back
+    return "cut-board " + (++clock) + ".c" + server.v;
+  }});
   const serve = async (url, o) => {
     server.log.push({url, o: o || {}});
     if (!o || o.method !== "POST")
-      return {ok: server.state !== null, status: server.state !== null ? 200 : 404, headers: headersOf(server.v),
+      return {ok: server.state !== null, status: server.state !== null ? 200 : 404, headers: headersOf(),
               json: async () => JSON.parse(server.state)};
     const base = o.headers["X-Board-Base"], tab = o.headers["X-Board-Tab"];
-    if (base !== undefined && base !== "v" + server.v && !(server.tab === tab && server.own === server.v))
-      return {ok: false, status: 409, headers: headersOf(server.v)};
-    server.v += 1; server.tab = tab; server.own = server.v; server.state = o.body;
-    return {ok: true, status: 200, headers: headersOf(server.v)};
+    headersOf().get("X-Board-Version");   // stamp anything written behind its back
+    if (base !== undefined && server.tab !== null && server.tab !== tab && server.at > +base.split(".")[0])
+      return {ok: false, status: 409, headers: headersOf()};
+    server.v += 1; seenV = server.v; server.at = ++clock; server.tab = tab; server.state = o.body;
+    return {ok: true, status: 200, headers: headersOf()};
   };
   const page = (mem, extra) => {
     const events = {};
@@ -197,14 +203,16 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   const both = await Promise.all([behind.b.save({n: 1}), behind.b.save({n: 2})]);
   assert.deepStrictEqual(both.map(x => x.status), [200, 200]);
 
-  // a board's own read of the newer file (the Beat Map merges Claude's changes this way) lets it save again
+  // a board's own re-read of the state file (the Beat Map merges Claude's and another window's changes this way) lets
+  // it save again; a look at a Send file alone (a status check) must not, or a page behind would count as up to date
   const real = globalThis.fetch;
   globalThis.fetch = BC.tracked(serve);   // what the include does to the page's fetch
   try {
     const beat = BC.create({board: "cut-board", reel: "r2", heartbeat: false, storage: null, env: null});
     await beat.load();
-    server.v += 1; server.tab = "claude"; server.state = '{"by":"claude"}';
-    assert.strictEqual((await beat.save({mine: 1})).status, 409);
+    server.v += 1; server.tab = "other"; server.state = '{"by":"other"}';
+    await fetch("/videos/r2/cut-selection.json");
+    assert.strictEqual((await beat.save({mine: 1})).status, 409, "a Send file read is not a re-read");
     await fetch("/videos/r2/cut-board.state.json");
     assert.strictEqual((await beat.save({merged: 1})).status, 200);
   } finally { globalThis.fetch = real; }

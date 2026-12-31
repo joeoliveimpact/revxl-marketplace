@@ -20,7 +20,7 @@ Port: the one a cut-off server held (so an open board page reconnects), else por
 (8747), else any free port. <paths.editor>/.board-server.json
 names the running server (url, port, pid, id). Exit 1 with a plain "✗ Editor boards: ..." line when it can't start.
 """
-import argparse, hashlib, http.server, io, json, os, re, secrets, socket, sys, tempfile, threading, time, urllib.parse, urllib.request
+import argparse, hashlib, http.server, io, itertools, json, os, re, secrets, socket, sys, tempfile, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -97,6 +97,21 @@ def board_version(folder, board, boards):
     return h.hexdigest()[:16]
 
 
+def changes(path, body):
+    """A save that says something new. A board may save back what it just read (the Sound Board does on opening):
+    that overwrites nothing and is no newer save."""
+    try:
+        with open(path, "rb") as fh:
+            old = json.loads(fh.read().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return True
+    new = json.loads(body.decode("utf-8"))  # already checked to be JSON
+    for doc in (old, new):
+        if isinstance(doc, dict):
+            doc.pop("saved_at", None)
+    return old != new
+
+
 def fresh_temp(folder, name, data):
     """A new file of ours in the reel folder. Never a name that was there before: a link left under it would be
     written through, to wherever it points."""
@@ -118,7 +133,8 @@ class Server(http.server.ThreadingHTTPServer):
         self.editor_dir, self.videos_dir = str(editor_dir), str(videos_dir)
         self.id = secrets.token_hex(8)
         self.lock = threading.Lock()  # ponytail: one lock for every state write; per-file locks if boards ever contend
-        self.writers = {}  # (reel folder, board) -> (page, version it wrote): see do_POST
+        self.writers = {}  # (reel folder, board) -> (page, when) of the last save through here: see do_POST
+        self.clock = itertools.count(time.time_ns())  # orders reads and saves, and stays ahead of an earlier run's
         self.started = self.last_beat = time.monotonic()
         self.beaten = False
         self.info_path = None  # its file's time = when a board page was last open (the Cockpit mod reads it)
@@ -154,7 +170,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         super().end_headers()
 
     def _read_version(self):
-        """For a GET of one of a board's own files (there or not): "<board> <version>"."""
+        """For a GET of one of a board's own files (there or not): "<board> <when>.<content>"."""
         if self.command not in ("GET", "HEAD"):
             return None
         parts = urllib.parse.unquote(getattr(self, "path", "").split("?", 1)[0]).split("/")
@@ -164,7 +180,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         folder = os.path.realpath(os.path.join(self.server.videos_dir, parts[2]))
         if not board or not inside(folder, os.path.realpath(self.server.videos_dir)):
             return None
-        return f"{board} {board_version(folder, board, self.server.boards)}"
+        return f"{board} {self._at}.{board_version(folder, board, self.server.boards)}"
 
     # ---- gates -----------------------------------------------------------------------------------------
     def _allowed(self, name):
@@ -182,10 +198,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     # ---- GET / HEAD --------------------------------------------------------------------------------------
     def do_GET(self):
+        self._at = next(self.server.clock)  # before the file is opened: a save that lands meanwhile counts as newer
         if self._host_ok():
             super().do_GET()
 
     def do_HEAD(self):
+        self._at = next(self.server.clock)
         if self._host_ok():
             super().do_HEAD()
 
@@ -393,11 +411,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         board = board_of(fname, boards)  # None for the hub's own lists: they are read, added to and written whole
         base, tab = self.headers.get("X-Board-Base"), self.headers.get("X-Board-Tab")
         with self.server.lock:
-            if board:
-                now = board_version(folder, board, boards)
-                # A page that read something older is refused, unless what is there now is its own earlier save.
-                if base and base != now and self.server.writers.get((folder, board)) != (tab, now):
-                    self._version = f"{board} {now}"
+            new = board and changes(dest, body)
+            if new and base:
+                # Refused only when ANOTHER PAGE saved after this one last read or saved. What Claude's scripts rewrite
+                # (a redraw, a re-cut) is not another window: the user's next click is taken, as before.
+                last = self.server.writers.get((folder, board))
+                when = base.split(".")[0]
+                if last and last[0] != tab and last[1] > (int(when) if when.isdigit() else 0):
+                    self._version = f"{board} {next(self.server.clock)}.{board_version(folder, board, boards)}"
                     return self._json({"ok": False, "error": "Saved from another window since this page opened."}, 409)
             temps = []
             try:
@@ -412,9 +433,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                     if os.path.lexists(left):
                         os.unlink(left)
             if board:
-                now = board_version(folder, board, boards)
-                self.server.writers[(folder, board)] = (tab, now)
-                self._version = f"{board} {now}"
+                at = next(self.server.clock)
+                if new:
+                    self.server.writers[(folder, board)] = (tab, at)
+                self._version = f"{board} {at}.{board_version(folder, board, boards)}"
         self.server.touch()
         self._json({"ok": True, "wrote": f"videos/{parts[2]}/{fname}", "bytes": len(body)})
 

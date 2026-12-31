@@ -8,9 +8,10 @@
 
    Never lose the last edit: draft() and save() write this browser's copy at once; leaving the page sends what is not
    yet on disk; and if even that is lost, the next load() takes the draft, as long as disk has not moved since.
-   Never overwrite something newer: the server marks each board's files with a version (X-Board-Version). This file
-   remembers what the page read or wrote and says so on every write, a board's own fetch included, so no board has to.
-   A page that is behind is refused (409), its change is kept here, and the user is told what to do.
+   Never overwrite something newer: the server marks each board's files with a version (X-Board-Version:
+   "<board> <when>.<content>"). This file remembers what the page read or wrote and says so on every write, a board's
+   own fetch included, so no board has to. A save is refused (409) only when another page saved since; its change is
+   kept here and the user is told what to do. A rewrite by Claude's scripts is not another page.
 
    Disk is the source of truth: /videos/<reel>/<board>.state.json, written by POST
    /videos/<reel>/__state?name=<board> (board_server.py). A heartbeat keeps the server alive. When the server is
@@ -278,7 +279,11 @@
         if (write && r.status === 409) {
           if (onStale) onStale({reel: decodeURIComponent(reel), board: said[0], url: String(url), options: o, state: file === "__state",
                                 keep: function () { mem.versions[at] = said[1]; return file === "__state" ? send(url, o) : Promise.resolve(null); }});
-        } else if (!write || r.ok) mem.versions[at] = said[1];
+        } else if (write ? r.ok : file === said[0] + ".state.json" || mem.versions[at] === undefined) {
+          // A page is up to date after its own save, or after reading the state again. A look at a Send file alone
+          // (has Claude taken it?) is not that.
+          mem.versions[at] = said[1];
+        }
         return r;
       });
     };
@@ -344,7 +349,8 @@
           // an edit that never reached disk, made from exactly what is there now: it is the newest
           var was = null;
           try { was = JSON.parse((store && store.getItem(draftKey)) || "null"); } catch (e) { was = null; }
-          if (was && was.base && was.base === mem.versions[versionKey]) {
+          var content = function (v) { return String(v || "").split(".")[1]; };
+          if (was && content(was.base) && content(was.base) === content(mem.versions[versionKey])) {
             try { disk = JSON.parse(was.json); save(disk); } catch (e) { /* not readable: disk stands */ }
           }
           if (disk === null) { try { disk = store && JSON.parse(store.getItem(key) || "null"); } catch (e) { disk = null; } }
