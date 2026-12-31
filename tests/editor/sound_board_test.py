@@ -629,6 +629,12 @@ def main():
         need(longer == [None, "hard", None], f"longer gives the whole sound back: {longer}")
         need(faded == [None, "fade", 0.25], f"fade out: {faded}")
         need(voice == [True, 0.5, 20] and stops == 1, f"my voice and a music stop: {voice} {stops}")
+        # on a phone, Fine-tune pins the picture and sound lines only while playing: the controls keep the room
+        pinned = {"do": "eval", "js": "getComputedStyle(document.querySelector('.stagecol')).position"}
+        got = browse("fine-reel", [{"do": "goto"}, fine(3), pinned, {"do": "click", "sel": "#fine-loop"},
+                                   {"do": "waitTrue", "js": "!!document.body.dataset.playing"}, pinned],
+                     viewport={"width": 360, "height": 740})["reads"]
+        need(got == ["static", "sticky"], f"Fine-tune at 360, still then playing: {got}")
 
     def c_screens():
         """Every screen at four widths: nothing sideways, buttons at least 44 px, the main button on screen."""
