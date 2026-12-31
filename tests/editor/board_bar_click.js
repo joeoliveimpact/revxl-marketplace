@@ -3,6 +3,17 @@
 const fs = require("fs"), path = require("path"), {pathToFileURL} = require("url");
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const WIDTHS = [[360, 740], [420, 800], [900, 800], [1380, 900]];
+/* the main actions of each board: 44 px or more */
+const MAIN = {
+  "cut-board": ".topbits button, .att .ctl button, .line h2 button, #reset",
+  "tweak-board": ".tools > button[data-add], .mark [data-play], .mark .del",
+  "grade-board": "#frames button, #play, #suggest",
+  "sketches": "#lock, label.pick, .add-scene",
+  "look-picker": "#none, #replay, .look-card",
+  "motion-review": "label.leave",
+  "cover-picker": "#candidates button, #title",
+  "trials": "#watch-opening, select[id^=choice]",
+};
 const BANNED = /\b(beats?|overlays?|cues?|pips?|scenes?|b-roll|mattes?|dB|bytes?)\b|\btake ?\d|\d ?ms\b|\.(json|mp4|wav)\b/i;
 /* what a board needs before its Send is live */
 const READY = {
@@ -71,6 +82,10 @@ const READY = {
             top.on && end.on && top.height >= 44 && top.wide <= 0, JSON.stringify([top, end]));
         }
         await page.setViewport({width: 420, height: 800});
+        const small = await page.evaluate(s => [...document.querySelectorAll(s)].filter(e => e.checkVisibility() &&
+          e.getBoundingClientRect().height < 43.5).map(e => (e.id || e.textContent.trim().slice(0, 20)) + " " +
+          Math.round(e.getBoundingClientRect().height)), MAIN[board]);
+        check(board + " main actions are 44 px or more", !small.length, small.join(", "));
         const before = await words(page);
         check(board + " plain words", !BANNED.test(before), (before.match(BANNED) || [])[0] + " in: " + before.slice(Math.max(0, before.search(BANNED) - 60), before.search(BANNED) + 60));
         if (READY[board]) await READY[board](page);

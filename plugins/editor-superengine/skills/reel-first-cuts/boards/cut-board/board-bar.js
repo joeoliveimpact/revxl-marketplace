@@ -7,7 +7,8 @@
        next: "Next: ...", then: "Claude then ...", status: theStatusLine, extra: [otherNotes]});
    It moves the Send button (and the status line) into one bar that is always on screen.
    bar.sent(true) shows "Sent" and the word to type; bar.sent(false) after a change; bar.next(text) rewords the
-   line under the button; bar.done(true) when the board can see there is nothing left for anyone to do. */
+   line under the button; bar.done(true) when the board can see there is nothing left for anyone to do;
+   bar.older("words to type") when the board can tell it was built from an older cut. */
 window.BoardBar = (function () {
   "use strict";
   const CSS = ".board-bar{position:fixed;left:0;right:0;bottom:0;z-index:35;margin:0;padding:10px 16px 12px;" +
@@ -34,6 +35,11 @@ window.BoardBar = (function () {
     "background:#000;font:700 20px ui-monospace,Consolas,monospace}" +
     ".board-bar .bb-go button{min-height:44px;min-width:72px;padding:0 16px;border:1px solid #454d5e;border-radius:8px;" +
     "background:#12141a;color:#e7e9ee;font:600 14px system-ui,sans-serif;cursor:pointer}" +
+    ".bb-old{margin:12px auto;max-width:760px;width:calc(100% - 32px);box-sizing:border-box;border:1px solid #ffd166;" +
+    "border-radius:10px;padding:12px;color:#e7e9ee}" +
+    ".bb-old code{display:block;margin:6px 0;padding:8px 12px;border-radius:8px;background:#000;overflow-wrap:anywhere}" +
+    ".bb-old button{min-height:44px;padding:0 16px;border:1px solid #454d5e;border-radius:8px;background:#12141a;" +
+    "color:#e7e9ee;font:600 14px system-ui,sans-serif;cursor:pointer}" +
     ".board-bar .bb-then{font-size:13px;color:#9aa3b2}";
 
   function make(tag, attrs, text) {
@@ -83,7 +89,7 @@ window.BoardBar = (function () {
     }).observe(bar);
 
     /* "Claude is working" is true only while Claude's own working note in the reel folder is fresh */
-    let working = false, finished = false, on = false;
+    let working = false, finished = false, on = false, stale = false;
     const paint = () => { if (strip) strip.set(working ? "claude" : finished ? "done" : "you"); };
     const look = () => fetch("/videos/" + encodeURIComponent(opts.reel || "") + "/working.json", {cache: "no-store"})
       .then(r => r.ok ? r.json() : null)
@@ -95,9 +101,21 @@ window.BoardBar = (function () {
     }
 
     return {
+      /* this page was built from an older cut: say so at the top, with what to type; never "go" over a new cut */
+      older(phrase) {
+        stale = true;
+        const note = make("div", {id: "stale", class: "bb-old", role: "alert"});
+        const again = make("button", {type: "button"}, "Copy");
+        again.addEventListener("click", () => copy(phrase, again));
+        note.append("Your cut changed after this was made. You can still look. To get the new one, type this in the chat:",
+          make("code", null, phrase), again);
+        if (host) host.after(note); else document.body.prepend(note);
+        this.sent(false);
+      },
       sent(value) {
-        if (!!value === on) return;
-        on = !!value;
+        value = !!value && !stale;
+        if (value === on) return;
+        on = value;
         panel.hidden = !on;
         line.hidden = on;
         bar.classList.toggle("bb-sent", on);
