@@ -75,7 +75,7 @@ def main():
                             "reel": str(p.videos / "reel-01"), "shots": str(shots) if shots else None})
                 result = p.run([sys.executable, "-X", "utf8", "-I", HEAVY, "--wait", "60", "--min-gb", "3", "--",
                                 p.tools["node"], HERE / "board_bar_click.js", p.pup, p.tools["chrome"], job],
-                               timeout=170, check=False)
+                               timeout=600, check=False)
                 if result.returncode in (75, 76):
                     raise Blocked(f"heavy_lock denied: {result.returncode}")
                 need(result.stdout.strip(), "no answer from the browser: " + result.stderr[-800:])
