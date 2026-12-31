@@ -211,7 +211,7 @@ class MotionOrder(unittest.TestCase):
         self.assertEqual(self.command("none")[0], 0)
         selection = self.reel / "motion-review-selection.json"
         stages, _ = hub.cockpit_rules()
-        rule = next(stage["rule"] for stage in stages if stage["name"] == "Motion")
+        rule = next(stage["rule"] for stage in stages if stage["name"] == "Watch it move")
         self.assertTrue(hub.stage_done(rule, {}, self.reel))
 
         def media(reel, entry, work):

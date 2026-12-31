@@ -21,7 +21,7 @@ import scene_render as sr
 import scene_fill
 
 compose, scene_check, rt = sr.compose, sr.compose.scene_check, sr.rt
-from heavy_job import heavy_job, HeavyJobError
+from heavy_job import heavy_job, working, HeavyJobError
 import gpu
 # Per render pass; the build lane replaces this rate after measuring a full run.
 SECONDS_PER_SCENE_SECOND = 5  # measured 11.16.26: 188 s for one 4.2 s scene, 11 passes (~4.1); rounded up
@@ -367,7 +367,7 @@ def build(reel):
     notes = {(s.get("scene"), s.get("beat")) for s in read(reel / "motion-review-selection.json", {"sections": []})["sections"]
              if isinstance(s.get("note"), str) and s["note"].strip() and not s.get("leave")}
     cards, failed = [], False
-    with heavy_job("Motion review", reel=reel, doing="Building your graphics"):
+    with heavy_job("Motion review"), working(reel, "Building your graphics"):
         for entry in items:
             sid = entry["scene"]
             folder = scene_folder(reel, sid)

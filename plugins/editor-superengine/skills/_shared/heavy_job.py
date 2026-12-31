@@ -190,7 +190,7 @@ def working(reel, what):
 
 
 @contextlib.contextmanager
-def heavy_job(label, min_ram_gb=3, min_disk_gb=10, reel=None, doing=None):
+def heavy_job(label, min_ram_gb=3, min_disk_gb=10):
     path = rt.state_dir() / "locks" / "heavy.lock"
     path.parent.mkdir(parents=True, exist_ok=True)
     nested = getattr(_local, "owner", None) == (os.getpid(), path)
@@ -242,8 +242,7 @@ def heavy_job(label, min_ram_gb=3, min_disk_gb=10, reel=None, doing=None):
                 if owned is None:
                     stream.close()
                 raise
-        with working(reel, doing) if reel and doing else contextlib.nullcontext():
-            yield
+        yield
     finally:
         if owned is not None:
             _local.owner = None

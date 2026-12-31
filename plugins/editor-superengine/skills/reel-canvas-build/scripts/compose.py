@@ -56,7 +56,7 @@ sys.path.insert(0, str(P / "scripts"))
 sys.path.insert(0, str(HERE))
 from win_encoding import ensure_utf8_output  # noqa: E402
 import runtime as rt  # noqa: E402
-from heavy_job import heavy_job, HeavyJobError, free_ram_mb  # noqa: E402
+from heavy_job import heavy_job, working, HeavyJobError, free_ram_mb  # noqa: E402
 import saved_style  # noqa: E402
 import bundled_fonts  # noqa: E402
 import beat_schema  # noqa: E402
@@ -2817,8 +2817,8 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
     print("info: encode generations: camera -> cut master (1) -> this render (2)")
     env, cache = rt.hyperframes_env(), tmp / "hf-cache"
     proj = tmp / "proj"
-    with heavy_job(f"{reel.name} {tier}", reel=reel,
-                   doing="Making your final video" if tier == "master" else "Making your preview"):
+    doing = "Making your final video" if tier == "master" else "Making your preview"
+    with heavy_job(f"{reel.name} {tier}"), working(reel, doing):
         if tmp.exists() and not remove_tree(tmp):  # an earlier run that crashed can leave it behind
             raise Stop(1, f"✗ The old work/render-tmp folder can't be deleted; close what uses it, then run this again.")
         # Replace old placements, retaining explicit records for compose's noted omissions.

@@ -596,19 +596,15 @@ class TruthTest(unittest.TestCase):
         row = self.row()
         self.assertEqual((row["waiting_on"], row["working"]), ("you", None))
 
-    def test_heavy_job_writes_the_working_note_and_takes_it_away(self):
+    def test_a_running_job_writes_the_working_note_and_takes_it_away(self):
         import heavy_job
         note = self.reel / "working.json"
-        with patch.dict(os.environ, {"EDITOR_SE_HOME": str(self.root / "state")}):
-            with heavy_job.heavy_job("New reel preview", 0, 0, reel=self.reel, doing="Making your preview"):
-                self.assertEqual(self.row()["working"]["what"], "Making your preview")
-                with heavy_job.heavy_job("nested", 0, 0, reel=self.reel, doing="Something else"):
-                    pass
-                self.assertEqual(json.loads(note.read_text(encoding="utf-8"))["what"], "Making your preview")
-            self.assertFalse(note.exists())
-            with self.assertRaises(RuntimeError), heavy_job.heavy_job("x", 0, 0, reel=self.reel, doing="y"):
-                raise RuntimeError
-            self.assertFalse(note.exists(), "a failed job leaves no note behind")
+        with heavy_job.working(self.reel, "Making your preview"):
+            self.assertEqual(self.row()["working"]["what"], "Making your preview")
+        self.assertFalse(note.exists())
+        with self.assertRaises(RuntimeError), heavy_job.working(self.reel, "y"):
+            raise RuntimeError
+        self.assertFalse(note.exists(), "a failed job leaves no note behind")
 
 
 if __name__ == "__main__":
