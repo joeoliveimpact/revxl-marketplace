@@ -62,6 +62,8 @@ const fs = require('fs'), {pathToFileURL} = require('url');
     async function open() {
       await page.goto(job.url, {waitUntil: 'load'});
       await page.waitForFunction('window.Hub && Hub.ready');
+      // Sketches has no step of its own: a user finds it under More options, All boards.
+      await page.click('#more > summary');
       await page.click('#tab-sketches');
       const handle = await page.waitForSelector('iframe');
       const frame = await handle.contentFrame();

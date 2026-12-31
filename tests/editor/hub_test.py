@@ -271,6 +271,15 @@ def case_tabs(p):
         urls = p.snapshot("[...document.querySelectorAll('a[href],iframe[src]')].map(e=>e.getAttribute('href')||e.getAttribute('src'))")
         need(all(not u.endswith('/') and not u.startswith('file:') for u in urls), f"folder or local URL: {urls}")
     check()
+    # With opening looks drawn, the small button under What's on screen opens Sketches too: a user's own clicks.
+    write(p.videos / "reel-01/sketches.state.json", {})
+    write(p.videos / "reel-01/tweak-selection.json", {})
+    os.utime(p.videos / "reel-01/tweak-selection.json", (100, 100))
+    p.refresh()
+    opened = p.browse([{"do": "click", "sel": '.subs [data-open="sketches"]'},
+                       {"do": "waitFn", "js": "document.querySelector('#panel iframe')?.getAttribute('src').startsWith('/editor/sketches/')"},
+                       {"do": "eval", "js": "JSON.stringify([TAB,document.querySelector('#boards').hidden])"}])[-1]
+    need(opened == ["sketches", False], f"the opening look button did not open Sketches: {opened}")
     # Read contrast in the same task as selection, before a colour transition can finish.
     for layout in ("guided", "full"):
         contrast = p.browse([{"do": "eval", "js": """(() => {
