@@ -282,6 +282,19 @@ def server_checks(td):
     assert tab_post("/videos/reel-1/__save?board=hub&name=reel-done.json", "nonsense", "a", b'{"done": true}')[0] == 200, \
         "the hub's own files are not versioned"
 
+    # the hub's facts are rebuilt when the Cockpit's record of what was read changes, not only when a reel file does
+    data = ws / "editor" / "hub" / "hub-data.json"
+    data.parent.mkdir(parents=True, exist_ok=True)
+    data.write_text("{}", encoding="utf-8")
+    later = time.time() + 5
+    os.utime(data, (later, later))
+    videos = ws / "videos"
+    assert not bs.hub_stale(videos, data)
+    seen = data.parent / "cockpit-state.json"
+    seen.write_text("{}", encoding="utf-8")
+    os.utime(seen, (later + 5, later + 5))
+    assert bs.hub_stale(videos, data), "a Send Claude has read would keep asking for go"
+
     # a second start for the same workspace reuses the live server
     p2, port2 = start(ws)
     assert port2 == port and wait_exit(p2, 15) == 0

@@ -314,7 +314,9 @@ test('Switch reel: an idle reel can be picked; Editor hub sends the hub phrase; 
   expect((await ui.find({ key: 'main' }))?.props.label).toBe('Start a reel')
   answer = 'reel-018'
   await ui.press({ key: 'switch' })
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption')   // it has a final video: everything before it is past
+  expect((await ui.find({ key: 'status' }))?.text).toContain('reel-018')
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('OLDER REEL')   // picked, and nobody has touched it: no go
+  expect(await ui.find({ key: 'main' })).toBeUndefined()
 })
 
 test('Switch reel with no reels offers only Editor hub (the engine pads the rest); a padded answer does nothing', async ($, on) => {
@@ -509,12 +511,13 @@ test('H-UI-11: a merged reel Send opens, toasts once, briefs the next prompt, an
   expect(seen.asks).toEqual([])
 })
 
-test('briefing: every board on every reel, including idle and unpicked reels; existing context survives', {
+test('briefing: every board on every reel, unpicked ones too, an untouched one not; existing context survives', {
   plugins: [{ name: 'other-context', tier: 'prepend', register(on) {
     on('prompt.submit', async ($, e, next) => next({ ...e, context: [...(e.context ?? []), 'other context'] }))
   } }],
 }, async ($, on) => {
-  const tree = { ...SENT, ...reel('idle', Object.fromEntries(SENDS.map(s => [s.file, f(20)]))) }
+  const sendsAt = (days: number) => Object.fromEntries(SENDS.map(s => [s.file, f(days)]))
+  const tree = { ...SENT, ...reel('unpicked', sendsAt(5)), ...reel('idle', sendsAt(20)) }
   const seen = world(on, tree)
   seen.store.set('editorBaseline', { [KEY]: NOW - 30 * DAY })
   await $.prompt.submit({ text: 'hi' })
@@ -524,6 +527,7 @@ test('briefing: every board on every reel, including idle and unpicked reels; ex
   // The newest three, then a count: the rest stay open in the Cockpit but never flood the prompt.
   expect(brief.match(/Go ahead with my /g)).toHaveLength(3)
   expect(brief).toMatch(/Plus \d+ older open Sends, not listed\./)
+  expect(brief).not.toContain('for idle')
   expect(seen.store.has('editorAcked')).toBe(false)
   // A repeat submit must get a fresh briefing without accumulating last turn's context.
   await $.prompt.submit({ text: 'next turn' })
@@ -1066,6 +1070,52 @@ test("panel, a Send made from an older cut: no go for it, the fresh screen is as
   expect(await labelOf(ui, 'main')).toBe('Go: update it for the new cut')
   await ui.press({ key: 'main' })
   expect(sent(seen)).toEqual([{ text: 'rebuild the Sound Board for the new cut of r6', asUser: true }])
+})
+
+test("panel, a typed go that names a reel belongs to that reel, not to the newest Send", async ($, on) => {
+  const tree: Tree = { ...CONFIG_FILE,
+    ...reel('Pricing', { 'raw/a.mp4': f(2), 'work/cuts.json': f(2), 'cut-selection.json': f(0.2) }),
+    ...reel('Pricing v2', { 'raw/a.mp4': f(1), 'work/cuts.json': f(1), 'tweak-selection.json': f(0.1) }) }
+  let pick = 'Pricing'
+  const seen = world(on, tree, { pick: () => pick })
+  seen.store.set('editorBaseline', { [KEY]: BASELINE })
+  const ui = await mount($, 'terminal')
+  await ui.press({ key: 'more' })
+  const show = async (name: string) => { pick = name; await ui.press({ key: 'switch' }); return textOf(ui, 'status') }
+  await reply($, 'Go ahead with my Cut Board Send for Pricing')
+  expect(await show('Pricing')).toContain('Claude is working')
+  expect(await show('Pricing v2')).toContain('Your turn')
+  await $.turn.complete(turn())
+  await reply($, 'go ahead for Pricing v2 please')
+  expect(await show('Pricing v2')).toContain('Claude is working')
+  expect(await show('Pricing')).toContain('Your turn')
+  await $.turn.complete(turn())
+  // a go for a reel with nothing waiting starts nothing on any other reel
+  tree['videos/Old one/raw/a.mp4'] = f(1)
+  await reply($, 'go ahead with my Sound Board Send for Old one')
+  for (const name of ['Pricing', 'Pricing v2']) expect(await show(name)).toContain('Your turn')
+})
+
+test('panel, an older reel picked on purpose claims no turn and offers no go; it can still be opened or marked posted', async ($, on) => {
+  const tree: Tree = { ...CONFIG_FILE, ...reel('fresh', { 'raw/a.mp4': f(1) }),
+    ...reel('resting', { 'raw/a.mp4': f(30), 'work/cuts.json': f(30), 'tweak-selection.json': f(20) }) }
+  const seen = world(on, tree, { pick: () => 'resting' })
+  seen.store.set('editorBaseline', { [KEY]: NOW - 60 * DAY })
+  const ui = await mount($, 'terminal')
+  await ui.press({ key: 'more' })
+  await ui.press({ key: 'switch' })
+  const status = await textOf(ui, 'status')
+  expect(status).toContain('resting')
+  for (const word of ['Your turn', 'Claude is working', 'Done']) expect(status).not.toContain(word)
+  expect(await textOf(ui, 'hero')).toContain('OLDER REEL')
+  expect((await ui.findAll({ type: 'Button' })).map((b: any) => b.props.label).filter((l: string) => /^Go/.test(l))).toEqual([])
+  for (const key of ['main', 'change']) expect(await ui.find({ key })).toBeUndefined()
+  expect(await ui.find({ key: 'board' })).toBeDefined()
+  expect(await labelOf(ui, 'posted')).toBe('This one is posted')
+  expect(await (await band($, 'terminal')).find({ key: 'ed-band' })).toBeUndefined()
+  await seen.clock.advance(3000)
+  expect(seen.toasts).toEqual([])
+  expect(seen.submits).toEqual([])
 })
 
 test('panel, never "working" while Claude is asking the user something', async ($, on) => {

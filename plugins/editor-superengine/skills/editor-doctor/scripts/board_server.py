@@ -60,9 +60,13 @@ def refresh_hub(root):
 
 
 def hub_stale(videos_dir, data_path):
-    """A reel file is newer than hub-data.json: an open hub page would show an old step. Stat calls only."""
+    """A reel file, or the Cockpit's record of what Claude has read, is newer than hub-data.json: an open page would
+    show an old step or keep asking for go. Stat calls only."""
     try:
         at = data_path.stat().st_mtime_ns
+        seen = data_path.with_name("cockpit-state.json")
+        if seen.is_file() and seen.stat().st_mtime_ns > at:
+            return True
         for reel in os.scandir(videos_dir):
             if not reel.is_dir():
                 continue
