@@ -1306,7 +1306,6 @@ def case_walk_polish(p):
     d = p.videos / "reel-01"
     write(d / "tweak-selection.json", {})
     os.utime(d / "tweak-selection.json", (100, 100))
-    os.utime(d / "work/cuts.json", (100, 100))   # the cut came before the fixture's final video
     # A sent Beat Map and an explicit no-motion record make the sound pass next.
     write(d / "beat-map.state.json", {"sent_at": "now", "beats": [{"id": "b_001", "scene": None}]})
     p.py(p.plugin / "skills/reel-canvas-build/scripts/motion_review.py", "none", "--reel-dir", d)
@@ -1325,6 +1324,7 @@ def case_walk_polish(p):
          "voice only" not in rows[0]["hint"] and rows[0]["step"] == "Your turn", f"next sound pass: {rows[0]}")
     need(all("voice only" in text for text in rows[1:]), f"voice-only alternatives: {rows[1:]}")
     (d / "sound/final.mp4").write_bytes(b"mix")
+    os.utime(d / "work/cuts.json", (100, 100))   # now the final video is newer than the cut: the one to post
     p.refresh()
     post = p.browse([{"do": "eval", "js": "JSON.stringify({tile:document.querySelector('#wall [data-reel=\"reel-01\"] .stg').textContent,"
         "head:document.querySelector('#move h2').textContent,button:[...document.querySelectorAll('#mainact button')].map(e=>e.textContent).join('|'),"
