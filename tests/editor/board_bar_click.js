@@ -226,7 +226,9 @@ const escape = page => page.evaluate(() => {
           const fail = r => r.url().includes("__save?") ? r.respond({status: 500, body: "{}"}) : r.continue();
           page.on("request", fail);
           await page.click("#send");   // "Send again" on a finished step
-          await sleep(1500);
+          await sleep(400);
+          await page.evaluate(() => window.dispatchEvent(new Event("focus")));   // the board looks again right away
+          await sleep(1100);
           const failed = await page.evaluate(() => [document.querySelector("#sent-panel").hidden,
             document.querySelector("#saved").textContent]);
           check(board + " Send again fails: no Sent, no go", failed[0] && /FAILED/.test(failed[1]), JSON.stringify(failed));
