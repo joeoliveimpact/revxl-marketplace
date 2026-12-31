@@ -197,5 +197,17 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   const both = await Promise.all([behind.b.save({n: 1}), behind.b.save({n: 2})]);
   assert.deepStrictEqual(both.map(x => x.status), [200, 200]);
 
+  // a board's own read of the newer file (the Beat Map merges Claude's changes this way) lets it save again
+  const real = globalThis.fetch;
+  globalThis.fetch = BC.tracked(serve);   // what the include does to the page's fetch
+  try {
+    const beat = BC.create({board: "cut-board", reel: "r2", heartbeat: false, storage: null, env: null});
+    await beat.load();
+    server.v += 1; server.tab = "claude"; server.state = '{"by":"claude"}';
+    assert.strictEqual((await beat.save({mine: 1})).status, 409);
+    await fetch("/videos/r2/cut-board.state.json");
+    assert.strictEqual((await beat.save({merged: 1})).status, 200);
+  } finally { globalThis.fetch = real; }
+
   console.log("ok test_board_client.js: controls + banner + mergeCues + stale page + last edit checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });
