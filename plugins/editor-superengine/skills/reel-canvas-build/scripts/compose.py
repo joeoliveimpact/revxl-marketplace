@@ -1797,7 +1797,7 @@ def measure_scene_box(mov, env):
     # Normalize before bbox, so preview and master boxes always use master pixels. A picture that fills the frame is
     # saved without see-through pixels: the first format gives it some, so it measures as the whole frame.
     rc, out, err = run([rt.tool("ffmpeg"), "-nostdin", "-hide_banner", "-v", "info", "-i", mov,
-                       "-an", "-vf", "format=rgba|yuva420p|yuva422p|yuva444p|yuva444p10le|yuva444p12le,alphaextract,format=gray,scale=1080:1920,"
+                       "-an", "-vf", "format=rgba,alphaextract,format=gray,scale=1080:1920,"
                        "lut=y='if(gte(val,64),255,0)',bbox=min_val=1", "-f", "null", "-"], env, 120)
     if rc:
         raise Stop(1, "The card's visible position couldn't be measured. Make the preview again.", tail(err))
