@@ -1657,6 +1657,9 @@ def main():
         a, b, c = ids[0], ids[1], ids[2]
         reads = browse(url("beat-map", sr.name), open_focus() + [
             {"do": "eval", "js": "[...document.querySelectorAll('.marks')].map(m => [...m.children].map(x => x.textContent).join())"},
+            *[step for width in (360, 375, 390) for step in ({"do": "viewport", "width": width, "height": 844},
+              {"do": "eval", "js": "[...document.querySelectorAll('.marks button')].filter(b => b.scrollWidth > b.clientWidth)"
+                                   ".map(b => b.textContent + ' ' + b.scrollWidth + '>' + b.clientWidth).slice(0, 3)"})],
             mark(c, "change"), {"do": "type", "sel": f"#why-{c}", "text": "make it warmer"},
             mark(b, "drop"), mark(a, "keep"), {"do": "waitState", "state": "saved", "change": True},
             {"do": "eval", "js": "document.querySelector('#send-next').textContent"},
@@ -1664,7 +1667,8 @@ def main():
             {"do": "goto"}, {"do": "wait", "sel": "#send:not([disabled])"},
             {"do": "eval", "js": f"[{PRESSED}, document.querySelector('#why-{c}').value]"},
             {"do": "click", "sel": "#send"}, {"do": "waitState", "state": "sent"}], viewport={"width": 390, "height": 844})
-        buttons, coming, narrow, again = reads[0], reads[1], reads[2], reads[3]
+        buttons, clipped, coming, narrow, again = reads[0], reads[1:4], reads[4], reads[5], reads[6]
+        need(clipped == [[], [], []], f"a mark's word is cut off at 360, 375 or 390 px: {clipped}")
         need(buttons == ["Keep,Change,Drop"] * len(ids), f"every line needs the three marks: {buttons}")
         need("1 line" in coming and "Change" in coming, f"the bar must say what happens to a Changed line: {coming}")
         need(narrow == {"fits": True, "small": []}, f"at 390 px: {narrow}")
