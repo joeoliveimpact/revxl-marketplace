@@ -73,7 +73,11 @@ const fine = {
     };
     await page.$eval("#more", e => { e.open = true; });   // the list of every board lives under More options
     for (const [board, selectors] of Object.entries(boards)) {
-      // A frame click (grade) can leave the hub scrolled so the sticky header covers the tabs.
+      // A board fills the pane: go back to the hub before picking the next one.
+      if (await page.evaluate(() => document.body.dataset.boardview === "full")) {
+        await page.click("#fullback");
+        await page.waitForFunction("!document.body.dataset.boardview && !fullExit");
+      }
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.click("#tab-" + board);
       await page.waitForFunction(b => document.querySelector("#panel iframe")?.getAttribute("src")?.startsWith("/editor/" + b + "/"), {}, board)

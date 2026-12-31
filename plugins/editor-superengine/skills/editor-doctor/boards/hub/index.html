@@ -6,6 +6,7 @@
 <div id="fullbar" role="toolbar" aria-label="Board full view" hidden>
   <button type="button" id="fullback" class="ghostbtn">Back to hub</button>
   <p class="fullname"><span id="fullreel"></span><span id="fullboard"></span></p>
+  <span class="chip-state" id="fullstate" role="status"></span>
   <div id="fullsteps" aria-label="Steps"></div>
 </div>
 <header class="top">
@@ -61,7 +62,7 @@
         </details>
       </div>
       <section class="boards" id="boards" aria-label="Open board" hidden>
-        <div class="bhead"><h2 id="boardname"></h2><button type="button" class="ghostbtn" id="fullview" aria-pressed="false" hidden>Full view</button></div>
+        <div class="bhead"><h2 id="boardname"></h2><span class="chip-state" id="boardstate"></span><button type="button" class="ghostbtn" id="fullview" aria-pressed="false" hidden>Full view</button></div>
         <div id="panel" class="panel"></div><p class="hint" id="bhint"></p>
       </section>
     </div>

@@ -322,6 +322,53 @@ def working_on(reel, now):
     return dict(what=note["what"], beat=note["beat"])
 
 
+# What each board loads: without it the board has nothing to show.
+BOARD_FILES = {"cut-board": "cut-board.config.json", "tweak-board": "tweak-board.config.json",
+               "grade-board": "grade/grade-config.json", "beat-map": "beat-map.state.json",
+               "sketches": "sketches.state.json", "motion-review": "motion/review/review.json",
+               "look-picker": "work/look-picker.json", "sound-board": "config.json",
+               "cover-picker": "cover/candidates.json", "trials": "trials/trials-report.json"}
+# What shows a Send from these boards was used (the others: logic.ts SENDS).
+USED_BY = {"look-picker": ["work/captions.json"], "cover-picker": ["cover.json"], "trials": []}
+
+
+def board_facts(reel, manifest, sends, parts, folders, done, finished, acked):
+    """Per board: ready (something to show), waiting (a Send nothing has used yet), done (finished, nothing waiting)."""
+    none, out = float("-inf"), {}
+    used_by = {s["file"]: s["downstream"] for s in sends}
+    proofs = [(p["step"], proof_at(p["rule"], folders, reel)) for p in parts
+              if not p["optional"] and stage_done(p["rule"], folders, reel)]
+    for board, name in BOARD_FILES.items():
+        if board not in manifest:
+            continue
+        ready = (reel / name).is_file()
+        if ready and board == "motion-review":
+            try:
+                ready = bool(read(reel / name).get("cards"))
+            except (ValueError, AttributeError):
+                ready = False
+        step = next((p["step"] for p in parts
+                     if p["board"] and p["board"] == board.removesuffix("-board").replace("-", "")),
+                    4 if board == "look-picker" else len(done) - 1)
+        file = manifest[board]["writes"][0]
+        sent = mtime(reel / file)
+        if sent is not None and board == "motion-review":
+            try:
+                if read(reel / file).get("none") is True:   # motion_review.py's own note, never the person's Send
+                    sent = None
+            except (ValueError, AttributeError):
+                pass
+        down = max([mtime(reel / p) or none for p in used_by.get(file, USED_BY.get(board, []))] or [none])
+        ack = acked.get(f"{reel.name}/{file}")
+        waiting = (sent is not None and sent > down and not (isinstance(ack, (int, float)) and ack >= sent)
+                   and not any(at > sent for n, at in proofs if n > step))
+        over = finished or step < len(done) - 1 and done[step]
+        if board == "look-picker":
+            over = False
+        out[board] = dict(ready=ready, waiting=waiting, done=not waiting and (over or sent is not None and down >= sent))
+    return out
+
+
 def facts(reel, colour_settled):
     """The small words under a finished step: how long the cut is, which colour was picked."""
     out = dict(seconds=None, colour=None)
@@ -571,6 +618,10 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                  lane("Mix and master", "master", bool(masters), 1, "review")]
         busy = working_on(reel, now.timestamp() * 1000)
         mark = posted(reel)
+        for board, fact in board_facts(reel, manifest, sends, parts, folders, done, finished,
+                                       snapshot.get("acked") or {}).items():
+            state[board].update(fact)
+        state["review"] = dict(saved_at=None, sends={}, ready=bool(preview or masters), waiting=False, done=finished)
         rows.append(dict(id=reel.name, title=reel.name, stage=stages[cur]["name"], stage_id=part["id"],
                          cur=cur, done=done, part=where["part"], past=past, finished=finished,
                          posted=mark, working=busy, stale=stale_boards(reel), play_url=url(newest), play_label=play_label,

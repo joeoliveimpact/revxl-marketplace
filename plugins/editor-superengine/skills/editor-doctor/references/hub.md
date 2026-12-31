@@ -22,12 +22,16 @@ Reload. The status says Your turn, Claude is working or Done. Full workspace put
 on a wide window. The layout is in the hub's own `hub.state.json`, saved through `__state?name=hub` in an
 existing reel; with no reels the toggle is disabled, and deleting that reel deletes the preference.
 
-In a narrow pane a tapped board fills it, under a slim bar with the seven steps. Full view does the same on a
-wide window. Back to hub, Escape, or the pane's Back leaves it in the same hub document with your board, draft
-and place kept. Use `editor/hub/?reel=<reel>&board=<board id>&view=full` to open a built board (or
-`board=review` for Master review) that way; omit `view=full` to keep the hub visible. A board named by the
-address stays put. A board you tapped moves on when its step is finished and focus is outside it. Unknown or
-unbuilt boards open the hub with a short status line.
+Opening a board fills the pane, under a slim bar with the seven steps and whose turn it is; Back to hub, Escape
+or the pane's Back returns to the same place with the board and draft kept. Only Full workspace shows a board
+beside the reel. Boards are named by their step, the board's own name small beside it (Listen, Tweak Board). Use
+`editor/hub/?reel=<reel>&board=<board id>&view=full` to open a built board (`board=review` for the Final check).
+A board named by the address stays put; one you tapped moves on when its step is finished and focus is outside
+it. Unknown or unbuilt boards open the hub with a short status line.
+
+A board Claude has not made yet is not offered: its step says "Done in the chat" or when it comes, and the
+address opens one calm screen. A finished step's board says "Done. Change something? Edit it and send again."
+and asks for "go" only while a Send is waiting.
 
 ## What the hub works out
 

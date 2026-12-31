@@ -110,6 +110,7 @@ input[type=range]{accent-color:var(--you);width:100%;min-height:44px}
 .tabs [data-board]{display:inline-flex;align-items:center;min-height:44px;padding:6px 14px;border-radius:999px;border:1px solid var(--hair2);font-size:13px;text-decoration:none;color:var(--ink2);cursor:pointer}
 .tabs [data-board][aria-current=true]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
 .tabs [aria-disabled=true]{color:var(--mute);border-style:dashed;cursor:default}
+.tabs [data-board].later{border-style:dashed}
 #posted-box a{display:inline-flex;align-items:center;min-height:44px;overflow-wrap:anywhere}
 [data-also]:not([data-also=""])::after{content:attr(data-also);margin-left:6px;font-size:12px;font-weight:400;opacity:.7}
 .coverbox{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -141,6 +142,8 @@ input[type=range]{accent-color:var(--you);width:100%;min-height:44px}
 
 /* the open board */
 .boards{margin-top:20px;scroll-margin-top:8px}
+/* In the normal hub a board is only ever seen full view; Full workspace keeps it beside the reel. */
+body[data-layout=guided]:not([data-boardview=full]) #boards{display:none}
 .bhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
 .bhead h2{font-size:16px;min-width:0}
 .panel:empty{display:none}
@@ -204,7 +207,7 @@ body[data-boardview=full] #status:empty{display:none}
 
 /* The slim bar: its height is fixed per width, so the board's place under it is known and nothing overlaps. */
 body{--fullbar-height:104px}
-#fullbar{position:fixed;inset:0 0 auto;z-index:110;height:var(--fullbar-height);display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:44px 44px;gap:4px 10px;align-items:center;padding:5px 8px;background:var(--bg);border-bottom:1px solid var(--hair2);font-size:13px}
+#fullbar{position:fixed;inset:0 0 auto;z-index:110;height:var(--fullbar-height);display:grid;grid-template-columns:auto minmax(0,1fr) auto;grid-template-rows:44px 44px;gap:4px 10px;align-items:center;padding:5px 8px;background:var(--bg);border-bottom:1px solid var(--hair2);font-size:13px}
 #fullback{white-space:nowrap;padding:0 12px}
 .fullname{margin:0;min-width:0;line-height:1.25}
 .fullname span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -216,6 +219,6 @@ body{--fullbar-height:104px}
 #fullsteps button[aria-current=step]{background:var(--you);border-color:var(--you);color:var(--you-ink)}
 @media(min-width:900px){
   body{--fullbar-height:56px}
-  #fullbar{grid-template-columns:auto minmax(0,1fr) 400px;grid-template-rows:44px}
+  #fullbar{grid-template-columns:auto minmax(0,1fr) auto 400px;grid-template-rows:44px}
   #fullsteps{grid-column:auto;justify-self:end}
 }

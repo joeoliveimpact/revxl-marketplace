@@ -6,6 +6,9 @@
     const data = await io.json("/editor/hub/hub-data.json?reel=" + encodeURIComponent(reel || ""));
     const r = data?.reels.find(r => r.id === reel);
     if (!r) throw new Error(`I can't find the reel "${reel}" yet. Ask Claude to set it up.`);
+    // Nothing to watch yet: one calm screen instead of a dead player.
+    if (!r.preview_url && !r.master_url && window.BoardBar) { BoardBar.nothing("review", reel); window.ReviewReady = true; return; }
+    try { if (window.frameElement) window.parent.Hub.turn(r.finished ? "done" : "you"); } catch (_) { /* not inside the hub */ }
     $("reel-name").textContent = r.title;
     if (r.preview_url) $("preview").src = r.preview_url;
     if (r.master_url) {
