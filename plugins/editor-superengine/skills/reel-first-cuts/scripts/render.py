@@ -7,6 +7,7 @@ than two is wrong.
 
 The cut comes only from work/cuts.json (gaps.py writes it): whole frames at the
 master's fps, and the speed. The rendered frame count must equal its last out_out_f.
+A cut that clips a kept word's ending stops here, before anything is made (word_endings.py).
 With multiple takes, each raw is conformed from its own probe in the same one-encode graph.
 
   python render.py work/ RAW.mp4 --speed 1.15 --master --scrub
@@ -233,6 +234,17 @@ def footage_guard(work, cuts, raw):
         raise SystemExit(3)
 
 
+def endings_guard(work):
+    """Stop before the encode when the cut clips a word: a render costs minutes, and the ear is the only other check."""
+    import word_endings
+    hits = word_endings.short_endings(work)
+    if hits:
+        die("the cut clips the end of %s. Nothing was rendered. Build the word map again (transcribe_words.py, the "
+            "same Stage 1 command), run the gaps.py command again, then render. If the user listened and wants it "
+            "this way, add --endings-ok."
+            % ", ".join("'%s' at %.2f s (%d ms short)" % (h["word"], h["at_s"], h["short_ms"]) for h in hits))
+
+
 def sample_rate(raw, astream):
     find_tools()
     p = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a:%d" % astream, "-show_entries",
@@ -339,6 +351,7 @@ def main():
     ap.add_argument("--master", action="store_true")
     ap.add_argument("--scrub", action="store_true")
     ap.add_argument("--tag", default=None)
+    ap.add_argument("--endings-ok", action="store_true", help="the user heard the clipped word endings and wants them")
     ap.add_argument("--grade", default=None, help="videos/<reel>/grade.json: bake its cube into this render (one lut3d)")
     a = ap.parse_args()
     ensure_utf8_output()
@@ -358,6 +371,8 @@ def main():
     if mixed:
         inputs = mixed_inputs(cuts, a.raw)
     footage_guard(work, cuts, a.raw)
+    if not a.endings_ok:
+        endings_guard(work)
     segs = [(s["src_in_f"] / fps, s["src_out_f"] / fps) for s in cuts["segments"]]
     frames = cuts["segments"][-1]["out_out_f"]
     reel = work.resolve().parent

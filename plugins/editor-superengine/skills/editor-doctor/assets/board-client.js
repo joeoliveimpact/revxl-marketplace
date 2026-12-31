@@ -15,6 +15,7 @@
   else {
     root.BoardClient = api;
     var start = function () { api.controls = api.initControls(root); api.layout = api.initLayout(root); };
+    api.initSound(root);
     if (root.document.readyState === "loading") root.document.addEventListener("DOMContentLoaded", start);
     else start();
   }
@@ -22,6 +23,24 @@
   "use strict";
   var HEARTBEAT_MS = 30000;
   var TRIGGER = "Restart my editor boards";
+  var STOP_TOLD_MS = 1500;
+
+  /* A Bluetooth speaker mutes the moment the computer says "paused", before it has played the last word it was sent.
+     So every player on a board stops at once (sound and picture), and the computer is told 1.5 s later.
+     A player has to be in the page for this: append an Audio() you make.
+     ponytail: a video that runs to its own end is dropped by the browser at once; pause it a frame early if that is heard. */
+  function initSound(env) {
+    var session = env.navigator && env.navigator.mediaSession, timer = null;
+    if (!session) return;
+    env.document.addEventListener("play", function () {
+      env.clearTimeout(timer);
+      session.playbackState = "playing";
+    }, true);
+    env.document.addEventListener("pause", function () {
+      env.clearTimeout(timer);
+      timer = env.setTimeout(function () { session.playbackState = "none"; }, STOP_TOLD_MS);
+    }, true);
+  }
 
   /* One default for every board, including rows built after load. Only a mode change resets a manual toggle. */
   function initControls(env) {
@@ -312,5 +331,6 @@
     bar.querySelector("textarea").value = text;   // always the latest unsaved state
   }
 
-  return {create: create, bannerText: bannerText, mergeCues: mergeCues, initControls: initControls, initLayout: initLayout};
+  return {create: create, bannerText: bannerText, mergeCues: mergeCues, initControls: initControls, initLayout: initLayout,
+          initSound: initSound};
 });

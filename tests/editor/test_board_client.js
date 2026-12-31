@@ -133,5 +133,18 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   assert.deepStrictEqual(only[1], {id: "c02", beat: "hook", gain: 0, why: "fresh why", state: "keep"}, "fields limits the carry-over");
   assert.strictEqual(BC.mergeCues(null, fresh).length, 3);
 
-  console.log("ok test_board_client.js: controls + banner + mergeCues checks passed");
+  // A stop is told to the computer 1.5 s late, or a Bluetooth speaker drops the end of the last word.
+  {
+    const on = {}, timers = [], session = {playbackState: "none"};
+    BC.initSound({navigator: {mediaSession: session}, document: {addEventListener: (n, fn, capture) => { assert.ok(capture); on[n] = fn; }},
+                  setTimeout: (fn, ms) => timers.push({fn, ms}), clearTimeout: id => { if (id) timers[id - 1].fn = () => {}; }});
+    on.play(); assert.strictEqual(session.playbackState, "playing");
+    on.pause(); assert.strictEqual(session.playbackState, "playing", "a stop is not passed on yet");
+    assert.strictEqual(timers[0].ms, 1500);
+    on.play(); timers[0].fn(); assert.strictEqual(session.playbackState, "playing", "the next line started: the old stop is dropped");
+    on.pause(); timers[1].fn(); assert.strictEqual(session.playbackState, "none", "then the computer hears that it stopped");
+    BC.initSound({navigator: {}, document: {}});   // a browser without media sessions: nothing to do, no error
+  }
+
+  console.log("ok test_board_client.js: controls + banner + mergeCues + sound stop checks passed");
 })().catch((e) => { console.error(e); process.exit(1); });

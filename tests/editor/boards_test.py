@@ -381,6 +381,38 @@ def case_cut_send(S, a):
        not (d / "selection.json").exists() and (sha(sentinel), sentinel.stat().st_mtime_ns) == before)
 
 
+def stop_probe(start, media, stopped):
+    """JS: play, wait for the board's own stop, then read what the browser tells the computer: right away, and 1.8 s later."""
+    return """(async () => { const nap = t => new Promise(r => setTimeout(r, t)), told = () => navigator.mediaSession.playbackState;
+      %s; const m = %s; for (let i = 0; i < 100 && m.paused; i++) await nap(20); await nap(200);   /* the page hears "play" a moment later */
+      const during = told(); for (let i = 0; i < 1500 && !(%s); i++) await nap(10);
+      const at = m.currentTime, now = {told: told(), paused: m.paused}; await nap(700);
+      const mid = {told: told(), moved: m.currentTime - at}; await nap(1100);
+      return {during, now, mid, late: told(), volume: m.volume, rate: m.playbackRate}; })()""" % (start, media, stopped)
+
+
+def case_sound_stop(S, a):
+    """A Bluetooth speaker mutes the moment the computer says "paused", dropping the end of a line's last word. So a stop
+    is instant on the page (sound and picture), and the computer is told 1.5 s later."""
+    d, cfg = reel("sound-stop")
+    tc = ready_cut(d, cfg)
+    if not tc:
+        return
+    out = browse([dict(do="goto", path="/editor/cut-board/?reel=sound-stop", **CUT_READY),
+                  {"do": "click", "sel": "body"},
+                  {"do": "eval", "js": stop_probe("play('t', 1, 1.0, 2.2)", "audio[1]", "!playing")},
+                  dict(do="goto", path="/editor/tweak-board/?reel=sound-stop", **TWEAK_READY),
+                  {"do": "click", "sel": "body"},
+                  {"do": "eval", "js": stop_probe("playAround({type: 'note', a: 0.6})", "v()", "v().paused")}], "sound-stop")
+    for board, got in zip(("Cut Board", "Tweak Board"), (out or {}).get("reads", [])):
+        ck("sound-stop: %s stops the sound and the picture at once" % board,
+           got["now"]["paused"] and abs(got["mid"]["moved"]) < 0.001, got)
+        ck("sound-stop: %s tells the computer it is still playing for the 1.5 s after a stop, then that it stopped" % board,
+           got["during"] == got["now"]["told"] == got["mid"]["told"] == "playing" and got["late"] != "playing", got)
+        ck("sound-stop: %s keeps its volume and speed for the next play" % board, got["volume"] == 1 and got["rate"] > 0, got)
+    ck("sound-stop: both boards were read", len((out or {}).get("reads", [])) == 2, out)
+
+
 def case_cut_duplicate(S, a):
     d, cfg = reel("cut-duplicate")
     # Reuse the real config and word controls; plant a contained read on L02.
@@ -986,6 +1018,7 @@ CASES["tweak-fine-tune"] = case_tweak_fine_tune
 CASES["tweak-silence"] = case_tweak_silence
 CASES["cut-duplicate"] = case_cut_duplicate
 CASES["motion-review"] = case_motion_review
+CASES["sound-stop"] = case_sound_stop
 
 
 def main():

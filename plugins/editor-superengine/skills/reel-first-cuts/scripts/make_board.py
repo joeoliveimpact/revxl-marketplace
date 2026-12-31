@@ -41,6 +41,7 @@ import repeat_check  # noqa: E402
 LET = re.compile(r"[^a-z0-9]+")
 BEAT_MS = 300
 ALIGN_MIN_SCORE = 0.6
+CLEAR = 0.115      # s kept before the next sound: boundary_audit.py's 0.08 s reach plus the frame a cut end rounds up to
 TAIL_TOL = 0.06   # an aligned word may overlap the pause after it by this much (build_edit_map.OVERLAP_TOL)
 
 
@@ -391,12 +392,13 @@ def in_point(words, i, isl):
 def out_point(words, j, isl, duration):
     """Boundary just after word j: inside the island between word j and word j+1, never before word j ends.
     The island has to follow the word's END: a transcriber start that runs early puts the pause BEFORE the word
-    after its start, and cutting there dropped the word."""
+    after its start, and cutting there dropped the word. A short island leaves less after the word, so the cut never
+    ends against the click or breath behind it."""
     nxt = _next_word_start(words, j, duration)
     end = min(words[j]["end"], duration)
     x = gap_island(isl, max(words[j]["start"], end - TAIL_TOL), nxt, "first")
     if x:
-        return round(max(end, x[0] + min(0.12, (x[1] - x[0]) / 2)), 3), x
+        return round(max(end, x[0] + min(0.12, max(0.0, min((x[1] - x[0]) / 2, x[1] - x[0] - CLEAR)))), 3), x
     return round(max(end, nxt - 0.05), 3), None
 
 
