@@ -61,6 +61,22 @@ for (const surface of SURFACES)
     await ui.unmount()
   })
 
+test('the card highlights where Claude thinks it belongs and says why; the buttons stay in place, and either one can be pressed', async ($, on) => {
+  const { clock, did } = desk(on, { suggest: [SG(1, { place: 'everywhere' }), SG(2, { place: 'workspace' }), SG(3, { place: 'everywhere', everywhere: false })] })
+  await start($, clock)
+  const ui = await openTab($, clock, 'desktop')
+  const lit = async (n: number) => (await ui.findAll({ type: 'Button' })).filter((b: any) => new RegExp(`^sg-(here|all|no)-SG-a1b2c3d4-${n}$`).test(String(b.key))).map((b: any) => [b.props.label, b.props.variant === 'primary'])
+  expect(await lit(1)).toEqual([['This workspace', false], ['Everywhere', true], ['No', false]])
+  expect(await lit(2)).toEqual([['This workspace', true], ['Everywhere', false], ['No', false]])
+  expect(await lit(3)).toEqual([['This workspace', true], ['No', false]])          // client names are hidden here: one place, nothing to suggest
+  expect(await ui.findAll({ type: 'Text', text: W.place.everywhere })).toHaveLength(1)
+  expect(await ui.findAll({ type: 'Text', text: W.place.workspace })).toHaveLength(1)
+  await ui.press({ key: 'sg-here-SG-a1b2c3d4-1' })
+  await clock.settle()
+  expect(did('suggestions settle')[0]!.argv.slice(-1)).toEqual(['workspace'])
+  await ui.unmount()
+})
+
 test('one press on This workspace settles that card with its fingerprint, says what was added; Undo takes it back and the card returns', async ($, on) => {
   const { w, clock, did } = desk(on, { suggest: [SG(1), SG(2)] })
   await start($, clock)

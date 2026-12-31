@@ -1112,7 +1112,7 @@ RX_ITEM_ID = re.compile(r"^\s*(?:\[[ xX]\]\s*)?(?:(?:OI|SG)-[A-Za-z0-9]{8}-(?:\d
 RX_PRI = re.compile(r"^\((P[0-2])\)\s*", re.I)
 RX_CLOSES = re.compile(r"^closes:\s*OI-[A-Za-z0-9]{8}-\d+\b.*", re.I)
 RX_AGAIN = re.compile(r"^again:\s*SG-[A-Za-z0-9]{8}-\d+\s*$", re.I)
-RX_SUGGEST = re.compile(r"^(memory|rule|skill)\s*\((said|seen)\)\s*:\s*(\S.*)$", re.I)
+RX_SUGGEST = re.compile(r"^(memory|rule|skill)\s*\((said|seen)(?:\s*,\s*(everywhere|(?:this )?workspace))?\)\s*:\s*(\S.*)$", re.I)
 MAX_DELTA_LINES, MAX_DELTA_CHARS = 60, 1200
 
 
@@ -1156,7 +1156,7 @@ def delta_lines(block):
 def same_words(t):
     t = re.sub(r"^\s*[-*]\s+", "", t)
     t = RX_PRI.sub("", RX_ITEM_ID.sub("", t))
-    t = re.sub(r"(?i)^unsure:\s*|\[(?:lasting|rule)\]|\((?:suggested|unconfirmed)\)", "", t)
+    t = re.sub(r"(?i)^unsure:\s*|\[(?:lasting|rule)\]|\((?:suggested|unconfirmed)\)|(?<=\((?:said|seen))\s*,\s*everywhere(?=\))", "", t)
     return " ".join(re.sub(r"[^\w]+", " ", t).split()).casefold()
 
 
@@ -1183,7 +1183,8 @@ def apply_delta(lines, items, id8):
             if RX_AGAIN.match(t):
                 item = "- " + t
             elif m:
-                item = "- SG-%s-%d %s (%s): %s" % (id8, nums["SG"] + 1, m.group(1).lower(), m.group(2).lower(), m.group(3))
+                wide = ", everywhere" if (m.group(3) or "").lower() == "everywhere" else ""
+                item = "- SG-%s-%d %s (%s%s): %s" % (id8, nums["SG"] + 1, m.group(1).lower(), m.group(2).lower(), wide, m.group(4))
             else:
                 continue
         else:
@@ -1710,7 +1711,8 @@ def selftest():
             fh.write("---\nformat: 1\nsession_id: aaaaaaaa-1111-4222-8333-444455556666\nstatus: closed\n---\n\n## Suggestions\n- SG-aaaaaaaa-2 rule (seen): Write weights in grams, never ounces\n- settled: SG-aaaaaaaa-2: no\n")
         rep = ("Here it is.\n<notes mark=\"%d\">\nDecisions\n- \"Use the blue one\"\n- Never call it cheap\n- Weights in grams, never ounces [lasting]\n- Asked: made up? Answer: yes\n"
                "Findings\n- none\n- unsure: The key is sk-ant-api03-AbCdEfGhIjKl\nChanges\n- made/up.md: new\n## Open items\n- [ ] OI-%s-7 (p1) Order the boxes\n"
-               "- unsure: Call Ann\n- closes: OI-aaaaaaaa-1: done today\nSuggestions\n- SG-%s-n rule (said): Never call it cheap\n- memory (said): Closed on Mondays\n"
+               "- unsure: Call Ann\n- closes: OI-aaaaaaaa-1: done today\nSuggestions\n- SG-%s-n rule (said): Never call it cheap\n- memory (said, this workspace): Closed on Mondays\n"
+               "- rule (said, everywhere): Never call it cheap.\n- rule (Seen, Everywhere): Short sentences\n"
                "- settled: SG-aaaaaaaa-1: yes, rule, everywhere\n- again: SG-aaaaaaaa-2\n</notes>" % (due, id8, id8))
         mine = summary_files(wt)[0]
         kept = read_text(mine)
@@ -1721,7 +1723,7 @@ def selftest():
         check("curator report: lines land in their sections, ids numbered by code, credentials masked", out == ""
               and "## Decisions\n- \"Use the blue one\"\n- Never call it cheap" in t and "## Findings\n- unsure: The key is [REDACTED]\n" in t
               and ("- [ ] OI-%s-1 (P1) Order the boxes\n- [ ] OI-%s-2 unsure: Call Ann\n- closes: OI-aaaaaaaa-1: done today" % (id8, id8)) in t
-              and ("## Suggestions\n- SG-%s-1 rule (said): Never call it cheap\n- SG-%s-2 memory (said): Closed on Mondays\n- again: SG-aaaaaaaa-2" % (id8, id8)) in t)
+              and ("## Suggestions\n- SG-%s-1 rule (said): Never call it cheap\n- SG-%s-2 memory (said): Closed on Mondays\n- SG-%s-3 rule (seen, everywhere): Short sentences\n- again: SG-aaaaaaaa-2" % (id8, id8, id8)) in t)
         check("curator report: code marks what was offered, in this session or an earlier one, when the curator forgot",
               "- Never call it cheap (suggested)\n- Weights in grams, never ounces [lasting] (suggested)\n" in t and "blue one\" (s" not in t)
         check("curator report: never a made-up change, question or answer to a suggestion", "made/up" not in t and "made up?" not in t and "settled:" not in t)

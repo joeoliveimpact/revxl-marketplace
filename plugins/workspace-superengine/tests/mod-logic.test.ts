@@ -627,7 +627,10 @@ test('paneListOf (Fewzhun 0.2.5 open --channel pane) and pressOf: the text whole
 test('suggestionsOf and settledOf: only whole items; a broken answer is no list', () => {
   const good = { id: 'SG-a1b2c3d4-1', kind: 'rule', how: 'said', line: 'No prices', sha: '0123456789abcdef', sessions: 1, first: '2026-12-01', everywhere: true }
   expect(suggestionsOf(0, JSON.stringify({ ok: true, items: [good, { ...good, sha: 'x' }, { ...good, id: 'SG-1' }, { ...good, kind: 'poem' }, { ...good, line: '' }], long: { workspace: true } })))
-    .toEqual({ items: [{ id: good.id, kind: 'rule', how: 'said', line: 'No prices', sha: good.sha, sessions: 1, everywhere: true }], long: { workspace: true, everywhere: false } })
+    .toEqual({ items: [{ id: good.id, kind: 'rule', how: 'said', line: 'No prices', sha: good.sha, sessions: 1, everywhere: true, place: 'workspace' }], long: { workspace: true, everywhere: false } })
+  // where it belongs: everywhere only when said so and offered; anything else is this workspace
+  const place = (o: object) => suggestionsOf(0, JSON.stringify({ ok: true, items: [{ ...good, ...o }] }))!.items[0]!.place
+  expect([place({ place: 'everywhere' }), place({ place: 'everywhere', everywhere: false }), place({ place: 'moon' }), place({ place: 'workspace' })]).toEqual(['everywhere', 'workspace', 'workspace', 'workspace'])
   for (const [c, out] of [[0, ''], [0, '{"ok":false,"reason":"r"}'], [1, '{"ok":true,"items":[]}'], [0, 'null']] as const) expect(suggestionsOf(c, out)).toBe(null)
   expect(settledOf('note\r\n{"ok": true, "answer": "yes"}\r\n')).toEqual({ ok: true, reason: '', undo: false })
   expect(settledOf('{"ok": true, "undo": true}')).toEqual({ ok: true, reason: '', undo: true })

@@ -160,7 +160,7 @@ When you type a message that asks about earlier work, the mod reminds Claude to 
 
 ## Suggestions: should this be a memory, a rule or a skill?
 
-While you work, Claude notices things worth keeping: a fact to remember, a rule for how you want things done, or a job you keep repeating. Each one waits as a card in the pane's **Approve** tab, with the exact words and the file they go in. You pick **This workspace**, **Everywhere** (every folder on this computer) or **No**.
+While you work, Claude notices things worth keeping: a fact to remember, a rule for how you want things done, or a job you keep repeating. Each one waits as a card in the pane's **Approve** tab, with the exact words and the file they go in. You pick **This workspace**, **Everywhere** (every folder on this computer) or **No**. The place Claude suggests is highlighted, with the reason; when it can't tell, that is this workspace.
 - A memory or a rule adds one line to `CLAUDE.md`, the file Claude reads every session. A copy of the file is kept first, nothing else in it changes, and **Undo** takes the line back out and brings the card back.
 - A skill starts a helper that drafts it in the background from the sessions where you did that job. Claude then shows you the skill and asks before saving it.
 - Something you say outright ("always", "from now on", "remember that") shows right away. Something Claude only noticed shows once it came up in two separate sessions.

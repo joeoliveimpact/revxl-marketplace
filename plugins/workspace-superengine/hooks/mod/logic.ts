@@ -504,7 +504,9 @@ export function pressOf(stdout: string): { ok: boolean; reason: string } {
 
 export type Kind = 'memory' | 'rule' | 'skill'
 /** One card. `line` is exactly what a yes writes; `sha` names it. */
-export type Suggestion = { id: string; kind: Kind; how: 'said' | 'seen'; line: string; sha: string; sessions: number; everywhere: boolean }
+export type Suggestion = { id: string; kind: Kind; how: 'said' | 'seen'; line: string; sha: string; sessions: number; everywhere: boolean
+  /** Where Claude thinks it belongs; `everywhere` only when the notes say so and this workspace offers it. */
+  place: 'workspace' | 'everywhere' }
 export type Suggestions = { items: Suggestion[]; long: { workspace: boolean; everywhere: boolean } }
 
 /** `suggestions.py list --json`; null when it gave no list. An item with a missing part is left out, never guessed. */
@@ -517,7 +519,7 @@ export function suggestionsOf(exitCode: number, stdout: string): Suggestions | n
       items: o.items.map(obj).filter(i => /^SG-[A-Za-z0-9]{8}-\d+$/.test(String(i.id)) && ['memory', 'rule', 'skill'].includes(String(i.kind))
         && typeof i.line === 'string' && i.line && /^[0-9a-f]{16}$/.test(String(i.sha)))
         .map(i => ({ id: i.id as string, kind: i.kind as Kind, how: i.how === 'said' ? 'said' : 'seen', line: i.line as string, sha: i.sha as string,
-          sessions: num(i.sessions, 1), everywhere: i.everywhere === true })) }
+          sessions: num(i.sessions, 1), everywhere: i.everywhere === true, place: i.everywhere === true && i.place === 'everywhere' ? 'everywhere' : 'workspace' })) }
   } catch { return null }
 }
 

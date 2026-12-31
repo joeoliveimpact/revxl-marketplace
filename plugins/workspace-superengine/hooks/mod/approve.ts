@@ -179,9 +179,10 @@ export function approveBody($: Api, ui: Ui, kit: Kit, at: At, chatLines: string[
           Text({ bold: true, children: [W.looks(kind)] }),
           Text({ wrap: 'wrap', children: [it.line] }),
           dim(`${it.how === 'said' ? W.said : W.seen(it.sessions)} ${W.goes(kind)}`),
+          ...(it.everywhere ? [dim(W.place[it.place])] : []),
           row([
-            Button({ key: `sg-here-${it.id}`, label: W.here, variant: 'primary', onPress: act(() => settle($, at, it.id, 'yes', 'workspace')) }),
-            ...(it.everywhere ? [Button({ key: `sg-all-${it.id}`, label: W.everywhere, onPress: act(() => settle($, at, it.id, 'yes', 'everywhere')) })] : []),
+            Button({ key: `sg-here-${it.id}`, label: W.here, variant: it.place === 'workspace' ? 'primary' : 'secondary', onPress: act(() => settle($, at, it.id, 'yes', 'workspace')) }),
+            ...(it.everywhere ? [Button({ key: `sg-all-${it.id}`, label: W.everywhere, variant: it.place === 'everywhere' ? 'primary' : 'secondary', onPress: act(() => settle($, at, it.id, 'yes', 'everywhere')) })] : []),
             Button({ key: `sg-no-${it.id}`, label: W.no, onPress: act(() => settle($, at, it.id, 'no')) }),
           ]),
           row([dim(W.make), ...(['memory', 'rule', 'skill'] as const).filter(x => x !== kind).map(x =>

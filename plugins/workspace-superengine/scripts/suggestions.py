@@ -49,7 +49,7 @@ MAX_LINE = 300
 LONG = 200          # Claude's docs: keep CLAUDE.md under 200 lines
 KEEP_COPIES = 20
 RX_ID = r"SG-[A-Za-z0-9]{8}-\d+"
-RX_ITEM = re.compile(r"^[-*]\s+(%s)\s+(memory|rule|skill)\s*\((said|seen)\)\s*:\s*(\S.*)$" % RX_ID, re.I)
+RX_ITEM = re.compile(r"^[-*]\s+(%s)\s+(memory|rule|skill)\s*\((said|seen)(?:\s*,\s*(?P<place>everywhere|(?:this )?workspace))?\)\s*:\s*(?P<text>\S.*)$" % RX_ID, re.I)
 RX_AGAIN = re.compile(r"^[-*]\s+again\s*:\s*(%s)" % RX_ID, re.I)
 RX_SETTLED = re.compile(r"^[-*]\s+settled\s*:\s*(%s)\s*:\s*(yes|no|undone)\b\s*,?\s*(.*)$" % RX_ID, re.I)
 DONE_WHY = "done, ticked off in the Workspace pane"
@@ -149,15 +149,18 @@ def collect(ws, newest=None, budget=None):
         for ln in s["sections"].get("suggestions", []):
             m = RX_ITEM.match(ln)
             if m:
-                i, kind, how, text = m.group(1), m.group(2).lower(), m.group(3).lower(), m.group(4)
+                i, kind, how, text = m.group(1), m.group(2).lower(), m.group(3).lower(), m.group("text")
                 it = by_text.get(norm(text))
                 if it is None:
                     line = line_of(text)
                     it = {"id": i, "ids": set(), "kind": kind, "how": how, "text": text, "line": line, "sha": sha(line),
-                          "tops": set(), "first": s["date"], "settled": None, "answers": [], "undone": []}
+                          "tops": set(), "first": s["date"], "settled": None, "answers": [], "undone": [],
+                          "place": "everywhere"}
                     out.append(it)
                     by_text[norm(text)] = it
                 it["ids"].add(i)
+                if (m.group("place") or "").lower() != "everywhere":     # everywhere only when every note of it says so
+                    it["place"] = "workspace"
                 it["tops"].add(top)
                 if how == "said":
                     it["how"] = "said"
@@ -203,7 +206,8 @@ def visible(ws, yml):
         if it["how"] != "said" and len(it["tops"]) < GATE:
             continue
         out.append({"id": it["id"], "kind": it["kind"], "how": it["how"], "line": it["line"], "sha": it["sha"],
-                    "sessions": len(it["tops"]), "first": it["first"], "everywhere": not names})
+                    "sessions": len(it["tops"]), "first": it["first"], "everywhere": not names,
+                    "place": "workspace" if names else it["place"]})
     return sorted(out, key=lambda x: (x["how"] != "said", -x["sessions"], x["first"], x["id"]))
 
 
@@ -228,7 +232,7 @@ def mark_offered(lines, offered):
     unmarked repeats would bring the same question back. -> how many lines got it."""
     def parts(ln):       # notes often add the person's own words in quotes: the line, the line without them, and each quote
         return [cap.same_words(x) for x in [ln, re.sub(r'"[^"]*"', " ", ln)] + re.findall(r'"([^"]+)"', ln)]
-    offered = list(offered) + [m.group(4) for m in map(RX_ITEM.match, lines) if m]
+    offered = list(offered) + [m.group("text") for m in map(RX_ITEM.match, lines) if m]
     n = 0
     for name in ("Decisions", "Findings", "Fixes", "Troubleshooting") if offered else ():
         for i in range(*(cap.section_span(lines, name) or (0, 0))):
@@ -614,6 +618,14 @@ def selftest():
         mine_cc.write_bytes(kept_cc.replace(b": undone, rule, workspace", b": no, undone"))
         check("a `no, undone` from before 12.30.26 counts as an undo", b"no, undone" in mine_cc.read_bytes() and {"SG-aaaaaaaa-1", "SG-aaaaaaaa-3"} <= set(ids()))
         mine_cc.write_bytes(kept_cc)
+        p1 = note("2026-12-05", "0a0a0a0a", ["- SG-0a0a0a0a-1 rule (said, everywhere): Answer me in short sentences", "- SG-0a0a0a0a-2 memory (said, this workspace): The mill closes at noon",
+                                               "- SG-0a0a0a0a-3 rule (Said , Everywhere): Dates go month first"])
+        note("2026-12-06", "0b0b0b0b", ["- SG-0b0b0b0b-1 rule (said): Dates go month first."])
+        check("where it belongs: everywhere only when every note of it says so, else this workspace",
+              [item(x)["place"] for x in ("SG-0a0a0a0a-1", "SG-0a0a0a0a-2", "SG-0a0a0a0a-3", "SG-aaaaaaaa-1")] == ["everywhere", "workspace", "workspace", "workspace"]
+              and item("SG-0a0a0a0a-1")["line"] == "Answer me in short sentences")
+        for i in ("0a0a0a0a", "0b0b0b0b"):
+            os.replace(str(ws / "sessions" / ("2026-12-0%s-%s.md" % ("5" if i[1] == "a" else "6", i))), str(tmp / (i + ".md")))
         check("nothing to undo a second time", "nothing to undo" in refused(cmd_undo, str(ws), one["id"], now) and md.read_bytes() == before)
         cmd_settle(str(ws), one["id"], "yes", None, "workspace", one["sha"], now)
         check("a yes after an undo counts again", "SG-aaaaaaaa-1" not in ids() and md.read_bytes() == got)
@@ -674,10 +686,10 @@ def selftest():
             check("Windows, through run-hook.cmd: undo takes it back", r.get("undone") is True and md.read_bytes() == was)
             press("settle", "-", x["id"], "no", "--session", now, "--sha", x["sha"])
         yml.write_text("set_up_by: workspace-superengine\nlayout: 2\nprivacy: {redact_client_names: true}\n", encoding="utf-8")
-        note("2026-12-11", "ffffffff", ["- SG-ffffffff-1 rule (said): Bill Acme monthly"])
+        note("2026-12-11", "ffffffff", ["- SG-ffffffff-1 rule (said, everywhere): Bill Acme monthly"])
         x = item("SG-ffffffff-1")
         check("a workspace that hides client names: this workspace only",
-              x["everywhere"] is False and "stay in this workspace" in refused(cmd_settle, str(ws), x["id"], "yes", None, "everywhere", x["sha"], now))
+              x["everywhere"] is False and x["place"] == "workspace" and "stay in this workspace" in refused(cmd_settle, str(ws), x["id"], "yes", None, "everywhere", x["sha"], now))
         yml.write_text("set_up_by: workspace-superengine\nlayout: 1\n", encoding="utf-8")
         check("old layout: nothing", "new layout" in refused(cmd_list, str(ws)))
         yml.write_text("set_up_by: workspace-superengine\nlayout: 2\n", encoding="utf-8")

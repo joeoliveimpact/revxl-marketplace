@@ -194,6 +194,8 @@ export const APPROVE = {
   said: 'You said it.', seen: (n: number) => `It came up in ${n} sessions.`,
   goes: (k: keyof typeof KIND) => (k === 'skill' ? 'A yes starts a helper that drafts it for you.' : `A yes adds this line to CLAUDE.md, under "${HEAD[k]}".`),
   here: 'This workspace', everywhere: 'Everywhere', no: 'No', make: 'Make it a',
+  /** Claude's guess at where it belongs (Joe, 12.30.26); its button is the highlighted one. Unsure counts as here. */
+  place: { workspace: 'Suggested: This workspace. It is, or may be, about the work here.', everywhere: "Suggested: Everywhere. It doesn't look tied to this folder." },
   added: (line: string, where: 'workspace' | 'everywhere') => `Added ${where === 'workspace' ? 'to this workspace' : 'for every folder'}: "${short(line)}"`,
   saidNo: (line: string) => `Not kept: "${short(line)}"`,
   building: 'Claude is drafting that skill in the background. In the chat it shows you the skill and asks before saving it.',

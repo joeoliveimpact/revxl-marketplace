@@ -123,7 +123,7 @@ Two marks can end a Decisions, Findings, Fixes or Troubleshooting line, after an
 - settled: SG-02402379-1: yes, rule, everywhere
 ```
 
-- **An item** is `SG-<id8>-<n> <memory|rule|skill> (<said|seen>): <one line>`. `n` counts from 1 inside the file. `said`: the person asked for it outright. `seen`: it was only noticed.
+- **An item** is `SG-<id8>-<n> <memory|rule|skill> (<said|seen>[, everywhere]): <one line>`. `n` counts from 1 inside the file. `said`: the person asked for it outright. `seen`: it was only noticed. `everywhere`: it would hold in any folder, so that button is highlighted; left out, or when two notes of the same words differ, it is this workspace. The person still picks.
 - **`again:`** in another session's file counts that session too. The same words written twice count as one suggestion.
 - **Shown** when said, or once 2 separate top sessions have it (P10-35, the same gate as the harvest's), and not answered yet, and not already a line of the CLAUDE.md it would go in.
 - **`settled:`** is the answer: `yes, <kind>, <workspace|everywhere>` or `no`; `undone, <kind>, <workspace|everywhere>` takes that yes back, and the suggestion waits again (Joe, 12.30.26). `suggestions.py settle` and `undo` write it in the file of the session where the person answered, also when that file is closed: with a missing `(suggested)` and the pane's `closes:` lines, the only things added to a closed file. An `undone` cancels the yes it names, whichever sessions hold the two lines; a suggestion with an answer left is over.

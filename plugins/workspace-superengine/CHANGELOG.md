@@ -22,7 +22,7 @@ tracker. After a compaction it can search this session's own log too.
 memory, a rule or a skill?" lines in an optional eighth section of the session notes; `scripts/suggestions.py` lists the
 ones to show: what the person said outright at once, anything else after two separate sessions. In the pane's Approve
 tab one press puts a memory or a rule in CLAUDE.md, this workspace's or the person's own, as one line; a copy of the
-file is kept and Undo takes it back, and the card returns. A yes on a skill starts the new `build-suggested-skill` skill and its
+file is kept and Undo takes it back, and the card returns. The card highlights where Claude thinks the line belongs, this workspace or everywhere, and says why. A yes on a skill starts the new `build-suggested-skill` skill and its
 `skill-builder` agent, which drafts it; the session then saves it with the normal permission question, so the person sees
 the skill first. Without the pane, closeout asks. A line offered this way ends in `(suggested)`, which Fewzhun
 0.2.5 leaves alone, so nothing is asked twice. A later session that says it again gets the mark too; code adds the ones the model forgets
