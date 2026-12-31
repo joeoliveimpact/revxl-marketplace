@@ -160,7 +160,7 @@ So that closeout reads the file plus the last stretch of the session instead of 
 
 **`unsure:` lines** are drafts, not items. Closeout settles each one: from the stretch, then the session's log, then one question to the person. It removes the marker, corrects or deletes the line (an Open item with an id is closed instead), or ends it with `(unconfirmed)`. A closed file holds none. The harvest never sees them, since it reads closed files only.
 
-**Closeout** reads the file plus only the transcript after `curated_to:` (`scripts/extract-transcript.py <transcript> --from-byte <N>`), checks the `unsure:` lines, and closes the file with `curated_to:` set to the transcript's size. It reads the whole session only when no file exists. Detail: `skills/session-closeout/references/in-progress-summary.md`.
+**Closeout** reads the file plus only the transcript after `curated_to:` (`scripts/extract-transcript.py --mine --from-byte <N>`), checks the `unsure:` lines, and closes the file with `curated_to:` set to the transcript's size. It reads the whole session only when no file exists. Detail: `skills/session-closeout/references/in-progress-summary.md`.
 
 ### Redaction
 
@@ -189,10 +189,14 @@ It reads only `status: closed`, `format: 1` summaries (including takeover and im
 
 ---
 
+Process list: `docs/process-ledger.md`. Why the kickoff chip keeps its click: `docs/kickoff-prompt-rationale.md`. `skills/session-closeout/references/summary-sort.json` is jev-sort.md's preset.
+
+---
+
 ## build_handoff.py
 
 ```bash
-python ${CLAUDE_PLUGIN_ROOT}/scripts/build_handoff.py <workspace> [--require-layout]
+python ${CLAUDE_PLUGIN_ROOT}/scripts/build_handoff.py <workspace> [--require-layout [--asked]]
 python ${CLAUDE_PLUGIN_ROOT}/scripts/build_handoff.py --selftest
 ```
 

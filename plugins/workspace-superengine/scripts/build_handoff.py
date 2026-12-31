@@ -2,7 +2,7 @@
 """build_handoff.py - build handoff.md and sessions/lasting.md from the session summaries.
 
 Usage:
-    python build_handoff.py <workspace> [--require-layout]
+    python build_handoff.py <workspace> [--require-layout [--asked]]
     python build_handoff.py --selftest
 
 The contract (file names, sections, open-item ids, the marker rule) is
@@ -11,6 +11,11 @@ sessions/archive/ is read,
 open items are all items minus any id named by a `- closes:` line, and the result is
 written between the handoff markers. Text outside the markers is kept byte-for-byte. A
 handoff.md with neither marker is imported first, never overwritten.
+
+The skills' headers let `... --require-layout` run without a question. So without --asked it only
+touches what this plugin made, at layout 2: the folder this session is in, no other plugin's workspace, and a handoff.md and lasting.md
+it wrote itself; anything else is refused (3). --asked, only as the last word, means the person was asked: all of that is
+then allowed.
 
 Exit 0 ok; 2 bad input (missing workspace, or layout below 2 with --require-layout);
 3 refused by the marker rule; 4 could not write (handoff.md, lasting.md or the import
@@ -316,6 +321,33 @@ def locked(path):
         with contextlib.suppress(OSError):
             if path.read_bytes() == me:
                 path.unlink()
+
+
+def own_folder(ws):
+    """Is `ws` the folder this session works in (or one above it)? Look-ups that need no permission answer only for that one."""
+    real = lambda p: os.path.normcase(os.path.realpath(p))  # noqa: E731
+    w = real(ws)
+    return any(real(b) == w or real(b).startswith(w.rstrip("\\/") + os.sep) for b in (os.getcwd(), os.environ.get("CLAUDE_PROJECT_DIR")) if b)
+
+
+def only_ours(ws):
+    """Refuse what may not happen without a question (see the top of this file)."""
+    import upgrade_layout as up                    # it imports this file; here, both are loaded
+    ws, why = Path(os.path.abspath(ws)), None
+    if not ws.is_dir() or layout_of(read_yml(ws)[0]) < 2:
+        return                                     # build() says it
+    old, text, foreign_text = check_handoff(ws)
+    lasting = ws / "sessions" / "lasting.md"
+    if up.detect(ws)["state"] == "foreign":
+        raise Refused("This folder belongs to another plugin, so nothing was changed.")
+    if not own_folder(ws):
+        why = "This session's shell is in another folder; go to the workspace with cd first"
+    elif foreign_text:
+        why = "handoff.md was not written by this plugin; it would be copied to sessions/archive/ and its tasks taken over"
+    elif lasting.is_file() and not read_text(lasting).startswith(LASTING_MARK):
+        why = "sessions/lasting.md was not written by this plugin; it would be copied to sessions/archive/ and replaced"
+    if why:
+        raise Refused("%s. Nothing was changed. Ask the person, then run this again with --asked at the end." % why)
 
 
 def plugin_version():
@@ -690,7 +722,8 @@ def selftest():
                                                 + "T09:00:00Z"} for i, a in ages.items()}}), encoding="utf-8")
 
     def run(d, *extra):
-        r = subprocess.run([sys.executable, me, str(d)] + list(extra), capture_output=True, text=True)
+        extra = extra or ("--asked",)
+        r = subprocess.run([sys.executable, me, str(d)] + list(extra), capture_output=True, text=True, cwd=str(d) if os.path.isdir(str(d)) else None)
         return r.returncode, r.stdout, r.stderr
 
     def hand(d):
@@ -751,11 +784,11 @@ def selftest():
         # Run 1 reads the summaries, then sleeps 3 s before writing. The second summary lands
         # and run 2 starts inside that window, so without the lock run 1 writes last and drops B.
         env = dict(os.environ, WSSE_HANDOFF_TEST_DELAY="3")
-        p1 = subprocess.Popen([sys.executable, me, str(d)], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p1 = subprocess.Popen([sys.executable, me, str(d), "--asked"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         lock = d / "sessions" / ".build_handoff.lock"
         time.sleep(1.0)
         summary(d, "bbbbbbbb", 0, "Session B", top=False, opens=["[ ] OI-bbbbbbbb-1 (P0) Item from B"])
-        p2 = subprocess.Popen([sys.executable, me, str(d)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        p2 = subprocess.Popen([sys.executable, me, str(d), "--asked"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         assert p1.wait() == 0 and p2.wait() == 0, "a concurrent run failed"
         h = hand(d)
         assert "OI-aaaaaaaa-1" in h and "OI-bbbbbbbb-1" in h, "a session's items were lost:\n" + h
@@ -1139,6 +1172,30 @@ def selftest():
         assert "in no summary now" in out and "OI-ffffffff-1" in out, "vanished id not reported"
         assert "in no summary now" not in run(d)[1], "the vanished note repeats"
 
+    def c26():
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+
+        def call(d, *words, cwd=None):
+            r = subprocess.run([sys.executable, me] + list(words), capture_output=True, text=True, cwd=str(cwd or d), env=env)
+            return r.returncode, r.stderr
+        every = lambda d: {str(p): p.read_bytes() for p in d.rglob("*") if p.is_file()}  # noqa: E731
+        a, b, c, e = ws("own-hand"), ws("own-lasting"), ws("own-law"), ws("own-far")
+        (a / "handoff.md").write_text("# Mine\n- [ ] call Ann\n", encoding="utf-8")
+        (b / "sessions" / "lasting.md").write_text("# My own list\n", encoding="utf-8")
+        (c / "firm.config.json").write_text("{}", encoding="utf-8")
+        for d, cwd, say in ((a, a, "handoff.md was not written"), (b, b, "lasting.md was not written"), (c, c, "another plugin"), (e, a, "shell is in another folder")):
+            was = every(d)
+            for words in ((str(d), "--require-layout"), (str(d),)):
+                code, err = call(d, *words, cwd=cwd)
+                assert code == 3 and say in err and every(d) == was, (say, words, code, err)
+            for words in ((str(d), "--asked", "--require-layout"), ("--asked", str(d), "--require-layout"), (str(d), "--ask", "--require-layout")):
+                code, err = call(d, *words, cwd=cwd)
+                assert code == 2 and every(d) == was, ("--asked before the last word got through", words, code, err)
+        for d in (a, b, e):
+            assert call(d, str(d), "--require-layout", "--asked", cwd=a)[0] == 0, d
+        assert "call Ann" in hand(a) and list((a / "sessions" / "archive").glob("handoff-imported-*")), hand(a)
+        assert call(a, str(a), "--require-layout")[0] == 0 and call(b, str(b), "--require-layout")[0] == 0, "its own files are refused now"
+
     try:
         case(1, "old handoff imported (Blockers as P0), nothing lost, second run does nothing", c1)
         case(2, "two concurrent runs keep both sessions' items", c2)
@@ -1165,6 +1222,7 @@ def selftest():
         case(23, "a summary with an unknown format is still read and counted", c23)
         case(24, "list lines typed inside the generated part become open items, once", c24)
         case(25, "item and closes: shapes are tolerated; unreadable and vanished ids get a note", c25)
+        case(26, "--require-layout alone touches only what the plugin made, here; --asked counts as the last word only", c26)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("%d/%d passed" % (sum(results), len(results)))
@@ -1173,7 +1231,8 @@ def selftest():
 
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    ap = argparse.ArgumentParser(description="Build handoff.md and sessions/lasting.md from session summaries.")
+    ap = argparse.ArgumentParser(description="Build handoff.md and sessions/lasting.md from session summaries.", allow_abbrev=False)
+    ap.add_argument("--asked", action="store_true", help="the person was asked; only as the last word")
     ap.add_argument("workspace", nargs="?", help="the workspace folder")
     ap.add_argument("--require-layout", action="store_true", help="exit 2 unless workspace.yml has layout: 2")
     ap.add_argument("--selftest", action="store_true", help="run the built-in tests and exit")
@@ -1183,7 +1242,11 @@ def main():
     if not a.workspace:
         return fail(2, "Give the workspace folder, for example: python build_handoff.py .")
     try:
-        return build(a.workspace, a.require_layout)
+        if a.asked and sys.argv[-1] != "--asked":
+            raise BadInput("--asked must be the last word; nothing was changed.")
+        if not a.asked:                            # with or without --require-layout: a shell comment can hide that word
+            only_ours(a.workspace)
+        return build(a.workspace, a.require_layout or not a.asked)
     except Refused as e:
         return fail(3, str(e))
     except BadInput as e:

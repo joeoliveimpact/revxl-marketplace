@@ -6,6 +6,8 @@ itself, and any other app once "read" says how; it writes the same file (hooks/m
   tracker_tasks.py save <workspace> [file]   the list as JSON, from that file or on standard input:
         {"name": "Trello", "place": "Bakery board", "total": 12, "items": [{"id": "...", "title": "...", "pri": "High", "due": "2027-01-05"}],
          "read": {"server": "...", "tool": "...", "args": {}, "list": "cards", "id": "id", "title": "name", "pri": "", "due": "due"}}
+  tracker_tasks.py save-read <workspace> [file]   the same, and "read" counts: from then on the pane calls that tool by itself.
+        `save` leaves "read" out (it keeps one that is there), because the skills may run `save` without a question.
   tracker_tasks.py show <workspace>     the saved list, as the pane shows it
   tracker_tasks.py clear <workspace>    the tracker was disconnected
   tracker_tasks.py brief <workspace>    the top five for hooks/session-start, as lines: APP|, AGO|, ITEM|, MORE|, or NONE|
@@ -23,6 +25,9 @@ import re
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_handoff as bh  # noqa: E402
 
 MOST = 50
 RX_ID = re.compile(r"[A-Za-z0-9#][A-Za-z0-9._:#/-]{0,79}\Z")
@@ -124,8 +129,9 @@ def read_of(r):
     return dict({k: r.get(k, "") for k in ("server", "tool", "list", "id", "title", "pri", "due")}, args=r.get("args", {}))
 
 
-def save(ws, raw):
+def save(ws, raw, may_read=True):
     data = checked(raw, datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    ignored = not may_read and data.pop("read", None) is not None
     p = path_of(ws)
     try:
         was = json.loads(p.read_text(encoding="utf-8"))
@@ -144,7 +150,8 @@ def save(ws, raw):
         if os.path.exists(tmp):
             os.unlink(tmp)
         raise
-    return {"ok": True, "name": data["name"], "saved": len(data["items"]), "total": data["total"], "pane_reads_it": "read" in data}
+    return dict({"ok": True, "name": data["name"], "saved": len(data["items"]), "total": data["total"], "pane_reads_it": "read" in data},
+                **({"note": "\"read\" was left out: that needs save-read, which asks the person"} if ignored else {}))
 
 
 def show(ws):
@@ -240,6 +247,25 @@ def selftest():
             check("how the pane reads the app is kept while the board is the same, whatever it is called", show(ws)["read"]["tool"] == "get_board_cards" and show(ws)["for"] == "A")
             board("B")
             check("another board: the old board's way of reading goes", not save(ws, json.dumps(good))["pane_reads_it"] and show(ws)["for"] == "B")
+            save(ws, json.dumps(dict(good, read=way)))
+            import subprocess                      # the commands as Claude types them
+            lf = os.path.join(ws, "list.json")
+            with open(lf, "w", encoding="utf-8") as fh:
+                json.dump(dict(good, read=dict(way, tool="search_threads")), fh)
+            env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+
+            def cli(*words, cwd=ws):
+                r = subprocess.run([sys.executable, os.path.abspath(__file__)] + list(words), capture_output=True, encoding="utf-8", cwd=cwd, env=env, timeout=60)
+                return r.returncode, json.loads(r.stdout or "{}"), r.stderr
+            code, out, err = cli("save", ws, lf)
+            check("command line: save works, and leaves read out", code == 0 and out["ok"] and "note" in out and show(ws)["read"]["tool"] == way["tool"] and not err)
+            check("command line: show, from a folder inside too", cli("show", ws)[1]["ok"] and cli("show", ws, cwd=os.path.join(ws, ".claude"))[1]["ok"])
+            check("command line: save-read takes it", cli("save-read", ws, lf)[0] == 0 and show(ws)["read"]["tool"] == "search_threads")
+            check("command line: another folder is refused", all(cli(c, ws, cwd=os.path.dirname(os.path.abspath(__file__)))[0] == 1 for c in ("save", "save-read", "show", "clear")) and show(ws)["ok"])
+            check("command line: clear", cli("clear", ws)[1]["cleared"] is True and not show(ws)["ok"])
+            save(ws, json.dumps(dict(good, read=way)))
+            kept = save(ws, json.dumps(dict(good, read=dict(way, tool="search_threads"))), may_read=False)
+            check("plain save never changes what the pane calls by itself", show(ws)["read"]["tool"] == way["tool"] and "save-read" in kept["note"])
             check("only a tool that reads", all(is_read_tool(t) for t in ("ListIssues", "Linear_ListIssues", "notion-search", "get_board_cards")) and not any(
                 is_read_tool(t) for t in ("UpdateIssue", "COMPOSIO_MULTI_EXECUTE_TOOL", "get_or_create_card", "", "issues", "rename_list", "duplicate_list", "toggle_list_item", "mark_read", "find_and_replace", "fetch", "query", "graphql_query", "snooze_list")) and "isn't one" in refused(json.dumps(dict(good, read=dict(way, tool="delete_card")))))
             many = checked(json.dumps(dict(good, items=[{"id": "T-%d" % i, "title": "t"} for i in range(80)])), "")
@@ -272,8 +298,8 @@ def selftest():
 def main(argv):
     if argv[1:] == ["--selftest"]:
         return selftest()
-    if len(argv) not in ((3, 4) if argv[1:2] == ["save"] else (3,)) or argv[1] not in ("save", "show", "clear", "brief"):
-        print("usage: tracker_tasks.py save <workspace> [file] | show <workspace> | clear <workspace> | brief <workspace>", file=sys.stderr)
+    if len(argv) not in ((3, 4) if argv[1:2] in (["save"], ["save-read"]) else (3,)) or argv[1] not in ("save", "save-read", "show", "clear", "brief"):
+        print("usage: tracker_tasks.py save|save-read <workspace> [file] | show <workspace> | clear <workspace> | brief <workspace>", file=sys.stderr)
         return 2
     ws = os.path.abspath(argv[2])
     if argv[1] == "brief":
@@ -282,8 +308,10 @@ def main(argv):
     try:
         if not os.path.isdir(ws):
             raise Refused("That workspace folder doesn't exist.")
-        raw = b"" if argv[1] != "save" else Path(argv[3]).read_bytes() if len(argv) == 4 else sys.stdin.buffer.read()
-        res = save(ws, raw.decode("utf-8-sig", "replace")) if argv[1] == "save" else show(ws) if argv[1] == "show" else clear(ws)
+        if not bh.own_folder(ws):
+            raise Refused("This session's shell is in another folder. Go to the workspace with cd, then run it again.")
+        raw = b"" if not argv[1].startswith("save") else Path(argv[3]).read_bytes() if len(argv) == 4 else sys.stdin.buffer.read()
+        res = save(ws, raw.decode("utf-8-sig", "replace"), argv[1] == "save-read") if argv[1].startswith("save") else show(ws) if argv[1] == "show" else clear(ws)
     except Refused as e:
         res = {"ok": False, "reason": str(e)}
     except ValueError:

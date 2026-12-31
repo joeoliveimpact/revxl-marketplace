@@ -1,6 +1,27 @@
 # This session's Desktop record: earlier ids and top_session_id
 
-Open this from Step 2 of session-closeout (or when session-continue or the curator's parent needs a resumed session's earlier ids). Never show this file to the user.
+`scripts/facts.py` reads all of this and prints it (`earlier ids`, `top session id`, `session notes`). Open this only without Python, or when it says `unclear`. Never show this file to the user.
+
+## Unclear
+
+More than one file has this session's id8, or the one that has it is another session's. Read the frontmatter of each match in `sessions/` and `sessions/archive/`. The file whose `session_id:` is this session's id or one of its `earlier ids` is this session's; in both folders, take the one in `sessions/`. None: say "Another session's notes already have this session's short name, so I can't save these safely." and stop. Skip the rest of this page.
+
+## No Python
+
+`facts.py` can't run, so find its lines by hand, one plain command per call. Claude Code may ask the person about each: say once "This computer has no Python, so Claude asks you about a few look-ups. They only read."
+
+| Fact | How |
+|---|---|
+| `state`, settings, `layout`, `workspace.yml` | Read `.claude/workspace.yml`. `firm.config.json`, or two of `coach-profile.md`, `pipelines.md`, `follow-up.md`, `client-roster.md`, `attention-needed.md`, `automation-inventory.md`, in the folder (Glob): `foreign` |
+| `session id` | `echo $CLAUDE_CODE_SESSION_ID` |
+| `transcript` | `ls ~/.claude/projects/*/<session id>.jsonl`, written with forward slashes in your system's form (Windows: `C:/...`, not `/c/...`). Nothing: `none` |
+| `transcript bytes` | `wc -c "<transcript>"` |
+| `earlier ids`, `top session id` | Sections 1, 2 and 4 below |
+| `session notes` | Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`, then section 3. None: create `sessions/<date>-<id8>.md`, with the date this session began in UTC (`grep -m1 -o '"timestamp":"[0-9-]*' "<transcript>"`; no transcript: `date -u +%F`), never simply today's: a session that crosses midnight keeps its first file |
+| `now (UTC)` | `date -u +%Y-%m-%dT%H:%M:%SZ` |
+| `plugin version` | `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` |
+| `git repository` | `git rev-parse --git-dir`: an error means no |
+| `workspace pane`, `jev`, `fewzhun` | Take them as not there |
 
 Claude Code Desktop keeps one small record per session at `<app data>/Claude/claude-code-sessions/<account>/<org>/local_<id>.json`. It is the same file session-cold-takeover's `scripts/inventory.py` reads for every session; this is that read for one session. Records can be over 1 MB, so pull out the fields with grep. Never Read the whole file.
 
@@ -31,7 +52,7 @@ Only when neither `sessions/` nor `sessions/archive/` has a file for this id8. F
 - Keep its file name, its `session_id` and its open item ids, because other summaries close items by those ids. New items use **the file's** id8 too and continue after its highest number.
 - `transcript:` becomes this session's newest log.
 
-No match for any earlier id: create the file as Step 2 says.
+No match for any earlier id: create the file as "No Python" says.
 
 **The curator's parent:** when the record lists `priorCliSessionIds`, pass them to session-curator as its earlier ids. It has no Bash and can't read the record itself.
 

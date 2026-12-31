@@ -834,7 +834,7 @@ def main():
         for sid, why in skipped:
             print(f'skipped {sid}: {why}')
         for ws in sorted({w for w, _ in wrote}):
-            print(f'next: build_handoff.py "{ws}" --require-layout')
+            print(f'next: build_handoff.py "{ws}" --require-layout --asked')
         if not wrote:
             print('no summaries written')
     elif cmd == 'after':

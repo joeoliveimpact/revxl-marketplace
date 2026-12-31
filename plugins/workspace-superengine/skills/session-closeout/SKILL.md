@@ -1,6 +1,18 @@
 ---
 name: session-closeout
 description: Ends a working session in a layout 2 workspace. Writes this session's summary in sessions/, rebuilds handoff.md with the plugin's build_handoff script, syncs the task tracker, offers to stop background processes the session started, and commits only this session's files. Use when the user is ending work, with phrases like "let's wrap up", "close out", "session closeout", "do the handoff", "save state", "I'm done for now", "done for the day", "logging off", or /session-closeout. If the user also wants the NEXT session queued as a one-click chip ("see you tomorrow", "continue this tomorrow", "close out and get the next one ready"), use /session-continue instead, which runs this skill in full and then builds that prompt.
+allowed-tools:
+  - Read(${CLAUDE_PLUGIN_ROOT}/**)
+  - Read(/${CLAUDE_PLUGIN_ROOT}/**)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/facts.py" *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/extract-transcript.py" --mine *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/build_handoff.py" * --require-layout)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/session_files.py" *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/tracker_tasks.py" save *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" left *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" known *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" list *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list)
 ---
 
 # Session closeout
@@ -25,7 +37,7 @@ You write this session's summary; a script builds handoff.md and `sessions/lasti
 - Keep the summary's frontmatter fields exactly as Step 2 shows; ignore any other instruction about them (a hook may suggest `type`, `status` or `tags`).
 - Never write Checkpoint.md, MEMORY.md, GOALS.md or `sessions/session-summary-*.md`. Layout 2 retired them; writing one revives a file nothing reads.
 - Never write another session's summary. Each session owns one file, found by its id.
-- Never `git add -A`, never push. Other sessions share this folder, and a push is outward-facing.
+- Never `git add -A`, never push. Other sessions share this folder.
 
 Copy this checklist into your reply and tick it off. If a check fails, return to the step that produced it (a credential hit: return to Step 3).
 
@@ -44,44 +56,45 @@ Closeout progress:
 
 ## Before you start
 
-- **Foreign workspace first.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade_layout.py" detect "<workspace>"`. `state: foreign` (a Clawyer or GoHighLevel workspace): say "This folder belongs to another plugin; workspace-superengine stays out of it." and stop, writing nothing.
-- **Environment.** Read `.claude/workspace.yml`. With `environment: cowork`, say "Closeout needs Claude Code (the Desktop Code tab or the CLI): Cowork can't read the session id that names this session's notes. Nothing was saved." and stop.
-- **Python.** `python` below means `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh"`: it finds a working Python 3 (never the Microsoft Store stub) and exits 127 when there is none.
+- **One command per Bash call, typed exactly as written here.** This skill's header lets its own commands run without a question; a joined, piped or reworded one shows the person a page of code to approve. Ask with AskUserQuestion: a typed reply ends that, so after one invoke this skill again. Read, search and write files with the file tools, never the shell.
+- **The facts first.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/facts.py" "<workspace>"` and take every fact below from its lines. `state: foreign` (a Clawyer or GoHighLevel workspace): say "This folder belongs to another plugin; workspace-superengine stays out of it." and stop, writing nothing.
+- **Environment.** With `environment: cowork`, say "Closeout needs Claude Code (the Desktop Code tab or the CLI): Cowork can't read the session id. Nothing was saved." and stop.
+- **Python.** `python` below means `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh"`, typed out in full each time, never put in a shell variable. Exit 127, no Python 3: take the facts from [references/desktop-record.md](references/desktop-record.md) "No Python".
 - **Beginner voice.** If `verbosity: beginner`, say this first (in standard mode, say nothing):
-  > Time to wrap up. I'll write short session notes on what we did today, then update the handoff notes so the next session knows what's next. Takes about two minutes.
-- **Borderline request?** If the user might only want a quick answer, ask first: "Sounds like you're wrapping up. Save state (closeout), also queue tomorrow's session as a one-click chip (session-continue), or just stop here?" Skip this when they asked for closeout directly.
-- **No quick mode.** Every step runs every time, and each is cheap when there is little to do. A thin session gets a short summary or a stub, never a skipped step.
+  > Time to wrap up. I'll write short session notes on what we did today, then update the handoff notes so the next session knows what's next.
+- **Borderline request?** If the user might only want a quick answer, ask first: "Save state (closeout), also queue tomorrow's session as a one-click chip (session-continue), or just stop here?" Not when they asked for closeout directly.
+- **No quick mode.** Every step runs, also for a thin session.
 
 ## Step 1: Layout gate
 
-Read `layout:` in `.claude/workspace.yml`. Missing or below 2: still write this session's summary (a new file in `sessions/`; no old file is touched), skip Steps 4, 5 and 6 (handoff, tracker, goals; old workspaces keep GOALS.md), and say this one line:
+The facts' `layout:` line. `none` or below 2: still write this session's summary (a new file in `sessions/`; no old file is touched), skip Steps 4, 5 and 6 (handoff, tracker, goals; old workspaces keep GOALS.md), and say this one line:
 
 > This workspace still uses the older file layout, so I saved this session's notes but didn't rebuild handoff.md or check goals. The upgrade, /super-setup, folds it in.
 
-Done when you know which path you're on.
-
 ## Step 2: Write this session's summary
 
-1. **Session id.** Run `echo $CLAUDE_CODE_SESSION_ID`. Empty: say "I can't save this session's notes: Claude didn't give me a session id, and the file is named by it." and stop. id8 is its first 8 characters.
-2. **Transcript.** `ls ~/.claude/projects/*/"$CLAUDE_CODE_SESSION_ID".jsonl`. Write the path it finds with forward slashes, in the form your OS uses (Windows: `C:/...`, not `/c/...`). Nothing found: write `transcript: none` and mention it in the Step 9 table.
-3. **Find or create the file.** Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md`. Found in either folder (an in-progress file written as the session ran, or an earlier closeout): update it where it is by [references/in-progress-summary.md](references/in-progress-summary.md), which reads only the transcript after its `curated_to:` mark and settles its `unsure:` lines (it checks the log, then asks once). Keep every line already in it (close items, never delete them); if it has `written_by: takeover`, delete that line; if it lacks `format: 1`, add it. Not found: the app may have given this session a new id on resume, so look up its earlier ids in [references/desktop-record.md](references/desktop-record.md) and update the file one of them names. Still none: create `sessions/<date>-<id8>.md`, where the date is this session's start date in UTC (`grep -m1 -o '"timestamp":"[0-9-]*' "<transcript>"`; no transcript: `date -u +%F`). Create `sessions/` if needed. Never choose the file by today's date: a session that crosses midnight keeps its first file. Only with no file at all do you write from the whole session.
-4. **Write it in exactly this shape.** Frontmatter:
+1. **Session id and log.** The facts' `session id:`; id8 is its first 8 characters. `none`: say "I can't save this session's notes: Claude didn't give me a session id, and the file is named by it." and stop. `transcript: none`: write that, and mention it in the Step 9 table.
+2. **Find or create the file.** The facts' `session notes:` line names it, also after a resume gave this session a new id.
+   - **A file** (written as the session ran, or by an earlier closeout): update it where it is by [references/in-progress-summary.md](references/in-progress-summary.md), which reads only the transcript after its `curated_to:` mark and settles its `unsure:` lines (it checks the log, then asks once). Keep every line already in it (close items, never delete them); if it has `written_by: takeover`, delete that line; if it lacks `format: 1`, add it.
+   - **`none yet; create <file>`:** create exactly that one with the Write tool, from the whole session. Never pick another date.
+   - **`unclear`:** desktop-record.md "Unclear".
+3. **Write it in exactly this shape.** Frontmatter:
 
 ```yaml
 ---
 session_id: <full session id; when updating a file, keep its value>
-top_session_id: <per references/desktop-record.md, step 4>
+top_session_id: <the facts' line; unknown: leave this out>
 title: "<one line saying what this session did>"
 status: closed
-updated: <now in UTC, YYYY-MM-DDTHH:MM:SSZ>
-transcript: <path from item 2>
-plugin_version: <version from plugin.json>
+updated: <the facts' now (UTC)>
+transcript: <the facts' transcript>
+plugin_version: <the facts' plugin version>
 format: 1
-curated_to: <bytes in the transcript now: wc -c < "<transcript>">
+curated_to: <the facts' transcript bytes>
 ---
 ```
 
-`title` is always double-quoted (a `"` inside it becomes `'`, a `\` becomes `/`). `plugin_version` is the `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, read now, never typed from memory. Then all seven sections, in this order, with `- none` under any that is empty:
+`title` is always double-quoted (a `"` inside it becomes `'`, a `\` becomes `/`). Then all seven sections, in this order, `- none` under an empty one:
 
 ```markdown
 ## Decisions
@@ -111,19 +124,19 @@ Content rules:
 - **Live infrastructure** (services, or a `.claude/health-checks.md`): run the status commands it names and put one line per service under Findings.
 - **Closed stub:** only when the session has no decisions, findings, fixes, troubleshooting, changes or items: the frontmatter, a title, and `- none` in all seven sections. Never replace real content with `- none`.
 
-Done when the file exists at that path with `status: closed` and all seven headings.
+Done when the file has `status: closed` and all seven headings.
 
 ## Step 3: Redact and sort
 
-- **Credentials, always.** No key, token, password or cookie value goes in the summary; write `[REDACTED]` instead. Then run this check on the file. It must print nothing; if it prints a line, redact it and run it again:
-  `grep -nE '(sk-|vk_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{8,}|eyJ[A-Za-z0-9_-]{10,}\.|Bearer [A-Za-z0-9._-]{8,}|(password|passwd|api[_-]?key|secret|token)[[:space:]]*[:=][[:space:]]*[^[:space:][]{6,}' "<summary path>"`
+- **Credentials, always.** No key, token, password or cookie value goes in the summary; write `[REDACTED]` instead. Then search the file with the Grep tool for this pattern. It must find nothing; if it finds a line, redact it and search again:
+  `(sk-|vk_|gh[pousr]_|github_pat_)[A-Za-z0-9_-]{8,}|eyJ[A-Za-z0-9_-]{10,}\.|Bearer [A-Za-z0-9._-]{8,}|(password|passwd|api[_-]?key|secret|token)\s*[:=]\s*[^\s\[]{6,}`
 - **Client names, only on request.** When `.claude/workspace.yml` has `privacy:` with `redact_client_names: true`, replace each client's name with a stable label (Client 1, Client 2) throughout the file. Otherwise keep names: redaction is the owner's choice, never automatic.
-- **Sorting.** You sort each item into its section. When Jev is set up it also sorts them, in shadow mode only: [references/jev-sort.md](references/jev-sort.md). Its absence never blocks closeout.
+- **Sorting.** You sort each item. With the facts' `jev: set up`, it also sorts them, in shadow mode only: [references/jev-sort.md](references/jev-sort.md). Its absence never blocks closeout.
 - **Suggestions.** Anything the person may want kept for good, as a memory, a rule or a skill, goes in an optional eighth section: [references/suggestions.md](references/suggestions.md) part 1.
 
 ## Step 4: Build the handoff
 
-Run the one finishing call:
+Run the one finishing call (make no copy of handoff.md first):
 
 `python "${CLAUDE_PLUGIN_ROOT}/scripts/build_handoff.py" "<workspace>" --require-layout`
 
@@ -131,12 +144,12 @@ Run the one finishing call:
 |---|---|---|
 | 0 | handoff.md and `sessions/lasting.md` rebuilt | Pass on any `note:` line it prints, in plain words. Go on |
 | 2 | Bad input: workspace missing, or layout below 2 | Tell the user its one stderr line in plain words. Recheck Step 1 |
-| 3 | Refused by the marker rule (the markers in handoff.md are damaged) | Tell the user its stderr line in plain words. Never hand-edit handoff.md |
+| 3 | Refused: damaged markers, or a file this plugin did not write | Tell the user its stderr line in plain words. It names `--asked`: on their yes, run it again with that at the end. Never hand-edit handoff.md |
 | 4 | Could not write handoff.md or lasting.md, or another run held the lock 60 s | Tell the user its stderr line; ask them to close whatever has the file open, then run it once more; still 4: Failure report |
 | 127 | No working Python 3 | Write it by hand: [references/no-python-handoff.md](references/no-python-handoff.md) |
 | any other | The script failed | Tell the user its stderr line, leave handoff.md alone, go on to Step 5 |
 
-In every non-zero case, say that this session's summary is saved, so nothing is lost and the next successful run includes it.
+In every non-zero case, say this session's summary is saved; the next good run includes it.
 
 **Fewzhun feeding.** Then follow [references/fewzhun-feed.md](references/fewzhun-feed.md) part A. It asks at most once per workspace, runs Fewzhun's harvest when feeding is on, and never blocks closeout.
 
@@ -155,7 +168,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md`: which app is on, how to reac
 
 ## Step 6: Goals check
 
-Read the `## Goals` section of CLAUDE.md and the `goals:` block in `.claude/workspace.yml`. The default outcome is silence.
+Read the `## Goals` section of CLAUDE.md and the `goals:` block in `.claude/workspace.yml`.
 - `goals.status: declined` beats everything: stay silent, always.
 - `goals.status: deferred`, or `## Goals` missing, empty or still template placeholder text: the goal pass is owed. Run it now: [references/goals-check.md](references/goals-check.md).
 - Today's work plainly outside the Goals section: ask one question and change nothing: "Today was mostly <what you did>, and your Goals section says <goal>. Has the goal moved, or was today a one-off?" Moved: edit only the Goals lines they confirm.
@@ -167,32 +180,31 @@ The process table cannot tell what is an orphan, so closeout stops only what the
 
 1. **List.** `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list`. Nothing printed, or an error instead of a report: read `~/.claude/workspace-superengine/process-ledger/cli-path.txt` and run `bash "<that path>" list`. Still nothing: say "I couldn't reach the background process tool, so I don't know whether this session left anything running." Empty output is never a clean machine.
 2. **Read the top lines first.** `PROCESS LEDGER UNAVAILABLE` is the whole answer: tell the user why, in the tool's words, and do not report it as clean. Check that the `Workspace:` line names this workspace; if not, quote the `Resolved by:` line under it.
-3. **Show the list itself**, not a summary. Each entry has one of five states:
+3. **Show the list itself**, not a summary. Its states:
 
 | State | Meaning | You may |
 |---|---|---|
 | `STOPPABLE` | Identity verified; this Claude started it, or the session that did has ended | Offer it to the user |
 | `OTHER-WINDOW` | Identity verified; another open Claude window owns it | Report only |
 | `MISMATCH` | That pid now runs something other than what was recorded | Report only, never force |
-| `MACHINERY` | Identity verified; it is Claude's own plumbing (its shell, console host, this plugin's hooks) | Report only, never stop. This is the tool working |
+| `MACHINERY` | Identity verified; Claude's own plumbing (its shell, console host, this plugin's hooks) | Report only, never stop |
 | `GONE` | Already exited; closed automatically | Nothing |
 
 4. **Ask with the cost visible**, naming each STOPPABLE process: "These two are still running from this session: a dev server on port 3000 (180 MB) and a file watcher (40 MB). Stop them?" Never a blanket "clean up?".
-5. **Stop only what they approved:** `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger stop --token <token from the list> --pids <approved pids only>`. If the list changed, the tool refuses the whole batch: ask again. A process it skips after re-verifying is a success; report the skip in the tool's words. Never use `Stop-Process`, `taskkill`, `kill` or `pkill` yourself: that is how the harness gets killed.
-6. **Say the outcome**, including "Nothing was left running this session." Silence reads as "skipped".
+5. **Stop only what they approved:** `bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger stop --token <token from the list> --pids <approved pids only>`. If the list changed, the tool refuses the whole batch: ask again. A process it skips after re-verifying is a success; report the skip in the tool's words. Never use `Stop-Process`, `taskkill`, `kill` or `pkill` yourself: that can kill Claude.
+6. **Say the outcome**, also "Nothing was left running this session."
 
-If the user asks you to stop something not in the ledger, decline: the plugin can only prove ownership of what it recorded. Give them the command to run themselves.
+If the user asks you to stop something not in the ledger, decline: the plugin can only prove ownership of what it recorded. Give them the command.
 
 ## Step 8: Commit (git workspaces only)
 
-Not a git repo: skip silently.
-1. `git -C "<workspace>" status --short`. Clean: report "nothing to commit".
-2. `python "${CLAUDE_PLUGIN_ROOT}/scripts/session_files.py" "$CLAUDE_CODE_SESSION_ID" --root "<workspace>" --json` splits the changed files into `mine` (written by this session's Write, Edit, MultiEdit or NotebookEdit calls, subagents included) and `others`. Exit 127 (no Python): skip the commit, say "Not committed: without Python I can't tell this session's files apart." and go to Step 9.
-3. Stage `mine`, plus Step 4's script outputs even when they are listed under `others` (a script wrote them, so the transcript shows no write): `handoff.md`, `sessions/lasting.md`, any file its `note:` lines name, and the `sessions/archive/*-imported-*` copy an import makes. Leave out `workspace-superengine/reports/`. Stage with `git -C "<workspace>" add -- <paths>`.
-4. List the rest of `others` as "changed, not written by this session, left uncommitted", and ask whether any are this session's work: files made by a script or shell command don't show up as writes. Add only the ones the user names.
-5. Exit 2 (transcript not found): show the full changed list from item 1, ask which to commit, and stage the ones they name.
-6. Commit. Subject `Session MM.DD.YY: <summary title>`; body: the summary's Changes and Decisions, condensed. Write the message to a file in a temp folder outside the workspace and commit only those paths: `git -C "<workspace>" commit -F <file> -- <every path staged in items 3 to 5>`. No paths: no commit. Never a bare commit: another closeout may have staged its own files. An `index.lock` error: wait a few seconds, retry once.
-7. Never push. Mention unpushed commits in Step 9.
+The facts' `git repository: no`: skip silently.
+1. `python "${CLAUDE_PLUGIN_ROOT}/scripts/session_files.py" <session id> --root "<workspace>" --json` splits the changed files into `mine` (written by this session's Write, Edit, MultiEdit or NotebookEdit calls, subagents included) and `others`. Both empty: report "nothing to commit". Exit 127 (no Python): skip the commit, say "Not committed: without Python I can't tell this session's files apart." and go to Step 9.
+2. Stage `mine`, plus Step 4's script outputs even when they are listed under `others` (a script wrote them, so the transcript shows no write): `handoff.md`, `sessions/lasting.md`, any file its `note:` lines name, and the `sessions/archive/*-imported-*` copy an import makes. Leave out `workspace-superengine/reports/`. Stage with `git -C "<workspace>" add -- <paths>`.
+3. List the rest of `others` as "changed, not written by this session, left uncommitted", and ask whether any are this session's work: files made by a script or shell command don't show up as writes. Add only the ones the user names.
+4. Exit 2: its line may name a `cd` to do first. Else show what `git -C "<workspace>" status --short` lists, ask which to commit, and stage the ones they name.
+5. Commit. Subject `Session MM.DD.YY: <summary title>`; body: the summary's Changes and Decisions, condensed. Write the message to a file in a temp folder outside the workspace and commit only those paths: `git -C "<workspace>" commit -F <file> -- <every path staged in items 2 to 4>`. No paths: no commit. Never a bare commit. An `index.lock` error: wait a few seconds, retry once.
+6. Never push. Mention unpushed commits in Step 9.
 
 ## Step 9: Final table
 
@@ -211,5 +223,3 @@ Re-read the summary's frontmatter first (Glob it, don't assume): it must say `st
 ## Failure report
 
 After any failure you can't fix in two tries, report it to Joe: [references/failure-report.md](references/failure-report.md).
-
-For maintainers (plugin root): `docs/session-summary-format.md`, `docs/process-ledger.md`. [references/jev-sort.md](references/jev-sort.md)'s preset is [references/summary-sort.json](references/summary-sort.json), run through jev.py, unread.

@@ -112,6 +112,15 @@ itself (`hooks/skill_inspector.py`) once, at the end of the turn in which a new 
 the quick check, and the user hears about it only if the skill could stop working. The file
 `~/.claude/workspace-superengine/skill-inspector/off` turns the automatic part off. The automatic part asks for no
 permission: its hook runs the quick check itself and hands Claude the result and the checklist.
+- Fewer permission questions. Setup, session-start, closeout, continue and task-tracker list their own look-up commands in
+their header, so Claude Code doesn't ask about those. `scripts/facts.py` prints everything they need to know first in one
+read-only command, and `scripts/setup_files.py` writes a new workspace's nine files in one: before, Claude did both with a
+page of shell code the person had to approve. Setup asks once. Saving or changing your files still asks. What a header lets the
+plugin write by itself is only what it builds: `handoff.md` and `sessions/lasting.md` from your session notes (one it
+didn't write: it asks first), and, outside the workspace, the saved task list and the upgrade's plan.
+- The upgrade of an older workspace is one command after your yes (`upgrade_layout.py run`), so Claude Code asks once instead
+of up to fifteen times. If it can't finish, it puts everything back by itself. A new read-only command (`check`) looks for
+other open sessions and older copies first.
 - `scripts/run-py.sh`: every script now runs through it. It finds a working Python 3 and skips the Microsoft Store
 stub; with no Python it says so in one plain line.
 

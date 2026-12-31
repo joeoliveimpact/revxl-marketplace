@@ -2,7 +2,7 @@
 
 Open this only from Step 3, and only when Jev is set up. Jev is optional: without it your own sort is the whole answer, and closeout says nothing about Jev.
 
-**Jev is set up** when `~/.claude/skills/claude-x-jev/scripts/jev.py` exists AND one of these holds: `JEV_API_BASE` is set, `OPENROUTER_API_KEY` is set, or `~/.config/openrouter/api_key` exists. Check quietly. Never ask a client to set Jev up from here.
+**Jev is set up** when the facts say `jev: set up`; never look for it yourself. Never ask a client to set Jev up from here.
 
 **Shadow mode.** The summary keeps your sort. Jev's pick is only logged beside it, so a person can later label real items and `jev.py tune` can measure a threshold. Jev's pick is never written into the summary in this release.
 

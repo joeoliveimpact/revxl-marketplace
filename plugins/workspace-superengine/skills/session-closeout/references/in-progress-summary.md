@@ -15,10 +15,10 @@ Open this from Step 2 when this session's file already exists: the in-progress f
 ## 1. Read only what came after the mark
 
 1. Read the file.
-2. **Same transcript** (`transcript:` is the path Step 2 item 2 found) **and a `curated_to:` above 0:** run
-   `python "${CLAUDE_PLUGIN_ROOT}/scripts/extract-transcript.py" "<transcript>" --from-byte <curated_to>`
-   It prints the conversation after the mark. A `0 conversation blocks after byte` line means nothing was said since: that is normal.
-3. **Another transcript** (a resume moved the session to a new log), **or no `curated_to:`, or 0:** run the same command with `--from-byte 0` on this session's transcript. This is the only case in which closeout reads the whole log.
+2. **Same transcript** (`transcript:` is the facts' `transcript:` path) **and a `curated_to:` above 0:** run
+   `python "${CLAUDE_PLUGIN_ROOT}/scripts/extract-transcript.py" --mine --from-byte <curated_to>`
+   `--mine` is this session's own newest log. It prints the conversation after the mark. A `0 conversation blocks after byte` line means nothing was said since: that is normal.
+3. **Another transcript** (a resume moved the session to a new log), **or no `curated_to:`, or 0:** run the same command with `--from-byte 0`. This is the only case in which closeout reads the whole log.
 4. **No Python** (exit 127): use what you remember of the session after the file's `updated:` time.
 5. Add what the stretch holds to all seven sections, in Step 2's shape, skipping anything the file already has in any wording. What you remember of the latest turns counts too: the transcript can lag the last message.
 
@@ -35,7 +35,7 @@ An unsure line is never dropped quietly, and Fewzhun learns from it only once it
 
 ## 3. Close it
 
-In the frontmatter: `status: closed`; `updated:` now; `title:` one line saying what the session did; `transcript:` this session's newest log; `curated_to:` the transcript's size now (`wc -c < "<transcript>"`), so a later closeout of this session reads only what follows. Keep every other field exactly. Then go on to Step 3 of SKILL.md.
+In the frontmatter: `status: closed`; `updated:` now; `title:` one line saying what the session did; `transcript:` this session's newest log; `curated_to:` the facts' `transcript bytes:`, so a later closeout of this session reads only what follows. Keep every other field exactly. Then go on to Step 3 of SKILL.md.
 
 ## Closeout run a second time
 

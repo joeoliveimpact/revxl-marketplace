@@ -917,6 +917,8 @@ def main(argv):
         return 2 if e.code else 0
     ws = os.path.abspath((os.environ.get("CLAUDE_PROJECT_DIR") or ".") if a.workspace == "-" else a.workspace)
     try:
+        if a.cmd in ("list", "known", "left") and not bh.own_folder(ws):
+            raise Refused("This session's shell is in another folder. Go to the workspace with cd, then run it again.")     # the skills may run these three without a question
         if a.cmd == "list":
             res = cmd_list(ws)
         elif a.cmd == "known":

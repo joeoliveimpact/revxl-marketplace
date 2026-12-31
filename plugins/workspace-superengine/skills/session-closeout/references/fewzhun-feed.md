@@ -4,10 +4,10 @@ Open this from session-closeout Step 4 (part A) or from the upgrade's last step 
 
 ## 1. Is Fewzhun here?
 
-Stop at the first check that fails, and say nothing:
-1. `.claude/workspace.yml` has `layout: 2` or higher, and its `privacy:` block has no `feed_fewzhun`, or `feed_fewzhun: true`. Any other value means the owner kept this workspace out.
-2. A Fewzhun config exists: Glob `.claude/revxl/fewzhun.json` in this folder and each folder above it.
-3. Fewzhun's pointer file exists: Read `<home>/AppData/Local/revxl/fewzhun-superengine/cli.json` on Windows (Mac: `<home>/Library/Application Support/`, Linux: `$XDG_DATA_HOME/` or `<home>/.local/share/`, then the same `revxl/...` tail). Use the Read tool, never Bash: Fewzhun's guard blocks shell reads of its folders. Its `cli` value is `<cli>` below; its `version` must be 0.2.5 or later for part A and 0.2.3 or later for part B: before 0.2.5 a harvest can merge unrelated lessons and drop them without saying so, so it is neither offered nor run.
+The facts (`scripts/facts.py`) already looked; never search for its files yourself. Stop at the first check that fails, or when there are no facts, and say nothing:
+1. `layout:` is 2 or higher (after an upgrade it is), and there is no `fewzhun feeding:` line: that line means the owner kept this workspace out.
+2. `fewzhun: set up here`.
+3. `fewzhun cli:` is a path: `<cli>` below. `fewzhun version:` must be 0.2.5 or later for part A and 0.2.3 or later for part B: before 0.2.5 a harvest can merge unrelated lessons and drop them without saying so, so it is neither offered nor run.
 
 Run every Fewzhun command as `node "<cli>" ...` from the workspace folder.
 

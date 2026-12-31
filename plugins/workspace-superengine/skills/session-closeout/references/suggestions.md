@@ -24,13 +24,13 @@ Most sessions have none. That is normal: a weak suggestion costs the person's tr
 
 After Step 4, run `python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" list "<workspace>" --json`. `items` empty: say nothing.
 
-- **The pane is there** (`~/.claude/workspace-superengine/mod/sessions/<session id>.json` exists): one line, for example "2 suggestions are waiting in the Workspace pane, under Approve."
+- **The pane is there** (the facts' `workspace pane: there`): one line, for example "2 suggestions are waiting in the Workspace pane, under Approve."
 - **No pane** (the terminal): ask about the first 3 in one AskUserQuestion box, one question each, the item's `line` word for word: `Keep this as a <kind>? "<line>"`. Options: "This workspace", "Everywhere" (leave it out when the item's `everywhere` is false) and "No"; the one the item's `place` names comes first, with "(Recommended)". For each answer run
-  `python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" settle "<workspace>" <id> <yes|no> --session "$CLAUDE_CODE_SESSION_ID" --sha <the item's sha> --where <workspace|everywhere>`
+  `python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" settle "<workspace>" <id> <yes|no> --session <session id> --sha <the item's sha> --where <workspace|everywhere>`
   (`--where` only with yes; add `--kind <memory|rule|skill>` when they want it kept as another kind). A yes on a skill: then follow the `build-suggested-skill` skill with that id. No answer: leave it; it comes back at the next closeout.
 
 Every command prints JSON. `ok: false`: say its `reason`. `long: true`: add "That CLAUDE.md is getting long (over 200 lines); want me to suggest what to trim?"
 
 ## "Undo that"
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" undo "<workspace>" <id> --session "$CLAUDE_CODE_SESSION_ID"` takes the line back out, and the suggestion waits again. For a skill, also ask, then move its folder to `sessions/archive/removed-skills/`. Not wanted at all: settle it with `no` too, or it comes back at the next closeout.
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" undo "<workspace>" <id> --session <session id>` takes the line back out, and the suggestion waits again. For a skill, also ask, then move its folder to `sessions/archive/removed-skills/`. Not wanted at all: settle it with `no` too, or it comes back at the next closeout.

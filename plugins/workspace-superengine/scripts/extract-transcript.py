@@ -7,6 +7,11 @@ Usage:
     python extract-transcript.py <session-id or path> --from-byte <N>
         (only what follows byte N, e.g. a summary's curated_to: mark; nothing
         there is normal and exits 0)
+    python extract-transcript.py --mine [--from-byte <N>]
+        (this session's own newest log, by CLAUDE_CODE_SESSION_ID. The skills
+        allow only this form in their header: no other session's log can be read
+        with it without a question)
+    python extract-transcript.py --selftest
 
 Prints one "USER: ..." / "ASSISTANT: ..." line-group per text block, in order.
 Everything else in the .jsonl is plumbing and is dropped: tool_use, tool_result,
@@ -123,16 +128,63 @@ def resolve(arg):
     return hits[0] if hits else None
 
 
+def own_log():
+    """This session's newest log, or None. The id is one plain name, so it can't lead to another folder."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+    root = Path(os.path.expanduser("~")) / ".claude" / "projects"
+    if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", sid) or not root.is_dir():
+        return None
+    return max(root.glob("*/%s.jsonl" % sid), key=lambda p: p.stat().st_mtime, default=None)
+
+
+def selftest():
+    import subprocess
+    import tempfile
+    ok = []
+    with tempfile.TemporaryDirectory() as tmp:
+        sid = "aaaaaaaa-1111-4222-8333-444444444444"
+        logs = Path(tmp) / ".claude" / "projects"
+        said = lambda t: json.dumps({"message": {"role": "user", "content": t}}) + "\n"  # noqa: E731
+        for d, name, text, when in (("a", sid, "older", 1), ("b", sid, "mine", 2), ("b", "other", "secret", 3)):
+            (logs / d).mkdir(parents=True, exist_ok=True)
+            (logs / d / (name + ".jsonl")).write_text(said(text) + said("last"), encoding="utf-8")
+            os.utime(str(logs / d / (name + ".jsonl")), (when, when))
+
+        def run(*args, sid=sid):
+            env = dict(os.environ, HOME=tmp, USERPROFILE=tmp, CLAUDE_CODE_SESSION_ID=sid)
+            r = subprocess.run([sys.executable, os.path.abspath(__file__)] + list(args), capture_output=True, encoding="utf-8", env=env)
+            return r.returncode, r.stdout.split("\n")[:-1]
+
+        def case(name, cond):
+            ok.append(bool(cond))
+            print("%s %d %s" % ("PASS" if cond else "FAIL", len(ok), name))
+        case("--mine: this session's newest log", run("--mine") == (0, ["USER: mine", "USER: last"]))
+        case("--mine --from-byte: only what follows", run("--mine", "--from-byte", str(len(said("mine")))) == (0, ["USER: last"]))
+        case("--mine takes no path, id or other word", all(run("--mine", *x)[0] == 2 for x in (["other"], [str(logs / "b" / "other.jsonl")], ["--from-byte", "x"], ["--from-byte", "0", "other"], ["--selftest"])))
+        case("no session id, or one that is a path: nothing is read", all(run("--mine", sid=x) == (1, []) for x in ("", "../b/other", "*")))
+        case("a path or an id still works", run("other") == (0, ["USER: secret", "USER: last"]) and run(str(logs / "a" / (sid + ".jsonl")))[1][0] == "USER: older")
+    print("%d/%d passed" % (sum(ok), len(ok)))
+    return 0 if all(ok) else 1
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args, start = sys.argv[1:], 0
+    if args == ["--selftest"]:
+        return selftest()
     if len(args) == 3 and args[1] == "--from-byte" and args[2].isdigit():
         args, start = args[:1], int(args[2])
     if len(args) != 1:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
 
-    path = resolve(args[0])
+    if args[0] == "--mine":
+        path = own_log()
+        if path is None:
+            print("This session's own log was not found.", file=sys.stderr)
+            return 1
+    else:
+        path = resolve(args[0])
     if path is None:
         print("No transcript found for %r. Give a full .jsonl path, or a session "
               "id that exists under ~/.claude/projects/." % sys.argv[1],

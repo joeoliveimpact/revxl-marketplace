@@ -1,6 +1,12 @@
 ---
 name: session-start
 description: Loads context at the start of a working session ... verifies the override constraints (migrating a legacy RULES.md into .claude/rules/overrides.md when found), checks the task tracker, reads the newest session summaries, sessions/lasting.md and handoff.md, and surfaces priorities for this session. Use when the user starts or resumes work. Trigger phrases include "let's start the session", "pick up where we left off", "what was I working on", "session start", "/session-start", and any opening message that suggests the user is resuming work without saying so explicitly (e.g. "morning", "back at it"). Replaces the legacy /session-pickup command.
+allowed-tools:
+  - Read(${CLAUDE_PLUGIN_ROOT}/**)
+  - Read(/${CLAUDE_PLUGIN_ROOT}/**)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/facts.py" *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/tracker_tasks.py" save *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd" process-ledger list)
 ---
 
 # Session Start Procedure
@@ -19,9 +25,11 @@ After a context compaction the skill body is re-injected **cut to roughly its fi
 
 ## On entry: settings, layout, and "not set up"
 
-**Foreign workspace first.** Code: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade_layout.py" detect "<workspace>"`. Cowork: Glob the root for `firm.config.json` (Clawyer), or two of `coach-profile.md`, `pipelines.md`, `follow-up.md`, `client-roster.md`, `attention-needed.md`, `automation-inventory.md` (GoHighLevel). Foreign: say "This folder belongs to another plugin; workspace-superengine stays out of it." and stop. Nothing below runs there, the `RULES.md` migration included. On layout 2, any `fingerprint:` line from `detect` other than `.claude/workspace.yml` is a retired file that came back: one `Blockers` line, `<file> is back, but layout 2 retired it and nothing reads it.`
+**One command per Bash call, typed exactly as written here.** This skill's header lets its own commands run without a question; a joined, piped or reworded one shows the person a page of code to approve. Ask with AskUserQuestion: a typed reply ends that, so after one invoke this skill again. Read, search and write files with the file tools, never the shell.
 
-Read `.claude/workspace.yml` once:
+**The facts first.** Code: run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/facts.py" "<workspace>"` and use its lines (state, settings, where tasks are kept) instead of looking them up again. **Foreign workspace?** Code: `state: foreign`. Cowork: Glob the root for `firm.config.json` (Clawyer), or two of `coach-profile.md`, `pipelines.md`, `follow-up.md`, `client-roster.md`, `attention-needed.md`, `automation-inventory.md` (GoHighLevel). Foreign: say "This folder belongs to another plugin; workspace-superengine stays out of it." and stop. Nothing below runs there, the `RULES.md` migration included. On layout 2, any `fingerprint:` line other than `.claude/workspace.yml` is a retired file that came back: one `Blockers` line, `<file> is back, but layout 2 retired it and nothing reads it.`
+
+The settings (Cowork: Read `.claude/workspace.yml` once):
 
 - **`environment: code`** → use Bash freely (`test`, `git`, service probes). **`environment: cowork`** → no Bash: use Read, Glob, Grep for files, and treat service, git and MCP probes as advisory (show the command, do not run it).
 - **File missing or unreadable** → cowork-safe behaviour, and say: *"Workspace config not found ... running in safe mode."*

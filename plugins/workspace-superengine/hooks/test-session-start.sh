@@ -281,7 +281,7 @@ TRELLO='tracker:\n  status: configured\n  name: Trello\n  project: Bakery\n  tra
 pick "$TRELLO"; run "$W"
 check "app: not read yet is said, and no task from handoff.md shows" "$([ "$(has "keeps its tasks in Trello, not in the session notes. They haven't been read here yet.")" -eq 0 ] && [ "$(hasnt 'OI-')" -eq 0 ]; echo $?)"
 printf '%s' '{"name":"Trello","place":"Bakery board","total":9,"items":[{"id":"T-1","title":"Order rye \u00e9 | now","pri":"High","due":"2027-01-05"},{"id":"T-2","title":"Key sk-ant-api03-AbCdEfGhIjKlMnOp"},{"id":"T-3","title":"c"},{"id":"T-4","title":"d"},{"id":"T-5","title":"e"},{"id":"T-6","title":"f"}]}' > "$T/list.json"
-if USERPROFILE="$HOMEDIR" HOME="$HOMEDIR" bash "$HERE/../scripts/run-py.sh" "$HERE/../scripts/tracker_tasks.py" save "$W" "$T/list.json" >/dev/null; then
+if (cd "$W" && USERPROFILE="$HOMEDIR" HOME="$HOMEDIR" bash "$HERE/../scripts/run-py.sh" "$HERE/../scripts/tracker_tasks.py" save "$W" "$T/list.json") >/dev/null; then
     s=$(date +%s%N 2>/dev/null || date +%s); run "$W"; e=$(date +%s%N 2>/dev/null || date +%s)
     [ "${#s}" -gt 12 ] && echo "timing with a task app: $(( (e - s) / 1000000 )) ms"
     echo "--- app brief:"; printf '%s\n' "$CTX" | sed -n '/^Session brief/,$p'; echo "---"
