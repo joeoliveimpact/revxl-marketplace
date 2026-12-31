@@ -20,7 +20,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md` first: which system is on, ho
 
 **`connect change`**: they want to choose. Always ask in steps 3 and 4, with "Just my session notes" among the answers and what is on now named. With an app (`connect change Linear`), step 3 is answered; still ask step 4, also when one has this workspace's name: they may have just passed it over. They keep what they have: "Okay, nothing changed." and stop.
 
-1. **Set up?** No `.claude/workspace.yml` with `layout: 2`: say "This workspace needs its quick setup first." and offer the `workspace-super-setup` skill. Stop.
+1. **Set up?** No `.claude/workspace.yml` with `layout: 2`: say "This workspace needs its quick setup first." and offer the `super-setup` skill. Stop.
 2. **What is there.** See which task apps you can reach now: your tools, a gateway's list of connected apps, and what `.claude/workspace.yml` already names.
 3. **Which app.** Named by them or by the command (`connect Trello`): use it, no question. Else always ask, also when only one is connected: picking one also lets you change tasks there. Ask once: "Where should this workspace keep its tasks? Pick an app and I keep it up to date as we work: tasks marked started and done, with short notes. New tasks I ask about first." with the apps you found, and "Just my session notes". One you can't reach: "I can't see <app> yet. Connect it in Claude's settings under Connectors, then ask me again." Stop, nothing saved.
 4. **Which place.** List its projects, boards, lists or sheets. One has the same name as this workspace: use it and say so. Else ask which one belongs here. For a sheet or a board, also read its columns and say how you'd tell an open task ("Status isn't Done"); ask only if it isn't clear.

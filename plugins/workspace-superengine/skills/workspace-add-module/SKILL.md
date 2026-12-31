@@ -33,18 +33,18 @@ Trigger phrases (auto-activation):
 
 Do NOT use for:
 
-- Initial workspace scaffolding (that's `/workspace-super-setup`)
+- Initial workspace scaffolding (that's `/super-setup`)
 - Custom hooks or agents (those are `/workspace-add-hook`, `/workspace-add-agent`)
 - Domain rules unrelated to the three shipped modules
 
 ## Step 0 — Preconditions
 
-1. Confirm the workspace is scaffolded. Look for `CLAUDE.md` at workspace root plus a rules file (`.claude/rules/overrides.md` or a legacy root `RULES.md`). If missing, stop and recommend `/workspace-super-setup`.
+1. Confirm the workspace is scaffolded. Look for `CLAUDE.md` at workspace root plus a rules file (`.claude/rules/overrides.md` or a legacy root `RULES.md`). If missing, stop and recommend `/super-setup`.
 2. Read `.claude/workspace.yml`. If absent, stop with the same recommendation.
 
 ## Step 1 — Discover available modules
 
-List the contents of the plugin's `modules/` directory (resolve relative to this SKILL.md's location: `../workspace-super-setup/modules/`). For each subdirectory, read its `module.json` and capture `name`, `version`, `description`.
+List the contents of the plugin's `modules/` directory (resolve relative to this SKILL.md's location: `../super-setup/modules/`). For each subdirectory, read its `module.json` and capture `name`, `version`, `description`.
 
 Also read `.claude/workspace.yml#modules` so you can mark already-installed modules.
 

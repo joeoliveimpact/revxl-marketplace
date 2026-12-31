@@ -1,6 +1,6 @@
 # Feeding Fewzhun
 
-Open this from session-closeout Step 4 (part A) or from the upgrade's last step (part B, `skills/workspace-super-setup/references/upgrade.md` step 6). Never show this file to the user. Fewzhun is a separate plugin that keeps lasting notes; its harvest reads this workspace's closed summaries and drafts notes that wait for the owner's OK. Nothing here blocks closeout or the upgrade: a step that fails gets one plain line, then the work goes on.
+Open this from session-closeout Step 4 (part A) or from the upgrade's last step (part B, `skills/super-setup/references/upgrade.md` step 6). Never show this file to the user. Fewzhun is a separate plugin that keeps lasting notes; its harvest reads this workspace's closed summaries and drafts notes that wait for the owner's OK. Nothing here blocks closeout or the upgrade: a step that fails gets one plain line, then the work goes on.
 
 ## 1. Is Fewzhun here?
 
@@ -60,4 +60,4 @@ Only when section 2 found the harvest not set up and the import summary has `[la
 3. Add `- Fewzhun: <n> lasting facts drafted (build <build id>)` under the import summary's `## Tools used`.
 4. Say: "<n> notes are drafted in Fewzhun (<k> were held back by its checks). They count once you OK them."
 
-A failure not fixed in two tries: say which notes were drafted and that the workspace update itself is fine, then follow [failure-report.md](failure-report.md) with `--skill workspace-super-setup`.
+A failure not fixed in two tries: say which notes were drafted and that the workspace update itself is fine, then follow [failure-report.md](failure-report.md) with `--skill super-setup`.

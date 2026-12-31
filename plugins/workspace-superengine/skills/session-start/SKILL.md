@@ -30,7 +30,7 @@ Read `.claude/workspace.yml` once:
 - **`layout: 2` or higher** → run the phases below as written.
 - **No `layout:` key, or a lower number** → an old-layout workspace. Run Phase 0 and Phase 0.5 as written, then follow [references/old-layout.md](references/old-layout.md) for Phases 1 to 1.5 and the sources of Phases 2 and 3. It is read-only and adds one line offering the upgrade. Never fail on an old layout.
 
-**"Not set up" means no `CLAUDE.md` AND no `.claude/workspace.yml`.** Then say the folder isn't set up as a workspace, suggest `/workspace-super-setup`, and stop. A missing `handoff.md`, summary or `Checkpoint.md` is never by itself "not set up".
+**"Not set up" means no `CLAUDE.md` AND no `.claude/workspace.yml`.** Then say the folder isn't set up as a workspace, suggest `/super-setup`, and stop. A missing `handoff.md`, summary or `Checkpoint.md` is never by itself "not set up".
 
 **Borderline prompt?** If it could fit this skill or could just want a quick answer, ask first: *"Looks like you're starting fresh ... want me to run `/session-start` to pull priorities from your session notes and handoff? Or do you already know what you're working on?"* An explicit `/session-start` skips the question.
 
@@ -42,7 +42,7 @@ Read `.claude/workspace.yml` once:
 
 1. **`.claude/rules/overrides.md` exists** → Code: the harness already loaded it; do not re-read it, state one line (constraints active via rules file) and move on. Cowork: Read the file; harness rules loading is unverified there, so the Read IS the load. **If a root `RULES.md` ALSO exists**, it is stale: say so in one line. Code: retire it by the "retire a stale copy" path in [references/rules-migration.md](references/rules-migration.md), which never rewrites `overrides.md`. Cowork: nothing can be moved, so say the root copy is stale and leave it for the next Code session. Never leave both copies live, and never silently ignore it.
 2. **Legacy: root `RULES.md` exists and `.claude/rules/overrides.md` does not** (Code only) → migrate it now, once, by the "migrate" path in [references/rules-migration.md](references/rules-migration.md). For THIS session, apply the constraints from the `RULES.md` you just read. Cowork: skip the migration (no reliable file moves); read whichever file exists and apply it.
-3. **Neither file exists** → flag it now. Suggest `/workspace-super-setup` to scaffold the workspace, or `/agent-optimizer` to load the constraints into context directly.
+3. **Neither file exists** → flag it now. Suggest `/super-setup` to scaffold the workspace, or `/agent-optimizer` to load the constraints into context directly.
 
 ---
 
@@ -171,7 +171,7 @@ End your turn. Wait for direction before starting work.
 
 - **Pure-document workspace** (no servers, no MCP) → skip Phase 3.
 - **Continuing a session in the same window** (no break) → skip session-start and just continue.
-- **Brand-new folder** → run `/workspace-super-setup` instead.
+- **Brand-new folder** → run `/super-setup` instead.
 
 ## Common failure patterns to check
 

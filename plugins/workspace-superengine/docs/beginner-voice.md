@@ -54,7 +54,7 @@ Start sentences with what you'll DO, not what kind of thing this is.
 
 ## Concrete examples (use these as templates)
 
-### Example 1 — workspace-super-setup
+### Example 1 — super-setup
 
 > I'm about to set up your workspace files. This creates about 15 starter files — things like a rules file (so Claude follows the same ground rules every session), a sessions folder that keeps one short record per session, and a handoff note built from those records. Once done, you'll have everything you need to start working.
 

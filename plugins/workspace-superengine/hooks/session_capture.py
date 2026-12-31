@@ -1474,7 +1474,7 @@ def selftest():
             check("gate %s: nothing written, no output" % name, not os.path.exists(os.path.join(w, "sessions")) and out == "")
 
         # 6a. The real setup template, whose comments name the settings they explain: names are not hidden there.
-        tpl = read_text(os.path.join(PLUGIN, "skills", "workspace-super-setup", "templates", "workspace.yml"))
+        tpl = read_text(os.path.join(PLUGIN, "skills", "super-setup", "templates", "workspace.yml"))
         wt = mkws("template", tpl.replace("\r\n", "\n").replace("\n", "\r\n"))
         post(wt, sid_new(), "Write", {"file_path": os.path.join(wt, "a.md"), "content": "x"}, {"type": "create"})
         check("a workspace from the setup template: captured, client names not taken as hidden",

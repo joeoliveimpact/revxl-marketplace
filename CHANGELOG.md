@@ -7,7 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [0.1.138] ... 2026-12-21 (draft, not released; set the date at the PR)
 
 ### Added
-- **workspace-superengine v0.17.0** ... the workspace overhaul (plan 10). A new setup skill, `workspace-super-setup`,
+- **workspace-superengine v0.17.0** ... the workspace overhaul (plan 10). `super-setup` is rebuilt,
 with an upgrade and an undo for older workspaces. A Claude Desktop mod: a band above the chat and a side pane, with a
 beginner mode. Suggestions of memories, rules and skills worth keeping, approved with one press. A last look before big
 steps (`ready-check`), a backup for a start hook that fails, and problem reports that go to Joe by themselves unless
@@ -18,7 +18,7 @@ on; 8 to 48 hours, and a Smart Mode that stops finished sessions early). Full li
 
 ### Changed
 - **offer-architect v0.3.1** and **notebooklm-superengine v0.5.3** ... their skills now name the new workspace layout
-(`/workspace-super-setup`, `.claude/rules/overrides.md`, per-session summary files) instead of the retired one. No
+(`.claude/rules/overrides.md`, per-session summary files) instead of the retired one. No
 change to what they do.
 
 ## [0.1.137] ... 2026-12-30

@@ -6,7 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - Every skill that pointed at the old workspace layout now points at the new one from workspace-superengine 0.17.0:
-  `/workspace-super-setup` in place of `/super-setup`, `.claude/rules/overrides.md` in place of `RULES.md`, and the
+  `.claude/rules/overrides.md` in place of `RULES.md`, and the
   per-session summary file in a layout-2 workspace. No change to the offer pipeline itself.
 
 ## [0.3.0] - 2026-09-05

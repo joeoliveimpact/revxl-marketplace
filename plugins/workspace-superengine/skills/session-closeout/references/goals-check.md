@@ -38,7 +38,7 @@ Rules and lasting facts are not proposed here: [suggestions.md](suggestions.md) 
   2. Replace placeholder lines under `## Goals` with: `_Goals intentionally left unset. The owner asked not to be prompted on YYYY-MM-DD. Say "let's set goals" to reopen._` Without this line the section still looks blank, and the next light check fires again.
   3. Say: "Got it, I'll leave goals alone. Say "let's set goals" whenever you want to pick it back up."
 - **Session too thin to guess honestly:** no filler candidates. Say: "Not enough happened today for me to guess at your goals honestly. I'll leave the marker and try again after a real working session."
-- **No CLAUDE.md:** the workspace isn't set up. Say so, name workspace-super-setup, change nothing.
+- **No CLAUDE.md:** the workspace isn't set up. Say so, name super-setup, change nothing.
 
 ## Reopen after a decline (formerly Phase 2.7d)
 

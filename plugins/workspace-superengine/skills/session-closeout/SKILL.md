@@ -56,7 +56,7 @@ Closeout progress:
 
 Read `layout:` in `.claude/workspace.yml`. Missing or below 2: still write this session's summary (a new file in `sessions/`; no old file is touched), skip Steps 4, 5 and 6 (handoff, tracker, goals; old workspaces keep GOALS.md), and say this one line:
 
-> This workspace still uses the older file layout, so I saved this session's notes but didn't rebuild handoff.md or check goals. The upgrade, /workspace-super-setup, folds it in.
+> This workspace still uses the older file layout, so I saved this session's notes but didn't rebuild handoff.md or check goals. The upgrade, /super-setup, folds it in.
 
 Done when you know which path you're on.
 

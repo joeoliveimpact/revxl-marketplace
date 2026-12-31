@@ -9,7 +9,7 @@ All notable changes to this plugin. Format: [Keep a Changelog](https://keepachan
 findings, fixes, troubleshooting, changes, tools used, open items). The new `scripts/build_handoff.py` builds
 `handoff.md` and `sessions/lasting.md` (the facts that stay true) from all of them, so side sessions and parallel
 sessions no longer overwrite each other's open items. The rules are in `docs/session-summary-format.md`.
-- workspace-super-setup: upgrades an older workspace to layout 2 (`references/upgrade.md`, `scripts/upgrade_layout.py`).
+- super-setup: upgrades an older workspace to layout 2 (`references/upgrade.md`, `scripts/upgrade_layout.py`).
 It shows one plan and asks for one yes. Old files move into `sessions/archive/`, checked byte for byte, nothing
 deleted; long-term notes and unfinished tasks are carried into one import summary; `GOALS.md` and `ARCHITECTURE.md`
 fold into CLAUDE.md's `## Goals` and `## Workspace`; instruction files that named the old files are repointed.
@@ -115,7 +115,7 @@ the quick check, and the user hears about it only if the skill could stop workin
 stub; with no Python it says so in one plain line.
 
 ### Changed
-- `super-setup` is renamed `workspace-super-setup` (`/workspace-super-setup`). Typing `/super-setup` still works and starts the same setup. A fresh setup writes `CLAUDE.md` (with
+- super-setup: a fresh setup writes `CLAUDE.md` (with
 `## Goals` and `## Workspace`), `handoff.md`, `.claude/workspace.yml`, `.claude/rules/overrides.md` and
 `.claude/rules/workspace-superengine.md`, plus empty `sessions/`, `output/drafts/`, `output/final/` and `.claude/rules/` folders,
 and checks every one before it reports done. It never overwrites a file: an existing CLAUDE.md is backed up first and
@@ -132,8 +132,7 @@ next session's kickoff prompt.
 or in delta mode for the Stop hook. Closing out stays with session-closeout.
 - session-cold-takeover: after your approval it writes each archived session's own summary in its workspace and
 rebuilds handoff.md, instead of appending to files. It needs layout 2 workspaces and Python 3.9 or newer.
-- workspace-cleanup: writes no Checkpoint.md entry; the session's summary records the moves. workspace-add-module,
-workspace-set-verbosity, the process ledger and the docs point at `/workspace-super-setup`.
+- workspace-cleanup: writes no Checkpoint.md entry; the session's summary records the moves.
 
 - The records are called session notes wherever people see them.
 

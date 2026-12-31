@@ -9,7 +9,7 @@ The contract shared by the session skills, the curator, cold takeover and `scrip
 ## Terms
 
 - **WSSE:** workspace-superengine, this plugin. **Fewzhun:** the separate fewzhun-superengine plugin, which owns lasting knowledge. **Harvest:** Fewzhun's job that reads closed summaries and proposes notes and rules. **2-session gate:** a rule-like lesson is proposed only once it shows up in 2 or more sessions.
-- **Layout:** the workspace's file-layout version, `layout:` in `.claude/workspace.yml`. **Upgrade:** `/workspace-super-setup`, which moves a workspace to layout 2.
+- **Layout:** the workspace's file-layout version, `layout:` in `.claude/workspace.yml`. **Upgrade:** `/super-setup`, which moves a workspace to layout 2.
 - **id8:** the first 8 characters of a session id. **Desktop session record:** Claude Desktop's per-session `local_<id>.json`, read as in `skills/session-closeout/references/desktop-record.md`.
 - Short names: closeout (session-closeout), continue (session-continue), the curator (the session-curator agent), takeover (session-cold-takeover). "The person" is the workspace owner.
 
@@ -267,7 +267,7 @@ Concurrent runs (closeout, takeover) are serialised by a lock file and temp-then
 | Code | Meaning | What to do |
 |---|---|---|
 | 0 | Done. One summary line on stdout, plus `note:` lines for an import, a replaced lasting.md or a ledger problem. | Nothing. |
-| 2 | Bad input: no workspace folder, or layout below 2 with `--require-layout`. Nothing was changed. | Check the path; below layout 2, offer `/workspace-super-setup`. |
+| 2 | Bad input: no workspace folder, or layout below 2 with `--require-layout`. Nothing was changed. | Check the path; below layout 2, offer `/super-setup`. |
 | 3 | Refused by the marker rule. Nothing was changed. | Fix the handoff.md markers by hand. |
 | 4 | Could not write: handoff.md, lasting.md or the import is unwritable, or the lock was not taken within 60 seconds. | Report the stderr line; retry after the other run finishes or the file becomes writable. Never offer the upgrade for this. |
 | 1 or other | Unexpected error. | Report the stderr line; do not offer the upgrade. |

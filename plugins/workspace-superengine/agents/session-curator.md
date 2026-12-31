@@ -101,8 +101,8 @@ Suggestions
 1. **Layout.** Read `.claude/workspace.yml`.
    - `environment: cowork` → reply *"Checkpoints need Claude Code (the Desktop Code tab or the CLI). Nothing written."* and stop.
    - `layout: 2` or higher → go on.
-   - No `layout:` key or a lower number → go on too: write this session's summary as a new file in `sessions/`, touching no old file. Add to your reply: *"Old file layout: the upgrade, /workspace-super-setup, folds these notes in."* Never write the old files.
-   - No `.claude/workspace.yml` → reply *"This folder isn't set up as a workspace. Run /workspace-super-setup first. Nothing written."* and stop.
+   - No `layout:` key or a lower number → go on too: write this session's summary as a new file in `sessions/`, touching no old file. Add to your reply: *"Old file layout: the upgrade, /super-setup, folds these notes in."* Never write the old files.
+   - No `.claude/workspace.yml` → reply *"This folder isn't set up as a workspace. Run /super-setup first. Nothing written."* and stop.
 2. **Find this session's summary by id, never by date.** id8 is the first 8 characters of the session id. Glob `sessions/*-<id8>.md` and `sessions/archive/*-<id8>.md` (earlier ids below too). A match in either folder is updated where it is.
    - **One match whose `session_id` equals the full id, `status: in-progress`** → update it.
    - **One match, `status: closed`** → closeout already closed this session. Do not reopen it. Reply *"This session's notes are already closed. Run session-closeout again to add the new work. Nothing written."*

@@ -164,7 +164,7 @@ Suggestions:
 
 - **Intent Clarification:** if the audit surfaces something ambiguous (file with no clear category, file that could be content OR a spec), ask once. Do not guess.
 - **Least Complexity:** seven categories is the ceiling. Do not invent new heuristics on the fly.
-- **Surgical Execution:** never delete any file; removal is a quarantine with a manifest row. Never move out of `clients/`. Never touch the scaffold files: CLAUDE.md, handoff.md, `.claude/rules/overrides.md`, `sessions/`, and in an older-layout workspace RULES, ARCHITECTURE, GOALS, PLANNING, MEMORY and Checkpoint. If the user says "delete CLAUDE.md", refuse and recommend `/workspace-super-setup` for a clean re-scaffold.
+- **Surgical Execution:** never delete any file; removal is a quarantine with a manifest row. Never move out of `clients/`. Never touch the scaffold files: CLAUDE.md, handoff.md, `.claude/rules/overrides.md`, `sessions/`, and in an older-layout workspace RULES, ARCHITECTURE, GOALS, PLANNING, MEMORY and Checkpoint. If the user says "delete CLAUDE.md", refuse and recommend `/super-setup` for a clean re-scaffold.
 - **Declarative Focus:** Definition of Done is "workspace passes the same audit cleanly on a second pass". If the user asks for things outside the audit categories (rewrite ARCHITECTURE.md, generate a sitemap), spin them out.
 
 ## Environment notes

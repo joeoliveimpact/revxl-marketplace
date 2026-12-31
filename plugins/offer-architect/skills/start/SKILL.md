@@ -28,9 +28,9 @@ Ask the coach where they are in one batch with AskUserQuestion:
 
 2. **Have you onboarded their workspace yet?**
    - Yes — workspace is scaffolded (CLAUDE.md and .claude/rules/overrides.md exist)
-   - No — need to run `/workspace-super-setup` first
+   - No — need to run `/super-setup` first
 
-If "No" on workspace: stop, recommend `/workspace-super-setup`, then resume.
+If "No" on workspace: stop, recommend `/super-setup`, then resume.
 
 ## Step 1 — Initialize spec
 

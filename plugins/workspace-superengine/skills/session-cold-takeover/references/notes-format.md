@@ -55,7 +55,7 @@ File: `<run folder>/Cold Takeover Roll-up - Report - MM.DD.YY.md`.
 1. **Summary:** counts by verdict and tier; workspaces skipped and why.
 2. **Per workspace:** two or three top open items, plus a link to its report.
 3. **Approval list:** a link to `approval-list.md` (built by `plan.py rollup`; numbered lines are what the owner approves).
-4. **Summaries and handoff:** per workspace, how many session summaries archiving writes, and that handoff.md is rebuilt from them; each older-layout workspace kept open, with the upgrade (workspace-super-setup).
+4. **Summaries and handoff:** per workspace, how many session summaries archiving writes, and that handoff.md is rebuilt from them; each older-layout workspace kept open, with the upgrade (super-setup).
 5. **Proposed Linear:** issue, then comment text; new issues with title and team.
 6. **Scheduled tasks:** task, why it was flagged, proposed pause or delete; scheduled runs: skimmed counts, errors found.
 7. **Outcome:** filled in at Step 7 (what was done, skipped, unarchived, still waiting).

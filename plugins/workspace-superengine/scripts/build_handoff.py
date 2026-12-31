@@ -452,7 +452,7 @@ def build(ws, require_layout=False):
     top, kids = read_yml(ws)
     if require_layout and layout_of(top) < 2:
         raise BadInput("This workspace is not on layout 2 yet (.claude/workspace.yml has no "
-                       "`layout: 2`); run /workspace-super-setup first.")
+                       "`layout: 2`); run /super-setup first.")
     check_handoff(ws)  # refuse before sessions/ is created
     sess = ws / "sessions"
     sess.mkdir(exist_ok=True)

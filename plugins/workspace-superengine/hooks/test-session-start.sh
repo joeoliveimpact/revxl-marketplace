@@ -125,7 +125,7 @@ W="$T/old"; workspace "$W" ""; handoff "$W" 3 ""
 run "$W"
 check "old layout: exit 0" "$CODE"
 check "old layout: no open items" "$(printf '%s\n' "$CTX" | grep -q 'Top open items'; [ $? -ne 0 ]; echo $?)"
-check "old layout: one upgrade line" "$(printf '%s\n' "$CTX" | grep -qxF 'This workspace uses the old layout; /workspace-super-setup can upgrade it (one approval, with undo).'; echo $?)"
+check "old layout: one upgrade line" "$(printf '%s\n' "$CTX" | grep -qxF 'This workspace uses the old layout; /super-setup can upgrade it (one approval, with undo).'; echo $?)"
 
 # 5. Foreign (Clawyer and GoHighLevel): silent.
 W="$T/clawyer"; workspace "$W" 2; handoff "$W" 3 ""; echo '{}' > "$W/firm.config.json"
@@ -243,7 +243,7 @@ run "$W" "${IN/aaaaaa02-1111/ffffffff-1111}"
 check "compaction with no notes yet: the log only" "$([ "$(has "This session's full log")" -eq 0 ] && [ "$(hasnt "This session's notes")" -eq 0 ]; echo $?)"
 
 # 13. The plugin's own rules file: written, kept current, never over someone else's file.
-SRC="${HERE}/../skills/workspace-super-setup/templates/rules/workspace-superengine.md"
+SRC="${HERE}/../skills/super-setup/templates/rules/workspace-superengine.md"
 same() { [ "$(tr -d '\r' < "$SRC")" = "$(tr -d '\r' < "$1")" ]; echo $?; }
 R1="$W/.claude/rules/workspace-superengine.md"
 check "rules: written on the first start" "$(same "$R1")"
@@ -290,7 +290,7 @@ fi
 # No Python on this computer: the app is named, and handoff.md's items don't stand in for its tasks.
 pick "$TRELLO"; NOPY="$T/nopy"; mkdir -p "$NOPY/scripts"; cp -r "$HERE/../hooks" "$HERE/../skills" "$NOPY/" 2>/dev/null; printf 'exit 127\n' > "$NOPY/scripts/run-py.sh"
 WAS="$HOOK"; HOOK="$NOPY/hooks/session-start"
-cp "$HERE/../skills/workspace-super-setup/templates/workspace.yml" "$W/.claude/workspace.yml"
+cp "$HERE/../skills/super-setup/templates/workspace.yml" "$W/.claude/workspace.yml"
 for picked in '' '\ntracker:\n  status: declined\n' '\njira:\n  tracking: off\n'; do
     printf "$picked" >> "$W/.claude/workspace.yml"; run "$W"
     check "no app, no Python, the shipped settings file${picked:+ and a block that is not on}: handoff.md's items" "$([ "$(has 'Top open items from handoff.md:')" -eq 0 ] && [ "$(hasnt 'keeps its tasks in')" -eq 0 ]; echo $?)"

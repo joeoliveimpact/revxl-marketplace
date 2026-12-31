@@ -10,7 +10,7 @@ Usage:
     python upgrade_layout.py --selftest
 
 The layout-2 rules are docs/session-summary-format.md. This script does the file part of
-/workspace-super-setup's upgrade; the skill does the rest (folding GOALS.md and
+/super-setup's upgrade; the skill does the rest (folding GOALS.md and
 ARCHITECTURE.md into CLAUDE.md, the import summary, editing instructions).
 
 - detect: never-set-up, old-layout, foreign (a Clawyer or GoHighLevel coach workspace:
@@ -900,7 +900,7 @@ def selftest():
         assert run("undo", d)[0] == 0
         assert not (d / ".claude" / "workspace.yml").exists(), "created workspace.yml left in place"
         assert (plan_of(d).parent / "workspace.yml.created-by-upgrade").is_file(), "created yml not kept"
-        tpl = Path(me).parent.parent / "skills" / "workspace-super-setup" / "templates" / "workspace.yml"
+        tpl = Path(me).parent.parent / "skills" / "super-setup" / "templates" / "workspace.yml"
         d2 = make("template", {".claude/workspace.yml": tpl.read_bytes()})
         code, out, _ = run("detect", d2)
         assert out.startswith("state: layout-2") and "retired:" not in out, out

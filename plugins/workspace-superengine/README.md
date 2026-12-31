@@ -16,8 +16,8 @@ Built on top of the four `agent-optimizer` override constraints (Intent Clarific
 
 ## Skills
 
-### `workspace-super-setup`
-**Triggers:** "set up my workspace", "scaffold this folder", "initialize a new project" The earlier command, `/super-setup`, still works.
+### `super-setup`
+**Triggers:** "set up my workspace", "scaffold this folder", "initialize a new project"
 
 Sets up a new workspace from the plugin's templates, so Claude knows where things live. It writes five files and four empty folders:
 - `.claude/rules/overrides.md`: the four ground rules, loaded every session
@@ -243,9 +243,9 @@ Just talk to Claude naturally:
 
 | Say this | What happens |
 |----------|--------------|
-| "set up my workspace" | workspace-super-setup writes the rules file, CLAUDE.md, workspace.yml, the handoff note and the sessions folder |
-| "upgrade this workspace" | workspace-super-setup moves an older workspace to the new layout, on one yes |
-| "undo the workspace upgrade" | workspace-super-setup puts the older layout back |
+| "set up my workspace" | super-setup writes the rules file, CLAUDE.md, workspace.yml, the handoff note and the sessions folder |
+| "upgrade this workspace" | super-setup moves an older workspace to the new layout, on one yes |
+| "undo the workspace upgrade" | super-setup puts the older layout back |
 | "what's the status?" | session-start reads handoff + briefs you |
 | "close out the session" | session-closeout closes this session's notes and rebuilds handoff.md |
 | "undo that" (after a suggestion) | the line comes back out of CLAUDE.md |
@@ -276,7 +276,7 @@ You don't need command names. The triggers match how people actually talk.
 
 ## Dependencies
 
-- **Recommended:** `agent-optimizer` skill (provides the canonical override-constraint content). If absent, workspace-super-setup writes an inline backup version.
+- **Recommended:** `agent-optimizer` skill (provides the canonical override-constraint content). If absent, super-setup writes an inline backup version.
 
 ---
 

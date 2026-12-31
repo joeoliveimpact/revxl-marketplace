@@ -73,7 +73,7 @@ fi
 # --- Job 1: scaffold existence check ---
 scaffold_warning=""
 if { [ ! -f "${WORKSPACE_ROOT}/.claude/rules/overrides.md" ] && [ ! -f "${WORKSPACE_ROOT}/RULES.md" ]; } || [ ! -f "${WORKSPACE_ROOT}/CLAUDE.md" ]; then
-    scaffold_warning="This workspace isn't scaffolded. Run /workspace-super-setup."
+    scaffold_warning="This workspace isn't scaffolded. Run /super-setup."
 fi
 
 # --- Job 2: broadcast workspace.yml ---
@@ -123,7 +123,7 @@ fi
 # Not in Cowork, where the lines about helpers and hooks do not hold.
 sync_rules() {
     local src dst mark want have keep n
-    src="${PLUGIN_ROOT}/skills/workspace-super-setup/templates/rules/workspace-superengine.md"
+    src="${PLUGIN_ROOT}/skills/super-setup/templates/rules/workspace-superengine.md"
     dst="${WORKSPACE_ROOT}/.claude/rules/workspace-superengine.md"
     mark='<!-- wsse:rules:generated -->'
     [ -f "$workspace_yml" ] && [ "$environment" != "cowork" ] || return 0
@@ -232,7 +232,7 @@ session_brief() (
     if ! [[ "$layout_value" =~ ^[[:space:]]*\"?([0-9]+) ]] || [ "${BASH_REMATCH[1]}" -lt 2 ]; then
         # A workspace-superengine workspace below layout 2: one plain line.
         if [ -f "${ws}/.claude/workspace.yml" ] || [ -f "${ws}/Checkpoint.md" ]; then
-            echo "OLD|This workspace uses the old layout; /workspace-super-setup can upgrade it (one approval, with undo)."
+            echo "OLD|This workspace uses the old layout; /super-setup can upgrade it (one approval, with undo)."
         fi
         return 0
     fi

@@ -88,7 +88,7 @@ test('3. a foreign workspace: the band is next(e) and the prompt is untouched', 
   expect(w.runs).toEqual([])
 })
 
-test('4. not set up: no band (B6), the pane keeps Set up; an old layout: one quiet row; both run <name>:workspace-super-setup', async ($, on) => {
+test('4. not set up: no band (B6), the pane keeps Set up; an old layout: one quiet row; both run <name>:super-setup', async ($, on) => {
   const { w, clock } = world(on)
   await start($, clock)
   for (const surface of SURFACES) {
@@ -113,7 +113,7 @@ test('4. not set up: no band (B6), the pane keeps Set up; an old layout: one qui
     await ui.press({ key: 'band-setup' })
     await ui.unmount()
   }
-  expect(w.ran).toEqual(Array(6).fill('workspace-superengine:workspace-super-setup'))
+  expect(w.ran).toEqual(Array(6).fill('workspace-superengine:super-setup'))
 })
 
 for (const name of ['workspace-superengine', 'wse-test'])

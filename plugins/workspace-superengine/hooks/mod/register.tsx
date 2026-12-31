@@ -379,7 +379,7 @@ export const register: Register = on => {
     ] })
     if (s.setup === 'old-layout') {
       const row = bandRow(Text({ dimColor: true, wrap: 'wrap', children: ['This workspace needs a quick upgrade.'] }), 'message', [
-        Button({ key: 'band-setup', plain: true, label: 'Upgrade', onPress: () => void run($, skill('workspace-super-setup')) }),
+        Button({ key: 'band-setup', plain: true, label: 'Upgrade', onPress: () => void run($, skill('super-setup')) }),
         Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
       ])
       // 12.12: the same rounded box as the full band.
@@ -466,7 +466,7 @@ export const register: Register = on => {
     const approveN = waitingOf(s).notes
     const items = openItems(s.handoff), cfg = appOf(s)
     const unsafe = unsafeSetupRoot(s.c.root, s.c.home)
-    const setupButton = () => Button({ key: 'ws-setup', label: s.setup === 'old-layout' ? 'Upgrade' : 'Set up', onPress: () => void run($, skill('workspace-super-setup')) })
+    const setupButton = () => Button({ key: 'ws-setup', label: s.setup === 'old-layout' ? 'Upgrade' : 'Set up', onPress: () => void run($, skill('super-setup')) })
 
     // ---- The cards: one wide session card, then To approve and Tasks open side by side.
     const top = Svg
