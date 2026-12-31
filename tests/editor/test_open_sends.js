@@ -88,7 +88,12 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     const still = await prompt();   // two writes can share a millisecond, so the order is not checked
     for (const board of ["Grade Board", "Sound Board"]) assert.ok(still.includes(board + " Send for R"), "a helper that only looks hides nothing");
     await readBoth({});
-    assert.equal(await prompt(), "", "read by the main chat, in the shell or not = picked up");
+    const afterRead = await prompt();
+    assert.ok(!afterRead.includes("Grade Board Send for R"), "read by the main chat, in the shell or not = picked up");
+    assert.ok(afterRead.includes("Sound Board Send for R"), "a sound Send waits until it is mixed, read or not");
+    fs.mkdirSync(root + "/videos/R/sound", {recursive: true});
+    fs.writeFileSync(root + "/videos/R/sound/final.mp4", "x");
+    assert.equal(await prompt(), "", "mixed = picked up");
     const later = new Date(Date.now() + 5000);
     fs.utimesSync(root + "/videos/R/sound-selection.json", later, later);
     assert.match(await prompt(), /Sound Board Send for R/, "a new Send is never hidden by the old mark");
