@@ -2944,6 +2944,25 @@ def main():
         need(state["notes"] == {a: "[keep]", c: "[change] warmer"}, f"the marks made meanwhile: {state['notes']}")
         need("reload" in reads[0].lower() and not reads[1]["exists"], f"an old page was sent: {reads}")
 
+    def left_page_case():
+        sr, doc, ids = plain("left-page")
+        a, b, c = ids[0], ids[1], ids[2]
+        redrawn = copy.deepcopy(doc)
+        redrawn["beats"][1]["scene"] = {"id": "callout", "slots": {"text": "next"}, "params": {}}
+        # Claude redraws line 2; one click on the old page, and the page is left well inside its save delay
+        browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "writeJson", "path": str(sr / "beat-map.state.json"), "json": redrawn},
+            mark(c, "drop"), {"do": "eval", "js": "location.href = 'about:blank', 0"}], profile="left-page")
+        time.sleep(1)
+        need(load(sr / "beat-map.state.json")["beats"][1]["scene"] == redrawn["beats"][1]["scene"],
+             "leaving the page wrote the old lines back over the redraw")
+        reads = browse(url("beat-map", sr.name), open_focus() + [
+            {"do": "eval", "js": "new Promise(r => setTimeout(() => r(document.querySelector('#status').textContent), 1200))"}],
+            profile="left-page")
+        state = load(sr / "beat-map.state.json")
+        need(state["beats"][1]["scene"] == redrawn["beats"][1]["scene"], f"the redraw is gone: {state['beats'][1]}")
+        need(state.get("notes", {}).get(c) == "[drop]", f"the last click is gone: {state.get('notes')}; page said {reads}")
+
     def moved_cut_case():
         seen = [{"do": "eval", "js": "[document.querySelector('#stale').checkVisibility(), "
                                      "document.querySelector('#stale').textContent]"}]
@@ -3142,6 +3161,7 @@ def main():
         case("council: the board never holds a place for you that the render refuses", you_rules_case)
         case("council: a retired picture is not offered; a later start keeps the subject's spot", retired_and_swapped_case)
         case("council: marks on a page left open during a redraw join the new draft; it is not sent", stale_page_case)
+        case("council: leaving right after a click on an old page keeps the redraw and the click", left_page_case)
         case("council: a cut that only moved the timing is not sent", moved_cut_case)
         case("council: after Send, the page's next click leaves Claude's redraw alone", sent_page_case)
         case("council: a page left open over a rebuild adds only its marks, by words, and names what it can't",

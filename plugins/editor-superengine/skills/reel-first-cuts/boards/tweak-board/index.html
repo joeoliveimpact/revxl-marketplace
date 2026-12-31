@@ -381,8 +381,8 @@ $('#send').onclick=async()=>{
     if(!r.ok) throw new Error(r.status===409?'another window saved first, see the note at the top':'the board server answered '+r.status);
     sentCanon=canon({marks:S.marks,silences:S.silences||[]});
     setSaved(olderCut?'Sent. Your cut changed since this page was made: type the words at the top.':'Sent. Go to the chat and type go.');
-  }catch(err){ S.saved_at=prev; setSaved('SEND FAILED: '+(err instanceof TypeError?'no answer from the editor boards (are they running?)':err.message)+'. Nothing reached Claude; your marks are still on this page.',true); }
-  persist();
+    persist();
+  }catch(err){ S.saved_at=prev; setSaved('SEND FAILED: '+(err instanceof TypeError?'no answer from the editor boards (are they running?)':err.message)+'. Nothing reached Claude; your marks are still on this page.',true); }   // no save here: a refused page would only be refused again
 };
 // Quiet choices share the board document and its normal render/save path.
 let quietGaps = null;

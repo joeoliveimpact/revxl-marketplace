@@ -1927,7 +1927,7 @@ function markRow(line, i, note) {
       const mine = ++seq;
       setStatus("saving", "Saving…");
       clearTimeout(timer);
-      bc.draft(doc);   // the last edit survives leaving the page
+      bc.draft(doc, base);   // the last edit survives leaving the page
       timer = setTimeout(() => save(mine), 400);
     });
     box.append(el("label", {for: text.id, text: "What should be different?"}), text);
@@ -2307,7 +2307,7 @@ function edited(saveChange = true) {
   const mine = ++seq;
   setStatus("saving", "Saving…");
   clearTimeout(timer);
-  bc.draft(doc);
+  bc.draft(doc, base);
   timer = setTimeout(() => save(mine), 400);
 }
 
@@ -2408,7 +2408,7 @@ async function changedElsewhere() {
   const disk = await reelJson("beat-map.state.json");
   if (!outdated && (!disk || ours.includes(canonical(disk)))) return false;
   outdated = true;
-  const mine = clone(doc), saved = !!disk && (await bc.save(withMine(disk))).ok;
+  const mine = clone(doc), saved = !!disk && (await keepOnDisk(withMine(disk))).ok;
   if (saved) base = mine;   // the next change here is counted from what has just gone in
   setStatus("error", "Claude changed this while the page was open. " + (!saved ?
     "Your last changes couldn't be saved: reload the page and make them again." : !notPlaced.size ?
@@ -2416,12 +2416,37 @@ async function changedElsewhere() {
     "Not saved: " + [...notPlaced].join(", ") + ". Reload the page and do that again; your other changes are saved."));
   return true;
 }
+// A save that is still on its way when the page is left stays a draft: it needs to know what it was counted from,
+// or the next opening could put old lines over a redraw. (board-client's save() does not take it yet.)
+function keepOnDisk(state) { const done = bc.save(state); bc.draft(state, base); return done; }
+// "Keep what is on this screen": the changes made here go onto whatever is on disk now, never the whole page.
+async function keepSave() {
+  readEditStyle();
+  const disk = await reelJson("beat-map.state.json");
+  const keeping = disk && !ours.includes(canonical(disk)) ? withMine(disk) : clone(doc);
+  known(keeping);
+  const r = await keepOnDisk(keeping);
+  if (r.ok) base = clone(doc);
+  return r;
+}
+// An edit that never reached disk (the page was left inside its save delay): its changes join what is on disk now.
+async function takeUnsaved() {
+  const left = bc.unsaved();
+  if (!left || canonical(left.state) === canonical(doc)) return;
+  const disk = clone(doc);
+  doc = left.state;
+  base = left.from || disk;
+  doc = withMine(clone(disk));
+  touched = true;
+  known(doc);
+  await keepOnDisk(doc);
+}
 async function save(mine) {
   readEditStyle();
   if (await changedElsewhere()) return;
   const saving = clone(doc);
   known(saving);
-  const r = await bc.save(saving);
+  const r = await keepOnDisk(saving);
   if (r.ok) base = saving;
   if (mine !== seq) return;   // a newer edit is on its way
   if (r.ok) setStatus("saved", "All changes saved.");
@@ -2509,7 +2534,7 @@ async function send() {
   try {
     doc.sent_at = new Date().toISOString();
     known(doc);
-    const sending = clone(doc), s = await bc.save(sending);
+    const sending = clone(doc), s = await keepOnDisk(sending);
     if (!s.ok) { setStatus("error", "Couldn't save just now. Your work is kept in this browser. Try again in a moment; if it keeps failing, tell Claude."); return; }
     base = sending;
     const r = await fetch(reelUrl() + "__save?board=beat-map&name=beat-map-selection.json",
@@ -2525,7 +2550,7 @@ async function send() {
 }
 
 async function init() {
-  try { bc = BoardClient.create({board: "beat-map"}); }
+  try { bc = BoardClient.create({board: "beat-map", through: keepSave}); }
   catch (e) { setStatus("error", "This board needs to be opened by Claude. Ask Claude to open the beat map."); sendBtn.disabled = true; sendBtn.querySelector("[data-loading]").remove(); return; }
   // The shared wording rule lives with the Trial reels board; the built-in copy keeps the Beat Map working without it.
   forbidden = /\ba\s*[\/-]?\s*b\s*-?\s*test(?:s|ing|ed)?\b/i;
@@ -2593,17 +2618,17 @@ async function init() {
   sceneSuggestions = suggestions && typeof suggestions === "object" ? suggestions : {};
   sceneReasons = reasons && typeof reasons === "object" ? reasons : {};
   sketchScenes = {...((sketchesSend && sketchesSend.scenes) || {}), ...((sketchesState && sketchesState.scenes) || {})};
+  await takeUnsaved();
   $("#board").hidden = false;
   render();
   base = clone(doc);
-  // a hidden page writes its newest draft (board-client): count it as this page's own, not as Claude's change
-  document.addEventListener("visibilitychange", () => { if (document.hidden) known(doc); });
   // The privacy reminder and the sent note can make the fixed bar taller on a narrow screen.
   new ResizeObserver(() => {
     $("main").style.paddingBottom = ($(".bar").offsetHeight + 24) + "px";
   }).observe($(".bar"));
   const sceneBad = staleCut() || doc.beats.map(reelSceneProblem).find(Boolean);
   if (sceneBad) setStatus("error", sceneBad);
+  else if (notPlaced.size) setStatus("error", "Claude changed this after you left. Not saved: " + [...notPlaced].join(", ") + ". Do that again.");
   else if (isSent()) setStatus("sent", "Sent " + new Date(doc.sent_at).toLocaleString() + ".");
   else setStatus("saved", "All changes saved.");
   sendBtn.addEventListener("click", send);

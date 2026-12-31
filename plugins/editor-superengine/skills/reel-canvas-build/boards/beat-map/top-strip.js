@@ -64,8 +64,15 @@ window.TopStrip = (function () {
         return f;
       });
     };
-    /* a Send pressed here: look again soon, not at the next round */
-    if (button) button.addEventListener("click", () => { pressedAt = Date.now(); setTimeout(refresh, 3000); });
+    /* a Send from this page reached the disk (a press alone says nothing: it may fail): facts read before it no
+       longer count, and they are read again soon */
+    if (button) {
+      const send = window.fetch;
+      window.fetch = (url, o) => send(url, o).then(r => {
+        if (r.ok && o && o.method === "POST" && String(url).includes("__save?")) { pressedAt = Date.now(); setTimeout(refresh, 3000); }
+        return r;
+      });
+    }
     setInterval(() => { if (!document.hidden) refresh(); }, 15000);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
