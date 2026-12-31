@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
 import {
   normPath, folderKey, homeDir, videosDir, reelNames, isReelName, reelOf, cockpit, openSends, probeOf, act, fill, parseJson,
-  ok, missing, unreadable, STAGES, LABELS, TOGGLE, BOARDS, BATON_NONE, BATON_UNREAD, MASTER, type ActionId, type Entry,
+  ok, missing, unreadable, STAGES, PARTS, stepOf, LABELS, TOGGLE, BOARDS, BATON_NONE, BATON_UNREAD, MASTER, type ActionId, type Entry,
 } from '../hooks/mod/logic'
 import { NOW, DAY, f, json, dir, reel, inputOf, reelIn, list, REEL_018, REEL_020, WALK, walk, CONFIG_FILE, type Tree } from './fixtures/reels'
 import { MERGED_REEL, MERGED_STEPS, mergedReel } from './fixtures/merged-reel'
@@ -9,16 +9,16 @@ import { MERGED_REEL, MERGED_STEPS, mergedReel } from './fixtures/merged-reel'
 const view = (tree: Tree, o: Parameters<typeof inputOf>[1] = {}, picked?: string) => cockpit(inputOf(tree, o), picked)
 const reelView = (tree: Tree, name: string, o: { baseline?: number; acked?: Record<string, number>; probe?: any } = {}) =>
   reelOf(reelIn(tree, name, o.probe), NOW, o.baseline, o.acked ?? {})
-const names = (done: boolean[]) => STAGES.filter((_, i) => done[i]).map(s => s.name)
+const names = (past: boolean[]) => PARTS.filter((_, i) => past[i]).map(s => s.name)
 
 test('Record: RAW.mp4 at the top, one raw video or several raw videos; no take stays at Record', () => {
   for (const files of [{ 'RAW.mp4': f(1) }, { 'raw/x.mp4': f(1) }, { 'raw/x.mp4': f(1), 'raw/y.MOV': f(1) }]) {
     const r = reelView(reel('new', files), 'new')
-    expect(r.done[0]).toBe(true)
-    expect(STAGES[r.cur]!.name).toBe('Cut')
+    expect(r.past[0]).toBe(true)
+    expect(PARTS[r.part]!.name).toBe('Cut')
   }
-  expect(reelView({ 'videos/new/': dir }, 'new').done[0]).toBe(false)
-  expect(reelView(reel('new', { 'RAW.mp4.prev': f(1), 'raw/x.mp4.tmp': f(1) }), 'new').done[0]).toBe(false)
+  expect(reelView({ 'videos/new/': dir }, 'new').past[0]).toBe(false)
+  expect(reelView(reel('new', { 'RAW.mp4.prev': f(1), 'raw/x.mp4.tmp': f(1) }), 'new').past[0]).toBe(false)
 })
 
 test('paths: normPath, folderKey and homeDir', () => {
@@ -64,19 +64,19 @@ test('REEL-018 and REEL-020 shapes (old per-board folders): discovered without a
   const input = inputOf(tree)
   expect(input.reels.map(r => r.name)).toEqual(['reel-018', 'reel-020'])
   const r18 = reelOf(input.reels[0]!, NOW, undefined, {}), r20 = reelOf(input.reels[1]!, NOW, undefined, {})
-  expect(names(r18.done)).toEqual(['Record', 'Master'])
-  expect(names(r20.done)).toEqual(['Record'])
-  expect([r18.cur, r20.cur]).toEqual([1, 1])   // Cut: no 0.2.0 cut artifact in either
+  expect(names(r18.past)).toEqual(['Record', 'Cut', 'Listen', 'Pick the pictures', 'Opening look', 'Watch it move', 'Sound', 'Final video'])   // later proof
+  expect(names(r20.past)).toEqual(['Record'])
+  expect([r18.cur, r20.cur]).toEqual([6, 1])
   expect([r18.idle, r20.idle]).toEqual([true, true])
-  expect(names(reelView(REEL_018, 'reel-018', { probe: { 'REEL-018 Master - 10.07.26.mp4': 'video' } }).done)).toEqual(['Record', 'Master'])
-  expect(names(reelView(REEL_018, 'reel-018', { probe: { 'REEL-018 Master - 10.07.26.mp4': 'novideo' } }).done)).toEqual(['Record'])
+  expect(names(reelView(REEL_018, 'reel-018', { probe: { 'REEL-018 Master - 10.07.26.mp4': 'video' } }).past)).toContain('Final video')
+  expect(names(reelView(REEL_018, 'reel-018', { probe: { 'REEL-018 Master - 10.07.26.mp4': 'novideo' } }).past)).toEqual(['Record'])
   // Old Send files never open a Send, whatever the baseline.
   expect(reelView(tree, 'reel-018', { baseline: 0 }).sends).toEqual([])
   expect(reelView(tree, 'reel-020', { baseline: 0 }).sends).toEqual([])
   const v = cockpit(input)
   expect(v.state).toBe('nothing')   // both idle, none picked
   expect(v.latest).toEqual(['reel-020', 'reel-018'])
-  expect(cockpit(input, 'reel-018').baton).toBe('Your move: Cut Board (reel-018)')
+  expect(cockpit(input, 'reel-018').baton).toBe('Your turn: post (reel-018)')
 })
 
 test('stages: 0.2.0-named reels walk every stage; the current one is the first not done, Grade skipped', () => {
@@ -84,7 +84,7 @@ test('stages: 0.2.0-named reels walk every stage; the current one is the first n
     const r = reelView(walk(WALK.findIndex(w => w[0] === name)), name)
     expect([name, r.cur]).toEqual([name, cur])
     expect(r.done.slice(0, cur).filter((d, i) => !d && !STAGES[i]!.optional)).toEqual([])
-    expect(r.done[3]).toBe(false)   // no Grade Send in the walk
+    expect(r.past[3]).toBe(false)   // no Grade Send in the walk
   }
   // an empty reel folder is a reel at Record, with no activity
   const empty = reelView({ 'videos/new/': dir }, 'new')
@@ -93,16 +93,16 @@ test('stages: 0.2.0-named reels walk every stage; the current one is the first n
 
 test('Grade is optional: never current, never blocks Master; its Send marks it done', () => {
   const files = WALK[6]![1]
-  expect(reelView(reel('g', files), 'g').cur).toBe(8)
+  expect(reelView(reel('g', files), 'g').cur).toBe(6)
   const graded = reelView(reel('g', { ...files, 'grade-selection.json': f(1) }), 'g')
-  expect([graded.done[3], graded.cur]).toEqual([true, 8])
-  expect(reelView(reel('g', { ...WALK[7]![1] }), 'g').cur).toBe(9)
+  expect([graded.done[3], graded.cur]).toEqual([true, 6])
+  expect(PARTS[reelView(reel('g', { ...WALK[7]![1] }), 'g').part]!.name).toBe('Post')
 })
 
 test('Motion: a recording alone leaves every later stage unticked', () => {
   const r = reelView(reel('new', { 'RAW.mp4': f(1) }), 'new')
-  expect(STAGES[r.cur]!.name).toBe('Cut')
-  expect(names(r.done)).toEqual(['Record'])
+  expect(PARTS[r.part]!.name).toBe('Cut')
+  expect(names(r.past)).toEqual(['Record'])
 })
 
 test('Motion: a sent beat map with no scenes stays at Motion and a re-Send with a scene reopens Look', () => {
@@ -111,82 +111,84 @@ test('Motion: a sent beat map with no scenes stays at Motion and a re-Send with 
   for (const beats of [[], [{ scene: null }, {}]]) {
     tree['videos/r4/beat-map.state.json'] = json(1, { sent_at: 0, beats })
     const r = reelView(tree, 'r4')
-    expect(r.done[5]).toBe(true)
-    expect(r.done[6]).toBe(false)
-    expect(STAGES[r.cur]!.name).toBe('Motion')
+    expect(r.past[5]).toBe(true)
+    expect(r.past[6]).toBe(false)
+    expect(PARTS[r.part]!.name).toBe('Watch it move')
   }
   tree[path] = json(1, {})
-  expect(reelView(tree, 'r4').done[5]).toBe(true)
+  expect(reelView(tree, 'r4').past[5]).toBe(true)
   delete tree[path]
   tree['videos/r4/beat-map.state.json'] = json(0, { sent_at: 'later', beats: [{ scene: null }, { scene: 'title' }] })
-  expect(reelView(tree, 'r4').done[5]).toBe(false)
-  expect(STAGES[reelView(tree, 'r4').cur]!.name).toBe('Look')
+  expect(reelView(tree, 'r4').past[5]).toBe(false)
+  expect(PARTS[reelView(tree, 'r4').part]!.name).toBe('Watch it move')   // no opening looks were drawn: that part does not apply
+  tree[path] = json(1, {})
+  expect(PARTS[reelView(tree, 'r4').part]!.name).toBe('Opening look')
 })
 
 test('Look: missing or malformed beat plans do not replace locked sketches', () => {
   const tree = walk(4)
   delete tree['videos/r4/sketches.state.json']
   delete tree['videos/r4/beat-map.state.json']
-  expect(reelView(tree, 'r4').done[5]).toBe(false)
+  expect(reelView(tree, 'r4').past[5]).toBe(false)
   for (const state of [null, [], {}, { sent_at: null, beats: [] }, { beats: [] }, { sent_at: 'now' },
     { sent_at: 'now', beats: {} }, { sent_at: 'now', beats: [null] },
     ...['title', false, 0, ''].map(scene => ({ sent_at: 'now', beats: [{ scene }] }))]) {
     tree['videos/r4/beat-map.state.json'] = json(1, state)
-    expect(reelView(tree, 'r4').done[5]).toBe(false)
+    expect(reelView(tree, 'r4').past[5]).toBe(false)
   }
   tree['videos/r4/sketches.state.json'] = json(1, { locked_at: 'now' })
-  expect(reelView(tree, 'r4').done[5]).toBe(true)
+  expect(reelView(tree, 'r4').past[5]).toBe(true)
 })
 
 test('Motion: all Leave it sections and a selection at least as new as the review; Look alone does not approve motion', () => {
   const tree = walk(5), selection = 'videos/r5/motion-review-selection.json'
-  expect(names(reelView(tree, 'r5').done)).toContain('Look')
-  expect(reelView(tree, 'r5').done[6]).toBe(true)
+  expect(names(reelView(tree, 'r5').past)).toContain('Opening look')
+  expect(reelView(tree, 'r5').past[6]).toBe(true)
   tree[selection] = json(3, { sections: [{ leave: true }] })
-  expect(reelView(tree, 'r5').done[6]).toBe(false)
+  expect(reelView(tree, 'r5').past[6]).toBe(false)
   tree[selection] = json(2, { sections: [{ leave: true }] })
-  expect(reelView(tree, 'r5').done[6]).toBe(true)
+  expect(reelView(tree, 'r5').past[6]).toBe(true)
   for (const sections of [[{ leave: true }, { leave: false }], [{ leave: 1 }], [null], 'bad']) {
     tree[selection] = json(1, { sections })
-    expect(reelView(tree, 'r5').done[6]).toBe(false)
+    expect(reelView(tree, 'r5').past[6]).toBe(false)
   }
   delete tree[selection]
-  expect(STAGES[reelView(tree, 'r5').cur]!.name).toBe('Motion')
+  expect(PARTS[reelView(tree, 'r5').part]!.name).toBe('Watch it move')
 })
 
 test('Look: unreadable sketches still block a sent beat map with no scenes', () => {
   const tree = walk(4), path = 'videos/r4/sketches.state.json'
   tree['videos/r4/beat-map.state.json'] = json(1, { sent_at: 'now', beats: [{ scene: null }] })
   tree[path] = f(1, { busy: true })
-  expect(reelView(tree, 'r4').done[5]).toBe(false)
+  expect(reelView(tree, 'r4').past[5]).toBe(false)
   tree[path] = f(1, { text: 'bad JSON' })
-  expect(reelView(tree, 'r4').done[5]).toBe(false)
+  expect(reelView(tree, 'r4').past[5]).toBe(false)
   const unread = reelIn(tree, 'r4')
   unread.lists.root = unreadable('EBUSY')
   unread.json['sketches.state.json'] = missing()
-  expect(reelOf(unread, NOW, undefined, {}).done[5]).toBe(false)
+  expect(reelOf(unread, NOW, undefined, {}).past[5]).toBe(false)
 })
 
 test('Sound: a voice-only final mix alone completes Sound; temporary mixes do not', () => {
-  expect(reelView(reel('voice', { 'sound/final.mp4': f(1) }), 'voice').done[7]).toBe(true)
-  expect(reelView(reel('voice', { 'sound/final.mp4.tmp': f(1), 'sound/final.mp4.prev': f(1) }), 'voice').done[7]).toBe(false)
+  expect(reelView(reel('voice', { 'sound/final.mp4': f(1) }), 'voice').past[7]).toBe(true)
+  expect(reelView(reel('voice', { 'sound/final.mp4.tmp': f(1), 'sound/final.mp4.prev': f(1) }), 'voice').past[7]).toBe(false)
 })
 
 test('Ear pass: a selection counts only after an equal or newer EDL or cuts file', () => {
   const tree = { ...walk(2), ...reel('r2', { 'tweak-selection.json': f(1), 'work/cuts.json': f(2) }) }
-  expect(reelView(tree, 'r2').done[2]).toBe(false)
-  expect(STAGES[reelView(tree, 'r2').cur]!.name).toBe('Ear pass')
+  expect(reelView(tree, 'r2').past[2]).toBe(false)
+  expect(PARTS[reelView(tree, 'r2').part]!.name).toBe('Listen')
   for (const file of ['work/edl.json', 'work/cuts.json']) {
     for (const age of [1, 0]) {
       const applied = { ...tree, ...reel('r2', { [file]: f(age) }) }
-      expect(reelView(applied, 'r2').done[2]).toBe(true)
+      expect(reelView(applied, 'r2').past[2]).toBe(true)
     }
   }
 })
 
 test('Master: the ruled name directly in renders/, .mp4, more than 0 bytes, not "no video"; nothing else lights it', () => {
   const base = WALK[6]![1]
-  const master = (files: Record<string, any>, probe: any = {}) => reelView(reel('m', { ...base, ...files }), 'm', { probe }).done[8]
+  const master = (files: Record<string, any>, probe: any = {}) => reelView(reel('m', { ...base, ...files }), 'm', { probe }).past[8]
   expect(master({ 'renders/m Master - 11.03.26.mp4': f(1) })).toBe(true)
   expect(master({ 'renders/M MASTER - 11.03.26.MP4': f(1) })).toBe(true)
   expect(master({ 'renders/Any Name Master - 01.02.26.mp4': f(1) }, { 'Any Name Master - 01.02.26.mp4': 'video' })).toBe(true)
@@ -205,21 +207,21 @@ test('Master: the ruled name directly in renders/, .mp4, more than 0 bytes, not 
 
 test('beat map and motion: the state JSON must parse to an object and carry sent_at / locked_at; an unreadable one is not done', () => {
   const at = (files: Record<string, any>) => reelView(reel('b', { ...WALK[3]![1], ...files }), 'b')
-  expect(at({ 'beat-map.state.json': json(1, { sent_at: null }) }).done[4]).toBe(false)
-  expect(at({ 'beat-map.state.json': json(1, { sent: true }) }).done[4]).toBe(false)
-  expect(at({ 'beat-map.state.json': json(1, [1]) }).done[4]).toBe(false)
-  expect(at({ 'beat-map.state.json': f(1, { text: '{"sent_at": "x"' }) }).done[4]).toBe(false)
+  expect(at({ 'beat-map.state.json': json(1, { sent_at: null }) }).past[4]).toBe(false)
+  expect(at({ 'beat-map.state.json': json(1, { sent: true }) }).past[4]).toBe(false)
+  expect(at({ 'beat-map.state.json': json(1, [1]) }).past[4]).toBe(false)
+  expect(at({ 'beat-map.state.json': f(1, { text: '{"sent_at": "x"' }) }).past[4]).toBe(false)
   const busy = at({ 'beat-map.state.json': f(1, { busy: true }) })
-  expect([busy.done[4], busy.unread]).toEqual([false, true])
-  expect(at({ 'beat-map.state.json': json(1, { sent_at: 0 }) }).done[4]).toBe(true)
-  expect(at({ 'beat-map.state.json': json(1, { sent_at: 'x' }), 'sketches.state.json': json(1, { locked_at: '' }) }).done[5]).toBe(false)
-  expect(at({ 'beatmap.state.json': json(1, { sent_at: 'x' }) }).done[4]).toBe(false)   // the old name
+  expect([busy.past[4], busy.unread]).toEqual([false, true])
+  expect(at({ 'beat-map.state.json': json(1, { sent_at: 0 }) }).past[4]).toBe(true)
+  expect(at({ 'beat-map.state.json': json(1, { sent_at: 'x' }), 'sketches.state.json': json(1, { locked_at: '' }) }).past[5]).toBe(false)
+  expect(at({ 'beatmap.state.json': json(1, { sent_at: 'x' }) }).past[4]).toBe(false)   // the old name
 })
 
 test('*.tmp and *.prev are never artifacts and never activity', () => {
   const r = reelView(reel('t', { 'raw/take.mp4': f(20), 'sound-selection.json.tmp': f(0), 'beat-map.state.json.prev': f(0), 'work/edl.json.tmp': f(0) }), 't')
   expect(r.cur).toBe(1)
-  expect(r.done[7]).toBe(false)
+  expect(r.past[7]).toBe(false)
   expect(r.activity).toBe(NOW - 20 * DAY)
   expect(r.idle).toBe(true)
 })
@@ -285,17 +287,17 @@ test("three states, their hero, main move and baton", () => {
   expect(cockpit({ ...inputOf({}), videos: unreadable('EBUSY') }).baton).toBe(BATON_UNREAD)
   expect(cockpit({ ...inputOf({}), videos: unreadable('EBUSY') }).sub[0]).toBe("I couldn't read your videos folder.")
   const expected: [number, ActionId, string][] = [
-    [0, 'record', 'Your move: record (r0)'], [1, 'cut', 'Your move: Cut Board (r1)'], [2, 'tweak', 'Your move: Tweak Board (r2)'],
-    [3, 'beatmap', 'Your move: Beat Map (r3)'], [4, 'sketches', 'Your move: Sketches (r4)'], [5, 'sound', 'Your move: Sound Board (r5)'],
-    [6, 'master', 'Your move: render the master (r6)'], [7, 'post', 'Your move: post (r7)'],
+    [0, 'record', 'Your turn: record (r0)'], [1, 'cut', 'Your turn: Cut Board (r1)'], [2, 'tweak', 'Your turn: Tweak Board (r2)'],
+    [3, 'beatmap', 'Your turn: Beat Map (r3)'], [4, 'sketches', 'Your turn: Sketches (r4)'], [5, 'sound', 'Your turn: Sound Board (r5)'],
+    [6, 'master', 'Your turn: render the master (r6)'], [7, 'post', 'Your turn: post (r7)'],
   ]
   for (const [i, main, baton] of expected) {
     const v = view(walk(i))
     expect([v.state, v.main, v.baton]).toEqual(['yours', main, baton])
-    expect(v.eyebrow).toBe(`${WALK[i]![0]} · YOUR MOVE`)
+    expect(v.eyebrow).toBe(`${WALK[i]![0]} · YOUR TURN`)
   }
   const sent = view({ ...walk(5), ...reel('r5', { 'sound-selection.json': f(0.5) }) }, { baseline: NOW - 3 * DAY })
-  expect([sent.state, sent.main, sent.baton, sent.head, sent.cur]).toEqual(['claude', 'send', "Claude's move: Sound Board Send (r5)", 'Sound Board sent', 8])
+  expect([sent.state, sent.main, sent.baton, sent.head, sent.cur]).toEqual(['claude', 'send', "Your turn: go for your Sound Board Send (r5)", 'Sound Board sent', 6])
   expect(act('send', sent)).toEqual({ label: 'Use my Send', phrase: 'Go ahead with my Sound Board Send for r5' })
   expect(view(walk(3)).board).toBe('beatmap')
   expect(view(walk(0)).board).toBeUndefined()
@@ -330,10 +332,10 @@ test('LABELS guard: every label 22 chars or fewer, never "Make", no long dash; e
     expect(/[–—]/.test(l)).toBe(false)
   }
   for (const a of Object.values(LABELS)) if (a.phrase) expect(/[–—]/.test(a.phrase)).toBe(false)
-  const used: ActionId[] = ['start', 'next', 'hub', 'switch', 'send', 'cockpit', ...STAGES.map(s => s.action), ...BOARDS]
+  const used: ActionId[] = ['start', 'next', 'hub', 'switch', 'send', 'cockpit', ...PARTS.map(s => s.action), ...BOARDS]
   for (const id of used) expect(LABELS[id]?.label).toBeTruthy()
-  for (const s of STAGES) if (s.board) expect(s.action).toBe(s.board)
-  expect(BOARDS.map(b => STAGES.findIndex(s => s.board === b) >= 0)).toEqual(BOARDS.map(() => true))
+  for (const s of PARTS) if (s.board) expect(s.action).toBe(s.board)
+  expect(BOARDS.map(stepOf)).toEqual([1, 2, 4, 4, 4, 5, 3])
 })
 
 test('LABELS frozen snapshot: all action ids, labels and phrases', () => {
@@ -361,8 +363,8 @@ test('H-UI-11: merged skill outputs light each stage in turn, then a fresh Send 
   for (let i = 0; i <= MERGED_STEPS.length; i++) {
     const r = reelView(mergedReel(i), MERGED_REEL)
     // The sent empty beat list completes Look; the fixture's explicit, fresh Leave it Send completes Motion.
-    expect(names(r.done)).toEqual(MERGED_STEPS.slice(0, i >= 5 && i <= 7 ? 7 : i).map(([stage]) => stage))
-    expect(r.cur).toBe(i >= 5 && i <= 7 ? 7 : i === 3 ? 4 : i)   // Grade (step 2) is never current
+    expect(names(r.past)).toEqual(MERGED_STEPS.slice(0, i >= 5 && i <= 7 ? 7 : i).map(([stage]) => stage))
+    expect(r.part).toBe(i >= 5 && i <= 7 ? 7 : i === 3 ? 4 : i)   // Colour (part 3) is never next
   }
   const tree = { ...mergedReel(), ...reel(MERGED_REEL, { 'sound-selection.json': { at: NOW + 1, size: 10 } }) }
   expect(reelView(tree, MERGED_REEL, { baseline: NOW }).sends).toEqual([{ file: 'sound-selection.json', board: 'sound', mtimeMs: NOW + 1 }])
@@ -373,4 +375,31 @@ test('Entry shape: list() gives files their size and mtime, folders 0', () => {
   const l = list({ 'videos/a/raw/x.mp4': f(1, { size: 5 }) }, 'videos/a') as Entry[]
   expect(l).toEqual([{ name: 'raw', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }])
   expect(list({ 'videos/a/raw/x.mp4': f(1, { size: 5 }) }, 'videos/a/raw')).toEqual([{ name: 'x.mp4', kind: 'file', size: 5, mtimeMs: NOW - DAY, isLink: false }])
+})
+
+test('later proof: a finished part means the ones before it are past, unless the cut is newer than the proof', () => {
+  const done = (files: Record<string, any>) => names(reelView(reel('p', files), 'p').past)
+  expect(done({ 'work/cuts.json': f(5), 'sound/final.mp4': f(1) }))
+    .toEqual(['Record', 'Cut', 'Listen', 'Pick the pictures', 'Opening look', 'Watch it move', 'Sound'])
+  expect(done({ 'renders/p Master - 11.03.26.mp4': f(1) })[0]).toBe('Record')   // no recording left: still never "Record"
+  expect(done({ 'work/cuts.json': f(1), 'sound/final.mp4': f(5) })).toEqual(['Record', 'Cut', 'Sound'])   // re-cut since
+  expect(done({ 'work/cuts.json': f(5), 'sound/final.mp4': f(3), 'tweak-selection.json': f(1) })).toEqual(['Record', 'Cut', 'Sound'])
+})
+
+test('posted marker: the reel is done, drops below the open ones, and can be reopened', () => {
+  const tree = { ...walk(2), ...reel('posted', { 'work/cuts.json': f(0.1), 'reel-done.json': json(0.1, { done: true, date: '2026-11-04' }) }) }
+  expect(view(tree).reel).toBe('r2')
+  expect(view(tree).latest).toEqual(['r2', 'posted'])
+  const v = view(tree, {}, 'posted')
+  expect([v.state, v.head, v.baton, v.board, v.cur]).toEqual(['done', 'This reel is done', 'Done (posted)', undefined, 6])
+  expect(v.done).toEqual([true, true, true, false, true, true, true])
+  const open = view({ ...tree, 'videos/posted/reel-done.json': json(0, { done: false }) }, {}, 'posted')
+  expect([open.state, open.main]).toEqual(['yours', 'tweak'])
+})
+
+test('working note: "Claude is working" only while its beat is under two minutes old', () => {
+  const at = (beat: number) => view({ ...walk(2), ...reel('r2', { 'working.json': json(0, { what: 'Making your preview', beat }) }) })
+  const v = at(NOW - 60_000)
+  expect([v.state, v.head, v.baton]).toEqual(['working', 'Making your preview', 'Claude is working: Making your preview (r2)'])
+  expect(at(NOW - 121_000).state).toBe('yours')
 })

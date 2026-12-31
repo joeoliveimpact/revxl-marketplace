@@ -128,7 +128,7 @@ const STATES: [string, Tree, Opts, number | undefined, boolean][] = [
   ['nothing in the edit', CONFIG_FILE, {}, undefined, false],
   ['no config, no videos folder', {}, {}, undefined, false],
   ['only idle reels (REEL-018/020 shapes)', { ...CONFIG_FILE, ...REEL_018, ...REEL_020 }, {}, undefined, false],
-  ...WALK.map((w, i): [string, Tree, Opts, undefined, boolean] => [`your move at ${STAGES[w[2]]!.name}`, walk(i), {}, undefined, true]),
+  ...WALK.map((w, i): [string, Tree, Opts, undefined, boolean] => [`your turn at ${STAGES[w[2]]!.name}`, walk(i), {}, undefined, true]),
   ["Claude's move", SENT, {}, BASELINE, true],
   ["Claude's move, Beat Map Send", SENT_BEATS, {}, BASELINE, true],
   ['unreadable videos folder', CONFIG_FILE, { busy: ['videos'] }, undefined, false],
@@ -235,22 +235,22 @@ test('pane layout: hero, main button, quick buttons, stepper and boards in subtl
   expect((await ui.find({ key: 'main' }))?.props).toMatchObject({ label: 'Open Sound Board  →', variant: 'primary' })
   expect((await ui.find({ key: 'quick' }))?.children.map((c: any) => c.key ?? c.props?.key)).toEqual(['hub', 'next', 'switch'])
   for (const key of ['progress', 'boards']) expect((await ui.find({ key }))?.props).toMatchObject({ borderStyle: 'round', borderColor: 'subtle' })
-  expect((await ui.find({ key: 'progress' }))?.text).toContain('■■■□■■■◐□□ Sound')
+  expect((await ui.find({ key: 'progress' }))?.text).toContain('■■■□■◐□ Sound')
   const boards = await Promise.all(['cut', 'tweak', 'beatmap', 'sketches', 'sound', 'grade'].map(async b => (await ui.find({ key: `board-${b}` }))?.props.label))
   expect(boards).toEqual(['Cut Board ✓', 'Tweak Board ✓', 'Beat Map ✓', 'Sketches ✓', 'Sound Board ●', 'Grade Board'])
-  expect((await ui.find({ key: 'hero' }))?.text).toContain('r5 · YOUR MOVE')
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('r5 · YOUR TURN')
 })
 
 test('desktop: the hero card and the stepper are Svg; the stepper dashes Grade, escapes text, and the main button keeps its arrow only on screen', async ($, on) => {
   const seen = world(on, walk(6))
   const ui = await mount($, 'desktop')
   const [heroSvg, step] = await ui.findAll({ type: 'Svg' })
-  expect(heroSvg!.props.source).toContain('Render the <tspan font-weight="600" fill="#FF5A3C">master</tspan>')
+  expect(heroSvg!.props.source).toContain('Make the final <tspan font-weight="600" fill="#FF5A3C">video</tspan>')
   expect(heroSvg!.props.source).toContain('url(#lamp)')
-  expect(step!.props.alt).toBe('Editing progress: Record, Cut, Ear pass, Beat map, Look, Motion, Sound done; now Master')
+  expect(step!.props.alt).toBe('Editing progress: Record, Cut, Listen, What\'s on screen, Sound done; now Finish')
   expect(step!.props.source).toContain('stroke-dasharray="3 3"')
   expect(step!.props.isInteractive).toBe(true)
-  expect(heroSvg!.props.source).toContain('r6 · YOUR MOVE')
+  expect(heroSvg!.props.source).toContain('r6 · YOUR TURN')
   await ui.press({ key: 'main' })
   expect(sent(seen)).toEqual([{ text: 'Render the master for r6', asUser: true }])
 })
@@ -260,7 +260,7 @@ test("Claude's move: the main button is Use my Send; the hero says the board's S
   seen.store.set('editorBaseline', { [KEY]: BASELINE })
   const ui = await mount($, 'terminal')
   expect((await ui.find({ key: 'main' }))?.props.label).toBe('Use my Send  →')
-  expect((await ui.find({ key: 'hero' }))?.text).toContain("r5 · CLAUDE'S MOVE")
+  expect((await ui.find({ key: 'hero' }))?.text).toContain("r5 · YOUR TURN")
   expect((await ui.find({ key: 'hero' }))?.text).toContain('Sound Board sent')
   await ui.press({ key: 'main' })
   expect(sent(seen)).toEqual([{ text: 'Go ahead with my Sound Board Send for r5', asUser: true }])
@@ -273,13 +273,13 @@ const FOUR: Tree = { ...CONFIG_FILE, ...reel('a', { 'raw/x.mp4': f(1) }), ...ree
 test('Switch reel: asks from the press with the 3 latest reels + Editor hub; a pick refreshes, re-pins the baton and redraws', async ($, on) => {
   const seen = world(on, FOUR, { pick: () => 'b' })
   const ui = await mount($, 'terminal')
-  expect((await ui.find({ key: 'hero' }))?.text).toContain('a · YOUR MOVE')
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('a · YOUR TURN')
   await ui.press({ key: 'switch' })
   expect(seen.asks).toEqual([{ question: 'Which reel do you want to work on?', header: 'Editor', options: ['a', 'b', 'c', 'Editor hub'] }])
-  expect((await ui.find({ key: 'hero' }))?.text).toContain('b · YOUR MOVE')
+  expect((await ui.find({ key: 'hero' }))?.text).toContain('b · YOUR TURN')
   expect(seen.submits).toEqual([])
   const strip = await band($, 'terminal')
-  expect((await strip.find({ key: 'ed-band' }))?.text).toContain('b · Cut · your move')
+  expect((await strip.find({ key: 'ed-band' }))?.text).toContain('b · Cut · your turn')
 })
 
 test('Switch reel: an idle reel can be picked; Editor hub sends the hub phrase; free text and a dismissal do nothing', async ($, on) => {
@@ -298,7 +298,7 @@ test('Switch reel: an idle reel can be picked; Editor hub sends the hub phrase; 
   expect((await ui.find({ key: 'main' }))?.props.label).toBe('Start a reel  →')
   answer = 'reel-018'
   await ui.press({ key: 'switch' })
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Open Cut Board  →')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption  →')   // it has a final video: everything before it is past
 })
 
 test('Switch reel with no reels offers only Editor hub (the engine pads the rest); a padded answer does nothing', async ($, on) => {
@@ -325,8 +325,8 @@ for (const surface of SURFACES) {
     expect((await ui.find({ key: 'other-band' }))?.text).toBe('other plugin band')
     expect(await labelsOf(ui)).toEqual(["What's next?", 'Open Sound Board', 'Cockpit'])
     expect(await ui.find({ text: 'Editing progress' })).toBeDefined()
-    if (surface === 'desktop') expect((await ui.find({ type: 'Svg' }))?.props).toMatchObject({ width: 230, alt: 'Editing progress: Record, Cut, Ear pass, Beat map, Look, Motion done; now Sound' })
-    else expect((await ui.find({ key: 'ed-progress' }))?.text).toContain('■■■□■■■◐□□ r5 · Sound · your move')
+    if (surface === 'desktop') expect((await ui.find({ type: 'Svg' }))?.props).toMatchObject({ width: 230, alt: 'Editing progress: Record, Cut, Listen, What\'s on screen done; now Sound' })
+    else expect((await ui.find({ key: 'ed-progress' }))?.text).toContain('■■■□■◐□ r5 · Sound · your turn')
     await ui.press({ key: 'band-next' })
     await ui.press({ key: 'band-board' })
     await ui.press({ key: 'band-cockpit' })
@@ -374,7 +374,7 @@ test('/editor: registered at session start; running it opens the pane focused an
 test("/editor: opened but not placed says it couldn't be shown here, with the baton", async ($, on) => {
   world(on, walk(5), { open: 'unplaced' })
   const out: any = await $.command.run(typed('editor'))
-  expect(out.text).toBe("The Editor Cockpit couldn't be shown here. Your move: Sound Board (r5)")
+  expect(out.text).toBe("The Editor Cockpit couldn't be shown here. Your turn: Sound Board (r5)")
 })
 
 test('/editor: a refused open toasts and says it could not open', async ($, on) => {
@@ -720,12 +720,12 @@ test('ffprobe: run on a refresh only, once per path and mtime, with the exact ar
 })
 
 const PROBES: [string, Opts['probe'], Tree, string][] = [
-  ['a video stream', () => ({ exitCode: 0, stdout: 'video\n' }), PLATFORM, 'Your move: post (r7)'],
-  ['no video stream', () => ({ exitCode: 0, stdout: '' }), PLATFORM, 'Your move: render the master (r7)'],
-  ['an ffprobe error', () => ({ exitCode: 1, stdout: '' }), PLATFORM, 'Your move: post (r7)'],
-  ['ffprobe will not start', () => 'refuse', PLATFORM, 'Your move: post (r7)'],
-  ['no .platform.json', () => ({ exitCode: 0, stdout: '' }), {}, 'Your move: post (r7)'],
-  ['no ffprobe in .platform.json', () => ({ exitCode: 0, stdout: '' }), { 'editor/.platform.json': { text: '{"tools":{"ffprobe":null}}' } }, 'Your move: post (r7)'],
+  ['a video stream', () => ({ exitCode: 0, stdout: 'video\n' }), PLATFORM, 'Your turn: post (r7)'],
+  ['no video stream', () => ({ exitCode: 0, stdout: '' }), PLATFORM, 'Your turn: render the master (r7)'],
+  ['an ffprobe error', () => ({ exitCode: 1, stdout: '' }), PLATFORM, 'Your turn: post (r7)'],
+  ['ffprobe will not start', () => 'refuse', PLATFORM, 'Your turn: post (r7)'],
+  ['no .platform.json', () => ({ exitCode: 0, stdout: '' }), {}, 'Your turn: post (r7)'],
+  ['no ffprobe in .platform.json', () => ({ exitCode: 0, stdout: '' }), { 'editor/.platform.json': { text: '{"tools":{"ffprobe":null}}' } }, 'Your turn: post (r7)'],
 ]
 for (const [name, probe, extra, line] of PROBES)
   test(`ffprobe, ${name}: "${line}"`, async ($, on) => {

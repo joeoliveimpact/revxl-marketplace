@@ -158,6 +158,37 @@ def _owner(stream):
     return None, "another editor job"
 
 
+# The hub and the Cockpit believe this note only while `beat` is under 2 minutes old (logic.ts WORKING_MS).
+BEAT_S = 30
+
+
+@contextlib.contextmanager
+def working(reel, what):
+    """Say "Claude is working: <what>" in <reel>/working.json while the block runs. Never fails the job."""
+    note, stop, started = Path(reel) / "working.json", threading.Event(), int(time.time() * 1000)
+
+    def beat():
+        temp = note.with_name(note.name + ".tmp")
+        with contextlib.suppress(OSError):
+            temp.write_bytes(json.dumps(dict(what=what, started=started, beat=int(time.time() * 1000))).encode("utf-8"))
+            os.replace(temp, note)
+
+    def keep():
+        while not stop.wait(BEAT_S):
+            beat()
+
+    beat()
+    thread = threading.Thread(target=keep, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+        with contextlib.suppress(OSError):
+            note.unlink()
+
+
 @contextlib.contextmanager
 def heavy_job(label, min_ram_gb=3, min_disk_gb=10):
     path = rt.state_dir() / "locks" / "heavy.lock"
