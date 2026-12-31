@@ -59,7 +59,7 @@ A rendered cut where:
 | 6 | Render once, from the raw | `render.py` |
 | 7 | Verify + cut checks | `transcribe_words.py`, `fix_words.py`, `repeat_check.py`, `cut_qa.py` |
 | 7b | Silence budget — HARD FAIL | `silence_budget.py` |
-| 8 | ⛔ Ear pass + Tweak Board — RULING | `make_tweaks.py` |
+| 8 | ⛔ Listen (Tweak Board) — RULING | `make_tweaks.py` |
 | 9 | Gap corrections | `tweaks_to_edl.py`, then Stages 3 to 8 again |
 
 **Do not reorder the stages**: the order puts the strongest check first.
@@ -98,7 +98,7 @@ It writes `work/tx.16k.wav` and the edit map. Pass on, word for word, the backup
 Engines and guards:
 `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/transcription-contract.md`.
 
-If it says word alignment isn't available on this Mac, there's no edit map and no Cut Board: run Stages
+If it says word alignment isn't available on this Mac, there's no edit map and no Cut Board (Cut): run Stages
 2, 3 and 5 by the no-board path, using `work/tx.json` wherever a command says `work/edit_map.json`.
 Skip cut checks 2 and 3 (both read the cut's edit map), and say so.
 
@@ -158,8 +158,8 @@ order, and act on each hit as it says.
 The share of the **rendered** cut where nobody talks: budget **12%**, exit 1 when over, the offending
 gaps ranked with the words either side. An ending kept with `--ending` is not counted. `silencedetect` logs at **info**: never pass it `-v error`. **Within budget is not approval.**
 
-### 8 · ⛔ Ear pass + Tweak Board — RULING
-A cut whose `work/cuts.json` has `takes` has no Tweak Board yet: follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/several-recordings.md`. Otherwise:
+### 8 · ⛔ Listen (Tweak Board) — RULING
+A cut whose `work/cuts.json` has `takes` has no Tweak Board (Listen) yet: follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/several-recordings.md`. Otherwise:
 Hand over the review page, `work/cut-review.html` (raw and cut side by side, the 20 largest cuts),
 **with the checklist** (`work/listen.txt`), and say plainly what the gates cannot see: they passed on
 all four defects the user caught in the reference build. Run `long_silence.py work --json` (short-clips.md, "After the cut"), then:

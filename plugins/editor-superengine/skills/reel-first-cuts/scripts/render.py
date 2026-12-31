@@ -380,7 +380,7 @@ def main():
         except (OSError, ValueError):
             doc = None   # grade_filter says what is wrong with it
         if isinstance(doc, dict) and rt.grade_outdated(doc, g, reel):
-            print("note: colour was picked for other recordings, so it comes again after the ear pass")
+            print("note: colour was picked for other recordings, so it comes again after the Listen step")
             for name in ("grade-choice.json", "grade-selection.json"):   # either one reads as "colour is done"
                 if (g.parent / name).is_file():
                     (g.parent / name).replace(g.parent / (name + ".prev"))

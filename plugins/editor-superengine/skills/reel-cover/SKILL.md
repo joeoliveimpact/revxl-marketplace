@@ -6,7 +6,7 @@ description: Picks a cover frame from the reel, adds an optional short title usi
 ## Output contract
 
 1. Show up to six real frames from this reel, with the recommended opening first.
-2. Open the Cover Picker tab and let the client choose a frame, an optional title and whether to embed it as frame zero.
+2. Open the Cover Picker (Cover) tab and let the client choose a frame, an optional title and whether to embed it as frame zero.
 3. After Send, apply the choice to `"<reel folder>/cover.jpg"` and `cover.json`.
 4. Report the chosen frame, exact title (or no title) and first-frame cover on/off in plain words. If on, say the next render puts the cover at frame zero; the reel's length and sound stay the same.
 
@@ -37,7 +37,7 @@ Run, as Claude:
 
 The newest final is used, or the cut master if there is no final. Use `--video "<chosen video>"` only when the client chose a different existing reel video. Frames, scores, head boxes and the reel's word list are in `cover/candidates.json`.
 
-Refresh and open the hub at `board=cover-picker`, Full view, using `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/hub.md`. Let the client pick a frame, optionally enter their short title, optionally check **Use this cover as the first frame of the reel** (off by default), then Send. The live preview marks the protected head and face band and title area. If the title cannot fit beside the face even one size smaller, say: "The title doesn't fit beside your face on this frame, even one size smaller. Use a shorter title, or pick another cover frame from the picker."
+Refresh and open Cover (the Cover Picker) in the hub at `board=cover-picker`, Full view, using `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/hub.md`. Let the client pick a frame, optionally enter their short title, optionally check **Use this cover as the first frame of the reel** (off by default), then Send. The live preview marks the protected head and face band and title area. If the title cannot fit beside the face even one size smaller, say: "The title doesn't fit beside your face on this frame, even one size smaller. Use a shorter title, or pick another cover frame from the picker."
 
 After Send, read `cover-picker-selection.json`, then run:
 

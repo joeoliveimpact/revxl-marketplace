@@ -11,7 +11,7 @@ When the user says **"save this as my style"**, save a new style:
 Read back the choices, say the new name (Style N), and offer a rename in the same line.
 A new name runs the same script's `rename <style name> "<new name>"`.
 `save-from-reel <reel folder> --name <style name>` (quote names with spaces) updates an existing style, keeps its other settings,
-and writes the user's workspace skill. Tell the user: "Your default doesn't carry word punches to later reels. To get them on a later reel, pick Punch-ins and a Word punches setting in that reel's Editing style panel, then mark the words to stress; that reel then uses its panel choices instead of your default."
+and writes the user's workspace skill. Tell the user: "Your default doesn't carry word punches to later reels. To get them on a later reel, open **Zooms** under **More options** on that reel's Beat Map, pick **Zoom in and out between cuts** and a **Zoom in on your strong words** setting, then mark the words to stress; that reel then uses those choices instead of your default."
 
 ## 2. Make one the default
 

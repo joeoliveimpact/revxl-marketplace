@@ -32,8 +32,8 @@ first-time user, answer with the lines that fit, in plain words:
 - **Start:** open Claude in the folder where the reels should live and say "Start a new reel".
 - **Raw footage:** bring the recording as it came off the camera or phone, not trimmed or exported from another
   app. The editor makes the reel's folder and says where to drop it.
-- **After a Send:** nothing runs by itself. Come back to the chat and type "Go ahead with my Cut Board Send"
-  (naming the board just sent), or "What's next?".
+- **After a Send:** nothing runs by itself. Come back to the chat and type go (the board's **Copy** button gives
+  "Go ahead with my Cut Board Send for <reel>"), or "What's next?".
 
 ## Pipeline order
 
@@ -74,7 +74,7 @@ When the picker prints "Auto edit with ...", say it word for word, then follow s
 ## What's next
 
 For "what's next", "what's next in editing <reel>", "where am I with this reel", or "start a new reel",
-read the reel's progress and name the next move. For "go ahead with my <board> Send" or "act on my Send", route that Send to its owner.
+read the reel's progress and name the next move. For "go" after a Send, "go ahead with my <board> Send" or "act on my Send", route that Send to its owner.
 Follow `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/references/whats-next.md` for both modes and optional steps not done.
 
 ## Which skill
@@ -146,4 +146,4 @@ Do not ask for approval of a description, a plan or a table when the thing being
 picture or a sound. Render the frame. Serve the cut. Every gate in this plugin measures *fit*;
 none of them measures whether it lands. Three stages of `reel-first-cuts` stop for a ruling, and
 every look in `reel-canvas-build` is picked off a rendered comp; the Beat Map only plans which look goes where. That is the design, not a
-formality. Auto edit stops at Motion review and the finished preview (house-rules section 5).
+formality. Auto edit stops at Motion review (Watch it move) and the finished preview (house-rules section 5).

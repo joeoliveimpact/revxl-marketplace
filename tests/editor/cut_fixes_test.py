@@ -691,7 +691,7 @@ def grade_for_other_recordings(scratch):
     """F4: a grade picked for other recordings is not burned in, and colour is offered again."""
     import hashlib, render
     render.footage_guard = lambda *a: None
-    said = "colour was picked for other recordings, so it comes again after the ear pass"
+    said = "colour was picked for other recordings, so it comes again after the Listen step"
 
     def go(cut_takes, grade_takes, picked_on_this_cut=False):
         reel = Path(tempfile.mkdtemp(prefix="regrade-", dir=scratch))

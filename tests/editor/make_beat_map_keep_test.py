@@ -270,7 +270,7 @@ class KeepPicks(unittest.TestCase):
         for key, name, value in (
                 ("edit_style", "editing style", []),
                 ("caption_style", "caption look", {"beats": {"b_002": {}}}),
-                ("loops", "open loops", "invalid"),
+                ("loops", "open questions", "invalid"),
                 ("transitions", "transition settings", {"allowed": ["invalid"]}),
                 ("cta_reminder", "keyword reminder", {}),
                 ("holds", "holds", [{}]),

@@ -423,7 +423,7 @@ def carry_picks(old, doc, words, fps, *, plan_has_marks=False, ids=None, frames=
     for bid in notes.keys() - old_ids:
         lost.append("Couldn't keep your note on a missing beat: the beat no longer exists.")
     lost += _carry_marks(old, doc, words, pairs, plan_has_marks)
-    choices = {"edit_style": "editing style", "caption_style": "caption look", "loops": "open loops",
+    choices = {"edit_style": "editing style", "caption_style": "caption look", "loops": "open questions",
                "transitions": "transition settings", "cta_reminder": "keyword reminder",
                "holds": "holds", "needs": "note to Claude", "broll_masks": "hidden areas"}
     for key, name in choices.items():

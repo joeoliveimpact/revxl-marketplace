@@ -22,7 +22,7 @@ Read the cut's words (`words[i].word`, `i` counted from 0). Write `<reel folder>
   its first and last word, the first starts at frame 0 and each runs until the next.
 - Layouts keep the user visible (full-screen choices follow the rule linked below): `full` the face fills
   the screen, `split` graphic on top, `stack` face on top, `pip` face in a small box, `overlay` a card over the face
-  for just its own words. Without a world scene, alternative layouts show only with **Layout switches** (style.md);
+  for just its own words. Without a world scene, alternative layouts show only with **Change where you sit on screen** (style.md);
   for world scenes see [Build motion: Scene areas and the face](motion-build.md#scene-areas-and-the-face).
 - `value`: a number said in those words, else `null`. `shows` and `why` are one plain line each. Add
   `check` only for a layout decision the user must make, e.g.
@@ -185,7 +185,7 @@ section 5's command again, same `--level`, after every Send:
 
 Then tell them by line number what will be on screen, and act on `needs` and their notes. Then:
 
-1. Graphics picked here are built in. With no look locked on Sketches, record [Build motion: No graphics](motion-build.md#no-graphics).
+1. Graphics picked here are built in. With no look locked on Sketches (Opening look), record [Build motion: No graphics](motion-build.md#no-graphics).
 2. With no caption look chosen, invoke `editor-superengine:reel-captions` (its look page needs this Send).
 3. Make the preview as [build.md](build.md) section 2 says.
 

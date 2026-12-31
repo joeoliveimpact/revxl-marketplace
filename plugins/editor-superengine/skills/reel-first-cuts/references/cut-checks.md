@@ -13,7 +13,7 @@ Four commands run on every render, after it and before the silence budget (SKILL
 
 ## Render rules (Stage 6)
 
-No `--speed`: `cuts.json` holds the latest board's ruling (the Tweak Board's after Stage 9); never re-run gaps.py to match a speed.
+No `--speed`: `cuts.json` holds the latest board's ruling (the Tweak Board's (Listen) after Stage 9); never re-run gaps.py to match a speed.
 render.py reads only `work/cuts.json`, asserts the frame count, conforms to
 1080×1920 SDR with a dense GOP, and writes the review page. Never build from an intermediate (rule 2 of
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/references/house-rules.md`).
@@ -55,7 +55,7 @@ board ruling) or misheard (add a fix), and tell the client which.
 
 An ending the user kept on purpose after the last word (a wink, a look): run Stage 2's command again with
 `--ending <seconds to keep>`, then run the gaps.py line it prints and render again. Without it that stretch is
-trimmed as dead air. It stops at the end of the recording, and before any word you are not keeping. Do it before a Tweak Board round: this command starts the cut again from the Cut Board.
+trimmed as dead air. It stops at the end of the recording, and before any word you are not keeping. Do it before a Tweak Board round: this command starts the cut again from the Cut Board (Cut).
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/scripts/selection_to_edl.py" cut-selection.json cut-board.config.json --ending 2`
 

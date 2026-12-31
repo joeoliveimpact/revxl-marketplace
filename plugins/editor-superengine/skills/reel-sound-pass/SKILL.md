@@ -68,7 +68,7 @@ Taste tips to offer, never rules: keep it subtle; long swooshes and echo tails r
 
 ### 2b. Music
 
-The board's Music screen lists every track (Starter pack, Free library, Your track) with its level (-18 dB suggested) and the dip under the voice (6 dB suggested); both are options, never rules. Beat-sync is an option there too (off by default): it starts the music on a beat and offers to snap cues to it; speech cuts never move. After the Send:
+The board's Music screen lists every track (Starter pack, Free library, Your track) with its level (-18 dB suggested) and the dip under the voice (6 dB suggested); both are options, never rules. **Put the music on the beat** is there too (off by default), then **Move sounds onto the beat**; speech cuts never move. After the Send:
 
 - `music_request` is `"free"` or `"own"`: walk the user through adding the track as `${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/references/music-library.md` says (`music_pick.py`, run like the `pick` line below: `add-free` records exactly the licence the download page shows; `add-own` for their own track). Run step 2's command again and reopen the board; it resolves the current preview.
 - `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/music_pick.py" pick <reel>` writes the reel's licence row (`music.json`), plus `credits.txt` when the licence asks for a credit: give the user that line for the post caption.
@@ -106,8 +106,8 @@ Rebuild the board (Re-invoke guard) and wait for a new Send before mixing.
 ### 5. Listen
 
 Give the user the listening list. With visuals, invoke `editor-superengine:reel-canvas-build` and follow
-its `references/build.md`, section 1; it owns the preview and OK order. Do not open Master review here.
-Without visuals, open Master review (`board=review`) using
+its `references/build.md`, section 1; it owns the preview and OK order. Do not open Master review (Final check) here.
+Without visuals, open Final check (Master review, `board=review`) using
 `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md` step 3. Say:
 "The mix is yours. Listen, then say ship or name the moment to change." On ship, the reel is done.
 "Latest mix" labels `sound/final.mp4` only when no newer preview exists; Approve identifies the real

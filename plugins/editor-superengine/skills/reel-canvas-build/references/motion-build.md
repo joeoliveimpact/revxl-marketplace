@@ -1,6 +1,6 @@
 # Build motion: from the locked look to real scenes in the reel
 
-After the user locks the look on Sketches, build its scenes before the Sound Board. Read
+After the user locks the look on Sketches (Opening look), build its scenes before the Sound Board. Read
 [the motion bar](motion-bar.md) and [the scene contract and example](motion-scene.md).
 Speak as [What the user hears](../../editor-start-here/references/what-the-user-hears.md) says.
 
@@ -9,7 +9,7 @@ Speak as [What the user hears](../../editor-start-here/references/what-the-user-
 - Before building
 - Scene areas and the face
 - Order of work
-- After the Motion review Send
+- After the Motion review (Watch it move) Send
 - After a recut or Beat Map change
 
 ## No graphics
@@ -101,9 +101,10 @@ Default to stack, split or pip. Build at the area's native size; never crop or s
    - Locked scenes are excluded from the estimate. Check `motion/review/review.json` cards cover every
      planned scene, with `checks: "passed"`. A partial failure writes only passing cards and exits 1;
      fix all failed scenes and run again before inviting review.
-5. Open Motion review (`board=motion-review`, Full view) using
+5. Open Watch it move (Motion review, `board=motion-review`, Full view) using
    [board-server.md step 3](../../editor-doctor/references/board-server.md).
-   Say: "Watch each scene play. Tick Leave it if you're happy with it, or write what to change, then press Send."
+   Say: "Watch each graphic play. Tick Leave it if you're happy with it, or write what to change, press
+   **Send my notes**, then type go."
 
 Motion review and the preview share one heavy-job lock: run one at a time. If queued, say another render
 is finishing and wait; do not launch a duplicate. It can wait up to two hours. If it stops for less than 3 GB

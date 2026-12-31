@@ -18,8 +18,9 @@ Ratchet steps, a slow push, Ken Burns and an edge reframe are optional punch-in 
 
 ## Choose it with the user
 
-The Beat Map's **Editing style** panel is the easy way to choose for this reel.
-Its changes save as the user works; **Send to Claude** makes the choice available
+**Zooms**, under **More options** on the Beat Map, is the easy way to choose for this reel: **Zoom in and out
+between cuts** (punch-ins) or **Change where you sit on screen** (layout switches).
+Its changes save as the user works; **Looks right, send**, then go, makes the choice available
 to the preview. The reel's Send uses `edit_style` with `style: "punch-in"` or
 `style: "layout-switch"`. Layout switches needs only that one key.
 
@@ -30,7 +31,7 @@ If neither has one, compose stops before rendering; its last line is:
 
 Resolve the missing choice using [Build motion: Before building](motion-build.md#before-building),
 which owns the question, recording command and board-state sync. Have it recorded before rendering.
-**Ask me before the preview** removes the reel's choice; the style picked for this reel at its start, if any, still applies.
+**Claude asks before the preview** removes the reel's choice; the style picked for this reel at its start, if any, still applies.
 
 **Saved styles** (save, default, rename and other saved choices): ${CLAUDE_PLUGIN_ROOT}/skills/_shared/references/saved-styles.md.
 

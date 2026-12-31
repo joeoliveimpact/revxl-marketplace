@@ -28,8 +28,7 @@ Before editing, handle pending controls requests as described in
 
 ## Next move
 
-First inspect `open_sends`. One unacted Send takes priority over every stage: say "Claude's move: pick up your
-<board> Send from <time>." Use its `board` and `mtimeMs` to name the board and time before acting. Ask which
+First inspect `open_sends`. One unacted Send takes priority over every stage: say "Your <board> Send from <time> is waiting for your go." Use its `board` and `mtimeMs` to name the board and time before acting. Ask which
 board only when two or more boards have unacted Sends. Finding a Send never authorizes action; wait for the
 user's go-ahead, then use Act on my Send below. Never inspect a Send with Read just to list options: reading
 one marks it picked up. So does running the editor's own script that uses it. A Send over two days old also drops
@@ -64,8 +63,8 @@ Otherwise use `stage` from the refreshed row with this table.
 | Finish, `stage_id` post | caption-writer |
 
 Inside What's on screen, `stage_id` says which part is next: `beatmap` (the Beat Map), `sketches` (the user
-locks the opening look on Sketches; only when you drew looks) or `motionreview`. For `motionreview`, follow `reel-canvas-build/references/motion-build.md`
-(Build motion and Motion review, or explicit `none` when the user wants no graphics).
+locks the opening look on Sketches (Opening look); only when you drew looks) or `motionreview`. For `motionreview`, follow `reel-canvas-build/references/motion-build.md`
+(Build motion and Motion review (Watch it move), or explicit `none` when the user wants no graphics).
 At Sound or the final video, use reel-canvas-build's `references/build.md`, section 1 for prerequisite and
 approval checks, including the fresh-session check of preview and mix timestamps. Invoke canvas-build
 when that check calls for a preview; otherwise use the stage's owner above.
@@ -76,7 +75,7 @@ Routing exception: after open Sends, use an editor-Python filesystem check (not 
 That reel is finished: the next move is Finish; offer visuals and captions as options. This exception does not
 change the Cockpit's stage artifacts. Posting offers writing the post caption; never publish automatically.
 Say one plain line: whose move, what, why; then invoke its skill. Keep the owner's price-and-ask, preview and
-approval gates. Example: "Your move: review the cut, because your recording is ready."
+approval gates. Example: "Your turn: review the cut, because your recording is ready."
 
 ## Act on my Send
 

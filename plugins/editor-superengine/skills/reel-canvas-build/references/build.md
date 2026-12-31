@@ -23,7 +23,7 @@ Render progress:
 A change request: return to the affected stage, then remake the preview. A `BLOCK` line or a missing Beat Map Send: fix the named prerequisite.
 
 Renders can take a few minutes on a long reel: give each render's Bash call a 10-minute timeout.
-Motion review and the preview run one at a time; follow Build motion's queue and resource instructions.
+Motion review (Watch it move) and the preview run one at a time; follow Build motion's queue and resource instructions.
 Do not launch a second job while the first is queued or running.
 
 ## Free up disk space
@@ -53,7 +53,7 @@ When the Motion stage is not done, or the editing style is still missing, follow
 ### Preview and OK order (the single owner of this rule)
 
 - Make the voice-only preview first, newer than both `motion-review-selection.json` and the cut master.
-  This is the prerequisite for the Sound Board. Do not open Master review or ask for its OK. Say:
+  This is the prerequisite for the Sound Board. Do not open Final check (Master review) or ask for its OK. Say:
   "Your preview is ready with voice only. Next is the Sound Board, where you pick music and effects."
   Invoke `editor-superengine:reel-sound-pass`; Auto edit continues into that skill too.
 - After mixing, that skill hands back to `editor-superengine:reel-canvas-build` to make the **preview with

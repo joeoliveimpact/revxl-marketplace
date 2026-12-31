@@ -7,7 +7,7 @@ description: Plans, designs and renders reel visuals after the spoken cut is sig
 
 ## Output contract (every run, in this order)
 
-1. One plain line on where the reel's visuals stand, e.g. no Beat Map yet, a Beat Map waiting for the user, a look locked, motion building, scenes waiting for the user's Motion review, a preview waiting for their OK, or the final video made.
+1. One plain line on where the reel's visuals stand, e.g. no Beat Map yet, a Beat Map waiting for the user, a look locked, motion building, scenes waiting for the user's Motion review (Watch it move), a preview waiting for their OK, or the final video made.
 2. When a board or a video is involved: open it in the Browser pane, with one line on what to do there.
 3. After a Send or a render: a short plain summary of what changed or what was made, and the next step.
 4. On any failure you can't fix in two tries: the failure report below.

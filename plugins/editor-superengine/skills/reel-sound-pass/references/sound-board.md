@@ -37,21 +37,21 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 - **Fine-tune one sound:** louder or quieter, earlier or later, where the user paused, shorter, fade out, copy,
   remove, with the sound line, the voice wave and the exact numbers. Keyboard shortcuts work on every screen.
 - **Add a sound here:** pause on a moment that needs something; it opens on the list of sounds.
-- **Music bed:** drag its waveform to slide which part of the track plays, set entry and exit, fade in and out.
+- **Music:** drag the track's waveform to slide which part of the track plays, set entry and exit, fade in and out.
 - **Plain names:** a `name` on a file's row in `editor/sound/library-index.json` wins; the starter pack has built-in
   names; anything else is named from its file name.
 - **Music:** one line per track (hear its strongest part, title, mood, length, origin, Use); "Add a free track" /
   "Use my own track" set `music_request` so Claude walks the user through it after Send. Level is the music vs
-  the voice (-18 suggested). "Carve around the voice" starts on at strength 0.8; its slider (0.25-1) appears
+  the voice (-18 suggested). "Make room for your voice" starts on at strength 0.8; its slider (0.25-1) appears
   while it is on. It lowers only the music's voice bands and lets them return through pauses. The preview
   follows the same voice curves when available. The dip under voice (4-12 dB, default 6) remains the fallback,
   and an own track needs the "I have the rights" tick.
-- **Music stops:** a stop at the playhead, with cut-at and back-at times. The music fades out to silence by the
+- **Add a stop where I paused:** a music stop, with cut-at and back-at times. The music fades out to silence by the
   cut, fades back in from the return (defaults 0.3 s and 0.5 s) and keeps running underneath, so it comes back
   mid-phrase.
 - **Per cue end:** a length (hard cut) and a hard-cut or fade-out choice: a click should stop dead, a riser
   should breathe out.
-- **Latency:** if every hit feels late by the same amount, that is the computer, not the spotting. Nudge until
+- **Sounds feel late or early?** If every hit feels late by the same amount, that is the computer, not the spotting. Nudge until
   they sit right, then judge.
 - Decisions survive a reload. Send writes `sound-selection.json` with `unmarked: "kept"`: `cues` holds every sound
   not taken out, `rejected` the ones that were, `undecided` is empty. A save or Send without `unmarked` is from an
@@ -60,9 +60,9 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 - Send saves `bed.carve` as `{on, strength}`. Old selections without that key keep their original dip and
   re-bake unchanged. No voice, no usable bands, or a failed carve uses the dip and says so. Resolve receives
   the simpler dip as volume keyframes and a note that the voice carve is applied only in our render.
-- **Beat-sync (off by default):** a checkbox on the music row, greyed out with "no steady beat found in this track"
+- **Put the music on the beat** (beat-sync, off by default): a checkbox on the Music screen, greyed out with "no steady beat found in this track"
   when the bed's `grid` is null. On, the track start (`offset_s`) snaps to its nearest beat whenever it changes,
-  faint beat ticks show on the cue strip, and "Snap cues to the beat" moves only the cues within
+  faint beat ticks show on the cue strip, and "Move sounds onto the beat" moves only the cues within
   `min(period/8, 80 ms)` of a beat onto it. Turning it off moves nothing back. Send carries `bed.beat_sync`.
 - **Lengths:** a cue's `len` counts from the file start and is never cut before the hit lands; `start_on_mark` cues
   start their file on the marker. A length from the cue file ends in a 0.12 s fade.
@@ -85,12 +85,12 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 
 ## Matching effect levels
 
-- **Match effect levels** is on by default. Kept, measurable effects share a target: the median of each
+- **Match how loud the sounds are** is on by default. Kept, measurable effects share a target: the median of each
   effect's maximum momentary loudness plus its sent gain. Measurement adds one second of silence so short hits register.
 - Hand-set gain wins. Slider, Louder/Quieter or keyboard +/- marks it as yours; Back to the matched loudness clears that mark;
   changing the file keeps it. Hand-set picks still count toward the target.
 - Automatic gains aim for that target, capped so the effect's peak stays 10 dB under the voice's peak (and
-  never above -1 dBFS). **Capped** means that cap held it down. An unknown source peak supplies no cap.
+  never above -1 dBFS). The board's **held under your voice** means that cap held it down. An unknown source peak supplies no cap.
 - The mix check never asks to raise an effect already at that level: present is enough, and the user's ear decides.
 - Matching off keeps sent gains; a default (not hand-set) level is still held under the voice. Effects too quiet to measure keep their sent gain, are marked skipped,
   and do not contribute to the target; this does not mean the mix check calls them silent.
