@@ -382,8 +382,8 @@ export const register: Register = on => {
         void $.ui.invalidate('ui.render')
       } })] : []),
       Button({ key: 'band-details', plain: true, label: details ? 'Minimize' : 'Details', onPress: () => void saveSession($, { details: !details }) }),
-      // Far right and set apart (Joe 12.22): the others open something in the band, this one opens the pane.
-      Box({ key: 'band-gap', width: 1 }),
+      // Last, with the same gap as the others (Joe's look, round 6; it was set apart 12.22): by his screenshot the extra gap also pushed the
+      // buttons onto a second line beside four lamps.
       Button({ key: 'band-open', plain: true, label: 'Workspace', hotkey: 'w', onPress: () => void open($) }),
     ], lamps?.width ?? 0)
     // The hairline above the columns, as the Details strip draws its own (desktop only; a Box has no one-sided border).

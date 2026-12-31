@@ -519,10 +519,10 @@ for (const verbosity of ['standard', 'beginner'] as const)
         const group: any = await ui.find({ key: 'buttons' })
         expect(group.props).toMatchObject({ flexDirection: 'row', flexGrow: 1, flexShrink: 0, justifyContent: 'flex-end', alignItems: 'center', gap: 2 })
         expect(group.children.map(keyOf)).toEqual(buttons)
-        expect((await ui.findAll({ type: 'Button' })).length).toBe(buttons.filter(k => k !== 'band-gap').length)
+        expect((await ui.findAll({ type: 'Button' })).length).toBe(buttons.length)
         await ui.unmount()
       }
-      await check('lamps', verbosity === 'beginner' ? ['band-closeout', 'band-help', 'band-details', 'band-gap', 'band-open'] : ['band-closeout', 'band-details', 'band-gap', 'band-open'])
+      await check('lamps', verbosity === 'beginner' ? ['band-closeout', 'band-help', 'band-details', 'band-open'] : ['band-closeout', 'band-details', 'band-open'])
       w.files[yml] = `layout: 1\nverbosity: ${verbosity}\n`
       await clock.advance(30_000)
       await check('message', ['band-setup', 'band-open'])
