@@ -853,6 +853,8 @@ def _auto_fill(R, option, line, beat, spec):
                 params[name] = value
             elif p.get("default"):
                 return None, "it shows a number and none is said on this line"
+    if option["scene"] == "photo-stack":  # waiting for the first word left blank prints on the table, over a second long
+        params["t1"] = 0
     return ({"id": option["scene"], "slots": slots, "params": params}, value), None
 
 

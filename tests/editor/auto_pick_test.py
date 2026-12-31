@@ -924,6 +924,9 @@ def words_of(out, take):
     ck("cold: labels given box by box are taken when the line says them",
        stacked and stacked[0]["scene"]["slots"].get("label1") == "Recipes"
        and stacked[0]["scene"]["slots"].get("label2") == "Gift ideas", (stacked, said[-900:]))
+    times = stacked[0]["scene"]["params"] if stacked else {}
+    ck("cold: the first photo is there from the line's start, the second waits for its word",
+       times.get("t1") == 0 and times.get("t2", 0) > 0.2, times)
     note = lambda n, *words: any(r.startswith(f"note: line {n}") and all(w in r for w in words)  # noqa: E731
                                  for r in said.splitlines())
     ck("cold: a slow zoom that can't run says why", note(3, "`graphic`", "cut"), said[-900:])
