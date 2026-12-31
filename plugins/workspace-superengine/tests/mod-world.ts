@@ -35,6 +35,8 @@ export type Opts = {
   root?: string
   /** True: `$.session.root()` is refused this time (a failed read). */
   rootFails?: () => boolean
+  /** What a submitted prompt waits for before it enters, as the engine waits for a running turn; absent, nothing. */
+  promptHold?: () => Promise<unknown>
 }
 
 /** A set-up workspace (layout 2) with the given extra files. */
@@ -123,7 +125,7 @@ export function world(on: any, o: Opts = {}) {
   })
   on('ui.invalidate', ($: any, e: any, next: any) => next(e))
   on('session.start', ($: any, e: any) => ({ cwd: e.cwd }))
-  on('prompt.submit', ($: any, e: any) => { w.submits.push(e); return w.dropPrompts ? { drop: 'stopped beneath' } : { text: e.text, context: e.context } })
+  on('prompt.submit', async ($: any, e: any) => { await o.promptHold?.(); w.submits.push(e); return w.dropPrompts ? { drop: 'stopped beneath' } : { text: e.text, context: e.context } })
   // Another plugin's band beneath ours: it must survive in every case.
   on('ui.render', { component: 'AbovePrompt' }, ($$: any, e: any) => {
     const { Box, Text } = $$.ui.resolve(e)

@@ -22,7 +22,7 @@ tracker. After a compaction it can search this session's own log too.
 memory, a rule or a skill?" lines in an optional eighth section of the session notes; `scripts/suggestions.py` lists the
 ones to show: what the person said outright at once, anything else after two separate sessions. In the pane's Approve
 tab one press puts a memory or a rule in CLAUDE.md, this workspace's or the person's own, as one line; a copy of the
-file is kept and Undo takes it back. A yes on a skill starts the new `build-suggested-skill` skill and its
+file is kept and Undo takes it back, and the card returns. A yes on a skill starts the new `build-suggested-skill` skill and its
 `skill-builder` agent, which drafts it; the session then saves it with the normal permission question, so the person sees
 the skill first. Without the pane, closeout asks. A line offered this way ends in `(suggested)`, which Fewzhun
 0.2.5 leaves alone, so nothing is asked twice. A later session that says it again gets the mark too; code adds the ones the model forgets
@@ -66,8 +66,9 @@ waiting for your OK, open tasks and work not yet saved, plus a Closeout button t
 three choices (Close out, Close out and continue, Catch up past sessions), a Workspace button and Details or Minimize.
 An older-layout workspace gets one line with an Upgrade button instead, and there is no band in a folder that is not
 set up, another plugin's folder, the home folder or a drive root. The Workspace pane (the band's button, or
-`/workspace`) has six tabs: Workspace (the Sessions card, this session, side sessions, last saved, setup, the
-handoff and the next five open items), Tasks, Approve, Fewzhun (an "Open the full graph" button; its other parts wait
+`/workspace`) has six tabs: Workspace (the Sessions card, this session, side sessions, last saved, setup, and the
+next five open items with the handoff), Tasks (each open item with Start, which sends it to the chat, and Done, which
+ticks it off, with Undo; ages count on after the last closeout), Approve, Fewzhun (an "Open the full graph" button; its other parts wait
 on a Fewzhun update), Health and Settings. On a typed prompt the mod adds the records-check line when the prompt asks
 about earlier work, and a short pointer to Fewzhun for a term Fewzhun knows, the first time a session names it.
 - Beginner mode in the mod, read from `verbosity` in `.claude/workspace.yml`: plain lamp labels, a ? button with help
@@ -81,7 +82,7 @@ approved but not moved in yet keep a File them now button, also after the window
 - Crockpot keep-warm (`hooks/mod/crockpot.ts`, ported from cache-tax 2.4.2 under the MIT License; see
 `THIRD-PARTY-NOTICES`). While you are away it pings a session about every 50 minutes, so your next message reads the
 prompt cache instead of paying to write it again. It is off until you turn it on in Settings; while it is on, the band
-shows its lamp and the status line tracks this session (time left, next ping, last read, sessions warm). Each session stays warm for 8, 12, 24 or 48 hours (24 to start) after your last message in it, and
+shows its lamp and the status line tracks this session (time left, next ping, last read, sessions warm, and that each message restarts the clock). Each session stays warm for 8, 12, 24 or 48 hours (24 to start) after your last message in it, and
 every message restarts the clock. Smart Mode, on to start with, stops finished sessions early: ones you closed out and
 side sessions that only report back. No limit on how many sessions stay warm. Warming stops once plan usage reaches
 80%, in a session billed per use (an API key or a cloud account), and when a ping finds the cache already cold. It
@@ -134,7 +135,6 @@ upgrade archives them in older ones.
 ### Not finished in this draft
 - Crockpot passed a scripted 70-minute idle test, not yet one in a Desktop window. Smart Mode cannot see archived
 sessions, open PRs or background jobs yet.
-- There is no "Work on this" button.
 - The Tasks tab reads only handoff.md.
 
 ### Deferred

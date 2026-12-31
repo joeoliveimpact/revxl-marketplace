@@ -71,10 +71,12 @@ export const BEGINNER = {
   toastContinue: 'Continue saves this session and gets the next one ready for you.',
 }
 
-/** The three session choices (12.14, Joe: A plus C): the band's Closeout row and the pane's Sessions card, both modes. */
+/** The three session choices (12.14, Joe: A plus C), both modes. The band's Closeout row explains each one; the pane's
+ *  Sessions card has the short names side by side over one line (`pane`; Joe, 12.30.26: "fat and clunky"). */
 export const SESSIONS = {
   title: 'Sessions',
-  missed: 'A past session was not closed out. Nothing was lost.',
+  missed: 'A past session was left open. Nothing was lost: Catch up takes it over here.',
+  pane: { save: 'Close out', cont: 'Continue', catchup: 'Catch up', line: 'Save this session, save and set up the next, or take over past ones.' },
   save: { label: 'Close out', sub: "Save this session's notes." },
   cont: { label: 'Close out and continue', sub: 'Save, then set up the next session for one click.' },
   catchup: { label: 'Catch up past sessions', subMissed: 'A past session was left open. Take it over here, without waking it.',
@@ -152,7 +154,7 @@ const PLAIN: CrockWords = {
   guardAsk: (ago, tokens, price) => `Crockpot: this session sat idle too long (cold ${ago}), so Claude has to read all of it again: ${tokens} tokens${about(price)}. Send anyway?`,
   refused: (ago, tokens, price) => `Crockpot: this session went cold ${ago} ago, so this message makes Claude read all ${tokens} tokens again${about(price)}. Send it again to go ahead, or press Closeout and start fresh.`,
 }
-export const CROCKPOT = { name: 'Crockpot', standard: STANDARD, beginner: PLAIN, settingsTitle: 'Crockpot' }
+export const CROCKPOT = { name: 'Crockpot', standard: STANDARD, beginner: PLAIN, settingsTitle: 'Crockpot', restarts: 'each message restarts the clock' }
 
 /** The Settings tab's Mode section, both modes (the beginner line and button are in BEGINNER). */
 export const MODE = {
@@ -167,6 +169,20 @@ export const MODE = {
 const KIND = { memory: 'memory', rule: 'rule', skill: 'skill' }
 const HEAD = { memory: 'Things to remember', rule: 'My rules' }
 const short = (t: string) => (t.length > 90 ? `${t.slice(0, 87).trimEnd()}...` : t)
+/** The Tasks tab's two buttons (tasks.ts; Joe, 12.30.26). `startText` is what Claude reads after "The
+ *  workspace-superengine plugin sent a message"; `startAct` names the press for the engine and nobody reads it. */
+export const TASKS = {
+  intro: 'Start sends a task to the chat. Done ticks it off your list.',
+  start: 'Start', queued: 'Queued', done: 'Done', saving: 'Saving...', undo: 'Undo',
+  startText: (text: string, id: string) => `Start pressed in the Workspace pane. Work on this task: "${text}" (${id} in handoff.md). Read the session notes it comes from first.`,
+  startAct: 'Pressed Start on a task in the Workspace pane',
+  sent: 'Sent to the chat.', notSent: 'That did not go through. Try again.',
+  ticked: (text: string) => `Done: "${short(text)}"`, back: (text: string) => `Back on your list: "${short(text)}"`,
+  failed: 'That could not be saved. Try again.',
+  /** No answer at all from the script: no Python, or no Git Bash on Windows. Trying again can't help. */
+  noScript: 'This computer can\'t save that from here. Tell Claude in the chat that the task is done.',
+}
+
 export const APPROVE = {
   suggestTitle: 'Suggestions', checking: 'Checking...', failed: 'That did not work. Try again.',
   none: 'Nothing waiting. When something you say or do looks worth keeping, it shows here.',
@@ -181,7 +197,7 @@ export const APPROVE = {
   added: (line: string, where: 'workspace' | 'everywhere') => `Added ${where === 'workspace' ? 'to this workspace' : 'for every folder'}: "${short(line)}"`,
   saidNo: (line: string) => `Not kept: "${short(line)}"`,
   building: 'Claude is drafting that skill in the background. In the chat it shows you the skill and asks before saving it.',
-  undo: 'Undo', undone: 'Taken back out.',
+  undo: 'Undo', undone: 'Taken back out. The card is back, so you can still pick.',
   long: 'Your CLAUDE.md is over 200 lines. Shorter works better; ask Claude what to trim.',
   notesTitle: 'Fewzhun notes', nothing: 'Nothing waiting.', from: 'From', approve: 'Approve', reject: 'Reject',
   approved: 'Approved.', rejected: 'Rejected.', inChat: 'This one is answered in the chat.', askMe: 'Ask me in the chat',

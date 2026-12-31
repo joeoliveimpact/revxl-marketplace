@@ -629,9 +629,10 @@ test('suggestionsOf and settledOf: only whole items; a broken answer is no list'
   expect(suggestionsOf(0, JSON.stringify({ ok: true, items: [good, { ...good, sha: 'x' }, { ...good, id: 'SG-1' }, { ...good, kind: 'poem' }, { ...good, line: '' }], long: { workspace: true } })))
     .toEqual({ items: [{ id: good.id, kind: 'rule', how: 'said', line: 'No prices', sha: good.sha, sessions: 1, everywhere: true }], long: { workspace: true, everywhere: false } })
   for (const [c, out] of [[0, ''], [0, '{"ok":false,"reason":"r"}'], [1, '{"ok":true,"items":[]}'], [0, 'null']] as const) expect(suggestionsOf(c, out)).toBe(null)
-  expect(settledOf('note\r\n{"ok": true, "answer": "yes"}\r\n')).toEqual({ ok: true, reason: '' })
-  expect(settledOf('{"ok": false, "reason": "changed"}')).toEqual({ ok: false, reason: 'changed' })
-  expect(settledOf('')).toEqual({ ok: false, reason: '' })
+  expect(settledOf('note\r\n{"ok": true, "answer": "yes"}\r\n')).toEqual({ ok: true, reason: '', undo: false })
+  expect(settledOf('{"ok": true, "undo": true}')).toEqual({ ok: true, reason: '', undo: true })
+  expect(settledOf('{"ok": false, "reason": "changed"}')).toEqual({ ok: false, reason: 'changed', undo: false })
+  expect(settledOf('')).toEqual({ ok: false, reason: '', undo: false })
 })
 
 test('withVerbosity: only the top-level verbosity value changes; comments, quotes, CRLF and nested keys stay', () => {

@@ -511,7 +511,7 @@ const OTHER = `${ROOT}/sessions/2026-12-10-e5f6a7b8.md`
 const missed = async (ui: any) => {
   const line = await ui.find({ type: 'Text', text: SESSIONS.missed })
   if (line) expect(line.props.color).toBe('warning')
-  expect(await label(ui, 'ws-catchup-btn')).toBe(SESSIONS.catchup.label)
+  expect(await label(ui, 'ws-catchup-btn')).toBe(SESSIONS.pane.catchup)
   expect((await ui.find({ type: 'Button', key: 'ws-catchup-btn' }))?.props.variant === 'primary').toBe(!!line)
   return !!line
 }

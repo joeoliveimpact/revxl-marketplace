@@ -145,8 +145,8 @@ A mod (a small add-on the app loads with the plugin, in `hooks/mod/`) adds two t
 In a workspace on the older layout, the band is one line with an **Upgrade** button instead. There is no band in a folder that isn't set up, in another tool's workspace, in your home folder or at the top of a drive.
 
 **The pane**, a panel beside the chat (the band's Workspace button, or type `/workspace`). Its tabs:
-- **Workspace**: the three session choices, this session, side sessions running, when work was last saved, setup state, the handoff note, and the next five open items.
-- **Tasks**: the open items from handoff.md.
+- **Workspace**: the three session choices, this session, side sessions running, when work was last saved, setup state, and the next five open items with the handoff note they come from.
+- **Tasks**: the open items from handoff.md. **Start** sends one to the chat, **Done** ticks it off your list, and **Undo** puts it back.
 - **Approve**: suggestions worth keeping (see below), and your Fewzhun notes. With Fewzhun 0.2.5 or newer you can turn on Approve and Reject right here: Claude asks you one question in the chat first. With an older Fewzhun you approve them in the chat.
 - **Fewzhun**: an "Open the full graph" button that opens a map of your Fewzhun notes in your browser. Its other parts arrive with a Fewzhun update.
 - **Health**: whether the handoff note is up to date, whether the background checks are running, any background processes still running, and whether Fewzhun's terms are ready.
@@ -161,7 +161,7 @@ When you type a message that asks about earlier work, the mod reminds Claude to 
 ## Suggestions: should this be a memory, a rule or a skill?
 
 While you work, Claude notices things worth keeping: a fact to remember, a rule for how you want things done, or a job you keep repeating. Each one waits as a card in the pane's **Approve** tab, with the exact words and the file they go in. You pick **This workspace**, **Everywhere** (every folder on this computer) or **No**.
-- A memory or a rule adds one line to `CLAUDE.md`, the file Claude reads every session. A copy of the file is kept first, nothing else in it changes, and **Undo** takes the line back out.
+- A memory or a rule adds one line to `CLAUDE.md`, the file Claude reads every session. A copy of the file is kept first, nothing else in it changes, and **Undo** takes the line back out and brings the card back.
 - A skill starts a helper that drafts it in the background from the sessions where you did that job. Claude then shows you the skill and asks before saving it.
 - Something you say outright ("always", "from now on", "remember that") shows right away. Something Claude only noticed shows once it came up in two separate sessions.
 - Nothing is added without your yes, and a No doesn't come back.
@@ -174,7 +174,7 @@ In the terminal, where there is no pane, closeout asks about them instead. You d
 
 Claude keeps a recent copy of your conversation (the prompt cache) for about an hour. After that the session goes "cold", and your next message pays to load the whole conversation again. Turned on, Crockpot keeps the sessions you are working in warm while you are away, even overnight.
 
-It is off until you turn it on in the pane's Settings. While it is on, the band shows a Crockpot lamp, and the status line under the message box shows a tracker for this session: time left, the next ping, what the last ping read, and how many sessions are warm. About 50 minutes into a break, it sends a session one short ping, and another every 50 minutes after that.
+It is off until you turn it on in the pane's Settings. While it is on, the band shows a Crockpot lamp, and the status line under the message box shows a tracker for this session: time left, the next ping, what the last ping read, how many sessions are warm, and a reminder that each message restarts the clock. About 50 minutes into a break, it sends a session one short ping, and another every 50 minutes after that.
 
 - **Keep warm for:** 8, 12, 24 or 48 hours after your last message in that session. Every message you send restarts the clock. It starts at 24.
 - **Smart Mode** (on to start with) stops finished sessions early: ones you closed out, and side sessions that only report back. Turn it off to give every session the full time.

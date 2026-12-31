@@ -81,6 +81,23 @@ const OI = /OI-[A-Za-z0-9]+-[0-9]+/
 const TAIL = /^(.*) \((new today|open \d+ days?)(?:; .*)?\)\s*$/
 const count = (s: string, sub: string) => s.split(sub).length - 1
 
+/** handoff.md with its items' ages as of now. The script writes an age when it builds the file, so "new today" stayed
+ *  that way until the next build (Joe's look, 12.30.26): the days since "Built by build_handoff.py on <date>" are added.
+ *  UTC days, as the script counts them. Only the generated part; a file built by hand has no ages. */
+export function freshAges(text: string | null, nowMs: number): string | null {
+  if (text === null) return null
+  const a = text.indexOf(HANDOFF_START), b = text.indexOf(HANDOFF_END)
+  const made = a < 0 || b < a ? null : text.slice(a, b)
+  const built = made === null ? NaN : Date.parse(/^Built by build_handoff\.py on (\d{4}-\d{2}-\d{2}) /m.exec(made)?.[1] ?? '')
+  const days = Math.floor(nowMs / 864e5) - Math.floor(built / 864e5)
+  if (made === null || !(days > 0)) return text
+  return text.slice(0, a) + made.split('\n').map(line => !/^[-*] /.test(line) || !OI.test(line) ? line
+    : line.replace(/^(.*) \((?:new today|open (\d+) days?)((?:; .*)?\)\s*)$/, (_all, item: string, n: string | undefined, rest: string) => {
+      const age = Number(n ?? 0) + days
+      return `${item} (open ${age} ${age === 1 ? 'day' : 'days'}${rest}`
+    })).join('\n') + text.slice(b)
+}
+
 /** The generated part of handoff.md, read by the session-start hook's own rule (session-start:142-158): one item per
  *  unique OI id on a `- ` or `* ` line between the markers; a line under `## Stale` is stale. The priority may be left
  *  out (then P2, as the format doc and parse_item() say). Text with no age tail keeps its whole rest and age ''.
@@ -130,6 +147,13 @@ export function parseRecord(text: string | null): SessionRecord {
     else if (kv[1] === 'updated') out.updated = v || null
   }
   return out
+}
+
+/** Notes a press in the pane made in a window nobody typed in: no log, and nothing but `- none`, ticked-off tasks and
+ *  answered suggestions. There is nothing in them to close out or catch up on. */
+export function onlyPresses(text: string | null): boolean {
+  if (text === null || !/^transcript:\s*"?none"?\s*$/m.test(text)) return false
+  return text.split(/\r?\n/).every(l => !/^\s*[-*+]\s/.test(l) || /^[-*]\s+(?:none\s*$|closes:|settled:)/i.test(l))
 }
 
 // ---- Setup state ----
@@ -498,11 +522,11 @@ export function suggestionsOf(exitCode: number, stdout: string): Suggestions | n
 }
 
 /** `settle` and `undo`: `{ ok, reason }`. The last line is read: a launcher may print before it. */
-export function settledOf(stdout: string): { ok: boolean; reason: string } {
+export function settledOf(stdout: string): { ok: boolean; reason: string; undo: boolean } {
   try {
     const o = obj(JSON.parse(stdout.trim().split('\n').pop() ?? ''))
-    return { ok: o.ok === true, reason: typeof o.reason === 'string' ? o.reason : '' }
-  } catch { return { ok: false, reason: '' } }
+    return { ok: o.ok === true, reason: typeof o.reason === 'string' ? o.reason : '', undo: o.undo === true }
+  } catch { return { ok: false, reason: '', undo: false } }
 }
 
 /** workspace.yml with its top-level `verbosity:` set to `to`; every other character stays. */

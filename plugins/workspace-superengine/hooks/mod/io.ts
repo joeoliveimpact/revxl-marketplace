@@ -3,7 +3,7 @@
 // changes nothing visible.
 import type { EngineInterface } from 'claude-code'
 
-import { LEASE_MS, LIVE_MS, cliJsonCandidates, graphResultOf, leaseAction, leaseOf, isRunner, mergeSeen, modRoot,
+import { LEASE_MS, LIVE_MS, cliJsonCandidates, freshAges, graphResultOf, leaseAction, leaseOf, isRunner, mergeSeen, modRoot, onlyPresses,
   parseHandoff, parseRecord, pendingOf, seenOf, sessionFile, sessionOf, setupState, snapshotOf, sweepOf, validSid,
   verbosityOf, withVerbosity, wsKey } from './logic'
 import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
@@ -127,8 +127,8 @@ export async function readSetup($: Api, root: string): Promise<{ setup: Setup; m
     hasFirmConfig: hasFirmConfig!, ghlFileCount: marks.filter(Boolean).length, workspaceYml }), mode: verbosityOf(workspaceYml), hasYml: workspaceYml !== null }
 }
 
-export async function readHandoff($: Api, root: string): Promise<{ handoff: Handoff; text: string | null }> {
-  const text = await readText($, `${root}/handoff.md`)
+export async function readHandoff($: Api, root: string, now: number): Promise<{ handoff: Handoff; text: string | null }> {
+  const text = freshAges(await readText($, `${root}/handoff.md`), now)
   return { handoff: parseHandoff(text), text }
 }
 
@@ -147,8 +147,8 @@ export async function readRecords($: Api, root: string, sid: string, scan: boole
   const record = parseRecord(mine ? await readText($, `${root}/sessions/${mine}`)
     : mineArchived ? await readText($, `${root}/sessions/archive/${mineArchived}`) : null)
   const others = !scan ? null : await Promise.all(top.filter(n => SUMMARY.exec(n)![2] !== id8).reverse().slice(0, 10).map(async n => {
-    const r = parseRecord(await readText($, `${root}/sessions/${n}`))
-    return { id8: SUMMARY.exec(n)![2]!, status: r.status, title: r.title, updated: r.updated }
+    const text = await readText($, `${root}/sessions/${n}`), r = parseRecord(text)
+    return { id8: SUMMARY.exec(n)![2]!, status: onlyPresses(text) ? null : r.status, title: r.title, updated: r.updated }
   }))
   return { record, others, summaries: top.length + archive.length }
 }

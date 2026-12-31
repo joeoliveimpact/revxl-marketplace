@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Suggestions ... thin launcher for scripts/suggestions.py, for the Workspace pane.
+# Suggestions, and the Tasks tab's Done ... thin launcher for scripts/suggestions.py, for the Workspace pane.
 #
 # Not a hook event. It sits here so the pane starts it as it starts process-ledger: through
 # run-hook.cmd on Windows, directly with bash elsewhere. The workspace comes in

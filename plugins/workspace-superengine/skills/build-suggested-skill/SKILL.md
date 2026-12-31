@@ -18,4 +18,4 @@ The person's yes covers one skill, in one place. A background helper drafts it w
    - Saved: tell them, in plain words, that the skill is ready, the sentence to say, what it will ask for, and anything the helper wasn't sure about, as a question. Offer to try it now on a real job.
    - They didn't allow it: "Okay, nothing was saved." Ask what they'd change. Don't try again by yourself.
    - `Not drafted:` say why, and what would help ("Do this job once more with me and I'll have enough to go on").
-6. **"Undo that."** Ask first, then move the folder to `sessions/archive/removed-skills/<name>/` (never delete it), and run `python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" undo "<workspace>" <id> --session "$CLAUDE_CODE_SESSION_ID"`.
+6. **"Undo that."** Ask first, then move the folder to `sessions/archive/removed-skills/<name>/` (never delete it), and run `python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" undo "<workspace>" <id> --session "$CLAUDE_CODE_SESSION_ID"`. The suggestion then waits again; if they don't want it at all, they press No on its card.

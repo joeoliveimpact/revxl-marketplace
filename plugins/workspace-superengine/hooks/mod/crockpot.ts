@@ -370,13 +370,14 @@ export function view(beginner: boolean): View {
 }
 
 /** This session's tracker for the status line under the prompt (Joe 12.23, as cache-tax has): the time left, the next
- *  ping, what the last one read and how many sessions are warm; undefined, and no line, while Crockpot is off. */
+ *  ping, what the last one read, how many sessions are warm and, last, why the time jumps back up (his look, 12.30);
+ *  undefined, and no line, while Crockpot is off. */
 export function trackerLine(beginner: boolean, now: number): string | undefined {
   const v = view(beginner)
   if (!v.show) return undefined
   if (!s.warming) return v.tone === 'on' ? `${CROCKPOT.name} on · not warming this session${v.n ? ` · ${v.n} warm` : ''}` : `${v.lead}${v.rest}`
   return [`${CROCKPOT.name} ${fmtDuration(s.until - now)} left`, `ping in ${fmtDuration(s.lastRequestAt + PING_AFTER_MS - now)}`,
-    ...(s.lastRead ? [`last ping read ${Math.round(s.lastRead / 1000)}k`] : []), `${v.n} warm`].join(' · ')
+    ...(s.lastRead ? [`last ping read ${Math.round(s.lastRead / 1000)}k`] : []), `${v.n} warm`, CROCKPOT.restarts].join(' · ')
 }
 
 /** Sets the status line; the 30 s tick calls it too, so its times count down. Never throws. */

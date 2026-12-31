@@ -32,4 +32,4 @@ Every command prints JSON. `ok: false`: say its `reason`. `long: true`: add "Tha
 
 ## "Undo that"
 
-`python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" undo "<workspace>" <id> --session "$CLAUDE_CODE_SESSION_ID"` takes the line back out. For a skill it only records the answer: ask, then move the skill's folder to `sessions/archive/removed-skills/`.
+`python "${CLAUDE_PLUGIN_ROOT}/scripts/suggestions.py" undo "<workspace>" <id> --session "$CLAUDE_CODE_SESSION_ID"` takes the line back out, and the suggestion waits again. For a skill, also ask, then move its folder to `sessions/archive/removed-skills/`. Not wanted at all: settle it with `no` too, or it comes back at the next closeout.

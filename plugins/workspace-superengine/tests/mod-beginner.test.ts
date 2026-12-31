@@ -630,7 +630,7 @@ for (const surface of SURFACES)
 
 // pass 12c: the first-press help follows the drawn mode, not the setting. The old-layout band has no Closeout button
 // (Upgrade and Workspace only), so only the pane's button can be pressed there.
-test('pass 12c: an old layout with verbosity: beginner: the pane Close out and Close out and continue press as in standard, no toast, the seen file neither read nor written', async ($, on) => {
+test('pass 12c: an old layout with verbosity: beginner: the pane Close out and Continue press as in standard, no toast, the seen file neither read nor written', async ($, on) => {
   const { w, clock } = placeWorld(on, PLACES.find(p => p[0] === 'an old layout')!, 'beginner')
   await start($, clock)
   const b = await band($, 'terminal')
@@ -641,7 +641,7 @@ test('pass 12c: an old layout with verbosity: beginner: the pane Close out and C
   await ui.press({ key: 'ws-save-btn' })
   await clock.settle()
   expect(w.session().closeout_pressed).toBe(true)
-  expect(await label(ui, 'ws-cont-btn')).toBe('Close out and continue')
+  expect(await label(ui, 'ws-cont-btn')).toBe('Continue')
   await ui.press({ key: 'ws-cont-btn' })
   await clock.settle()
   expect(w.ran).toEqual(['workspace-superengine:session-closeout', 'workspace-superengine:session-continue'])

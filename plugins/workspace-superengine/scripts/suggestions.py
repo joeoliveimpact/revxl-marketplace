@@ -4,6 +4,7 @@
 Joe, 12.23.26 and 12.24.26: every client gets them, one press is enough, nothing is asked twice.
 The note keeper and closeout write them in a session's own notes (docs/session-summary-format.md,
 "Suggestions"); this script lists the ones to show, writes the line after a yes, and takes it back.
+It also ticks a task off for the pane's Tasks tab (Joe, 12.30.26): one `closes:` line, and its line out of handoff.md.
 Python 3.9+, standard library only. The pane runs it through hooks/suggestions; so does Claude.
 
   suggestions.py list <workspace> --json          what to show now
@@ -11,7 +12,8 @@ Python 3.9+, standard library only. The pane runs it through hooks/suggestions; 
   suggestions.py mark <workspace>                 `(suggested)` on every closed note's lines that say one again
   suggestions.py settle <workspace> <id> yes|no --session <id> --sha <sha>
                         [--kind memory|rule|skill] [--where workspace|everywhere]
-  suggestions.py undo <workspace> <id> --session <id>
+  suggestions.py undo <workspace> <id> --session <id>          the line goes out, the suggestion waits again
+  suggestions.py done|notdone <workspace> <OI-id> --session <id>
   suggestions.py --selftest
 
 <workspace> can be `-`: the folder in CLAUDE_PROJECT_DIR (how the pane calls it).
@@ -22,11 +24,13 @@ A skill's yes is only recorded here; building it is the build-suggested-skill sk
 Every command prints one JSON object. Exit codes: 0 done, 1 refused with a plain reason, 2 usage.
 """
 import argparse
+import base64
 import codecs
 import contextlib
 import datetime
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -47,7 +51,8 @@ KEEP_COPIES = 20
 RX_ID = r"SG-[A-Za-z0-9]{8}-\d+"
 RX_ITEM = re.compile(r"^[-*]\s+(%s)\s+(memory|rule|skill)\s*\((said|seen)\)\s*:\s*(\S.*)$" % RX_ID, re.I)
 RX_AGAIN = re.compile(r"^[-*]\s+again\s*:\s*(%s)" % RX_ID, re.I)
-RX_SETTLED = re.compile(r"^[-*]\s+settled\s*:\s*(%s)\s*:\s*(yes|no)\b\s*,?\s*(.*)$" % RX_ID, re.I)
+RX_SETTLED = re.compile(r"^[-*]\s+settled\s*:\s*(%s)\s*:\s*(yes|no|undone)\b\s*,?\s*(.*)$" % RX_ID, re.I)
+DONE_WHY = "done, ticked off in the Workspace pane"
 RX_SUGGESTED = re.compile(r"\s*\(suggested\)[\s.!]*$", re.I)
 
 
@@ -149,7 +154,7 @@ def collect(ws, newest=None, budget=None):
                 if it is None:
                     line = line_of(text)
                     it = {"id": i, "ids": set(), "kind": kind, "how": how, "text": text, "line": line, "sha": sha(line),
-                          "tops": set(), "first": s["date"], "settled": None}
+                          "tops": set(), "first": s["date"], "settled": None, "answers": [], "undone": []}
                     out.append(it)
                     by_text[norm(text)] = it
                 it["ids"].add(i)
@@ -166,8 +171,18 @@ def collect(ws, newest=None, budget=None):
             continue
         if a:
             it["tops"].add(top)
+        elif d.group(2).lower() == "undone" or d.group(3).strip().lower() == "undone":     # "no, undone": before 12.30.26
+            it["undone"].append("" if d.group(2).lower() == "no" else d.group(3).strip().lower())
         else:
-            it["settled"] = "%s, %s" % (d.group(2).lower(), d.group(3).strip()) if d.group(3).strip() else d.group(2).lower()
+            it["answers"].append("%s, %s" % (d.group(2).lower(), d.group(3).strip()) if d.group(3).strip() else d.group(2).lower())
+    # Joe, 12.30.26: undo brings the card back. The notes are read by file, not by time, so an undo names the yes it
+    # takes back and that one goes, whichever session's notes hold it; what is left is the answer that stands.
+    for it in out:
+        for what in it["undone"]:
+            at = [i for i, x in enumerate(it["answers"]) if x.lower().startswith("yes") and what in ("", x.lower()[5:])]
+            if at:
+                del it["answers"][at[-1]]
+        it["settled"] = it["answers"][-1] if it["answers"] else None
     return out
 
 
@@ -335,21 +350,34 @@ def transcript_of(sid):
 
 
 def note_answer(ws, sid, text):
-    """One line in this session's own notes; also in a closed file, where only an answer may be added."""
+    note_line(ws, sid, "Suggestions", "- settled: " + text)
+
+
+def note_line(ws, sid, section, item, out=False):
+    """One line into this session's own notes (or, with `out`, that exact line back out of them); also in a closed
+    file, where only the person's answers may be added. True when the file changed."""
     if not cap.RX_SID.match(sid or ""):
         raise Refused("I can't tell which session this is, so I couldn't save your answer.")
     with cap.Lock(sid, cap.LOCK_WAIT_POST_S):
-        found = cap.summary_for(ws, sid, transcript_of(sid), cap.load_state(sid))
+        found = cap.summary_for(ws, sid, transcript_of(sid), cap.load_state(sid), create=not out)
         if not found:
+            if out:
+                return False
             raise Refused("I couldn't find this session's notes, so I couldn't save your answer.")
 
         def change(lines):
-            span = cap.section_span(lines, "Suggestions")
-            item = "- settled: " + text
+            span = cap.section_span(lines, section)
+            if out:
+                at = [i for i in range(*span) if lines[i].rstrip() == item] if span else []
+                if at:
+                    del lines[at[-1]]
+                    if not any(x.strip() for x in lines[span[0]:span[1] - 1]):
+                        lines.insert(span[0], "- none")
+                return bool(at)
             if span is None:
                 while lines and not lines[-1].strip():
                     lines.pop()
-                lines += ["## Suggestions", item, ""]
+                lines += ["## " + section, item, ""]
                 return True
             s, e = span
             while e > s and not lines[e - 1].strip():
@@ -359,7 +387,7 @@ def note_answer(ws, sid, text):
             else:
                 lines.insert(e, item)
             return True
-        change_file(Path(found[0]), change)
+        return change_file(Path(found[0]), change)
 
 
 def cmd_settle(ws, sid, answer, kind, where, want_sha, session):
@@ -402,9 +430,101 @@ def cmd_undo(ws, sid, session):
             path = target(ws, where)
             keep_copy(ws, where, path)
             res["removed"] = path.is_file() and change_file(path, lambda ls: drop_line(ls, HEADS[kind], it["line"]))
+            if not res["removed"] and there(it["line"], bullets(path)):
+                raise Refused("That line was changed in CLAUDE.md since, so I left it there. Change it there, or ask Claude to take it out.")
             res["file"] = cap.fwd(path)
-        note_answer(ws, session, "%s: no, undone" % it["id"])
+        note_answer(ws, session, "%s: undone, %s, %s" % (it["id"], kind, where))
         return res
+
+
+def tasks_of(ws):
+    """({id: text} of every open-item line, the ids some session's notes close), by build_handoff.py's open rule."""
+    items, closed = {}, set()
+    for s in bh.collect(Path(ws) / "sessions"):
+        for ln in s["sections"].get("open items", []):
+            ids = bh.parse_closes(ln)
+            closed.update(ids)
+            it = None if ids else bh.parse_item(ln)
+            if it:
+                items.setdefault(it[0], it[3])
+    return items, closed
+
+
+def without_task(text, oid):
+    """handoff.md without that task's line, and without a heading it leaves empty; every other byte stays."""
+    lines = text.split("\n")
+    a, b = (next(i for i, x in enumerate(lines) if m in x) for m in (bh.START, bh.END))
+    mine = [i for i in range(a, b) if bh.parse_item(lines[i].rstrip("\r"))]
+    at = next((i for i in mine if bh.parse_item(lines[i].rstrip("\r"))[0] == oid), None)
+    if at is None:
+        return text
+    del lines[at]
+    last = bh.END in lines[at]           # the end marker follows the last item with no blank line, as build() writes it
+    if lines[at - 2].startswith("## ") and not lines[at - 1].strip() and (last or not lines[at].strip()):
+        del lines[at - 2:at if last else at + 1]
+        at -= 2
+        if last and len(mine) > 1 and not lines[at - 1].strip():
+            del lines[at - 1]
+    if len(mine) == 1:
+        cr = "\r" if lines[a].endswith("\r") else ""
+        lines[at:at] = ["No open items." + cr] + ([] if last else [cr])
+    return "\n".join(lines)
+
+
+def cmd_task(ws, oid, session, done):
+    """The Tasks tab's Done and its Undo: one `closes:` line in, or that same line out of, this session's notes, and
+    the task's line out of, or back into, handoff.md. Not a whole new handoff.md: that brings in every newer note, so
+    ticking off one task of five left twenty on the list (tried live, 12.30.26). The next closeout builds it again.
+    `undo` in the answer: whether this press wrote the line, so whether there is something to take back.
+    One lock from the first look to the last write, so two windows can't both tick the same task."""
+    gate(ws)
+    ws, line, wrote = Path(ws), "- closes: %s: %s" % (oid, DONE_WHY), False
+    hand, ledger = ws / "handoff.md", bh.ledger_path(ws)
+    copy = ledger and ledger.parent / "before-tick.json"     # the file as it was before the last tick, for Undo
+    try:
+        bh.check_handoff(ws)
+        back = None
+        with bh.locked(ws / "sessions" / ".build_handoff.lock"):
+            old, text, by_hand = bh.check_handoff(ws)
+            items, closed = tasks_of(ws)
+            if oid not in items:
+                raise Refused("That task isn't in the session notes any more.")
+            if done:
+                wrote = oid not in closed and note_line(ws, session, "Open items", line)
+            elif not note_line(ws, session, "Open items", line, out=True):
+                raise Refused("There is nothing to undo for that one.")
+            else:
+                wrote = True
+                if oid in tasks_of(ws)[1]:
+                    note_line(ws, session, "Open items", line)
+                    raise Refused("Another session's notes also say this one is done, so it stays done. Tell Claude if it should be open again.")
+            if done and old is not None and not by_hand:
+                new = without_task(text, oid).encode("utf-8", "surrogateescape")
+                if copy and new != old:
+                    copy.parent.mkdir(parents=True, exist_ok=True)
+                    bh.write_atomic(copy, json.dumps({"id": oid, "after": hashlib.sha256(new).hexdigest(),
+                                                      "before": base64.b64encode(old).decode()}).encode())
+                bh.write_atomic(hand, new)
+            elif not done and copy and copy.is_file():
+                with contextlib.suppress(ValueError, KeyError, TypeError):
+                    c = json.loads(cap.read_text(str(copy)))
+                    if c["id"] == oid and c["after"] == hashlib.sha256(old or b"").hexdigest():
+                        back = base64.b64decode(c["before"])
+                        bh.write_atomic(hand, back)
+        if not done and back is None:      # handoff.md changed since that tick: build it from the notes
+            with contextlib.redirect_stdout(io.StringIO()):
+                bh.build(ws)
+    except (bh.Refused, bh.BadInput, bh.WriteFailed, OSError) as e:
+        if wrote:
+            try:
+                note_line(ws, session, "Open items", line, out=done)
+            except (Refused, OSError):
+                raise Refused("The task is %s in this session's notes, but handoff.md couldn't be changed. The list catches up at the next closeout."
+                              % ("ticked off" if done else "open again"))
+        if isinstance(e, OSError):
+            raise
+        raise Refused(str(e))
+    return {"ok": True, "id": oid, "done": done, "undo": bool(done and wrote), "text": items[oid]}
 
 
 # --- tests -------------------------------------------------------------------------------
@@ -488,7 +608,32 @@ def selftest():
         check("undo takes exactly that line out", md.read_bytes() == got)
         cmd_undo(str(ws), one["id"], now)
         check("undo of the last line takes the heading we made too", md.read_bytes() == before)
-        check("undone means no: not shown again", "SG-aaaaaaaa-1" not in ids() and "SG-aaaaaaaa-3" not in ids())
+        check("undone brings both back, as they were", {"SG-aaaaaaaa-1", "SG-aaaaaaaa-3"} <= set(ids()) and item("SG-aaaaaaaa-1") == one)
+        mine_cc = ws / "sessions" / "2026-12-09-cccccccc.md"
+        kept_cc = mine_cc.read_bytes()
+        mine_cc.write_bytes(kept_cc.replace(b": undone, rule, workspace", b": no, undone"))
+        check("a `no, undone` from before 12.30.26 counts as an undo", b"no, undone" in mine_cc.read_bytes() and {"SG-aaaaaaaa-1", "SG-aaaaaaaa-3"} <= set(ids()))
+        mine_cc.write_bytes(kept_cc)
+        check("nothing to undo a second time", "nothing to undo" in refused(cmd_undo, str(ws), one["id"], now) and md.read_bytes() == before)
+        cmd_settle(str(ws), one["id"], "yes", None, "workspace", one["sha"], now)
+        check("a yes after an undo counts again", "SG-aaaaaaaa-1" not in ids() and md.read_bytes() == got)
+        cmd_undo(str(ws), one["id"], a)       # undone from an older session, whose notes are read before the answer's
+        check("undone from another session's notes: back as well", "SG-aaaaaaaa-1" in ids() and md.read_bytes() == before)
+        own = home / ".claude" / "CLAUDE.md"
+        cmd_settle(str(ws), one["id"], "yes", None, "everywhere", one["sha"], a)     # read before the undone yes of `now`
+        check("a later yes for another place is the one Undo takes back", one["line"] in own.read_text(encoding="utf-8")
+              and cmd_undo(str(ws), one["id"], now)["where"] == "everywhere" and one["line"] not in own.read_text(encoding="utf-8") and "SG-aaaaaaaa-1" in ids())
+        os.replace(str(own), str(tmp / "own-before.md"))
+        cmd_settle(str(ws), one["id"], "yes", None, "workspace", one["sha"], now)
+        md.write_bytes(md.read_bytes().replace(b"in the first email", b"in the very first email"))
+        edited = md.read_bytes()
+        check("undo of a line the person changed since: left there, said so, still settled",
+              "left it there" in refused(cmd_undo, str(ws), one["id"], now) and md.read_bytes() == edited and "SG-aaaaaaaa-1" not in ids())
+        md.write_bytes(before)
+        check("undo of a line the person took out themselves: the card is back", cmd_undo(str(ws), one["id"], now)["removed"] is False and "SG-aaaaaaaa-1" in ids())
+        for x in (one, three):
+            cmd_settle(str(ws), x["id"], "no", None, None, x["sha"], now)
+        check("only No ends it", "SG-aaaaaaaa-1" not in ids() and "SG-aaaaaaaa-3" not in ids())
         four = item("SG-dddddddd-2")
         r = cmd_settle(str(ws), four["id"], "yes", "memory", "everywhere", four["sha"], now)
         check("everywhere: the person's own CLAUDE.md is made when missing",
@@ -497,7 +642,7 @@ def selftest():
         r = cmd_settle(str(ws), two["id"], "yes", None, "workspace", two["sha"], now)
         check("a skill's yes writes no CLAUDE.md line", r["kind"] == "skill" and "file" not in r and md.read_bytes() == before)
         copies = list((home / ".claude" / "workspace-superengine" / "claude-md-copies").rglob("CLAUDE-*.md"))
-        check("a copy was kept before each change", len(copies) == 4)
+        check("a copy was kept before each change", len(copies) == 10)
         e = note("2026-12-10", "eeeeeeee", ["- SG-eeeeeeee-1 rule (said): Call it a roastery", "- SG-eeeeeeee-2 rule (said): Never promise dates",
                                             "- SG-eeeeeeee-3 memory (said): Already there"])
         md.write_text("# Shop\n\n## Things to remember\n\n- Already there.\n\n## Later\ntext\n", encoding="utf-8", newline="\n")
@@ -527,6 +672,7 @@ def selftest():
                   r.get("kind") == "memory" and r.get("where") == "workspace" and b"- Weigh the salt" in md.read_bytes())
             r = press("undo", "-", x["id"], "--session", now)
             check("Windows, through run-hook.cmd: undo takes it back", r.get("undone") is True and md.read_bytes() == was)
+            press("settle", "-", x["id"], "no", "--session", now, "--sha", x["sha"])
         yml.write_text("set_up_by: workspace-superengine\nlayout: 2\nprivacy: {redact_client_names: true}\n", encoding="utf-8")
         note("2026-12-11", "ffffffff", ["- SG-ffffffff-1 rule (said): Bill Acme monthly"])
         x = item("SG-ffffffff-1")
@@ -535,6 +681,77 @@ def selftest():
         yml.write_text("set_up_by: workspace-superengine\nlayout: 1\n", encoding="utf-8")
         check("old layout: nothing", "new layout" in refused(cmd_list, str(ws)))
         yml.write_text("set_up_by: workspace-superengine\nlayout: 2\n", encoding="utf-8")
+
+        # The Tasks tab's Done and Undo: a task of an older, closed session, ticked off in this one.
+        old = ws / "sessions" / "2026-12-01-aaaaaaaa.md"
+        old.write_bytes(old.read_bytes().replace(b"## Open items\n- none", b"## Open items\n- [ ] OI-aaaaaaaa-1 (P0) Order the flour\n- [ ] OI-aaaaaaaa-2 (P1) Call Ann"))
+        bh.build(ws)
+        hand, mine, was_old = ws / "handoff.md", ws / "sessions" / "2026-12-09-cccccccc.md", old.read_bytes()
+        first, notes = hand.read_bytes(), mine.read_bytes()
+        r = cmd_task(str(ws), "OI-aaaaaaaa-1", now, True)
+        check("done: one closes line in this session's own notes, the task leaves handoff.md, its own session's file is untouched",
+              r["done"] and r["text"] == "Order the flour" and "## Open items\n- closes: OI-aaaaaaaa-1: %s\n" % DONE_WHY in mine.read_text(encoding="utf-8")
+              and "OI-aaaaaaaa-1" not in hand.read_text(encoding="utf-8") and "OI-aaaaaaaa-2" in hand.read_text(encoding="utf-8") and old.read_bytes() == was_old)
+        again = mine.read_bytes()
+        twice = cmd_task(str(ws), "OI-aaaaaaaa-1", now, True)
+        check("done twice writes one line, and only the first press offers Undo", r["undo"] and twice["done"] and not twice["undo"] and mine.read_bytes() == again)
+        other = ws / "sessions" / "2026-12-03-dddddddd.md"
+        was_other = other.read_bytes()
+        other.write_bytes(was_other.replace(b"## Open items\n- none", b"## Open items\n- closes: OI-aaaaaaaa-1: flour came"))
+        gone = hand.read_bytes()
+        check("undo when another session's notes close it too: refused, nothing changed",
+              "stays done" in refused(cmd_task, str(ws), "OI-aaaaaaaa-1", now, False) and mine.read_bytes() == again and hand.read_bytes() == gone)
+        other.write_bytes(was_other)
+        cmd_task(str(ws), "OI-aaaaaaaa-1", now, False)
+        check("undo: the notes and handoff.md are byte for byte what they were", mine.read_bytes() == notes and hand.read_bytes() == first)
+        mine.write_bytes(notes.replace(b"## Open items\n- none", b"## Open items\n- [ ] OI-cccccccc-1 (P1) Newer than handoff.md"))
+        cmd_task(str(ws), "OI-aaaaaaaa-2", now, True)
+        check("done takes out that one task and its empty heading, and brings nothing newer in",
+              hand.read_text(encoding="utf-8").count("- [ ] OI-") == 1 and "## Top session" not in hand.read_text(encoding="utf-8")
+              and hand.read_bytes().endswith(b"aaaaaaaa)\n" + first[first.index(bh.END.encode()):]))
+        cmd_task(str(ws), "OI-aaaaaaaa-1", now, True)
+        check("the last one done: the file says so", "\n\nNo open items.\n" + bh.END in hand.read_text(encoding="utf-8") and "## " not in hand.read_text(encoding="utf-8"))
+        cmd_task(str(ws), "OI-aaaaaaaa-2", now, False)
+        check("undo of an earlier tick, or once handoff.md changed: built from the notes, the other tick stays",
+              "OI-aaaaaaaa-2" in hand.read_text(encoding="utf-8") and "OI-aaaaaaaa-1" not in hand.read_text(encoding="utf-8") and "OI-cccccccc-1" in hand.read_text(encoding="utf-8"))
+        hand.write_bytes(first.replace(b"\n", b"\r\n") + b"mine\r\n")
+        mine.write_bytes(notes)
+        cmd_task(str(ws), "OI-aaaaaaaa-1", now, True)
+        cr = hand.read_bytes()
+        cmd_task(str(ws), "OI-aaaaaaaa-1", now, False)
+        check("Windows line endings and lines outside the markers stay", cr.count(b"\n") == cr.count(b"\r\n") and cr.endswith(b"mine\r\n") and hand.read_bytes() == first.replace(b"\n", b"\r\n") + b"mine\r\n")
+        hand.write_bytes(first)
+        check("undo with nothing to undo, and a task nobody wrote down, are refused",
+              "nothing to undo" in refused(cmd_task, str(ws), "OI-aaaaaaaa-1", now, False) and "any more" in refused(cmd_task, str(ws), "OI-aaaaaaaa-9", now, True))
+        hand.write_bytes(first.replace(bh.END.encode(), b""))
+        check("a damaged handoff.md: refused, nothing written", "markers" in refused(cmd_task, str(ws), "OI-aaaaaaaa-1", now, True) and mine.read_bytes() == notes)
+        hand.write_bytes(first)
+        write = bh.write_atomic
+        bh.write_atomic = lambda p, d: (_ for _ in ()).throw(OSError(13, "no room")) if Path(p).name == "handoff.md" else write(p, d)
+        try:
+            cmd_task(str(ws), "OI-aaaaaaaa-1", now, True)
+            said = ""
+        except OSError as e:
+            said = e.strerror
+        bh.write_atomic = write
+        check("handoff.md can't be written: the line comes back out of the notes", said == "no room" and mine.read_bytes() == notes and hand.read_bytes() == first)
+        real = note_line
+
+        def stuck(*a, **k):
+            if k.get("out"):
+                raise TimeoutError("busy")
+            return real(*a, **k)
+        globals()["note_line"] = stuck
+        bh.write_atomic = lambda p, d: (_ for _ in ()).throw(OSError(13, "no room")) if Path(p).name == "handoff.md" else write(p, d)
+        said = refused(cmd_task, str(ws), "OI-aaaaaaaa-1", now, True)
+        globals()["note_line"], bh.write_atomic = real, write
+        check("the way back fails too: it says what did change", "ticked off in this session's notes" in said and DONE_WHY in mine.read_text(encoding="utf-8"))
+        mine.write_bytes(notes.replace(b"status: in-progress", b"status: closed"))
+        cmd_task(str(ws), "OI-aaaaaaaa-1", now, True)
+        shut = mine.read_text(encoding="utf-8")
+        check("done after closeout: added to the closed notes, which stay closed", "status: closed" in shut and DONE_WHY in shut)
+        cmd_task(str(ws), "OI-aaaaaaaa-1", now, False)
+        mine.write_bytes(notes)
         built = bh.build(ws)
         check("build_handoff still reads the notes with the extra section", (ws / "handoff.md").is_file())
         has = ["Always call the business a roastery, never a factory.", "The shop is closed on Mondays in January 2027."]
@@ -575,11 +792,11 @@ def main(argv):
         return selftest()
     p = argparse.ArgumentParser(prog="suggestions.py")
     sub = p.add_subparsers(dest="cmd", required=True)
-    for name in ("list", "known", "mark", "settle", "undo"):
+    for name in ("list", "known", "mark", "settle", "undo", "done", "notdone"):
         q = sub.add_parser(name)
         q.add_argument("workspace")
         q.add_argument("--json", action="store_true")
-        if name in ("settle", "undo"):
+        if name in ("settle", "undo", "done", "notdone"):
             q.add_argument("id")
             q.add_argument("--session", required=True)
         if name == "settle":
@@ -602,8 +819,10 @@ def main(argv):
             res = cmd_mark(ws)
         elif a.cmd == "settle":
             res = cmd_settle(ws, a.id, a.answer, a.kind, a.where, a.sha, a.session)
-        else:
+        elif a.cmd == "undo":
             res = cmd_undo(ws, a.id, a.session)
+        else:
+            res = cmd_task(ws, a.id, a.session, a.cmd == "done")
     except Refused as e:
         print(json.dumps({"ok": False, "reason": str(e)}))
         return 1

@@ -126,7 +126,7 @@ Two marks can end a Decisions, Findings, Fixes or Troubleshooting line, after an
 - **An item** is `SG-<id8>-<n> <memory|rule|skill> (<said|seen>): <one line>`. `n` counts from 1 inside the file. `said`: the person asked for it outright. `seen`: it was only noticed.
 - **`again:`** in another session's file counts that session too. The same words written twice count as one suggestion.
 - **Shown** when said, or once 2 separate top sessions have it (P10-35, the same gate as the harvest's), and not answered yet, and not already a line of the CLAUDE.md it would go in.
-- **`settled:`** is the answer: `yes, <kind>, <workspace|everywhere>`, `no`, or `no, undone`. `suggestions.py settle` and `undo` write it in the file of the session where the person answered, also when that file is closed: with a missing `(suggested)`, the only things added to a closed file. Any `settled:` line ends the suggestion for good.
+- **`settled:`** is the answer: `yes, <kind>, <workspace|everywhere>` or `no`; `undone, <kind>, <workspace|everywhere>` takes that yes back, and the suggestion waits again (Joe, 12.30.26). `suggestions.py settle` and `undo` write it in the file of the session where the person answered, also when that file is closed: with a missing `(suggested)` and the pane's `closes:` lines, the only things added to a closed file. An `undone` cancels the yes it names, whichever sessions hold the two lines; a suggestion with an answer left is over.
 - **A yes** on a memory or a rule adds the item's line to CLAUDE.md under `## Things to remember` or `## My rules`, in this workspace or in `~/.claude/CLAUDE.md`. The file is copied first to `~/.claude/workspace-superengine/claude-md-copies/` (the newest 20 stay). A yes on a skill runs `build-suggested-skill`.
 - With `redact_client_names: true`, only this workspace is offered.
 
@@ -139,8 +139,8 @@ A Decisions line `- retracts: <text>` removes a lasting fact from `sessions/last
 - Each one is `- [ ] OI-<id8>-<n> (<priority>) <text>`. `n` counts from 1 inside the file and is never reused. `(<priority>)` is `(P0)`, `(P1)` or `(P2)` and may be left out (then P2).
 - **The open rule:** open = every top-level `OI-` item line under `## Open items` in `sessions/` and `sessions/archive/` (checkbox state ignored), minus ids named by a `closes:` line. Every reader and fallback uses this one rule.
 - **Shapes the script also accepts** (write the canonical one): any heading level or a suffix (`### Open items (2)`), `*`, `+` or numbered list lines, a bold or backticked id, the priority before or after the id as `(P0)` or `[p0]` in any case, and `closes:` with several ids (`closes: A, B: why`) and any checkbox. A line under Open items that names an `OI-` id but reads as neither an item nor a `closes:` line is named in a `note:`, as is an id an earlier run saw that is now in no summary and was never closed.
-- **Closing:** `- closes: <id>: <why>` in any summary's Open items section closes that item everywhere; a session may close its own items. Ticking `[x]` closes nothing; only a `closes:` line does, so every closure carries a reason. A close cannot be undone; to reopen, add a new item.
-- A person closes an item by telling any session, which writes the `closes:` line in its own summary. Before writing a `closes:` line, closeout reads the open items in handoff.md, so it names an existing id.
+- **Closing:** `- closes: <id>: <why>` in any summary's Open items section closes that item everywhere; a session may close its own items. Ticking `[x]` closes nothing; only a `closes:` line does, so every closure carries a reason. To reopen an item, add a new one; only the pane's own Undo takes its `closes:` line out again.
+- A person closes an item by telling any session, which writes the `closes:` line in its own summary, or with **Done** in the pane's Tasks tab: `suggestions.py done` writes `- closes: <id>: done, ticked off in the Workspace pane` in the summary of the session where it was pressed, also a closed one, and takes the item's line out of handoff.md. Nothing else in handoff.md changes until the next build. Its Undo (`notdone`) puts both back; when handoff.md changed in between, it is built again, and when other notes close the item too, Undo says so and changes nothing. Before writing a `closes:` line, closeout reads the open items in handoff.md, so it names an existing id.
 
 ### Closed stub
 
@@ -176,7 +176,7 @@ It reads only `status: closed`, `format: 1` summaries (including takeover and im
 ## Who writes and reads what
 
 - **Session capture hooks** (no model): add Decisions and Changes lines to this session's in-progress summary, create it when missing, move `curated_to:`, and ask for the curator (Written as the session runs).
-- **Suggestions script** (`scripts/suggestions.py`, for the pane and closeout): adds `settled:` lines to this session's summary, and lines to CLAUDE.md after a yes.
+- **Suggestions script** (`scripts/suggestions.py`, for the pane and closeout): adds `settled:` lines to this session's summary, and lines to CLAUDE.md after a yes; for the Tasks tab's Done, `closes:` lines.
 - **Curator** (mid-session save): writes or updates this session's summary with `status: in-progress`; in delta mode, from the stretch file only.
 - **Closeout:** writes this session's summary with `status: closed` (or a closed stub), redacted, and runs `build_handoff.py`. Its commit stages and commits only this session's files, by path (`scripts/session_files.py`); files written by scripts this session ran count as this session's. It writes no Checkpoint.md or MEMORY.md, and writes handoff.md by hand only in the no-Python fallback below.
 - **No Python** (`bash scripts/run-py.sh` exits 127): closeout still writes the summary, then writes between the handoff markers only the line "Generated by hand by Claude: Python could not run. The next closeout with Python rebuilds it." and a flat list of open items by the open rule, P0 first (no groups, no ages). It skips lasting.md, never overwrites a handoff.md without a start marker, and the next `build_handoff.py` run regenerates that part.
@@ -237,7 +237,7 @@ Tracker: Linear (team Skills & Plugins). Work filed there may not be in these su
 - **Each item appears exactly once:** in Do first if it is a P0, else in Stale if it is open more than 30 days, else under its session.
 - **Do first** holds every open P0, tagged with its session's title and id8. **Stale** sits at the bottom, tagged the same way. Both are omitted when empty.
 - **Session headings:** top sessions, then side sessions, each `<title> (<id8>, <date>)`, newest `updated` first in each group; inside a session P1, P2, then item number. No items: no heading. None at all: `No open items.`
-- **Age** is days since the item's `first_seen` (below).
+- **Age** is days since the item's `first_seen` (below), on the day of the build. The pane adds the days since then.
 - **Tracker line.** A tracker is **on** when its workspace.yml block has `status: configured` or `tracking: on` (closeout and session-start use the same rule). Blocks read: `tracker:` (with `name:`), `linear:`, `jira:`, `asana:`, `trello:`, `clickup:`, `github_issues:`, `todoist:`, with `team` and `project` when present. None on: no line.
 
 ### The marker rule

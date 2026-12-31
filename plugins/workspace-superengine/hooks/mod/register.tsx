@@ -9,6 +9,7 @@ import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, Ses
 import { ctxOf, detectFewzhun, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
   readRecords, readSeen, readSession, readSetup, readSnapshot, readVocab, sweepStatus, tickLease, writeMode, writeSeen, writeSession, writeSnapshot } from './io'
 import { approveBody, lists, pullPane, pullSuggestions, toFile } from './approve'
+import { tasks, tasksBody } from './tasks'
 import type { Ctx } from './io'
 import { BEGINNER, CROCKPOT, GLOSSARY, MODE, SESSIONS } from './words'
 
@@ -100,7 +101,7 @@ async function refresh($: Api, scan = false) {
   const now = await $.clock.now()
   const fewzhun = await detectFewzhun($, c.home)
   const [{ setup, mode: asked, hasYml }, hand, recs, snapshot, vocab, live] = await Promise.all([
-    readSetup($, c.root), readHandoff($, c.root), readRecords($, c.root, c.sid, scan || !snap), readSnapshot($, c), readVocab($, c.root),
+    readSetup($, c.root), readHandoff($, c.root, now), readRecords($, c.root, c.sid, scan || !snap), readSnapshot($, c), readVocab($, c.root),
     liveOthers($, c, now)])
   const session = snap && snap.c.sid === c.sid ? snap.session : await readSession($, c)
   const mode = modeIn(asked, setup, c.root, c.home)
@@ -225,26 +226,20 @@ function closeoutOrContinue($: Api, closed: boolean) {
   void saveSession($, { closeout_pressed: true })
   return run($, skill('session-closeout'))
 }
-/** The three session choices (12.14, Joe: A plus C), each a button over one dim line: the band's Closeout row and the
- *  pane's Sessions card draw the same ones. Catch up is the primary button while a past session was left open. */
-function sessionChoices($: Api, ui: { Box: any; Text: any; Button: any }, at: 'band' | 'ws', missed: boolean, after: () => void) {
-  const { Box, Text, Button } = ui, W = SESSIONS
-  // 12.14 (Joe, "even columns"): in the band, three equal columns of plain buttons like the band's own, as the Details
-  // strip lays out its columns; a missed session shows as Catch up's line in the warning colour. The pane keeps buttons.
-  const band = at === 'band'
-  const one = (key: string, label: string, sub: string, press: () => unknown, primary = false) => {
-    const line = Text({ ...(band && primary ? { color: 'warning' } : { dimColor: true }), wrap: 'wrap', children: [sub] })
-    return Box({ key: `${at}-${key}`, flexDirection: 'column', ...(band ? { flexGrow: 1, flexShrink: 1, width: 0 } : {}), children: [
-      Button({ key: `${at}-${key}-btn`, label, ...(band ? { plain: true } : primary ? { variant: 'primary' } : {}), onPress: () => { after(); void press() } }),
-      // One cell in on the band, so the line starts under the plain button's words and not under its padding.
-      band ? Box({ paddingLeft: 1, children: [line] }) : line,
-    ] })
-  }
-  return Box({ key: `${at}-choices`, flexDirection: 'row', flexWrap: band ? 'nowrap' : 'wrap', gap: 2, children: [
-    one('save', W.save.label, W.save.sub, () => closeoutOrContinue($, false)),
-    one('cont', W.cont.label, W.cont.sub, () => closeoutOrContinue($, true)),
-    one('catchup', W.catchup.label, missed ? W.catchup.subMissed : W.catchup.sub, () => run($, skill('session-cold-takeover')), missed),
+/** What the three session choices do (12.14, Joe: A plus C), in the band's Closeout row and the pane's Sessions card. */
+type Choice = 'save' | 'cont' | 'catchup'
+const choose = ($: Api, key: Choice) => (key === 'catchup' ? run($, skill('session-cold-takeover')) : closeoutOrContinue($, key === 'cont'))
+/** The band's row (12.14, Joe: "even columns"): three equal columns of plain buttons like the band's own, each over its
+ *  line; a missed session shows as Catch up's line in the warning colour. */
+function bandChoices($: Api, ui: { Box: any; Text: any; Button: any }, missed: boolean, after: () => void) {
+  const { Box, Text, Button } = ui
+  const one = (key: Choice, sub: string, warn = false) => Box({ key: `band-${key}`, flexDirection: 'column', flexGrow: 1, flexShrink: 1, width: 0, children: [
+    Button({ key: `band-${key}-btn`, label: SESSIONS[key].label, plain: true, onPress: () => { after(); void choose($, key) } }),
+    // One cell in, so the line starts under the plain button's words and not under its padding.
+    Box({ paddingLeft: 1, children: [Text({ ...(warn ? { color: 'warning' } : { dimColor: true }), wrap: 'wrap', children: [sub] })] }),
   ] })
+  return Box({ key: 'band-choices', flexDirection: 'row', flexWrap: 'nowrap', gap: 2, children: [one('save', SESSIONS.save.sub), one('cont', SESSIONS.cont.sub),
+    one('catchup', missed ? SESSIONS.catchup.subMissed : SESSIONS.catchup.sub, missed)] })
 }
 /** The Graph button: Fewzhun builds the page and opens the browser itself. A press while one is working does nothing,
  *  so there is never a second process. Never throws. */
@@ -394,7 +389,7 @@ export const register: Register = on => {
     // The hairline above the columns, as the Details strip draws its own (desktop only; a Box has no one-sided border).
     const hair = desk ? [$.ui.resolve(e).Svg({ source: '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="2" viewBox="0 0 720 2" preserveAspectRatio="none"><line x1="0" y1="1" x2="720" y2="1" stroke="#F3F2EF" stroke-opacity=".14"/></svg>', alt: '' })] : []
     const choices = view.closeOpen ? [Box({ key: 'band-close-row', flexDirection: 'column', children: [...hair,
-      sessionChoices($, { Box, Text, Button }, 'band', missed, () => toggleClose(false))] })] : []
+      bandChoices($, { Box, Text, Button }, missed, () => toggleClose(false))] })] : []
     const foot = footOf(k)
     const strip = !details ? [] : desk
       ? [$.ui.resolve(e).Svg(detailStrip(k, side, saved))]
@@ -484,6 +479,7 @@ export const register: Register = on => {
     const tabRow = Box({ key: 'tabs', flexDirection: 'row', flexWrap: 'wrap', gap: 1, children: tabs.map(t =>
       Button({ key: `tab-${t}`, label: t === 'Approve' && tabN !== null ? `Approve ${tabN}` : t, variant: view.tab === t ? 'primary' : 'secondary', onPress: () => {
         view.tab = t
+        tasks.last = null
         graphBackToIdle()
         if (t === 'Approve') { lists.done = null; void pullLists($).catch(() => {}) }
         redraw()
@@ -496,12 +492,15 @@ export const register: Register = on => {
         const gen = generated(s.handoffText)
         const shown = gen === null ? null : clip(gen, 20000)
         return [
-          // 12.14 (Joe, option C): one Sessions card with the band's three choices, each explained; it replaces the
-          // missed-session card (its line now heads this one) and the Closeout button under the workspace card.
+          // 12.14 (Joe, option C), slimmed 12.30: one Sessions card, the band's three choices side by side over one line,
+          // which turns into the missed-session line, with Catch up as the primary button, while one was left open.
           ...(() => {
             const missed = !!notClosedOut(s.others, s.live, s.now)
-            return [section('sessions', SESSIONS.title, [...(missed ? [Text({ color: 'warning', wrap: 'wrap', children: [SESSIONS.missed] })] : []),
-              sessionChoices($, { Box, Text, Button }, 'ws', missed, () => {})])]
+            return [section('sessions', SESSIONS.title, [
+              row((['save', 'cont', 'catchup'] as const).map(key => Button({ key: `ws-${key}-btn`, label: SESSIONS.pane[key],
+                ...(missed && key === 'catchup' ? { variant: 'primary' as const } : {}), onPress: () => void choose($, key) }))),
+              missed ? Text({ color: 'warning', wrap: 'wrap', children: [SESSIONS.missed] }) : dim(SESSIONS.pane.line),
+            ])]
           })(),
           section('ws', s.c.root.replace(/\/+$/, '').split('/').pop() || s.c.root, [
             pair('This session', s.record.title ?? s.c.sid.slice(0, 8)),
@@ -514,23 +513,24 @@ export const register: Register = on => {
               : s.setup === 'old-layout' ? 'Needs a quick upgrade' : 'Not set up yet'),
             ...(s.setup === 'ok' || s.setup === 'foreign' || unsafe ? [] : [row([setupButton()])]),
           ]),
-          row([
-            Button({ key: 'handoff', label: view.handoffOpen ? 'Hide handoff' : 'Open handoff', onPress: () => { view.handoffOpen = !view.handoffOpen; redraw() } }),
+          // 12.30 (Joe: "Handoff is just floating"): the handoff is this same list, whole, so its button closes the card.
+          section('next', 'Next up', [
+            ...(listLine ? [dim(listLine)] : items.length ? items.slice(0, 5).map((x, i) => Text({ wrap: 'wrap', children: [`${i + 1}. ${x.text}`] })) : [dim('Nothing open.')]),
+            ...firstUse('handoff'),
+            row([Button({ key: 'handoff', label: view.handoffOpen ? 'Hide handoff' : 'Open handoff', onPress: () => { view.handoffOpen = !view.handoffOpen; redraw() } })]),
+            ...(view.handoffOpen ? [shown === null ? dim('No handoff yet.') : Markdown ? Markdown({ key: 'handoff-text', text: shown }) : Text({ wrap: 'wrap', children: [shown] })] : []),
           ]),
-          ...(view.handoffOpen ? [shown === null ? dim('No handoff yet.') : Markdown ? Markdown({ key: 'handoff-text', text: shown }) : Text({ wrap: 'wrap', children: [shown] })] : []),
-          ...firstUse('handoff'),
-          section('next', 'Next up', listLine ? [dim(listLine)]
-            : items.length ? items.slice(0, 5).map((x, i) => Text({ wrap: 'wrap', children: [`${i + 1}. ${x.text}`] })) : [dim('Nothing open.')]),
         ]
       }
       if (view.tab === 'Tasks') {
         const more = items.length - 5
+        // Buttons only where the notes can take a tick: a set-up workspace, not the home folder or a drive root.
+        const tasksAt = at(s).setup !== 'ok' ? null : { root: s.c.root, sid: s.c.sid, reread: () => refresh($),
+          worked: async () => { if (snap) await saveSession($, { prompts: snap.session.prompts + 1, last_prompt_ts: await $.clock.now() }) } }
         return [
           section('tasks', k.tasks === null ? 'Tasks open' : `Tasks open · ${k.tasks}`, [
-            ...(listLine ? [dim(listLine)] : items.length ? items.slice(0, 5).map(t => Box({ key: `task-${t.id}`, flexDirection: 'column', children: [
-              Text({ bold: true, wrap: 'wrap', children: [t.text] }),
-              Text({ dimColor: true, wrap: 'wrap', children: [t.age ? `${t.pri} · ${t.age}` : t.pri] }),
-            ] })) : [dim('No open tasks.')]),
+            ...(listLine ? [dim(listLine)] : tasksBody($, { Box, Text, Button }, { dim, redraw, beginner: beg }, tasksAt, items)),
+            ...(listLine || items.length ? [] : [dim('No open tasks.')]),
             ...(!listLine && more > 0 ? [dim(`${more} more in the handoff`)] : []),
           ]),
         ]

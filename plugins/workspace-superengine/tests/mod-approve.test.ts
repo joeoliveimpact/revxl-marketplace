@@ -23,7 +23,7 @@ function desk(on: any, o: { suggest?: any[]; notes?: any[]; canApprove?: boolean
       st.suggest = st.suggest.filter(x => !argv.includes(x.id))
       return out({ ok: true, answer: 'yes' })
     }
-    if (a.includes('suggestions undo')) return out({ ok: true, undone: true })
+    if (a.includes('suggestions undo')) { st.suggest = [...(o.suggest ?? [])].filter(x => argv.includes(x.id) || st.suggest.includes(x)); return out({ ok: true, undone: true }) }
     if (a.includes('approvals open')) return o.signed ? out({ ok: false, error: 'signed', exit: 2 }, 2)
       : out({ items: [...st.notes, ...(st.card ? [{ kind: 'pane_approver', id: st.card, nonce: null, title: 'Pane approvals for Pat', what: 'The whole card', why: 'the pane asked' }] : [])], approved_suggestions: [], pane_can_approve: st.canApprove, pane_keys_dir: 'k', session_rule: 'r' })
     if (a.includes('approvals add-pane')) { st.card = 'pane-0123456789ab'; return out({ ok: true, registered: false, change: st.card, show: 's', ask: { questions: [] } }) }
@@ -61,7 +61,7 @@ for (const surface of SURFACES)
     await ui.unmount()
   })
 
-test('one press on This workspace settles that card with its fingerprint, says what was added, and Undo takes it back', async ($, on) => {
+test('one press on This workspace settles that card with its fingerprint, says what was added; Undo takes it back and the card returns', async ($, on) => {
   const { w, clock, did } = desk(on, { suggest: [SG(1), SG(2)] })
   await start($, clock)
   const ui = await openTab($, clock, 'desktop')
@@ -75,8 +75,11 @@ test('one press on This workspace settles that card with its fingerprint, says w
   await ui.press({ key: 'sg-undo' })
   await clock.settle()
   expect(did('suggestions undo').map(r => r.argv.slice(4))).toEqual([['suggestions', 'undo', '-', 'SG-a1b2c3d4-1', '--session', SID]])
-  expect(await has(ui, 'Taken back out.')).toBe(true)
+  expect(await has(ui, W.undone)).toBe(true)
   expect(await label(ui, 'sg-undo')).toBeUndefined()
+  // Joe, 12.30.26: "it didn't come back into the panel". It does, with its buttons.
+  expect(await label(ui, 'tab-Approve')).toBe('Approve 2')
+  expect(await label(ui, 'sg-here-SG-a1b2c3d4-1')).toBe('This workspace')
   await ui.unmount()
 })
 

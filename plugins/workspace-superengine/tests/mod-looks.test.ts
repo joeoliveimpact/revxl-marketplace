@@ -160,19 +160,18 @@ for (const surface of SURFACES) {
     await ui.unmount()
   })
 
-  test(`${surface} pane: the Sessions card (Close out, Close out and continue, Catch up), handoff, Tasks and Approve`, async ($, on) => {
+  test(`${surface} pane: the Sessions card (Close out, Continue, Catch up on one line), handoff in Next up, Tasks and Approve`, async ($, on) => {
     const { w, seed } = await engine($, on)
     const ui = await pane($, surface)
     await seed($, 'mid')
     await ui.press({ key: 'tab-Workspace' })
     expect(await ui.find({ key: 'sessions' })).toBeTruthy()
     if (surface !== 'desktop') expect(await ui.find({ type: 'Text', text: 'SESSIONS' })).toBeTruthy()
-    for (const [k, c] of [['save', SESSIONS.save], ['cont', SESSIONS.cont]] as const) {
-      expect(await label(ui, `ws-${k}-btn`)).toBe(c.label)
-      expect(await ui.find({ type: 'Text', text: c.sub })).toBeTruthy()
-    }
+    // 12.30 (Joe: "fat and clunky"): one row of three short buttons and one line, nothing else in the card
+    const shape = async () => (await ui.find({ key: 'sessions' })).children.slice(1).map((n: any) => (n.type === 'Box' ? n.children.map((b: any) => b.props.label) : n.type))
+    expect(await shape()).toEqual([['Close out', 'Continue', 'Catch up'], 'Text'])
+    expect((await ui.find({ type: 'Text', text: SESSIONS.pane.line }))?.props.dimColor).toBe(true)
     expect(await ui.find({ type: 'Text', text: SESSIONS.missed })).toBeFalsy()
-    expect(await ui.find({ type: 'Text', text: SESSIONS.catchup.sub })).toBeTruthy()
     expect((await ui.find({ type: 'Button', key: 'ws-catchup-btn' }))?.props.variant).not.toBe('primary')
     await ui.press({ key: 'ws-save-btn' })
     await drawn(ui, surface)
@@ -181,8 +180,11 @@ for (const surface of SURFACES) {
     await drawn(ui, surface)
     await ui.press({ key: 'ws-cont-btn' })
     expect(w.ran.at(-1)).toBe('workspace-superengine:session-continue')
+    // 12.30 (Joe: "floating all by itself"): the button and the text it opens are inside the Next up card
+    expect(subtree(await ui.find({ key: 'next' })).some(n => n.props?.key === 'handoff')).toBe(true)
     await ui.press({ key: 'handoff' })
     await drawn(ui, surface)
+    expect(subtree(await ui.find({ key: 'next' })).some(n => n.type === 'Markdown')).toBe(true)
     expect(await label(ui, 'handoff')).toBe('Hide handoff')
     expect(await ui.find({ type: 'Markdown', text: /OI-a1b2c3d4-1 \(P0\) Task 1/ })).toBeTruthy()
     await ui.press({ key: 'handoff' })
@@ -191,8 +193,8 @@ for (const surface of SURFACES) {
     await seed($, 'missed')
     await drawn(ui, surface)
     expect((await ui.find({ type: 'Text', text: SESSIONS.missed }))?.props.color).toBe('warning')
-    expect(await ui.find({ type: 'Text', text: SESSIONS.catchup.subMissed })).toBeTruthy()
-    expect(await label(ui, 'ws-catchup-btn')).toBe(SESSIONS.catchup.label)
+    expect(await shape()).toEqual([['Close out', 'Continue', 'Catch up'], 'Text'])     // the line changes; the card doesn't grow
+    expect(await ui.find({ type: 'Text', text: SESSIONS.pane.line })).toBeFalsy()
     expect((await ui.find({ type: 'Button', key: 'ws-catchup-btn' }))?.props.variant).toBe('primary')
     for (const gone of ['ws-closeout', 'sweep']) expect(await ui.find({ type: 'Button', key: gone })).toBeFalsy()
     await ui.press({ key: 'ws-catchup-btn' })
@@ -207,7 +209,6 @@ for (const surface of SURFACES) {
     await drawn(ui, surface)
     expect(await ui.find({ type: 'Text', text: 'Task 1' })).toBeTruthy()
     expect(await ui.find({ type: 'Text', text: 'P0 · new today' })).toBeTruthy()
-    expect(await ui.findAll({ type: 'Button', text: /^Done$/ })).toHaveLength(0)
     for (const key of ['board', 'add-task']) expect(await ui.find({ type: 'Button', key })).toBeFalsy()
     expect(await ui.find({ type: 'Text', text: /more in the handoff/ })).toBeFalsy()
     await ui.unmount()

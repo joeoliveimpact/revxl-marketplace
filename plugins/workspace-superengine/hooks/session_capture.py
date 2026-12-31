@@ -1238,6 +1238,7 @@ def on_delta(inp):
             mark_offered(ws, lines)
             if mark > curated_mark(fm, tpath):
                 set_field(lines, "curated_to", mark)
+                set_field(lines, "transcript", fwd(tpath))     # `none` when a press in the pane made the file first
             return True
         if edit_summary(path, change):
             drop_extract(st)
@@ -1711,6 +1712,10 @@ def selftest():
                "Findings\n- none\n- unsure: The key is sk-ant-api03-AbCdEfGhIjKl\nChanges\n- made/up.md: new\n## Open items\n- [ ] OI-%s-7 (p1) Order the boxes\n"
                "- unsure: Call Ann\n- closes: OI-aaaaaaaa-1: done today\nSuggestions\n- SG-%s-n rule (said): Never call it cheap\n- memory (said): Closed on Mondays\n"
                "- settled: SG-aaaaaaaa-1: yes, rule, everywhere\n- again: SG-aaaaaaaa-2\n</notes>" % (due, id8, id8))
+        mine = summary_files(wt)[0]
+        kept = read_text(mine)
+        with open(mine, "w", encoding="utf-8", newline="") as fh:       # as the pane makes it before the first message
+            fh.write(re.sub(r"(?m)^transcript: .*$", "transcript: none", kept, count=1))
         out = finish(wt, sidt, tpt, rep)
         t = text_of(wt)
         check("curator report: lines land in their sections, ids numbered by code, credentials masked", out == ""
@@ -1721,6 +1726,7 @@ def selftest():
               "- Never call it cheap (suggested)\n- Weights in grams, never ounces [lasting] (suggested)\n" in t and "blue one\" (s" not in t)
         check("curator report: never a made-up change, question or answer to a suggestion", "made/up" not in t and "made up?" not in t and "settled:" not in t)
         check("curator report: the mark moves and the save is over", frontmatter_of(t).get("curated_to") == str(due) and not load_state(sidt)["pending"])
+        check("curator report: notes made before there was a log now name it, so the mark counts", curated_mark(frontmatter_of(t), tpt) == due)
         mktr("typed", [user("One more thing"), filler])
         stop(wt, sidt, tpt)
         due = load_state(sidt)["pending"]["to"]
