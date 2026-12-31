@@ -8,6 +8,11 @@
 .topbits .advanced-controls{margin:0}
 #title{max-width:1080px;margin:0 auto;padding:12px 18px 0}
 .topbits button,.att .ctl button,.line h2 button,.danger button{min-height:44px!important;min-width:44px}
+/* a line's head: its number, its title and Leave out on one row; a warning gets its own row, so nothing is squeezed */
+.line h2{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;align-items:start}
+.line h2 .id,.line h2 button{white-space:nowrap}.line h2 .flag{grid-column:1/-1}
+@media(max-width:600px){.line h2 .id{justify-self:start;align-self:center}.line h2 button{grid-column:3}.line h2 .name{grid-column:1/-1;grid-row:2}}
+.stat b{text-transform:none}
 .keys{margin-top:6px}.keys summary{cursor:pointer;min-height:32px}
 .stat{font-variant-numeric:tabular-nums}.stat b{font-size:18px}
 button,select{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer}
@@ -348,8 +353,8 @@ function render(first){
   C.lines.forEach((L,i)=>{
     const s=S.lines[i], d=document.createElement('section'); d.className='line'+(s.drop?' drop':'')+(i===focus?' focus':''); d.dataset.i=i;
     const kept=!s.drop&&att(i), warning=duplicateWarning(i);
-    d.innerHTML=`<h2><span class="id">${esc(plain(L.id).replace(/^line/,'Line'))}</span> ${esc(L.label)} <span style="margin-left:auto"></span>
-      ${s.flag&&s.drop?`<span class="flag warn">${esc(plain(s.flag))}</span>`:''}${warning&&!s.drop?`<span class="flag warn">${esc(plain(warning))}</span>`:''}<button data-drop="${i}">${s.drop?'Put back':'Leave out'}</button></h2><div class="script">${esc(L.text)}</div>`;
+    d.innerHTML=`<h2><span class="id">${esc(plain(L.id).replace(/^line/,'Line'))}</span> <span class="name">${esc(L.label)}</span> <button data-drop="${i}">${s.drop?'Put back':'Leave out'}</button>
+      ${s.flag&&s.drop?`<span class="flag warn">${esc(plain(s.flag))}</span>`:''}${warning&&!s.drop?`<span class="flag warn">${esc(plain(warning))}</span>`:''}</h2><div class="script">${esc(L.text)}</div>`;
     if(!L.attempts.length) d.innerHTML+=`<div class="warn">You never said this line in any recording.</div>`;
     L.attempts.forEach((a,j)=>{
       const on=s.pick===j, row=document.createElement('div'); row.className='att'+(on?' pick':'');

@@ -244,7 +244,7 @@ function listenNotes(text){
       if(/^may end more abruptly than recorded\b/i.test((lines[i+1]||'').trim())) i++;
     } else if((match=line.match(/\bprotected beat\s+(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)\s+held at\s+\d+(?:\.\d+)?\s+ms\b/i)))
       notes.push(at(+match[1],'a pause kept for timing. Is it still funny?'));
-    else notes.push(/^any\b/i.test(line)?`Throughout: ${line}`:line);  // whole-reel reminders have no single moment
+    else notes.push(/^any\b/i.test(line)?`Throughout: ${line.replace(/\bbeat change\b/i,'change of topic')}`:line);  // whole-reel reminders have no single moment
   }
   return notes.join('\n');
 }

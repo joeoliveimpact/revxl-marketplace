@@ -75,6 +75,15 @@ const READY = {
           await sleep(250);
           const top = await button(page);
           await shot(page, board + "-" + w);
+          if (board === "cut-board") {
+            const head = await page.evaluate(() => {
+              const h = document.querySelector(".line h2"), w = s => h.querySelector(s)?.getBoundingClientRect().width || 0;
+              return [w(".name") / h.getBoundingClientRect().width, w(".flag") / h.getBoundingClientRect().width,
+                h.querySelector("button").getBoundingClientRect().height, h.querySelector(".id").getBoundingClientRect().height];
+            });
+            check(board + " @" + w + " a long title and warning do not squeeze the line head",
+              head[0] > 0.45 && head[1] > 0.45 && head[2] < 50 && head[3] < 30, JSON.stringify(head));
+          }
           if (LEVEL[board]) {
             const off = await page.evaluate(s => {
               const rows = {};

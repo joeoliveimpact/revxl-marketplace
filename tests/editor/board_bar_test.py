@@ -49,7 +49,13 @@ def extra(p):
     write(d / "trials/trials-report.json", report)
     cfg = read(d / "tweak-board.config.json")
     cfg["cuts_sha256"] = hashlib.sha256((d / "work/cuts.json").read_bytes()).hexdigest()
+    cfg["listen"] = "LISTEN FOR THESE - the automated gates cannot hear them\n\n  any beat change that now runs together"
     write(d / "tweak-board.config.json", cfg)
+    # a long line title and a long warning, as on a real reel
+    cut = read(d / "cut-board.config.json")
+    cut["lines"][0]["label"] = "You hear everyone saying it, but no one is talking about why it is different"
+    cut["lines"][0]["warn"] = "Line L02 already says this; keep one (drop this line or strike it there)."
+    write(d / "cut-board.config.json", cut)
 
 
 def main():
