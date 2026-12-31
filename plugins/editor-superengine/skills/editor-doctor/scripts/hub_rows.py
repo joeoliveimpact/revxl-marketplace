@@ -262,7 +262,25 @@ def mixed(reel, at):
     return (mtime(reel / "sound/final.mp4") or float("-inf")) >= at and (placed is None or placed >= at)
 
 
-def progress(parts, folders, reel):
+# logic.ts SETTLES and settled(): an old sound or picks Send is history, unless a mix started for it and died.
+SETTLES = ("sound", "captions", "cover", "trials")
+READ_MS = 86400000
+
+
+def settled(reel, file, at, acked, now=None):
+    ack = acked.get(f"{reel.name}/{file}")
+    read_ = isinstance(ack, (int, float)) and at <= ack
+    if (time.time() * 1000 if now is None else now) - at <= (READ_MS if read_ else 7 * 86400000):   # logic.ts IDLE_MS
+        return False
+    try:
+        note = read(reel / "working.json")
+    except ValueError:
+        note = None
+    return not (file == "sound-selection.json" and isinstance(note, dict) and note.get("what") == "Mixing the sound"
+                and type(note.get("started")) in (int, float) and note["started"] >= at)
+
+
+def progress(parts, folders, reel, acked={}):
     """logic.ts progress(): past the cut a step is done only on the current cut; later proof, opening look, posted."""
     none = float("-inf")
     own = [stage_done(p["rule"], folders, reel) for p in parts]
@@ -276,9 +294,10 @@ def progress(parts, folders, reel):
     sound = next(i for i, p in enumerate(parts) if p["board"] == "sound")
     final = next(i for i, p in enumerate(parts) if p["id"] == "master")
     if not finished and sound_at is not None:
+        old = settled(reel, "sound-selection.json", sound_at, acked)
         made = own[final] and proof_at(parts[final]["rule"], folders, reel) >= sound_at
-        own[sound] = no_sound(reel) or mixed(reel, sound_at) or made
-        own[final] = made   # a final video made before the latest sound choices is not the final video
+        own[sound] = old or no_sound(reel) or mixed(reel, sound_at) or made
+        own[final] = own[final] and (old or made)   # a final video made before the latest sound choices is not it
     try:
         motion = read(reel / "motion-review-selection.json")
     except ValueError:
@@ -412,7 +431,8 @@ def board_facts(reel, manifest, sends, parts, folders, done, finished, acked, ba
         down = max([mtime(reel / p) or none for p in used_by.get(file, [])] or [none])
         ack = acked.get(f"{reel.name}/{file}")
         read_ = isinstance(ack, (int, float)) and sent is not None and ack >= sent
-        used = sent is not None and (sound_used(reel, sent, read_) if board == "sound-board" else read_ or sent <= down)
+        used = sent is not None and (send is not None and send["board"] in SETTLES and settled(reel, file, sent, acked, now)
+                                     or (sound_used(reel, sent, read_) if board == "sound-board" else read_ or sent <= down))
         waiting = sent is not None and not used and not any(at > sent for n, at in proofs if n > step)
         over = finished or step < len(done) - 1 and done[step]
         if board == "look-picker":
@@ -495,7 +515,8 @@ def open_sends(reel, sends, baseline, acked, now=None):
         downstream = max([mtime(reel / p) or float("-inf") for p in send["downstream"]] or [float("-inf")])
         read_ = isinstance(ack, (int, float)) and at is not None and at <= ack
         if at is None or at <= baseline or not_a_send(reel, send, at) or (sound_used(reel, at, read_) if send["board"] == "sound"
-                                            else read_ or at <= downstream):
+                                            else read_ or at <= downstream) \
+                or send["board"] in SETTLES and settled(reel, send["file"], at, acked, now):
             continue
         if now - at > RETIRE_MS and moved_past(reel, sends, send["board"]) > at:
             continue
@@ -631,7 +652,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
         if not reel.is_dir() or not is_real(reel) or not REEL.fullmatch(reel.name) or reel.name.endswith((".", " ")):
             continue
         folders = {f: files(reel if f == "root" else reel / f) for f in ("root", "raw", "work", "renders", "sound")}
-        where = progress(parts, folders, reel)
+        where = progress(parts, folders, reel, snapshot.get("acked") or {})
         past, done, cur, finished = where["past"], where["done"], where["cur"], where["finished"]
         part = parts[where["part"]]
         by_id = {p["id"]: i for i, p in enumerate(parts)}

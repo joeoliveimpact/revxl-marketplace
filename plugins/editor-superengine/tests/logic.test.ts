@@ -443,16 +443,16 @@ test('after a re-cut every step tied to the cut needs another look; picks, colou
 
 test('Sound is done when the Send was mixed, asked for no sound, or a final video came after it', () => {
   const base = { 'raw/a.mp4': f(12), 'work/cuts.json': f(9), 'beat-map.state.json': json(8, { sent_at: 'x', beats: [] }) }
-  const at = (files: Record<string, any>) => reelView(reel('s', { ...base, ...files }), 's', { baseline: NOW - 10 * DAY, acked: { 's/sound-selection.json': NOW } })
-  const sound = (files: Record<string, any>) => [at(files).past[7], at(files).sends.map(x => x.board)]
+  const at = (files: Record<string, any>, read = false) => reelView(reel('s', { ...base, ...files }), 's', { baseline: NOW - 10 * DAY, acked: read ? { 's/sound-selection.json': NOW } : {} })
+  const sound = (files: Record<string, any>, read = false) => [at(files, read).past[7], at(files, read).sends.map(x => x.board)]
   const send = { 'sound-selection.json': json(3, { cues: [{ id: 'c1' }] }) }
-  expect(sound(send)).toEqual([false, ['sound']])   // read, never mixed: go again
+  expect(sound(send)).toEqual([false, ['sound']])   // never mixed: go again
   expect(sound({ ...send, 'sound/placement.json': f(3) })).toEqual([false, ['sound']])   // killed after the bake
   expect(sound({ ...send, 'sound/placement.json': f(3), 'sound/final.mp4': f(4) })).toEqual([false, ['sound']])   // the older mix
   expect(sound({ ...send, 'sound/placement.json': f(3), 'sound/final.mp4': f(2) })).toEqual([true, []])
   expect(sound({ ...send, 'sound/placement.json': f(4), 'sound/final.mp4': f(2) })).toEqual([false, ['sound']])   // sent again while mixing
   expect(sound({ ...send, 'renders/s Master - 11.03.26.mp4': f(2) })).toEqual([true, []])
-  expect(sound({ 'sound-selection.json': json(3, { cues: [], bed: null }) })).toEqual([true, []])   // "no sound"
+  expect(sound({ 'sound-selection.json': json(3, { cues: [], bed: null }) }, true)).toEqual([true, []])   // "no sound"
   // a final video made before the latest Send is not the final video
   expect(at({ ...send, 'sound/placement.json': f(3), 'sound/final.mp4': f(2), 'renders/s Master - 11.03.26.mp4': f(4) }).past[8]).toBe(false)
 })
@@ -479,5 +479,26 @@ test('every board with a Send is in the waiting list, and go can name it', () =>
     expect([at().state, at().head]).toEqual(['claude', `${name} sent`])
     expect(act('send', at()).phrase).toBe(`Go ahead with my ${name} Send for s`)
     if (used) expect(at({ [used]: f(0.5) }).state).toBe('yours')
+  }
+})
+
+test('an old Send is settled, not waiting: a sound mixed somewhere else, picks read long ago', () => {
+  const base = { 'raw/a.mp4': f(40), 'work/cuts.json': f(30), 'beat-map.state.json': json(29, { sent_at: 'x', beats: [] }) }
+  const at = (files: Record<string, any>, read = false) => {
+    const r = reelView(reel('o', { ...base, ...files }), 'o', { baseline: NOW - 60 * DAY, acked: read ? { 'o/sound-selection.json': NOW } : {} })
+    return [r.sends.map(x => x.board), r.past[7], r.past[8]]
+  }
+  const send = (days: number) => ({ 'sound-selection.json': json(days, { cues: [{ id: 'c1' }] }) })
+  expect(at(send(9))).toEqual([[], true, false])                     // weeks old: done with, however it was mixed
+  expect(at(send(3))).toEqual([['sound'], false, false])             // never read: still waiting for go
+  expect(at(send(3), true)).toEqual([[], true, false])               // read days ago
+  expect(at(send(0.5), true)).toEqual([['sound'], false, false])     // read today, no mix yet: go again
+  const died = { 'working.json': json(9, { what: 'Mixing the sound', started: NOW - 9 * DAY + 1000, beat: NOW - 9 * DAY + 2000 }) }
+  expect(at({ ...send(9), ...died })).toEqual([['sound'], false, false])   // a mix started for it and died
+  // an old final video stays the final video
+  expect(at({ ...send(9), 'renders/o Master - 11.03.26.mp4': f(12) })[2]).toBe(true)
+  for (const file of ['look-picker-selection.json', 'cover-picker-selection.json', 'trials-selection.json']) {
+    expect(at({ [file]: f(9) })[0]).toEqual([])
+    expect(at({ [file]: f(3) })[0]).toHaveLength(1)
   }
 })

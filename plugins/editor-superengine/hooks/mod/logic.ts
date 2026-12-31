@@ -248,6 +248,17 @@ function noSound(r: ReelIn): boolean {
     && !(isRecord(j.value.bed) && j.value.bed.file)
 }
 
+/** An old Send is history, not a job: the sound and picks may have been mixed or used somewhere else. A week after it
+ *  was made, or a day after it was read, it stops waiting, unless a mix was started for it and died. */
+const SETTLES: readonly BoardId[] = ['sound', 'captions', 'cover', 'trials']
+const READ_MS = 86_400_000
+function settled(r: ReelIn, file: string, at: number, acked: Record<string, unknown>, now?: number): boolean {
+  const ack = acked[`${r.name}/${file}`], read = typeof ack === 'number' && at <= ack
+  if (now === undefined || now - at <= (read ? READ_MS : IDLE_MS)) return false
+  const j = r.json[WORKING_FILE], note = j?.status === 'ok' && isRecord(j.value) ? j.value : undefined
+  return !(file === 'sound-selection.json' && note?.what === 'Mixing the sound' && typeof note.started === 'number' && note.started >= at)
+}
+
 /** A mix was made from the Send of `at`: the finished file is newer, and the bake (which dates itself by the Send it
  *  used) did not use an older one. */
 function mixed(r: ReelIn, at: number): boolean {
@@ -276,7 +287,7 @@ export function openSends(r: ReelIn, baseline: number | undefined, acked: Record
     // final video made since, or a Send that asked for no sound and was read.
     const used = s.board !== 'sound' ? read || at <= down
       : mixed(r, at) || masterCandidates(r).some(x => x.mtimeMs >= at) || read && noSound(r)
-    if (used || (now !== undefined && now - at > RETIRE_MS && movedPast(r, s.board) > at)) return []
+    if (used || SETTLES.includes(s.board) && settled(r, s.file, at, acked, now) || (now !== undefined && now - at > RETIRE_MS && movedPast(r, s.board) > at)) return []
     return [{ file: s.file, board: s.board, mtimeMs: at }]
   }).sort((a, b) => b.mtimeMs - a.mtimeMs)
 }
@@ -372,14 +383,15 @@ const SOUND = PARTS.findIndex(p => p.board === 'sound'), FINAL = PARTS.findIndex
  *  are past (approved in chat, or finished outside the boards), and there the proof must be no older than the last cut
  *  or ear-pass Send either. Colour and the opening look are a look, not a cut; a posted reel stays as it is.
  *  Colour is optional and offered early: never proof, never filled in. */
-export function progress(r: ReelIn): Pick<Reel, 'past' | 'done' | 'cur' | 'part' | 'finished' | 'again'> {
+export function progress(r: ReelIn, now?: number, acked: Record<string, unknown> = {}): Pick<Reel, 'past' | 'done' | 'cur' | 'part' | 'finished' | 'again'> {
   const own = PARTS.map(p => isDone(p.rule, r))
   const finished = own[own.length - 1]!
   const listAt = mtimeAt(r, 'work/cuts.json') ?? mtimeAt(r, 'work/edl.json') ?? -Infinity
   const picked = mtimeAt(r, 'cut-selection.json') ?? -Infinity, soundAt = mtimeAt(r, 'sound-selection.json')
   if (!finished && soundAt !== undefined) {
-    own[SOUND] = noSound(r) || mixed(r, soundAt) || own[FINAL]! && proofAt(PARTS[FINAL]!.rule, r) >= soundAt
-    own[FINAL] &&= proofAt(PARTS[FINAL]!.rule, r) >= soundAt   // made before the latest sound choices
+    const old = settled(r, 'sound-selection.json', soundAt, acked, now)
+    own[SOUND] = old || noSound(r) || mixed(r, soundAt) || own[FINAL]! && proofAt(PARTS[FINAL]!.rule, r) >= soundAt
+    own[FINAL] &&= old || proofAt(PARTS[FINAL]!.rule, r) >= soundAt   // made before the latest sound choices
   }
   const none = r.json['motion-review-selection.json']
   const changed = PARTS.map((p, i) => {
@@ -419,7 +431,7 @@ export function reelOf(r: ReelIn, now: number, baseline: number | undefined, ack
   const times = FOLDERS.flatMap(f => filesIn(r, f).map(x => x.mtimeMs))
   const activity = times.length ? Math.max(...times) : undefined
   return {
-    name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, ...progress(r), working: workingOn(r, now),
+    name: r.name, activity, idle: activity === undefined || now - activity > IDLE_MS, ...progress(r, now, acked), working: workingOn(r, now),
     sends: openSends(r, baseline, acked, now),
     unread: [...Object.values(r.lists), ...Object.values(r.json)].some(x => x.status === 'unreadable'),
   }

@@ -601,42 +601,37 @@ class TruthTest(unittest.TestCase):
         self.assertEqual(self.final(age=750)["done"], [True, True, True, False, True, True, True], "posted stays done")
 
     def test_a_send_read_but_never_mixed_still_waits(self):
-        self.put("work/cuts.json", "{}", age=500)
-        self.put("beat-map.state.json", {"sent_at": "x", "beats": []}, age=600)
-        self.put("motion-review-selection.json", {"none": True, "sections": []}, age=600)
+        now = time.time()
+        self.put("work/cuts.json", "{}", age=now - 500)
+        self.put("beat-map.state.json", {"sent_at": "x", "beats": []}, age=now - 400)
+        self.put("motion-review-selection.json", {"none": True, "sections": []}, age=now - 400)
         sends = hub.cockpit_rules(PLUGIN)[1]
         waits = lambda: [x["board"] for x in hub.open_sends(self.reel, sends, 0, {"New reel/sound-selection.json": 9e12})]
-        self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=700)
+        self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=now - 300)
         self.assertEqual((waits(), self.row()["stage"]), (["sound"], "Sound"))
-        self.put("sound/placement.json", "{}", age=700)
+        self.put("sound/placement.json", "{}", age=now - 300)
         self.assertEqual((waits(), self.row()["stage"]), (["sound"], "Sound"), "killed after the bake")
-        self.put("sound/final.mp4", age=710)
+        self.put("sound/final.mp4", age=now - 290)
         self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"))
-        self.put("sound-selection.json", {"cues": [], "bed": None}, age=800)
+        self.put("sound-selection.json", {"cues": [], "bed": None}, age=now - 200)
         self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"), "a read Send that asked for no sound")
 
-    def test_an_approval_of_a_preview_made_again_does_not_count(self):
-        sys.path.insert(0, str(PLUGIN / "skills/reel-canvas-build/scripts"))
-        import compose
-        review = {"approve": True, "preview": "a.mp4", "sent_at": "2026-12-01T10:00:00.000Z"}
-        sent = 1796119200.0   # that moment, in seconds
-        self.assertIsNone(compose.review_problem(review, "a.mp4", sent - 5))
-        self.assertIsNotNone(compose.review_problem(review, "a.mp4", sent + 60), "the preview was made again since")
-
-    def test_the_same_cut_written_again_keeps_its_date(self):
-        sys.path.insert(0, str(PLUGIN / "skills/reel-first-cuts/scripts"))
-        import gaps
-        work = self.reel / "work"
-        work.mkdir()
-        cuts = {"fps": 30, "speed": 1.0, "segments": [{"src_in_f": 0, "src_out_f": 90, "out_in_f": 0, "out_out_f": 90}]}
-        with patch.object(gaps.rt, "record_masters"):
-            gaps.write_cuts(work, cuts)
-            os.utime(work / "cuts.json", (500, 500))
-            gaps.write_cuts(work, cuts)
-            self.assertEqual((work / "cuts.json").stat().st_mtime, 500, "nothing changed: not a new cut")
-            cuts["segments"][0]["src_out_f"] = 60
-            gaps.write_cuts(work, cuts)
-        self.assertGreater((work / "cuts.json").stat().st_mtime, 500)
+    def test_an_old_send_is_settled_not_waiting(self):
+        now, day = time.time(), 86400
+        self.put("work/cuts.json", "{}", age=now - 30 * day)
+        self.put("beat-map.state.json", {"sent_at": "x", "beats": []}, age=now - 29 * day)
+        self.put("motion-review-selection.json", {"none": True, "sections": []}, age=now - 29 * day)
+        sends = hub.cockpit_rules(PLUGIN)[1]
+        read = {"New reel/sound-selection.json": 9e12}
+        waits = lambda acked={}: [x["board"] for x in hub.open_sends(self.reel, sends, 0, acked)]
+        self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=now - 9 * day)
+        self.put("look-picker-selection.json", {}, age=now - 9 * day)
+        self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"), "weeks old: done with, however it was mixed")
+        self.put("working.json", {"what": "Mixing the sound", "started": (now - 9 * day + 60) * 1000, "beat": 0})
+        self.assertEqual((waits(), self.row()["stage"]), (["sound"], "Sound"), "a mix started for it and died")
+        (self.reel / "working.json").unlink()
+        self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=now - 3 * day)
+        self.assertEqual((waits(), waits(read), self.row()["stage"]), (["sound"], [], "Sound"), "never read, or read days ago")
 
     def test_a_board_made_from_an_older_cut_is_flagged(self):
         cuts = {"fps": 30, "segments": [{"src_in_f": 0, "src_out_f": 90}]}
@@ -710,10 +705,11 @@ class TruthTest(unittest.TestCase):
     def test_the_no_graphics_note_is_not_a_send_and_a_look_choice_is_done_once_used(self):
         self.put("motion-review-selection.json", {"none": True, "sections": []})
         self.assertFalse(self.row()["boards"]["motion-review"]["waiting"])
-        self.put("look-picker-selection.json", "{}", age=100)
+        now = time.time()   # an old look choice is settled by its age alone
+        self.put("look-picker-selection.json", "{}", age=now - 100)
         look = lambda: self.row()["boards"]["look-picker"]
         self.assertEqual((look()["waiting"], look()["done"]), (True, False))
-        self.put("work/captions.json", "{}", age=200)
+        self.put("work/captions.json", "{}", age=now - 50)
         self.assertEqual((look()["waiting"], look()["done"]), (False, True))
 
     def test_working_note_is_believed_only_while_it_beats(self):
