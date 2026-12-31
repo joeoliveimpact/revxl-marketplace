@@ -172,6 +172,12 @@ const escape = page => page.evaluate(() => {
             await page.waitForFunction(() => document.querySelector("#strip").textContent.includes("Done"), {timeout: 6000}).catch(() => {});
             return stripSays();
           };
+          /* stand in for a hub that counts the step as done: the board must not override that with Your turn */
+          await page.setRequestInterception(true);
+          const behind = r => r.url().includes("hub-data.json") ? r.respond({status: 200, contentType: "application/json",
+            body: JSON.stringify({reels: [{id: "reel-01", boards: {sketches: {ready: true, waiting: false, done: true}}}]})})
+            : r.continue();
+          page.on("request", behind);
           await page.$eval("#directions input[type=radio]", e => e.click());
           await page.$eval("#lock", e => e.click());
           let said = await done();
@@ -182,6 +188,10 @@ const escape = page => page.evaluate(() => {
           check(board + " look locked, opened again: still Done", said.includes("Done"), said);
           await page.$eval("#lock", e => e.click());   // unlock for the rest of this board's checks
           await sleep(900);
+          page.off("request", behind);
+          await page.setRequestInterception(false);
+          await page.reload({waitUntil: "load"});
+          await page.waitForSelector("#send:not([disabled])");
         }
         if (READY[board]) await READY[board](page);
         await page.waitForSelector("#send:not([disabled])");
