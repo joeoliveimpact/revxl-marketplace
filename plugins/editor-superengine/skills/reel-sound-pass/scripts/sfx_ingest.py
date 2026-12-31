@@ -63,7 +63,7 @@ def drop_retired(lib):
 def pack_owned(row, have):
     """True when the index row came from a pack fetch (sha256 only; add() also records measurements) and the
     file on disk is unchanged since, so a newer pack may replace it."""
-    return bool(row) and set(row) == {"sha256"} and row["sha256"] == have
+    return bool(row) and set(row) - {"name"} == {"sha256"} and row["sha256"] == have
 
 
 def replace_file(dest, data):
