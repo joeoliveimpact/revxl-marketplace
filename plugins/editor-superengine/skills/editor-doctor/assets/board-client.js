@@ -7,7 +7,10 @@
    bc.save(state);                                         // POST to the board server + mirror to this browser
 
    Never lose the last edit: draft() and save() write this browser's copy at once; leaving the page sends what is not
-   yet on disk; and if even that is lost, the next load() takes the draft, as long as disk has not moved since.
+   yet on disk; and if even that is lost, the next load() takes the draft, as long as disk has not moved since (once
+   disk has moved, the draft is dropped for good). The Beat Map merges into disk itself, so nothing here writes it on
+   the way out or puts a draft back: after load(), unsaved() hands it {state, from} to merge. draft(state, from) keeps
+   what the edits were counted from.
    Never overwrite something newer: the server marks each board's files with a version (X-Board-Version:
    "<board> <when>.<content>"). This file remembers what the page read or wrote and says so on every write, a board's
    own fetch included, so no board has to. A save is refused (409) only when another page saved since; its change is
@@ -248,7 +251,7 @@
   }
 
   /* ---- versions: what this page last read or wrote of each board's files */
-  var memory = function () { return {tab: Math.random().toString(36).slice(2), versions: {}}; };
+  var memory = function () { return {tab: Math.random().toString(36).slice(2), versions: {}, savers: {}}; };
   var PAGE = memory();   // one per page: the page's own fetch and every board client on it share it
 
   /* fetch, with the version bookkeeping: reads are remembered, writes say what they were made from. A refused write
@@ -277,8 +280,14 @@
         if (said.length !== 2) return r;
         var at = reel + "/" + said[0];
         if (write && r.status === 409) {
+          // keep: save what is on the screen NOW over the newer one. Resolves true only when that save worked.
           if (onStale) onStale({reel: decodeURIComponent(reel), board: said[0], url: String(url), options: o, state: file === "__state",
-                                keep: function () { mem.versions[at] = said[1]; return file === "__state" ? send(url, o) : Promise.resolve(null); }});
+                                keep: function () {
+                                  mem.versions[at] = said[1];
+                                  var screen = mem.savers[at];
+                                  var saved = screen ? screen() : file === "__state" ? send(url, o) : Promise.resolve({ok: true});
+                                  return saved.then(function (x) { return !!(x && x.ok); }, function () { return false; });
+                                }});
         } else if (write ? r.ok : file === said[0] + ".state.json" || mem.versions[at] === undefined) {
           // A page is up to date after its own save, or after reading the state again. A look at a Send file alone
           // (has Claude taken it?) is not that.
@@ -304,14 +313,15 @@
     var base = "/videos/" + encodeURIComponent(reel) + "/";
     var key = "editor-boards:" + reel + ":" + board;
     var last = null, timer = null, pending = null;   // pending: the newest state not yet known to be on disk
+    var merges = opts.merges || board === "beat-map", lost = null, from = null;
     var draftKey = key + ":draft", keptKey = key + ":kept", versionKey = encodeURIComponent(reel) + "/" + board;
     function keepDraft() {
-      try { if (store) store.setItem(draftKey, JSON.stringify({base: mem.versions[versionKey] || null, json: pending})); }
+      try { if (store) store.setItem(draftKey, JSON.stringify({base: mem.versions[versionKey] || null, json: pending, from: from})); }
       catch (e) { /* full or blocked */ }
     }
-    function draft(state) {
+    function draft(state, countedFrom) {
       var json = JSON.stringify(state);
-      last = state; pending = json;
+      last = state; pending = json; from = countedFrom === undefined ? null : JSON.stringify(countedFrom);
       mirror(json); keepDraft();
       return json;
     }
@@ -328,7 +338,12 @@
         return r;
       });
     }
-    function flush() { if (pending !== null) write(pending, true).catch(function () { /* the draft stays */ }); }
+    function flush() { if (pending !== null && !merges) write(pending, true).catch(function () { /* the draft stays */ }); }
+    // what "Keep what is on this screen" saves: the board's newest state (opts.through: a board's own way to disk)
+    mem.savers[versionKey] = opts.through || function () {
+      return last === null ? Promise.resolve({ok: true}) : write(JSON.stringify(last));
+    };
+    function unsaved() { var was = lost; lost = null; return was; }
     if (env && env.addEventListener) {
       env.addEventListener("pagehide", flush);
       if (env.document && env.document.addEventListener)
@@ -350,8 +365,13 @@
           var was = null;
           try { was = JSON.parse((store && store.getItem(draftKey)) || "null"); } catch (e) { was = null; }
           var content = function (v) { return String(v || "").split(".")[1]; };
-          if (was && content(was.base) && content(was.base) === content(mem.versions[versionKey])) {
-            try { disk = JSON.parse(was.json); save(disk); } catch (e) { /* not readable: disk stands */ }
+          var now = content(mem.versions[versionKey]);
+          if (was && now) {   // (no version: the server can't be asked, so the draft waits)
+            try {
+              if (merges) lost = {state: JSON.parse(was.json), from: was.from ? JSON.parse(was.from) : null};
+              else if (content(was.base) === now) { disk = JSON.parse(was.json); save(disk); }
+            } catch (e) { /* not readable: disk stands */ }
+            if (merges || content(was.base) !== now) try { store.removeItem(draftKey); } catch (e) { /* blocked */ }
           }
           if (disk === null) { try { disk = store && JSON.parse(store.getItem(key) || "null"); } catch (e) { disk = null; } }
           last = disk;
@@ -369,12 +389,14 @@
     function beat() { return post("/heartbeat", "{}").catch(function () { gone(); }); }
     if (opts.heartbeat !== false) { beat(); timer = setInterval(beat, opts.heartbeatMs || HEARTBEAT_MS); }
 
-    return {load: load, save: save, draft: draft, flush: flush, heartbeat: beat, lost: gone,
+    return {load: load, save: save, draft: draft, flush: flush, unsaved: unsaved, heartbeat: beat, lost: gone,
             stop: function () { if (timer) clearInterval(timer); timer = null; }};
   }
 
-  /* Refused as behind: say so in plain words, with both ways out. */
+  /* Refused as behind: say so in plain words, with both ways out. One bar; its buttons answer for the newest refusal. */
+  var newest = null, refusals = 0;
   function showStale(s) {
+    newest = s; refusals += 1;
     if (typeof document === "undefined" || document.getElementById("board-stale")) return;
     var bar = document.createElement("div");
     bar.id = "board-stale";
@@ -393,8 +415,10 @@
     bar.appendChild(msg);
     button("Show the newer one", function () { location.reload(); });
     button("Keep what is on this screen", function () {
-      s.keep().then(function () {
-        if (s.state) bar.remove();
+      var s = newest, seen = refusals;
+      s.keep().then(function (ok) {
+        if (!ok || refusals !== seen) msg.textContent = "Still not saved: it was saved from another window again. Try once more.";
+        else if (s.state) bar.remove();
         else { msg.textContent = "Press Send again to send what is on this screen."; setTimeout(function () { bar.remove(); }, 6000); }
       });
     });
