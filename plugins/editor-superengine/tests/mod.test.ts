@@ -499,7 +499,10 @@ test('H-UI-11: a merged reel Send opens, toasts once, briefs the next prompt, an
   await $.tool.call({ tool: 'Read', file_path: `${ROOT}/videos/Reel 3/sound-selection.json` })
   expect(seen.store.get('editorAcked')).toEqual({ 'Reel 3/sound-selection.json': NOW + 1 })
   await ui.redraw()
-  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Write my caption')
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Go: use my Send')   // read is not mixed
+  Object.assign(tree, reel(MERGED_REEL, { 'sound/placement.json': { at: NOW + 1, size: 10 }, 'sound/final.mp4': { at: NOW + 2, size: 10 } }))
+  await ui.redraw()
+  expect((await ui.find({ key: 'main' }))?.props.label).toBe('Go: make my final video')   // the old one has the old sound
   await $.prompt.submit({ text: 'hi again' })
   expect(seen.submits.at(-1).context ?? []).toEqual([])
   expect(seen.submits.map(s => s.text)).toEqual(['hi', 'hi again'])
@@ -899,7 +902,7 @@ test('panel, the Sound step: with no version with the sound it says so and never
 })
 
 test('panel, a Sound Send waiting: the draft mix is what plays', async ($, on) => {
-  const seen = world(on, { ...walk(6), ...reel('r6', { 'work/renders/master-100x.mp4': f(1), 'sound/final.mp4': f(0.4), 'sound-selection.json': f(0.5) }), ...TOOLS })
+  const seen = world(on, { ...walk(6), ...reel('r6', { 'work/renders/master-100x.mp4': f(1), 'sound/final.mp4': f(0.6), 'sound-selection.json': f(0.5) }), ...TOOLS })
   seen.store.set('editorBaseline', { [KEY]: BASELINE })
   const ui = await mount($, 'terminal')
   expect(await labelOf(ui, 'main')).toBe('Go: use my Send')

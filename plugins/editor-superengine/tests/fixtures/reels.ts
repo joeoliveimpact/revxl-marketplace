@@ -122,7 +122,7 @@ const R3 = { ...R2, 'tweak-selection.json': f(3), 'work/edl.json': f(3) }
 const R4 = { ...R3, 'beat-map.state.json': json(2, { sent_at: '2026-11-02T10:00:00Z' }), 'sketches.state.json': json(2, {}) }
 const R5 = { ...R4, 'sketches.state.json': json(2, { locked_at: '2026-11-02T11:00:00Z' }),
   'motion/review/review.json': json(2, { cards: [] }), 'motion-review-selection.json': json(2, { sections: [{ leave: true }] }) }
-const R6 = { ...R5, 'sound-selection.json': f(1) }
+const R6 = { ...R5, 'sound-selection.json': f(1), 'sound/final.mp4': f(1) }   // the Send, mixed
 const R7 = { ...R6, 'renders/r7 Master - 11.03.26.mp4': f(1) }
 /** name, files, the current stage's index, the stage names done. */
 export const WALK: [string, Record<string, F>, number][] = [

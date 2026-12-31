@@ -43,6 +43,7 @@ NAMES.append("motion_review")
 NAMES.append("link_stays")
 NAMES.append("truth")
 NAMES.append("joins")
+NAMES.append("next_thing")
 
 
 class Blocked(RuntimeError):
@@ -1409,6 +1410,56 @@ def case_truth(p):
     need(busy == ["Claude is working", "Making your preview", 0], f"working: {busy}")
     old = p.snapshot("(current().working.beat-=121000, drawHead(), document.querySelector('#baton').textContent)")
     need(old == "Your turn", f"a dead writer is still believed: {old}")
+
+
+def case_next_thing(p):
+    """The hub's one next thing: a re-cut, the first visit to Sound, a Send on a posted or re-cut reel."""
+    d = p.videos / "reel-01"
+    now = time.time()
+
+    def put(name, value=None, ago=0):
+        path = d / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x" if value is None else json.dumps(value).encode("utf-8"))
+        os.utime(path, (now - ago, now - ago))
+
+    def card():
+        p.refresh()
+        return p.snapshot("[document.querySelector('#move h2').textContent, document.querySelector('#move .what').textContent,"
+                          "document.querySelector('#mainact .main')?.dataset.copy || document.querySelector('#mainact .main')?.textContent || '',"
+                          "!!document.querySelector('#posted-box button')]")
+
+    for old in list(d.rglob("*.json")) + list((d / "renders").glob("*")) + list((d / "sound").glob("*")):
+        old.unlink()
+    write(p.hub / "cockpit-state.json", {"baseline": 0, "acked": {}})
+    put("work/cuts.json", {"fps": 30, "segments": [{"out_out_f": 90}]}, 500)
+    put("tweak-selection.json", {}, 600)   # the ear pass, applied
+    put("beat-map.state.json", {"sent_at": "x", "beats": []}, 400)
+    put("beat-map-selection.json", {}, 400)
+    put("sketches.state.json", {"locked_at": "x"}, 400)
+    put("motion-review-selection.json", {"none": True, "sections": []}, 400)
+    # first visit to Sound: nothing made yet, and the hub must still hand over the words
+    got = card()
+    need(got[2] == "Go ahead with the sound for reel-01", f"first visit to Sound has nothing to press: {got}")
+    # the cut changes: the pictures need another look, in plain words
+    put("beat-map-selection.json", {}, 3000)
+    os.utime(d / "beat-map-selection.json", (now - 3000, now - 3000))
+    put("beat-map.state.json", {"sent_at": "x", "beats": []}, 3000)
+    os.utime(d / "beat-map.state.json", (now - 3000, now - 3000))
+    put("sketches.state.json", {"locked_at": "x"}, 3000)
+    put("work/cuts.json", {"fps": 30, "segments": [{"out_out_f": 60}]}, 100)
+    got = card()
+    need(got[0] == "Your cut changed" and got[1] == "Check your pictures again.", f"after a re-cut: {got}")
+    # a Send made before the re-cut must not ask for go
+    put("work/cuts.json", {"fps": 30, "segments": [{"out_out_f": 60}]}, 50)
+    put("beat-map-selection.json", {"cut": {"speed": 1.0, "segments": [[1, 0, 9]]}, "beats": []}, 200)
+    got = card()
+    need(got[0] == "Your cut changed", f"a Send from the older cut asks for go: {got}")
+    # posted wins over a Send still lying there, and it can be reopened
+    put("cut-selection.json", {}, 10)
+    put("reel-done.json", {"done": True, "date": "2026-12-30"}, 5)
+    got = card()
+    need(got[0] == "This reel is done", f"a posted reel asks for go: {got}")
 
 
 def case_joins(p):

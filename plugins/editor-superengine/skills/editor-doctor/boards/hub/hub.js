@@ -231,17 +231,22 @@ function nextThing(r) {
   const open = (id, label) => isBuilt(id) && boardReady(id) ? `<button class="btn primary main" data-open="${esc(id)}">${esc(label)}</button>`
     : MAKE[id] ? copy(MAKE[id] + r.id) : "";
   if (busy) return {over: `Step ${n}: ${step}`, head: busy, what: "Claude is working. Nothing for you to do right now.", button: ""};
-  if (r.open_sends.length) return {over: `Step ${n}: ${step}`, head: "Your Send is ready for Claude",
-    what: "Type go in the chat and Claude picks it up. Nothing happens until then.", button: copy("go", "Copy the word: go")};
   if (r.finished) return {over: "All done", head: "This reel is done", what: r.posted?.date ? `Posted ${r.posted.date}.` : "Marked as posted.",
     button: open("review", "Watch it"), extra: '<button class="btn" data-skill="style">Save this style</button>'};
-  const bid = s.id === "sound" && r.sound_board === false ? null : boardFor(s);
+  // A Send from a screen made on an older cut is not asked for: the screen comes first.
+  if (r.open_sends.some(x => !r.stale.includes(boardFor({id: x.board})))) return {over: `Step ${n}: ${step}`, head: "Your Send is ready for Claude",
+    what: "Type go in the chat and Claude picks it up. Nothing happens until then.", button: copy("go", "Copy the word: go")};
+  const unmade = s.id === "sound" && r.sound_board === false;
+  const bid = unmade ? null : boardFor(s);
   if (bid && r.stale.includes(bid)) return {over: `Next, step ${n}`, head: "Your cut changed",
     what: `This screen was made from an older cut. Type this in the chat: ${STALE[bid][1]}`, button: copy(STALE[bid][1]),
     extra: boardReady(bid) ? `<button class="btn" data-open="${esc(bid)}">Open it anyway</button>` : ""};
+  // The same words as the side panel's button, so there is always something to type.
   const button = s.id === "record" ? copy(`edit ${r.id}`) : s.id === "post" ? open("review", "Watch or post it")
+    : unmade ? copy(`Go ahead with the sound for ${r.id}`) : s.id === "master" ? copy(MAKE.review + r.id)
     : bid ? open(bid, `Open ${boardLabel(bid)}`) : "";
-  return {over: r.ready_to_post ? "Ready to post" : `Next, step ${n}`, head: s.head, what: hintFor(r, s), button};
+  return {over: r.ready_to_post ? "Ready to post" : `Next, step ${n}`, head: r.again ? "Your cut changed" : s.head,
+    what: r.again || hintFor(r, s), button};
 }
 function stepLine(r, i) {
   if (DATA.parts.some(p => p.step === i && r.stale.includes(boardFor(p)))) return "Made from an older cut";

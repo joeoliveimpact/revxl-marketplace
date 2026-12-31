@@ -253,7 +253,8 @@ test('open Sends: newer than the baseline, the ack and the downstream file; no b
   expect(sends({ 'tweak-selection.json': f(3), 'work/cuts.json': f(2) })).toEqual([])   // re-cut since
   expect(sends({ 'sound-selection.json': f(11) })).toEqual([])   // older than the baseline
   expect(sends({ 'sound-selection.json': f(3) }, {}, null)).toEqual([])   // no baseline yet
-  expect(sends({ 'sound-selection.json': f(3) }, { 's/sound-selection.json': NOW - 3 * DAY })).toEqual([])   // acked
+  expect(sends({ 'sound-selection.json': f(3) }, { 's/sound-selection.json': NOW - 3 * DAY })).toEqual(['sound-selection.json'])   // read, not mixed
+  expect(sends({ 'sound-selection.json': f(3), 'sound/placement.json': f(3), 'sound/final.mp4': f(2) })).toEqual([])   // mixed
   expect(sends({ 'sound-selection.json': f(1) }, { 's/sound-selection.json': NOW - 3 * DAY })).toEqual(['sound-selection.json'])   // sent again
   expect(sends({ 'sound-selection.json': f(3), 'grade-selection.json': f(1) })).toEqual(['grade-selection.json', 'sound-selection.json'])
   expect(sends({ 'sound-selection.json.tmp': f(1) })).toEqual([])
@@ -297,7 +298,7 @@ test("three states, their hero, main move and baton", () => {
     expect(v.eyebrow).toBe(`${WALK[i]![0]} · YOUR TURN`)
   }
   const sent = view({ ...walk(5), ...reel('r5', { 'sound-selection.json': f(0.5) }) }, { baseline: NOW - 3 * DAY })
-  expect([sent.state, sent.main, sent.baton, sent.head, sent.cur]).toEqual(['claude', 'send', "Your turn: go for your Sound Board Send (r5)", 'Sound Board sent', 6])
+  expect([sent.state, sent.main, sent.baton, sent.head, sent.cur]).toEqual(['claude', 'send', "Your turn: go for your Sound Board Send (r5)", 'Sound Board sent', 5])
   expect(act('send', sent)).toEqual({ label: 'Use my Send', phrase: 'Go ahead with my Sound Board Send for r5' })
   expect(view(walk(3)).board).toBe('beatmap')
   expect(view(walk(0)).board).toBeUndefined()
@@ -352,6 +353,9 @@ test('LABELS frozen snapshot: all action ids, labels and phrases', () => {
     motionreview: { label: 'Open Motion review', phrase: 'Open my Motion review for <reel>' },
     sound: { label: 'Open Sound Board', phrase: 'Open my Sound Board for <reel>' },
     grade: { label: 'Open Grade Board', phrase: 'Grade <reel>' },
+    captions: { label: 'Open Look Picker', phrase: 'Open my Look Picker for <reel>' },
+    cover: { label: 'Open Cover Picker', phrase: 'Open my Cover Picker for <reel>' },
+    trials: { label: 'Open Trial reels', phrase: 'Open my Trial reels for <reel>' },
     master: { label: 'Render the master', phrase: 'Render the master for <reel>' },
     post: { label: 'Write my caption', phrase: 'Write the post caption for <reel>' },
     send: { label: 'Use my Send', phrase: 'Go ahead with my <board> Send for <reel>' },
@@ -368,7 +372,10 @@ test('H-UI-11: merged skill outputs light each stage in turn, then a fresh Send 
   }
   const tree = { ...mergedReel(), ...reel(MERGED_REEL, { 'sound-selection.json': { at: NOW + 1, size: 10 } }) }
   expect(reelView(tree, MERGED_REEL, { baseline: NOW }).sends).toEqual([{ file: 'sound-selection.json', board: 'sound', mtimeMs: NOW + 1 }])
-  expect(reelView(tree, MERGED_REEL, { baseline: NOW, acked: { [`${MERGED_REEL}/sound-selection.json`]: NOW + 1 } }).sends).toEqual([])
+  const acked = { [`${MERGED_REEL}/sound-selection.json`]: NOW + 1 }
+  expect(reelView(tree, MERGED_REEL, { baseline: NOW, acked }).sends).toHaveLength(1)   // read, not mixed
+  Object.assign(tree, reel(MERGED_REEL, { 'sound/placement.json': { at: NOW + 1, size: 10 }, 'sound/final.mp4': { at: NOW + 2, size: 10 } }))
+  expect(reelView(tree, MERGED_REEL, { baseline: NOW, acked }).sends).toEqual([])
 })
 
 test('Entry shape: list() gives files their size and mtime, folders 0', () => {
@@ -382,7 +389,7 @@ test('later proof: a finished part means the ones before it are past, unless the
   expect(done({ 'work/cuts.json': f(5), 'sound/final.mp4': f(1) }))
     .toEqual(['Record', 'Cut', 'Listen', 'Pick the pictures', 'Opening look', 'Watch it move', 'Sound'])
   expect(done({ 'renders/p Master - 11.03.26.mp4': f(1) })[0]).toBe('Record')   // no recording left: still never "Record"
-  expect(done({ 'work/cuts.json': f(1), 'sound/final.mp4': f(5) })).toEqual(['Record', 'Cut', 'Sound'])   // re-cut since
+  expect(done({ 'work/cuts.json': f(1), 'sound/final.mp4': f(5) })).toEqual(['Record', 'Cut'])   // re-cut since: an older mix
   expect(done({ 'work/cuts.json': f(5), 'sound/final.mp4': f(3), 'tweak-selection.json': f(1) })).toEqual(['Record', 'Cut', 'Sound'])
 })
 
@@ -402,4 +409,75 @@ test('working note: "Claude is working" only while its beat is under two minutes
   const v = at(NOW - 60_000)
   expect([v.state, v.head, v.baton]).toEqual(['working', 'Making your preview', 'Claude is working: Making your preview (r2)'])
   expect(at(NOW - 121_000).state).toBe('yours')
+})
+
+// A finished reel on a cut made 5 days ago, every Send on it.
+const sentReel = (more: Record<string, any> = {}) => reel('rc', {
+  'raw/a.mp4': f(12), 'work/cuts.json': f(5), 'tweak-selection.json': f(5.5), 'grade.json': f(4.9), 'grade-selection.json': f(4.95),
+  'beat-map.state.json': json(4, { sent_at: 'x', beats: [{ scene: 'title' }] }), 'beat-map-selection.json': f(4),
+  'sketches.state.json': json(4, { locked_at: 'x' }), 'motion-review-selection.json': json(3.5, { sections: [{ leave: true }] }),
+  'sound-selection.json': json(3, { cues: [{ id: 'c1' }] }), 'sound/placement.json': f(3), 'sound/final.mp4': f(2.9),
+  'renders/rc Master - 11.01.26.mp4': f(2.5), ...more,
+})
+
+test('after a re-cut every step tied to the cut needs another look; picks, colour, the look and a posted reel stay', () => {
+  expect(names(reelView(sentReel(), 'rc').past)).toContain('Final video')
+  const recut = reelView(sentReel({ 'work/cuts.json': f(1) }), 'rc')   // no Send of theirs: a change asked in chat
+  expect(names(recut.past)).toEqual(['Record', 'Cut', 'Listen', 'Colour', 'Opening look'])
+  expect([PARTS[recut.part]!.name, recut.again]).toEqual(['Pick the pictures', true])
+  const v = view(sentReel({ 'work/cuts.json': f(1) }))
+  expect([v.head, v.sub[0], v.main]).toEqual(['Your cut changed', 'Check your pictures again.', 'beatmap'])
+  // the map rebuilt for the new cut (not sent yet) is the same question, not a new one
+  const rebuilt = reelView(sentReel({ 'work/cuts.json': f(1), 'beat-map.state.json': json(0.9, { sent_at: null, beats: [] }) }), 'rc')
+  expect([PARTS[rebuilt.part]!.name, rebuilt.again]).toEqual(['Pick the pictures', true])
+  // the ear pass made this cut: Listen is done, the pictures are next; a new Cut Board Send asks to listen again
+  expect(PARTS[reelView(sentReel({ 'tweak-selection.json': f(1.1), 'work/cuts.json': f(1) }), 'rc').part]!.name).toBe('Pick the pictures')
+  expect(PARTS[reelView(sentReel({ 'cut-selection.json': f(1.1), 'work/cuts.json': f(1) }), 'rc').part]!.name).toBe('Listen')
+  expect(PARTS[reelView(sentReel({ 'cut-selection.json': f(1.1) }), 'rc').part]!.name).toBe('Post')   // same picks sent again, same cut
+  const posted = reelView(sentReel({ 'work/cuts.json': f(1), 'reel-done.json': json(2, { done: true }) }), 'rc')
+  expect([posted.finished, posted.done.filter(Boolean).length, posted.again]).toEqual([true, 7, false])
+  // "no graphics" is a choice, not a picture of one cut
+  expect(names(reelView(sentReel({ 'work/cuts.json': f(1), 'motion-review-selection.json': json(3.5, { none: true, sections: [] }) }), 'rc').past))
+    .toContain('Watch it move')
+})
+
+test('Sound is done when the Send was mixed, asked for no sound, or a final video came after it', () => {
+  const base = { 'raw/a.mp4': f(12), 'work/cuts.json': f(9), 'beat-map.state.json': json(8, { sent_at: 'x', beats: [] }) }
+  const at = (files: Record<string, any>) => reelView(reel('s', { ...base, ...files }), 's', { baseline: NOW - 10 * DAY, acked: { 's/sound-selection.json': NOW } })
+  const sound = (files: Record<string, any>) => [at(files).past[7], at(files).sends.map(x => x.board)]
+  const send = { 'sound-selection.json': json(3, { cues: [{ id: 'c1' }] }) }
+  expect(sound(send)).toEqual([false, ['sound']])   // read, never mixed: go again
+  expect(sound({ ...send, 'sound/placement.json': f(3) })).toEqual([false, ['sound']])   // killed after the bake
+  expect(sound({ ...send, 'sound/placement.json': f(3), 'sound/final.mp4': f(4) })).toEqual([false, ['sound']])   // the older mix
+  expect(sound({ ...send, 'sound/placement.json': f(3), 'sound/final.mp4': f(2) })).toEqual([true, []])
+  expect(sound({ ...send, 'sound/placement.json': f(4), 'sound/final.mp4': f(2) })).toEqual([false, ['sound']])   // sent again while mixing
+  expect(sound({ ...send, 'renders/s Master - 11.03.26.mp4': f(2) })).toEqual([true, []])
+  expect(sound({ 'sound-selection.json': json(3, { cues: [], bed: null }) })).toEqual([true, []])   // "no sound"
+  // a final video made before the latest Send is not the final video
+  expect(at({ ...send, 'sound/placement.json': f(3), 'sound/final.mp4': f(2), 'renders/s Master - 11.03.26.mp4': f(4) }).past[8]).toBe(false)
+})
+
+test('no Send of theirs: the "no graphics" note, a Send from an older cut; a posted reel never asks for go', () => {
+  const base = { 'raw/a.mp4': f(12), 'work/cuts.json': f(5) }
+  const sends = (files: Record<string, any>) => openSends(reelIn(reel('s', { ...base, ...files }), 's'), NOW - 10 * DAY, {}).map(x => x.board)
+  expect(sends({ 'motion-review-selection.json': json(3, { none: true, sections: [] }) })).toEqual([])
+  expect(sends({ 'motion-review-selection.json': json(3, { sections: [{ leave: false }] }) })).toEqual(['motionreview'])
+  for (const file of ['beat-map-selection.json', 'sound-selection.json', 'motion-review-selection.json']) {
+    expect(sends({ [file]: json(6, { cues: [{}] }) })).toEqual([])   // the cut changed after it
+    expect(sends({ [file]: json(4, { cues: [{}] }) })).toHaveLength(1)
+  }
+  expect(sends({ 'grade-selection.json': f(6) })).toEqual(['grade'])   // colour is not tied to the cut
+  const posted = view(reel('s', { ...base, 'grade-selection.json': f(1), 'reel-done.json': json(0.5, { done: true }) }), { baseline: NOW - 10 * DAY }, 's')
+  expect([posted.state, posted.head]).toEqual(['done', 'This reel is done'])
+})
+
+test('every board with a Send is in the waiting list, and go can name it', () => {
+  const base = { 'raw/a.mp4': f(12), 'work/cuts.json': f(5) }
+  for (const [file, name, used] of [['look-picker-selection.json', 'Look Picker', 'work/captions.json'],
+    ['cover-picker-selection.json', 'Cover Picker', 'cover.json'], ['trials-selection.json', 'Trial reels', undefined]] as const) {
+    const at = (more: Record<string, any> = {}) => view(reel('s', { ...base, [file]: f(1), ...more }), { baseline: NOW - 10 * DAY })
+    expect([at().state, at().head]).toEqual(['claude', `${name} sent`])
+    expect(act('send', at()).phrase).toBe(`Go ahead with my ${name} Send for s`)
+    if (used) expect(at({ [used]: f(0.5) }).state).toBe('yours')
+  }
 })

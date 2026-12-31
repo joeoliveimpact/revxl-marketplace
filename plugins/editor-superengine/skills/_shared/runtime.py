@@ -281,6 +281,17 @@ def torch_dlls_first(state=None):
                                          if os.path.normcase(p) not in ours)
 
 
+def write_cut_list(path, cuts):
+    """work/cuts.json, left alone when it says the same: its date is when the cut last changed (the hub reads it)."""
+    path = Path(path)
+    try:
+        if json.loads(path.read_text(encoding="utf-8")) == cuts:
+            return
+    except (OSError, ValueError):
+        pass
+    path.write_bytes((json.dumps(cuts, indent=1) + "\n").encode("utf-8"))
+
+
 def cut_fingerprint(cuts):
     """What a cut.json plays (frames, speed, recordings): the same cut re-written keeps it, a recut changes it."""
     segs = [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in cuts["segments"]]
