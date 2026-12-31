@@ -1753,7 +1753,7 @@ def page_for(R, line, cand):
     html = compose.main_html(inp, *compose.TIERS["master"], scene_files)
     html = html.replace('src="media/aroll.mp4"', f'src="media/{face}"')
     if beat.get("you") in CUTOUT:
-        name = f"you-{frame}-{_sha(R['stamp'], light)}.png"
+        name = f"you-{frame}-{_sha(R['stamp'], light, cutout.MATTE)}.png"
         media[name] = ("you", frame, light)
         html = html.replace(f'src="media/you-{frame}.mov"', f'src="media/{name}"')
         html = html.replace(f'src="media/you-{frame}-room.mp4"', f'src="media/{face}"')
@@ -1910,7 +1910,7 @@ def cutout_stills(R, wanted, proj):
     the three before it, cut once and kept. A cutout that fails leaves its stills out."""
     ffmpeg = str(rt.tool("ffmpeg"))
     frames = sorted({f for frame, _ in wanted.values() for f in range(max(0, frame - 3), frame + 1)})
-    src = R["out"] / "cards" / f"cut-{_sha(R['stamp'], frames)}.mp4"
+    src = R["out"] / "cards" / f"cut-{_sha(R['stamp'], frames, cutout.MATTE)}.mp4"
     mov = src.with_suffix(".mov")
     try:
         if not mov.is_file():

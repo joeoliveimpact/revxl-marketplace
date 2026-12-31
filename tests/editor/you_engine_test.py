@@ -396,6 +396,33 @@ def made_by(tmp):
     ck("a file already listed as theirs is refused in plain words", late.returncode == 1
        and "already listed as their own" in late.stdout, late.stdout + late.stderr)
 
+    # Some AI tools leave a lighter strip along a picture's edge: the outermost 1% of an AI picture is never shown,
+    # in its clip or in a graphic's picture slot. A user's own picture keeps every pixel.
+    from PIL import Image
+    edged = "color=c=0x224466:s=1080x1920,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=10"
+    strip = tmp / "with-a-strip.png"
+    run("-f", "lavfi", "-i", edged, "-frames:v", "1", str(strip))
+    run("-f", "lavfi", "-i", edged.replace("224466", "662244"), "-frames:v", "1", str(r / "broll/own-edged.png"))
+    py("--ai", str(strip), "--made-by", "midjourney")
+    py()
+
+    def rim(path):
+        """The darkest of the four edges' middle pixels, of a picture or a clip's first frame."""
+        png = tmp / "rim.png"
+        run("-i", str(path), "-frames:v", "1", str(png))
+        with Image.open(png) as im:
+            g = im.convert("L")
+            w, h = g.size
+            return [g.getpixel(at) for at in ((w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2))]
+
+    listed = {c["name"]: c for c in json.loads((r / "broll/clips.json").read_text(encoding="utf-8"))["clips"]}
+    made, mine = listed["with-a-strip.png"], listed["own-edged.png"]
+    ck("an AI picture's clip never shows its outermost edge", max(rim(r / made["src"])) < 128, rim(r / made["src"]))
+    ck("nor does the AI picture itself, placed in a graphic", max(rim(r / made["picture"])) < 128,
+       rim(r / made["picture"]))
+    ck("a user's own picture is not trimmed", min(rim(r / mine["src"])) > 200 and min(rim(r / mine["picture"])) > 200,
+       (rim(r / mine["src"]), rim(r / mine["picture"])))
+
 
 def proof(tmp):
     """An AI picture is never proof: not in a before and after, not with a review (nor a number)."""

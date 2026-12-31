@@ -8,7 +8,6 @@ import importlib.util
 import json
 import math
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -38,6 +37,9 @@ render = first_cuts("render")
 probe = first_cuts("probe")
 VIDEOS = {".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm", ".mts", ".m2ts", ".mpg", ".mpeg"}
 STILLS = {".png", ".jpg", ".jpeg", ".webp"}
+# AI tools can leave a lighter strip along a picture's edge, so the outermost 1% of each side of an AI picture is
+# never shown. A user's own pictures and videos are not cropped.
+AI_TRIM = "crop=trunc(iw*.98/2)*2:trunc(ih*.98/2)*2"
 
 
 def still_framing(width, height):
@@ -51,6 +53,21 @@ def still_framing(width, height):
                     f"[back]{cover},gblur=sigma=40,eq=brightness=-0.15[under];"
                     "[front]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos[top];"
                     "[under][top]overlay=(W-w)/2:(H-h)/2")
+
+
+def trim_picture(ffmpeg, src, dst):
+    """The reel's own copy of an AI picture, without its outermost edge; it gets its name only when whole."""
+    fd, temp_name = tempfile.mkstemp(prefix=".broll-", suffix=dst.suffix, dir=dst.parent)
+    os.close(fd)
+    partial = Path(temp_name)
+    try:
+        keep = ["-lossless", "1"] if dst.suffix == ".webp" else ["-q:v", "2"]
+        if subprocess.run([str(ffmpeg), "-v", "error", "-y", "-i", str(src), "-vf", AI_TRIM, "-frames:v", "1", *keep,
+                           str(partial)], capture_output=True, env=rt.python_env()).returncode:
+            raise ValueError("the picture could not be prepared")
+        os.replace(partial, dst)
+    finally:
+        partial.unlink(missing_ok=True)
 
 
 def hold_frames(reel, rate):
@@ -238,7 +255,7 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None, made_by=None):
                                      (info.get("format") or {}).get("duration", 0))
                 if not math.isfinite(duration) or duration <= 0:
                     raise ValueError("the video duration could not be read")
-                framing = ([still_framing(*cutout.frame_size(src))[1]] if still else
+                framing = ([*([AI_TRIM] if ai else []), still_framing(*cutout.frame_size(src))[1]] if still else
                            ["scale=1080:1920:force_original_aspect_ratio=increase:force_divisible_by=2:flags=lanczos"])
                 filters = [f"fps={rate}", *framing, "setsar=1", *render.tonemap(facts), cutout.BT709_VF]
                 fd, temp_name = tempfile.mkstemp(prefix=".broll-", suffix=".mp4", dir=dest)
@@ -277,7 +294,7 @@ def ingest(reel, ai=None, job_id=None, request_sha256=None, made_by=None):
                 if ai:  # an AI picture may have been downloaded anywhere: keep a copy inside the reel
                     original = dest / ("ai-" + request_sha256 + src.suffix.lower())
                     if not original.is_file():
-                        shutil.copy2(src, original)
+                        trim_picture(ffmpeg, src, original)
                 picture_id = footage_check.add(reel, original, role="broll", origin=row["origin"],
                                                licence=row["licence"], job_id=job_id if ai else None)
                 listed = next(r for r in footage_check.rows(reel) if r["id"] == picture_id)

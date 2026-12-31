@@ -14,8 +14,9 @@ Last stdout line: one JSON summary.
 
   <editor python> -X utf8 -I cutout.py --spans <cut master> <start>-<end> [...]
 cuts the speaker out of only those frames (end not included) for the lines that show them over pictures. Each is
-kept in work/matte/spans/ under a name made of the master's `.cut` record, size and time plus the frames, so a new
-cut never reuses an old one; a whole-reel cutout made from this same master (work/matte/cutout.mov) is used instead.
+kept in work/matte/spans/ under a name made of the cutout's settings (MATTE), the master's `.cut` record, size and
+time, and the frames, so a new cut or a new setting never reuses an old one; a whole-reel
+cutout made from this same master (work/matte/cutout.mov) is used instead.
 
 After every cutout (and with --check) each frame is compared with the camera picture and suspect frames are listed to
 look at full size: a part that may be missing (a chopped hand), a hole, or a loose bit (a smudge). It never changes
@@ -30,8 +31,8 @@ and sha256-checked by this script; TORCH_HOME under the editor's state folder; B
 conversion matrix (the old smpte170m tag is gone); RGB is the source picture inside the subject (RVM's fgr only
 in the edge band, 0 outside), so the cutout stands on its own. The --probe head A/B sheets are dropped. The
 matte's faint outer tail is pulled in (tighten); no other levels on it.
-Kept: resnet50, downsample to 512 px on the short side, recurrent state carried frame to frame, edge band
-0.02 < alpha < 0.98.
+Kept: resnet50, recurrent state carried frame to frame, edge band 0.02 < alpha < 0.98. Changed: the first stage
+reads 405 px on the short side (was 512) and the first frame gets a run-up (STAGE_PX, RUN_UP).
 """
 import argparse
 import hashlib
@@ -59,6 +60,12 @@ HUB_REPO = "PeterL1n/RobustVideoMatting:53d74c6826735f01f4406b5ca9075eee27bec094
 WEIGHTS_URL = "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_resnet50.pth"
 WEIGHTS_SHA256 = "c191a807251164c073dce5fa408e7a816070d539b882b2a3150330a9fec112ce"  # measured 11.04.26
 EDGE_LO, EDGE_HI = 0.02, 0.98
+# The short side RVM's first stage reads (edges are still refined at full size). Its guide gives 270 for a head and
+# shoulders, 432 for a whole body, and says higher is not better: at 512 a speaker's shirt between the forearms went
+# see-through; at 270 the room showed as a dark patch in a real gap beside the arm.
+STAGE_PX = 405
+RUN_UP = 8  # extra passes of the first frame: the model has no memory yet, and its first frames can come out thin
+MATTE = f"{STAGE_PX}-{RUN_UP}"  # in every cached cutout's name, so one made with other settings is made again
 TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 # BT.709 conversion matrix + frame tags (ffmpeg 8 takes primaries/transfer from the frames, not only from TAGS)
 BT709_VF = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709"
@@ -338,7 +345,7 @@ def rvm(model, dev, src, out, size, rate, tmp):
     import numpy as np
     import torch
     w, h = size
-    ds, n_bytes = 512 / min(w, h), w * h * 3
+    ds, n_bytes = min(1, STAGE_PX / min(w, h)), w * h * 3
     env = runtime.python_env()
     dlog, elog = open(tmp / "decode.log", "w", encoding="utf-8"), open(tmp / "encode.log", "w", encoding="utf-8")
     dec = subprocess.Popen([runtime.tool("ffmpeg"), "-v", "error", "-i", str(src), "-map", "0:v:0", "-f", "rawvideo",
@@ -356,7 +363,8 @@ def rvm(model, dev, src, out, size, rate, tmp):
                     break
                 pic = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
                 x = torch.from_numpy(pic.copy()).to(dev).permute(2, 0, 1).float().div(255)[None]
-                fgr, pha, *rec = model(x, *rec, downsample_ratio=ds)
+                for _ in range(1 + (RUN_UP if rec[0] is None else 0)):  # only the last pass is kept
+                    fgr, pha, *rec = model(x, *rec, downsample_ratio=ds)
                 a = tighten(pha[0, 0].clamp(0, 1).cpu().numpy()).astype(np.float32)
                 rgb = np.zeros((h, w, 3), np.uint8)
                 inside, band = a >= EDGE_HI, (a > EDGE_LO) & (a < EDGE_HI)
@@ -646,7 +654,7 @@ def master_id(master):
     record = master.with_suffix(".cut")
     st = master.stat()
     text = record.read_text(encoding="utf-8").strip() if record.is_file() else ""
-    return hashlib.sha256(f"{text}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8")).hexdigest()[:12]
+    return hashlib.sha256(f"{MATTE}|{text}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8")).hexdigest()[:12]
 
 
 def span_key(master, start, end):
