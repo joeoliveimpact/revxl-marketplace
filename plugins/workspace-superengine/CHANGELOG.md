@@ -27,6 +27,12 @@ file is kept and Undo takes it back, and the card returns. The card highlights w
 the skill first. Without the pane, closeout asks. A line offered this way ends in `(suggested)`, which Fewzhun
 0.2.5 leaves alone, so nothing is asked twice. A later session that says it again gets the mark too; code adds the ones the model forgets
 (`suggestions.py mark`, run before the harvest).
+- task-tracker, a new skill: the open tasks of the app the person already uses (Linear, Notion, Trello, Google Sheets,
+GoHighLevel, any app Claude can reach) show in the pane's Tasks tab, in their own card above the session notes' tasks.
+The workspace names one app and one place in it; session-start, closeout and the tab's Refresh button read it, and
+`scripts/tracker_tasks.py` saves the list outside the workspace. Reading changes nothing in the app; Done asks first.
+Setup asks about it once. How to reach a tracker is now in one file, `references/tracker.md`, with both sets of Linear's tool names: Linear
+renamed them, and a session could take the old names' absence for "not connected".
 - ready-check agent (Haiku, read-only): before a build from a plan, a deliverable called done, anything that goes out,
 or a handover, it compares the plan or result with the session notes and lists what is missing, contradicted or changed
 later. Only when the chat was compacted or the work spans more than one session.
@@ -136,7 +142,7 @@ upgrade archives them in older ones.
 ### Not finished in this draft
 - Crockpot passed a scripted 70-minute idle test, not yet one in a Desktop window. Smart Mode cannot see archived
 sessions, open PRs or background jobs yet.
-- The Tasks tab reads only handoff.md.
+- The band's tasks lamp counts the session notes' tasks, not the connected app's.
 
 ### Deferred
 - One closeout script under a minute, notes that finish themselves for sessions nobody closed, a harvest that needs no

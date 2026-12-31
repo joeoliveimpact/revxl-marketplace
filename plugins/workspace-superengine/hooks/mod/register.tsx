@@ -5,13 +5,13 @@ import { HOURS, guard as crockGuard, readFleet, registerCrockpot, saveSettings, 
 import type { Here } from './crockpot'
 import { LOOP_APPROVED, MIN_VERSION, agoText, clip, countsOf, fewzhunCan, fitBlocks, healthRows,
   isWork, mergeSeen, modeIn, nextHint, notClosedOut, openItems, promptPlan, seenOf, tasksLine, unsafeSetupRoot, versionAtLeast, vocabTerms, HANDOFF_START, HANDOFF_END } from './logic'
-import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
+import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot, TrackerList } from './logic'
 import { ctxOf, detectFewzhun, liveOthers, openGraph, pendingCount, pruneSessions, readHandoff,
-  readRecords, readSeen, readSession, readSetup, readSnapshot, readVocab, sweepStatus, tickLease, writeMode, writeSeen, writeSession, writeSnapshot } from './io'
+  readRecords, readSeen, readSession, readSetup, readSnapshot, readTracker, readVocab, sweepStatus, tickLease, writeMode, writeSeen, writeSession, writeSnapshot } from './io'
 import { approveBody, lists, pullPane, pullSuggestions, toFile } from './approve'
-import { tasks, tasksBody } from './tasks'
+import { tasks, tasksBody, trackerBody, trackerOffer } from './tasks'
 import type { Ctx } from './io'
-import { BEGINNER, CROCKPOT, GLOSSARY, MODE, SESSIONS } from './words'
+import { BEGINNER, CROCKPOT, GLOSSARY, MODE, SESSIONS, TRACKER } from './words'
 
 // workspace-superengine mod: the band above the prompt, the Workspace pane (/workspace), a 30 s tick (heartbeat, one
 // background runner per workspace through a lease) and, on each typed prompt, a pointer to Fewzhun for a new term.
@@ -58,6 +58,8 @@ type Snap = {
   record: SessionRecord; others: PastSummary[]; session: Session; snapshot: Snapshot | null
   fewzhun: { cli: string; version: string } | null; vocab: unknown; live: string[]
   lease: Lease | null; runner: boolean
+  /** The workspace's task app by workspace.yml, and its open tasks as last saved. */
+  tracker: string | null; trackerList: TrackerList | null
   /** Beginner mode's first-time help for this workspace; read only in beginner mode, never lowered. */
   seen: Seen
 }
@@ -100,16 +102,17 @@ async function refresh($: Api, scan = false) {
   const c = await ctxOf($, name)
   const now = await $.clock.now()
   const fewzhun = await detectFewzhun($, c.home)
-  const [{ setup, mode: asked, hasYml }, hand, recs, snapshot, vocab, live] = await Promise.all([
+  const [{ setup, mode: asked, hasYml, tracker }, hand, recs, snapshot, vocab, live] = await Promise.all([
     readSetup($, c.root), readHandoff($, c.root, now), readRecords($, c.root, c.sid, scan || !snap), readSnapshot($, c), readVocab($, c.root),
     liveOthers($, c, now)])
   const session = snap && snap.c.sid === c.sid ? snap.session : await readSession($, c)
   const mode = modeIn(asked, setup, c.root, c.home)
+  const trackerList = await readTracker($, c, tracker)
   const seen = mode === 'beginner' ? await readSeen($, c) : seenOf(null)
   // R8: a snapshot over 10 minutes old reads as unknown.
   snap = { name, c, now, setup, asked, mode, hasYml, handoff: hand.handoff, handoffText: hand.text, summaries: recs.summaries,
     record: recs.record, others: recs.others ?? snap?.others ?? [], session, snapshot: snapshot && now - snapshot.ts <= 600_000 ? snapshot : null,
-    fewzhun, vocab, live, lease: snap?.lease ?? null, runner: snap?.runner ?? false,
+    fewzhun, vocab, live, tracker, trackerList, lease: snap?.lease ?? null, runner: snap?.runner ?? false,
     seen: snap && snap.c.root === c.root ? mergeSeen(snap.seen, seen) : seen }
   // Crockpot's settings and the other sessions' warming and spend, for the band (only where Crockpot works).
   if (crockHere() && c.md) await readFleet($, c.md, c.sid, now).catch(() => {})
@@ -211,8 +214,8 @@ async function runnerWork($: Api, s: Snap, now: number, firstTick: boolean) {
 }
 
 /** Starts a skill; true when it was queued. A failure toasts. */
-function run($: Api, command: string) {
-  return $.command.run({ command }).then(() => true, () => { $.ui.toast(DID_NOT_START); return false })
+function run($: Api, command: string, args?: string) {
+  return $.command.run({ command, ...(args ? { args } : {}) }).then(() => true, () => { $.ui.toast(DID_NOT_START); return false })
 }
 const skill = (s: string) => `${snap?.name ?? ''}:${s}`
 function closeoutOrContinue($: Api, closed: boolean) {
@@ -527,12 +530,17 @@ export const register: Register = on => {
         // Buttons only where the notes can take a tick: a set-up workspace, not the home folder or a drive root.
         const tasksAt = at(s).setup !== 'ok' ? null : { root: s.c.root, sid: s.c.sid, reread: () => refresh($),
           worked: async () => { if (snap) await saveSession($, { prompts: snap.session.prompts + 1, last_prompt_ts: await $.clock.now() }) } }
+        const ask = (args: string) => run($, skill('task-tracker'), args)
         return [
-          section('tasks', k.tasks === null ? 'Tasks open' : `Tasks open · ${k.tasks}`, [
+          // Joe, 12.31.26: the app the person already keeps tasks in shows here too, above the notes' own.
+          ...(tasksAt && s.tracker ? [section('tracker', TRACKER.title(s.tracker, s.trackerList?.total ?? null),
+            trackerBody($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg, ago: t => agoText(s.now, t) }, tasksAt, s.tracker, s.trackerList, ask))] : []),
+          section('tasks', tasksAt && s.tracker ? TRACKER.notes(k.tasks) : k.tasks === null ? 'Tasks open' : `Tasks open · ${k.tasks}`, [
             ...(listLine ? [dim(listLine)] : tasksBody($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg }, tasksAt, items)),
             ...(listLine || items.length ? [] : [dim('No open tasks.')]),
             ...(!listLine && more > 0 ? [dim(`${more} more in the handoff`)] : []),
           ]),
+          ...(tasksAt && !s.tracker ? [Box({ key: 'tracker-offer', flexDirection: 'column', children: trackerOffer($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg }, ask) as never })] : []),
         ]
       }
       if (view.tab === 'Approve') {

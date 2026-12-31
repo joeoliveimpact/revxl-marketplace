@@ -12,7 +12,8 @@ goals:
   status: unset           # 'unset' | 'set' | 'deferred' | 'declined'
   deferred_on: ""         # YYYY-MM-DD, only when status is 'deferred'
 
-# Linear tracking state (managed by linear-kickoff tracking mode)
+# The task tracker this workspace uses (set by the task-tracker skill). Linear has its own block;
+# any other app gets a `tracker:` block with `status:`, `name:` and `project:`.
 linear:
   status: unset           # 'unset' | 'configured' | 'declined'
   team: ""

@@ -194,6 +194,41 @@ export function verbosityOf(text: string | null): Mode {
   return v.toLowerCase() === 'beginner' ? 'beginner' : 'standard'
 }
 
+/** The workspace's own task tracker by workspace.yml: its name, or null when none is on. The rule of
+ *  scripts/build_handoff.py tracker_line, except that one wins here (references/tracker.md "Which tracker"). */
+const TRACKERS: Record<string, string> = { tracker: 'Tracker', linear: 'Linear', jira: 'Jira', asana: 'Asana', trello: 'Trello', clickup: 'ClickUp',
+  github_issues: 'GitHub Issues', todoist: 'Todoist' }
+export function trackerOf(yml: string | null): string | null {
+  const kids: Record<string, Record<string, string>> = {}
+  let cur = ''
+  for (const row of (yml ?? '').replace(/^\uFEFF/, '').split(/\r?\n/)) {
+    if (!row.trim() || row.trimStart().startsWith('#')) continue
+    const top = /^([A-Za-z_][\w-]*):/.exec(row), kid = /^\s{1,4}([A-Za-z_][\w-]*):\s*(.*)$/.exec(row)
+    if (top) { cur = top[1]!; kids[cur] = {} }
+    else if (kid && cur) {
+      const v = kid[2]!.trim(), q = /^(["'])(.*?)\1/.exec(v)
+      kids[cur]![kid[1]!] ??= q ? q[2]! : v.startsWith('#') ? '' : v.replace(/ #.*$/, '').trim()
+    }
+  }
+  for (const [key, label] of Object.entries(TRACKERS)) {
+    const k = kids[key]
+    if (k && (k.status?.toLowerCase() === 'configured' || ['on', 'true', 'yes'].includes(k.tracking?.toLowerCase() ?? ''))) return (key === 'tracker' && k.name) || label
+  }
+  return null
+}
+
+/** The tracker's open tasks as scripts/tracker_tasks.py saved them; null when there is no list, or it is another
+ *  tracker's (the workspace changed apps since). The titles are other people's words: drawn, and quoted to Claude. */
+export type TrackerItem = { id: string; title: string; pri: string; due: string }
+export type TrackerList = { name: string; place: string; readAt: string; total: number; items: TrackerItem[] }
+export function trackerListOf(raw: unknown, name: string): TrackerList | null {
+  const o = obj(raw), str = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
+  if (o.v !== 1 || !Array.isArray(o.items) || str(o.name).toLowerCase() !== name.toLowerCase()) return null
+  const items = o.items.map(obj).map(x => ({ id: str(x.id), title: str(x.title).slice(0, 200), pri: str(x.pri).slice(0, 20), due: str(x.due).slice(0, 20) }))
+    .filter(x => /^[A-Za-z0-9#][A-Za-z0-9._:#/-]{0,79}$/.test(x.id) && x.title)
+  return { name, place: str(o.place), readAt: str(o.read_at), total: typeof o.total === 'number' && o.total >= items.length ? o.total : items.length, items }
+}
+
 /** The mode the mod draws: what workspace.yml asks for only in a set-up workspace (`ok`) that is not the home folder or
  *  a drive root; everywhere else standard, so the mod adds nothing there and never reads or writes the seen file. */
 export const modeIn = (asked: Mode, setup: Setup, root: string, home: string | null | undefined): Mode =>

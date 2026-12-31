@@ -238,7 +238,7 @@ Tracker: Linear (team Skills & Plugins). Work filed there may not be in these su
 - **Do first** holds every open P0, tagged with its session's title and id8. **Stale** sits at the bottom, tagged the same way. Both are omitted when empty.
 - **Session headings:** top sessions, then side sessions, each `<title> (<id8>, <date>)`, newest `updated` first in each group; inside a session P1, P2, then item number. No items: no heading. None at all: `No open items.`
 - **Age** is days since the item's `first_seen` (below), on the day of the build. The pane adds the days since then.
-- **Tracker line.** A tracker is **on** when its workspace.yml block has `status: configured` or `tracking: on` (closeout and session-start use the same rule). Blocks read: `tracker:` (with `name:`), `linear:`, `jira:`, `asana:`, `trello:`, `clickup:`, `github_issues:`, `todoist:`, with `team` and `project` when present. None on: no line.
+- **Tracker line.** A tracker is **on** when its workspace.yml block has `status: configured` or `tracking: on` (closeout and session-start use the same rule). Blocks read: `tracker:` (with `name:`), `linear:`, `jira:`, `asana:`, `trello:`, `clickup:`, `github_issues:`, `todoist:`, with `team` and `project` when present. None on: no line. The tracker's own open tasks never enter handoff.md: the task-tracker skill, session-start and closeout save them to `~/.claude/workspace-superengine/tracker/<key>.json` for the pane's Tasks tab (`references/tracker.md`).
 
 ### The marker rule
 

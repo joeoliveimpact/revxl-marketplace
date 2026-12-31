@@ -1,7 +1,7 @@
 import { test, expect } from 'claude-code/testing'
-import { freshAges, onlyPresses, parseHandoff } from '../hooks/mod/logic'
-import { TASKS as W } from '../hooks/mod/words'
-import { LEASE_PATH, ROOT, SET_UP, SID, SID2, SURFACES, T0, band, handoff, item, label, pane, start, world } from './mod-world'
+import { freshAges, onlyPresses, parseHandoff, trackerListOf, trackerOf, wsKey } from '../hooks/mod/logic'
+import { TASKS as W, TRACKER as TR } from '../hooks/mod/words'
+import { HOME, LEASE_PATH, ROOT, SET_UP, SID, SID2, SURFACES, T0, WSKEY, band, handoff, item, label, pane, start, world } from './mod-world'
 import type { Run } from './mod-world'
 
 // The Tasks tab (hooks/mod/tasks.ts; Joe, 12.30.26): Start sends a task to the chat, Done ticks it off, Undo brings it
@@ -259,4 +259,93 @@ test('the Tasks tab and the opened handoff show the same age, days after the las
   await ui.press({ key: 'handoff' })
   expect(await ui.find({ type: 'Markdown', text: /Task 1 \(open 18 days\)/ })).toBeTruthy()
   await ui.unmount()
+})
+
+// ---- The connected task app (skills/task-tracker; Joe, 12.31.26) ----
+
+const LIST = `${HOME}/.claude/workspace-superengine/tracker/${WSKEY}.json`
+const yml = (block: string) => `layout: 2\nset_up_by: workspace-superengine\n${block}`
+const TRELLO = yml('tracker:\n  status: configured\n  name: Trello   # the app\n  project: Bakery\n')
+const saved = (n: number, o: Record<string, unknown> = {}) => JSON.stringify({ v: 1, name: 'Trello', place: 'Bakery board', read_at: new Date(T0 - 2 * 3_600_000).toISOString(), total: n,
+  items: Array.from({ length: Math.min(n, 50) }, (_, i) => ({ id: `card-${i + 1}`, title: `Card ${i + 1}`, pri: i ? '' : 'High', due: i ? '' : '2027-01-05' })), ...o })
+
+for (const surface of SURFACES)
+  test(`${surface}: a connected app's open tasks show above the notes' own, with how old the list is and what is left out`, async ($, on) => {
+    const { clock } = desk(on, { yml: TRELLO, files: { [LIST]: saved(7) } })
+    await start($, clock)
+    const ui = await openTab($, clock, surface)
+    expect(await ui.drawn()).toBeTruthy()
+    const cards = (await ui.findAll({ type: 'Box' })).map((b: any) => String(b.key)).filter((k: string) => /^(tracker-card-|task-OI-)/.test(k))
+    expect(cards).toEqual([1, 2, 3, 4, 5].map(i => `tracker-card-${i}`).concat([1, 2, 3].map(n => `task-${id(n)}`)))
+    expect(await has(ui, 'Read 2 hr ago \u00b7 Bakery board')).toBe(true)
+    expect(await has(ui, 'card-1 \u00b7 High \u00b7 2027-01-05')).toBe(true)
+    expect(await has(ui, '2 more in Trello')).toBe(true)
+    expect(await label(ui, 'tracker-connect')).toBeUndefined()
+    await ui.unmount()
+  })
+
+test('the app\'s buttons go through the chat: Start sends the task, Done and Refresh run the skill, and the pane changes nothing itself', async ($, on) => {
+  const { w, clock, did } = desk(on, { yml: TRELLO, files: { [LIST]: saved(2, { items: [{ id: 'card-1', title: 'Say "hi"\nthen stop' }, { id: 'card-2', title: 'Two' }] }) } })
+  await start($, clock)
+  const ui = await openTab($, clock, 'desktop')
+  await ui.press({ key: 'tracker-start-card-1' })
+  await clock.settle()
+  expect(w.submits.map((e: any) => e.text)).toEqual([TR.startText("Say 'hi' then stop", 'card-1', 'Trello')])
+  expect(w.session()).toMatchObject({ prompts: 1 })
+  await ui.press({ key: 'tracker-done-card-2' })
+  await clock.settle()
+  await ui.press({ key: 'tracker-refresh' })
+  await clock.settle()
+  expect(w.ran).toEqual(['workspace-superengine:task-tracker', 'workspace-superengine:task-tracker'])
+  expect(w.ranArgs).toEqual(['done card-2', 'refresh'])
+  expect(did()).toEqual([])
+  expect(await has(ui, 'Two')).toBe(true)                      // it stays until Claude has read the app again
+  w.files[LIST] = saved(1, { items: [{ id: 'card-1', title: 'One left' }] })
+  await clock.advance(30_000)
+  await clock.settle()
+  expect(await has(ui, 'Two')).toBe(false)
+  expect(await has(ui, 'One left')).toBe(true)
+  await ui.unmount()
+})
+
+test('connected with no list yet, an empty app, another app\'s old list, and no app at all', async ($, on) => {
+  const { w, clock } = desk(on, { yml: TRELLO })
+  await start($, clock)
+  const ui = await openTab($, clock, 'desktop')
+  expect(await has(ui, TR.unread('Trello'))).toBe(true)
+  w.files[LIST] = saved(0)
+  await clock.advance(30_000)
+  await clock.settle()
+  expect(await has(ui, TR.none)).toBe(true)
+  w.files[LIST] = saved(2, { name: 'Notion' })
+  await clock.advance(30_000)
+  await clock.settle()
+  expect(await has(ui, TR.unread('Trello'))).toBe(true)
+  w.files[`${ROOT}/.claude/workspace.yml`] = yml('linear:\n  status: unset\n')
+  await clock.advance(30_000)
+  await clock.settle()
+  expect(await ui.find({ key: 'tracker-refresh' })).toBeFalsy()
+  expect(await has(ui, 'TASKS OPEN \u00b7 3') || (await ui.findAll({ type: 'Svg' })).some((s: any) => s.props.alt === 'Tasks open \u00b7 3')).toBe(true)
+  await ui.press({ key: 'tracker-connect' })
+  await clock.settle()
+  expect([w.ran, w.ranArgs, w.toasts]).toEqual([['workspace-superengine:task-tracker'], ['connect'], [W.sent]])
+  await ui.unmount()
+})
+
+test('the list\'s file name is the one scripts/tracker_tasks.py --selftest expects, emoji and accent included', () => {
+  expect(wsKey('C:\\ws')).toBe(WSKEY)
+  expect(wsKey('C:/Users/Pat/Caf\u00e9 \u{1F35E}')).toBe('c__users_pat_caf____-e46280eb')
+})
+
+test('which tracker is on: build_handoff.py\'s rule, and a list with bad rows', () => {
+  expect(trackerOf(TRELLO)).toBe('Trello')
+  expect(trackerOf(TRELLO.replace(/\n/g, '\r\n'))).toBe('Trello')
+  expect(trackerOf('linear:\n  # note\n  status: configured\n  tracking: on\n  projects:\n    - name: x\n')).toBe('Linear')
+  expect(trackerOf('jira:\n  tracking: Yes\n')).toBe('Jira')
+  expect(trackerOf('linear:\n  status: configured\ntracker:\n  status: "configured"\n  name: "Google Sheets"\n')).toBe('Google Sheets')
+  expect(trackerOf('tracker:\n  status: configured\n')).toBe('Tracker')
+  for (const t of [null, '', 'linear:\n  status: unset\n', 'tracker:\n  status: declined\n  name: Trello\n', 'other:\n  status: configured\n']) expect(trackerOf(t)).toBe(null)
+  const got = trackerListOf(JSON.parse(saved(1, { items: [{ id: 'a b', title: 'bad id' }, { id: 'ok-1', title: '' }, 'x', { id: 'ok-2', title: 'Good' }] })), 'trello')
+  expect(got?.items.map(i => i.id)).toEqual(['ok-2'])
+  for (const bad of [null, [], { v: 2, name: 'Trello', items: [] }, { v: 1, name: 'Trello' }]) expect(trackerListOf(bad, 'Trello')).toBe(null)
 })

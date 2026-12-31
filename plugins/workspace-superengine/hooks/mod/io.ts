@@ -4,9 +4,9 @@
 import type { EngineInterface } from 'claude-code'
 
 import { LEASE_MS, LIVE_MS, cliJsonCandidates, freshAges, graphResultOf, leaseAction, leaseOf, isRunner, mergeSeen, modRoot, onlyPresses,
-  parseHandoff, parseRecord, pendingOf, seenOf, sessionFile, sessionOf, setupState, snapshotOf, sweepOf, validSid,
-  verbosityOf, withVerbosity, wsKey } from './logic'
-import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot } from './logic'
+  parseHandoff, parseRecord, pendingOf, seenOf, sessionFile, sessionOf, setupState, snapshotOf, sweepOf, trackerListOf,
+  trackerOf, validSid, verbosityOf, withVerbosity, wsKey } from './logic'
+import type { GraphResult, Handoff, Lease, Mode, PastSummary, Seen, Session, SessionRecord, Setup, Snapshot, TrackerList } from './logic'
 
 type Api = EngineInterface
 
@@ -116,15 +116,22 @@ export async function pruneSessions($: Api, c: Ctx, nowMs: number): Promise<numb
 
 // ---- The workspace ----
 
-/** The layout state and, from the same workspace.yml read, the mode and whether the file exists (`hasYml`). */
-export async function readSetup($: Api, root: string): Promise<{ setup: Setup; mode: Mode; hasYml: boolean }> {
+/** The layout state and, from the same workspace.yml read, the mode, whether the file exists (`hasYml`) and the name of
+ *  the workspace's task tracker, null when none is on. */
+export async function readSetup($: Api, root: string): Promise<{ setup: Setup; mode: Mode; hasYml: boolean; tracker: string | null }> {
   const at = (p: string) => exists($, `${root}/${p}`)
   const ghl = ['coach-profile.md', 'pipelines.md', 'follow-up.md', 'client-roster.md', 'attention-needed.md', 'automation-inventory.md']
   const [hasClaudeMd, hasOverrides, hasRulesMd, hasCheckpoint, hasFirmConfig, ...marks] = await Promise.all(
     ['CLAUDE.md', '.claude/rules/overrides.md', 'RULES.md', 'Checkpoint.md', 'firm.config.json', ...ghl].map(at))
   const workspaceYml = await readText($, `${root}/.claude/workspace.yml`)
   return { setup: setupState({ hasClaudeMd: hasClaudeMd!, hasOverrides: hasOverrides!, hasRulesMd: hasRulesMd!, hasCheckpoint: hasCheckpoint!,
-    hasFirmConfig: hasFirmConfig!, ghlFileCount: marks.filter(Boolean).length, workspaceYml }), mode: verbosityOf(workspaceYml), hasYml: workspaceYml !== null }
+    hasFirmConfig: hasFirmConfig!, ghlFileCount: marks.filter(Boolean).length, workspaceYml }), mode: verbosityOf(workspaceYml), hasYml: workspaceYml !== null, tracker: trackerOf(workspaceYml) }
+}
+
+/** The tracker's saved list. Its folder does not follow the plugin's name: scripts/tracker_tasks.py writes it there. */
+export async function readTracker($: Api, c: Ctx, name: string | null): Promise<TrackerList | null> {
+  if (!name || !c.home) return null
+  return trackerListOf(await readJson($, `${c.home.replace(/\\/g, '/')}/.claude/workspace-superengine/tracker/${wsKey(c.root)}.json`), name)
 }
 
 export async function readHandoff($: Api, root: string, now: number): Promise<{ handoff: Handoff; text: string | null }> {

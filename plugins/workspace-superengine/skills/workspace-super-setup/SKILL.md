@@ -111,9 +111,9 @@ Run every check. On a failure, fix only what this run wrote, then run the checks
 
 Only after Step 12 passes, in plain words: "Your workspace is ready. I set up a rules file, a sessions folder where each work session leaves its session notes, and a handoff note that fills itself in. Goals: <the goals, or "parked until the end of your first work session">. Want me to start your first work session now?"
 
-## Step 14: Linear tracking (conditional)
+## Step 14: Their task tracker (one question)
 
-A no-op unless both hold: the Linear MCP is connected (a `list_teams` probe succeeds) **and** the `linear-kickoff` skill is available. Otherwise skip silently. If both hold, offer: "Want me to connect this workspace to Linear, so your tasks there stay in step with your session notes?" On a yes, invoke `linear-kickoff` in **tracking-only mode** and tell it: "This workspace keeps tracker state only in `.claude/workspace.yml` under `linear:`. Its CLAUDE.md has no `## Linear Tracking` section, so skip the CLAUDE.md step."
+Ask once, after the report: "Do you already keep your tasks in an app, like Trello, Notion, Google Sheets or Linear? I can show them in this workspace's Tasks tab." On a yes, invoke the `task-tracker` skill with `connect`. On a no or "not now": nothing to set; the Tasks tab has a button for later.
 
 ---
 

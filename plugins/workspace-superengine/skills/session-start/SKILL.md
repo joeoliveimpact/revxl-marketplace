@@ -14,7 +14,7 @@ After a context compaction the skill body is re-injected **cut to roughly its fi
 ## What one run produces (the output contract)
 
 - **One status brief** in the Phase 4 format, then end the turn and wait for direction.
-- **It reads; it does not write**, with two narrow exceptions: Phase 0's one-time legacy `RULES.md` migration (Code only), and a fix the user approves when the drift check asks which side is right.
+- **It reads; it does not write**, with three narrow exceptions: Phase 0's one-time legacy `RULES.md` migration (Code only), the tracker's task list for the pane (Phase 0.5, saved outside the workspace), and a fix the user approves when the drift check asks which side is right.
 - **It never fails.** A missing file, an unreachable tracker or an old layout becomes one line in the brief, never an error that stops the run.
 
 ## On entry: settings, layout, and "not set up"
@@ -50,14 +50,11 @@ Read `.claude/workspace.yml` once:
 
 **Runs BEFORE the local files are read.** Where a tracker is configured, it is the record of record for what is open, done and in progress. Local files are written by whoever closed out last and go stale the moment work happens elsewhere; reading them first anchors the brief to the weaker source.
 
-Runs **only if** `.claude/workspace.yml` has a `linear:` block with `status: configured` or `tracking: on` (the same test closeout and build_handoff use). Anything else, or no block → skip silently. The trigger is the per-workspace binding, NOT a bare MCP connection: the Linear MCP is shared across every workspace, so "is Linear connected?" is true everywhere and scopes nothing.
+Runs **only if** a tracker is on in `.claude/workspace.yml` (`status: configured` or `tracking: on` in its block; the same test closeout and build_handoff use). None on → skip silently.
 
-1. Read the `linear:` block: `team`, `project` (and their ids), and `scope` if present.
-2. **Health check:** load the deferred tool whose name ends in `__list_issues` (the Linear MCP can register under a random id, so a search for "linear" finding nothing does not mean it is down) and call it on the configured team and project. Configured but not connected → one line (`Linear configured but MCP not connected ... issues not pulled`), the brief is built from local files alone, and the run goes on. **Never fail session-start over Linear.**
-3. Pull open issues (non-completed states): by default filtered to the configured `project`; with `scope: team` (a block with a `team` and no `project`), filtered to the team and grouped by project. Summarize the total and the top few by priority and status.
-4. Carry the summary into Phase 1's drift check and the Phase 4 brief.
-
-**Look up projects and teams by ID, not by name**, where the config has one: a name lookup can silently return empty and read as "nothing open". **Cowork:** the Linear MCP works in Claude Desktop when connected; if not, treat it as advisory.
+1. Read `${CLAUDE_PLUGIN_ROOT}/references/tracker.md` and follow it: which tracker and place, how to reach it, read its open tasks, and save the list, which the pane's Tasks tab shows.
+2. Not reachable → its one line goes in the brief, the brief is built from local files alone, and the run goes on. **Never fail session-start over a tracker.** Cowork: the same, but skip saving the list.
+3. Summarize the total and the top few by priority and status (by project, when it covers a whole team). Carry that into Phase 1's drift check and the Phase 4 brief.
 
 ---
 
@@ -144,7 +141,7 @@ The sweep reports five states (`STOPPABLE`, `OTHER-WINDOW`, `MISMATCH`, `MACHINE
 ```
 SESSION START ... {date}
 
-Linear: {N open ... top: ID title (priority, status); or "MCP not connected ... brief built from local files only"}
+{Tracker, e.g. Linear}: {N open ... top: ID title (priority, status); or "not reachable ... brief built from local files only"}
 
 Last session: {the newest summary's title} ({its date}, {id8})
 Open items: {N open across M sessions; P0: K}
@@ -153,7 +150,7 @@ Verification: {all passed / X failed / none listed}
 Blockers:
   1. {blocker ... action needed}
 
-Drift: {none / "Linear shows X, the session notes say Y ... which is right?"}
+Drift: {none / "<tracker> shows X, the session notes say Y ... which is right?"}
 
 Stale: {N open items are over 30 days old: <ids>. Still wanted, or close them at closeout?}
 
@@ -164,7 +161,7 @@ Ready to work on:
 Where do you want to start?
 ```
 
-- Omit the `Linear:` line when the workspace has no `linear:` block; no "not configured" noise.
+- Omit the tracker line when no tracker is on; no "not configured" noise.
 - Omit the `Drift:` line when there is nothing to report.
 - Omit the `Stale:` line when handoff.md's Stale group is empty. It is the only time session-start asks about stale items; a "close them" answer becomes `closes:` lines in this session's summary at closeout.
 - Goals never get a line of their own. When Phase 1.5 fired, its one line rides inside `Blockers`; otherwise nothing about goals appears anywhere.
