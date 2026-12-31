@@ -231,15 +231,18 @@ function drawOlder(reels) {
   // A refresh must not replace a button that has focus.
   if ($("older").dataset.html !== html) { $("older").innerHTML = html; $("older").dataset.html = html; }
 }
-async function setPosted(ids, done) {
+// The one place a reel is marked: the list's presses, "All of these", Undo, and the open reel's own buttons.
+async function setPosted(ids, done, link = "") {
   await pending(async () => {
+    const now = new Date(), two = n => String(n).padStart(2, "0");
+    const body = done ? {done, date: `${now.getFullYear()}-${two(now.getMonth()+1)}-${two(now.getDate())}`, link, note: ""} : {done};
     for (const reel of ids) {
-      const body = postedBody(done);
       try { await HubIO.send(reel, "reel-done.json", body); }
       catch (_) { HubIO.failed(reel, "reel-done.json", body); return; }
     }
+    $("fallback").hidden = true;
     justPosted = done ? ids : [];
-    HubIO.status(done ? `Marked ${ids.length === 1 ? ids[0] : ids.length + " reels"} as posted.` : "Put back.");
+    HubIO.status(!done ? "Reopened." : ids.length > 1 ? `Marked ${ids.length} reels as posted.` : "Marked as posted.");
   });
   await load();
 }
@@ -348,18 +351,7 @@ function drawPosted(r) {
     ? `<p>Marked posted${r.posted?.date ? " on " + esc(r.posted.date) : ""}.</p>${/^https?:\/\//i.test(link) ? `<p><a href="${esc(link)}">${esc(link)}</a></p>` : link ? `<p>${esc(link)}</p>` : ""}${r.posted?.note ? `<p>${esc(r.posted.note)}</p>` : ""}<button class="btn" id="reopen">Reopen this reel</button>`
     : '<p class="hint">Posted it already? This moves the reel to Done.</p><label for="posted-link">Link to the post (you can leave this empty)</label><input id="posted-link" type="url"><button class="btn" id="posted">This one is posted</button>';
 }
-function postedBody(done, link = "") {
-  const now = new Date(), two = n => String(n).padStart(2, "0");
-  return done ? {done, date: `${now.getFullYear()}-${two(now.getMonth()+1)}-${two(now.getDate())}`, link, note: ""} : {done};
-}
-async function markPosted(done) {
-  const reel = CUR, body = postedBody(done, done ? $("posted-link").value.trim() : "");
-  await pending(async () => {
-    try { await HubIO.send(reel, "reel-done.json", body); $("fallback").hidden = true; HubIO.status(done ? "Marked as posted." : "Reopened."); }
-    catch (_) { HubIO.failed(reel, "reel-done.json", body); }
-  });
-  await load();
-}
+const markPosted = done => setPosted([CUR], done, done ? $("posted-link").value.trim() : "");
 function drawTabs() {
   const tabs = DATA.boards;
   const inRows = new Set(DATA.stages.map((s, i) => rowBoard(i)));
