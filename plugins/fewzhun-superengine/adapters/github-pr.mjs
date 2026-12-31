@@ -16,6 +16,7 @@ import path from 'node:path';
 import { run } from '../core/engine.mjs';
 import { isValidId } from '../core/ids.mjs';
 import { inFolders, parseNote } from '../core/notes.mjs';
+import { folderFor } from '../core/schema.mjs';
 import { checkApprover, noteSha } from '../core/approvals.mjs';
 
 export const name = 'github';
@@ -46,10 +47,12 @@ async function api(tok, pathq, { fetch: f = globalThis.fetch, raw = false } = {}
   return raw ? res.text() : res.json();
 }
 
-export function send(cards) {
-  return { files: cards.map((c) => c.path).filter(Boolean),
+// A server's staged draft sits outside the notes, where a merge approves nothing: it goes to the place promote gives it.
+export function send(cards, cfg) {
+  const at = (c) => (c.staged ? [folderFor(parseNote(c.text).fm.type, cfg), `${c.id}.md`].filter(Boolean).join('/') : c.path);
+  return { files: cards.map(at).filter(Boolean),
     text: ['Commit these draft notes on a new branch and open a pull request with your own GitHub access. Fewzhun never pushes. A merge by a listed GitHub login approves the notes exactly as merged.',
-      ...cards.filter((c) => c.blocked).map((c) => `${c.id}: ${c.blocked}`)].join('\n') };
+      ...cards.filter((c) => c.staged).map((c) => `${c.id}: copy ${c.path} to ${at(c)} first, as it is`), ...cards.filter((c) => c.blocked).map((c) => `${c.id}: ${c.blocked}`)].join('\n') };
 }
 
 // opts.prs = PR numbers to read; opts.fetch (tests); opts.runner (local git, tests).

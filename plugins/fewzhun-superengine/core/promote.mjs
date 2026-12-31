@@ -202,6 +202,7 @@ const SCAN_RX = new RegExp(`^(?:line (\\d+): (.+?)|(${either([...RULES.map(([n])
 // The note check's and the scan's reasons as an owner reads them, at most three. No value of the note is in them: the card may
 // not show the header, and a number or a key there is what the check is about. A line is counted as on the card.
 function plainReasons({ message, reasons, note }) {
+  if (!reasons && /^(?:supersedes '|no note with id )/.test(message)) return message.startsWith('no') ? 'there is no note with the id it says it replaces' : 'what it says it replaces is not a note id';
   if (!reasons) return mask(stripPrivate(message), { personal: true }).slice(0, 200); // prepare's own words: ids and paths
   const breaks = (t) => (t.match(/\n/g) || []).length;
   const line = (n) => `line ${breaks(stripPrivate(note.body.split('\n').slice(0, n - 1).map((l) => `${l}\n`).join(''))) + 1 - breaks(/^\s*/.exec(stripPrivate(note.body))[0])} of its text`;

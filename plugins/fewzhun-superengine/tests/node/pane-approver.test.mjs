@@ -20,7 +20,7 @@ test('the pane card says it does not run out, whose clicks count, and what Rejec
   try {
     const a = add(w, 'K').json;
     assert.match(a.show, /It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver\. Then a yes given in the pane that was not moved in yet stops counting; notes and rules already moved in stay until they are retired or replaced\./);
-    assert.match(a.show, /as Sam, for whoever uses this computer's login\./);
+    assert.match(a.show, /as “Sam”, for whoever uses this computer's login\./);
     assert.match(a.show, /Rejecting adds nothing\. A pane that was approved here before keeps working\./);
     const q = a.ask.questions[0];
     assert.match(q.question, /for whoever uses this computer's login .*It does not run out\. \[fz:/);

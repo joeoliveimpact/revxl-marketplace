@@ -619,7 +619,7 @@ export async function importBrain(cfg, { paths = [], spoke, policy, vouched, vou
       + `; In ${counts.in}, Out (by rule) ${counts.out}, Needs your call ${counts.needs} (each file and its reason in the last sample)${more > s2.build.length ? `; ${more - s2.build.length} more wait for the next card` : ''}`;
     // openBuild's item, plus the groups as the last sample entry (ownerItemText renders it like a note's).
     if (s2.build.length) {
-      buildItem = openOwnerItem(cfg, { kind: 'build', spoke, plan: planWithNames(cfg, spoke, plan, s2.build, opts), notes: s2.build.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke, ...cardTitle(n.text) })),
+      buildItem = openOwnerItem(cfg, { kind: 'build', spoke, ...(vault !== path.resolve(notesRoot(cfg)) ? { repo: vault } : {}), plan: planWithNames(cfg, spoke, plan, s2.build, opts), notes: s2.build.map((n) => ({ id: n.id, sha: n.sha, spoke: n.spoke, ...cardTitle(n.text) })),
         sample: [...s2.build.slice(0, SAMPLE).map((n) => ({ id: n.id, text: cutSample(stripPrivate(normalize(n.text)), 1500) })), { id: GROUPS_TITLE, text: cutSample(groupsText(report), 3000) }] }, opts);
     }
   }

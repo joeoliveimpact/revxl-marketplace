@@ -49,12 +49,13 @@ const facts = (c) => {
   const { fm } = publicNote(c.text); const old = String(fm.supersedes ?? '').trim(); const one = (t, n = 300) => noTag(t).replace(/["\s]+/g, ' ').slice(0, n);
   return [c.blocked ? `${one(c.blocked, 900)} ` : '', /^(|null|~)$/i.test(old) ? '' : `It replaces the note ${one(old)}, which is archived then. `, String(fm.type ?? '').trim().toLowerCase() === 'rule' ? 'It is a rule your agents must follow. ' : '', c.names ? `${one(c.names)} ` : ''].join('');
 };
-const cut = (t) => (t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/\s+\S{0,50}$/, '')} ... (cut here. If you have not seen the rest above, type 'show me' instead of answering)` : t);
+const cut = (t) => (t.length > IN_QUESTION ? `${t.slice(0, IN_QUESTION).replace(/[\uD800-\uDBFF]$/, '').replace(/\s+\S{0,50}$/, '')} ... (cut here. If you have not seen the rest above, type 'show me' instead of answering)` : t);
 const words = (text) => cut(noTag(publicNote(text).body.trim()).replace(/"/g, "'").replace(/\s*\n\s*/g, ' / ').replace(/[ \t]+/g, ' '));
 // What a setting change does, for the question itself: the owner may see nothing else, and it can decide who approves here
 // (Joe, 12.31.26). Every difference is named: what a list gains and loses, each part of an object, else the old and the new
 // value. A name or a text can hold anything, so it stands between marks it can't hold itself, and only a plain word (a
 // channel, an id, a key) stands bare (approvals quote, bare).
+const key = (k) => (/^[\w-]{1,80}$/.test(k) ? k : quote(k, 80)); // one with a dot would read as a path
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const person = (v) => isObj(v) && typeof v.channel === 'string' && ['string', 'number'].includes(typeof v.id) && Object.keys(v).every((k) => ['channel', 'id', 'name'].includes(k));
 function value(v) {
@@ -62,11 +63,11 @@ function value(v) {
   if (typeof v === 'string') return quote(v);
   if (Array.isArray(v)) return v.length ? `[${v.map(value).join(', ')}]` : 'an empty list';
   if (person(v)) return `${quote(v.name || v.id, 80)} (${bare(v.channel)}, ${bare(v.id)})`;
-  return isObj(v) ? `{${Object.entries(v).map(([k, x]) => `${bare(k)}: ${value(x)}`).join(', ')}}` : String(v);
+  return isObj(v) ? `{${Object.entries(v).map(([k, x]) => `${key(k)}: ${value(x)}`).join(', ')}}` : String(v);
 }
 function differences(before, after, name = '') {
   const at = name ? `${name}: ` : '';
-  if (isObj(before) && isObj(after)) return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k])).flatMap((k) => differences(before[k], after[k], name ? `${name}.${bare(k)}` : bare(k)));
+  if (isObj(before) && isObj(after)) return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k])).flatMap((k) => differences(before[k], after[k], name ? `${name}.${key(k)}` : key(k)));
   // An empty list can mean the reverse of a short one (approvals.channels), and an order can count: then both lists are shown whole.
   if (Array.isArray(before) && Array.isArray(after) && before.length && after.length) {
     const split = (a, b, on) => a.filter((x) => b.some((y) => same(x, y)) === on); const [add, off] = [split(after, before, false), split(before, after, false)];
@@ -91,8 +92,8 @@ export function send(cards, cfg, opts = {}) {
     const nonce = newNonce();
     if (c.kind === 'config_change') {
       const ver = `change ${c.id}, version ${c.sha.slice(0, 12)}`; const f = c.first;
-      const question = f?.open === 'here' ? `Are you ${f.name}, the owner of this brain? A yes lets whoever uses this computer's login (${f.user}) approve here, next to ${f.now.join('; ')}; nobody is taken off (${ver}). [fz:${nonce}]`
-        : f ? `Let whoever uses this computer's login (${f.user}) approve notes and settings here, recorded as ${f.name}${alsoAdded(c).length ? `, and also let ${alsoAdded(c).join('; ').replace(/["\r\n]+/g, ' ')} approve` : ''} (${ver})? [fz:${nonce}]`
+      const question = f?.open === 'here' ? `Are you ${quote(f.name)}, the owner of this brain? A yes lets whoever uses this computer's login (${f.user}) approve here, next to ${f.now.join('; ')}; nobody is taken off (${ver}). [fz:${nonce}]`
+        : f ? `Let whoever uses this computer's login (${f.user}) approve notes and settings here, recorded as ${quote(f.name)}${alsoAdded(c).length ? `, and also let ${alsoAdded(c).join('; ').replace(/["\r\n]+/g, ' ')} approve` : ''} (${ver})? [fz:${nonce}]`
           : `Apply this owner setting change? ${changes(c)} (${ver}). [fz:${nonce}]`;
       const options = f ? ASK[`first_${f.open}`] : ASK.config_change;
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'config_change', options } }, opts);
@@ -105,7 +106,7 @@ export function send(cards, cfg, opts = {}) {
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Allow once', multiSelect: false, options: ASK.guard_override }] } };
     }
     if (c.kind === 'pane_approver') {
-      const question = `${c.first?.open === 'here' ? 'Are you the owner of this brain? ' : ''}Let the Approve and Reject buttons in the Fewzhun pane record decisions as ${c.name}, for whoever uses this computer's login (${c.user}; ${c.id}, version ${c.sha.slice(0, 12)})? It does not run out. [fz:${nonce}]`;
+      const question = `${c.first?.open === 'here' ? 'Are you the owner of this brain? ' : ''}Let the Approve and Reject buttons in the Fewzhun pane record decisions as ${quote(c.name)}, for whoever uses this computer's login (${c.user}; ${c.id}, version ${c.sha.slice(0, 12)})? It does not run out. [fz:${nonce}]`;
       openRequest(cfg, c, 'chat', { nonce, extra: { question, kind: 'pane_approver', options: ASK.pane_approver } }, opts);
       return { id: c.id, nonce, show: c.text, ask: { questions: [{ question, header: 'Pane', multiSelect: false, options: ASK.pane_approver }] } };
     }
@@ -164,7 +165,9 @@ export function fromHook(cfg, input, opts = {}) {
     if (!decision) { res.push({ nonce: m[1], ok: false, reason: `the answer "${answer}" is neither Approve nor Reject; nothing was recorded` }); continue; }
     const req = readRequest(cfg, m[1], opts);
     if (!req || req.channel !== 'chat') { res.push({ nonce: m[1], ok: false, reason: 'no open chat request for that nonce: it was already decided, or never sent' }); continue; }
-    if (typeof req.question !== 'string' || req.question !== question) { res.push({ nonce: m[1], ok: false, reason: 'the question was not the exact one this install asked, so the answer records nothing' }); continue; }
+    // Claude may pass the curly quotes around a name on as straight ones. No name or text can hold a curly one itself (quote).
+    const asked = (t) => t.replace(/[\u201c\u201d]/g, '"');
+    if (typeof req.question !== 'string' || asked(req.question) !== asked(question)) { res.push({ nonce: m[1], ok: false, reason: 'the question was not the exact one this install asked, so the answer records nothing' }); continue; }
     // 0.2.3 round 2 (EGM S-G2): the options shown must be the ones stored with the request (labels and descriptions, in
     // order), so a "keep it blocked" option cannot be labelled Approve. Claude Code always passes the tool's input.
     const shown = Array.isArray(input?.tool_input?.questions) ? input.tool_input.questions.find((q) => q?.question === question) : undefined;

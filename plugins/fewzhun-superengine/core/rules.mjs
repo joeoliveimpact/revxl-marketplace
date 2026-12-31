@@ -88,18 +88,18 @@ function promotedVersions(cfg, opts) {
   return rows;
 }
 // The frontmatter fields promote may set on an approved draft (signed mode accepts no others).
-export const PROMOTE_FIELDS = ['status', 'last_verified', 'tags'];
+export const PROMOTE_FIELDS = ['status', 'last_verified', 'tags', 'tag_candidates'];
 const DATE_RX = /^\d{4}-\d{2}-\d{2}$/;
 const tagList = (v) => (Array.isArray(v) ? v.map(String) : String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean));
 // The raw frontmatter lines without promote's own fields (a field's line, and for a block list the
 // "- item" lines under it), and the body. null when there is no frontmatter.
-function rawParts(text) {
+function rawParts(text, fields) {
   const m = /^---\n([\s\S]*?)\n---(?:\n|$)/.exec(text);
   if (!m) return null;
   const keep = []; let inField = false;
   for (const l of m[1].split('\n')) {
     const k = /^([A-Za-z0-9_-]+):/.exec(l);
-    if (k) { inField = PROMOTE_FIELDS.includes(k[1]); if (!inField) keep.push(l); continue; }
+    if (k) { inField = fields.includes(k[1]); if (!inField) keep.push(l); continue; }
     if (inField && /^\s*-\s+\S/.test(l)) continue;
     inField = false; keep.push(l);
   }
@@ -107,16 +107,19 @@ function rawParts(text) {
 }
 // True when active is the draft with only PROMOTE_FIELDS changed (raw lines, so a stray line is not
 // hidden by the parser), the same body, status active, last_verified a date, and every tag not in the
-// draft a term id of the vocabulary (termIds).
-export function promotedFrom(draft, active, termIds = []) {
+// draft a term id of the vocabulary (termIds). Every tag candidate was a tag or a candidate in the draft. on: the fields the
+// owner has promote set (harvest.promote.on_promote, an owner-only setting), each with exactly that value.
+export function promotedFrom(draft, active, termIds = [], on = {}) {
   const ta = normalize(String(draft)); const tb = normalize(String(active));
-  const ra = rawParts(ta); const rb = rawParts(tb);
+  const fields = [...PROMOTE_FIELDS, ...Object.keys(on)]; const ra = rawParts(ta, fields); const rb = rawParts(tb, fields);
   if (!ra || !rb || ra.body !== rb.body || ra.lines.join('\n') !== rb.lines.join('\n')) return false;
   const a = parseNote(ta).fm; const b = parseNote(tb).fm;
   if (String(b.status ?? '').trim().toLowerCase() !== 'active') return false;
   const lv = String(b.last_verified ?? '').trim();
   if (!DATE_RX.test(lv) || Number.isNaN(Date.parse(lv))) return false;
-  const had = new Set(tagList(a.tags));
+  for (const [k, v] of Object.entries(on)) if (!['status', 'last_verified'].includes(k) && String(b[k]) !== String(v).replaceAll('{today}', lv)) return false;
+  const had = new Set(tagList(a.tags)); const words = [...had, ...tagList(a.tag_candidates)];
+  if (!tagList(b.tag_candidates).every((t) => words.includes(t))) return false;
   return tagList(b.tags).every((t) => had.has(t) || termIds.includes(t));
 }
 // When this exact text of an active rule was approved by a named person or written by promote: { by:
@@ -127,7 +130,7 @@ function inForce(cfg, id, sha, text, promoted, opts) {
   if (d?.decision === 'approve' && (d.channel !== VOUCHED || String(d.approver_name ?? '').trim())) return { by: d };
   if (!signingRequired(cfg)) return promoted.versions.has(`${id}\0${sha}`) ? { promoted: true } : null;
   const r = promoted.find((r) => r.id === id && typeof r.draft_text === 'string' && noteSha(r.draft_text) === r.sha
-    && latestDecision(id, r.sha, cfg, opts)?.decision === 'approve' && promotedFrom(r.draft_text, text, opts.termIds || []));
+    && latestDecision(id, r.sha, cfg, opts)?.decision === 'approve' && promotedFrom(r.draft_text, text, opts.termIds || [], cfg.harvest?.promote?.on_promote || {}));
   return r ? { by: latestDecision(id, r.sha, cfg, opts), promoted: true } : null;
 }
 // The same proof for any note, for an import run again: is exactly this text approved? -> (id, text) => true or false.

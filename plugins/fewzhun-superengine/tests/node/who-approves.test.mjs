@@ -58,7 +58,7 @@ for (const [what, channels, value, chatOn] of [
     const w = cliWs({ approvers: [], ...(channels ? { channels } : {}) });
     try {
       const r = propose(w, 'approvals.approvers', value);
-      assert.match(r.json.show, new RegExp(`Approving lets whoever uses this computer's login \\(${ME}\\) approve here, recorded as Dana\\.`), 'the card says whose clicks count (S3)');
+      assert.match(r.json.show, new RegExp(`Approving lets whoever uses this computer's login \\(${ME}\\) approve here, recorded as “Dana”\\.`), 'the card says whose clicks count (S3)');
       assert.equal(/turns on answering in the chat/.test(r.json.show), chatOn);
       assert.match(w.answer(r.json.ask), /recorded: approve cfg-.* by Dana/);
       const a = w.raw().approvals;
@@ -143,9 +143,9 @@ test('D11: on a new computer the owner answers one card and can approve again; i
     assert.match(first, /Ask once/);
     assert.ok(!/THEIR NAME/.test(first), 'one name on the list: it is filled in');
     const r = runNamed(w, first);
-    assert.match(r.json.show, new RegExp(`Who may approve now: Dana \\(chat, ${ME}-oldpc\\)\\. None of them can answer from this computer\\.`));
+    assert.match(r.json.show, new RegExp(`Who may approve now: “Dana” \\(chat, ${ME}-oldpc\\)\\. None of them can answer from this computer\\.`));
     assert.match(r.json.show, /Nobody is taken off\. Only the owner of this brain should approve this\./);
-    assert.match(r.json.ask.questions[0].question, /^Are you Dana, the owner of this brain\? /);
+    assert.match(r.json.ask.questions[0].question, /^Are you “Dana”, the owner of this brain\? /);
     assert.match(w.answer(r.json.ask), /recorded: approve cfg-.* by Dana/);
     assert.deepEqual(w.raw().approvals.approvers, [OLD_PC, HERE()]);
     canApprove(w);

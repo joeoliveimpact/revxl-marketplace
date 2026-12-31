@@ -205,10 +205,11 @@ export function firstApprovers(cfg, value, opts = {}) {
 const code = (c) => { const n = c.codePointAt(0).toString(16); return n.length > 4 ? `\\u{${n}}` : `\\u${n.padStart(4, '0')}`; };
 export const quote = (v, max = Infinity) => { const t = String(v); return `\u201c${(t.length > max ? `${t.slice(0, max)}...` : t).replace(/"/g, "'").replace(/[\u201c-\u201f\u00ab\u00bb\u2033\u2036\u301d-\u301f\uff02\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, code)}\u201d`; };
 export const bare = (v) => (/^[\w.@+-]{1,80}$/.test(String(v)) ? String(v) : quote(v, 80));
-// A name as a card and a question can hold it: one line, none of the marks the answer is found by, quoted unless it is a plain one.
-const plainName = (s) => { const t = String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\[fz:/gi, '(fz:').trim(); return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'@_+-]{0,79}$/u.test(t) ? t : quote(t, 80); };
-export const alsoAdded = (it) => (it.first?.open === 'none' && Array.isArray(it.value) ? it.value.filter((a) => !sameApprover(a, { channel: 'chat', id: it.first.user })).map((a) => `${quote(String(a.name || a.id).replace(/\[fz:/gi, '(fz:'), 80)} (${a.channel}, ${plainName(a.id)})`) : []);
-const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name: plainName(name), now: w.listed.map((a) => `${plainName(a.name || a.id)} (${a.channel}, ${plainName(a.id)})`), ...(w.pane ? { pane: true } : {}),
+// A name as an item stores it: one line, none of the marks the answer is found by. A card and a question quote() it.
+const oneLine = (s) => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\[fz:/gi, '(fz:').replace(/"/g, "'").trim();
+const listed = (a) => `${quote(oneLine(a.name || a.id), 80)} (${a.channel}, ${bare(oneLine(a.id))})`;
+export const alsoAdded = (it) => (it.first?.open === 'none' && Array.isArray(it.value) ? it.value.filter((a) => !sameApprover(a, { channel: 'chat', id: it.first.user })).map(listed) : []);
+const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name: oneLine(name).slice(0, 80), now: w.listed.map(listed), ...(w.pane ? { pane: true } : {}),
   ...((cfg.approvals?.channels || []).length && !cfg.approvals.channels.includes('chat') ? { chat: true } : {}) });
 export const firstFor = (cfg, name, opts = {}) => { const w = whoAnswers(cfg, opts); return w.open ? firstFacts(cfg, w, name) : null; };
 // Whether the person at this computer may answer this card although they are not an approver: nobody can answer now, the
@@ -644,8 +645,8 @@ export const OUTDATED = 'it was made by an older Fewzhun and its card could hide
 // What a card says when nobody can answer yet (firstApprovers): whose clicks it lets count, and who is on the list.
 const firstLines = (f, e, also = []) => [...(f.open === 'here'
   ? [`Who may approve now: ${e(f.now.join('; '))}. None of them can answer ${f.pane ? 'a setting change ' : ''}from this computer.`,
-    `Approving adds whoever uses this computer's login (${e(f.user)}) as ${e(f.name)}, next to them. Nobody is taken off. Only the owner of this brain should approve this.`]
-  : [`Nobody is named to approve here yet. Approving lets whoever uses this computer's login (${e(f.user)}) approve here, recorded as ${e(f.name)}.`,
+    `Approving adds whoever uses this computer's login (${e(f.user)}) as ${e(quote(f.name))}, next to them. Nobody is taken off. Only the owner of this brain should approve this.`]
+  : [`Nobody is named to approve here yet. Approving lets whoever uses this computer's login (${e(f.user)}) approve here, recorded as ${e(quote(f.name))}.`,
     ...(also.length ? [`It also lets these people approve here: ${e(also.join('; '))}.`] : [])]),
 ...(f.chat ? ['It also turns on answering in the chat, which this install had left out.'] : [])];
 // The one text a person reads and approves for an item; its noteSha is what gets signed.
@@ -666,7 +667,7 @@ export function ownerItemText(it) {
     const head = [`Fewzhun pane approver ${it.id}`, `install: ${e(it.install)}`, `person: ${e(it.name)} (this computer's user ${e(it.user)})`, `pane session: ${it.session}`, `pane key sha256: ${it.key_sha}`];
     // 0.2.5 (EGM S3, S18): whose clicks it counts, that it does not run out, and what Reject leaves as it was.
     if (it.card >= CARD) {
-      return [...head, `Approving lets the Approve and Reject buttons in the Fewzhun pane record decisions on notes, builds and one-time guard permissions as ${e(it.name)}, for whoever uses this computer's login.`,
+      return [...head, `Approving lets the Approve and Reject buttons in the Fewzhun pane record decisions on notes, builds and one-time guard permissions as ${e(quote(it.name))}, for whoever uses this computer's login.`,
         'It does not run out: it holds until the owner approves a setting change that takes this person off as a pane approver. Then a yes given in the pane that was not moved in yet stops counting; notes and rules already moved in stay until they are retired or replaced. It also turns the pane on if this install limits its approval channels.',
         'Rejecting adds nothing. A pane that was approved here before keeps working.',
         ...(it.first?.open === 'none' ? ['Nobody is named to approve here yet, so approving also names this person as the approver in the chat.'] : []),
@@ -724,22 +725,34 @@ export function closeOutdated(cfg, opts = {}) {
   for (const id of out) closeOwnerItem(cfg, { id, outdated: true }, opts);
   return out;
 }
-// An open build shows its notes' titles and text, so one with a note that is private now (marked, or moved to a private/ folder,
-// also one outside its spoke) is closed: a private note is on no card (Joe, 12.31.26). Its other notes wait again. A private copy
-// of a note that is still public closes nothing. -> [{ id, spoke }].
+// An open build shows its notes' titles and text, so it is closed when one of them is public nowhere any more: a private note is on no
+// card (Joe, 12.31.26). That is so when no public file in its spoke has the note's id (moved, marked, deleted), or when that file
+// changed since and the version on the card is in a private one, or words of it are in a private part now. An ordinary edit
+// closes nothing: the yes just does not cover it. A note that is only missing may be online-only: then nobody knows, and it stays.
+// Its other notes wait again. -> the builds closed this way that no person was told about: [{ id, spoke }] (tellClosed).
 export function closePrivate(cfg, opts = {}) {
-  const builds = ownerItems(cfg, opts).filter((it) => it.kind === 'build');
-  if (!builds.length) return [];
-  const root = notesRoot(cfg); const open = new Set(); const hidden = new Set();
-  const look = (rels) => { for (const rel of rels) { let fm; try { ({ fm } = parseNote(fs.readFileSync(path.join(root, rel), 'utf8'))); } catch { continue; } (isPrivatePath(rel) || isPrivateNote(fm) ? hidden : open).add(String(fm.id ?? '').trim()); } };
-  look(listNotes(root, [...new Set(builds.flatMap((b) => cfg.spokes?.[b.spoke]?.folders ?? []))], opts));
-  for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) (isPrivateNote(n.fm) ? hidden : open).add(String(n.fm.id ?? '').trim());
-  const ids = [...new Set(builds.flatMap((b) => b.notes.map((n) => n.id)))];
-  if (ids.some((id) => !open.has(id) && !hidden.has(id))) look(listNotes(root, [''], opts).filter(isPrivatePath)); // not in its spoke any more
-  const out = builds.filter((b) => b.notes.some((n) => hidden.has(n.id) && !open.has(n.id)));
-  for (const b of out) closeOwnerItem(cfg, { id: b.id, stale: true, private: true }, opts);
-  return out.map(({ id, spoke }) => ({ id, spoke }));
+  const places = new Map(); // clone and spoke -> { open: id -> [{ sha, parts }], hidden: the private files' ids and "<id>\0<sha>", unsure }
+  const placeOf = (root, spoke) => {
+    const key = `${root}\0${spoke}`; if (places.has(key)) return places.get(key);
+    const at = { open: new Map(), hidden: new Set() }; const rels = listNotes(root, cfg.spokes?.[spoke]?.folders ?? [], opts); at.unsure = rels.cloudOnly.length > 0 || !!rels.cloudError;
+    const add = (rel, text) => {
+      const { fm } = parseNote(text); const id = String(fm.id ?? '').trim(); const sha = noteSha(text);
+      if (isPrivatePath(rel) || isPrivateNote(fm)) at.hidden.add(id).add(`${id}\0${sha}`); else at.open.set(id, [...(at.open.get(id) || []), { sha, parts: /<private>/i.test(text) }]);
+    };
+    for (const rel of rels) { let text; try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch { continue; } add(rel, text); }
+    for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) add(n.rel, n.text);
+    places.set(key, at); return at;
+  };
+  for (const b of ownerItems(cfg, opts)) {
+    if (b.kind !== 'build') continue;
+    const at = placeOf(b.repo || notesRoot(cfg), b.spoke);
+    const gone = (n) => { const now = at.open.get(n.id); return !now ? at.hidden.has(n.id) || !at.unsure : !now.some((x) => x.sha === n.sha) && (at.hidden.has(`${n.id}\0${n.sha}`) || now.some((x) => x.parts)); };
+    if (b.notes.some(gone)) closeOwnerItem(cfg, { id: b.id, stale: true, private: true }, opts);
+  }
+  const rows = closedOwnerItems(cfg, opts);
+  return rows.filter((r) => r.private === true && !rows.some((x) => x.id === r.id && x.told)).map((r) => ({ id: r.id, spoke: readOwnerItem(cfg, r.id, opts)?.spoke }));
 }
+export const tellClosed = (cfg, ids, opts = {}) => { for (const id of ids) closeOwnerItem(cfg, { id, told: true }, opts); };
 // A setting card that can't be applied any more (changeFits) would be offered again and again, and each yes refused: it is
 // closed, and the owner hears it with how to ask again. -> [{ id, key, value }].
 export function closeStale(cfg, opts = {}) {
@@ -905,7 +918,7 @@ export function legacyUnnamed(cfg, opts = {}) {
 export async function buildCard(cfg, draft, { searcher, jev = {} } = {}) {
   const { fm, body } = publicNote(draft.text); // the search below is a model too, and Jev another
   const title = stripPrivate(draft.title || fm.title || draft.id);
-  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, path: draft.path, title, text: draft.text, names: namesLine(cfg, draft, jev), blocked: draft.blocked || '', closest: null, suggestion: null, shadow: [] };
+  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, path: draft.path, ...(draft.staged ? { staged: true } : {}), title, text: draft.text, names: namesLine(cfg, draft, jev), blocked: draft.blocked || '', closest: null, suggestion: null, shadow: [] };
   if (!searcher) return card;
   const q = `${title} ${body}`.split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_QUERY);
   let res = null;

@@ -2,7 +2,7 @@
 
 The shapes `core/` reads and writes: the format contract for anything that reads or writes Fewzhun's notes, approvals, rule files or logs. Fewzhun is its own plugin; workspace-superengine's skills call Fewzhun (its command line) when it is installed, and never carry a copy of `core/`.
 
-core sha256: `95ab5f0c715de3fc7bd27aab2ce135a5a8a4ba5b9afcad762d97099fc4dc772f`
+core sha256: `499efef713140c41fc0df61a4610908bb84ab4fe500f8be4ea3c8bb0d36f06c0`
 
 `node scripts/core-sha.mjs` computes it: every file under `core/`, sorted by its posix path, hashed as `path NUL content NUL`, with CRLF turned into LF first. `--write` puts the value above; `--check` (and a test) fails when `core/` changed and this line did not, so a change to the code behind these shapes always shows here.
 
@@ -45,7 +45,7 @@ A spoke's `policy` is set in config. With none, a spoke whose folders are all da
 | `status: conflict` | no | no |
 | `status: superseded` | no | no |
 | `superseded_by` set, any status | no | no |
-| under a `private/` folder, or marked `private`, `pii` or `sensitive`: `true` (from 0.2.5 also `yes`, `y`, `on` or `1`, in any case, with a comment after it) | never searched, never sent to a model, never asked about, never moved in by promote | same |
+| under a `private/` folder, or marked `private`, `pii` or `sensitive`: `true` (from 0.2.5 also `yes`, or `y`, `on` or `1` on its own, in any case) | never searched, never sent to a model, never asked about, never moved in by promote | same |
 
 Never notes: `AGENTS.md` and `README.md` at any depth. `<private>...</private>` text is replaced by `[private part removed]` before anything reaches a model, the search mirror, a card, a command's output or a generated rule file, and words only it holds become no id, tag or label. A part in the header must open and close inside one value: any other note is refused by the note check, is never a rule and is not imported. Cloud-only files (OneDrive and the like) are never opened.
 

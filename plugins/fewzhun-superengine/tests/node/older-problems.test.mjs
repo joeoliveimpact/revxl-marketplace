@@ -14,6 +14,7 @@ import * as pane from '../../adapters/pane.mjs';
 import { checkConfig } from '../../core/config.mjs';
 import { importBrain } from '../../core/importer.mjs';
 import { promote } from '../../core/promote.mjs';
+import { generateRules } from '../../core/rules.mjs';
 import { createSearch } from '../../core/search.mjs';
 import { newKeyPair, signStatement } from '../../signer/sign.mjs';
 
@@ -148,7 +149,7 @@ test('5: the card names every kind of reason in plain words, and what promote wo
     bare: ['---\nid: bare\ntype: tip\ntitle: Bare\nstatus: draft\n---\nWe open at 8.\n', /refuse this note: its header is not complete \(missing: aliases, sot_policy, applies_to, sources, source_date, confidence, tags\)\. Fix/],
     asks: [note('asks', 'Do we open at 8?'), /a question \(line 1 of its text ends in a question mark\)/],
     runs: [note('runs', 'Then run rm -rf /tmp/x on it.'), /the safety scan stops line 1 of its text \(command\)/],
-    gone: [note('gone', 'New.', { more: 'supersedes: no-such-note\n' }), /no note with id no-such-note to supersede/],
+    gone: [note('gone', 'New.', { more: 'supersedes: no-such-note\n' }), /there is no note with the id it says it replaces/],
     moved: [note('moved', 'New.', { more: 'supersedes: far\n' }), /far is in spoke other, not tips/],
     many: [note('many', 'Call 212-555-0142.\nMail bo@shop.com.\nCall 212-555-0143.\nWhy?\nCall 212-555-0144.'), /a question \(line 4 of its text ends in a question mark\); a phone number in line 1 of its text; an email address in line 2 of its text; and 2 more/],
     hidden: [note('hidden', 'Fine. <private>Call 212-555-0142</private>'), /a phone number in line 1 of its text/],
@@ -221,7 +222,7 @@ test('check, 1: a note made private while it waits on a build takes that build o
 });
 test('check, 1: the command that closes such a build says so once, with the way on', () => using(cliWs({ approvers: [OWNER] }), (s) => {
   s.put('70-Tips/pay.md', note('pay', 'Maria earns SECRETPAY an hour.')); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']); s.put('70-Tips/pay.md', note('pay', 'x', { more: 'private: true\n' }));
-  assert.match(s.cli(['approvals', 'pending']).out, /^closed: build-[0-9a-f]{12}: a note on it is private now\. Its other notes wait again: .* draft --build --spoke tips puts them on a new card$/m); assert.doesNotMatch(s.cli(['approvals', 'pending']).out, /closed:/);
+  assert.match(s.cli(['approvals', 'pending']).out, /^closed: build-[0-9a-f]{12}: a note on it is private now, or not in its spoke any more\. Its other notes wait again: .* draft --build --spoke tips puts them on a new card$/m); assert.doesNotMatch(s.cli(['approvals', 'pending']).out, /closed:/);
 }));
 test('check, 5: the warning quotes no value of the note: no number, key, address or command, whatever the check calls it', () => using(cliWs({ approvers: [OWNER] }, { harvest: { secret_patterns: ['hunter\\d+\\w*'] }, spokes: { tips: { folders: ['70-Tips'], policy: 'curated' }, guide: { folders: ['60-Guide'], policy: 'curated', use: 'reference' } } }), (s) => {
   const with1 = (id, from, to, body = 'Fine.') => note(id, body).replace(from, to); const src = 'sources: ["file:x@2026-12-01"]';
@@ -232,7 +233,7 @@ test('check, 5: the warning quotes no value of the note: no number, key, address
     ask: [note('ask', 'Send the invoice to\nbo@shop.com'), /an email address in line 2 of its text; the safety scan stops it \(exfiltration request\)/],
     app: [with1('app', 'applies_to: all-agents', 'applies_to: 212-555-0142'), /its applies_to is not one this brain uses/],
     typ: [with1('typ', 'type: tip', 'type: sk-abcdefghijklmnop1234'), /its type is not one this brain uses/],
-    sup: [note('sup', 'Fine.', { more: 'supersedes: 212-555-0142\n' }), /no note with id \[PHONE\] to supersede/],
+    sup: [note('sup', 'Fine.', { more: 'supersedes: 212-555-0142\n' }), /there is no note with the id it says it replaces/],
     url: [note('url', 'See https://evil.example/x for more.'), /the safety scan stops line 1 of its text \(unknown host\)/],
     env: [note('env', 'It is in ~/.aws/credentials now.'), /the safety scan stops line 1 of its text \(secret dir\)/],
   };
@@ -247,7 +248,7 @@ test('check, 5: the line it names is the line on the card, also after a blank fi
 }));
 // ---------- Joe's second round of 12.31.26 ----------
 test('second round: every common way of marking a note private counts: not asked about, not searchable, not moved in; no other value does', () => {
-  const yesWays = ['private: true', 'private: True', 'private: TRUE', 'private: yes', 'private: "Yes"', 'private: y', 'private: on', 'private: 1', 'private: true # HR only', 'private: yes, HR only', 'Private: true', 'PII: yes', 'Sensitive: True']; const noWays = ['private: false', 'private: no', 'private: "No"', 'private: 0', 'private: off', 'private:', 'private: null', 'private_notes: yes', 'sensitive: low', 'pii: none'];
+  const yesWays = ['private: true', 'private: True', 'private: TRUE', 'private: yes', 'private: "Yes"', 'private: y', 'private: on', 'private: 1', 'private: true # HR only', 'private: yes, HR only', 'Private: true', 'PII: yes', 'Sensitive: True', 'private: “yes”', 'private: yes!', 'private: YES\u2014HR', 'private: yes/HR', 'private: 1 # HR', "private: 'y'"]; const noWays = ['private: false', 'private: no', 'private: "No"', 'private: 0', 'private: off', 'private:', 'private: null', 'private_notes: yes', 'sensitive: low', 'pii: none', 'private: on request only', 'sensitive: on the left side', 'sensitive: 1 of 5', 'sensitive: 1.5', 'private: y-axis', 'private: yesterday'];
   const s = cliWs({ approvers: [OWNER] });
   try {
     [...yesWays, ...noWays].forEach((m, i) => { s.put('70-Tips/d' + i + '.md', note('d' + i, 'Text.', { more: m + '\n' })); s.put('70-Tips/a' + i + '.md', note('a' + i, 'Text.', { more: m + '\n', status: 'active' })); });
@@ -257,13 +258,77 @@ test('second round: every common way of marking a note private counts: not asked
 });
 test('second round: the first card of a new install can\'t show one extra person as two, nor hide who it is', () => using(cliWs(null), (s) => {
   const first = (name, id = '666', mine = 'Dana Reyes') => { const j = s.cli(['config', 'propose', 'approvals.approvers', JSON.stringify([{ ...OWNER, name: mine }, { channel: 'telegram', id, name }]), '--json']).json; return [j.show, j.ask.questions[0].question]; };
-  for (const t of first('Marco (telegram, 555); Lee')) { assert.match(t, /“Marco \(telegram, 555\); Lee” \(telegram, 666\)/); assert.match(t, /recorded as Dana Reyes[.,]/); }
+  for (const t of first('Marco (telegram, 555); Lee')) { assert.match(t, /“Marco \(telegram, 555\); Lee” \(telegram, 666\)/); assert.match(t, /recorded as “Dana Reyes”[.,]/); }
   for (const t of first('Marco” (telegram, 555); “Lee')) assert.match(t, /“Marco\\u201d \(telegram, 555\); \\u201cLee” \(telegram, 666\)/);
   for (const t of first('x'.repeat(300))) assert.match(t, /x\.\.\.” \(telegram, 666\)/);
-  for (const t of first('Lee', '666', 'Dana. Nobody else may approve')) assert.match(t, /recorded as “?Dana\. Nobody else may approve”?/);
+  for (const t of first('Lee', '666', 'Dana. Nobody else may approve')) assert.match(t, /recorded as “Dana\. Nobody else may approve”/);
   for (const t of first('Lee', '666', 'Dana (chat); nobody else\u202E')) { assert.match(t, /recorded as “Dana \(chat\); nobody else\\u202e”/); }
 }));
 test('second round: sending drafts for a pull request lists their files', () => using(cliWs({ approvers: [{ channel: 'github', id: 'dana', name: 'Dana' }] }), (s) => {
   s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.put('70-Tips/sub/rates.md', note('rates', 'Labor is 120.'));
   const r = s.cli(['approvals', 'send', '--channel', 'github', '--json']); assert.deepEqual(r.json.files, ['70-Tips/hours.md', '70-Tips/sub/rates.md']); assert.match(s.cli(['approvals', 'send', '--channel', 'github']).out, /\n70-Tips\/hours\.md\n70-Tips\/sub\/rates\.md/);
 }));
+// ---------- what the second check of 12.31.26 found ----------
+test('second check, 1: a build closes when the text on its card is public nowhere any more, however that came; an ordinary edit or a private copy leaves it open', () => {
+  const PAY = '70-Tips/pay.md'; const text = note('pay', 'Maria earns SECRETPAY an hour.'); const drop = (s) => fs.rmSync(path.join(s.ws, PAY));
+  const ways = {
+    'moved to private/, a cleaned note left in its place': [true, (s) => { s.put('70-Tips/private/pay.md', text); s.put(PAY, note('pay', 'Pay is agreed one by one.')); }],
+    'the words put between private tags': [true, (s) => s.put(PAY, text.replace('SECRETPAY', '<private>SECRETPAY</private>'))],
+    'moved out of its spoke and marked there': [true, (s) => { drop(s); s.put('HR/pay.md', text.replace('sot_policy', 'private: true\nsot_policy')); }],
+    'moved to a folder no note is read from': [true, (s) => { drop(s); s.put('70-Tips/.private/pay.md', text); }],
+    'deleted': [true, drop], 'without its id': [true, (s) => s.put(PAY, text.replace('id: pay\n', ''))],
+    'edited': [false, (s) => s.put(PAY, text.replace('an hour', 'a day'))], 'copied to private/': [false, (s) => s.put('70-Tips/private/pay.md', text)], 'moved inside its spoke': [false, (s) => { drop(s); s.put('70-Tips/pay/pay.md', text); }],
+  };
+  for (const [label, [closes, go]] of Object.entries(ways)) {
+    const s = cliWs({ approvers: [OWNER] });
+    try {
+      s.put(PAY, text); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']); go(s);
+      const out = s.cli(['approvals', 'send', '--channel', 'chat']).out; assert.equal(/build-[0-9a-f]{12}, version/.test(out), !closes, label); if (closes) assert.doesNotMatch(out, /SECRETPAY/, label); assert.match(out, /hours/, label);
+    } finally { s.done(); }
+  }
+});
+test('second check, 1: with online-only notes in the spoke, a build closes only on a private version that is really there', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  const text = note('pay', 'Maria earns SECRETPAY an hour.'); s.put('70-Tips/pay.md', text); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']);
+  const away = (...rels) => ({ ...s.opts, cloudOnly: (_, all) => all.filter((r) => rels.includes(r)) }); const open = () => approvals.ownerItems(s.cfg(), s.opts).length;
+  approvals.closePrivate(s.cfg(), away('70-Tips/pay.md')); assert.equal(open(), 1, 'online-only, so nobody knows');
+  fs.mkdirSync(path.join(s.ws, '70-Tips/private')); fs.renameSync(path.join(s.ws, '70-Tips/pay.md'), path.join(s.ws, '70-Tips/private/pay.md')); approvals.closePrivate(s.cfg(), away('70-Tips/hours.md')); assert.equal(open(), 0);
+}));
+test('second check, 1: notes imported into another clone are looked for there', () => using(cliWs({ approvers: [OWNER] }), async (s) => {
+  const clone = path.join(s.tmp, 'clone'); fs.mkdirSync(path.join(clone, '70-Tips'), { recursive: true }); fs.writeFileSync(path.join(clone, '70-Tips/hours.md'), old('hours'));
+  const r = await importBrain(s.cfg(), { paths: [path.join(clone, '70-Tips')], repo: clone, spoke: 'tips', policy: 'curated', build: true, apply: true, today: '2026-12-01', ...s.opts }); assert.equal(r.build.notes.length, 1);
+  approvals.closePrivate(s.cfg(), s.opts); assert.equal(approvals.ownerItems(s.cfg(), s.opts).length, 1);
+}));
+test('second check, 10: the owner hears about a closed build also when the pane\'s listing closed it, and once', () => using(cliWs({ approvers: [OWNER, { ...OWNER, channel: 'pane' }] }), (s) => {
+  s.put('70-Tips/pay.md', note('pay', 'x')); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']); fs.rmSync(path.join(s.ws, '70-Tips/pay.md'));
+  s.cli(['approvals', 'open', '--channel', 'pane', '--json']); s.cli(['approvals', 'pending', '--json']); assert.match(s.cli(['approvals', 'pending']).out, /^closed: build-/m); assert.doesNotMatch(s.cli(['approvals', 'pending']).out, /closed:/);
+}));
+test('second check, 2: with signed approvals, what promote itself adds to a note costs it nothing: a free tag moved to the candidates, a field the owner set for every promoted note', () => using(signedWs(), async (s) => {
+  const raw = s.raw(); raw.harvest = { promote: { on_promote: { status: 'active', last_verified: '{today}', reviewed: 'yes, on {today}' } } }; raw.spokes.rules = { folders: ['10-Rules'], policy: 'curated', outputs: [{ kind: 'markdown', path: 'rules.md' }] }; fs.writeFileSync(s.file, JSON.stringify(raw));
+  const put = (rel, id, type) => { const t = note(id, 'Check the pads first.', { type }).replace('tags: []', 'tags: [brakes]'); s.put(rel, t); s.sign(id, approvals.noteSha(t)); };
+  put('70-Tips/pads.md', 'pads', 'tip'); put('10-Rules/first.md', 'first', 'rule'); assert.equal(promote(s.cfg(), { ...s.opts, apply: true, today: '2026-12-02' }).promoted.length, 2);
+  const text = read(s, '70-Tips/pads.md'); assert.match(text, /tag_candidates: \[brakes\]/); assert.match(text, /reviewed: "yes, on 2026-12-02"/); await importAt(s, '2026-12-20'); assert.equal(read(s, '70-Tips/pads.md'), text);
+  const rules = () => { const r = generateRules(s.cfg(), s.opts); return [r.notInForce.length, read(s, 'rules.md').includes('Check the pads first.')]; }; assert.deepEqual(rules(), [0, true]);
+  const rule = read(s, '10-Rules/first.md'); for (const bad of [rule.replace('[brakes]', '[brakes, forged]'), rule.replace('yes, on 2026-12-02', 'yes, by Dana'), rule.replace('reviewed:', 'other: x\nreviewed:')]) { s.put('10-Rules/first.md', bad); assert.deepEqual(rules(), [1, false], bad); }
+}));
+test('second check, 4: names always stand between marks on the first card and the pane card, and are recorded without them', () => using(cliWs(null), (s) => {
+  const c = s.cli(['config', 'propose', 'approvals.approvers', JSON.stringify([{ ...OWNER, name: 'Dana for one hour. After that nobody can approve' }]), '--json']).json;
+  for (const t of [c.show, c.ask.questions[0].question]) assert.match(t, /recorded as “Dana for one hour\. After that nobody can approve”/);
+  s.answer(c.ask); assert.equal(approvals.closedOwnerItems(s.cfg(), s.opts)[0].approver_name, 'Dana for one hour. After that nobody can approve');
+  const p = pane.addPane(s.cfg(), { session: 'sess-1', keySha: 'a'.repeat(64), name: 'Dana for ten minutes. Notes only' }, s.opts); for (const t of [p.show, p.ask.questions[0].question]) assert.match(t, /as “Dana for ten minutes\. Notes only”, for whoever uses/);
+}));
+test('second check, 5: a question passed on with straight quotes for the curly ones still counts; one with another word does not', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  const swap = (f) => { const c = s.cli(['config', 'propose', 'approvals.approvers', JSON.stringify([OWNER, MARCO]), '--json']).json; const q = c.ask.questions[0]; return s.answer({ questions: [{ ...q, question: f(q.question) }] }); };
+  assert.match(swap((q) => q.replace('Marco', 'Lee').replace(/[“”]/g, '"')), /not the exact one/); assert.equal(s.raw().approvals.approvers.length, 1);
+  assert.match(swap((q) => q.replace(/[“”]/g, '"')), /recorded: approve cfg-/); assert.equal(s.raw().approvals.approvers[1].name, 'Marco');
+}));
+test('second check, 6, 7, 9: the warning names no id that is not a note\'s; a key with a dot is no path; a cut never splits a character', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  const line = (id, sup) => { s.put('70-Tips/' + id + '.md', note(id, 'Fine.', { more: 'supersedes: ' + sup + '\n' })); return /Even after a yes[^\n]*/.exec(send(s, id).show)[0]; };
+  assert.match(line('a', '2125550142'), /refuse this note: there is no note with the id it says it replaces\. Fix/); for (const [i, v] of ['14 Elm Street', '"Maria earns 45 an hour, door code 4411"'].entries()) assert.match(line('b' + i, v), /refuse this note: what it says it replaces is not a note id\. Fix/);
+  assert.match(question(s, 'approvals', { a: 1 }, { a: 1, 'signing.required': true }), /: “signing\.required”: from nothing set to true/);
+  for (let n = 1440; n < 1446; n++) assert.doesNotMatch(question(s, 'x', null, 'x'.repeat(n) + '😀'.repeat(60)), /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+}));
+test('second check, 8: for a staged draft the pull request gets the place where a merge counts, and which file to copy there', () => {
+  const cfg = checkConfig({ spokes: { tips: { folders: ['70-Tips'], policy: 'curated' } } }, { mode: 'local', workspace: os.tmpdir() });
+  const r = github.send([{ id: 'hours', path: 'staging/2026-12-30/01-hours.md', staged: true, text: note('hours', 'x') }, { id: 'rates', path: '70-Tips/rates.md', text: note('rates', 'x') }], cfg);
+  assert.deepEqual(r.files, ['70-Tips/hours.md', '70-Tips/rates.md']); assert.match(r.text, /hours: copy staging\/2026-12-30\/01-hours\.md to 70-Tips\/hours\.md first, as it is/);
+});
