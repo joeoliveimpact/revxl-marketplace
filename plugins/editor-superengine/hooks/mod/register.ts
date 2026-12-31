@@ -155,7 +155,7 @@ const FRESH: Readonly<Partial<Record<BoardId, string>>> = { beatmap: "update Wha
   tweak: 'rebuild the Tweak Board for the new cut', sound: 'rebuild the Sound Board for the new cut' }
 
 // Screens are called by their step; the three inside What's on screen by the hub's short names.
-const SCREEN: Readonly<Partial<Record<BoardId, string>>> = { beatmap: 'Pictures', sketches: 'Opening look', motionreview: 'Watch it move' }
+const SCREEN: Readonly<Partial<Record<BoardId, string>>> = { beatmap: 'Pictures', sketches: 'Opening look', motionreview: 'Watch it move', captions: 'Captions', cover: 'Cover', trials: 'Trial reels' }
 const stepName = (b: BoardId) => STAGES[stepOf(b)]!.name
 const screenName = (b: BoardId) => SCREEN[b] ?? stepName(b)
 const openLabel = (b: BoardId, old: boolean) => `Open ${stepName(b)}${old ? ' (older cut)' : ''}`
