@@ -151,7 +151,7 @@ function previewOf(finds: readonly Find[], lists: Readonly<Record<string, readon
 // Screens made from an older cut: the hub's ids for them, and the words it tells the user to type for a fresh one
 // (boards/hub/hub.js STALE).
 const HUB_ID: Readonly<Record<string, BoardId>> = { 'beat-map': 'beatmap', 'tweak-board': 'tweak', 'sound-board': 'sound' }
-const FRESH: Readonly<Partial<Record<BoardId, string>>> = { beatmap: 'update the Beat Map for the new cut',
+const FRESH: Readonly<Partial<Record<BoardId, string>>> = { beatmap: "update What's on screen for the new cut",
   tweak: 'rebuild the Tweak Board for the new cut', sound: 'rebuild the Sound Board for the new cut' }
 
 // Screens are called by their step; the three inside What's on screen by the hub's short names.
@@ -200,7 +200,7 @@ const OLDER_PY = 'import json,sys;sys.path.insert(0,sys.argv[1]);from pathlib im
  *  files it reads. Unknown (no editor Python, a failed run) is none, and asked again next time. */
 function olderCut(io: Io, root: string, dir: string, r: ReelIn | undefined): Promise<BoardId[]> {
   const cuts = r && filesIn(r, 'work').find(x => x.name === 'cuts.json')
-  const built = r ? filesIn(r, 'root').filter(x => /^(beat-map\.state|config|tweak-board\.config)\.json$/.test(x.name)) : []
+  const built = r ? filesIn(r, 'root').filter(x => /^(beat-map\.state|beat-map-selection|config|tweak-board\.config)\.json$/.test(x.name)) : []
   const { exec, plugin } = io
   if (!cuts || !built.length || !exec || !plugin) return Promise.resolve([])
   const key = `${dir}|${[cuts, ...built].map(x => x.mtimeMs).join()}`

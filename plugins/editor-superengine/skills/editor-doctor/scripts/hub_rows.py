@@ -19,7 +19,8 @@ from urllib.parse import quote
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parents[1] / "_shared")]
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "_shared"), str(HERE.parents[1] / "reel-canvas-build" / "scripts")]
+import beat_schema
 import runtime as rt
 import saved_style
 import style_learn
@@ -291,11 +292,17 @@ def stale_boards(reel):
         except (ValueError, KeyError, TypeError):
             return None
 
-    stamp = saved("beat-map.state.json", "cut")
     mix = saved("config.json", "voice_cut", "cut")
     tweak = saved("tweak-board.config.json", "cuts_sha256")
+    # The same rule the render uses: on the map the board opens, and on the Send it was sent as.
+    def recut(name):
+        doc = saved(name)
+        return isinstance(doc, dict) and beat_schema.sent_for_another_cut(reel, doc, name)
+
+    state, send = "beat-map.state.json", "beat-map-selection.json"
+    old_map = recut(state) if (reel / state).is_file() else recut(send)
     return [board for board, old in (
-        ("beat-map", stamp is not None and stamp != {"speed": speed, "segments": segments}),
+        ("beat-map", old_map or bool(saved(state, "sent_at")) and recut(send)),
         ("tweak-board", tweak is not None and tweak != hashlib.sha256(raw).hexdigest()),
         ("sound-board", mix is not None and mix != [cuts.get("fps"), speed, segments])) if old]
 

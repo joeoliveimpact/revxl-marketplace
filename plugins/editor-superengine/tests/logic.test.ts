@@ -288,7 +288,7 @@ test("three states, their hero, main move and baton", () => {
   expect(cockpit({ ...inputOf({}), videos: unreadable('EBUSY') }).sub[0]).toBe("I couldn't read your videos folder.")
   const expected: [number, ActionId, string][] = [
     [0, 'record', 'Your turn: record (r0)'], [1, 'cut', 'Your turn: Cut Board (r1)'], [2, 'tweak', 'Your turn: Tweak Board (r2)'],
-    [3, 'beatmap', 'Your turn: Beat Map (r3)'], [4, 'sketches', 'Your turn: Sketches (r4)'], [5, 'sound', 'Your turn: Sound Board (r5)'],
+    [3, 'beatmap', "Your turn: What's on screen (r3)"], [4, 'sketches', 'Your turn: Sketches (r4)'], [5, 'sound', 'Your turn: Sound Board (r5)'],
     [6, 'master', 'Your turn: render the master (r6)'], [7, 'post', 'Your turn: post (r7)'],
   ]
   for (const [i, main, baton] of expected) {
@@ -347,7 +347,7 @@ test('LABELS frozen snapshot: all action ids, labels and phrases', () => {
     record: { label: 'Check my setup', phrase: "I'm about to record <reel>" },
     cut: { label: 'Open Cut Board', phrase: 'Open my Cut Board for <reel>' },
     tweak: { label: 'Open Tweak Board', phrase: 'Open my Tweak Board for <reel>' },
-    beatmap: { label: 'Open Beat Map', phrase: 'Open my Beat Map for <reel>' },
+    beatmap: { label: "Open What's on screen", phrase: "Open What's on screen for <reel>" },
     sketches: { label: 'Open Sketches', phrase: 'Open my Sketches for <reel>' },
     motionreview: { label: 'Open Motion review', phrase: 'Open my Motion review for <reel>' },
     sound: { label: 'Open Sound Board', phrase: 'Open my Sound Board for <reel>' },

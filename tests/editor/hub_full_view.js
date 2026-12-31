@@ -46,7 +46,8 @@ module.exports = async (page, browser, job, options) => {
       Math.abs(r.left)<2 && Math.abs(r.width-innerWidth)<=2 &&
       Math.abs(r.top-bar.getBoundingClientRect().bottom)<=2 && Math.abs(r.bottom-innerHeight)<=2 &&
       document.querySelector('#fullreel').textContent===current().title &&
-      document.querySelector('#fullboard').textContent==='Beat Map' &&
+      document.querySelector('#fullboard').textContent==="What's on screen" &&
+      document.querySelector('#fullboard').dataset.also==='Beat Map' &&
       steps.length===DATA.stages.length && steps.filter(b=>b.getAttribute('aria-current')==='step').length===1 &&
       steps.every((b,i)=>b.textContent.includes(String(i+1)) && b.getAttribute('aria-label')===
         'Step '+(i+1)+' of '+DATA.stages.length+': '+DATA.stages[i].name+', '+(i===current().cur?'current':current().done[i]?'done':'to do')) &&

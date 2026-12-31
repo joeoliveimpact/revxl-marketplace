@@ -861,7 +861,7 @@ test("panel: without the editor's player, Play uses the Mac's afplay", async ($,
 // words before (Go), the board's message].
 const MADE: [string, Tree, string, string, string, string][] = [
   ['the Cut Board', walk(1), 'videos/r1/cut-board.config.json', 'Cut', 'Go: make my cut', 'Open my Cut Board for r1'],
-  ['the pictures', walk(3), 'videos/r3/beat-map.config.json', "What's on screen", 'Go: choose my pictures', 'Open my Beat Map for r3'],
+  ['the pictures', walk(3), 'videos/r3/beat-map.config.json', "What's on screen", 'Go: choose my pictures', "Open What's on screen for r3"],
   ['the Sound Board', walk(5), 'videos/r5/config.json', 'Sound', 'Go: add my sound', 'Open my Sound Board for r5'],
 ]
 for (const [what, before, made, step, go, open] of MADE)

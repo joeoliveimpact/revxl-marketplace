@@ -37,7 +37,7 @@ FX = Path(cs.S3_WORK)
 FX_FILES = ("edit_map.json", "tx.16k.wav", "probe.json", "envelope.json")
 WINDOW = (46.5, 59.5)            # the six sentences the script is made of
 GONE_FROM_T2 = 1                 # L02 is absent from take 2
-TABS = {"cut-board": ("Cut Board", ["cut"], 10), "beat-map": ("Beat Map", ["motion"], 20),
+TABS = {"cut-board": ("Cut Board", ["cut"], 10), "beat-map": ("What's on screen", ["motion"], 20),
         "motion-review": ("Motion review", ["motion"], 35),
         "sketches": ("Sketches", ["motion"], 30), "tweak-board": ("Tweak Board", ["tweak"], 40),
         "sound-board": ("Sound Board", ["sound"], 50), "grade-board": ("Grade Board", ["grade"], 45),

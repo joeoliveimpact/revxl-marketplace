@@ -271,6 +271,15 @@ def case_tabs(p):
         urls = p.snapshot("[...document.querySelectorAll('a[href],iframe[src]')].map(e=>e.getAttribute('href')||e.getAttribute('src'))")
         need(all(not u.endswith('/') and not u.startswith('file:') for u in urls), f"folder or local URL: {urls}")
     check()
+    # With opening looks drawn, the small button under What's on screen opens Sketches too: a user's own clicks.
+    write(p.videos / "reel-01/sketches.state.json", {})
+    write(p.videos / "reel-01/tweak-selection.json", {})
+    os.utime(p.videos / "reel-01/tweak-selection.json", (100, 100))
+    p.refresh()
+    opened = p.browse([{"do": "click", "sel": '.subs [data-open="sketches"]'},
+                       {"do": "waitFn", "js": "document.querySelector('#panel iframe')?.getAttribute('src').startsWith('/editor/sketches/')"},
+                       {"do": "eval", "js": "JSON.stringify([TAB,document.querySelector('#boards').hidden])"}])[-1]
+    need(opened == ["sketches", False], f"the opening look button did not open Sketches: {opened}")
     # Read contrast in the same task as selection, before a colour transition can finish.
     for layout in ("guided", "full"):
         contrast = p.browse([{"do": "eval", "js": """(() => {
@@ -1389,7 +1398,7 @@ def case_truth(p):
     p.refresh()
     said = p.snapshot("[document.querySelector('#move h2').textContent,document.querySelector('#move .what').textContent,"
                       "document.querySelector('#mainact button').textContent,[...document.querySelectorAll('#steps small')][4].textContent]")
-    need(said[0] == "Your cut changed" and "update the Beat Map for the new cut" in said[1]
+    need(said[0] == "Your cut changed" and "update What's on screen for the new cut" in said[1]
          and said[2] == "Copy what to type" and said[3] == "Made from an older cut", f"older cut: {said}")
     now = time.time() * 1000
     write(d / "working.json", {"what": "Making your preview", "started": now, "beat": now})

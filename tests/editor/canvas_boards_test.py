@@ -62,6 +62,8 @@ const fs = require('fs'), {pathToFileURL} = require('url');
     async function open() {
       await page.goto(job.url, {waitUntil: 'load'});
       await page.waitForFunction('window.Hub && Hub.ready');
+      // Sketches has no step of its own: a user finds it under More options, All boards.
+      await page.click('#more > summary');
       await page.click('#tab-sketches');
       const handle = await page.waitForSelector('iframe');
       const frame = await handle.contentFrame();
@@ -2112,7 +2114,7 @@ def main():
             {"do": "eval", "js": "(navigator.clipboard.writeText = async t => { window.__copied = t; }, 0)"},
             {"do": "click", "sel": "#copy-go"}, {"do": "eval", "js": "[window.__copied, document.querySelector('#go-word').textContent]"}])
         need(view[0] is True and view[1] is False, f"the private-details line: before {view[0]}, after Send {view[1]}")
-        need(view[3] == ["Go ahead with my Beat Map Send for after-send", "go"], f"Copy gives {view[3]}")
+        need(view[3] == ["Go ahead with my What's on screen Send for after-send", "go"], f"Copy gives {view[3]}")
 
     def first_screen_case():
         sr, doc = storyboard_fixture("first-screen")

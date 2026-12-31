@@ -24,7 +24,7 @@ on each run with its own edit map: takes.py prints one `boundary_audit.py work/r
 line per run (run every one; each must exit 0) and removes any old `work/segments.json`. The word-map and map checks read the merged cuts and all used maps.
 
 A cut whose `work/cuts.json` has `takes` has no Tweak Board yet. Give the review page and the listening
-checklist at Stage 8. The hub stays on "Ear pass" for this kind of cut, so once the user says the cut is good, bring
+checklist at Stage 8. The hub stays on "Listen" for this kind of cut, so once the user says the cut is good, bring
 up colour yourself (`editor-superengine:reel-grade`), then go on with what goes on screen.
 Take fixes back to the Cut Board (a new Send, then the printed takes.py), or rerun
 takes.py with `--protect N:from:to:cap` / `--hold`. Never run make_tweaks.py or tweaks_to_edl.py on it.

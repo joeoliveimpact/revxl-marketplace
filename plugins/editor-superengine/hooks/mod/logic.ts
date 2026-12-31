@@ -87,7 +87,7 @@ export type BoardId = 'cut' | 'tweak' | 'beatmap' | 'sketches' | 'motionreview' 
 /** The seven fixed board buttons, in order (Cockpit spec, H-R29): never read from boards.json. */
 export const BOARDS: readonly BoardId[] = ['cut', 'tweak', 'beatmap', 'sketches', 'motionreview', 'sound', 'grade']
 export const BOARD_NAME: Readonly<Record<BoardId, string>> = {
-  cut: 'Cut Board', tweak: 'Tweak Board', beatmap: 'Beat Map', sketches: 'Sketches', motionreview: 'Motion review', sound: 'Sound Board', grade: 'Grade Board',
+  cut: 'Cut Board', tweak: 'Tweak Board', beatmap: "What's on screen", sketches: 'Sketches', motionreview: 'Motion review', sound: 'Sound Board', grade: 'Grade Board',
 }
 
 /** A stage's done rule. `in` or its optional `or`: a file in that reel folder whose name matches (`video`: also size > 0 and ffprobe did
@@ -382,7 +382,7 @@ export const LABELS: Readonly<Record<ActionId, { label: string; phrase?: string 
   record: { label: 'Check my setup', phrase: "I'm about to record <reel>" },
   cut: { label: 'Open Cut Board', phrase: 'Open my Cut Board for <reel>' },
   tweak: { label: 'Open Tweak Board', phrase: 'Open my Tweak Board for <reel>' },
-  beatmap: { label: 'Open Beat Map', phrase: 'Open my Beat Map for <reel>' },
+  beatmap: { label: "Open What's on screen", phrase: "Open What's on screen for <reel>" },
   sketches: { label: 'Open Sketches', phrase: 'Open my Sketches for <reel>' },
   motionreview: { label: 'Open Motion review', phrase: 'Open my Motion review for <reel>' },
   sound: { label: 'Open Sound Board', phrase: 'Open my Sound Board for <reel>' },

@@ -1,9 +1,11 @@
 """M9 stdlib proof: real temporary workspaces, configured paths and Cockpit snapshots."""
+import contextlib
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -587,6 +589,26 @@ class TruthTest(unittest.TestCase):
         (self.reel / "work/cuts.json").unlink()
         self.assertEqual(self.row()["stale"], [], "no cut list: nothing to compare")
 
+    def test_a_map_saved_without_a_cut_stamp_is_judged_as_the_render_judges_it(self):
+        words = {"words": [{"word": w, "start": i * 1.0} for i, w in enumerate(("one", "two", "three"))]}
+        beats = [{"start_f": 0, "speech_anchor": {"w0": 0, "w1": 0, "text": "one"}},
+                 {"start_f": 30, "speech_anchor": {"w0": 1, "w1": 2, "text": "two three"}}]
+        self.put("work/edit_map.cut.json", words)
+        self.put("beat-map.state.json", {"fps": 30, "beats": beats}, age=100)
+        self.put("work/cuts.json", {"fps": 30, "segments": []}, age=200)
+        self.assertEqual(self.row()["stale"], [], "same words at the same times")
+        words["words"][1]["word"] = "four"
+        self.put("work/edit_map.cut.json", words)
+        self.assertEqual(self.row()["stale"], ["beat-map"])
+        self.put("work/cuts.json", {"fps": 30, "segments": []}, age=50)
+        self.assertEqual(self.row()["stale"], [], "no newer cut than the map: nothing to judge")
+
+    def test_a_sent_map_the_render_would_refuse_is_flagged(self):
+        self.put("work/cuts.json", {"fps": 30, "speed": 1.0, "segments": [{"src_in_f": 0, "src_out_f": 60}]})
+        self.put("beat-map.state.json", {"sent_at": "now", "cut": {"speed": 1.0, "segments": [[1, 0, 60]]}})
+        self.put("beat-map-selection.json", {"cut": {"speed": 1.0, "segments": [[1, 0, 90]]}})
+        self.assertEqual(self.row()["stale"], ["beat-map"])
+
     def test_working_note_is_believed_only_while_it_beats(self):
         now = time.time() * 1000
         self.put("working.json", {"what": "Making your preview", "started": now, "beat": now})
@@ -595,6 +617,68 @@ class TruthTest(unittest.TestCase):
         self.put("working.json", {"what": "Making your preview", "started": now, "beat": now - 121000})
         row = self.row()
         self.assertEqual((row["waiting_on"], row["working"]), ("you", None))
+
+    LONG = {"reel-first-cuts/scripts/transcribe_words.py": "Listening to your recording",
+            "reel-first-cuts/scripts/render.py": "Cutting your video",
+            "reel-first-cuts/scripts/takes.py": "Finding your best takes",
+            "reel-first-cuts/scripts/sync.py": "Lining up your recordings",
+            "reel-grade/scripts/make_grade.py": "Checking your colour",
+            "reel-grade/scripts/looks_sheet.py": "Making your colour choices",
+            "reel-canvas-build/scripts/auto_pick.py": "Drawing your pictures",
+            "reel-canvas-build/scripts/face_crop.py": "Finding your face",
+            "reel-sound-pass/scripts/mix.py": "Mixing the sound",
+            "reel-sound-pass/scripts/bake.py": "Mixing the sound",
+            "reel-cover/scripts/cover_pick.py": "Making your cover pictures",
+            "reel-trials/scripts/trials.py": "Making trial versions"}
+
+    def test_every_long_job_says_it_is_running(self):
+        for rel, what in self.LONG.items():
+            with self.subTest(script=rel):
+                text = (PLUGIN / "skills" / rel).read_text(encoding="utf-8")
+                entry = text[text.rindex('if __name__ == "__main__":'):]
+                self.assertIn('with working_run("%s"):' % what, entry)
+
+    def test_the_note_finds_the_reel_from_a_jobs_own_arguments(self):
+        import heavy_job
+        for name in ("work", "raw"):
+            (self.reel / name).mkdir(exist_ok=True)
+        (self.reel / "RAW.mp4").write_bytes(b"x")
+        (self.reel / "work/renders").mkdir()
+        (self.reel / "work/renders/master-1.mp4").write_bytes(b"x")
+        for argv in (["--reel-dir", str(self.reel)], ["--reel-dir=" + str(self.reel)], ["--reel", "New reel"],
+                     [str(self.reel / "work") + "/", str(self.reel / "RAW.mp4"), "--master"], [str(self.reel / "RAW.mp4")],
+                     [str(self.reel / "work/renders/master-1.mp4"), "-o", "x.json"], ["mix", str(self.reel / "work")]):
+            with self.subTest(argv=argv), contextlib.chdir(self.root), heavy_job.working_run("Cutting your video", argv):
+                with patch.object(hub, "filmstrip", return_value=[]):
+                    self.assertEqual(self.row()["working"]["what"], "Cutting your video", argv)
+            self.assertFalse((self.reel / "working.json").exists())
+        for argv in ([], ["--selftest"], ["--reel-dir", str(self.root / "nowhere")], [str(self.root / "no.mp4")]):
+            with self.subTest(argv=argv), heavy_job.working_run("x", argv):
+                pass
+
+    def test_a_note_that_cannot_be_written_never_fails_the_job(self):
+        import heavy_job
+        (self.reel / "working.json").mkdir()   # nothing can be written there
+        ran = []
+        with heavy_job.working(self.reel, "x"):
+            ran.append(1)
+        with heavy_job.working_run("x", ["--reel-dir", str(self.reel)]):
+            ran.append(2)
+        self.assertEqual(ran, [1, 2])
+
+    def test_a_job_inside_a_job_leaves_the_first_words(self):
+        import heavy_job
+        with heavy_job.working(self.reel, "Making trial versions"):
+            child = ("import sys; sys.path.insert(0, sys.argv[1]); import heavy_job\n"
+                     "with heavy_job.working(sys.argv[2], 'Making your preview'): pass")
+            subprocess.run([sys.executable, "-c", child, str(PLUGIN / "skills/_shared"), str(self.reel)], check=True)
+            self.assertEqual(self.row()["working"]["what"], "Making trial versions")
+        self.assertNotIn("EDITOR_SE_WORKING", os.environ)
+
+    def test_a_killed_job_is_not_believed_for_long(self):
+        old = time.time() * 1000 - 121000
+        self.put("working.json", {"what": "Cutting your video", "started": old, "beat": old})
+        self.assertEqual(self.row()["waiting_on"], "you")
 
     def test_a_running_job_writes_the_working_note_and_takes_it_away(self):
         import heavy_job

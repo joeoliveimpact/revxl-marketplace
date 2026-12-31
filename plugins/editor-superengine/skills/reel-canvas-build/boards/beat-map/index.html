@@ -2231,7 +2231,7 @@ function staleCut() {
     if (transitionTotal != null && b.end_f > transitionTotal) return true;
     return !!words && !!a && (a.w1 >= words.length || plain(a.text) !== plain(words.slice(a.w0, a.w1 + 1).join(" ")));
   });
-  return moved ? "Your cut changed after this was made. Type this in the chat: update the Beat Map for the new cut" : null;
+  return moved ? "Your cut changed after this was made. Type this in the chat: update What's on screen for the new cut" : null;
 }
 function updateBar() {
   const sent = isSent() && !staleCut();   // never "type go" over a new cut
@@ -2271,11 +2271,11 @@ function render() {
   renderCaptions();
   // Copy takes the side panel's sentence, so a pasted line says which Send it means; "go" is enough to type.
   const reel = new URLSearchParams(location.search).get("reel");
-  $("#go-row").replaceChildren(copyBox("go", "go-word", "copy-go", "Go ahead with my Beat Map Send for " + reel));
+  $("#go-row").replaceChildren(copyBox("go", "go-word", "copy-go", "Go ahead with my What's on screen Send for " + reel));
   const stale = staleCut();
   $("#stale").hidden = !stale;
   if (stale) $("#stale").replaceChildren(el("span", {text: "Your cut changed after this was made. Type this in the chat:"}),
-    copyBox("update the Beat Map for the new cut"));
+    copyBox("update What's on screen for the new cut"));
   const needs = $("#needs");
   needs.value = doc.needs || "";
   needs.addEventListener("input", () => { doc.needs = needs.value; edited(); });

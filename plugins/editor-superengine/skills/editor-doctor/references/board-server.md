@@ -1,6 +1,6 @@
 # Editor boards: starting and recovering the board server
 
-The boards (Cut, Tweak, Sound, Beat Map, Sketches, Grade, Motion review, Hub, Look Picker, Cover Picker) are web pages the
+The boards (Cut, Tweak, Sound, What's on screen (the Beat Map), Sketches, Grade, Motion review, Hub, Look Picker, Cover Picker) are web pages the
 user clicks through in the Browser pane. One small local server per workspace serves them and saves each
 board's work to disk. The user never types a command; Claude runs everything below in the Bash tool from the
 user's workspace folder. `<editor python>` is the editor's own Python (see the Ground rules in SKILL.md), never a

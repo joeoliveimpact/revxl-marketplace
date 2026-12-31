@@ -380,7 +380,7 @@ def case_hub(root, source):
         script = proof.plugin / "skills/reel-cover/scripts/cover_pick.py"
         proof.py(script, "candidates", "--reel-dir", reel)
         proof.refresh()
-        actions = [{"do": "click", "sel": "#tab-cover-picker"},
+        actions = [hub_test.MORE, {"do": "click", "sel": "#tab-cover-picker"},
                    {"do": "frame", "sel": "#panel iframe", "wait": "#candidates button"}]
         data = proof.browse(actions + [{"do": "eval", "js": "JSON.stringify({first:document.querySelector('#candidates button').textContent,embed:document.querySelector('#embed').checked})"},
             {"do": "click", "sel": "#candidates button"}, {"do": "set", "sel": "#title", "value": "Clear cuts"},

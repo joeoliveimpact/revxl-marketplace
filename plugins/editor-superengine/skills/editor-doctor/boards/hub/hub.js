@@ -13,7 +13,7 @@ const STATE = {you: "Your turn", claude: "Claude is working", done: "Done"};
 // Each part's short name inside step 5.
 const SUB = {beatmap: "Pictures", sketches: "Opening look", motionreview: "Watch it move"};
 // Boards made from an older cut: what the user calls them, and the words to type for a fresh one.
-const STALE = {"beat-map": ["The pictures", "update the Beat Map for the new cut"],
+const STALE = {"beat-map": ["The pictures", "update What's on screen for the new cut"],
   "tweak-board": ["The listening screen", "rebuild the Tweak Board for the new cut"],
   "sound-board": ["The sound screen", "rebuild the Sound Board for the new cut"]};
 // A link names a reel and a board: applied once that reel shows up, then left where it is.
@@ -41,6 +41,9 @@ function boardFor(s) {
 }
 const isBuilt = id => id === "review" || DATA.boards.some(b => b.id === id && b.built);
 const boardLabel = id => id === "review" ? "Master review" : DATA.boards.find(b => b.id === id)?.label || "";
+// The older name, small beside the step's name (drawn by the style sheet, so the name itself stays the label).
+const ALSO = {"beat-map": "Beat Map"};
+const also = id => ALSO[id] ? ` data-also="${ALSO[id]}"` : "";
 // The board a step's row opens: the step's first. The main button and the small ones go to its other parts.
 const rowBoard = i => boardFor(DATA.stages[i]);
 // The step an open board belongs to, so the marked step is the screen on show.
@@ -53,6 +56,7 @@ function drawFullBar() {
   const r = current(), here = stepOfBoard(TAB);
   $("fullreel").textContent = r.title;
   $("fullboard").textContent = boardLabel(TAB);
+  $("fullboard").dataset.also = ALSO[TAB] || "";
   const steps = DATA.stages.map((s, i) => {
     const state = i === r.cur && !r.finished ? "current" : r.done[i] ? "done" : "to do";
     return `<button type="button" data-step="${i}" ${isBuilt(rowBoard(i)) ? "" : "disabled"} class="${r.done[i] ? "done" : ""}" ${i === here ? 'aria-current="step"' : ""} title="${esc(s.name)}" aria-label="Step ${i+1} of ${DATA.stages.length}: ${esc(s.name)}, ${state}"><span>${i+1}</span>${r.done[i] ? '<span aria-hidden="true">&#10003;</span>' : ""}</button>`;
@@ -307,7 +311,7 @@ async function markPosted(done) {
 function drawTabs() {
   const tabs = DATA.boards;
   const inRows = new Set(DATA.stages.map((s, i) => rowBoard(i)));
-  const link = (id, label, built) => `<a id="${inRows.has(id) ? "all" : "tab"}-${esc(id)}" data-board="${esc(id)}" aria-current="${TAB===id}" ${built ? `href="/editor/${id === "review" ? "hub/review.html" : encodeURIComponent(id) + "/"}?reel=${encodeURIComponent(CUR)}"` : 'aria-disabled="true"'}>${esc(label)}${built ? "" : " · not built yet"}</a>`;
+  const link = (id, label, built) => `<a id="${inRows.has(id) ? "all" : "tab"}-${esc(id)}" data-board="${esc(id)}"${also(id)} aria-current="${TAB===id}" ${built ? `href="/editor/${id === "review" ? "hub/review.html" : encodeURIComponent(id) + "/"}?reel=${encodeURIComponent(CUR)}"` : 'aria-disabled="true"'}>${esc(label)}${built ? "" : " · not built yet"}</a>`;
   $("tabs").innerHTML = tabs.map(b => link(b.id, b.label, b.built)).join("") + link("review", "Master review", true);
   if (TAB) openBoard(TAB);
 }
@@ -320,6 +324,7 @@ function openBoard(id) {
   const full = $("fullview"), panel = $("panel"); full.hidden = !b.built;
   $("boards").hidden = false;
   $("boardname").textContent = b.label;
+  $("boardname").dataset.also = ALSO[id] || "";
   if (!b.built) { panel.innerHTML = `<p class="empty">${esc(b.label)} is not built yet.</p>`; }
   else {
     const path = id === "review" ? "/editor/hub/review.html" : "/editor/" + encodeURIComponent(id) + "/";
