@@ -298,7 +298,7 @@ test('second check, 1: with online-only notes in the spoke, a build closes only 
   fs.mkdirSync(path.join(s.ws, '70-Tips/private')); fs.renameSync(path.join(s.ws, '70-Tips/pay.md'), path.join(s.ws, '70-Tips/private/pay.md')); approvals.closePrivate(s.cfg(), away('70-Tips/hours.md')); assert.equal(open(), 0);
 }));
 test('second check, 1: notes imported into another clone are looked for there', () => using(cliWs({ approvers: [OWNER] }), async (s) => {
-  const clone = path.join(s.tmp, 'clone'); fs.mkdirSync(path.join(clone, '70-Tips'), { recursive: true }); fs.writeFileSync(path.join(clone, '70-Tips/hours.md'), old('hours'));
+  const clone = path.join(s.tmp, 'clone'); fs.mkdirSync(path.join(clone, '70-Tips'), { recursive: true }); fs.writeFileSync(path.join(clone, '70-Tips/hours.md'), old('hours')); s.put('70-Tips/other.md', note('other', 'In the workspace itself.', { status: 'active' }));
   const r = await importBrain(s.cfg(), { paths: [path.join(clone, '70-Tips')], repo: clone, spoke: 'tips', policy: 'curated', build: true, apply: true, today: '2026-12-01', ...s.opts }); assert.equal(r.build.notes.length, 1);
   approvals.closePrivate(s.cfg(), s.opts); assert.equal(approvals.ownerItems(s.cfg(), s.opts).length, 1);
 }));
