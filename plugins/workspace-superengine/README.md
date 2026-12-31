@@ -181,6 +181,8 @@ It is off until you turn it on in the pane's Settings. While it is on, the band 
 
 There is no limit on how many sessions stay warm. Crockpot stops in a session billed per use (an API key or a cloud account), when your plan usage reaches 80%, and when a ping finds the session already cold. To stop just one session, press **Stop warming this session** in its Settings. If the cache-tax plugin is already warming a session, Crockpot leaves that one alone.
 
+It works only while Claude Desktop is running. After you quit the app or restart the computer, a session is kept warm again once you open it and send a message.
+
 Separately, before a message would reload a large cold session (50,000 tokens or more), Crockpot asks you first, with the estimated cost when it can read one. That question comes even with Crockpot off.
 
 Pings count toward your plan's usage. In a test on 12.22.26, coming back to a session after 70 minutes cost about 19 times less with Crockpot than without. Crockpot's engine is adapted from cache-tax 2.4.2 under the MIT License (see `THIRD-PARTY-NOTICES`).

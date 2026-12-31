@@ -86,7 +86,8 @@ shows its lamp and the status line tracks this session (time left, next ping, la
 every message restarts the clock. Smart Mode, on to start with, stops finished sessions early: ones you closed out and
 side sessions that only report back. No limit on how many sessions stay warm. Warming stops once plan usage reaches
 80%, in a session billed per use (an API key or a cloud account), and when a ping finds the cache already cold. It
-steps aside where cache-tax already warms a session. Separately, before a message would
+steps aside where cache-tax already warms a session. It works only while the app runs: after a quit or a restart, a
+session is kept warm again from its next message. Separately, before a message would
 re-write a cold cache of 50,000 tokens or more, it asks first; that question comes with keep-warm off too.
 - hooks/session-start: a short brief when a session starts: up to 5 open items from handoff.md's generated part, a
 line when handoff.md is missing or out of date, or one line in an older-layout workspace. It also shows the workspace's
