@@ -249,8 +249,8 @@ test('C8: the first-approver question and its card name every other person the y
   const w = cliWs({ approvers: [] });
   try {
     const r = propose(w, 'approvals.approvers', [HERE, { channel: 'telegram', id: '6666', name: 'Sam' }]);
-    assert.match(r.json.show, /also lets these people approve here: Sam \(telegram, 6666\)\./);
-    assert.match(r.json.ask.questions[0].question, /Sam \(telegram, 6666\)/);
+    assert.match(r.json.show, /also lets these people approve here: “Sam” \(telegram, 6666\)\./);
+    assert.match(r.json.ask.questions[0].question, /“Sam” \(telegram, 6666\)/);
     const own = propose(w, 'approvals.approvers', [HERE]);
     assert.doesNotMatch(own.json.show + own.json.ask.questions[0].question, /also lets/i);
   } finally { w.done(); }

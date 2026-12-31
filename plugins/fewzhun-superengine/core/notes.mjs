@@ -312,8 +312,10 @@ export function privateHeaderOdd(text) {
 // No tag in these words: a reason is itself shown without its private parts.
 export const HEADER_RULE = 'a private part in the header must open and close on one line, inside one value; put anything else that is private in the text below the header';
 export const isPrivatePath = (rel) => String(rel).replace(/\\/g, '/').split('/').slice(0, -1).some((s) => s.toLowerCase() === 'private');
-// Frontmatter pii / private / sensitive: true. The import skips such a note; the mirror and search hide it.
-export const isPrivateNote = (fm) => [fm.pii, fm.private, fm.sensitive].some((v) => v === true || v === 'true');
+// Frontmatter pii / private / sensitive: true, or another common way to say yes, as an owner types it by hand ("Private: Yes",
+// "private: true # HR only"; Joe, 12.31.26). The import skips such a note; the mirror and search hide it.
+const YES = /^\s*(?:true|yes|y|on|1)(?=$|[\s,;.#(])/i;
+export const isPrivateNote = (fm) => Object.entries(fm).some(([k, v]) => /^(?:pii|private|sensitive)$/i.test(k) && YES.test(String(v)));
 
 // The synced folder a path sits in (OneDrive, Dropbox, iCloud, Google Drive, Box), else null.
 const toPosix = (p) => String(p).replace(/\\/g, '/');

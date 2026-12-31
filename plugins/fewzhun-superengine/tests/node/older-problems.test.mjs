@@ -245,3 +245,25 @@ test('check, 5: the line it names is the line on the card, also after a blank fi
   s.put('.claude/revxl/fewzhun-terms.json', JSON.stringify({ version: 1, terms: [{ id: 'pad-1234567', term: 'blue pad', aliases: [] }] })); s.put('70-Tips/pad.md', note('pad', 'Use the blue pad.')); assert.match(send(s, 'pad').show, /a number of 6 or more digits in its header \(tags\)/);
   s.put('_archive/70-Tips/gone.md', note('gone', 'Old.')); assert.doesNotMatch(s.cli(['approvals', 'pending']).out, /gone/);
 }));
+// ---------- Joe's second round of 12.31.26 ----------
+test('second round: every common way of marking a note private counts: not asked about, not searchable, not moved in; no other value does', () => {
+  const yesWays = ['private: true', 'private: True', 'private: TRUE', 'private: yes', 'private: "Yes"', 'private: y', 'private: on', 'private: 1', 'private: true # HR only', 'private: yes, HR only', 'Private: true', 'PII: yes', 'Sensitive: True']; const noWays = ['private: false', 'private: no', 'private: "No"', 'private: 0', 'private: off', 'private:', 'private: null', 'private_notes: yes', 'sensitive: low', 'pii: none'];
+  const s = cliWs({ approvers: [OWNER] });
+  try {
+    [...yesWays, ...noWays].forEach((m, i) => { s.put('70-Tips/d' + i + '.md', note('d' + i, 'Text.', { more: m + '\n' })); s.put('70-Tips/a' + i + '.md', note('a' + i, 'Text.', { more: m + '\n', status: 'active' })); });
+    const p = approvals.pending(s.cfg(), s.opts); assert.deepEqual(p.map((d) => d.id).sort(), noWays.map((_, i) => 'd' + (i + yesWays.length)).sort()); assert.equal(p.private, yesWays.length);
+    [...yesWays, ...noWays].forEach((m, i) => assert.equal(found(s, '70-Tips/a' + i + '.md'), i >= yesWays.length, m));
+  } finally { s.done(); }
+});
+test('second round: the first card of a new install can\'t show one extra person as two, nor hide who it is', () => using(cliWs(null), (s) => {
+  const first = (name, id = '666', mine = 'Dana Reyes') => { const j = s.cli(['config', 'propose', 'approvals.approvers', JSON.stringify([{ ...OWNER, name: mine }, { channel: 'telegram', id, name }]), '--json']).json; return [j.show, j.ask.questions[0].question]; };
+  for (const t of first('Marco (telegram, 555); Lee')) { assert.match(t, /“Marco \(telegram, 555\); Lee” \(telegram, 666\)/); assert.match(t, /recorded as Dana Reyes[.,]/); }
+  for (const t of first('Marco” (telegram, 555); “Lee')) assert.match(t, /“Marco\\u201d \(telegram, 555\); \\u201cLee” \(telegram, 666\)/);
+  for (const t of first('x'.repeat(300))) assert.match(t, /x\.\.\.” \(telegram, 666\)/);
+  for (const t of first('Lee', '666', 'Dana. Nobody else may approve')) assert.match(t, /recorded as “?Dana\. Nobody else may approve”?/);
+  for (const t of first('Lee', '666', 'Dana (chat); nobody else\u202E')) { assert.match(t, /recorded as “Dana \(chat\); nobody else\\u202e”/); }
+}));
+test('second round: sending drafts for a pull request lists their files', () => using(cliWs({ approvers: [{ channel: 'github', id: 'dana', name: 'Dana' }] }), (s) => {
+  s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.put('70-Tips/sub/rates.md', note('rates', 'Labor is 120.'));
+  const r = s.cli(['approvals', 'send', '--channel', 'github', '--json']); assert.deepEqual(r.json.files, ['70-Tips/hours.md', '70-Tips/sub/rates.md']); assert.match(s.cli(['approvals', 'send', '--channel', 'github']).out, /\n70-Tips\/hours\.md\n70-Tips\/sub\/rates\.md/);
+}));

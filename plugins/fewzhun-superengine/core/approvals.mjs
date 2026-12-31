@@ -200,9 +200,14 @@ export function firstApprovers(cfg, value, opts = {}) {
   return { value: [...(w.open === 'here' ? w.listed : want).filter((a) => !sameApprover(a, me)), { ...me, name }], first: firstFacts(cfg, w, name) };
 }
 // The other people a first-approver card adds: read from its value, so what the card says is what the yes does.
-// A name as a card and a question can hold it: one line, none of the marks the answer is found by.
-const plainName = (s) => String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\[fz:/gi, '(fz:').replace(/"/g, "'").trim().slice(0, 80);
-export const alsoAdded = (it) => (it.first?.open === 'none' && Array.isArray(it.value) ? it.value.filter((a) => !sameApprover(a, { channel: 'chat', id: it.first.user })).map((a) => `${plainName(a.name || a.id)} (${a.channel}, ${plainName(a.id)})`) : []);
+// A name or a text in a sentence that a person says yes to: between marks it can't hold itself, so it can't pass for a part of the
+// sentence. Characters that do not show, or turn the text around, are written out. bare: a plain word stands without the marks.
+const code = (c) => { const n = c.codePointAt(0).toString(16); return n.length > 4 ? `\\u{${n}}` : `\\u${n.padStart(4, '0')}`; };
+export const quote = (v, max = Infinity) => { const t = String(v); return `\u201c${(t.length > max ? `${t.slice(0, max)}...` : t).replace(/"/g, "'").replace(/[\u201c-\u201f\u00ab\u00bb\u2033\u2036\u301d-\u301f\uff02\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, code)}\u201d`; };
+export const bare = (v) => (/^[\w.@+-]{1,80}$/.test(String(v)) ? String(v) : quote(v, 80));
+// A name as a card and a question can hold it: one line, none of the marks the answer is found by, quoted unless it is a plain one.
+const plainName = (s) => { const t = String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\[fz:/gi, '(fz:').trim(); return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'@_+-]{0,79}$/u.test(t) ? t : quote(t, 80); };
+export const alsoAdded = (it) => (it.first?.open === 'none' && Array.isArray(it.value) ? it.value.filter((a) => !sameApprover(a, { channel: 'chat', id: it.first.user })).map((a) => `${quote(String(a.name || a.id).replace(/\[fz:/gi, '(fz:'), 80)} (${a.channel}, ${plainName(a.id)})`) : []);
 const firstFacts = (cfg, w, name) => ({ open: w.open, user: w.user, name: plainName(name), now: w.listed.map((a) => `${plainName(a.name || a.id)} (${a.channel}, ${plainName(a.id)})`), ...(w.pane ? { pane: true } : {}),
   ...((cfg.approvals?.channels || []).length && !cfg.approvals.channels.includes('chat') ? { chat: true } : {}) });
 export const firstFor = (cfg, name, opts = {}) => { const w = whoAnswers(cfg, opts); return w.open ? firstFacts(cfg, w, name) : null; };
@@ -900,7 +905,7 @@ export function legacyUnnamed(cfg, opts = {}) {
 export async function buildCard(cfg, draft, { searcher, jev = {} } = {}) {
   const { fm, body } = publicNote(draft.text); // the search below is a model too, and Jev another
   const title = stripPrivate(draft.title || fm.title || draft.id);
-  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, title, text: draft.text, names: namesLine(cfg, draft, jev), blocked: draft.blocked || '', closest: null, suggestion: null, shadow: [] };
+  const card = { id: draft.id, sha: noteSha(draft.text), spoke: draft.spoke, path: draft.path, title, text: draft.text, names: namesLine(cfg, draft, jev), blocked: draft.blocked || '', closest: null, suggestion: null, shadow: [] };
   if (!searcher) return card;
   const q = `${title} ${body}`.split(PRIVATE_REMOVED).join(' ').replace(/\s+/g, ' ').trim().replace(/^-+\s*/, '').slice(0, MAX_QUERY);
   let res = null;

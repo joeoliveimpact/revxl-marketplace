@@ -17,7 +17,7 @@
 // who answered; Reject leaves the notes of a build to be asked one by one, and those of a vouched list out of search.
 import os from 'node:os';
 import { isDeepStrictEqual as same } from 'node:util';
-import { OUTDATED, alsoAdded, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, editedSince, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
+import { OUTDATED, alsoAdded, bare, cardHides, cardText, checkApprover, closeOwnerItem, closedOwnerItems, closeRequest, editedSince, mayAnswerFirst, newNonce, noteSha, openRequest, ownerItemText, quote, readOwnerItem, readRequest, record, recordBuild, recordVouched, registerPaneKey, showText, signingRequired, whoAnswers } from '../core/approvals.mjs';
 import { addPaneApprover, applyChange } from '../core/spoke.mjs';
 import { reloadConfig } from '../core/config.mjs';
 import { publicNote, stripPrivate } from '../core/notes.mjs';
@@ -54,10 +54,7 @@ const words = (text) => cut(noTag(publicNote(text).body.trim()).replace(/"/g, "'
 // What a setting change does, for the question itself: the owner may see nothing else, and it can decide who approves here
 // (Joe, 12.31.26). Every difference is named: what a list gains and loses, each part of an object, else the old and the new
 // value. A name or a text can hold anything, so it stands between marks it can't hold itself, and only a plain word (a
-// channel, an id, a key) stands bare. Characters that do not show, or turn the text around, are written out.
-const code = (c) => { const n = c.codePointAt(0).toString(16); return n.length > 4 ? `\\u{${n}}` : `\\u${n.padStart(4, '0')}`; };
-const quote = (v, max = Infinity) => { const t = String(v); return `“${(t.length > max ? `${t.slice(0, max)}...` : t).replace(/"/g, "'").replace(/[\u201c-\u201f\u00ab\u00bb\u2033\u2036\u301d-\u301f\uff02]/g, code)}”`; };
-const bare = (v) => (/^[\w.@+-]{1,80}$/.test(String(v)) ? String(v) : quote(v, 80));
+// channel, an id, a key) stands bare (approvals quote, bare).
 const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const person = (v) => isObj(v) && typeof v.channel === 'string' && ['string', 'number'].includes(typeof v.id) && Object.keys(v).every((k) => ['channel', 'id', 'name'].includes(k));
 function value(v) {
@@ -78,7 +75,7 @@ function differences(before, after, name = '') {
   return [`${at}from ${value(before)} to ${value(after)}`];
 }
 const PLAIN = { 'approvals.approvers': 'Who may approve here', 'approvals.allow_any': 'Whether anyone at all may approve here', 'approvals.channels': 'Which ways to approve are open here; an empty list, or nothing set, opens all of them' };
-const changes = (c) => cut(noTag(`${PLAIN[c.key] ? `${PLAIN[c.key]} (${c.key})` : c.key}: ${differences(c.before, c.value).join('; ')}`).replace(/[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu, code));
+const changes = (c) => cut(noTag(`${PLAIN[c.key] ? `${PLAIN[c.key]} (${c.key})` : c.key}: ${differences(c.before, c.value).join('; ')}`));
 
 // The question box is part of Claude Code itself; local installs without signed approvals only.
 export const offHere = (cfg) => cfg.mode === 'server' || signingRequired(cfg);
