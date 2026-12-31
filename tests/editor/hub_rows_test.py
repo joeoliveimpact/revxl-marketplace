@@ -457,7 +457,8 @@ class HubRowsTest(unittest.TestCase):
     def test_snapshot_open_send_then_ack(self):
         send = self.reel / "beat-map-selection.json"
         send.write_text('{"beats": []}', encoding="utf-8")
-        os.utime(send, (100, 100))
+        at = int(time.time()) - 100
+        os.utime(send, (at, at))
         snapshot = self.root / "boards/hub/cockpit-state.json"
         snapshot.parent.mkdir(parents=True)
         def save(acked):
@@ -465,9 +466,9 @@ class HubRowsTest(unittest.TestCase):
         save({})
         row = self.row()
         self.assertEqual(row["waiting_on"], "you")   # nothing happens until the person types go
-        self.assertEqual([(s["board"], s["mtimeMs"]) for s in row["open_sends"]], [("beatmap", 100000)])
+        self.assertEqual([(s["board"], s["mtimeMs"]) for s in row["open_sends"]], [("beatmap", at * 1000)])
         self.assertEqual(self.row()["open_sends"], row["open_sends"], "refresh never acknowledges a Send")
-        save({"New reel/beat-map-selection.json": 100000})
+        save({"New reel/beat-map-selection.json": at * 1000})
         self.assertEqual(self.row()["open_sends"], [])
         self.assertEqual(self.row()["waiting_on"], "you")
 
@@ -616,22 +617,26 @@ class TruthTest(unittest.TestCase):
         self.put("sound-selection.json", {"cues": [], "bed": None}, age=now - 200)
         self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"), "a read Send that asked for no sound")
 
-    def test_an_old_send_is_settled_not_waiting(self):
+    def test_no_timer_makes_a_step_done_and_quiet_reels_ask_nothing(self):
         now, day = time.time(), 86400
         self.put("work/cuts.json", "{}", age=now - 30 * day)
         self.put("beat-map.state.json", {"sent_at": "x", "beats": []}, age=now - 29 * day)
         self.put("motion-review-selection.json", {"none": True, "sections": []}, age=now - 29 * day)
         sends = hub.cockpit_rules(PLUGIN)[1]
         read = {"New reel/sound-selection.json": 9e12}
-        waits = lambda acked={}: [x["board"] for x in hub.open_sends(self.reel, sends, 0, acked)]
-        self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=now - 9 * day)
-        self.put("look-picker-selection.json", {}, age=now - 9 * day)
-        self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"), "weeks old: done with, however it was mixed")
-        self.put("working.json", {"what": "Mixing the sound", "started": (now - 9 * day + 60) * 1000, "beat": 0})
-        self.assertEqual((waits(), self.row()["stage"]), (["sound"], "Sound"), "a mix started for it and died")
-        (self.reel / "working.json").unlink()
+        waits = lambda acked=read: [x["board"] for x in hub.open_sends(self.reel, sends, 0, acked)]
         self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=now - 3 * day)
-        self.assertEqual((waits(), waits(read), self.row()["stage"]), (["sound"], [], "Sound"), "never read, or read days ago")
+        self.assertEqual((waits(), self.row()["stage"]), (["sound"], "Sound"), "read days ago, never mixed")
+        self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=now - 9 * day)
+        self.assertEqual((waits(), self.row()["stage"], self.row()["ready_to_post"]), ([], "Sound", False), "quiet, not done")
+        for choice in ({"music_request": "own"}, {"unassigned": [{"beat": "x"}]}):
+            self.put("sound-selection.json", {"cues": [], "bed": None, **choice}, age=now - day)
+            self.assertEqual((waits(), self.row()["stage"]), (["sound"], "Sound"), choice)
+        self.put("sound-selection.json", {"cues": [], "bed": None, "unassigned": []}, age=now - day)
+        self.assertEqual((waits(), self.row()["stage"]), ([], "Finish"), "no sound asked for")
+        self.put("sound-selection.json", {"cues": [{"id": "c1"}]}, age=now - day)
+        self.put("reel-done.json", {"done": True})
+        self.assertEqual(waits({}), [], "posted")
 
     def test_a_board_made_from_an_older_cut_is_flagged(self):
         cuts = {"fps": 30, "segments": [{"src_in_f": 0, "src_out_f": 90}]}
@@ -691,15 +696,16 @@ class TruthTest(unittest.TestCase):
         self.assertTrue(self.row()["boards"]["beat-map"]["ready"])
 
     def test_a_send_waits_only_until_something_newer_shows_it_was_used(self):
-        self.put("work/cuts.json", "{}", age=200)
-        self.put("cut-selection.json", "{}", age=300)
+        t = time.time() - 1000   # a reel being worked on: an untouched one asks nothing
+        self.put("work/cuts.json", "{}", age=t + 200)
+        self.put("cut-selection.json", "{}", age=t + 300)
         cut = lambda: self.row()["boards"]["cut-board"]
         self.assertEqual((cut()["waiting"], cut()["done"]), (True, False))
-        self.put("work/cuts.json", "{}", age=400)   # the re-cut it asked for
+        self.put("work/cuts.json", "{}", age=t + 400)   # the re-cut it asked for
         self.assertEqual((cut()["waiting"], cut()["done"]), (False, True))
-        self.put("cut-selection.json", "{}", age=500)
+        self.put("cut-selection.json", "{}", age=t + 500)
         self.assertEqual((cut()["waiting"], cut()["done"]), (True, False))
-        self.put("beat-map.state.json", {"sent_at": "now"}, age=600)   # or work that came after it
+        self.put("beat-map.state.json", {"sent_at": "now"}, age=t + 600)   # or work that came after it
         self.assertEqual((cut()["waiting"], cut()["done"]), (False, True))
 
     def test_the_no_graphics_note_is_not_a_send_and_a_look_choice_is_done_once_used(self):

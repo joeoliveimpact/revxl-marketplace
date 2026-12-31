@@ -247,13 +247,14 @@ def proof_at(rule, folders, reel):
 
 
 def no_sound(reel):
-    """The sound Send asked for nothing: no effects and no music."""
+    """The sound Send asked for nothing: no effects, no music, none asked for and no moment still to pick a sound for."""
     try:
         send = read(reel / "sound-selection.json")
     except ValueError:
         return False
     return (isinstance(send, dict) and send.get("cues") == []
-            and not (isinstance(send.get("bed"), dict) and send["bed"].get("file")))
+            and not (isinstance(send.get("bed"), dict) and send["bed"].get("file"))
+            and not send.get("music_request") and not send.get("unassigned"))
 
 
 def mixed(reel, at):
@@ -262,25 +263,7 @@ def mixed(reel, at):
     return (mtime(reel / "sound/final.mp4") or float("-inf")) >= at and (placed is None or placed >= at)
 
 
-# logic.ts SETTLES and settled(): an old sound or picks Send is history, unless a mix started for it and died.
-SETTLES = ("sound", "captions", "cover", "trials")
-READ_MS = 86400000
-
-
-def settled(reel, file, at, acked, now=None):
-    ack = acked.get(f"{reel.name}/{file}")
-    read_ = isinstance(ack, (int, float)) and at <= ack
-    if (time.time() * 1000 if now is None else now) - at <= (READ_MS if read_ else 7 * 86400000):   # logic.ts IDLE_MS
-        return False
-    try:
-        note = read(reel / "working.json")
-    except ValueError:
-        note = None
-    return not (file == "sound-selection.json" and isinstance(note, dict) and note.get("what") == "Mixing the sound"
-                and type(note.get("started")) in (int, float) and note["started"] >= at)
-
-
-def progress(parts, folders, reel, acked={}):
+def progress(parts, folders, reel):
     """logic.ts progress(): past the cut a step is done only on the current cut; later proof, opening look, posted."""
     none = float("-inf")
     own = [stage_done(p["rule"], folders, reel) for p in parts]
@@ -294,10 +277,9 @@ def progress(parts, folders, reel, acked={}):
     sound = next(i for i, p in enumerate(parts) if p["board"] == "sound")
     final = next(i for i, p in enumerate(parts) if p["id"] == "master")
     if not finished and sound_at is not None:
-        old = settled(reel, "sound-selection.json", sound_at, acked)
         made = own[final] and proof_at(parts[final]["rule"], folders, reel) >= sound_at
-        own[sound] = old or no_sound(reel) or mixed(reel, sound_at) or made
-        own[final] = own[final] and (old or made)   # a final video made before the latest sound choices is not it
+        own[sound] = no_sound(reel) or mixed(reel, sound_at) or made
+        own[final] = made   # a final video made before the latest sound choices is not the final video
     try:
         motion = read(reel / "motion-review-selection.json")
     except ValueError:
@@ -431,9 +413,9 @@ def board_facts(reel, manifest, sends, parts, folders, done, finished, acked, ba
         down = max([mtime(reel / p) or none for p in used_by.get(file, [])] or [none])
         ack = acked.get(f"{reel.name}/{file}")
         read_ = isinstance(ack, (int, float)) and sent is not None and ack >= sent
-        used = sent is not None and (send is not None and send["board"] in SETTLES and settled(reel, file, sent, acked, now)
-                                     or (sound_used(reel, sent, read_) if board == "sound-board" else read_ or sent <= down))
-        waiting = sent is not None and not used and not any(at > sent for n, at in proofs if n > step)
+        used = sent is not None and (sound_used(reel, sent, read_) if board == "sound-board" else read_ or sent <= down)
+        waiting = (sent is not None and not used and not quiet(reel, now)
+                   and not any(at > sent for n, at in proofs if n > step))
         over = finished or step < len(done) - 1 and done[step]
         if board == "look-picker":
             over = False
@@ -504,10 +486,21 @@ def not_a_send(reel, send, at):
     return send["board"] in OF_ONE_CUT and (mtime(reel / "work/cuts.json") or 0) > at
 
 
+def activity_of(reel):
+    """logic.ts activityOf: the newest thing done on a reel; marking it posted or saving the layout is not work."""
+    return max([mtime(p) or 0 for sub in ("", "raw", "work", "renders", "sound", "motion/review") for p in files(reel / sub)
+                if p.name not in ("reel-done.json", "hub.state.json")] or [0])
+
+
+def quiet(reel, now):
+    """A posted reel, or one nobody has touched for over a week: no turn and no go (logic.ts openSends)."""
+    return posted(reel) is not None or now - activity_of(reel) > 7 * 86400000   # logic.ts IDLE_MS
+
+
 def open_sends(reel, sends, baseline, acked, now=None):
-    if not isinstance(baseline, (int, float)):
-        return []
     now = time.time() * 1000 if now is None else now
+    if not isinstance(baseline, (int, float)) or quiet(reel, now):
+        return []
     out = []
     for send in sends:
         at = mtime(reel / send["file"])
@@ -515,8 +508,7 @@ def open_sends(reel, sends, baseline, acked, now=None):
         downstream = max([mtime(reel / p) or float("-inf") for p in send["downstream"]] or [float("-inf")])
         read_ = isinstance(ack, (int, float)) and at is not None and at <= ack
         if at is None or at <= baseline or not_a_send(reel, send, at) or (sound_used(reel, at, read_) if send["board"] == "sound"
-                                            else read_ or at <= downstream) \
-                or send["board"] in SETTLES and settled(reel, send["file"], at, acked, now):
+                                            else read_ or at <= downstream):
             continue
         if now - at > RETIRE_MS and moved_past(reel, sends, send["board"]) > at:
             continue
@@ -652,7 +644,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
         if not reel.is_dir() or not is_real(reel) or not REEL.fullmatch(reel.name) or reel.name.endswith((".", " ")):
             continue
         folders = {f: files(reel if f == "root" else reel / f) for f in ("root", "raw", "work", "renders", "sound")}
-        where = progress(parts, folders, reel, snapshot.get("acked") or {})
+        where = progress(parts, folders, reel)
         past, done, cur, finished = where["past"], where["done"], where["cur"], where["finished"]
         part = parts[where["part"]]
         by_id = {p["id"]: i for i, p in enumerate(parts)}
@@ -700,9 +692,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                         else "Latest render")
         blocks = (read(reel / "work/map_check.json", {}) or {}).get("blocks", [])
         open_ = open_sends(reel, sends, snapshot.get("baseline"), snapshot.get("acked") or {})
-        # Marking it posted (or saving the hub's layout) is not working on it: undone, it goes back where it was.
-        activity = max([mtime(p) for ps in [*folders.values(), files(reel / "motion/review")] for p in ps
-                        if p.name not in ("reel-done.json", "hub.state.json")] or [0])
+        activity = activity_of(reel)
         board_for = lambda *actions: next((b["id"] for b in boards if any(a in b["stages"] for a in actions)), None)
         lane = lambda label, key, value, total, board: dict(label=label, layer=key, done=int(value), total=total, board=board)
         ticks = {p["id"]: tick for p, tick in zip(parts, past)}
