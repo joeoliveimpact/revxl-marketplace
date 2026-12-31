@@ -4,10 +4,42 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.6] — 2026-12-31
+
+### Added
+- **One hub, seven steps**: Record, Cut, Listen, Colour, What's on screen, Sound, Finish. The hub shows your one next
+  thing, says whose turn it is, and opens the right board for it. Older reels stay out of the way, and you can mark a
+  reel as posted or open it again.
+- **What's on screen is a storyboard**: every line of your reel is drawn as a finished-looking picture on your own footage.
+  Mark each one Keep, Change or Drop. Only the ones you want changed are drawn again.
+- **New ways to show a line**: huge words behind your head, stamps, glowing words, hanging signs, photos one by one, a ring
+  that points something out, split screens, review cards, phone demos, price tags and more. They go in front of you, behind
+  you or full screen, over your own clips and photos, or an AI picture you said yes to.
+- **Side panel**: a quick check of whose turn it is, with a preview, Play and Stop, and one Go button. It keeps up by itself.
+- **The Sound Board tells you** when sounds are missing and when it is playing only your cut.
+
+### Changed
+- **Sound Board**: every sound starts switched on. Play the reel once, swap what bugs you, and one press sends it. Sounds have
+  plain names, and the finer controls are under More options.
+- **Suggested sounds** land on the moment a word or picture appears, and suit what is on screen.
+- **Every board** has the same top and the same button at the bottom, in plain words. Each one says Your turn, Claude is
+  working, or Done.
+- **Your photos, one by one**: the first photo is there from the start of the line, so no blank cards wait on screen.
+- **Colour**: coloured studio light on your skin is corrected the same way in every shot of a reel that has new backgrounds.
+
 ### Fixed
+- **Your choices stay put**: a new cut keeps your marks and sounds with their words, a screen open in another window can't save
+  over newer work, quick changes save in order, and a change made just before you leave a board is kept.
+- **Old work is never passed off as new**: after a new cut the editor says which step to check, and it won't offer a final video
+  or sound mix made from the old cut.
+- **True to what you said**: a card never drops a "not" or an "up to", never invents a number, a price or stars, and shows a
+  customer's words only when you gave them. AI pictures are kept away from prices, results and reviews.
+- **The video matches the picture you approved**: same shape, same fit, same moment.
 - **Cutout**: a shirt between the arms no longer goes see-through. Cutouts made before are made again.
-- **AI pictures**: a light line along the edge of a generated picture stays off screen. This applies to
-  pictures added from now on; your own pictures and videos are not cropped.
+- **AI pictures**: a light line along the edge of a generated picture stays off screen. This applies to pictures added from now
+  on; your own pictures and videos are not cropped.
+- **Private areas** you hide stay hidden when the clip is used inside a graphic, and a reel can't pull in files from outside its folder.
+- **Disk space**: renders no longer leave a hidden copy behind each time.
 
 ## [0.2.5] — 2026-12-30
 
