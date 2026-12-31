@@ -400,7 +400,7 @@ var mprev = null;            // {file, src} while a track preview plays
 /* ---------- persistence: keeps survive a reload ---------- */
 /* sound-board.state.json on disk is the source of truth (any port, any browser);
    BoardClient keeps this browser's copy as the fallback */
-var DISK = null, diskTimer = null;
+var DISK = null, diskTimer = null, saveCount = 0;
 var hist = [], hpos = -1, histAt = 0, restoring = false;   /* undo: in-memory snapshots of the saved state */
 function stateJson(){
   return JSON.stringify({
@@ -440,9 +440,11 @@ function saveState(){
   setSave("saving...", false, "pending");
   if (bc) bc.draft(JSON.parse(json));   /* kept at once: leaving the page can't lose it */
   clearTimeout(diskTimer);
+  var mine = ++saveCount;
   diskTimer = setTimeout(function(){
     var only = ": only this browser has your changes";
     bc.save(JSON.parse(json)).then(function(r){
+      if(mine !== saveCount) return;   /* a newer change is on its way: nothing to say about this one */
       if(r.ok) setSave("Saved " + new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}));
       else if(r.status === 409) setSave("Not saved: this reel was changed in another window. See the note at the top.", true);
       else if(r.status) setSave("NOT SAVED (" + r.status + ")" + only, true);
@@ -604,7 +606,7 @@ function payload(){
       return {
         id: c.id,
         beat: c.beat,
-        time: +c.time.toFixed(3),
+        time: +Math.max(0, Math.min(c.time, CFG.dur - frame())).toFixed(3),
         file: c.pick,
         gain_db: +c.gain,
         gain_by_hand: !!c.byHand,
@@ -633,11 +635,12 @@ function payload(){
 function meaning(p){
   var bed = p.bed || {}, carve = bed.carve || {};
   return JSON.stringify([
-    (p.cues || []).map(function(c){ return [c.id, c.file, c.time, c.gain_db, c.length_s, c.end_mode, c.fade_out_s]; }).sort(),
+    (p.cues || []).map(function(c){ return [c.id, c.file, c.time, c.gain_db, !!c.gain_by_hand, c.length_s, c.end_mode, c.fade_out_s]; }).sort(),
+    (p.unassigned || []).map(function(c){ return c.beat + "|" + c.time; }).sort(),
     (p.rejected || []).concat(p.unmarked === "kept" ? [] : p.undecided || []).map(function(c){ return c.beat + "|" + c.file; }).sort(),
     !bed.file ? null : [bed.file, bed.gain_db, bed.entry_s, bed.exit_s, bed.offset_s, bed.fade_in_s, bed.fade_out_s,
       (bed.stops || []).map(function(x){ return [x.start_s, x.end_s, x.fade_in_s, x.fade_out_s]; }),
-      bed.duck_db == null ? 6 : bed.duck_db, carve.on === true && carve.strength, !!bed.beat_sync],
+      bed.duck_db == null ? 6 : bed.duck_db, carve.on === true && carve.strength, !!bed.beat_sync, !!bed.rights_confirmed],
     p.latency_ms || 0, p.auto_level !== false, p.music_request || null]);
 }
 /* a Send read back as the board's own save */
@@ -645,7 +648,7 @@ function fromSend(p){
   function rows(list, state){
     return (list || []).map(function(r){
       var s = {id: r.id, beat: r.beat, time: r.time, proposed: r.proposed_s, src: r.src, user: !!r.own, pick: r.file,
-               candidates: r.candidates || [], state: state, gain: r.gain_db};
+               candidates: r.candidates || [], state: state, gain: r.gain_db, sent: true};
       if(r.gain_by_hand !== undefined) s.byHand = !!r.gain_by_hand;
       if(r.end_mode){ s.len = r.length_s; s.endMode = r.end_mode; if(r.fade_out_s) s.fade = r.fade_out_s; }
       return s;
@@ -1593,13 +1596,19 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
     var theirs = function(s){ return s.user && !s.left && !/-was$/.test(s.id); };   /* added by the user, not Claude's */
     var proposedAt = function(s){ return s.proposed !== undefined && s.proposed !== null ? s.proposed : s.time; };
     var moment = function(s){ return s.src || toSrc(saved.cut, proposedAt(s)); };   /* saved.cut: new_board.py's stamp */
-    var sameMoment = function(c, s){
+    var within = function(c, s, seconds){
       var m = cut && moment(s), n = m && toSrc(cut, c.proposed);
-      return !!n && n[0] === m[0] && Math.abs(n[1] - m[1]) <= 0.25 * perSecond(cut);
+      return !!n && n[0] === m[0] && Math.abs(n[1] - m[1]) <= seconds * perSecond(cut);
     };
+    var sameMoment = function(c, s){ return within(c, s, 0.25); };
+    var unknown = function(s){ return !(cut && moment(s)); };
     var sameName = function(c, s){ return c.id === s.id && c.beat === s.beat; };
-    [function(c, s){ return sameName(c, s) && sameMoment(c, s); }, sameMoment, sameName,
-     function(c, s){ return c.beat === s.beat; },
+    /* the moment decides. Words count beside a moment a second apart at most (the same saying, redrawn), and alone
+       only when there is no moment to compare: another saying of a word is another sound */
+    [function(c, s){ return sameName(c, s) && sameMoment(c, s); }, sameMoment,
+     function(c, s){ return c.beat === s.beat && within(c, s, 1); },
+     function(c, s){ return unknown(s) && sameName(c, s); },
+     function(c, s){ return unknown(s) && c.beat === s.beat; },
      /* no cut to go by: the same second on the reel, so a renamed cue is still the same one */
      function(c, s){ return !moment(s) && Math.abs(c.proposed - proposedAt(s)) <= 0.25; }].forEach(function(same){
       saved.cues.forEach(function(s){
@@ -1614,7 +1623,10 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
         /* the saved time holds against the proposal it was made on; on a re-cut a nudge moves with its moment,
            and a proposal that moved otherwise takes its new time. A save with no proposal is from the board on disk
            now (new_board.py stamps it before a rebuild). */
-        if(s.proposed === undefined || Math.abs(s.proposed - c.proposed) < 0.0005){ if(s.time !== undefined) c.time = s.time; }
+        var kept = s.proposed !== undefined ? Math.abs(s.proposed - c.proposed) < 0.0005
+          /* no proposal to compare: the board's own save is from this board; an old Send's time counts as a nudge only */
+          : s.time < CFG.dur && (!s.sent || Math.abs(s.time - c.proposed) <= 1);
+        if(kept){ if(s.time !== undefined) c.time = s.time; }
         else if(sameMoment(c, s)) c.time = +Math.max(0, Math.min(CFG.dur, c.proposed + s.time - s.proposed)).toFixed(3);
         if(s.gain !== undefined) c.gain = s.gain;
         c.state = was(s);
@@ -1633,7 +1645,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
         if(t === null) gone = true;
         else at = +Math.max(0, t + (mine ? 0 : s.time - proposedAt(s))).toFixed(3);
       }
-      if(at > CFG.dur) gone = true;
+      if(at >= CFG.dur && !mine) gone = true;
       CUES.push({id: mine || s.left || /-was$/.test(s.id) ? s.id : s.id + "-was", beat:s.beat,
                  why: mine ? (s.why || "") : "UNMATCHED after refill: " + (s.why || ""), short:s.short || "",
                  time:at, proposed: mine ? undefined : at, src: m, gone: gone, left: !mine,
@@ -1662,7 +1674,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
     if(saved.music_request !== undefined) MREQ = saved.music_request;
     if(saved.rights) RIGHTS = Object.assign({}, saved.rights);
     if(saved.latency) $("lat").value = saved.latency;
-    if(saved.vvol != null){ $("vvol").value = saved.vvol; $("vvol").oninput && $("vvol").oninput(); }
+    if(saved.vvol != null){ $("vvol").value = saved.vvol; showVoice(); }   /* shown, not saved: opening writes nothing */
   }
 
   var quiet = cfg.library.filter(function(r){ return r.peak_dbfs != null && r.peak_dbfs < -6; });
@@ -1915,12 +1927,12 @@ $("suggest").onclick = function(){
   mutated();
   openSwap(["user" + userCount], "list");
 };
-$("vvol").oninput = function(){
+function showVoice(){
   var pct = +$("vvol").value;
   voiceEl().volume = pct / 100;
-  saveState();
   $("vvoll").textContent = pct === 0 ? "muted" : pct + "%";
-};
+}
+$("vvol").oninput = function(){ showVoice(); saveState(); };
 $("vmute").onclick = function(){
   var v = voiceEl(); v.muted = !v.muted;
   $("vmute").classList.toggle("on", v.muted);
