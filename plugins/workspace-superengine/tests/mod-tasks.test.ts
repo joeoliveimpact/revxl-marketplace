@@ -32,7 +32,7 @@ const openTab = async ($: any, clock: any, surface: any) => { const ui = await p
 const has = async (ui: any, text: string | RegExp) => !!(await ui.find({ type: 'Text', text }))
 
 for (const surface of SURFACES)
-  test(`${surface}: each task has Start and Done on the line with its priority and age; at most five, and no intro in standard mode`, async ($, on) => {
+  test(`${surface}: each task is its own framed card, Start and Done under its text, with its priority and age; at most five, and no intro in standard mode`, async ($, on) => {
     const { clock } = desk(on, { tasks: [1, 2, 3, 4, 5, 6] })
     await start($, clock)
     const ui = await openTab($, clock, surface)
@@ -40,6 +40,8 @@ for (const surface of SURFACES)
     for (const n of [1, 5]) {
       const box = await ui.find({ key: `task-${id(n)}` })
       expect(box.children.map((c: any) => c.type)).toEqual(['Text', 'Box'])             // the text, then one slim line
+      expect(box.props.borderStyle).toBe('round')
+      expect(box.children[1].children.map((c: any) => c.type)).toEqual(['Button', 'Button', 'Text'])
       expect(await label(ui, `task-start-${id(n)}`)).toBe('Start')
       expect(await label(ui, `task-done-${id(n)}`)).toBe('Done')
     }
@@ -151,14 +153,37 @@ test('Done: the script ticks it off in this session\'s notes, the task leaves th
   await ui.press({ key: 'task-undo' })
   await clock.settle()
   expect(did().at(-1)).toEqual(['suggestions', 'notdone', '-', id(1), '--session', SID])
-  expect(await has(ui, 'Back on your list: "Task 1"')).toBe(true)
+  expect(w.toasts).toEqual(['Back on your list: "Task 1"'])
+  expect(await ui.find({ key: 'task-last' })).toBeFalsy()
   expect(await label(ui, 'task-undo')).toBeUndefined()
   expect(await label(ui, `task-done-${id(1)}`)).toBe('Done')
   expect(await has(ui, 'TASKS OPEN · 3')).toBe(true)
-  await ui.press({ key: 'tab-Tasks' })                          // the line goes once a tab is pressed
-  expect(await has(ui, /^Back on your list/)).toBe(false)
+  await ui.press({ key: `task-done-${id(1)}` })
+  await clock.settle()
+  expect(await ui.find({ key: 'task-last' })).toBeTruthy()
+  await ui.press({ key: 'tab-Tasks' })                          // the ticked card goes once a tab is pressed
+  expect(await ui.find({ key: 'task-last' })).toBeFalsy()
   await ui.unmount()
 })
+
+for (const n of [1, 3, 5])
+  test(`Done on task ${n} of 5: its card stays in its own place with Undo, also after the 30 s ticks (Joe's look, round 5)`, async ($, on) => {
+    const { clock } = desk(on, { tasks: [1, 2, 3, 4, 5, 6] })
+    await start($, clock)
+    const ui = await openTab($, clock, 'desktop')
+    const cards = async () => (await ui.findAll({ type: 'Box' })).map((b: any) => String(b.key)).filter((k: string) => /^task-(last|OI-)/.test(k))
+    const want = [1, 2, 3, 4, 5].map(i => (i === n ? 'task-last' : `task-${id(i)}`)).concat(`task-${id(6)}`)
+    await ui.press({ key: `task-done-${id(n)}` })
+    await clock.settle()
+    expect(await cards()).toEqual(want)
+    await clock.advance(90_000)
+    await clock.settle()
+    expect(await cards()).toEqual(want)
+    const last = await ui.find({ key: 'task-last' })
+    expect(last.props.borderStyle).toBe('round')
+    expect(last.children[1].children[0].props.label).toBe('Undo')
+    await ui.unmount()
+  })
 
 test('a refused or failed Done says why and keeps the task; a second press while one is saving does nothing', async ($, on) => {
   const answers: Run[] = [out({ ok: false, reason: "That task isn't in the session notes any more." }), 'reject', { exitCode: 127, stdout: '', stderr: '' }]

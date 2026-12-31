@@ -529,7 +529,7 @@ export const register: Register = on => {
           worked: async () => { if (snap) await saveSession($, { prompts: snap.session.prompts + 1, last_prompt_ts: await $.clock.now() }) } }
         return [
           section('tasks', k.tasks === null ? 'Tasks open' : `Tasks open · ${k.tasks}`, [
-            ...(listLine ? [dim(listLine)] : tasksBody($, { Box, Text, Button }, { dim, redraw, beginner: beg }, tasksAt, items)),
+            ...(listLine ? [dim(listLine)] : tasksBody($, { Box, Text, Button }, { row, dim, card, redraw, beginner: beg }, tasksAt, items)),
             ...(listLine || items.length ? [] : [dim('No open tasks.')]),
             ...(!listLine && more > 0 ? [dim(`${more} more in the handoff`)] : []),
           ]),
