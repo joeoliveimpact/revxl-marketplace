@@ -73,6 +73,9 @@ reel folder (`sfx/`, `beds/`), probes every sound, computes the waveforms, and w
 - **Levels:** every automatic effect level holds its peak at least 10 dB under the voice's peak; a level set by hand wins.
 - **Voice:** the board plays the cut's own voice, copied at setup. After a recut it says so and won't play or send:
   rebuild it with `new_board.py`.
+- **Missing sounds:** the board says how many won't play and gives the user the words "put the missing sounds back for
+  <reel>". Verify the library (SKILL.md step 1), save the `cues` list from the reel's `config.json` to a file and run
+  `new_board.py` with it: the library is copied into the reel again and their choices stay.
 - **Peak offsets:** a sound with `peak_s` in its library row starts `peak_s` early, in the preview, the loop and
   the bake, so its hit lands on the marker; every sent cue carries `peak_s` (0 when unknown). Speech never moves.
 

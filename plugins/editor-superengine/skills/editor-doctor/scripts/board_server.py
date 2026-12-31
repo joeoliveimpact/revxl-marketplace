@@ -20,7 +20,7 @@ Port: the one a cut-off server held (so an open board page reconnects), else por
 (8747), else any free port. <paths.editor>/.board-server.json
 names the running server (url, port, pid, id). Exit 1 with a plain "✗ Editor boards: ..." line when it can't start.
 """
-import argparse, hashlib, http.server, io, itertools, json, os, re, secrets, socket, sys, tempfile, threading, time, urllib.parse, urllib.request
+import argparse, hashlib, http.server, io, itertools, json, os, re, secrets, signal, socket, sys, tempfile, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -488,6 +488,30 @@ def live_server(info_path, root):
         return None
 
 
+def plugin_version():
+    try:
+        said = json.loads((Path(__file__).resolve().parents[3] / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+        return [int(n) for n in str(said["version"]).split(".")]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def outdated(info_path):
+    """After an update: stop a live server an older version of the plugin started, or new boards would talk to old
+    code (it can't keep two windows apart). A newer one is left alone, so two versions never stop each other."""
+    try:
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        if (info.get("plugin") or []) >= plugin_version():
+            return False
+        os.kill(int(info["pid"]), signal.SIGTERM)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    end = time.monotonic() + 10
+    while answering(int(info["port"])) and time.monotonic() < end:
+        time.sleep(0.1)
+    return True
+
+
 def start_lock(path, wait=60):
     """One start at a time per workspace. An OS lock on an open file: the system drops it when the holder exits, so a
     crash can't leave it stuck. Close the file to release it."""
@@ -557,7 +581,7 @@ def main(argv=None):
         print(f"✗ Editor boards: another start is still busy: {e}", flush=True)
         return 1
     url = live_server(info_path, root)
-    if url:
+    if url and not outdated(info_path):
         refresh_hub(root)
         lock.close()
         print(f"Editor boards: {url}", flush=True)
@@ -593,7 +617,8 @@ def main(argv=None):
     port = httpd.server_address[1]
     url = f"http://127.0.0.1:{port}/"
     tmp = info_path.with_name(INFO + ".tmp")
-    tmp.write_text(json.dumps({"url": url, "port": port, "configured": configured, "pid": os.getpid(), "id": httpd.id}) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps({"url": url, "port": port, "configured": configured, "pid": os.getpid(), "id": httpd.id,
+                               "plugin": plugin_version()}) + "\n", encoding="utf-8")
     os.replace(tmp, info_path)
     if seen:  # a restore is not a page being open
         os.utime(info_path, (seen, seen))

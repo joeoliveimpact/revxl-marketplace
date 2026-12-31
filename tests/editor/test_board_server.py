@@ -298,9 +298,22 @@ def server_checks(td):
     # a second start for the same workspace reuses the live server
     p2, port2 = start(ws)
     assert port2 == port and wait_exit(p2, 15) == 0
-    p.terminate()
+    # ...but not one an older version of the plugin started: it is stopped, and the page keeps its address
+    info = ws / "editor" / ".board-server.json"
+    now = json.loads(info.read_text(encoding="utf-8"))
+    info.write_text(json.dumps({k: v for k, v in now.items() if k != "plugin"}), encoding="utf-8")   # as 0.2.5 wrote it
+    p3, port3 = start(ws)
+    assert port3 == port and wait_exit(p, 15) is not None and p3.poll() is None, "an old version's server was kept"
+    after = json.loads(info.read_text(encoding="utf-8"))
+    assert after["id"] != now["id"] and after["plugin"] == now["plugin"]
+    # a newer version's server is left alone
+    info.write_text(json.dumps(dict(after, plugin=[99, 0, 0])), encoding="utf-8")
+    p4, port4 = start(ws)
+    assert port4 == port and wait_exit(p4, 15) == 0 and p3.poll() is None, "a newer version's server was stopped"
+    p3.terminate()
+    p3.wait(10)
     p.wait(10)
-    return 7
+    return 9
 
 
 def port_busy_checks(td):

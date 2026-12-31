@@ -3,7 +3,7 @@
 Contents: what you need first; 1 plan the beats; 2 build the file; 3 think of pictures; 4 get them; 5 draw and check;
 6 open the board; 7 read what they sent; 8 sketches; the saved shapes.
 
-Go through the steps in order. A `✗` means fix that file and run it again. A new cut: step 1, then [Build motion: After a recut or Beat Map change](motion-build.md#after-a-recut-or-beat-map-change). Board changes need no new beat map file (step 7).
+Go through the steps in order. A `✗` means fix that file and run it again. A new cut: steps 1 and 2 (`--replace` moves their marks and your ideas to the new lines and names what it couldn't place), steps 3 to 6 for the lines that changed, then, with custom scenes, [Build motion: After a recut or Beat Map change](motion-build.md#after-a-recut-or-beat-map-change). Board changes need no new beat map file (step 7).
 
 The scripts live in `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/`.
 
@@ -190,6 +190,9 @@ Then tell them by line number what will be on screen, and act on `needs` and the
 3. Make the preview as [build.md](build.md) section 2 says.
 
 ## 8. Sketches and opening directions
+
+Only when the user asks for a custom animated look or an opening to choose from. Do this before their Beat Map Send is
+used (step 7): with no locked look, the graphics picked on the Beat Map are what gets built.
 
 Sketches per beat and 2 to 4 directions for an open decision, usually the opening ([design-loop.md](design-loop.md)),
 saved in the reel folder. Write `<reel folder>/sketches.state.json` and check it:

@@ -46,7 +46,7 @@ The sound pass never downloads the sound library.
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-sound-pass/scripts/sfx_ingest.py" verify`
 
-`Sound library verified`: go to step 2. Otherwise, tell the user in one plain line: "The starter sound pack isn't on this computer because its download during setup didn't finish, so this mix is voice only." Skip the board and go to step 4; if they want the sounds now, Claude runs editor-doctor's step 2 to install the pack, then runs `verify` again. `add "<file>"` adds one of the user's own sounds (dead air trimmed, measured).
+`Sound library verified`: go to step 2. "Put the missing sounds back": `references/sound-board.md`. Otherwise, tell the user in one plain line: "The starter sound pack isn't on this computer because its download during setup didn't finish, so this mix is voice only." Skip the board and go to step 4; if they want the sounds now, Claude runs editor-doctor's step 2 to install the pack, then runs `verify` again. `add "<file>"` adds one of the user's own sounds (dead air trimmed, measured).
 
 ### 2. Sound Board
 

@@ -135,6 +135,18 @@ def synthetic(scratch):
     p, blocks = check_map(d)
     ck("synthetic: re-Send keeping B has no false quote-extra", p.returncode == 0
        and not blocks, p.stdout + p.stderr)
+    # "it sounds right" in the chat (the side panel's Go) is recorded like a Send with no marks
+    (d / "tweak-selection.json").unlink()
+    (d / "work/edl.json").unlink()
+    p = run(S / "tweaks_to_edl.py", ["tweak-selection.json", "work", "--signed-off"], d)
+    said = read(d / "tweak-selection.json") if (d / "tweak-selection.json").is_file() else {}
+    ck("synthetic: a sign-off in the chat is recorded for this cut", p.returncode == 0 and "This is the sign-off" in p.stdout
+       and said.get("marks") == [] and said.get("version") == "v1" and (d / "work/edl.json").is_file(), p.stdout + p.stderr)
+    write(d / "tweak-selection.json", dict(sel, marks=[dict(id=1, type="cut", a=2.0, b=1.0)]))
+    before = (d / "tweak-selection.json").read_bytes()
+    p = run(S / "tweaks_to_edl.py", ["tweak-selection.json", "work", "--signed-off"], d)
+    ck("synthetic: a sign-off never throws away marks they sent", p.returncode == 3 and "marks" in p.stderr
+       and (d / "tweak-selection.json").read_bytes() == before, p.stdout + p.stderr)
     sel["marks"] = [dict(id=1, type="cut", a=2.0, b=1.0)]
     write(d / "tweak-selection.json", sel)
     write(record, dict(version=1, words={"b": "B"}))
