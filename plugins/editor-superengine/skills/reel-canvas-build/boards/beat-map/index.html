@@ -2408,7 +2408,7 @@ async function changedElsewhere() {
   const disk = await reelJson("beat-map.state.json");
   if (!outdated && (!disk || ours.includes(canonical(disk)))) return false;
   outdated = true;
-  const mine = clone(doc), saved = !!disk && (await bc.save(withMine(disk))).ok;
+  const mine = clone(doc), saved = !!disk && (await keepOnDisk(withMine(disk))).ok;
   if (saved) base = mine;   // the next change here is counted from what has just gone in
   setStatus("error", "Claude changed this while the page was open. " + (!saved ?
     "Your last changes couldn't be saved: reload the page and make them again." : !notPlaced.size ?
@@ -2416,13 +2416,16 @@ async function changedElsewhere() {
     "Not saved: " + [...notPlaced].join(", ") + ". Reload the page and do that again; your other changes are saved."));
   return true;
 }
+// A save that is still on its way when the page is left stays a draft: it needs to know what it was counted from,
+// or the next opening could put old lines over a redraw. (board-client's save() does not take it yet.)
+function keepOnDisk(state) { const done = bc.save(state); bc.draft(state, base); return done; }
 // "Keep what is on this screen": the changes made here go onto whatever is on disk now, never the whole page.
 async function keepSave() {
   readEditStyle();
   const disk = await reelJson("beat-map.state.json");
   const keeping = disk && !ours.includes(canonical(disk)) ? withMine(disk) : clone(doc);
   known(keeping);
-  const r = await bc.save(keeping);
+  const r = await keepOnDisk(keeping);
   if (r.ok) base = clone(doc);
   return r;
 }
@@ -2436,14 +2439,14 @@ async function takeUnsaved() {
   doc = withMine(clone(disk));
   touched = true;
   known(doc);
-  await bc.save(doc);
+  await keepOnDisk(doc);
 }
 async function save(mine) {
   readEditStyle();
   if (await changedElsewhere()) return;
   const saving = clone(doc);
   known(saving);
-  const r = await bc.save(saving);
+  const r = await keepOnDisk(saving);
   if (r.ok) base = saving;
   if (mine !== seq) return;   // a newer edit is on its way
   if (r.ok) setStatus("saved", "All changes saved.");
@@ -2531,7 +2534,7 @@ async function send() {
   try {
     doc.sent_at = new Date().toISOString();
     known(doc);
-    const sending = clone(doc), s = await bc.save(sending);
+    const sending = clone(doc), s = await keepOnDisk(sending);
     if (!s.ok) { setStatus("error", "Couldn't save just now. Your work is kept in this browser. Try again in a moment; if it keeps failing, tell Claude."); return; }
     base = sending;
     const r = await fetch(reelUrl() + "__save?board=beat-map&name=beat-map-selection.json",
