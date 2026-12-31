@@ -726,27 +726,36 @@ export function closeOutdated(cfg, opts = {}) {
   return out;
 }
 // An open build shows its notes' titles and text, so it is closed when one of them is public nowhere any more: a private note is on no
-// card (Joe, 12.31.26). That is so when no public file in its spoke has the note's id (moved, marked, deleted), or when that file
-// changed since and the version on the card is in a private one, or words of it are in a private part now. An ordinary edit
-// closes nothing: the yes just does not cover it. A note that is only missing may be online-only: then nobody knows, and it stays.
-// Its other notes wait again. -> the builds closed this way that no person was told about: [{ id, spoke }] (tellClosed).
+// card (Joe, 12.31.26). A note whose version on the card is still in a public file of its spoke is fine. Else the build closes when a
+// private file anywhere in the vault has the note's id, when a private part is in the public file now, or when the spoke has no such
+// note (moved out, deleted). An ordinary edit closes nothing: the yes just does not cover it. When notes are online-only, or the
+// folder is away (a drive, another git branch), a missing note says nothing, and the build stays. The other notes wait again.
+// -> the builds closed this way that no person was told about: [{ id, spoke }] (tellClosed).
 export function closePrivate(cfg, opts = {}) {
-  const places = new Map(); // clone and spoke -> { open: id -> [{ sha, parts }], hidden: the private files' ids and "<id>\0<sha>", unsure }
-  const placeOf = (root, spoke) => {
-    const key = `${root}\0${spoke}`; if (places.has(key)) return places.get(key);
-    const at = { open: new Map(), hidden: new Set() }; const rels = listNotes(root, cfg.spokes?.[spoke]?.folders ?? [], opts); at.unsure = rels.cloudOnly.length > 0 || !!rels.cloudError;
-    const add = (rel, text) => {
-      const { fm } = parseNote(text); const id = String(fm.id ?? '').trim(); const sha = noteSha(text);
-      if (isPrivatePath(rel) || isPrivateNote(fm)) at.hidden.add(id).add(`${id}\0${sha}`); else at.open.set(id, [...(at.open.get(id) || []), { sha, parts: /<private>/i.test(text) }]);
-    };
-    for (const rel of rels) { let text; try { text = fs.readFileSync(path.join(root, rel), 'utf8'); } catch { continue; } add(rel, text); }
-    for (const n of stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging)) add(n.rel, n.text);
-    places.set(key, at); return at;
-  };
+  const places = new Map(); const vaults = new Map(); const once = (m, key, make) => { if (!m.has(key)) m.set(key, make()); return m.get(key); };
+  const read = (root, rel) => { try { return fs.readFileSync(path.join(root, rel), 'utf8'); } catch { return null; } };
+  const idOf = (fm) => String(fm.id ?? '').trim();
+  const privateIds = (root) => once(vaults, root, () => new Set(listNotes(root, [''], opts).filter(isPrivatePath).map((rel) => idOf(parseNote(read(root, rel) ?? '').fm))));
+  // One spoke in one clone -> { open: id -> its public files' [{ sha, parts: a private part in it }], hidden: the ids marked private, unsure }.
+  const placeOf = (root, spoke) => once(places, `${root}\0${spoke}`, () => {
+    const folders = cfg.spokes?.[spoke]?.folders ?? []; const rels = listNotes(root, folders, opts); const open = new Map(); const hidden = new Set();
+    const notes = [...rels.map((rel) => [rel, read(root, rel)]), ...stagedDrafts(opts.staging === undefined ? stagingDir(cfg) : opts.staging).map((n) => [n.rel, n.text])];
+    for (const [rel, text] of notes) {
+      if (text === null) continue;
+      const { fm } = parseNote(text); const id = idOf(fm);
+      if (isPrivatePath(rel) || isPrivateNote(fm)) hidden.add(id); else open.set(id, [...(open.get(id) || []), { sha: noteSha(text), parts: /<private>/i.test(text) }]);
+    }
+    return { open, hidden, unsure: rels.cloudOnly.length > 0 || !!rels.cloudError || !folders.some((f) => fs.existsSync(path.join(root, f))) };
+  });
   for (const b of ownerItems(cfg, opts)) {
     if (b.kind !== 'build') continue;
-    const at = placeOf(b.repo || notesRoot(cfg), b.spoke);
-    const gone = (n) => { const now = at.open.get(n.id); return !now ? at.hidden.has(n.id) || !at.unsure : !now.some((x) => x.sha === n.sha) && (at.hidden.has(`${n.id}\0${n.sha}`) || now.some((x) => x.parts)); };
+    const root = b.repo || notesRoot(cfg); const at = placeOf(root, b.spoke);
+    const unsure = at.unsure || (b.notes.length > 1 && !b.notes.some((n) => at.open.has(n.id) || at.hidden.has(n.id)));
+    const gone = (n) => {
+      const now = at.open.get(n.id);
+      if (now?.some((x) => x.sha === n.sha)) return false;
+      return at.hidden.has(n.id) || privateIds(root).has(n.id) || (now ? now.some((x) => x.parts) : !unsure);
+    };
     if (b.notes.some(gone)) closeOwnerItem(cfg, { id: b.id, stale: true, private: true }, opts);
   }
   const rows = closedOwnerItems(cfg, opts);

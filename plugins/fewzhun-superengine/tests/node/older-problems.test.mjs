@@ -276,6 +276,10 @@ test('second check, 1: a build closes when the text on its card is public nowher
     'the words put between private tags': [true, (s) => s.put(PAY, text.replace('SECRETPAY', '<private>SECRETPAY</private>'))],
     'moved out of its spoke and marked there': [true, (s) => { drop(s); s.put('HR/pay.md', text.replace('sot_policy', 'private: true\nsot_policy')); }],
     'moved to a folder no note is read from': [true, (s) => { drop(s); s.put('70-Tips/.private/pay.md', text); }],
+    'a cleaned note in its place, the private one also marked': [true, (s) => { s.put('70-Tips/private/pay.md', text.replace('sot_policy', 'private: true\nsot_policy')); s.put(PAY, note('pay', 'Ask Dana.')); }],
+    'a cleaned note in its place, the private one with a line more': [true, (s) => { s.put('70-Tips/private/pay.md', text + 'More.\n'); s.put(PAY, note('pay', 'Ask Dana.')); }],
+    'a cleaned note in its place, the private one at the top of the vault': [true, (s) => { s.put('private/pay.md', text); s.put(PAY, note('pay', 'Ask Dana.')); }],
+    'a cleaned note in its place, the private one in another folder': [true, (s) => { s.put('HR/private/pay.md', text); s.put(PAY, note('pay', 'Ask Dana.')); }],
     'deleted': [true, drop], 'without its id': [true, (s) => s.put(PAY, text.replace('id: pay\n', ''))],
     'edited': [false, (s) => s.put(PAY, text.replace('an hour', 'a day'))], 'copied to private/': [false, (s) => s.put('70-Tips/private/pay.md', text)], 'moved inside its spoke': [false, (s) => { drop(s); s.put('70-Tips/pay/pay.md', text); }],
   };
@@ -332,3 +336,26 @@ test('second check, 8: for a staged draft the pull request gets the place where 
   const r = github.send([{ id: 'hours', path: 'staging/2026-12-30/01-hours.md', staged: true, text: note('hours', 'x') }, { id: 'rates', path: '70-Tips/rates.md', text: note('rates', 'x') }], cfg);
   assert.deepEqual(r.files, ['70-Tips/hours.md', '70-Tips/rates.md']); assert.match(r.text, /hours: copy staging\/2026-12-30\/01-hours\.md to 70-Tips\/hours\.md first, as it is/);
 });
+// ---------- what the third check of 12.31.26 found ----------
+test('third check, 1: a field the owner adds to what promote sets takes no signed rule out of force; a value nobody signed or set still does', () => using(signedWs(), (s) => {
+  const raw = s.raw(); raw.spokes.rules = { folders: ['10-Rules'], policy: 'curated', outputs: [{ kind: 'markdown', path: 'rules.md' }] }; fs.writeFileSync(s.file, JSON.stringify(raw)); const rel = '10-Rules/first.md';
+  const t = note('first', 'Check the pads first.', { type: 'rule', more: 'owner: Dana\n' }); s.put(rel, t); s.sign('first', approvals.noteSha(t)); assert.equal(promote(s.cfg(), { ...s.opts, apply: true, today: '2026-12-02' }).promoted.length, 1);
+  const inForce = () => { generateRules(s.cfg(), s.opts); return read(s, 'rules.md').includes('Check the pads first.'); }; assert.equal(inForce(), true);
+  raw.harvest = { promote: { on_promote: { status: 'active', last_verified: '{today}', reviewed: 'yes', owner: 'Lee' } } }; fs.writeFileSync(s.file, JSON.stringify(raw)); assert.equal(inForce(), true, 'as signed');
+  const active = read(s, rel); for (const [from, to, ok] of [['owner: Dana', 'owner: Lee', true], ['owner: Dana', 'owner: Eve', false], ['owner: Dana\n', '', false], ['owner: Dana', 'owner: Dana\nreviewed: no', false]]) { s.put(rel, active.replace(from, to)); assert.equal(inForce(), ok, to); }
+}));
+test('third check, 3: a spoke whose folder is away for a moment closes no build; one note deleted from it does', () => using(cliWs({ approvers: [OWNER, { ...OWNER, channel: 'pane' }] }, { spokes: { tips: { folders: ['70-Tips', 'not-made-yet'], policy: 'curated' } } }), (s) => {
+  s.put('70-Tips/pay.md', note('pay', 'x')); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']); const dir = (n) => path.join(s.ws, n); const open = () => { s.cli(['approvals', 'open', '--channel', 'pane', '--json']); return approvals.ownerItems(s.cfg(), s.opts).length; };
+  fs.renameSync(dir('70-Tips'), dir('away')); assert.equal(open(), 1, 'the folder is gone'); s.put('70-Tips/other.md', note('other', 'Another branch.')); assert.equal(open(), 1, 'the folder holds other notes');
+  fs.rmSync(dir('70-Tips'), { recursive: true }); fs.renameSync(dir('away'), dir('70-Tips')); assert.equal(open(), 1); fs.rmSync(path.join(dir('70-Tips'), 'pay.md')); assert.equal(open(), 0);
+  s.cli(['draft', '--build', '--spoke', 'tips']); assert.equal(open(), 1); fs.renameSync(dir('70-Tips'), dir('away')); assert.equal(open(), 1, 'one note on it, the folder is gone'); fs.renameSync(dir('away'), dir('70-Tips')); fs.rmSync(path.join(dir('70-Tips'), 'hours.md')); assert.equal(open(), 0, 'one note on it, deleted');
+}));
+test('third check, 4: a staged draft that a pull request also brought into the notes is moved in once, with no failure', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  const text = note('hours', 'We open at 8.'); s.put('70-Tips/hours.md', text); const staging = path.join(s.tmp, 'staging'); fs.mkdirSync(path.join(staging, '2026-12-30'), { recursive: true }); fs.writeFileSync(path.join(staging, '2026-12-30', '01-hours.md'), text);
+  yes(s, 'hours'); const r = promote(s.cfg(), { ...s.opts, staging, apply: true }); assert.deepEqual([r.ok, r.report.map((x) => x.kind).sort()], [true, ['promoted', 'skipped']]);
+}));
+test('third check, minor: the word about a closed build is not used up by a command that is refused; a folder setting with a slash at its end makes no double one', () => using(cliWs({ approvers: [OWNER] }), (s) => {
+  s.put('70-Tips/pay.md', note('pay', 'x')); s.put('70-Tips/hours.md', note('hours', 'We open at 8.')); s.cli(['draft', '--build', '--spoke', 'tips']); fs.rmSync(path.join(s.ws, '70-Tips/pay.md'));
+  assert.equal(s.cli(['approvals', 'send', '--channel', 'smoke']).code, 2); assert.match(s.cli(['approvals', 'pending']).out, /^closed: build-/m);
+  assert.deepEqual(github.send([{ id: 'hours', path: 'staging/2026-12-30/01-hours.md', staged: true, text: note('hours', 'x') }], { harvest: { schema: { folders: { tip: '70-Tips/' } } } }).files, ['70-Tips/hours.md']);
+}));

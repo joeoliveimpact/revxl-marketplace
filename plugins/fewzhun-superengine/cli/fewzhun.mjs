@@ -554,14 +554,16 @@ async function cmdApprovals({ pos, flags }) {
   // A setting card that can't be applied any more goes the same way. Not for `pending --json`: a program that lists the
   // queue in the background would use the one notice up (0.2.5 review).
   const quiet = sub === 'pending' && flags.json;
+  let told = [];
   const gone = ['pending', 'send', 'pull'].includes(sub) && !quiet ? closeOutdated(cfg, opts).map((id) => `closed: ${id}: ${OUTDATED}`) : [];
   if (['pending', 'send', 'open', 'pull'].includes(sub)) {
     const hid = closePrivate(cfg, opts);
     // Said by the first command whose text a person gets, also when a listing in the background closed it.
-    if (!flags.json) { tellClosed(cfg, hid.map((x) => x.id), opts); gone.push(...hid.map((x) => `closed: ${x.id}: a note on it is private now, or not in its spoke any more. ${signingRequired(cfg) ? 'Unless the owner already tapped yes, its' : 'Its'} other notes wait again: fewzhun draft --build --spoke ${x.spoke} puts them on a new card`)); }
+    if (!flags.json) { told = hid.map((x) => x.id); gone.push(...hid.map((x) => `closed: ${x.id}: a note on it is private now, or not in its spoke any more. ${signingRequired(cfg) ? 'Unless the owner already tapped yes, its' : 'Its'} other notes wait again: fewzhun draft --build --spoke ${x.spoke} puts them on a new card`)); }
   }
   if (['pending', 'send'].includes(sub) && !quiet && !signingRequired(cfg)) gone.push(...closeStale(cfg, opts).map((x) => `closed: ${x.id}: the config changed since it was asked, so a yes could not be applied; if it is still wanted, propose it again: fewzhun config propose ${x.key} '${JSON.stringify(x.value).replace(/'/g, "'\\''")}'`));
   const r = await cmdApprovalsSub(sub, cfg, { pos, flags });
+  tellClosed(cfg, told, opts); // not when the command was refused: then nobody saw it
   return gone.length ? { ...r, text: [...gone, r.text].join('\n') } : r;
 }
 async function cmdApprovalsSub(sub, cfg, { pos, flags }) {

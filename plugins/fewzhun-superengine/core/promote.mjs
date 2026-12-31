@@ -280,6 +280,7 @@ export function promote(cfg, { repo, apply = false, terms = [], today, staging, 
   const done = new Set(readRows(ledger).map((r) => `${r.id}\0${r.sha}`));
   const notes = indexNotes(repo, cfg, opts);
   const stage = staging === undefined ? stagingDir(cfg) : staging;
+  const moving = new Set(); // moved in by this run from the notes: a server's staged twin of one is done too
   const claimed = new Set(); const taken = new Set(); const todo = [];
   for (const n of [...[...notes.values()].sort((a, b) => (a.rel < b.rel ? -1 : 1)), ...stagedDrafts(stage)]) {
     const id = String(n.fm.id ?? '').trim();
@@ -289,7 +290,7 @@ export function promote(cfg, { repo, apply = false, terms = [], today, staging, 
     if (d?.decision !== 'approve') continue;
     if (d.signed) d = { ...d, spoke: (n.staged ? stagedSpoke(cfg, n.fm, id) : n.spokes[0]) ?? null }; // the spoke is not signed: where the draft sits
     if (isPrivatePath(n.rel) || isPrivateNote(n.fm)) { report.push({ kind: 'skipped', id, path: null, why: 'it is private, so it is never moved in; to use it, the owner takes it out of the private folder or takes the mark off' }); continue; }
-    if (done.has(`${id}\0${sha}`)) { report.push({ kind: 'skipped', id, path: n.rel, why: 'already promoted' }); continue; }
+    if (done.has(`${id}\0${sha}`) || (n.staged && moving.has(`${id}\0${sha}`))) { report.push({ kind: 'skipped', id, path: n.rel, why: 'already promoted' }); continue; }
     let p;
     try { p = prepare(cfg, repo, notes, n, id, d, { day, terms, taken }); } catch (e) { report.push({ kind: 'blocked', id, path: n.rel, why: stripPrivate(e.message).slice(0, 600) }); continue; }
     if (!p) { report.push({ kind: 'skipped', id, path: n.rel, why: 'already in the repo, identical' }); continue; }
@@ -297,7 +298,7 @@ export function promote(cfg, { repo, apply = false, terms = [], today, staging, 
     if (clash) { report.push({ kind: 'blocked', id, path: n.rel, why: `${clash.rel} is also changed by another note in this run` }); continue; }
     p.changes.forEach((c) => claimed.add(c.rel));
     if (p.superseded) taken.add(p.superseded.id);
-    todo.push({ id, sha, from: n.rel, d, text: n.text, ...p });
+    todo.push({ id, sha, from: n.rel, d, text: n.text, ...p }); moving.add(`${id}\0${sha}`);
   }
   const blocked = report.some((r) => r.kind === 'blocked');
   const line = (t, kind) => ({ kind, id: t.id, path: t.target, why: `from ${t.from}, approved by ${t.d.approver_name} (${t.d.channel})${t.superseded ? `; supersedes ${t.superseded.id} (${t.superseded.from} -> ${t.superseded.to})` : ''}`, superseded: t.superseded });

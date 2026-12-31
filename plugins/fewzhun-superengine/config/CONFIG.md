@@ -223,7 +223,7 @@ Off by default. Each night (`py/harvest.py run`, as root, from `fewzhun-harvest.
 | `harvest.schema.applies_to` | `["all-agents", "humans", "build"]` | The audiences a draft may name in `applies_to` (exactly one). |
 | `harvest.schema.sot_policy` | rule, fact, process, decision: `strict`; system: `decay`; lesson, daily: `blended` | Which `sot_policy` the model is told to use per type. A type not listed is `strict`. `fewzhun draft` uses this setting too; without it, rule, fact, process, decision and person are `strict` and every other type `blended`. |
 | `harvest.promote.repo` | `null` | Default `--repo` for `promote`: the client's own git clone of the vault. |
-| `harvest.promote.on_promote` | `{ "status": "active", "last_verified": "{today}" }` | Frontmatter fields `promote` sets. `{today}` becomes today's date in `timezone`. |
+| `harvest.promote.on_promote` | `{ "status": "active", "last_verified": "{today}" }` | Frontmatter fields `promote` sets. `{today}` becomes today's date in `timezone`. With signed approvals, changing the value of a field that is set already puts the rules moved in with the old value out of force until they get a new yes; adding a field does not. |
 
 ### Sources
 

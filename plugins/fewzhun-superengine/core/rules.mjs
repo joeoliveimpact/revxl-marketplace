@@ -56,6 +56,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { isDeepStrictEqual as same } from 'node:util';
 import { spawnSync } from 'node:child_process';
 import { HEADER_RULE, PRIVATE_REMOVED, isPrivateNote, isPrivatePath, isVisible, listNotes, normalize, parseNote, privateHeaderOdd, publicNote, writeFileAtomic } from './notes.mjs';
 import { isValidId } from './ids.mjs';
@@ -108,7 +109,7 @@ function rawParts(text, fields) {
 // True when active is the draft with only PROMOTE_FIELDS changed (raw lines, so a stray line is not
 // hidden by the parser), the same body, status active, last_verified a date, and every tag not in the
 // draft a term id of the vocabulary (termIds). Every tag candidate was a tag or a candidate in the draft. on: the fields the
-// owner has promote set (harvest.promote.on_promote, an owner-only setting), each with exactly that value.
+// owner has promote set (harvest.promote.on_promote, an owner-only setting), each as it was in the draft or with exactly that value.
 export function promotedFrom(draft, active, termIds = [], on = {}) {
   const ta = normalize(String(draft)); const tb = normalize(String(active));
   const fields = [...PROMOTE_FIELDS, ...Object.keys(on)]; const ra = rawParts(ta, fields); const rb = rawParts(tb, fields);
@@ -117,7 +118,7 @@ export function promotedFrom(draft, active, termIds = [], on = {}) {
   if (String(b.status ?? '').trim().toLowerCase() !== 'active') return false;
   const lv = String(b.last_verified ?? '').trim();
   if (!DATE_RX.test(lv) || Number.isNaN(Date.parse(lv))) return false;
-  for (const [k, v] of Object.entries(on)) if (!['status', 'last_verified'].includes(k) && String(b[k]) !== String(v).replaceAll('{today}', lv)) return false;
+  for (const [k, v] of Object.entries(on)) if (!['status', 'last_verified'].includes(k) && !same(b[k], a[k]) && String(b[k]) !== String(v).replaceAll('{today}', lv)) return false;
   const had = new Set(tagList(a.tags)); const words = [...had, ...tagList(a.tag_candidates)];
   if (!tagList(b.tag_candidates).every((t) => words.includes(t))) return false;
   return tagList(b.tags).every((t) => had.has(t) || termIds.includes(t));

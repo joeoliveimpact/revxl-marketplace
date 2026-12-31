@@ -49,7 +49,7 @@ async function api(tok, pathq, { fetch: f = globalThis.fetch, raw = false } = {}
 
 // A server's staged draft sits outside the notes, where a merge approves nothing: it goes to the place promote gives it.
 export function send(cards, cfg) {
-  const at = (c) => (c.staged ? [folderFor(parseNote(c.text).fm.type, cfg), `${c.id}.md`].filter(Boolean).join('/') : c.path);
+  const at = (c) => (c.staged ? [folderFor(parseNote(c.text).fm.type, cfg), `${c.id}.md`].filter(Boolean).join('/').replace(/\/{2,}/g, '/') : c.path);
   return { files: cards.map(at).filter(Boolean),
     text: ['Commit these draft notes on a new branch and open a pull request with your own GitHub access. Fewzhun never pushes. A merge by a listed GitHub login approves the notes exactly as merged.',
       ...cards.filter((c) => c.staged).map((c) => `${c.id}: copy ${c.path} to ${at(c)} first, as it is`), ...cards.filter((c) => c.blocked).map((c) => `${c.id}: ${c.blocked}`)].join('\n') };
