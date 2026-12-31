@@ -627,6 +627,17 @@ function payload(){
   });
   return p;
 }
+/* what a Send asks for, so two can be compared: a board opened again knows if its last Send is still what it shows */
+function meaning(p){
+  var bed = p.bed || {}, carve = bed.carve || {};
+  return JSON.stringify([
+    (p.cues || []).map(function(c){ return [c.id, c.file, c.time, c.gain_db, c.length_s, c.end_mode, c.fade_out_s]; }).sort(),
+    (p.rejected || []).concat(p.unmarked === "kept" ? [] : p.undecided || []).map(function(c){ return c.beat + "|" + c.file; }).sort(),
+    !bed.file ? null : [bed.file, bed.gain_db, bed.entry_s, bed.exit_s, bed.offset_s, bed.fade_in_s, bed.fade_out_s,
+      (bed.stops || []).map(function(x){ return [x.start_s, x.end_s, x.fade_in_s, x.fade_out_s]; }),
+      bed.duck_db == null ? 6 : bed.duck_db, carve.on === true && carve.strength, !!bed.beat_sync],
+    p.latency_ms || 0, p.auto_level !== false, p.music_request || null]);
+}
 /* a Send read back as the board's own save */
 function fromSend(p){
   function rows(list, state){
@@ -1112,7 +1123,7 @@ function count(n, one, many){ return n + " " + (n === 1 ? one : many); }
 function updateStrip(){
   if(!CFG) return;
   var on = CUES.filter(isOn), off = CUES.length - on.length;
-  var asked = sentSig !== null && JSON.stringify(payload()) === sentSig;
+  var asked = sentSig !== null && meaning(payload()) === sentSig;
   /* the rule every board shares: go only while a Send waits, Done once the step is behind the reel */
   var said = watch ? watch.state(asked) : asked ? "go" : "", sent = said === "go", done = said === "done";
   if(strip) strip.set(done ? "done" : "you");
@@ -1659,6 +1670,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
 
   bedStateToInputs();
   draw(); refreshOut();
+  if(lastSend && Array.isArray(lastSend.cues)) sentSig = meaning(lastSend);
   setView(DISK || lastSend ? "list" : "before");   /* a board already worked on opens on the list */
   hist = [stateJson()]; hpos = 0;   /* undo floor = the state the board opened with */
   updateStrip();
@@ -2109,7 +2121,7 @@ $("send").onclick = function(){
       if(!r.ok || !j.ok) throw new Error(j.error || r.status);
     });
   }).then(function(){
-    sentSig = JSON.stringify(JSON.parse(body));
+    sentSig = meaning(JSON.parse(body));
     $("rawbox").hidden = true; $("copy-go").textContent = "Copy";
   }).catch(function(e){
     console.error(e);

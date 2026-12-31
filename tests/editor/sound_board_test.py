@@ -231,7 +231,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
+    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -719,6 +719,27 @@ def main():
         got = browse("lost-reel", [{"do": "goto"}, {"do": "eval", "js": KEPT_PICKS}])["reads"][0]
         need([r[:2] for r in got] == [["n2", "long-swoosh.wav"], ["n3", "long-swoosh.wav"], ["user1", "tick.wav"]],
              f"a lost board and a re-cut: {got}")
+
+    def c_sent_reload():
+        """A board opened again still says its Send is waiting, and says when it was changed since."""
+        d = tones(reel("again-reel"))
+        said = {"do": "eval", "js": "[!document.getElementById('sent-panel').hidden, document.getElementById('send').textContent, document.getElementById('sendmsg').textContent]"}
+        browse("again-reel", [{"do": "goto"}, {"do": "click", "sel": "#send"}, {"do": "waitSent"}, {"do": "waitSaved"}])
+        got = browse("again-reel", [{"do": "goto"}, {"do": "sleep", "ms": 600}, said, *off(1), said, *off(1), said])["reads"]
+        need(got[0][:2] == [True, "Send again"], f"opened again with a Send waiting: {got[0]}")
+        need(got[1][0] is False and got[1][2].count("Changed since you sent.") == 1, f"after a change: {got[1]}")
+        need(got[2][0] is True, f"changed back: {got[2]}")
+        # a Send from an older board counts too, though it lists what it left out as undecided
+        sent = load(d / "sound-selection.json")
+        (d / "sound-board.state.json").unlink()
+        sent.pop("unmarked")
+        sent["undecided"] = [{"id": "c01", "beat": "Opening hit", "file": "tick.wav"}]
+        sent["cues"] = sent["cues"][1:]
+        for k in ("duck_db", "carve", "beat_sync"):
+            sent["bed"].pop(k, None)
+        write_json(d / "sound-selection.json", sent)
+        got = browse("again-reel", [{"do": "goto"}, {"do": "sleep", "ms": 600}, said])["reads"][0]
+        need(got[0] is True, f"an older Send that is waiting: {got}")
 
     def c_screens():
         """Every screen at four widths: nothing sideways, buttons at least 44 px, the main button on screen."""
@@ -1239,6 +1260,7 @@ def main():
            "keys": ("keys: every keyboard shortcut still works", c_keys),
            "recut_keeps": ("recut_keeps: a re-cut never revives a removed sound, drops a kept one or doubles one", c_recut_keeps),
            "lost_state": ("lost_state: the last Send restores a lost board whole", c_lost_state),
+           "sent_reload": ("sent_reload: a board opened again still shows its waiting Send", c_sent_reload),
            "done": ("done: every sub-page's button is Done; Send says only what is true", c_done),
            "fine": ("fine: shorter, longer, fade, voice and a music stop do their jobs", c_fine),
            "screens": ("screens: every screen fits at 360, 420, 900 and 1380 px with 44 px targets", c_screens),
