@@ -34,6 +34,9 @@ SKIP = ("plate-pop", "plate-pop-hot", "morph-swoosh", "brand-whoosh-in")   # abr
 NEVER_USE = "sound-never-use.txt"
 TRANSITION_WORDS = ("whoosh", "swoosh", "swish", "sweep", "air")
 HIT_WORDS = ("hit", "tick", "tap", "pop", "click", "thump", "knock", "bump", "thud", "impact")
+# what a graphic looks like when it lands -> sounds offered first, by name
+SUITS = {"big-word": ("thud", "punch", "thump", "impact"), "stamp": ("stamp",), "photo-stack": ("card", "paper"),
+         "glow-word": ("ding", "bell", "chime"), "hanging-sign": ("knock", "wood", "thud")}
 MIN_T, MERGE_S, MAX_TRANSITION_S = 0.2, 0.25, 0.6
 CLOSER_SILENT = True        # no cue in the closer (the test turns it off to prove the rule bites)
 
@@ -96,9 +99,13 @@ def propose(sel, words, lib):
             if at >= MIN_T:
                 raw.append((at, 0, label, "whoosh on the %s" % move["type"],
                             "The picture moves here (%s)." % move["type"], "transition"))
-        shown = (b.get("scene") or {}).get("id")
-        if shown and shown != scene and t >= MIN_T:
-            raw.append((t, 1, label, "hit as the %s graphic lands" % shown, "A graphic appears here.", "hit"))
+        shown = b.get("scene") or {}
+        if shown.get("id") and shown != scene:
+            params = shown.get("params") or {}
+            # t1, t2...: when each part lands, in seconds from the line's start; a graphic without them is there at once
+            lands = [params[k] for k in ("t1", "t2", "t3", "t4") if isinstance(params.get(k), (int, float))] or [0]
+            raw += [(t + s, 1, label, "hit as the %s graphic lands" % shown["id"], "A graphic appears here.", shown["id"])
+                    for s in lands if t + s >= MIN_T]
         scene = shown
     for m in sel.get("word_marks") or []:
         w = m.get("w")
@@ -123,8 +130,11 @@ def propose(sel, words, lib):
     rest = [n for n, _ in lib if n not in hits]
     out, seen = [], {"transition": 0, "hit": 0}
     for i, (t, _, label, short_, why, kind) in enumerate(kept):
-        cands = _pick(trans, short, seen[kind]) if kind == "transition" else _pick(hits, rest, seen[kind])
-        seen[kind] += 1
+        turn = "transition" if kind == "transition" else "hit"
+        suits = [n for n, _ in lib if _kind(n, SUITS.get(kind, ()))]
+        cands = _pick(trans, short, seen[turn]) if kind == "transition" else (
+            suits + [n for n in _pick(hits, rest, seen[turn]) if n not in suits])[:3]
+        seen[turn] += 1
         if not cands:
             continue
         out.append({"id": "c%d" % (i + 1), "beat": label, "short": short_, "why": why, "time": round(t, 3),

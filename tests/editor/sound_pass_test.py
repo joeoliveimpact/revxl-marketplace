@@ -1502,6 +1502,17 @@ def case_prefill(scratch):
                                                                                    "candidates"} for c in cues), cues)
     sel = json.loads((r / "beat-map-selection.json").read_text(encoding="utf-8"))
     words = json.loads((r / "work" / "edit_map.cut.json").read_text(encoding="utf-8"))["words"]
+    # a graphic's sound is on the moment it lands (t1, t2...), one per landing, and suits what is seen
+    def beat(i, scene, **params):
+        return {"id": "b_%d" % i, "start_f": 90 * i, "end_f": 90 * i + 90, "layout": "full",
+                "scene": {"id": scene, "slots": {"word": str(i)}, "params": params}}
+    names = [(n, 0.3) for n in ("click-a.wav", "confirm-stamp.mp3", "deep-thud.wav", "card-slide.wav", "tick.wav")]
+    got = prefill_cues.propose({"fps": 30, "beats": [beat(0, "big-headline"), beat(1, "big-word", t1=0.5), beat(2, "big-word", t1=1.0),
+                                beat(3, "stamp", t1=0.7), beat(4, "photo-stack", t1=1.5, t2=2.2), beat(5, "callout")]}, [], names)
+    ck("prefill: each graphic's sound is on the moment it lands, a second graphic of the same kind too",
+       [c["time"] for c in got] == [3.5, 7.0, 9.7, 13.5, 14.2], [(c["time"], c["short"]) for c in got])
+    ck("prefill: the first sound offered suits the graphic", [c["candidates"][0] for c in got] ==
+       ["deep-thud.wav", "deep-thud.wav", "confirm-stamp.mp3", "card-slide.wav", "card-slide.wav"], [c["candidates"] for c in got])
     quiet_only = ws / "quiet-only"
     quiet_only.mkdir()
     for name in quiet_names:

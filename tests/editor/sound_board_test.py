@@ -447,6 +447,18 @@ def main():
             need(q.returncode == 0, f"ffmpeg could not make {f}: {q.stderr.strip()[-300:]}")
         back = browse("silent-reel", [{"do": "goto", "before": True}, {"do": "sleep", "ms": 800}, *look])["reads"][0]
         need(back == ["", "3 sounds are in. Just listen."], f"every sound file is there, and the board says: {back}")
+        # playing the plain cut: the first screen says the pictures are not in it, and stops saying so once there is a preview
+        (d / "work/renders").mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(mp4, d / "work/renders/master-100x.mp4")
+        cfg = load(d / "config.json")
+        (d / "config.json").write_text(json.dumps(dict(cfg, picture_url="work/renders/master-100x.mp4")), encoding="utf-8")
+        look = [{"do": "eval", "js": "(e => e.checkVisibility() ? e.textContent : '')(document.getElementById('cut-only'))"}]
+        said = browse("silent-reel", [{"do": "goto", "before": True}, {"do": "sleep", "ms": 500}, *look])["reads"][0]
+        need("your cut" in said and "pictures" in said, f"the plain cut plays and the first screen says: {said!r}")
+        (d / "renders").mkdir(exist_ok=True)
+        shutil.copyfile(mp4, d / "renders/silent-reel Preview 720p - 01.01.26.mp4")
+        said = browse("silent-reel", [{"do": "goto", "before": True}, {"do": "sleep", "ms": 500}, *look])["reads"][0]
+        need(said == "", f"the preview plays and the first screen still says: {said!r}")
 
     def c_length_voice():
         lib = [{"file": "tick.wav", "duration": 3.0, "peak_dbfs": -3.0, "rms_dbfs": -20.0, "peak_s": 1.0, "max_m_lufs": -10.0}]

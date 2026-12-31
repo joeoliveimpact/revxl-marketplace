@@ -170,6 +170,7 @@ textarea{width:100%;height:110px;font:11px/1.45 ui-monospace,Consolas,monospace;
     <section id="v-before" style="text-align:center">
       <h1>Play it once</h1>
       <p class="muted" id="count-line"></p>
+      <p class="muted" id="cut-only" hidden>This is your cut. Any pictures you planned aren't in it yet.</p>
     </section>
 
     <!-- after it plays -->
@@ -1550,6 +1551,7 @@ if(watch) watch.load.then(function(){ if(CFG) updateStrip(); });
 
   $("sub").textContent = cfg.blurb || "";
   $("picture-label").textContent = cfg.picture_label || "Playing the first cut (no preview yet)";
+  $("cut-only").hidden = $("picture-label").textContent.indexOf("Playing the first cut") !== 0;
   document.title = cfg.board_name || "Sound";
   var v = $("v");
   v.src = reelUrl(cfg.picture_url);
