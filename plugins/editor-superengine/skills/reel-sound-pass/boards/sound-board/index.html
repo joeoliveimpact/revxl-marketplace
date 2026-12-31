@@ -438,11 +438,13 @@ function saveState(){
   sendErr = "";
   updateStrip();
   setSave("saving...", false, "pending");
+  if (bc) bc.draft(JSON.parse(json));   /* kept at once: leaving the page can't lose it */
   clearTimeout(diskTimer);
   diskTimer = setTimeout(function(){
     var only = ": only this browser has your changes";
     bc.save(JSON.parse(json)).then(function(r){
       if(r.ok) setSave("Saved " + new Date().toLocaleTimeString([], {hour: "numeric", minute: "2-digit"}));
+      else if(r.status === 409) setSave("Not saved: this reel was changed in another window. See the note at the top.", true);
       else if(r.status) setSave("NOT SAVED (" + r.status + ")" + only, true);
       else setSave("NOT SAVED: board server not reachable" + only, true);
     });
@@ -2122,13 +2124,14 @@ $("send").onclick = function(){
     body: body
   }).then(function(r){
     return r.json().catch(function(){ return {ok: false, error: "HTTP " + r.status}; }).then(function(j){
-      if(!r.ok || !j.ok) throw new Error(j.error || r.status);
+      if(!r.ok || !j.ok) throw Object.assign(new Error(j.error || r.status), {status: r.status});
     });
   }).then(function(){
     sentSig = meaning(JSON.parse(body));
     $("rawbox").hidden = true; $("copy-go").textContent = "Copy";
   }).catch(function(e){
     console.error(e);
+    if(e.status === 409){ sendErr = "Not sent: this reel was changed in another window. See the note at the top."; return; }
     sendErr = "Couldn't send. Your work is saved. Try Send again, or ask Claude to restart the editor boards.";
     $("rawbox").hidden = false;
   }).then(function(){ b.disabled = false; sending = false; updateStrip(); });

@@ -231,7 +231,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
+    names = ["recut", "old_save", "swap", "group", "one", "add", "done", "recut_keeps", "lost_state", "sent_reload", "last_edit", "stale_tab", "plain_text", "escape", "bar_room", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -768,6 +768,32 @@ def main():
             {"do": "sleep", "ms": 300}, clear], viewport={"width": 360, "height": 640})["reads"]
         need(got == [True, True], f"the bar covers the page's end: {got}")
 
+    def c_last_edit():
+        """A change made just before leaving the page is not lost."""
+        d = reel("leave-reel")
+        got = browse("leave-reel", [{"do": "goto"}, js("CUES[0].state = 'rej'; mutated()"),
+                                    {"do": "goto"}, {"do": "sleep", "ms": 600}, {"do": "read"}])["reads"][0]
+        need(states(got) == ["rej", None, None], f"after leaving at once: {states(got)}")
+        need(disk_states(load(d / "sound-board.state.json"))[0] == "rej", "the change never reached disk")
+
+    def c_stale_tab():
+        """A second, older window can't put a removed sound back: its Send is refused and says so."""
+        d = reel("tabs-reel")
+        second = """(async () => { const f = document.createElement('iframe'); f.src = location.href; document.body.append(f);
+            await new Promise(r => f.onload = r);
+            const w = f.contentWindow; while(!w.eval('CFG && CUES.length')) await new Promise(r => setTimeout(r, 100));
+            w.eval("setView('list'); CUES[0].state = 'rej'; mutated()"); await new Promise(r => setTimeout(r, 900));
+            w.document.getElementById('send').click();
+            while(w.document.getElementById('sent-panel').hidden) await new Promise(r => setTimeout(r, 100));
+            await new Promise(r => setTimeout(r, 900)); f.remove(); return 1; })()"""
+        got = browse("tabs-reel", [{"do": "goto"}, {"do": "eval", "js": second},
+            js("CUES[1].gain = -9; CUES[1].byHand = true; mutated()"), {"do": "sleep", "ms": 900},
+            {"do": "click", "sel": "#send"}, {"do": "sleep", "ms": 900},
+            {"do": "eval", "js": "[document.getElementById('sent-panel').hidden, document.getElementById('sendmsg').textContent, !!document.getElementById('board-stale')]"}])["reads"][-1]
+        doc = load(d / "sound-selection.json")
+        need([c["id"] for c in doc["cues"]] == ["c02", "c03"], f"the older window put a sound back: {doc['cues']}")
+        need(got[0] is True and "another window" in got[1] and got[2] is True, f"the older window says: {got}")
+
     def c_screens():
         """Every screen at four widths: nothing sideways, buttons at least 44 px, the main button on screen."""
         reel("screens-reel", beds=BEDS)
@@ -1291,6 +1317,8 @@ def main():
            "plain_text": ("plain_text: file words are never run as markup", c_plain_text),
            "escape": ("escape: Esc goes back one level and keeps the hub's full view", c_escape),
            "bar_room": ("bar_room: the bottom bar never covers the page's end", c_bar_room),
+           "last_edit": ("last_edit: a change made just before leaving is kept", c_last_edit),
+           "stale_tab": ("stale_tab: an older window can't put a removed sound back", c_stale_tab),
            "done": ("done: every sub-page's button is Done; Send says only what is true", c_done),
            "fine": ("fine: shorter, longer, fade, voice and a music stop do their jobs", c_fine),
            "screens": ("screens: every screen fits at 360, 420, 900 and 1380 px with 44 px targets", c_screens),
