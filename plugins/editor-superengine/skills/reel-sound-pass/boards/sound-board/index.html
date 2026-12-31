@@ -453,7 +453,7 @@ function restore(json){
   $("autolevel").checked = s.auto_level !== false;
   userCount = s.userCount || 0;
   $("bedsel").value = s.bed.file || "";
-  $("bedvol").value = s.bed.gain; $("bedvoll").textContent = s.bed.gain + " dB";
+  $("bedvol").value = s.bed.gain; $("bedvoll").textContent = words(+s.bed.gain);
   BED.entry = s.bed.entry; BED.exit = s.bed.exit; BED.offset = s.bed.offset;
   BED.fadeIn = s.bed.fadeIn; BED.fadeOut = s.bed.fadeOut; BED.stops = s.bed.stops; BED.beatSync = !!s.bed.beatSync;
   setDuck(s.bed.duck); setCarve(s.bed.carve || {on:false}); MREQ = s.music_request; RIGHTS = Object.assign({}, s.rights);
@@ -758,7 +758,10 @@ function lengthWord(file){
   var d = (libRow(file) || {}).duration;
   return d == null ? "" : d <= 0.3 ? "Very short" : d <= 0.8 ? "Short" : d <= 2 ? "Medium" : "Long";
 }
-function lands(c){ return c.beat + (/^UNMATCHED/.test(c.why || "") ? " (from before the last cut)" : ""); }
+function lands(c){
+  var said = /^b_?\d+$/.test(c.beat) ? "A picture change" : c.beat;   /* a moment with no words is never shown by its code */
+  return said + (/^UNMATCHED/.test(c.why || "") ? " (from before the last cut)" : "");
+}
 function quoted(s){ return /^["“]/.test(s) ? s : "\u201C" + s + "\u201D"; }
 
 /* ---------- screens ---------- */
@@ -1537,7 +1540,7 @@ var strip = window.TopStrip ? TopStrip.mount($("strip"), {reel: REEL, step: 6, s
     if(saved.bed && saved.bed.file !== undefined){
       $("bedsel").value = saved.bed.file || "";
       $("bedvol").value = saved.bed.gain;
-      $("bedvoll").textContent = saved.bed.gain + " dB";
+      $("bedvoll").textContent = words(+saved.bed.gain);
       if(saved.bed.entry !== undefined){
         BED.entry = saved.bed.entry || 0;
         BED.exit = saved.bed.exit;

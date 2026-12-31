@@ -231,7 +231,7 @@ def picture_case():
 
 def main():
     ensure_utf8_output()
-    names = ["recut", "old_save", "swap", "group", "one", "add", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
+    names = ["recut", "old_save", "swap", "group", "one", "add", "keys", "fine", "screens", "length_voice", "first_play", "send", "reload", "reject_all", "reset", "writes_guard", "tips", "hub_tab", "music", "beat_sync", "carve", "voice_only", "capped", "preview", "layout", "level", "recut_times"]
     ap = argparse.ArgumentParser(description="Sound Board done-test")
     ap.add_argument("--case", choices=names + ["all", "picture"], default="all")
     pick = ap.parse_args().case
@@ -419,9 +419,19 @@ def main():
         doc = load(d / "sound-selection.json")
         need([c["id"] for c in doc["cues"]] == ["c01", "c02", "c03"],
              f"play once, press once: every sound is in the Send: {doc['cues']}")
-        q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/new_board.py"), "--help"],
-                           capture_output=True, text=True, timeout=60)
-        need(q.returncode == 0, q.stderr[-300:])
+        # the mix is made of exactly the Send's files
+        cut = d / "work/renders/master-a.mp4"
+        cut.parent.mkdir(parents=True)
+        q = run([tools["ffmpeg"], "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=black:s=160x284:d={DUR}:r=30", "-f",
+                 "lavfi", "-i", f"sine=f=440:d={DUR}", "-c:v", "mpeg4", "-c:a", "aac", "-shortest", str(cut)])
+        need(q.returncode == 0, f"ffmpeg could not make the cut: {q.stderr.strip()[-300:]}")
+        q = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(PLUGIN / "skills/reel-sound-pass/scripts/bake.py"),
+                            "--reel", "first-reel"], cwd=ws, env=env, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=120)
+        need(q.returncode == 0, f"bake: {q.stdout} {q.stderr[-300:]}")
+        mixed = [(c["id"], c["file"]) for c in load(d / "sound/levels.json")["cues"]]
+        need(mixed == [(c["id"], c["file"]) for c in doc["cues"]] and len(load(d / "sound/placement.json")["cues"]) == 3,
+             f"the mix's files must match the Send: {mixed}")
 
     def c_length_voice():
         lib = [{"file": "tick.wav", "duration": 3.0, "peak_dbfs": -3.0, "rms_dbfs": -20.0, "peak_s": 1.0, "max_m_lufs": -10.0}]
@@ -544,6 +554,45 @@ def main():
             {"do": "eval", "js": "[CUES.length, CUES.filter(c => c.dupOf).length]"},
             {"do": "click", "sel": "#removeit"}, {"do": "eval", "js": "[view, CUES.length]"}])["reads"]
         need(got == [["swap", True, 4], [5, 1], ["list", 4]], f"add, copy, remove: {got}")
+
+    def c_keys():
+        """Every keyboard shortcut still does its job."""
+        d = tones(reel("keys-reel", library=LIBRARY, cues=[dict(CUES[0], candidates=["tick.wav", "long-swoosh.wav"]), *CUES[1:]]))
+        k = lambda key, **mod: js("document.body.dispatchEvent(new KeyboardEvent('keydown', "
+                                  + json.dumps(dict(key=key, bubbles=True, **mod)) + "))")
+        at = {"do": "eval", "js": "+document.getElementById('v').currentTime.toFixed(3)"}
+        one = {"do": "eval", "js": "[CUES[focusIdx].id, CUES[focusIdx].pick, CUES[focusIdx].time, CUES[focusIdx].state]"}
+        got = browse("keys-reel", [{"do": "goto"}, {"do": "waitTrue", "js": "document.getElementById('v').readyState > 2"},
+            k("ArrowRight"), k("ArrowRight", shiftKey=True), k("ArrowLeft"), at,
+            k("ArrowDown"), k("ArrowUp"), k("]"), one, k("["), k("."), one, k(","), k("x"), one, k("k"), one,
+            k("h"), one, k("Escape"), k("a"), {"do": "eval", "js": "!!loopWin"}, k("a"), {"do": "eval", "js": "!!loopWin"},
+            k("a"), k("Escape"), {"do": "eval", "js": "!!loopWin"},
+            k(" "), {"do": "waitTrue", "js": "!document.getElementById('v').paused"}, k(" "),
+            {"do": "sleep", "ms": 700}, k("x"), {"do": "sleep", "ms": 700}, k("z", ctrlKey=True), one])["reads"]
+        time, swapped, nudged, out, kept, moved, loop, again, stopped, undone = got
+        need(abs(time - 10 / 30) < 0.02, f"arrows step frames: {time}")
+        need(swapped[1] == "long-swoosh.wav" and nudged[1] == "tick.wav" and abs(nudged[2] - 0.533) < 0.002,
+             f"brackets swap, dot nudges: {swapped} {nudged}")
+        need(out[3] == "rej" and kept[3] == "keep", f"x and k: {out} {kept}")
+        need(loop is True and again is False and stopped is False, f"a repeats and stops, Esc stops: {loop} {again} {stopped}")
+        need(undone[3] == "keep", f"ctrl+z undoes: {undone}")
+
+    def c_fine():
+        """Shorter, longer, fade, the matched button, a music stop and the voice controls all reach the Send or the player."""
+        d = tones(reel("fine-reel", beds=BEDS))
+        sent = {"do": "eval", "js": "(c => [c.length_s, c.end_mode, c.fade_out_s])(payload().cues[2])"}
+        got = browse("fine-reel", [{"do": "goto"}, fine(3), {"do": "click", "sel": "#shorter"}, sent,
+            {"do": "click", "sel": "#longer"}, sent, {"do": "click", "sel": "#fadebtn"}, sent,
+            js("setView('voice')"), {"do": "click", "sel": "#vmute"}, {"do": "set", "sel": "#vvol", "value": 50},
+            {"do": "set", "sel": "#lat", "value": 20},
+            {"do": "eval", "js": "[$('v').muted, $('v').volume, payload().latency_ms]"},
+            js("setView('music'); $('musicmore').open = true"), {"do": "click", "sel": "#bstopadd"},
+            {"do": "eval", "js": "payload().bed.stops.length"}])["reads"]
+        short, longer, faded, voice, stops = got
+        need(short == [1.92, "hard", None], f"shorter cuts the 2.4 s sound: {short}")
+        need(longer == [None, "hard", None], f"longer gives the whole sound back: {longer}")
+        need(faded == [None, "fade", 0.25], f"fade out: {faded}")
+        need(voice == [True, 0.5, 20] and stops == 1, f"my voice and a music stop: {voice} {stops}")
 
     def c_screens():
         """Every screen at four widths: nothing sideways, buttons at least 44 px, the main button on screen."""
@@ -1061,6 +1110,8 @@ def main():
            "group": ("group: quick pops are one row that swaps together; sounds have plain names", c_group),
            "one": ("one: go one by one, keep or swap each sound", c_one),
            "add": ("add: add a sound, copy it, remove the copy", c_add),
+           "keys": ("keys: every keyboard shortcut still works", c_keys),
+           "fine": ("fine: shorter, longer, fade, voice and a music stop do their jobs", c_fine),
            "screens": ("screens: every screen fits at 360, 420, 900 and 1380 px with 44 px targets", c_screens),
            "recut": ("recut: a board made before a recut says so and refuses to play or send", c_recut),
            "reject_all": ("reject_all: no pop-up; one click changes nothing, a second takes every sound out", c_reject_all),
