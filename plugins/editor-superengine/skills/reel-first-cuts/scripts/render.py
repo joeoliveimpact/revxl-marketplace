@@ -234,15 +234,30 @@ def footage_guard(work, cuts, raw):
         raise SystemExit(3)
 
 
-def endings_guard(work):
-    """Stop before the encode when the cut clips a word: a render costs minutes, and the ear is the only other check."""
+def endings_guard(work, cuts):
+    """Stop before the encode when the cut clips a word: a render costs minutes, and the ear is the only other check.
+    What the user already heard is never stopped or changed: this same cut rendered before (a colour bake), or a piece
+    gaps.py held from an earlier cut (a Tweak round). Those are only named."""
     import word_endings
     hits = word_endings.short_endings(work)
+    try:
+        heard = [f1 for _, f1 in json.loads((work / "heard.json").read_text(encoding="utf-8"))]   # end frames
+    except (OSError, ValueError):
+        heard = []
+    if any(not rt.stale_cut(v, cuts) for v in (work / "renders").glob("master-*.mp4")):
+        heard = [h["end_f"] for h in hits]
+
+    def names(some):
+        return ", ".join("'%s' at %.2f s (%d ms short)" % (h["word"], h["at_s"], h["short_ms"]) for h in some)
+    new = [h for h in hits if h["end_f"] not in heard]
+    if new:
+        die("the cut clips the end of %s. Nothing was rendered. Run the same gaps.py (or takes.py) command again on the "
+            "current work/edl.json: it leaves room for each ending. Then Stage 3, then render. Don't re-run "
+            "selection_to_edl.py for this: it drops the Tweak Board's fixes. If the user listened and wants it this way, "
+            "add --endings-ok." % names(new))
     if hits:
-        die("the cut clips the end of %s. Nothing was rendered. Build the word map again (transcribe_words.py, the "
-            "same Stage 1 command), run the gaps.py command again, then render. If the user listened and wants it "
-            "this way, add --endings-ok."
-            % ", ".join("'%s' at %.2f s (%d ms short)" % (h["word"], h["at_s"], h["short_ms"]) for h in hits))
+        print("note: kept as the user heard it, with short endings: %s. Only if they say a word is cut off: run the "
+              "gaps.py command again without --hold, then Stages 3 to 8." % names(hits))
 
 
 def sample_rate(raw, astream):
@@ -372,7 +387,7 @@ def main():
         inputs = mixed_inputs(cuts, a.raw)
     footage_guard(work, cuts, a.raw)
     if not a.endings_ok:
-        endings_guard(work)
+        endings_guard(work, cuts)
     segs = [(s["src_in_f"] / fps, s["src_out_f"] / fps) for s in cuts["segments"]]
     frames = cuts["segments"][-1]["out_out_f"]
     reel = work.resolve().parent

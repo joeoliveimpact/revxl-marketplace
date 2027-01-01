@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
 import runtime as rt  # noqa: E402
+import word_endings  # noqa: E402
 from cut_timing import GUARD_MS  # noqa: E402
 from win_encoding import ensure_utf8_output  # noqa: E402
 # the Cut Board's cut time per word has one home: make_board.in_point over build_edit_map.board_sequence (H-N1-11)
@@ -572,7 +573,10 @@ def main():
             pre.append("  beat %.3fs clamped to %.3fs (0.20-0.40)" % (beat, min(0.40, max(0.20, beat))))
             print(pre[-1].strip())
             beat = min(0.40, max(0.20, beat))
-        edl = keep_edge_words(edl, env, words, a.guard, fps, pre, board_cuts(em), frozen)
+        cin = board_cuts(em)   # the board's own cut times, before any ending moves
+        if not em.get("audible_ends"):   # a map from before 0.2.7, or a plain word list: measure the endings here
+            word_endings.hear(words, word_endings.smooth(envj["db"]), len(envj["db"]) * envj["win_s"])
+        edl = keep_edge_words(edl, env, words, a.guard, fps, pre, cin, frozen)
     caps = {"internal": a.internal, "join": a.join, "beat_join": a.beat_join,
             "lead": a.lead, "tail": a.tail, "min_gap": a.min_gap}
     protect = []
@@ -586,11 +590,13 @@ def main():
     segs, notes, absorbed, reverted = segments(edl, dels, env, a.min_island, words, log)
     if a.nudge and words:
         checked = keep_edge_words([dict(src_in=x, src_out=b) for x, b in segs], env, words,
-                                  a.guard, fps, log, board_cuts(em), frozen)
+                                  a.guard, fps, log, cin, frozen)
         segs = [[c["src_in"], c["src_out"]] for c in checked]
     keep = {k for k, p in enumerate(segs) if overlaps(words, *p)}
     cuts = snap_cuts(segs, fps, a.speed, keep, log, words)
     segs = write_cuts(work, cuts)
+    # pieces held from a cut the user already heard: render.py never stops on their endings
+    (work / "heard.json").write_text(json.dumps(sorted(frozen)), encoding="utf-8")
     # The frame map exists for the single-recording path too. No media bytes are read here.
     from takes import write_timemap
     reel = next((p for p in (work, *work.parents) if (p / "cut-board.config.json").exists()

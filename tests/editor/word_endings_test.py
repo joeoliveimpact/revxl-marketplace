@@ -6,7 +6,7 @@ word aligner gives it. No real voice, no network, no paid job.
 
 usage: EDITOR_SE_HOME=<installed state> <state python> -X utf8 -I tests/editor/word_endings_test.py <scratch-dir> [--case NAME]
 Cases: measure (where a word can still be heard), cut (word map -> Cut Board -> gaps.py keep every ending and still
-tighten the pauses), click (a mouth click right after an ending), gate (a clipped ending stops render.py before anything is made), voice (auphonic.py puts the real
+tighten the pauses), click (a mouth click right after an ending), gate (a clipped ending stops render.py before anything is made), old-reel (a reel started before this fix), voice (auphonic.py puts the real
 endings back, same timing). Each runs well under a minute. Prints PASS/FAIL per check; exit 0 = every check passed.
 """
 import argparse, contextlib, importlib.util, io, json, shutil, sys
@@ -280,6 +280,17 @@ def case_voice(S, a):
     ck("the room noise Auphonic removed is not brought back into the pauses", max(hush) < -75, hush)
     ck("it says so in one plain line", "ending" in said.getvalue().lower(), said.getvalue())
 
+    # a noisy room hides soft endings anyway: putting the recording back there would add a puff of hiss after every line
+    loud, lw = speech(room_db=-38.0)
+    c2 = gated(loud, lw, 1.6)
+    y2, back = auphonic.restore_endings(np.stack([loud, loud], 1), np.stack([c2, c2], 1), [(w["start"], w["end"]) for w in lw])
+    ck("in a noisy room nothing is put back, so no hiss is added", back == 0 and np.abs(y2[:, 0] - c2).max() < 1e-6, back)
+    spans = [(w["start"], w["end"]) for w in words]
+    spans[2] = (spans[2][0], spans[2][1] + 0.9)                 # a word time that runs over the next word's start
+    spans[3] = (spans[2][0] + 0.52, spans[3][1])
+    y3, _ = auphonic.restore_endings(np.stack([x, x], 1), np.stack([g, g], 1), spans)
+    ck("word times that overlap badly do no harm", y3.shape[0] == len(x))
+
     # a final "t": the hum stops, 80 ms of nothing, then a soft 50 ms burst. By level alone that is a breath
     burst = x.copy()
     for w in last_words(words):
@@ -301,7 +312,55 @@ def case_voice(S, a):
        [round(float(v), 1) for v in thin])
 
 
-CASES = {"measure": case_measure, "cut": case_cut, "click": case_click, "gate": case_gate, "voice": case_voice}
+def old_map(d, words):
+    """The word map as the versions before this fix wrote it: the aligner's own ends."""
+    p = d / "work" / "edit_map.json"
+    em = json.loads(p.read_text(encoding="utf-8"))
+    for q, w in zip(em["words"], words):
+        q["end"] = w["end"]
+        q.pop("aligned_end", None)
+    em.pop("audible_ends", None)
+    p.write_text(json.dumps(em), encoding="utf-8")
+
+
+def case_old_reel(S, a):
+    """A reel started before this fix: a cut the user already heard is never stopped or changed, and any other one is
+    put right by the pause step alone (no new transcript, no new Send)."""
+    d, x, words = reel(S, "endings-old")
+    w, M = d / "work", endings()
+    lines = [(p["src_in"], p["src_out"]) for p in picks(d)]
+    good = gaps(d, lines)
+    old_map(d, words)
+    clipped = [(s, words[3 * k + 2]["end"] + 0.07) for k, (s, e) in enumerate(good)]
+    set_cuts(d, clipped)
+    ck("old reel: the clipped endings are found on its old word map", len(M.short_endings(w)) == 4, M.short_endings(w))
+    p = cs.run("render.py", w, d / "RAW.mp4", "--master")
+    ck("old reel: a cut nobody has rendered yet stops, and the line names the pause step, not a new transcript",
+       p.returncode == 2 and "gaps.py" in p.stderr and "transcribe" not in p.stderr and "selection_to_edl" in p.stderr, p.stderr[-500:])
+    pieces = gaps(d, [(s, words[3 * k + 2]["end"] + 0.07) for k, (s, _) in enumerate(lines)])
+    ck("old reel: running the pause step again puts every ending back, old word map and all", max(short(words, pieces)) <= 15
+       and M.short_endings(w) == [], (short(words, pieces), M.short_endings(w)))
+
+    # the same clipped cut, rendered and heard before the update: the colour bake renders it again, unchanged
+    set_cuts(d, clipped)
+    cs.run("render.py", w, d / "RAW.mp4", "--master", "--endings-ok")
+    before = (w / "cuts.json").read_bytes()
+    p = cs.run("render.py", w, d / "RAW.mp4", "--master")
+    ck("signed-off reel: the cut the user already heard renders again without a stop (colour bake)",
+       p.returncode == 0 and (w / "cuts.json").read_bytes() == before, (p.returncode, p.stderr[-400:]))
+
+    # a Tweak round holds the pieces nobody touched: they stay as heard, and the output says so
+    c = json.loads((w / "cuts.json").read_text(encoding="utf-8"))
+    held = [(s["src_in_f"] / c["fps"], s["src_out_f"] / c["fps"]) for s in c["segments"]]
+    pieces = gaps(d, held[:3], "--hold", ",".join("%.6f:%.6f" % h for h in held[:3]))
+    p = cs.run("render.py", w, d / "RAW.mp4", "--master")
+    ck("Tweak round: pieces held from a cut the user heard are not stopped or moved", p.returncode == 0
+       and all(abs(a0 - b0) < 1e-3 and abs(a1 - b1) < 1e-3 for (a0, a1), (b0, b1) in zip(pieces, held)), (p.returncode, p.stderr[-400:], pieces, held))
+    ck("Tweak round: the output names the short endings it kept, and how to lengthen them",
+       "charlie." in p.stdout and "--hold" in p.stdout, p.stdout[-500:])
+
+
+CASES = {"measure": case_measure, "cut": case_cut, "click": case_click, "gate": case_gate, "old-reel": case_old_reel, "voice": case_voice}
 
 
 def main():

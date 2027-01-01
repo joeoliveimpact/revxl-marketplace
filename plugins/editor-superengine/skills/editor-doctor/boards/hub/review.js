@@ -95,3 +95,9 @@
     window.ReviewReady = true;
   } catch (e) { $("error").textContent = e.message; }
 })();
+
+/* stop told late, as board-client.js initSound: a Bluetooth speaker drops the last word when the computer hears "paused" */
+(() => { const s = navigator.mediaSession; let t; if (!s) return;
+  document.addEventListener("play", () => { clearTimeout(t); s.playbackState = "playing"; }, true);
+  document.addEventListener("pause", () => { clearTimeout(t); t = setTimeout(() => { s.playbackState = "none"; }, 1500); }, true);
+})();

@@ -151,6 +151,9 @@ def chunk_checks(tmp):
     assert all(isinstance(c[k], int) for c in chunks for k in ("start_f", "end_f"))
     assert captions.chunk(words("Hi, there", 0.4), 30, [], 90)[0]["w1"] == 0
     assert captions.chunk(words("Hi, there", 0.4), 30, [], 90, False)[0]["w1"] == 1
+    # a soft ending (0.2.7 word maps end the word later) must not hide the pause a caption breaks on
+    soft = [dict(word="wait", start=0.0, end=0.5, aligned_end=0.3, status="aligned"), dict(word="what", start=0.65, end=0.9, status="aligned")]
+    assert captions.chunk(soft, 30, [], 90)[0]["w1"] == 0
     expect_stop(2, lambda: captions.chunk(words("bad time"), 0, [], 30))
     expect_stop(2, lambda: captions.chunk(words("past end", 10), 30, [], 5))
 

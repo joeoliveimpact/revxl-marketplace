@@ -137,17 +137,12 @@ def hear_endings(words, silences, wav):
     gaps.py both read this map, so neither cuts into a soft ending. Returns the silences still long enough to use."""
     with wave.open(wav) as w:
         sr, x = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-    e, dur = word_endings.envelope(x, sr), len(x) / sr
-    levels = word_endings.quiet_level(e)
-    for k, w in enumerate(words):
-        nxt = words[k + 1]["start"] if k + 1 < len(words) else dur
-        end = round(word_endings.audible_end(e, w["end"], nxt, levels), 3)
-        if end > w["end"]:
-            w.setdefault("aligned_end", w["end"])
-            w["end"] = end
-            for s in silences:
-                if w["start"] < s["start"] < end:
-                    s["start"] = min(end, s["end"])
+    before = [w["end"] for w in words]
+    word_endings.hear(words, word_endings.envelope(x, sr), len(x) / sr)
+    for w, was in zip(words, before):
+        for s in silences if w["end"] > was else ():
+            if w["start"] < s["start"] < w["end"]:
+                s["start"] = min(w["end"], s["end"])
     return [s for s in silences if s["end"] - s["start"] >= 0.06]
 
 

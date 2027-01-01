@@ -45,12 +45,18 @@ def quiet_level(e):
     return voice, max(voice - UNDER, min(room + OVER_ROOM, voice - 20.0))
 
 
+def masked(levels):
+    """True when the room is so close to the voice (within 25 dB) that soft endings can't be told from it."""
+    return levels[1] >= levels[0] - 20.0
+
+
 def audible_end(e, end, nxt, levels=None):
     """The time (s) the word aligned to stop at `end` can last be heard. Never before `end`, never past `nxt`, the next
     word's start. `levels` is quiet_level(e), passed in when many words are measured."""
-    if nxt - end < PAUSE:
+    levels = levels or quiet_level(e)
+    if nxt - end < PAUSE or masked(levels):
         return end
-    voice, over = levels or quiet_level(e)
+    voice, over = levels
     first = max(0, int(end / HOP) - 4)
     last = min(len(e), int(min(nxt - 0.02, end + LONGEST) / HOP))
     low, at = None, first
@@ -64,6 +70,16 @@ def audible_end(e, end, nxt, levels=None):
     return max(end, min((at + 1 if low is not None else last) * HOP, nxt))
 
 
+def hear(words, e, stop):
+    """Move each word's `end` to where it can last be heard (`stop`: the recording's end); aligned_end keeps the old one."""
+    levels = quiet_level(e)
+    for k, w in enumerate(words):
+        end = round(audible_end(e, w["end"], words[k + 1]["start"] if k + 1 < len(words) else stop, levels), 3)
+        if end > w["end"]:
+            w.setdefault("aligned_end", w["end"])
+            w["end"] = end
+
+
 def _takes(work, cuts):
     """[(the take's work folder, its segments)]: one for a normal cut, one per recording for a joined one."""
     if not cuts.get("takes"):
@@ -73,7 +89,7 @@ def _takes(work, cuts):
 
 
 def short_endings(work):
-    """[{word, at_s, short_ms}] for every kept word whose ending work/cuts.json clips; [] when there is no word map."""
+    """[{word, at_s, short_ms, end_f}] for every kept word whose ending work/cuts.json clips; [] when there is no word map."""
     work = Path(work)
     cuts = json.loads((work / "cuts.json").read_text(encoding="utf-8"))
     out = []
@@ -97,7 +113,8 @@ def short_endings(work):
             end = words[i]["end"] if heard else audible_end(e, ends[i], nxt, levels)
             short = min(end, nxt - 1 / cuts["fps"]) - b
             if short > TOLERANCE and nxt - ends[i] >= PAUSE:
-                out.append({"word": words[i]["word"].strip(), "at_s": round(b, 2), "short_ms": round(short * 1000)})
+                out.append({"word": words[i]["word"].strip(), "at_s": round(b, 2), "short_ms": round(short * 1000),
+                            "end_f": s["src_out_f"]})
     return out
 
 

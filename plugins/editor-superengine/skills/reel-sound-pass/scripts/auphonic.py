@@ -247,13 +247,14 @@ def restore_endings(raw, clean, spans=()):
     """(the cleaned voice with its real word endings, how many were put back). Both are 48 kHz frames x 2, lined up.
     Before each pause: from the moment the clean-up is 5 dB thinner than the recording, the recording plays at the
     cleaned voice's level until the word can no longer be heard, then fades out over 60 ms. Nothing moves in time.
-    spans are the cut's word times; without them words are found by level, which misses some final t and s sounds."""
+    spans are the cut's word times; without them words are found by level, which misses some final t and s sounds.
+    In a noisy room nothing is put back: it would add a puff of hiss after every line."""
     n = min(len(raw), len(clean))
     raw, out = raw[:n], clean.copy()
     er, ec = word_endings.envelope(raw.mean(1), SR), word_endings.envelope(clean[:n].mean(1), SR)
     levels, hop = word_endings.quiet_level(er), word_endings.HOP
     loud = np.flatnonzero(er > levels[0] - 18)             # the voiced part of the words
-    if not len(loud):
+    if not len(loud) or word_endings.masked(levels):
         return out, 0
     if not len(spans):
         runs = np.split(loud, np.flatnonzero(np.diff(loud) > 1) + 1)
@@ -270,7 +271,9 @@ def restore_endings(raw, clean, spans=()):
             continue
         a, b = int((thin[0] * hop - 0.02) * SR), int((end + 0.02) * SR)
         c = min(b + int(0.06 * SR), int(following * SR), n)
-        b = min(b, c)
+        a, b = max(a, 0), min(b, c)
+        if b <= a:                                         # word times that overlap: nothing to put back here
+            continue
         rise = min(int(0.015 * SR), b - a)
         m = np.ones(c - a, np.float32)
         m[:rise] = np.sin(np.linspace(0, np.pi / 2, rise)) ** 2
