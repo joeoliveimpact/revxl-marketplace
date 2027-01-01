@@ -292,18 +292,20 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
         sa, sb = env.speech_bounds(c["src_in"], c["src_out"])
         for ga, gb in env.silences(sa, sb, caps["min_gap"]):
             cap, kind = cap_for("internal", i, ga)
-            pw, drop = word_before(words, ga) if beat and kind == "internal" else None, ga
-            # the pause is counted from where its word is last heard, so the slider keeps its full effect
-            ga = max([ga] + [w["end"] for w in words if "said_end" in w and w["said_end"] <= ga + 0.03 and ga < w["end"] < gb])
+            pw = word_before(words, ga) if beat and kind == "internal" else None
             if pw and protected(pw["word"]):
                 cap, kind = beat, "beat"     # F-1: capped at the beat length, never at --internal
             else:
                 pw = None
             d = gb - ga
-            half = max(cap / 2.0, guard)
+            # a word's soft ending plays inside the pause, which stays as long as it was; it only grows when the ending
+            # would not fit (the Cut Board's silKept plays the same length)
+            soft = max([0.0] + [w["end"] - ga for w in words if w.get("said_end", gb) <= ga + 0.03 and w["end"] < gb])
+            front = max(cap / 2.0, guard, soft + guard if soft else 0.0)
+            back = max(guard, cap - front)
             kept = d
-            if d > 2 * half + 0.02:
-                da, db = ga + half, gb - half
+            if d > front + back + 0.02:
+                da, db = ga + front, gb - back
                 hit = overlaps(words, da, db)
                 a2, b2 = clear_of(words, da, db, guard) if hit else (da, db)
                 # Sustained-speech test, not peak(): shrinking both ends to dodge one noise window at the
@@ -324,7 +326,7 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
                     log.append("  cut%-3d %8.3f  %5.3f -> %5.3f  %-9s  peak %5.1f dB"
                                % (i + 1, ga, d, kept, kind, env.peak(da, db)))
             if pw:
-                log.append("  cut%-3d BEAT kept %.3fs after '%s' at %.2f" % (i + 1, kept, pw["word"].strip(), drop))
+                log.append("  cut%-3d BEAT kept %.3fs after '%s' at %.2f" % (i + 1, kept, pw["word"].strip(), ga))
 
     # ---- join gaps: cut i's tail + cut i+1's head are adjacent in output -----
     for i in range(len(edl)):

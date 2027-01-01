@@ -183,8 +183,8 @@ def case_cut(S, a):
     ck("gaps.py on the whole take keeps every last word to its end", max(short(words, pieces)) <= 15, short(words, pieces))
     kept = [b0 - w["end"] + (n["start"] - a1) for w, n, (_, b0), (a1, _) in
             zip(last_words(words), words[3::3], pieces, pieces[1:])]
-    ck("the 1.2 s pauses are tightened to the 0.3 s after a full stop, plus the soft ending",
-       len(pieces) >= 4 and all(0.3 <= k <= 0.3 + TAIL + 1 / 30 for k in kept), (pieces, kept))
+    ck("the 1.2 s pauses are tightened to the 0.3 s after a full stop, or what the soft ending needs",
+       len(pieces) >= 4 and all(0.3 <= k <= TAIL + 0.14 + 2 / 30 for k in kept), (pieces, kept))
     em = json.loads((d / "work" / "edit_map.json").read_text(encoding="utf-8"))
     ck("every word keeps its own end for the captions, marks and checks; the soft ending sits beside it as heard_end",
        [w["end"] for w in em["words"]] == [w["end"] for w in words]
@@ -195,21 +195,30 @@ def case_cut(S, a):
 
 
 def case_pause(S, a):
-    """The "Pause after commas" slider keeps its full effect: the pause is counted from where the word is last heard."""
+    """A pause is as long as the slider says, with the soft ending playing inside it; it grows only when the ending needs room."""
     d, x, words = reel(S, "endings-pause")
     for want in (0.2, 0.3, 0.4):
         pieces = gaps(d, [(0.7, 11.9)], "--beat", str(want))
-        kept = [b0 - w["end"] - TAIL + (n["start"] - a1) for w, n, (_, b0), (a1, _) in
+        kept = [b0 - w["end"] + (n["start"] - a1) for w, n, (_, b0), (a1, _) in
                 zip(last_words(words), words[3::3], pieces, pieces[1:])]
-        ck("the slider at %.1f s leaves about that much quiet after the word" % want,
-           len(kept) == 3 and all(want - 0.03 <= k <= want + 0.07 for k in kept), [round(k, 2) for k in kept])
+        least = max(want, TAIL + 0.14)                           # 0.07 s clear on both sides of the cut
+        ck("the slider at %.1f s: the whole pause is %.2f s, soft ending included" % (want, least),
+           len(kept) == 3 and all(least - 0.02 <= k <= least + 2 / 30 for k in kept), [round(k, 2) for k in kept])
     d, x, words = reel(S, "endings-chips", pause=0.45)
     (d / "script.md").write_text(" ".join(t.rstrip(".") for t in LINES) + ".", encoding="utf-8")   # one line: the pauses are inside it
     p = cs.run("make_board.py", "--script", d / "script.md", "--take", "1:%s:%s" % (d / "work/edit_map.json", d / "work/tx.16k.wav"),
                "--shots", d / "shots.json", "--reel", "endings-chips", "-o", d)
     sil = picks(d)[0]["silences"]
     ck("a 0.45 s pause inside a line can still be set on the Cut Board when a soft ending fills part of it", len(sil) == 3
-       and all(s["a"] >= w["end"] + 0.2 for s, w in zip(sil, last_words(words))), (p.stderr[-200:], sil))
+       and all(0 <= s["a"] - w["end"] < 0.12 for s, w in zip(sil, last_words(words))), (p.stderr[-200:], sil))
+    ck("the board knows the least each pause can be, so it plays what gaps.py cuts", len(sil) == 3
+       and all(abs(s["a"] + s["min"] - w["end"] - TAIL - 0.14) < 0.04 for s, w in zip(sil, last_words(words))), sil)
+    html = (SKILLS / "reel-first-cuts/boards/cut-board/index.html").read_text(encoding="utf-8")
+    fn = next(ln for ln in html.splitlines() if ln.startswith("function silKept"))
+    p = cs.sh([cs.rt.tool("node"), "-e", "const S={gap_default_ms:150};%s;const v={a:1,b:2,min:0.38};console.log([silKept({},0,0,v),"
+               "silKept({sil:{0:{0:500}}},0,0,v),silKept({},0,0,{a:1,b:2}),silKept({},0,0,{a:1,b:1.2,min:0.38}).toFixed(2)].join())" % fn])
+    ck("the board plays the least, the picked length, an ordinary pause and a short one as they are cut",
+       p.stdout.strip() == "0.38,0.5,0.15,0.20", p.stdout + p.stderr)
 
 
 def case_shorts(S, a):

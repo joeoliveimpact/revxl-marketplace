@@ -28,7 +28,7 @@ sys.path.insert(0, str(HERE.parents[1] / "_shared"))
 import runtime as rt  # noqa: E402
 import saved_style  # noqa: E402
 import word_endings  # noqa: E402
-from cut_timing import pause_default as style_pause_default  # noqa: E402
+from cut_timing import GUARD_MS, pause_default as style_pause_default  # noqa: E402
 from win_encoding import ensure_utf8_output  # noqa: E402
 
 # islands(), the board sequence and the word-list hash have one home: build_edit_map.py in this folder (H-R16)
@@ -471,12 +471,13 @@ def main():
         wd = round(wav_duration(wav), 3)   # duration from the verified WAV header, never trusted from the map
         if abs(wd - d["duration"]) > 0.001:
             raise SystemExit(f"{em} says duration {d['duration']} s but {wav} is {wd} s; rebuild the map")
-        long = {x["end"] for x in d["silences"] if x["end"] - x["start"] >= 0.25}   # a pause as recorded, soft ending included
+        pauses = [[x["start"], x["end"]] for x in d["silences"]]   # as recorded: gaps.py finds a pause by where it starts
+        said = {w["id"]: w["end"] for w in d["words"] if "heard_end" in w}
         d = word_endings.cut_view(d)   # lines and pauses are cut after each word's soft ending
         words = board_sequence(d)   # words by cut anchor with events interleaved: every index below refers to this list
         h = d["word_list_hash"]
         isl = [[x["start"], x["end"]] for x in d["silences"]]
-        takes[n] = dict(n=int(n), long=long, wav=reel_rel(wav, out), edit_map=reel_rel(em, out), words=words, islands=isl,
+        takes[n] = dict(n=int(n), pauses=pauses, said=said, wav=reel_rel(wav, out), edit_map=reel_rel(em, out), words=words, islands=isl,
                         word_list_hash=h,
                         audio_sha256=d["audio_sha256"],   # into board_hash: a re-recorded take invalidates rulings
                         calibration=d["calibration"], duration=wd)
@@ -515,16 +516,19 @@ def main():
                            cin=in_point(words, k, isl)[0], snapped=in_point(words, k, isl)[1] is not None)
                       for k in range(wi, hi) if not words[k]["word"].startswith("[")]
                 sil = []
-                for x in isl:
-                    if x[0] <= s_in or x[1] >= s_out or x[1] not in tk["long"]:
+                for x in tk["pauses"]:
+                    if x[0] <= s_in or x[1] >= s_out or x[1] - x[0] < 0.25:
                         continue
                     # spoken word the pause follows; +0.15 s tolerance for late word starts, and the word has
                     # ended by then (an early start never makes a pause "follow" the word still to come)
                     after = max((k for k in range(wi, hi) if not words[k]["word"].startswith("[")
-                                 and words[k]["start"] < x[0] + 0.15 and words[k]["end"] - TAIL_TOL <= x[0]),
+                                 and words[k]["start"] < x[0] + 0.15
+                                 and tk["said"].get(words[k]["id"], words[k]["end"]) - TAIL_TOL <= x[0]),
                                 default=None)
                     if after is not None:
                         sil.append(dict(a=x[0], b=x[1], after=after))
+                        if words[after]["id"] in tk["said"]:   # the least it can be: room for the word's soft ending (gaps.py)
+                            sil[-1]["min"] = round(max(0.0, words[after]["end"] - x[0]) + 2 * GUARD_MS / 1000, 3)
                 drops = []
                 for x, y in sorted(sub_retakes(words, wi, hi) + restart.get(wi, [])):
                     if drops and x <= drops[-1][1]:
@@ -573,7 +577,7 @@ def main():
                gap_presets=[["Tight", 0], ["150", 150], ["250", 250], ["500", 500], ["Breathe", 800], ["As spoken", None]],
                gap_default_ms=pause_default(out), beat_ms=beat_default(), speed_options=[1.0, 1.1, 1.15, 1.2], speed_default=1.0,
                shots=shots, lines=lines,
-               takes={n: {k: v for k, v in t.items() if k not in ("anchors", "long")} for n, t in takes.items()})
+               takes={n: {k: v for k, v in t.items() if k not in ("anchors", "pauses", "said")} for n, t in takes.items()})
     if cfg["gap_default_ms"] not in [ms for _, ms in cfg["gap_presets"]]:
         index = next(i for i, (_, ms) in enumerate(cfg["gap_presets"])
                      if ms is None or ms > cfg["gap_default_ms"])
