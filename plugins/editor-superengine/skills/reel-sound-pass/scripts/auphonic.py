@@ -15,6 +15,8 @@ written to <reel>/work/paid-jobs.json the moment it exists, and the download wit
 with the same track and settings reuses the result (no Auphonic call at all) or downloads a paid job again
 instead of paying twice. The cleaned voice is lined up with the original to the millisecond; any gap that adds is
 filled with the recording's own room tone. If it can't be lined up within 2 ms, nothing is written.
+The clean-up takes soft word endings for noise and thins them, so the real ones are put back from the voice track, at the
+cleaned voice's level and at the same time.
 
 Key: AUPHONIC_API_KEY, else the file ~/.config/auphonic/api_key. It goes only into the request header: never on a
 command line, in a log, an error, a report or the screen. No key: exit 2 (the free clean-up is used instead).
@@ -29,7 +31,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from _media import SR, decode, write_wav, ffmpeg  # noqa: E402  (also puts skills/_shared on the path)
 from _sync import load, env_db, lag_ms  # noqa: E402
-import cost_ask, room_tone  # noqa: E402
+import cost_ask, room_tone, word_endings  # noqa: E402
 from win_encoding import ensure_utf8_output  # noqa: E402
 
 API = "https://auphonic.com/api"
@@ -229,7 +231,59 @@ def finish(k, e, voice, led, key, reel_dir):
     return out
 
 
-def align(voice, clean, out):
+def word_spans(reel_dir):
+    """[(start, end)] of every word in the cut (work/word_map.json), or [] when it is missing or from another cut."""
+    work = Path(reel_dir) / "work"
+    try:
+        m = json.loads((work / "word_map.json").read_text(encoding="utf-8"))
+        if m["cuts_sha256"] != cost_ask.file_sha256(work / "cuts.json"):
+            return []
+        return sorted((float(w["out_start"]), float(w["out_end"])) for w in m["words"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def restore_endings(raw, clean, spans=()):
+    """(the cleaned voice with its real word endings, how many were put back). Both are 48 kHz frames x 2, lined up.
+    Before each pause: from the moment the clean-up is 5 dB thinner than the recording, the recording plays at the
+    cleaned voice's level until the word can no longer be heard, then fades out over 60 ms. Nothing moves in time.
+    spans are the cut's word times; without them words are found by level, which misses some final t and s sounds.
+    In a noisy room nothing is put back: it would add a puff of hiss after every line."""
+    n = min(len(raw), len(clean))
+    raw, out = raw[:n], clean.copy()
+    er, ec = word_endings.envelope(raw.mean(1), SR), word_endings.envelope(clean[:n].mean(1), SR)
+    levels, hop = word_endings.quiet_level(er), word_endings.HOP
+    loud = np.flatnonzero(er > levels[0] - 18)             # the voiced part of the words
+    if not len(loud) or word_endings.masked(levels):
+        return out, 0
+    if not len(spans):
+        runs = np.split(loud, np.flatnonzero(np.diff(loud) > 1) + 1)
+        spans = [(r[0] * hop, (r[-1] + 1) * hop) for r in runs]
+    back = 0
+    for (start, stop), (following, _) in zip(spans, [*spans[1:], (n / SR, 0)]):
+        end = word_endings.audible_end(er, stop, following, levels)
+        voiced = loud[(loud >= int(start / hop)) & (loud < int(stop / hop))][-15:]
+        if not len(voiced) or following - (voiced[-1] + 1) * hop < word_endings.PAUSE:
+            continue
+        lift = float(np.median(ec[voiced] - er[voiced]))   # how much louder the clean-up made this word
+        thin = [j for j in range(max(voiced[-1] + 1, int(stop / hop) - 30), int(round(end / hop))) if ec[j] < er[j] + lift - 5]
+        if not thin:
+            continue
+        a, b = int((thin[0] * hop - 0.02) * SR), int((end + 0.02) * SR)
+        c = min(b + int(0.06 * SR), int(following * SR), n)
+        a, b = max(a, 0), min(b, c)
+        if b <= a:                                         # word times that overlap: nothing to put back here
+            continue
+        rise = min(int(0.015 * SR), b - a)
+        m = np.ones(c - a, np.float32)
+        m[:rise] = np.sin(np.linspace(0, np.pi / 2, rise)) ** 2
+        m[b - a:] = np.cos(np.linspace(0, np.pi / 2, c - b)) ** 2
+        out[a:c] = out[a:c] * (1 - m[:, None]) + raw[a:c] * np.float32(10 ** (lift / 20)) * m[:, None]
+        back += 1
+    return out, back
+
+
+def align(voice, clean, out, spans=()):
     """Line the cleaned voice up with the original; pad with room tone, never zeros. True when it lines up."""
     r = env_db(load(voice))
     lag, _ = lag_ms(r, env_db(load(clean)), 15000)
@@ -246,6 +300,10 @@ def align(voice, clean, out):
         tmp.unlink()
         print("The cleaned voice did not line up with the original (off by %d ms), so nothing was replaced." % resid)
         return False
+    x, back = restore_endings(decode(voice), x, spans)
+    if back:
+        write_wav(tmp, x)
+        print("Put back the real ending of %d word%s the clean-up had thinned." % (back, "" if back == 1 else "s"))
     os.replace(tmp, out)
     print("Clean voice ready (lined up: moved %d ms, %d ms left over)." % (lag, resid))
     return True
@@ -270,7 +328,7 @@ def run(a):
         if not e or e.get("status") == "failed":    # a production Auphonic gave up on is made again
             e = create(k, a.voice, led, key, a.reel_dir)
         src = finish(k, e, a.voice, led, key, a.reel_dir)
-    return 0 if align(a.voice, src, a.out) else 1
+    return 0 if align(a.voice, src, a.out, word_spans(a.reel_dir)) else 1
 
 
 def main(argv=None):

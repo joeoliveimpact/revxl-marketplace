@@ -4,6 +4,22 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.7] — 2027-01-01
+
+### Fixed
+- **The last word of a line is no longer cut off.** Three things were clipping it:
+  - **Cuts** now leave room for the soft end of a word, and pauses stay as tight as before.
+  - **Bluetooth speakers** dropped the end of the last word when a board stopped. Sound and picture still stop at once.
+  - **Auphonic** thins soft endings when it cleans a voice. The real ones are put back from your recording. Results you already
+    paid for are reused.
+
+### Added
+- **A check before the video is made**: if a cut would clip a word, the editor stops and says which one. If you like it short,
+  say so and it goes ahead.
+
+Already cutting a reel? A cut you approved stays exactly as you heard it. If a last word in it sounds cut off, just say so.
+In a very noisy room, or on a computer without word timing, give the last words a quick listen.
+
 ## [0.2.6] — 2026-12-31
 
 ### Added

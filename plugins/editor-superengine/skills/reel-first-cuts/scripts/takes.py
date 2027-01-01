@@ -120,7 +120,7 @@ def main():
         else:
             raise ValueError("a protected pause needs take:from:to:cap")
     work.mkdir(parents=True, exist_ok=True)
-    combined, offset, source, fps, speed = [], 0, 0, None, None
+    combined, offset, source, fps, speed, heard = [], 0, 0, None, None, []
     for k, (n, entries) in enumerate(runs, 1):
         run = work / "runs" / ("r%02d" % k)
         run.mkdir(parents=True, exist_ok=True)
@@ -149,6 +149,7 @@ def main():
         if fps is not None and (fps != c["fps"] or speed != c["speed"]):
             raise ValueError("the take runs have different speeds or master frame rates")
         fps, speed = c["fps"], c["speed"]
+        heard += json.loads((run / "heard.json").read_text(encoding="utf-8"))
         # out frames on the cumulative SOURCE frames, gaps.py's own single-take rule (round(S/speed)), so the merged
         # list lands where the render's one joined re-time puts each cut; per-run offsets drift a frame at speed
         for s in c["segments"]:
@@ -160,6 +161,7 @@ def main():
                 takes={n: {k: sources[n][k] for k in ("raw", "work")} for n in sorted(sources, key=int)})
     rt.record_masters(work, cuts)
     rt.write_cut_list(work / "cuts.json", cuts)
+    (work / "heard.json").write_text(json.dumps(heard), encoding="utf-8")   # render.py: pieces the user already heard
     for name in ("gap-plan.txt", "listen.txt"):
         text = "\n\n".join("Take %s, run %d\n%s" % (n, k, (work / "runs" / ("r%02d" % k) / name).read_text(encoding="utf-8"))
                              for k, (n, _) in enumerate(runs, 1))

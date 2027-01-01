@@ -15,7 +15,10 @@ Four commands run on every render, after it and before the silence budget (SKILL
 
 No `--speed`: `cuts.json` holds the latest board's ruling (the Tweak Board's (Listen) after Stage 9); never re-run gaps.py to match a speed.
 render.py reads only `work/cuts.json`, asserts the frame count, conforms to
-1080×1920 SDR with a dense GOP, and writes the review page. Never build from an intermediate (rule 2 of
+1080×1920 SDR with a dense GOP, and writes the review page. It stops before making anything when the cut clips
+the soft end of a kept word, and names the word: do what its line says. A cut, or a held piece, that the user already
+heard is never stopped: it renders as it was, with a note naming any short ending. `--endings-ok` is only for an ending the
+user has listened to and wants short. Speech-to-text still hears a clipped word, so check 1 below is no proof. Never build from an intermediate (rule 2 of
 `${CLAUDE_PLUGIN_ROOT}/skills/_shared/references/house-rules.md`).
 
 ## 1. Re-transcribe the cut

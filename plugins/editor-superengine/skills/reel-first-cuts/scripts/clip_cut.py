@@ -45,7 +45,7 @@ def adapt(doc):
         s, e = float(w["start"]), float(w["end"])
         if type(i) is not int or i < 0 or not (math.isfinite(s) and math.isfinite(e) and 0 <= s <= e):
             raise ValueError("the word list has an invalid index or time")
-        out.append(dict(i=i, text=w.get("text", w.get("word", "")), start=s, end=e))
+        out.append(dict(i=i, text=w.get("text", w.get("word", "")), start=s, end=e, heard=max(e, float(w.get("heard_end", e)))))
     if any(a["i"] >= b["i"] or a["start"] > b["start"] for a, b in zip(out, out[1:])):
         raise ValueError("the word list must be in index and time order")
     return out
@@ -76,7 +76,7 @@ def preflight(a, words, clips):
             ws = [w for w in words if first <= w["i"] <= last]
             if not ws or ws[0]["i"] != first or ws[-1]["i"] != last:
                 raise ValueError("a word range has no matching endpoints")
-            t0, t1 = max(0, ws[0]["start"] - a.pad), min(limit, ws[-1]["end"] + a.pad)
+            t0, t1 = max(0, ws[0]["start"] - a.pad), min(limit, ws[-1]["heard"] + a.pad)   # after the soft ending
         else:
             t0, t1 = float(c["start"]), float(c["end"])
             ws = [w for w in words if w["start"] >= t0 and w["end"] <= t1]

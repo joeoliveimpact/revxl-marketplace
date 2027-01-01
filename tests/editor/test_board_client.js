@@ -133,6 +133,32 @@ const BC = require(path.join(__dirname, "..", "..", "plugins", "editor-superengi
   assert.deepStrictEqual(only[1], {id: "c02", beat: "hook", gain: 0, why: "fresh why", state: "keep"}, "fields limits the carry-over");
   assert.strictEqual(BC.mergeCues(null, fresh).length, 3);
 
+  // The two review pages don't load this file, so each carries the same rule.
+  for (const [file, skill] of [["boards/hub/review.js", "editor-doctor"], ["scripts/review_page.py", "reel-first-cuts"]]) {
+    const src = require("fs").readFileSync(path.join(__dirname, "..", "..", "plugins", "editor-superengine", "skills", skill, file), "utf8");
+    const rule = /\/\* stop told late[^]*?\}\)\(\);/.exec(src);
+    assert.ok(rule, file + " tells a stop late");
+    const on = {}, timers = [], session = {playbackState: "none"};
+    new Function("navigator", "document", "setTimeout", "clearTimeout", rule[0])({mediaSession: session},
+      {addEventListener: (n, fn) => { on[n] = fn; }}, (fn, ms) => timers.push({fn, ms}), id => { if (id) timers[id - 1].fn = () => {}; });
+    on.play(); on.pause(); assert.strictEqual(session.playbackState, "playing", file);
+    assert.strictEqual(timers[0].ms, 1500, file);
+    timers[0].fn(); assert.strictEqual(session.playbackState, "none", file);
+  }
+
+  // A stop is told to the computer 1.5 s late, or a Bluetooth speaker drops the end of the last word.
+  {
+    const on = {}, timers = [], session = {playbackState: "none"};
+    BC.initSound({navigator: {mediaSession: session}, document: {addEventListener: (n, fn, capture) => { assert.ok(capture); on[n] = fn; }},
+                  setTimeout: (fn, ms) => timers.push({fn, ms}), clearTimeout: id => { if (id) timers[id - 1].fn = () => {}; }});
+    on.play(); assert.strictEqual(session.playbackState, "playing");
+    on.pause(); assert.strictEqual(session.playbackState, "playing", "a stop is not passed on yet");
+    assert.strictEqual(timers[0].ms, 1500);
+    on.play(); timers[0].fn(); assert.strictEqual(session.playbackState, "playing", "the next line started: the old stop is dropped");
+    on.pause(); timers[1].fn(); assert.strictEqual(session.playbackState, "none", "then the computer hears that it stopped");
+    BC.initSound({navigator: {}, document: {}});   // a browser without media sessions: nothing to do, no error
+  }
+
   // ---- a board that is behind, and the last edit -------------------------------------------------------
   // The server's rule in small: versions are "<when>.<content>"; a write is refused when another page saved after it.
   const server = {state: null, v: 0, at: 0, tab: null, log: []};

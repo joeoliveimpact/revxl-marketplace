@@ -7,6 +7,7 @@ than two is wrong.
 
 The cut comes only from work/cuts.json (gaps.py writes it): whole frames at the
 master's fps, and the speed. The rendered frame count must equal its last out_out_f.
+A cut that clips a kept word's ending stops here, before anything is made (word_endings.py).
 With multiple takes, each raw is conformed from its own probe in the same one-encode graph.
 
   python render.py work/ RAW.mp4 --speed 1.15 --master --scrub
@@ -233,6 +234,32 @@ def footage_guard(work, cuts, raw):
         raise SystemExit(3)
 
 
+def endings_guard(work, cuts):
+    """Stop before the encode when the cut clips a word: a render costs minutes, and the ear is the only other check.
+    What the user already heard is never stopped or changed: this same cut rendered before (a colour bake), or a piece
+    gaps.py held from an earlier cut (a Tweak round). Those are only named."""
+    import word_endings
+    hits = word_endings.short_endings(work)
+    try:
+        heard = [f1 for _, f1 in json.loads((work / "heard.json").read_text(encoding="utf-8"))]   # end frames
+    except (OSError, ValueError):
+        heard = []
+    if any(not rt.stale_cut(v, cuts) for v in (work / "renders").glob("master-*.mp4")):
+        heard = [h["end_f"] for h in hits]
+
+    def names(some):
+        return ", ".join("'%s' at %.2f s (%d ms short)" % (h["word"], h["at_s"], h["short_ms"]) for h in some)
+    new = [h for h in hits if h["end_f"] not in heard]
+    if new:
+        die("the cut clips the end of %s. Nothing was rendered. Run the same gaps.py (or takes.py) command again on the "
+            "current work/edl.json: it leaves room for each ending. Then Stage 3, then render. Don't re-run "
+            "selection_to_edl.py for this: it drops the Tweak Board's fixes. If the user listened and wants it this way, "
+            "add --endings-ok." % names(new))
+    if hits:
+        print("note: kept as the user heard it, with short endings: %s. Only if they say a word is cut off: run the "
+              "gaps.py command again without --hold, then Stages 3 to 8." % names(hits))
+
+
 def sample_rate(raw, astream):
     find_tools()
     p = subprocess.run([FFPROBE, "-v", "error", "-select_streams", "a:%d" % astream, "-show_entries",
@@ -339,6 +366,7 @@ def main():
     ap.add_argument("--master", action="store_true")
     ap.add_argument("--scrub", action="store_true")
     ap.add_argument("--tag", default=None)
+    ap.add_argument("--endings-ok", action="store_true", help="the user heard the clipped word endings and wants them")
     ap.add_argument("--grade", default=None, help="videos/<reel>/grade.json: bake its cube into this render (one lut3d)")
     a = ap.parse_args()
     ensure_utf8_output()
@@ -358,6 +386,8 @@ def main():
     if mixed:
         inputs = mixed_inputs(cuts, a.raw)
     footage_guard(work, cuts, a.raw)
+    if not a.endings_ok:
+        endings_guard(work, cuts)
     segs = [(s["src_in_f"] / fps, s["src_out_f"] / fps) for s in cuts["segments"]]
     frames = cuts["segments"][-1]["out_out_f"]
     reel = work.resolve().parent

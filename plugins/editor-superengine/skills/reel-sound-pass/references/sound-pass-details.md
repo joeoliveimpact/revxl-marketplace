@@ -44,6 +44,8 @@ Packages: the scripts need numpy and ffmpeg, which the editor install puts in th
    (the user's choice, paid): one singletrack production on the voice track, never the summed mix, with
    leveler, -14 LUFS loudness, -1 dB max peak, dynamic denoise and studio-voice filtering, WAV out. Its result
    is lined up with the original to the millisecond (more than 2 ms left over: nothing is replaced).
+   Its denoiser thins soft word endings, so the real ones are then put back from the original, at the cleaned
+   voice's level and the same time (`restore_endings`, word times from `work/word_map.json`).
 4. **Ratio-keeping sum.** One static gain brings the cleaned voice back to the original voice track's
    integrated loudness, then voice + effects + music are summed at unity. The board's ratio holds by
    construction. A dead-silent hole (50 ms or more of digital silence) stops the mix here.

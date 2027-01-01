@@ -4,6 +4,13 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.140] ... 2027-01-01
+
+### Fixed
+- **editor-superengine v0.2.7** ... the last word of a line is no longer cut off: cuts leave room for soft endings, boards
+no longer cut the word off on a Bluetooth speaker, and a voice cleaned by Auphonic keeps its real endings. If a cut would still
+clip a word, the editor stops before making the video and says which one.
+
 ## [0.1.138] ... 2026-12-31
 
 ### Added

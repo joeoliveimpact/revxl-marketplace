@@ -212,7 +212,7 @@ function rmIntervals(a, rm){
   return out;
 }
 // seconds of silence k that survive its ruling (shared by the length stat and "play as cut")
-function silKept(s,j,k,sv){ const ms=((s.sil||{})[j]||{})[k]; const cap= ms===undefined?S.gap_default_ms:ms; const len=sv.b-sv.a; return cap==null?len:Math.min(len,cap/1000); }
+function silKept(s,j,k,sv){ const ms=((s.sil||{})[j]||{})[k]; const cap= ms===undefined?S.gap_default_ms:ms; const len=sv.b-sv.a; return cap==null?len:Math.min(len,Math.max(cap/1000,sv.min||0)); }
 function lineDur(i){
   // speech kept in the picked read after drops, and the pauses it keeps after the rulings
   const a=att(i), s=S.lines[i]; if(!a||s.drop) return {speech:0, pauses:0};
@@ -265,7 +265,7 @@ function cutSegs(i){
 }
 function playCut(i){ const a=att(i); if(a) playSegs('cut:'+i, a.take, cutSegs(i)); }
 function chipRow(cur, data){ return `<details class="advanced-controls" data-controls-key="${esc(data)}"><summary>Advanced controls</summary><span class="chips">${PRESETS().map(([n,ms])=>`<button data-${data} data-ms="${ms}" class="${cur===ms?'on':''}">${esc(chipName(n,ms))}</button>`).join('')}<button data-${data} data-ms="default" class="${cur==='default'?'on':''}">${msLabel('default')}</button></span></details>`; }
-function silLabel(sv, ms){ const len=sv.b-sv.a; const cap= ms==='default'?S.gap_default_ms:ms; if(cap==null) return `kept ${len.toFixed(1)}s`; const kept=Math.min(len,cap/1000); return `✂ ${len.toFixed(1)}s → ${kept.toFixed(2)}s`; }
+function silLabel(sv, ms){ const len=sv.b-sv.a; const cap= ms==='default'?S.gap_default_ms:ms; if(cap==null) return `kept ${len.toFixed(1)}s`; const kept=Math.min(len,Math.max(cap/1000,sv.min||0)); return `✂ ${len.toFixed(1)}s → ${kept.toFixed(2)}s`; }
 
 function attemptHTML(i, j, a, s, picked){
   const jj=String(j), rm=(s.rm||{})[jj]||[], silSt=(s.sil||{})[jj]||{};
@@ -450,7 +450,7 @@ function bind(){
 (bc?Promise.all([fetch(BASE+'cut-board.config.json').then(r=>{ if(!r.ok) throw new Error('This reel has no cut board yet. Ask Claude to set it up.'); return r.json(); }), bc.load(),
   fetch(BASE+'cut-selection.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)]):Promise.reject(new Error('Ask Claude to open the Cut Board for this reel.'))).then(([c,disk,sent])=>{
   C=c; $('#rule').textContent=C.rule?'how I picked: '+plain(C.rule):'';
-  Object.values(C.takes).forEach(t=>{ const a=new Audio(reelUrl(t.wav)); a.preload='auto'; audio[t.n]=a; });
+  Object.values(C.takes).forEach(t=>{ const a=new Audio(reelUrl(t.wav)); a.preload='auto'; audio[t.n]=a; document.body.append(a); });   // in the page, so board-client.js hears it stop
   S=fresh();
   try{ const st=disk; if(st){ const f=fresh();
     // restore only a ruling made on THIS board: a rebuilt board shifts word, attempt and silence indices (R1)

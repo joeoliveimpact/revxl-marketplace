@@ -84,6 +84,8 @@ def merge(words, spans):
         tail = re.search(r"[^\w']*$", words[b][key(words[b])]).group()
         words[a][key(words[a])] = head + new + tail
         words[a]["end"] = words[b]["end"]
+        words[a].pop("heard_end", None)
+        words[a].update({k: words[b][k] for k in ("heard_end",) if k in words[b]})
         del words[a + 1:b + 1]
     if spans:
         for k, w in enumerate(words):

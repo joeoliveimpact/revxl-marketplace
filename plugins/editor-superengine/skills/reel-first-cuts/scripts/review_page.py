@@ -100,6 +100,11 @@ tbody tr{cursor:pointer}tbody tr:hover{background:#1c2128}
 <h2>The largest cuts (up to %(top)d)</h2>
 <table><thead><tr><th>#</th><th>In the raw</th><th>In the cut</th><th>Length</th></tr></thead><tbody id="rows"></tbody></table>
 <script>
+/* stop told late, as board-client.js initSound: a Bluetooth speaker drops the last word when the computer hears "paused" */
+(() => { const s = navigator.mediaSession; let t; if (!s) return;
+  document.addEventListener("play", () => { clearTimeout(t); s.playbackState = "playing"; }, true);
+  document.addEventListener("pause", () => { clearTimeout(t); t = setTimeout(() => { s.playbackState = "none"; }, 1500); }, true);
+})();
 const D = %(data)s;
 const t = (s) => { const m = Math.floor(s / 60); return m + ":" + (s - m * 60).toFixed(2).padStart(5, "0"); };
 const pct = (s) => (100 * s / D.total) + "%%";

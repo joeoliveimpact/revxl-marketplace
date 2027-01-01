@@ -17,6 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
 import runtime as rt  # noqa: E402
+import word_endings  # noqa: E402
 from cut_timing import GUARD_MS  # noqa: E402
 from win_encoding import ensure_utf8_output  # noqa: E402
 # the Cut Board's cut time per word has one home: make_board.in_point over build_edit_map.board_sequence (H-N1-11)
@@ -144,8 +145,8 @@ def protected(word):
 
 
 def word_before(words, t):
-    """The last edit-map word ending by t + 30 ms: the word a silence starting at t follows."""
-    return next((w for w in reversed(words) if w["end"] <= t + 0.03), None)
+    """The last edit-map word ending by t + 30 ms (its own end, not its soft one): the word a silence starting at t follows."""
+    return next((w for w in reversed(words) if w.get("said_end", w["end"]) <= t + 0.03), None)
 
 
 def overlaps(words, a, b):
@@ -297,10 +298,14 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
             else:
                 pw = None
             d = gb - ga
-            half = max(cap / 2.0, guard)
+            # a word's soft ending plays inside the pause, which stays as long as it was; it only grows when the ending
+            # would not fit (the Cut Board's silKept plays the same length)
+            soft = max([0.0] + [w["end"] - ga for w in words if w.get("said_end", gb) <= ga + 0.03 and w["end"] < gb])
+            front = max(cap / 2.0, guard, soft + guard if soft else 0.0)
+            back = max(guard, cap - front)
             kept = d
-            if d > 2 * half + 0.02:
-                da, db = ga + half, gb - half
+            if d > front + back + 0.02:
+                da, db = ga + front, gb - back
                 hit = overlaps(words, da, db)
                 a2, b2 = clear_of(words, da, db, guard) if hit else (da, db)
                 # Sustained-speech test, not peak(): shrinking both ends to dodge one noise window at the
@@ -564,7 +569,11 @@ def main():
     words, beat, pre = [], None, []
     if a.words:
         em = json.loads(Path(a.words).read_text(encoding="utf-8"))
-        words = [w for w in em["words"] if w.get("status") != "unresolved"]
+        if not em.get("audible_ends"):   # a map from before 0.2.7, or a plain word list: measure the endings here
+            word_endings.hear([w for w in em["words"] if w.get("status") != "unresolved"],
+                              word_endings.smooth(envj["db"]), len(envj["db"]) * envj["win_s"])
+        cin = board_cuts(em if "events" not in em else word_endings.cut_view(em))
+        words = [w for w in word_endings.cut_view(em)["words"] if w.get("status") != "unresolved"]
         cfg = rt.read_config().get("cuts")
         beat = a.beat if a.beat is not None else (
             cfg["beat_ms"] / 1000.0 if isinstance(cfg, dict) and "beat_ms" in cfg else 0.300)
@@ -572,7 +581,7 @@ def main():
             pre.append("  beat %.3fs clamped to %.3fs (0.20-0.40)" % (beat, min(0.40, max(0.20, beat))))
             print(pre[-1].strip())
             beat = min(0.40, max(0.20, beat))
-        edl = keep_edge_words(edl, env, words, a.guard, fps, pre, board_cuts(em), frozen)
+        edl = keep_edge_words(edl, env, words, a.guard, fps, pre, cin, frozen)
     caps = {"internal": a.internal, "join": a.join, "beat_join": a.beat_join,
             "lead": a.lead, "tail": a.tail, "min_gap": a.min_gap}
     protect = []
@@ -586,11 +595,13 @@ def main():
     segs, notes, absorbed, reverted = segments(edl, dels, env, a.min_island, words, log)
     if a.nudge and words:
         checked = keep_edge_words([dict(src_in=x, src_out=b) for x, b in segs], env, words,
-                                  a.guard, fps, log, board_cuts(em), frozen)
+                                  a.guard, fps, log, cin, frozen)
         segs = [[c["src_in"], c["src_out"]] for c in checked]
     keep = {k for k, p in enumerate(segs) if overlaps(words, *p)}
     cuts = snap_cuts(segs, fps, a.speed, keep, log, words)
     segs = write_cuts(work, cuts)
+    # pieces held from a cut the user already heard: render.py never stops on their endings
+    (work / "heard.json").write_text(json.dumps(sorted(frozen)), encoding="utf-8")
     # The frame map exists for the single-recording path too. No media bytes are read here.
     from takes import write_timemap
     reel = next((p for p in (work, *work.parents) if (p / "cut-board.config.json").exists()
