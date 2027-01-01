@@ -158,6 +158,82 @@ def _owner(stream):
     return None, "another editor job"
 
 
+# The hub and the Cockpit believe this note only while `beat` is under 2 minutes old (logic.ts WORKING_MS), so a
+# killed job is forgotten on its own.
+BEAT_S = 30
+_OWNED = "EDITOR_SE_WORKING"   # set while a job holds the note: jobs it starts leave its words in place
+
+
+@contextlib.contextmanager
+def working(reel, what):
+    """Say "Claude is working: <what>" in <reel>/working.json while the block runs. Never fails the job."""
+    if os.environ.get(_OWNED):
+        yield
+        return
+    note, stop, started = Path(reel) / "working.json", threading.Event(), int(time.time() * 1000)
+
+    def beat():
+        temp = note.with_name(note.name + ".tmp")
+        with contextlib.suppress(OSError):
+            temp.write_bytes(json.dumps(dict(what=what, started=started, beat=int(time.time() * 1000))).encode("utf-8"))
+            os.replace(temp, note)
+
+    def keep():
+        while not stop.wait(BEAT_S):
+            beat()
+
+    os.environ[_OWNED] = "1"
+    beat()
+    thread = threading.Thread(target=keep, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
+        os.environ.pop(_OWNED, None)
+        with contextlib.suppress(OSError):
+            note.unlink()
+
+
+def _reel_of(argv):
+    """The reel a script was asked about: --reel-dir, --reel <name>, else where it writes (-o, --out), else the first
+    file or folder it was given that sits in one."""
+    flags = dict(a.split("=", 1) for a in argv if a.startswith("--") and "=" in a)
+    flags.update((a, b) for a, b in zip(argv, argv[1:]) if a in ("--reel-dir", "--reel"))
+    if "--reel-dir" in flags:
+        return Path(flags["--reel-dir"])
+    if "--reel" in flags:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "editor-doctor/scripts"))
+        import board_sync
+        return board_sync.workspace_paths(Path.cwd())[1] / flags["--reel"]
+    outs = [b for a, b in zip(argv, argv[1:]) if a in ("-o", "--out")]
+    outs += [v for k, v in flags.items() if k == "--out"]
+    for given, out in [(g, True) for g in outs] + [(g, False) for g in argv]:
+        path = Path(given)
+        if out and not path.exists() and path.parent != Path("."):
+            path = path.parent   # the file it is about to write
+        if given.startswith("-") or not path.exists():
+            continue
+        path = path.resolve()
+        # no further up than reel/work/renders/<file>: a home folder with its own "raw" is not a reel
+        for folder in ([path] if path.is_dir() else []) + list(path.parents)[:3]:
+            if folder.name != "work" and any((folder / n).exists() for n in ("work", "raw", "RAW.mp4")):
+                return folder
+
+
+@contextlib.contextmanager
+def working_run(what, argv=None):
+    """working() around a script's entry point; a reel that can't be told apart just goes unsaid."""
+    try:
+        reel = _reel_of(sys.argv[1:] if argv is None else argv)
+        known = reel is not None and reel.is_dir()
+    except Exception:   # the note is a courtesy: nothing about it may stop the job
+        known = False
+    with working(reel, what) if known else contextlib.nullcontext():
+        yield
+
+
 @contextlib.contextmanager
 def heavy_job(label, min_ram_gb=3, min_disk_gb=10):
     path = rt.state_dir() / "locks" / "heavy.lock"

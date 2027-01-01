@@ -477,11 +477,11 @@ def _brand_font(notes, reel, default=None):
     return {**face, "src": "./fonts/" + face["file"]}
 
 
-def plan(reel_dir, fps=None, *, _style=None, style_reel=None, render_beats=None):
+def plan(reel_dir, fps=None, *, _style=None, style_reel=None, render_beats=None, bm=None):
     """Read the Send, words, cuts and saved style; return a plan without writing."""
     reel = Path(reel_dir)
     style_reel = reel if style_reel is None else style_reel
-    bm = read_json(reel / SEND)
+    bm = read_json(reel / SEND) if bm is None else bm  # bm: a Send not saved yet (the Beat Map previews)
     cs, source = pick_style(reel, bm, style_reel=style_reel) if _style is None else (_style, "picker")
     cs = check_style(cs, source, reel=style_reel)
     word_doc = read_json(reel / DEFAULT_WORDS)
@@ -570,7 +570,8 @@ def plan(reel_dir, fps=None, *, _style=None, style_reel=None, render_beats=None)
                             "mark": mark, "punch": punch, "run": run_ids.get(i)})
         item = {"i": len(doc["chunks"]), **c, "text": " ".join(w["text"] for w in entries), "words": entries}
         if not STYLES[cs["style"]]["plate"] and any(
-                b.get("broll") is not None and b["start_f"] < c["end_f"] and c["start_f"] < b["end_f"]
+                (b.get("broll") is not None or b.get("you") in beat_schema.YOU_SHOWN)
+                and b["start_f"] < c["end_f"] and c["start_f"] < b["end_f"]
                 for b in beats):
             item["backing"] = True
         doc["chunks"].append(item)
@@ -739,6 +740,8 @@ def layer(doc, boxes, s, t):
         target = dict(spec["pop"]["to"])
         if c["start_f"] == 0:
             tl.append(f'tl.set({el}, {_js(target)[:-1]}, immediateRender: true}}, {t(0)});')
+        elif c.get("held"):  # already up before the cut: no second pop
+            tl.append(f'tl.set({el}, {_js(target)}, {t(c["start_f"])});')
         else:
             frames = min(spec["pop"]["frames"], c["end_f"] - c["start_f"])
             start = {key: value * s if key == "y" else value for key, value in spec["pop"]["from"].items()}
@@ -752,7 +755,7 @@ def layer(doc, boxes, s, t):
         for mid, start_f in swipes:
             if start_f == 0:
                 tl.append(f'tl.set("#{mid}", {{scaleX: 1, transformOrigin: "left center", immediateRender: true}}, {t(0)});')
-            else:
+            elif start_f < c["end_f"]:  # a word said after a cut split this caption never shows in this half
                 frames = min(spec["pop"]["frames"], c["end_f"] - start_f)
                 tl.append(f'tl.fromTo("#{mid}", {{scaleX: 0, transformOrigin: "left center"}}, '
                           f'{{scaleX: 1, duration: {t(frames)}, ease: "power2.out", immediateRender: false}}, {t(start_f)});')

@@ -50,7 +50,7 @@ comparing renders. The CSS path ignores dust and retains its original output.
 
 ## Fine-tune boards
 
-Tweakpane belongs only to the Sketches and Tweak boards, never a composition.
+Tweakpane belongs only to the Sketches (Opening look) and Tweak boards, never a composition.
 Sketches selects a beat, binds numeric bounds and colours from its catalog,
 and keeps the existing numeric controls and Send state in sync. A counter's
 spoken value stays locked. Tweak selects a mark and edits its start/end time

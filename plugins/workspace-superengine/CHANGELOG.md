@@ -2,7 +2,7 @@
 
 All notable changes to this plugin. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 0.17.0 ... 2026-12-21 (draft, not released; set the date at the PR)
+## 0.17.0 ... 2026-12-31 (draft, not released; set the date at the merge)
 
 ### Added
 - Layout 2, one record per session. Each session keeps its own summary in `sessions/<date>-<id8>.md` (decisions,

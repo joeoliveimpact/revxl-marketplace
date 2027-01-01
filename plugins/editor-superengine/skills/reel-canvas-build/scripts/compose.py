@@ -20,6 +20,9 @@ has no scene; the VES-1 effect gate before anything renders; `hyperframes lint` 
 stream muxed by stream copy: the sound pass's mix when it passed on this exact cut, else the cut's own sound.
 compose.py ok is the only writer of work/render-ok.json; master refuses without an OK of the latest preview.
 The picked caption look sits above the picture and scenes, clear of the speaker's head where space allows.
+A line with `you` front, box or below also gets the speaker's cutout (cutout.py, only those frames, cached), placed
+from the measured face anchors. Paint order, back to front: camera picture, footage, graphics that belong behind,
+cutout or box, graphics in front, captions.
 """
 import argparse
 import copy
@@ -36,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -53,7 +57,7 @@ sys.path.insert(0, str(P / "scripts"))
 sys.path.insert(0, str(HERE))
 from win_encoding import ensure_utf8_output  # noqa: E402
 import runtime as rt  # noqa: E402
-from heavy_job import heavy_job, HeavyJobError, free_ram_mb  # noqa: E402
+from heavy_job import heavy_job, working, HeavyJobError, free_ram_mb  # noqa: E402
 import saved_style  # noqa: E402
 import bundled_fonts  # noqa: E402
 import beat_schema  # noqa: E402
@@ -63,6 +67,7 @@ import fps as fpsmod  # noqa: E402
 import styles  # noqa: E402  (S6c: the editing style's plan)
 import scene_check  # noqa: E402  (P/scripts: the G2-a scene contract)
 import licence_rows  # noqa: E402  (G4's licence check, as mix.py imports it)
+import cutout  # noqa: E402
 import footage_check  # noqa: E402
 import check as qa_check  # noqa: E402
 import mix_approval  # noqa: E402
@@ -85,16 +90,24 @@ HOOK_MAX_S = 5        # the hook title shows for the first beat, 5 s at most
 Z_AROLL, Z_SCENE, Z_HOOK, Z_PIP = 100, 401, 450, 500  # H-R5 bands; the underlay sits on the scene floor (400)
 SEND = "beat-map-selection.json"
 OK_FILE = "work/render-ok.json"
-NEED_OK = "The 720p preview needs your OK first: watch it, then tell me it's OK (or approve it in the Master review)."
+NEED_OK = "The 720p preview needs your OK first: watch it, then tell me it's OK (or approve it in Final check, the Master review)."
 NO_MIX = "the sound pass hasn't run; the final will pick up its sound once it has"
 STALE_MIX = "the sound was mixed on an older cut; run the sound pass again"
 FAILED_MIX = "the last sound mix didn't pass its check; run the sound pass again"
-QA_OVERLAY_ADVICE = 'On the Look Picker, open Advanced controls and untick "Captions under small overlays", then Send.'
+QA_OVERLAY_ADVICE = 'On the Look Picker, open Advanced controls and untick "Captions under small cards", then Send.'
 QA_NO_CAPTIONS_ADVICE = 'On the Look Picker, choose "No captions", then Send.'
 QA_SHORT_HOOK_ADVICE = "Shorten the hook to one line, or use your opening words as the hook."
 TEMPLATE = SKILL / "templates" / "render" / "index.html"
 LAYOUTS = SKILL / "layouts"  # split, stack, pip, overlay; "full" is the whole frame with no card
 PLATE_Z = Z_SCENE - 1        # a layout's card plate sits on the scene band's floor, under the beat's own scene
+DRIFT = 1.05  # how far a still picture pushes in over its line
+Z_BEHIND, Z_BOX, Z_YOU = 210, 288, 290  # graphics behind the speaker, the box window, the cutout (3D cards: 300+)
+TOP_H = 1010                        # footage "top" (and "you: below") fills the frame down to here
+CARD = (170, 270, 680, 580)         # footage "card": a tilted card up top
+CHIN = 1300                         # front and below: the chin stays above this; the tallest caption band fits under
+RUN_OFF = 1950                      # front and below: the body ends past the bottom edge, so the elbows rest off it
+SHADE = "linear-gradient(180deg, rgba(0,0,0,0) 70%, rgba(0,0,0,0.65) 83%, rgba(0,0,0,0.96) 93%)"
+BOX_WINDOW = (300, 930, 420, 390)   # "you: box": the small window the head breaks out of
 
 
 class Stop(Exception):
@@ -183,8 +196,246 @@ def at(f, rate):
     return secs(us(f, rate))
 
 
+def window_name(beat, reel=None):
+    """The layout name for a full-screen look (scene param stage light or dark): the speaker in a window, cropped
+    around the face measured over this beat. None for every other beat."""
+    stage = ((beat.get("scene") or {}).get("params") or {}).get("stage")
+    if stage not in ("light", "dark"):
+        return None
+    samples = []
+    if reel is not None:
+        try:
+            doc = json.loads((Path(reel) / styles.ANCHORS).read_text(encoding="utf-8"))
+            samples = [p for seg in doc["segments"] for p in seg["samples"]]
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    samples = [p for p in samples if beat["start_f"] <= p["f"] < beat["end_f"]] or samples
+    boxes = [p.get("box") or (p["x"] - .11, p["y"] - .1, p["x"] + .11, p["y"] + .35) for p in samples]
+    face = [sorted(v)[len(v) // 2] for v in zip(*[(p["x"], b[1], b[3] - b[1]) for p, b in zip(samples, boxes)])]
+    return "window|{}|{:.4f}|{:.4f}|{:.4f}".format(stage, *(face or (.5, .15, .45)))
+
+
+def _window(name, s):
+    """window|stage|face x|head top|head box height (frame fractions) -> the whole video, scaled and placed so the
+    face sits in the window, and clipped to it: nothing is squeezed, and placer's cover-fit mapping stays true."""
+    _, stage, *face = name.split("|")
+    fx, top, tall = map(float, face)
+    text = (LAYOUTS / f"window-{stage}.html").read_text(encoding="utf-8")
+    attr = {k: v for k, v in re.findall(r'\bdata-(box|box-radius|head)="([^"]*)"', text)}
+    wx, wy, ww, wh = map(float, attr["box"].split())
+    head, radius = float(attr["head"]), float(attr["box-radius"])
+    # As large as keeps their mouth above Instagram's buttons, never so small that the window shows a gap.
+    scale = max(ww / 1080, wh / 1920, min(1.0, (1464 - wy - head) / (.75 * tall * 1920 + 12)))
+    w, h = 1080 * scale, 1920 * scale
+    x = min(wx, max(wx + ww - w, wx + ww / 2 - fx * w))
+    y = min(wy, max(wy + wh - h, wy + head - top * h))
+    inset = " ".join(f"{max(0, v) * s:.2f}px" for v in (wy - y, x + w - wx - ww, y + h - wy - wh, wx - x))
+    return {"box": [round(v * s, 2) for v in (x, y, w, h)], "radius": 0, "shadow": "none", "z": Z_AROLL, "plate": "",
+            "clip": f"inset({inset} round {radius * s:g}px)"}
+
+
+def you_shown(beat):
+    """True when this line draws the speaker's cutout (front, box or below)."""
+    return beat.get("you") in beat_schema.YOU_SHOWN
+
+
+def scene_spec(sid, reel=None):
+    return json.loads((scene_check.scene_dir(sid, reel) / "scene.json").read_text(encoding="utf-8"))
+
+
+def scene_kind(scene, spec):
+    """"takeover" when the graphic paints the whole frame, else "overlay". A look with a `back` setting decides by
+    it ("place" paints its own backdrop, "clear" covers nothing), whatever its kind says."""
+    back = (spec.get("params") or {}).get("back")
+    if back:
+        return "takeover" if (scene.get("params") or {}).get("back", back.get("default")) == "place" else "overlay"
+    if spec["kind"] == "world":
+        return "takeover" if spec.get("area") == "full" else "overlay"
+    return spec["kind"]
+
+
+def on_speaker(beat, declared):
+    """The beat, its graphic told it lies straight on the speaker (no footage, no cutout) when it has the setting:
+    it then keeps compact and moves as one piece, so it fits off their face. A word set low on the screen goes back
+    above the head when the cutout is there: it would stand behind their chest."""
+    params = (beat.get("scene") or {}).get("params") or {}
+    if "spot" in declared and params.get("spot") == "low" and you_shown(beat):
+        return dict(beat, scene=dict(beat["scene"], params=dict(params, spot="head")))
+    if "on_you" not in declared or beat.get("broll") or beat.get("you"):
+        return beat
+    scene = beat["scene"]
+    return dict(beat, scene=dict(scene, params=dict(scene.get("params") or {}, on_you=True)))
+
+
+def scene_behind(beat, reel=None):
+    """True when the line's graphic is painted behind the cutout. Without a cutout it stays in front, as before."""
+    return bool(you_shown(beat) and beat.get("scene")
+                and scene_spec(beat["scene"]["id"], reel).get("layer") == "behind")
+
+
+def you_face(beat, reel):
+    """(face centre x, head top, head height, body end) as frame fractions, from the reel's measured face anchors over
+    this line (the whole reel's when the line has none). The body ends where the desk or the frame cuts it off."""
+    try:
+        doc = json.loads((Path(reel) / styles.ANCHORS).read_text(encoding="utf-8"))
+        samples = [p for seg in doc["segments"] for p in seg["samples"]]
+        samples = [p for p in samples if beat["start_f"] <= p["f"] < beat["end_f"]] or samples
+        # The anchor's box starts at the top of the hair; its y is about forehead height, so the chin is some 3.8
+        # times that far down (measured on real footage: hair top 305 px, anchor 413, chin 800). The box ends at
+        # three quarters of the way from the hair to where the body ends.
+        values = [(p["x"], p["box"][1], 3.8 * (p["y"] - p["box"][1]),
+                   p["box"][1] + (p["box"][3] - p["box"][1]) / .75) if p.get("box")
+                  else (p["x"], p["y"] - .06, .23, 1.0) for p in samples]
+        fx, top, tall, foot = (sorted(v)[len(v) // 2] for v in zip(*values))
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        raise Stop(1, "✗ The face step hasn't run on this cut (work/anchors.json), so the cutout can't be placed. "
+                      "Run the face step, then render again.") from None
+    tall = min(max(tall, .06), .45)
+    return fx, top, tall, min(max(foot, top + tall), 1.0)
+
+
+def you_place(you, face):
+    """Where the cutout goes on the 1080x1920 grid: the whole camera frame's rect [x, y, w, h], the drawn head box
+    [x0, y0, x1, y1], where the body ends, and for "box" its window. front and below show a desk shot at about its
+    own size with the body running off the bottom; the head stays 440 to 540 px tall (a close-up shrinks, a far
+    shot grows) and the chin above CHIN."""
+    fx, top, tall, foot = face
+    native = tall * 1920
+    span = (foot - top) * 1920  # hair to where the body ends, at the camera's size
+    if you == "box":
+        wx, wy, ww, wh = BOX_WINDOW
+        s = max(min(min(max(native, 250), 320) / native, 1.35), (ww + 40) / 1080)
+        head_top = wy - .25 * s * native  # the hair breaks out above the window
+    else:
+        s = (RUN_OFF - 800) / span  # the approved stills: hair near y 800, the body running off the bottom
+        if span > native:  # big enough to reach down there with the chin still above CHIN
+            s = max(s, (RUN_OFF - CHIN) / (span - native))
+        s = min(max(s, min(440 / native, 1.35)), min(540 / native, 1.35))
+        head = s * native
+        # front keeps the graphic's room above (y 220 to 760) clear; below overlaps the footage's edge
+        high, low = ((760, CHIN - head) if you == "front"
+                     else (min(TOP_H - .4 * head, CHIN - head), min(CHIN - head, TOP_H - .2 * head)))
+        head_top = min(max(RUN_OFF - s * span, high), low)
+    head, w, h = s * native, 1080 * s, 1920 * s
+    half = .4 * head
+    x = 510 - fx * w  # the middle of the safe area (60 to 960)
+    if w >= 1079:  # cover the screen's sides when the head still stays in the safe area
+        clamped = min(0, max(1080 - w, x))
+        if 60 + half <= clamped + fx * w <= 960 - half:
+            x = clamped
+    if you == "box":
+        x = min(wx, max(wx + ww - w, x))
+    cx = x + fx * w
+    return dict(frame=[round(v, 2) for v in (x, head_top - top * h, w, h)],
+                head=[round(v, 2) for v in (cx - half, head_top, cx + half, head_top + head)],
+                foot=round(head_top + s * span, 2), window=list(BOX_WINDOW) if you == "box" else None)
+
+
+def back_fit(beat, size):
+    """How a clip behind the user fills its place: cropped to cover when little is lost, else whole over a blurred
+    copy of itself (never black). Only a line with `you` or a placed clip changes; any other renders as before."""
+    clip = beat["broll"]
+    place = "top" if beat.get("you") == "below" else clip.get("place", "full")
+    if clip["fit"] != "cover" or not (beat.get("you") or place != "full"):
+        return clip["fit"]
+    _, _, w, h = (0, 0, 1080, TOP_H) if place == "top" else CARD if place == "card" else (0, 0, 1080, 1920)
+    # only a clip much WIDER than its place loses its subject to the crop; a tall one keeps its middle
+    return "cover" if (w / h) / (size[0] / size[1]) >= .7 else "blur-fill"
+
+
+def in_reel(reel, path):
+    """A project file may only point inside its own reel: asked before the path is ever opened."""
+    return path.resolve().is_relative_to(Path(reel).resolve())
+
+
+def fill_back(reel, beat):
+    """The beat with back_fit's choice; call it before main_html and before linking the line's media."""
+    clip = beat.get("broll")
+    if not clip or not (beat.get("you") or clip.get("place", "full") != "full"):
+        return beat
+    if not in_reel(reel, Path(reel) / clip["src"]):
+        return beat  # nothing outside the reel is opened; the footage checks name it
+    try:
+        size = cutout.frame_size(Path(reel) / clip["src"])
+    except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError):
+        return beat  # the footage checks name a clip that can't be read
+    return dict(beat, broll=dict(clip, fit=back_fit(beat, size)))
+
+
+FOCUS_AT = {"top": .2, "middle": .55, "bottom": .75}  # how far down the picture the subject sits
+
+
+def focus_move(reel, beat):
+    """(zoom, shift down on the 1080x1920 grid) that rests the subject of the picture behind a front speaker above
+    the head, about y 480; None = leave it where it is."""
+    clip = beat.get("broll") or {}
+    if beat.get("you") != "front" or clip.get("focus") not in FOCUS_AT or clip.get("place", "full") != "full":
+        return None
+    try:  # how tall the picture itself stands in the frame: a wide one sits whole in the middle
+        shot = Path(reel) / clip["src"]
+        if clip["fit"] == "cover":  # a still was fitted on the way in; its own record says how
+            entry = next((c for c in (_json_or_none(Path(reel) / "broll" / "clips.json") or {}).get("clips", [])
+                          if c.get("ledger_id") == clip["ledger_id"]), {})
+            shot = None
+            if entry.get("framing") == "fill":
+                shot = Path(reel) / entry["picture"]
+        if shot and not in_reel(reel, shot):
+            return None
+        width, height = cutout.frame_size(shot) if shot else (1080, 1920)
+    except (cutout.CutoutError, fpsmod.FpsError, OSError, KeyError, TypeError):
+        return None
+    tall = min(1920, 1080 * height / width)
+    at = (1920 - tall) / 2 + FOCUS_AT[clip["focus"]] * tall
+    if at <= 480:
+        return None
+    # Zooming a wide picture would cut its sides off; zooming onto a middle subject would push its top off screen.
+    zoom = 1.5 if tall >= 1700 and clip["focus"] != "middle" else 1
+    return zoom, round(480 - zoom * at)
+
+
+def two_copies(reel, beat):
+    """True when the line's clip is drawn twice: once soft behind, once on top."""
+    clip = beat["broll"]
+    return (clip["fit"] == "blur-fill" or clip.get("place", "full") != "full" or beat.get("you") == "below"
+            or focus_move(reel, beat) is not None)
+
+
+def you_slots(beats, reel):
+    """[(start_f, end_f, drawn head box)] for every line that shows the cutout: the face checks and caption placing
+    use these instead of the camera picture's head."""
+    return [(b["start_f"], b["end_f"], tuple(you_place(b["you"], you_face(b, reel))["head"]))
+            for b in beats if you_shown(b)]
+
+
+def you_problem(beat, spec, reel=None):
+    """Why this line's `you` can't work with its graphic, or None. The beat-only rules are beat_schema's."""
+    you = beat.get("you")
+    if not you:
+        return None
+    whole = scene_kind(beat["scene"], spec) == "takeover"
+    if you == "hidden":
+        return None if beat.get("broll") or whole else (
+            "nothing covers you on this line: add footage or a full screen graphic, or show yourself another way")
+    if whole and spec.get("layer") != "behind":
+        return ("that graphic covers the whole screen in front of you; pick a graphic that goes behind you, "
+                "or set this line to hidden")
+    if not beat.get("broll") and not whole:
+        return "there is nothing behind you on this line: add footage, or a full picture that goes behind you"
+    return None
+
+
+def cut_out(start, end, holes):
+    """[start, end) minus the hole spans, as [(start, end)]."""
+    pieces = [(start, end)]
+    for a, e in holes:
+        pieces = [(lo, hi) for s, t in pieces for lo, hi in ((s, min(t, a)), (max(s, e), t)) if lo < hi]
+    return pieces
+
+
 def layout(name, s):
     """A layout at scale s (render width / 1080): {box [x, y, w, h], radius, shadow, z, plate (markup)}."""
+    if name.startswith("window|"):
+        return _window(name, s)
     if name == "full":
         return {"box": [0, 0, round(1080 * s, 2), round(1920 * s, 2)], "radius": 0, "shadow": "none", "z": Z_AROLL,
                 "plate": ""}
@@ -239,7 +490,7 @@ def world_face_slots(beats, reel=None):
     """Draw-time face slots; the saved style track continues unchanged underneath."""
     slots = []
     for beat in beats:
-        name = face_layout(beat, {"style": "punch-in"}, reel)
+        name = window_name(beat, reel) or face_layout(beat, {"style": "punch-in"}, reel)
         if name != "full":
             slots.append((beat["start_f"], beat["end_f"], name))
     return slots
@@ -248,7 +499,7 @@ def world_face_slots(beats, reel=None):
 def world_face_context(inp):
     """Read-only drawn geometry, when this reel has a style track to draw."""
     reel = inp.get("reel_dir")
-    if reel is None or not (Path(reel) / styles.TRACK).is_file():
+    if reel is None or not ((Path(reel) / styles.TRACK).is_file() and (Path(reel) / styles.SEND).is_file()):
         return None
     import placer
     try:
@@ -263,6 +514,10 @@ def world_face_context(inp):
 def world_area_problem(beat, spec, reel=None, *, ctx=None):
     """Area compatibility, including the explicit user choice; overlay never takes a world."""
     area, name = spec["area"], beat["layout"]
+    # "hidden" is the user's own choice to be covered; a graphic behind the cutout covers nobody.
+    if area == "full" and name == "full" and (beat.get("you") == "hidden"
+                                              or you_shown(beat) and spec.get("layer") == "behind"):
+        return None
     fits = (name != "overlay" and
             (area == "full" and (beat.get("cover_face") is True or name == "pip")
              or area == name and area in ("stack", "split")))
@@ -331,13 +586,21 @@ def ok_problem(ok, name, mtime):
     return None
 
 
-def review_problem(review, name):
-    """None when the Master review Send approves exactly the latest preview; else the plain line."""
+def review_problem(review, name, mtime=0, stamp=None):
+    """None when the Master review Send approves exactly the latest preview, unchanged since; else the plain line."""
     if not isinstance(review, dict) or review.get("approve") is not True:
         return "The Master review doesn't approve the preview, so nothing was recorded; fix what it asks, then preview again."
     if review.get("preview") != name:
         return (f"The Master review approved {review.get('preview')!r}, but the latest preview is {name!r}; "
                 f"review the latest one first.")
+    if stamp and review.get("preview_file") not in (None, stamp):
+        return "The preview was made again after they watched it; open Final check again, watch the new one and approve it."
+    try:
+        at = datetime.fromisoformat(str(review.get("sent_at")).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+    if mtime > at:
+        return "The preview was made again after that approval; watch the new one and approve it."
     return None
 
 
@@ -379,7 +642,7 @@ def hook_record(inp):
     opening = next((h for h in inp["hooks"] if h["start_f"] == 0), None)
     if opening is not None:
         return dict(schema=1, kind="plain", text=opening["text"], start_f=0, end_f=opening["end_f"],
-                    box=list(placer.hook_still(opening["text"], 0, opening["end_f"])[2]),
+                    box=list(placer.hook_still(opening["text"], 0, opening["end_f"], opening.get("box"))[2]),
                     spoken=opening["spoken"], words_shown=opening["word_count"] if opening["spoken"] else 0)
     first = next((b for b in inp["beats"] if b["start_f"] == 0 and b.get("scene")), None)
     if first is not None and first["scene"]["id"] == "hf-hook-title":
@@ -439,6 +702,30 @@ def plain_hook(text, first, rate, words, total):
     return dict(text=text, start_f=0, end_f=end, spoken=spoken, word_count=count, shown_words=[])
 
 
+def clear_plain_hooks(hooks, ctx):
+    """Move a plain hook title that would lie across the face to below the chin: where captions sit (the lowest safe
+    spot) when that is under it, else with the usual gap, or on a tight shot as low as the safe zone allows while
+    still under it; else above the head. A moved title is marked for its bolder, backed look, since it lies over
+    hands and desk; a title already clear of the face stays where and as it is."""
+    import placer
+    for hook in hooks:
+        if "box" in hook or hook["end_f"] <= hook["start_f"]:
+            continue
+        x0, y0, x1, y1 = placer.hook_still(hook["text"], hook["start_f"], hook["end_f"])[2]
+        band = placer.face_band(placer.visible_head_box_at(ctx, hook["start_f"], hook["end_f"] - 1))
+        if band is None or not placer.hits((x0, y0, x1, y1), band):
+            continue
+        height = y1 - y0
+        lowest = placer.SAFE[3] - height - 10  # the backing paints a little outside the words
+        under = band[3] + placer.UNDER_HEAD_GAP
+        for top in (lowest if lowest >= under else -1, under,
+                    lowest if lowest >= band[3] - .15 * (band[3] - band[1]) else -1,
+                    band[1] - placer.UNDER_HEAD_GAP - height):
+            if placer.SAFE[1] <= top and top + height <= placer.SAFE[3]:
+                hook.update(box=[x0, round(top), x1, round(top + height)], moved=True)
+                break
+
+
 def hook_captions(doc, hooks):
     """The still supplies all-hook chunks; a mixed or later chunk stays visible."""
     skipped = 0
@@ -459,6 +746,207 @@ def hook_captions(doc, hooks):
         chunk["i"] = i
     print(f"info: {skipped} captions are shown by the hook title instead")
     return skipped
+
+
+# ---- a "no" on a line: the picks and the captions both read it here -------------------------------------------
+NEGATORS = frozenset("not no never without nobody none nothing neither nor stop cannot".split())  # and any n't
+# Pairs that look like a no and aren't one: "stop by our shop", "no matter the weather".
+NOT_A_NO = frozenset(tuple(p.split()) for p in (
+    "no matter", "not only", "why not", "no wonder", "no problem", "no worries", "no doubt", "stop by", "stop in",
+    "one stop", "non stop", "bus stop", "nothing beats", "nobody beats", "can't beat", "cannot beat", "nothing like", "nothing better", "don't miss", "can't miss",
+    "don't forget", "can't wait", "can't believe", "won't believe", "wouldn't believe", "couldn't believe"))
+CLAUSE = re.compile(r"(?<!\d)[.,]|[.,](?!\d)|[;:!?\u2014]+")  # not the point or comma inside a number
+# A no doesn't reach past one of these, or past a new "I", "we", "they" (or "you" after a side clause or "and").
+TURNS = frozenset("but because though although whereas unless instead".split())
+SUBJECTS = frozenset("i we they he she i'm i've i'll we're we've we'll they're they'll he's she's it's that's "
+                     "you're you'll you've".split())
+CARRIES = frozenset("""think thought believe say said saying mean guarantee guarantees guaranteed promise promises
+    promised claim claiming want wants need needs know tell tells told feel suppose let get help make give bring
+    that if how what whether""".split())  # "I don't think we...", "we can't promise you..." stay one thought
+SIDE = frozenset("if when unless because since with without until while whenever after before".split())
+MAYBE = re.compile(r"\b(?:[Uu]p to|may|might|could)\b")  # lower-case "may": May is a month
+HEDGE = re.compile(r"promis|guarant|typical|realistic|expect")  # the start of a word: "not promised", "no promises"
+# What is said after a number is about something else from one of these on: "$49 and you don't need a contract".
+JOINS = TURNS | frozenset("and or so because if when while who which that plus".split())
+
+
+def _is_no(words, j):
+    w, after = words[j], words[j + 1] if j + 1 < len(words) else ""
+    if w not in NEGATORS and not w.endswith("n't"):
+        return False
+    if (w, after) in NOT_A_NO or (j and (words[j - 1], w) in NOT_A_NO):
+        return False
+    return not (j == 0 and w.endswith("n't") and after in ("you", "we", "it", "they", "this", "that"))  # asks
+
+
+def under_no(words, i):
+    """True when words[i] sits under a "no" said earlier in the same clause (words: one clause, _norm'ed)."""
+    side = next((w for w in words if w not in ("and", "so", "but", "now", "well")), "") in SIDE
+    for j in range(i):
+        if _is_no(words, j) and not any(
+                words[k] in TURNS or words[k - 1] not in CARRIES and (
+                    words[k] in SUBJECTS or words[k] in ("you", "it") and (side or words[k - 1] in ("and", "or")))
+                or words[j] == "no" and words[k] in ("just", "only") and words[j + 1] not in ("way", "more")
+                and not HEDGE.match(words[j + 1])  # "no contract just $49"
+                for k in range(j + 2, i + 1)):
+            return True
+    return False
+
+
+def says_no(text):
+    return any(_is_no(words, j) for words in (beat_schema._norm(c).split() for c in CLAUSE.split(text))
+               for j in range(len(words)))
+
+
+def _denies(words):
+    """A promise taken back in these words: "not ... guaranteed" or "no promises" (a "no" says only the next word)."""
+    return any(_is_no(words, j) and any(HEDGE.match(w) for w in (
+        words[j + 1:] if words[j] in ("not", "never", "cannot") or words[j].endswith("n't") else words[j + 1:j + 2]))
+        for j in range(len(words)))
+
+
+def loses_the_no(line, shown, unsure=False):
+    """True when these on-screen words alone claim what the line denies or limits ("50 bookings" off "We don't
+    guarantee 50 bookings"). A "no" about something else on the line doesn't count. unsure=True is also True when it
+    might ("$99 isn't much"): a card is still offered then, but the captions stay on to say the rest."""
+    clauses = [(c, beat_schema._norm(c).split()) for c in CLAUSE.split(line)]
+    card = beat_schema._norm(shown).split()
+    carries = _denies(card)  # "50 bookings not guaranteed" says its own limit
+    for key in (w for w in card if len(w) > 2 or w[0].isdigit()):
+        said = [(n, i) for n, (_, words) in enumerate(clauses) for i, w in enumerate(words) if w == key]
+        if not said:
+            continue
+        # The card keeps the "no" only when it stands before this same word there too.
+        if not carries and all(under_no(clauses[n][1], i) and not _span(clauses[n][1], i) for n, i in said) and not all(
+                under_no(card, j) for j, w in enumerate(card) if w == key):
+            return True
+        if not key[0].isdigit():
+            continue
+        for n, i in said:
+            c, words = clauses[n]
+            before = " ".join([t for t in c.split() if beat_schema._norm(t)][:i])
+            if MAYBE.search(before) and not MAYBE.search(shown):  # "up to 50"
+                return True
+            tail = words[i + 1:]
+            after = clauses[n + 1][1] if n + 1 < len(clauses) else []
+            if after[:1] in (["not"], ["never"]) and _denies(after):  # "50 bookings, not guaranteed"
+                tail = tail + after
+            tail = tail[:next((j for j, w in enumerate(tail) if w in JOINS), len(tail))]
+            if not carries and (_denies(tail) or unsure and (  # "50 bookings is not promised"
+                    any(_denies(w) for _, w in clauses)
+                    or any(_is_no(tail, j) and (w in ("not", "never") or w.endswith("n't")) for j, w in enumerate(tail)))):
+                return True
+    return False
+
+
+def _span(words, i):
+    """"I've never missed one in 20 years": the "never" is about what was done, not the years."""
+    k = i - (words[i] == "years")
+    return k > 0 and words[k - 1] == "in" and words[k].isdigit() and words[k + 1:k + 2] == ["years"] and (
+        "never" in words[:k])
+
+
+# A graphic's word arrives on t1 (a slot ending in a number: on that t), except these.
+SLOT_LANDS = {("phone-demo", "word"): "t2", ("split-reveal", "left"): None}
+
+
+def _plain_words(text):
+    return [t for t in (re.sub(r"[^\w$%]", "", w.lower()) for w in str(text).split()) if t]
+
+
+def shown_words(beat, chunks, params, spec, rate):
+    """The positions of the line's words that its graphic shows itself, exactly as said, while they are said."""
+    anchor, scene, found = beat["speech_anchor"], beat["scene"], set()
+    said = [(w, _plain_words(w["text"])) for c in chunks for w in c["words"] if anchor["w0"] <= w["w"] <= anchor["w1"]]
+    for name, text in (scene.get("slots") or {}).items():
+        want = _plain_words(text)
+        key = SLOT_LANDS.get((scene["id"], name), f"t{name[-1]}" if name[-1].isdigit() else "t1")
+        t = params.get(key, spec.get(key, {}).get("default", 0)) if key else 0
+        lands = beat["start_f"] + (float(t or 0) - 0.15) * float(rate)
+        for i in range(len(said) - len(want) + 1 if want else 0):
+            run = said[i:i + len(want)]
+            if [x for _, plain in run for x in plain] == want and run[0][0]["start_f"] >= lands:
+                found.update(w["w"] for w, _ in run)
+    return found
+
+
+def quiet_captions(doc, beats, reel=None, rate=30):
+    """A card with quiet on says its line's words itself, so that line's captions stay off. A graphic that shows
+    the very words being said (its big word, a label) keeps just those off, unless it is told quiet off."""
+    quiet, shown = [], set()
+    for b in beats:
+        scene = b.get("scene") or {}
+        if not (scene.get("id") and b.get("speech_anchor")):
+            continue
+        params, spec = scene.get("params") or {}, scene_params(scene, reel)
+        if params.get("quiet", spec.get("quiet", {}).get("default")):
+            # A card may not stand alone over "We don't guarantee 50 bookings": then the captions stay on.
+            if not loses_the_no(b["speech_anchor"].get("text", ""),
+                                " ".join(str(v) for v in (scene.get("slots") or {}).values()), unsure=True):
+                quiet.append(b)
+        elif "quiet" in spec and "quiet" not in params:
+            shown |= shown_words(b, doc["chunks"], params, spec, rate)
+    hidden = {w for b in quiet for w in range(b["speech_anchor"]["w0"], b["speech_anchor"]["w1"] + 1)}
+    if not hidden and not shown:
+        return
+    kept = []
+    for chunk in doc["chunks"]:
+        # A word taken out of the middle would leave a sentence with a hole: then the caption stays whole.
+        at = [k for k, w in enumerate(chunk["words"]) if w["w"] not in hidden]
+        words = [chunk["words"][k] for k in at] if not at or at[-1] - at[0] < len(at) else chunk["words"]
+        rest = [w for w in words if w["w"] not in shown]
+        if not rest or rest[-1]["w"] - rest[0]["w"] == len(rest) - 1:
+            words = rest
+        if len(words) == len(chunk["words"]):
+            kept.append(chunk)
+            continue
+        left = {w["w"] for w in words}
+        doc["declared_drops"].extend({"w": w["w"], "why": "card"} for w in chunk["words"] if w["w"] not in left)
+        if words:  # a caption that runs over the line's edge keeps the other line's words
+            first = words[0]["w"] == chunk["words"][0]["w"]
+            over = chunk["words"][-1]["w"] in hidden  # it must not run on into a card that says the words itself
+            end = chunk["end_f"] if not over else min(  # no card starts later when the word times tie
+                [chunk["end_f"], *(b["start_f"] for b in quiet if b["start_f"] > words[-1]["start_f"])])
+            kept.append(dict(chunk, words=words, w0=words[0]["w"], w1=words[-1]["w"], end_f=end,
+                             start_f=chunk["start_f"] if first else words[0]["start_f"],
+                             text=" ".join(w["text"] for w in words)))
+    for i, chunk in enumerate(kept):
+        chunk["i"] = i
+    doc["chunks"] = kept
+    doc["declared_drops"].sort(key=lambda d: d["w"])
+
+
+def place_captions(doc, beats, rate, place):
+    """Give every caption its box; place(first frame, last frame) finds one. A caption that runs over a cut never
+    moves before the cut: each side keeps its own place and it changes exactly on the cut. Returns the placed spans."""
+    cuts, out, todo = [b["start_f"] for b in beats[1:]], [], list(doc["chunks"])
+    while todo:
+        c = todo.pop(0)
+        cut = next((f for f in cuts if c["start_f"] < f < c["end_f"]), None)
+        if cut is not None:
+            if c["end_f"] - cut <= round(rate / 5) and all(w["start_f"] <= cut + 1 for w in c["words"]):
+                c["end_f"] = cut  # a last moment's hold past the cut is not worth a jump
+                c["words"] = [dict(w, start_f=min(w["start_f"], cut - 1)) for w in c["words"]]
+            elif cut - c["start_f"] <= 2:
+                c["start_f"] = cut
+                c["words"] = [dict(w, start_f=max(cut, w["start_f"])) for w in c["words"]]
+                todo.insert(0, c)
+                continue
+            else:
+                after = dict(c, start_f=cut, held=True)  # held: the same words, still up after the cut
+                before_box = place(c["start_f"], cut - 1)
+                if place(cut, c["end_f"] - 1) == before_box:
+                    c["box"] = before_box
+                    out.append(c)
+                    continue
+                c["end_f"] = cut
+                todo.insert(0, after)
+        c["box"] = place(c["start_f"], c["end_f"] - 1)
+        out.append(c)
+    for i, c in enumerate(out):
+        c["i"] = i
+    doc["chunks"] = out
+    return [dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]) for c in out]
 
 
 def hook_shown_positions(hooks, words):
@@ -484,6 +972,22 @@ def build_spans(beats, kinds, hook_f, extra_spans=None, *, reel=None):
     overlay + extra_spans (the editing style's moves from styles.py, so they face the same VES-1 check)."""
     mapped = {sid: "takeover" if kind == "world" else kind for sid, kind in kinds.items()}
     spans = effect_gate.spans_from_beats(beats, 0, scene_kind=mapped)
+    for beat in beats:  # a look with a `back` setting covers the frame by it, not by its kind
+        if not beat.get("scene"):
+            continue
+        try:
+            spec = scene_spec(beat["scene"]["id"], reel)
+        except (OSError, ValueError):
+            continue  # the kinds given stand
+        if "back" in (spec.get("params") or {}):
+            for span in spans:
+                if span.get("id") == beat["id"] and span["layer"] in ("takeover", "overlay"):
+                    span["layer"] = scene_kind(beat["scene"], spec)
+    for beat in beats:  # a graphic the speaker stands in front of takes nothing over, and gets no underlay
+        if you_shown(beat):
+            for span in spans:
+                if span.get("id") == beat["id"] and span["layer"] == "takeover":
+                    span["layer"] = "overlay"
     for beat in beats:
         scene = beat.get("scene")
         if scene and kinds.get(scene["id"]) == "world":
@@ -521,6 +1025,11 @@ def picture_covers(beats, fps=None, *, opaque_only=False, reel=None):
                 end -= fade
             if start < end:
                 covers.append((start, end, "full-frame scenes"))
+    shown = [(b["start_f"], b["end_f"]) for b in beats if you_shown(b)]
+    if shown:  # their face is on screen there; a hand-off proof still counts it as covered
+        covers = [(a, e, label) for start, end, label in covers for a, e in cut_out(start, end, shown)]
+        if not opaque_only:
+            covers += [(a, e, "your cutout") for a, e in shown]
     return covers
 
 
@@ -707,10 +1216,28 @@ def read_json(path, missing):
 
 
 # ---- inputs --------------------------------------------------------------------------------------------------
+sent_for_another_cut = beat_schema.sent_for_another_cut   # the hub judges older maps with the same rule
+
+
+def hides_more(draft, send):
+    """True when the board's draft hides something on a clip that the Send doesn't: building the Send would show it."""
+    try:
+        now, sent = draft.get("broll_masks") or {}, send.get("broll_masks") or {}
+        return any(box not in (sent.get(clip) or []) for clip, boxes in now.items() for box in boxes)
+    except (AttributeError, TypeError):
+        return False
+
+
 def load_inputs(reel):
     if not reel.is_dir():
         raise Stop(2, f"✗ There's no reel folder at {reel}; point --reel-dir at videos/<reel>.")
     bm = read_json(reel / SEND, "✗ Send the Beat Map first: press Send on the Beat Map board, then run this again.")
+    if sent_for_another_cut(reel, bm):
+        raise Stop(1, "✗ Your cut changed after you sent What's on screen (the Beat Map). Update What's on screen for the new cut, "
+                      "then press Send on it again.")
+    if hides_more(_json_or_none(reel / "beat-map.state.json") or {}, bm):
+        raise Stop(1, "✗ You hid something on a clip after your last Send, so it would still show. Press Send again on "
+                      "the Beat Map board, then run this again.")
     try:
         words = beat_schema.load_words(reel / beat_schema.DEFAULT_WORDS)
         timed_words = read_json(reel / beat_schema.DEFAULT_WORDS, "The cut word list is missing.").get("words")
@@ -759,6 +1286,76 @@ def probe_inputs(inp):
     inp.update(fps=fps_s, rate=rate, total=total, cut_frames=[s["out_in_f"] for s in inp["cuts"]["segments"][1:]])
 
 
+# Proof is the user's own: an AI picture there would pass for the real thing.
+REAL_ONLY = {"before-after": "A before and after has to be your real photos",
+             "review": "A review has to be your real pictures"}
+NUMBER_REAL = "A line with a number needs your real pictures (an AI one would look like proof)"
+# Digits that claim nothing: a year, "24/7", "1st", "3D". The board keeps the same list (saysNumber).
+NOT_A_CLAIM = re.compile(
+    r"\b(?:in|since|year|january|february|march|april|may|june|july|august|september|october|november|december|"
+    r"spring|summer|fall|autumn|winter)\s+"
+    r"(?!(?:19|20)[05]0\s+(?!was\b|is\b|this\b|his\b|its\b|has\b)[a-z]{3,}s\b)(?:19|20)\d\d\b"  # "in 2000 homes"
+    r"|\b24/7\b|\b\d+(?:st|nd|rd|th)\b|\b3-?d\b", re.I)
+# Spelled out: any number before percent or money, two or more "times", and twenty and up as an amount. Not "one thing",
+# "two of us", "first", "twenties" or "nine to five"; the sayings below are taken out first.
+_TEENS = "ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen"
+_SMALL = "two|three|four|five|six|seven|eight|nine|" + _TEENS
+_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+_BIG = "hundred|thousand|million|billion"
+SPELLED_IDIOM = re.compile(
+    rf"\b(?:a|one) (?:{_BIG})(?: and one)? (?:things|reasons|ways|questions|different)\b|\b(?:thanks a|one in a) (?:{_BIG})\b"
+    rf"|\b(?:a|one) (?:{_BIG}) times\b(?! (?:more|as|better|faster|less)\b)"
+    rf"|\b(?:a|one) hundred percent\b(?=,? (?:sure|certain|positive|confident|agreed?|behind|committed|with you)\b)"
+    rf"|(?:^|[.!?] |\b(?:agreed?|yes|yeah),? )(?:a|one) hundred percent(?=[.!?,]|$)"
+    rf"|\bfifty[ -]fifty\b|\btwenty[ -]four[ /-]seven\b"
+    rf"|\b(?:in|since) (?:nineteen|twenty)[ -](?:{_TENS}|{_TEENS})(?:[ -](?:one|two|three|four|five|six|seven|eight|nine))?\b",
+    re.I)
+SPELLED = re.compile(
+    rf"\b(?:zero|one|{_SMALL}|{_TENS}|{_BIG})[ -](?:percent|per cent|dollars?|bucks?)\b"
+    rf"|\b(?:{_SMALL}|{_TENS}|{_BIG})[ -]times\b|\b(?:{_TENS}|(?:{_BIG})s?)\b", re.I)
+
+
+def says_number(text):
+    return bool(scene_check.numbers(NOT_A_CLAIM.sub(" ", text)) or SPELLED.search(SPELLED_IDIOM.sub(" ", text)))
+
+
+def real_only(beat, need=None):
+    """Why this line's pictures must be the user's own (a before and after, a review, a number), or None. need: the
+    line's planned need. The picks, the board and the render all go by this."""
+    sid = (beat.get("scene") or {}).get("id")
+    return REAL_ONLY.get({"split-reveal": "before-after", "review-card": "review"}.get(sid, need)) or (
+        NUMBER_REAL if beat.get("value") is not None
+        or says_number((beat.get("speech_anchor") or {}).get("text", "")) else None)
+
+
+def planned_needs(reel):
+    """{beat id: need} from the picks and Claude's line list, so footage planned as proof is checked as proof."""
+    if not reel:
+        return {}
+    rows = (_json_or_none(Path(reel) / "work" / "auto-pick.json") or {}).get("beats") or []
+    needs = {r.get("beat_id"): r.get("need") for r in rows if isinstance(r, dict)}
+    asked = _json_or_none(Path(reel) / "work" / "line-jobs.json")
+    needs.update({k: v["need"] for k, v in (asked if isinstance(asked, dict) else {}).items()
+                  if isinstance(v, dict) and v.get("need") in REAL_ONLY})
+    return needs
+
+
+def ai_picture_problems(beats, reel):
+    """Lines whose graphic shows an AI picture where it would look like proof: a number, a before and after or a
+    review."""
+    needs, out = planned_needs(reel), []
+    for b in beats:
+        if not b.get("scene") or not any(row.get("origin") == "ai"
+                                         for _, row in scene_pictures(b["scene"], reel).values()):
+            continue
+        real = real_only(b, needs.get(b["id"]))
+        if real:
+            out.append(f"✗ beat {b['id']}: {real}: this picture was made with AI")
+        elif b.get("value") is not None or scene_spec(b["scene"]["id"], reel).get("category") in scene_check.NUMBER_SCENES:
+            out.append(f"✗ beat {b['id']}: an AI picture can't sit on a line that shows a number: it would look like proof")
+    return out
+
+
 def broll_plan(inp):
     """Integrity and proof checks block both tiers; placement suggestions are only notes."""
     clips = [b for b in inp["beats"] if b.get("broll")]
@@ -772,6 +1369,7 @@ def broll_plan(inp):
     try:
         ledger = footage_check.rows(reel)
         resolved = footage_check.resolve_rows(reel, ledger)
+        needs = planned_needs(reel)
         for b in clips:
             clip = b["broll"]
             matches = [r for r, path in resolved if r.get("id") == clip["ledger_id"] and
@@ -785,7 +1383,10 @@ def broll_plan(inp):
             if b.get("scene"):
                 spec = json.loads((scene_check.scene_dir(b["scene"]["id"], inp.get("reel_dir")) / "scene.json").read_text(encoding="utf-8"))
                 category = spec.get("category")
-            if row.get("origin") == "ai" and (b.get("value") is not None or category in scene_check.NUMBER_SCENES):
+            real = real_only(b, needs.get(b["id"])) if row.get("origin") == "ai" else None
+            if real:
+                problems.append(f"BLOCK beat {b['id']}: {real}: this clip was made with AI")
+            elif row.get("origin") == "ai" and (b.get("value") is not None or category in scene_check.NUMBER_SCENES):
                 problems.append(f"BLOCK beat {b['id']}: an AI clip can't sit on a beat that shows a number: it would look like proof")
             if clip["out"] > fpsmod.frame_count(reel / clip["src"]):
                 problems.append(f"BLOCK beat {b['id']}: the B-roll clip is too short for this source range")
@@ -820,7 +1421,11 @@ def masked_broll(reel, inp, b):
 
 
 def footage_licences(inp, tier):
-    rows = licence_rows.footage({"reel_dir": inp["reel_dir"], "cuts": inp["cuts"], "beats": inp["beats"]})
+    reel = inp["reel_dir"]
+    pictures = [{"broll": {"src": path.relative_to(Path(reel).resolve()).as_posix(), "ledger_id": row["id"]}}
+                for b in inp["beats"] if b.get("scene")
+                for path, row in scene_pictures(b["scene"], reel).values()]
+    rows = licence_rows.footage({"reel_dir": reel, "cuts": inp["cuts"], "beats": inp["beats"] + pictures})
     blocks = [r["msg"] for r in rows if r["level"] == "block"]
     if blocks and tier == "master":
         raise Stop(1, *["BLOCK " + m for m in blocks], "The Master wasn't made; complete the footage licence rows first.")
@@ -911,6 +1516,15 @@ def plan(inp, hook_text, extra_spans=None, *, ctx=None):
     except ValueError as error:
         raise Stop(1, str(error)) from None
     broll_plan(inp)
+    for b in beats:
+        if not b.get("you"):
+            continue
+        if you_shown(b):
+            you_face(b, inp.get("reel_dir"))  # stops here, before anything renders, when the face step hasn't run
+        if b.get("scene"):
+            problem = you_problem(b, scene_spec(b["scene"]["id"], inp.get("reel_dir")), inp.get("reel_dir"))
+            if problem:
+                raise Stop(1, f"✗ beat {b['id']}: {problem}.")
     # --- G5 transitions (VES-1) ---
     try:
         transitions.plan(inp)
@@ -937,11 +1551,15 @@ def plan(inp, hook_text, extra_spans=None, *, ctx=None):
                 except (ValueError, TypeError):
                     b.pop("_font_face", None)
             print_notes(inp, notes)
+        if isinstance(b["scene"].get("params", {}), dict):
+            b["scene"] = on_speaker(b, declared)["scene"]
+            params = b["scene"].get("params", {})
         if b["start_f"] == 0 and isinstance(params, dict) and "entrance" in declared:
             b["scene"] = dict(b["scene"], params=dict(params, entrance="none"))
             opens.add(b["id"])
     bad = [f"✗ beat {b['id']}: {p}" for b in scened
            for p in scene_check.fill_problems(b["scene"].get("id"), b, words=inp["words"], reel=inp.get("reel_dir"))]
+    bad = bad or ai_picture_problems(scened, inp.get("reel_dir"))
     if bad:
         raise Stop(1, *bad, "Fix the scene on the Beat Map board and Send again; nothing was rendered.")
     specs = {b["scene"]["id"]: json.loads((scene_check.scene_dir(b["scene"]["id"], inp.get("reel_dir")) / "scene.json")
@@ -989,7 +1607,9 @@ def plan(inp, hook_text, extra_spans=None, *, ctx=None):
     problems += [f"BLOCK {p}" for p in effect_gate.check(spans, inp["cut_frames"], inp["fps"], inp["total"])]
     if problems:
         raise Stop(1, *problems, "Nothing was rendered; fix these on the Beat Map board and Send again.")
-    inp["under"] = effect_gate.underlay(spans, inp["fps"])
+    shown = [(b["start_f"], b["end_f"]) for b in beats if you_shown(b)]
+    inp["under"] = [dict(u, start_f=a, end_f=e) for u in effect_gate.underlay(spans, inp["fps"])
+                    for a, e in cut_out(u["start_f"], u["end_f"], shown)]
     return title_notes
 
 
@@ -1000,6 +1620,82 @@ def scene_params(scene, reel=None):
         return spec.get("params") or {}
     except (OSError, ValueError, AttributeError):
         return {}
+
+
+def scene_pictures(scene, reel=None):
+    """{param: (picture, its footage row)} for the scene's filled picture slots; ValueError with the plain reason."""
+    out = {}
+    for name, param in scene_params(scene, reel).items():
+        value = (scene.get("params") or {}).get(name, "")
+        if param.get("type") == "image" and value:
+            if reel is None:
+                raise ValueError("A picture slot needs the reel folder.")
+            out[name] = scene_check.picture_file(reel, value)
+    return out
+
+
+def picture_name(name, path):
+    return f"pic-{name}{path.suffix.lower()}"
+
+
+def scene_variables(beat, reel=None):
+    """What the scene's page is given: its slots and params, each filled picture slot as ./assets/<name>."""
+    scene = beat["scene"]
+    values = {**scene.get("slots", {}), **(scene.get("params") or {})}
+    for name, (path, _) in scene_pictures(scene, reel).items():
+        values[name] = "./assets/" + picture_name(name, path)
+    return values
+
+
+def hidden_areas(reel):
+    """{clip id: [areas]} hidden in their last Send or on the board since: once hidden, no new picture shows it."""
+    out = {}
+    for name in (SEND, "beat-map.state.json"):
+        for ident, boxes in ((_json_or_none(Path(reel) / name) or {}).get("broll_masks") or {}).items():
+            have = out.setdefault(ident, [])
+            have += [box for box in boxes if box not in have]
+    return out
+
+
+def picture_hidden(reel, row):
+    """(the still clip made from this picture, the areas hidden on that clip)."""
+    clips = (_json_or_none(Path(reel) / "broll/clips.json") or {}).get("clips", [])
+    clip = next((c for c in clips if c.get("picture_id") == row["id"]), None)
+    return clip, hidden_areas(reel).get(clip["ledger_id"]) if clip else None
+
+
+def picture_source(reel, path, row):
+    """The picture as a graphic may show it: private areas hidden on its still clip stay hidden on the picture."""
+    reel = Path(reel)
+    clip, boxes = picture_hidden(reel, row)
+    if not boxes:
+        return path
+    # A picture is one frame shown for as long as the graphic likes, so every hidden area stays hidden on all of it.
+    boxes = [{k: v for k, v in box.items() if k not in ("from", "to")} for box in boxes]
+    try:
+        masked = broll_mask.masked_copy(reel, clip["src"], boxes)
+        if broll_mask.check(reel, clip["src"], boxes, masked):
+            raise ValueError("private areas could not be verified")
+        # The still clip is the picture fitted into 1080x1920: take its first frame without the black bars.
+        width, height = cutout.frame_size(path)
+        fit = min(1080 / width, 1920 / height)
+        out = masked.with_suffix(".png")
+        whole = "null" if clip.get("framing") == "cover" else (
+            f"crop={int(width * fit) // 2 * 2}:{int(height * fit) // 2 * 2}")
+        rc, _, err = ffmpeg("-y", "-i", masked, "-frames:v", "1", "-vf", whole, out)
+        if rc:
+            raise ValueError(tail(err))
+        return out
+    except Exception:
+        raise Stop(1, f"Couldn't hide the private areas on the picture {path.name}, so nothing was rendered. "
+                      "Re-open Hide private details on that clip, or ask Claude to check it.") from None
+
+
+def _json_or_none(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def scene_fill(scene):
@@ -1092,9 +1788,10 @@ def parse_scene_bbox(log):
 
 
 def measure_scene_box(mov, env):
-    # Normalize before bbox, so preview and master boxes always use master pixels.
+    # Normalize before bbox, so preview and master boxes always use master pixels. A picture that fills the frame is
+    # saved without see-through pixels: the first format gives it some, so it measures as the whole frame.
     rc, out, err = run([rt.tool("ffmpeg"), "-nostdin", "-hide_banner", "-v", "info", "-i", mov,
-                       "-an", "-vf", "alphaextract,format=gray,scale=1080:1920,"
+                       "-an", "-vf", "format=rgba,alphaextract,format=gray,scale=1080:1920,"
                        "lut=y='if(gte(val,64),255,0)',bbox=min_val=1", "-f", "null", "-"], env, 120)
     if rc:
         raise Stop(1, "The card's visible position couldn't be measured. Make the preview again.", tail(err))
@@ -1278,6 +1975,17 @@ def placement_hooks(inp):
     return hooks
 
 
+def graphic_obstacles(scene_files, measured):
+    """[(start_f, end_f, box)] for graphics that draw words or a card on part of the picture: captions go elsewhere.
+    A graphic over half the picture or more is the picture itself."""
+    found = []
+    for b, _ in scene_files:
+        box = measured[str(b["id"])]["box"]
+        if box and (box[2] - box[0]) * (box[3] - box[1]) < 1080 * 1920 / 2:
+            found.append((b["start_f"], b["end_f"], box))
+    return found
+
+
 def clear_callouts_from_captions(inp, ctx, bands, placement_state=None):
     """If captions have no clear spot, leave out their overlapping sentence card."""
     import placer
@@ -1389,6 +2097,14 @@ def lint_or_stop(proj, what="the composition", env=None):
     return not errors, lines
 
 
+@contextlib.contextmanager
+def no_history(env):
+    """HyperFrames keeps an undo copy of every project it renders, for good (25 GB after a few hundred). Ours are
+    throwaway: the copy goes in a temp folder that is deleted with the render."""
+    with tempfile.TemporaryDirectory(prefix="editor-hf-history-", ignore_cleanup_errors=True) as folder:
+        yield dict(env, HYPERFRAMES_HISTORY_ROOT=folder)
+
+
 def hf_render(proj, out, env, what, extra, *, tier=None):
     ok, lines = lint_or_stop(proj, what, env)
     print(f"info: lint {what}: {sum(l.startswith('✗') for l in lines)} errors, "
@@ -1411,8 +2127,9 @@ def hf_render(proj, out, env, what, extra, *, tier=None):
               f"({'NVIDIA GPU' if gpu else 'CPU only'}, {memory})")
     t0 = time.perf_counter()
     print(f"Rendering the {what}.", flush=True)
-    rc, o, e = run(rt.hyperframes_cmd("render", proj, *extra, "-o", out), env, progress=what)
-    kill_warm()
+    with no_history(env) as env:
+        rc, o, e = run(rt.hyperframes_cmd("render", proj, *extra, "-o", out), env, progress=what)
+        kill_warm()
     if rc != 0 or not out.is_file():
         cause = render_cause(o + "\n" + e)
         reason = cause if cause.startswith("ran out of memory") else f"stopped (exit {rc}: {cause})"
@@ -1524,6 +2241,22 @@ def scene_project(dst, beat, rate, reel=None):
     return result
 
 
+# ---- picture slots: copy each filled picture next to the page ----
+_p_scene_project = scene_project
+
+
+def scene_project(dst, beat, rate, reel=None):
+    result = _p_scene_project(dst, beat, rate, reel)
+    for name, (path, row) in scene_pictures(beat["scene"], reel).items():
+        source = picture_source(reel, path, row)
+        (dst / "assets").mkdir(exist_ok=True)
+        target = dst / "assets" / picture_name(name, path)
+        shutil.copy2(source, target)
+        if source == path and footage_check.digest(target) != row["sha256"]:
+            raise Stop(1, f"✗ The picture {path.name} changed while it was being copied; run it again.")
+    return result
+
+
 def safe_id(bid, i):
     return bid if re.fullmatch(r"[A-Za-z0-9_-]+", bid) else f"beat-{i}"
 
@@ -1565,19 +2298,77 @@ def main_html(inp, w, h, scene_files, layers="all"):
               f'data-duration="{ts(inp["total"], rate)}" data-track-index="0" muted playsinline preload="auto" '
               f'style="width: 100%; height: 100%"></video></div></div>'] if which in ("all", "aroll") else []
     tl = []
+    styled = set()  # CSS a reel only needs when it places footage or draws the cutout
+
+    stills = {c.get("ledger_id") for c in (_json_or_none(Path(inp.get("reel_dir") or ".") / "broll/clips.json")
+                                           or {}).get("clips", []) if c.get("still")}
+
+    def drift(i, b, content):
+        """A still picture never sits dead still: a slow push in, which can't uncover an edge."""
+        if b["broll"].get("ledger_id") not in stills:
+            return content
+        secs_ = secs(us(b["end_f"], rate) - us(b["start_f"], rate))
+        tl.append(f'        tl.fromTo("#drift-{i}", {{ scale: 1 }}, {{ scale: {DRIFT}, duration: {secs_}, ease: "none", '
+                  f'immediateRender: false }}, {at(b["start_f"], rate)});')
+        return (f'<div id="drift-{i}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%">'
+                f'{content}</div>')
+
+    def show(element, start, end):
+        tl.append(f'        tl.set("#{element}", {{ autoAlpha: 1, immediateRender: {"true" if start == 0 else "false"} }}, '
+                  f'{at(start, rate)});')
+        if end < inp["total"]:
+            tl.append(f'        tl.set("#{element}", {{ autoAlpha: 0, immediateRender: false }}, {at(end, rate)});')
+
+    def video(vid, src, start, end, media_start, track_index, css="", style=""):
+        return (f'<video id="{vid}" class="clip{css}" src="{src}" data-start="{ts(start, rate)}" '
+                f'data-duration="{ts(end - start, rate)}" data-media-start="{ts(media_start, rate)}" '
+                f'data-track-index="{track_index}" muted {style}playsinline preload="auto"></video>')
+
     for i, b in enumerate(b for b in inp.get("beats", []) if b.get("broll")):
         clip, name = b["broll"], broll_name(b, i)
+        place = "top" if b.get("you") == "below" else clip.get("place", "full")
+        if place != "full":  # a placed clip sits on a blurred copy of itself, never on flat black
+            styled.add("placed")
+            track_index = len(scene_files) + 1 + i * 2
+            layers.append('<div class="band" style="z-index: 200">' + video(
+                name + "-back", f"media/{name}-back.mp4", b["start_f"], b["end_f"], clip["in"], track_index,
+                " broll-back placed-back") + '</div>')
+            x, y, pw, ph = (0, 0, 1080, TOP_H) if place == "top" else CARD
+            frame = (f"border-bottom: {10 * s:g}px solid #fff; box-shadow: 0 {24 * s:g}px {60 * s:g}px rgba(0,0,0,0.6)"
+                     if place == "top" else
+                     f"border: {12 * s:g}px solid #fff; border-radius: {44 * s:g}px; transform: rotate(-4deg); "
+                     f"box-shadow: 0 {60 * s:g}px {100 * s:g}px rgba(0,0,0,0.75)")
+            fit = "contain" if clip["fit"] == "blur-fill" else "cover"
+            layers.append(f'<div id="place-{i}" class="band broll-placed" style="z-index: 200; left: {x * s:g}px; '
+                          f'top: {y * s:g}px; width: {pw * s:g}px; height: {ph * s:g}px; overflow: hidden; {frame}; '
+                          f'opacity: 0; visibility: hidden">' + drift(i, b, video(
+                name, f"media/{name}.mp4", b["start_f"], b["end_f"], clip["in"], track_index + 1,
+                style=f'style="object-fit: {fit}" ')) + '</div>')
+            show(f"place-{i}", b["start_f"], b["end_f"])
+            continue
         videos = []
-        fits = ("broll-back", "broll-front") if clip["fit"] == "blur-fill" else ("",)
+        move = focus_move(inp.get("reel_dir"), b)
+        fits = ("broll-back", "broll-front") if clip["fit"] == "blur-fill" else ("broll-back", "") if move else ("",)
+        if move:
+            styled.add("placed")  # the soft copy is grown a little, so its blurred edges stay off screen
         for j, css in enumerate(fits):
             # every <video> needs an id (HyperFrames finds media by id; without one it renders frozen), and the
             # blurred back plate reads its own copy so the two never look like one duplicated media entry
             vid = name + ("-back" if css == "broll-back" else "")
+            if move and css == "broll-back":
+                css += " placed-back"
             videos.append(f'<video id="{vid}" class="clip {css}" src="media/{vid}.mp4" '
                           f'data-start="{ts(b["start_f"], rate)}" data-duration="{ts(b["end_f"] - b["start_f"], rate)}" '
                           f'data-media-start="{ts(clip["in"], rate)}" data-track-index="{len(scene_files) + 1 + i * 2 + j}" '
                           f'muted playsinline preload="auto"></video>')
-        layers.append('<div class="band" style="z-index: 200">' + "".join(videos) + '</div>')
+        if move:  # the subject slides up, above the speaker's head
+            zoom, down = move
+            fade = (f"; -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - {200 * s:g}px), transparent)"
+                    if clip["fit"] == "cover" and 1920 * zoom + down < 1920 else "")
+            videos[-1] = (f'<div style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; '
+                          f'transform-origin: 50% 0; transform: translate(0px, {down * s:g}px) scale({zoom:g}){fade}">'
+                          f'{videos[-1]}</div>')
+        layers.append('<div class="band" style="z-index: 200">' + drift(i, b, "".join(videos)) + '</div>')
     for k in track["keys"]:  # a key = the whole a-roll state, set hard on its frame
         t, imm = at(k["f"], rate), "true" if k["f"] == 0 else "false"
         tl.append(f'        tl.set("#aroll-move", {{ scale: {k["scale"]}, transformOrigin: "{origin(k["ox"], k["oy"])}", '
@@ -1610,7 +2401,8 @@ def main_html(inp, w, h, scene_files, layers="all"):
         slot_css += (f'{selector} {{ transform: translate({x:g}px, {y:g}px) !important; '
                      f'width: {fw:g}px !important; height: {fh:g}px !important; '
                      f'border-radius: {face["radius"]:g}px !important; '
-                     f'box-shadow: {face["shadow"]} !important; z-index: {face["z"]} !important; }}\n'
+                     f'box-shadow: {face["shadow"]} !important; z-index: {face["z"]} !important; '
+                     f'clip-path: {face.get("clip", "none")} !important; }}\n'
                      f'{selector} #aroll-move {{ transform: none !important; }}\n')
     for frame in sorted({f for a, e, _ in slots for f in (a, e)}):
         name = next((name for a, e, name in slots if a <= frame < e), "")
@@ -1629,12 +2421,67 @@ def main_html(inp, w, h, scene_files, layers="all"):
             scene_style = (f'style="left: {x * s:g}px; top: {y * s:g}px; width: {sw * s:g}px; '
                            f'height: {sh * s:g}px; object-fit: fill" ')
         z = scene_z(b, i, inp.get("reel_dir"))
+        if scene_behind(b, inp.get("reel_dir")):
+            z = Z_BEHIND + i
         if z >= Z_PIP:
             raise Stop(1, "✗ This reel has more scenes than the scene layer holds; use fewer scenes.")
         layers.append(f'      <div class="band" style="z-index: {z}"><video id="scene-{name}" class="clip" '
                       f'src="media/{name}.mov" data-start="{ts(b["start_f"], rate)}" '
                       f'data-duration="{ts(b["end_f"] - b["start_f"], rate)}" data-track-index="{i + 1}" muted '
                       f'{scene_style}playsinline preload="auto"></video></div>')
+    for i, b in enumerate(b for b in inp.get("beats", []) if you_shown(b)):
+        cut = inp.get("you", {}).get(b["id"])
+        if cut is None:
+            raise Stop(1, f"✗ beat {b['id']}: the cutout for this line wasn't made; make the preview again.")
+        styled.add("you")
+        start, end, media = b["start_f"], b["end_f"], cut["media_start_f"]
+        room = cut.get("room_start_f", media)
+        x, y, fw, fh = (v * s for v in cut["place"]["frame"])
+        clip_path = ""
+        if cut["place"]["window"]:  # the box: the camera picture in a window, the head breaking out of its top
+            wx, wy, ww, wh = (v * s for v in cut["place"]["window"])
+            r = 38 * s
+            layers.append(f'<div id="you-window-{i}" class="band" style="z-index: {Z_BOX}; opacity: 0; visibility: hidden">'
+                          f'<div class="you-window" style="left: {wx:g}px; top: {wy:g}px; width: {ww:g}px; '
+                          f'height: {wh:g}px; border-radius: {r:g}px; box-shadow: 0 0 0 {6 * s:g}px #fff, '
+                          f'0 {30 * s:g}px {60 * s:g}px rgba(0,0,0,0.65)"><div class="you-src" style="left: {x - wx:g}px; '
+                          f'top: {y - wy:g}px; width: {fw:g}px; height: {fh:g}px">'
+                          + video(f"you-room-{i}", f"media/{cut['name']}-room.mp4", start, end, room, 901 + i * 2)
+                          + '</div></div></div>')
+            show(f"you-window-{i}", start, end)
+            clip_path = (f"; clip-path: inset(0 {w - wx - ww:g}px {h - wy - wh:g}px {wx:g}px "
+                         f"round 0 0 {r:g}px {r:g}px)")
+        # A body that runs off the bottom gets the stills' dark shade there; one that stops higher fades out, so
+        # nobody floats.
+        runs_off = bool(not cut["place"]["window"] and cut["place"]["foot"] * s >= .95 * h)  # inside the dark shade
+        low = min(h, cut["place"]["foot"] * s)
+        # Soft edges wherever the camera frame ends on screen, so nobody floats with a hard cut-off.
+        left, right = x > .5, x + fw < w - .5
+        sides = (f"-webkit-mask-image: linear-gradient(90deg, {'transparent 0, #000 11%' if left else '#000 0'}, "
+                 f"{'#000 89%, transparent 100%' if right else '#000 100%'})")
+        low -= y
+        bottom = "" if runs_off else (
+            f"-webkit-mask-image: linear-gradient(180deg, #000 {low - 320 * s:g}px, transparent {low:g}px)")
+        layers.append(f'<div id="you-{i}" class="band" style="z-index: {Z_YOU}; opacity: 0; visibility: hidden{clip_path}">'
+                      f'<div class="you-cut" style="left: {x:g}px; top: {y:g}px; width: {fw:g}px; height: {fh:g}px">'
+                      f'<div style="{sides}"><div style="{bottom}">'
+                      + video(f"you-cut-{i}", f"media/{cut['name']}.mov", start, end, media, 900 + i * 2)
+                      + '</div></div></div></div>')
+        show(f"you-{i}", start, end)
+        if runs_off:
+            layers.append(f'<div id="you-shade-{i}" class="band" style="z-index: {Z_YOU}; background: {SHADE}; '
+                          f'opacity: 0; visibility: hidden"></div>')
+            show(f"you-shade-{i}", start, end)
+    if "placed" in styled:
+        slot_css += (".band.broll-placed video { width: 100%; height: 100%; }\n"
+                     ".band video.placed-back { transform: scale(1.15); }\n")
+    if "you" in styled:
+        slot_css += (f".band .you-cut {{ position: absolute; filter: drop-shadow(0 {24 * s:g}px {40 * s:g}px "
+                     "rgba(0,0,0,0.55)); }\n"
+                     ".band .you-cut div { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }\n"
+                     ".band .you-window, .band .you-src { position: absolute; }\n"
+                     ".band .you-window { overflow: hidden; }\n"
+                     ".band .you-cut video, .band .you-src video { width: 100%; height: 100%; }\n")
     for k, u in enumerate(inp["under"]):
         el, n = f'"#underlay-{k}"', u["end_f"] - u["start_f"]
         f = min(FADE_F, n // 2)
@@ -1664,8 +2511,12 @@ def main_html(inp, w, h, scene_files, layers="all"):
                     if inp["hook_f"] else [])
     for i, hook in enumerate(hooks):
         hid = "hook" if hook["start_f"] == 0 else f"hook-{i}"
-        layers.append(f'      <div id="{hid}" class="plain-hook" style="opacity: 0; visibility: hidden">'
-                      f'{html.escape(hook["text"])}</div>')
+        moved = f"; top: {hook['box'][1] * s:.1f}px" if hook.get("box") else ""
+        words, look = html.escape(hook["text"]), "plain-hook"
+        if hook.get("moved"):
+            words, look = f"<span>{words}</span>", "plain-hook moved"
+        layers.append(f'      <div id="{hid}" class="{look}" style="opacity: 0; visibility: hidden{moved}">'
+                      f'{words}</div>')
         imm = "true" if hook["start_f"] == 0 else "false"
         tl.append(f'        tl.set("#{hid}", {{ xPercent: -50, autoAlpha: 1, immediateRender: {imm} }}, '
                   f'{ts(hook["start_f"], rate)});')
@@ -1705,6 +2556,84 @@ def main_html(inp, w, h, scene_files, layers="all"):
     if "{{" in out:
         raise ValueError("the render template has an unfilled field")
     return out
+
+
+def reel_light(reel, master, beats):
+    """One light correction for the whole reel, cutouts and camera shots alike: the middle strength of the lines that
+    cut you out and need easing. 0 = none does (or light.json says off), so everything stays as filmed."""
+    if not cutout.light_on(reel):
+        return 0
+    got = sorted(s for s in (cutout.line_light(master, b["start_f"], b["end_f"], you_face(b, reel))
+                             for b in beats if you_shown(b)) if s)
+    return got[len(got) // 2] if got else 0
+
+
+def prepare_you(reel, inp, beats, proj):
+    """Cut the speaker out of just the lines that show them (cached per frames of this cut) and link the media the
+    page needs into proj/media; records inp["you"][line id] for main_html."""
+    shown = [(i, b) for i, b in enumerate(b for b in beats if you_shown(b))]
+    if not shown:
+        return
+    master = inp["master"]
+    missing = [f"{b['start_f']}-{b['end_f']}" for _, b in shown
+               if cutout.span_files(master, b["start_f"], b["end_f"]) is None]
+    if missing:
+        sys.stdout.flush()
+        code = subprocess.run([sys.executable, "-X", "utf8", "-I", str(HERE / "cutout.py"), str(master),
+                               "--spans", *missing], env=rt.python_env()).returncode
+        if code:
+            raise Stop(1, "✗ Cutting you out of the background failed (the line above says why); run it again.")
+    for i, b in shown:
+        files = cutout.span_files(master, b["start_f"], b["end_f"])
+        if files is None:
+            raise Stop(1, "✗ Your cutout didn't come out; run it again.")
+        mov, camera, first = files
+        name = f"you-{safe_id(b['id'], i)}-{i}"
+        face = you_face(b, reel)
+        place = you_place(b["you"], face)
+        light = inp.get("light", 0)
+        clip = first  # the box's window keeps its own frames of the camera picture
+        if light:
+            mov, first = cutout.relit(master, mov, first, b["start_f"], b["end_f"], light), 0
+            if place["window"]:
+                camera, clip = cutout.relit_camera(master, light), b["start_f"]
+        link_or_copy(mov, proj / "media" / (name + ".mov"))
+        if place["window"]:
+            link_or_copy(camera, proj / "media" / (name + "-room.mp4"))
+        inp.setdefault("you", {})[b["id"]] = dict(name=name, media_start_f=first, room_start_f=clip, place=place)
+
+
+def line_video(reel, beat, rate, scene_mov, out, env, work):
+    """One line as the render draws it (footage, graphic, cutout; no captions or camera moves), for Motion review:
+    720x1280, frame for frame with the line."""
+    reel, proj = Path(reel), work / "line"
+    (proj / "media").mkdir(parents=True)
+    n = beat["end_f"] - beat["start_f"]
+    beat = fill_back(reel, beat)
+    line = dict(beat, start_f=0, end_f=n, transition=None)
+    doc = next((d for d in (_json_or_none(reel / SEND), _json_or_none(reel / "beat-map.state.json")) if d), {})
+    cuts = _json_or_none(reel / "work/cuts.json") or {}
+    master = reel / "work" / "renders" / f"master-{('%.2fx' % cuts['speed']).replace('.', '')}.mp4"
+    inp = dict(rate=rate, total=n, beats=[line], under=[], hook_f=0, hooks=[], captions=None, reel_dir=reel,
+               track={"keys": [], "tweens": [], "style": {}}, master=master,
+               bm=dict(doc, broll_masks=hidden_areas(reel)))
+    scene_files = []
+    if scene_mov is not None:
+        link_or_copy(scene_mov, proj / "media" / "scene.mov")
+        scene_files.append((line, "scene"))
+    if beat.get("broll"):
+        source = masked_broll(reel, inp, line)
+        link_or_copy(source, proj / "media" / (broll_name(line, 0) + ".mp4"))
+        if two_copies(reel, line):
+            link_or_copy(source, proj / "media" / (broll_name(line, 0) + "-back.mp4"))
+    if you_shown(beat):
+        inp["light"] = reel_light(reel, master, doc.get("beats") or [beat])
+    prepare_you(reel, inp, [beat], proj)
+    (proj / "vendor").mkdir()
+    shutil.copy2(P / "runtime" / "gsap" / "gsap.min.js", proj / "vendor" / "gsap.min.js")
+    shutil.copytree(P / "runtime" / "fonts", proj / "fonts")
+    (proj / "index.html").write_bytes(main_html(inp, *TIERS["preview"], scene_files, layers="overlay").encode("utf-8"))
+    hf_render(proj, out, env, f"line {beat['id']}", ["--fps", fpsmod.parse_fps(str(rate)), *QUALITY["preview"]])
 
 
 def baked_spans(track, beats, total):
@@ -1792,6 +2721,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
     # Check every private area before rendering any scene, plate or final output.
     broll_inputs = {b["id"]: masked_broll(reel, inp, b) for b in inp["beats"]
                     if b.get("broll") and layers in ("all", "overlay")}
+    inp["beats"] = [fill_back(reel, b) for b in inp["beats"]]
     try:
         check_word_params(inp["beats"], inp["rate"], reel)
     except ValueError as error:
@@ -1820,6 +2750,11 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
             band_notes.extend(broll_bands.measure(reel, inp["beats"]))
             ctx = placer.load_ctx(reel)
         title_notes = plan(inp, hook_text, track["spans"] + list(extra_spans or []), ctx=ctx)
+        if inp["hooks"]:
+            try:
+                clear_plain_hooks(inp["hooks"], ctx or placer.load_ctx(reel))
+            except ValueError:
+                pass  # no face or style to read: the title keeps its usual place
         baked = baked_spans(track, inp["beats"], inp["total"]) if layers != "all" else []
         require_baked_master(reel, baked, inp["total"], inp["rate"])
         footage_licences(inp, tier)
@@ -1830,6 +2765,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 cs, _ = captions.pick_style(reel, remember=False, style_reel=style_reel)
                 result = captions.plan(reel, fps=inp["fps"], _style=cs, style_reel=style_reel, render_beats=inp["beats"])
             hook_captions(result, inp["hooks"])
+            quiet_captions(result, inp["beats"], reel, inp["rate"])
             return result
 
         doc = caption_plan()
@@ -1841,13 +2777,14 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 band_notes.extend(broll_bands.measure(reel, inp["beats"]))
                 ctx = placer.load_ctx(reel, hook=(inp["hook_text"], inp["hook_f"]) if inp["hook_f"] else None)
             placer.set_hook_stills(ctx, doc["hooks"])
-            spec = captions.STYLES[doc["style"]["style"]]
+            cap_look = captions.STYLES[doc["style"]["style"]]
             placement_state = (list(ctx["notes"]), list(ctx["fallbacks"]) if "fallbacks" in ctx else None)
-            bands = []
-            for c in doc["chunks"]:
-                # Captions end exclusively; placer's public spans end inclusively.
-                c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
-                bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
+
+            def settle(doc):
+                return place_captions(doc, inp["beats"], inp["rate"], lambda a, z: placer.place(
+                    ctx, a, z, captions.band_h(cap_look)))
+
+            bands = settle(doc)
             while clear_callouts_from_captions(inp, ctx, bands, placement_state):
                 notes = doc["notes"] + ["The highlighted sentence didn't fit clear of your captions on this beat, so it was left out. "
                                         "Shorten the sentence or pick another card."]
@@ -1855,10 +2792,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 doc = caption_plan()
                 doc["notes"] = list(dict.fromkeys(doc["notes"] + notes))
                 doc["hooks"] = placement_hooks(inp)
-                bands = []
-                for c in doc["chunks"]:
-                    c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
-                    bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
+                bands = settle(doc)
             placement_notes = ctx["notes"] + placer.ghosts(ctx, bands)
             doc["notes"].extend(placement_notes)
         doc["notes"].extend(band_notes)
@@ -1886,7 +2820,8 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
     print("info: encode generations: camera -> cut master (1) -> this render (2)")
     env, cache = rt.hyperframes_env(), tmp / "hf-cache"
     proj = tmp / "proj"
-    with heavy_job(f"{reel.name} {tier}"):
+    doing = "Making your final video" if tier == "master" else "Making your preview"
+    with heavy_job(f"{reel.name} {tier}"), working(reel, doing):
         if tmp.exists() and not remove_tree(tmp):  # an earlier run that crashed can leave it behind
             raise Stop(1, f"✗ The old work/render-tmp folder can't be deleted; close what uses it, then run this again.")
         # Replace old placements, retaining explicit records for compose's noted omissions.
@@ -1900,13 +2835,17 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                 sproj = tmp / "scenes" / name_i
                 scene_project(sproj, b, inp["rate"], reel)
                 vf = tmp / "scenes" / f"{name_i}.vars.json"
-                vf.write_bytes(json.dumps({**b["scene"]["slots"], **(b["scene"].get("params") or {})}).encode("utf-8"))
+                vf.write_bytes(json.dumps(scene_variables(b, reel)).encode("utf-8"))
                 mov = proj / "media" / f"{name_i}.mov"
                 hf_render(sproj, mov, env, f"scene {sid} (beat {b['id']})",
                           ["--format", "mov", "--fps", inp["fps"], "--strict-variables", "--variables-file", vf,
                            "--frames-cache-dir", cache])
-                kind = json.loads((scene_check.scene_dir(sid, reel) / "scene.json").read_text(encoding="utf-8"))["kind"]
+                spec = scene_spec(sid, reel)
+                # A look with a `back` setting is a card or a whole picture by it: face checks follow that.
+                kind = scene_kind(b["scene"], spec) if "back" in (spec.get("params") or {}) else spec["kind"]
                 box = measure_scene_box(mov, env)
+                if scene_behind(b, reel):
+                    kind = "behind"  # meant to be overlapped: no face check, no moving, no obstacle for cards
                 measured_boxes[str(b["id"])] = scene_box_entry(source_scenes[str(b["id"])], b["scene"], box, kind)
                 write_scene_boxes(boxes_path, measured_boxes)
                 got, want = fpsmod.frame_count(mov), b["end_f"] - b["start_f"]
@@ -1931,7 +2870,7 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                             vf = tmp / "scenes" / f"{name_i}.vars.json"
                             mov = proj / "media" / f"{name_i}.mov"
                             b["scene"].setdefault("params", {})["dy"] = dy
-                            vf.write_bytes(json.dumps({**b["scene"]["slots"], **b["scene"]["params"]}).encode("utf-8"))
+                            vf.write_bytes(json.dumps(scene_variables(b, reel)).encode("utf-8"))
                             moved_cache = cache / (name_i + "-dy")
                             moved_cache.mkdir()
                             mov.unlink()
@@ -1948,31 +2887,36 @@ def render(reel, tier, hook_text, extra_spans=None, keep_project=False, layers="
                             print(f"note: The {scene_title(sid, reel)} card would have covered your face on beat {number}, "
                                   f"so it was moved {'up' if dy < 0 else 'down'}.")
             inp["scene_boxes"] = measured_boxes
-            if any(b["scene"]["id"] in ("hf-hook-title", "hf-callout") for b, _ in scene_files):
-                # These two cards already act as caption obstacles; use their real bounds now.
-                doc["hooks"] = placement_hooks(inp)
-                placer.set_hook_stills(ctx, doc["hooks"])
+            hf_cards = any(b["scene"]["id"] in ("hf-hook-title", "hf-callout") for b, _ in scene_files)
+            graphics = graphic_obstacles(scene_files, measured_boxes) if doc["chunks"] else []
+            if hf_cards or graphics:
+                # Captions are placed again, now that every graphic's real bounds are known.
+                if hf_cards:
+                    doc["hooks"] = placement_hooks(inp)
+                    placer.set_hook_stills(ctx, doc["hooks"])
+                ctx["graphics"] = graphics
                 if doc["chunks"]:
                     ctx["notes"] = list(placement_state[0])
                     if placement_state[1] is None:
                         ctx.pop("fallbacks", None)
                     else:
                         ctx["fallbacks"] = list(placement_state[1])
-                    bands = []
-                    for c in doc["chunks"]:
-                        c["box"] = placer.place(ctx, c["start_f"], c["end_f"] - 1, captions.band_h(spec))
-                        bands.append(dict(start_f=c["start_f"], end_f=c["end_f"] - 1, box=c["box"]))
+                    bands = settle(doc)
                     doc["notes"] = list(dict.fromkeys([n for n in doc["notes"] if n not in placement_notes]
                                                       + ctx["notes"] + placer.ghosts(ctx, bands)))
                 captions.write(reel, doc)
             if layers == "all":
                 write_json(reel / "work/hook.json", hook_record(inp))
+            if layers != "captions":
+                inp["light"] = reel_light(reel, inp["master"], inp["beats"])
             if layers in ("all", "aroll"):
-                link_or_copy(inp["master"], proj / "media" / "aroll.mp4")
+                link_or_copy(cutout.relit_camera(inp["master"], inp["light"]), proj / "media" / "aroll.mp4")
             for i, b in enumerate(b for b in inp["beats"] if b.get("broll") and layers in ("all", "overlay")):
-                names = [broll_name(b, i)] + ([broll_name(b, i) + "-back"] if b["broll"]["fit"] == "blur-fill" else [])
+                names = [broll_name(b, i)] + ([broll_name(b, i) + "-back"] if two_copies(reel, b) else [])
                 for n in names:
                     link_or_copy(broll_inputs[b["id"]], proj / "media" / (n + ".mp4"))
+            if layers in ("all", "overlay"):
+                prepare_you(reel, inp, inp["beats"], proj)
             (proj / "vendor").mkdir()
             shutil.copy2(P / "runtime" / "gsap" / "gsap.min.js", proj / "vendor" / "gsap.min.js")
             # --- G5 transitions (VES-1) ---
@@ -2137,7 +3081,8 @@ def cmd_ok(reel, from_review, *, checker=None):
     if from_review:
         review = read_json(reel / "review.json", "✗ There's no Master review Send (review.json) yet; "
                                                  "send it from the Master review first.")
-        line = review_problem(review, latest.name)
+        now = latest.stat()
+        line = review_problem(review, latest.name, now.st_mtime, [now.st_size, now.st_mtime_ns // 1_000_000])
         if line:
             raise Stop(1, f"✗ {line}")
     doc = {"ok_at": datetime.now().astimezone().isoformat(), "preview": latest.name}
@@ -2405,12 +3350,13 @@ def selftest():
                            if flag in options))
             else:
                 expect("master budget: previews and scenes keep their environment and worker choice",
-                       used_env is env and "--workers" not in cmd and not gpu_read.called
+                       {k: v for k, v in used_env.items() if k != "HYPERFRAMES_HISTORY_ROOT"} == env
+                       and "--workers" not in cmd and not gpu_read.called
                        and "info: master render:" not in said.getvalue())
 
     with tempfile.TemporaryDirectory() as t:
         reel = Path(t)
-        overlay_advice = 'On the Look Picker, open Advanced controls and untick "Captions under small overlays", then Send.'
+        overlay_advice = 'On the Look Picker, open Advanced controls and untick "Captions under small cards", then Send.'
         no_captions = 'On the Look Picker, choose "No captions", then Send.'
         face = dict(check="caption-on-face", level="block", msg="The caption touches your face. " + overlay_advice,
                     advice=overlay_advice, at=1.25)
@@ -3174,6 +4120,9 @@ def main(argv=None):
             reel, a.cmd, a.hook_text, keep_project=a.keep_project)
     except HeavyJobError as s:
         print(str(s))
+        return 1
+    except cutout.CutoutError as s:
+        print(f"✗ {s}")
         return 1
     except Stop as s:
         if a.cmd == "layers":

@@ -1,0 +1,56 @@
+{
+  "id": "route-map",
+  "category": "stat-card",
+  "kind": "takeover",
+  "layer": "behind",
+  "slots": {
+    "number": {
+      "maxChars": 6,
+      "default": "3",
+      "required": true,
+      "hint": "the distance or time as said; it must be in the transcript"
+    },
+    "unit": {
+      "maxChars": 14,
+      "default": "miles",
+      "hint": "miles, minutes away, blocks... as said"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 1.3,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the number is said; the route reaches the pin then"
+    },
+    "back": {
+      "type": "string",
+      "default": "place",
+      "enum": [
+        "place",
+        "clear"
+      ],
+      "hint": "place = it paints its own backdrop; clear = your footage, photo or you show behind it"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#F0532D"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

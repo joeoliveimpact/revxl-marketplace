@@ -7,7 +7,7 @@ description: Plans, designs and renders reel visuals after the spoken cut is sig
 
 ## Output contract (every run, in this order)
 
-1. One plain line on where the reel's visuals stand, e.g. no Beat Map yet, a Beat Map waiting for the user, a look locked, motion building, scenes waiting for the user's Motion review, a preview waiting for their OK, or the final video made.
+1. One plain line on where the reel's visuals stand, e.g. no Beat Map yet, a Beat Map waiting for the user, a look locked, motion building, scenes waiting for the user's Motion review (Watch it move), a preview waiting for their OK, or the final video made.
 2. When a board or a video is involved: open it in the Browser pane, with one line on what to do there.
 3. After a Send or a render: a short plain summary of what changed or what was made, and the next step.
 4. On any failure you can't fix in two tries: the failure report below.
@@ -38,7 +38,7 @@ For B-roll asks, invoke `editor-superengine:reel-broll` first.
 
 | The user wants | Read |
 |---|---|
-| The plan and picks: what's on screen for each line, the layout per beat, numbers and key words marked, or picks on rough sketches and opening directions (the Beat Map and Sketches boards), or a scene (a ready-made graphic such as a title card, counter, list or end card) on a beat | `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md` |
+| The plan and picks: what each line needs to show, drawn on their own frames for them to Keep, Change or Drop (the Beat Map board), rough sketches and opening directions (the Sketches board), or a ready-made graphic on a line | `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md` |
 | Punch-ins on jump cuts or layout switches, a zoom on a word, the camera following their face | `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/style.md`, then `motion.md` in the same folder for the moves |
 | Their saved styles: save this reel's choices as a style, list, rename, make one the default, delete or restore one, Auto edit on or off | ${CLAUDE_PLUGIN_ROOT}/skills/_shared/references/saved-styles.md |
 | A transition at a cut or on a graphic (flash, whip, zoom, glitch, fade, push, wipe or shader), picked on the Beat Map | `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/transitions.md` |
@@ -68,7 +68,7 @@ Tell the user what went wrong in plain words, and whether anything was charged o
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill reel-canvas-build --step '<the plan, the design loop, motion build, the render, the cutout or the before-posting check>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.6 --skill reel-canvas-build --step '<the plan, the design loop, motion build, the render, the cutout or the before-posting check>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the user the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[{"id":"label","type":"string","label":"Label","default":"Ten years"},{"id":"photo","type":"string","label":"Photo","default":""}]'>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920" />
+<script src="./vendor/gsap.min.js"></script>
+<style>
+@font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; }
+#reel-test-photo { position: relative; width: 1080px; height: 1920px; z-index: 400; font-family: "Inter"; font-weight: 700; }
+.back { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; background: linear-gradient(#24456b, #c96f3a); }
+img { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; object-fit: cover; }
+.stand-in { position: absolute; left: 60px; width: 900px; top: 700px; text-align: center; font-size: 60px; color: #ffffff; }
+.label { position: absolute; left: 60px; top: 260px; padding: 18px 30px; border-radius: 20px; background: #ffffff;
+         color: #141414; font-size: 64px; }
+</style>
+</head>
+<body>
+<div id="reel-test-photo" data-composition-id="reel-test-photo" data-duration="3" data-width="1080" data-height="1920">
+  <div class="back plate"></div>
+  <div class="stand-in">Your photo here</div>
+  <div class="label" data-slot="label"></div>
+</div>
+<script>
+const root = document.getElementById("reel-test-photo");
+const v = window.__hyperframes.getVariables();
+root.querySelector(".label").textContent = v.label;
+if (v.photo) {
+  const img = document.createElement("img");
+  img.src = v.photo;
+  root.insertBefore(img, root.querySelector(".label"));
+  root.querySelector(".stand-in").style.display = "none";
+}
+const tl = gsap.timeline({ paused: true });
+tl.fromTo(root.querySelector(".label"), { x: -60, opacity: 0 }, { x: 0, opacity: 1, duration: 0.3 }, 0.1);
+window.__timelines = window.__timelines || {};
+window.__timelines["reel-test-photo"] = tl;
+</script>
+</body>
+</html>

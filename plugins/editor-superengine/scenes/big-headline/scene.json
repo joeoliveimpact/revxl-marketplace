@@ -1,0 +1,65 @@
+{
+  "id": "big-headline",
+  "category": "hook-title",
+  "kind": "overlay",
+  "slots": {
+    "title": {
+      "maxChars": 44,
+      "default": "Nobody tells you this about editing",
+      "required": true,
+      "hint": "the opening words, as said"
+    },
+    "key": {
+      "maxChars": 24,
+      "default": "this",
+      "hint": "the words of the headline shown in your colour"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "card": {
+      "type": "string",
+      "default": "paper",
+      "enum": [
+        "paper",
+        "dark",
+        "colour"
+      ],
+      "hint": "the card's colour"
+    },
+    "entrance": {
+      "type": "string",
+      "default": "fade",
+      "enum": [
+        "fade",
+        "none"
+      ],
+      "hint": "none = complete on its first frame (for a reel that opens on it)"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#2457F5"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": true,
+      "hint": "the card says the words, so the captions stay off this line"
+    },
+    "dy": {
+      "type": "number",
+      "default": 0,
+      "min": -1400,
+      "max": 1400,
+      "hint": "moves the card up (negative) or down, in pixels; set automatically to keep it off your face"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

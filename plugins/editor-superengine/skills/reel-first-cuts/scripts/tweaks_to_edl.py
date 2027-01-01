@@ -3,9 +3,10 @@
 command, ready for Stage 4 and a re-render.
 
     <editor python> -X utf8 -I tweaks_to_edl.py <reel>/tweak-selection.json <reel>/work \
-        [--config <reel>/tweak-board.config.json] [--out <work dir>] [--as-is]
+        [--config <reel>/tweak-board.config.json] [--out <work dir>] [--as-is] [--signed-off]
 
 A Send whose cut marks cut nothing writes nothing and asks the user; --as-is, after their yes, goes on past them.
+--signed-off is for a user who says in the chat that the cut sounds right: it is recorded as a Send with no marks.
 
 The cut-time -> source-time map is work/cuts.json's frames: a cut-time t inside segment [out_in_f, out_out_f) is
 source time src_in_f/fps + (t - out_in_f/fps) * speed. Cut marks are ranges in CUT time; each is mapped back and
@@ -55,10 +56,18 @@ def main():
     ap.add_argument("--config", default=None, help="default: tweak-board.config.json next to the selection")
     ap.add_argument("--out", default=None)
     ap.add_argument("--as-is", action="store_true", help="the user said the cut is right: go on past marks that cut nothing")
+    ap.add_argument("--signed-off", action="store_true", help="the user said in the chat that the cut sounds right")
     a = ap.parse_args()
-    sel = json.loads(Path(a.selection).read_text(encoding="utf-8"))
     cfg_p = Path(a.config) if a.config else Path(a.selection).parent / "tweak-board.config.json"
     cfg = json.loads(cfg_p.read_text(encoding="utf-8"))
+    sent = Path(a.selection)
+    sel = json.loads(sent.read_text(encoding="utf-8")) if sent.is_file() or not a.signed_off else {}
+    if a.signed_off:
+        if sel.get("marks") and sel.get("version") == cfg.get("version"):
+            print("REFUSED: they sent marks for this cut that haven't been used yet. Ask which they want: their marks, "
+                  "or the cut as it is. Nothing was written.", file=sys.stderr)
+            sys.exit(3)
+        sel = dict(reel=cfg.get("reel"), version=cfg.get("version"), marks=[], said_in_chat=True)
     if "version" not in sel:
         print("REFUSED: this Tweak Board is from an older round; rebuild it with make_tweaks.py and the next --version, "
               "then ask for a new Send", file=sys.stderr)
@@ -217,6 +226,8 @@ def main():
               file=sys.stderr)
         sys.exit(3)
     out = Path(a.out or a.work); out.mkdir(parents=True, exist_ok=True)
+    if a.signed_off:   # before edl.json: the hub reads an edl newer than the Send as a finished ear pass
+        sent.write_text(json.dumps(sel, indent=1), encoding="utf-8")
     (out / "edl.json").write_text(json.dumps(edl, indent=1), encoding="utf-8")
     record = work / "tweak-cuts.json"
     try:

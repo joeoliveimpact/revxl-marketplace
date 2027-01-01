@@ -74,6 +74,11 @@ runtime/fonts/Montserrat-Variable.woff2, runtime/fonts/Montserrat-Variable-Itali
   Bytes unchanged; the files are renamed (square brackets break CSS urls). Per-file sha256s in runtime/fonts/VERSION.json.
   Copyright 2024 The Montserrat.Git Project Authors. SIL Open Font License 1.1, full text in LICENSES/OFL-Montserrat.txt.
 
+runtime/fonts/Anton-Regular.woff2
+  Anton Regular, the latin subset packaged as files/anton-latin-400-normal.woff2 in @fontsource/anton, from
+  https://github.com/googlefonts/AntonFont. Bytes unchanged; the file is renamed. sha256 in runtime/fonts/VERSION.json.
+  Copyright 2020 The Anton Project Authors. SIL Open Font License 1.1, full text in LICENSES/OFL-Anton.txt.
+
 skills/editor-doctor/selftest/speech10s.flac
   11.6 s excerpt (60.10-71.70 s) of "The Art of War" by Sun Tzu, tr. Lionel Giles, chapter 2 "Waging War",
   read by Phil Chenevert, https://archive.org/details/artofwar3_pc_librivox

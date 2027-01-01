@@ -418,10 +418,72 @@ class ReviewTests(unittest.TestCase):
             self.assertNotIn("reel-good-world", [item["id"] for item in
                 json.loads((self.reel / "scenes/catalog.json").read_bytes())])
 
+    def two_scene_reel(self, sent):
+        """Two of the reel's own scenes, each naming its line; the user kept one and dropped the other."""
+        for n, sid in enumerate(("reel-good-world", "reel-second-world"), 1):
+            folder = self.reel / "motion" / sid
+            if n == 2:
+                shutil.copytree(self.reel / "motion/reel-good-world", folder)
+                for name in ("scene.json", "scene.html"):
+                    text = (folder / name).read_text(encoding="utf-8").replace("reel-good-world", sid)
+                    (folder / name).write_bytes(text.encode())
+            spec = json.loads((folder / "scene.json").read_text(encoding="utf-8"))
+            spec["source"] = f"Built for b_00{n}."
+            (folder / "scene.json").write_bytes(json.dumps(spec).encode())
+        beat = self.send["beats"][0]
+        doc = {"fps": "30/1", "notes": {"b_001": "[keep]", "b_002": "[drop]"}, "sent_at": "2026-12-30T10:00:00Z",
+               "beats": [dict(beat, scene={"id": "reel-good-world", "slots": {}, "params": {}}),
+                         {"id": "b_002", "start_f": 120, "end_f": 240, "layout": "full", "scene": None,
+                          "speech_anchor": {"w0": 0, "w1": 1}}]}
+        self.write("beat-map.state.json", doc)
+        if sent:
+            self.write("beat-map-selection.json", doc)
+        else:
+            (self.reel / "beat-map-selection.json").unlink()
+
+    def place(self):
+        with (patch.object(review.scene_check, "fill_problems", return_value=[]),
+              patch.object(review.scene_fill, "suggest", return_value={"slots": {}, "params": {}}),
+              patch.object(review.scene_fill, "write_catalog"),
+              contextlib.redirect_stdout(io.StringIO()) as out):
+            self.assertEqual(review.place(self.reel), 0)
+        return out.getvalue()
+
+    def test_placing_never_puts_a_dropped_graphic_back(self):
+        self.two_scene_reel(sent=True)
+        said = self.place()
+        for name in ("beat-map.state.json", "beat-map-selection.json"):
+            beats = json.loads((self.reel / name).read_bytes())["beats"]
+            self.assertIsNone(beats[1]["scene"], name)
+            self.assertEqual(beats[0]["scene"]["id"], "reel-good-world", name)
+        self.assertIn("Placed 1 scene", said)
+        self.assertIn("dropped", said)
+
+    def test_placing_never_puts_a_graphic_back_on_a_dropped_lines_extra_card(self):
+        self.two_scene_reel(sent=True)
+        for name in ("beat-map.state.json", "beat-map-selection.json"):
+            doc = json.loads((self.reel / name).read_bytes())
+            a, b = doc["beats"]   # the second scene now names a card lying over the dropped line
+            spare = dict(b, id="b_002", scene=None, layout="full", start_f=120, end_f=240)
+            doc["beats"] = [a, dict(spare, id="b_009"), dict(b, layout="overlay", scene=None, start_f=150, end_f=200)]
+            doc["notes"] = {"b_001": "[keep]", "b_009": "[drop]"}
+            self.write(name, doc)
+        said = self.place()
+        for name in ("beat-map.state.json", "beat-map-selection.json"):
+            beats = json.loads((self.reel / name).read_bytes())["beats"]
+            self.assertIsNone(beats[2]["scene"], name)
+            self.assertEqual(beats[0]["scene"]["id"], "reel-good-world", name)
+        self.assertIn("Placed 1 scene", said)
+
+    def test_placing_before_a_send_makes_no_send(self):
+        self.two_scene_reel(sent=False)
+        self.place()
+        self.assertFalse((self.reel / "beat-map-selection.json").exists())
+
     def test_registration_and_dangling_references(self):
         entry = json.loads((P / "skills/editor-doctor/scripts/boards.json").read_text())["boards"]["motion-review"]
         self.assertEqual(entry, {"skill": "reel-canvas-build", "template": "skills/reel-canvas-build/boards/motion-review",
-            "writes": ["motion-review-selection.json"], "tab": {"label": "Motion review", "stages": ["motion"], "order": 35}})
+            "writes": ["motion-review-selection.json"], "tab": {"label": "Watch it move", "stages": ["motion"], "order": 35}})
         self.assertTrue((P / entry["template"] / "index.html").is_file())
         text = (P / "skills/reel-canvas-build/references/motion-build.md").read_text()
         command = '<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/motion_review.py"'

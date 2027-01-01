@@ -1,0 +1,76 @@
+{
+  "id": "split-reveal",
+  "category": "callout",
+  "kind": "takeover",
+  "slots": {
+    "left": {
+      "maxChars": 10,
+      "default": "Before",
+      "required": true,
+      "hint": "the tag on the old picture"
+    },
+    "right": {
+      "maxChars": 10,
+      "default": "After",
+      "required": true,
+      "hint": "the tag on the new picture"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 1.1,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the new one is said; the line gets to the middle then"
+    },
+    "t2": {
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 30,
+      "hint": "the second to show all of the new picture; 0 keeps both on screen"
+    },
+    "before": {
+      "type": "image",
+      "default": "",
+      "hint": "the old picture, from the user"
+    },
+    "after": {
+      "type": "image",
+      "default": "",
+      "hint": "the new picture, from the user, taken from the same spot"
+    },
+    "need1": {
+      "type": "string",
+      "default": "The kitchen before",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "need2": {
+      "type": "string",
+      "default": "The kitchen after",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#E4572E"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

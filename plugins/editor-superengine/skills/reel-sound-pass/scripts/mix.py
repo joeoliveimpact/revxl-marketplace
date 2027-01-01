@@ -281,5 +281,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    from _media import guarded
-    sys.exit(guarded(main, detail=False))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
+    from heavy_job import working_run
+    with working_run("Mixing the sound"):
+        from _media import guarded
+        sys.exit(guarded(main, detail=False))

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[{"id":"word","type":"string","label":"Word","default":"WARM"}]'>
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920" />
+<script src="./vendor/gsap.min.js"></script>
+<style>
+@font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 1080px; height: 1920px; overflow: hidden; }
+#reel-test-word { position: relative; width: 1080px; height: 1920px; z-index: 400; font-family: "Inter"; font-weight: 700; }
+.word { position: absolute; left: 60px; width: 900px; top: 560px; text-align: center; font-size: 300px; line-height: 1;
+        color: #ffb36b; text-shadow: 0 0 60px #ff7d1f, 0 10px 0 #7a2c06; }
+</style>
+</head>
+<body>
+<div id="reel-test-word" data-composition-id="reel-test-word" data-duration="3" data-width="1080" data-height="1920">
+  <div class="word" data-slot="word"></div>
+</div>
+<script>
+const root = document.getElementById("reel-test-word");
+const v = window.__hyperframes.getVariables();
+root.querySelector(".word").textContent = v.word;
+const tl = gsap.timeline({ paused: true });
+tl.fromTo(root.querySelector(".word"), { scale: 0.6, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.3 }, 0);
+window.__timelines = window.__timelines || {};
+window.__timelines["reel-test-word"] = tl;
+</script>
+</body>
+</html>

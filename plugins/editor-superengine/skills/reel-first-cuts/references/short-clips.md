@@ -68,7 +68,7 @@ Run `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/sc
 original word intervals through the kept segments and speed, then asks about
 each output interval with no words for at least 3 seconds:
 linger on the last caption / title card / cut it? The line names its output
-time. You can also pick in the Tweak board's "Long quiet stretches" panel; a saved pick is printed and is the answer.
+time. You can also pick in "Long quiet stretches", under Advanced controls on Listen (the Tweak Board); a saved pick is printed and is the answer.
 Cut means the board's cut mark is applied by the next re-cut; title card means add a title scene on that beat;
 keep the caption means hold the last caption through the gap. Present the question in chat only for gaps without a pick.
 The optional report is `work/long-silences.json`, with `silences` containing

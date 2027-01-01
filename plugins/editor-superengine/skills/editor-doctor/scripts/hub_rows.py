@@ -7,6 +7,7 @@ from the Cockpit store. Without a baseline, logic.ts defines no open Sends. No p
 import argparse
 import ast
 import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -18,7 +19,8 @@ from urllib.parse import quote
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE), str(HERE.parents[1] / "_shared")]
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "_shared"), str(HERE.parents[1] / "reel-canvas-build" / "scripts")]
+import beat_schema
 import runtime as rt
 import saved_style
 import style_learn
@@ -56,21 +58,24 @@ def field(text, key):
 
 
 def cockpit_rules(plugin_root=rt.PLUGIN_ROOT):
-    """Read the actual declarative STAGES/SENDS. Refuse an unfamiliar rule instead of drifting silently.
+    """Read the actual declarative STEP_NAMES/PARTS/SENDS. Refuse an unfamiliar rule instead of drifting silently.
 
     This is a deliberately small reader for logic.ts's data declarations, not a JavaScript evaluator.
     The headless proof executes logic.ts independently with Node and compares the resulting stage.
     """
     text = (Path(plugin_root) / "hooks/mod/logic.ts").read_text(encoding="utf-8")
-    block = text.split("export const STAGES:", 1)[1].split("= [", 1)[1].split("\n]", 1)[0]
+    steps = ast.literal_eval(text.split("export const STEP_NAMES: readonly string[] = ", 1)[1].split("\n", 1)[0])
+    block = text.split("export const PARTS:", 1)[1].split("= [", 1)[1].split("\n]", 1)[0]
     stages = []
     for entry in re.split(r"\n  (?=\{ name:)", block.strip()):
         name = field(entry, "name")
         if not name:
-            raise ValueError("Cockpit STAGES declaration changed; update the hub rule reader")
+            raise ValueError("Cockpit PARTS declaration changed; update the hub rule reader")
         rule = entry.split("rule: {", 1)[1].split(" }, action:", 1)[0]
-        stage = {"name": name, "id": field(entry, "action"), "head": field(entry, "head"),
-                 "hint": field(entry, "sub"), "optional": "optional: true" in entry}
+        step = int(re.search(r"\bstep: (\d+)", entry)[1])
+        stage = {"name": name, "step": step, "step_name": steps[step], "id": field(entry, "action"),
+                 "board": field(entry, "board"), "head": field(entry, "head"), "hint": field(entry, "sub"),
+                 "optional": "optional: true" in entry, "again": field(entry, "again") or ""}
         if "never: true" in rule:
             stage["rule"] = {"never": True}
         elif "json:" in rule:
@@ -84,6 +89,11 @@ def cockpit_rules(plugin_root=rt.PLUGIN_ROOT):
                 continue
             when = re.fullmatch(r"json: (" + STRING + r"), when: s => (?:!!s\.(\w+)|s\.(\w+) != null)"
                                 r"(?:, or: { json: (" + STRING + r"), when: sentWithoutScenes })?", rule.strip())
+            posted = re.fullmatch(r"json: (" + STRING + r"), when: s => s\.(\w+) === true", rule.strip())
+            if posted:
+                stage["rule"] = {"json": ast.literal_eval(posted[1]), "property": posted[2], "test": "true"}
+                stages.append(stage)
+                continue
             if not when:
                 raise ValueError(f"Unrecognised Cockpit JSON rule for {name}")
             stage["rule"] = {"json": ast.literal_eval(when[1]), "property": when[2] or when[3],
@@ -102,11 +112,13 @@ def cockpit_rules(plugin_root=rt.PLUGIN_ROOT):
             if match[6]:
                 stage["rule"]["applied"] = ast.literal_eval(match[6])
             if alternative:
-                other = re.fullmatch(r" in: ('[^']+'), match: /(.+)/([i]*) }", alternative[0])
+                other = re.fullmatch(r" in: ('[^']+'), match: /(.+)/([i]*)(?:, after: ('[^']+'))? }", alternative[0])
                 if not other:
                     raise ValueError(f"Unrecognised Cockpit alternative rule for {name}")
                 stage["rule"]["or"] = {"in": ast.literal_eval(other[1]), "pattern": other[2],
                                        "ignore_case": "i" in other[3], "video": False}
+                if other[4]:
+                    stage["rule"]["or"]["after"] = ast.literal_eval(other[4])
         stages.append(stage)
     block = text.split("export const SENDS:", 1)[1].split("= [", 1)[1].split("\n]", 1)[0]
     sends = []
@@ -191,30 +203,252 @@ def stage_done(rule, folders, reel):
                 fresh = False
             done = (isinstance(obj, dict) and isinstance(obj.get("sections"), list) and bool(obj["sections"])
                     and all(isinstance(s, dict) and s.get("leave") is True for s in obj["sections"]) and fresh)
-            return done or stage_done(rule["or"], folders, reel)
+            return done or "or" in rule and stage_done(rule["or"], folders, reel)
         value = obj.get(rule["property"]) if isinstance(obj, dict) else None
-        done = value is not None if rule["test"] == "not-null" else bool(value)
+        done = value is not None if rule["test"] == "not-null" else value is True if rule["test"] == "true" else bool(value)
         return done or "or" in rule and stage_done(rule["or"], folders, reel)
-    if "or" in rule and stage_done(rule["or"], folders, reel):
-        return True
     pattern = re.compile(rule["pattern"], re.I if rule["ignore_case"] else 0)
-    for path in folders[rule["in"]]:
-        if pattern.search(path.name):
-            if "applied" in rule:
-                at = mtime(path)
-                applied = [mtime(p) for rel in rule["applied"]
-                           for p in folders.get(rel.split("/", 1)[0] if "/" in rel else "root", []) if p == reel / rel]
-                if at is None or not any(t is not None and t >= at for t in applied):
-                    continue
-            if not rule["video"]:
-                return True
-            if path.stat().st_size:
-                try:
-                    if any(s.get("codec_type") == "video" for s in video_info(path).get("streams", [])):
-                        return True
-                except ValueError:  # Cockpit probe unknown counts as done, a successful no-video does not
+    found = [p for p in folders[rule["in"]] if pattern.search(p.name)]
+    if not found and "or" in rule:  # it stands in only when the rule has no file at all (logic.ts isDone)
+        return stage_done(rule["or"], folders, reel)
+    if "after" in rule:  # only a file no older than that one counts (and that one must be there)
+        since = mtime(reel / rule["after"])
+        found = [p for p in found if since is not None and (mtime(p) or 0) >= since]
+    for path in found:
+        if "applied" in rule:
+            at = mtime(path)
+            applied = [mtime(p) for rel in rule["applied"]
+                       for p in folders.get(rel.split("/", 1)[0] if "/" in rel else "root", []) if p == reel / rel]
+            if at is None or not any(t is not None and t >= at for t in applied):
+                continue
+        if not rule["video"]:
+            return True
+        if path.stat().st_size:
+            try:
+                if any(s.get("codec_type") == "video" for s in video_info(path).get("streams", [])):
                     return True
+            except ValueError:  # Cockpit probe unknown counts as done, a successful no-video does not
+                return True
     return False
+
+
+def proof_at(rule, folders, reel):
+    """The newest file a rule names (logic.ts proofAt)."""
+    none = float("-inf")
+    if rule.get("never"):
+        return none
+    if "json" in rule:   # a file that only could have proved it does not date the step
+        if "or" in rule and not stage_done({k: v for k, v in rule.items() if k != "or"}, folders, reel) \
+                and stage_done(rule["or"], folders, reel):
+            return proof_at(rule["or"], folders, reel)
+        return mtime(reel / rule["json"]) or none
+    return max([mtime(p) or none for x in (rule, rule.get("or")) if x for p in folders[x["in"]]
+                if re.search(x["pattern"], p.name, re.I if x["ignore_case"] else 0)] or [none])
+
+
+def no_sound(reel):
+    """The sound Send asked for nothing: no effects, no music, none asked for and no moment still to pick a sound for."""
+    try:
+        send = read(reel / "sound-selection.json")
+    except ValueError:
+        return False
+    return (isinstance(send, dict) and send.get("cues") == []
+            and not (isinstance(send.get("bed"), dict) and send["bed"].get("file"))
+            and not send.get("music_request") and not send.get("unassigned"))
+
+
+def mixed(reel, at):
+    """A mix was made from the Send of `at` (logic.ts mixed): the finished file is newer, and so is the bake's."""
+    placed = mtime(reel / "sound/placement.json")
+    return (mtime(reel / "sound/final.mp4") or float("-inf")) >= at and (placed is None or placed >= at)
+
+
+def progress(parts, folders, reel):
+    """logic.ts progress(): past the cut a step is done only on the current cut; later proof, opening look, posted."""
+    none = float("-inf")
+    own = [stage_done(p["rule"], folders, reel) for p in parts]
+    finished = own[-1]
+    cut = mtime(reel / "work/cuts.json")
+    cut = mtime(reel / "work/edl.json") if cut is None else cut
+    list_at = none if cut is None else cut
+    picked, sound_at = mtime(reel / "cut-selection.json") or none, mtime(reel / "sound-selection.json")
+    cut_part = next(i for i, p in enumerate(parts) if p["name"] == "Cut")
+    look = next(i for i, p in enumerate(parts) if p["board"] == "sketches")
+    sound = next(i for i, p in enumerate(parts) if p["board"] == "sound")
+    final = next(i for i, p in enumerate(parts) if p["id"] == "master")
+    if not finished and sound_at is not None:
+        made = own[final] and proof_at(parts[final]["rule"], folders, reel) >= sound_at
+        own[sound] = no_sound(reel) or mixed(reel, sound_at) or made
+        own[final] = made   # a final video made before the latest sound choices is not the final video
+    try:
+        motion = read(reel / "motion-review-selection.json")
+    except ValueError:
+        motion = None
+    no_motion = isinstance(motion, dict) and motion.get("none") is True and motion.get("sections") == []
+    files_of = {s["board"]: s["file"] for s in cockpit_rules()[1]}
+    stale = stale_boards(reel)
+    changed = [False] * len(parts)
+    for i, p in enumerate(parts):
+        if finished or i <= cut_part or p["optional"] or not p["again"]:
+            continue
+        at = proof_at(p["rule"], folders, reel)
+        sent = mtime(reel / files_of[p["board"]]) if p["board"] else None
+        other = p["board"] == "beatmap" and "beat-map" in stale   # the cut stamp the map keeps, when it has one
+        if p["board"] == "tweak":   # the ear pass is what made a newer cut: only a new Cut Board Send asks again
+            if picked > at and list_at >= picked:
+                own[i] = False
+        elif other or at < list_at and not (p["board"] == "motionreview" and no_motion):
+            own[i] = False
+        last = sent if sent is not None else at if at > none else None
+        changed[i] = last is not None and (other or last < list_at)
+    cut_at = max([t for t in (cut, mtime(reel / "cut-selection.json"), mtime(reel / "tweak-selection.json"))
+                  if t is not None] or [none])
+    current = [proof_at(p["rule"], folders, reel) >= cut_at for p in parts]
+    past = [own[i] or not p["optional"] and (finished or any(
+        own[j] and not parts[j]["optional"] and (i <= cut_part or current[j]) for j in range(i + 1, len(parts))))
+        for i, p in enumerate(parts)]
+    try:
+        (reel / "sketches.state.json").lstat()
+        has_looks = True
+    except FileNotFoundError:
+        has_looks = False
+    except OSError:
+        has_looks = True
+    due = lambda i: not past[i] and not (i == look and not has_looks)
+    steps = [[i for i, p in enumerate(parts) if p["step"] == n] for n in range(parts[-1]["step"] + 1)]
+    optional = [all(parts[i]["optional"] for i in own_) for own_ in steps]
+    done = [all(past[i] if optional[n] else not due(i) for i in own_) for n, own_ in enumerate(steps)]
+    cur = next((n for n in range(len(steps)) if not optional[n] and not done[n]), len(steps) - 1)
+    part = next((i for i in steps[cur] if due(i)), len(parts) - 1)
+    return dict(past=past, done=done, cur=cur, part=part, finished=finished,
+                again=parts[part]["again"] if changed[part] and not past[part] else "")
+
+
+def stale_boards(reel):
+    """Boards whose saved cut differs from work/cuts.json: they would open as if they were current."""
+    try:
+        raw = (reel / "work/cuts.json").read_bytes()
+        cuts = json.loads(raw.decode("utf-8-sig"))
+        speed = cuts.get("speed", 1.0)
+        segments = [[s.get("take", 1), s.get("src_in_f"), s.get("src_out_f")] for s in cuts["segments"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+    def saved(name, *keys):
+        try:
+            value = read(reel / name)
+            for key in keys:
+                value = value[key]
+            return value
+        except (ValueError, KeyError, TypeError):
+            return None
+
+    mix = saved("config.json", "voice_cut", "cut")
+    tweak = saved("tweak-board.config.json", "cuts_sha256")
+    # The same rule the render uses: on the map the board opens, and on the Send it was sent as.
+    def recut(name):
+        doc = saved(name)
+        return isinstance(doc, dict) and beat_schema.sent_for_another_cut(reel, doc, name)
+
+    state, send = "beat-map.state.json", "beat-map-selection.json"
+    old_map = recut(state) if (reel / state).is_file() else recut(send)
+    return [board for board, old in (
+        ("beat-map", old_map or bool(saved(state, "sent_at")) and recut(send)),
+        ("tweak-board", tweak is not None and tweak != hashlib.sha256(raw).hexdigest()),
+        ("sound-board", mix is not None and mix != [cuts.get("fps"), speed, segments])) if old]
+
+
+# logic.ts's WORKING_MS: a beat older than this means the writer is gone.
+WORKING_MS = 120000
+
+
+def working_on(reel, now):
+    try:
+        note = read(reel / "working.json")
+    except ValueError:
+        return None
+    if not (isinstance(note, dict) and isinstance(note.get("what"), str) and note["what"]
+            and type(note.get("beat")) in (int, float) and now - note["beat"] < WORKING_MS):
+        return None
+    return dict(what=note["what"], beat=note["beat"])
+
+
+# What each board loads: without it the board has nothing to show.
+BOARD_FILES = {"cut-board": "cut-board.config.json", "tweak-board": "tweak-board.config.json",
+               "grade-board": "grade/grade-config.json", "beat-map": "beat-map.state.json",
+               "sketches": "sketches.state.json", "motion-review": "motion/review/review.json",
+               "look-picker": "work/look-picker.json", "sound-board": "config.json",
+               "cover-picker": "cover/candidates.json", "trials": "trials/trials-report.json"}
+
+
+def board_facts(reel, manifest, sends, parts, folders, done, finished, acked, baseline=None):
+    """Per board: ready (something to show), waiting (a Send nothing has used yet), done (finished, nothing waiting)."""
+    none, out = float("-inf"), {}
+    used_by = {s["file"]: s["downstream"] for s in sends}
+    by_file, now = {s["file"]: s for s in sends}, time.time() * 1000
+    proofs = [(p["step"], proof_at(p["rule"], folders, reel)) for p in parts
+              if not p["optional"] and stage_done(p["rule"], folders, reel)]
+    for board, name in BOARD_FILES.items():
+        if board not in manifest:
+            continue
+        ready = (reel / name).is_file()
+        if board == "beat-map":   # the board falls back to its last Send
+            ready = ready or (reel / "beat-map-selection.json").is_file()
+        if ready and board == "motion-review":
+            try:
+                ready = bool(read(reel / name).get("cards"))
+            except (ValueError, AttributeError):
+                ready = False
+        step = next((p["step"] for p in parts
+                     if p["board"] and p["board"] == board.removesuffix("-board").replace("-", "")),
+                    4 if board == "look-picker" else len(done) - 1)
+        file = manifest[board]["writes"][0]
+        sent = mtime(reel / file)
+        # The board asks for go exactly when the hub and the panel would (open_sends): the same Sends count.
+        send = by_file.get(file)
+        if send and sent is not None and (not_a_send(reel, send, sent)
+                                          or isinstance(baseline, (int, float)) and sent <= baseline
+                                          or now - sent > RETIRE_MS and moved_past(reel, sends, send["board"]) > sent):
+            sent = None
+        down = max([mtime(reel / p) or none for p in used_by.get(file, [])] or [none])
+        ack = acked.get(f"{reel.name}/{file}")
+        read_ = isinstance(ack, (int, float)) and sent is not None and ack >= sent
+        used = sent is not None and (sound_used(reel, sent, read_) if board == "sound-board" else read_ or sent <= down)
+        waiting = (sent is not None and not used and not quiet(reel, now)
+                   and not any(at > sent for n, at in proofs if n > step))
+        over = finished or step < len(done) - 1 and done[step]
+        if board == "look-picker":
+            over = False
+        out[board] = dict(ready=ready, waiting=waiting, done=not waiting and (over or used))
+    return out
+
+
+def facts(reel, colour_settled):
+    """The small words under a finished step: how long the cut is, which colour was picked."""
+    out = dict(seconds=None, colour=None)
+    try:
+        cuts = read(reel / "work/cuts.json")
+        out["seconds"] = round(max(s["out_out_f"] for s in cuts["segments"]) / cuts["fps"]) or None
+    except (ValueError, KeyError, TypeError, ZeroDivisionError):
+        pass
+    try:
+        if colour_settled and (read(reel / "grade-choice.json", {}) or {}).get("choice") != "skip":
+            look = read(reel / "grade.json")["look"]["id"]
+            if isinstance(look, str) and look != "none":
+                out["colour"] = look.replace("-", " ").capitalize()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return out
+
+
+def posted(reel):
+    try:
+        mark = read(reel / "reel-done.json")
+    except ValueError:
+        return None
+    if not (isinstance(mark, dict) and mark.get("done") is True):
+        return None
+    return {k: str(mark.get(k) or "") for k in ("date", "link", "note")}
 
 
 # logic.ts's retirement rule (RETIRE_MS, ORDER, movedPast): keep the two in step.
@@ -230,16 +464,51 @@ def moved_past(reel, sends, board):
     return max([t for t in later if t is not None] or [float("-inf")])
 
 
+def sound_used(reel, at, read_):
+    """Read is not done for the sound: a mix, a final video made since, or a read Send that asked for no sound."""
+    return (mixed(reel, at) or any((mtime(p) or 0) >= at for p in files(reel / "renders") if MASTER.fullmatch(p.name))
+            or read_ and no_sound(reel))
+
+
+# logic.ts OF_ONE_CUT: a later cut list makes these Sends old news.
+OF_ONE_CUT = ("beatmap", "motionreview", "sound")
+
+
+def not_a_send(reel, send, at):
+    """logic.ts isNote and OF_ONE_CUT: motion_review.py's "no graphics" note, or a Send from an older cut."""
+    if send["file"] == "motion-review-selection.json":
+        try:
+            note = read(reel / send["file"])
+        except ValueError:
+            note = None
+        if isinstance(note, dict) and note.get("none") is True and note.get("sections") == []:
+            return True
+    return send["board"] in OF_ONE_CUT and (mtime(reel / "work/cuts.json") or 0) > at
+
+
+def activity_of(reel):
+    """logic.ts activityOf: the newest thing done on a reel; marking it posted or saving the layout is not work."""
+    return max([mtime(p) or 0 for sub in ("", "raw", "work", "renders", "sound", "motion/review") for p in files(reel / sub)
+                if p.name not in ("reel-done.json", "hub.state.json")] or [0])
+
+
+def quiet(reel, now):
+    """A posted reel, or one nobody has touched for over a week: no turn and no go (logic.ts openSends)."""
+    return posted(reel) is not None or now - activity_of(reel) > 7 * 86400000   # logic.ts IDLE_MS
+
+
 def open_sends(reel, sends, baseline, acked, now=None):
-    if not isinstance(baseline, (int, float)):
-        return []
     now = time.time() * 1000 if now is None else now
+    if not isinstance(baseline, (int, float)) or quiet(reel, now):
+        return []
     out = []
     for send in sends:
         at = mtime(reel / send["file"])
         ack = acked.get(f"{reel.name}/{send['file']}")
         downstream = max([mtime(reel / p) or float("-inf") for p in send["downstream"]] or [float("-inf")])
-        if at is None or at <= baseline or at <= (ack if isinstance(ack, (int, float)) else float("-inf")) or at <= downstream:
+        read_ = isinstance(ack, (int, float)) and at is not None and at <= ack
+        if at is None or at <= baseline or not_a_send(reel, send, at) or (sound_used(reel, at, read_) if send["board"] == "sound"
+                                            else read_ or at <= downstream):
             continue
         if now - at > RETIRE_MS and moved_past(reel, sends, send["board"]) > at:
             continue
@@ -361,7 +630,13 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                    built=(editor / k / "index.html").is_file() and is_real(editor / k / "index.html"))
               for k, v in manifest.items() if "tab" in v]
     boards.sort(key=lambda b: b["order"])
-    stages, sends = cockpit_rules(plugin_root)
+    parts, sends = cockpit_rules(plugin_root)
+    stages = []
+    for index, part in enumerate(parts):
+        if part["step"] == len(stages):
+            stages.append(dict(name=part["step_name"], id=part["id"], head=part["head"], hint=part["hint"],
+                               optional=part["optional"], parts=[]))
+        stages[part["step"]]["parts"].append(index)
     snapshot = read(hub / "cockpit-state.json", {})
     now = dt.datetime.now(dt.timezone.utc)
     rows = []
@@ -369,10 +644,12 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
         if not reel.is_dir() or not is_real(reel) or not REEL.fullmatch(reel.name) or reel.name.endswith((".", " ")):
             continue
         folders = {f: files(reel if f == "root" else reel / f) for f in ("root", "raw", "work", "renders", "sound")}
-        done = [stage_done(s["rule"], folders, reel) for s in stages]
-        cur = next(i for i, s in enumerate(stages) if not s["optional"] and not done[i])
-        sound_pass_ran = done[next(i for i, s in enumerate(stages) if s["id"] == "sound")]
-        ready_to_post = stages[cur]["id"] == "post" and done[next(i for i, s in enumerate(stages) if s["id"] == "master")]
+        where = progress(parts, folders, reel)
+        past, done, cur, finished = where["past"], where["done"], where["cur"], where["finished"]
+        part = parts[where["part"]]
+        by_id = {p["id"]: i for i, p in enumerate(parts)}
+        sound_pass_ran = past[by_id["sound"]]
+        ready_to_post = not finished and part["id"] == "post" and past[by_id["master"]]
         render_files = [p for p in folders["renders"] + folders["work"] + folders["root"] + folders["raw"] + files(reel / "work/renders")
                         if p.suffix.lower() == ".mp4" and p.stat().st_size]
         masters = [p for p in folders["renders"] if MASTER.fullmatch(p.name) and p.stat().st_size]
@@ -380,6 +657,8 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                     and not p.name.endswith(".partial.mp4")]
         preview = max(previews, key=lambda p: p.stat().st_mtime, default=None)
         preview_name = preview.name if preview else ""
+        # Which file that name is now (bytes, ms): an approval names the file that was on show, not only its name.
+        preview_file = [preview.stat().st_size, preview.stat().st_mtime_ns // 1_000_000] if preview else None
         latest_mix = next((p for p in folders["sound"] if p.name == "final.mp4" and p.stat().st_size), None)
         if latest_mix and (preview is None or latest_mix.stat().st_mtime_ns > preview.stat().st_mtime_ns):
             preview = latest_mix
@@ -402,6 +681,12 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
             not chosen.get("cues") and not (chosen.get("bed") or {}).get("file") if isinstance(chosen, dict)
             else not placed.get("cues") and not (placed.get("bed") or {}).get("source") if isinstance(placed, dict)
             else voice_only_done)
+        newest = max(render_files + ([preview] if preview else []), key=lambda p: p.stat().st_mtime_ns, default=None)
+        old_master = not finished and not past[by_id["master"]]   # the cut or the sound changed since it was made
+        play_label = ("" if newest is None else ("Older final video" if old_master else "Final video") if newest in masters
+                      else "Preview with your new sound" if newest == latest_mix else "Preview" if newest in previews
+                      else "Your recording" if newest == reel / "RAW.mp4" or newest.parent == reel / "raw"
+                      else "Your cut")
         render_label = ("No render yet" if render is None else "Final master" if render in masters
                         else "Preview (720p)" if render in previews
                         else "First cut" if render.parent == reel / "work/renders" and render.match("master-*x.mp4")
@@ -409,22 +694,31 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                         else "Latest render")
         blocks = (read(reel / "work/map_check.json", {}) or {}).get("blocks", [])
         open_ = open_sends(reel, sends, snapshot.get("baseline"), snapshot.get("acked") or {})
-        activity = max([mtime(p) for ps in [*folders.values(), files(reel / "motion/review")] for p in ps] or [0])
+        activity = activity_of(reel)
         board_for = lambda *actions: next((b["id"] for b in boards if any(a in b["stages"] for a in actions)), None)
         lane = lambda label, key, value, total, board: dict(label=label, layer=key, done=int(value), total=total, board=board)
-        stage_ticks = {s["name"]: tick for s, tick in zip(stages, done)}
+        ticks = {p["id"]: tick for p, tick in zip(parts, past)}
         no_scenes = stage_done({"json": "motion-review-selection.json", "test": "motion-none"}, folders, reel)
         lanes = [lane("Picture", "picture", (reel / "work/cuts.json").is_file(), 1, board_for("cut")),
-                 lane("Motion", "motion", stage_ticks["Beat map"] + stage_ticks["Look"] + (0 if no_scenes else stage_ticks["Motion"]),
+                 lane("Motion", "motion", ticks["beatmap"] + ticks["sketches"] + (0 if no_scenes else ticks["motionreview"]),
                       2 if no_scenes else 3, board_for("motion")),
                  lane("Captions", "captions", any(p.suffix in (".ass", ".srt", ".vtt") and "caption" in p.name.lower()
                                                   for p in folders["work"] + folders["root"]) or (reel / "work/captions.json").is_file(), 1, board_for("captions")),
-                 lane("Grade", "grade", stage_ticks["Grade"], 1, board_for("grade")),
+                 lane("Grade", "grade", ticks["grade"], 1, board_for("grade")),
                  lane("Sound", "sound", 1 if voice_only_done else sum(bool(c.get("state")) for c in cues),
                       1 if voice_only_done else len(cues), board_for("sound")),
                  lane("Mix and master", "master", bool(masters), 1, "review")]
-        rows.append(dict(id=reel.name, title=reel.name, stage=stages[cur]["name"], stage_id=stages[cur]["id"],
-                         cur=cur, done=done, waiting_on="claude" if open_ else "you", open_sends=open_,
+        busy = working_on(reel, now.timestamp() * 1000)
+        mark = posted(reel)
+        for board, fact in board_facts(reel, manifest, sends, parts, folders, done, finished,
+                                       snapshot.get("acked") or {}, snapshot.get("baseline")).items():
+            state[board].update(fact)
+        state["review"] = dict(saved_at=None, sends={}, ready=bool(preview or masters), waiting=False, done=finished)
+        rows.append(dict(id=reel.name, title=reel.name, stage=stages[cur]["name"], stage_id=part["id"],
+                         cur=cur, done=done, part=where["part"], past=past, finished=finished,
+                         posted=mark, working=busy, again=where["again"], stale=stale_boards(reel), play_url=url(newest), play_label=play_label,
+                         **facts(reel, done[stages.index(next(s for s in stages if s["optional"]))]),
+                         waiting_on="claude" if busy else "done" if finished else "you", open_sends=open_,
                          activity=activity, idle=now.timestamp()*1000-activity > 7*86400000,
                          frames=frames, render_url=url(render), render_label=render_label,
                          sound_board=(reel / "config.json").is_file() and is_real(reel / "config.json"),
@@ -433,7 +727,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
                          ready_to_post=ready_to_post,
                          master_url=url(max(masters, key=lambda p: p.stat().st_mtime_ns, default=None)),
                          preview_label="Latest mix" if preview is not None and preview == latest_mix else preview_name,
-                         preview_name=preview_name,
+                         preview_name=preview_name, preview_file=preview_file,
                          preview_url=url(preview),
                          cover_url=url(reel / "cover.jpg") if (reel / "cover.json").is_file() and (reel / "cover.jpg").is_file() else "",
                          qa=read(reel / "work/qa.json"), blocks=blocks, boards=state, lanes=lanes))
@@ -444,7 +738,7 @@ def build(root, plugin_root=rt.PLUGIN_ROOT, *, render_frames=True):
     controls = cfg.get("controls")
     return dict(schema=1, refreshed=now.isoformat(), config={"nle": nle,
                 "controls": controls if controls in ("simple", "advanced") else "simple"},
-                state_reel=next(iter(owners), rows[0]["id"] if rows else None), stages=stages, boards=boards,
+                state_reel=next(iter(owners), rows[0]["id"] if rows else None), stages=stages, parts=parts, boards=boards,
                 reels=rows, styles=style_rows(root),
                 health=plain_health((read(root / "editor/.platform.json", {}) or {}).get("status", []), nle), goldmine=goldmine(root))
 

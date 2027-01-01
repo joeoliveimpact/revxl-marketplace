@@ -1,6 +1,6 @@
 # Build motion: from the locked look to real scenes in the reel
 
-After the user locks the look on Sketches, build its scenes before the Sound Board. Read
+After the user locks the look on Sketches (Opening look), build its scenes before the Sound Board. Read
 [the motion bar](motion-bar.md) and [the scene contract and example](motion-scene.md).
 Speak as [What the user hears](../../editor-start-here/references/what-the-user-hears.md) says.
 
@@ -9,18 +9,21 @@ Speak as [What the user hears](../../editor-start-here/references/what-the-user-
 - Before building
 - Scene areas and the face
 - Order of work
-- After the Motion review Send
+- After the Motion review (Watch it move) Send
 - After a recut or Beat Map change
 
 ## No graphics
 
-If no custom motion scenes are planned, ask once: "No motion graphics on this one?"
+Graphics picked on the Beat Map are built in. When its Send has them and no look is locked on Sketches, run the
+command below without asking: the user has already chosen.
+
+Otherwise, if no custom motion scenes are planned, ask once: "No motion graphics on this one?"
 Built-in title cards alone do not require custom motion scenes. Only on a yes, and only if no review
 has been sent, record it with:
 
 `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/scripts/motion_review.py" none --reel-dir "<reel folder>"`
 
-Never infer this choice from empty scenes. If the user changes their mind after a review Send and requests
+Never infer this choice from empty scenes alone. If the user changes their mind after a review Send and requests
 removing the custom scenes, archive those scene folders, `motion/review/` and the old Motion Send outside
 `motion/`, clear their `beat.scene` entries in both Beat Map files, then run `none`. Keep the archived notes.
 If the user later asks for graphics, `build` clears the obsolete
@@ -53,6 +56,9 @@ Default to stack, split or pip. Build at the area's native size; never crop or s
   Never tick it yourself or suggest hiding the face unprompted. If a build needs it, ask once whether the
   user wants pip or that tick, then let the user choose on the Beat Map and Send.
 - `overlay` beats take no world scene, even with the tick. Choose another layout.
+- A full-area scene on a line with `you` needs no tick: `hidden` covers the speaker by choice, and on `front`,
+  `box` or `below` the scene must carry `"layer": "behind"` so the cutout stands in front of it (build.md, 7).
+  Motion review draws those lines with the cutout, footage and place exactly as the render does.
 
 ## Order of work
 
@@ -95,9 +101,10 @@ Default to stack, split or pip. Build at the area's native size; never crop or s
    - Locked scenes are excluded from the estimate. Check `motion/review/review.json` cards cover every
      planned scene, with `checks: "passed"`. A partial failure writes only passing cards and exits 1;
      fix all failed scenes and run again before inviting review.
-5. Open Motion review (`board=motion-review`, Full view) using
+5. Open Watch it move (Motion review, `board=motion-review`, Full view) using
    [board-server.md step 3](../../editor-doctor/references/board-server.md).
-   Say: "Watch each scene play. Tick Leave it if you're happy with it, or write what to change, then press Send."
+   Say: "Watch each graphic play. Tick Leave it if you're happy with it, or write what to change, press
+   **Send my notes**, then type go."
 
 Motion review and the preview share one heavy-job lock: run one at a time. If queued, say another render
 is finishing and wait; do not launch a duplicate. It can wait up to two hours. If it stops for less than 3 GB

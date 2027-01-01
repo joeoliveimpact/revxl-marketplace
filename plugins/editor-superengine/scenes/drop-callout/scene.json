@@ -1,0 +1,78 @@
+{
+  "id": "drop-callout",
+  "category": "stat-card",
+  "kind": "overlay",
+  "slots": {
+    "number": {
+      "maxChars": 6,
+      "default": "1",
+      "required": true,
+      "hint": "the number as said; it must be in the transcript"
+    },
+    "word": {
+      "maxChars": 12,
+      "default": "drop",
+      "hint": "the one word after it, as said"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.7,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the number is said; it drops in then"
+    },
+    "photo": {
+      "type": "image",
+      "default": "",
+      "hint": "the product, from the user"
+    },
+    "need": {
+      "type": "string",
+      "default": "Your product up close",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "back": {
+      "type": "string",
+      "default": "clear",
+      "enum": [
+        "place",
+        "clear"
+      ],
+      "hint": "place = it paints its own backdrop; clear = your footage, photo or you show behind it"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#0E7C86"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    },
+    "on_you": {
+      "type": "boolean",
+      "default": false,
+      "hint": "set by the render when it lies straight on the speaker: it then keeps compact and clear of the face"
+    },
+    "dy": {
+      "type": "number",
+      "default": 0,
+      "min": -1400,
+      "max": 1400,
+      "hint": "moves the card up (negative) or down, in pixels; set automatically to keep it off your face"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

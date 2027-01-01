@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "word", "type": "string", "label": "Word", "default": "Right here"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 0.9},
+  {"id": "x", "type": "number", "label": "Across", "default": 660},
+  {"id": "y", "type": "number", "label": "Down", "default": 720},
+  {"id": "size", "type": "number", "label": "Ring size", "default": 300},
+  {"id": "photo", "type": "string", "label": "Photo", "default": ""},
+  {"id": "need", "type": "string", "label": "Photo should show", "default": "The part to point at"},
+  {"id": "back", "type": "string", "label": "Behind it", "default": "clear"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#FF4B33"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false},
+  {"id": "on_you", "type": "boolean", "label": "Lies on you", "default": false},
+  {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #ring-point { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #FF4B33; --on: #ffffff; }
+      #ring-point i { font-style: normal; }
+      #ring-point .ph { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+      #ring-point .want { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #ring-point .want .dash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 6px dashed rgba(40, 32, 22, 0.42); border-radius: 34px; background: rgba(255, 253, 246, 0.72); }
+      #ring-point .want .pic { position: relative; display: block; width: 132px; height: 104px; border-radius: 20px; background: #FFFFFF; border: 7px solid #3B342B; overflow: hidden; }
+      #ring-point .want .sun { position: absolute; left: 20px; top: 16px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); }
+      #ring-point .want .hill { position: absolute; left: 0; bottom: 0; width: 118px; height: 58px; background: #3B342B; clip-path: polygon(0 100%, 34% 30%, 54% 66%, 74% 10%, 100% 62%, 100% 100%); }
+      #ring-point .want .here { position: relative; display: block; margin-top: 20px; font-size: 34px; line-height: 1.1; font-weight: 700; color: #5A5145; }
+      #ring-point .want .need { position: relative; display: block; margin-top: 8px; padding: 0 22px; font-size: 48px; line-height: 1.08; font-weight: 900; letter-spacing: -0.02em; color: #1D1812; overflow-wrap: anywhere; text-wrap: balance; }
+      #ring-point .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #E3B23C; }
+      #ring-point .wall { position: absolute; left: -20px; top: -20px; width: 1120px; height: 1960px; background: radial-gradient(70% 50% at 34% 30%, #FFE08A, #F2BD45 52%, #C98A1C); filter: url(#cork); }
+      #ring-point .sheet { position: absolute; left: 74px; top: 226px; width: 900px; height: 1160px; border-radius: 10px; background: #FFFDF6; transform: rotate(-1.4deg); box-shadow: 0 2px 4px rgba(90, 50, 0, 0.5), 18px 30px 36px rgba(90, 50, 0, 0.36), 40px 80px 90px rgba(90, 50, 0, 0.36); }
+      #ring-point .tape { position: absolute; width: 230px; height: 66px; background: linear-gradient(180deg, rgba(255, 255, 250, 0.82), rgba(240, 232, 206, 0.72)); box-shadow: 0 6px 8px rgba(90, 50, 0, 0.22); }
+      #ring-point .shot { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
+      #ring-point .veil { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+      #ring-point .want { left: 130px; top: 980px; width: 790px; height: 320px; }
+      #ring-point .view { position: absolute; left: 34px; top: 34px; width: 832px; height: 1092px; overflow: hidden; background: linear-gradient(180deg, #CFE2E4, #F4E9D2 56%, #DCD0B4); }
+      #ring-point .orb { position: absolute; left: 90px; top: 210px; width: 190px; height: 190px; border-radius: 50%; background: #FFFDF2; }
+      #ring-point .peak { position: absolute; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+      #ring-point .aim { position: absolute; left: 0; top: 0; width: 1px; height: 1px; }
+      #ring-point .ring { position: absolute; border-radius: 50%; border: 20px solid var(--accent); box-shadow: 0 0 0 7px #FFFFFF, inset 0 0 0 7px #FFFFFF, 0 16px 30px rgba(0, 0, 0, 0.45), inset 0 16px 30px rgba(0, 0, 0, 0.3); }
+      #ring-point .rod { position: absolute; width: 14px; border-radius: 7px; background: #FFFFFF; box-shadow: 0 6px 12px rgba(0, 0, 0, 0.45); }
+      #ring-point .label { position: absolute; width: 900px; left: 60px; display: flex; }
+      #ring-point .chip { padding: 24px 40px 28px; border-radius: 30px; background: #FFFFFF; box-shadow: inset 0 3px 0 #FFFFFF, 0 6px 0 #D2CDC2, 0 14px 16px rgba(0, 0, 0, 0.3), 0 40px 60px rgba(0, 0, 0, 0.42); }
+      #ring-point .word { display: block; white-space: nowrap; line-height: 1.02; letter-spacing: -0.04em; color: #14161A; }
+    </style>
+  </head>
+  <body>
+    <div id="ring-point" data-composition-id="ring-point" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="cork" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.35" numOctaves="3" seed="15" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="0.9 0 0 0 0.05  0.9 0 0 0 0.05  0.9 0 0 0 0.05  0 0 0 0 1"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite><feBlend in2="SourceGraphic" mode="soft-light"></feBlend></filter></svg>
+      <div class="place plate"><div class="board"><i class="wall plate"></i><div class="sheet plate"><div class="view plate"><i class="orb plate"></i><i class="peak plate" style="left:-40px;top:360px;width:640px;height:520px;background:#A9BFC4"></i><i class="peak plate" style="left:330px;top:250px;width:680px;height:640px;background:#86A4AC"></i><i class="peak plate" style="left:-80px;top:560px;width:1080px;height:420px;background:#64858F"></i></div></div><i class="tape plate" style="left:20px;top:206px;transform:rotate(-34deg)"></i><i class="tape plate" style="left:826px;top:186px;transform:rotate(32deg)"></i></div><div class="shot"></div></div>
+      <div class="aim"><i class="ring plate"></i></div>
+      <i class="rod plate"></i>
+      <div class="label"><div class="chip plate"><span class="word" data-slot="word"></span></div></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("ring-point");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // A picture when there is one; until then a tidy stand-in that says which picture goes here.
+        const photo = (el, src, need, small) => {
+          el.textContent = "";
+          if (src) {
+            const im = document.createElement("img");
+            im.className = "ph"; im.alt = ""; im.src = src;
+            el.appendChild(im);
+            return;
+          }
+          const box = document.createElement("div");
+          box.className = "want" + (small ? " small" : "");
+          box.innerHTML = '<i class="plate dash"></i><i class="plate pic"><i class="plate sun"></i><i class="plate hill"></i></i><b class="here">Your photo here</b><span class="need"></span>';
+          box.querySelector(".need").textContent = need;
+          el.appendChild(box);
+        };
+        const place = v.back === "place";
+        if (!place) q(".place").style.display = "none";
+        else { photo(q(".shot"), v.photo, v.need); if (v.photo) q(".board").style.display = "none"; }
+        // Straight on you, ring and word are one compact piece that moves together off your face.
+        const onYou = !!v.on_you && !place;
+        const size = onYou ? Math.min(Number(v.size), 220) : Number(v.size), r = size / 2;
+        // The ring and its word stay inside the safe part of the picture.
+        const cx = Math.max(60 + r, Math.min(960 - r, Number(v.x)));
+        const cy = Math.max(220 + r, Math.min(1470 - r, Number(v.y))) + (onYou ? Number(v.dy) || 0 : 0);
+        const ring = q(".ring"), aim = q(".aim"), rod = q(".rod"), label = q(".label"), chip = q(".chip"), word = q(".word");
+        ring.style.cssText = `left:${-r}px;top:${-r}px;width:${size}px;height:${size}px`;
+        // The word goes above the ring when there is room, else under it.
+        const above = !onYou && cy - r - 60 - 180 >= 226;
+        // Moving the card moves the word only: the ring stays on its spot, and the rod reaches between them.
+        const wy = onYou ? cy + r + 24 : (above ? cy - r - 60 - 176 : cy + r + 60) + (Number(v.dy) || 0);
+        label.style.top = wy + "px";
+        label.style.height = "176px";
+        label.style.alignItems = above ? "flex-end" : "flex-start";
+        const sit = () => {
+          let s = onYou ? 92 : 128;
+          word.style.fontSize = s + "px";
+          while (s > 48 && word.scrollWidth > 780) { s -= 2; word.style.fontSize = s + "px"; }
+          const w = chip.offsetWidth;
+          chip.style.marginLeft = Math.round(Math.max(0, Math.min(900 - w, cx - 60 - w / 2))) + "px";
+        };
+        fitters.push(sit); sit();
+        const gap = above ? cy - r - (wy + 170) : wy + 6 - (cy + r);
+        if (gap > 0) rod.style.cssText = `left:${cx - 7}px;top:${above ? wy + 170 : cy + r}px;height:${gap}px`;
+        else rod.style.display = "none";
+        // The ring looks for the spot, finds it on the word, and then the word comes up.
+        const land = Math.max(0.4, at(v.t1, 0.8)), from = Math.max(0, land - 0.8), go = land - from;
+        const wide = cx < 540 ? 1 : -1;
+        if (onYou) tl.fromTo(aim, { x: cx, y: cy, scale: 0.6 }, { x: cx, y: cy, scale: 1, duration: go, ease: "power3.out" }, from); // no travel across your face
+        else {
+          // It searches beside and above the spot, never below: that is where a speaker's face is.
+          const up = Math.max(220 + r * 1.3, cy - 80), over = Math.max(220 + r * 1.2, cy - 60);
+          tl.fromTo(aim, { x: cx + wide * 300, y: up, scale: 1.3 }, { x: cx + wide * 120, y: over, scale: 1.2, duration: go * 0.55, ease: "power2.inOut" }, from);
+          tl.fromTo(aim, { x: cx + wide * 120, y: over, scale: 1.2 }, { x: cx, y: cy, scale: 1, duration: go * 0.45, ease: "power3.inOut", immediateRender: false }, from + go * 0.55);
+        }
+        tl.fromTo(ring, { opacity: 0 }, { opacity: 1, duration: 0.12, ease: "none" }, from);
+        tl.fromTo(rod, { opacity: 0 }, { opacity: 1, duration: 0.05, ease: "none" }, land + 0.02);
+        tl.fromTo(chip, { opacity: 0 }, { opacity: 1, duration: 0.06, ease: "none" }, land + 0.04);
+        tl.fromTo(chip, { scale: 0.7, transformOrigin: above ? "50% 100%" : "50% 0%" }, { scale: 1, duration: 0.3, ease: "back.out(1.4)" }, land + 0.04);
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["ring-point"] = tl;
+      })();
+    </script>
+  </body>
+</html>

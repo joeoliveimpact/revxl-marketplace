@@ -43,7 +43,7 @@ description: Plans burned-in captions for the signed-off spoken cut, proposes tr
 
    `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-captions/scripts/captions.py" picker --reel-dir "<reel folder>"`
 
-   Open the hub at `board=look-picker`, Full view. The client compares the looks, picks the options and presses Send.
+   Open Captions (the Look Picker) in the hub at `board=look-picker`, Full view. The client compares the looks, picks the options and presses Send.
    A remembered look is highlighted as “Your last pick”; it is recommended, and the client still chooses and presses Send.
    When clients explain their pick, keep their words: `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/_shared/standing_notes.py" pick <key> --value <json> --note "<their words>"`.
    Layouts there are previews only. IDs are `clean`, `bold-pop`, `boxed`, `karaoke`, `outline-caps`, or `none`.
@@ -79,7 +79,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill reel-captions --step '<the caption look, the word marks or the caption plan>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.6 --skill reel-captions --step '<the caption look, the word marks or the caption plan>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

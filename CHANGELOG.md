@@ -4,7 +4,7 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [0.1.138] ... 2026-12-21 (draft, not released; set the date at the PR)
+## [0.1.139] ... 2026-12-31 (draft, not released; set the date at the merge)
 
 ### Added
 - **workspace-superengine v0.17.0** ... the workspace overhaul (plan 10). `super-setup` is rebuilt,
@@ -20,6 +20,21 @@ on; 8 to 48 hours, and a Smart Mode that stops finished sessions early). Full li
 - **offer-architect v0.3.1** and **notebooklm-superengine v0.5.3** ... their skills now name the new workspace layout
 (`.claude/rules/overrides.md`, per-session summary files) instead of the retired one. No
 change to what they do.
+
+## [0.1.138] ... 2026-12-31
+
+### Added
+- **editor-superengine v0.2.6** ... one hub with seven steps shows your one next thing. What's on screen is now a storyboard: every
+line of your reel drawn on your own footage to keep, change or drop, with many new looks behind you, in front of you or full screen.
+A side panel shows whose turn it is.
+
+### Changed
+- **editor-superengine v0.2.6** ... on the Sound Board every sound starts switched on: play the reel once, swap what bugs you, send.
+Every board has the same top and the same button at the bottom.
+
+### Fixed
+- **editor-superengine v0.2.6** ... your marks and sounds survive a new cut, work from an old cut is never offered as finished, and
+cards only show words and numbers you really gave. Cutouts keep a shirt solid between the arms, and renders no longer fill the disk.
 
 ## [0.1.137] ... 2026-12-30
 

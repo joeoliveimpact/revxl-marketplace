@@ -1,0 +1,94 @@
+{
+  "id": "ring-point",
+  "category": "callout",
+  "kind": "overlay",
+  "slots": {
+    "word": {
+      "maxChars": 14,
+      "default": "Right here",
+      "required": true,
+      "hint": "the one word for that spot, as said"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.9,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the spot is named; the ring is on it then"
+    },
+    "x": {
+      "type": "number",
+      "default": 660,
+      "min": 140,
+      "max": 880,
+      "hint": "the middle of the spot, across the picture"
+    },
+    "y": {
+      "type": "number",
+      "default": 720,
+      "min": 330,
+      "max": 1360,
+      "hint": "the middle of the spot, down the picture"
+    },
+    "size": {
+      "type": "number",
+      "default": 300,
+      "min": 140,
+      "max": 560,
+      "hint": "how wide the ring is"
+    },
+    "photo": {
+      "type": "image",
+      "default": "",
+      "hint": "the picture to point at, from the user"
+    },
+    "need": {
+      "type": "string",
+      "default": "The part to point at",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "back": {
+      "type": "string",
+      "default": "clear",
+      "enum": [
+        "place",
+        "clear"
+      ],
+      "hint": "place = it paints its own backdrop; clear = your footage, photo or you show behind it"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#FF4B33"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    },
+    "on_you": {
+      "type": "boolean",
+      "default": false,
+      "hint": "set by the render when it lies straight on the speaker: it then keeps compact and clear of the face"
+    },
+    "dy": {
+      "type": "number",
+      "default": 0,
+      "min": -1400,
+      "max": 1400,
+      "hint": "moves the card up (negative) or down, in pixels; set automatically to keep it off your face"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

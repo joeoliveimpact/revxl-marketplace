@@ -6,15 +6,28 @@
     const data = await io.json("/editor/hub/hub-data.json?reel=" + encodeURIComponent(reel || ""));
     const r = data?.reels.find(r => r.id === reel);
     if (!r) throw new Error(`I can't find the reel "${reel}" yet. Ask Claude to set it up.`);
+    // Nothing to watch yet: one calm screen instead of a dead player.
+    if (!r.preview_url && !r.master_url && window.BoardBar) { BoardBar.nothing("review", reel); window.ReviewReady = true; return; }
+    // The boards' own top strip: whose turn it is, and "Claude is working" for as long as the job really runs.
+    if (window.TopStrip) TopStrip.mount($("strip"), {reel, step: 7, small: "Master review"}).set(r.finished ? "done" : "you");
     $("reel-name").textContent = r.title;
-    if (r.preview_url) $("preview").src = r.preview_url;
+    // The preview as it was when it was put on show: the approval is for that file.
+    let shown = r.preview_file;
+    const show = row => { if (row.preview_url) $("preview").src = row.preview_url + "?v=" + (row.preview_file || []).join("-"); };
+    show(r);
     if (r.master_url) {
       $("master").src = r.master_url;
       $("master-section").hidden = false;
     }
-    $("render-label").textContent = r.preview_label || r.preview_name || "No finished preview yet.";
+    // Approve names the preview video: with a newer mix on show, that is not what was watched.
+    const older = r.preview_label === "Latest mix" && !!r.preview_name;
+    $("render-label").textContent = older ? "This is your new sound. The preview is older: ask Claude for a new preview, then approve it."
+      : r.preview_label || r.preview_name || "No finished preview yet.";
     const previous = await io.json(io.base(reel) + "review.json", {});
-    $("review-note").value = previous.note || "";
+    // Half a note stays in this browser until it is sent.
+    const kept = "review-note:" + reel;
+    $("review-note").value = localStorage.getItem(kept) ?? previous.note ?? "";
+    $("review-note").oninput = () => localStorage.setItem(kept, $("review-note").value);
     if (r.qa == null) $("qa").textContent = "QA hasn't run yet";
     else {
       const checks = Array.isArray(r.qa.checks) ? r.qa.checks : [];
@@ -55,15 +68,28 @@
       if (pending) return;
       pending = true;
       const note = $("review-note").value.trim();
-      const body = {approve, preview: r.preview_name, note, sent_at: new Date().toISOString()};
+      if (approve) {
+        const now = (await io.json("/editor/hub/hub-data.json?reel=" + encodeURIComponent(reel)))?.reels.find(x => x.id === reel);
+        if (now && JSON.stringify(now.preview_file) !== JSON.stringify(shown)) {
+          shown = now.preview_file; r.preview_name = now.preview_name;
+          show(now);
+          $("approve").disabled = true;
+          $("preview").addEventListener("play", () => { $("approve").disabled = false; }, {once: true});
+          io.status("The preview was made again. Play the new one, then approve it.");
+          pending = false;
+          return;
+        }
+      }
+      const body = {approve, preview: r.preview_name, preview_file: shown, note, sent_at: new Date().toISOString()};
       try {
         await io.send(reel, "review.json", body);
+        localStorage.removeItem(kept);
         $("fallback").hidden = true;
         io.status(approve ? "Sent. Preview approved." : "Sent. Review notes saved.");
       } catch (_) { io.failed(reel, "review.json", body); }
       finally { pending = false; $("status").scrollIntoView({block: "nearest"}); }
     }
-    $("approve").disabled = !r.preview_name;
+    $("approve").disabled = !r.preview_name || older;
     $("approve").onclick = () => send(true);
     $("send-review").onclick = () => send(false);
     window.ReviewReady = true;

@@ -30,7 +30,27 @@ Run from the client's workspace:
 
 If setup is missing, invoke `editor-superengine:editor-doctor`. If there is no cut, invoke `editor-superengine:reel-first-cuts`. An unreadable clip is skipped with its name; ask for a readable copy.
 
-Open the hub at `board=beat-map`, Full view, using `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md`. If the reel needs its first Beat Map, follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md`; preserve an existing one. Per beat, pick B-roll (or None), Fit (Cover or Blurred fill), and Starts at in seconds. The board saves whole frames and refuses clips shorter than the beat. Loading keeps saved picks unchanged. Before the client presses Send, ask: "Does any of your B-roll show private details, like names, emails, money, messages or notifications?" Never answer for them or guess from the clip. If yes, have them open **Hide private details** on that clip and cover each spot with a Blur or Solid black box, for the whole clip or From and To. Boxes follow the clip into every beat, preview and final; a render that can't apply them stops instead of showing them. Then have the client press Send once. Read `beat-map-selection.json`, then invoke `editor-superengine:reel-canvas-build` for the preview and the final after the client's OK.
+## Pictures for a reel's lines
+
+The Beat Map's ideas come first (reel-canvas-build's beat-map.md section 3); pictures second; stills last.
+
+- **Their own:** put the file in `videos/<reel>/broll/`, run the ingest above and name it after what it shows
+  (`brain-search.jpg`) or list it under that line's `files`. A picture or clip another tool made is AI, never
+  their own: keep it out of `broll/` and add it with the ingest's `--ai "<file>" --made-by <tool>`.
+- **Stills for a reel, one ask.** Collect every missing picture AI may make (never one behind a number, price,
+  review or before and after, and never a stand-in for their app, work, people or products). For each, write the prompt with
+  `higgsfield-superengine:image-prompting` and let `higgsfield-superengine:hf-generate` write its request and price
+  it, submitting nothing. Then send one message: each line, what its picture shows, what they should film or add
+  themselves, and one total "about $X" for the rest. They answer once: yes, some, or no. Only what they said yes to
+  is submitted, through that skill's spend guard; "no" means nothing runs and nothing is charged. Add each result:
+  `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-broll/scripts/broll_ingest.py" "<reel folder>" --ai "<downloaded file>" --job-id "<request_id>" --request "<request json>"`
+  Save each download under the name in the line's `files`. Then draw the stills.
+- **Make one with AI** on the board is a request for one line, not a yes: the same steps, for that line.
+- **A picture you replaced** and no line uses is retired, so it leaves the board and the picks:
+  `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/reel-broll/scripts/broll_ingest.py" "<reel folder>" --retire "<name>" "<name>"`.
+  AI ones only, by the name it was added under. No file is deleted; theirs they take out of `broll/` themselves.
+
+Open the hub at `board=beat-map`, Full view, using `${CLAUDE_PLUGIN_ROOT}/skills/editor-doctor/references/board-server.md`. If the reel needs its first Beat Map, follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-canvas-build/references/beat-map.md`; preserve an existing one. Tap a line, pick **My own clip** and the clip; under **Start later in the clip, or change how it fits**, set **How it fits** (**Fill the screen** or **Show all of it, soft edges**) and where it starts. The board saves whole frames and refuses clips shorter than the beat. Loading keeps saved picks unchanged. Before the client presses Send, ask: "Does any of your B-roll show private details, like names, emails, money, messages or notifications?" Never answer for them or guess from the clip. If yes, have them open **Hide private details** on that clip and cover each spot with a Blur or Solid black box, for the whole clip or From and To. Boxes follow the clip into every beat, preview and final; a render that can't apply them stops instead of showing them. Then have the client press **Looks right, send** once and type go. Read `beat-map-selection.json`, then invoke `editor-superengine:reel-canvas-build` for the preview and the final after the client's OK.
 
 ## Generate a clip
 
@@ -64,7 +84,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill reel-broll --step 'adding the clients clips' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.6 --skill reel-broll --step 'adding the clients clips' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

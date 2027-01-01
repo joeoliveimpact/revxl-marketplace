@@ -12,6 +12,23 @@ from check import PLACEMENT_NOT_JUDGED
 PHASE = "pre"
 
 
+def line_number(beats, number):
+    """The number on the Beat Map's tile for beats[number - 1]: a card lying over a line is part of that line."""
+    def over(a, b):
+        return a["start_f"] < b["end_f"] and b["start_f"] < a["end_f"]
+    try:
+        extra = {i for i, b in enumerate(beats) if b["layout"] == "overlay"
+                 and any(o["layout"] != "overlay" and over(o, b) for o in beats)}
+        lines = [i for i in range(len(beats)) if i not in extra]
+        i = number - 1
+        if i in extra:
+            i = max(lines, key=lambda j: min(beats[j]["end_f"], beats[i]["end_f"])
+                    - max(beats[j]["start_f"], beats[i]["start_f"]))
+        return lines.index(i) + 1
+    except (KeyError, TypeError, ValueError):
+        return number
+
+
 def run(ctx):
     reel = Path(ctx["reel_dir"])
     beats = ctx.get("beats")
@@ -27,11 +44,16 @@ def run(ctx):
         if not scene:
             continue
         spec = json.loads((compose.scene_check.scene_dir(scene["id"], reel) / "scene.json").read_text(encoding="utf-8"))
+        line = line_number(beats, number)
+        if compose.scene_behind(beat, reel):
+            continue  # painted behind the cutout: it can't cover a face
         if spec["kind"] == "world":
+            if beat.get("you") == "hidden":
+                continue  # the user chose to be covered
             if beat.get("cover_face") is True:
                 rows.append(dict(check="world-face-exempt", level="pass",
-                    msg=f"The {compose.scene_title(scene['id'], reel)} scene on beat {beat['id']} is exempt from the face check: you chose to hide yourself.",
-                    where=f"beat {number}"))
+                    msg=f"The {compose.scene_title(scene['id'], reel)} graphic on line {line} is exempt from the face check: you chose to hide yourself.",
+                    where=f"line {line}"))
                 continue
             x, y, w, h = compose.world_area(spec["area"])
             face_layout = compose.layout(beat["layout"], 1)
@@ -40,10 +62,12 @@ def run(ctx):
             if (face_layout["z"] < compose.Z_SCENE and x < fx + fw and x + w > fx
                     and y < fy + fh and y + h > fy):
                 rows.append(dict(check="world-on-face", level="block",
-                    msg=compose.world_area_problem(beat, spec, reel), where=f"beat {number}",
+                    msg=compose.world_area_problem(beat, spec, reel), where=f"line {line}",
                     at=float(beat["start_f"] / (ctx.get("fps") or 25))))
             continue
-        if spec["kind"] != "overlay":
+        # A full-screen look paints the whole frame and puts you in a window above it, so nothing covers you.
+        kind = compose.scene_kind(scene, spec) if "back" in (spec.get("params") or {}) else spec["kind"]
+        if kind != "overlay" or compose.window_name(beat, reel):
             continue
         # 3d-head-band owns every 3D card, even with a measured box: one block per card.
         if spec.get("category") == "3d":
@@ -61,15 +85,13 @@ def run(ctx):
             face = dict(placer.load_ctx(reel), beats=beats)
         head = placer.visible_head_box_at(face, beat["start_f"], beat["end_f"] - 1)
         if head is not None and placer.hits(entry["box"], placer.face_band(head), placer.CAPTION_PAD):
-            advice = f'On the Beat Map, open beat {number} and press "Remove scene", or pick another card'
-            reset_param = "dy"  # The Beat Map labels editable controls with param.name.
-            if (scene.get("params") or {}).get(reset_param, 0) != 0:
-                advice += (f', or set "{reset_param}" back to 0 on that beat '
-                           'so the card can be moved for you')
+            advice = f'On the Beat Map, tap line {line} and press "Take the graphic off", or pick another card'
+            if (scene.get("params") or {}).get("dy", 0) != 0:
+                advice += ', or press "Just me on screen" and pick it again so Claude places it'
             rows.append(dict(check="card-on-face", level="block",
-                msg=f"The {compose.scene_title(scene['id'], reel)} card covers your eyes or mouth on beat {number}.",
+                msg=f"The {compose.scene_title(scene['id'], reel)} card covers your eyes or mouth on line {line}.",
                 advice=advice + ".",
-                where=f"beat {number}", at=float(beat["start_f"] / (ctx.get("fps") or face["fps"]))))
+                where=f"line {line}", at=float(beat["start_f"] / (ctx.get("fps") or face["fps"]))))
     if unjudged:
         rows.append(dict(check="placement-not-judged", level="block", msg=PLACEMENT_NOT_JUDGED,
                          advice="Make the preview again, then OK it.", where="work/scene-boxes.json"))

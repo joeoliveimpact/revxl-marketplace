@@ -380,13 +380,13 @@ def case_hub(root, source):
         script = proof.plugin / "skills/reel-cover/scripts/cover_pick.py"
         proof.py(script, "candidates", "--reel-dir", reel)
         proof.refresh()
-        actions = [{"do": "click", "sel": "#tab-cover-picker"},
+        actions = [hub_test.MORE, {"do": "click", "sel": "#tab-cover-picker"},
                    {"do": "frame", "sel": "#panel iframe", "wait": "#candidates button"}]
         data = proof.browse(actions + [{"do": "eval", "js": "JSON.stringify({first:document.querySelector('#candidates button').textContent,embed:document.querySelector('#embed').checked})"},
             {"do": "click", "sel": "#candidates button"}, {"do": "set", "sel": "#title", "value": "Clear cuts"},
             {"do": "click", "sel": "#send"},
             {"do": "waitFn", "js": "document.querySelector('#status').dataset.state==='sent'"}])[0]
-        ck("hub recommended first, embed off", data["first"].startswith("Recommended:") and data["embed"] is False)
+        ck("hub recommended first, embed off", data["first"].startswith("Suggested:") and data["embed"] is False)
         selection = cover.read(reel / "cover-picker-selection.json")
         ck("hub Send round trip", selection["title"] == "Clear cuts" and selection["embed_first_frame"] is False)
         # Only apply uses the installed renderer; browser work keeps Proof's home.

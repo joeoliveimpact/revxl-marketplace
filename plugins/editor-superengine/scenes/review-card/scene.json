@@ -1,0 +1,53 @@
+{
+  "id": "review-card",
+  "category": "quote",
+  "kind": "takeover",
+  "slots": {
+    "quote": {
+      "maxChars": 70,
+      "default": "Best haircut of my life.",
+      "required": true,
+      "hint": "the customer's own words, given by the user or said on the line"
+    },
+    "who": {
+      "maxChars": 24,
+      "default": "Sample review",
+      "hint": "a name the user gave; leave empty if there is none"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.5,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the quote starts; the card is in place then"
+    },
+    "stars": {
+      "type": "number",
+      "default": 0,
+      "min": 0,
+      "max": 5,
+      "hint": "only a rating the user gave; 0 shows no stars"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#F5A300"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": true,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

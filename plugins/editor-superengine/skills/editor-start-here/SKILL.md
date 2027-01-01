@@ -32,8 +32,8 @@ first-time user, answer with the lines that fit, in plain words:
 - **Start:** open Claude in the folder where the reels should live and say "Start a new reel".
 - **Raw footage:** bring the recording as it came off the camera or phone, not trimmed or exported from another
   app. The editor makes the reel's folder and says where to drop it.
-- **After a Send:** nothing runs by itself. Come back to the chat and type "Go ahead with my Cut Board Send"
-  (naming the board just sent), or "What's next?".
+- **After a Send:** nothing runs by itself. Come back to the chat and type go (the board's **Copy** button gives
+  "Go ahead with my Cut Board Send for <reel>"), or "What's next?".
 
 ## Pipeline order
 
@@ -74,20 +74,20 @@ When the picker prints "Auto edit with ...", say it word for word, then follow s
 ## What's next
 
 For "what's next", "what's next in editing <reel>", "where am I with this reel", or "start a new reel",
-read the reel's progress and name the next move. For "go ahead with my <board> Send" or "act on my Send", route that Send to its owner.
+read the reel's progress and name the next move. For "go" after a Send, "go ahead with my <board> Send" or "act on my Send", route that Send to its owner.
 Follow `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/references/whats-next.md` for both modes and optional steps not done.
 
 ## Which skill
 
 | The ask | Invoke |
 |---|---|
-| first-time setup, "is the editor ready", "check the editor's setup or tools", "open my editor hub", "Open my <board> for <reel>", "switch my editor controls to Advanced or Simple", "show all my reels", "start or restart my editor boards", a missing or broken tool, anything another skill says isn't set up | `editor-superengine:editor-doctor` |
+| first-time setup, "is the editor ready", "check the editor's setup or tools", "open my editor hub", "Open my <board> for <reel>", "Open What's on screen for <reel>", "switch my editor controls to Advanced or Simple", "show all my reels", "start or restart my editor boards", a missing or broken tool, anything another skill says isn't set up | `editor-superengine:editor-doctor` |
 | "before I record", "I'm about to record", "check my setup" (before filming), "test clip", "will my mic and light work" (light gets advice; the test clip checks the camera and sound) | `editor-superengine:recording-preflight` |
 | a master joined from several clips; words chopped after the first clip in a cut | `editor-superengine:reel-first-cuts` |
-| "cut this", "build the A-roll", "make a first pass", "tighten the gaps", "the pause after X drags", "speed it up", "did the cut clip a word", "two recordings", "several clips", "sync camera and mic", "make Shorts from this long recording" | `editor-superengine:reel-first-cuts` |
+| "cut this", "build the A-roll", "make a first pass", "tighten the gaps", "the pause after X drags", "speed it up", "did the cut clip a word", "the cut for <reel> sounds right", "two recordings", "several clips", "sync camera and mic", "make Shorts from this long recording" | `editor-superengine:reel-first-cuts` |
 | "grade this reel", "colour grade", "fix the colour", "make it warmer", "the skin looks off", "open the Grade Board", "match the colour between my recordings" | `editor-superengine:reel-grade` |
 | "add B-roll", "generate B-roll", "AI cutaway", "cutaway", "use my clip over ..." | `editor-superengine:reel-broll` |
-| "build the beat map", "plan what goes on screen", "add a scene", "lower third", "counter", "end card", "title card", "pick a layout", "punch-ins", "zoom in on that word", "layout switches", "follow my face", "slow push", "ken burns", "ratchet zoom", "design the hook", "motion comps", "comp the intro", "direction options", "ladder the blur", "will the Instagram buttons cover this", "render it", "render the master", "build the motion", "build my graphics", "motion review", "no motion graphics", "make the final video", "export the reel", "add a transition", "whip", "glitch", "fade between" | `editor-superengine:reel-canvas-build` |
+| "what's on screen" (the step, and the Beat Map board: the same thing), "update What's on screen for the new cut", "update the Beat Map for the new cut", "build the beat map", "plan what goes on screen", "add a scene", "lower third", "counter", "end card", "title card", "pick a layout", "punch-ins", "zoom in on that word", "layout switches", "follow my face", "slow push", "ken burns", "ratchet zoom", "design the hook", "motion comps", "comp the intro", "direction options", "ladder the blur", "will the Instagram buttons cover this", "render it", "render the master", "build the motion", "build my graphics", "motion review", "no motion graphics", "make the final video", "export the reel", "add a transition", "whip", "glitch", "fade between" | `editor-superengine:reel-canvas-build` |
 | "sound pass", "add sound effects", "mix the sound", "master the audio", "clean up my voice", "run Auphonic", "add music", "pick a track" | `editor-superengine:reel-sound-pass` |
 | "Run QA for <reel>", "check my reel before I post" | `editor-superengine:reel-canvas-build` |
 | "a hand-off to another editor", "open this reel in Resolve", "editable timeline" | `editor-superengine:pro-editor-handoff` (only when configured `nle` is `resolve` or `mcp`) |
@@ -146,4 +146,4 @@ Do not ask for approval of a description, a plan or a table when the thing being
 picture or a sound. Render the frame. Serve the cut. Every gate in this plugin measures *fit*;
 none of them measures whether it lands. Three stages of `reel-first-cuts` stop for a ruling, and
 every look in `reel-canvas-build` is picked off a rendered comp; the Beat Map only plans which look goes where. That is the design, not a
-formality. Auto edit stops at Motion review and the finished preview (house-rules section 5).
+formality. Auto edit stops at Motion review (Watch it move) and the finished preview (house-rules section 5).

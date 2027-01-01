@@ -12,6 +12,12 @@ when the run ends, and the folder too when it is then empty. The output gets its
 exactly as many frames as the clip it was matted from; a run that fails leaves an earlier finished cutout as it was.
 Last stdout line: one JSON summary.
 
+  <editor python> -X utf8 -I cutout.py --spans <cut master> <start>-<end> [...]
+cuts the speaker out of only those frames (end not included) for the lines that show them over pictures. Each is
+kept in work/matte/spans/ under a name made of the cutout's settings (MATTE), the master's `.cut` record, size and
+time, and the frames, so a new cut or a new setting never reuses an old one; a whole-reel
+cutout made from this same master (work/matte/cutout.mov) is used instead.
+
 After every cutout (and with --check) each frame is compared with the camera picture and suspect frames are listed to
 look at full size: a part that may be missing (a chopped hand), a hole, or a loose bit (a smudge). It never changes
 the cutout. Limits: it misses a lost part that sits where the speaker usually is, that looks like the background (a
@@ -23,9 +29,10 @@ come from the clip (no 2160x3840@30 constants); the editor's own ffmpeg and env;
 frame-parity checks; the remove-background fallback; the hub code pinned to a commit and the weights fetched
 and sha256-checked by this script; TORCH_HOME under the editor's state folder; BT.709 tags with a BT.709
 conversion matrix (the old smpte170m tag is gone); RGB is the source picture inside the subject (RVM's fgr only
-in the edge band, 0 outside), so the cutout stands on its own. The --probe head A/B sheets are dropped.
-Kept: resnet50, downsample to 512 px on the short side, recurrent state carried frame to frame, edge band
-0.02 < alpha < 0.98, no levels on the matte.
+in the edge band, 0 outside), so the cutout stands on its own. The --probe head A/B sheets are dropped. The
+matte's faint outer tail is pulled in (tighten); no other levels on it.
+Kept: resnet50, recurrent state carried frame to frame, edge band 0.02 < alpha < 0.98. Changed: the first stage
+reads 405 px on the short side (was 512) and the first frame gets a run-up (STAGE_PX, RUN_UP).
 """
 import argparse
 import hashlib
@@ -38,6 +45,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+from fractions import Fraction
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -52,6 +60,12 @@ HUB_REPO = "PeterL1n/RobustVideoMatting:53d74c6826735f01f4406b5ca9075eee27bec094
 WEIGHTS_URL = "https://github.com/PeterL1n/RobustVideoMatting/releases/download/v1.0.0/rvm_resnet50.pth"
 WEIGHTS_SHA256 = "c191a807251164c073dce5fa408e7a816070d539b882b2a3150330a9fec112ce"  # measured 11.04.26
 EDGE_LO, EDGE_HI = 0.02, 0.98
+# The short side RVM's first stage reads (edges are still refined at full size). Its guide gives 270 for a head and
+# shoulders, 432 for a whole body, and says higher is not better: at 512 a speaker's shirt between the forearms went
+# see-through; at 270 the room showed as a dark patch in a real gap beside the arm.
+STAGE_PX = 405
+RUN_UP = 8  # extra passes of the first frame: the model has no memory yet, and its first frames can come out thin
+MATTE = f"{STAGE_PX}-{RUN_UP}"  # in every cached cutout's name, so one made with other settings is made again
 TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
 # BT.709 conversion matrix + frame tags (ffmpeg 8 takes primaries/transfer from the frames, not only from TAGS)
 BT709_VF = "scale=out_color_matrix=bt709:out_range=tv,setparams=color_primaries=bt709:color_trc=bt709"
@@ -79,6 +93,169 @@ def check_parity(src_frames, out_frames):
     if out_frames != src_frames:
         raise CutoutError(f"the cutout has {out_frames} frames but the clip it was made from has {src_frames}, "
                           f"so it would drift out of sync; it was deleted")
+
+
+# ---- a hard red light on the speaker -------------------------------------------------------------------------------
+# In the room a strong red light looks like the room; cut out over a neutral place it reads as sunburn. A reel with a
+# cutout that needs easing gets it on every shot of the speaker (cutouts and plain camera shots), on top of the reel's
+# own grade, at one strength (compose.reel_light), so skin doesn't jump from shot to shot.
+LIGHT_OFF = "light.json"  # {"fix": "off"} in the reel folder
+
+
+def tighten(alpha):
+    """The matte's faint outer tail (a dark haze round the hair on a light picture) pulled in; .9 and up unchanged."""
+    import numpy as np
+    return np.where(alpha >= .9, alpha, .9 * np.clip((alpha - .2) / .7, 0, 1))
+
+
+def _hue_sat(rgb):
+    """(hue in -180..180, saturation 0..1, value 0..1) of 0-255 pixels."""
+    import numpy as np
+    c = np.asarray(rgb, dtype=float) / 255
+    top, low = c.max(-1), c.min(-1)
+    d = top - low
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    safe = np.where(d > 0, d, 1)
+    hue = np.where(top == r, 60 * (g - b) / safe, np.where(top == g, 60 * (b - r) / safe + 120,
+                                                           60 * (r - g) / safe + 240))
+    hue = np.where(d > 0, np.where(hue > 180, hue - 360, hue), 0)
+    return hue, np.where(top > 0, d / np.where(top > 0, top, 1), 0), top
+
+
+def skin_strength(rgb):
+    """0..1: how strong a red cast the skin in these face pixels has. Skin of any depth under ordinary light reads
+    hue 15 degrees or more; under a strong red light it reads under 10 and very saturated."""
+    import numpy as np
+    hue, sat, top = _hue_sat(rgb)
+    skin = (hue > -25) & (hue < 50) & (sat > .15) & (top > .2)
+    if skin.sum() < 200:
+        return 0.0
+    red = np.clip((15 - np.median(hue[skin])) / 6, 0, 1)
+    strong = np.clip((np.median(sat[skin]) - .45) / .12, 0, 1)
+    return round(float(red * strong) * 20) / 20
+
+
+def relight(rgb, strength):
+    """The approved correction on 0-255 pixels, skin colours only (a blue shirt, grey and the set stay as they are)."""
+    import numpy as np
+    rgb = np.asarray(rgb, dtype=float)
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    k = np.clip((r - np.maximum(g, b)) / 70, 0, 1)
+    out = np.stack([r * (1 - .05 * k), g + k * (r - g) * .17, b + k * (r - b) * .05], -1)
+    hue = _hue_sat(rgb)[0]
+    w = strength * np.clip((hue + 25) / 15, 0, 1) * np.clip((55 - hue) / 20, 0, 1)
+    return np.clip(rgb + w[..., None] * (out - rgb), 0, 255)
+
+
+def light_on(reel):
+    try:
+        return json.loads((Path(reel) / LIGHT_OFF).read_text(encoding="utf-8")).get("fix") != "off"
+    except (OSError, ValueError, AttributeError):
+        return True
+
+
+def line_light(master, start, end, face):
+    """This line's strength; a measure that can't be made is said, and the colour is left as filmed."""
+    try:
+        return _line_light(master, start, end, face)
+    except (OSError, ValueError, subprocess.SubprocessError, CutoutError, fps.FpsError):
+        print("note: couldn't check the light on your face for one part, so its colour is left as filmed.", flush=True)
+        return 0.0
+
+
+def _line_light(master, start, end, face):
+    """This line's strength, from five frames of the cut; face = (centre x, head top, head height, body end) as
+    frame fractions. The stills and the video both ask here, so they match."""
+    import numpy as np
+    w, h = frame_size(master)
+    fx, top, tall = face[:3]
+    half = .2 * tall * h
+    x, y = max(0, int(fx * w - half)), max(0, int((top + .3 * tall) * h))
+    cw, ch = max(2, min(w - x, int(2 * half))), max(2, min(h - y, int(.45 * tall * h)))
+    rate = Fraction(fps.parse_fps(str(fps.probe_fps(master))))
+    step = max(1, (end - start) // 5)
+    got = subprocess.run([runtime.tool("ffmpeg"), "-v", "error", "-nostdin", "-ss", f"{float(max(0, start - .5) / rate):.4f}",
+                          "-i", str(master), "-an", "-vf", f"select=not(mod(n\\,{step})),crop={cw}:{ch}:{x}:{y}",
+                          "-fps_mode", "passthrough", "-frames:v", "5", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                         capture_output=True, timeout=600, env=runtime.python_env())
+    if got.returncode:  # not the same as normal light; the video is still made, with its colour as filmed
+        print("note: couldn't check the light on your face for one part, so its colour is left as filmed.", flush=True)
+        return 0.0
+    return skin_strength(np.frombuffer(got.stdout, np.uint8).reshape(-1, 3)) if got.stdout else 0.0
+
+
+def light_filter(strength, folder):
+    """The ffmpeg filter for that correction (rgb with alpha in, the same out), its .cube written into folder."""
+    import numpy as np
+    cube = Path(folder) / f"light-{round(strength * 100)}.cube"
+    if not cube.is_file():
+        i = np.arange(33 ** 3)
+        grid = np.stack([i % 33, i // 33 % 33, i // 33 ** 2], -1) * (255 / 32)
+        rows = relight(grid, strength) / 255
+        cube.parent.mkdir(parents=True, exist_ok=True)
+        part = cube.with_name(f"{cube.stem}.{os.getpid()}.part")  # a half written table would fail every time after
+        part.write_text("LUT_3D_SIZE 33\n" + "".join(f"{r:.6f} {g:.6f} {b:.6f}\n" for r, g, b in rows), "utf-8")
+        os.replace(part, cube)
+    # ffmpeg unescapes a filter argument twice (the graph, then the option); quotes can't hold an apostrophe
+    path = str(cube.resolve()).replace("\\", "/")
+    path = re.sub(r"([\\':])", r"\\\1", path)
+    path = re.sub(r"([\\'\[\],;])", r"\\\1", path)
+    return f"format=gbrap12le,lut3d=file={path}"
+
+
+def _says_light(make):
+    """A correction that fails says so plainly, and how to go on."""
+    def run(*args):
+        try:
+            return make(*args)
+        except (OSError, subprocess.SubprocessError, CutoutError, fps.FpsError) as error:
+            raise CutoutError("The coloured light on your face couldn't be eased, so no video was made. Run it again; "
+                              f"if it fails again, ask Claude to leave your colour as filmed. ({error})") from None
+    return run
+
+
+@_says_light
+def relit(master, mov, first, start, end, strength):
+    """This line's cutout (frames first.. of mov) with the correction, kept beside the cut stretches."""
+    out = reel_of(master) / SPANS / f"{span_key(master, start, end)}-light{round(strength * 100)}.mov"
+    if not out.is_file():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        part = out.with_suffix(".part.mov")
+        rate = fps.probe_fps(master)
+        try:
+            ffmpeg(["-i", str(mov), "-vf", f"trim=start_frame={first}:end_frame={first + end - start},"
+                    f"setpts=N/(({rate})*TB),scale=in_color_matrix=bt709:in_range=tv,"
+                    f"{light_filter(strength, out.parent)},{BT709_VF},format=yuva444p10le",
+                    "-r", rate, *PRORES, str(part)], "correct the light on your cutout", out.with_suffix(".log"))
+            check_parity(end - start, fps.frame_count(part))
+            os.replace(part, out)
+        finally:
+            part.unlink(missing_ok=True)
+            out.with_suffix(".log").unlink(missing_ok=True)
+    return out
+
+
+@_says_light
+def relit_camera(master, strength):
+    """The camera picture with the cutouts' correction, kept beside the cut stretches; no strength = the cut itself."""
+    if not strength:
+        return Path(master)
+    out = reel_of(master) / SPANS / f"{master_id(master)}-camera-light{round(strength * 100)}.mp4"
+    if not out.is_file():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        part = out.with_suffix(".part.mp4")
+        print("Easing the coloured light on your camera shots (once per cut)...", flush=True)
+        try:
+            ffmpeg(["-i", str(master), "-map", "0:v:0", "-an", "-vf",
+                    f"scale=in_color_matrix=bt709:in_range=tv,{light_filter(strength, out.parent)},{BT709_VF},format=yuv420p",
+                    *gpu.h264(12, "fast"), *TAGS, str(part)], "correct the light on your camera shots",
+                   out.with_suffix(".log"))
+            check_parity(fps.frame_count(master), fps.frame_count(part))
+            os.replace(part, out)
+        finally:
+            part.unlink(missing_ok=True)
+            out.with_suffix(".log").unlink(missing_ok=True)
+    return out
 
 
 def ffmpeg(args, what, log):
@@ -147,14 +324,20 @@ def fetch_weights(path):
                           "(it downloads afresh), and if this repeats, send the setup report")
 
 
+_MODELS = {}  # one load per process: --spans cuts several stretches
+
+
 def load_rvm(dev):
     """(model, device): the pinned hub code with the checked weights, under TORCH_HOME."""
     hub = Path(os.environ["TORCH_HOME"]) / "hub"
+    if dev in _MODELS:
+        return _MODELS[dev], dev
     fetch_weights(hub / "checkpoints" / "rvm_resnet50.pth")
     import torch
     torch.hub.set_dir(str(hub))
     model = torch.hub.load(HUB_REPO, "resnet50", pretrained=True, trust_repo=True, skip_validation=True)
-    return model.to(dev).eval(), dev
+    _MODELS[dev] = model.to(dev).eval()
+    return _MODELS[dev], dev
 
 
 def rvm(model, dev, src, out, size, rate, tmp):
@@ -162,7 +345,7 @@ def rvm(model, dev, src, out, size, rate, tmp):
     import numpy as np
     import torch
     w, h = size
-    ds, n_bytes = 512 / min(w, h), w * h * 3
+    ds, n_bytes = min(1, STAGE_PX / min(w, h)), w * h * 3
     env = runtime.python_env()
     dlog, elog = open(tmp / "decode.log", "w", encoding="utf-8"), open(tmp / "encode.log", "w", encoding="utf-8")
     dec = subprocess.Popen([runtime.tool("ffmpeg"), "-v", "error", "-i", str(src), "-map", "0:v:0", "-f", "rawvideo",
@@ -180,8 +363,9 @@ def rvm(model, dev, src, out, size, rate, tmp):
                     break
                 pic = np.frombuffer(buf, np.uint8).reshape(h, w, 3)
                 x = torch.from_numpy(pic.copy()).to(dev).permute(2, 0, 1).float().div(255)[None]
-                fgr, pha, *rec = model(x, *rec, downsample_ratio=ds)
-                a = pha[0, 0].clamp(0, 1).cpu().numpy()
+                for _ in range(1 + (RUN_UP if rec[0] is None else 0)):  # only the last pass is kept
+                    fgr, pha, *rec = model(x, *rec, downsample_ratio=ds)
+                a = tighten(pha[0, 0].clamp(0, 1).cpu().numpy()).astype(np.float32)
                 rgb = np.zeros((h, w, 3), np.uint8)
                 inside, band = a >= EDGE_HI, (a > EDGE_LO) & (a < EDGE_HI)
                 rgb[inside] = pic[inside]
@@ -381,8 +565,9 @@ def check_cutout(src, mov):
     return ranges(found)
 
 
-def report_check(src, mov):
-    """check_cutout() in plain words; a failed check never fails the cutout."""
+def report_check(src, mov, offset=0):
+    """check_cutout() in plain words; a failed check never fails the cutout. offset = the clip's first frame in the
+    reel, so a cut stretch names reel frames."""
     try:
         found = check_cutout(src, mov)
     except Exception as e:  # advice only: the cutout itself is already made and frame-checked
@@ -391,13 +576,13 @@ def report_check(src, mov):
     if found:
         print("Look at these frames at full size, camera against cutout (frames from 0):")
         for a, b, why in found:
-            print(f"  {a}-{b}: {why}")
+            print(f"  {a + offset}-{b + offset}: {why}")
     else:
         print("The cutout check flagged nothing. It can miss things, so still look at the hand gestures.")
     return found
 
 
-def cutout(src, out, engine, tmp_root):
+def cutout(src, out, engine, tmp_root, offset=0):
     src, out = Path(src), Path(out)
     if not src.is_file():
         raise CutoutError(f"{src} doesn't exist")
@@ -444,7 +629,7 @@ def cutout(src, out, engine, tmp_root):
             raise CutoutError(str(e)) from None
         for old in out.parent.glob(f"{out.stem}.*.partial.mov"):
             old.unlink(missing_ok=True)
-        found = report_check(matted, out)
+        found = report_check(matted, out, offset)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
         try:
@@ -455,6 +640,90 @@ def cutout(src, out, engine, tmp_root):
     print(f"info: {engine} on {dev}: {n} frames in {secs:.1f} s ({n / secs if secs else 0:.2f} fps){cpu_note}")
     return {"engine": engine, "device": dev, "src_frames": src_frames, "frames": n, "cfr_converted": cfr,
             "seconds": round(secs, 2), "out": str(out), "suspects": found}
+
+
+# ---- only the stretches that show the speaker over pictures -----------------------------------------------------------
+SPANS = "work/matte/spans"
+WHOLE = "work/matte/cutout.mov"
+GPU_FPS, CPU_FPS = 8, .4  # rough frames a second, for the estimate only
+
+
+def master_id(master):
+    """Which cut this master is: its `.cut` record (when it has one), size and time."""
+    master = Path(master)
+    record = master.with_suffix(".cut")
+    st = master.stat()
+    text = record.read_text(encoding="utf-8").strip() if record.is_file() else ""
+    return hashlib.sha256(f"{MATTE}|{text}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8")).hexdigest()[:12]
+
+
+def span_key(master, start, end):
+    return f"{master_id(master)}-{start}-{end}"
+
+
+def reel_of(master):
+    return Path(master).resolve().parents[2]  # <reel>/work/renders/master-<tag>.mp4
+
+
+def whole_record(mov):
+    return Path(mov).with_suffix(".master")
+
+
+def span_files(master, start, end):
+    """(cutout .mov, the camera clip it was made from, that clip's first frame for this stretch) once ready, else None."""
+    reel, ident = reel_of(master), master_id(master)
+    whole = reel / WHOLE
+    record = whole_record(whole)
+    if whole.is_file() and record.is_file() and record.read_text(encoding="utf-8").strip() == ident:
+        return whole, Path(master), start
+    base = reel / SPANS / span_key(master, start, end)
+    mov, src = base.with_suffix(".mov"), base.with_suffix(".mp4")
+    return (mov, src, 0) if mov.is_file() and src.is_file() else None
+
+
+def estimate(frames):
+    try:  # what setup recorded: loading torch for a guess costs seconds and memory on a small computer
+        fast = (runtime.load_state().get("gpu", {}).get("torch") == "cuda"
+                and not runtime.masked("gpu") and not runtime.masked("torch"))
+    except (OSError, ValueError, AttributeError):
+        fast = False
+    secs = frames / (GPU_FPS if fast else CPU_FPS)
+    return f"about {max(1, round(secs / 60))} minutes" if secs >= 90 else f"about {max(10, round(secs, -1)):.0f} seconds"
+
+
+def cut_spans(master, spans, engine="auto"):
+    """Make every missing stretch [(start, end)] (frames of the cut, end not included)."""
+    master = Path(master)
+    reel, ident = reel_of(master), master_id(master)
+    todo = [(a, b) for a, b in sorted(set(spans)) if span_files(master, a, b) is None]
+    if not todo:
+        return
+    folder = reel / SPANS
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.iterdir():  # stretches of an earlier cut are never used again
+        if old.is_file() and not old.name.startswith((ident + "-", "light-")):  # the colour tables aren't a cut's
+            old.unlink(missing_ok=True)
+    frames = sum(b - a for a, b in todo)
+    print(f"Cutting you out of the background for {len(todo)} part{'s' if len(todo) != 1 else ''} of the reel "
+          f"({frames} frames): {estimate(frames)}.", flush=True)
+    rate = fps.probe_fps(master)
+    tmp = reel / "work" / "render-tmp"
+    for a, b in todo:
+        base = folder / span_key(master, a, b)
+        src, part = base.with_suffix(".mp4"), base.with_suffix(".part.mp4")
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            ffmpeg(["-i", str(master), "-map", "0:v:0", "-an", "-sn", "-dn",
+                    "-vf", f"trim=start_frame={a}:end_frame={b},setpts=N/(({rate})*TB),{BT709_VF}", "-r", rate,
+                    *gpu.h264(8, "fast"), "-pix_fmt", "yuv420p", *TAGS, str(part)],
+                   "take that part of your video", base.with_suffix(".log"))
+            if fps.frame_count(part) != b - a:
+                raise CutoutError(f"frames {a}-{b} of the cut came out the wrong length")
+            os.replace(part, src)
+        finally:
+            part.unlink(missing_ok=True)
+            base.with_suffix(".log").unlink(missing_ok=True)
+        cutout(src, base.with_suffix(".mov"), engine, tmp, offset=a)
 
 
 def selftest_check():
@@ -519,10 +788,20 @@ def main(argv=None):
     ap.add_argument("--engine", choices=("auto", "rvm", "remove-background"), default="auto")
     ap.add_argument("--tmp", help="scratch folder (default <out>/../../render-tmp); cleaned up afterwards")
     ap.add_argument("--check", action="store_true", help="only list suspect frames of an existing cutout (out)")
+    ap.add_argument("--spans", nargs="+", metavar="START-END",
+                    help="with src = the cut master: cut out only these frames, cached in work/matte/spans")
     ap.add_argument("--selftest", action="store_true", help="run the built-in checks (no torch, no ffmpeg) and exit")
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()
+    if a.spans:
+        try:
+            spans = [tuple(map(int, v.split("-"))) for v in a.spans]
+            cut_spans(a.src, spans, a.engine)
+        except (CutoutError, fps.FpsError, KeyError, OSError, ValueError) as e:
+            print(f"cutout failed: {str(e).strip(chr(39))}")
+            return 1
+        return 0
     if not (a.src and a.out):
         ap.print_help()
         return 2
@@ -530,6 +809,9 @@ def main(argv=None):
         return 1 if report_check(a.src, a.out) is None else 0
     try:
         summary = cutout(a.src, a.out, a.engine, Path(a.tmp) if a.tmp else default_tmp(a.out))
+        master = Path(a.src).resolve()
+        if master.name.startswith("master-") and master.parent.name == "renders":  # reusable for stretches
+            whole_record(a.out).write_text(master_id(master), encoding="utf-8")
     except (CutoutError, fps.FpsError, KeyError) as e:
         print(f"cutout failed: {str(e).strip(chr(39))}")
         return 1

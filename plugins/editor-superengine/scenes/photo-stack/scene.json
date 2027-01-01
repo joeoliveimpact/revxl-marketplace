@@ -1,0 +1,99 @@
+{
+  "id": "photo-stack",
+  "category": "list",
+  "kind": "takeover",
+  "slots": {
+    "label1": {
+      "maxChars": 10,
+      "default": "1978",
+      "required": true,
+      "hint": "the word or year for photo 1, as said"
+    },
+    "label2": {
+      "maxChars": 10,
+      "default": "1996",
+      "required": true,
+      "hint": "the word or year for photo 2, as said"
+    },
+    "label3": {
+      "maxChars": 10,
+      "default": "Today",
+      "hint": "leave empty for two photos"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 0.4,
+      "min": 0,
+      "max": 30,
+      "hint": "the second photo 1 is talked about; it lands then"
+    },
+    "t2": {
+      "type": "number",
+      "default": 1.3,
+      "min": 0,
+      "max": 30,
+      "hint": "the second photo 2 is talked about"
+    },
+    "t3": {
+      "type": "number",
+      "default": 2.2,
+      "min": 0,
+      "max": 30,
+      "hint": "the second photo 3 is talked about"
+    },
+    "photo1": {
+      "type": "image",
+      "default": "",
+      "hint": "photo 1, from the user"
+    },
+    "photo2": {
+      "type": "image",
+      "default": "",
+      "hint": "photo 2, from the user"
+    },
+    "photo3": {
+      "type": "image",
+      "default": "",
+      "hint": "photo 3, from the user"
+    },
+    "need1": {
+      "type": "string",
+      "default": "The first shop",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "need2": {
+      "type": "string",
+      "default": "The shop later",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "need3": {
+      "type": "string",
+      "default": "The shop today",
+      "maxChars": 28,
+      "hint": "plain words for the picture still needed; shown only while the picture is empty"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#E4572E"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

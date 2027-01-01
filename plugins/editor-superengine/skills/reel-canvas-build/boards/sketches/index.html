@@ -9,8 +9,7 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 1240px; margin: 0 auto; padding: 20px 20px 110px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 4px 20px 20px; }
   h2 { font-size: 17px; margin: 0 0 10px; }
   h3 { font-size: 16px; margin: 0 0 4px; }
   .muted { color: var(--muted); }
@@ -20,12 +19,22 @@
   .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
   .direction, .sketch { background: #181b22; border: 2px solid var(--line); border-radius: 10px; padding: 14px; }
   .direction.picked { border-color: var(--accent); box-shadow: 0 0 0 3px #7aa7ff33; }
+  /* each part of a card sits on a row shared with its neighbours, so a longer line never pushes one card out of line */
+  .direction, .sketch { display: grid; grid-row: span 6; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+  .direction > h3, .sketch > h3 { grid-row: 1; }
+  .direction > p, .sketch > .beat { grid-row: 2; }
+  .direction > .frames, .sketch > video, .sketch > .none { grid-row: 3; }
+  .direction > .pick, .sketch > label.block { grid-row: 4; justify-self: start; }
+  .direction > label.block, .sketch > textarea { grid-row: 5; }
+  .direction > textarea, .sketch > .scene-controls { grid-row: 6; }
   #directions.locked .direction:not(.picked) { opacity: .55; }
   #locked-note { font-weight: 600; color: #8fe0b0; margin: 0 0 10px; }
+  #lock { min-height: 44px; margin-top: 12px; }
   #lock:disabled { opacity: .5; cursor: default; }
+  .add-scene, .remove-scene { min-height: 44px; }
   .frames { display: flex; gap: 8px; overflow-x: auto; padding: 8px 0; }
   .frames img { height: 110px; border-radius: 6px; cursor: zoom-in; flex: none; background: #000; }
-  .pick { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; margin: 6px 0 10px; cursor: pointer; }
+  .pick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; margin: 0 0 6px; cursor: pointer; }
   .pick input { width: 18px; height: 18px; accent-color: var(--accent); }
   .beat { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
   .none { color: var(--muted); font-style: italic; margin: 8px 0; }
@@ -46,26 +55,21 @@
   #lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, .88); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
   #lightbox img { max-width: 100%; max-height: 100%; border-radius: 8px; }
   #lightbox button { position: absolute; top: 14px; right: 14px; }
-  .bar { position: fixed; left: 0; right: 0; bottom: 0; background: #0f1116; border-top: 1px solid var(--line);
-         display: flex; gap: 14px; align-items: center; justify-content: flex-end; padding: 12px 20px; }
-  #status { margin: 0; color: var(--muted); flex: 1; }
+  #status { color: var(--muted); }
   #status[data-state=error] { color: var(--bad); }
   #status[data-state=sent] { color: #8fe0b0; }
   button { cursor: pointer; padding: 9px 18px; }
-  #send { background: var(--accent); color: #0d1320; border-color: var(--accent); font-weight: 600; }
-  #send:disabled { opacity: .5; cursor: default; }
   @media (max-width: 760px) {
-    main { padding: 14px 12px 130px; }
+    main { padding: 4px 12px 20px; }
     .grid { grid-template-columns: 1fr; }
-    .bar { flex-wrap: wrap; }
   }
 .advanced-controls{border:1px solid var(--line);border-radius:8px;padding:10px;margin:10px 0}
 .advanced-controls>summary{cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
+<div id="strip"></div>
 <main>
-  <h1>Sketches</h1>
   <p class="muted">Watch the rough version, pick the look you like best, and leave notes on the sketches. Your changes save by themselves.</p>
 
   <p id="empty" class="panel" hidden>No sketches yet. Ask Claude to make some.</p>
@@ -79,9 +83,10 @@
 
     <section class="panel" aria-labelledby="dir-h">
       <h2 id="dir-h">Pick a look</h2>
-      <p class="muted">Each look is a different style for the whole video. Pick and lock one; then Claude builds it into the video's graphics in Build motion, and you review them on the Motion review board. Tap a picture to see it bigger.</p>
-      <p id="locked-note" hidden>Locked. Next, Claude builds this look into the video's graphics in Build motion, and you review them on the Motion review board.</p>
+      <p class="muted">Each look is a different style for the whole video. Pick one and lock it. Claude then draws your graphics in that style, and you check them on the Motion review page. Tap a picture to see it bigger.</p>
+      <p id="locked-note" hidden>Locked. Next, Claude draws your graphics in this style, and you check them on the Motion review page.</p>
       <div id="directions" class="grid"></div>
+      <button type="button" id="lock" disabled>Lock this look</button>
     </section>
 
     <section class="panel" aria-labelledby="sk-h">
@@ -90,7 +95,7 @@
     </section>
     <details class="advanced-controls"><summary>Advanced controls</summary>
     <details class="panel" id="storyboard">
-      <summary>How each beat comes in and goes out (optional)</summary>
+      <summary>How each line comes in and goes out (optional)</summary>
       <div id="storyboard-rows"></div>
     </details>
     </details>
@@ -107,19 +112,25 @@
   <button type="button" id="lightbox-close">Close</button>
 </div>
 
-<div class="bar">
-  <p id="status" role="status" aria-live="polite" data-state="empty"></p>
-  <button type="button" id="lock" disabled>Lock this look</button>
-  <button type="button" id="send" disabled>Send to Claude <small data-loading>Loading...</small></button>
-</div>
+<p id="status" role="status" aria-live="polite" data-state="empty"></p>
+<button type="button" id="send" disabled>Send my picks <small data-loading>Loading...</small></button>
 
 <script src="./board-client.js"></script>
+<script src="../beat-map/top-strip.js"></script>
+<script src="../cut-board/board-bar.js"></script>
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
 const statusEl = $("#status"), sendBtn = $("#send"), lockBtn = $("#lock"), box = $("#lightbox");
 let bc = null, doc = null, timer = null, seq = 0, opener = null;
 let sceneCatalog = [], sceneSuggestions = {}, sceneReasons = {}, sceneFieldId = 0, sceneBeats = [];
+let lastSent = null, settled = null, touched = false;   // settled: the screen as last sent or locked
+/* the lock is saved the moment it is pressed: what is locked is never a change that is waiting to be sent */
+const bare = d => JSON.stringify({...d, locked_at: undefined});
+function report() { const now = bare(doc), same = now === lastSent; bar.sent(same, !same && (settled === null ? touched : now !== settled)); }
+const bar = BoardBar.mount({reel: new URLSearchParams(location.search).get("reel"), step: 5, small: "Sketches", send: sendBtn,
+  label: "Send my picks", next: "Next: Claude reads your picks and notes.", then: "Claude then uses your picks and notes.",
+  status: statusEl});
 
 function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);
@@ -142,7 +153,7 @@ function mediaUrl(rel) {
 function cantShow() { return el("p", {class: "none", text: "This preview can't be shown."}); }
 function beatLabel(id) {
   const m = /^b_0*(\d+)$/.exec(String(id));
-  return "For beat " + (m ? m[1] : String(id));
+  return "For line " + (m ? m[1] : String(id));
 }
 function noteBox(id, label, value, onInput) {
   const t = el("textarea", {name: "note", id: id, rows: "2"});
@@ -165,7 +176,7 @@ function closeBox() {
 box.addEventListener("click", closeBox);
 document.addEventListener("keydown", (e) => {
   if (box.hidden) return;
-  if (e.key === "Escape") closeBox();
+  if (e.key === "Escape") { e.preventDefault(); closeBox(); }
   else if (e.key === "Tab") { e.preventDefault(); $("#lightbox-close").focus(); }   // Close is the only control inside
 });
 
@@ -182,6 +193,7 @@ function showLock() {
   $("#locked-note").hidden = !locked;
   lockBtn.textContent = locked ? "Unlock" : "Lock this look";
   lockBtn.disabled = !locked && doc.pick == null;
+  bar.next(locked ? "Next: Claude draws your graphics in the look you locked." : "Next: Claude reads your picks and notes.");
 }
 
 function toggleLock() {
@@ -189,6 +201,8 @@ function toggleLock() {
   showLock();
   clearTimeout(timer);
   setStatus("saving", "Saving…");
+  if (doc.locked_at) settled = bare(doc);
+  report();
   save(++seq);   // right away, no wait
 }
 
@@ -234,7 +248,7 @@ function refreshScenes() {
 function sceneControls(beat) {
   const wrap = el("div", {class: "scene-controls", "data-beat": beat});
   const fill = (doc.scenes || {})[beat], spec = fill && sceneSpec(fill.id);
-  const add = el("button", {type: "button", class: "add-scene", text: "Add a scene", "aria-expanded": "false"});
+  const add = el("button", {type: "button", class: "add-scene", text: "Add a graphic", "aria-expanded": "false"});
   const picker = el("div", {class: "scene-picker", hidden: ""});
   const available = sceneSuggestions[beat] || {};
   const ordered = [...sceneCatalog].sort((a, b) => Number(!!available[b.id]) - Number(!!available[a.id]));
@@ -245,7 +259,7 @@ function sceneControls(beat) {
     choice.append(el("span", {text: sceneTitle(item)}));
     if (!available[item.id]) {
       choice.disabled = true;
-      choice.append(el("span", {text: sceneReasons[beat]?.[item.id] || "doesn't fit this beat's words or length"}));
+      choice.append(el("span", {text: sceneReasons[beat]?.[item.id] || "doesn't fit the words or length of this line"}));
     } else choice.addEventListener("click", () => {
       if (!doc.scenes) doc.scenes = {};
       doc.scenes[beat] = JSON.parse(JSON.stringify(available[item.id]));
@@ -256,7 +270,7 @@ function sceneControls(beat) {
   add.disabled = !sceneCatalog.length;
   add.addEventListener("click", () => { picker.hidden = !picker.hidden; add.setAttribute("aria-expanded", String(!picker.hidden)); });
   wrap.append(add, picker);
-  if (!sceneCatalog.length) wrap.append(el("p", {class: "none", text: "Scene choices aren't ready yet. Ask Claude to prepare them."}));
+  if (!sceneCatalog.length) wrap.append(el("p", {class: "none", text: "Graphic choices aren't ready yet. Ask Claude to prepare them."}));
   if (fill) {
     wrap.append(el("p", {text: sceneTitle(spec || fill)}));
     if (spec) {
@@ -307,10 +321,10 @@ function sceneControls(beat) {
           const bad = !control.checkValidity() || fill.params[param.name] == null;
           control.classList.toggle("bad", bad); control.setAttribute("aria-invalid", String(bad)); edited();
         });
-        settings.append(el("label", {class: "block", for: id, text: param.name + (locked ? " (from the beat's number)" : "")}), control);
+        settings.append(el("label", {class: "block", for: id, text: param.name + (locked ? " (from the number for this line)" : "")}), control);
       }
     }
-    const remove = el("button", {type: "button", class: "remove-scene", text: "Remove scene"});
+    const remove = el("button", {type: "button", class: "remove-scene", text: "Remove graphic"});
     remove.addEventListener("click", () => { delete doc.scenes[beat]; refreshScenes(); edited(); });
     wrap.append(remove);
   }
@@ -320,22 +334,22 @@ function sceneControls(beat) {
 function sceneProblem() {
   for (const [beat, fill] of Object.entries(doc.scenes || {})) {
     const spec = fill && sceneSpec(fill.id);
-    if (!spec) return "A saved scene isn't in the catalog. Remove it or ask Claude to prepare the scenes.";
+    if (!spec) return "A saved graphic isn't on the list any more. Remove it or ask Claude to prepare the graphics.";
     for (const slot of spec.slots) {
       const text = (fill.slots || {})[slot.name];
       if (typeof text !== "string" || Array.from(text).length > slot.maxChars)
-        return "Shorten the " + slot.name + " scene text to " + slot.maxChars + " characters before sending.";
+        return "Shorten the " + slot.name + " words to " + slot.maxChars + " characters before sending.";
     }
     for (const param of spec.params) {
       const value = Object.hasOwn(fill.params || {}, param.name) ? fill.params[param.name] : param.default;
       if (counterValue(spec, param)) {
         const b = sceneBeats.find((b) => b.id === beat);
         if (!b || typeof b.value !== "number" || value !== b.value)
-          return "The counter must match the beat's number. Change the number on the Beat Map or pick the scene again.";
+          return "The counting number must match the number in that line. Change it on the Beat Map or pick the graphic again.";
       }
       if ((param.enum && !param.enum.includes(value)) || (param.type === "number" &&
           (typeof value !== "number" || !Number.isFinite(value) || (param.min != null && value < param.min) ||
-           (param.max != null && value > param.max)))) return "Check the " + param.name + " scene value before sending.";
+           (param.max != null && value > param.max)))) return "Check the " + param.name + " setting before sending.";
     }
   }
   return null;
@@ -374,6 +388,9 @@ function render() {
 function edited() {
   const mine = ++seq;
   setStatus("saving", "Saving…");
+  touched = true;
+  report();
+  bc.draft(doc);   // the last edit survives leaving the page
   clearTimeout(timer);
   timer = setTimeout(() => save(mine), 400);
 }
@@ -413,7 +430,7 @@ async function send() {
     const r = await fetch(reelUrl() + "__save?board=sketches&name=sketches-selection.json",
       {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(doc)});
     const j = await r.json().catch(() => null);
-    if (r.ok && j && j.ok) setStatus("sent", "Sent. Tell Claude: your sketch picks are ready.");
+    if (r.ok && j && j.ok) { lastSent = settled = bare(doc); setStatus("sent", "Sent. Go to the chat and type go."); report(); }
     else setStatus("error", "Couldn't send. Your work is saved; try Send again in a moment.");
   } catch (e) {
     setStatus("error", "Couldn't send. Your work is saved; try Send again in a moment.");
@@ -441,10 +458,14 @@ async function init() {
   if (!sceneReasons || typeof sceneReasons !== "object") sceneReasons = {};
   $("#board").hidden = false;
   render();
-  if (doc.sent_at) setStatus("sent", "Last sent " + new Date(doc.sent_at).toLocaleString());
+  sendBtn.querySelector("[data-loading]").remove();   // first: saying Sent rewrites the button's text
+  const last = doc.sent_at && await reelJson("sketches-selection.json");
+  lastSent = last ? bare(last) : null;
+  settled = doc.locked_at ? bare(doc) : lastSent;
+  if (lastSent === bare(doc)) setStatus("sent", "Sent. Go to the chat and type go.");
   else setStatus("saved", "All changes saved.");
+  report();
   sendBtn.addEventListener("click", send);
-  sendBtn.querySelector("[data-loading]").remove();
   sendBtn.disabled = false;
   lockBtn.addEventListener("click", toggleLock);
 }
@@ -483,15 +504,15 @@ function renderStoryboardTips(){
   sceneBeats.slice(0, -1).forEach((beat, i) => {
     const out = beats[beat.id]?.out, next = beats[sceneBeats[i + 1].id]?.in;
     if (out && next && out !== next) $("#storyboard-rows").children[i].append(el("p", {class: "muted storyboard-tip",
-      text: "Tip: match this exit to how the next beat comes in for a smoother join."}));
+      text: "Tip: match this exit to how the next line comes in for a smoother join."}));
   });
 }
 init();
 </script>
 
 <!-- ---- G2-c: Tweakpane fine-tune ---- -->
-<section id="fine-tune" class="panel" hidden aria-label="Fine-tune scene">
-  <label class="block" for="fine-beat">Fine-tune beat</label>
+<section id="fine-tune" class="panel" hidden aria-label="Fine-tune a graphic">
+  <label class="block" for="fine-beat">Fine-tune a line</label>
   <select id="fine-beat"></select>
   <p id="fine-empty" class="muted"></p>
   <div id="fine-pane"></div>
@@ -523,7 +544,7 @@ function buildFine() {
   section.hidden = !doc;
   const fill = doc?.scenes?.[selected], spec = fill && sceneSpec(fill.id);
   bindings = (spec?.params || []).filter(p => p.type === "number" || p.type === "color");
-  empty.textContent = bindings.length ? "" : "This beat has no numeric or colour scene values to fine-tune.";
+  empty.textContent = bindings.length ? "" : "Nothing to fine-tune on this line.";
   if (!bindings.length) return;
   pane = new Pane({container: document.getElementById("fine-pane"), title: "Fine-tune", expanded: false});
   for (const param of bindings) {

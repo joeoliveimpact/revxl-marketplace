@@ -113,7 +113,9 @@ const {pathToFileURL} = require("url");
             return r.ok ? r.json() : null;
           }, a.board);
           if (s && ok(s)) break;
-          if (Date.now() > until) throw new Error("the saved state never matched " + a.js + ": " + JSON.stringify(s).slice(0, 400));
+          if (Date.now() > until) throw new Error("the saved state never matched " + a.js + ": " + JSON.stringify(s?.edit_style ?? null) + "; the page says " +
+            JSON.stringify(await page.evaluate(() => [...document.querySelectorAll("iframe")].map(f => f.contentDocument?.querySelector("#status")?.textContent)).catch(() => null)) +
+            "; " + JSON.stringify(s).slice(0, 400));
           await new Promise((r) => setTimeout(r, 150));
         }
       } else if (a.do === "eval") {

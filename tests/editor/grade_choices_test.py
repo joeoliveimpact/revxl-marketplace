@@ -19,12 +19,12 @@ import runtime as rt  # noqa: E402
 
 LOOKS = [dict(id=i, name=n, neutral=i == "mono", guard=dict(ok=True))
          for i, n in (("natural", "Natural"), ("warm", "Warm"), ("punchy", "Punchy"),
-                      ("soft-matte", "Soft matte"), ("mono", "Mono"))]
+                      ("soft-matte", "Soft fade"), ("mono", "Mono"))]
 NORMAL = dict(black=0.02, white=0.92, skin_hue=22.0, skin_sat=0.4)
 OK = lambda c: True
 # how strongly each choice changes the picture, in delta E from the original; a pair differs by the gap
 REACH = {"No change": 0, "Warm": 5, "Warm, half": 2, "Warmer": 16, "Punchy": -12, "Warm + Punchy": 30,
-         "Soft matte": -26, "Cooler": -40, "Natural": 2, "Warm, calmer": 4, "Warmer + Brighter": 22, "Brighter": 40}
+         "Soft fade": -26, "Cooler": -40, "Natural": 2, "Warm, calmer": 4, "Warmer + Brighter": 22, "Brighter": 40}
 
 
 def gap(a, b):
@@ -57,7 +57,7 @@ suggest, shown, got = picks(dict(NORMAL, skin_hue=8.0), distance=flat)
 assert suggest == "A" and shown == ["No change"] and "leave" in got["why"], (suggest, shown, got["why"])
 # a sibling reel or a saved look takes B; a saved "no change" suggests A
 suggest, shown, got = picks(NORMAL, ("soft-matte", 0.8, "it's the same as your last reel"))
-assert suggest == "B" and got["choices"]["B"] == {"name": "Soft matte", "look": "soft-matte", "strength": 0.8}, got
+assert suggest == "B" and got["choices"]["B"] == {"name": "Soft fade", "look": "soft-matte", "strength": 0.8}, got
 assert picks(dict(NORMAL, skin_hue=8.0), ("none", 1.0, "you usually leave the colour as it is"))[0] == "A"
 # the user's own look takes B even when it barely changes this footage, and says so
 suggest, shown, got = picks(NORMAL, ("natural", 1.0, "it's the look you saved"))
