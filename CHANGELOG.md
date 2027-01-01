@@ -4,6 +4,12 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.141] ... 2027-01-01
+
+### Changed
+- **editor-superengine v0.2.8** ... captions are written to the 55-character cut every time, and you see exactly what people see before
+they tap "more". A first line that ends too soon is sent back. "Comment WORD" goes near the end.
+
 ## [0.1.140] ... 2027-01-01
 
 ### Fixed

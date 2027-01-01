@@ -13,7 +13,7 @@ The numbers behind caption-writer's takeaways. They come from a study of 189 out
 | named keyword in first 4 sentences | 54% | 40% | +14.7pp |
 | CTA is sentence 1 | 42% | 34% | +8.1pp |
 
-A keyword in the opening separates outliers more strongly than opening with the CTA does, and the gain levels off at sentence 2. So sentence 1 may spend itself on the CTA (42% of outliers do), as long as the keyword has landed by the end of sentence 2. A typical shape: sentence 1 is `Comment "GUIDE" for the full guide`, sentence 2 names the topic.
+A keyword in the opening separates outliers more strongly than opening with the CTA does, and the gain levels off at sentence 2. So 42% of outliers can spend sentence 1 on the CTA and still do well, as long as the keyword lands by the end of sentence 2. This skill doesn't: it keeps line 1 for the curiosity cut and puts the CTA near the end.
 
 ## 2. Keywords versus audience qualifiers
 
@@ -65,5 +65,6 @@ Openers with at least one emoji: 31% of outliers, 29% of control (+1.2pp). Media
 
 ## Sources outside the study
 
+- The 55-character cut is a working number, not a finding of this study. It moves a little with the phone and its text size, so the line must work if the last word is cut off.
 - Where keywords count (caption, then on-screen text, then audio) and the warning against a keyword block at the bottom come from Instagram SEO guidance by creator educators (2025-26), not from this study.
 - Instagram removed hashtag following in December 2024, which is why hashtags now act as labels rather than discovery.

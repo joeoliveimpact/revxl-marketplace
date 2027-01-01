@@ -9,7 +9,7 @@ description: Writes or audits the caption under a finished reel's post. Use on "
 
 **Write mode**
 Hook lines never claim an audience experiment or promise results; hook numbers must be said in the reel (hard rule 1).
-1. Two hook-line options (the first line, the only part people see before "...more"), each scored 1-10 on: curiosity, keyword placement, and a fresh angle on the reel's spoken hook. Rewrite any option with any of its three scores under 8. Mark the ~55-character cut when that option is on.
+1. Two hook-line options (the caption's first line). Show each one twice: first what people see before they tap, cut at 55 characters and ending in "… more", then the whole line. Score each 1-10 on: curiosity (judge only the 55 characters people see), keyword placement, and a fresh angle on the reel's spoken hook. Rewrite any option with any of its three scores under 8.
 2. The body, in the client's voice.
 3. Alt text (a short picture description for screen readers and search).
 4. The emoji and hashtag picks, only for those options the client turned on.
@@ -48,7 +48,6 @@ Ask once, in one question, which of these the client wants, with the one-line wh
 - **Use the speaker's own words** (strong suggestion): lift phrases from the transcript. It sounds like them and keeps claims honest.
 - **Hook-to-CTA shape** for the body: hook line, value, a personal line, one question, the CTA.
 - **No em or en dashes** (style): periods, commas and line breaks instead.
-- **~55-character cut-off:** end the visible first line mid-thought, so "...more" gets tapped. Mark where the cut lands.
 - **Length bands:** under about 300 characters (the CTA rides on the video) or over about 1,000 (the caption stands as value alone). Skip 301-600, where weak reels cluster. Never pad to reach a band.
 - **One 👇 at the end of the CTA**, and no other emoji.
 - **Hashtags:** 3-5 specific niche tags, or none.
@@ -65,7 +64,7 @@ Ask once, in one question, which of these the client wants, with the one-line wh
 
 **Instagram works as a search engine now.** The caption is where search words count most, ahead of on-screen text and then audio (spoken words and the song).
 
-**Keyword in the first two sentences (always).** The main keyword lands by the end of sentence 2, in the words the audience already searches. Sentence 1 may be the CTA instead. How many keywords, and how often, is the keyword-count option. In the study (`${CLAUDE_PLUGIN_ROOT}/skills/caption-writer/references/caption-evidence.md`), a keyword by sentence 2 separated outlier reels more than opening with the CTA, and the gain stopped at sentence 2.
+**Keyword in the first two sentences (always).** The main keyword lands by the end of sentence 2, in the words the audience already searches. The CTA sits lower, near the end: the first line is for curiosity. How many keywords, and how often, is the keyword-count option. In the study (`${CLAUDE_PLUGIN_ROOT}/skills/caption-writer/references/caption-evidence.md`), a keyword by sentence 2 separated outlier reels more than opening with the CTA, and the gain stopped at sentence 2.
 
 **Three kinds of word, three jobs.** They compete for the same opening, so know which you are placing.
 
@@ -83,7 +82,12 @@ Ask once, in one question, which of these the client wants, with the one-line wh
 
 ## Writing it
 
-**A. Hook line.** Two options. An option that misses the keyword placement in the method scores 0 on placement. It complements the reel's spoken hook, a second angle, never a repeat.
+**A. Hook line.** Two options, each written to the cut (always): Instagram shows about 55 characters, then "… more". Run the sentence past 55 and start the payoff right after the cut, so the last words people see are ones like *because*, *but* or *only after you*. Nothing before the cut finishes the sentence or gives the answer away. Aim for the cut to fall between words.
+
+- Stops too soon: "Your sourdough keeps coming out flat. Here's why." People see all of it, so there's nothing to tap for.
+- Lands: "Your sourdough keeps coming out flat, and it's because… more"
+
+An option that misses the keyword placement in the method scores 0 on placement. It complements the reel's spoken hook, a second angle, never a repeat.
 
 **B. Body.** Real substance from the reel, in the client's voice. One CTA, never "comment AND DM AND save".
 
@@ -95,14 +99,16 @@ Ask once, in one question, which of these the client wants, with the one-line wh
 
 ## Check before showing
 
-Put the transcript text, the on-screen text and any facts the client gave in this conversation into `videos/<reel>/caption-source.txt` with the Write tool. Save the draft to `videos/<reel>/caption.md`: a first line `<!-- DRAFT -->`, a `## ` heading per part (hook options, body, alt text, hashtags), audience text only under each. Scores and notes stay in chat; the check skips headings and comments only. Then run:
+Put the transcript text, the on-screen text and any facts the client gave in this conversation into `videos/<reel>/caption-source.txt` with the Write tool. Save the draft to `videos/<reel>/caption.md`: a first line `<!-- DRAFT -->`, a `## ` heading per part (hook options, body, alt text, hashtags), audience text only under each, and each hook line on its own line under a heading with "hook" in it. Scores and notes stay in chat; the check skips headings and comments only. Then run:
 
 `<editor python> "${CLAUDE_PLUGIN_ROOT}/skills/caption-writer/scripts/check_caption.py" --caption videos/<reel>/caption.md --source videos/<reel>/caption-source.txt --cta "<trigger word>" --cta "<deliverable name>"`
 
 Pass the trigger word exactly as the reel says it (e.g. `--cta "HOOKS"`) and the deliverable's name exactly as the CTA card shows it (e.g. `--cta "The 12 Opener List"`); each must appear word for word. Add `--no-dashes` when that option is on. Leave `--cta` off only when the reel has no CTA.
 
+It first prints what people see of each hook line before "… more". Put those lines in the chat as they are.
+
 - Exit 0: show the caption.
-- Exit 1: one line per problem (a number not in the source, a half-true bold, a CTA mismatch, a dash). Fix each, run it again, and only then show the caption. Fill-ins in `[...]` are skipped on purpose.
+- Exit 1: one line per problem (a hook line that ends before the cut, a number not in the source, a half-true bold, a CTA mismatch, a dash). Fix each, run it again, and only then show the caption. Fill-ins in `[...]` are skipped on purpose.
 - Exit 2: a file couldn't be read. Check the paths and run again.
 
 Tell the client what changed in plain words ("I took out the 10x, since the reel doesn't say it"), never the raw lines.
@@ -111,6 +117,7 @@ Tell the client what changed in plain words ("I took out the 10x, since the reel
 
 Score the caption against this list and report gaps. Don't silently rewrite:
 
+- [ ] First line runs past 55 characters and stops mid-thought, with the payoff after the cut? Show what people see.
 - [ ] Main keyword landed by the end of sentence 2 (the trigger word doesn't count)?
 - [ ] No keyword or tag block at the bottom?
 - [ ] Every keyword woven into a sentence, not listed?
@@ -119,7 +126,7 @@ Score the caption against this list and report gaps. Don't silently rewrite:
 - [ ] Every bolded span true on its own?
 - [ ] Every URL loads?
 - [ ] Alt text written?
-- [ ] Any options the client turned on (keyword count, cut-off, length band, dashes, emoji, hashtags) met, and none applied that the client left off?
+- [ ] Any options the client turned on (keyword count, length band, dashes, emoji, hashtags) met, and none applied that the client left off?
 
 Run the check above on the existing caption too. Then offer fixes; the client locks the final words.
 
@@ -134,7 +141,7 @@ Tell the client what went wrong in plain words, and whether anything was charged
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.7 --skill caption-writer --step '<check or save>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.8 --skill caption-writer --step '<check or save>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the client the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:
