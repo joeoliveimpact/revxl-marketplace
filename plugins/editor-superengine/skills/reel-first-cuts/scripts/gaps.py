@@ -292,7 +292,9 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
         sa, sb = env.speech_bounds(c["src_in"], c["src_out"])
         for ga, gb in env.silences(sa, sb, caps["min_gap"]):
             cap, kind = cap_for("internal", i, ga)
-            pw = word_before(words, ga) if beat and kind == "internal" else None
+            pw, drop = word_before(words, ga) if beat and kind == "internal" else None, ga
+            # the pause is counted from where its word is last heard, so the slider keeps its full effect
+            ga = max([ga] + [w["end"] for w in words if "said_end" in w and w["said_end"] <= ga + 0.03 and ga < w["end"] < gb])
             if pw and protected(pw["word"]):
                 cap, kind = beat, "beat"     # F-1: capped at the beat length, never at --internal
             else:
@@ -322,7 +324,7 @@ def plan(edl, env, caps, guard, min_island, protect, holds=(), words=(), beat=No
                     log.append("  cut%-3d %8.3f  %5.3f -> %5.3f  %-9s  peak %5.1f dB"
                                % (i + 1, ga, d, kept, kind, env.peak(da, db)))
             if pw:
-                log.append("  cut%-3d BEAT kept %.3fs after '%s' at %.2f" % (i + 1, kept, pw["word"].strip(), ga))
+                log.append("  cut%-3d BEAT kept %.3fs after '%s' at %.2f" % (i + 1, kept, pw["word"].strip(), drop))
 
     # ---- join gaps: cut i's tail + cut i+1's head are adjacent in output -----
     for i in range(len(edl)):

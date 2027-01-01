@@ -471,11 +471,12 @@ def main():
         wd = round(wav_duration(wav), 3)   # duration from the verified WAV header, never trusted from the map
         if abs(wd - d["duration"]) > 0.001:
             raise SystemExit(f"{em} says duration {d['duration']} s but {wav} is {wd} s; rebuild the map")
+        long = {x["end"] for x in d["silences"] if x["end"] - x["start"] >= 0.25}   # a pause as recorded, soft ending included
         d = word_endings.cut_view(d)   # lines and pauses are cut after each word's soft ending
         words = board_sequence(d)   # words by cut anchor with events interleaved: every index below refers to this list
         h = d["word_list_hash"]
         isl = [[x["start"], x["end"]] for x in d["silences"]]
-        takes[n] = dict(n=int(n), wav=reel_rel(wav, out), edit_map=reel_rel(em, out), words=words, islands=isl,
+        takes[n] = dict(n=int(n), long=long, wav=reel_rel(wav, out), edit_map=reel_rel(em, out), words=words, islands=isl,
                         word_list_hash=h,
                         audio_sha256=d["audio_sha256"],   # into board_hash: a re-recorded take invalidates rulings
                         calibration=d["calibration"], duration=wd)
@@ -515,7 +516,7 @@ def main():
                       for k in range(wi, hi) if not words[k]["word"].startswith("[")]
                 sil = []
                 for x in isl:
-                    if x[0] <= s_in or x[1] >= s_out or x[1] - x[0] < 0.25:
+                    if x[0] <= s_in or x[1] >= s_out or x[1] not in tk["long"]:
                         continue
                     # spoken word the pause follows; +0.15 s tolerance for late word starts, and the word has
                     # ended by then (an early start never makes a pause "follow" the word still to come)
@@ -572,7 +573,7 @@ def main():
                gap_presets=[["Tight", 0], ["150", 150], ["250", 250], ["500", 500], ["Breathe", 800], ["As spoken", None]],
                gap_default_ms=pause_default(out), beat_ms=beat_default(), speed_options=[1.0, 1.1, 1.15, 1.2], speed_default=1.0,
                shots=shots, lines=lines,
-               takes={n: {k: v for k, v in t.items() if k != "anchors"} for n, t in takes.items()})
+               takes={n: {k: v for k, v in t.items() if k not in ("anchors", "long")} for n, t in takes.items()})
     if cfg["gap_default_ms"] not in [ms for _, ms in cfg["gap_presets"]]:
         index = next(i for i, (_, ms) in enumerate(cfg["gap_presets"])
                      if ms is None or ms > cfg["gap_default_ms"])

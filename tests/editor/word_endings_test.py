@@ -53,7 +53,7 @@ def db(x):
     return 10 ** (np.asarray(x) / 20)
 
 
-def speech(room_db=-58.0, breath=False, click=False):
+def speech(room_db=-58.0, breath=False, click=False, pause=1.2):
     """(samples, words): 4 lines of 3 words, 1.2 s apart. A word is a -20 dB hum; a line's last word then trails from
     -44 to -47 dB over TAIL s, which the aligner's end time leaves out."""
     rng = np.random.default_rng(3)
@@ -72,7 +72,7 @@ def speech(room_db=-58.0, breath=False, click=False):
                 if click:
                     level[int((b + TAIL + 0.13) * SR):int((b + TAIL + 0.18) * SR)] = db(-28)
             words.append(dict(word=" " + word, start=round(a, 3), end=round(b, 3)))
-            at = b + (1.2 if k == 2 else 0.05)
+            at = b + (pause if k == 2 else 0.05)
     hum = np.sqrt(2) * (np.sin(2 * np.pi * 180 * t) + np.sin(2 * np.pi * 1300 * t)) / np.sqrt(2)
     return (level * hum + rng.normal(0, db(room_db), n)).astype(np.float32), words
 
@@ -117,9 +117,10 @@ def case_measure(S, a):
     ck("a hard-gated recording (digital silence in the pauses) is not taken for a noisy room",
        all(0.2 <= g <= TAIL + 0.03 for g in got), got)
     x, words = speech(room_db=-38.0)
-    x[:int(0.7 * SR)] = 0                                       # a muted opening says nothing about the room
+    for t0 in (0.0, 2.4, 4.8, 7.2):                             # a muted opening and a few dropouts say nothing about the room
+        x[int(t0 * SR):int((t0 + (0.7 if t0 == 0 else 0.1)) * SR)] = 0
     e = M.envelope(x, SR)
-    ck("a noisy room with a muted opening is still a noisy room", M.masked(M.quiet_level(e)), M.quiet_level(e))
+    ck("a noisy room with a muted opening and dropouts is still a noisy room", M.masked(M.quiet_level(e)), M.quiet_level(e))
 
 
 def reel(S, name, **kind):
@@ -191,6 +192,34 @@ def case_cut(S, a):
     plan = (d / "work" / "gap-plan.txt").read_text(encoding="utf-8")
     ck("'Pause after commas' still sees the word before each pause", all("BEAT kept" in ln for ln in plan.splitlines() if "BEAT" in ln)
        and all("after '%s'" % w["word"].strip() in plan for w in last_words(words)[:3]), plan[-1500:])
+
+
+def case_pause(S, a):
+    """The "Pause after commas" slider keeps its full effect: the pause is counted from where the word is last heard."""
+    d, x, words = reel(S, "endings-pause")
+    for want in (0.2, 0.3, 0.4):
+        pieces = gaps(d, [(0.7, 11.9)], "--beat", str(want))
+        kept = [b0 - w["end"] - TAIL + (n["start"] - a1) for w, n, (_, b0), (a1, _) in
+                zip(last_words(words), words[3::3], pieces, pieces[1:])]
+        ck("the slider at %.1f s leaves about that much quiet after the word" % want,
+           len(kept) == 3 and all(want - 0.03 <= k <= want + 0.07 for k in kept), [round(k, 2) for k in kept])
+    d, x, words = reel(S, "endings-chips", pause=0.45)
+    (d / "script.md").write_text(" ".join(t.rstrip(".") for t in LINES) + ".", encoding="utf-8")   # one line: the pauses are inside it
+    p = cs.run("make_board.py", "--script", d / "script.md", "--take", "1:%s:%s" % (d / "work/edit_map.json", d / "work/tx.16k.wav"),
+               "--shots", d / "shots.json", "--reel", "endings-chips", "-o", d)
+    sil = picks(d)[0]["silences"]
+    ck("a 0.45 s pause inside a line can still be set on the Cut Board when a soft ending fills part of it", len(sil) == 3
+       and all(s["a"] >= w["end"] + 0.2 for s, w in zip(sil, last_words(words))), (p.stderr[-200:], sil))
+
+
+def case_shorts(S, a):
+    """A Short cut out of a long recording keeps its last word's soft ending."""
+    c = cs.module("clip_cut.py")
+    c.duration = lambda _: 60.0
+    words = c.adapt({"words": [dict(word="one", start=1.0, end=1.4), dict(word="two.", start=1.5, end=1.9, heard_end=2.2)]})
+    args = argparse.Namespace(video="v", also=None, pad=0.15, out=str(S / "no-such-folder"))
+    t1 = c.preflight(args, words, [{"from": 0, "to": 1}])[0][3]
+    ck("a Short ends after the last word's soft ending, plus its padding", abs(t1 - 2.35) < 1e-6, t1)
 
 
 def case_click(S, a):
@@ -417,7 +446,7 @@ def case_takes(S, a):
        and json.loads((w / "heard.json").read_text(encoding="utf-8")) == [] and M.short_endings(w) == [], M.short_endings(w))
 
 
-CASES = {"measure": case_measure, "cut": case_cut, "click": case_click, "gate": case_gate, "old-reel": case_old_reel, "tweak": case_tweak, "takes": case_takes, "voice": case_voice}
+CASES = {"measure": case_measure, "cut": case_cut, "pause": case_pause, "shorts": case_shorts, "click": case_click, "gate": case_gate, "old-reel": case_old_reel, "tweak": case_tweak, "takes": case_takes, "voice": case_voice}
 
 
 def main():

@@ -42,8 +42,9 @@ def quiet_level(e):
     if not len(live):
         return -120.0, -120.0
     voice = float(np.percentile(live[live > -60], 80)) if (live > -60).any() else float(live.max())
-    off = np.diff(np.concatenate([[0], (e <= -90).astype(int)])) == 1
-    room = -90.0 if off.sum() >= 3 else float(np.percentile(live, 5))   # ... but again and again, it is a noise gate
+    dead = e <= -90
+    gated = (np.diff(np.concatenate([[0], dead.astype(int)])) == 1).sum() >= 3 and dead.sum() > (e < voice - 18).sum() / 2
+    room = -90.0 if gated else float(np.percentile(live, 5))   # ... but in most pauses it is a noise gate
     return voice, max(voice - UNDER, min(room + OVER_ROOM, voice - 20.0))
 
 
