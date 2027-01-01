@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.8] — 2027-01-01
+
+### Changed
+- **Captions are written to the 55-character cut, every time.** Instagram shows about 55 characters, then "… more". The caption
+  writer now shows you exactly what people see before they tap, next to the whole line, and sends back a first line that ends too
+  soon. It used to be a setting you had to turn on.
+- **"Comment WORD" goes near the end of the caption.** The first line is kept for curiosity.
+
 ## [0.2.7] — 2027-01-01
 
 ### Fixed

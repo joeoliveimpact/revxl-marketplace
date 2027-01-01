@@ -11,6 +11,9 @@ Reads only the audience-facing text: markdown heading lines ("# ...") and <!-- c
 2 emphasis  each **bold** span must be truthful (emphasis.py, TRI-6); the truthful span is suggested.
 3 cta       each --cta phrase (repeatable) appears word for word (whitespace and curly quotes normalised).
 4 dashes    with --no-dashes, no em or en dash.
+5 cut       each hook line (the lines under a heading with "hook" or "opening" in it, else the caption's first
+            line) runs past CUT characters and doesn't finish a sentence before it. What people see is printed
+            first, for the chat. --json leaves it out.
 Exit 0 clean, 1 with one plain line per problem, 2 when a file can't be read. --json is for Claude only.
 """
 import argparse, json, re, sys
@@ -31,11 +34,33 @@ SMALL.pop("one")  # "one CTA", "the one thing": ordinary caption English, not a 
 MULT = {"hundred": 100, "thousand": 1000, "million": 1000000}
 NUM = re.compile(r"(?<![\w#])[$£€]?(\d[\d,]*(?:\.\d+)?)(%|x|k|m|b)?(?!\w)", re.I)
 SUFFIX = {"k": 1000, "m": 1000000, "b": 1000000000}
+CUT = 55  # ponytail: one working number; Instagram's real cut moves with the phone and its text size
+# A sentence that ends: the mark, then a new sentence. "3.5" and "Dr. Lee" are not ends.
+SENTENCE_END = re.compile(r"(?<!\bDr)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bvs)[.!?…][\"'”’)]*(?=\s+[\"'“‘(\[]*[A-Z0-9])")
 
 
 def audience_lines(text):
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     return [ln for ln in text.splitlines() if not re.match(r"^\s*#{1,6}\s", ln)]
+
+
+def hook_lines(text):
+    """The caption's first-line options, as people would read them."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    under, hooks, first = False, [], []
+    for ln in text.splitlines():
+        head = re.match(r"^\s*#{1,6}\s+(.*)", ln)
+        if head:
+            under = bool(re.search(r"hook|opening", head.group(1), re.I))
+        elif ln.strip():
+            ln = re.sub(r"\s+", " ", re.sub(r"^\s*(?:[-*]|\d+[.)]|[A-Z][.):])\s+", "", ln.replace("**", ""))).strip()
+            (hooks if under else first).append(ln)
+    return hooks or first[:1]
+
+
+def seen(line):
+    """What shows before a reader taps."""
+    return line if len(line) <= CUT else line[:CUT].rstrip() + "… more"
 
 
 def _fmt(v):
@@ -128,6 +153,14 @@ def problems(caption, source, ctas=(), no_dashes=False):
         n = sum(text.count(d) for d in "—–")
         if n:
             out.append(("dashes", f"The caption has {n} long dash(es). Swap them for a period or comma."))
+    for line in hook_lines(caption):
+        end = SENTENCE_END.search(line)
+        if len(line) <= CUT:
+            out.append(("cut", f'"{line}" is only {len(line)} characters, so people see all of it and have nothing to tap for. '
+                               f"Run the sentence past {CUT}."))
+        elif end and end.start() < CUT:
+            out.append(("cut", f'"{line[:end.end()]}" finishes before the cut. Keep one sentence going and put the payoff '
+                               f"after character {CUT}."))
     return [{"check": c, "message": m} for c, m in out]
 
 
@@ -157,10 +190,27 @@ def selftest():
     ]
     failed = []
     for name, cap, cta, nd, want in cases:
-        got = [p["check"] for p in problems(cap, src, cta, nd)]
+        got = [p["check"] for p in problems(cap, src, cta, nd) if p["check"] != "cut"]  # one-line fixtures; the cut has its own cases
         if got != want:
             failed.append(f"{name}: wanted {want}, got {got}")
-    p = problems("Posting more doesn't **work**.", src)
+    long = "Posting more kept failing for me until I worked out that the first line was doing nothing."
+    for name, cap, want, shows in [
+        ("runs past", "## Hook options\n" + long, [], [long[:CUT].rstrip() + "… more"]),
+        ("too short", "## Hook options\nPosting more doesn't work.", ["cut"], ["Posting more doesn't work."]),
+        ("exactly at the cut", "## Hook options\n" + "a" * CUT, ["cut"], ["a" * CUT]),
+        ("one past the cut", "## Hook options\n" + "a" * (CUT + 1), [], ["a" * CUT + "… more"]),
+        ("finishes early", "## Hook options\nPosting more doesn't work. Here is the thing I wish I had known sooner.", ["cut"], None),
+        ("decimal and title", "## Opening A\nI asked Dr. Lee why my reels lose people and she pointed at the first line.", [], None),
+        ("two options, list marks, bold", "## Hook lines\n- " + long + "\n- **Short one.**\n## Body\nShort body.", ["cut"],
+         [long[:CUT].rstrip() + "… more", "Short one."]),
+        ("no headings: first line only", long + "\n\nShort body.", [], [long[:CUT].rstrip() + "… more"]),
+    ]:
+        got = [p["check"] for p in problems(cap, src)]
+        if got != want:
+            failed.append(f"cut, {name}: wanted {want}, got {got}")
+        if shows is not None and [seen(h) for h in hook_lines(cap)] != shows:
+            failed.append(f"cut, {name}: shows {[seen(h) for h in hook_lines(cap)]}")
+    p = [x for x in problems("Posting more doesn't **work**.", src) if x["check"] == "emphasis"]
     if not p or '"doesn\'t work."' not in p[0]["message"]:
         failed.append(f"half negation suggestion: {p}")
     if failed:
@@ -194,6 +244,8 @@ def main():
     if a.json:
         print(json.dumps(found, ensure_ascii=False))
     else:
+        for line in hook_lines(cap):
+            print("People see: " + seen(line))
         for p in found:
             print(p["message"])
     return 1 if found else 0
