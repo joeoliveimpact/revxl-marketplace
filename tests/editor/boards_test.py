@@ -37,14 +37,14 @@ FX = Path(cs.S3_WORK)
 FX_FILES = ("edit_map.json", "tx.16k.wav", "probe.json", "envelope.json")
 WINDOW = (46.5, 59.5)            # the six sentences the script is made of
 GONE_FROM_T2 = 1                 # L02 is absent from take 2
-TABS = {"cut-board": ("Cut Board", ["cut"], 10), "beat-map": ("Beat Map", ["motion"], 20),
-        "motion-review": ("Motion review", ["motion"], 35),
-        "sketches": ("Sketches", ["motion"], 30), "tweak-board": ("Tweak Board", ["tweak"], 40),
-        "sound-board": ("Sound Board", ["sound"], 50), "grade-board": ("Grade Board", ["grade"], 45),
-        "look-picker": ("Look Picker", ["captions"], 70), "cover-picker": ("Cover Picker", ["cover"], 80),
+TABS = {"cut-board": ("Cut", ["cut"], 10), "beat-map": ("What's on screen", ["motion"], 20),
+        "motion-review": ("Watch it move", ["motion"], 35),
+        "sketches": ("Opening look", ["motion"], 30), "tweak-board": ("Listen", ["tweak"], 40),
+        "sound-board": ("Sound", ["sound"], 50), "grade-board": ("Colour", ["grade"], 45),
+        "look-picker": ("Captions", ["captions"], 70), "cover-picker": ("Cover", ["cover"], 80),
         "trials": ("Trial reels", ["cover"], 90)}
 SOUND_LINE = ('"sound-board": {"skill": "reel-sound-pass", "template": "skills/reel-sound-pass/boards/sound-board", '
-              '"writes": ["sound-selection.json"], "tab": {"label": "Sound Board", "stages": ["sound"], "order": 50}},')
+              '"writes": ["sound-selection.json"], "tab": {"label": "Sound", "stages": ["sound"], "order": 50}},')
 VIDEOS_IGNORE = ["*selection.json", "*.state.json", "*.prev"]
 SHIPPED = ("make_board.py", "selection_to_edl.py", "port_selection.py", "make_tweaks.py", "tweaks_to_edl.py")
 fails = []
@@ -237,9 +237,10 @@ def server():
     if G.get("server") and G["server"].poll() is None:
         return G["port"]
     # the venv's python.exe is a launcher that runs the real one as a child, so a kill would leave the server up
+    # idle well past a wait for the shared browser lock: at 60 s the server stopped itself between two browser runs
     exe = getattr(sys, "_base_executable", sys.executable)
     p = subprocess.Popen([exe, "-X", "utf8", "-I", str(DOCTOR / "board_server.py"), "--root", str(G["ws"]),
-                          "--idle", "60", "--grace", "180"], env=G["env"], stdout=subprocess.PIPE,
+                          "--idle", "600", "--grace", "180"], env=G["env"], stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
     t = threading.Timer(20, p.kill)
     t.start()
@@ -366,7 +367,7 @@ def case_cut_send(S, a):
     browse([dict(do="goto", path="/editor/cut-board/?reel=cut-send", **CUT_READY),
             {"do": "click", "sel": '[data-pick="0:1"]'}, {"do": "click", "sel": strike},
             {"do": "waitState", "board": "cut-board", "js": "s.lines[0].pick===1 && (s.lines[2].rm['0']||[]).includes(%d)" % wi},
-            {"do": "click", "sel": "#send"}, {"do": "waitText", "sel": "#saved", "re": "✓ Sent to Claude at |FAILED"}],
+            {"do": "click", "sel": "#send"}, {"do": "waitText", "sel": "#saved", "re": "Sent\\. Go to the chat|FAILED"}],
            "cut-send")
     sel = cs.load(d / "cut-selection.json")
     keys = {"v", "reel", "gap_default_ms", "speed", "beat_ms", "word_list_hash", "board_hash", "lines", "saved_at"}
@@ -487,7 +488,7 @@ def case_all_take(S, a):
        [(l["pick"], l["drop"]) for l in undone["lines"]])
     g = s2["lines"][GONE_FROM_T2]
     ck("all-take: after 'all take 2' the line absent from take 2 (L02) is flagged 'not in take 2' and dropped, on the page too",
-       g["drop"] is True and g.get("flag") == "not in take 2" and flags[GONE_FROM_T2] == "not in take 2", (g, flags))
+       g["drop"] is True and g.get("flag") == "not in take 2" and flags[GONE_FROM_T2] == "not in recording 2", (g, flags))
     takes = {L[i]["attempts"][l["pick"]]["take"] for i, l in enumerate(s2["lines"]) if not l["drop"] and l["pick"] is not None}
     ck("all-take: after 'all take 2' the kept lines use take 2 only (takes %s)" % sorted(takes), takes == {2})
 
@@ -519,7 +520,7 @@ def case_tweak_silence(S, a):
                      {"do": "waitState", "board": "tweak-board", "js":
                       "s.silences?.[0]?.choice===" + json.dumps(choice) if choice else "!s.silences"},
                      {"do": "click", "sel": "#send"},
-                     {"do": "waitText", "sel": "#saved", "re": "✓ Sent to Claude at |FAILED"},
+                     {"do": "waitText", "sel": "#saved", "re": "Sent\\. Go to the chat|FAILED"},
                      {"do": "eval", "js": "document.querySelector('#dirty').hidden"}], label)
         ck(label + ": dirty before Send, clean after", out["reads"] == [True, True], out["reads"])
         return cs.load(d / "tweak-selection.json")
@@ -585,7 +586,7 @@ def case_tweak_send(S, a):
             {"do": "seek", "t": 1.0}, {"do": "click", "sel": '[data-add="cut"]'},
             {"do": "seek", "t": 1.5}, {"do": "click", "sel": '[data-add="cut"]'},
             {"do": "waitState", "board": "tweak-board", "js": "s.marks.length===1"},
-            {"do": "click", "sel": "#send"}, {"do": "waitText", "sel": "#saved", "re": "✓ Sent to Claude at |FAILED"}],
+            {"do": "click", "sel": "#send"}, {"do": "waitText", "sel": "#saved", "re": "Sent\\. Go to the chat|FAILED"}],
            "tweak-send-1")
     sel = cs.load(d / "tweak-selection.json")
     m = (sel.get("marks") or [{}])[0]
@@ -618,7 +619,7 @@ def case_tweak_fine_tune(S, a):
         {"do": "slider", "sel": '#fine-pane .tp-sldv', "fraction": 0.65},
         {"do": "eval", "js": "S.marks[0].a"},
         {"do": "click", "sel": '#send'},
-        {"do": "waitText", "sel": '#saved', "re": "✓ Sent to Claude at |FAILED"},
+        {"do": "waitText", "sel": '#saved', "re": "Sent\\. Go to the chat|FAILED"},
     ], "tweak-fine-tune")
     marks = cs.load(d / "tweak-selection.json").get("marks", [])
     ck("Tweakpane slider travels through Tweak Send", bool(out["reads"]) and len(marks) == 1
@@ -639,7 +640,7 @@ def case_roundtrip(S, a):
     mine = [s for s in cuts0["segments"] if s["src_out_f"] / fps > l3["src_in"] and s["src_in_f"] / fps < l3["src_out"]]
     ta, tb = mine[0]["out_in_f"] / fps, mine[-1]["out_out_f"] / fps
     send = [{"do": "eval", "js": "document.getElementById('saved').textContent=''"}, {"do": "click", "sel": "#send"},
-            {"do": "waitText", "sel": "#saved", "re": "✓ Sent to Claude at |FAILED"}]
+            {"do": "waitText", "sel": "#saved", "re": "Sent\\. Go to the chat|FAILED"}]
     out = browse([dict(do="goto", path="/editor/tweak-board/?reel=roundtrip", **TWEAK_READY)] + send +
                  [{"do": "eval", "js": "fetch(BASE+'tweak-selection.json',{cache:'no-store'}).then(r=>r.text())"},
                   {"do": "seek", "t": round(ta, 3)}, {"do": "click", "sel": '[data-add="cut"]'},
@@ -877,20 +878,20 @@ def case_hub_roundtrip(S, a):
     refresh_hub()
     strike, wi = word_click(cfg, 2, 0, 1)
     out = browse([{"do": "goto", "path": "/editor/hub/?reel=hub", "waitFn": "window.Hub && Hub.ready"},
-                  {"do": "eval", "js": "[...document.querySelectorAll('.tabs [role=tab]')].map(b=>b.textContent)"},
+                  {"do": "eval", "js": "[...document.querySelectorAll('#tabs [data-board]')].map(b=>b.textContent)"},
                   {"do": "click", "sel": "#tab-cut-board"},
                   dict(do="frame", sel=".frame iframe", **CUT_READY),
                   {"do": "eval", "js": "document.getElementById('beat').value"},
                   {"do": "click", "sel": '[data-drop="5"]'}, {"do": "click", "sel": strike},
                   {"do": "set", "sel": "#beat", "value": "0.35"},
                   {"do": "waitState", "board": "cut-board", "js": "s.beat_ms===350 && s.lines[5].drop===true"},
-                  {"do": "click", "sel": "#send"}, {"do": "waitText", "sel": "#saved", "re": "✓ Sent to Claude at |FAILED"},
+                  {"do": "click", "sel": "#send"}, {"do": "waitText", "sel": "#saved", "re": "Sent\\. Go to the chat|FAILED"},
                   {"do": "top"}, {"do": "eval", "js": "document.querySelector('.frame iframe').getAttribute('src')"}],
                  "hub-roundtrip-1")
     r = out["reads"]
     if not ck("hub-roundtrip: the page answered every read", len(r) == 3, r):
         return
-    order = [TABS[k][0] for k in sorted(TABS, key=lambda k: TABS[k][2])] + ["Master review"]
+    order = [TABS[k][0] for k in sorted(TABS, key=lambda k: TABS[k][2])] + ["Final check"]
     ck("hub-roundtrip: the host page's tab strip is built from boards.json tab, sorted by order (%s)" % r[0], r[0] == order)
     ck("hub-roundtrip: the Cut Board opened in the frame at /editor/cut-board/?reel=hub, its pause-after-commas starting at "
        "the workspace's 0.28 s", r[2] == "/editor/cut-board/?reel=hub" and r[1] == "0.28", r[1:])
@@ -917,7 +918,7 @@ def case_hub_roundtrip(S, a):
                   dict(do="frame", sel=".frame iframe", **TWEAK_READY),
                   {"do": "eval", "js": "JSON.stringify({d: document.getElementById('v').duration, src: document.getElementById('v').currentSrc, "
                                        "words: C.words, title: document.getElementById('title').textContent})"},
-                  {"do": "click", "sel": "#send"}, {"do": "waitText", "sel": "#saved", "re": "✓ Sent to Claude at |FAILED"}],
+                  {"do": "click", "sel": "#send"}, {"do": "waitText", "sel": "#saved", "re": "Sent\\. Go to the chat|FAILED"}],
                  "hub-roundtrip-2")
     v = json.loads(out["reads"][0]) if out["reads"] else {}
     ck("hub-roundtrip: the Tweak Board tab shows the new cut: video %s, duration %.3f s vs the last out_out_f/fps %.3f s "
@@ -991,7 +992,7 @@ def case_motion_review(S, a):
     boards = json.loads((DOCTOR / "boards.json").read_text(encoding="utf-8"))["boards"]
     entry = boards["motion-review"]
     ck("motion-review: exact Send whitelist and tab", entry["writes"] == ["motion-review-selection.json"] and
-       entry["tab"] == {"label": "Motion review", "stages": ["motion"], "order": 35})
+       entry["tab"] == {"label": "Watch it move", "stages": ["motion"], "order": 35})
     port = server()
     d = G["videos"] / "motion-review"
     d.mkdir(exist_ok=True)

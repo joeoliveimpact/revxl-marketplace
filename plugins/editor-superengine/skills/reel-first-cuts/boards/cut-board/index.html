@@ -4,8 +4,16 @@
 <style>
 :root{--bg:#f6f3ee;--ink:#1f1d1a;--mute:#7a746c;--line:#e2dcd2;--card:#fffdf9;--acc:#c8553d;--ok:#2f7d4f;--warn:#b7791f;--pick:#fbe9e2;--cut:#2f5d7d}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,Segoe UI,sans-serif}
-header{position:sticky;top:0;background:var(--card);border-bottom:1px solid var(--line);padding:10px 18px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;z-index:5}
-header h1{font-size:18px;margin:0 12px 0 0;font-weight:600}
+.topbits{max-width:1080px;margin:0 auto;padding:10px 18px 0;display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--mute)}
+.topbits .advanced-controls{margin:0}
+#title{max-width:1080px;margin:0 auto;padding:12px 18px 0}
+.topbits button,.att .ctl button,.line h2 button,.danger button{min-height:44px!important;min-width:44px}
+/* a line's head: its number, its title and Leave out on one row; a warning gets its own row, so nothing is squeezed */
+.line h2{display:grid!important;grid-template-columns:auto minmax(0,1fr) auto;align-items:start}
+.line h2 .id,.line h2 button{white-space:nowrap}.line h2 .flag{grid-column:1/-1}
+@media(max-width:600px){.line h2 .id{justify-self:start;align-self:center}.line h2 button{grid-column:3}.line h2 .name{grid-column:1/-1;grid-row:2}}
+.stat b{text-transform:none}
+.keys{margin-top:6px}.keys summary{cursor:pointer;min-height:32px}
 .stat{font-variant-numeric:tabular-nums}.stat b{font-size:18px}
 button,select{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer}
 button.on{background:var(--ink);color:#fff;border-color:var(--ink)}button.send{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
@@ -34,7 +42,6 @@ main{max-width:1080px;margin:0 auto;padding:16px 18px 80px}
 .unsnap{color:var(--mute);font-size:11px;cursor:help;border-bottom:1px dotted var(--mute)}
 #reset.arm{border-color:var(--acc);color:var(--acc)}
 .danger{max-width:1080px;margin:0 auto;padding:0 18px 40px;display:flex;justify-content:flex-end;gap:10px;align-items:center;font-size:12px;color:var(--mute)}
-@media(max-width:700px){header>*:not(.keep):not(.err){display:none}}
 </style>
 <style id="editor-theme">/* Editor Hub look, theme layer only. Delete this block to undo. */
 :root{color-scheme:dark;--et-bg:#0A0A0B;--et-tile:#111113;--et-tile2:#17171A;--et-hair:rgba(255,255,255,.08);--et-hair2:rgba(255,255,255,.18);
@@ -58,9 +65,6 @@ button.on,.chips button.on{color:#0A0A0B!important}   /* the base board puts whi
 
 :root{--et-ease:cubic-bezier(.2,.8,.2,1)}
 :focus-visible{outline:1.5px solid var(--et-ink);outline-offset:3px}
-header{position:sticky;top:0;z-index:8;background:rgba(10,10,11,.72)!important;backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);
-  border-bottom:1px solid var(--et-hair)!important;padding:10px 18px!important;gap:12px!important;font-size:12.5px;color:var(--et-ink2)}
-header h1{font:300 22px/1.1 var(--et-sans)!important;letter-spacing:-.025em!important;margin:0 8px 0 0!important;color:var(--et-ink)}
 button{background:transparent!important;color:var(--et-ink)!important;border:1px solid var(--et-hair2)!important;border-radius:999px!important;
   min-height:30px;padding:0 14px;font:400 13px var(--et-sans);cursor:pointer;
   transition:border-color .25s var(--et-ease),background-color .25s var(--et-ease),color .25s var(--et-ease),opacity .25s var(--et-ease)}
@@ -68,8 +72,6 @@ button:hover{border-color:var(--et-ink)!important}
 button.on{background:rgba(243,242,239,.14)!important;color:var(--et-ink)!important;border-color:var(--et-ink)!important}   /* toggled on: soft fill, so Send stays the one solid */
 button:disabled{opacity:.4;cursor:default}
 button:disabled:hover{border-color:var(--et-hair2)!important}
-#send{background:var(--et-ink)!important;color:var(--et-bg)!important;border-color:var(--et-ink)!important;font-weight:500!important;padding:0 18px!important;min-height:34px}
-#send:hover{background:#fff!important}
 select,input[type=text],input:not([type]){min-height:30px;padding:0 10px;border-radius:10px!important;transition:border-color .25s var(--et-ease)}
 textarea{border-radius:10px!important;transition:border-color .25s var(--et-ease)}
 select:hover,select:focus,input:hover,input:focus,textarea:hover,textarea:focus{border-color:var(--et-ink)!important;outline:0}
@@ -133,45 +135,53 @@ button.on,.chips button.on{color:var(--et-ink)!important}   /* undo the dark-tex
 .unsnap{font-family:var(--et-mono)}
 .danger{font:400 12px var(--et-mono)!important;color:var(--et-mute)!important;flex-wrap:wrap}
 #reset.arm{border-color:var(--et-you)!important;color:var(--et-you)!important;background:rgba(255,90,60,.1)!important}
-@media (max-width:600px){header{padding:10px 16px!important}main{padding:14px 16px 80px!important}.att{grid-template-columns:minmax(0,1fr)!important;gap:6px!important}.att .ctl{justify-content:flex-start}}
+@media (max-width:600px){.topbits{padding:10px 16px 0}main{padding:14px 16px 80px!important}.att{grid-template-columns:minmax(0,1fr)!important;gap:6px!important}.att .ctl{justify-content:flex-start}}
 kbd{font:500 11px var(--et-mono);border:1px solid var(--et-hair2);border-bottom-width:2px;border-radius:6px;padding:1px 6px;color:var(--et-ink);background:var(--et-tile2)}
 .advanced-controls{border:1px solid var(--et-hair);border-radius:8px;padding:8px;margin:8px 0;color:var(--et-ink)}
 .advanced-controls>summary{cursor:pointer;font-weight:600}
 </style>
 <script id="editor-theme-js">document.addEventListener("pointermove",function(e){var t=e.target.closest&&e.target.closest(".line");if(!t)return;var b=t.getBoundingClientRect();t.style.setProperty("--mx",(e.clientX-b.left)+"px");t.style.setProperty("--my",(e.clientY-b.top)+"px");},{passive:true});</script>
 </head><body>
-<header>
- <h1 id="title">Cut Board</h1>
- <span class="stat keep">length <b id="len">–</b></span>
+<div id="strip"></div>
+<p id="title" role="alert" hidden></p>
+<div class="topbits">
+ <span class="stat">length <b id="len">–</b></span>
  <span class="stat">pauses <b id="gaps">–</b></span>
  <span class="stat">lines <b id="nl">–</b></span>
- <span id="mix" class="warn" hidden>mixed takes: render needs one take</span>
-<details class="advanced-controls"><summary>Advanced controls</summary>
- <span>pause default <select id="gapdef"></select></span>
- <span>speed <select id="speed"></select></span>
- <span title="the pause kept after a comma, a full stop or a list word (gaps.py --beat)">pause after commas <input type="range" id="beat" min="0.2" max="0.4" step="0.01" aria-label="pause after commas, seconds"> <b id="beatv"></b></span>
-</details>
+ <span id="mix" class="warn" hidden>Your lines come from more than one recording. The video needs them all from one.</span>
  <span id="taketotals"></span>
- <button id="send" class="send keep">send to Claude</button>
- <span id="saved" style="color:var(--ok)"></span> <span id="dirty" class="warn keep" hidden>changes not sent</span>
-</header>
+<details class="advanced-controls"><summary>Advanced controls</summary>
+ <span id="rule"></span>
+ <span>usual pause <select id="gapdef"></select></span>
+ <span>speed <select id="speed"></select></span>
+ <span title="The pause kept after a comma, a full stop or a list word">pause after commas <input type="range" id="beat" min="0.2" max="0.4" step="0.01" aria-label="pause after commas, seconds"> <b id="beatv"></b></span>
+</details>
+</div>
 <main id="main"></main>
-<div class="danger">wipes every ruling on this page (Ctrl+Z brings it back) <button id="reset">reset to proposed</button></div>
+<div class="danger">Start this page over (Ctrl+Z brings it back) <button id="reset">Go back to Claude's picks</button></div>
+<button id="send" class="send" disabled>Looks right, send</button>
+<span id="saved" role="status" style="color:var(--ok)"></span> <span id="dirty" class="warn" hidden>Changes not sent</span>
 <script src="./board-client.js"></script>
+<script src="../beat-map/top-strip.js"></script>
+<script src="./board-bar.js"></script>
 <script>
 // state and Send go through the editor boards; the reel comes from this page's own ?reel= (works inside the hub's iframe too)
 const REEL = new URLSearchParams(location.search).get('reel') || '', BASE = '/videos/' + encodeURIComponent(REEL) + '/';
 let bc = null; try { bc = BoardClient.create({board: 'cut-board'}); } catch (e) { bc = null; }
 const reelUrl = p => BASE + String(p).split('/').map(encodeURIComponent).join('/');   // config paths are relative to the reel folder
-let C, S, audio = {}, playing = null, openSil = null, openGap = null, lastWord = null, focus = 0;
+let keysOpen = false, C, S, audio = {}, playing = null, openSil = null, openGap = null, lastWord = null, focus = 0;
 const $ = s => document.querySelector(s);
+const bar=BoardBar.mount({reel:REEL, step:2, small:'Cut Board', send:$('#send'), label:'Looks right, send',
+  next:'Next: Claude makes your cut. Then you listen to it.', then:'Claude then makes your cut.', status:$('#saved'), extra:[$('#dirty')]});
 // script, label, word, note and shot text is data, never markup (R4-01)
 const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = t => `${Math.floor(t/60)}:${(t%60).toFixed(1).padStart(4,'0')}`;
 const PRESETS = () => C.gap_presets;  // [[name, ms|null], ...]
 // one word ("pause") and a unit on every value (UI audit T3)
-const chipName = (n, ms) => ms == null ? n : /^\d+$/.test(String(n)) ? `${n} ms` : `${n} · ${ms} ms`;
-const msLabel = v => v === 'default' ? `default (${S.gap_default_ms} ms)` : v == null ? 'as spoken' : `${v} ms`;
+const chipName = (n, ms) => ms == null ? n : /^\d+$/.test(String(n)) ? `${n/1000} s` : `${n} · ${ms/1000} s`;
+const msLabel = v => v === 'default' ? `usual (${S.gap_default_ms/1000} s)` : v == null ? 'as spoken' : `${v/1000} s`;
+// ids and recording numbers in plain words, on screen only: the saved file keeps its own names
+const plain = v => String(v).replace(/\bLine L0*(\d+)\b/g,'Line $1').replace(/\bL0*(\d+)\b/g,'line $1').replace(/\btake (\d+)/g,'recording $1').replace(/\btake\b/g,'recording');
 
 function seedRm(l){
   const rm={};
@@ -227,7 +237,7 @@ function totals(){
   $('#len').textContent=fmt((speech+pauses)/S.speed); $('#gaps').textContent=pauses.toFixed(1)+'s'; $('#nl').textContent=kept.length+'/'+C.lines.length;
   const takes=new Set(live.map(i=>att(i).take)); $('#mix').hidden=takes.size<2;   // only lines that emit a cut count (R5-02)
 }
-function setPlayButtons(){ document.querySelectorAll('[data-play]').forEach(b=>{ const on=playing&&playing.key===b.dataset.play, lab=b.dataset.label; b.textContent=on?(lab?'■ stop':'■'):(lab||'▶'); b.classList.toggle('on',!!on); b.title=on?'stop':(lab?'play the picked read as it will be cut: struck words skipped, pauses at their ruled length (space)':'play this read as recorded'); }); }
+function setPlayButtons(){ document.querySelectorAll('[data-play]').forEach(b=>{ const on=playing&&playing.key===b.dataset.play, lab=b.dataset.label; b.textContent=on?(lab?'■ stop':'■'):(lab||'▶'); b.classList.toggle('on',!!on); b.title=on?'Stop':(lab?'Play this try as it will sound in the video (space)':'Play this try as you said it'); }); }
 // segs = [[from, to], ...] in source seconds. Checked every animation frame, so a stop lands within a frame
 // instead of at the next ~0.25 s timeupdate (UI audit T3).
 function playSegs(key, take, segs){
@@ -255,7 +265,7 @@ function cutSegs(i){
 }
 function playCut(i){ const a=att(i); if(a) playSegs('cut:'+i, a.take, cutSegs(i)); }
 function chipRow(cur, data){ return `<details class="advanced-controls" data-controls-key="${esc(data)}"><summary>Advanced controls</summary><span class="chips">${PRESETS().map(([n,ms])=>`<button data-${data} data-ms="${ms}" class="${cur===ms?'on':''}">${esc(chipName(n,ms))}</button>`).join('')}<button data-${data} data-ms="default" class="${cur==='default'?'on':''}">${msLabel('default')}</button></span></details>`; }
-function silLabel(sv, ms){ const len=sv.b-sv.a; const cap= ms==='default'?S.gap_default_ms:ms; if(cap==null) return `keep ${len.toFixed(1)}s`; const kept=Math.min(len,cap/1000); return `✂ ${len.toFixed(1)}s → ${kept.toFixed(2)}s`; }
+function silLabel(sv, ms){ const len=sv.b-sv.a; const cap= ms==='default'?S.gap_default_ms:ms; if(cap==null) return `kept ${len.toFixed(1)}s`; const kept=Math.min(len,cap/1000); return `✂ ${len.toFixed(1)}s → ${kept.toFixed(2)}s`; }
 
 function attemptHTML(i, j, a, s, picked){
   const jj=String(j), rm=(s.rm||{})[jj]||[], silSt=(s.sil||{})[jj]||{};
@@ -265,11 +275,11 @@ function attemptHTML(i, j, a, s, picked){
     const gone=rm.includes(w.i);
     const prevGone=n>0&&rm.includes(a.words[n-1].i);
     const hard=!w.snapped&&((gone&&!prevGone)||(!gone&&prevGone));   // a cut boundary with no silence to sit in
-    html+=`<span class="w${gone?' rm':''}${hard?' hard':''}" data-w="${i}:${j}:${w.i}" title="${hard?'no silence before this word: the cut lands mid-speech and gets waveform-checked at Stage 3 · ':''}${gone?'click to put this word back · shift-click puts back the run':'click to remove this word · shift-click removes the run'}">${esc(w.w)}</span> `;
+    html+=`<span class="w${gone?' rm':''}${hard?' hard':''}" data-w="${i}:${j}:${w.i}" title="${hard?'No quiet gap before this word, so it gets checked before the video is made · ':''}${gone?'Tap to put this word back · shift-click puts back the run':'Tap to take this word out · shift-click takes out the run'}">${esc(w.w)}</span> `;
     (silAfter[w.i]||[]).forEach(([sv,k])=>{
       const ms= silSt[k]===undefined?'default':silSt[k];
       const isOpen= openSil&&openSil[0]===i&&openSil[1]===j&&openSil[2]===k;
-      html+=`<span class="sil${ms!=='default'?' on':''}${isOpen?' open':''}" data-sil="${i}:${j}:${k}" title="this pause is trimmed automatically - click to keep it or change the trim">${silLabel(sv,ms)}</span>`;
+      html+=`<span class="sil${ms!=='default'?' on':''}${isOpen?' open':''}" data-sil="${i}:${j}:${k}" title="This pause is shortened. Tap to keep it or change it.">${silLabel(sv,ms)}</span>`;
       if(isOpen) html+=chipRow(ms, `silset="${i}:${j}:${k}"`);
     });
   });
@@ -280,7 +290,7 @@ function attemptHTML(i, j, a, s, picked){
 // before any Send, from how the board opened (UI audit #8)
 const canon=o=>JSON.stringify(o,(k,v)=>{ if(k==='saved_at') return undefined; if(Array.isArray(v)) return v.every(x=>typeof x==='number')?[...v].sort((x,y)=>x-y):v; if(v&&typeof v==='object') return Object.fromEntries(Object.keys(v).sort().map(x=>[x,v[x]])); return v; });
 let sentCanon=null, baseCanon=null;
-function markDirty(){ const d=$('#dirty'); if(d) d.hidden= canon(S)===(sentCanon??baseCanon); }
+function markDirty(){ const d=$('#dirty'), now=canon(S); if(d) d.hidden= now===(sentCanon??baseCanon); bar.sent(sentCanon!==null&&now===sentCanon, now!==(sentCanon??canon(fresh()))); }
 function setSaved(msg, bad){ const el=$('#saved'); el.textContent=msg; el.style.color=bad?'var(--acc)':'var(--ok)'; el.classList.toggle('err',!!bad); }
 // undo: in-memory snapshots taken at every save, newest last (UI audit E)
 let hist=[], fut=[], snap=null, snapKey=null;
@@ -289,7 +299,8 @@ let diskT=null;
 function persist(key){ const j=JSON.stringify(S);
   if(snap!=null&&j!==snap){ if(!(key&&key===snapKey)){ hist.push(snap); if(hist.length>50) hist.shift(); } fut=[]; snapKey=key||null; }   // typing one note is one undo step
   snap=j;
-  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
+  if(bc) bc.draft(JSON.parse(j));   // the last edit survives leaving the page
+  clearTimeout(diskT); diskT=setTimeout(()=>bc.save(JSON.parse(j)).then(r=>{ if(!r.ok) setSaved(r.status===409?'Not saved: see the note at the top of the screen.':r.status?'AUTO-SAVE FAILED ('+r.status+'): only this browser has your changes':'AUTO-SAVE FAILED: no answer from the editor boards, only this browser has your changes',true); }),400);
   markDirty(); }
 function restore(j){ S=JSON.parse(j); snap=j; openSil=openGap=null; bind(); render(); }
 function undo(){ if(hist.length){ fut.push(snap); restore(hist.pop()); } }
@@ -337,19 +348,20 @@ function render(first){
   if(first){ snap=JSON.stringify(S); markDirty(); } else persist();   // opening the board is not a change
   const m=$('#main'); m.innerHTML='';
   const top=document.createElement('div'); top.className='hint top';
-  top.innerHTML='Click a word to remove it, click a struck word to put it back (shift-click does a whole run). ✂ chips are pauses already trimmed: click one to keep it as spoken or change it.<br><kbd>j</kbd> <kbd>k</kbd> next / previous line · <kbd>space</kbd> plays the picked read as cut · <kbd>1</kbd>-<kbd>9</kbd> picks that read · <kbd>d</kbd> drops or restores · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo · <kbd>Esc</kbd> stops';
+  top.innerHTML='Tap a word to take it out. Tap a crossed-out word to put it back (shift-click does a whole run). ✂ marks are pauses already shortened: tap one to keep it or change it.<details class="keys"'+(keysOpen?' open':'')+'><summary>Keyboard shortcuts</summary><kbd>j</kbd> <kbd>k</kbd> next / previous line · <kbd>space</kbd> plays the picked try as edited · <kbd>1</kbd>-<kbd>9</kbd> picks that try · <kbd>d</kbd> leaves the line out or puts it back · <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo · <kbd>Esc</kbd> stops</details>';
+  top.querySelector('details').addEventListener('toggle',e=>{ keysOpen=e.target.open; });
   m.appendChild(top);
   C.lines.forEach((L,i)=>{
     const s=S.lines[i], d=document.createElement('section'); d.className='line'+(s.drop?' drop':'')+(i===focus?' focus':''); d.dataset.i=i;
     const kept=!s.drop&&att(i), warning=duplicateWarning(i);
-    d.innerHTML=`<h2><span class="id">${esc(L.id)}</span> ${esc(L.label)} <span style="margin-left:auto"></span>
-      ${s.flag&&s.drop?`<span class="flag warn">${esc(s.flag)}</span>`:''}${warning&&!s.drop?`<span class="flag warn">${esc(warning)}</span>`:''}<button data-drop="${i}">${s.drop?'restore':'drop line'}</button></h2><div class="script">${esc(L.text)}</div>`;
-    if(!L.attempts.length) d.innerHTML+=`<div class="warn">not said: no take has this line</div>`;
+    d.innerHTML=`<h2><span class="id">${esc(plain(L.id).replace(/^line/,'Line'))}</span> <span class="name">${esc(L.label)}</span> <button data-drop="${i}">${s.drop?'Put back':'Leave out'}</button>
+      ${s.flag&&s.drop?`<span class="flag warn">${esc(plain(s.flag))}</span>`:''}${warning&&!s.drop?`<span class="flag warn">${esc(plain(warning))}</span>`:''}</h2><div class="script">${esc(L.text)}</div>`;
+    if(!L.attempts.length) d.innerHTML+=`<div class="warn">You never said this line in any recording.</div>`;
     L.attempts.forEach((a,j)=>{
       const on=s.pick===j, row=document.createElement('div'); row.className='att'+(on?' pick':'');
-      row.innerHTML=`<div class="tag"><b>take ${a.take}</b> #${a.attempt}<br>${a.src_in.toFixed(2)}–${a.src_out.toFixed(2)}${a.snapped.every(x=>x)?'':' <span class="unsnap" title="some word edges in this read have no silence to sit in: a cut there lands mid-speech and gets waveform-checked at Stage 3">unsnapped</span>'}</div>
-        <div class="txt">${attemptHTML(i,j,a,s,on)}${a.sub_retakes.length?`<div class="sub">repeated phrase: first read removed, last kept (${a.sub_retakes.map(sr=>(sr.src_to-sr.src_from).toFixed(1)+'s').join(', ')}) - click any word to put it back</div>`:''}${reviewHTML(i,j,a,s)}</div>
-        <div class="ctl"><button data-play="${i}:${j}">▶</button>${on&&kept?`<button data-play="cut:${i}" data-label="▶ as cut">▶ as cut</button>`:''}<button data-pick="${i}:${j}" class="${on?'on':''}">${on?'picked':'use'}</button></div>`;
+      row.innerHTML=`<div class="tag"><b>Try ${a.attempt}</b>${Object.keys(C.takes).length>1?`<br>recording ${a.take}`:''}${a.snapped.every(x=>x)?'':'<br><span class="unsnap" title="A word here has no quiet gap around it, so a cut there may clip it. It gets checked before the video is made.">may clip a word</span>'}</div>
+        <div class="txt">${attemptHTML(i,j,a,s,on)}${a.sub_retakes.length?`<div class="sub">You said a phrase twice: the first one is taken out. Tap a word to put it back.</div>`:''}${reviewHTML(i,j,a,s)}</div>
+        <div class="ctl"><button data-play="${i}:${j}" aria-label="Play this try">▶</button>${on&&kept?`<button data-play="cut:${i}" data-label="▶ as edited">▶ as edited</button>`:''}<button data-pick="${i}:${j}" class="${on?'on':''}">${on?'Picked':'Use this'}</button></div>`;
       d.appendChild(row);
     });
     const nxt=C.lines.slice(i+1).findIndex((_,k)=>!S.lines[i+1+k].drop);
@@ -360,8 +372,8 @@ function render(first){
       d.appendChild(g);
     }
     const f=document.createElement('div'); f.className='foot';
-    f.innerHTML=`<details class="advanced-controls" data-controls-key="shot-${i}"><summary>Advanced controls</summary><span class="shot">shot <select data-shot="${i}"><option value="">↑ same as above</option>${C.shots.vocab.map(v=>`<option ${s.shot===v?'selected':''}>${esc(v)}</option>`).join('')}</select></span></details>
-      <input placeholder="note" data-note="${i}" value="${esc(s.note)}">`;
+    f.innerHTML=`<details class="advanced-controls" data-controls-key="shot-${i}"><summary>Advanced controls</summary><span class="shot">camera view <select data-shot="${i}"><option value="">↑ same as above</option>${C.shots.vocab.map(v=>`<option ${s.shot===v?'selected':''}>${esc(v)}</option>`).join('')}</select></span> <span class="shot">${L.attempts.map(a=>`try ${a.attempt}: ${a.src_in.toFixed(2)}–${a.src_out.toFixed(2)} s`).join(' · ')}</span></details>
+      <input placeholder="Tell Claude about this line" data-note="${i}" value="${esc(s.note)}">`;
     d.appendChild(f); m.appendChild(d);
   });
   totals(); setPlayButtons();
@@ -403,7 +415,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('input',e=>{ if(e.target.id==='beat'){ S.beat_ms=Math.round(+e.target.value*1000); showBeat(); persist('beat'); return; }   // one drag is one undo step
   const v=e.target.dataset.note; if(v!=null){ S.lines[+v].note=e.target.value; persist('note:'+v); } });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){ stop(); return; }
+  if(e.key==='Escape'){ if(playing){ e.preventDefault(); stop(); } return; }   // nothing playing: Esc is the hub's
   const t=e.target; if(t.isContentEditable||/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)||!C) return;   // typing a note or using a dropdown
   const k=e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&k==='z'){ e.preventDefault(); if(!e.repeat){ if(e.shiftKey) redo(); else undo(); } return; }
@@ -416,15 +428,15 @@ document.addEventListener('keydown',e=>{
 // two clicks within 3 s: one stray click can no longer wipe every ruling (UI audit #10)
 let resetT=null;
 $('#reset').onclick=()=>{ const b=$('#reset');
-  if(!resetT){ b.textContent='click again to reset'; b.classList.add('arm'); resetT=setTimeout(()=>{ resetT=null; b.textContent='reset to proposed'; b.classList.remove('arm'); },3000); return; }
-  clearTimeout(resetT); resetT=null; b.textContent='reset to proposed'; b.classList.remove('arm');
+  if(!resetT){ b.textContent='Tap again to go back'; b.classList.add('arm'); resetT=setTimeout(()=>{ resetT=null; b.textContent="Go back to Claude's picks"; b.classList.remove('arm'); },3000); return; }
+  clearTimeout(resetT); resetT=null; b.textContent="Go back to Claude's picks"; b.classList.remove('arm');
   S=fresh(); openSil=openGap=null; bind(); render(); };
 $('#send').onclick=async()=>{
   const prev=S.saved_at; S.saved_at=new Date().toISOString();
   try{
     const r=await fetch(BASE+'__save?board=cut-board&name=cut-selection.json',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(S,null,1)});
-    if(!r.ok) throw new Error('the board server answered '+r.status);
-    sentCanon=canon(S); setSaved('✓ Sent to Claude at '+new Date().toLocaleTimeString()); markDirty();
+    if(!r.ok) throw new Error(r.status===409?'another window saved first, see the note at the top':'the board server answered '+r.status);
+    sentCanon=canon(S); setSaved('Sent. Go to the chat and type go.'); markDirty();
   }catch(err){ S.saved_at=prev; setSaved('SEND FAILED: '+(err instanceof TypeError?'no answer from the editor boards (are they running?)':err.message)+'. Nothing reached Claude; your changes are still on this page.',true); }
 };
 function showBeat(){ $('#beatv').textContent=(S.beat_ms/1000).toFixed(2)+' s'; }
@@ -433,21 +445,21 @@ function bind(){
   $('#speed').innerHTML=C.speed_options.map(v=>`<option ${v===S.speed?'selected':''}>${v}</option>`).join('');
   $('#beat').value=(S.beat_ms/1000).toFixed(2); showBeat();
   const tk=Object.keys(C.takes);   // with one take "all take 1" does nothing (UI audit #9)
-  $('#taketotals').innerHTML=tk.length>1?tk.map(t=>`<button data-all="${t}" title="every line on its last read from take ${t}; a line with no take-${t} read is dropped and flagged">all take ${t}</button>`).join(' '):'';
+  $('#taketotals').innerHTML=tk.length>1?tk.map(t=>`<button data-all="${t}" title="Every line uses your last try from recording ${t}. A line that recording ${t} doesn't have is left out.">Use recording ${t} for every line</button>`).join(' '):'';
 }
 (bc?Promise.all([fetch(BASE+'cut-board.config.json').then(r=>{ if(!r.ok) throw new Error('This reel has no cut board yet. Ask Claude to set it up.'); return r.json(); }), bc.load(),
-  fetch(BASE+'cut-selection.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)]):Promise.reject(new Error('open this board with ?reel=<reel> in its address'))).then(([c,disk,sent])=>{
-  C=c; $('#title').textContent='Cut Board · '+C.reel+' · '+C.rule;
+  fetch(BASE+'cut-selection.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null)]):Promise.reject(new Error('Ask Claude to open the Cut Board for this reel.'))).then(([c,disk,sent])=>{
+  C=c; $('#rule').textContent=C.rule?'how I picked: '+plain(C.rule):'';
   Object.values(C.takes).forEach(t=>{ const a=new Audio(reelUrl(t.wav)); a.preload='auto'; audio[t.n]=a; document.body.append(a); });   // in the page, so board-client.js hears it stop
   S=fresh();
   try{ const st=disk; if(st){ const f=fresh();
     // restore only a ruling made on THIS board: a rebuilt board shifts word, attempt and silence indices (R1)
     if(st.reel===C.reel&&Array.isArray(st.lines)&&st.lines.length===f.lines.length&&st.board_hash&&st.board_hash===f.board_hash&&JSON.stringify(st.word_list_hash)===JSON.stringify(f.word_list_hash)){
       const lines=f.lines.map((fl,i)=>{ const o=Object.assign(fl, st.lines[i]||{}); const seed=seedRm(C.lines[i]); o.rm=o.rm||{}; Object.keys(seed).forEach(k=>{ if(!(k in o.rm)) o.rm[k]=seed[k]; }); return o; });   // seed only reads with no stored entry; never overwrite
-      S=Object.assign(f, st, {lines}); S.lines.forEach((l,i)=>{ if(l.pick!=null&&!(l.pick<C.lines[i].attempts.length)) l.pick=C.lines[i].default; }); } else { const sv=$('#saved'); if(sv) sv.textContent='stored ruling was made on a different board: started fresh'; } } }catch(e){}
+      S=Object.assign(f, st, {lines}); S.lines.forEach((l,i)=>{ if(l.pick!=null&&!(l.pick<C.lines[i].attempts.length)) l.pick=C.lines[i].default; }); } else { const sv=$('#saved'); if(sv) sv.textContent='Your saved changes were made on an older version of this page, so it starts fresh.'; } } }catch(e){}
   // the last Send counts only if it was ruled on this board
   try{ if(sent){ const o=sent; if(o.reel===C.reel&&o.board_hash&&o.board_hash===C.board_hash) sentCanon=canon(o); } }catch(e){}
   baseCanon=canon(S);
-  bind(); render(true);
-}).catch(err=>{ $('#title').textContent='Cut Board: '+err.message; });
+  bind(); render(true); $('#send').disabled=false;
+}).catch(err=>{ const t=$('#title'); t.textContent='This page could not open. '+err.message; t.hidden=false; });
 </script></body></html>

@@ -7,7 +7,7 @@ is the reel's folder name.
 - The map check: before every render
 - What a block means, and what to say
 - The script check: after Stage 1, only on request
-- Reworded retakes: the client picks on the Cut Board
+- Reworded retakes: the client picks on the Cut Board (Cut)
 - Line scoring: the no-board path
 
 ## The map check: before every render
@@ -36,7 +36,7 @@ can still render": tell the client, and the render goes ahead.
 - every word lands within 6 ms of where the cut list (`cuts.json`) puts it.
 
 The first three need the Cut Board's `cut-board.config.json` and `cut-selection.json`; without them (the
-no-board path) only the word map and its times are checked. Once a Tweak Board exists (`tweak-board.config.json`,
+no-board path) only the word map and its times are checked. Once a Tweak Board (Listen) exists (`tweak-board.config.json`,
 Stage 8), its word times are checked against the cut too, within the same 6 ms, but only while the board was built
 from the current `cuts.json`. After a Stage 9 round changes the cut, the old board gives one warn instead ("Tweak
 Board is from an older cut, rebuild it to re-check timing"): the render goes ahead, and Stage 8 builds the new

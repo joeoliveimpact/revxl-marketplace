@@ -22,9 +22,9 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     assert.deepEqual(logic.openSends(motion, 0, {}).map(s => s.board), ["motionreview"]);
     motion.lists["motion/review"] = logic.ok([{...file("review.json"), mtimeMs:3000}]);
     assert.deepEqual(logic.openSends(motion, 0, {}), [], "a newer nested review handles the Send");
-    assert.deepEqual(logic.STAGES.map(s => s.name), ["Record", "Cut", "Ear pass", "Grade", "Beat map", "Look", "Motion", "Sound", "Master", "Post"]);
-    const lookRule = logic.STAGES.find(s => s.name === "Look").rule;
-    const motionRule = logic.STAGES.find(s => s.name === "Motion").rule;
+    assert.deepEqual(logic.STAGES.map(s => s.name), ["Record", "Cut", "Listen", "Colour", "What's on screen", "Sound", "Finish"]);
+    const lookRule = logic.PARTS.find(s => s.name === "Opening look").rule;
+    const motionRule = logic.PARTS.find(s => s.name === "Watch it move").rule;
     motion.json["sketches.state.json"] = logic.ok({locked_at:"now"});
     motion.json["motion-review-selection.json"] = logic.ok({sections:[{leave:true}]});
     assert.equal(logic.isDone(lookRule, motion), true, "Look ticks on lock");
@@ -118,7 +118,7 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     await start();
     assert.deepEqual(await ack(), {result: "read"}, "refused export never changes the successful Read result");
     assert.deepEqual(logs, [], "export failures silent");
-    console.log("ok test_cockpit_state.js: 10 stages; Look lock; current/stale Motion approvals; explicit none; null scenes and empty approvals blocked; 5 Record layouts; configured snapshot on start + ack; failures silent");
+    console.log("ok test_cockpit_state.js: 7 steps; Look lock; current/stale Motion approvals; explicit none; null scenes and empty approvals blocked; 5 Record layouts; configured snapshot on start + ack; failures silent");
   } finally {
     fs.rmSync(temp, {recursive: true, force: true});
   }

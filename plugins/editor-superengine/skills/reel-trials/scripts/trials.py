@@ -40,7 +40,8 @@ CHANGES = {"opening": {"scene", "slots", "params"}, "hook": {"hook_text"},
 MATCH_MAD = 2.0  # 8-bit RGB, downsampled to 160x284; codec noise tolerance, not a taste score
 DIFFER_MAD = .1
 SETTLE_S = 0.2  # First frames after a hard picture change are encoder settle, not content.
-REVIEW_FILES = {"trials.state.json", "trials.state.json.prev", "trials-selection.json",
+# What the user says about the trials, and the notes about the reel ("Claude is working", posted): never render inputs.
+REVIEW_FILES = {"working.json", "working.json.tmp", "reel-done.json", "trials.state.json", "trials.state.json.prev", "trials-selection.json",
                 "trials.state.json.tmp", "trials.state.json.prev.tmp", "trials-selection.json.tmp"}
 
 
@@ -274,7 +275,7 @@ def hashes(reel):
                 raise Stop("Trial inputs must be regular files; remove linked reel inputs before making trials.")
         for name in files:
             if root == reel and name in REVIEW_FILES:
-                continue  # Client review is an output of these trials, never a render input.
+                continue
             path = root / name
             found[path.relative_to(reel).as_posix()] = digest(path)
     pick = saved_style.pick_for(reel)
@@ -755,4 +756,7 @@ def guarded():
 
 
 if __name__ == "__main__":
-    sys.exit(guarded())
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
+    from heavy_job import working_run
+    with working_run("Making trial versions"):
+        sys.exit(guarded())

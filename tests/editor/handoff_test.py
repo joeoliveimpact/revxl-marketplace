@@ -520,7 +520,8 @@ def case_hub(root):
             if not expected:
                 ck("none hides hand-off", not p.snapshot("!!document.querySelector('[data-skill=handoff]')"))
                 continue
-            p.browse([{"do": "set", "sel": "#handoff-editor", "value": expected[-1]},
+            # The hand-off button sits under More options, where a user finds it.
+            p.browse([hub_test.MORE, {"do": "set", "sel": "#handoff-editor", "value": expected[-1]},
                       {"do": "click", "sel": "[data-skill=handoff]"}, {"do": "waitFn", "js": "Hub.pending===0"}])
             request = fcpx.read(p.videos / "reel-01/hub-requests.json")[-1]
             ck(nle + " Send preserves client choice", request["skill"] == "handoff" and request["choices"]["editor"] == expected[-1])

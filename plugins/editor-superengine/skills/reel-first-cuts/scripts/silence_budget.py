@@ -226,7 +226,7 @@ def main():
 
     print('RESULT: within budget.')
     print('  This is an aggregate gate only. It says nothing about whether any single')
-    print('  gap is right, and nothing about whether the cut sounds good. Ear pass still runs.')
+    print('  gap is right, and nothing about whether the cut sounds good. Listen still runs.')
     return 0
 
 

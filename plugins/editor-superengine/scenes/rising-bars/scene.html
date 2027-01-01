@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "number", "type": "string", "label": "Number", "default": "+38%"},
+  {"id": "label", "type": "string", "label": "What went up", "default": "more bookings"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 1.1},
+  {"id": "back", "type": "string", "label": "Behind it", "default": "place"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#FFB238"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #rising-bars { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #FFB238; --on: #ffffff; }
+      #rising-bars i { font-style: normal; }
+      #rising-bars .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #241B52; }
+      #rising-bars .sky { position: absolute; left: 0; top: 0; width: 1080px; height: 1400px; background: linear-gradient(180deg, #1D1B57 0%, #48307F 30%, #A54A86 56%, #F0785F 76%, #FFC07A 92%); }
+      #rising-bars .cloud { position: absolute; left: 0; top: 0; width: 1080px; height: 1020px; background: #FFFFFF; filter: url(#cloud); -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0), #000000 24%); }
+      #rising-bars .tower { position: absolute; }
+      #rising-bars .lights { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+      #rising-bars .mist { position: absolute; left: 0; width: 1080px; height: 420px; background: linear-gradient(180deg, rgba(255, 150, 110, 0), rgba(255, 150, 110, 0.5) 60%, rgba(200, 90, 120, 0)); }
+      #rising-bars .floor { position: absolute; left: 0; top: 1330px; width: 1080px; height: 590px; background: linear-gradient(180deg, #3A2463 0%, #1B1238 46%, #0D0920 100%); box-shadow: 0 -4px 0 rgba(255, 196, 150, 0.45); }
+      #rising-bars .bars { position: absolute; left: 0; top: 0; width: 1080px; height: 1404px; overflow: hidden; }
+      #rising-bars .bar { position: absolute; top: 0; height: 1000px; }
+      #rising-bars .foot { position: absolute; left: 0; top: 1404px; width: 1080px; height: 260px; background: linear-gradient(180deg, rgba(10, 5, 30, 0.8), rgba(10, 5, 30, 0)); }
+      #rising-bars .front { position: absolute; left: 0; top: 34px; border-radius: 0; }
+      #rising-bars .cap { position: absolute; left: 0; top: 0; height: 35px; clip-path: polygon(34px 0, 100% 0, 142px 100%, 0 100%); }
+      #rising-bars .edge { position: absolute; left: 142px; top: 0; width: 34px; clip-path: polygon(0 34px, 100% 0, 100% 100%, 0 100%); }
+      #rising-bars .shine { position: absolute; left: 0; top: 0; width: 13px; height: 100%; background: rgba(255, 255, 255, 0.42); }
+      #rising-bars .halo { position: absolute; left: 480px; top: 60px; width: 860px; height: 1500px; border-radius: 50%; background: radial-gradient(closest-side, var(--accent), rgba(0, 0, 0, 0)); }
+      #rising-bars .words { position: absolute; left: 90px; top: 244px; width: 640px; }
+      #rising-bars .number { display: block; white-space: nowrap; line-height: 0.96; letter-spacing: -0.055em; color: #FFFFFF; text-shadow: 0 6px 0 rgba(40, 14, 60, 0.7), 0 16px 26px rgba(20, 6, 40, 0.6); }
+      #rising-bars .label { display: block; margin-top: 14px; font-weight: 800; line-height: 1.05; letter-spacing: -0.025em; color: #FFFFFF; text-wrap: balance; text-shadow: 0 3px 0 rgba(40, 14, 60, 0.6), 0 10px 20px rgba(20, 6, 40, 0.6); }
+    </style>
+  </head>
+  <body>
+    <div id="rising-bars" data-composition-id="rising-bars" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="cloud" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.002 0.014" numOctaves="4" seed="6" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 0.62  0 0 0 0 0.55  2.6 0 0 0 -1.3"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite></filter></svg>
+      <div class="place plate"><div class="sky plate"></div><div class="cloud plate"></div><div class="far"></div><div class="mist plate" style="top:900px"></div><div class="nearby"></div><div class="floor plate"></div></div>
+      <div class="halo plate"></div>
+      <div class="bars"></div>
+      <div class="foot plate"></div>
+      <div class="words"><span class="number" data-slot="number"></span><span class="label" data-slot="label"></span></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("rising-bars");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // The same numbers every time, so two renders match.
+        let seed = 77;
+        const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+        const put = (parent, css, cls) => { const i = document.createElement("i"); i.className = "plate" + (cls ? " " + cls : ""); i.style.cssText = css; parent.appendChild(i); return i; };
+        // A dark saved colour would be lost here, so it is lifted toward white.
+        if (lum(v.accent) < 0.2) root.style.setProperty("--accent", "color-mix(in srgb, " + v.accent + " 62%, #FFFFFF)");
+        if (v.back === "clear") q(".place").style.display = "none";
+        // A city at dusk: a hazy far row, then a dark near row with its lights on.
+        const row = (parent, base, low, high, tint, glow, wide) => {
+          let x = -30;
+          while (x < 1100) {
+            const w = rnd(wide * 0.7, wide * 1.4), h = rnd(low, high);
+            const b = put(parent, `left:${x}px;top:${base - h}px;width:${w}px;height:${h}px;background:${tint}`, "tower");
+            if (rnd(0, 1) < 0.35) { const up = Math.round(rnd(40, 110)); put(b, `left:${w / 2 - 4}px;top:${-up}px;width:8px;height:${up}px;background:inherit`, "tower"); }
+            if (glow) for (let k = 0; k < w * h / 1500; k += 1) put(b, `left:${10 + Math.floor(rnd(0, (w - 26) / 20)) * 20}px;top:${16 + Math.floor(rnd(0, h / 30)) * 30}px;width:10px;height:16px;background:rgba(255,${Math.round(rnd(196, 232))},140,${rnd(0.35, 0.95).toFixed(2)})`, "tower");
+            x += w + rnd(-4, 10);
+          }
+        };
+        row(q(".far"), 1340, 330, 640, "linear-gradient(180deg,#7A4A93,#C0657F)", false, 92);
+        row(q(".nearby"), 1340, 150, 400, "linear-gradient(180deg,#2E1F5C,#4A2B68)", true, 116);
+        // Five bars, each taller than the one before. Only the last is in the accent colour.
+        const holder = q(".bars"), base = 1360, tall = [190, 300, 420, 600, 900];
+        const bars = tall.map((h, n) => {
+          const last = n === 4, x = 62 + n * 180;
+          const c = (k, m) => (last ? `color-mix(in srgb,var(--accent) ${k}%,${m})` : `color-mix(in srgb,#5C7BE0 ${k}%,${m})`);
+          const b = document.createElement("div");
+          b.className = "bar";
+          b.style.cssText = `left:${x}px;top:${base - h}px;width:176px;height:${h + 160}px`;
+          holder.appendChild(b);
+          const front = put(b, `width:142px;height:${h + 126}px;background:linear-gradient(180deg,${c(72, "#FFFFFF")},${c(100, "#FFFFFF")} 34%,${c(58, "#1A1030")})`, "front");
+          put(front, "", "shine");
+          put(b, `width:176px;background:${c(48, "#FFFFFF")}`, "cap");
+          put(b, `height:${h + 160}px;background:linear-gradient(180deg,${c(66, "#1A1030")},${c(36, "#1A1030")})`, "edge");
+          return b;
+        });
+        const number = q(".number"), label = q(".label");
+        fit(number, 250, 60);
+        if (v.label) fit(label, 76, 44, 170); else label.style.display = "none";
+        // They grow one after the other; the last one gets there, and lights, on the number.
+        const land = Math.max(0.6, at(v.t1)), from = Math.max(0, land - 1.2), step = (land - from) / 5;
+        bars.forEach((b, n) => {
+          const t = from + n * step, d = n === 4 ? land - t : Math.min(0.5, step * 1.7);
+          tl.fromTo(b, { y: tall[n] + 60 }, { y: 0, duration: d, ease: "power3.out" }, t);
+        });
+        tl.fromTo(q(".halo"), { opacity: 0 }, { opacity: 0.72, duration: 0.24, ease: "power2.out" }, land - 0.1);
+        tl.fromTo([number, label], { opacity: 0, y: 40 }, { opacity: 1, y: 0, duration: 0.26, ease: "power3.out" }, land - 0.14);
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["rising-bars"] = tl;
+      })();
+    </script>
+  </body>
+</html>

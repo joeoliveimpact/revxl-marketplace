@@ -85,5 +85,5 @@ Done when the user's pick is a numbered ruling; a rejected ladder goes back to s
 - **One review surface** — a single canvas the reviewer comments on. Never mirror every
   iteration into a second copy.
 
-The Sketches controls ship their library notice in `boards/sketches/LICENSE-tweakpane` and version record
+The Sketches (Opening look) controls ship their library notice in `boards/sketches/LICENSE-tweakpane` and version record
 in `boards/sketches/VERSION.json`; keep both with the board.

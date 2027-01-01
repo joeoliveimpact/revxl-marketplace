@@ -395,7 +395,7 @@ def main():
         except (OSError, ValueError):
             doc = None   # grade_filter says what is wrong with it
         if isinstance(doc, dict) and rt.grade_outdated(doc, g, reel):
-            print("note: colour was picked for other recordings, so it comes again after the ear pass")
+            print("note: colour was picked for other recordings, so it comes again after the Listen step")
             for name in ("grade-choice.json", "grade-selection.json"):   # either one reads as "colour is done"
                 if (g.parent / name).is_file():
                     (g.parent / name).replace(g.parent / (name + ".prev"))
@@ -502,7 +502,10 @@ def main():
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except Exception as e:
-        die("the render could not finish: " + str(e).splitlines()[0])
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "_shared"))
+    from heavy_job import working_run
+    with working_run("Cutting your video"):
+        try:
+            main()
+        except Exception as e:
+            die("the render could not finish: " + str(e).splitlines()[0])

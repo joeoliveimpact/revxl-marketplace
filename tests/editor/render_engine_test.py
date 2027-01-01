@@ -1506,7 +1506,7 @@ def c_hub_review(root):
     bj = copy / "skills" / "editor-doctor" / "scripts" / "boards.json"
     text = bj.read_text(encoding="utf-8")
     line = ('"template": "skills/editor-doctor/boards/hub", '
-            '"writes": ["review.json", "reel-notes.json", "hub-requests.json"]}')
+            '"writes": ["review.json", "reel-notes.json", "hub-requests.json", "reel-done.json"]}')
     ck("the copy's boards.json has the hub line once", text.count(line) == 1)
     bj.write_bytes(text.replace(line, line.replace('"review.json", ', "")).encode("utf-8"))
     before = rv.read_bytes() if rv.is_file() else b""

@@ -25,7 +25,7 @@ Speak the way `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/references/what-th
 - If the raw or its edit map changed after a board was built, build that board again: its Send is stale.
   To carry a Send over, follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/boards.md`, "Carry a Send over".
   If it refuses, ask for a new Send.
-- If the reel already has a Sound Board (`config.json`) or a Beat Map Send, a new cut means redoing the sound picks, the visuals plan and motion scenes ([Build motion](../reel-canvas-build/references/motion-build.md#after-a-recut-or-beat-map-change)). Tell the user before re-cutting.
+- If the reel already has a Sound Board (`config.json`) or a Beat Map Send, a new cut keeps marks and sounds where the words are the same; changed lines need new ones, motion scenes are timed again ([Build motion](../reel-canvas-build/references/motion-build.md#after-a-recut-or-beat-map-change)), and both boards need a new Send. Tell the user before re-cutting.
 - Never skip a ⛔ stage, on a re-run either.
 - Run the style picker first if it has not run for this reel (editor-start-here); follow sections 5 and 6 (Auto edit and controls in chat) of ${CLAUDE_PLUGIN_ROOT}/skills/_shared/references/house-rules.md.
 
@@ -59,7 +59,7 @@ A rendered cut where:
 | 6 | Render once, from the raw | `render.py` |
 | 7 | Verify + cut checks | `transcribe_words.py`, `fix_words.py`, `repeat_check.py`, `cut_qa.py` |
 | 7b | Silence budget — HARD FAIL | `silence_budget.py` |
-| 8 | ⛔ Ear pass + Tweak Board — RULING | `make_tweaks.py` |
+| 8 | ⛔ Listen (Tweak Board) — RULING | `make_tweaks.py` |
 | 9 | Gap corrections | `tweaks_to_edl.py`, then Stages 3 to 8 again |
 
 **Do not reorder the stages**: the order puts the strongest check first.
@@ -98,7 +98,7 @@ It writes `work/tx.16k.wav` and the edit map. Pass on, word for word, the backup
 Engines and guards:
 `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/transcription-contract.md`.
 
-If it says word alignment isn't available on this Mac, there's no edit map and no Cut Board: run Stages
+If it says word alignment isn't available on this Mac, there's no edit map and no Cut Board (Cut): run Stages
 2, 3 and 5 by the no-board path, using `work/tx.json` wherever a command says `work/edit_map.json`.
 Skip cut checks 2 and 3 (both read the cut's edit map), and say so.
 
@@ -158,8 +158,8 @@ order, and act on each hit as it says.
 The share of the **rendered** cut where nobody talks: budget **12%**, exit 1 when over, the offending
 gaps ranked with the words either side. An ending kept with `--ending` is not counted. `silencedetect` logs at **info**: never pass it `-v error`. **Within budget is not approval.**
 
-### 8 · ⛔ Ear pass + Tweak Board — RULING
-A cut whose `work/cuts.json` has `takes` has no Tweak Board yet: follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/several-recordings.md`. Otherwise:
+### 8 · ⛔ Listen (Tweak Board) — RULING
+A cut whose `work/cuts.json` has `takes` has no Tweak Board (Listen) yet: follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/several-recordings.md`. Otherwise:
 Hand over the review page, `work/cut-review.html` (raw and cut side by side, the 20 largest cuts),
 **with the checklist** (`work/listen.txt`), and say plainly what the gates cannot see: they passed on
 all four defects the user caught in the reference build. Run `long_silence.py work --json` (short-clips.md, "After the cut"), then:
@@ -178,9 +178,10 @@ It maps the marks back to source time (exit 3 on a word time drifted over 80 ms)
 segments whole, carries the Cut Board's beat, writes `work/edl.json` and prints the next gaps.py
 command. Run it, then Stages 3 to 8 again.
 
-A Tweak Board Send with **no marks and the same speed is the sign-off**; `tweaks_to_edl.py` prints whether
-it is. For a sign-off, still run `tweaks_to_edl.py` and the gaps.py command it prints (this gives back the cut's
-own `work/cuts.json`, which moves the hub past "Ear pass"), then go on to the next step, colour first
+A Tweak Board Send with **no marks and the same speed is the sign-off**. So is the user saying in the chat that the cut
+sounds right (the side panel's Go says it for them): add `--signed-off` to the command, which records it.
+For a sign-off, still run `tweaks_to_edl.py` and the gaps.py command it prints (this gives back the cut's
+own `work/cuts.json`, which moves the hub past "Listen"), then go on to the next step, colour first
 (`editor-superengine:reel-grade`, skippable). Don't re-render or open a new Tweak Board version. A speed change
 alone is not a sign-off: run Stages 3 to 8, render included. A Send with marks is never the sign-off. If it prints
 `Nothing to cut`, it wrote nothing: tell the user that line and ask whether the cut is right as it is. Only after
@@ -209,7 +210,7 @@ Tell the user what went wrong in plain words, and whether anything was charged o
 2. Draft it. Keep the summary short. Put the summary, step and error line in single quotes, drop any
    apostrophe from them, and use no script names:
 
-`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.5 --skill reel-first-cuts --step '<the stage that failed>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
+`<editor python> "${CLAUDE_PLUGIN_ROOT}/scripts/report_to_joe.py" draft --plugin editor-superengine --plugin-version 0.2.6 --skill reel-first-cuts --step '<the stage that failed>' --error-line '<the error line>' --summary '<headline>' --body-file editor-superengine/reports/report-body.md`
 
 3. Show the user the exact preview it prints (between the PREVIEW lines) and ask: "Send this to Joe, or skip?"
 4. Send, using the path after `DRAFT:`:

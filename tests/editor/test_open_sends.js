@@ -16,12 +16,14 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     const reel = (root, more = {}) => ({name: "R", json: {}, probe: {}, lists: {root: logic.ok(root), raw: logic.ok([]),
       work: logic.ok([]), renders: logic.ok(more.renders ?? []), sound: logic.ok(more.sound ?? [])}});
     const open = r => logic.openSends(r, 0, {}, NOW).map(s => s.board).sort();
-    assert.deepEqual(open(reel([at("cut-selection.json", 20), at("tweak-selection.json", 19), at("sound-selection.json", 18)])),
+    // Dates inside the last 7 days: a reel untouched for longer is an older reel and offers nothing.
+    assert.deepEqual(open(reel([at("cut-selection.json", 6), at("tweak-selection.json", 5), at("sound-selection.json", 4)])),
       ["sound"], "older boards retire once a later board was sent");
-    assert.deepEqual(open(reel([at("sound-selection.json", 20)], {renders: [at("R Master.mp4", 19)]})), [], "a finished render retires");
-    assert.deepEqual(open(reel([at("sound-selection.json", 20)], {renders: [at("R Preview.partial.mp4", 19)]})), ["sound"]);
-    assert.deepEqual(open(reel([at("sound-selection.json", 20)], {sound: [at("placement.json", 19)]})), [], "baked");
-    assert.deepEqual(open(reel([at("grade-selection.json", 20), at("sound-selection.json", 19)])), ["grade", "sound"],
+    assert.deepEqual(open(reel([at("sound-selection.json", 6)], {renders: [at("R Master.mp4", 5)]})), [], "a finished render retires");
+    assert.deepEqual(open(reel([at("sound-selection.json", 6)], {renders: [at("R Preview.partial.mp4", 5)]})), ["sound"]);
+    assert.deepEqual(open(reel([at("sound-selection.json", 6)], {sound: [at("placement.json", 5)]})), ["sound"], "placed but not mixed still waits");
+    assert.deepEqual(open(reel([at("sound-selection.json", 6)], {sound: [at("final.mp4", 5)]})), [], "mixed");
+    assert.deepEqual(open(reel([at("grade-selection.json", 6), at("sound-selection.json", 5)])), ["grade", "sound"],
       "a later Send never retires Grade");
     assert.deepEqual(open(reel([at("tweak-selection.json", 1), at("sound-selection.json", 30)], {renders: [at("m.mp4", 25)]})),
       ["tweak"], "a new Send after the render stays");
@@ -86,7 +88,12 @@ const plugin = path.resolve(__dirname, "../../plugins/editor-superengine");
     const still = await prompt();   // two writes can share a millisecond, so the order is not checked
     for (const board of ["Grade Board", "Sound Board"]) assert.ok(still.includes(board + " Send for R"), "a helper that only looks hides nothing");
     await readBoth({});
-    assert.equal(await prompt(), "", "read by the main chat, in the shell or not = picked up");
+    const afterRead = await prompt();
+    assert.ok(!afterRead.includes("Grade Board Send for R"), "read by the main chat, in the shell or not = picked up");
+    assert.ok(afterRead.includes("Sound Board Send for R"), "a sound Send waits until it is mixed, read or not");
+    fs.mkdirSync(root + "/videos/R/sound", {recursive: true});
+    fs.writeFileSync(root + "/videos/R/sound/final.mp4", "x");
+    assert.equal(await prompt(), "", "mixed = picked up");
     const later = new Date(Date.now() + 5000);
     fs.utimesSync(root + "/videos/R/sound-selection.json", later, later);
     assert.match(await prompt(), /Sound Board Send for R/, "a new Send is never hidden by the old mark");

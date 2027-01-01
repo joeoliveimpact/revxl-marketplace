@@ -52,6 +52,9 @@ def catalog(reel=None, beats=()):
         spec = json.loads((folder / "scene.json").read_text(encoding="utf-8"))
         if spec["category"] == "cover-title": continue
         item = {k: spec[k] for k in ("id", "kind", "category", "dur")}
+        item["layer"] = spec.get("layer", "front")   # the board needs these to know what may go with "you"
+        if spec["kind"] == "world":
+            item["area"] = spec.get("area")
         item["slots"] = [{"name": n, "maxChars": s["maxChars"]} for n, s in spec["slots"].items()]
         item["params"] = [dict(name=n, **{k: p[k] for k in ("type", "min", "max", "enum", "default") if k in p})
                           for n, p in spec["params"].items()]
@@ -106,6 +109,27 @@ def _duration(value):
     return f"{_plain_number(shown)} {'second' if shown == 1 else 'seconds'}"
 
 
+def _picked(scene_id, beat, words, reel):
+    """A new look's fill is the one auto_pick made for this line: its words chosen, its card placed off the face.
+    Filling its boxes with the line's words in order would read as nonsense and could cover the face."""
+    if (beat.get("scene") or {}).get("id") == scene_id:
+        return beat["scene"], None
+    said = " ".join(words[beat["speech_anchor"]["w0"]:beat["speech_anchor"]["w1"] + 1]).split()
+    try:
+        picks = json.loads((Path(reel) / "work/auto-pick.json").read_text(encoding="utf-8"))["beats"]
+        entry = next(b for b in picks if b["beat_id"] == beat["id"] and b["line"].split() == [w.strip() for w in said])
+        found = [o["scene"] for o in (entry["pick"], *entry["alts"], *entry.get("more", []))
+                 if o.get("scene") and o["scene"]["id"] == scene_id]
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        found = []
+    # Claude's pick if it uses this card, else the card over you, else a full screen.
+    best = next((s for s in found[:1] if found and entry["pick"].get("scene") == s), None)
+    best = best or next((s for s in found if "stage" not in s.get("params", {})), found[0] if found else None)
+    if best is None:
+        return None, "Not offered for this line. Ask Claude if you want it."
+    return best, None
+
+
 def _suggest(scene_id, beat, words, fps, head=None, reel=None):
     """One set of checks supplies both the fill and the explanation."""
     folder = _scene_dir(scene_id, reel)
@@ -117,29 +141,31 @@ def _suggest(scene_id, beat, words, fps, head=None, reel=None):
     seconds = (beat["end_f"] - beat["start_f"]) / fps
     if not spec["dur"][0] <= seconds <= spec["dur"][1]:
         length = "short" if seconds < spec["dur"][0] else "long"
-        return None, (f"This beat is too {length} at {_duration(seconds)}; this card needs "
+        return None, (f"This line is too {length} at {_duration(seconds)}; this card needs "
                       f"{_duration(spec['dur'][0])} to {_duration(spec['dur'][1])}. "
-                      "Pick another card, or ask Claude to change this beat's length.")
+                      "Pick another card, or ask Claude to change this line's length.")
     anchor = beat["speech_anchor"]
     w0, w1 = anchor["w0"], anchor["w1"]
     if not (isinstance(w0, int) and isinstance(w1, int) and 0 <= w0 <= w1 < len(words)):
         raise ValueError("The beat's words are outside the cut transcript.")
+    if "quiet" in spec["params"]:
+        return _picked(scene_id, beat, words, reel)
     heard = [w.strip() for w in words[w0:w1 + 1]]
     number_scene = spec["category"] in (*scene_check.NUMBER_SCENES, "stat")
     value = beat.get("value")
     heard_numbers = scene_check.numbers(" ".join(heard))
-    rebuild = " Then Send and ask Claude to rebuild the scene choices."
+    rebuild = " Then Send and ask Claude to rebuild the graphic choices."
     if number_scene and (not isinstance(value, (int, float)) or isinstance(value, bool)
                          or not math.isfinite(value)):
         if heard_numbers:
-            return None, (f'No number is set on this beat. Set "Number shown" on the Beat Map for this beat to '
+            return None, (f'No number is set on this line. Set "Number shown" for this line to '
                           f'{_plain_number(heard_numbers[0][0])}, a number you say here.' + rebuild)
-        return None, ('This card needs a number you say in this beat. Numbers said as words, like "three", '
-                      'are not picked up. Set "Number shown" on the Beat Map to the number; setting it alone will not enable this card. '
+        return None, ('This card needs a number you say on this line. Numbers said as words, like "three", '
+                      'are not picked up. Set "Number shown" to the number; setting it alone will not enable this card. '
                       'Ask Claude to check the spoken number in the transcript.' + rebuild)
     if number_scene and not scene_check.said(value, heard_numbers):
-        return None, (f'The number set, {_plain_number(value)}, must match a number you say in this beat. '
-                      'Change "Number shown" on the Beat Map or pick another card.' + rebuild)
+        return None, (f'The number set, {_plain_number(value)}, must match a number you say on this line. '
+                      'Change "Number shown" or pick another card.' + rebuild)
     # Keep a stat's big-number slot as the actual number said, rather than a prefix of the sentence.
     stat_text = None
     if spec["category"] in ("stat-card", "stat"):
@@ -294,7 +320,7 @@ def selftest():
     assert counter["params"] == {"value": 47}
     assert suggest("counter", dict(beat, value=48), words, 30) is None
     for item in items:
-        if item["category"] in ("stat-card", "stat"):
+        if item["category"] in ("stat-card", "stat") and not any(p["name"] == "quiet" for p in item["params"]):
             assert suggest(item["id"], dict(beat, value=48), words, 30) is None
             assert suggest(item["id"], beat, words, 30) is not None
     assert suggest("counter", beat, ["forty-seven"] * len(words), 30) is None

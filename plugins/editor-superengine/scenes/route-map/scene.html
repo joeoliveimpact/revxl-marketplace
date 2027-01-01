@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "number", "type": "string", "label": "Distance", "default": "3"},
+  {"id": "unit", "type": "string", "label": "Unit", "default": "miles"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 1.3},
+  {"id": "back", "type": "string", "label": "Behind it", "default": "place"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#F0532D"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #route-map { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #F0532D; --on: #ffffff; }
+      #route-map i { font-style: normal; }
+      #route-map .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #DDE9EA; }
+      #route-map .cam { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; perspective: 1500px; perspective-origin: 50% 20%; }
+      #route-map .city { position: absolute; left: -560px; top: -80px; width: 2200px; height: 2200px; transform-style: preserve-3d; }
+      #route-map .ground { position: absolute; left: 0; top: 0; width: 2200px; height: 2200px; background: #F6F3EA; }
+      #route-map .river { position: absolute; left: -300px; top: 1030px; width: 2900px; height: 128px; background: linear-gradient(180deg, #58B7C8, #8AD8DD 50%, #4FA9BE); border: 14px solid #FFFFFF; transform: rotate(-17deg); }
+      #route-map .park { position: absolute; border-radius: 18px; background: #A9CF86; }
+      #route-map .tree { position: absolute; width: 34px; height: 34px; border-radius: 50%; background: radial-gradient(circle at 34% 30%, #8CC46C, #3E8048); box-shadow: 10px 12px 7px rgba(40, 60, 60, 0.35); }
+      #route-map .cast { position: absolute; background: rgba(58, 74, 92, 0.26); filter: blur(5px); }
+      #route-map .roof, #route-map .side { position: absolute; }
+      #route-map .leg { position: absolute; background: var(--accent); border-radius: 19px; box-shadow: 0 0 0 9px #FFFFFF, 8px 16px 14px rgba(40, 50, 60, 0.45); }
+      #route-map .home { position: absolute; border-radius: 50%; background: #FFFFFF; border: 16px solid var(--accent); box-shadow: 0 0 0 9px #FFFFFF, 6px 14px 14px rgba(40, 50, 60, 0.4); }
+      #route-map .pulse { position: absolute; border-radius: 50%; border: 12px solid var(--accent); }
+      #route-map .haze { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; background: linear-gradient(180deg, #CFE4EC 0%, #E4EFF0 20%, rgba(232, 240, 238, 0.86) 24%, rgba(236, 240, 236, 0) 36%, rgba(30, 60, 74, 0) 62%, rgba(20, 44, 58, 0.34) 100%); }
+      #route-map .pin { position: absolute; width: 176px; height: 226px; }
+      #route-map .drop { position: absolute; left: 0; top: 0; width: 176px; height: 176px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: linear-gradient(60deg, color-mix(in srgb, var(--accent) 70%, #000000), var(--accent) 45%, color-mix(in srgb, var(--accent) 66%, #FFFFFF)); box-shadow: inset 0 0 0 8px rgba(255, 255, 255, 0.35), -14px 14px 24px rgba(30, 40, 50, 0.4); }
+      #route-map .eye { position: absolute; left: 50px; top: 50px; width: 76px; height: 76px; border-radius: 50%; background: #FFFFFF; box-shadow: inset 4px 8px 10px rgba(80, 20, 0, 0.3); }
+      #route-map .foot { position: absolute; left: 48px; top: 200px; width: 90px; height: 28px; border-radius: 50%; background: rgba(30, 40, 50, 0.5); filter: blur(8px); }
+      #route-map .words { position: absolute; left: 88px; top: 246px; width: 540px; color: #16232C; }
+      #route-map .number { display: block; white-space: nowrap; line-height: 0.84; letter-spacing: -0.055em; text-shadow: 0 5px 0 rgba(255, 255, 255, 0.9), 0 16px 22px rgba(30, 60, 74, 0.24); }
+      #route-map .unit { display: block; margin-top: 14px; white-space: nowrap; line-height: 1.05; letter-spacing: -0.035em; color: color-mix(in srgb, var(--accent) 86%, #000000); }
+      #route-map.clear .words { color: #FFFFFF; }
+      #route-map.clear .number { text-shadow: 0 6px 0 rgba(0, 0, 0, 0.32), 0 14px 24px rgba(0, 0, 0, 0.55); }
+      #route-map.clear .unit { color: #FFFFFF; text-shadow: 0 4px 0 rgba(0, 0, 0, 0.32), 0 12px 20px rgba(0, 0, 0, 0.55); }
+    </style>
+  </head>
+  <body>
+    <div id="route-map" data-composition-id="route-map" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <div class="place plate"><div class="cam"><div class="city"><div class="ground plate"></div><div class="flat"></div><div class="river plate"></div><div class="route"></div><div class="blocks"></div></div></div><div class="haze plate"></div></div>
+      <div class="pin"><i class="foot plate"></i><i class="drop plate"></i><i class="eye plate"></i></div>
+      <div class="words"><span class="number" data-slot="number"></span><span class="unit" data-slot="unit"></span></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("route-map");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // The same numbers every time, so two renders match.
+        let seed = 5;
+        const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+        const put = (parent, css, cls) => { const i = document.createElement("i"); i.className = "plate" + (cls ? " " + cls : ""); i.style.cssText = css; parent.appendChild(i); return i; };
+        const clear = v.back === "clear";
+        if (!clear && lum(v.accent) > 0.28) q(".unit").style.color = "color-mix(in srgb, var(--accent) 48%, #0A1A10)";
+        if (clear) { root.classList.add("clear"); q(".place").style.display = "none"; }
+        const city = q(".city"), flat = q(".flat"), blocks = q(".blocks"), route = q(".route");
+        gsap.set(city, { rotationX: 56, rotationZ: -16, transformOrigin: "50% 42%" });
+        // The way there runs along the streets: up, across, up again. Blocks keep clear of it and of the river.
+        const S = 170, R = 27;
+        const legs = [[4, 6, 8, 6], [8, 6, 8, 4]];
+        const px = (n) => n * S;
+        gsap.set([flat, blocks, route], { transformStyle: "preserve-3d" });
+        const wet = (x, y) => Math.abs(y - (1095 - (x - 1150) * 0.306)) < 136;
+        const box = (x, y, w, d, h, tone) => {
+          const lit = [[255, 253, 247], [244, 239, 228], [250, 230, 208], [226, 236, 240]][tone];
+          const c = (k) => `rgb(${lit.map((n) => Math.round(n * k)).join(",")})`;
+          put(flat, `left:${x + 10}px;top:${y + 10}px;width:${w + h * 0.42}px;height:${d + h * 0.3}px`, "cast");
+          const face = (css, t) => gsap.set(put(blocks, css, "side"), t);
+          const glass = `repeating-linear-gradient(0deg,rgba(70,110,130,0) 0 14px,rgba(70,110,130,.34) 14px 26px)`;
+          face(`left:${x}px;top:${y + d - h}px;width:${w}px;height:${h}px;background:${glass},linear-gradient(0deg,${c(0.7)},${c(0.86)})`, { rotationX: -90, transformOrigin: "50% 100%" });
+          face(`left:${x + w - 0.5}px;top:${y}px;width:${h}px;height:${d}px;background:repeating-linear-gradient(90deg,rgba(60,96,116,0) 0 14px,rgba(60,96,116,.3) 14px 26px),linear-gradient(90deg,${c(0.6)},${c(0.74)})`, { rotationY: -90, transformOrigin: "0% 50%" });
+          gsap.set(put(blocks, `left:${x}px;top:${y}px;width:${w}px;height:${d}px;background:linear-gradient(140deg,${c(1)},${c(0.94)});box-shadow:inset 0 0 0 5px rgba(255,255,255,.9)`, "roof"), { z: h });
+        };
+        for (let gy = 1; gy < 12; gy += 1) for (let gx = 1; gx < 12; gx += 1) {
+          const x = px(gx) + R, y = px(gy) + R, w = S - R * 2;
+          if (wet(x + w / 2, y + w / 2)) continue;
+          if (rnd(0, 1) < 0.15) {
+            put(flat, `left:${x}px;top:${y}px;width:${w}px;height:${w}px`, "park");
+            for (let k = 0; k < 6; k += 1) put(flat, `left:${x + rnd(4, 78)}px;top:${y + rnd(4, 78)}px`, "tree");
+            continue;
+          }
+          const tall = gy > 7 ? 0.62 : 1;
+          if (rnd(0, 1) < 0.45) box(x, y, w, w, rnd(40, 150) * tall, Math.floor(rnd(0, 3.99)));
+          else [[0, 0], [62, 0], [0, 62], [62, 62]].forEach(([a, b]) => box(x + a, y + b, 54, 54, rnd(26, 120) * tall, Math.floor(rnd(0, 3.99))));
+        }
+        const W = 38, lines = legs.map(([x0, y0, x1, y1]) => {
+          const x = Math.min(px(x0), px(x1)), y = Math.min(px(y0), px(y1));
+          const el = put(route, `left:${x - W / 2}px;top:${y - W / 2}px;width:${Math.abs(px(x1) - px(x0)) + W}px;height:${Math.abs(px(y1) - px(y0)) + W}px`, "leg");
+          return [el, x0 === x1 ? "Y" : "X", Math.abs(x1 - x0) + Math.abs(y1 - y0)];
+        });
+        put(route, `left:${px(4) - 48}px;top:${px(6) - 48}px;width:96px;height:96px`, "home");
+        const pulse = put(route, `left:${px(8) - 130}px;top:${px(4) - 130}px;width:260px;height:260px`, "pulse");
+        gsap.set(pulse, { z: 60 });
+        // Where the end of the route sits on screen, so the pin's tip stands on it.
+        const end = put(route, `position:absolute;left:${px(8)}px;top:${px(4)}px;width:1px;height:1px`, "");
+        const spot = clear ? { left: 760, top: 660 } : end.getBoundingClientRect(), home = root.getBoundingClientRect();
+        const pin = q(".pin");
+        pin.style.left = Math.round(spot.left - home.left - 88) + "px";
+        pin.style.top = Math.round(spot.top - home.top - 212) + "px";
+        const number = q(".number"), unit = q(".unit");
+        fit(number, 300, 90);
+        if (v.unit) fit(unit, 112, 44); else unit.style.display = "none";
+        // The route draws along the streets and gets to the pin as the number is said.
+        const land = Math.max(0.5, at(v.t1)), from = Math.max(0, land - 1.15), run = land - 0.12 - from;
+        let t = from;
+        const all = lines.reduce((n, l) => n + l[2], 0);
+        lines.forEach(([el, way, n], k) => {
+          const d = run * n / all;
+          tl.fromTo(el, { ["scale" + way]: 0, transformOrigin: way === "Y" ? "50% 100%" : "0% 50%" }, { ["scale" + way]: 1, duration: d, ease: k === 0 ? "power1.in" : k === lines.length - 1 ? "power1.out" : "none" }, t);
+          tl.fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.03, ease: "none" }, t);
+          t += d;
+        });
+        tl.fromTo(pin, { opacity: 0 }, { opacity: 1, duration: 0.05, ease: "none" }, land - 0.2);
+        tl.fromTo(pin, { y: -210 }, { y: 0, duration: 0.24, ease: "power2.in" }, land - 0.2);
+        tl.fromTo(pin, { scaleY: 0.86 }, { scaleY: 1, duration: 0.3, ease: "power2.out", transformOrigin: "50% 96%", immediateRender: false }, land + 0.04);
+        tl.fromTo(pulse, { scale: 0.2, opacity: 0 }, { scale: 0.3, opacity: 1, duration: 0.05, ease: "none" }, land + 0.02);
+        tl.fromTo(pulse, { scale: 0.3 }, { scale: 1, duration: 0.5, ease: "power2.out", immediateRender: false }, land + 0.07);
+        tl.fromTo([number, unit], { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.24, ease: "power3.out" }, land - 0.1);
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["route-map"] = tl;
+      })();
+    </script>
+  </body>
+</html>

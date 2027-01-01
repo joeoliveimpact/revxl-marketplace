@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "label1", "type": "string", "label": "Under photo 1", "default": "1978"},
+  {"id": "label2", "type": "string", "label": "Under photo 2", "default": "1996"},
+  {"id": "label3", "type": "string", "label": "Under photo 3", "default": "Today"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 0.4},
+  {"id": "t2", "type": "number", "label": "Lands at t2", "default": 1.3},
+  {"id": "t3", "type": "number", "label": "Lands at t3", "default": 2.2},
+  {"id": "photo1", "type": "string", "label": "Photo 1", "default": ""},
+  {"id": "photo2", "type": "string", "label": "Photo 2", "default": ""},
+  {"id": "photo3", "type": "string", "label": "Photo 3", "default": ""},
+  {"id": "need1", "type": "string", "label": "Photo 1 should show", "default": "The first shop"},
+  {"id": "need2", "type": "string", "label": "Photo 2 should show", "default": "The shop later"},
+  {"id": "need3", "type": "string", "label": "Photo 3 should show", "default": "The shop today"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#E4572E"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #photo-stack { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #E4572E; --on: #ffffff; }
+      #photo-stack i { font-style: normal; }
+      #photo-stack .ph { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+      #photo-stack .want { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #photo-stack .want .dash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 6px dashed rgba(40, 32, 22, 0.42); border-radius: 34px; background: rgba(255, 253, 246, 0.72); }
+      #photo-stack .want .pic { position: relative; display: block; width: 132px; height: 104px; border-radius: 20px; background: #FFFFFF; border: 7px solid #3B342B; overflow: hidden; }
+      #photo-stack .want .sun { position: absolute; left: 20px; top: 16px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); }
+      #photo-stack .want .hill { position: absolute; left: 0; bottom: 0; width: 118px; height: 58px; background: #3B342B; clip-path: polygon(0 100%, 34% 30%, 54% 66%, 74% 10%, 100% 62%, 100% 100%); }
+      #photo-stack .want .here { position: relative; display: block; margin-top: 20px; font-size: 34px; line-height: 1.1; font-weight: 700; color: #5A5145; }
+      #photo-stack .want .need { position: relative; display: block; margin-top: 8px; padding: 0 22px; font-size: 48px; line-height: 1.08; font-weight: 900; letter-spacing: -0.02em; color: #1D1812; overflow-wrap: anywhere; text-wrap: balance; }
+      #photo-stack .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; }
+      #photo-stack .table { position: absolute; left: -420px; top: -160px; width: 1920px; height: 2240px; background: linear-gradient(90deg, #8A5330, #A1653C 30%, #8F5733 62%, #A66A40); filter: url(#grain); transform: rotate(-9deg); will-change: transform; }
+      #photo-stack .seam { position: absolute; left: -420px; width: 1920px; height: 5px; background: rgba(42, 18, 6, 0.62); box-shadow: 0 3px 0 rgba(255, 214, 160, 0.2); transform: rotate(-9deg); }
+      #photo-stack .sunlight { position: absolute; left: -200px; top: -300px; width: 1500px; height: 2500px; background: radial-gradient(60% 46% at 42% 40%, rgba(255, 226, 168, 0.55), rgba(255, 210, 140, 0.12) 58%, rgba(30, 10, 0, 0.5) 100%); }
+      #photo-stack .leaf { position: absolute; border-radius: 100% 0 100% 0; background: rgba(34, 14, 3, 0.42); filter: blur(13px); }
+      #photo-stack .cup { position: absolute; left: 800px; top: 1010px; width: 460px; height: 460px; border-radius: 50%; background: radial-gradient(circle, #3A1C0C 0 27%, #6E3E1E 34%, #7E4A26 35%, #E9E2D4 36%, #FFFFFF 40%, #D9D0BF 45%, #F7F2E8 47% 65%, #DCD3C2 69%, #F4EEE2 70%); box-shadow: -26px 42px 50px rgba(28, 10, 0, 0.6), -6px 8px 12px rgba(28, 10, 0, 0.5); }
+      #photo-stack .photo { position: absolute; background: linear-gradient(170deg, #FFFDF6, #F1E9D8); box-shadow: 0 2px 3px rgba(20, 8, 0, 0.5), -10px 22px 26px rgba(20, 8, 0, 0.42), -26px 60px 80px rgba(20, 8, 0, 0.45); }
+      #photo-stack .tape { position: absolute; left: 36%; top: -26px; width: 28%; height: 50px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, #FFFFFF), var(--accent)); opacity: 0.94; clip-path: polygon(0 0, 3% 12%, 0 25%, 3% 37%, 0 50%, 3% 62%, 0 75%, 3% 87%, 0 100%, 100% 100%, 97% 87%, 100% 75%, 97% 62%, 100% 50%, 97% 37%, 100% 25%, 97% 12%, 100% 0); }
+      #photo-stack .pic-in { position: absolute; left: 5%; top: 5%; width: 90%; height: 74%; overflow: hidden; background: linear-gradient(160deg, #E9DFC9, #CDBE9F); box-shadow: inset 0 0 0 2px rgba(40, 20, 0, 0.18); }
+      #photo-stack .label { position: absolute; left: 5%; top: 79%; width: 90%; height: 21%; display: flex; align-items: center; justify-content: center; }
+      #photo-stack .turned { position: absolute; left: 4%; top: 4%; width: 92%; height: 92%; box-shadow: inset 0 0 0 3px rgba(96, 72, 40, 0.14); background: repeating-linear-gradient(135deg, rgba(96, 72, 40, 0.07) 0 3px, rgba(96, 72, 40, 0) 3px 34px); }
+      #photo-stack .label span { display: block; width: 100%; text-align: center; white-space: nowrap; line-height: 1; letter-spacing: -0.035em; color: #2A1D12; }
+      #photo-stack .want { left: 5%; top: 6%; width: 90%; height: 88%; }
+      #photo-stack .want .dash { border-width: 5px; border-radius: 20px; }
+      #photo-stack .want .pic { width: 92px; height: 74px; border-width: 6px; border-radius: 16px; }
+      #photo-stack .want .sun { left: 12px; top: 9px; width: 18px; height: 18px; }
+      #photo-stack .want .hill { width: 80px; height: 40px; }
+      #photo-stack .want .here { font-size: 26px; margin-top: 12px; }
+      #photo-stack .want .need { font-size: 36px; margin-top: 4px; padding: 0 12px; }
+    </style>
+  </head>
+  <body>
+    <div id="photo-stack" data-composition-id="photo-stack" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.003 0.075" numOctaves="5" seed="8" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="1.9 0 0 0 -0.12  1.9 0 0 0 -0.16  1.9 0 0 0 -0.2  0 0 0 0 1" result="g"></feColorMatrix><feComposite in="g" in2="SourceAlpha" operator="in" result="c"></feComposite><feBlend in="c" in2="SourceGraphic" mode="soft-light"></feBlend></filter></svg>
+      <div class="place">
+        <div class="plate table"></div>
+        <div class="plate seam" style="top:330px"></div><div class="plate seam" style="top:900px"></div><div class="plate seam" style="top:1500px"></div>
+        <div class="plate cup"></div>
+        <div class="plate sunlight"></div>
+        <div class="leaves"></div>
+      </div>
+      <div class="photo plate" id="p1"><div class="pic-in plate"></div><div class="label"><span data-slot="label1"></span></div><i class="tape plate"></i></div>
+      <div class="photo plate" id="p2"><div class="pic-in plate"></div><div class="label"><span data-slot="label2"></span></div><i class="tape plate"></i></div>
+      <div class="photo plate" id="p3"><div class="pic-in plate"></div><div class="label"><span data-slot="label3"></span></div><i class="tape plate"></i></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("photo-stack");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // The same numbers every time, so two renders match.
+        let seed = 11;
+        const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+        const put = (parent, css, cls) => { const i = document.createElement("i"); i.className = "plate" + (cls ? " " + cls : ""); i.style.cssText = css; parent.appendChild(i); return i; };
+        // A picture when there is one; until then a tidy stand-in that says which picture goes here.
+        const photo = (el, src, need, small) => {
+          el.textContent = "";
+          if (src) {
+            const im = document.createElement("img");
+            im.className = "ph"; im.alt = ""; im.src = src;
+            el.appendChild(im);
+            return;
+          }
+          const box = document.createElement("div");
+          box.className = "want" + (small ? " small" : "");
+          box.innerHTML = '<i class="plate dash"></i><i class="plate pic"><i class="plate sun"></i><i class="plate hill"></i></i><b class="here">Your photo here</b><span class="need"></span>';
+          box.querySelector(".need").textContent = need;
+          el.appendChild(box);
+        };
+        // A plant outside the picture throws its shadow over the table's top corner.
+        const leaves = q(".leaves");
+        for (let n = 0; n < 11; n += 1) put(leaves, `left:${730 - n * 34 + rnd(-30, 30)}px;top:${-60 + n * 26 + rnd(-90, 90)}px;width:${rnd(150, 240)}px;height:${rnd(64, 96)}px;transform:rotate(${rnd(10, 80)}deg)`, "leaf");
+        const three = Boolean(v.label3 || v.photo3);
+        // x, y, width, tilt: three overlap like prints put down one after the other; two get more room.
+        const spots = three ? [[84, 236, 440, -6], [486, 452, 452, 5], [86, 786, 508, -4]] : [[88, 240, 500, -5], [408, 800, 524, 4]];
+        const cards = [q("#p1"), q("#p2"), q("#p3")];
+        if (!three) { cards.pop().style.display = "none"; q(".cup").style.display = "none"; }
+        // A first word that comes late: the prints wait face down on the table, and each turns over on its word.
+        const waiting = Number(v.t1) > 0.6;
+        let last = 0;
+        cards.forEach((card, n) => {
+          const [x, y, w, tilt] = spots[n];
+          card.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${Math.round(w * 1.08)}px`;
+          photo(card.querySelector(".pic-in"), v["photo" + (n + 1)], v["need" + (n + 1)], true);
+          // With three, the next print lies over a corner: the label keeps to the part that stays in view.
+          if (three && n < 2) { const l = card.querySelector(".label"); l.style.left = n ? "26%" : "4%"; l.style.width = n ? "71%" : "80%"; }
+          const word = card.querySelector(".label span");
+          fit(word, Math.round(w * 0.175), 34);
+          // Each print is let go just before its word and is flat on the table as the word is said.
+          const t = Math.max(last, at(v["t" + (n + 1)], 0.5 + (cards.length - 1 - n) * 0.3) - 0.3);
+          last = t + 0.3;
+          if (waiting) {
+            const front = [...card.querySelectorAll(".pic-in, .label, .tape")], back = put(card, "", "turned");
+            const turn = t + 0.14, over = turn + 0.14;
+            gsap.set(card, { rotation: tilt });
+            gsap.set(front, { autoAlpha: 0 });
+            tl.fromTo(card, { scaleX: 1, scaleY: 1 }, { scaleX: 0.03, scaleY: 1.07, duration: 0.14, ease: "power2.in", immediateRender: false }, turn);
+            tl.set(back, { autoAlpha: 0 }, over);
+            tl.set(front, { autoAlpha: 1 }, over);
+            tl.fromTo(card, { scaleX: 0.03, scaleY: 1.07 }, { scaleX: 1, scaleY: 1, duration: 0.2, ease: "power2.out", immediateRender: false }, over);
+            return;
+          }
+          tl.fromTo(card, { opacity: 0 }, { opacity: 1, duration: 0.03, ease: "none" }, t);
+          tl.fromTo(card, { scale: 1.2, y: x < 300 ? 46 : 60, x: x < 300 ? 70 : -70, rotation: tilt + (tilt < 0 ? -9 : 9) },
+            { scale: 1, y: 0, x: 0, rotation: tilt, duration: 0.42, ease: "power3.out" }, t);
+        });
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["photo-stack"] = tl;
+      })();
+    </script>
+  </body>
+</html>

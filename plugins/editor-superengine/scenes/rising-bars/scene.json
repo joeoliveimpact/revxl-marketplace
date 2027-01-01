@@ -1,0 +1,56 @@
+{
+  "id": "rising-bars",
+  "category": "stat-card",
+  "kind": "takeover",
+  "layer": "behind",
+  "slots": {
+    "number": {
+      "maxChars": 7,
+      "default": "+38%",
+      "required": true,
+      "hint": "the number as said; it must be in the transcript"
+    },
+    "label": {
+      "maxChars": 20,
+      "default": "more bookings",
+      "hint": "what went up, as said"
+    }
+  },
+  "dur": [
+    1.5,
+    12
+  ],
+  "params": {
+    "t1": {
+      "type": "number",
+      "default": 1.1,
+      "min": 0,
+      "max": 30,
+      "hint": "the second the number is said; the last bar is up and lit then"
+    },
+    "back": {
+      "type": "string",
+      "default": "place",
+      "enum": [
+        "place",
+        "clear"
+      ],
+      "hint": "place = it paints its own backdrop; clear = your footage, photo or you show behind it"
+    },
+    "accent": {
+      "type": "color",
+      "default": "#FFB238"
+    },
+    "font": {
+      "type": "string",
+      "default": "Inter"
+    },
+    "quiet": {
+      "type": "boolean",
+      "default": false,
+      "hint": "on = the graphic says the words, so the captions stay off this line"
+    }
+  },
+  "source": "editor-superengine original",
+  "licence": "own"
+}

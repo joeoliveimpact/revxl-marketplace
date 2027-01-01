@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "quote", "type": "string", "label": "Their words", "default": "Best haircut of my life."},
+  {"id": "who", "type": "string", "label": "Their name", "default": "Sample review"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 0.5},
+  {"id": "stars", "type": "number", "label": "Stars they gave", "default": 0},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#F5A300"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": true}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #review-card { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #F5A300; --on: #ffffff; }
+      #review-card i { font-style: normal; }
+      #review-card .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #7FA08A; }
+      #review-card .soft { position: absolute; left: -40px; top: -40px; width: 1160px; height: 2000px; filter: blur(9px); }
+      #review-card .wall { position: absolute; left: 0; top: 0; width: 1160px; height: 1500px; background: linear-gradient(110deg, #6D927C, #9BB89F 46%, #C6D8BE); }
+      #review-card .floor { position: absolute; left: 0; top: 1460px; width: 1160px; height: 560px; background: linear-gradient(180deg, #C79B6B, #A67447 50%, #7D5230); }
+      #review-card .arch { position: absolute; left: 640px; top: 210px; width: 470px; height: 1060px; border-radius: 235px 235px 0 0; background: linear-gradient(180deg, #FDF9E6, #F4F3D0 40%, #CFE3B4 72%, #A8CB92); border: 22px solid #F4EFE2; box-shadow: 0 0 90px rgba(255, 252, 226, 0.75); }
+      #review-card .bar { position: absolute; background: #F4EFE2; }
+      #review-card .mirror { position: absolute; left: 90px; top: 520px; width: 360px; height: 360px; border-radius: 50%; border: 20px solid #C99A55; background: linear-gradient(130deg, #DCE9DE, #A9C4B2 50%, #E9F2E4); box-shadow: 0 30px 40px rgba(40, 60, 46, 0.35); }
+      #review-card .bench { position: absolute; left: 20px; top: 1130px; width: 560px; height: 360px; border-radius: 60px 60px 24px 24px; background: linear-gradient(180deg, #D8835B, #B25F3A 60%, #7F3D22); box-shadow: 0 60px 50px rgba(40, 20, 6, 0.4); }
+      #review-card .pot { position: absolute; left: 860px; top: 1300px; width: 190px; height: 220px; border-radius: 16px 16px 60px 60px; background: linear-gradient(90deg, #F2E7D3, #D2BC98); }
+      #review-card .leaf { position: absolute; width: 74px; height: 330px; border-radius: 100% 0 100% 0; background: linear-gradient(160deg, #6FA35B, #2F6A3F); transform-origin: 50% 100%; }
+      #review-card .cord { position: absolute; top: 0; width: 7px; background: #3A3A32; }
+      #review-card .globe { position: absolute; width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle at 44% 40%, #FFFFFF, #FFEDBE 60%, #FFD98A); box-shadow: 0 0 70px 26px rgba(255, 236, 180, 0.8); }
+      #review-card .wash { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; background: linear-gradient(120deg, rgba(255, 250, 220, 0) 30%, rgba(255, 250, 220, 0.36) 62%, rgba(255, 250, 220, 0) 80%), linear-gradient(180deg, rgba(24, 44, 32, 0.16), rgba(24, 44, 32, 0) 30%, rgba(24, 30, 20, 0.44)); }
+      #review-card .other { position: absolute; border-radius: 34px; background: #FFFDF8; box-shadow: 0 30px 50px rgba(20, 36, 24, 0.35); }
+      #review-card .other i { position: absolute; left: 48px; height: 26px; border-radius: 13px; background: #DDD6C8; }
+      #review-card .stage { position: absolute; left: 70px; top: 440px; width: 880px; height: 760px; display: flex; align-items: center; justify-content: center; }
+      #review-card .card { position: relative; width: 860px; padding: 62px 58px 56px; border-radius: 52px; background: linear-gradient(170deg, #FFFFFF, #FFFAF0 60%, #F6EDDC); box-shadow: inset 0 3px 0 #FFFFFF, 0 3px 0 #D9CDB6, 0 10px 0 #C7B99E, 0 26px 34px rgba(18, 32, 22, 0.32), 0 90px 120px rgba(18, 32, 22, 0.42); }
+      #review-card .mark { display: block; width: 116px; height: 84px; margin-bottom: 26px; background: var(--accent); clip-path: path("M0 48C0 18 16 4 46 0V20C32 23 26 30 26 40H46V84H0ZM64 48C64 18 80 4 110 0V20C96 23 90 30 90 40H110V84H64Z"); }
+      #review-card .stars { display: none; margin-bottom: 30px; height: 112px; white-space: nowrap; }
+      #review-card .star { position: relative; display: inline-block; width: 112px; height: 112px; margin-right: 14px; }
+      #review-card .hole, #review-card .fill { position: absolute; left: 0; top: 0; width: 112px; height: 112px; clip-path: polygon(50% 2%, 64% 34%, 98% 37%, 72% 60%, 80% 94%, 50% 76%, 20% 94%, 28% 60%, 2% 37%, 36% 34%); }
+      #review-card .score { display: inline-block; height: 112px; line-height: 112px; vertical-align: top; font-size: 56px; letter-spacing: -0.03em; }
+      #review-card .hole { background: #E8DFCD; }
+      #review-card .fill { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 70%, #FFFFFF), var(--accent) 60%); }
+      #review-card .quote { width: 744px; line-height: 1.04; letter-spacing: -0.04em; color: #1B1A17; text-wrap: balance; }
+      #review-card .who { margin-top: 34px; width: 744px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; color: #746B5C; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <div id="review-card" data-composition-id="review-card" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <div class="place plate"><div class="soft"><i class="wall plate"></i><i class="arch plate"></i><i class="bar plate" style="left:868px;top:220px;width:16px;height:1060px"></i><i class="bar plate" style="left:650px;top:700px;width:460px;height:16px"></i><i class="mirror plate"></i><i class="floor plate"></i><i class="bench plate"></i><div class="green"></div><i class="pot plate"></i>
+        <i class="cord plate" style="left:236px;height:250px"></i><i class="globe plate" style="left:164px;top:240px"></i><i class="cord plate" style="left:536px;height:130px"></i><i class="globe plate" style="left:464px;top:120px"></i></div>
+        <div class="others"></div><i class="wash plate"></i></div>
+      <div class="stage"><div class="card plate"><i class="mark plate"></i><div class="stars"></div><div class="quote" data-slot="quote"></div><div class="who" data-slot="who"></div></div></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("review-card");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // The same numbers every time, so two renders match.
+        let seed = 19;
+        const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+        const put = (parent, css, cls) => { const i = document.createElement("i"); i.className = "plate" + (cls ? " " + cls : ""); i.style.cssText = css; parent.appendChild(i); return i; };
+        for (let n = 0; n < 11; n += 1) put(q(".green"), `left:${918 + rnd(-46, 46)}px;top:${1010 + rnd(-50, 40)}px;transform:rotate(${-75 + n * 15}deg)`, "leaf");
+        // Other cards sit out of focus behind it. They are blank on purpose: only real words are ever shown.
+        [[-210, 150, 560, -8, 7], [720, 196, 520, 7, 6], [-150, 1270, 560, 6, 5], [690, 1330, 540, -6, 5]].forEach(([x, y, w, r, b]) => {
+          const c = put(q(".others"), `left:${x}px;top:${y}px;width:${w}px;height:${w * 0.52}px;transform:rotate(${r}deg);filter:blur(${b}px);opacity:.92`, "other");
+          [0.78, 0.7, 0.42].forEach((k, n) => put(c, `top:${60 + n * 62}px;width:${(w - 96) * k}px${n === 2 ? ";opacity:.6" : ""}`));
+        });
+        const card = q(".card"), quote = q(".quote"), who = q(".who"), stars = q(".stars");
+        const given = Math.max(0, Math.min(5, Number(v.stars) || 0)), fills = [];  // as given: 4.8 is never 5
+        if (given > 0) {
+          q(".mark").style.display = "none";
+          stars.style.display = "block";
+          for (let n = 0; n < 5; n += 1) {
+            const s = put(stars, "", "star");
+            put(s, "", "hole");
+            const part = Math.max(0, Math.min(1, given - n));
+            if (part > 0) fills.push(put(put(s, `position:absolute;left:0;top:0;height:112px;overflow:hidden;width:${112 * part}px`), "", "fill"));
+          }
+          if (given % 0.5) {  // too close to a whole star to tell by eye, so the number is written too
+            const score = stars.appendChild(document.createElement("span"));
+            score.className = "score";
+            score.textContent = String(given);
+          }
+        }
+        if (v.who) fit(who, 46, 28); else who.style.display = "none";
+        fit(quote, 104, 52, v.who ? 440 : 500);
+        // The card tips up toward you and is flat to read as the quote starts.
+        const land = Math.max(0.4, at(v.t1, 0.9)), from = Math.max(0, land - 0.6);
+        tl.fromTo(card, { opacity: 0 }, { opacity: 1, duration: 0.14, ease: "none" }, from);
+        tl.fromTo(card, { transformPerspective: 1700, rotationX: 38, rotationY: -20, rotation: 4, y: 130, scale: 0.86 },
+          { rotationX: 0, rotationY: 0, rotation: -2, y: 0, scale: 1, duration: land - from + 0.08, ease: "power3.out" }, from);
+        fills.forEach((f, n) => tl.fromTo(f, { scale: 0 }, { scale: 1, duration: 0.2, ease: "back.out(1.6)" }, land - 0.06 + n * 0.07));
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["review-card"] = tl;
+      })();
+    </script>
+  </body>
+</html>

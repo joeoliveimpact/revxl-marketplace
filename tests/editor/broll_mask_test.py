@@ -151,9 +151,15 @@ def still_case(reel, source):
               segments=[dict(take=1, src_in_f=0, src_out_f=100, out_in_f=0, out_out_f=100)]))
     image = reel / "broll/slide.png"
     run([engine.rt.tool("ffmpeg"), "-v", "error", "-i", source, "-frames:v", "1", image])
-    for frames in (75, 250):
-        if frames == 75:
-            engine.wj(reel / "beat-map.state.json", {"beats": [dict(start_f=0, end_f=25), dict(start_f=25, end_f=100)]})
+    # A still is at least 10 s, so a line a new cut made longer still holds it; a longer line than that is covered too.
+    for frames in (250, 300, 250):
+        if frames != 250 or not (reel / "broll/ingested/slide.mp4").exists():
+            longest = 75 if frames == 250 else 300
+            if frames == 300:
+                (reel / "broll/ingested/slide.mp4").unlink()
+                (reel / "footage/ledger.json").unlink()
+            engine.wj(reel / "beat-map.state.json",
+                      {"beats": [dict(start_f=0, end_f=25), dict(start_f=25, end_f=25 + longest)]})
         else:
             (reel / "beat-map.state.json").unlink()
             (reel / "broll/ingested/slide.mp4").unlink()

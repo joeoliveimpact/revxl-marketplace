@@ -208,6 +208,25 @@
      "upstream": "fonts/webfonts/Montserrat-Italic[wght].woff2"
     }
    ]
+  },
+  {
+   "family": "Anton",
+   "version": "fontsource latin, 400",
+   "source": "https://github.com/googlefonts/AntonFont",
+   "licence": "SIL Open Font License 1.1",
+   "licence_file": "LICENSES/OFL-Anton.txt",
+   "note": "The latin subset as packaged by @fontsource/anton, bytes unchanged; renamed.",
+   "files": [
+    {
+     "file": "Anton-Regular.woff2",
+     "family": "Anton",
+     "weight": 400,
+     "style": "normal",
+     "bytes": 18612,
+     "sha256": "d0fa07ff63dd60cbc0e2f58e29c802dca2a5ae0276c999f59c6111ab7bbaec3b",
+     "upstream": "files/anton-latin-400-normal.woff2"
+    }
+   ]
   }
  ]
 }

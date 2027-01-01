@@ -357,7 +357,7 @@ def main():
 
     def case_looks():
         reel, cfg, _ = setup(RG, clip(), "looks")
-        need([lk["name"] for lk in cfg["looks"]] == ["Natural", "Warm", "Punchy", "Soft matte", "Mono"],
+        need([lk["name"] for lk in cfg["looks"]] == ["Natural", "Warm", "Punchy", "Soft fade", "Mono"],
              f"looks {[lk['name'] for lk in cfg['looks']]}")
         need([lk["id"] for lk in cfg["looks"] if lk["neutral"]] == ["mono"], "only Mono is neutral")
         need(cfg["correction"] == {k: v[3] for k, v in load(RG / "boards/grade-board/grade_math.json")["ranges"].items()

@@ -1,0 +1,3 @@
+{"id": "reel-test-word", "category": "reel-test-word", "kind": "overlay", "layer": "behind",
+ "slots": {"word": {"maxChars": 8, "default": "WARM", "hint": "one big word"}},
+ "dur": [0.5, 20], "params": {}, "source": "editor-superengine test fixture", "licence": "own"}

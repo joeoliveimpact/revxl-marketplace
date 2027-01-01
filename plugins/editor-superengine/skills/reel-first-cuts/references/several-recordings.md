@@ -11,7 +11,7 @@ Repeat for every recording. `footage/ledger.json` holds one row per SHA-256: `id
 `sha256`, `path`, `role` (`aroll` or `broll`), `origin` (`own` or `ai`), `licence`, and optional `job_id`.
 Adding the same bytes again returns the existing ID. Use the logged path in the take's probe.
 
-Build one Cut Board with `--take N:edit_map.json:tx.16k.wav` for every take, as Stage 2 shows. The client may pick
+Build one Cut Board (Cut) with `--take N:edit_map.json:tx.16k.wav` for every take, as Stage 2 shows. The client may pick
 any line from any take. Each EDL cut carries its take; old cuts without it mean take 1. A one-take ruling on
 take 1 still prints gaps.py. Every other ruling (another take alone, or mixed) prints takes.py with one
 `--take N:folder:edit_map.json` per used take, so the cut lands in `work/`.
@@ -23,8 +23,8 @@ across it. Mixed `--protect` ranges are `N:from:to:cap`; their times belong only
 on each run with its own edit map: takes.py prints one `boundary_audit.py work/runs/rNN/ <that take's edit map>`
 line per run (run every one; each must exit 0) and removes any old `work/segments.json`. The word-map and map checks read the merged cuts and all used maps.
 
-A cut whose `work/cuts.json` has `takes` has no Tweak Board yet. Give the review page and the listening
-checklist at Stage 8. The hub stays on "Ear pass" for this kind of cut, so once the user says the cut is good, bring
+A cut whose `work/cuts.json` has `takes` has no Tweak Board (Listen) yet. Give the review page and the listening
+checklist at Stage 8. The hub stays on "Listen" for this kind of cut, so once the user says the cut is good, bring
 up colour yourself (`editor-superengine:reel-grade`), then go on with what goes on screen.
 Take fixes back to the Cut Board (a new Send, then the printed takes.py), or rerun
 takes.py with `--protect N:from:to:cap` / `--hold`. Never run make_tweaks.py or tweaks_to_edl.py on it.

@@ -20,7 +20,7 @@ Port: the one a cut-off server held (so an open board page reconnects), else por
 (8747), else any free port. <paths.editor>/.board-server.json
 names the running server (url, port, pid, id). Exit 1 with a plain "✗ Editor boards: ..." line when it can't start.
 """
-import argparse, http.server, io, json, os, re, secrets, shutil, socket, sys, threading, time, urllib.parse, urllib.request
+import argparse, hashlib, http.server, io, itertools, json, os, re, secrets, signal, socket, sys, tempfile, threading, time, urllib.parse, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -60,13 +60,17 @@ def refresh_hub(root):
 
 
 def hub_stale(videos_dir, data_path):
-    """A reel file is newer than hub-data.json: an open hub page would show an old step. Stat calls only."""
+    """A reel file, or the Cockpit's record of what Claude has read, is newer than hub-data.json: an open page would
+    show an old step or keep asking for go. Stat calls only."""
     try:
         at = data_path.stat().st_mtime_ns
+        seen = data_path.with_name("cockpit-state.json")
+        if seen.is_file() and seen.stat().st_mtime_ns > at:
+            return True
         for reel in os.scandir(videos_dir):
             if not reel.is_dir():
                 continue
-            for sub in ("", "raw", "work", "renders", "sound", "motion/review"):
+            for sub in ("", "raw", "work", "renders", "sound", "motion/review", "grade", "cover", "trials"):
                 folder = os.path.join(reel.path, sub)
                 if os.path.isdir(folder) and (os.stat(folder).st_mtime_ns > at
                                               or any(e.stat().st_mtime_ns > at for e in os.scandir(folder) if e.is_file())):
@@ -74,6 +78,52 @@ def hub_stale(videos_dir, data_path):
     except OSError:
         return True
     return False
+
+
+def board_of(name, boards):
+    """The board whose state or Send file this is. The hub's files are not a board's: nothing is versioned."""
+    for board, entry in boards.items():
+        if board != "hub" and (name == board + ".state.json" or name in entry.get("writes", [])):
+            return board
+    return None
+
+
+def board_version(folder, board, boards):
+    """One short mark for everything a board has saved in a reel: its state and its Sends."""
+    h = hashlib.sha1()
+    for name in [board + ".state.json", *boards[board].get("writes", [])]:
+        try:
+            with open(os.path.join(folder, name), "rb") as fh:
+                data = fh.read()
+        except OSError:
+            data = None
+        h.update(name.encode() + b"\0" + (b"-" if data is None else str(len(data)).encode() + b":" + data))
+    return h.hexdigest()[:16]
+
+
+def changes(path, body):
+    """A save that says something new. A board may save back what it just read (the Sound Board does on opening):
+    that overwrites nothing and is no newer save."""
+    try:
+        with open(path, "rb") as fh:
+            old = json.loads(fh.read().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError):
+        return True
+    new = json.loads(body.decode("utf-8"))  # already checked to be JSON
+    for doc in (old, new):
+        if isinstance(doc, dict):
+            doc.pop("saved_at", None)
+    return old != new
+
+
+def fresh_temp(folder, name, data):
+    """A new file of ours in the reel folder. Never a name that was there before: a link left under it would be
+    written through, to wherever it points."""
+    fd, path = tempfile.mkstemp(dir=folder, prefix=name + ".", suffix=".tmp")
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(data)
+    os.chmod(path, 0o644)  # mkstemp's own is owner only
+    return path
 
 
 class Server(http.server.ThreadingHTTPServer):
@@ -87,6 +137,8 @@ class Server(http.server.ThreadingHTTPServer):
         self.editor_dir, self.videos_dir = str(editor_dir), str(videos_dir)
         self.id = secrets.token_hex(8)
         self.lock = threading.Lock()  # ponytail: one lock for every state write; per-file locks if boards ever contend
+        self.writers = {}  # (reel folder, board) -> (page, when) of the last save through here: see do_POST
+        self.clock = itertools.count(time.time_ns())  # orders reads and saves, and stays ahead of an earlier run's
         self.started = self.last_beat = time.monotonic()
         self.beaten = False
         self.info_path = None  # its file's time = when a board page was last open (the Cockpit mod reads it)
@@ -112,10 +164,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
     def end_headers(self):
+        # which version of a board's files this answer is about, so a page knows what it has read (board-client.js)
+        said = getattr(self, "_version", None) or self._read_version()
+        if said:
+            self.send_header("X-Board-Version", said)
         # state, config and the pages that read them must never come from the browser cache
         if self.path.split("?")[0].endswith((".json", ".html", ".js", "/")):
             self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def _read_version(self):
+        """For a GET of one of a board's own files (there or not): "<board> <when>.<content>"."""
+        if self.command not in ("GET", "HEAD"):
+            return None
+        parts = urllib.parse.unquote(getattr(self, "path", "").split("?", 1)[0]).split("/")
+        if len(parts) != 4 or parts[:2] != ["", "videos"] or not safe_reel(parts[2]):
+            return None
+        board = board_of(parts[3], self.server.boards)
+        folder = os.path.realpath(os.path.join(self.server.videos_dir, parts[2]))
+        if not board or not inside(folder, os.path.realpath(self.server.videos_dir)):
+            return None
+        return f"{board} {self._at}.{board_version(folder, board, self.server.boards)}"
 
     # ---- gates -----------------------------------------------------------------------------------------
     def _allowed(self, name):
@@ -133,10 +202,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     # ---- GET / HEAD --------------------------------------------------------------------------------------
     def do_GET(self):
+        self._at = next(self.server.clock)  # before the file is opened: a save that lands meanwhile counts as newer
         if self._host_ok():
             super().do_GET()
 
     def do_HEAD(self):
+        self._at = next(self.server.clock)
         if self._host_ok():
             super().do_HEAD()
 
@@ -313,7 +384,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         route, _, query = self.path.partition("?")
         if route == "/heartbeat":
             self.server.touch()
-            return self._json({"ok": True, "id": self.server.id})
+            return self._json({"ok": True, "id": self.server.id, "root": str(self.server.root)})
         parts = urllib.parse.unquote(route).split("/")
         if len(parts) != 4 or parts[:2] != ["", "videos"] or parts[3] not in ("__state", "__save"):
             self.send_error(404, "No such endpoint")
@@ -341,19 +412,41 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if os.path.islink(dest):
             self.send_error(403, "Forbidden")
             return
+        board = board_of(fname, boards)  # None for the hub's own lists: they are read, added to and written whole
+        base, tab = self.headers.get("X-Board-Base"), self.headers.get("X-Board-Tab")
         with self.server.lock:
-            with open(dest + ".tmp", "wb") as fh:
-                fh.write(body)
-            if keep_prev and os.path.exists(dest):  # copy, so a crash between steps never leaves the board without a state file
-                shutil.copyfile(dest, dest + ".prev.tmp")
-                os.replace(dest + ".prev.tmp", dest + ".prev")
-            os.replace(dest + ".tmp", dest)  # atomic: a crash never leaves half a file
+            new = board and changes(dest, body)
+            if new and base:
+                # Refused only when ANOTHER PAGE saved after this one last read or saved. What Claude's scripts rewrite
+                # (a redraw, a re-cut) is not another window: the user's next click is taken, as before.
+                last = self.server.writers.get((folder, board))
+                when = base.split(".")[0]
+                if last and last[0] != tab and last[1] > (int(when) if when.isdigit() else 0):
+                    self._version = f"{board} {next(self.server.clock)}.{board_version(folder, board, boards)}"
+                    return self._json({"ok": False, "error": "Saved from another window since this page opened."}, 409)
+            temps = []
+            try:
+                temps.append(fresh_temp(folder, fname, body))
+                if keep_prev and os.path.exists(dest):  # copy, so a crash between steps never leaves the board without a state file
+                    with open(dest, "rb") as fh:
+                        temps.append(fresh_temp(folder, fname + ".prev", fh.read()))
+                    os.replace(temps[-1], dest + ".prev")
+                os.replace(temps[0], dest)  # atomic: a crash never leaves half a file
+            finally:
+                for left in temps:
+                    if os.path.lexists(left):
+                        os.unlink(left)
+            if board:
+                at = next(self.server.clock)
+                if new:
+                    self.server.writers[(folder, board)] = (tab, at)
+                self._version = f"{board} {at}.{board_version(folder, board, boards)}"
         self.server.touch()
         self._json({"ok": True, "wrote": f"videos/{parts[2]}/{fname}", "bytes": len(body)})
 
-    def _json(self, obj):
+    def _json(self, obj, status=200):
         msg = json.dumps(obj).encode()
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(msg)))
         self.end_headers()
@@ -379,17 +472,44 @@ class _Bounded:
         self.fh.close()
 
 
-def live_server(info_path):
-    """URL of a running server for this workspace (proved by its heartbeat id), else None."""
+def live_server(info_path, root):
+    """URL of a running server for this workspace, else None: its heartbeat must give the file's id and serve `root`
+    (a copied workspace carries the first one's file, and must not open the first one's boards)."""
     try:
         info = json.loads(info_path.read_text(encoding="utf-8"))
         base = f"http://127.0.0.1:{int(info['port'])}"
         req = urllib.request.Request(base + "/heartbeat", data=b"{}", method="POST",
                                      headers={"Origin": base, "Content-Type": "application/json"})
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3) as r:  # never a proxy
-            return info["url"] if json.loads(r.read()).get("id") == info["id"] else None
+            said = json.loads(r.read())
+        same = os.path.normcase(str(said.get("root"))) == os.path.normcase(str(root))
+        return info["url"] if said.get("id") == info["id"] and same else None
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def plugin_version():
+    try:
+        said = json.loads((Path(__file__).resolve().parents[3] / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
+        return [int(n) for n in str(said["version"]).split(".")]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def outdated(info_path):
+    """After an update: stop a live server an older version of the plugin started, or new boards would talk to old
+    code (it can't keep two windows apart). A newer one is left alone, so two versions never stop each other."""
+    try:
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        if (info.get("plugin") or []) >= plugin_version():
+            return False
+        os.kill(int(info["pid"]), signal.SIGTERM)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    end = time.monotonic() + 10
+    while answering(int(info["port"])) and time.monotonic() < end:
+        time.sleep(0.1)
+    return True
 
 
 def start_lock(path, wait=60):
@@ -460,8 +580,8 @@ def main(argv=None):
     except OSError as e:
         print(f"✗ Editor boards: another start is still busy: {e}", flush=True)
         return 1
-    url = live_server(info_path)
-    if url:
+    url = live_server(info_path, root)
+    if url and not outdated(info_path):
         refresh_hub(root)
         lock.close()
         print(f"Editor boards: {url}", flush=True)
@@ -497,7 +617,8 @@ def main(argv=None):
     port = httpd.server_address[1]
     url = f"http://127.0.0.1:{port}/"
     tmp = info_path.with_name(INFO + ".tmp")
-    tmp.write_text(json.dumps({"url": url, "port": port, "configured": configured, "pid": os.getpid(), "id": httpd.id}) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps({"url": url, "port": port, "configured": configured, "pid": os.getpid(), "id": httpd.id,
+                               "plugin": plugin_version()}) + "\n", encoding="utf-8")
     os.replace(tmp, info_path)
     if seen:  # a restore is not a page being open
         os.utime(info_path, (seen, seen))

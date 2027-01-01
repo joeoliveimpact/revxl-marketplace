@@ -5,7 +5,7 @@
 Reads <reel>/beat-map-selection.json (fps, beats, word_marks), the cut's words <reel>/work/edit_map.cut.json (a
 mark's w is the word's list position; start is cut time) and the sound library (--sfx, default <paths.editor>/sound/,
 the folder new_board.py copies from). Writes only --out: [{id, beat, short, why, time, candidates}], the shape
-new_board.py --cues takes. There is no state field, so every cue arrives on the board undecided.
+new_board.py --cues takes. There is no state field: on the board every cue is in until the user takes it out.
 
   - one cue per real on-screen event, never for a layout change alone (none before 0.2 s for the first two):
     a transition at each beat's own transition; a hit where a new scene (graphic) appears; a hit at the start of
@@ -15,7 +15,8 @@ new_board.py --cues takes. There is no state field, so every cue arrives on the 
   - 2-3 candidates per cue, picked by the sound's name: transitions from whoosh/swoosh/swish/sweep/air sounds of
     0.6 s or less (measured), hits from hit/tick/tap/pop/click/thump/knock/bump/thud/impact sounds; a kind with
     fewer than 2 is topped up from the rest of the library (transitions still 0.6 s or less);
-  - big cinematic sounds (braam, boom) are never proposed, only picked by hand on the board;
+  - big cinematic sounds (braam, boom), plate-pop, plate-pop-hot, morph-swoosh and brand-whoosh-in are never
+    proposed, only picked by hand on the board;
   - names listed in <paths.editor>/sound-never-use.txt are never proposed: one file name per line, with or without
     the extension, * matches anything, a line starting with # is a comment. The user owns the file; none ships.
 Exit 0 written; 2 no Beat Map Send, or an empty library (one plain line, nothing written).
@@ -29,9 +30,13 @@ import measure_sfx  # noqa: E402
 
 HIT_MARKS = ("num", "emph")
 BIG_WORDS = ("braam", "boom")
+SKIP = ("plate-pop", "plate-pop-hot", "morph-swoosh", "brand-whoosh-in")   # abrasive: picked by hand only
 NEVER_USE = "sound-never-use.txt"
 TRANSITION_WORDS = ("whoosh", "swoosh", "swish", "sweep", "air")
 HIT_WORDS = ("hit", "tick", "tap", "pop", "click", "thump", "knock", "bump", "thud", "impact")
+# what a graphic looks like when it lands -> sounds offered first, by name
+SUITS = {"big-word": ("thud", "punch", "thump", "impact"), "stamp": ("stamp",), "photo-stack": ("card", "paper"),
+         "glow-word": ("ding", "bell", "chime"), "hanging-sign": ("knock", "wood", "thud")}
 MIN_T, MERGE_S, MAX_TRANSITION_S = 0.2, 0.25, 0.6
 CLOSER_SILENT = True        # no cue in the closer (the test turns it off to prove the rule bites)
 
@@ -94,9 +99,13 @@ def propose(sel, words, lib):
             if at >= MIN_T:
                 raw.append((at, 0, label, "whoosh on the %s" % move["type"],
                             "The picture moves here (%s)." % move["type"], "transition"))
-        shown = (b.get("scene") or {}).get("id")
-        if shown and shown != scene and t >= MIN_T:
-            raw.append((t, 1, label, "hit as the %s graphic lands" % shown, "A graphic appears here.", "hit"))
+        shown = b.get("scene") or {}
+        if shown.get("id") and shown != scene:
+            params = shown.get("params") or {}
+            # t1, t2...: when each part lands, in seconds from the line's start; a graphic without them is there at once
+            lands = [params[k] for k in ("t1", "t2", "t3", "t4") if isinstance(params.get(k), (int, float))] or [0]
+            raw += [(t + s, 1, label, "hit as the %s graphic lands" % shown["id"], "A graphic appears here.", shown["id"])
+                    for s in lands if t + s >= MIN_T]
         scene = shown
     for m in sel.get("word_marks") or []:
         w = m.get("w")
@@ -114,15 +123,18 @@ def propose(sel, words, lib):
                 kept[-1] = r
             continue
         kept.append(r)
-    lib = [(n, d) for n, d in lib if not _kind(n, BIG_WORDS)]
+    lib = [(n, d) for n, d in lib if not _kind(n, BIG_WORDS) and Path(n).stem.lower() not in SKIP]
     trans = [n for n, d in lib if _kind(n, TRANSITION_WORDS) and d is not None and d <= MAX_TRANSITION_S]
     short = [n for n, d in lib if n not in trans and d is not None and d <= MAX_TRANSITION_S]
     hits = [n for n, _ in lib if _kind(n, HIT_WORDS)]
     rest = [n for n, _ in lib if n not in hits]
     out, seen = [], {"transition": 0, "hit": 0}
     for i, (t, _, label, short_, why, kind) in enumerate(kept):
-        cands = _pick(trans, short, seen[kind]) if kind == "transition" else _pick(hits, rest, seen[kind])
-        seen[kind] += 1
+        turn = "transition" if kind == "transition" else "hit"
+        suits = [n for n, _ in lib if _kind(n, SUITS.get(kind, ()))]
+        cands = _pick(trans, short, seen[turn]) if kind == "transition" else (
+            suits + [n for n in _pick(hits, rest, seen[turn]) if n not in suits])[:3]
+        seen[turn] += 1
         if not cands:
             continue
         out.append({"id": "c%d" % (i + 1), "beat": label, "short": short_, "why": why, "time": round(t, 3),

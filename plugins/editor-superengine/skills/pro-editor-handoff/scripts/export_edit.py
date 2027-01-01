@@ -35,7 +35,15 @@ def timecode(ms):
 
 def write_srt(reel, out):
     rate = reel_rate(reel)
-    chunks = [c for c in fcpx.read(reel / "work/captions.json", {}).get("chunks", []) if c.get("text", "").strip()]
+    chunks = []
+    for c in fcpx.read(reel / "work/captions.json", {}).get("chunks", []):
+        if not c.get("text", "").strip():
+            continue
+        # A caption held over a cut is stored once per side; the editor gets it once.
+        if c.get("held") and chunks and (chunks[-1]["text"], chunks[-1]["end_f"]) == (c["text"], c["start_f"]):
+            chunks[-1] = dict(chunks[-1], end_f=c["end_f"])
+        else:
+            chunks.append(c)
     entries = []
     for i, c in enumerate(chunks):
         end = min(c["end_f"], chunks[i + 1]["start_f"]) if i + 1 < len(chunks) else c["end_f"]

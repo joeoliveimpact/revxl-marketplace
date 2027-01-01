@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "stat", "type": "string", "label": "Number", "default": "40%"},
+  {"id": "label", "type": "string", "label": "What it counts", "default": "more calls"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 1.2},
+  {"id": "stage", "type": "string", "label": "Where", "default": "chest"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#2457F5"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": true},
+  {"id": "dy", "type": "number", "label": "Move up or down", "default": 0}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #big-number { position: relative; width: 1080px; height: 1920px; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #2457F5; --on: #ffffff; }
+      #big-number .area { position: absolute; left: 60px; top: 950px; width: 900px; height: 440px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; }
+      #big-number .card { position: relative; width: 860px; border-radius: 44px; background: linear-gradient(180deg, #FFFDF8 0%, #F3EDE1 100%); box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.95), 0 8px 0 -2px #CBC2AF, 0 5px 10px rgba(6, 4, 14, 0.46), 0 34px 80px rgba(6, 4, 14, 0.42); }
+      #big-number .fit { overflow-wrap: normal; text-wrap: balance; }
+      #big-number .st { display: none; position: absolute; }
+      #big-number .back { left: 0; top: 0; width: 1080px; height: 1920px; }
+      #big-number .bg { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; }
+      #big-number .glow { position: absolute; left: -260px; top: -200px; width: 1600px; height: 1500px; }
+      #big-number .frame { left: 26px; width: 1028px; border: 14px solid; border-radius: 74px; }
+      #big-number.light .back { clip-path: path(evenodd, "M0 0H1080V1920H0Z M100 790H980A60 60 0 0 1 1040 850V1820A60 60 0 0 1 980 1880H100A60 60 0 0 1 40 1820V850A60 60 0 0 1 100 790Z"); }
+      #big-number.light .bg { background: linear-gradient(165deg, #F4F0E7 0%, #E6E0D3 55%, #CFC8B8 100%); }
+      #big-number.light .glow { background: radial-gradient(closest-side, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0)); }
+      #big-number.light .frame { top: 776px; height: 1118px; border-color: #FFFFFF; box-shadow: 0 16px 30px rgba(30, 22, 10, 0.24), 0 60px 120px -20px rgba(30, 22, 10, 0.55), inset 0 6px 18px rgba(0, 0, 0, 0.35); }
+      #big-number.light .card { box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.95), 0 8px 0 -2px #CBC2AF, 0 5px 10px rgba(30, 22, 10, 0.14), 0 30px 64px rgba(30, 22, 10, 0.2); }
+      #big-number.dark { color: #ffffff; }
+      #big-number.dark .card { color: #121419; }
+      #big-number.dark .back { clip-path: path(evenodd, "M0 0H1080V1920H0Z M94 50H986A64 64 0 0 1 1050 114V886A64 64 0 0 1 986 950H94A64 64 0 0 1 30 886V114A64 64 0 0 1 94 50Z"); }
+      #big-number.dark .bg { background: linear-gradient(172deg, #2B3245 0%, #1A1F2E 50%, #0D0F17 100%); }
+      #big-number.dark .glow { top: 690px; height: 1100px; background: radial-gradient(closest-side, rgba(128, 150, 225, 0.5), rgba(128, 150, 225, 0)); }
+      #big-number .floor, #big-number .rise { display: none; position: absolute; }
+      #big-number.dark .floor { display: block; left: -540px; top: 1470px; width: 2160px; height: 760px; transform: perspective(620px) rotateX(56deg); transform-origin: 50% 0; background: repeating-linear-gradient(90deg, rgba(160, 182, 255, 0.24) 0px, rgba(160, 182, 255, 0.24) 3px, rgba(160, 182, 255, 0) 3px, rgba(160, 182, 255, 0) 135px), repeating-linear-gradient(0deg, rgba(160, 182, 255, 0.24) 0px, rgba(160, 182, 255, 0.24) 3px, rgba(160, 182, 255, 0) 3px, rgba(160, 182, 255, 0) 135px); -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, #000000 22%, #000000 55%, rgba(0, 0, 0, 0) 92%); }
+      #big-number.dark .rise { display: block; left: -200px; top: 1420px; width: 1480px; height: 760px; opacity: 0.44; background: radial-gradient(closest-side, var(--accent), rgba(0, 0, 0, 0)); }
+      #big-number.dark .frame { left: 16px; top: 36px; width: 1048px; height: 928px; border-radius: 78px; border-color: #E9EBF2; box-shadow: 0 24px 40px rgba(0, 0, 0, 0.6), 0 60px 130px -10px rgba(0, 0, 0, 0.85), inset 0 6px 18px rgba(0, 0, 0, 0.4); }
+      #big-number.light .area { top: 222px; height: 524px; justify-content: center; }
+      #big-number.dark .area { top: 1004px; height: 466px; justify-content: flex-end; }
+      #big-number .card { padding: 34px 30px 30px; text-align: center; }
+      #big-number .stat { display: block; width: 800px; height: 250px; line-height: 250px; margin: 0 auto; white-space: nowrap; font-size: 320px; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; color: var(--accent); }
+      #big-number .stat.pale { color: #121419; }
+      #big-number .bar { display: none; width: 300px; height: 20px; margin: 6px auto 0; border-radius: 10px; background: var(--accent); }
+      #big-number.light .bar, #big-number.dark .bar { display: block; }
+      /* a light brand colour can't carry the number's ink, so it shows as the bar under it */
+      #big-number.pale-accent .bar { display: block; }
+      #big-number .label { margin-top: 12px; font-size: 66px; line-height: 1.14; font-weight: 800; width: 100%; }
+      #big-number.light .card, #big-number.dark .card { background: transparent; box-shadow: none; }
+      #big-number.light .label { margin-top: 24px; }
+      #big-number.dark .card { color: #ffffff; }
+      #big-number.light .stat, #big-number.dark .stat { height: 376px; line-height: 376px; font-size: 460px; text-shadow: 0 8px 0 rgba(0, 0, 0, 0.12), 0 30px 60px rgba(8, 6, 18, 0.35); }
+      #big-number.dark .card { padding: 0 30px; }
+      #big-number.dark .label { margin-top: 12px; }
+      #big-number.dark .stat { height: 320px; line-height: 320px; font-size: 440px; color: #ffffff; text-shadow: 0 10px 0 rgba(0, 0, 0, 0.35), 0 36px 70px rgba(0, 0, 0, 0.7); }
+    </style>
+  </head>
+  <body>
+    <div id="big-number" data-composition-id="big-number" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <div class="st back"><div class="bg plate"></div><div class="glow plate"></div><div class="rise plate"></div><div class="floor plate"></div></div>
+      <div class="st frame plate"></div>
+      <div class="area"><div class="card plate">
+        <span class="stat" data-slot="stat"></span>
+        <div class="bar plate"></div>
+        <div class="label fit" data-slot="label"></div>
+      </div></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("big-number");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        const stage = v.stage || "chest";
+        if (stage !== "chest") {
+          root.classList.add(stage);
+          root.querySelectorAll(".st").forEach((el) => { el.style.display = "block"; });
+        } else if (Number.isFinite(v.dy) && v.dy !== 0) {
+          q(".area").style.top = (950 + v.dy) + "px"; // 950 = the .area top in the stylesheet
+        }
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, tooBig, final) => {
+          const run = () => {
+            const now = el.textContent;
+            if (final !== undefined) el.textContent = final;
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || tooBig())) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+            if (final !== undefined) el.textContent = now;
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const at = (t) => Math.max(0, Number(t) || 0);
+        const pop = (el, t, more) => tl.fromTo(el,
+          Object.assign({ opacity: 0, y: 0, scale: 0.8, rotationX: -34, transformPerspective: 1500, transformOrigin: "50% 100%" }, more),
+          { opacity: 1, y: 0, x: 0, scale: 1, rotationX: 0, rotation: 0, duration: 0.46, ease: "back.out(1.5)" }, at(t));
+        const card = q(".card");
+        const stat = q(".stat");
+        const label = q(".label");
+        if (lum(v.accent) > 0.28) { stat.classList.add("pale"); root.classList.add("pale-accent"); }
+        if (!v.label) label.style.display = "none";
+        const said = String(v.stat);
+        const m = said.match(/^(\D*)(\d[\d,]*(?:\.\d+)?)(.*)$/);
+        const value = m ? Number(m[2].replace(/,/g, "")) : 0;
+        const decimals = m && m[2].includes(".") ? m[2].split(".")[1].length : 0;
+        const commas = !!m && m[2].includes(",");
+        const show = (n) => {
+          if (!m) return said;
+          let s = n.toFixed(decimals);
+          if (commas) s = s.replace(/^\d+/, (d) => d.replace(/\B(?=(\d{3})+$)/g, ","));
+          return m[1] + s + m[3];
+        };
+        const big = stage === "chest" ? 320 : stage === "dark" ? 440 : 460;
+        stat.textContent = said;
+        fit(stat, big, 60, () => false, said);
+        fit(label, stage === "chest" ? 68 : 80, 48, () => label.offsetHeight > (stage === "chest" ? 80 : 130));
+        stat.textContent = show(0);
+        const land = Math.max(0.5, at(v.t1));
+        const counter = { n: function (x) { if (x === undefined) return this._n; this._n = x; stat.textContent = show(x); } };
+        counter._n = 0;
+        if (stage === "chest") pop(card, land - 0.75);
+        else {
+          pop(stat, 0, { rotationX: 0 });
+          pop(label, 0.12, { rotationX: 0 });
+        }
+        tl.fromTo(counter, { n: 0 }, { n: value, duration: 0.7, ease: "power2.out", immediateRender: false }, land - 0.5);
+        tl.fromTo(stat, { scale: 1 }, { scale: 1.09, duration: 0.14, ease: "power2.out", immediateRender: false }, land + 0.2);
+        tl.fromTo(stat, { scale: 1.09 }, { scale: 1, duration: 0.3, ease: "power3.out", immediateRender: false }, land + 0.34);
+        tl.fromTo(q(".bar"), { scaleX: 0 }, { scaleX: 1, duration: 0.7, ease: "power2.out" }, land - 0.5);
+        if (stage !== "chest") tl.fromTo(q(".frame"), { scale: 1.05 }, { scale: 1, duration: 0.4, ease: "power3.out" }, 0);
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["big-number"] = tl;
+      })();
+    </script>
+  </body>
+</html>

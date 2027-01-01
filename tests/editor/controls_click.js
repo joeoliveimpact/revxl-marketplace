@@ -4,8 +4,8 @@ const fs = require("fs"), assert = require("assert"), {pathToFileURL} = require(
 const boards = {
   "cut-board": ["[data-pick]", "#send", "[data-play]", "[data-drop]", "[data-all]", "[data-note]", "#reset"],
   "tweak-board": ["[data-text]", "#send", "[data-add=cut]", "[data-add=tight]", "[data-add=loose]", "[data-add=note]", "[data-del]", "[data-play]"],
-  "sound-board": ["#cuebody select", "#send", "#play", "#rew", "#suggest", "#vvol", "#vmute", "#mfree", "#mown", "#bedsel", "#bedvol", "#rejall", "#reset", "#cuebody input[type=range]", "#cuebody td:last-child button"],
-  "beat-map": ["#focus .layout-choice", "#send", "#edit-style", "#word-punches", "#camera-move", "#needs", "#focus textarea[name=note]", "select[name=broll]", ".add-scene"],
+  "sound-board": ["#play", "#bigplay"],
+  "beat-map": ["#storyboard .tile", "#send", "#edit-style", "#word-punches", "#camera-move", "#needs"],
   "sketches": ["#directions input[type=radio]", "#lock", "#send", "#note", "[data-slot]", ".add-scene", ".remove-scene"],
   "grade-board": ["#rail figure", "#send", "#strength", "#suggest", "#frames button"],
   "look-picker": ["#looks button", "#send", "#none", "#replay", "#make-default"],
@@ -15,8 +15,8 @@ const boards = {
 const fine = {
   "cut-board": ["#gapdef", "#speed", "#beat", "[data-shot]"],
   "tweak-board": ["#zoom", "#speed", "[data-step]", "[data-type]", "[data-nudge]", "[data-tohead]", "[data-ms]", "#long-quiet", "#fine-tune"],
-  "sound-board": ["[data-j]", "#lat", "#bedcarve", "#carvestrength", "#bedduck", "#bentry", "#bexit", "#boffset", "#bsync", "#bsnap", "#bfin", "#bfout", "#bstopadd", "#cuebody input[type=number]", "#cuebody .nudge", "#cuebody .endtog"],
-  "beat-map": ["#punch-scale", "#opening-settle", "#follow-cam", "#punch-shape", "#open-loops", "#reminder-holds", "select[name=broll-fit]", "input[name=broll-start]"],
+  "sound-board": ["[data-j]", "#lat", "#bedcarve", "#carvestrength", "#bedduck", "#bentry", "#bexit", "#boffset", "#bsync", "#bsnap", "#bfin", "#bfout", "#bstopadd", "#t", "#len", "#autolevel"],
+  "beat-map": ["#punch-scale", "#opening-settle", "#follow-cam", "#punch-shape", "#open-loops", "#reminder-holds"],
   "sketches": ["[data-param]", "#storyboard", "#fine-tune"],
   "grade-board": ["#wipe", "#holdB", "#toggleAB", "#sheetBtn", "#corr input", "#tune input"],
   "look-picker": ["#layouts", "#mark-look", "#under-small-overlays", "#line-breaks", "#echo-suppression", "#loud-emphasis", "#accent"],
@@ -71,8 +71,13 @@ const fine = {
       assert.strictEqual(last.value, mode);
       assert.strictEqual(new Date(last.at).toISOString(), last.at, "controls request has ISO time");
     };
+    await page.$eval("#more", e => { e.open = true; });   // the list of every board lives under More options
     for (const [board, selectors] of Object.entries(boards)) {
-      // A frame click (grade) can leave the hub scrolled so the sticky header covers the tabs.
+      // A board fills the pane: go back to the hub before picking the next one.
+      if (await page.evaluate(() => document.body.dataset.boardview === "full")) {
+        await page.click("#fullback");
+        await page.waitForFunction("!document.body.dataset.boardview && !fullExit");
+      }
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.click("#tab-" + board);
       await page.waitForFunction(b => document.querySelector("#panel iframe")?.getAttribute("src")?.startsWith("/editor/" + b + "/"), {}, board)
@@ -80,9 +85,14 @@ const fine = {
           await page.$eval("#panel", e => e.innerHTML.slice(0, 300))));
       const frame = await (await page.$("#panel iframe")).contentFrame();
       if (board === "beat-map") {
-        await frame.waitForSelector('#more');
-        assert.strictEqual(await frame.$eval('#more', e => e.open), false, 'More must start closed in either mode');
-        await frame.$eval('#more', e => { e.open = true; });
+        await frame.waitForSelector('#send:not([disabled])');
+        assert.strictEqual(await frame.$eval('#options', e => e.open), false, 'More options must start closed in either mode');
+        // One line's panel holds the per-line controls; it closes again before the page is checked.
+        await frame.$eval('#storyboard .tile', e => e.click());
+        for (const selector of ["#focus .layout-choice", "#focus textarea[name=note]", ".add-scene", "#more", "#fix"])
+          await frame.waitForSelector(selector);
+        await frame.$eval('#sheet', e => e.close());
+        await frame.$eval('#options', e => { e.open = true; });
       }
       // Look strength only exists once a look is picked (hub_test case_grade picks "warm" the same way).
       if (board === "grade-board") await (await frame.waitForSelector('#rail figure[data-look="warm"]')).click();
@@ -95,7 +105,7 @@ const fine = {
       await frame.waitForFunction("window.BoardClient?.controls");
       await frame.evaluate(() => BoardClient.controls.ready);
       await folds(frame, job.mode, board);
-      if (board === "beat-map") assert.ok(await frame.$eval('#more', e => e.open), 'controls mode changed More');
+      if (board === "beat-map") assert.ok(await frame.$eval('#options', e => e.open), 'controls mode changed More options');
       await everyday(frame, selectors, board);
       if (job.mode === "simple") {
         if (board !== "trials") {
@@ -121,7 +131,7 @@ const fine = {
           await page.waitForFunction("Hub.pending===0");
         } else { await flip(frame, "advanced"); await flip(frame, "simple"); }
         await everyday(frame, selectors, board);
-        if (board === "beat-map") assert.ok(await frame.$eval('#more', e => e.open), 'mode flips closed More');
+        if (board === "beat-map") assert.ok(await frame.$eval('#options', e => e.open), 'mode flips closed More options');
       }
       checked.push(board);
     }

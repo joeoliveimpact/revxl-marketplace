@@ -84,8 +84,8 @@ def measure(reel, beats=None):
     old, measured, notes = read_cache(reel), {}, []
     for beat in beats:
         clip = beat.get("broll")
-        if not clip or clip.get("fit") not in ("cover", "contain"):
-            continue
+        if not clip or clip.get("fit") not in ("cover", "contain") or clip.get("place", "full") != "full":
+            continue  # a placed clip isn't the full frame, so these rows would mislead caption placing
         try:
             key = beat_key(beat)
             source = reel / clip["src"]

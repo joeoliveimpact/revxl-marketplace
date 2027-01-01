@@ -1,5 +1,6 @@
 """Build the Motion review cards, or apply the user's Send. Scenes run one at a time."""
 import argparse
+import base64
 import contextlib
 import copy
 import hashlib
@@ -20,7 +21,7 @@ import scene_render as sr
 import scene_fill
 
 compose, scene_check, rt = sr.compose, sr.compose.scene_check, sr.rt
-from heavy_job import heavy_job, HeavyJobError
+from heavy_job import heavy_job, working, HeavyJobError
 import gpu
 # Per render pass; the build lane replaces this rate after measuring a full run.
 SECONDS_PER_SCENE_SECOND = 5  # measured 11.16.26: 188 s for one 4.2 s scene, 11 passes (~4.1); rounded up
@@ -97,7 +98,8 @@ def place(reel):
     base = next((doc for doc in docs if isinstance(doc, dict) and isinstance(doc.get("beats"), list)), None)
     if base is None:
         raise ValueError("The Beat Map is missing; make the Beat Map first.")
-    docs = [copy.deepcopy(base) if doc is None else doc for doc in docs]
+    # Only the files that are there are written: placing must never make a Send nobody pressed.
+    paths, docs = map(list, zip(*[(path, doc) for path, doc in zip(paths, docs) if doc is not None]))
     for doc in docs:
         if not isinstance(doc, dict) or not isinstance(doc.get("beats"), list):
             raise ValueError("The Beat Map cannot be read; make the Beat Map again.")
@@ -119,10 +121,18 @@ def place(reel):
     # Check every scene before writing either document; retain fills only for the same scene.
     words = scene_fill.load_words(reel / "work/edit_map.cut.json")
     rate = float(Fraction(str(base["fps"])))
+    dropped = set()
     for doc in docs:
+        notes = doc.get("notes") if isinstance(doc.get("notes"), dict) else {}
+        just_them = [b for b in doc["beats"] if str(notes.get(b["id"])).startswith("[drop]")]
         for beat in doc["beats"]:
             sid = placed.get(beat["id"])
-            if sid:
+            # They asked for just them on this line: not on it, and not on a card lying over it.
+            if sid and (beat in just_them or beat.get("layout") == "overlay" and any(
+                    m.get("layout") != "overlay" and m["start_f"] < beat["end_f"] and beat["start_f"] < m["end_f"]
+                    for m in just_them)):
+                dropped.add((beat["id"], sid))
+            elif sid:
                 old = beat.get("scene") or {}
                 if old.get("id") != sid:
                     old = {}
@@ -140,8 +150,10 @@ def place(reel):
                     raise ValueError(f"The scene on beat {beat['id']} needs fixing: {'; '.join(problems)}")
     for path, doc in zip(paths, docs):
         write_json(path, doc, preserve_mtime=path.name == "beat-map-selection.json")
-    scene_fill.write_catalog(reel, docs[1]["beats"], words, rate)
-    print(f"Placed {len(placed)} scenes on the Beat Map.")
+    scene_fill.write_catalog(reel, docs[-1]["beats"], words, rate)
+    for bid, sid in sorted(dropped):
+        print(f"{sid} was not put back: the user dropped the graphic on beat {bid}.")
+    print(f"Placed {len(placed) - len(dropped)} scenes on the Beat Map.")
     return 0
 
 
@@ -254,6 +266,11 @@ def build_media(reel, entry, work):
         fill = sr.fills(spec, sid)[0]
         fill.update(beat["scene"].get("slots", {}))
         fill.update(beat["scene"].get("params", {}))
+        for name, (path, _) in compose.scene_pictures(beat["scene"], reel).items():
+            # a data: address works in every check project, which copies only the page
+            data = (project / "assets" / compose.picture_name(name, path)).read_bytes()
+            kind = "jpeg" if path.suffix.lower() in (".jpg", ".jpeg") else path.suffix.lower()[1:]
+            fill[name] = f"data:image/{kind};base64," + base64.b64encode(data).decode("ascii")
         selected = work / "selected-check"
         selected.mkdir()
         sr.scene_test(sid, selected, env, log, False, "review", scenes_dir=reel / "motion",
@@ -279,6 +296,12 @@ def build_media(reel, entry, work):
         if not masters:
             raise ValueError("The cut has no master picture; build the cut before Motion review.")
         master = max(masters, key=lambda p: p.stat().st_mtime_ns)
+        loop = review / (sid + "-loop.mp4")
+        clip = beat.get("broll") or {}
+        if beat.get("you") or clip.get("place", "full") != "full":
+            # your cutout, the footage and its place: only the render's own page draws them right
+            compose.line_video(reel, beat, rate, mov, loop, env, work)
+            return under_buttons(selected / sid / "index.html", spec, fill, frames, rate, env)
         x, y, w, h = compose.world_area(spec.get("area", "full"))
         duration = compose.ts(beat["end_f"] - beat["start_f"], rate)
         # Native 1080 geometry first, then downsample the whole composite. Never squeeze an area scene.
@@ -299,7 +322,7 @@ def build_media(reel, entry, work):
         run_media(["-ss", str(entry["start_s"]), "-i", master, "-i", mov, "-filter_complex", filters,
                    "-map", "[out]", "-t", duration, "-r", compose.fpsmod.parse_fps(str(rate)),
                    "-frames:v", str(beat["end_f"] - beat["start_f"]), "-an", *gpu.h264(23, "medium"), "-pix_fmt", "yuv420p",
-                   "-movflags", "+faststart", review / (sid + "-loop.mp4")])
+                   "-movflags", "+faststart", loop])
         return under_buttons(selected / sid / "index.html", spec, fill, frames, rate, env)
     finally:
         sr.kill_warm()
@@ -344,7 +367,7 @@ def build(reel):
     notes = {(s.get("scene"), s.get("beat")) for s in read(reel / "motion-review-selection.json", {"sections": []})["sections"]
              if isinstance(s.get("note"), str) and s["note"].strip() and not s.get("leave")}
     cards, failed = [], False
-    with heavy_job("Motion review"):
+    with heavy_job("Motion review"), working(reel, "Building your graphics"):
         for entry in items:
             sid = entry["scene"]
             folder = scene_folder(reel, sid)

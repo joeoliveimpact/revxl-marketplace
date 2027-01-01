@@ -316,9 +316,12 @@ def case_review_key(root):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"fixture")
         os.utime(path, (at, at))
-    with patch.object(hub_rows, "filmstrip", return_value=[]), patch.object(hub_rows, "goldmine", return_value=None), \
-            patch.object(hub_rows, "style_rows", return_value=[]):
-        row = hub_rows.build(root)["reels"][0]
+    def built():
+        with patch.object(hub_rows, "filmstrip", return_value=[]), patch.object(hub_rows, "goldmine", return_value=None), \
+                patch.object(hub_rows, "style_rows", return_value=[]):
+            return hub_rows.build(root)["reels"][0]
+
+    row = built()
     assert row.get("preview_label") == "Latest mix", "display label is missing"
     assert row["preview_name"] == preview.name, "display label replaced the approval key"
     assert row["preview_url"].endswith("/sound/final.mp4")
@@ -331,17 +334,30 @@ const document = {getElementById(id) {
   return elements.get(id);
 }};
 const window = {}, location = {search:'?reel=reel-01'};
+const localStorage = {getItem:()=>null, setItem(){}, removeItem(){}};
 const HubIO = {json:async p=>p.includes('hub-data')?{reels:[ROW]}:{}, base:()=>'',
-  send:async(reel,file,body)=>{console.log(JSON.stringify({label:document.getElementById('render-label').textContent,body}));},
+  send:async(reel,file,body)=>{sent = body;},
   status(){}};
 SCRIPT
+let sent = null;
 setImmediate(async()=>{if (!window.ReviewReady) throw Error('review did not load');
-  await document.getElementById('approve').onclick();});
-""".replace("ROW", json.dumps(row)).replace("SCRIPT", script)
-    p = subprocess.run([M.rt.tool("node"), "-"], input=harness, capture_output=True, text=True, check=True)
-    sent = json.loads(p.stdout)
-    assert sent["label"] == "Latest mix"
-    write(reel / "review.json", sent["body"])
+  const approve = document.getElementById('approve');
+  if (!approve.disabled) await approve.onclick();
+  console.log(JSON.stringify({label:document.getElementById('render-label').textContent, off:approve.disabled, body:sent}));});
+""".replace("SCRIPT", script)
+
+    def review_page(row):
+        p = subprocess.run([M.rt.tool("node"), "-"], input=harness.replace("ROW", json.dumps(row)),
+                           capture_output=True, text=True, encoding="utf-8", check=True)
+        return json.loads(p.stdout)
+
+    # The newer mix is what plays: Approve waits for a preview that has the new sound.
+    seen = review_page(row)
+    assert seen["off"] and seen["body"] is None and "new preview" in seen["label"], seen
+    os.utime(preview, (300, 300))
+    seen = review_page(built())
+    assert not seen["off"] and seen["body"]["preview"] == preview.name, seen
+    write(reel / "review.json", seen["body"])
     review = json.loads((reel / "review.json").read_text(encoding="utf-8"))
     assert compose.review_problem(review, compose.latest_preview(reel / "renders").name) is None
 

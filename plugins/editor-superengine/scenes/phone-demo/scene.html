@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" data-composition-variables='[
+  {"id": "word", "type": "string", "label": "Short word", "default": "Booked"},
+  {"id": "t1", "type": "number", "label": "Lands at t1", "default": 0.5},
+  {"id": "t2", "type": "number", "label": "Lands at t2", "default": 1.6},
+  {"id": "screen", "type": "string", "label": "Screenshot", "default": ""},
+  {"id": "need", "type": "string", "label": "Screenshot should show", "default": "Your booking page"},
+  {"id": "accent", "type": "color", "label": "Accent", "default": "#1F9D5B"},
+  {"id": "font", "type": "string", "label": "Font family", "default": "Inter"},
+  {"id": "quiet", "type": "boolean", "label": "Captions off", "default": false}
+]'>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <script src="./vendor/gsap.min.js"></script>
+    <style>
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; }
+      @font-face { font-family: "Inter"; src: url("./fonts/Inter-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1080px; height: 1920px; overflow: hidden; }
+      #phone-demo { position: relative; width: 1080px; height: 1920px; overflow: hidden; z-index: 400; font-family: "Inter"; font-weight: 900; color: #121419; --accent: #1F9D5B; --on: #ffffff; }
+      #phone-demo i { font-style: normal; }
+      #phone-demo .ph { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+      #phone-demo .want { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+      #phone-demo .want .dash { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 6px dashed rgba(40, 32, 22, 0.42); border-radius: 34px; background: rgba(255, 253, 246, 0.72); }
+      #phone-demo .want .pic { position: relative; display: block; width: 132px; height: 104px; border-radius: 20px; background: #FFFFFF; border: 7px solid #3B342B; overflow: hidden; }
+      #phone-demo .want .sun { position: absolute; left: 20px; top: 16px; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); }
+      #phone-demo .want .hill { position: absolute; left: 0; bottom: 0; width: 118px; height: 58px; background: #3B342B; clip-path: polygon(0 100%, 34% 30%, 54% 66%, 74% 10%, 100% 62%, 100% 100%); }
+      #phone-demo .want .here { position: relative; display: block; margin-top: 20px; font-size: 34px; line-height: 1.1; font-weight: 700; color: #5A5145; }
+      #phone-demo .want .need { position: relative; display: block; margin-top: 8px; padding: 0 22px; font-size: 48px; line-height: 1.08; font-weight: 900; letter-spacing: -0.02em; color: #1D1812; overflow-wrap: anywhere; text-wrap: balance; }
+      #phone-demo .place { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; overflow: hidden; background: #F2A083; }
+      #phone-demo .wall { position: absolute; left: -20px; top: -20px; width: 1120px; height: 1500px; background: linear-gradient(120deg, #F7B79C, #F09A7C 55%, #DE7C5F); filter: url(#plaster); }
+      #phone-demo .niche { position: absolute; left: 130px; top: 130px; width: 780px; height: 1330px; border-radius: 390px 390px 0 0; background: linear-gradient(100deg, #C65D44 0%, #E5876A 26%, #F6B296 74%, #FFCDB3 100%); box-shadow: inset 46px 30px 70px rgba(110, 30, 12, 0.5), inset -8px 0 0 rgba(255, 236, 220, 0.75), 0 0 0 5px rgba(255, 228, 212, 0.45); }
+      #phone-demo .floor { position: absolute; left: -20px; top: 1450px; width: 1120px; height: 500px; background: linear-gradient(180deg, #F3A98C, #E58B6C 40%, #C2664A); box-shadow: 0 -3px 0 rgba(255, 226, 208, 0.7); }
+      #phone-demo .step { position: absolute; border-radius: 50%; }
+      #phone-demo .drum { position: absolute; background: linear-gradient(90deg, #C9694D, #F8C4AC 34%, #F3AE92 62%, #B4573C); }
+      #phone-demo .ball { position: absolute; left: 846px; top: 1392px; width: 158px; height: 158px; border-radius: 50%; background: radial-gradient(circle at 34% 28%, #FFF3EA, #F9CDB8 34%, #D07A5C 74%, #A04D33); box-shadow: 30px 46px 40px -14px rgba(90, 26, 8, 0.5); }
+      #phone-demo .frond { position: absolute; width: 60px; height: 520px; border-radius: 50% 50% 50% 50% / 80% 80% 20% 20%; background: rgba(120, 34, 16, 0.4); transform-origin: 50% 100%; }
+      #phone-demo .shade { position: absolute; left: 0; top: 0; width: 1080px; height: 1500px; filter: blur(12px); }
+      #phone-demo .sun { position: absolute; left: 0; top: 0; width: 1080px; height: 1920px; background: linear-gradient(112deg, rgba(255, 246, 226, 0) 34%, rgba(255, 244, 220, 0.42) 46%, rgba(255, 244, 220, 0.42) 60%, rgba(255, 246, 226, 0) 70%), linear-gradient(180deg, rgba(120, 30, 10, 0.12), rgba(120, 30, 10, 0) 30%, rgba(90, 22, 6, 0.3)); }
+      #phone-demo .under { position: absolute; left: 230px; top: 1300px; width: 600px; height: 90px; border-radius: 50%; background: rgba(80, 18, 4, 0.66); filter: blur(26px); }
+      #phone-demo .rig { position: absolute; left: 236px; top: 232px; width: 548px; height: 1100px; perspective: 2300px; }
+      #phone-demo .phone { position: absolute; left: 0; top: 0; width: 548px; height: 1100px; transform-style: preserve-3d; }
+      #phone-demo .slab { position: absolute; left: 0; top: 0; width: 548px; height: 1100px; border-radius: 88px; background: linear-gradient(90deg, #7D838C, #3A3E45 12%, #2B2E34 88%, #8D939C); }
+      #phone-demo .front { position: absolute; left: 0; top: 0; width: 548px; height: 1100px; border-radius: 88px; background: #0B0C0F; box-shadow: inset 0 0 0 5px #6E747E, inset 0 0 0 10px #17191D; }
+      #phone-demo .glass { position: absolute; left: 20px; top: 20px; width: 508px; height: 1060px; border-radius: 70px; overflow: hidden; background: linear-gradient(180deg, #FFFFFF, #EEF1F4); }
+      #phone-demo .isle { position: absolute; left: 194px; top: 40px; width: 160px; height: 44px; border-radius: 22px; background: #0B0C0F; }
+      #phone-demo .gleam { position: absolute; left: 0; top: 0; width: 508px; height: 1060px; background: linear-gradient(118deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.12) 22%, rgba(255, 255, 255, 0) 22.4%); }
+      #phone-demo .ui { position: absolute; left: 34px; border-radius: 22px; background: #E3E7EC; }
+      #phone-demo .want { left: 34px; top: 236px; width: 440px; height: 500px; }
+      #phone-demo .pill { position: absolute; left: 60px; top: 1070px; width: 900px; height: 210px; display: flex; align-items: center; justify-content: center; }
+      #phone-demo .chip { max-width: 860px; padding: 26px 54px 30px; border-radius: 60px; background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 78%, #FFFFFF), var(--accent) 46%, color-mix(in srgb, var(--accent) 88%, #000000)); color: var(--on); box-shadow: inset 0 4px 0 rgba(255, 255, 255, 0.45), 0 7px 0 color-mix(in srgb, var(--accent) 58%, #000000), 0 16px 18px rgba(70, 16, 4, 0.38), 0 50px 70px rgba(70, 16, 4, 0.42); }
+      #phone-demo .word { display: block; white-space: nowrap; line-height: 1.04; letter-spacing: -0.04em; }
+    </style>
+  </head>
+  <body>
+    <div id="phone-demo" data-composition-id="phone-demo" data-start="0" data-duration="4" data-fps="30" data-width="1080" data-height="1920">
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="plaster" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="0.09 0.11" numOctaves="4" seed="16" result="n"></feTurbulence><feColorMatrix in="n" type="matrix" values="0.5 0 0 0 0.26  0.5 0 0 0 0.26  0.5 0 0 0 0.26  0 0 0 0 1"></feColorMatrix><feComposite in2="SourceAlpha" operator="in"></feComposite><feBlend in2="SourceGraphic" mode="soft-light"></feBlend></filter></svg>
+      <div class="place plate"><i class="wall plate"></i><i class="niche plate"></i><i class="floor plate"></i>
+        <i class="drum plate" style="left:96px;top:1500px;width:860px;height:210px;border-radius:0 0 50% 50% / 0 0 40% 40%"></i><i class="step plate" style="left:96px;top:1424px;width:860px;height:152px;background:linear-gradient(100deg,#F3AE92,#FFD9C6 60%,#F6BFA6)"></i>
+        <i class="drum plate" style="left:206px;top:1400px;width:640px;height:104px;border-radius:0 0 50% 50% / 0 0 50% 50%"></i><i class="step plate" style="left:206px;top:1342px;width:640px;height:114px;background:linear-gradient(100deg,#F7BDA4,#FFE4D5 60%,#FAcbb5)"></i>
+        <i class="ball plate"></i><div class="shade"></div><i class="sun plate"></i></div>
+      <i class="under plate"></i>
+      <div class="rig"><div class="phone"><div class="slabs"></div><div class="front plate"><div class="glass plate"><div class="blank"><i class="ui plate" style="top:122px;width:250px;height:52px"></i><i class="ui plate" style="top:770px;width:440px;height:96px"></i><i class="ui plate" style="top:886px;width:440px;height:96px"></i></div><div class="shot"></div><i class="gleam plate"></i></div><i class="isle plate"></i></div></div></div>
+      <div class="pill"><div class="chip plate"><span class="word" data-slot="word"></span></div></div>
+    </div>
+    <script>
+      (function () {
+        const v = window.__hyperframes.getVariables();
+        const root = document.getElementById("phone-demo");
+        const q = (s) => root.querySelector(s);
+        root.style.setProperty("--accent", v.accent);
+        root.style.fontFamily = JSON.stringify(v.font);
+        const lum = (h) => {
+          const c = [1, 3, 5].map((i) => parseInt(String(h).slice(i, i + 2), 16) / 255)
+            .map((x) => (x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)));
+          return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+        };
+        if (lum(v.accent) > 0.4) root.style.setProperty("--on", "#121419");
+        root.querySelectorAll("[data-slot]").forEach((el) => { el.textContent = v[el.dataset.slot]; });
+        // Words shrink until they sit inside their box; run again once the real font is in.
+        const fitters = [];
+        const fit = (el, max, min, high) => {
+          const run = () => {
+            let s = max;
+            el.style.overflowWrap = "normal";
+            el.style.fontSize = s + "px";
+            while (s > min && (el.scrollWidth > el.clientWidth || (high && el.offsetHeight > high))) { s -= 2; el.style.fontSize = s + "px"; }
+            if (el.scrollWidth > el.clientWidth) el.style.overflowWrap = "anywhere";
+          };
+          fitters.push(run);
+          run();
+        };
+        const tl = gsap.timeline({ paused: true });
+        const dur = Number(root.dataset.duration);
+        // A landing always leaves time to read, even on a very short line.
+        const at = (t, tail) => Math.max(0, Math.min(Number(t) || 0, dur - (tail || 0.6)));
+        // The same numbers every time, so two renders match.
+        let seed = 13;
+        const rnd = (a, b) => { seed = (seed * 16807) % 2147483647; return a + (b - a) * (seed / 2147483647); };
+        const put = (parent, css, cls) => { const i = document.createElement("i"); i.className = "plate" + (cls ? " " + cls : ""); i.style.cssText = css; parent.appendChild(i); return i; };
+        // A picture when there is one; until then a tidy stand-in that says which picture goes here.
+        const photo = (el, src, need, small) => {
+          el.textContent = "";
+          if (src) {
+            const im = document.createElement("img");
+            im.className = "ph"; im.alt = ""; im.src = src;
+            el.appendChild(im);
+            return;
+          }
+          const box = document.createElement("div");
+          box.className = "want" + (small ? " small" : "");
+          box.innerHTML = '<i class="plate dash"></i><i class="plate pic"><i class="plate sun"></i><i class="plate hill"></i></i><b class="here">Your photo here</b><span class="need"></span>';
+          box.querySelector(".need").textContent = need;
+          el.appendChild(box);
+        };
+        // A palm outside the window throws its shadow into the corner.
+        for (let n = 0; n < 9; n += 1) put(q(".shade"), `left:${930 + rnd(-10, 10)}px;top:${-70 + n * 3}px;transform:rotate(${-150 + n * 17}deg)`, "frond");
+        // Thin slices stacked behind the glass give the phone a real edge.
+        for (let n = 7; n > 0; n -= 1) gsap.set(put(q(".slabs"), "", "slab"), { z: -n * 5 });
+        gsap.set(q(".slabs"), { transformStyle: "preserve-3d" });
+        photo(q(".shot"), v.screen, v.need, true);
+        if (v.screen) q(".blank").style.display = "none";
+        else q(".here").textContent = "Your screenshot here";
+        const word = q(".word"), chip = q(".chip"), phone = q(".phone");
+        const size = () => { let s = 128; word.style.fontSize = s + "px"; while (s > 48 && word.scrollWidth > 700) { s -= 2; word.style.fontSize = s + "px"; } };
+        fitters.push(size); size();
+        // The phone turns to face you and stands still; then the one word lands on it.
+        const land = Math.max(0.35, at(v.t1, 1)), from = Math.max(0, land - 0.7);
+        tl.fromTo(phone, { rotationY: -58, rotationX: 10, rotation: 7, y: 150, scale: 0.9 }, { rotationY: -15, rotationX: 5, rotation: 2.5, y: 0, scale: 1, duration: land - from + 0.1, ease: "power3.out" }, from);
+        tl.fromTo(q(".rig"), { opacity: 0 }, { opacity: 1, duration: 0.1, ease: "none" }, from);
+        tl.fromTo(q(".under"), { opacity: 0, scale: 0.7 }, { opacity: 1, scale: 1, duration: land - from + 0.1, ease: "power2.out" }, from);
+        const hit = Math.max(land + 0.3, at(v.t2));
+        tl.fromTo(chip, { opacity: 0 }, { opacity: 1, duration: 0.06, ease: "none" }, hit - 0.14);
+        tl.fromTo(chip, { scale: 0.6, y: 40, rotation: -3 }, { scale: 1, y: 0, rotation: -3, duration: 0.3, ease: "back.out(1.5)" }, hit - 0.14);
+        const family = JSON.stringify(v.font);
+        Promise.all([700, 800, 900].map((w) => document.fonts.load(w + " 100px " + family)))
+          .then(() => fitters.forEach((run) => run()));
+        window.__timelines = window.__timelines || {};
+        window.__timelines["phone-demo"] = tl;
+      })();
+    </script>
+  </body>
+</html>

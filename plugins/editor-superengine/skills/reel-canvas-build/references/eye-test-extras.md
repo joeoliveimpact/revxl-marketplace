@@ -48,7 +48,7 @@ A reason must have text and a frame inside the gap it explains. Cut starts,
 beat starts/ends and the reel endpoints are visual events. A gap over 2.2 seconds
 without a reason warns; it never changes the cut.
 
-Use the Sketches board's "How each beat comes in and goes out (optional)" panel normally;
+Use "How each line comes in and goes out (optional)", under Advanced controls on Opening look (the Sketches board), normally;
 it saves the `storyboard` key in `sketches-selection.json`. The old way is `storyboard.json`, recording `{"beats":{"b_001":{"in":"fade","out":"slide",
 "ease_in":"soft","ease_out":"soft"}}}`. In Beat Map order, an exit transform
 that differs from the next entry produces one suggestion warning per boundary.

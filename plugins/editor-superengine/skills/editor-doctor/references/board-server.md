@@ -1,6 +1,6 @@
 # Editor boards: starting and recovering the board server
 
-The boards (Cut, Tweak, Sound, Beat Map, Sketches, Grade, Motion review, Hub, Look Picker, Cover Picker) are web pages the
+The boards (Cut, Tweak, Sound, What's on screen (the Beat Map), Sketches, Grade, Motion review, Hub, Look Picker, Cover Picker) are web pages the
 user clicks through in the Browser pane. One small local server per workspace serves them and saves each
 board's work to disk. The user never types a command; Claude runs everything below in the Bash tool from the
 user's workspace folder. `<editor python>` is the editor's own Python (see the Ground rules in SKILL.md), never a
@@ -43,8 +43,10 @@ H-HUB-1 deliberately opens boards inside the hub so the user keeps reel context 
 A Grade Board for a reel with no colour measured yet opens empty: invoke `editor-superengine:reel-grade` instead.
 For "Open my <board> for <reel>", use the asked board's id: Cut Board `cut-board`, Tweak Board `tweak-board`,
 Beat Map `beat-map`, Sketches `sketches`, Sound Board `sound-board`, Grade Board `grade-board`, Motion review `motion-review`, Master review `review`.
+The hub names steps first, so the user may say either: Cut (Cut Board), Listen (Tweak Board), Colour (Grade Board), Opening look (Sketches),
+Watch it move (Motion review), Captions (Look Picker, `look-picker`), Cover (Cover Picker, `cover-picker`), Trial reels (`trials`), Final check (Master review).
 Start or reuse the server with steps 1 and 2 above; step 3 builds missing reel rows automatically. Open `{url}editor/hub/?reel=<reel>&board=<board id>&view=full` in the Browser pane with
-`preview_start`, URL-encoding the reel name. Tell the user: "Your <board> is open. Back to hub, at the top left, shows everything else. After you press Send there, come back here and type: Go ahead with my <board> Send."
+`preview_start`, URL-encoding the reel name. Tell the user: "Your <board> is open. Back to hub, at the top left, shows everything else. After you send there, come back here and type go."
 
 ## A pasted "Restart my editor boards" line
 
