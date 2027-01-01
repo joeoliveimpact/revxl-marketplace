@@ -103,7 +103,7 @@ Walk the coach through the matrix. Recommend launch posture (typically A → tri
 Before exiting, run the `price-matrix` checklist in `references/skill-exit-checks.md`. For each item:
 
 - **PASS** → continue
-- **GAP** → surface to coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"* If "defer", append to `tasks/findings.md` and footnote the artifact: `> ⚠️ Deferred from exit check: [item] — [reason]`
+- **GAP** → surface to coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"* If "defer", append to `tasks/findings.md` (in a layout-2 workspace, `layout: 2` in `.claude/workspace.yml`, add it to this session's summary under Open items instead) and footnote the artifact: `> ⚠️ Deferred from exit check: [item] — [reason]`
 - **FAIL (hard)** → do not exit. Block until resolved.
 
 **Critical FAIL item for this skill:** One pricing structure MUST be marked LOCKED before exit. Producing three structures and exiting with no lock leaks bookkeeping into the capstone — the PSS will dock points for an unlocked decision. If the coach genuinely needs more time, mark the decision as a flagged direct-ask gap rather than silently exiting.

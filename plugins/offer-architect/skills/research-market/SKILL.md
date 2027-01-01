@@ -44,7 +44,7 @@ Use `templates/market-research-template.md`. Structure:
 
 Save to `output/research/[Niche] - Market Research - [MM.DD.YY].md`.
 
-Also append a one-line summary entry to `tasks/findings.md`.
+Also append a one-line summary entry to `tasks/findings.md` (in a layout-2 workspace, `layout: 2` in `.claude/workspace.yml`, add it to this session's summary under Findings instead).
 
 ## Step 4 — Confirm with coach
 
@@ -55,7 +55,7 @@ Show the coach a 1-paragraph executive summary of what was found. Ask: "Anything
 Before exiting, run the `research-market` checklist in `references/skill-exit-checks.md`. For each item:
 
 - **PASS** → continue
-- **GAP** → surface to coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"* If "defer", append to `tasks/findings.md` and footnote the artifact: `> ⚠️ Deferred from exit check: [item] — [reason]`
+- **GAP** → surface to coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"* If "defer", append to `tasks/findings.md` (in a layout-2 workspace, `layout: 2` in `.claude/workspace.yml`, add it to this session's summary under Open items instead) and footnote the artifact: `> ⚠️ Deferred from exit check: [item] — [reason]`
 - **FAIL (hard)** → do not exit. Block until resolved.
 
 The exit check is the preventive layer. The capstone PSS is the audit layer. Catching unsourced numbers here means the capstone audit doesn't trip a Price Defensibility FAIL.

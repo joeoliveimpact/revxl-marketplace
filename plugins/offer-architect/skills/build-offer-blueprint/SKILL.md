@@ -192,10 +192,10 @@ Save to: `Clients/[Coach Name]/[Brand] Projected Success Score - [MM.DD.YY].md`
 
 ## Step 8 — Update workspace state
 
-- Append a session entry summary to `Checkpoint.md`
-- Update `tasks/STATUS.md` (move related items to Done)
+- Append a session entry summary to `Checkpoint.md` (in a layout-2 workspace (`layout: 2` in `.claude/workspace.yml`), add it to this session's summary under Decisions instead)
+- Update `tasks/STATUS.md` (move related items to Done; in a layout-2 workspace (`layout: 2` in `.claude/workspace.yml`), add it to this session's summary under Open items instead)
 - If a spec file exists in `.claude/specs/in-progress/`, move it to `completed/`
-- Update `tasks/findings.md` with any non-obvious discoveries during the run
+- Update `tasks/findings.md` with any non-obvious discoveries during the run (in a layout-2 workspace (`layout: 2` in `.claude/workspace.yml`), add them to this session's summary under Findings instead)
 
 ## Step 9 — Hand-off to the coach
 

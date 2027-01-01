@@ -1,343 +1,121 @@
 ---
 name: super-setup
-description: Use to scaffold a brand-new workspace from scratch — creates CLAUDE.md, ARCHITECTURE.md, GOALS.md, PLANNING.md, MEMORY.md, Checkpoint.md, handoff.md, tasks/, troubleshooting/, output/, .claude/workspace.yml, and .claude/rules/overrides.md. Trigger phrases include "set up this workspace", "scaffold a new workspace", "I just opened an empty folder", "initialize a project here", "make this folder into a workspace", "/super-setup". Detects Cowork vs Code environment, pre-fills owner identity from global config, and offers a beginner-verbosity mode for first-time clients.
+description: Use to set up a brand-new workspace, to upgrade an older workspace-superengine workspace to the current layout (one summary per session in sessions/, a generated handoff.md, goals in CLAUDE.md), or to undo that upgrade. Creates CLAUDE.md, handoff.md, sessions/, output/, .claude/workspace.yml and .claude/rules/overrides.md; the upgrade archives the old files with nothing deleted. Trigger phrases include "set up this workspace", "scaffold a new workspace", "I just opened an empty folder", "initialize a project here", "make this folder into a workspace", "upgrade this workspace", "undo the workspace upgrade", "super setup", "/super-setup". Leaves other plugins' workspaces (Clawyer, GoHighLevel) alone.
+allowed-tools:
+  - Read(${CLAUDE_PLUGIN_ROOT}/**)
+  - Read(/${CLAUDE_PLUGIN_ROOT}/**)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/facts.py" *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade_layout.py" check *)
+  - Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade_layout.py" plan * --out *)
 ---
 
-# super-setup — Workspace Scaffolding (v0.2)
+# super-setup: set up, upgrade or undo
 
-One skill, one pass. Reads the templates that ship inside this plugin and writes a complete scaffold to the target workspace. No model invention.
+Three jobs: write a new workspace from the templates in this plugin (no model invention), move an older workspace-superengine workspace to layout 2, or undo that move. The layout rules are `${CLAUDE_PLUGIN_ROOT}/docs/session-summary-format.md`.
 
-## Beginner-mode preamble
+**One command per Bash call, typed exactly as written here.** This skill's header lets its own commands run without a question; a joined, piped or reworded one shows the person a page of code to approve. Ask with AskUserQuestion: a typed reply ends that, so after one invoke this skill again. Read, search and write files with the file tools, never the shell.
 
-Read `.claude/workspace.yml#verbosity` at skill entry. If the value is `beginner`, emit the following 2-3 sentence preamble to the user before doing any work. If `standard` (or missing), skip this block entirely and proceed silently.
+## Terms used below
 
-> I'm about to set up your workspace files. This creates about 15 starter files — things like a rules file (so Claude follows the same ground rules every session), a memory file, and a checkpoint log. Once done, you'll have everything you need to start working.
+- `<workspace>`: the absolute path of the folder this session is open in. Every relative path below is relative to it. If it is inside a `.claude/worktrees/` folder, say "Please run this from your main workspace folder, not a working copy. Nothing changed." and stop.
+- `python`: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh"`, typed in full, never put in a shell variable. It finds a working Python 3 and exits 127 when there is none.
+- `up`: the full command `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/upgrade_layout.py"`. Always type it in full; `up` is only shorthand on this page.
+- Dates you write are UTC, `YYYY-MM-DD`. Paths, folders and ids a script prints are used as printed.
+- **Plain words.** Never pass a script's output on as it is: say what it means in plain words, and do any re-run yourself. The owner never runs a command.
 
-## Layer 2: Suggest before invoking
+## Step 0: Detect what this folder is
 
-If the user's prompt is borderline — could fit this skill or could just want a quick direct answer — ask before firing:
+1. **Undo asked?** If the owner asked to undo the workspace upgrade, skip the rest of Step 0 and follow [references/upgrade-undo.md](references/upgrade-undo.md) "Undo".
+2. **The facts.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/facts.py" "<workspace>"`. It writes nothing; use its lines instead of looking anything up again. If Bash itself is missing, say: "Setting up or updating a workspace needs Claude Code (the Code tab in the Desktop app, or the terminal version). This chat can't do it. Nothing changed." Stop. With `environment: cowork`, ask once with AskUserQuestion: "Your settings say this workspace runs in Cowork, but this is Claude Code. Switch the setting to Claude Code?" On a yes, set `environment: code`. Either way, continue.
+3. **Unfinished upgrade.** Glob `sessions/archive/upgrade-*/progress.md`. If the last line of one is not `verified` or `undone`, say: "An earlier update of this workspace stopped part way. I can finish it, or put everything back the way it was. Which would you like?" (AskUserQuestion). Then follow [references/upgrade-undo.md](references/upgrade-undo.md) "Finish" or "Undo", and stop here.
+4. **Branch** on the facts' `state:` line:
 
-> "Looks like this might be a fresh workspace — want me to run `/super-setup` and scaffold the core files? Or are you set up already and just want to talk?"
+   | state | What happens |
+   |---|---|
+   | `never-set-up` | Fresh setup: Step 1 onward. |
+   | `old-layout` | Ask with AskUserQuestion ("Yes, show me the plan", "Not now"): "This workspace uses an older way of keeping notes. I can update it: I'll show you a plan first, nothing is deleted, and you can undo it." On a yes, follow [references/upgrade.md](references/upgrade.md); its step 4 plan is the only yes that changes anything. On "not now": "Nothing changed." Stop. |
+   | `foreign` | Say "This folder belongs to another tool (<the tool the `foreign:` line names>), so I'll leave it alone." No offer, no handoff rebuild, no later reminder. Stop. |
+   | `layout-2` | The health check below. |
 
-Only run the full process below after the user confirms. If the user explicitly invokes `/super-setup`, skip the suggestion and proceed.
+   **Exit 127 (no Python).** Glob the folder. `firm.config.json`, a `.clawyer/` folder, or any two of `coach-profile.md`, `pipelines.md`, `follow-up.md`, `client-roster.md`, `attention-needed.md`, `automation-inventory.md`: say the `foreign` line and stop. No `CLAUDE.md`, `handoff.md`, `.claude/workspace.yml`, `tasks/` or old notes file (`Checkpoint.md`, `MEMORY.md`, `GOALS.md`, `ARCHITECTURE.md`, `PLANNING.md`): fresh setup. Anything else: "Setting up or updating this workspace needs Python 3, a free program Claude uses to move files safely, and this computer doesn't have it. Nothing changed." Stop.
 
-The templates live at: `${PLUGIN_DIR}/skills/super-setup/templates/`
+   **Any other non-zero exit:** say in plain words what went wrong and that nothing changed. Stop.
 
-The substitutions performed on every copy:
-- `{{WORKSPACE_NAME}}` → user-supplied workspace name
-- `{{PURPOSE}}` → user-supplied primary purpose sentence
-- `{{DATE}}` → today's date in `YYYY-MM-DD` format
+### Layout-2 health check
 
----
+Read-only until the owner says yes. Check:
+- The facts have a `retired:` line (an old notes file is back; an older session made it again): offer [references/upgrade.md](references/upgrade.md) for it.
+- `handoff.md` lacks the line `<!-- wsse:handoff:start -->`: the handoff note was never built ([references/upgrade-undo.md](references/upgrade-undo.md) "The handoff note" builds it).
+- `up check "<workspace>"` prints a `this workspace names an old file:` line; or `## Goals`, `## Workspace`, `CLAUDE.md` or `.claude/rules/overrides.md` is missing; or Step 12's check d fails.
 
-## Step 0 — Detect existing scaffold
+All clean: "This workspace is already up to date; nothing to do." Stop, so a second run changes nothing. Otherwise name each gap in plain words and offer to fix only those, with one yes: a missing file from its template ([references/by-hand.md](references/by-hand.md) sections 1 and 2, that file only), goals through Step 10.5, an old file name or a missing heading with the Edit tool under upgrade.md step 3's rules. Only a `retired:` file goes through upgrade.md's plan and `up run`; without one there is no plan to make. If this workspace was upgraded, add: "You can also undo the update."
 
-List the target workspace root. If ANY of these files exist, stop and ask the user before overwriting:
+## Ask first when unsure
 
-```
-CLAUDE.md  ARCHITECTURE.md  GOALS.md  PLANNING.md  MEMORY.md  Checkpoint.md  handoff.md  .claude/rules/overrides.md  RULES.md (legacy)
-```
+If the prompt is borderline (it could fit this skill or could just want a quick answer), ask before anything else: "Looks like this might be a new workspace. Want me to set up the core files, or are you set up already and just want to talk?" If the user invoked `/super-setup` directly, skip this.
 
-If all of CLAUDE.md, ARCHITECTURE.md, GOALS.md, PLANNING.md, MEMORY.md, Checkpoint.md, handoff.md exist (RULES.md and .claude/rules/overrides.md both count for the rules slot) AND `tasks/`, `troubleshooting/`, `output/`, `.claude/` are present → the workspace is already scaffolded. Offer `/session-start` instead and exit.
+Before a fresh setup, say once: "I'm about to set up your workspace files: a rules file (so Claude follows the same ground rules every session), a sessions folder that keeps short session notes, one file per session, and a handoff note built from those notes."
 
-If some files exist and some don't, ask: "Existing scaffold partially present. Overwrite-and-replace, fill-gaps-only, or abort?"
+## Step 1: Gather context
 
-## Step 0.3 — Detect runtime environment
+Ask in one AskUserQuestion batch:
+1. **Workspace name:** short, used in headers.
+2. **Primary purpose:** one sentence; it goes under the title in `CLAUDE.md`.
+3. **Goals:** up to 3 short ones, with a real way out. Word it close to this:
 
-Before asking any setup questions, determine whether this is a Claude Code or Claude Desktop / Cowork session.
+   > Last one, and "I don't know yet" is a completely fine answer: what are up to three things that would tell you this workspace did its job? If you'd rather answer once you've worked in here, just say "not yet" and I'll bring it up at the end of your first work session instead.
 
-**Detection procedure:**
+   Almost nobody can answer this at setup. **Do not push, do not re-ask, and never fill it in yourself:** a made-up goal is worse than a parked one.
 
-1. Attempt a no-op Bash call: `echo workspace-env-probe`.
-   - If the tool call **succeeds** (returns stdout, exit 0) → tentatively `code`.
-   - If the tool call **errors** (tool unavailable, sandbox denial, no response) → tentatively `cowork`.
+Skip Q1 or Q2 when the folder name or earlier messages already answer it. Always ask Q3.
 
-2. Confirm with the user, framed simply:
-   > Detected: **Claude Code** (Bash works). Is that right? (Y/n)
-   or
-   > Detected: **Cowork / Claude Desktop** (Bash unavailable). Is that right? (Y/n)
+## Step 2: Write the files
 
-3. If the user overrides, take their answer.
+Decide the goals first (Step 10.5): one `--goal` for each one that counts, none when they are parked. Then run this once, with the owner's own words between the double quotes (leave out any `"`, `$` or backtick) and `--mode standard` only if they asked for standard:
 
-4. Persist to `.claude/workspace.yml`:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/run-py.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/setup_files.py" "<workspace>" --name "<Q1>" --purpose "<Q2>" --goal "<goal>"`
 
-   ```yaml
-   environment: code     # or 'cowork'
-   ```
+Describe it to Bash as "Create the workspace's 9 starter files". First say: "Claude Code will now show a box asking to run one command. Choose Yes: it creates your files." They say no: "Okay, nothing was created." Stop. It writes the five templates and four empty folders, never overwrites a file, and runs Step 12's checks itself: `checks: passed` means Step 12 is done, unless it kept a `CLAUDE.md` or `workspace.yml` that was already here: then it says `goals: not settled`, and you do Step 10.5 and Step 12's check d yourself. A goal they gave that isn't in the kept file: ask before adding it. Exit 2: fix what it names and run it again. Exit 127 (no Python): [references/by-hand.md](references/by-hand.md).
 
-   Use the Write tool to update the file (works in both environments).
+**A CLAUDE.md already here.** `kept: CLAUDE.md` with `your CLAUDE.md lacks:` in the output. Copy it to `sessions/archive/setup-<date>/CLAUDE.md` first (add `-2`, `-3` if that exists; never overwrite a backup). Ask: "Your CLAUDE.md is missing <the sections>. Add them and change nothing else?" On a yes, add only the missing ones of `## Goals` (filled by Step 10.5) and `## Workspace` (from the template). On a no, leave it untouched; the report then says goals aren't written down yet.
 
-**Why this matters:** session-start, session-closeout, and any future skill that touches the shell branches on this field. Wrong value here means broken sessions later. Worth the 10-second confirmation.
-
-## Step 0.5 — Detect global identity
-
-Before asking the user for owner name, email, brand, and GitHub handle — scan their machine for values already on record. Surface findings as DEFAULTS in the questions, not silent fills.
-
-### Sources to scan (in priority order)
-
-1. **`~/.claude/CLAUDE.md`** — the user's global Claude instructions file.
-   - Look for explicit `# userEmail` or `# currentDate` style sections (the user's auto-memory format).
-   - Look for plain-text patterns: lines matching `email[:\s]*<value>`, `name[:\s]*<value>`, or `The user's email address is <value>`.
-   - Use Read tool, then Grep tool with patterns:
-     - `(?i)^The user's email address is\s+(\S+)`
-     - `(?i)^#\s*userEmail\s*$` (then read the line that follows)
-     - `(?i)^(?:Full name|Name)[:\s]+(.+)$`
-
-2. **`~/.claude/projects/*/memory/*.md`** — per-workspace user memory files.
-   - Use Glob: `~/.claude/projects/*/memory/*.md`
-   - For each file, Read the first ~10 lines and check frontmatter for `type: user`.
-   - If `type: user` is present, scan the body with Grep for these fields:
-     - `Full name:\s*(.+)`
-     - `Email:\s*(\S+@\S+)`
-     - `Company\s*/?\s*brand:\s*(.+)` or `Brand:\s*(.+)`
-     - `GitHub(?:\s+username)?:\s*[`']?([\w-]+)`
-   - Track first occurrence wins (highest-priority source = most recent file by mtime).
-
-3. **`~/.gitconfig`** — fallback only if (1) and (2) yielded no name or email.
-   - Read with Read tool.
-   - Grep for `\s*name\s*=\s*(.+)` and `\s*email\s*=\s*(\S+)`.
-
-### Privacy boundary — what NOT to pull
-
-This is a hard rule. From the sources above, EXTRACT ONLY these fields:
-
-| Allowed | Notes |
-|---|---|
-| Full name | personal identifier |
-| Email | primary contact |
-| Brand / company | for attribution and copyright |
-| GitHub username | for repo author fields |
-| Preferred tools | only if explicitly listed as "preferred tools: X, Y" |
-
-**Never extract:**
-- Client lists, customer names, contact details from CRM-style memory
-- Project secrets, API keys, credentials (even partial)
-- Feedback memories (`feedback_*.md`, anything in body marked as a complaint or preference about Claude's behavior in a specific workspace)
-- Brand voice details, marketing positioning, internal strategy
-- Anything from memory files where frontmatter `type:` is anything other than `user`
-- Anything from `~/.claude/CLAUDE.md` that looks like a workspace-specific instruction (path-bound, tool-bound)
-
-If a memory file has no `type` frontmatter at all, **skip it**. Don't infer.
-
-### Surfacing detected values as defaults
-
-In the user-question phase, format each prompt like this:
-
-```
-Workspace owner name: [Joe Olive] — press Enter to accept, or type a new value:
-Workspace owner email: [joe@engineforimpact.com] — press Enter to accept, or type a new value:
-Brand affiliation: [REVXL / Engine For Impact] — press Enter to accept, or type a new value:
-GitHub username: [joeoliveimpact] — press Enter to accept, or type a new value:
-```
-
-If a field was not detected from any source, show the prompt without a default:
-
-```
-Workspace owner name: (no value detected — please enter)
-```
-
-Record which fields came from detection vs. were entered fresh — useful for the Checkpoint.md first entry note ("Identity pre-filled from global config: name, email, brand. GitHub entered manually.").
-
-### Detection-source ranking (when sources conflict)
-
-If `~/.claude/CLAUDE.md` says `joe@bizzfixx.com` but `~/.claude/projects/*/memory/user_identity.md` (type: user) says `joe@engineforimpact.com`, **prefer the memory file** — it's typically more recent and explicit. Surface BOTH to the user as a disambiguation prompt:
-
-```
-Two emails detected:
-  - joe@engineforimpact.com (from user_identity memory, dated 2026-05-07)
-  - joe@bizzfixx.com (from ~/.claude/CLAUDE.md)
-Which is correct? [1/2/type new]:
-```
-
-## Step 1 — Gather context
-
-Ask the user (single AskUserQuestion batch):
-1. **Workspace name** — short, used in document headers.
-2. **Primary purpose** — one sentence; populates `GOALS.md` and `CLAUDE.md`.
-3. **Success criteria** ... ask it, but hand them a real way out. Word it close to this:
-
-   > Last one, and "I don't know yet" is a completely fine answer: how would you know this workspace had done its job? If you'd rather answer that once you've actually worked in here for a session, just say "not yet" and I'll bring it up at your first closeout instead.
-
-   Almost nobody can answer this at setup, because nobody has used the workspace yet. That is expected. **Do not push, do not re-ask, and never fill it in yourself** ... a made-up goal is worse than a parked one. Whatever comes back, Step 10.5 turns it into a recorded state.
-
-Skip questions whose answers are obvious from prior context (directory name, prior messages).
-
-## Step 2 — Compute substitutions
-
-Set:
-- `WORKSPACE_NAME` = user answer to Q1
-- `PURPOSE` = user answer to Q2
-- `DATE` = today (`YYYY-MM-DD`)
-
-## Steps 3–10 — Copy and substitute the 12 template files
-
-For each template under `templates/`, read it from the plugin directory, perform string substitution on all three placeholders, and Write the result to the target path:
-
-| Source (in plugin) | Destination (in workspace) |
-|---|---|
-| `templates/rules/overrides.md` | `.claude/rules/overrides.md` |
-| `templates/CLAUDE.md` | `CLAUDE.md` |
-| `templates/ARCHITECTURE.md` | `ARCHITECTURE.md` |
-| `templates/GOALS.md` | `GOALS.md` |
-| `templates/PLANNING.md` | `PLANNING.md` |
-| `templates/MEMORY.md` | `MEMORY.md` |
-| `templates/Checkpoint.md` | `Checkpoint.md` |
-| `templates/handoff.md` | `handoff.md` |
-| `templates/tasks/STATUS.md` | `tasks/STATUS.md` |
-| `templates/tasks/findings.md` | `tasks/findings.md` |
-| `templates/troubleshooting/known-issues.md` | `troubleshooting/known-issues.md` |
-| `templates/workspace.yml` | `.claude/workspace.yml` |
-
-Create the destination directories (`tasks/`, `troubleshooting/`, `.claude/`) as needed before writing.
-
-## Step 10.5 ... Record the goals state (mandatory: two paths, no third)
-
-Setup is not allowed to finish with goals in an unknown state. Take the answer to Q3, sort it into exactly one of two paths, and write the matching marker. "Leave it blank and move on" is not one of the paths, and Step 13e will catch you if you try.
-
-**Sort the answer:**
+## Step 10.5: Record the goals state (two paths, no third)
 
 | Path | When |
 |---|---|
-| **ANSWERED** | Q2 gave a real purpose sentence AND Q3 produced at least one criterion specific enough to check later ... "50 qualified leads a month", "every client call has a written summary inside 24 hours". |
-| **DEFERRED** | Anything else. Skipped, "not yet", "I don't know", "you decide", a vague non-answer, or Q2 answered and Q3 not. **When in doubt, DEFERRED.** For a workspace nobody has worked in yet this is the normal outcome, not a failure. |
+| **ANSWERED** | At least one goal specific enough to check later: "50 qualified leads a month", "every client call has a written summary inside 24 hours". |
+| **DEFERRED** | Anything else: skipped, "not yet", "you decide", a vague answer. **When in doubt, DEFERRED.** For a new workspace this is the normal outcome. |
 
-### If ANSWERED
+setup_files.py writes both sides of this. When you write them yourself (an upgrade, or a CLAUDE.md that was already there):
 
-1. In `GOALS.md`, replace the placeholder criterion rows under `## Success criteria` (the shipped rows that end in the literal `…` ellipsis) with one checkbox per criterion the user gave. Delete any leftover placeholder rows rather than shipping `…` into a live file.
-2. In `.claude/workspace.yml`, set:
+**ANSWERED:** each goal is one line under `## Goals`, in the owner's words. In `.claude/workspace.yml`, under `goals:`, set `status: set` and `deferred_on: ""`, each on its own line.
 
-   ```yaml
-   goals:
-     status: set
-     deferred_on: ""
-   ```
+**DEFERRED:** under `## Goals` put `- _Goals parked at setup on YYYY-MM-DD; the first session's closeout proposes them from real work._` (today's date), set `status: deferred` and `deferred_on: "YYYY-MM-DD"` the same way, and say: "Goals are parked until the end of your first work session. I'll suggest some then, based on what you actually work on."
 
-### If DEFERRED
+The `goals:` block is what session-start and session-closeout branch on; the line under `## Goals` is what a person sees. Either one alone tells the next closeout that goals are owed.
 
-1. In `.claude/workspace.yml`, set:
+## Step 12: Verify before reporting
 
-   ```yaml
-   goals:
-     status: deferred
-     deferred_on: "YYYY-MM-DD"     # today
-   ```
+Done already when setup_files.py printed `checks: passed` without `goals: not settled`, and you changed nothing after it. Otherwise run every check. On a failure, fix only what this run wrote, then run the checks again. Never report success while one fails.
 
-2. Insert this block into `GOALS.md` directly under the `## Success criteria` heading, above the placeholder rows. Copy it verbatim, swapping in today's date:
+- **a. Files:** all 9 exist: `CLAUDE.md`, `.claude/rules/overrides.md`, `.claude/rules/workspace-superengine.md`, `handoff.md`, `.claude/workspace.yml` and the 4 `.gitkeep` files.
+- **b. Length:** a `CLAUDE.md` this run wrote is at most 150 lines.
+- **c. Placeholders:** no file this run wrote or edited contains `{{`.
+- **d. Goals:** exactly one shape holds: **set** (`goals.status: set`, at least one real goal under `## Goals`), **deferred** (`goals.status: deferred`, a real `deferred_on` date, the parked line under `## Goals`), or **declined** (`goals.status: declined`; the owner asked not to be prompted, so leave it). `unset` or no `goals:` block: go back to Step 10.5.
 
-   ```markdown
-   > **GOALS DEFERRED ... set up YYYY-MM-DD, not answered yet.**
-   > You hadn't worked in this workspace yet, so success criteria were left open on purpose. That is by design, not an oversight.
-   > The next `/session-closeout` is required to walk you through this, using what you actually did in your first session.
-   > Don't delete this block by hand. Closeout clears it once real goals are in place.
-   ```
+## Step 13: Report
 
-3. Say one line to the user, no question attached:
+Only after Step 12 passes, in plain words: "Your workspace is ready. I set up a rules file, a sessions folder where each work session leaves its session notes, and a handoff note that fills itself in. Goals: <the goals, or "parked until the end of your first work session">. Want me to start your first work session now?"
 
-   > Goals are parked until your first closeout. I'll propose some then, based on what you actually work on ... much easier to answer once you've used the place.
+## Step 14: Where tasks are kept (say it, don't ask)
 
-### Why two markers and not one (belt and suspenders)
-
-The `.claude/workspace.yml` block is what the skills branch on. The `GOALS.md` banner is what a human sees. If either goes missing ... a config repair, a hand-edit, a file restored from backup ... the other still tells the next closeout that goals are owed. `session-start` and `session-closeout` both treat **either** marker on its own as authoritative.
-
-**Both environments:** Step 10.5 is Read / Edit / Write only. No Bash, so it behaves identically in Claude Code and in Cowork.
-
-## Step 11 — Create the 3 placeholder folders
-
-Create these as empty (zero-byte) `.gitkeep` files:
-- `output/drafts/.gitkeep`
-- `output/final/.gitkeep`
-- `.claude/rules/.gitkeep`
-
-## Step 12 — Report
-
-Tell the user which files were created. Don't dump contents — list paths only.
-
-## Step 13 — Verify (REQUIRED before claiming done)
-
-Perform all four checks below. Surface any failure to the user and DO NOT report success.
-
-### 13a — File existence
-
-Confirm all 15 artifacts exist at the expected paths in the target workspace:
-
-```
-CLAUDE.md
-.claude/rules/overrides.md
-ARCHITECTURE.md
-GOALS.md
-PLANNING.md
-MEMORY.md
-Checkpoint.md
-handoff.md
-tasks/STATUS.md
-tasks/findings.md
-troubleshooting/known-issues.md
-.claude/workspace.yml
-output/drafts/.gitkeep
-output/final/.gitkeep
-.claude/rules/.gitkeep
-```
-
-Missing files → STOP, report which are missing, do not proceed.
-
-### 13b — CLAUDE.md line count
-
-Read `CLAUDE.md`. Count lines. Must be **≤ 150**. If over, STOP and report the line count — a template regression has occurred.
-
-### 13c — Placeholder substitution
-
-For each of the 12 non-`.gitkeep` files, search for the literal strings `{{WORKSPACE_NAME}}`, `{{PURPOSE}}`, `{{DATE}}`, and any pattern matching `{{` `}}`. If ANY remains, STOP, report which file and which placeholder, do not claim success.
-
-### 13e ... Goals state is recorded (never left `unset`)
-
-This is the check that makes a silent blank-goals finish impossible. Read `.claude/workspace.yml` and `GOALS.md`, and confirm ONE of these two shapes holds completely:
-
-- **Set** ... `goals.status: set`, `## Primary purpose` in `GOALS.md` is a real sentence (not `{{PURPOSE}}`, not empty), and `## Success criteria` has at least one filled checkbox with no `…` placeholder rows left behind.
-- **Deferred** ... `goals.status: deferred` with a real `deferred_on` date, AND the `GOALS DEFERRED` banner is present in `GOALS.md`.
-
-**STOP and do not report success** if any of these is true:
-- `goals.status` is still `unset` (Step 10.5 never ran)
-- status says `set` but the criteria are still placeholders
-- status says `deferred` but there is no banner in `GOALS.md`, or the banner is there and the status is not `deferred`
-
-Say exactly which half is missing, go finish Step 10.5, then re-run this check. Setup is not complete while goals are in an unknown state ... that ordering bug is the whole reason this step exists.
-
-### 13d — Success report
-
-Only if 13a, 13b, 13c, 13e all pass, report:
-
-```
-Workspace scaffolded: {{WORKSPACE_NAME}}
-  ✓ 15 artifacts created
-  ✓ CLAUDE.md within 150-line budget
-  ✓ no template placeholders remaining
-  ✓ goals recorded (set, or deferred to first closeout)
-
-Next: open handoff.md for P0, or run /session-start.
-```
-
-## Step 14 — Linear tracking (conditional)
-
-Now that the workspace purpose is known, optionally wire up Linear tracking. This step is a **no-op unless both conditions hold** — so workspaces (and clients) without Linear are unaffected:
-
-1. The Linear MCP is connected (a `list_teams` probe succeeds), **and**
-2. The `linear-kickoff` skill is available in this session.
-
-If both hold, offer it:
-
-> "Want me to set up Linear tracking for this workspace? I'll attach a team + project so work stays tracked. (Run `linear-kickoff` in tracking mode.)"
-
-If the user says yes, invoke `linear-kickoff` in **tracking-only mode** — it assigns/creates the project under an existing team (it cannot create teams via MCP; it hands that off), records the result in `.claude/workspace.yml` under `linear:`, flips the `## Linear Tracking` section in this workspace's `CLAUDE.md` to its post-setup form, and adds a **Linear integration line to `ARCHITECTURE.md`** (which team/project this workspace binds to) so the binding is discoverable from the workspace map. It only touches GitHub if the workspace is coding-related and the user confirms.
-
-Once configured, the `session-start` and `session-closeout` skills act on the `linear:` block automatically — session-start reviews open issues for the project, session-closeout syncs started/completed work. Configuration is the trigger; no further wiring needed.
-
-If either condition fails (no Linear, or no `linear-kickoff` skill), **skip silently** — leave the pre-setup `## Linear Tracking` section as-is so a future session can offer it once Linear is connected.
+The Workspace pane asks this itself, once. After the report, say: "One more thing: open the Workspace pane (type /workspace). It asks where this workspace should keep its tasks: an app you already use, like Linear or Trello, or just your session notes." They answer here instead: invoke the `task-tracker` skill with `connect <app>`, or `disconnect` for the session notes.
 
 ---
 
 ## Ground rules (the four override constraints)
 
-- **Intent Clarification:** if workspace name or purpose is ambiguous, ask once.
-- **Least Complexity:** 15 artifacts is the floor. Modules add more — they are separate skills.
-- **Surgical Execution:** never overwrite without confirmation in Step 0.
-- **Declarative Focus:** DoD is "15 artifacts exist; CLAUDE.md ≤ 150 lines; no `{{...}}` left; goals recorded as either `set` or `deferred`, never `unset`." Anything beyond that is a separate task.
+- **Intent Clarification:** if the workspace name or purpose is ambiguous, ask once.
+- **Least Complexity:** 9 files is the whole scaffold. Modules (in `modules/`) add more; this skill does not install them.
+- **Surgical Execution:** never overwrite an existing file; change only what the owner said yes to.
+- **Declarative Focus:** done means Step 12 passes (fresh setup) or `up run` says `checks: passed` (upgrade).

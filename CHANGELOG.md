@@ -4,6 +4,23 @@ Marketplace-level changelog. For plugin-specific changes, see each plugin's own 
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.1.139] ... 2026-12-31 (draft, not released; set the date at the merge)
+
+### Added
+- **workspace-superengine v0.17.0** ... the workspace overhaul (plan 10). `super-setup` is rebuilt,
+with an upgrade and an undo for older workspaces. A Claude Desktop mod: a band above the chat and a side pane, with a
+beginner mode. Suggestions of memories, rules and skills worth keeping, approved with one press. A last look before big
+steps (`ready-check`), a backup for a start hook that fails, and problem reports that go to Joe by themselves unless
+you turn them off. Closeout can feed lessons to Fewzhun when Fewzhun 0.2.5 or newer is installed. A live session summary
+kept by a hook. The open tasks of the app you already use (Linear, Notion, Trello, Google Sheets and others) in the pane's
+Tasks tab, through the new `task-tracker` skill. Crockpot, which keeps a session's prompt cache warm while you are away (off until you turn it
+on; 8 to 48 hours, and a Smart Mode that stops finished sessions early). Full list in the plugin's own CHANGELOG.
+
+### Changed
+- **offer-architect v0.3.1** and **notebooklm-superengine v0.5.3** ... their skills now name the new workspace layout
+(`.claude/rules/overrides.md`, per-session summary files) instead of the retired one. No
+change to what they do.
+
 ## [0.1.138] ... 2026-12-31
 
 ### Added

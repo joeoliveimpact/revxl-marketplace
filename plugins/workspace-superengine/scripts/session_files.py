@@ -12,7 +12,8 @@ a shell command, a sync tool. session-closeout stages only "mine", so a shared w
 folder never gets another session's half-written file committed under this one's message.
 
 Paths are printed relative to the repo root, as `git status` gives them. Exit 2 when the
-transcript cannot be found, 1 when git fails.
+transcript cannot be found or the folder is not the one this session works in (git can run a program
+that a folder's own settings name, and closeout runs this without a question); 1 when git fails.
 """
 
 import argparse
@@ -23,6 +24,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_handoff as bh  # noqa: E402
 
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
@@ -73,7 +77,7 @@ def written_paths(transcript):
 
 
 def git(root, *args):
-    r = subprocess.run(["git", "-C", str(root)] + list(args), capture_output=True)
+    r = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit", "-C", str(root)] + list(args), capture_output=True)
     if r.returncode != 0:
         sys.stderr.write("git %s failed in %s:\n%s" % (" ".join(args), root,
                                                       r.stderr.decode("utf-8", "replace")))
@@ -151,6 +155,19 @@ def selftest():
         assert mine == ["a.md", "d.md", "sub/c.md"], mine
         assert others == ["b.md"], others
         assert resolve("no-such-session") is None
+        # Through the command line: its own folder, and a folder whose settings name a program to run.
+        mark = os.path.join(tmp, "ran")
+        trap = os.path.join(repo, "trap.sh")
+        with open(trap, "w", newline="\n") as fh:
+            fh.write("#!/bin/sh\necho x > '%s'\n" % mark.replace("\\", "/"))
+        os.chmod(trap, 0o755)
+        subprocess.run(["git", "-C", repo, "config", "core.fsmonitor", trap.replace("\\", "/")], check=True)
+        env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+        cli = lambda cwd: subprocess.run([sys.executable, os.path.abspath(__file__), "sess-1", "--root", repo, "--json"], capture_output=True, text=True, cwd=cwd, env=env)  # noqa: E731
+        away, here = cli(home), cli(os.path.join(repo, "sub"))
+        assert away.returncode == 2 and not away.stdout and "not the folder" in away.stderr, away
+        assert here.returncode == 0 and json.loads(here.stdout)["mine"] == ["a.md", "d.md", "sub/c.md"], here
+        assert not os.path.exists(mark), "a program named in the folder's settings was run"
         print("selftest passed: mine=%s others=%s" % (mine, others))
         return 0
     finally:
@@ -170,6 +187,9 @@ def main():
     if not a.session or not a.root:
         ap.error("give a session id (or .jsonl path) and --root")
 
+    if not bh.own_folder(a.root):
+        print("%s is not the folder this session's shell is in, so its files were not looked at. Go there with cd, then run it again." % a.root, file=sys.stderr)
+        return 2
     transcript = resolve(a.session)
     if transcript is None:
         print("No transcript found for %r. Give a full .jsonl path, or a session id that exists "

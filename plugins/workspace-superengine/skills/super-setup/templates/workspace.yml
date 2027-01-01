@@ -1,23 +1,32 @@
-# .claude/workspace.yml — {{WORKSPACE_NAME}}
-# Read by every workspace-superengine skill on each invocation.
-# Flip values with /workspace-set-verbosity (v0.2+).
+# .claude/workspace.yml for {{WORKSPACE_NAME}}
+# Settings for this workspace, read by the workspace-superengine skills.
+# To change how much Claude explains, ask Claude to switch beginner mode on or off.
 
-verbosity: standard       # 'beginner' or 'standard'
-environment: code         # 'code' (Claude Code) or 'cowork' (Claude Desktop / Cowork)
+verbosity: beginner       # 'beginner' or 'standard'
+environment: code         # 'code' (Claude Code, including the Code tab in the Desktop app) or 'cowork' (Cowork)
+layout: 2                 # file-layout version: sessions/ summaries and a generated handoff.md
 
-# Goal state (written by /super-setup Step 10.5, honored by /session-closeout Phase 2.7)
-# 'unset' must never survive setup ... super-setup Step 13e refuses to finish on it.
+# Goal state (written by super-setup Step 10.5, read by session-start and session-closeout)
+# 'unset' must never survive setup: super-setup's Step 12 check refuses to finish on it.
 goals:
   status: unset           # 'unset' | 'set' | 'deferred' | 'declined'
   deferred_on: ""         # YYYY-MM-DD, only when status is 'deferred'
 
-# Linear tracking state (managed by linear-kickoff tracking mode)
+# The one place this workspace keeps its tasks (picked in the Workspace pane, or with the task-tracker skill).
+# Linear has its own block; any other app gets a `tracker:` block with `status:`, `name:` and `project:`.
+# `tracker:` with `status: declined` means the session notes. Nothing picked yet: the pane asks.
 linear:
   status: unset           # 'unset' | 'configured' | 'declined'
   team: ""
   project: ""
 
+# Privacy (off by default). redact_client_names: true replaces client names in session
+# summaries with Client 1, Client 2. feed_fewzhun is on unless set to false: add
+# 'feed_fewzhun: false' here to keep this workspace out of Fewzhun's harvest.
+privacy:
+  redact_client_names: false
+
 # Metadata (informational; not read by skills)
 scaffolded_on: "{{DATE}}"
-scaffolded_by: workspace-superengine@0.2.0
+set_up_by: workspace-superengine@{{PLUGIN_VERSION}}
 workspace_name: "{{WORKSPACE_NAME}}"

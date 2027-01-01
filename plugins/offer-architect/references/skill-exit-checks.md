@@ -16,7 +16,7 @@ At the end of every upstream skill, add this step:
 > - **PASS** — continue
 > - **GAP** — surface to the coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"*
 >     - If "fix now" → loop back to the relevant step
->     - If "defer" → append to `tasks/findings.md` AND mark in the artifact: `> ⚠️ Deferred from exit check: [item] — [coach's reason]`
+>     - If "defer" → append to `tasks/findings.md` (in a layout-2 workspace, `layout: 2` in `.claude/workspace.yml`, add it to this session's summary under Open items instead) AND mark in the artifact: `> ⚠️ Deferred from exit check: [item] — [coach's reason]`
 > - **FAIL** (hard) — do not exit. Block until resolved.
 >
 > Exit checks are **3–5 items per skill** by design. They catch what would otherwise leak downstream to the capstone PSS.
@@ -126,7 +126,7 @@ At the end of every upstream skill, add this step:
 
 - **Don't over-check.** 3–5 items per skill. If a check is rarely failed in practice, drop it from a future version.
 - **Severity matters.** GAP items can be deferred with a note. FAIL items block exit.
-- **Capture the gap as evidence.** Every deferred GAP → entry in `tasks/findings.md` + warning footnote in the artifact. This way the capstone PSS knows what was deferred and can deduct appropriately.
+- **Capture the gap as evidence.** Every deferred GAP → entry in `tasks/findings.md` (in a layout-2 workspace, `layout: 2` in `.claude/workspace.yml`, add it to this session's summary under Open items instead) + warning footnote in the artifact. This way the capstone PSS knows what was deferred and can deduct appropriately.
 - **The capstone runs the full PSS rubric anyway.** Exit checks are the preventive layer; PSS is the audit layer. Both layers exist on purpose.
 - **Coach can always override.** Exit checks raise issues; coach decides what to fix vs defer. The skill is not the gatekeeper of the coach's business.
 

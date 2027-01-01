@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Suggestions, and the Tasks tab's Done ... thin launcher for scripts/suggestions.py, for the Workspace pane.
+#
+# Not a hook event. It sits here so the pane starts it as it starts process-ledger: through
+# run-hook.cmd on Windows, directly with bash elsewhere. The workspace comes in
+# CLAUDE_PROJECT_DIR (`-` in its place), never on the command line, so no folder name is
+# ever read by cmd.exe. Prints one JSON object.
+SRC="${BASH_SOURCE[0]//\\//}"
+SCRIPT_DIR="${SRC%/*}"
+[ "$SCRIPT_DIR" = "$SRC" ] && SCRIPT_DIR="."
+exec bash "${SCRIPT_DIR}/../scripts/run-py.sh" "${SCRIPT_DIR}/../scripts/suggestions.py" "$@"

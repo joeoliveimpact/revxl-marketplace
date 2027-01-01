@@ -10,6 +10,10 @@ plugins/editor-superengine/** text=auto eol=lf
 plugins/socialcrawl-superengine/** text=auto eol=lf
 # These hooks are bash files without a .sh name; keep them LF on every checkout.
 plugins/workspace-superengine/hooks/takeover-guard text eol=lf
+# workspace-superengine's mod (hooks/mod) and its tests are written LF; keep them LF on every checkout.
+plugins/workspace-superengine/hooks/mod/** text eol=lf
+plugins/workspace-superengine/tests/** text eol=lf
+# The hook scripts and their launcher too.
 plugins/workspace-superengine/hooks/run-hook.cmd text eol=lf
 plugins/workspace-superengine/hooks/session-start text eol=lf
 plugins/workspace-superengine/hooks/process-ledger text eol=lf
@@ -17,6 +21,9 @@ plugins/workspace-superengine/hooks/brain-nudge text eol=lf
 plugins/notebooklm-superengine/hooks/run-hook.cmd text eol=lf
 plugins/notebooklm-superengine/hooks/session-start text eol=lf
 plugins/notebooklm-superengine/hooks/notebook-suggest text eol=lf
+plugins/workspace-superengine/hooks/session-capture text eol=lf
+plugins/workspace-superengine/hooks/skill-inspector text eol=lf
+plugins/workspace-superengine/hooks/suggestions text eol=lf
 # Started by cmd.exe only.
 plugins/shortform-superengine/hooks/run-hook.cmd text eol=crlf
 plugins/clawyer-superengine/hooks/run-hook.cmd text eol=crlf

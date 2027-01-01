@@ -86,7 +86,7 @@ Show the coach the profile, ask if anything is missing or wrong. Update before e
 Before exiting, run the `intake-coach` checklist in `references/skill-exit-checks.md`. For each item:
 
 - **PASS** → continue
-- **GAP** → surface to coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"* If "defer", append to `tasks/findings.md` and footnote the artifact: `> ⚠️ Deferred from exit check: [item] — [reason]`
+- **GAP** → surface to coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"* If "defer", append to `tasks/findings.md` (in a layout-2 workspace, `layout: 2` in `.claude/workspace.yml`, add it to this session's summary under Open items instead) and footnote the artifact: `> ⚠️ Deferred from exit check: [item] — [reason]`
 - **FAIL (hard)** → do not exit. Block until resolved.
 
 The exit check is the preventive layer. The capstone PSS is the audit layer. Catching gaps here means the capstone's Top-5 priority fixes are real strategic improvements, not bookkeeping.

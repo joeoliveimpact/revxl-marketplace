@@ -1,0 +1,19 @@
+{
+  "name": "wsse-curate-check",
+  "description": "Decide whether the newest part of a work session holds findings or open items that the session's in-progress record does not list yet.",
+  "model": "typesafe/jev-1.14-20261014",
+  "state_fields": ["recent", "summary"],
+  "display_fields": [],
+  "questions": {
+    "curate": {
+      "type": "choice",
+      "exhaustive": true,
+      "instructions": "Read `recent`, the newest part of a work session (USER and ASSISTANT lines, plus one TOOL line per tool call), and `summary`, the session's record so far. Does `recent` hold findings or open items that `summary` does not list yet?",
+      "criteria": {
+        "yes": "`recent` states at least one fact that was learned or measured, a problem together with the fix that solved it, or work still to do (a next step, an unfinished task, a wait on a person), and `summary` does not already list it. A file edit alone is not enough: it counts only when `recent` also says what was learned or what is left to do.",
+        "no": "Every finding, fix and open item in `recent` is already listed in `summary`, or `recent` holds only routine tool calls, reading and chat in which nothing was learned and nothing was left to do."
+      }
+    }
+  },
+  "thresholds": { "curate": 0.7 }
+}

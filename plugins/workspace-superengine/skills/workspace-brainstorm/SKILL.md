@@ -33,7 +33,7 @@ Every project goes through this process. A single email, a one-paragraph post, a
 
 Complete in order:
 
-1. **Explore workspace context** — skim `GOALS.md`, `PLANNING.md`, `MEMORY.md`, recent `Checkpoint.md` entries, and any obviously relevant files. Understand what this workspace is for before proposing anything.
+1. **Explore workspace context** — skim the `## Goals` section of `CLAUDE.md`, `handoff.md`, `sessions/lasting.md`, the newest summaries in `sessions/` (in an older-layout workspace: `GOALS.md`, `PLANNING.md`, `MEMORY.md` and recent `Checkpoint.md` entries), and any obviously relevant files. Understand what this workspace is for before proposing anything.
 2. **Ask clarifying questions** — one at a time. Understand: who the deliverable is for, what success looks like, hard constraints (time, budget, brand voice, format), and any prior attempts.
 3. **Propose 2-3 approaches** — with trade-offs and your recommended pick. Lead with the recommendation and why.
 4. **Present the design** — in sections scaled to the work's complexity. Pause after each section for approval.

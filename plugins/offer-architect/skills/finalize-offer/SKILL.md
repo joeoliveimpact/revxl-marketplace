@@ -128,7 +128,7 @@ Write a 1-page handoff summary to `Clients/[Coach Name]/HANDOFF.md` listing:
 - Next 3 actions for the coach (typically: import bundle to NotebookLM → generate audio overview → review and approve)
 - Tracking checklist for first 90 days
 
-Update `tasks/STATUS.md`, append `Checkpoint.md`, rewrite `handoff.md`. Move `offer-build.md` spec to `.claude/specs/completed/`.
+Update `tasks/STATUS.md`, append `Checkpoint.md`, rewrite `handoff.md` (in a layout-2 workspace (`layout: 2` in `.claude/workspace.yml`), add it to this session's summary under Open items / Decisions instead, and never write handoff.md: it is generated there). Move `offer-build.md` spec to `.claude/specs/completed/`.
 
 ## Step 6 — Next step pointer
 
@@ -141,7 +141,7 @@ After finalize, recommend the capstone:
 Before exiting, run the `finalize-offer` checklist in `references/skill-exit-checks.md`. For each item:
 
 - **PASS** → continue
-- **GAP** → surface to coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"* If "defer", append to `tasks/findings.md` and footnote the artifact: `> ⚠️ Deferred from exit check: [item] — [reason]`
+- **GAP** → surface to coach: *"[Item] is missing/weak. Want to fix it now, or defer with a note?"* If "defer", append to `tasks/findings.md` (in a layout-2 workspace, `layout: 2` in `.claude/workspace.yml`, add it to this session's summary under Open items instead) and footnote the artifact: `> ⚠️ Deferred from exit check: [item] — [reason]`
 - **FAIL (hard)** → do not exit. Block until resolved.
 
 Critical FAIL items for this skill:

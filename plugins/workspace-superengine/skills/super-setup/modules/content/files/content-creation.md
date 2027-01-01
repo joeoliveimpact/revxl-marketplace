@@ -11,7 +11,7 @@ When drafting, editing, or reviewing content in `content/`:
 
 ## Voice
 
-1. **Match the workspace owner's documented voice.** If a `brand-voice.md` or similar exists in the workspace, read it before writing. If none exists, ask once and persist the answer in `MEMORY.md`.
+1. **Match the workspace owner's documented voice.** If a `brand-voice.md` or similar exists in the workspace, read it before writing. If none exists, ask once and save the answer as `brand-voice.md` in the workspace root.
 2. **No filler.** Do not pad with "in today's fast-paced world", "in conclusion", or other LLM-style scaffolding. Cut hedge words ("just", "really", "very") unless the author uses them deliberately.
 3. **Active voice, short sentences, plain verbs.** Long sentences are fine when they earn it.
 

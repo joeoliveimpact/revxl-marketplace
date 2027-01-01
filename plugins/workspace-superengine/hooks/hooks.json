@@ -1,8 +1,9 @@
 {
+  "modules": ["./mod/register.tsx"],
   "hooks": {
     "SessionStart": [
       {
-        "matcher": "startup|clear|compact",
+        "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
           {
             "type": "command",
@@ -77,6 +78,59 @@
           {
             "type": "command",
             "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge post-skill; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" brain-nudge post-skill",
+            "async": false,
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|Bash|AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture post; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture post",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" skill-inspector post; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" skill-inspector post",
+            "async": true,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture stop; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture stop",
+            "async": false,
+            "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" skill-inspector stop; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" skill-inspector stop",
+            "async": false,
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "(^|:)session-curator$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo `# <#` >/dev/null; bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture delta; exit #> >$null; & \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-capture delta",
             "async": false,
             "timeout": 30
           }

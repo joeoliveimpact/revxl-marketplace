@@ -38,7 +38,7 @@ Do NOT use for:
 
 ## Step 0 — Preconditions
 
-1. Confirm scaffolded workspace.
+1. Confirm scaffolded workspace: `.claude/workspace.yml` exists. A missing `Checkpoint.md` means nothing; layout 2 workspaces have none.
 2. Read `.claude/workspace.yml`. Note `environment` and which modules are installed — affects which cleanup rules apply.
 
 ## Step 1 — Audit (the inventory pass)
@@ -69,7 +69,7 @@ Categories:
 
 ### F. Stray docs in root
 
-- `*.md` files in workspace root that aren't in the scaffold whitelist (RULES, CLAUDE, ARCHITECTURE, GOALS, PLANNING, MEMORY, Checkpoint, handoff, README, CHANGELOG, LICENSE). Candidates for move to `output/drafts/` or `tasks/`.
+- `*.md` files in workspace root that aren't in the scaffold whitelist (CLAUDE, handoff, README, CHANGELOG, LICENSE, plus the older layout's RULES, ARCHITECTURE, GOALS, PLANNING, MEMORY, Checkpoint, which only the workspace upgrade retires). Candidates for move to `output/drafts/` or `tasks/`.
 
 ### G. Duplicate / near-duplicate files
 
@@ -143,25 +143,9 @@ For each action, log:
 
 If a destination directory does not exist (e.g. `output/drafts/` in a workspace where the user never created it), create it on the fly with a `.gitkeep` if it'd otherwise be empty.
 
-## Step 4 — Append to Checkpoint.md
+## Step 4: Leave the record to closeout
 
-Record what was done as a new entry, written with the Edit tool (as `/session-closeout` does) and inserted directly before the first line that starts with `## ` (the current newest entry), the same anchor `/session-closeout` uses. If that exact heading line occurs more than once in the file, extend `old_string` (and the end of `new_string`) with the lines that follow it until it is unique; the Edit tool needs a unique match. If the file has no `## ` line yet, append the entry at the end. Never rewrite the file through a shell command (a heredoc or a script): that changes its line endings.
-
-```markdown
-## YYYY-MM-DD — Workspace cleanup
-
-- Archived 2 stale specs to .claude/specs/completed/
-- Moved 1 stale draft to content/drafts/_stale/
-- Moved 2 loose outputs to output/drafts/
-- Quarantined 3 junk files to _recycle-bin/<YYYY-MM-DD>/ (manifest rows added)
-- Surfaced 1 duplicate for manual resolution
-
-No client material touched. No scaffolding files modified.
-
----
-```
-
-If `Checkpoint.md` does not exist, skip this step — flag as a workspace scaffolding gap.
+Write no log entry: never write `Checkpoint.md`, `MEMORY.md` or `handoff.md`. The moves and quarantines are this session's changes, so its summary in `sessions/` records them when the session closes out, and the `_recycle-bin/` manifest already lists every quarantine.
 
 ## Step 5 — Report
 
@@ -180,7 +164,7 @@ Suggestions:
 
 - **Intent Clarification:** if the audit surfaces something ambiguous (file with no clear category, file that could be content OR a spec), ask once. Do not guess.
 - **Least Complexity:** seven categories is the ceiling. Do not invent new heuristics on the fly.
-- **Surgical Execution:** never delete any file; removal is a quarantine with a manifest row. Never move out of `clients/`. Never touch the eight scaffold files (RULES, CLAUDE, ARCHITECTURE, GOALS, PLANNING, MEMORY, Checkpoint, handoff). If the user says "delete CLAUDE.md", refuse and recommend `/super-setup` for a clean re-scaffold.
+- **Surgical Execution:** never delete any file; removal is a quarantine with a manifest row. Never move out of `clients/`. Never touch the scaffold files: CLAUDE.md, handoff.md, `.claude/rules/overrides.md`, `sessions/`, and in an older-layout workspace RULES, ARCHITECTURE, GOALS, PLANNING, MEMORY and Checkpoint. If the user says "delete CLAUDE.md", refuse and recommend `/super-setup` for a clean re-scaffold.
 - **Declarative Focus:** Definition of Done is "workspace passes the same audit cleanly on a second pass". If the user asks for things outside the audit categories (rewrite ARCHITECTURE.md, generate a sitemap), spin them out.
 
 ## Environment notes

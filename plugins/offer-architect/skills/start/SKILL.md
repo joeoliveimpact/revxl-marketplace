@@ -27,7 +27,7 @@ Ask the coach where they are in one batch with AskUserQuestion:
    - I have research/docs already, build the offer from them
 
 2. **Have you onboarded their workspace yet?**
-   - Yes — workspace is scaffolded (RULES.md, CLAUDE.md exist)
+   - Yes — workspace is scaffolded (CLAUDE.md and .claude/rules/overrides.md exist)
    - No — need to run `/super-setup` first
 
 If "No" on workspace: stop, recommend `/super-setup`, then resume.
@@ -68,7 +68,7 @@ If `offer-build.md` exists with incomplete steps, ask the coach if they want to 
 
 ## Step 5 — Final hand-off
 
-When `build-offer-blueprint` and `export-roadmap-video` both complete (the capstone Blueprint + PSS report is the true DoD), move the spec to `.claude/specs/completed/`, update `tasks/STATUS.md`, and append a Checkpoint.md entry.
+When `build-offer-blueprint` and `export-roadmap-video` both complete (the capstone Blueprint + PSS report is the true DoD), move the spec to `.claude/specs/completed/`, update `tasks/STATUS.md`, and append a Checkpoint.md entry (in a layout-2 workspace (`layout: 2` in `.claude/workspace.yml`), add it to this session's summary under Open items / Decisions instead).
 
 ## Operating rules
 

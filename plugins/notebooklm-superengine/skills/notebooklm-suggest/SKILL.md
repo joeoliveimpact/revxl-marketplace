@@ -31,7 +31,7 @@ If explicitly invoked, skip the suggestion.
 
 Do NOT open with an interview. Derive the niche:
 
-1a. **From Claude context.** Read `~/.claude/CLAUDE.md`, the project `CLAUDE.md`, and Glob `~/.claude/projects/*/memory/*.md`. For memory files, only consider ones whose frontmatter has `type: user`. Extract ONLY: business/niche, audience, offer/positioning. **Hard privacy boundary (identical to super-setup Step 0.5) — never extract:** client/customer lists or contact data, secrets/API keys/credentials, feedback memories (`feedback_*` or bodies marked as complaints/preferences about Claude), internal strategy, or anything from memory files lacking `type: user`. If a file has no `type` frontmatter, skip it.
+1a. **From Claude context.** Read `~/.claude/CLAUDE.md`, the project `CLAUDE.md`, and Glob `~/.claude/projects/*/memory/*.md`. For memory files, only consider ones whose frontmatter has `type: user`. Extract ONLY: business/niche, audience, offer/positioning. **Hard privacy boundary — never extract:** client/customer lists or contact data, secrets/API keys/credentials, feedback memories (`feedback_*` or bodies marked as complaints/preferences about Claude), internal strategy, or anything from memory files lacking `type: user`. If a file has no `type` frontmatter, skip it.
 
 1b. **From the scans.** Folder/business names and recurring sampled topics (Phases 3–4) are themselves niche signals — fold them in; no separate step.
 
