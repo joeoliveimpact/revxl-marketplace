@@ -72,11 +72,13 @@ class MotionOrder(unittest.TestCase):
         own = [item for item in review.read(self.reel / "scenes/catalog.json") if item.get("reel")]
         self.assertEqual([(item["id"], item["beats"]) for item in own],
                          [("reel-b001-world", ["b_001"]), ("reel-b002-world", ["b_002"])])
-        # A missing peer document is seeded from the existing board document.
+        # One of the two files missing: placing works on the other and never makes a Send nobody pressed.
         for missing in before:
+            kept = (self.reel / missing).read_bytes()
             (self.reel / missing).unlink()
             self.assertEqual(self.command("place")[0], 0)
-            self.assertEqual(len(review.read(self.reel / missing)["beats"]), 2)
+            self.assertFalse((self.reel / missing).exists())
+            (self.reel / missing).write_bytes(kept)
         # Unknown beats refuse before either document or the catalog is rewritten.
         self.write("motion/reel-b002-world/scene.json", dict(
             review.read(self.reel / "motion/reel-b002-world/scene.json"), source="Own scene for beat b_999"))
@@ -142,7 +144,7 @@ class MotionOrder(unittest.TestCase):
         board = (fixture.P / "skills/reel-canvas-build/boards/beat-map/index.html").read_text(encoding="utf-8")
         # The board loads state first, saves doc and posts JSON.stringify(doc).
         self.assertIn("doc = await bc.load();", board)
-        self.assertIn("const s = await bc.save(doc);", board)
+        self.assertIn("const sending = clone(doc), s = await keepOnDisk(sending);", board)
         self.assertIn("body: JSON.stringify(doc)", board)
         doc = review.read(self.reel / "beat-map.state.json")
         doc["beats"][0]["cover_face"] = True
