@@ -27,6 +27,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "_shared"))
 import runtime as rt  # noqa: E402
 import saved_style  # noqa: E402
+import word_endings  # noqa: E402
 from cut_timing import pause_default as style_pause_default  # noqa: E402
 from win_encoding import ensure_utf8_output  # noqa: E402
 
@@ -470,6 +471,7 @@ def main():
         wd = round(wav_duration(wav), 3)   # duration from the verified WAV header, never trusted from the map
         if abs(wd - d["duration"]) > 0.001:
             raise SystemExit(f"{em} says duration {d['duration']} s but {wav} is {wd} s; rebuild the map")
+        d = word_endings.cut_view(d)   # lines and pauses are cut after each word's soft ending
         words = board_sequence(d)   # words by cut anchor with events interleaved: every index below refers to this list
         h = d["word_list_hash"]
         isl = [[x["start"], x["end"]] for x in d["silences"]]

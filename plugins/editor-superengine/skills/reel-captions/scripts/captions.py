@@ -273,12 +273,10 @@ def _groups(words, rate, switches, line_breaks, protected=()):
             current = []
         current.append(i)
         nxt = words[positions[j + 1]] if j + 1 < len(positions) else None
-        # the break is on the pause the speaker made, so a soft ending (aligned_end, 0.2.7) doesn't shorten it
-        spoken = w.get("aligned_end", w["end"]) if w.get("status") == "aligned" else w["end"]
-        dur = spoken - words[current[0]]["start"]
+        dur = w["end"] - words[current[0]]["start"]
         close = (nxt is None or len(current) >= 3 or (len(current) >= 2 and dur >= 0.35)
                  or (line_breaks and (w["word"].rstrip()[-1] in ".,!?;:"
-                                      or (nxt is not None and nxt["start"] - spoken >= 0.3))))
+                                      or (nxt is not None and nxt["start"] - w["end"] >= 0.3))))
         if close and i not in inside:
             out.append(current)
             current = []

@@ -6,7 +6,8 @@ word aligner gives it. No real voice, no network, no paid job.
 
 usage: EDITOR_SE_HOME=<installed state> <state python> -X utf8 -I tests/editor/word_endings_test.py <scratch-dir> [--case NAME]
 Cases: measure (where a word can still be heard), cut (word map -> Cut Board -> gaps.py keep every ending and still
-tighten the pauses), click (a mouth click right after an ending), gate (a clipped ending stops render.py before anything is made), old-reel (a reel started before this fix), voice (auphonic.py puts the real
+tighten the pauses), click (a mouth click right after an ending), gate (a clipped ending stops render.py before anything is made), old-reel (a reel started before this fix), tweak (a marked last word),
+takes (several recordings), voice (auphonic.py puts the real
 endings back, same timing). Each runs well under a minute. Prints PASS/FAIL per check; exit 0 = every check passed.
 """
 import argparse, contextlib, importlib.util, io, json, shutil, sys
@@ -106,6 +107,21 @@ def case_measure(S, a):
     ck("in a noisy room (18 dB under the voice) the ending never runs on through the pause", all(0 <= g <= 0.3 for g in got), got)
 
 
+    x, words = speech()
+    gate = np.zeros(len(x))                                     # a hard noise gate: nothing at all between the lines
+    for w in words:
+        gate[int(w["start"] * SR):int((w["end"] + (TAIL if w in last_words(words) else 0.06)) * SR)] = 1
+    e = M.envelope(x * gate, SR)
+    got = [M.audible_end(e, w["end"], words[3 * k + 3]["start"] if k < 3 else 12.0) - w["end"]
+           for k, w in enumerate(last_words(words))]
+    ck("a hard-gated recording (digital silence in the pauses) is not taken for a noisy room",
+       all(0.2 <= g <= TAIL + 0.03 for g in got), got)
+    x, words = speech(room_db=-38.0)
+    x[:int(0.7 * SR)] = 0                                       # a muted opening says nothing about the room
+    e = M.envelope(x, SR)
+    ck("a noisy room with a muted opening is still a noisy room", M.masked(M.quiet_level(e)), M.quiet_level(e))
+
+
 def reel(S, name, **kind):
     """A reel folder up to the Cut Board's inputs, by the plugin's own scripts. (folder, samples, words)."""
     d = cs.fresh(S, name)
@@ -166,13 +182,15 @@ def case_cut(S, a):
     ck("gaps.py on the whole take keeps every last word to its end", max(short(words, pieces)) <= 15, short(words, pieces))
     kept = [b0 - w["end"] + (n["start"] - a1) for w, n, (_, b0), (a1, _) in
             zip(last_words(words), words[3::3], pieces, pieces[1:])]
-    ck("the 1.2 s pauses are still tightened (each kept pause under 0.5 s, soft ending included)",
-       len(pieces) >= 4 and all(k < 0.5 for k in kept), (pieces, kept))
+    ck("the 1.2 s pauses are tightened to the 0.3 s after a full stop, plus the soft ending",
+       len(pieces) >= 4 and all(0.3 <= k <= 0.3 + TAIL + 1 / 30 for k in kept), (pieces, kept))
     em = json.loads((d / "work" / "edit_map.json").read_text(encoding="utf-8"))
-    ck("the map keeps the aligner's own end beside the audible one",
-       [w["aligned_end"] for w in em["words"][2::3]] == [w["end"] for w in last_words(words)], em["words"][2])
-    ck("words that run straight into the next one keep their end", all(
-        w["end"] == q["end"] for i, (w, q) in enumerate(zip(em["words"], words)) if i % 3 != 2), em["words"][:3])
+    ck("every word keeps its own end for the captions, marks and checks; the soft ending sits beside it as heard_end",
+       [w["end"] for w in em["words"]] == [w["end"] for w in words]
+       and [i for i, w in enumerate(em["words"]) if "heard_end" in w] == [2, 5, 8, 11], em["words"][:3])
+    plan = (d / "work" / "gap-plan.txt").read_text(encoding="utf-8")
+    ck("'Pause after commas' still sees the word before each pause", all("BEAT kept" in ln for ln in plan.splitlines() if "BEAT" in ln)
+       and all("after '%s'" % w["word"].strip() in plan for w in last_words(words)[:3]), plan[-1500:])
 
 
 def case_click(S, a):
@@ -219,11 +237,11 @@ def case_gate(S, a):
     ck("a struck word after the cut is not reported as clipped", M.short_endings(w) == [], M.short_endings(w))
     # the map and the check may read a breath differently by a hair: then the map rules, or nothing could clear the stop
     em = json.loads((w / "edit_map.json").read_text(encoding="utf-8"))
-    em["words"][5]["end"] = round(words[5]["end"] + 0.10, 3)
+    em["words"][5]["heard_end"] = round(words[5]["end"] + 0.10, 3)
     (w / "edit_map.json").write_text(json.dumps(em), encoding="utf-8")
     set_cuts(d, [(s, words[5]["end"] + 0.12) if k == 1 else (s, e) for k, (s, e) in enumerate(good)])
     ck("a cut clear of the ending the word map holds is never stopped", M.short_endings(w) == [], M.short_endings(w))
-    old = dict(em, words=[dict({k: v for k, v in q.items() if k != "aligned_end"}, end=words[i]["end"]) for i, q in enumerate(em["words"])])
+    old = dict(em, words=[{k: v for k, v in q.items() if k != "heard_end"} for q in em["words"]])
     old.pop("audible_ends", None)
     (w / "edit_map.json").write_text(json.dumps(old), encoding="utf-8")
     ck("a word map from before this fix is measured, and its clipped ending is found", [h["word"] for h in M.short_endings(w)] == ["foxtrot."],
@@ -316,9 +334,8 @@ def old_map(d, words):
     """The word map as the versions before this fix wrote it: the aligner's own ends."""
     p = d / "work" / "edit_map.json"
     em = json.loads(p.read_text(encoding="utf-8"))
-    for q, w in zip(em["words"], words):
-        q["end"] = w["end"]
-        q.pop("aligned_end", None)
+    for q in em["words"]:
+        q.pop("heard_end", None)
     em.pop("audible_ends", None)
     p.write_text(json.dumps(em), encoding="utf-8")
 
@@ -360,7 +377,47 @@ def case_old_reel(S, a):
        "charlie." in p.stdout and "--hold" in p.stdout, p.stdout[-500:])
 
 
-CASES = {"measure": case_measure, "cut": case_cut, "click": case_click, "gate": case_gate, "old-reel": case_old_reel, "voice": case_voice}
+def case_tweak(S, a):
+    """Marking a line's last word on the Tweak Board takes its soft ending out with it, and a mark is judged on the word itself."""
+    d, x, words = reel(S, "endings-tweak")
+    w = d / "work"
+    gaps(d, [(p["src_in"], p["src_out"]) for p in picks(d)])
+    p = cs.run("render.py", w, d / "RAW.mp4", "--master")
+    master = next((w / "renders").glob("master-*.mp4"))
+    p = cs.run("make_tweaks.py", "--cut", master, "--work", w, "--config", d / "cut-board.config.json", "--take", "1",
+               "--version", "v1", "-o", d)
+    cfg = json.loads((d / "tweak-board.config.json").read_text(encoding="utf-8"))
+    t = next(q["t"] for q in cfg["words"] if q["w"].strip() == "foxtrot.")
+    (d / "tweak-selection.json").write_text(json.dumps(dict(reel=cfg["reel"], version="v1", speed=1.0, silences=[], marks=[
+        dict(id=1, type="cut", a=round(t - 0.02, 3), b=round(t + 0.22, 3))])), encoding="utf-8")   # 61% of the spoken word
+    p = cs.run("tweaks_to_edl.py", d / "tweak-selection.json", w)
+    edl = json.loads((w / "edl.json").read_text(encoding="utf-8"))
+    start, end = words[5]["start"], words[5]["end"] + TAIL
+    left = [round(min(c["src_out"], end) - max(c["src_in"], start), 3) for c in edl if c["src_in"] < end and c["src_out"] > start]
+    ck("a mark over most of the spoken word takes the whole word out, soft ending and all", p.returncode == 0
+       and not any(v > 0.04 for v in left), (p.returncode, p.stdout[-300:], p.stderr[-300:], left, edl))
+
+
+def case_takes(S, a):
+    """Several recordings: pieces held from a cut the user heard are known to render.py here too, and an old list never lingers."""
+    d, x, words = reel(S, "endings-takes")
+    w, M = d / "work", endings()
+    good = gaps(d, [(p["src_in"], p["src_out"]) for p in picks(d)])
+    cut = [[s, round((words[3 * k + 2]["end"] + 0.07) * 30) / 30] for k, (s, _) in enumerate(good)]
+    edl = w / "edl.json"
+    edl.write_text(json.dumps([dict(src_in=s, src_out=t, take=1) for s, t in cut]), encoding="utf-8")
+    take = ["takes.py", w, "--edl", edl, "--take", "1:%s:%s" % (w, w / "edit_map.json")]
+    p = cs.run(*take, "--hold", ",".join("%.6f:%.6f" % tuple(c) for c in cut))
+    cuts = json.loads((w / "cuts.json").read_text(encoding="utf-8"))
+    heard = json.loads((w / "heard.json").read_text(encoding="utf-8"))
+    ck("several recordings: the held pieces are on render.py's list", p.returncode == 0 and len(M.short_endings(w)) == 4
+       and [h[1] for h in heard] == [s["src_out_f"] for s in cuts["segments"]], (p.stderr[-300:], heard, M.short_endings(w)))
+    p = cs.run(*take)
+    ck("several recordings: with nothing held the list is empty and every ending has room", p.returncode == 0
+       and json.loads((w / "heard.json").read_text(encoding="utf-8")) == [] and M.short_endings(w) == [], M.short_endings(w))
+
+
+CASES = {"measure": case_measure, "cut": case_cut, "click": case_click, "gate": case_gate, "old-reel": case_old_reel, "tweak": case_tweak, "takes": case_takes, "voice": case_voice}
 
 
 def main():

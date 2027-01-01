@@ -118,6 +118,9 @@ def main():
         else:
             drawn.append([a0, b0])
 
+    def heard(w):   # a cut goes after a word's soft ending; how much of a word a mark covers is its own length
+        return w.get("heard_end", w["end"])
+
     def half_marked(w):
         t, d = w["t"], dur.get(w["id"], 0)
         return sum(max(0.0, min(b, t + d) - max(a, t)) for a, b in drawn) >= d / 2 - word_map.EPS
@@ -147,10 +150,10 @@ def main():
                     continue
                 # gaps.py keeps a word whose tail a piece ends in and drops one whose head a piece starts in, so
                 # both ends are set here; a frame early, so the outward-rounded end leaves none of the word
-                before = here[n - 1]["end"] if n else 0.0
+                before = heard(here[n - 1]) if n else 0.0
                 d0 = min(d0, max(s0, w["start"] - 1 / fps, min(before, w["start"])))
                 after = here[n + 1]["start"] if n + 1 < len(here) and not goes[n + 1] else s1
-                d1 = max(d1, min(w["end"], s1, after))
+                d1 = max(d1, min(heard(w), s1, after))
             for w, o, go in zip(here, over, goes):
                 if go or o <= word_map.EPS:
                     continue
@@ -158,7 +161,7 @@ def main():
                 if o > 1 / fps:
                     brushed[w["id"]] = w["word"].strip()
                 if m0 > w["start"]:
-                    d0 = max(d0, w["end"])
+                    d0 = max(d0, heard(w))
                 else:
                     d1 = min(d1, w["start"])
             if d1 - d0 > 0.005:

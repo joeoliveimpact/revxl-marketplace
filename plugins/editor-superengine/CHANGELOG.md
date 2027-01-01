@@ -18,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   say so and it goes ahead.
 
 Already cutting a reel? A cut you approved stays exactly as you heard it. If a last word in it sounds cut off, just say so.
+In a very noisy room, or on a computer without word timing, give the last words a quick listen.
 
 ## [0.2.6] — 2026-12-31
 

@@ -145,8 +145,8 @@ def protected(word):
 
 
 def word_before(words, t):
-    """The last edit-map word ending by t + 30 ms: the word a silence starting at t follows."""
-    return next((w for w in reversed(words) if w["end"] <= t + 0.03), None)
+    """The last edit-map word ending by t + 30 ms (its own end, not its soft one): the word a silence starting at t follows."""
+    return next((w for w in reversed(words) if w.get("said_end", w["end"]) <= t + 0.03), None)
 
 
 def overlaps(words, a, b):
@@ -565,7 +565,11 @@ def main():
     words, beat, pre = [], None, []
     if a.words:
         em = json.loads(Path(a.words).read_text(encoding="utf-8"))
-        words = [w for w in em["words"] if w.get("status") != "unresolved"]
+        if not em.get("audible_ends"):   # a map from before 0.2.7, or a plain word list: measure the endings here
+            word_endings.hear([w for w in em["words"] if w.get("status") != "unresolved"],
+                              word_endings.smooth(envj["db"]), len(envj["db"]) * envj["win_s"])
+        cin = board_cuts(em if "events" not in em else word_endings.cut_view(em))
+        words = [w for w in word_endings.cut_view(em)["words"] if w.get("status") != "unresolved"]
         cfg = rt.read_config().get("cuts")
         beat = a.beat if a.beat is not None else (
             cfg["beat_ms"] / 1000.0 if isinstance(cfg, dict) and "beat_ms" in cfg else 0.300)
@@ -573,9 +577,6 @@ def main():
             pre.append("  beat %.3fs clamped to %.3fs (0.20-0.40)" % (beat, min(0.40, max(0.20, beat))))
             print(pre[-1].strip())
             beat = min(0.40, max(0.20, beat))
-        cin = board_cuts(em)   # the board's own cut times, before any ending moves
-        if not em.get("audible_ends"):   # a map from before 0.2.7, or a plain word list: measure the endings here
-            word_endings.hear(words, word_endings.smooth(envj["db"]), len(envj["db"]) * envj["win_s"])
         edl = keep_edge_words(edl, env, words, a.guard, fps, pre, cin, frozen)
     caps = {"internal": a.internal, "join": a.join, "beat_join": a.beat_join,
             "lead": a.lead, "tail": a.tail, "min_gap": a.min_gap}

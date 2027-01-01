@@ -11,7 +11,7 @@ Two branches from the SAME Parakeet map, never chained (spec step 5):
 Output, separate arrays, never interleaved:
   words[]    {id, word, start, end, parakeet_start, status, score_min}
              start/end = the aligned span when status is "aligned", else Parakeet's times (status says which).
-             Before a pause, end is where the word can last be heard (word_endings.py); aligned_end keeps the aligner's.
+             heard_end, only on a word that trails past end: where it can last be heard (word_endings.py). Cuts go after it.
              parakeet_start is the CUT ANCHOR: the Cut Board orders and snaps from it, so rulings reproduce.
   events[]   {id v_NNNN, word, start, end, why, peak_db}, exactly as vocal_truth emits them
   silences[] {id s_NNNN, start, end}, the Cut Board's islands() at vocal_truth's calibrated threshold
@@ -132,18 +132,11 @@ def flag_overlaps(words, silences, parakeet_end):
     return flagged
 
 
-def hear_endings(words, silences, wav):
-    """Before a pause, a word ends where it can last be heard, and the silence after it starts there. The Cut Board and
-    gaps.py both read this map, so neither cuts into a soft ending. Returns the silences still long enough to use."""
+def hear_endings(words, wav):
+    """heard_end on each word that trails past its aligned end (word_endings.py): where a cut may come after it."""
     with wave.open(wav) as w:
         sr, x = w.getframerate(), np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
-    before = [w["end"] for w in words]
     word_endings.hear(words, word_endings.envelope(x, sr), len(x) / sr)
-    for w, was in zip(words, before):
-        for s in silences if w["end"] > was else ():
-            if w["start"] < s["start"] < w["end"]:
-                s["start"] = min(w["end"], s["end"])
-    return [s for s in silences if s["end"] - s["start"] >= 0.06]
 
 
 def validate(m):
@@ -208,7 +201,7 @@ def build(wav, aligned_p, vt_p):
               for k, e in enumerate(x for x in vt["words"] if str(x["word"]).startswith("["))]
     silences = [dict(id=f"s_{k:04d}", start=a, end=b) for k, (a, b) in enumerate(islands(wav, vt["calibration"]["threshold_db"]))]
     flag_overlaps(words, silences, {a["id"]: a["parakeet_end"] for a in aw})
-    silences = hear_endings(words, silences, wav)
+    hear_endings(words, wav)
     m = dict(version=1, wav=Path(wav).name, audio_sha256=audio_sha256(wav), aligned=Path(aligned_p).name,
              vocal_truth=Path(vt_p).name, duration=round(dur, 3), calibration=vt["calibration"], word_list_hash=None,
              audible_ends=True, words=words, events=events, silences=silences)

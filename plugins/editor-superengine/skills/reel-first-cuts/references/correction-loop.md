@@ -30,7 +30,8 @@ A fix aimed at the symptom would have addressed one and left three.
 
 **"The last word is cut off"**: run `skills/_shared/word_endings.py work/`, which names every clipped ending. In a cut
 made before 0.2.7, or one whose pieces are held, run the last gaps.py command again on the same `work/edl.json` without
-`--hold`: it leaves room for each ending. Then Stages 3 to 8. Nothing clipped there, and they listen on a Bluetooth
+`--hold`: it leaves room for each ending. A pause loosened in an earlier Tweak round may tighten again, so have them
+check those on the next Tweak Board. Then Stages 3 to 8. Nothing clipped there, and they listen on a Bluetooth
 speaker? Ask them to play it on the computer's own speakers before touching the cut.
 
 ### 4. Fix the mechanism, not the instance

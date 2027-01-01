@@ -4,9 +4,10 @@
     python word_endings.py <work dir>      exit 1 names every word whose ending the cut clips (work/cuts.json)
 
 A word aligner's end time leaves out the soft last part of a word ("Instagram.", "more."): measured on a raw voice, it
-trails up to 0.2 s further, under the level the cut tools call silence. build_edit_map.py writes the audible end into the
-word map, so the Cut Board and gaps.py keep clear of it; render.py runs this check before it makes anything; auphonic.py
-uses it to put back the endings the clean-up thins. Levels are relative to the voice and the room in the same recording.
+trails up to 0.2 s further, under the level the cut tools call silence. build_edit_map.py writes it into the word map as
+heard_end, beside `end`, which every other script reads unchanged. Only what places a cut uses it: make_board.py and
+gaps.py through cut_view(), tweaks_to_edl.py for a word a mark takes out. render.py runs this check before it makes
+anything; auphonic.py puts back the endings the clean-up thins. Levels are relative to the voice and the room in the same recording.
 """
 import json, sys
 from pathlib import Path
@@ -37,11 +38,12 @@ def envelope(x, sr):
 
 def quiet_level(e):
     """(voice level, the level under which an ending is over), from the recording itself."""
-    live = e[e > -90]                 # digital silence (a muted stretch) says nothing about the room
+    live = e[e > -90]                 # digital silence (a muted opening) says nothing about the room ...
     if not len(live):
         return -120.0, -120.0
     voice = float(np.percentile(live[live > -60], 80)) if (live > -60).any() else float(live.max())
-    room = float(np.percentile(live, 5))
+    off = np.diff(np.concatenate([[0], (e <= -90).astype(int)])) == 1
+    room = -90.0 if off.sum() >= 3 else float(np.percentile(live, 5))   # ... but again and again, it is a noise gate
     return voice, max(voice - UNDER, min(room + OVER_ROOM, voice - 20.0))
 
 
@@ -71,13 +73,26 @@ def audible_end(e, end, nxt, levels=None):
 
 
 def hear(words, e, stop):
-    """Move each word's `end` to where it can last be heard (`stop`: the recording's end); aligned_end keeps the old one."""
+    """Give each word that trails past its `end` a heard_end: where it can last be heard (`stop`: the recording's end)."""
     levels = quiet_level(e)
     for k, w in enumerate(words):
         end = round(audible_end(e, w["end"], words[k + 1]["start"] if k + 1 < len(words) else stop, levels), 3)
         if end > w["end"]:
-            w.setdefault("aligned_end", w["end"])
-            w["end"] = end
+            w["heard_end"] = end
+
+
+def cut_view(em):
+    """A copy of the word map for placing cuts: a word ends where it is last heard, and the silence after it starts there.
+    said_end keeps the word's own end, for the rules about pauses in the speech."""
+    words, silences = [dict(w) for w in em["words"]], [dict(s) for s in em.get("silences", [])]
+    for w in words:
+        if "heard_end" not in w:
+            continue
+        w["said_end"], w["end"] = w["end"], w["heard_end"]
+        for s in silences:
+            if w["start"] < s["start"] < w["end"]:
+                s["start"] = min(w["end"], s["end"])
+    return dict(em, words=words, silences=[s for s in silences if s["end"] - s["start"] >= 0.06])
 
 
 def _takes(work, cuts):
@@ -103,16 +118,16 @@ def short_endings(work):
         levels = quiet_level(e)
         for s in segments:
             a, b = s["src_in_f"] / cuts["fps"], s["src_out_f"] / cuts["fps"]
-            ends = [w["end"] if w.get("status") == "overlap" else w.get("aligned_end", w["end"]) for w in words]
-            inside = [i for i, w in enumerate(words) if a < (w["start"] + ends[i]) / 2 < b]
+            inside = [i for i, w in enumerate(words) if a < (w["start"] + w["end"]) / 2 < b]
             if not inside:
                 continue
             i = inside[-1]
             nxt = words[i + 1]["start"] if i + 1 < len(words) else len(e) * HOP
             # the frame the next word starts in belongs to that word
-            end = words[i]["end"] if heard else audible_end(e, ends[i], nxt, levels)
+            said = words[i]["end"]
+            end = words[i].get("heard_end", said) if heard else audible_end(e, said, nxt, levels)
             short = min(end, nxt - 1 / cuts["fps"]) - b
-            if short > TOLERANCE and nxt - ends[i] >= PAUSE:
+            if short > TOLERANCE and nxt - said >= PAUSE:
                 out.append({"word": words[i]["word"].strip(), "at_s": round(b, 2), "short_ms": round(short * 1000),
                             "end_f": s["src_out_f"]})
     return out

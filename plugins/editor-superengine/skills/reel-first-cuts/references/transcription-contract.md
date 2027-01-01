@@ -50,8 +50,8 @@ Every transcript gets them, the raw one and the re-transcribed cut:
 
 - `align_words.py`: wav2vec2 forced alignment, a real start and end per word on a 20 ms grid.
 - `vocal_truth.py`: the voiced sounds the engine left out, as `[vocal]` and `[breath]` events.
-- `build_edit_map.py`: words, events and silence islands, validated before anything is written. Before a pause,
-  a word's `end` is where it can last be heard (up to 0.3 s past the aligner's, kept as `aligned_end`).
+- `build_edit_map.py`: words, events and silence islands, validated before anything is written. A word that
+  trails past its `end` also has `heard_end`, where it can last be heard (up to 0.3 s later): cuts go after that.
 
 `parakeet_start` is the cut anchor; with the backup it holds the backup's start time.
 `--report-md` on the last two writes a readable report, and refuses to overwrite any file that
