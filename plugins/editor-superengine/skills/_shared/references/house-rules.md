@@ -98,7 +98,7 @@ were wiped.
 
 ## 5. Auto edit
 
-- When this reel's style picker printed "Auto edit with …" (rerun `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/_shared/saved_style.py" picker <reel folder>` to check), write each board's Send yourself from the style, or the skill's recommended option where the style has none. Go on without asking at those boards. That runs a ⛔ stage; it doesn't skip it. Still stop for any price-and-ask, a failing check, or a `✗` or `BLOCK` line, and never post. "stop" or "normal mode" runs `pick <reel folder> normal`.
+- When this reel's style picker printed "Auto edit with …" (rerun `<editor python> -X utf8 -I "${CLAUDE_PLUGIN_ROOT}/skills/_shared/saved_style.py" picker <reel folder>` to check), write each board's Send yourself from the style, or the skill's recommended option where the style has none. Go on without asking at those boards. That runs a ⛔ stage; it doesn't skip it. Still stop for any price-and-ask, the private details question before the Beat Map Send, a failing check, or a `✗` or `BLOCK` line, and never post. "stop" or "normal mode" runs `pick <reel folder> normal`.
 - Motion review (Watch it move) is the exception: Auto edit never writes Leave it. Stop for the user's eye and Send.
   Follow reel-canvas-build's `references/build.md`, section 1 for previews and the final approval gate.
 

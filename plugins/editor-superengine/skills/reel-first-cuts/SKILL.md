@@ -25,7 +25,7 @@ Speak the way `${CLAUDE_PLUGIN_ROOT}/skills/editor-start-here/references/what-th
 - If the raw or its edit map changed after a board was built, build that board again: its Send is stale.
   To carry a Send over, follow `${CLAUDE_PLUGIN_ROOT}/skills/reel-first-cuts/references/boards.md`, "Carry a Send over".
   If it refuses, ask for a new Send.
-- If the reel already has a Sound Board (`config.json`) or a Beat Map Send, a new cut means redoing the sound picks, the visuals plan and motion scenes ([Build motion](../reel-canvas-build/references/motion-build.md#after-a-recut-or-beat-map-change)). Tell the user before re-cutting.
+- If the reel already has a Sound Board (`config.json`) or a Beat Map Send, a new cut keeps marks and sounds where the words are the same; changed lines need new ones, motion scenes are timed again ([Build motion](../reel-canvas-build/references/motion-build.md#after-a-recut-or-beat-map-change)), and both boards need a new Send. Tell the user before re-cutting.
 - Never skip a ⛔ stage, on a re-run either.
 - Run the style picker first if it has not run for this reel (editor-start-here); follow sections 5 and 6 (Auto edit and controls in chat) of ${CLAUDE_PLUGIN_ROOT}/skills/_shared/references/house-rules.md.
 
@@ -178,8 +178,9 @@ It maps the marks back to source time (exit 3 on a word time drifted over 80 ms)
 segments whole, carries the Cut Board's beat, writes `work/edl.json` and prints the next gaps.py
 command. Run it, then Stages 3 to 8 again.
 
-A Tweak Board Send with **no marks and the same speed is the sign-off**; `tweaks_to_edl.py` prints whether
-it is. For a sign-off, still run `tweaks_to_edl.py` and the gaps.py command it prints (this gives back the cut's
+A Tweak Board Send with **no marks and the same speed is the sign-off**. So is the user saying in the chat that the cut
+sounds right (the side panel's Go says it for them): add `--signed-off` to the command, which records it.
+For a sign-off, still run `tweaks_to_edl.py` and the gaps.py command it prints (this gives back the cut's
 own `work/cuts.json`, which moves the hub past "Listen"), then go on to the next step, colour first
 (`editor-superengine:reel-grade`, skippable). Don't re-render or open a new Tweak Board version. A speed change
 alone is not a sign-off: run Stages 3 to 8, render included. A Send with marks is never the sign-off. If it prints
