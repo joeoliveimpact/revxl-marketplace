@@ -78,7 +78,7 @@ def hear(words, e, stop):
     levels = quiet_level(e)
     for k, w in enumerate(words):
         end = round(audible_end(e, w["end"], words[k + 1]["start"] if k + 1 < len(words) else stop, levels), 3)
-        if end > w["end"]:
+        if end > w["end"] + 0.03:         # less is the 30 ms evening of the envelope, not an ending; a cut's guard covers it
             w["heard_end"] = end
 
 
